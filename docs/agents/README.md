@@ -4,6 +4,11 @@
 [spec §5](../superpowers/specs/2026-10-05-release-train-design.md)). They replace seven; the old
 contract, prompts and batons are archived in [`../archive/agents-2026-10-05/`](../archive/agents-2026-10-05/README.md).
 
+**How the work actually runs** (the daily loop, the builder and reviewer brief templates, merging,
+releases, production reads, the helper scripts in `scripts/orchestrator/`, and what went wrong in
+2026) is in [`orchestrator-playbook.md`](orchestrator-playbook.md). It is written so that a
+different agent or a person can pick the role up.
+
 A **role** is a job description, not a single session — run as many sessions of a role as the work
 needs. The **mode** is one of those roles doing a different job for a while: release-test is the
 Implementer testing a release candidate instead of building. Releases are weekly, on Tuesday;
