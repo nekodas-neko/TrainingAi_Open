@@ -1507,6 +1507,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       // #3896: a log this write created, not a re-push of one already stored. Only a new log may
       // consume a lift's one-shot, so a retry after a newer one-shot was set cannot take it.
       if (sets.length === 0) return { exerciseLog, setLogs: [], inserted: !isReplay }
+      // #4188 review: a replay under an exercise log the person deleted writes no sets, revives none and
+      // counts none. The log's own upsert above never clears its `deleted_at`, so its sets stay with it.
+      if (r.deletedAt != null) return { exerciseLog, setLogs: [], inserted: false }
       // Collapsed once and reused: `.returning()` is zipped against this array by index below, and
       // `total_sets` is counted from it — collapsing inline would misalign the first and inflate
       // the second whenever a payload repeats a set id.

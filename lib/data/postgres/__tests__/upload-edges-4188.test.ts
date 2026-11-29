@@ -76,4 +76,17 @@ describe.skipIf(!canRun)('set upload edges (#4188)', () => {
     expect(results.map(r => r.status)).toEqual(['fulfilled', 'fulfilled', 'fulfilled', 'fulfilled'])
     expect((await live(b.exerciseLogId)).map(r => r.set_number)).toEqual([1, 2, 3])
   })
+
+  it('a replayed upload under a deleted exercise log writes no sets, revives none, counts none', async () => {
+    const b = base()
+    const ids = [randomUUID(), randomUUID(), randomUUID()]
+    await logExerciseFromPayload(USER, body(b, [60, 61, 62], ids), TZ)
+    await pool.query(`UPDATE exercise_logs SET deleted_at = now() WHERE id = $1`, [b.exerciseLogId])
+    await pool.query(`UPDATE set_logs SET deleted_at = now() WHERE exercise_log_id = $1`, [b.exerciseLogId])
+    const before = await totalSets()
+    await logExerciseFromPayload(USER, body(b, [60, 61, 62], ids), TZ)
+    expect(await live(b.exerciseLogId)).toEqual([])
+    expect((await pool.query(`SELECT deleted_at FROM exercise_logs WHERE id = $1`, [b.exerciseLogId])).rows[0].deleted_at).not.toBeNull()
+    expect(await totalSets()).toBe(before)
+  })
 })
