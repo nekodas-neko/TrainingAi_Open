@@ -248,6 +248,25 @@ describe.skipIf(!canRun)('a deleted program is tombstoned (#4145)', () => {
       expect((await prog.getActiveProgram(db, USER))?.id).toBe(saved.id)
     })
 
+    it('restore takes the "[deleted ...]" suffix off the program\'s own phase set when the name is free, and leaves it when it is not', async () => {
+      const a = await prog.saveProgram(db, USER, payload('Suffix Prog'))
+      const { rows: [own] } = await pool.query(
+        `INSERT INTO phase_sets (user_id, name, owner_program_id) VALUES ($1, 'Base (Suffix Prog)', $2) RETURNING id`, [USER, a.id])
+      await prog.deleteProgram(db, USER, a.id)
+      // Making the program again under the same template name renames the hidden set out of the way.
+      await prog.createOwnedPhaseSetClone(db, USER, 'Base', 'Suffix Prog', [])
+      const aside = (await pool.query(`SELECT name FROM phase_sets WHERE id = $1`, [own.id])).rows[0].name
+      expect(aside).toBe(`Base (Suffix Prog) [deleted ${own.id.slice(0, 8)}]`)
+      // The name is wanted by a live set: the suffix stays.
+      await prog.restoreProgram(db, USER, a.id)
+      expect((await pool.query(`SELECT name FROM phase_sets WHERE id = $1`, [own.id])).rows[0].name).toBe(aside)
+      await prog.deleteProgram(db, USER, a.id)
+      // Free the name: remove the live set that took it, then restore.
+      await pool.query(`DELETE FROM phase_sets WHERE user_id = $1 AND name = 'Base (Suffix Prog)'`, [USER])
+      await prog.restoreProgram(db, USER, a.id)
+      expect((await pool.query(`SELECT name FROM phase_sets WHERE id = $1`, [own.id])).rows[0].name).toBe('Base (Suffix Prog)')
+    })
+
     it('a live program, another person\'s program and an unknown id are 404', async () => {
       const mine = await prog.saveProgram(db, USER, payload('Still Here'))
       await expect(prog.restoreProgram(db, USER, mine.id)).rejects.toMatchObject({ name: 'NotFoundError' })

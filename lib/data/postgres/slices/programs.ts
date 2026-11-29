@@ -537,6 +537,7 @@ export async function restoreProgram(db: Db, userId: string, programId: string):
     throw e
   }
   if (restored.length === 0) throw new NotFoundError('Program')
+  await stripDeletedSuffixFromOwnPhaseSets(db, userId, programId)
   const [program] = await programsWithChildren(db, await db.select().from(s.programs).where(eq(s.programs.id, programId)))
   return program
 }
@@ -684,6 +685,27 @@ async function freePhaseSetNameFromDeletedPrograms(tx: Tx, userId: string, name:
     UPDATE phase_sets ps SET name = ps.name || ' [deleted ' || left(ps.id::text, 8) || ']'
     WHERE ps.user_id = ${userId} AND ps.name = ${name}
       AND EXISTS (SELECT 1 FROM programs p WHERE p.id = ps.owner_program_id AND p.deleted_at IS NOT NULL)`)
+}
+
+/**
+ * Undo of `freePhaseSetNameFromDeletedPrograms`: a restored program's own phase set that was renamed aside
+ * ("<name> [deleted <id8>]") gets its name back, but only when no other set of this person holds it now.
+ * If it is wanted, the suffix stays. Only the exact suffix this file wrote is removed.
+ */
+async function stripDeletedSuffixFromOwnPhaseSets(db: Db, userId: string, programId: string): Promise<void> {
+  try {
+    await db.execute(sql`
+      UPDATE phase_sets ps
+      SET name = left(ps.name, length(ps.name) - length(' [deleted ' || left(ps.id::text, 8) || ']'))
+      WHERE ps.user_id = ${userId} AND ps.owner_program_id = ${programId}
+        AND right(ps.name, length(' [deleted ' || left(ps.id::text, 8) || ']')) = ' [deleted ' || left(ps.id::text, 8) || ']'
+        AND NOT EXISTS (
+          SELECT 1 FROM phase_sets o WHERE o.user_id = ps.user_id AND o.id <> ps.id
+            AND o.name = left(ps.name, length(ps.name) - length(' [deleted ' || left(ps.id::text, 8) || ']')))`)
+  } catch (e) {
+    // A set took the name between the check and the update: the suffix stays, the restore still stands.
+    if ((e as { code?: string }).code !== '23505') throw e
+  }
 }
 
 export async function createPhaseSet(
