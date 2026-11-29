@@ -619,9 +619,18 @@ export class TrainingStore {
       if (remoteId === null) {
         return {};
       }
-      return await this.connection.post('/api/workout-templates/restore', {
-        id: remoteId ?? command.targetId,
-      });
+      try {
+        return await this.connection.post('/api/workout-templates/restore', {
+          id: remoteId ?? command.targetId,
+        });
+      } catch (failure) {
+        // 404: the program is not deleted any more (the restore already landed and its reply was lost,
+        // or it came back another way), or it is not ours. Either way there is nothing left to undo.
+        if (failure instanceof ApiError && failure.status === 404) {
+          return {};
+        }
+        throw failure;
+      }
     }
     if (command.kind === 'program_delete') {
       if (remoteId === null) {

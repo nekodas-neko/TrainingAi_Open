@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { ApiError } from '../src/features/account/api/client.ts';
 import { createLocalStorage } from '../src/core/storage/LocalStorage.ts';
 import { TrainingStore } from '../src/features/workouts/data/TrainingStore.ts';
 import { programSpec, injurySpec, type SavedProgram } from '../src/features/workouts/data/models.ts';
@@ -149,4 +150,26 @@ test('undo after the delete went up, then a failed restore stays queued and is r
   await a.store.sync();
   assert.equal(a.store.getSnapshot().operations.length, 0);
   assert.equal(s.rows.get(PROGRAM)!.deletedAt, null);
+});
+
+test('a restore the server answers 404 to (already restored, replayed) is done: dropped from the queue, not dead-lettered', async (t) => {
+  const s = server();
+  s.rows.set(PROGRAM, { program: saved(), deletedAt: null });
+  const a = await phone(t, s, 100);
+  await a.store.deleteProgram(PROGRAM);
+  await a.store.sync();
+  s.setOnline(false);
+  await a.store.restoreProgram(saved());
+  await a.store.sync();
+  assert.equal(a.store.getSnapshot().operations.length, 1, 'the restore waits in the queue');
+  s.setOnline(true);
+  // The restore went up once already (reply lost), so the row is live when the replay arrives.
+  s.rows.get(PROGRAM)!.deletedAt = null;
+  const connection = a.store as unknown as { connection: { post: (p: string, b: unknown) => Promise<unknown> } };
+  connection.connection.post = async () => {
+    throw new ApiError(404, undefined, undefined, '/api/workout-templates/restore', true, 'Program not found');
+  };
+  await a.store.sync();
+  assert.equal(a.store.getSnapshot().operations.length, 0, 'the 404 restore is treated as done and removed');
+  assert.deepEqual(a.names(), ['Made-up block']);
 });
