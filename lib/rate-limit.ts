@@ -33,8 +33,8 @@ const UPSERT_SQL = `
   ON CONFLICT (key) DO UPDATE SET
     count = CASE
       WHEN rate_limits.window_start <= now() - make_interval(secs => $3::double precision)
-      THEN GREATEST(excluded.count, 0)
-      ELSE GREATEST(rate_limits.count + excluded.count, 0)
+      THEN GREATEST($4::int, 0)
+      ELSE GREATEST(rate_limits.count + $4::int, 0)
     END,
     window_start = CASE
       WHEN rate_limits.window_start <= now() - make_interval(secs => $3::double precision)
@@ -55,13 +55,15 @@ function pruneExpired() {
 
 async function flushKey(key: string, increments: number, windowMs: number): Promise<void> {
   await ensureSchema()
-  const { rows } = await getPool().query(UPSERT_SQL, [key, increments, windowMs / 1000])
+  const { rows } = await getPool().query(UPSERT_SQL, [key, increments, windowMs / 1000, increments])
   const dbCount = Number(rows[0].count)
   const windowStartMs = Number(rows[0].window_start_ms)
   const entry = store.get(key)
   if (entry) {
     // DB is authoritative; never lower below local (unflushed local increments).
-    entry.count = Math.max(entry.count, dbCount)
+    // What the database holds plus what is not flushed yet (an increment, or a refund, #4192): a flush that was in
+    // flight when a refund was made returns a count that still carries the refunded attempt.
+    entry.count = Math.max(entry.count, dbCount + (pendingIncrements.get(key) ?? 0))
     entry.resetAt = windowStartMs + windowMs
   }
   const now = Date.now()
