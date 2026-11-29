@@ -29,6 +29,7 @@ import { reattributeAfterHeartRate, refreshStillRhrAfterHeartRate, writeOuraClou
 import type { StillRhrRefresh } from './still-rhr'
 import { withNightRescore, type NightRescoreTarget } from '@/lib/health/rescore-nights'
 import { confirmOuraTokenRefused, getOuraAccessToken, getOuraGrantedScopes, OuraReauthRequiredError, type OuraRefusalVerdict, type OuraTokenStore } from './tokens'
+import { logWarn } from '@/lib/observability/log-error'
 
 /** The webhook settings, from the environment. `null` when any is missing: the route answers 503. */
 export interface OuraWebhookConfig {
@@ -362,7 +363,7 @@ export function startOuraCloudHeartRateCatchUp(deps: Pick<OuraWebhookDeps, 'repo
       return
     }
     const message = err instanceof Error ? err.message : 'unknown'
-    console.warn(`[oura] heart-rate catch-up failed: ${message}`)
+    logWarn('[oura] heart-rate catch-up failed:', err)
     reportOuraCloudIssue('webhook-heartrate:failed', message, { userId })
   })
 }
@@ -442,7 +443,7 @@ export function startOuraCloudRingBatteryCatchUp(deps: Pick<OuraWebhookDeps, 're
       return
     }
     const message = err instanceof Error ? err.message : 'unknown'
-    console.warn(`[oura] ring-battery read failed: ${message}`)
+    logWarn('[oura] ring-battery read failed:', err)
     reportOuraCloudIssue('webhook-ring-battery:failed', message, { userId })
   })
 }

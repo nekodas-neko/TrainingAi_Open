@@ -7,6 +7,7 @@ import type { Program } from "@trainingai/shared/types";
 import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { WorkoutTemplateWriteRequestSchema } from '@trainingai/shared/validation/program-write-request'
+import { logError } from '@/lib/observability/log-error'
 
 // A whole program with its sessions and exercises.
 const MAX_BODY_BYTES = 256 * 1024
@@ -145,7 +146,7 @@ export async function POST(req: NextRequest) {
     // Past a refusal only — a name clash is a user action, not a server fault.
     if (!isRefusal(e)) {
       reportServerError(e, { userId, url: '/api/workout-templates' })
-      console.error('[workout-templates POST]', e)
+      logError('[workout-templates POST]', e)
     }
     return refusalResponse(e, 'Save failed')
   }

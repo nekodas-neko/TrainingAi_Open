@@ -14,6 +14,7 @@ import { reportServerError } from '@/lib/observability'
 import { reportRollupStepErrors } from '@/lib/oura-ble/report-step-errors'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import type { OuraRawSampleInput, OuraRawAggregateResult } from '@/lib/data/repository'
+import { logError } from '@/lib/observability/log-error'
 
 // Direct-BLE ingest: the native plugin forwards raw ring history-event frames
 // (hex) which we decode server-side and store in oura_raw_samples. Admin-gated
@@ -182,7 +183,7 @@ function startRollup(userId: string, tz: string): void {
           pendingSinceDs.set(userId, prev == null ? claimedSinceDs : Math.min(prev, claimedSinceDs))
         }
         const msg = err instanceof Error ? err.message : String(err)
-        console.error('[oura-ble] aggregation failed (samples still stored):', msg)
+        logError('[oura-ble] aggregation failed (samples still stored):', msg)
         // Surface it (K6): a repeating rollup failure otherwise only shows in Railway stdout while
         // raw rows pile up and health screens silently freeze (the BLE-3/4 symptom class).
         reportServerError(err, { userId, url: '/api/oura-ble/samples#aggregate' })

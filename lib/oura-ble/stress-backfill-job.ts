@@ -3,6 +3,7 @@ import type { RedecodeJob } from '@/lib/data/postgres/slices/oura'
 import { runStressBackfillOffLoop, type RedecodePhases } from '@/lib/oura-ble/rollup-worker'
 import { redecodeJobKind } from '@/lib/oura-ble/redecode-job-kind'
 import { safeErrorText, scrubErrorText, scrubStringsDeep } from '@/lib/observability/scrub-params'
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * Starting the daytime-stress bucket backfill (issue 2236) in the one-at-a-time job slot, and
@@ -37,7 +38,7 @@ export async function startStressBackfillJob(
       return phases
     })
     .catch(async err => {
-      console.error('[oura-ble] stress backfill job threw:', safeErrorText(err))
+      logError('[oura-ble] stress backfill job threw:', err)
       await repo.finishRedecodeJob(job.id, null, safeErrorText(err)).catch(() => {})
       return null
     })

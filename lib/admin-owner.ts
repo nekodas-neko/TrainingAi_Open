@@ -1,5 +1,6 @@
 import { UserFacingError, isUserFacingError } from '@trainingai/shared/errors'
 import { resolveClaudeRoOwner } from '@/lib/data/postgres/claude-ro-owner'
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * #3368 / #3369 — who the owner is, for the one rule that protects them: only the owner removes
@@ -64,7 +65,7 @@ export async function resolveOwnerUserId(
     const user = await repo.getUserById(owner)
     return user && user.isAdmin === true && user.isActive === true ? owner : null
   } catch (err) {
-    console.error('[admin-owner] owner lookup failed; refusing as unavailable (503)', err)
+    logError('[admin-owner] owner lookup failed; refusing as unavailable (503)', err)
     throw new OwnerLookupUnavailableError()
   }
 }

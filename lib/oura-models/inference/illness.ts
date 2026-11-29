@@ -12,6 +12,7 @@
  *   → illness probability in [0, 1].
  */
 import { getSession } from './session'
+import { logWarn } from '@/lib/observability/log-error'
 
 const MODEL_FILE = 'illness_detection_0_5_1.onnx'
 export const ILLNESS_SCALARS_LEN = 4
@@ -39,7 +40,7 @@ export async function runIllnessDetection(
     })
     return (out.illness_prob.data as Float32Array)[0]
   } catch (err) {
-    console.warn('[illness] inference failed:', err)
+    logWarn('[illness] inference failed:', err)
     return null
   }
 }

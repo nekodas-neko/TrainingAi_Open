@@ -232,7 +232,7 @@ describe("readiness is scored when a day's night arrives (#3872)", () => {
 
     expect(outcome.sleepRescored).toEqual([yesterday, today])
     expect(outcome.readinessScored).toEqual([today])
-    expect(log).toHaveBeenCalledWith(expect.stringContaining(`scoring readiness for ${yesterday} failed`), expect.any(Error))
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(`scoring readiness for ${yesterday} failed`), expect.any(String))
     log.mockRestore()
   })
 })

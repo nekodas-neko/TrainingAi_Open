@@ -6,6 +6,7 @@ import { TriangleAlertIcon, WifiOffIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BottomNav } from "@/components/shell/bottom-nav";
 import { reportClientError } from "@/lib/client-error";
+import { logError } from '@/lib/observability/log-error'
 
 export default function WorkoutError({
   error,
@@ -22,7 +23,7 @@ export default function WorkoutError({
       // K1: report to error_events like the root boundary does — a render crash
       // mid-workout (the most complex state machine in the app) was the only
       // boundary leaving no telemetry row.
-      console.error("Workout error boundary caught:", error);
+      logError("Workout error boundary caught:", error);
       reportClientError({
         message: error.message,
         stack: error.stack,

@@ -12,6 +12,7 @@ import { sealPendingGrant } from '@/lib/oura/cloud/pending-grant'
 import {
   CONNECT_NONCE_COOKIE, CONNECT_NONCE_COOKIE_PATH, connectReturnUrl, readConnectTicket, type ConnectOutcome,
 } from '@/lib/oura/cloud/connect-ticket'
+import { logError } from '@/lib/observability/log-error'
 
 // Where Oura sends the browser after the consent page (#2858). The URL is `OURA_REDIRECT_URI`,
 // registered with Oura; production's is https://trainingai-production.up.railway.app/api/oura/callback.
@@ -92,7 +93,7 @@ export async function GET(req: NextRequest) {
   } catch (err) {
     if (err instanceof OuraAccountInUseError) return finish({ status: 'error', error: 'in_use' })
     // The message names the failure class only; no token or code is in it.
-    console.error('[oura] connect failed:', err instanceof Error ? `${err.name}: ${err.message}` : 'unknown')
+    logError('[oura] connect failed:', err)
     return finish({ status: 'error', error: 'failed' })
   }
 }

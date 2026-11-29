@@ -22,6 +22,7 @@ import {
   readinessModelVersionOf,
   toReadinessVerdictDays,
 } from '@trainingai/shared/health/readiness-verdict'
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * How much history to read for the band (#2105).
@@ -156,7 +157,7 @@ export async function refreshUnansweredReadinessVerdict(
     const updated = await repo.refreshUnansweredReadinessVerdict(userId, built.record)
     return updated ? 'updated' : 'answered'
   } catch (err) {
-    console.error(`[readiness-verdict] refreshing the unanswered verdict for ${date} failed (score kept):`, err)
+    logError(`[readiness-verdict] refreshing the unanswered verdict for ${date} failed (score kept):`, err)
     return 'failed'
   }
 }

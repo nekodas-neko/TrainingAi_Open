@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest'
-import { fetchPublicUrl, isPublicAddress } from '../safe-fetch'
+import { describe, it, expect, vi } from 'vitest'
+import { Readable } from 'node:stream'
+import { fetchPublicUrl, isPublicAddress, pinnedLookup } from '../safe-fetch'
 
 // Nothing here touches the network: DNS and fetch are both injected. The five cases the
 // backlog entry names as acceptance criteria are the five `describe`s below.
@@ -325,5 +326,176 @@ describe('a malformed redirect and a resolver that never answers (#3673 review)'
     })
     expect(r).toEqual({ ok: false, reason: 'timeout' })
     await new Promise(res => setTimeout(res, 200))
+  })
+})
+
+// #4149 — the address that was checked is the address that is connected to.
+describe('pinning the checked address (DNS rebinding)', () => {
+  // Answers with a public address the first time and a metadata address after that.
+  function rebindingResolver() {
+    const calls: string[] = []
+    const resolve = async (host: string) => {
+      calls.push(host)
+      return calls.length === 1 ? ['93.184.216.34'] : ['169.254.169.254']
+    }
+    return { resolve, calls }
+  }
+
+  it('hands the transport the first, checked address, and resolves the name once per hop', async () => {
+    const { resolve, calls } = rebindingResolver()
+    const seen: { url: string; addresses: readonly string[]; hostname: string }[] = []
+    const r = await fetchPublicUrl('https://recipes.example.com/pancakes', {
+      resolve,
+      fetchImpl: async (url, _init, target) => { seen.push({ url, ...target }); return page('<html>ok</html>') },
+    })
+    expect(r.ok).toBe(true)
+    expect(calls).toEqual(['recipes.example.com'])
+    expect(seen).toEqual([{ url: 'https://recipes.example.com/pancakes', hostname: 'recipes.example.com', addresses: ['93.184.216.34'] }])
+  })
+
+  it('pins each redirect hop to its own checked address, and refuses a hop whose answer is private', async () => {
+    const answers: Record<string, string[][]> = {
+      'a.example.com': [['93.184.216.34']],
+      'b.example.com': [['169.254.169.254']],
+    }
+    const resolve = async (h: string) => answers[h].shift() ?? ['10.0.0.1']
+    const targets: string[] = []
+    const r = await fetchPublicUrl('https://a.example.com/', {
+      resolve,
+      fetchImpl: async (url, _i, target) => {
+        targets.push(`${target.hostname}@${target.addresses.join(',')}`)
+        return new Response(null, { status: 302, headers: { location: 'https://b.example.com/x' } })
+      },
+    })
+    expect(r).toEqual({ ok: false, reason: 'private_address' })
+    expect(targets).toEqual(['a.example.com@93.184.216.34'])
+  })
+
+  it('pins a redirect to a public hop to that hop\'s checked address, not the first hop\'s', async () => {
+    const resolve = async (h: string) => (h === 'a.example.com' ? ['93.184.216.34'] : ['8.8.8.8'])
+    const targets: string[] = []
+    const r = await fetchPublicUrl('https://a.example.com/', {
+      resolve,
+      fetchImpl: async (url, _i, target) => {
+        targets.push(`${target.hostname}@${target.addresses.join(',')}`)
+        return targets.length === 1
+          ? new Response(null, { status: 301, headers: { location: 'https://b.example.com/y' } })
+          : page('<html>done</html>')
+      },
+    })
+    expect(r.ok).toBe(true)
+    expect(targets).toEqual(['a.example.com@93.184.216.34', 'b.example.com@8.8.8.8'])
+  })
+
+  it('pins a literal address to itself', async () => {
+    const seen: (readonly string[])[] = []
+    await fetchPublicUrl('https://[2606:4700:4700::1111]/', {
+      resolve: async () => { throw new Error('must not resolve a literal') },
+      fetchImpl: async (_u, _i, t) => { seen.push(t.addresses); return page('<html></html>') },
+    })
+    expect(seen).toEqual([['2606:4700:4700::1111']])
+  })
+
+  it('the default lookup answers with the checked addresses for any name, in both callback shapes', () => {
+    const lookup = pinnedLookup(['93.184.216.34', '2606:4700:4700::1111'])
+    let single: unknown[] = []
+    lookup('rebound.example.com', {}, (...a) => { single = a })
+    expect(single).toEqual([null, '93.184.216.34', 4])
+    let all: unknown[] = []
+    lookup('rebound.example.com', { all: true }, (...a) => { all = a })
+    expect(all).toEqual([null, [{ address: '93.184.216.34', family: 4 }, { address: '2606:4700:4700::1111', family: 6 }]])
+    let none: unknown[] = []
+    pinnedLookup([])('x', { all: true }, (...a) => { none = a })
+    expect(none[0]).toBeInstanceOf(Error)
+  })
+})
+
+describe('the default transport connects through the pinned lookup', () => {
+  it('passes a lookup that returns the checked address, with the URL host as Host and TLS server name', async () => {
+    vi.resetModules()
+    const captured: Record<string, unknown>[] = []
+    vi.doMock('node:https', () => ({
+      request: (opts: Record<string, unknown>) => {
+        captured.push(opts)
+        const handlers: Record<string, (...a: unknown[]) => void> = {}
+        const req = {
+          on(ev: string, fn: (...a: unknown[]) => void) { handlers[ev] = fn; return req },
+          end() {
+            const res = Readable.from([Buffer.from('<html>hi</html>')]) as Readable & { statusCode: number; headers: Record<string, string> }
+            res.statusCode = 200
+            res.headers = { 'content-type': 'text/html' }
+            handlers.response(res)
+          },
+        }
+        return req
+      },
+    }))
+    const mod = await import('../safe-fetch')
+    const rebinding = vi.fn()
+      .mockResolvedValueOnce(['93.184.216.34'])
+      .mockResolvedValue(['169.254.169.254'])
+    const r = await mod.fetchPublicUrl('https://recipes.example.com/a?b=1', { resolve: rebinding })
+    vi.doUnmock('node:https')
+    expect(r.ok && r.text).toBe('<html>hi</html>')
+    expect(rebinding).toHaveBeenCalledTimes(1)
+    expect(captured).toHaveLength(1)
+    const o = captured[0]
+    expect(o.hostname).toBe('recipes.example.com')
+    expect(o.servername).toBe('recipes.example.com')
+    expect(o.port).toBe(443)
+    expect(o.path).toBe('/a?b=1')
+    let got: unknown[] = []
+    ;(o.lookup as (h: string, opt: object, cb: (...a: unknown[]) => void) => void)('recipes.example.com', {}, (...a) => { got = a })
+    expect(got).toEqual([null, '93.184.216.34', 4])
+  })
+  it('never shares a socket between two hops to different checked addresses (agent: false)', async () => {
+    vi.resetModules()
+    const captured: Record<string, unknown>[] = []
+    vi.doMock('node:https', () => ({
+      request: (opts: Record<string, unknown>) => {
+        captured.push(opts)
+        const first = captured.length === 1
+        const handlers: Record<string, (...a: unknown[]) => void> = {}
+        const req = {
+          on(ev: string, fn: (...a: unknown[]) => void) { handlers[ev] = fn; return req },
+          end() {
+            const res = Readable.from([Buffer.from('<html>ok</html>')]) as Readable & { statusCode: number; headers: Record<string, string> }
+            res.statusCode = first ? 302 : 200
+            res.headers = first ? { location: 'https://other.example.org/b' } : { 'content-type': 'text/html' }
+            handlers.response(res)
+          },
+        }
+        return req
+      },
+    }))
+    const mod = await import('../safe-fetch')
+    const answers: Record<string, string[]> = { 'recipes.example.com': ['93.184.216.34'], 'other.example.org': ['151.101.1.1'] }
+    const r = await mod.fetchPublicUrl('https://recipes.example.com/a', { resolve: async (h: string) => answers[h] })
+    vi.doUnmock('node:https')
+    expect(r.ok && r.text).toBe('<html>ok</html>')
+    expect(captured).toHaveLength(2)
+    // The default global agent pools sockets by host:port, not by the pinned address.
+    for (const o of captured) expect(o.agent).toBe(false)
+    const addr = (o: Record<string, unknown>) => {
+      let got: unknown[] = []
+      ;(o.lookup as (h: string, opt: object, cb: (...a: unknown[]) => void) => void)(String(o.hostname), {}, (...a) => { got = a })
+      return got[1]
+    }
+    expect([addr(captured[0]), addr(captured[1])]).toEqual(['93.184.216.34', '151.101.1.1'])
+  })
+})
+
+describe('reserved IPv6 ranges that are not public (#4149)', () => {
+  it('refuses the rest of ::/8, 2001:2::/48 and 3fff::/20', () => {
+    for (const addr of ['1::', '0:1::1', '2::1', 'ff::1', '0:ffff::1', '2001:2::1', '2001:2:0:ffff::1',
+                        '3fff::', '3fff:fff::1', '3fff:0fff:ffff:ffff:ffff:ffff:ffff:ffff']) {
+      expect(isPublicAddress(addr), addr).toBe(false)
+    }
+  })
+
+  it('keeps the edges of those ranges public', () => {
+    for (const addr of ['2001:3::1', '2001:2:1::1', '2001:1::1', '3fff:1000::1', '3ffe::1', '2606:4700::1']) {
+      expect(isPublicAddress(addr), addr).toBe(true)
+    }
   })
 })

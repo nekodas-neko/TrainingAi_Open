@@ -8,6 +8,7 @@ import { clientIp } from '@trainingai/shared/http/client-ip'
 import { isUuid } from '@trainingai/shared/validation/uuid'
 import { z } from 'zod'
 import { safeErrorText, scrubErrorText } from '@/lib/observability/scrub-params'
+import { logError } from '@/lib/observability/log-error'
 
 // One SQL statement. The audit log truncates it at 20,000 characters, so 64 KB is generous past
 // anything that is meaningfully recorded.
@@ -70,7 +71,7 @@ async function logQuery(entry: {
       [entry.sql.slice(0, 20_000), entry.rowCount, entry.durationMs, entry.truncated, entry.ok, entry.error == null ? null : scrubErrorText(entry.error), entry.ip, entry.scopedUserId ?? null],
     )
   } catch (err) {
-    console.error('[admin/db-query] audit log write failed:', err)
+    logError('[admin/db-query] audit log write failed:', err)
   }
 }
 
@@ -101,7 +102,7 @@ async function finishScopedLog(id: string | null, outcome: {
       [id, outcome.rowCount, outcome.durationMs, outcome.truncated, outcome.ok, outcome.error == null ? null : scrubErrorText(outcome.error)],
     )
   } catch (err) {
-    console.error('[admin/db-query] audit log update failed:', err)
+    logError('[admin/db-query] audit log update failed:', err)
   }
 }
 
@@ -161,7 +162,7 @@ export async function POST(req: NextRequest) {
       try {
         allowed = await hasFeedback(requested)
       } catch (err) {
-        console.error('[admin/db-query] scope check failed:', err)
+        logError('[admin/db-query] scope check failed:', err)
         return NextResponse.json({ error: 'Could not verify the requested scope' }, { status: 503 })
       }
     }
@@ -176,7 +177,7 @@ export async function POST(req: NextRequest) {
     try {
       scopedLogId = await startScopedLog({ sql, ip, scopedUserId })
     } catch (err) {
-      console.error('[admin/db-query] scoped audit write failed, query not run:', err)
+      logError('[admin/db-query] scoped audit write failed, query not run:', err)
       return NextResponse.json({ error: 'Could not record the audit entry; nothing was run' }, { status: 503 })
     }
   }
@@ -263,7 +264,7 @@ export async function GET(req: NextRequest) {
     })
   } catch (err) {
     reportServerError(err, { url: '/api/admin/db-query' })
-    console.error('[admin/db-query] schema read failed:', err)
+    logError('[admin/db-query] schema read failed:', err)
     return NextResponse.json({
       error: safeErrorText(err),
       // Which connection was actually attempted — no password, just the identity — so a bad

@@ -5,6 +5,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { reportServerError } from '@/lib/observability'
 import { offProductToNutrition, offFetchJson, fetchOffThumbDataUri, offThumbUrl, OFF_FIELDS, OFF_TIMEOUT_MS, type OffProduct } from '@trainingai/shared/nutrition/open-food-facts'
 import { FOOD_ITEM_IMAGE_MAX_BYTES } from '@trainingai/shared/nutrition/meal-image'
+import { logError } from '@/lib/observability/log-error'
 
 // Built from `searchParams` below, not a raw client body — `.strict()` guards nothing today but
 // costs nothing and catches the day this route reads a spread of the query instead (Q-464).
@@ -47,7 +48,7 @@ export async function GET(req: Request) {
   } catch (e) {
     // Thrown rather than returned: an abort on the timeout, or DNS/TLS failure. Same meaning as a
     // null — OFF did not answer — so it must not fall through to `notFound`.
-    console.error('[barcode] Open Food Facts lookup failed', e)
+    logError('[barcode] Open Food Facts lookup failed', e)
     // Q-218 gave the sibling /api/nutrition/scan route this and stopped here. A console.error is
     // invisible to `error_events`, so when the owner reported barcode scanning broken on
     // 2026-08-13 there was no record to read — the failure had already stopped and its cause is

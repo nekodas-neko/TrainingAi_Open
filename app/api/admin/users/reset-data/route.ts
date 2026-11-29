@@ -12,6 +12,7 @@ import { clearSessionCookies } from '@/lib/auth/clear-session-cookies'
 import {
   ResetBodySchema, WIPE_MAX_BODY_BYTES, WIPE_RATE, auditActor, precheckWipe, wipeRateKey, wipeRefusalResponse,
 } from '@/lib/admin/user-wipe'
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * #3369 — reset a user's data and keep the account.
@@ -80,7 +81,7 @@ export async function POST(req: NextRequest) {
       audit: { job: 'admin-reset-user-data', actor: auditActor(adminId) },
     })
   } catch (err) {
-    console.error('[admin/users/reset-data] reset failed', err)
+    logError('[admin/users/reset-data] reset failed', err)
     reportServerError(err, { userId: adminId, url: req.nextUrl.pathname })
     return NextResponse.json({ error: 'The data could not be reset, and nothing was removed.' }, { status: 500 })
   }

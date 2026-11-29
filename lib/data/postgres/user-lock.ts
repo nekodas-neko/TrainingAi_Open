@@ -17,6 +17,7 @@
 // If the lock cannot be had within `waitMs`, the work runs anyway and the wait is logged: the
 // writes under it are Oura's data and must land, and losing ordering for one run is the lesser harm.
 import type { Pool } from 'pg'
+import { logError } from '@/lib/observability/log-error'
 
 const chains = new Map<string, Promise<unknown>>()
 
@@ -47,7 +48,7 @@ async function withDbLock<T>(pool: Pick<Pool, 'connect'>, key: string, run: () =
     let broken: Error | undefined
     const onError = (err: Error) => {
       broken = err
-      console.error(`[${label}] database connection error while holding the lock:`, err.message)
+      logError(`[${label}] database connection error while holding the lock:`, err)
     }
     client.on('error', onError)
     let locked = false

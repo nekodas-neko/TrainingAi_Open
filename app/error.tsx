@@ -7,6 +7,7 @@ import { TriangleAlertIcon, WifiOffIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BottomNav } from "@/components/shell/bottom-nav";
 import { isChunkLoadError } from "@/lib/chunk-load-error";
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * One automatic retry per page life, for a chunk that failed to arrive.
@@ -54,7 +55,7 @@ export default function RootError({
     // #3854: no beacon while a sign-out runs: it bypasses the fence, and its response would re-set
     // the cleared session cookie.
     if (!isOffline && !isSigningOut()) {
-      console.error("Root error boundary caught:", error);
+      logError("Root error boundary caught:", error);
       const body = JSON.stringify({ message: error.message, stack: error.stack, url: window.location.href });
       if (navigator.sendBeacon) {
         navigator.sendBeacon("/api/client-error", new Blob([body], { type: "application/json" }));

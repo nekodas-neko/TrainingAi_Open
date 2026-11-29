@@ -201,6 +201,7 @@ import {
 // 1 lb = 0.45359237 kg exactly. Shared since BF-141, because the lb/kg toggle needs the same
 // number on the client and a second copy is how two implementations of one metric begin.
 import { LBS_TO_KG } from '@trainingai/shared/workout/units'
+import { logError, logWarn } from '@/lib/observability/log-error'
 
 /** #3044. How long a Health Connect session is safe from a window sweep after it is stored. */
 const SWEEP_MIN_AGE_MS = 15 * 60_000
@@ -884,7 +885,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           }
         }
       } catch (err) {
-        console.warn('[upsertUser] phase-set seeding skipped (migration pending?):', (err as Error).message?.slice(0, 200))
+        logWarn('[upsertUser] phase-set seeding skipped (migration pending?):', err)
       }
     }
 
@@ -984,7 +985,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         await this.ensureUserDefaults(user)
         result.defaultsSeeded = true
       } catch (err) {
-        console.error('[account reset] seeding the defaults failed', err instanceof Error ? err.name : 'unknown')
+        logError('[account reset] seeding the defaults failed', err)
         result.defaultsSeeded = false
       }
     }
@@ -4419,7 +4420,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     if (shouldPrune(PostgresWorkoutRepository.lastAppliedMutationsPrune, now, APPLIED_MUTATIONS_PRUNE_THROTTLE_MS)) {
       PostgresWorkoutRepository.lastAppliedMutationsPrune = now
       this.db.execute(sql`DELETE FROM applied_mutations WHERE applied_at < now() - interval '90 days'`)
-        .catch(err => console.error('[prune] applied_mutations failed:', err))
+        .catch(err => logError('[prune] applied_mutations failed:', err))
     }
 
     return this.db.transaction(async tx => {
@@ -6122,7 +6123,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     try {
       tz = (await this.getUserById(userId))?.timezone ?? DEFAULT_TZ
     } catch (err) {
-      console.error('[pushMutations] getUserById failed; defaulting timezone', err)
+      logError('[pushMutations] getUserById failed; defaulting timezone', err)
     }
     return oura.batchZoneMinutesDrops(this.db, userId, tz, () => this.pushMutationsUnbatched(userId, mutations, tz))
   }
@@ -6149,7 +6150,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         const user = await this.getUserById(userId)
         userTz = user?.timezone ?? DEFAULT_TZ
       } catch (err) {
-        console.error('[pushMutations] getUserById failed; defaulting timezone', err)
+        logError('[pushMutations] getUserById failed; defaulting timezone', err)
       }
     }
 
@@ -7110,7 +7111,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       } catch (err) {
         // Surface the real cause — per-mutation failures are otherwise only
         // returned in the 200 response body and never hit the server logs.
-        console.error('[pushMutations] error', mut.domain, mut.date, err)
+        logError(`[pushMutations] error ${mut.domain} ${mut.date}`, err)
         // Q-475: this catch is the only place that still holds the driver error. `String(err)`
         // flattens a dead database and a rejected payload into the same sentence, and the client
         // was then dead-lettering the first as if it were the second. Classify here, while the
@@ -7209,7 +7210,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     if (shouldPrune(lastAppLoadPrune, now, APP_LOAD_PRUNE_THROTTLE_MS)) {
       lastAppLoadPrune = now
       this.db.execute(sql`DELETE FROM app_load_metrics WHERE created_at < now() - interval '14 days'`)
-        .catch(err => console.error('[prune] app_load_metrics failed:', err))
+        .catch(err => logError('[prune] app_load_metrics failed:', err))
     }
   }
 
@@ -7230,7 +7231,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     const now = Date.now()
     if (shouldPrune(lastErrorEventPrune, now, ERROR_EVENT_PRUNE_THROTTLE_MS)) {
       lastErrorEventPrune = now
-      trackPendingWrite(this.db.execute(sql`DELETE FROM error_events WHERE created_at < now() - interval '30 days'`).catch(err => console.error('[prune] error_events failed:', err)))
+      trackPendingWrite(this.db.execute(sql`DELETE FROM error_events WHERE created_at < now() - interval '30 days'`).catch(err => logError('[prune] error_events failed:', err)))
     }
   }
 
@@ -7272,7 +7273,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     const now = Date.now()
     if (shouldPrune(lastAiCallLogPrune, now, AI_CALL_LOG_PRUNE_THROTTLE_MS)) {
       lastAiCallLogPrune = now
-      this.db.execute(sql`DELETE FROM ai_call_log WHERE created_at < now() - interval '30 days'`).catch(err => console.error('[prune] ai_call_log failed:', err))
+      this.db.execute(sql`DELETE FROM ai_call_log WHERE created_at < now() - interval '30 days'`).catch(err => logError('[prune] ai_call_log failed:', err))
     }
   }
 
@@ -7742,7 +7743,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         }).catch(() => {})
       }
     } catch (err) {
-      console.error('[oura-autopack] run failed:', err)
+      logError('[oura-autopack] run failed:', err)
     }
   }
 
@@ -7886,7 +7887,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     const now = Date.now()
     if (shouldPrune(lastStepWindowPrune, now, STEP_WINDOW_PRUNE_THROTTLE_MS)) {
       lastStepWindowPrune = now
-      this.db.execute(sql`DELETE FROM step_live_windows WHERE created_at < now() - interval '30 days'`).catch(err => console.error('[prune] step_live_windows failed:', err))
+      this.db.execute(sql`DELETE FROM step_live_windows WHERE created_at < now() - interval '30 days'`).catch(err => logError('[prune] step_live_windows failed:', err))
     }
 
     return {
@@ -7918,7 +7919,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       this.db.delete(s.ouraAccelChunks).where(and(
         eq(s.ouraAccelChunks.userId, userId),
         sql`${s.ouraAccelChunks.createdAt} < now() - interval '7 days'`,
-      )).catch(err => console.error('[oura-ble] accel-chunk prune failed:', err))
+      )).catch(err => logError('[oura-ble] accel-chunk prune failed:', err))
     }
     return { inserted: rows.length > 0 }
   }
@@ -8793,7 +8794,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       // (a held row means the rest would wait too) and the next read restates what is left.
       for (const c of work) await this.restateSpentOneShot(userId, c.exerciseName, new Date(c.setAtMs), { read: true })
     } catch (err) {
-      if (!isBusyError(err)) console.error('[lift-preference] restating stored plans with a spent one-shot failed:', err)
+      if (!isBusyError(err)) logError('[lift-preference] restating stored plans with a spent one-shot failed:', err)
     }
     return out
   }
@@ -8808,7 +8809,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       await restateSpentOneShot(this.db, this, userId, exerciseName, spentAt, mode)
     } catch (err) {
       if (mode.read && isBusyError(err)) throw err
-      console.error('[lift-preference] restating stored plans after a spent one-shot failed:', err)
+      logError('[lift-preference] restating stored plans after a spent one-shot failed:', err)
     }
   }
   // The consume is one conditional UPDATE, atomic on its own, so it needs no transaction. The restate runs

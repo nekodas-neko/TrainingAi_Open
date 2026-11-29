@@ -17,6 +17,7 @@ import {
   type DayExclusion, type StepBackOffer, type WalkingDayMeasure, type WalkingPlanState, type WalkingWeekRecord, type WalkingWeekStatus,
 } from '@trainingai/shared/running/walking-plan'
 import { readEveningBefore } from '@/lib/health/oura-budget-activities'
+import { logWarn } from '@/lib/observability/log-error'
 
 /**
  * Issue 3779. The server half of the walking plan: measures each day's steps and active minutes,
@@ -479,7 +480,7 @@ function runSoon(repo: Repo, userId: string, tz: string | null | undefined): voi
     const zone = tz ?? (await repo.getUserById(userId).catch(() => null))?.timezone ?? DEFAULT_TZ
     await settleWalkingPlan(repo, userId, zone)
   })().catch((err) => {
-    console.warn(`[walking-plan] settle after ingest failed: ${err instanceof Error ? err.message : 'unknown'}`)
+    logWarn('[walking-plan] settle after ingest failed:', err)
   })
 }
 
