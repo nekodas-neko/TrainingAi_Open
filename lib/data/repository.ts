@@ -1557,7 +1557,7 @@ export interface WorkoutRepository {
   /** #3896: consume a lift's one-shot in one conditional write, only while the row's `one_shot_set_at`
    *  is the value the log's plan carried (`servedSetAt`). True only for the call that cleared it. */
   consumeLiftOneShot(userId: string, exerciseName: string, servedSetAt: Date): Promise<boolean>
-  getSetTimingRows(userId: string, exerciseNames: string[], opts?: { recent?: number }): Promise<import('@trainingai/shared/workout/time-profile').TimingRow[]>
+  getSetTimingRows(userId: string, exerciseNames: string[], opts?: { sinceDays?: number }): Promise<import('@trainingai/shared/workout/time-profile').TimingRow[]>
   getExercise1rmHistory(userId: string, exerciseNames: string[], tz: string, windowDays?: number): Promise<Record<string, { date: string; rm: number }[]>>
   getWeeklySetsByMuscleGroup(userId: string, programId: string, weekStart: string, weekEnd: string, tz: string): Promise<Record<string, number>>
   /** Weighted sets per muscle over an arbitrary span, across every programme (LB-111). `to` is inclusive. */

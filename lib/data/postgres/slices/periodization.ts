@@ -6,7 +6,7 @@ import { trackPendingWrite } from '@/lib/observability/pending-writes'
 import { safeErrorText } from '@/lib/observability/scrub-params'
 import type { getDb } from '../client'
 import * as s from '../schema'
-import { shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
+import { shiftDateStr, dateStrMidnightInTz, todayInTz } from '@trainingai/shared/date-utils'
 import { normalizeMuscle } from '@trainingai/shared/muscles'
 import { holdsOneDayDeload } from '@trainingai/shared/ai-periodization/one-day-deload'
 import { preferencesFromRows, withCheckinHold } from '@trainingai/shared/ai-periodization/lift-preference-read'
@@ -1330,9 +1330,9 @@ export async function getLatestExerciseEfforts(
   return out
 }
 
-/** `opts.recent` (#4007): only that many sets, the most recent first by the workout's start, for a caller that costs one lift
- *  on a request path. Left out, every row since the user's timing baseline, as ever. */
-export async function getSetTimingRows(db: Db, userId: string, exerciseNames: string[], opts?: { recent?: number }): Promise<TimingRow[]> {
+/** `opts.sinceDays` (#4007, #4128): only the sets of workouts that started in the last that many local days, for a caller that costs
+ *  one lift on a request path. Left out, every row since the user's timing baseline, as ever. */
+export async function getSetTimingRows(db: Db, userId: string, exerciseNames: string[], opts?: { sinceDays?: number }): Promise<TimingRow[]> {
   if (exerciseNames.length === 0) return []
   const [userRow] = await db.select({ timingBaselineDate: s.users.timingBaselineDate }).from(s.users).where(eq(s.users.id, userId)).limit(1)
   const conditions = [
@@ -1343,7 +1343,8 @@ export async function getSetTimingRows(db: Db, userId: string, exerciseNames: st
     isNull(s.workoutSessions.deletedAt),
   ]
   if (userRow?.timingBaselineDate) conditions.push(gte(s.workoutSessions.startedAt, dateStrMidnightInTz(userRow.timingBaselineDate)))
-  const query = db
+  if (opts?.sinceDays && opts.sinceDays > 0) conditions.push(gte(s.workoutSessions.startedAt, dateStrMidnightInTz(shiftDateStr(todayInTz(), -Math.floor(opts.sinceDays)))))
+  return db
     .select({
       exerciseName: s.exerciseLogs.exerciseName,
       reps: s.setLogs.reps,
@@ -1355,11 +1356,6 @@ export async function getSetTimingRows(db: Db, userId: string, exerciseNames: st
     .innerJoin(s.exerciseLogs, eq(s.setLogs.exerciseLogId, s.exerciseLogs.id))
     .innerJoin(s.workoutSessions, eq(s.exerciseLogs.workoutSessionId, s.workoutSessions.id))
     .where(and(...conditions))
-    .$dynamic()
-  if (!opts?.recent || opts.recent <= 0) return query
-  return query
-    .orderBy(desc(s.workoutSessions.startedAt), desc(s.exerciseLogs.loggedAt), asc(s.setLogs.setNumber), asc(s.setLogs.id))
-    .limit(Math.floor(opts.recent))
 }
 
 /**
