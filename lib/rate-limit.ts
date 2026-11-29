@@ -122,6 +122,16 @@ export function rateLimit(key: string, limit: number, windowMs: number): boolean
 }
 
 /**
+ * Whether `rateLimit` would allow another attempt for this key right now, without spending one. Lets a caller
+ * refuse before doing expensive work (holding a pool connection) once a separate cap is already reached.
+ */
+export function peekRateLimit(key: string, limit: number): boolean {
+  const entry = store.get(key)
+  if (!entry || Date.now() > entry.resetAt) return true
+  return entry.count < limit
+}
+
+/**
  * Gives back one attempt `rateLimit` allowed for this key in the current window: a request that was refused
  * for a reason that is not the person's doing (a busy 409, #4192) must not spend one of their few attempts.
  * Never lowers a count below zero, and does nothing once the window has ended.

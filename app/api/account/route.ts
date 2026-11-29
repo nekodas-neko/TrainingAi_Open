@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
-import { rateLimit, refundRateLimit, settleRateLimitFlushes } from '@/lib/rate-limit'
+import { rateLimit, peekRateLimit, refundRateLimit, settleRateLimitFlushes } from '@/lib/rate-limit'
 import { reportServerError } from '@/lib/observability'
 import { readOuraGrantBestEffort, revokeOuraGrantAfterCommit } from '@/lib/account/revoke-oura-grant'
 import { clearSessionCookies } from '@/lib/auth/clear-session-cookies'
@@ -41,6 +41,12 @@ export async function DELETE(req: NextRequest) {
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
+  // The busy cap is already spent: refuse before anything holds a pool connection for the lock wait, and
+  // without spending a delete attempt (review of #4195).
+  if (!peekRateLimit(BUSY_LIMIT_KEY(userId), BUSY_LIMIT)) {
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+  }
+
   // Generous for a typo or a dropped connection, tight enough that it is never a loop.
   if (!rateLimit(DELETE_LIMIT_KEY(userId), DELETE_LIMIT, DELETE_WINDOW_MS)) {
     return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
@@ -75,13 +81,13 @@ export async function DELETE(req: NextRequest) {
   } catch (err) {
     // #4162: the deletion gave up waiting for a lock. It rolled back whole, so nothing was deleted.
     if (isBusyError(err)) {
-      // Nothing was deleted and it was not the person's doing: the attempt is given back, so three busy answers
-      // do not end in "Try again in an hour".
-      refundRateLimit(DELETE_LIMIT_KEY(userId), DELETE_WINDOW_MS)
-      // Past the busy cap the answer is 429. Nothing was deleted on this call either way.
+      // Spend the busy key first. Only while under its cap is the delete attempt given back (it was not the
+      // person's doing, so three busy answers do not end in "Try again in an hour"); past it the attempt stays
+      // spent, so the three-an-hour limit still bounds the loop.
       if (!rateLimit(BUSY_LIMIT_KEY(userId), BUSY_LIMIT, DELETE_WINDOW_MS)) {
         return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
       }
+      refundRateLimit(DELETE_LIMIT_KEY(userId), DELETE_WINDOW_MS)
       return NextResponse.json({ error: err.message, busy: true }, { status: 409, headers: { 'Cache-Control': 'private, no-store' } })
     }
     logError('[account] deletion failed', err)
