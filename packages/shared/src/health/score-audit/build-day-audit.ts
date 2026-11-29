@@ -1,4 +1,5 @@
 import { DEFAULT_TZ, dateStrMidnightInTz, shiftDateStr, ageFromDob } from '@trainingai/shared/date-utils'
+import { mean } from '@trainingai/shared/stats'
 import { latestWeightKg } from '@trainingai/shared/health/latest-weight'
 import { finalisedPreTaper } from '@trainingai/shared/health/activity-day'
 import { loadActivityDay } from '@trainingai/shared/health/activity-day-load'
@@ -98,7 +99,6 @@ export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ }: Bui
   const recentHrvRows = bodyMetrics.filter(m => m.date >= from7dIso && m.date <= date && m.hrvMs != null && m.hrvMs > 0)
   const recentRhrRows = bodyMetrics.filter(m => m.date >= from7dIso && m.date <= date && m.restingHeartRate != null && m.restingHeartRate > 0)
 
-  const mean = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null)
   const baselineHrv = hrvRows.length >= BASELINE_MIN_SAMPLE_DAYS ? mean(hrvRows.map(m => m.hrvMs!)) : null
   const baselineRhr = rhrRows.length >= BASELINE_MIN_SAMPLE_DAYS ? mean(rhrRows.map(m => m.restingHeartRate!)) : null
   const recentHrv = mean(recentHrvRows.map(m => m.hrvMs!))

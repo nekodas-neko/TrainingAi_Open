@@ -18,6 +18,7 @@
 // against each other on any local database.
 import { baselineContributorCurve, preCentreSubScore, READINESS_WEIGHTS } from '@trainingai/shared/health/readiness-composite'
 import { centreShiftDelta } from '@trainingai/shared/health/readiness-scale'
+import { median } from '@trainingai/shared/stats'
 import { scoreBand } from '@trainingai/shared/health/score-band'
 import { READINESS_DECISION_THRESHOLDS } from '@trainingai/shared/health/readiness-decision-thresholds'
 
@@ -65,13 +66,6 @@ export interface CentreShiftReport {
   bandChanged: number
   bandTransitions: Record<string, number>
   thresholds: ThresholdCheck[]
-}
-
-function median(xs: number[]): number | null {
-  if (xs.length === 0) return null
-  const s = [...xs].sort((a, b) => a - b)
-  const m = Math.floor(s.length / 2)
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2
 }
 
 function fires(side: ThresholdCheck['side'], score: number, t: number): boolean {

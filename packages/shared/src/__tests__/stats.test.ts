@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { clamp, iqrBand, lowerMedian, median, quantile, roundTo } from '@trainingai/shared/stats'
+import { clamp, interp, iqrBand, lowerMedian, mean, median, quantile, roundTo } from '@trainingai/shared/stats'
 
 describe('median', () => {
   it('averages the two middle values on an even count', () => {
@@ -130,5 +130,22 @@ describe('clamp', () => {
 
   it('keeps NaN as NaN, as Math.max/Math.min do', () => {
     expect(clamp(Number.NaN, 0, 100)).toBeNaN()
+  })
+})
+
+describe('mean', () => {
+  it('averages, and returns null — not 0 or NaN — for an empty list', () => {
+    expect(mean([2, 4, 9])).toBe(5)
+    expect(mean([])).toBeNull()
+  })
+})
+
+describe('interp', () => {
+  const pts = [[0, 0], [10, 100], [20, 100], [30, 50]] as const
+  it('interpolates between anchors and clamps to the end values outside them', () => {
+    expect(interp(5, pts)).toBe(50)
+    expect(interp(25, pts)).toBe(75)
+    expect(interp(-3, pts)).toBe(0)
+    expect(interp(99, pts)).toBe(50)
   })
 })
