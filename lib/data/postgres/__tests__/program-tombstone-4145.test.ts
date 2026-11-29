@@ -83,14 +83,14 @@ describe.skipIf(!canRun)('a deleted program is tombstoned (#4145)', () => {
       expect(await count(`SELECT count(*) n FROM phase_sets WHERE id = $1`, [ph.id])).toBe(1)
     })
 
-    it("another person's program: 404, and the row is untouched", async () => {
+    it("another person's program: a no-op that answers like success, and the row is untouched", async () => {
       const theirs = await prog.saveProgram(db, OTHER, payload('Their Tomb', { userId: OTHER }))
-      await expect(prog.deleteProgram(db, USER, theirs.id)).rejects.toMatchObject({ name: 'NotFoundError' })
+      await expect(prog.deleteProgram(db, USER, theirs.id)).resolves.toBeUndefined()
       expect((await row(theirs.id))!.deleted_at).toBeNull()
     })
 
-    it('an id that does not exist: 404; a program already deleted: done, and the stamp does not move', async () => {
-      await expect(prog.deleteProgram(db, USER, '00000000-0000-4000-8000-00000000dead')).rejects.toMatchObject({ name: 'NotFoundError' })
+    it('an id that does not exist: a no-op; a program already deleted: done, and the stamp does not move', async () => {
+      await expect(prog.deleteProgram(db, USER, '00000000-0000-4000-8000-00000000dead')).resolves.toBeUndefined()
       const saved = await prog.saveProgram(db, USER, payload('Tomb Twice'))
       await prog.deleteProgram(db, USER, saved.id)
       const first = (await row(saved.id))!.deleted_at!.getTime()

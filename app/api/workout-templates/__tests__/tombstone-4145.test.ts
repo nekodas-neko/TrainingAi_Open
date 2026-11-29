@@ -60,9 +60,13 @@ describe.skipIf(!canRun)('program routes with a tombstone (#4145)', () => {
     expect(list.programs.map((p: { id: string }) => p.id)).not.toContain(programId)
   })
 
-  it("someone else's id: 404 on delete and on restore, and the row is not touched", async () => {
+  it("someone else's id: delete answers 200 with the same body as a real delete, restore is 404, and the row is not touched", async () => {
     caller = THEM
-    expect((await route.DELETE(json('/api/workout-templates', 'DELETE', { id: programId }))).status).toBe(404)
+    const foreign = await route.DELETE(json('/api/workout-templates', 'DELETE', { id: programId }))
+    const missing = await route.DELETE(json('/api/workout-templates', 'DELETE', { id: '00000000-0000-4000-8000-00000000dead' }))
+    expect(foreign.status).toBe(200)
+    expect(missing.status).toBe(200)
+    expect(await foreign.json()).toEqual(await missing.json())
     expect((await restore.POST(json('/api/workout-templates/restore', 'POST', { id: programId }))).status).toBe(404)
     expect((await pool.query(`SELECT deleted_at FROM programs WHERE id = $1`, [programId])).rows[0].deleted_at).not.toBeNull()
   })

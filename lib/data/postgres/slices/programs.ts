@@ -486,20 +486,17 @@ export async function saveProgram(db: Db, userId: string, program: Program, opts
  *
  * The program lock is kept, for the same reason as before: it serialises the delete with the Coach's
  * and the check-in's writes to the program's plan rows (docs/lift-write-lock-order.md); busy is
- * `BusyError` (409). The write is one owner-scoped UPDATE on live rows, and its row count is checked:
- * a program that is already deleted answers as done (a retried delete must not read as a failure),
- * one that is not this person's, or does not exist, is `NotFoundError` (404).
+ * `BusyError` (409). The write is one owner-scoped UPDATE on live rows:
+ * a program that is already deleted, not this person's, or missing is a no-op that answers as done (a
+ * retried or stale delete must not read as a failure, and the answer must not reveal whether an id exists).
  */
 export async function deleteProgram(db: Db, userId: string, programId: string): Promise<void> {
   await withProgramWriteLock(db, userId, async tx => {
-    const done = await tx.update(s.programs)
+    // Zero rows is not an error: already deleted, missing and someone else's all answer the same, so a
+    // stale or retried delete is not a failure and the answer never says whether an id exists.
+    await tx.update(s.programs)
       .set({ deletedAt: new Date(), updatedAt: new Date() })
       .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
-      .returning({ id: s.programs.id })
-    if (done.length > 0) return
-    const [already] = await tx.select({ id: s.programs.id }).from(s.programs)
-      .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId)))
-    if (!already) throw new NotFoundError('Program')
   })
 }
 
