@@ -89,7 +89,7 @@ describe('refundRateLimit (review of #4192)', () => {
   })
 
   it('does nothing for a key with no attempts, and never goes below zero', async () => {
-    refundRateLimit('k:none', 3, 60_000)
+    refundRateLimit('k:none', 60_000)
     await _awaitRateLimitFlushes()
     expect(db.rows.has('k:none')).toBe(false)
     expect(rateLimit('k:none', 1, 60_000)).toBe(true)
