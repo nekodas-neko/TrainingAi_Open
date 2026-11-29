@@ -218,6 +218,16 @@ refuses a moved phase and a changed structure (`storePrescriptionRow`, so both t
   already was when the program moved meanwhile (the store's phase check fails: the generation answers its 409 and the next open
   plans afresh). Before, the program moved on signals read before the finish and only the plan was refused. A caller that passes
   no marker (the deload exits, the switch-over, the Coach's early deload) is unchanged.
+  - **The window that stays.** The move commits in `setProgramPhase`'s own transaction, and the plan is stored by a later
+    statement. A finish that lands BETWEEN that commit and the store is not seen by the move (it had already committed) and is
+    seen by the store (the same marker, in its UPDATE): the phase has moved and the plan is refused, which is the "phase moved,
+    plan refused" outcome this guard removes for a finish during the model call. The window is the milliseconds between two
+    statements, not a model call. Closing it would put the store inside the move's transaction, which is not done.
+  - **A refused move is said.** `advanceProgramPhase` used to ignore `setProgramPhase`'s answer. A move refused (the program had
+    moved since it was planned, or a finish after the marker) now logs one line through `safeErrorText` and answers with the row
+    marked `phaseMoveRefused`; the generation, when the store then refuses its plan, answers its 409 with "the phase move was not
+    made" instead of the generic "the program or this session changed". Nothing else about the flow changed: a refused move
+    still goes on to the store, which decides as before.
 
 ## What a read may write
 

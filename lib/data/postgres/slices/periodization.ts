@@ -3,6 +3,7 @@ import { NotFoundError, BusyError } from '@trainingai/shared/errors'
 import { lockLiftWrites, lockWait, readLockWait, tryLiftWrites } from '../../../coach/lock-wait'
 import { isLockWaitTimeout } from '@/lib/api/route-errors'
 import { trackPendingWrite } from '@/lib/observability/pending-writes'
+import { safeErrorText } from '@/lib/observability/scrub-params'
 import type { getDb } from '../client'
 import * as s from '../schema'
 import { shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
@@ -622,7 +623,7 @@ export async function advanceProgramPhase(
 ): Promise<SessionPeriodization> {
   const programId = await programIdOf(db, programSessionId)
   if (!programId) throw new NotFoundError('Program session')
-  await setProgramPhase(db, userId, programId, newPhase, new Date(), null, {
+  const moved = await setProgramPhase(db, userId, programId, newPhase, new Date(), null, {
     voidAll: [programSessionId],
     // #4137: with a marker (a generation's), the move is refused when a workout of this type finished after it.
     expect: expected && { phase: expected.phase, phaseStartedAt: expected.phaseStartedAt },
@@ -630,7 +631,12 @@ export async function advanceProgramPhase(
   })
   const row = await getSessionPeriodization(db, userId, programSessionId)
   if (!row) throw new NotFoundError('Session periodization')
-  return row
+  if (moved) return row
+  // The move was refused: the program had moved since the caller planned from it, or a workout of this type finished after
+  // the marker (#4137). Nothing was written. Said in the result, so a caller that then fails to store its plan states the
+  // cause that happened, and logged (through the safe error text, no value in it) so the refusal is not silent.
+  console.error('[periodization]', safeErrorText(new Error('phase move refused: the program moved or a workout finished since the plan was read')))
+  return { ...row, phaseMoveRefused: true }
 }
 
 /**

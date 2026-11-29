@@ -255,6 +255,9 @@ export interface SessionPeriodization {
   pendingTransition: PendingTransition | null
   preEmergencyDeloadPhase: PeriodizationPhase | null
   updatedAt: Date
+  /** #4137: set only on the row `advanceProgramPhase` answers with when it refused the move (the program had moved, or a
+   *  workout of this type finished after the caller's marker). Never stored: the row is read as it is. */
+  phaseMoveRefused?: true
   /** #3890: the user's saved weekly check-ins that ask for a shorter session and could apply around
    *  today, read in the same query as the row (so a person with none costs no extra query). Absent when
    *  there are none. Which one applies is the caller's to decide in the user's timezone. */

@@ -1366,6 +1366,8 @@ async function runPrescriptionGeneration(
   // storePrescription: it nulls the stored prescription and resets the status as a side effect.
   const applyingTransition = prescriptionStatus === 'auto_applied' && (modelEarnedTransition || forcedMoveReclamped)
   let storeFor = generatedFor
+  // #4137: the auto-applied phase move was refused (a finish landed, or the program moved), so the 409 below says so.
+  let phaseMoveRefused = false
   if (applyingTransition) {
     // There is no session-level 1RM trend — it is per exercise. Summarise by majority so the
     // rationale never claims a direction the underlying lifts do not support.
@@ -1384,6 +1386,7 @@ async function runPrescriptionGeneration(
     // With the phase it was planned from: a program another session moved meanwhile is left alone.
     try {
       const moved = await repo.advanceProgramPhase(userId, programSessionId, prescription.phase, generatedFor)
+      if (moved?.phaseMoveRefused) phaseMoveRefused = true
       storeFor = { phase: prescription.phase, phaseStartedAt: moved?.phaseStartedAt ?? generatedFor.phaseStartedAt, structure, ...(finishMarker !== undefined && { finishMarker }) }
     } catch (err) {
       // #4082 review 2: this runs AFTER the model call, which is paid for. The move gave up waiting for the
@@ -1413,7 +1416,7 @@ async function runPrescriptionGeneration(
   // generations for this session could interleave between them and leave the status describing the
   // other run's prescription (Q-54).
   const stored = await storePrescription(prescription, expiresAt, prescriptionStatus, storeFor)
-  if (stored === false) return PHASE_MOVED
+  if (stored === false) return phaseMoveRefused ? PHASE_MOVE_REFUSED : PHASE_MOVED
 
   // BF-199 Phase 1: record what the rules prescriber would have said beside what was given.
   // Best-effort and after the store: evidence must never cost the lifter a plan.
@@ -1437,6 +1440,14 @@ function typeOnly(prescription: AiPrescription): AiPrescription {
 const PHASE_MOVED = {
   ok: false as const,
   error: 'The program or this session changed while this plan was being made. Reopen the session for a fresh one.',
+  status: 409,
+}
+
+/** #4137: the move this plan asked for was refused (a workout of this type finished while the model answered, or the program
+ *  moved), so the plan, planned for the phase it asked for, was not stored. Says that, not only that something changed. */
+const PHASE_MOVE_REFUSED = {
+  ok: false as const,
+  error: 'The phase move was not made, because a workout was finished or the program changed while this plan was being made. Reopen the session for a fresh one.',
   status: 409,
 }
 

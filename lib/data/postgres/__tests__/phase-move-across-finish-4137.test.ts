@@ -153,6 +153,9 @@ describe.skipIf(!canRun)('an auto-applied phase move made across a workout\'s fi
     g.release()
     const res = await g.run
     expect(res.ok).toBe(false)
+    // Review (item 4): the 409 says what happened. The move was refused, not "the program changed".
+    expect(!res.ok && res.status).toBe(409)
+    expect(!res.ok && res.error).toMatch(/phase move was not made/i)
     // main: the program moved to intensification anyway, with the plan refused.
     expect(await phases()).toEqual(['legs:accumulation:consumed', 'push:accumulation:consumed'])
     expect((await rowsOf()).map(r => r.phase_started_at.getTime()).sort()).toEqual(before)
@@ -185,11 +188,18 @@ describe.skipIf(!canRun)('an auto-applied phase move made across a workout\'s fi
     await pool.query(`UPDATE session_periodization SET prescription=$3::jsonb, prescription_status='auto_applied' WHERE user_id=$1 AND program_session_id=$2`, [USER, legs, JSON.stringify({ phase: 'accumulation', phaseAction: 'stay', reasoning: 'Legs.', confidence: 0.9, deload: false, estimatedSessionDurationMin: 40, weeklyVolumeContribution: {}, exercises: [] })])
     const marker = (await repo.getActiveProgramWithStructureStamp(USER, push)).finishMarker
     await finishPush()
+    const logged: string[] = []
+    const spy = vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => { logged.push(a.map(String).join(' ')) })
     const row = await repo.advanceProgramPhase(USER, push, 'intensification', { ...planned, finishMarker: marker })
+    spy.mockRestore()
     expect(row.phase).toBe('accumulation')
+    // Item 4: the refusal is said in the result and logged once, so a caller does not read "moved" into a row that did not.
+    expect(row.phaseMoveRefused).toBe(true)
+    expect(logged.filter(l => l.includes('phase move'))).toHaveLength(1)
     expect(await phases()).toEqual(['legs:accumulation:auto_applied', 'push:accumulation:consumed'])
     // Without a marker the same call moves it, as before (#4137 changes nothing for a caller that passes none).
-    await repo.advanceProgramPhase(USER, push, 'intensification', planned)
+    const moved = await repo.advanceProgramPhase(USER, push, 'intensification', planned)
+    expect(moved).not.toHaveProperty('phaseMoveRefused')
     expect((await rowsOf()).every(r => r.phase === 'intensification')).toBe(true)
     expect(stamp.program).toBeTruthy()
   })
