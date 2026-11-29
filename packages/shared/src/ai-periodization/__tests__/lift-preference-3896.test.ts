@@ -513,6 +513,15 @@ describe('a budget re-fit keeps a one-shot set the plan applied, once', () => {
 })
 
 describe('a rest the time budget shortened is not recorded as the preferred rest (fix 3)', () => {
+  // The re-fit below starts from a stored plan that expires on 28 Nov 2026, and a re-fit refuses an
+  // expired plan. Pin the clock inside that window, as the one-shot re-fit tests above do, so the
+  // test does not start failing when the real date passes it.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-21T02:00:00Z'))
+  })
+  afterEach(() => { vi.useRealTimers() })
+
   it('the record keeps restSec only while the final rest is that rest', () => {
     expect(appliedAfterBudgetRest({ restSec: 120, repRange: { min: 10, max: 12 } }, 120)).toEqual({ restSec: 120, repRange: { min: 10, max: 12 } })
     expect(appliedAfterBudgetRest({ restSec: 120, repRange: { min: 10, max: 12 } }, 90)).toEqual({ repRange: { min: 10, max: 12 } })
