@@ -128,18 +128,23 @@ export async function refitPrescriptionToBudget(
   const fullRest = Object.fromEntries(
     stored.exercises.map(ex => [ex.sessionExerciseId, baseline.restSec?.[ex.sessionExerciseId] ?? ex.restSec]),
   )
-  // #4137: the rest the baseline keeps for a soreness-lightened row is the model's own, never the lightened one, so a second
-  // re-fit (and the clear) cannot read the lightened rest back as the row's full rest.
-  const baselineRest = Object.fromEntries(
-    stored.exercises.map(ex => [ex.sessionExerciseId, baseline.restSec?.[ex.sessionExerciseId] ?? ex.preSoreness?.restSec ?? ex.restSec]),
-  )
   const restShortened = stored.exercises.some(ex =>
     (budget.restSec.get(ex.sessionExerciseId) ?? fullRest[ex.sessionExerciseId]) !== fullRest[ex.sessionExerciseId])
-  // #4137: the rest a soreness-lightened row goes back to: the budget's when it shortened this row, else the model's own
-  // (the baseline's, else the record's). Never the lightened row's rest, which is not what the clear should restore.
+  // #4137: a soreness-lightened row's record keeps the model's own rest. The row's OWN rest is what the baseline keeps
+  // (`fullRest`, as on main), so a later re-fit puts back the lightened rest, never the model's. Where the budget shortened
+  // the row's rest the record follows the budget (a clear does not bring back a rest the picked length no longer allows)
+  // and keeps the model's in `fullRestSec`, so a re-fit to a longer day restores it.
+  const modelRest = (ex: { preSoreness?: { restSec: number; fullRestSec?: number } }) =>
+    ex.preSoreness ? (ex.preSoreness.fullRestSec ?? ex.preSoreness.restSec) : undefined
   const shortenedRest = (id: string) => {
     const r = budget.restSec.get(id)
     return r != null && r !== fullRest[id] ? r : undefined
+  }
+  const refitRecord = (ex: AiPrescription['exercises'][number], sets: number) => {
+    const { fullRestSec: _old, ...record } = ex.preSoreness!
+    const model = modelRest(ex)!
+    const shortened = shortenedRest(ex.sessionExerciseId)
+    return { ...record, sets, restSec: shortened ?? model, ...(shortened !== undefined && shortened !== model && { fullRestSec: model }) }
   }
   const prescription: AiPrescription = {
     ...carried,
@@ -157,13 +162,13 @@ export async function refitPrescriptionToBudget(
         // soreness (#4126) is kept, so clearing the soreness still puts the row's reps, load and note back (the
         // symptom was a row left lightened with its "still sore" note after the soreness cleared). Its sets and rest
         // are the re-fit's own, so the clear does not bring back a shape the picked length no longer allows.
-        ...(ex.preSoreness && { preSoreness: { ...ex.preSoreness, sets, restSec: shortenedRest(ex.sessionExerciseId) ?? baselineRest[ex.sessionExerciseId] } }),
+        ...(ex.preSoreness && { preSoreness: refitRecord(ex, sets) }),
         ...(liftPreference && { liftPreference }),
       }
     }),
     refitBaseline: {
       ...baseline,
-      ...((baseline.restSec || restShortened) && { restSec: baselineRest }),
+      ...((baseline.restSec || restShortened) && { restSec: fullRest }),
     },
     estimatedSessionDurationMin: budget.estimatedSessionDurationMin,
     weeklyVolumeContribution: budget.weeklyVolumeContribution,

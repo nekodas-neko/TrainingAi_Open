@@ -87,6 +87,60 @@ describe('a re-fit keeps the record a soreness-lightened model deload row clears
     }
   })
 
+  it('a second or later re-fit keeps the lightened row\'s own rest (60), and the record keeps the model\'s (90)', async () => {
+    // The review's case: the row is lightened (rest 60) and still sore. A re-fit used to put the model's 90 back on it.
+    const orders = [['short'], ['standard'], ['long'], ['short', 'standard'], ['short', 'short'], ['long', 'short'], ['short', 'long', 'standard'], ['standard', 'standard', 'standard']] as const
+    for (const order of orders) {
+      let plan = lightened()
+      for (const preset of order) {
+        const before = row(plan, P)
+        plan = await refit(plan, preset)
+        const p = row(plan, P)
+        // The row still says it is sore and still carries the lighter load; its rest is the row's own unless the budget shortened it.
+        expect(p.deloadNote, order.join('>')).toBe(before.deloadNote)
+        expect(p.pct, order.join('>')).toBe(45)
+        expect(p.restSec, order.join('>')).toBeLessThanOrEqual(60)
+      }
+      expect(row(plan, P).restSec, `${order.join('>')} on a budget that does not shorten it`).toBe(order[order.length - 1] === 'short' ? row(plan, P).restSec : 60)
+      // The clear puts the model's rest back, the same however many re-fits came before it.
+      if (order[order.length - 1] !== 'short') expect(row(plan, P).preSoreness?.restSec, order.join('>')).toBe(90)
+    }
+  })
+
+  it('the clear never leaves the re-fit\'s bookkeeping (`fullRestSec`) on the row', async () => {
+    // A record that a budget shortened carries the model's rest beside the shortened one; the clear takes the record's numbers
+    // and must drop that field.
+    const sourced = lightened()
+    row(sourced, P).preSoreness = { sets: 3, reps: 6, pct: 55, restSec: 45, fullRestSec: 90, deloadNote: WROTE } as never
+    const out = reevaluatePrescriptionForToday(sourced, quiet, {
+      phase: 'accumulation', prescription: sourced, prescriptionStatus: 'accepted',
+      prescriptionExpiresAt: new Date(NOW.getTime() + 5 * 86_400_000), sessionsInPhase: 2, underWay: false,
+    }, NOW, signals)
+    const cleared = row(out.prescription, P)
+    expect(cleared).toMatchObject({ restSec: 45, reps: 6, pct: 55 })
+    expect(cleared).not.toHaveProperty('fullRestSec')
+    expect(cleared.preSoreness).toBeUndefined()
+  })
+
+  it('a re-fit that shortens the record\'s rest keeps the model\'s beside it, and a longer day restores it', async () => {
+    // The secondary lift is the lightened one here: a shorter-than-usual day compresses a secondary's rest by a quarter.
+    const plan = lightened()
+    const s = row(plan, S)
+    s.restSec = 120
+    s.preSoreness = { sets: 3, reps: 8, pct: 70, restSec: 150, deloadNote: WROTE }
+    const short = await refit(plan, 'short')
+    const shortRow = row(short, S)
+    expect(shortRow.restSec, 'the budget shortened the row\'s own rest').toBeLessThan(120)
+    expect(shortRow.preSoreness).toMatchObject({ restSec: shortRow.restSec, fullRestSec: 150 })
+    // A second re-fit on the same short day changes nothing about either rest.
+    expect(row(await refit(short, 'short'), S).preSoreness).toMatchObject({ restSec: shortRow.restSec, fullRestSec: 150 })
+    // A longer day puts the row's own rest back and the model's on the record.
+    const back = row(await refit(short, 'long'), S)
+    expect(back.restSec).toBe(120)
+    expect(back.preSoreness?.restSec).toBe(150)
+    expect(back.preSoreness).not.toHaveProperty('fullRestSec')
+  })
+
   it('a row with no record is re-fitted exactly as before: none is invented', async () => {
     const plan = lightened()
     delete (row(plan, P) as { preSoreness?: unknown }).preSoreness

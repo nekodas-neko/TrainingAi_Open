@@ -266,7 +266,7 @@ export function reevaluatePrescriptionForToday(
       // #4126: the signal that lightened this model-written row has cleared: its own numbers and note go
       // back, exactly as the model wrote them (`preDeload` is untouched: it is what `Full` restores).
       const { preSoreness, ...rest } = ex
-      const { deloadNote: wroteNote, ...numbers } = preSoreness
+      const { deloadNote: wroteNote, fullRestSec: _budgetOnly, ...numbers } = preSoreness // #4137: `fullRestSec` is a re-fit's bookkeeping, not a row field
       changed = true
       const restored: AiPrescriptionExercise = { ...rest, ...numbers }
       if (wroteNote === undefined) delete restored.deloadNote

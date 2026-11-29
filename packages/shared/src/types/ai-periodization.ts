@@ -62,7 +62,7 @@ export interface AiPrescriptionExercise {
    *  engine's override (`reevaluatePrescriptionForToday`): its own numbers and its note. Written on the first
    *  lightening only and put back, then removed, when the signal clears. `preDeload` cannot carry it: on
    *  these rows it is the program's full numbers, which `Full` restores. Absent everywhere else. */
-  preSoreness?: { sets: number; reps: number; pct: number; restSec: number; deloadNote?: string }
+  preSoreness?: { sets: number; reps: number; pct: number; restSec: number; deloadNote?: string; /** The model's own rest, kept only when a re-fit's time budget shortened `restSec` (#4137). */ fullRestSec?: number }
   /** #3896: what the lift's stored preference changed on this row (`ai-periodization/lift-preference.ts`).
    *  Only the fields that moved the plan are present; absent on a row no preference touched. Optional,
    *  so a reader that does not know it parses the row as before. */
