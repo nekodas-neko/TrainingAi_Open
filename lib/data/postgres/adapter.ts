@@ -17,7 +17,7 @@ import { getDb, getPool } from './client'
 import { repointStoredExerciseNames, lockCollidingLiftWrites } from './exercise-name-tables'
 import { lockProgramsUsingExerciseName } from './program-row-lock'
 import { withUserLock } from './user-lock'
-import { withBoundedLockWait } from '../../coach/lock-wait'
+import { withBoundedLockWait, lockLiftWrites } from '../../coach/lock-wait'
 import { estWorkoutKcal, plausibleSessionActiveMin } from '@trainingai/shared/health/workout-energy'
 import { ouraIdForActivityType } from '@trainingai/shared/health/daily-energy'
 import { ageFromDob } from '@trainingai/shared/date-utils'
@@ -8861,10 +8861,19 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       logError('[lift-preference] restating stored plans after a spent one-shot failed:', err)
     }
   }
-  // The consume is one conditional UPDATE, atomic on its own, so it needs no transaction. The restate runs
-  // after it has committed; if that fails, the next preferences read retries it (#4007).
+  // The consume is one conditional UPDATE, atomic on its own, but it is a writer of the lift's
+  // preference row, so it takes the per-user lift lock first, in a transaction of its own that holds
+  // nothing else (docs/lift-write-lock-order.md). Without it, a generation's store could re-read the
+  // preference (one-off still there), the consume then clear it and scan the stored plans before the
+  // store committed, and the plan would be stored carrying the spent step (#4007). A miss past
+  // `lockWait` throws 55P03 with nothing written; the log's caller leaves the one-off for the next log.
+  // The restate runs after the commit and the lock's release, on its own connections; if that fails,
+  // the next preferences read retries it (#4007).
   async consumeLiftOneShot(userId: string, exerciseName: string, servedSetAt: Date) {
-    const took = await consumeLiftOneShot(this.db, userId, exerciseName, servedSetAt)
+    const took = await this.db.transaction(async tx => {
+      await lockLiftWrites(tx as never, userId)
+      return consumeLiftOneShot(tx as never, userId, exerciseName, servedSetAt)
+    })
     if (took) await this.restateSpentOneShot(userId, exerciseName, servedSetAt)
     return took
   }
