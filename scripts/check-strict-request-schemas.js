@@ -23,7 +23,7 @@
 //     one can reject a mutation queued by an older bundle, which dead-letters real data. The backlog
 //     entry flagged this for `sync/push`; it applies to EVERY schema the push path parses, which is
 //     a wider set than the entry named.
-//   * Routes with an external client — `health-connect/ingest` is fed by the owner's Tasker profile,
+//   * Routes with an external client — the retired `health-connect/ingest` was fed by the owner's Tasker profile,
 //     whose exact payload is not in this repo and cannot be checked from here. `scale-ble/samples`
 //     is the same shape for a different reason: its client is the APK's Kotlin service, and the APK
 //     does NOT update with a Railway deploy, so an old build can send a field a new schema does not
@@ -94,7 +94,7 @@
 //     plus `sync/push`. Tightening any of these can dead-letter a mutation queued by an older APK.
 //   * 7 external / native client — `oura-ble/{accel-chunks,live-steps,samples}`
 //     (4), `scale-ble/samples`, `hr-ingest` (its Kotlin clients are `PolarStrapService.kt` and
-//     `ScaleBleService.kt`), and `health-connect-ingest` (Tasker). The APK does not update with a
+//     `ScaleBleService.kt`) (the Tasker `health-connect-ingest` schema is retired). The APK does not update with a
 //     Railway deploy, so an old build can send a field a new schema does not name.
 //   * 1 third-party SDK wire format — `coach` (`DefaultChatTransport`).
 //   * 9 `generateObject` RESPONSE schemas — builder-chat 1, exercises/generate 1,
@@ -137,9 +137,6 @@ const BASELINE = {
   // request), so builder-chat and generate-program each drop from 2 to 1.
   'app/api/coach/route.ts': 1,
   'app/api/hr-ingest/route.ts': 1,
-  // Q-495 moved this schema out of the route so it could be unit-tested; the exemption moves with
-  // it, for the same reason as before — the Tasker payload's exact shape is not in this repo.
-  'packages/shared/src/validation/health-connect-ingest.ts': 1,
   // BF-11b split the single-meal fields out into `CandidateSchema` so the route can return one
   // entry per meal. Both here are `generateObject` RESPONSE schemas — the model's output, not a
   // client's input — which is the exemption class this file's header describes. The third, the
