@@ -78,7 +78,7 @@ function scheduleFlush(key: string, windowMs: number, delta = 1): void {
   keysInFlight.add(key)
   const p = (async () => {
     try {
-      while ((pendingIncrements.get(key) ?? 0) > 0) {
+      while ((pendingIncrements.get(key) ?? 0) !== 0) {
         const n = pendingIncrements.get(key)!
         pendingIncrements.delete(key)
         await flushKey(key, n, windowMs)
