@@ -448,6 +448,41 @@ describe('the default transport connects through the pinned lookup', () => {
     ;(o.lookup as (h: string, opt: object, cb: (...a: unknown[]) => void) => void)('recipes.example.com', {}, (...a) => { got = a })
     expect(got).toEqual([null, '93.184.216.34', 4])
   })
+  it('never shares a socket between two hops to different checked addresses (agent: false)', async () => {
+    vi.resetModules()
+    const captured: Record<string, unknown>[] = []
+    vi.doMock('node:https', () => ({
+      request: (opts: Record<string, unknown>) => {
+        captured.push(opts)
+        const first = captured.length === 1
+        const handlers: Record<string, (...a: unknown[]) => void> = {}
+        const req = {
+          on(ev: string, fn: (...a: unknown[]) => void) { handlers[ev] = fn; return req },
+          end() {
+            const res = Readable.from([Buffer.from('<html>ok</html>')]) as Readable & { statusCode: number; headers: Record<string, string> }
+            res.statusCode = first ? 302 : 200
+            res.headers = first ? { location: 'https://other.example.org/b' } : { 'content-type': 'text/html' }
+            handlers.response(res)
+          },
+        }
+        return req
+      },
+    }))
+    const mod = await import('../safe-fetch')
+    const answers: Record<string, string[]> = { 'recipes.example.com': ['93.184.216.34'], 'other.example.org': ['151.101.1.1'] }
+    const r = await mod.fetchPublicUrl('https://recipes.example.com/a', { resolve: async (h: string) => answers[h] })
+    vi.doUnmock('node:https')
+    expect(r.ok && r.text).toBe('<html>ok</html>')
+    expect(captured).toHaveLength(2)
+    // The default global agent pools sockets by host:port, not by the pinned address.
+    for (const o of captured) expect(o.agent).toBe(false)
+    const addr = (o: Record<string, unknown>) => {
+      let got: unknown[] = []
+      ;(o.lookup as (h: string, opt: object, cb: (...a: unknown[]) => void) => void)(String(o.hostname), {}, (...a) => { got = a })
+      return got[1]
+    }
+    expect([addr(captured[0]), addr(captured[1])]).toEqual(['93.184.216.34', '151.101.1.1'])
+  })
 })
 
 describe('reserved IPv6 ranges that are not public (#4149)', () => {

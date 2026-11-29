@@ -223,6 +223,9 @@ export const pinnedHttpsTransport: PinnedTransport = (rawUrl, init, target) =>
       path: `${url.pathname}${url.search}`,
       method: 'GET',
       headers,
+      // The default agent pools keep-alive sockets by host:port, not by the pinned address, and would
+      // let an inherited proxy setting resolve the name itself. One request, one fresh socket.
+      agent: false,
       lookup: pinnedLookup(target.addresses) as never,
       // A literal address has no name to verify; a DNS name is verified as itself.
       ...(isIP(hostname) === 0 ? { servername: hostname } : {}),
