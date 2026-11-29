@@ -2,6 +2,11 @@
 // Compares two dumps written by `stored-plan-differential-4128.test.ts` (one JSON object per line, keyed by `key`): one made on
 // `main`, one on a branch. Prints the byte counts and, for every case, whether it is byte-identical, differs ONLY in the
 // record #4128 adds (`liftPreference.generated`, and the `repRange` record it rides with), or differs otherwise.
+//
+// What it ignores, and why: `liftPreference.generated` and `liftPreference.repRange` are the record #4128 adds, so `main`'s dump
+// can never hold them. A case whose only difference is those two is reported as "record only", not as a failure: `generated` is
+// the row before the rep range (a new field, ~66 bytes a row), and `repRange` is now written where `main` wrote no record at all
+// (a lift whose range moved nothing). Every other field (sets, reps, load, rest, figures) is compared byte for byte.
 // Exit code 1 if any case differs otherwise, or the two dumps do not hold the same cases.
 //
 //   node scripts/compare-differential-dumps.mjs main.jsonl branch.jsonl
