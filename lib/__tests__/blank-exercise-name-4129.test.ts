@@ -84,7 +84,7 @@ describe('the admin exercise routes (#4129)', () => {
 
 describe('POST /api/workout-templates (#4129)', () => {
   const program = (...names: string[]) => ({
-    program: { name: 'Push', sessions: [{ id: 's1', name: 'Day', exercises: names.map((n, i) => ({ id: `e${i}`, exerciseName: n })) }] },
+    program: { name: 'Push', sessions: [{ id: 's1', name: 'Day', position: 0, exercises: names.map((n, i) => ({ id: `e${i}`, exerciseName: n, position: i })) }] },
   })
   it.each(BLANK)('refuses a program with one lift named %j, saving nothing', async n => {
     const res = await templatesPost(json('/api/workout-templates', 'POST', program('Bench Press', n)))

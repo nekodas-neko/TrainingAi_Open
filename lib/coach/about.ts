@@ -79,7 +79,13 @@ export async function readNextPlan(
   if (target.phaseMode === 'ai_dynamic') {
     const [ctx, lib] = await Promise.all([readExerciseContext(db, repo, userId, target.id, tz), libraryRow(db, target)])
     const plan = ctx?.storedPlan
-    if (!plan || !plan.drivesLoad) return { kind: 'none' }
+    if (!plan || !plan.drivesLoad) {
+      // #4114: no plan is driving the bar, but the session may still be a baseline (the AMRAP set) or in the
+      // plan's own deload, which the screen shows and which the stored state says. Ask the reader the screen
+      // and the card use; anything else here stays "the plan is made when you start".
+      const next = await staticNextExercise(repo, userId, target, today, undefined, tz)
+      return next?.excluded ? { kind: 'deload', test: true } : { kind: 'none' }
+    }
     // #3896 review: on a deload the workout screen can lighten the stored plan further, so the stored
     // numbers would disagree with it.
     if (plan.deloaded) return { kind: 'deload', test: false }
@@ -97,7 +103,7 @@ export async function readNextPlan(
   }
   // #3890: with this week's check-in hold, so the Coach describes the bar the session screen will show.
   const next = await staticNextExercise(repo, userId, target, today,
-    await loadLiftPreferences(repo, userId, [target.exerciseName], { checkinWeekStart: weekStartForDay(today) }))
+    await loadLiftPreferences(repo, userId, [target.exerciseName], { checkinWeekStart: weekStartForDay(today) }), tz)
   if (!next) return { kind: 'none' }
   if (next.excluded) return { kind: 'deload', test: true }
   const ex = next.exercise

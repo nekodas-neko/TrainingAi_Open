@@ -243,14 +243,13 @@ describe('the Next workout card equals the session screen for every program kind
         expect(cardLifts.map(l => l.sessionExerciseId)).toEqual(screen.map(l => l.sessionExerciseId))
         for (const [i, s] of screen.entries()) expect(cardLifts[i], `${s.name}`).toEqual(s)
         tally.nonEmpty += screen.filter(l => l.sets.length > 0).length
-        // The Coach, #4049. Where a stored plan drives the bar the Coach is not asked (it describes the program
-        // as written); the Coach reads no stored plan, so an ai_dynamic baseline is not one it can see.
+        // The Coach, #4049 and #4114. It reads the same stored state as the card, so on every cell it equals the
+        // screen where the screen shows numbers, and is excluded where the screen is in a deload, baseline or test:
+        // a phase's, a confirmed early-deload week, and (#4114) an AI-planned program's stored baseline or its
+        // plan's own deload.
         const coach = await onCoach()
-        // The Coach is excluded for a phase's deload, baseline or test, and for a confirmed early-deload week
-        // (how the ai_dynamic cells reach 'deload'). It cannot see a stored plan's own deload or baseline.
-        const storedPlanOnly = kind === 'ai driving' || (kind.startsWith('ai') && phase === 'baseline')
-        const excludedHere = kind === 'automatic' ? phase !== 'normal' : kind.startsWith('ai') && phase === 'deload' && kind !== 'ai driving'
-        if (!storedPlanOnly) {
+        const excludedHere = kind === 'automatic' ? phase !== 'normal' : kind.startsWith('ai') && phase !== 'normal'
+        {
           for (const c of coach) expect(c.excluded, `coach ${kind} ${phase} ${c.name}: excluded`).toBe(excludedHere)
           if (excludedHere) tally.coachExcluded += coach.length
           else {

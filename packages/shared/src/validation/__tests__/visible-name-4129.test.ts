@@ -37,7 +37,7 @@ describe('hasVisibleCharacter (#4129)', () => {
 })
 
 const program = (exerciseName: string, extra: object = {}) => ({
-  program: { name: 'Push', sessions: [{ id: 's1', name: 'Day', exercises: [{ id: 'e1', exerciseName, ...extra }] }] },
+  program: { name: 'Push', sessions: [{ id: 's1', name: 'Day', position: 0, exercises: [{ id: 'e1', exerciseName, position: 0, ...extra }] }] },
 })
 
 describe('the program write schema refuses a lift with nothing visible in its name (#4129)', () => {
@@ -52,7 +52,7 @@ describe('the program write schema refuses a lift with nothing visible in its na
   it('a lift stored with a blank name can be renamed to a real name, or deleted from the program', () => {
     expect(WorkoutTemplateWriteSchema.safeParse(program('​')).success).toBe(false) // as-is: refused, with the message
     expect(WorkoutTemplateWriteSchema.safeParse(program('Cable Row')).success).toBe(true) // renamed
-    expect(WorkoutTemplateWriteSchema.safeParse({ program: { name: 'Push', sessions: [{ id: 's1', name: 'Day', exercises: [] }] } }).success).toBe(true) // deleted
+    expect(WorkoutTemplateWriteSchema.safeParse({ program: { name: 'Push', sessions: [{ id: 's1', name: 'Day', position: 0, exercises: [] }] } }).success).toBe(true) // deleted
   })
   it('a lift stored with a blank name can still be logged (the log payload does not ask for a visible name)', () => {
     const r = LogExercisePayloadSchema.safeParse({ sessionName: 'Day', exercise: '\u200B', weights: [40, 40], sets: 2, reps: [8, 8] })
