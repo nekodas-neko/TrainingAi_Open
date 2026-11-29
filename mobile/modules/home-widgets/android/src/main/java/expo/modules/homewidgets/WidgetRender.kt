@@ -46,4 +46,5 @@ internal object WidgetRender {
   const val REQ_NEXT_SESSIONS = 12
   const val REQ_NUTRITION = 20
   const val REQ_ADD_WATER = 21
+  const val REQ_COLLECTION = 30
 }

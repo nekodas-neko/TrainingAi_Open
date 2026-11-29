@@ -16,6 +16,7 @@ internal object WidgetRefresh {
     TodayWidgetProvider::class.java,
     NextWorkoutWidgetProvider::class.java,
     NutritionWidgetProvider::class.java,
+    CollectionWidgetProvider::class.java,
   )
 
   private fun ids(context: Context, provider: Class<out BaseWidgetProvider>): IntArray =
