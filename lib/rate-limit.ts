@@ -29,12 +29,12 @@ const inFlightFlushes = new Set<Promise<void>>()
 
 const UPSERT_SQL = `
   INSERT INTO rate_limits (key, count, window_start)
-  VALUES ($1, GREATEST($2, 0), now())
+  VALUES ($1, GREATEST($2::int, 0), now())
   ON CONFLICT (key) DO UPDATE SET
     count = CASE
       WHEN rate_limits.window_start <= now() - make_interval(secs => $3::double precision)
-      THEN GREATEST($4::int, 0)
-      ELSE GREATEST(rate_limits.count + $4::int, 0)
+      THEN GREATEST($2::int, 0)
+      ELSE GREATEST(rate_limits.count + $2::int, 0)
     END,
     window_start = CASE
       WHEN rate_limits.window_start <= now() - make_interval(secs => $3::double precision)
@@ -55,7 +55,7 @@ function pruneExpired() {
 
 async function flushKey(key: string, increments: number, windowMs: number): Promise<void> {
   await ensureSchema()
-  const { rows } = await getPool().query(UPSERT_SQL, [key, increments, windowMs / 1000, increments])
+  const { rows } = await getPool().query(UPSERT_SQL, [key, increments, windowMs / 1000])
   const dbCount = Number(rows[0].count)
   const windowStartMs = Number(rows[0].window_start_ms)
   const entry = store.get(key)
