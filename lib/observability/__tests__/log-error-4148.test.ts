@@ -55,4 +55,24 @@ describe('logError / logWarn (#4148)', () => {
     expect(e.stack).toContain('Grandma-secret-pancakes')
     expect(describeCaughtError(e)).not.toContain('Grandma-secret-pancakes')
   })
+
+  it('prints the message and code of a thrown non-Error object, scrubbed, never [object Object]', () => {
+    const text = describeCaughtError({ message: `Failed query: select 1\nparams: ${PARAMS[0]}`, code: 'E_BAD', extra: PARAMS[2] })
+    expect(text).not.toContain('[object Object]')
+    expect(text).toContain('E_BAD')
+    expect(text).toContain('Failed query: select 1')
+    for (const v of PARAMS) expect(text).not.toContain(v)
+    expect(describeCaughtError({ message: 'plain note' })).toContain('plain note')
+  })
+
+  it('prints an AggregateError as a count and its first error, scrubbed', () => {
+    const agg = new AggregateError([drizzleError(), new Error('second one')], 'all failed')
+    const text = describeCaughtError(agg)
+    expect(text).toContain('all failed')
+    expect(text).toMatch(/2 errors/)
+    expect(text).toContain('Failed query: insert into "food_items"')
+    expect(text).toContain('23505')
+    expect(text).not.toContain('second one')
+    for (const v of PARAMS) expect(text).not.toContain(v)
+  })
 })

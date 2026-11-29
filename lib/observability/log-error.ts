@@ -21,9 +21,29 @@ function field(err: unknown, name: string): string | undefined {
   } catch { return undefined }
 }
 
+/** A thrown plain object has no useful `String()`; its `message` and `code` are what a person would read. */
+function headline(err: unknown): string {
+  if (err === null || typeof err !== 'object' || err instanceof Error) return safeErrorChainText(err)
+  const message = field(err, 'message')
+  const code = field(err, 'code')
+  if (message === undefined && code === undefined) return safeErrorChainText(err)
+  const text = message !== undefined ? safeErrorChainText(new Error(message)) : ''
+  return code !== undefined ? `${text} [${code}]`.trim() : text
+}
+
+function firstOfAggregate(err: unknown): { count: number; error: unknown } | undefined {
+  try {
+    if (!(err instanceof AggregateError)) return undefined
+    const errors = err.errors
+    return Array.isArray(errors) && errors.length > 0 ? { count: errors.length, error: errors[0] } : undefined
+  } catch { return undefined }
+}
+
 /** What a caught error looks like in a log: scrubbed message chain with pg codes, names, stack. */
 export function describeCaughtError(err: unknown): string {
-  const lines: string[] = [safeErrorChainText(err)]
+  const lines: string[] = [headline(err)]
+  const first = firstOfAggregate(err)
+  if (first) lines.push(`${first.count} errors; first: ${safeErrorChainText(first.error)}`)
   const seen = new Set<unknown>()
   let cur: unknown = err
   for (let depth = 0; depth < 8 && cur && typeof cur === 'object' && !seen.has(cur); depth++) {
