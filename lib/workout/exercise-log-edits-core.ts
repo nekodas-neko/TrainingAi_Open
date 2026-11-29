@@ -133,8 +133,8 @@ export async function editExerciseLogWithRepo(
     // Issue 2721: read the row's stamp under a lock, so a fix landing between this check and the
     // writes below cannot be overwritten either. Scoped to this user's log on this connection, not
     // left to `ownsExerciseLog`'s read on another one.
-    const { rows: stampRows } = await client.query<{ client_edited_at: Date | null }>(
-      `SELECT client_edited_at FROM exercise_logs
+    const { rows: stampRows } = await client.query<{ client_edited_at: Date | null; deleted_at: Date | null }>(
+      `SELECT client_edited_at, deleted_at FROM exercise_logs
        WHERE id = $1 AND workout_session_id IN (SELECT id FROM workout_sessions WHERE user_id = $2)
        FOR UPDATE`,
       [exerciseLogId, userId],
@@ -162,6 +162,15 @@ export async function editExerciseLogWithRepo(
       return { found: true, superseded: true }
     }
     const clientEditedAt = stamp.kind === 'client' ? stamp.at : stamp.kind === 'server' ? new Date() : null
+
+    // #4188 review: `user_stats.total_sets` follows the live sets, as the upload path keeps it. The row
+    // is locked above, so the count before and the count after are this edit's alone. A deleted log's
+    // sets are not counted.
+    const countsSets = stampRows[0].deleted_at == null
+    const liveSets = async () => Number((await client.query<{ n: number }>(
+      `SELECT COUNT(*)::int AS n FROM set_logs WHERE exercise_log_id = $1 AND deleted_at IS NULL`, [exerciseLogId],
+    )).rows[0].n)
+    const liveBefore = countsSets ? await liveSets() : 0
 
     const { volume, avgReps } = computeSetAggregates(weights, reps)
 
@@ -209,6 +218,15 @@ export async function editExerciseLogWithRepo(
        WHERE exercise_log_id = $1 AND set_number > $2 AND deleted_at IS NULL`,
       [exerciseLogId, weights.length],
     )
+    if (countsSets) {
+      const delta = (await liveSets()) - liveBefore
+      if (delta !== 0) {
+        await client.query(
+          `UPDATE user_stats SET total_sets = GREATEST(total_sets + $2, 0), updated_at = NOW() WHERE user_id = $1`,
+          [userId, delta],
+        )
+      }
+    }
 
     await client.query('COMMIT')
   } catch (e) {
