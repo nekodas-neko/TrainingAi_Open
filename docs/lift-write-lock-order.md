@@ -153,9 +153,18 @@ inside one locked transaction, so the loop was deleted rather than patched: one 
   already has one from the earlier wait. Tested: 2 rows without it, 1 with it.
 - **Cost.** A generation with no change meanwhile adds one transaction after the model: the lock, one select, the same
   UPDATE. Counted with a mocked model: 1 model call with or without a change, 0 wasted.
-- **Not covered.** A workout log that consumes a one-off takes no lift lock (one statement). The log's own restate and
-  the preferences read's retry (#4007) clean a stamp it leaves in a stored plan, so that case is healed by the
-  next preferences read, not by this store.
+- **A log's one-off use (#4007).** A workout log that uses up a one-off now takes the lift lock for its one conditional
+  UPDATE (table above), so it cannot clear the one-off between this store's re-read and its commit. A wait past `lockWait`
+  leaves the one-off for the next log. The log's own restate and the preferences read's retry still clean a stamp left in a
+  stored plan by a consume that failed.
+- **The cost of this store, and why no statement was cut (#4007).** After the model call a generation on the AI plan runs the
+  four reads of `loadRestateReads` (five statements: the last logs and their sets, the records, the last real 1RMs, the typed
+  estimates) and a nine-statement transaction (begin, five statements to take the lift lock under its bound, the re-read, the
+  UPDATE, commit), against the plain store's one UPDATE: 13 more. Counted on this head with the model mocked, 20 runs: 92 to 97 statements per
+  generation (median 97), 45 ms median. Nothing was cut. The reads must be fresh and made before the lock for every lift (which
+  lifts moved is only known under it), so skipping them when "nothing moved" needs a second path that retries when a change lands
+  between the check and the lock, the thing this design removed. The lock's statements are `lockLiftWrites`, shared by every
+  writer in the table above, so a change there is a second review of all of them to save a few milliseconds.
 - **A restated plan is re-costed (#4007).** Every restate of a stored plan for a lift's preference (this store's, the Coach's apply, and
   `restateSpentOneShot` after a one-off is used up or expires) moves the plan's `estimatedSessionDurationMin`, its
   `weeklyVolumeContribution` and its `fullSession` figures by the cost of the rows it changed (`recostRestated`, through
