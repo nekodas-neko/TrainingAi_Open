@@ -183,8 +183,19 @@ describe('mayInstallHook: the guard runs DDL only on a local host (#4157, #4162)
     'not a url',
     'mysql://u:p@localhost/app',
   ]
-  it.each(yes)('installs on %s', url => { expect(mayInstallHook(url)).toBe(true) })
-  it.each(no)('does not install on %s', url => { expect(mayInstallHook(url)).toBe(false) })
+  it.each(yes)('installs on %s', url => { expect(mayInstallHook(url, {})).toBe(true) })
+  it.each(no)('does not install on %s', url => { expect(mayInstallHook(url, {})).toBe(false) })
+
+  // An empty host is taken from PGHOST by node-pg, so it is local only when PGHOST is (review of #4192).
+  const empty = ['postgresql:///app', 'postgresql://u:p@/app', 'postgresql://u:p@/app?host=', 'postgresql://u:p@db.example.invalid/app?host=']
+  it.each(empty)('does not install on %s while PGHOST is remote', url => {
+    expect(mayInstallHook(url, { PGHOST: 'db.example.invalid' })).toBe(false)
+  })
+  it.each(['postgresql:///app', 'postgresql://u:p@/app', 'postgresql://u:p@/app?host='])('installs on %s with PGHOST unset, local or a socket', url => {
+    expect(mayInstallHook(url, {})).toBe(true)
+    expect(mayInstallHook(url, { PGHOST: 'localhost' })).toBe(true)
+    expect(mayInstallHook(url, { PGHOST: '/tmp' })).toBe(true)
+  })
 })
 
 describe.skipIf(!canRun)('the guard on a database that is not on a local host: nothing is installed (#4157)', () => {

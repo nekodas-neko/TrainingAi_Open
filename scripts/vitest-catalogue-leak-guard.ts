@@ -114,7 +114,7 @@ async function snapshot(url: string): Promise<LibraryRow[] | null> {
  * True when it is safe to run DDL (the insert hook) against this URL: a local host or a socket path. The database
  * name is not consulted (#4162). Anything unparseable is not safe: fail closed.
  */
-export function mayInstallHook(url: string): boolean {
+export function mayInstallHook(url: string, env: { PGHOST?: string } = process.env): boolean {
   // `postgresql://u:p@/db?host=/tmp` (an empty host before a socket path) is not a valid WHATWG URL: parse it with a
   // placeholder host and remember that the host was empty.
   const emptyHost = /^(postgres(?:ql)?:\/\/[^/@]*@)\//i.test(url)
@@ -122,7 +122,9 @@ export function mayInstallHook(url: string): boolean {
   try { u = new URL(emptyHost ? url.replace('@/', '@placeholder/') : url) } catch { return false }
   if (u.protocol !== 'postgres:' && u.protocol !== 'postgresql:') return false
   const hostPart = emptyHost ? '' : decodeURIComponent(u.hostname)
-  const host = (u.searchParams.get('host') ?? hostPart).replace(/^\[|\]$/g, '').toLowerCase()
+  // node-pg takes an empty host (in the URL or in `?host=`) from PGHOST, so an empty host is as local as PGHOST is: with
+  // PGHOST remote, `postgresql:///db` connects remotely. Nothing at all means the default, a local socket.
+  const host = (u.searchParams.get('host') || hostPart || env.PGHOST || '').replace(/^\[|\]$/g, '').toLowerCase()
   const local = host === '' || host === 'localhost' || host === '127.0.0.1' || host === '::1' || host.startsWith('/')
   return local
 }
