@@ -63,8 +63,12 @@ async function generateS(sc: Scenario, range: Range | null) {
   mocks.model = sc.model
   const res = await generatePrescriptionForSession(`user-4128-gen-${++n}`, SESSION_ID, repo as WorkoutRepository, TZ)
   expect(res.ok).toBe(true)
+  lastPrimaryPct = stored[stored.length - 1].exercises.find(e => e.sessionExerciseId === 'p')!.pct
   return stored[stored.length - 1].exercises.find(e => e.sessionExerciseId === 's')!
 }
+let lastPrimaryPct = 0
+/** What the read side does to a restated row (reconcile applies the stored role caps): no heavier than the primary. */
+const underPrimary = <T extends { pct: number }>(row: T, primaryPct: number): T => ({ ...row, pct: Math.min(row.pct, primaryPct) })
 
 const restateCtx = (bodyweight: boolean) => ({
   trainingGoal: 'strength', phase: 'accumulation', role: 'secondary', bodyweight, basisKg: 100, equipment: ['cable'], budgetHeldRest: false,
@@ -78,6 +82,9 @@ const withHeavyPrimary = (m: Record<string, unknown>, sRow: Record<string, unkno
   exercises: (m.exercises as Record<string, unknown>[]).map(r => r.session_exercise_id === 'p' ? { ...r, pct: 95 } : r.session_exercise_id === 's' ? { ...r, ...sRow } : r),
 })
 const SC: Scenario = { ...BASE, model: withHeavyPrimary(BASE.model!, {}) }
+// A light primary (60 %): the anchor cap binds on the secondary, which the model set to 8 @ 72.5.
+const LIGHT: Scenario = { ...BASE, model: withHeavyPrimary(BASE.model!, {}) }
+LIGHT.model = { ...LIGHT.model!, exercises: (LIGHT.model!.exercises as Record<string, unknown>[]).map(r => r.session_exercise_id === 'p' ? { ...r, pct: 60 } : r) }
 // The same session with the secondary lift a bodyweight lift whose model row says 10 reps (a range of 12-15 lifts it to 12).
 const BW: Scenario = {
   name: 'bodyweight secondary',
@@ -153,6 +160,25 @@ describe('generation records what it made before the rep range (#4128)', () => {
         const fresh = await generateS(BW, b)
         expect(shown(restated), `${a.min}-${a.max} then ${b.min}-${b.max}`).toEqual(shown(fresh))
         expect(restated.liftPreference?.generated?.reps, `${a.min}-${a.max} then ${b.min}-${b.max}`).toBe(fresh.liftPreference?.generated?.reps)
+      }
+    }
+  })
+
+  it('a light primary: the record is taken after the anchor cap, so removing the range stays under the primary', async () => {
+    const free = await generateS(LIGHT, null)
+    const first = await generateS(LIGHT, { min: 12, max: 15 })
+    expect(first.liftPreference?.generated).toEqual({ reps: free.reps, pct: free.pct })
+    expect(restatePlanRow(first, null, restateCtx(false))).toEqual(free)
+  })
+
+  it('a light primary, the 8x8 ordered pairs: A then B is a fresh B', async () => {
+    // The primary's load is the same in every generation here (a range sits on lift s only).
+    await generateS(LIGHT, null)
+    const primaryPct = lastPrimaryPct
+    for (const a of RANGES) {
+      const first = await generateS(LIGHT, a)
+      for (const b of RANGES) {
+        expect(underPrimary(restatePlanRow(first, prefFor(b), restateCtx(false)), primaryPct), `${a.min}-${a.max} then ${b.min}-${b.max}`).toEqual(await generateS(LIGHT, b))
       }
     }
   })

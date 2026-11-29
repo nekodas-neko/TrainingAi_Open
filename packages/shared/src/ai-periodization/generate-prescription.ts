@@ -1157,6 +1157,20 @@ async function runPrescriptionGeneration(
       }),
     ).map(e => [e.id, e.pct]),
   )
+  // #4128: the row `liftPreference.generated` records is the row the generator makes with no range, and that row is
+  // capped too. Cap the no-range loads together (a lift without a record is the same row either way), so a restate that
+  // starts from the record cannot put a secondary above the primary.
+  const generatedCap = new Map(
+    capLoadToAnchor(
+      parsed.exercises.flatMap(ex => {
+        const role = roleById.get(ex.session_exercise_id)
+        return role ? [{ id: ex.session_exercise_id, role, pct: appliedById.get(ex.session_exercise_id)?.generated?.pct ?? ex.pct }] : []
+      }),
+    ).map(e => [e.id, e.pct]),
+  )
+  for (const [id, applied] of appliedById) {
+    if (applied.generated && generatedCap.has(id)) appliedById.set(id, { ...applied, generated: { ...applied.generated, pct: generatedCap.get(id)! } })
+  }
   for (const ex of parsed.exercises) {
     ex.pct = cappedPct.get(ex.session_exercise_id) ?? ex.pct
   }
