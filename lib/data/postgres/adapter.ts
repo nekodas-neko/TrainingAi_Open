@@ -3247,6 +3247,16 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return rows.map(r => ({ name: r.name, muscles: (r.muscles as MuscleAssignment[]) ?? [] }))
   }
 
+  async listExerciseNameTypes(): Promise<Pick<ExerciseLibraryEntry, 'name' | 'exerciseType'>[]> {
+    const rows = await this.db
+      .select({ name: s.exerciseLibrary.name, exerciseType: s.exerciseLibrary.exerciseType })
+      .from(s.exerciseLibrary)
+      // Same rows (unfiltered, global) and same order as `listExerciseLibrary`, and the same
+      // 'weighted' default, so a reader that keys by name resolves every name identically.
+      .orderBy(asc(s.exerciseLibrary.name))
+    return rows.map(r => ({ name: r.name, exerciseType: (r.exerciseType as ExerciseType) ?? 'weighted' }))
+  }
+
   async getExerciseType(exerciseName: string): Promise<ExerciseType> {
     const rows = await this.db
       .select({ exerciseType: s.exerciseLibrary.exerciseType })

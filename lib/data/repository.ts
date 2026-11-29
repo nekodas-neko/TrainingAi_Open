@@ -1056,6 +1056,8 @@ export interface WorkoutRepository {
   listExerciseLibrary(): Promise<ExerciseLibraryEntry[]>
   // Lightweight projection for muscle-recovery, which only ever reads name/muscles.
   listExerciseMuscleMap(): Promise<Pick<ExerciseLibraryEntry, 'name' | 'muscles'>[]>
+  // Lightweight projection for readers that key the catalogue by name to get its exercise type.
+  listExerciseNameTypes(): Promise<Pick<ExerciseLibraryEntry, 'name' | 'exerciseType'>[]>
   getExerciseType(exerciseName: string): Promise<ExerciseType>
   upsertExercise(entry: Omit<ExerciseLibraryEntry, 'id'> & { id?: string }): Promise<ExerciseLibraryEntry>
   /** True when a library entry with this name was removed. */
