@@ -114,7 +114,7 @@ async function snapshot(url: string): Promise<LibraryRow[] | null> {
  * True when it is safe to run DDL (the insert hook) against this URL: a local host or a socket path. The database
  * name is not consulted (#4162). Anything unparseable is not safe: fail closed.
  */
-export function mayInstallHook(url: string, env: { PGHOST?: string } = process.env): boolean {
+export function mayInstallHook(url: string, env: Record<string, string | undefined> = process.env): boolean {
   // `postgresql://u:p@/db?host=/tmp` (an empty host before a socket path) is not a valid WHATWG URL: parse it with a
   // placeholder host and remember that the host was empty.
   const emptyHost = /^(postgres(?:ql)?:\/\/[^/@]*@)\//i.test(url)
