@@ -214,6 +214,12 @@ export async function loadFigureSignals(
  * figures by the changed rows' cost after minus before, and a row's transition is the same on both sides, so it cancels. Do not use
  * these signals to cost a whole session.
  */
+/** #4007: the most recent sets of the lift a re-cost reads for its time profile. The profile is a median over those sets, so for a
+ *  lift with a longer history it can differ a little from the all-time one a generation's costing reads; the re-cost shifts the
+ *  stored figures by the changed rows' cost after minus before, with the same profile on both sides, so the difference cancels
+ *  to well under a minute. Bounded because it runs on a request path (a Coach apply, a log's one-off use), not in a batch. */
+export const RECOST_TIMING_ROWS = 400
+
 export async function loadLiftFigureSignals(
   repo: Pick<WorkoutRepository, 'getSetTimingRows' | 'getExerciseMuscleAssignments'>,
   userId: string,
@@ -221,7 +227,7 @@ export async function loadLiftFigureSignals(
   slots: ReadonlyArray<{ id: string; muscleGroups: string[] }>,
 ): Promise<FigureSignals> {
   const [timingRows, muscleAssignmentsMap] = await Promise.all([
-    repo.getSetTimingRows(userId, [exerciseName]),
+    repo.getSetTimingRows(userId, [exerciseName], { recent: RECOST_TIMING_ROWS }),
     repo.getExerciseMuscleAssignments([exerciseName]),
   ])
   const timeProfiles = buildTimeProfiles(timingRows)

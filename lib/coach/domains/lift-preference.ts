@@ -759,18 +759,19 @@ export function liftPreferenceHandler(
       if (!target) return null
       const reads = await getReads()
       const basis = await readBasisInputs(reads, userId, target.exerciseName)
-      // The sessions of the program that hold this lift: the plans the apply restates are theirs.
-      const holding = await db.selectDistinct({ id: s.programSessions.id })
-        .from(s.sessionExercises)
-        .innerJoin(s.programSessions, eq(s.sessionExercises.sessionId, s.programSessions.id))
-        .where(and(
-          eq(s.programSessions.programId, target.programId), eq(s.sessionExercises.exerciseName, target.exerciseName),
-          isNull(s.sessionExercises.deletedAt), isNull(s.programSessions.deletedAt),
-        ))
-      const prepared: PreparedBasis = {
-        exerciseName: target.exerciseName, basis,
-        figures: target.phaseMode === 'ai_dynamic' ? await readFigureSignals(db, reads as Partial<FigureReads>, userId, target.exerciseName, holding.map(r => r.id)) : null,
-      }
+      // The sessions of the program that hold this lift: the plans the apply restates are theirs. Only the AI plan restates
+      // (and re-costs) stored plans, so only an AI-dynamic apply asks which sessions hold the lift.
+      const figures = target.phaseMode !== 'ai_dynamic' ? null : await readFigureSignals(
+        db, reads as Partial<FigureReads>, userId, target.exerciseName,
+        (await db.selectDistinct({ id: s.programSessions.id })
+          .from(s.sessionExercises)
+          .innerJoin(s.programSessions, eq(s.sessionExercises.sessionId, s.programSessions.id))
+          .where(and(
+            eq(s.programSessions.programId, target.programId), eq(s.sessionExercises.exerciseName, target.exerciseName),
+            isNull(s.sessionExercises.deletedAt), isNull(s.programSessions.deletedAt),
+          ))).map(r => r.id),
+      )
+      const prepared: PreparedBasis = { exerciseName: target.exerciseName, basis, figures }
       return prepared
     },
 

@@ -1329,7 +1329,9 @@ export async function getLatestExerciseEfforts(
   return out
 }
 
-export async function getSetTimingRows(db: Db, userId: string, exerciseNames: string[]): Promise<TimingRow[]> {
+/** `opts.recent` (#4007): only that many sets, the most recent first by the workout's start, for a caller that costs one lift
+ *  on a request path. Left out, every row since the user's timing baseline, as ever. */
+export async function getSetTimingRows(db: Db, userId: string, exerciseNames: string[], opts?: { recent?: number }): Promise<TimingRow[]> {
   if (exerciseNames.length === 0) return []
   const [userRow] = await db.select({ timingBaselineDate: s.users.timingBaselineDate }).from(s.users).where(eq(s.users.id, userId)).limit(1)
   const conditions = [
@@ -1340,7 +1342,7 @@ export async function getSetTimingRows(db: Db, userId: string, exerciseNames: st
     isNull(s.workoutSessions.deletedAt),
   ]
   if (userRow?.timingBaselineDate) conditions.push(gte(s.workoutSessions.startedAt, dateStrMidnightInTz(userRow.timingBaselineDate)))
-  return db
+  const query = db
     .select({
       exerciseName: s.exerciseLogs.exerciseName,
       reps: s.setLogs.reps,
@@ -1352,6 +1354,11 @@ export async function getSetTimingRows(db: Db, userId: string, exerciseNames: st
     .innerJoin(s.exerciseLogs, eq(s.setLogs.exerciseLogId, s.exerciseLogs.id))
     .innerJoin(s.workoutSessions, eq(s.exerciseLogs.workoutSessionId, s.workoutSessions.id))
     .where(and(...conditions))
+    .$dynamic()
+  if (!opts?.recent || opts.recent <= 0) return query
+  return query
+    .orderBy(desc(s.workoutSessions.startedAt), desc(s.exerciseLogs.loggedAt), asc(s.setLogs.setNumber), asc(s.setLogs.id))
+    .limit(Math.floor(opts.recent))
 }
 
 /**
