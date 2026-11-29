@@ -29,12 +29,12 @@ const inFlightFlushes = new Set<Promise<void>>()
 
 const UPSERT_SQL = `
   INSERT INTO rate_limits (key, count, window_start)
-  VALUES ($1, $2, now())
+  VALUES ($1, GREATEST($2, 0), now())
   ON CONFLICT (key) DO UPDATE SET
     count = CASE
       WHEN rate_limits.window_start <= now() - make_interval(secs => $3::double precision)
-      THEN excluded.count
-      ELSE rate_limits.count + excluded.count
+      THEN GREATEST(excluded.count, 0)
+      ELSE GREATEST(rate_limits.count + excluded.count, 0)
     END,
     window_start = CASE
       WHEN rate_limits.window_start <= now() - make_interval(secs => $3::double precision)
@@ -71,9 +71,9 @@ async function flushKey(key: string, increments: number, windowMs: number): Prom
   }
 }
 
-function scheduleFlush(key: string, windowMs: number): void {
+function scheduleFlush(key: string, windowMs: number, delta = 1): void {
   if (Date.now() < dbDisabledUntil) return
-  pendingIncrements.set(key, (pendingIncrements.get(key) ?? 0) + 1)
+  pendingIncrements.set(key, (pendingIncrements.get(key) ?? 0) + delta)
   if (keysInFlight.has(key)) return
   keysInFlight.add(key)
   const p = (async () => {
@@ -114,6 +114,18 @@ export function rateLimit(key: string, limit: number, windowMs: number): boolean
   entry.count++
   scheduleFlush(key, windowMs)
   return true
+}
+
+/**
+ * Gives back one attempt `rateLimit` allowed for this key in the current window: a request that was refused
+ * for a reason that is not the person's doing (a busy 409, #4192) must not spend one of their few attempts.
+ * Never lowers a count below zero, and does nothing once the window has ended.
+ */
+export function refundRateLimit(key: string, windowMs: number): void {
+  const entry = store.get(key)
+  if (!entry || Date.now() > entry.resetAt || entry.count <= 0) return
+  entry.count--
+  scheduleFlush(key, windowMs, -1)
 }
 
 /**
