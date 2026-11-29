@@ -345,7 +345,19 @@ export const sessionExerciseHandler: DomainHandler = {
       // #4096: the program row first, before any exercise row or library row is written, as the editor's save
       // does (it holds the program and then deletes and re-inserts the exercises). Bounded like the domain lock:
       // a miss is the usual `busy`, nothing written.
-      await withBoundedLockWait(t, () => lockProgramRow(t, row.programId))
+      //
+      // #4162: after the person's own `users` row (a key-share lock) and before the program. A swap that creates a
+      // library row inserts a row that names the user (`created_by`), which takes that lock; an account deletion
+      // holds the user row first and then wants the person's programs, so holding the program and then wanting the
+      // user row made this apply one side of a cycle (40P01). Both now climb user row, then program. No row means
+      // the account is gone: nothing to apply to.
+      let accountThere = false
+      await withBoundedLockWait(t, async () => {
+        const { rows } = await t.execute(sql`SELECT id FROM users WHERE id = ${userId} FOR KEY SHARE`)
+        accountThere = rows.length > 0
+        if (accountThere) await lockProgramRow(t, row.programId)
+      })
+      if (!accountThere) return { ok: false, reason: 'not_found' }
 
       // `removed` carries plain booleans so the tool schema stays Gemini-compatible (see patch.ts),
       // which means "remove this" has to be checked here rather than by the type.
