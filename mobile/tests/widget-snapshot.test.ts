@@ -156,7 +156,8 @@ test('the snapshot is version 1 and carries every value already formatted', () =
     [snapshot.nutrition?.water.text, snapshot.nutrition?.water.goal, snapshot.nutrition?.water.fraction, snapshot.nutrition?.water.tapMl],
     ['1.3 L', 'Goal: 2.5 L', 0.5, 250],
   );
-  assert.equal('collection' in snapshot, false);
+  // The collection is only there once the app has loaded it (tests/collection-widget.test.ts).
+  assert.equal(snapshot.collection, null);
   // The widget parses JSON: everything survives the round trip.
   assert.deepEqual(JSON.parse(JSON.stringify(snapshot)), snapshot);
 });

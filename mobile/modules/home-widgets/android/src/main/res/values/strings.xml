@@ -6,12 +6,15 @@
   <string name="home_widget_next_description">Today\'s recommended session</string>
   <string name="home_widget_nutrition_label">Nutrition and water</string>
   <string name="home_widget_nutrition_description">Calories and macros left, and a water button</string>
+  <string name="home_widget_collection_label">Collection</string>
+  <string name="home_widget_collection_description">Your four ladders and the next cat each is working toward</string>
   <string name="home_widget_today_title">Today</string>
   <string name="home_widget_battery_title">Body Battery</string>
   <string name="home_widget_nutrition_title">Nutrition</string>
   <string name="home_widget_nutrition_subtitle">Today</string>
   <string name="home_widget_water_title">Water</string>
   <string name="home_widget_empty">Open TrainingAi to fill this widget</string>
+  <string name="home_widget_collection_empty">Open TrainingAi to load your collection</string>
   <string name="home_widget_stale">Open to update</string>
   <string name="home_widget_start">Start</string>
   <string name="home_widget_checkin">Check in</string>

@@ -162,6 +162,8 @@ function AppShell() {
   useWidgetLaunch(!!dataReader, (target) => {
     if (target.kind === 'session') {
       openOn('Workout', { screen: 'workout-session', sessionId: target.id, fullOverride: false });
+    } else if (target.kind === 'collection') {
+      open({ screen: 'collection' });
     } else if (target.kind === 'train-instead') {
       // Home's own override (HomeRecommendation); the card then reads as a training day. A widget
       // tap usually cold-starts the app, before HomeProvider has opened the store, and the store
