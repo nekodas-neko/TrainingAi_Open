@@ -5,6 +5,7 @@
  *
  * Runs only against a real Postgres (DATABASE_URL). Made-up names and numbers only.
  */
+import { randomUUID } from 'node:crypto'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 
 const reportServerError = vi.hoisted(() => vi.fn())
@@ -13,7 +14,7 @@ vi.mock('@/lib/observability', () => ({ reportServerError }))
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
 const TODAY = '2026-11-22'
-const U = '00000000-0000-4000-8000-0000040820d1'
+const U = randomUUID() // fresh per run: a second run on the same database must not share rows (#4150)
 
 type Domain = 'nutrition_targets' | 'user_goals' | 'program_phase' | 'early_deload' | 'session_exercise' | 'injury'
 

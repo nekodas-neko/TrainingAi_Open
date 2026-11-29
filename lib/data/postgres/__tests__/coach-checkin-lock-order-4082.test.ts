@@ -11,6 +11,7 @@
  * on real connections: a trigger on `coach_changes` holds the check-in between its two lifts until the
  * Coach apply is queued behind it. Runs only against a real Postgres (DATABASE_URL). Made-up names only.
  */
+import { randomUUID, randomInt } from 'node:crypto'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
 
@@ -19,10 +20,13 @@ vi.mock('@/lib/observability', () => ({ reportServerError }))
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const U = '00000000-0000-4000-8000-0000040820a1'
-const SQ = 'Q4082 Squat'
-const BP = 'Q4082 Press'
-const GATE = 40821 // advisory key the trigger below waits on
+// Fresh per run (#4150): a second run on the same database shares no user, library name, advisory key or trigger.
+const U = randomUUID()
+const TAG = U.slice(0, 8)
+const SQ = `Q4082 Squat ${TAG}`
+const BP = `Q4082 Press ${TAG}`
+const GATE = randomInt(1_000_000, 2_000_000_000) // advisory key the trigger below waits on
+const GATE_FN = `test_4082_gate_${TAG}`
 
 const W0 = shiftDateStr(weekStartForDay(todayInTz(TZ)), -7)
 const local = (dayOffset: number, hour: number) => new Date(dateStrMidnightInTz(shiftDateStr(W0, dayOffset), TZ).getTime() + hour * 3_600_000)
@@ -105,17 +109,17 @@ describe.skipIf(!canRun)('check-in save and Coach apply on sibling lifts (#4082)
     }
     // The gate: while the test holds this advisory lock exclusively, an insert of a history row for the
     // test user waits (shared, so waiters do not block each other). Dropped in afterAll.
-    await pool.query(`CREATE OR REPLACE FUNCTION test_4082_gate() RETURNS trigger LANGUAGE plpgsql AS $f$
+    await pool.query(`CREATE OR REPLACE FUNCTION ${GATE_FN}() RETURNS trigger LANGUAGE plpgsql AS $f$
       BEGIN IF NEW.user_id = '${U}'::uuid THEN PERFORM pg_advisory_xact_lock_shared(${GATE}, 1); END IF; RETURN NEW; END $f$`)
-    await pool.query(`DROP TRIGGER IF EXISTS test_4082_gate ON coach_changes`)
-    await pool.query(`CREATE TRIGGER test_4082_gate BEFORE INSERT ON coach_changes FOR EACH ROW EXECUTE FUNCTION test_4082_gate()`)
+    await pool.query(`DROP TRIGGER IF EXISTS ${GATE_FN} ON coach_changes`)
+    await pool.query(`CREATE TRIGGER ${GATE_FN} BEFORE INSERT ON coach_changes FOR EACH ROW EXECUTE FUNCTION ${GATE_FN}()`)
   })
 
   // Runs on failure too: the fixtures go by id, the shared catalogue rows by the ids made here.
   afterAll(async () => {
     if (!pool) return
-    await pool.query(`DROP TRIGGER IF EXISTS test_4082_gate ON coach_changes`).catch(() => undefined)
-    await pool.query(`DROP FUNCTION IF EXISTS test_4082_gate()`).catch(() => undefined)
+    await pool.query(`DROP TRIGGER IF EXISTS ${GATE_FN} ON coach_changes`).catch(() => undefined)
+    await pool.query(`DROP FUNCTION IF EXISTS ${GATE_FN}()`).catch(() => undefined)
     await pool.query(`DELETE FROM users WHERE id = $1`, [U])
     await pool.query(`DELETE FROM exercise_library WHERE id = ANY($1::uuid[]) OR name = ANY($2)`, [libIds, [SQ, BP]])
   })

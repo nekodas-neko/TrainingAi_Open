@@ -2,6 +2,7 @@
 // check-in's own 409 refusal, and writes nothing. The save is one transaction, and the lowering is applied
 // through the Coach's writer inside it, so a lock wait there must not leave the days off, the check-in row
 // or the held lift behind. Real Postgres only (DATABASE_URL). Fake user and lifts, all removed afterwards.
+import { randomUUID } from 'node:crypto'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
 
@@ -10,9 +11,11 @@ vi.mock('@/lib/observability', () => ({ reportServerError }))
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const U = '00000000-0000-4000-8000-0000040800a1'
-const SQ = 'Checkin Squat 4080'
-const BP = 'Checkin Press 4080'
+// A fresh user and fresh library names per run, so two runs (or a second `pnpm test` beside this one) never share rows (#4192).
+const U = randomUUID()
+const RUN = U.slice(0, 8)
+const SQ = `Checkin Squat 4080 ${RUN}`
+const BP = `Checkin Press 4080 ${RUN}`
 
 const W0 = shiftDateStr(weekStartForDay(todayInTz(TZ)), -7)
 const local = (dayOffset: number, hour: number) => new Date(dateStrMidnightInTz(shiftDateStr(W0, dayOffset), TZ).getTime() + hour * 3_600_000)

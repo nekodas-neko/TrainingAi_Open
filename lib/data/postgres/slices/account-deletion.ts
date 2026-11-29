@@ -4,6 +4,9 @@ import { resolveClaudeRoOwner } from '../claude-ro-owner'
 import { judgeProtectedTarget, sameUserId } from '@/lib/admin-owner'
 import { userWriteLockKey } from '../user-write-barrier'
 import { dropUserReadMemos } from '../user-read-memo'
+import { lockWait } from '@/lib/coach/lock-wait'
+import { BusyError } from '@trainingai/shared/errors'
+import { isBoundedLockTimeout } from '@/lib/api/route-errors'
 
 type Db = ReturnType<typeof getDb>
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
@@ -290,6 +293,8 @@ async function writeAudit(
             now(), 'succeeded', ${total})`)
 }
 
+export const ACCOUNT_DELETION_BUSY = 'Your account could not be deleted right now because it is busy saving another change. Nothing was deleted; try again in a moment.'
+
 interface EraseOpts {
   auditSubjectIds?: readonly string[]
   onlyIfNoData?: boolean
@@ -306,7 +311,14 @@ interface EraseOpts {
  * identities first and puts them back, under the same id, before the transaction ends.
  */
 async function erase(db: Db, userId: string, opts: EraseOpts): Promise<AccountDeletionResult> {
-  const result = await eraseInTransaction(db, userId, opts)
+  let result: AccountDeletionResult
+  try {
+    result = await eraseInTransaction(db, userId, opts)
+  } catch (err) {
+    // #4162: a deletion that gave up waiting for a lock rolled back whole: nothing was deleted. Answer "busy".
+    if (!opts.keepAccount && isBoundedLockTimeout(err)) throw new BusyError(ACCOUNT_DELETION_BUSY)
+    throw err
+  }
   // #3793: after the commit, so a read between the erase and here cannot refill from the old rows.
   dropUserReadMemos(userId)
   return result
@@ -325,6 +337,13 @@ function eraseInTransaction(db: Db, userId: string, opts: EraseOpts): Promise<Ac
       await tx.execute(sql`SET LOCAL lock_timeout = '15s'`)
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${userWriteLockKey(userId)}, 0))`)
       await tx.execute(sql`SET LOCAL lock_timeout = 0`)
+    }
+    // #4162: a plain deletion waits for any lock (the user row, a program a save holds, a plan row the cascade
+    // meets) at most as long as the other writers do, then rolls back whole and answers busy. It changes how long
+    // the deletion waits and what it answers when it gives up, never what it deletes. A wipe (`keepAccount`) keeps
+    // its own bounds above.
+    if (!opts.keepAccount) {
+      await tx.execute(sql`SELECT set_config('lock_timeout', ${`${lockWait.ms}ms`}, true)`)
     }
     // With an admin guard the acting admin's row is locked in the same statement, in id order (two
     // admins acting on each other cannot deadlock), so it is judged as it is at commit time.
@@ -356,9 +375,8 @@ function eraseInTransaction(db: Db, userId: string, opts: EraseOpts): Promise<Ac
     // rename locks every program that holds the old name in id order (#4096); a cascade that reached the higher
     // program first and then wanted the lower met it crosswise (40P01, reproduced gated in
     // `account-deletion-rename-lock-order-4157.test.ts`). Taking them here puts the deletion on the same ladder,
-    // so whichever side comes second waits at the first program holding nothing the other wants. Waits like the
-    // cascade did (the 120 s statement timeout above, no `lock_timeout`): this path is not given a busy refusal
-    // (#4105).
+    // so whichever side comes second waits at the first program holding nothing the other wants. Its wait is
+    // bounded by the `lock_timeout` set above for a plain deletion (#4162).
     await tx.execute(sql`SELECT id FROM programs WHERE user_id = ${userId} ORDER BY id FOR NO KEY UPDATE`)
 
     const id = userId.toLowerCase()

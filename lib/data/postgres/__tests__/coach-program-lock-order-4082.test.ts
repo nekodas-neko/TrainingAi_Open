@@ -13,6 +13,7 @@
  *
  * Runs only against a real Postgres (DATABASE_URL). Made-up names only; fixtures removed by id in `afterAll`.
  */
+import { randomUUID, randomInt } from 'node:crypto'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
 
@@ -21,13 +22,15 @@ vi.mock('@/lib/observability', () => ({ reportServerError }))
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const U = '00000000-0000-4000-8000-0000040820c1'
-const SQ = 'Q4082c Squat'
-const BP = 'Q4082c Press'
-const GATE = 40822 // advisory key the trigger below waits on
+// Fresh per run (#4150): a second run on the same database shares no user, library name, plan row, advisory key or trigger.
+const U = randomUUID()
+const TAG = U.slice(0, 8)
+const SQ = `Q4082c Squat ${TAG}`
+const BP = `Q4082c Press ${TAG}`
+const GATE = randomInt(1_000_000, 2_000_000_000) // advisory key the trigger below waits on
+const GATE_FN = `test_4082c_gate_${TAG}`
 /** The two stored-plan rows. A program's movers lock them in id order, so L is locked first. */
-const ROW_L = '00000000-0000-4000-8000-0000040820c2'
-const ROW_H = '00000000-0000-4000-8000-0000040820c3'
+const [ROW_L, ROW_H] = [randomUUID(), randomUUID()].sort()
 
 const W0 = shiftDateStr(weekStartForDay(todayInTz(TZ)), -7)
 const local = (dayOffset: number, hour: number) => new Date(dateStrMidnightInTz(shiftDateStr(W0, dayOffset), TZ).getTime() + hour * 3_600_000)
@@ -123,17 +126,17 @@ describe.skipIf(!canRun)('program-phase writers in the lift-write lock order (#4
     }
     // The gate: while the test holds this advisory lock exclusively, an update of row H of the stored plans
     // waits (shared, so waiters do not block each other), holding the row. Dropped in afterAll.
-    await pool.query(`CREATE OR REPLACE FUNCTION test_4082c_gate() RETURNS trigger LANGUAGE plpgsql AS $f$
+    await pool.query(`CREATE OR REPLACE FUNCTION ${GATE_FN}() RETURNS trigger LANGUAGE plpgsql AS $f$
       BEGIN IF NEW.id = '${ROW_H}'::uuid THEN PERFORM pg_advisory_xact_lock_shared(${GATE}, 1); END IF; RETURN NEW; END $f$`)
-    await pool.query(`DROP TRIGGER IF EXISTS test_4082c_gate ON session_periodization`)
-    await pool.query(`CREATE TRIGGER test_4082c_gate BEFORE UPDATE ON session_periodization FOR EACH ROW EXECUTE FUNCTION test_4082c_gate()`)
+    await pool.query(`DROP TRIGGER IF EXISTS ${GATE_FN} ON session_periodization`)
+    await pool.query(`CREATE TRIGGER ${GATE_FN} BEFORE UPDATE ON session_periodization FOR EACH ROW EXECUTE FUNCTION ${GATE_FN}()`)
   })
 
   afterAll(async () => {
     if (lockWait) lockWait.ms = wasWait
     if (!pool) return
-    await pool.query(`DROP TRIGGER IF EXISTS test_4082c_gate ON session_periodization`).catch(() => undefined)
-    await pool.query(`DROP FUNCTION IF EXISTS test_4082c_gate()`).catch(() => undefined)
+    await pool.query(`DROP TRIGGER IF EXISTS ${GATE_FN} ON session_periodization`).catch(() => undefined)
+    await pool.query(`DROP FUNCTION IF EXISTS ${GATE_FN}()`).catch(() => undefined)
     await pool.query(`DELETE FROM error_events WHERE url = 'periodization/program-write' AND user_id = $1`, [U])
     await pool.query(`DELETE FROM users WHERE id = $1`, [U])
     await pool.query(`DELETE FROM exercise_library WHERE id = ANY($1::uuid[]) OR name = ANY($2)`, [libIds, [SQ, BP]])

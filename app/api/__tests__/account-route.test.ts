@@ -119,6 +119,31 @@ describe('DELETE /api/account (#2120)', () => {
     expect(reportServerError).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ userId: sessionUser }))
   })
 
+  it('answers a busy deletion as 409 busy, keeps the session, revokes nothing, and reports no fault (#4162)', async () => {
+    const { BusyError } = await import('@trainingai/shared/errors')
+    deleteAccount.mockRejectedValueOnce(new BusyError('Nothing was deleted; try again in a moment.'))
+    const res = await del({ confirm: 'DELETE' }, 'authjs.session-token=a')
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: 'Nothing was deleted; try again in a moment.', busy: true })
+    expect(res.headers.getSetCookie()).toEqual([])
+    expect(reportServerError).not.toHaveBeenCalled()
+  })
+
+  it('a busy answer gives its attempt back: five in a row, then the deletion still goes through (review of #4192)', async () => {
+    const { BusyError } = await import('@trainingai/shared/errors')
+    for (let i = 0; i < 5; i++) {
+      deleteAccount.mockRejectedValueOnce(new BusyError('Nothing was deleted; try again in a moment.'))
+      expect((await del({ confirm: 'DELETE' }, 'authjs.session-token=a')).status).toBe(409)
+    }
+    expect((await del({ confirm: 'DELETE' }, 'authjs.session-token=a')).status).toBe(200)
+  })
+
+  it('a failure that is not busy still spends its attempt: the fourth in an hour is 429', async () => {
+    deleteAccount.mockRejectedValue(new Error('boom'))
+    for (let i = 0; i < 3; i++) expect((await del({ confirm: 'DELETE' }, 'authjs.session-token=a')).status).toBe(500)
+    expect((await del({ confirm: 'DELETE' }, 'authjs.session-token=a')).status).toBe(429)
+  })
+
   it('answers 404, keeping the session, when no account matched', async () => {
     deleteAccount.mockResolvedValueOnce({ ...DELETED, deleted: false })
     const res = await del({ confirm: 'DELETE' }, 'authjs.session-token=a')

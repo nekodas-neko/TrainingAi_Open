@@ -9,6 +9,10 @@
  *
  *   STRESS_4096=1 DATABASE_URL=... pnpm vitest run lib/data/postgres/__tests__/rename-lock-stress-4096.test.ts
  *
+ * RUN ALONE (#4162). The "no connection idle in a transaction" check counts every connection to the database, so
+ * beside another test file (the gate test files hold transactions open on purpose) it fails for a connection that
+ * is not this file's. Alone it passes (10 of 10, no deadlocks). Do not run it inside a full `pnpm test`.
+ *
  * Writers: a Coach apply (removing a session exercise), a weekly check-in save, a workout log and finish, a
  * program save (the editor's), and a plan generation's store. Real Postgres, made-up names, model never called.
  */

@@ -2,16 +2,20 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
-import { rateLimit, settleRateLimitFlushes } from '@/lib/rate-limit'
+import { rateLimit, refundRateLimit, settleRateLimitFlushes } from '@/lib/rate-limit'
 import { reportServerError } from '@/lib/observability'
 import { readOuraGrantBestEffort, revokeOuraGrantAfterCommit } from '@/lib/account/revoke-oura-grant'
 import { clearSessionCookies } from '@/lib/auth/clear-session-cookies'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { ACCOUNT_DELETION_PHRASE } from '@trainingai/shared/user/account-deletion'
 import { logError } from '@/lib/observability/log-error'
+import { isBusyError } from '@trainingai/shared/errors'
 
 // One short string. Anything bigger is not this request.
 const MAX_BODY_BYTES = 1024
+const DELETE_LIMIT = 3
+const DELETE_WINDOW_MS = 60 * 60 * 1000
+const DELETE_LIMIT_KEY = (userId: string) => `account-delete:${userId}`
 
 // `.strict()` is the cross-user guard as much as the phrase check: the account deleted is ALWAYS the
 // session's own, and a body that tries to name another one (`userId`, `id`, …) is refused rather
@@ -34,7 +38,7 @@ export async function DELETE(req: NextRequest) {
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   // Generous for a typo or a dropped connection, tight enough that it is never a loop.
-  if (!rateLimit(`account-delete:${userId}`, 3, 60 * 60 * 1000)) {
+  if (!rateLimit(DELETE_LIMIT_KEY(userId), DELETE_LIMIT, DELETE_WINDOW_MS)) {
     return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
   }
 
@@ -65,6 +69,13 @@ export async function DELETE(req: NextRequest) {
     ouraToken = await readOuraGrantBestEffort(repo, userId, req.nextUrl.pathname)
     result = await repo.deleteAccount(userId)
   } catch (err) {
+    // #4162: the deletion gave up waiting for a lock. It rolled back whole, so nothing was deleted.
+    if (isBusyError(err)) {
+      // Nothing was deleted and it was not the person's doing: the attempt is given back, so three busy answers
+      // do not end in "Try again in an hour".
+      refundRateLimit(DELETE_LIMIT_KEY(userId), DELETE_WINDOW_MS)
+      return NextResponse.json({ error: err.message, busy: true }, { status: 409, headers: { 'Cache-Control': 'private, no-store' } })
+    }
     logError('[account] deletion failed', err)
     reportServerError(err, { userId, url: req.nextUrl.pathname })
     return NextResponse.json(
