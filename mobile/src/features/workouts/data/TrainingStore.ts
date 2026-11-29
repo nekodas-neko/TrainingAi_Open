@@ -41,6 +41,8 @@ const commandSchema = z.discriminatedUnion('kind', [
     cloneId: z.uuid().optional(),
   }),
   z.object({ ...identity, kind: z.literal('program_delete') }),
+  // #4145: Undo of a program delete. The server keeps a deleted program (`deleted_at`) and this clears it.
+  z.object({ ...identity, kind: z.literal('program_restore') }),
   z.object({ ...identity, kind: z.literal('injury_save'), body: injuryBody }),
   z.object({
     ...identity,
@@ -417,6 +419,35 @@ export class TrainingStore {
     this.changed(false, true);
     void this.sync();
   }
+  /**
+   * Undo of `deleteProgram` (#4145), given the program as it was shown. A delete that has not started
+   * uploading is simply taken back out of the queue: the server never heard of it. One that was sent
+   * (or is mid-upload) is followed by a restore, which the server answers by clearing the tombstone.
+   * Either way the program is back on this phone at once.
+   */
+  async restoreProgram(program: SavedProgram) {
+    await this.initialize();
+    const targetId = program.id;
+    const change = commandSchema.parse({ kind: 'program_restore', id: this.uuid(), targetId });
+    await this.commit((frame) => {
+      const same = (operation: TrainingCommand) =>
+        this.resolveProgramId(operation.targetId) === this.resolveProgramId(targetId);
+      const queued = frame.operations.find(
+        (operation) =>
+          operation.kind === 'program_delete' && same(operation) && operation.id !== this.uploadingId,
+      );
+      return {
+        ...frame,
+        programs: [...(frame.programs ?? []).filter((item) => item.id !== program.id), program],
+        operations: queued
+          ? frame.operations.filter((operation) => operation.id !== queued.id)
+          : [...frame.operations, change],
+      };
+    });
+    this.versions.programs++;
+    this.changed(false, true);
+    void this.sync();
+  }
   async saveInjury(body: z.infer<typeof injuryBody>, id = this.uuid()) {
     await this.initialize();
     const parsed = injuryBody.parse(body);
@@ -553,7 +584,11 @@ export class TrainingStore {
   }
   private async replay(command: TrainingCommand) {
     this.active();
-    if (command.kind !== 'program_save' && command.kind !== 'program_delete') {
+    if (
+      command.kind !== 'program_save' &&
+      command.kind !== 'program_delete' &&
+      command.kind !== 'program_restore'
+    ) {
       const payload =
         command.kind === 'injury_save'
           ? { id: command.targetId, ...command.body }
@@ -580,6 +615,14 @@ export class TrainingStore {
       return response;
     }
     const remoteId = this.current.programIds[command.targetId];
+    if (command.kind === 'program_restore') {
+      if (remoteId === null) {
+        return {};
+      }
+      return await this.connection.post('/api/workout-templates/restore', {
+        id: remoteId ?? command.targetId,
+      });
+    }
     if (command.kind === 'program_delete') {
       if (remoteId === null) {
         return {};

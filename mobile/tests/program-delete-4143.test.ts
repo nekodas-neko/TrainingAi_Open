@@ -16,6 +16,20 @@ test('the program confirmation names what is removed and that logged workouts st
   assert.match(text, /Workouts you have already logged stay in your history\./);
 });
 
+// #4145: the delete is a tombstone with an Undo, and the words say so without promising more than that.
+test('the program confirmation says Undo is offered briefly and not available afterwards', () => {
+  const text = deleteProgramMessage();
+  assert.match(text, /Undo is offered for a few seconds/);
+  assert.match(text, /cannot be brought back from the app/);
+});
+
+test('ProgramsScreen deletes a program through undo.perform and reverts with restoreProgram', () => {
+  const screen = read('ProgramsScreen.tsx');
+  assert.match(screen, /undo\.perform\(\{/);
+  assert.match(screen, /apply: \(\) => resources\.changes\.deleteProgram\(id\)/);
+  assert.match(screen, /revert: \(\) => resources\.changes\.restoreProgram\(snapshot\)/);
+});
+
 test('the collapsed row has Set active and Edit only; Delete is a labelled button inside the row', () => {
   const card = read('ProgramCard.tsx');
   const trailing = card.slice(card.indexOf('trailing='), card.indexOf('<Stack style={{ padding'));

@@ -1,12 +1,13 @@
 /**
- * What the program delete confirmation says. It states what `deleteProgram` really removes
- * (lib/data/postgres/slices/programs.ts and the schema's cascades): the program row, which takes
- * its sessions, their exercises, its schedule, its volume targets and its stored plan rows with it,
- * plus the phase set made for this program. A logged workout is not deleted: its link to the
- * program session is cleared (`workout_sessions.session_id` is `ON DELETE SET NULL`).
+ * What the program delete confirmation says. It states what `deleteProgram` really does
+ * (lib/data/postgres/slices/programs.ts, #4145): the program is tombstoned (`deleted_at`) and leaves
+ * every list, so it, its sessions and exercises, its schedule and the phase set made for it are gone
+ * from the app. Nothing is erased on the server yet, but the only way back is the Undo shown for a few
+ * seconds after the delete, and nothing in the app brings it back after that. A logged workout is not
+ * touched: its link to the program session is kept.
  */
 export function deleteProgramMessage(): string {
-  return 'This removes the program, its sessions and exercises, its schedule, and the phase set made for it. Workouts you have already logged stay in your history.';
+  return 'This removes the program, its sessions and exercises, its schedule, and the phase set made for it. Undo is offered for a few seconds right after; once it closes, the program cannot be brought back from the app. Workouts you have already logged stay in your history.';
 }
 
 /** The other two kinds keep their old line; only the program's cascade has been checked. */
