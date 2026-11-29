@@ -27,6 +27,7 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
 import * as s from '@/lib/data/postgres/schema'
+import { logError } from '@/lib/observability/log-error'
 import { voidSessionPrescription, boundedReadWrite } from '@/lib/data/postgres/slices/periodization'
 import { BusyError } from '@trainingai/shared/errors'
 import type { WorkoutRepository } from '@/lib/data/repository'
@@ -72,7 +73,7 @@ async function readFigureSignals(
       .where(and(inArray(s.sessionExercises.sessionId, programSessionIds), eq(s.sessionExercises.exerciseName, exerciseName), isNull(s.sessionExercises.deletedAt)))
     return await loadLiftFigureSignals(reads as FigureReads, userId, exerciseName, slots.map(r => ({ id: r.id, muscleGroups: r.muscleGroups ?? [] })))
   } catch (err) {
-    console.error('[lift-preference] reading what a restated plan is re-costed from failed; its minutes stay as stored:', err)
+    logError('[lift-preference] reading what a restated plan is re-costed from failed; its minutes stay as stored:', err)
     return null
   }
 }
