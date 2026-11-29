@@ -9,6 +9,7 @@
  */
 import { replayShadowReadiness, daysMoved, DAYS_MOVED_THRESHOLD } from '@/lib/health/shadow-readiness-service'
 import { isCalendarDate } from '@trainingai/shared/date-utils'
+import { logError } from '@/lib/observability/log-error'
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`)
@@ -51,6 +52,6 @@ async function main(): Promise<void> {
 main()
   .then(() => process.exit(0))
   .catch(err => {
-    console.error(err instanceof Error ? err.message : err)
+    logError('shadow-readiness-replay failed:', err)
     process.exit(1)
   })

@@ -1,6 +1,7 @@
 import { runSQL, querySQL, isSQLiteAvailable } from './sqlite-service';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { floorSeedTtl } from '@trainingai/shared/cache-ttl';
+import { logError } from '@/lib/observability/log-error'
 
 // ── sessionStorage mirror ────────────────────────────────────────────────────
 // Every setCached call also writes a session-scoped copy so useLayoutEffect can
@@ -174,7 +175,7 @@ function setReachable(reachable: boolean): void {
   // Same contract as the invalidation listeners: one throwing listener must not stop the others,
   // and must never turn a fetch into a failed one.
   for (const listener of reachabilityListeners) {
-    try { listener(reachable); } catch (err) { console.error('Reachability listener failed:', err); }
+    try { listener(reachable); } catch (err) { logError('Reachability listener failed:', err); }
   }
 }
 
@@ -201,7 +202,7 @@ function notifyInvalidated(keyPrefix: string): void {
   // A throwing listener must not stop the others, and must not turn a cache write into a failed
   // mutation — this runs on every write path in the app.
   for (const listener of invalidationListeners) {
-    try { listener(keyPrefix); } catch (err) { console.error('Cache invalidation listener failed:', err); }
+    try { listener(keyPrefix); } catch (err) { logError('Cache invalidation listener failed:', err); }
   }
 }
 

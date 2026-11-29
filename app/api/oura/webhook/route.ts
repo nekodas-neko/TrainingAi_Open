@@ -13,6 +13,7 @@ import { stillRhrRefresher } from '@/lib/oura/cloud/still-rhr'
 import { settleWalkingPlanSoon } from '@/lib/health/walking-plan-service'
 import { rescoreReadinessAfterAnswer } from '@/lib/health/rescore-nights'
 import { scoreTodayReadiness } from '@/lib/health/today-readiness-scorer'
+import { logWarn } from '@/lib/observability/log-error'
 import {
   OuraWebhookEvent, handleOuraWebhookEvent, isOurVerificationToken, isRetryableOuraError, ouraWebhookConfig, verifyOuraSignature,
 } from '@/lib/oura/cloud/webhook'
@@ -99,7 +100,7 @@ export async function POST(req: NextRequest) {
     return json({ received: true, result: outcome.result })
   } catch (err) {
     if (isRetryableOuraError(err)) {
-      console.warn(`[oura] webhook: Oura unavailable, asking for a retry: ${err instanceof Error ? err.message : 'unknown'}`)
+      logWarn('[oura] webhook: Oura unavailable, asking for a retry:', err)
       return json({ error: 'Temporarily unavailable' }, 503)
     }
     reportServerError(err, { url: '/api/oura/webhook' })

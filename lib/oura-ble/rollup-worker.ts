@@ -16,6 +16,7 @@ import { Worker } from 'node:worker_threads'
 import type { OuraRawAggregateResult } from '@/lib/data/repository'
 import type { StressBackfillReport } from '@/lib/oura-ble/stress-backfill'
 import { safeErrorChainText } from '@/lib/observability/scrub-params'
+import { logError } from '@/lib/observability/log-error'
 
 type RollupOpts = {
   sinceDs?: number
@@ -109,7 +110,7 @@ function getWorker(): Worker | null {
     worker = w
     return w
   } catch (err) {
-    console.error('[oura-ble] rollup worker failed to start — running the rollup in-process:', String(err).slice(0, 300))
+    logError('[oura-ble] rollup worker failed to start — running the rollup in-process:', err)
     spawnFailed = true
     return null
   }

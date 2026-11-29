@@ -25,6 +25,7 @@ import type {
   Baseline1rmEntry, PendingTransition, PrescriptionStatus, ProgramVolumeTarget,
   PrescriptionGeneratedFor as GeneratedFor,
 } from '@trainingai/shared/types/ai-periodization'
+import { logError } from '@/lib/observability/log-error'
 
 type Db = ReturnType<typeof getDb>
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
@@ -205,7 +206,7 @@ export async function withProgramWriteLock<T>(db: Db, userId: string, run: (tx: 
               SELECT 1 FROM error_events
               WHERE user_id = ${userId} AND message = ${message} AND url = 'periodization/program-write'
                 AND created_at > now() - make_interval(secs => ${once / 1000}))`)
-      ).catch(e => console.error('[periodization] could not record the busy write:', e)))
+      ).catch(e => logError('[periodization] could not record the busy write:', e)))
       throw new BusyError()
     }
     throw err
@@ -849,7 +850,7 @@ export async function storePrescriptionForCurrentPreferences(
       try {
         plan = guard.restate({ prefs, held })
       } catch (err) {
-        console.error('[prescribe] restating the plan for lift preferences that moved failed; storing it as generated:', err)
+        logError('[prescribe] restating the plan for lift preferences that moved failed; storing it as generated:', err)
       }
     }
     const done = (await storePrescriptionRow(tx as unknown as Db, userId, programSessionId, guard.finalize(plan), expiresAt, status, generatedFor)).length > 0

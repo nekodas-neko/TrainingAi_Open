@@ -58,6 +58,7 @@ import { NutritionActionRow } from "@/components/nutrition/nutrition-action-row"
 import { useFoodLogsLoader } from "./use-food-logs-loader";
 import { useUserTimezone } from "@/components/shell/user-timezone-provider";
 import { useScrollRestoration } from "@/lib/hooks/use-scroll-restoration";
+import { logError } from '@/lib/observability/log-error'
 
 const MEAL_PLAN_REVIEW_DAYS = 28;
 
@@ -417,7 +418,7 @@ export default function NutritionContent({ userId }: { userId?: string }) {
         // Fall through to the server delete rather than reporting failure (Q-216). This used to
         // toast and return, so a local-store throw left the row on the server with nothing queued
         // to remove it — the delete simply did not happen.
-        console.error('Food-log delete SQLite write failed, falling back to API:', e);
+        logError('Food-log delete SQLite write failed, falling back to API:', e);
       }
     }
     // Web fallback — also the on-device recovery path when the local delete above threw.

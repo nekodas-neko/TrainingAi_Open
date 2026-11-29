@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { rateLimit } from '@/lib/rate-limit'
 import { getStepsDecoderConstants } from '@/lib/oura-models/constants'
+import { logError } from '@/lib/observability/log-error'
 
 // The `steps_motion_decoder_2_0_0` dequantisation table, for the client-side decode that activity
 // auto-detection and the cadence tracker run on ring step frames.
@@ -42,7 +43,7 @@ export async function GET() {
       headers: { 'Cache-Control': 'private, no-store' },
     })
   } catch (err) {
-    console.error('[decoder-constants] failed to read the steps decoder table:', err)
+    logError('[decoder-constants] failed to read the steps decoder table:', err)
     return NextResponse.json(
       { error: 'Decoder constants unavailable' },
       { status: 500, headers: { 'Cache-Control': 'private, no-store' } },

@@ -9,6 +9,7 @@ import { reportServerError } from '@/lib/observability'
 import { answeredMorningScales } from '@trainingai/shared/health/self-report'
 import { generationCensus, modelGeneration } from '@trainingai/shared/health/model-generation'
 import { safeErrorText } from '@/lib/observability/scrub-params'
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * Admin Body-Battery calibration: each day's end-of-day battery next to the recovery rating the
@@ -129,7 +130,7 @@ export async function GET(req: NextRequest) {
     )
   } catch (err) {
     reportServerError(err, { userId, url: '/api/admin/battery-recovery-calibration' })
-    console.error('[admin/battery-recovery-calibration] failed:', err)
+    logError('[admin/battery-recovery-calibration] failed:', err)
     return NextResponse.json(
       { error: 'Failed to build the calibration', detail: safeErrorText(err) },
       { status: 500 },

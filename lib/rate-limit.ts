@@ -1,4 +1,5 @@
 import { getPool, ensureSchema } from '@/lib/data/postgres/client'
+import { logWarn } from '@/lib/observability/log-error'
 
 // Two-tier rate limiter. The in-memory map is a synchronous L1 fast path so
 // the public API stays `(key, limit, windowMs) => boolean`; the rate_limits
@@ -85,7 +86,7 @@ function scheduleFlush(key: string, windowMs: number): void {
     } catch (err) {
       // DB unreachable — degrade to memory-only for 30s to avoid hammering.
       dbDisabledUntil = Date.now() + 30_000
-      console.warn('[rate-limit] shared store unavailable, memory-only:', String(err).slice(0, 120))
+      logWarn('[rate-limit] shared store unavailable, memory-only:', err)
     } finally {
       keysInFlight.delete(key)
     }

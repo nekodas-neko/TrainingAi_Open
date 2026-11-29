@@ -21,6 +21,7 @@ import { excludeInjuredExercises } from '@trainingai/shared/workout/injury-subst
 import { todayInTz, DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { logError } from '@/lib/observability/log-error'
 
 // Fully bounded by its own schema, unlike the coach routes: 20 history messages x 2,000 chars plus a
 // 1,000-char message is under 50 KB. 256 KB is generous past that.
@@ -214,7 +215,7 @@ When responding, mention if a change improves or worsens weekly volume balance. 
     })
   } catch (err) {
     reportServerError(err, { userId, url: '/api/builder-chat' })
-    console.error('[builder-chat] Gemini error:', err)
+    logError('[builder-chat] Gemini error:', err)
     return aiPausedResponse(err) ?? NextResponse.json({ error: 'Failed to process request. Please try again.' }, { status: 500 })
   }
 }

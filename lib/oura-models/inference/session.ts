@@ -16,6 +16,7 @@ import path from 'node:path'
 import type { InferenceSession } from 'onnxruntime-node'
 
 import modelFiles from '../model-files.json'
+import { logWarn } from '@/lib/observability/log-error'
 
 const ONNX_DIR = path.join(process.cwd(), 'lib', 'oura-models', 'onnx')
 
@@ -45,7 +46,7 @@ async function readModelBytes(fileName: string): Promise<Buffer | null> {
       return fromBucket
     }
   } catch (err) {
-    console.warn(`[oura-models] object storage read failed for "${fileName}", falling back to disk:`, String(err).slice(0, 200))
+    logWarn(`[oura-models] object storage read failed for "${fileName}", falling back to disk:`, err)
   }
 
   try {
@@ -86,7 +87,7 @@ async function createSession(fileName: string): Promise<InferenceSession | null>
     }
     return await ort.InferenceSession.create(buf)
   } catch (err) {
-    console.warn(`[oura-models] failed to load ONNX session "${fileName}":`, err)
+    logWarn(`[oura-models] failed to load ONNX session "${fileName}":`, err)
     return null
   }
 }

@@ -47,6 +47,7 @@ import { connectedSources, CONNECTED_SOURCE_WINDOW_DAYS, type ConnectedSources }
 import { ouraCloudDeliveredTypes } from '@/lib/oura/cloud/config'
 import { resolveReadinessNightInputs, compositeNightFields, illnessNightFields, readinessSourceLabel, readinessWindowStarts } from '@/lib/health/readiness-night-inputs'
 import { cutFor } from '@trainingai/shared/health/readiness-decision-thresholds'
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * Early-deload trigger: a low readiness score *and* an elevated acute:chronic load ratio.
@@ -932,11 +933,11 @@ export async function buildReadinessPayload(
         await repo.upsertOuraDailyDerived(userId, group.day, group.patch)
         if (group.pillars.includes('readiness')) readinessPersistedFor = group.day
       } catch (err) {
-        console.error(`[readiness-score] derived persist failed for ${group.day} (${group.pillars.join('+')}) — read still served:`, err)
+        logError(`[readiness-score] derived persist failed for ${group.day} (${group.pillars.join('+')}) — read still served:`, err)
       }
     }
   } catch (err) {
-    console.error('[readiness-score] derived persist merge refused (read still served):', err)
+    logError('[readiness-score] derived persist merge refused (read still served):', err)
   }
 
   // #3976: today's readiness was just rewritten with a different score, model stamp or contributors,

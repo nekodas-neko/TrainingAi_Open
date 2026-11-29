@@ -15,6 +15,7 @@
  *   1 = deep, 2 = light, 3 = REM, 4 = awake.
  */
 import type { ModelRuntime } from './runtime'
+import { logWarn } from '@/lib/observability/log-error'
 
 const MODEL_FILE = 'sleepnet_moonstone_1_2_0_core.onnx'
 const N_EPOCHS = 1800
@@ -78,7 +79,7 @@ export async function runSleepNet(
     }
     return { stageCodes, apnea }
   } catch (err) {
-    console.warn('[sleepnet] inference failed:', err)
+    logWarn('[sleepnet] inference failed:', err)
     return null
   }
 }

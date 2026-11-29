@@ -1,3 +1,4 @@
+import { logError } from '@/lib/observability/log-error'
 // Terminal marker appended when a text stream dies mid-flight (e.g. a 429 or
 // provider error after tokens have already been sent). Clients strip it and
 // surface an error state instead of showing a silent half-sentence.
@@ -29,11 +30,11 @@ export function textStreamResponse(
         }
         if (opts.onComplete) {
           try { await opts.onComplete(full) } catch (err) {
-            console.error('[ai-stream] onComplete failed:', String(err).slice(0, 200))
+            logError('[ai-stream] onComplete failed:', err)
           }
         }
       } catch (err) {
-        console.error('[ai-stream] mid-stream error:', String(err).slice(0, 200))
+        logError('[ai-stream] mid-stream error:', err)
         controller.enqueue(encoder.encode(AI_STREAM_ERROR_MARKER))
       } finally {
         controller.close()

@@ -7,6 +7,7 @@
 // only — no toast — so red is reserved for things worth interrupting for.
 import { getLocalStore } from './index';
 import type { SyncedMutationDomain } from '@trainingai/shared/sync/mutation-schema';
+import { logWarn } from '@/lib/observability/log-error'
 
 const TIER_A: ReadonlySet<SyncedMutationDomain> = new Set([
   'workout_log', 'complete_workout', 'session_rpe', 'fitness_tests',
@@ -54,7 +55,7 @@ export function setDeadLetterCount(n: number): void {
 export function reportEnqueueFailure(domain: SyncedMutationDomain, err: unknown): void {
   // Diagnosable at all, which it was not: `logWorkoutLocally` failing one line above is warned and
   // this — the more consequential of the two — was swallowed.
-  console.warn(`queueMutation failed (${domain}):`, err);
+  logWarn(`queueMutation failed (${domain}):`, err);
   if (!TIER_A.has(domain)) return;
 
   // Same dynamic import as reconcileDeadLetters, for the same reason.

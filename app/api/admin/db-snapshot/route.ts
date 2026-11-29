@@ -13,6 +13,7 @@ import {
   readTableColumns, checkDrift, getPrimaryKeyColumns, streamTableRows,
   resolveRequestedTables, bulkWindowFor, quoteIdent,
 } from '@/lib/export/db-snapshot'
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * Admin DB snapshot: a prod-shaped copy of the owner's own data, for migration rehearsal and
@@ -94,7 +95,7 @@ async function logSnapshot(entry: { tables: string[]; bulk: string | null; ip: s
       [`SNAPSHOT tables=${entry.tables.join(',')} bulk=${entry.bulk ?? '0'}`, entry.ok, entry.error == null ? null : scrubErrorText(entry.error), entry.ip],
     )
   } catch (err) {
-    console.error('[admin/db-snapshot] audit log write failed:', err)
+    logError('[admin/db-snapshot] audit log write failed:', err)
   }
 }
 

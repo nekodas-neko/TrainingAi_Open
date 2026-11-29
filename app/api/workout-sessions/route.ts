@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { deleteWorkoutSessionAndReconcile, WorkoutSessionDeleteSchema } from "@/lib/workout/delete-session-reconcile";
 import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { logError } from '@/lib/observability/log-error'
 
 // One workout-session id.
 const MAX_BODY_BYTES = 4 * 1024;
@@ -31,7 +32,7 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ success: true });
   } catch (e) {
     reportServerError(e, { userId, url: '/api/workout-sessions' })
-    console.error('[workout-sessions DELETE]', e);
+    logError('[workout-sessions DELETE]', e);
     return NextResponse.json({ error: "Delete failed" }, { status: 500 });
   }
 }

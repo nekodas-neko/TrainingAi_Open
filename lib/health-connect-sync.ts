@@ -21,6 +21,7 @@ export {
   type ActivityInterval, type ActivityIntervalKind,
 } from '@trainingai/shared/health/health-connect-sync-limits';
 import { safeErrorText } from '@/lib/observability/scrub-params'
+import { logWarn } from '@/lib/observability/log-error'
 
 // Verified against the pinned plugin source (RecordConverter.kt:390-400, v1.1.0) — those seven
 // strings are the complete set it can emit. SLEEPING and UNKNOWN are deliberately absent: they
@@ -918,7 +919,7 @@ export async function syncWindow(
       const records = await read('HeartRateSeries');
       heartRateSamples = flattenHeartRateRecords(records);
     } catch (err) {
-      console.warn('[health-connect] HeartRateSeries read failed:', err);
+      logWarn('[health-connect] HeartRateSeries read failed:', err);
     }
   }
 
@@ -934,7 +935,7 @@ export async function syncWindow(
         ? flattenCadenceRecords(records)
         : flattenIntervalRecords(type === 'Steps' ? 'steps' : 'active_kcal', records)));
     } catch (err) {
-      console.warn(`[health-connect] ${type} read failed:`, err);
+      logWarn(`[health-connect] ${type} read failed:`, err);
     }
   };
   if (canRead.has('Steps')) {

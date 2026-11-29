@@ -10,6 +10,7 @@ import { sql } from 'drizzle-orm'
 import type { getDb } from '../client'
 import { ONE_SHOT_TTL_DAYS, type LiftPreferenceRow } from '@trainingai/shared/ai-periodization/lift-preference'
 import { checkinHeldCondition } from './weekly-checkin'
+import { logError } from '@/lib/observability/log-error'
 
 type Db = ReturnType<typeof getDb>
 
@@ -82,7 +83,7 @@ export async function listExercisePreferences(
       FROM old
      WHERE p.id = old.id AND p.user_id = ${userId}
     RETURNING old.exercise_name, old.set_ms
-  `).catch(err => { console.error('[exercise-preferences] clearing an expired one-shot failed:', err); return null })
+  `).catch(err => { logError('[exercise-preferences] clearing an expired one-shot failed:', err); return null })
   for (const r of (expired?.rows ?? []) as { exercise_name: string; set_ms: number }[]) {
     cleared?.push({ exerciseName: r.exercise_name, setAtMs: Number(r.set_ms) })
   }

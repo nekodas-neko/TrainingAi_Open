@@ -6,6 +6,7 @@
  * separate step. Infallible: any failure returns `null` so the caller keeps the existing value.
  */
 import { getSession } from './session'
+import { logWarn } from '@/lib/observability/log-error'
 
 export const ENERGY_HR_FEATURES = 50
 export const ENERGY_NO_HR_FEATURES = 42
@@ -32,7 +33,7 @@ export async function runEnergyExpenditure(features: Float32Array): Promise<numb
     const out = await session.run({ features: new ort.Tensor('float32', features, [1, features.length]) })
     return (out.output.data as Float32Array)[0]
   } catch (err) {
-    console.warn('[energy] inference failed:', err)
+    logWarn('[energy] inference failed:', err)
     return null
   }
 }
