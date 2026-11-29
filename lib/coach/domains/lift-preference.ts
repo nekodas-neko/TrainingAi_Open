@@ -613,8 +613,8 @@ export async function staticNextExercise(
 }
 
 /** The reps a relative request is worked out from: the person's own range, else the next plan's reps,
- *  else what the session prescribes (`staticBaseReps`). Read only when a request needs it. */
-/** Exported for its test (4179): the timezone it hands the static reader. */
+ *  else what the session prescribes (`staticBaseReps`). Read only when a request needs it. Exported
+ *  for its test (4179): the timezone it hands the static reader. */
 export async function baseRepsFor(
   ctx: Context, current: PrefColumns, accepted: LiftChange[], getReads: () => Promise<StaticReads>, userId: string, today: string, tz: string,
 ): Promise<number | null> {

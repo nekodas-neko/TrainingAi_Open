@@ -374,7 +374,15 @@ export async function logExerciseWithRepo(
     isNewLog: logged.inserted === true, deloaded: deloadedForEstimate, baseline: isBaseline,
   })) {
     await (async () => repo.consumeLiftOneShot(userId, exercise, servedOneShotAt))()
-      .catch(err => console.error('[log-exercise] one-shot clear failed (left for the next log):', err));
+      .catch(err => {
+        console.error('[log-exercise] one-shot clear failed, trying once more after the log answers:', err);
+        // #4188 item 4: the clear can wait ~4 s behind a long lift-lock holder and then give up. Rather
+        // than make the person wait twice, one more try runs after this function returns; the write is
+        // conditional on the one-off's own timestamp, so a repeat that finds it already cleared (or
+        // replaced) changes nothing. A second failure leaves it for the next log or its expiry.
+        void (async () => repo.consumeLiftOneShot(userId, exercise, servedOneShotAt))()
+          .catch(err2 => console.error('[log-exercise] one-shot clear failed again (left for the next log):', err2));
+      });
   }
 
   return {
