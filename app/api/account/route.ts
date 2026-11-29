@@ -16,6 +16,10 @@ const MAX_BODY_BYTES = 1024
 const DELETE_LIMIT = 3
 const DELETE_WINDOW_MS = 60 * 60 * 1000
 const DELETE_LIMIT_KEY = (userId: string) => `account-delete:${userId}`
+// A busy answer holds a pool connection for the lock wait (~4 s) and gives its delete attempt back, so
+// it needs a cap of its own or a locked user could loop it forever (review of #4192, #4194).
+const BUSY_LIMIT = 10
+const BUSY_LIMIT_KEY = (userId: string) => `account-delete-busy:${userId}`
 
 // `.strict()` is the cross-user guard as much as the phrase check: the account deleted is ALWAYS the
 // session's own, and a body that tries to name another one (`userId`, `id`, …) is refused rather
@@ -74,6 +78,10 @@ export async function DELETE(req: NextRequest) {
       // Nothing was deleted and it was not the person's doing: the attempt is given back, so three busy answers
       // do not end in "Try again in an hour".
       refundRateLimit(DELETE_LIMIT_KEY(userId), DELETE_WINDOW_MS)
+      // Past the busy cap the answer is 429. Nothing was deleted on this call either way.
+      if (!rateLimit(BUSY_LIMIT_KEY(userId), BUSY_LIMIT, DELETE_WINDOW_MS)) {
+        return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+      }
       return NextResponse.json({ error: err.message, busy: true }, { status: 409, headers: { 'Cache-Control': 'private, no-store' } })
     }
     logError('[account] deletion failed', err)
