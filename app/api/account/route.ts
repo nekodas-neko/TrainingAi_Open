@@ -9,6 +9,7 @@ import { clearSessionCookies } from '@/lib/auth/clear-session-cookies'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { ACCOUNT_DELETION_PHRASE } from '@trainingai/shared/user/account-deletion'
 import { logError } from '@/lib/observability/log-error'
+import { isBusyError } from '@trainingai/shared/errors'
 
 // One short string. Anything bigger is not this request.
 const MAX_BODY_BYTES = 1024
@@ -65,6 +66,10 @@ export async function DELETE(req: NextRequest) {
     ouraToken = await readOuraGrantBestEffort(repo, userId, req.nextUrl.pathname)
     result = await repo.deleteAccount(userId)
   } catch (err) {
+    // #4162: the deletion gave up waiting for a lock. It rolled back whole, so nothing was deleted.
+    if (isBusyError(err)) {
+      return NextResponse.json({ error: err.message, busy: true }, { status: 409, headers: { 'Cache-Control': 'private, no-store' } })
+    }
     logError('[account] deletion failed', err)
     reportServerError(err, { userId, url: req.nextUrl.pathname })
     return NextResponse.json(

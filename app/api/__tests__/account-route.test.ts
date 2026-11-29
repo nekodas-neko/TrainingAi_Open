@@ -119,6 +119,16 @@ describe('DELETE /api/account (#2120)', () => {
     expect(reportServerError).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ userId: sessionUser }))
   })
 
+  it('answers a busy deletion as 409 busy, keeps the session, revokes nothing, and reports no fault (#4162)', async () => {
+    const { BusyError } = await import('@trainingai/shared/errors')
+    deleteAccount.mockRejectedValueOnce(new BusyError('Nothing was deleted; try again in a moment.'))
+    const res = await del({ confirm: 'DELETE' }, 'authjs.session-token=a')
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: 'Nothing was deleted; try again in a moment.', busy: true })
+    expect(res.headers.getSetCookie()).toEqual([])
+    expect(reportServerError).not.toHaveBeenCalled()
+  })
+
   it('answers 404, keeping the session, when no account matched', async () => {
     deleteAccount.mockResolvedValueOnce({ ...DELETED, deleted: false })
     const res = await del({ confirm: 'DELETE' }, 'authjs.session-token=a')
