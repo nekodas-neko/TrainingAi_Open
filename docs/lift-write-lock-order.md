@@ -206,8 +206,12 @@ refuses a moved phase and a changed structure (`storePrescriptionRow`, so both t
   added: the check is the same `NOT EXISTS` inside the store's one UPDATE. Before #4147 the re-fit and the review apply stored a
   plan with no marker, and "both the locked store and the plain one" meant generation's two stores, not every store.
 - **What the marker can miss.** It compares `updated_at`, which the trigger sets to the transaction's start time, not its commit
-  time. A finish that waited on a row lock can be missed by the marker; it still spends the plan afterwards (four orderings
-  checked, all end `consumed`).
+  time. A finish that waited on a row lock can be missed by the marker. Reproduced with a gated two-connection probe: two
+  overlapping finishes F and G of the same session type, G's `updated_at` later and committed before the marker was read. F is
+  missed; if the store then lands after F's spend, the store replaces the spent plan and the slot ends `pending`, not
+  `consumed`. So a finish the marker misses ends the slot `consumed` only when the store lands before the finish's spend. Two
+  overlapping finishes of one session type are very unlikely (a person finishes one workout at a time); the cost is a plan
+  offered again for a workout already done, until the next finish or regeneration.
 - **Dev snapshot restore.** The dev snapshot restore (`scripts/local-db/snapshot.js`) runs with the trigger off; nothing in
   production does.
 - **The phase move (#4137).** The auto-applied move that runs just before the store (`advanceProgramPhase`, from a window cap, an
