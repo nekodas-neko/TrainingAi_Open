@@ -29,12 +29,12 @@ const inFlightFlushes = new Set<Promise<void>>()
 
 const UPSERT_SQL = `
   INSERT INTO rate_limits (key, count, window_start)
-  VALUES ($1, GREATEST($2, 0), now())
+  VALUES ($1, GREATEST($2::int, 0), now())
   ON CONFLICT (key) DO UPDATE SET
     count = CASE
       WHEN rate_limits.window_start <= now() - make_interval(secs => $3::double precision)
-      THEN GREATEST($4::int, 0)
-      ELSE GREATEST(rate_limits.count + $4::int, 0)
+      THEN GREATEST($2::int, 0)
+      ELSE GREATEST(rate_limits.count + $2::int, 0)
     END,
     window_start = CASE
       WHEN rate_limits.window_start <= now() - make_interval(secs => $3::double precision)
@@ -55,7 +55,7 @@ function pruneExpired() {
 
 async function flushKey(key: string, increments: number, windowMs: number): Promise<void> {
   await ensureSchema()
-  const { rows } = await getPool().query(UPSERT_SQL, [key, increments, windowMs / 1000, increments])
+  const { rows } = await getPool().query(UPSERT_SQL, [key, increments, windowMs / 1000])
   const dbCount = Number(rows[0].count)
   const windowStartMs = Number(rows[0].window_start_ms)
   const entry = store.get(key)
@@ -75,7 +75,10 @@ async function flushKey(key: string, increments: number, windowMs: number): Prom
 
 function scheduleFlush(key: string, windowMs: number, delta = 1): void {
   if (Date.now() < dbDisabledUntil) return
-  pendingIncrements.set(key, (pendingIncrements.get(key) ?? 0) + delta)
+  const net = (pendingIncrements.get(key) ?? 0) + delta
+  // An increment and a refund that net out leave nothing to flush; do not keep a zero entry around.
+  if (net === 0) pendingIncrements.delete(key)
+  else pendingIncrements.set(key, net)
   if (keysInFlight.has(key)) return
   keysInFlight.add(key)
   const p = (async () => {
@@ -119,6 +122,16 @@ export function rateLimit(key: string, limit: number, windowMs: number): boolean
 }
 
 /**
+ * Whether `rateLimit` would allow another attempt for this key right now, without spending one. Lets a caller
+ * refuse before doing expensive work (holding a pool connection) once a separate cap is already reached.
+ */
+export function peekRateLimit(key: string, limit: number): boolean {
+  const entry = store.get(key)
+  if (!entry || Date.now() > entry.resetAt) return true
+  return entry.count < limit
+}
+
+/**
  * Gives back one attempt `rateLimit` allowed for this key in the current window: a request that was refused
  * for a reason that is not the person's doing (a busy 409, #4192) must not spend one of their few attempts.
  * Never lowers a count below zero, and does nothing once the window has ended.
@@ -143,6 +156,10 @@ export async function settleRateLimitFlushes(): Promise<void> {
 // ── Test hooks ────────────────────────────────────────────────────────────
 export async function _awaitRateLimitFlushes(): Promise<void> {
   while (inFlightFlushes.size > 0) await Promise.all([...inFlightFlushes])
+}
+
+export function _pendingIncrementKeys(): string[] {
+  return [...pendingIncrements.keys()]
 }
 
 export function _resetRateLimitL1(): void {

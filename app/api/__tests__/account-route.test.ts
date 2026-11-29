@@ -40,6 +40,8 @@ async function del(body: unknown, cookies = '') {
   }))
 }
 
+const revokeNone = () => deleteOuraCloudTokens.mock.calls.length === 0
+
 vi.spyOn(console, 'error').mockImplementation(() => {})
 
 describe('DELETE /api/account (#2120)', () => {
@@ -136,6 +138,40 @@ describe('DELETE /api/account (#2120)', () => {
       expect((await del({ confirm: 'DELETE' }, 'authjs.session-token=a')).status).toBe(409)
     }
     expect((await del({ confirm: 'DELETE' }, 'authjs.session-token=a')).status).toBe(200)
+  })
+
+  it('caps busy answers at ten an hour: eleven busy calls are ten 409s then a 429, and a real deletion works once the window ends (#4194)', async () => {
+    const { BusyError } = await import('@trainingai/shared/errors')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const statuses: number[] = []
+      for (let i = 0; i < 11; i++) {
+        deleteAccount.mockRejectedValueOnce(new BusyError('Nothing was deleted; try again in a moment.'))
+        statuses.push((await del({ confirm: 'DELETE' }, 'authjs.session-token=a')).status)
+      }
+      expect(statuses).toEqual([...Array(10).fill(409), 429])
+      // The eleventh was refused before the database: only ten reached the deletion, and nothing was removed.
+      expect(deleteAccount).toHaveBeenCalledTimes(10)
+      expect(revokeNone()).toBe(true)
+      // The lock is released (the eleventh queued failure was never consumed); a new window opens.
+      deleteAccount.mockReset().mockResolvedValue(DELETED)
+      vi.setSystemTime(Date.now() + 61 * 60 * 1000)
+      expect((await del({ confirm: 'DELETE' }, 'authjs.session-token=a')).status).toBe(200)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('twenty busy calls in a row: at most 13 reach the deletion, the rest are refused untouched (review of #4195)', async () => {
+    const { BusyError } = await import('@trainingai/shared/errors')
+    deleteAccount.mockRejectedValue(new BusyError('Nothing was deleted; try again in a moment.'))
+    const statuses: number[] = []
+    for (let i = 0; i < 20; i++) statuses.push((await del({ confirm: 'DELETE' }, 'authjs.session-token=a')).status)
+    expect(deleteAccount.mock.calls.length).toBeLessThanOrEqual(13)
+    expect(deleteAccount).toHaveBeenCalledTimes(10)
+    expect(statuses.slice(0, 10)).toEqual(Array(10).fill(409))
+    expect(statuses.slice(10)).toEqual(Array(10).fill(429))
+    expect(revokeNone()).toBe(true)
   })
 
   it('a failure that is not busy still spends its attempt: the fourth in an hour is 429', async () => {

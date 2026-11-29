@@ -27,7 +27,7 @@ vi.mock('@/lib/data/postgres/client', () => ({
   }),
 }))
 
-import { rateLimit, refundRateLimit, _awaitRateLimitFlushes, _resetRateLimitL1 } from '../rate-limit'
+import { rateLimit, peekRateLimit, refundRateLimit, _awaitRateLimitFlushes, _pendingIncrementKeys, _resetRateLimitL1 } from '../rate-limit'
 
 beforeEach(() => {
   _resetRateLimitL1()
@@ -94,5 +94,29 @@ describe('refundRateLimit (review of #4192)', () => {
     expect(db.rows.has('k:none')).toBe(false)
     expect(rateLimit('k:none', 1, 60_000)).toBe(true)
     expect(rateLimit('k:none', 1, 60_000)).toBe(false)
+  })
+})
+
+describe('pendingIncrements bookkeeping (review of #4192)', () => {
+  it('drops the key when an increment and a refund net to zero while a flush is in flight', async () => {
+    rateLimit('k:net', 5, 60_000)      // starts a flush; the +1 is taken off the pending map
+    refundRateLimit('k:net', 60_000)   // pending -1, queued behind the flush in flight
+    rateLimit('k:net', 5, 60_000)      // pending -1 + 1 nets to zero
+    expect(_pendingIncrementKeys()).not.toContain('k:net')
+    await _awaitRateLimitFlushes()
+    expect(_pendingIncrementKeys()).toEqual([])
+  })
+})
+
+describe('peekRateLimit (review of #4195)', () => {
+  beforeEach(() => _resetRateLimitL1())
+
+  it('reads without spending: at the limit it says no, and asking never moves the count', () => {
+    for (let i = 0; i < 3; i++) expect(peekRateLimit('k:peek', 3)).toBe(true)
+    for (let i = 0; i < 3; i++) expect(rateLimit('k:peek', 3, 60_000)).toBe(true)
+    expect(peekRateLimit('k:peek', 3)).toBe(false)
+    expect(peekRateLimit('k:peek', 3)).toBe(false)
+    refundRateLimit('k:peek', 60_000)
+    expect(peekRateLimit('k:peek', 3)).toBe(true)
   })
 })
