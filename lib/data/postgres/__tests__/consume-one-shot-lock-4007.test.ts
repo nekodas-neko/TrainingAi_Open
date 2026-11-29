@@ -16,8 +16,9 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { randomUUID } from 'node:crypto'
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000004170'
-const LIFT = 'R4007 Lock Row'
+// Fresh per run, so a second run beside this one shares no rows (#4192).
+const USER = randomUUID()
+const LIFT = `R4007 Lock Row ${USER.slice(0, 8)}`
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 describe.skipIf(!canRun)('a log that uses up a one-off takes the lift lock (#4007)', () => {
