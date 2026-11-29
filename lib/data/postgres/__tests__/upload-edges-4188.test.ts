@@ -89,4 +89,15 @@ describe.skipIf(!canRun)('set upload edges (#4188)', () => {
     expect((await pool.query(`SELECT deleted_at FROM exercise_logs WHERE id = $1`, [b.exerciseLogId])).rows[0].deleted_at).not.toBeNull()
     expect(await totalSets()).toBe(before)
   })
+
+  it('four concurrent first uploads that share setLogIds add the 3 sets once to total_sets', async () => {
+    const b = base()
+    const ids = [randomUUID(), randomUUID(), randomUUID()]
+    const before = await totalSets()
+    const results = await Promise.allSettled(
+      [0, 1, 2, 3].map(() => logExerciseFromPayload(USER, body(b, [60, 61, 62], ids), TZ)))
+    expect(results.map(r => r.status)).toEqual(['fulfilled', 'fulfilled', 'fulfilled', 'fulfilled'])
+    expect((await live(b.exerciseLogId)).length).toBe(3)
+    expect(await totalSets()).toBe(before + 3)
+  })
 })

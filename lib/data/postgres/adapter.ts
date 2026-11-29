@@ -1542,17 +1542,16 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       // too, and tombstoned (never a hard delete: a device that has not pulled yet would not see it,
       // SYNC-3) with its answers cleared as the edit path does. Rows with no clash are left alone.
       // #4188 item 1: a set this upload names that is tombstoned comes back (the phone says it exists),
-      // so the upsert below clears `deleted_at`; `revived` counts them for `total_sets`.
-      let revived = 0
-      let dropped = 0
+      // so the upsert below clears `deleted_at`.
+      // The counter moves by the change in this log's live sets, read before and after the writes. The
+      // exercise log's row is held by this transaction from its upsert above, so a concurrent upload of
+      // the same log has finished or not started: the delta is this upload's alone (four at once that
+      // share set ids add the sets once, not four times).
+      const liveSetCount = async () => Number((await tx.select({ n: sql<number>`COUNT(*)::int` }).from(s.setLogs)
+        .where(and(eq(s.setLogs.exerciseLogId, exerciseLogId), isNull(s.setLogs.deletedAt))))[0]?.n ?? 0)
+      const liveBefore = await liveSetCount()
       if (replayed) {
-        const [rv] = await tx.select({ n: sql<number>`COUNT(*)::int` }).from(s.setLogs)
-          .where(and(
-            eq(s.setLogs.exerciseLogId, exerciseLogId), isNotNull(s.setLogs.deletedAt),
-            inArray(s.setLogs.id, deduped.map(set => set.id)),
-          ))
-        revived = Number(rv?.n ?? 0)
-        const parked = await tx.execute(sql`
+        await tx.execute(sql`
           WITH incoming AS (
             SELECT id, n FROM jsonb_to_recordset(${JSON.stringify(deduped.map(set => ({ id: set.id, n: set.setNumber })))}::jsonb)
               AS t(id uuid, n int)
@@ -1579,7 +1578,6 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           FROM moving, base WHERE sl.id = moving.id
           RETURNING (moving.dropped AND moving.was_live) AS newly_dropped
         `)
-        dropped = (parked.rows as { newly_dropped: boolean }[]).filter(r => r.newly_dropped).length
       }
       const setRows = await tx.insert(s.setLogs)
         .values(deduped.map(set => ({
@@ -1643,18 +1641,18 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         .from(s.workoutSessions)
         .where(and(eq(s.workoutSessions.id, log.workoutSessionId), isNull(s.workoutSessions.deletedAt)))
         .limit(1)
-      if (ws && replayed && dropped !== revived) {
+      const setsDelta = (await liveSetCount()) - liveBefore
+      if (ws && replayed && setsDelta !== 0) {
         // #4188 item 2: the counter follows the live sets: a set tombstoned here takes one off, a set
-        // brought back adds one. Never below zero (an older counter may already be short).
+        // brought back or added adds one. Never below zero (an older counter may already be short).
         await tx.execute(sql`
-          UPDATE user_stats SET total_sets = GREATEST(total_sets + ${revived - dropped}, 0), updated_at = NOW()
+          UPDATE user_stats SET total_sets = GREATEST(total_sets + ${setsDelta}, 0), updated_at = NOW()
           WHERE user_id = ${ws.userId}::uuid
         `)
       }
       if (ws && !replayed) {
         const sessionDelta = Number(prevExCount) === 0 ? 1 : 0
         const volumeDelta = log.volume ?? 0
-        const setsDelta = deduped.length
         await tx.execute(sql`
           INSERT INTO user_stats (user_id, total_sessions, total_volume_kg, total_sets, updated_at)
           VALUES (${ws.userId}::uuid, ${sessionDelta}, ${volumeDelta}, ${setsDelta}, NOW())
