@@ -11,6 +11,7 @@
  * ring holds charge for less time than it did.
  */
 import { dayKeyInTz } from '../date-utils'
+import { mean } from '../stats'
 
 export interface RingBatteryReading {
   tsMs: number
@@ -76,7 +77,6 @@ export function dailyDrain(readings: readonly RingBatteryReading[], tz: string):
 /** The local calendar day of an instant, dash form. */
 const dayOf = (ms: number, tz: string, daysAgo = 0) => dayKeyInTz(tz, daysAgo, new Date(ms)).replace(/\//g, '-')
 
-const mean = (xs: number[]): number | null => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null)
 
 interface ChargeSession { startMs: number; endMs: number }
 

@@ -16,6 +16,7 @@
 import { ACWR_THRESHOLDS } from '@trainingai/shared/ai-periodization/acwr'
 import type { DailyGoals } from '@trainingai/shared/health/daily-goals'
 import { dateStrMidnightInTz, shiftDateStr } from '@trainingai/shared/date-utils'
+import { interp } from '@trainingai/shared/stats'
 
 // Lane weights (renormalised over whichever components have data). Daily-movement ≈ 55, strength ≈ 45.
 const W_STEPS         = 18
@@ -48,19 +49,6 @@ const clamp100 = (n: number) => Math.max(0, Math.min(100, n))
  */
 export function volumeTargetKg(goals: Pick<DailyGoals, 'sessionVolumeGoalKg' | 'strengthFreqGoal'>): number {
   return Math.max(goals.sessionVolumeGoalKg, 1) * Math.max(goals.strengthFreqGoal, 1)
-}
-
-/** Piecewise-linear interpolation over ascending (x, y) anchors, clamped at both ends. */
-function interp(x: number, pts: readonly (readonly [number, number])[]): number {
-  if (x <= pts[0][0]) return pts[0][1]
-  const last = pts[pts.length - 1]
-  if (x >= last[0]) return last[1]
-  for (let i = 1; i < pts.length; i++) {
-    const [x0, y0] = pts[i - 1]
-    const [x1, y1] = pts[i]
-    if (x <= x1) return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0)
-  }
-  return last[1]
 }
 
 // Rolling-7-day session frequency as a ratio to the user's goal → sub-score. Hitting the goal scores

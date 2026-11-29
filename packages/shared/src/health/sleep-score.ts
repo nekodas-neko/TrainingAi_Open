@@ -3,6 +3,7 @@ import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import type { SleepSession } from '@trainingai/shared/types/body'
 import { perDeviceNormal, deviceOf, rowsInNormalGroup } from '@trainingai/shared/health/per-device-normal'
 import { isPartialNight } from '@trainingai/shared/health/partial-night'
+import { interp } from '@trainingai/shared/stats'
 
 // Our own 0–100 Sleep Score. The weights are the ecore combiner weights recovered by
 // open_health (`Th0rgal/open_health`, docs/algorithms/score-weights.md) by regressing an
@@ -35,19 +36,6 @@ export const SLEEP_WEIGHTS = {
   /** Overnight average HR vs the sleeper's own baseline. */
   hr: 14,
 } as const
-
-/** Piecewise-linear interpolation over ascending (x, y) anchor points, clamped at both ends. */
-function interp(x: number, pts: readonly (readonly [number, number])[]): number {
-  if (x <= pts[0][0]) return pts[0][1]
-  const last = pts[pts.length - 1]
-  if (x >= last[0]) return last[1]
-  for (let i = 1; i < pts.length; i++) {
-    const [x0, y0] = pts[i - 1]
-    const [x1, y1] = pts[i]
-    if (x <= x1) return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0)
-  }
-  return last[1]
-}
 
 // Curves recalibrated 2026-07-22 (core-cards overhaul) so a *genuinely excellent* night can reach
 // ~100 while a normal-good night still stays under 90 (the session-245 intent — a very-good-but-normal
