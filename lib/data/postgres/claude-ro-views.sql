@@ -88,18 +88,6 @@ SELECT
 FROM public.ai_call_log t
 WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
 
-CREATE VIEW claude_ro.ai_health_insights AS
-SELECT
-  t.id,
-  t.user_id,
-  t.section,
-  t.date,
-  t.insight,
-  t.created_at,
-  t.context_hash
-FROM public.ai_health_insights t
-WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
-
 CREATE VIEW claude_ro.app_load_metrics AS
 SELECT
   t.id,
