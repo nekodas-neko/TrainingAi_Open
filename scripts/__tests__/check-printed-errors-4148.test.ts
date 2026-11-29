@@ -19,6 +19,21 @@ describe('check-printed-errors (#4148)', () => {
     expect(names(`try { go() } catch (err) { console.error(\`[x] \${err}\`) }`)).toEqual(['err'])
   })
 
+  it('keeps its state across a template expression (the 15 sites it missed)', () => {
+    expect(names('try {} catch (err) { console.error(`x ${d}`, err) }')).toEqual(['err'])
+    expect(names('try {} catch (err) { console.error(`[x] ${d} failed:`, err) }')).toEqual(['err'])
+    expect(names('try {} catch (err) { console.error(`a ${`b ${c}`} d`, err) }')).toEqual(['err'])
+    expect(names('try {} catch (err) { console.error(`a ${ {k: 1}.k } d`, err) }')).toEqual(['err'])
+    expect(names('try {} catch (err) { console.error(`${err}`) }')).toEqual(['err'])
+    expect(names('try {} catch (err) { console.error(`x ${d} the word err`, id) }')).toEqual([])
+    expect(names('try {} catch (err) { console.error(`x ${d}`, err.name) }')).toEqual([])
+  })
+
+  it('flags a destructured catch binding printed bare', () => {
+    expect(names("try {} catch ({ message }) { console.error('[x]', message) }")).toEqual(['message'])
+    expect(names("try {} catch ({ message }) { logError('[x]', message) }")).toEqual([])
+  })
+
   it('reports the line of the call', () => {
     const v = findViolations(`const a = 1\ntry {} catch (err) {\n  console.error('x', err)\n}`, 'lib/a.ts')
     expect(v.map(x => x.line)).toEqual([3])

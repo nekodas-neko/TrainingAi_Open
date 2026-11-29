@@ -97,7 +97,7 @@ export async function GET(req: Request) {
     void (async () => {
       for (const day of stale) {
         await evaluateTrainingStressDay(repo, userId, tz, day).catch((err) =>
-          console.error(`[training-stress] re-evaluating ${day} failed:`, err),
+          logError(`[training-stress] re-evaluating ${day} failed:`, err),
         );
       }
     })();

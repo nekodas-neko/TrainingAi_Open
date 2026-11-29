@@ -80,7 +80,7 @@ type Db = ReturnType<typeof getDb>
  * database via `@/lib/data` and would make this slice import its own composition root.
  */
 export function recordPruneFailure(db: Db, table: string, err: unknown): void {
-  console.error(`[prune] ${table} failed:`, err)
+  logError(`[prune] ${table} failed:`, err)
   const message = `[prune] ${table} retention DELETE failed: ${scrubErrorText(err instanceof Error ? err.message : String(err))}`
   trackPendingWrite(db.insert(s.errorEvents).values({
     userId: null, source: 'server', message: message.slice(0, 2000),

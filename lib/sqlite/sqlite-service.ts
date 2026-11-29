@@ -169,7 +169,7 @@ async function reconcileSchema(db: SQLiteDBConnection): Promise<boolean> {
       console.warn(`[reconcileSchema] added missing column ${table}.${column}`);
     } catch (err) {
       ok = false;
-      console.error(`[reconcileSchema] failed to reconcile ${table}.${column}:`, err);
+      logError(`[reconcileSchema] failed to reconcile ${table}.${column}:`, err);
     }
   }
   return ok;

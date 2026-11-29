@@ -7,6 +7,7 @@ import { DEFAULT_TZ, todayInTz, normalizeDateParamIso, shiftDateStr, daysBetween
 import { buildDayAudit } from '@trainingai/shared/health/score-audit/build-day-audit'
 import { readinessPatchFromAudit } from '@/lib/health/night-readiness'
 import { safeErrorText } from '@/lib/observability/scrub-params'
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * Backfill the persisted Sleep and Readiness scores across history (audit finding F-2).
@@ -131,7 +132,7 @@ export async function POST(req: NextRequest) {
       days.push(outcome)
     } catch (err) {
       // One unscoreable day must never abort the range — record it and carry on.
-      console.error(`[backfill-derived-scores] ${d} failed:`, err)
+      logError(`[backfill-derived-scores] ${d} failed:`, err)
       days.push({
         date: d,
         sleep: { stored: null, recomputed: null, action: 'no-score' },

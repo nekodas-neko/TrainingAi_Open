@@ -935,7 +935,7 @@ export async function syncWindow(
         ? flattenCadenceRecords(records)
         : flattenIntervalRecords(type === 'Steps' ? 'steps' : 'active_kcal', records)));
     } catch (err) {
-      console.warn(`[health-connect] ${type} read failed:`, err);
+      logWarn(`[health-connect] ${type} read failed:`, err);
     }
   };
   if (canRead.has('Steps')) {

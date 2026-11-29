@@ -67,6 +67,13 @@ function argsAt(src, open) {
 function errorNames(src) {
   const names = new Set();
   for (const m of src.matchAll(/\bcatch\s*\(\s*([A-Za-z_$][\w$]*)/g)) names.add(m[1]);
+  // `catch ({ message })` — each destructured binding holds part of the error (`a: b` binds `b`).
+  for (const m of src.matchAll(/\bcatch\s*\(\s*\{([^}]*)\}/g)) {
+    for (const part of m[1].split(',')) {
+      const bound = part.split('=')[0].split(':').pop().trim();
+      if (/^[A-Za-z_$][\w$]*$/.test(bound)) names.add(bound);
+    }
+  }
   for (const m of src.matchAll(/\.catch\s*\(\s*(?:async\s*)?\(?\s*([A-Za-z_$][\w$]*)\s*(?::[^)=]*)?\)?\s*=>/g)) names.add(m[1]);
   for (const m of src.matchAll(/\.catch\s*\(\s*function\s*\w*\s*\(\s*([A-Za-z_$][\w$]*)/g)) names.add(m[1]);
   // `const msg = err instanceof Error ? err.message : String(err)` — a local that holds the text.
@@ -76,19 +83,29 @@ function errorNames(src) {
   return names;
 }
 
-/** Blanks the contents of quoted strings, so a word inside a message is never read as a variable. */
+/**
+ * Blanks the contents of quoted strings and of template text, so a word inside a message is never
+ * read as a variable. A `${…}` inside a template is code again until its closing brace, and the
+ * template's own state is kept across it (nested templates included), so what follows the
+ * expression is still read (#4148 review: `\`[x] ${d} failed:\`, err` was blanked after the `${`).
+ */
 function withoutStrings(args) {
   let out = '';
   let quote = null;
+  const exprs = []; // brace depth of each open `${` expression, innermost last
   for (let i = 0; i < args.length; i++) {
     const c = args[i];
     if (quote) {
       if (c === '\\') { i++; continue; }
-      if (quote === '`' && c === '$' && args[i + 1] === '{') { out += '${'; i++; quote = null; continue; }
+      if (quote === '`' && c === '$' && args[i + 1] === '{') { out += '${'; i++; quote = null; exprs.push(1); continue; }
       if (c === quote) { quote = null; out += c; }
       continue;
     }
     if (c === '"' || c === "'" || c === '`') { quote = c; out += c; continue; }
+    if (exprs.length > 0) {
+      if (c === '{') exprs[exprs.length - 1]++;
+      else if (c === '}' && --exprs[exprs.length - 1] === 0) { exprs.pop(); quote = '`'; out += c; continue; }
+    }
     out += c;
   }
   return out;

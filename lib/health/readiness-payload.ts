@@ -933,7 +933,7 @@ export async function buildReadinessPayload(
         await repo.upsertOuraDailyDerived(userId, group.day, group.patch)
         if (group.pillars.includes('readiness')) readinessPersistedFor = group.day
       } catch (err) {
-        console.error(`[readiness-score] derived persist failed for ${group.day} (${group.pillars.join('+')}) — read still served:`, err)
+        logError(`[readiness-score] derived persist failed for ${group.day} (${group.pillars.join('+')}) — read still served:`, err)
       }
     }
   } catch (err) {

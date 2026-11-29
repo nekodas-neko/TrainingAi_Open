@@ -1101,7 +1101,7 @@ export async function runOuraRollup(
             })
           }
         } catch (err) {
-          console.error(`[rollup] stress bucket write failed for ${day}, continuing:`, err)
+          logError(`[rollup] stress bucket write failed for ${day}, continuing:`, err)
         }
 
         const { rhrZ, hrvZ } = illnessZScores(prior, latest)

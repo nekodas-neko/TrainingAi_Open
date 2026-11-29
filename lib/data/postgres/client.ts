@@ -142,7 +142,7 @@ export async function ensureSchema(): Promise<void> {
       // is retried on every boot — which is why one of these can print forever and still be real.
       const code = (err as { code?: string }).code ?? 'no code'
       failed.push(`${file} [${code}]`)
-      console.error(`[ensureSchema] FAILED ${file} [${code}]:`, (err as Error).message?.slice(0, 200))
+      logError(`[ensureSchema] FAILED ${file} [${code}]:`, err)
     }
   }
 
@@ -202,8 +202,8 @@ export async function applyClaudeRoViews(
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {})
     const code = (err as { code?: string }).code ?? 'no code'
-    console.error(`[ensureSchema] claude_ro views DID NOT APPLY [${code}] — the previous views stand:`,
-      (err as Error).message?.slice(0, 200))
+    logError(`[ensureSchema] claude_ro views DID NOT APPLY [${code}] — the previous views stand:`,
+      err)
   } finally {
     client.release()
   }

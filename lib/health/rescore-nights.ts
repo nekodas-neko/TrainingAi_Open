@@ -435,7 +435,7 @@ async function bestEffort<T>(day: string, run: () => Promise<T>, fallback: T): P
   try {
     return await run()
   } catch (err) {
-    console.error(`[rescore-nights] scoring readiness for ${day} failed:`, err)
+    logError(`[rescore-nights] scoring readiness for ${day} failed:`, err)
     return fallback
   }
 }
