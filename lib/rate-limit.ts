@@ -75,7 +75,10 @@ async function flushKey(key: string, increments: number, windowMs: number): Prom
 
 function scheduleFlush(key: string, windowMs: number, delta = 1): void {
   if (Date.now() < dbDisabledUntil) return
-  pendingIncrements.set(key, (pendingIncrements.get(key) ?? 0) + delta)
+  const net = (pendingIncrements.get(key) ?? 0) + delta
+  // An increment and a refund that net out leave nothing to flush; do not keep a zero entry around.
+  if (net === 0) pendingIncrements.delete(key)
+  else pendingIncrements.set(key, net)
   if (keysInFlight.has(key)) return
   keysInFlight.add(key)
   const p = (async () => {
@@ -143,6 +146,10 @@ export async function settleRateLimitFlushes(): Promise<void> {
 // ── Test hooks ────────────────────────────────────────────────────────────
 export async function _awaitRateLimitFlushes(): Promise<void> {
   while (inFlightFlushes.size > 0) await Promise.all([...inFlightFlushes])
+}
+
+export function _pendingIncrementKeys(): string[] {
+  return [...pendingIncrements.keys()]
 }
 
 export function _resetRateLimitL1(): void {
