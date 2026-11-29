@@ -17,7 +17,7 @@ import { getDb, getPool } from './client'
 import { repointStoredExerciseNames, lockCollidingLiftWrites } from './exercise-name-tables'
 import { lockProgramsUsingExerciseName } from './program-row-lock'
 import { withUserLock } from './user-lock'
-import { withBoundedLockWait } from '../../coach/lock-wait'
+import { withBoundedLockWait, lockLiftWrites } from '../../coach/lock-wait'
 import { estWorkoutKcal, plausibleSessionActiveMin } from '@trainingai/shared/health/workout-energy'
 import { ouraIdForActivityType } from '@trainingai/shared/health/daily-energy'
 import { ageFromDob } from '@trainingai/shared/date-utils'
@@ -1510,10 +1510,53 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       // Collapsed once and reused: `.returning()` is zipped against this array by index below, and
       // `total_sets` is counted from it — collapsing inline would misalign the first and inflate
       // the second whenever a payload repeats a set id.
+      //
+      // #4168: a set sent without an id (a caller with no `setLogIds`) takes the id of the live set
+      // this log already holds at that number, so a re-upload updates it instead of inserting a second
+      // row at `(exercise_log_id, set_number)`.
+      const liveIdAtNumber = new Map<number, string>()
+      if (isReplay && sets.some(set => !set.id)) {
+        const live = await tx.select({ id: s.setLogs.id, setNumber: s.setLogs.setNumber })
+          .from(s.setLogs)
+          .where(and(eq(s.setLogs.exerciseLogId, exerciseLogId), isNull(s.setLogs.deletedAt)))
+        for (const row of live) liveIdAtNumber.set(row.setNumber, row.id)
+      }
       const deduped = collapseOnConflict(
-        sets.map(set => ({ ...set, id: set.id ?? crypto.randomUUID() })),
+        sets.map(set => ({ ...set, id: set.id ?? liveIdAtNumber.get(set.setNumber) ?? crypto.randomUUID() })),
         set => set.id,
       )
+      // #4168: make room for the numbers this upload uses, in ONE statement, so the upsert below never
+      // meets `(exercise_log_id, set_number)`. A row of this log that the upload moves to another number
+      // (a set dropped from the middle shifts the ones after it; a reorder swaps two) is parked above
+      // every number in play. A row the upload no longer names that holds a number it needs is parked
+      // too, and tombstoned (never a hard delete: a device that has not pulled yet would not see it,
+      // SYNC-3) with its answers cleared as the edit path does. Rows with no clash are left alone.
+      if (isReplay) {
+        await tx.execute(sql`
+          WITH incoming AS (
+            SELECT id, n FROM jsonb_to_recordset(${JSON.stringify(deduped.map(set => ({ id: set.id, n: set.setNumber })))}::jsonb)
+              AS t(id uuid, n int)
+          ), moving AS (
+            SELECT sl.id, (i.id IS NULL) AS dropped,
+                   row_number() OVER (ORDER BY sl.set_number, sl.id) AS rn
+            FROM set_logs sl LEFT JOIN incoming i ON i.id = sl.id
+            WHERE sl.exercise_log_id = ${exerciseLogId}
+              AND ((i.id IS NOT NULL AND i.n <> sl.set_number)
+                OR (i.id IS NULL AND sl.set_number IN (SELECT n FROM incoming)))
+          ), base AS (
+            SELECT COALESCE(MAX(set_number), 0) + ${deduped.length} AS b FROM set_logs WHERE exercise_log_id = ${exerciseLogId}
+          )
+          UPDATE set_logs sl SET
+            set_number = base.b + moving.rn,
+            updated_at = now(),
+            deleted_at = CASE WHEN moving.dropped THEN COALESCE(sl.deleted_at, now()) ELSE sl.deleted_at END,
+            rpe = CASE WHEN moving.dropped THEN NULL ELSE sl.rpe END,
+            rpe_source = CASE WHEN moving.dropped THEN NULL ELSE sl.rpe_source END,
+            effort_vs_plan = CASE WHEN moving.dropped THEN NULL ELSE sl.effort_vs_plan END,
+            effort_source = CASE WHEN moving.dropped THEN NULL ELSE sl.effort_source END
+          FROM moving, base WHERE sl.id = moving.id
+        `)
+      }
       const setRows = await tx.insert(s.setLogs)
         .values(deduped.map(set => ({
           id: set.id,
@@ -8818,10 +8861,19 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       logError('[lift-preference] restating stored plans after a spent one-shot failed:', err)
     }
   }
-  // The consume is one conditional UPDATE, atomic on its own, so it needs no transaction. The restate runs
-  // after it has committed; if that fails, the next preferences read retries it (#4007).
+  // The consume is one conditional UPDATE, atomic on its own, but it is a writer of the lift's
+  // preference row, so it takes the per-user lift lock first, in a transaction of its own that holds
+  // nothing else (docs/lift-write-lock-order.md). Without it, a generation's store could re-read the
+  // preference (one-off still there), the consume then clear it and scan the stored plans before the
+  // store committed, and the plan would be stored carrying the spent step (#4007). A miss past
+  // `lockWait` throws 55P03 with nothing written; the log's caller leaves the one-off for the next log.
+  // The restate runs after the commit and the lock's release, on its own connections; if that fails,
+  // the next preferences read retries it (#4007).
   async consumeLiftOneShot(userId: string, exerciseName: string, servedSetAt: Date) {
-    const took = await consumeLiftOneShot(this.db, userId, exerciseName, servedSetAt)
+    const took = await this.db.transaction(async tx => {
+      await lockLiftWrites(tx as never, userId)
+      return consumeLiftOneShot(tx as never, userId, exerciseName, servedSetAt)
+    })
     if (took) await this.restateSpentOneShot(userId, exerciseName, servedSetAt)
     return took
   }

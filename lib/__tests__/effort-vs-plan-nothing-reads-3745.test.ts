@@ -105,6 +105,9 @@ const CARRIERS: Record<string, Carrier> = {
       'effortSource: log.effortSource ?? null,',
       'effortVsPlan: sql`CASE WHEN EXCLUDED.effort_vs_plan IS NULL THEN ${s.exerciseLogs.effortVsPlan} ELSE EXCLUDED.effort_vs_plan END`,',
       'effortSource: sql`CASE WHEN EXCLUDED.effort_vs_plan IS NULL THEN ${s.exerciseLogs.effortSource} ELSE EXCLUDED.effort_source END`,',
+      // #4168: a re-upload that drops or moves a set parks the rows it displaces, clearing a dropped one's answer.
+      'effort_vs_plan = CASE WHEN moving.dropped THEN NULL ELSE sl.effort_vs_plan END,',
+      'effort_source = CASE WHEN moving.dropped THEN NULL ELSE sl.effort_source END',
       // #4159: the per-set pair, written in the set's own insert and keep-on-NULL upsert.
       'effortVsPlan: set.effortVsPlan != null && set.effortSource != null ? set.effortVsPlan : null,',
       'effortSource: set.effortVsPlan != null && set.effortSource != null ? set.effortSource : null,',
