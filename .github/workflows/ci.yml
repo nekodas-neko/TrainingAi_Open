@@ -495,6 +495,9 @@ jobs:
       - name: No device-local date/time rendering
         run: node scripts/check-timezone-rendering.js
 
+      - name: No caught error printed bare (query values stay out of the log, #4148)
+        run: node scripts/check-printed-errors.js
+
       - name: Theme tokens meet WCAG AA contrast
         run: node scripts/check-contrast.js
 
