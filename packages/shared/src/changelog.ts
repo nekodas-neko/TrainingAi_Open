@@ -7,7 +7,7 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "1.534.0",
-    date: "2026-11-26",
+    date: "2026-11-29",
     changes: [
       "TrainingAi Preview: the screens say what they mean. Dates read 24 Nov instead of 2026-11-24, counts read 1 serving and 1 exercise, and wording written for the builders is gone. The button beside Start Set says Skip and its question names the exercise, a day's workout has one Delete workout button, a program's Delete sits inside its row with a confirmation that says your logged workouts stay, injuries are kept in one place, each weight trend names its window, and a day without a score says No score. This needs the new Preview build.",
       "TrainingAi Preview: dates and times are picked, not typed. Twelve fields that asked for YYYY-MM-DD or HH:MM, such as a scan date, a night entered by hand or a supplement reminder, open a calendar or a time wheel. What is saved is unchanged. This needs the new Preview build.",
@@ -17,7 +17,13 @@ export const CHANGELOG: ChangelogEntry[] = [
       "Both apps: renaming an exercise, the Coach removing or restoring one, and deleting an account can no longer block a program save. A rename that has to wait says the server is busy and changes nothing.",
       "Both apps: the Coach declines an early deload on a manually run program, where it would change nothing, and a lift's name must contain a visible character.",
       "Admins: the red dot on More and the count on Home's profile button show accounts waiting for approval, and open the Admin Console, which shows the same count.",
-      "Behind the scenes: the text of a server error that is stored or sent back can no longer carry the values of the query that failed, such as a food or a weight. Each set can now hold how it felt; nothing writes it yet.",
+      "Behind the scenes: the text of a server error that is stored or sent back can no longer carry the values of the query that failed, such as a food or a weight.",
+      "TrainingAi Preview: one way to start cardio. The Cardio Hub has a single start, This week lists every day, and a session says why it counted what it did. This needs the new Preview build.",
+      "Both apps: a deleted program can be brought back with Undo. It is kept out of sight instead of erased, other devices learn it was deleted, and its name is free for a new program at once.",
+      "Both apps: a program, session or lift can no longer be saved with a blank name, and on an AI-planned program the Coach says when the next session is a deload or a test.",
+      "TrainingAi Preview: a 4×2 home-screen widget shows the four collection ladders. This needs the new Preview build.",
+      "Both apps: a plan made earlier in the day keeps up with what you did after it was made, and editing or re-uploading a workout keeps its sets, their numbers and the session's set count right.",
+      "Behind the scenes: each set now stores how it felt, and the old Tasker Health Connect upload route and the unused AI insight table are gone. Deleting an account while the server is busy is limited to ten tries an hour.",
     ],
   },
   {
