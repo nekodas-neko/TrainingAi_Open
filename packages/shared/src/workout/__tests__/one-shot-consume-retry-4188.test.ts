@@ -31,11 +31,23 @@ const body = {
   sessionName: 'Push', exercise: 'Bench Press', weights: [60, 60], sets: 2, reps: [8, 8],
   liftOneShotSetAt: '2026-11-20T01:00:00.000Z',
 }
-const settle = () => new Promise(r => setTimeout(r, 0))
+const settle = () => vi.advanceTimersByTimeAsync(2000)
 
-beforeEach(() => { consumeLiftOneShot.mockReset(); vi.spyOn(console, 'error').mockImplementation(() => {}) })
+beforeEach(() => { vi.useFakeTimers(); consumeLiftOneShot.mockReset(); vi.spyOn(console, 'error').mockImplementation(() => {}) })
 
 describe('a one-off the log used up (#4188 item 4)', () => {
+  it('the second try runs after the log has answered, not inside the failed first one', async () => {
+    const order: string[] = []
+    consumeLiftOneShot.mockImplementation(async () => {
+      order.push(`consume${consumeLiftOneShot.mock.calls.length}`)
+      if (consumeLiftOneShot.mock.calls.length === 1) throw new Error('55P03')
+    })
+    await logExerciseFromPayload('u1', body, TZ)
+    order.push('answered')
+    expect(consumeLiftOneShot).toHaveBeenCalledTimes(1)
+    await settle()
+    expect(order).toEqual(['consume1', 'answered', 'consume2'])
+  })
   it('a clear that gave up is tried once more after the log answers', async () => {
     consumeLiftOneShot.mockRejectedValueOnce(new Error('55P03')).mockResolvedValue(undefined)
     await logExerciseFromPayload('u1', body, TZ)
