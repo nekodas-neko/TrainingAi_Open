@@ -44,12 +44,13 @@ describe('restate from what the generator made (#4128)', () => {
     }
   })
 
-  it('a row generation stored with a range has no record, so it restates from the row as before and records nothing', () => {
-    // Generation clamps reps into the range before the preference step, so it cannot say what the row was before the range.
-    const stored = { ...generatedRow, reps: 12, pct: 61.5, liftPreference: { repRange: { min: 12, max: 15 } } }
+  it('a row generation stored with a range carries the record, so it restates from what the generator made', () => {
+    // Generation writes `generated` (the row before the range; see generation-records-generated-4128.test.ts).
+    const stored = { ...generatedRow, reps: 12, pct: 61.5, liftPreference: { repRange: { min: 12, max: 15 }, generated: { reps: 8, pct: 70 } } }
     const out = restatePlanRow(stored, withRange({ min: 8, max: 10 }), ctx)
-    expect(out.reps).toBe(10)
-    expect(out.liftPreference).not.toHaveProperty('generated')
+    expect(out).toEqual(restatePlanRow({ ...generatedRow, pct: 70 }, withRange({ min: 8, max: 10 }), ctx))
+    expect(out.reps).toBe(8)
+    expect(out.liftPreference?.generated).toEqual({ reps: 8, pct: 70 })
   })
 
   it('a range with a plate step and ±1 set on top still lands on the once-chosen row', () => {
