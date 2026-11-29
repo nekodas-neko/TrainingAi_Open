@@ -662,6 +662,11 @@ jobs:
       - name: No dead repository methods
         run: node scripts/check-dead-repo-methods.js
 
+      # #3768. A source file nothing imports is seen by no other guard; fifteen were found at once.
+      # The baseline is shrink-only (scripts/unused-files-baseline.json).
+      - name: No unimported source files
+        run: node scripts/check-unused-files.js
+
       # LA-32: two test files hardcoding the same user UUID, where one DELETEs it, is a time bomb —
       # parallel vitest workers share one local Postgres, so B's cleanup can land inside A's run and
       # A dies on a foreign key in a file the PR never touched. It stays hidden for as long as

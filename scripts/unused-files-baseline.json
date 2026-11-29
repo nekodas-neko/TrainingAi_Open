@@ -1,0 +1,7 @@
+{
+  "app/mobile-signin/ios/login-form.tsx": "Re-exports nothing and nothing renders it; the iOS sign-in wrapper outlived the iOS build. Left for its own cleanup, not part of the unused-file sweep.",
+  "components/ui/avatar.tsx": "Found by #3790 with no importer. Its package (@radix-ui/react-avatar) goes with it in a dependency PR, which this sweep may not make.",
+  "components/ui/scroll-area.tsx": "Found by #3790 with no importer. Its package (@radix-ui/react-scroll-area) goes with it in a dependency PR, which this sweep may not make.",
+  "components/ui/weight-dial-modal.tsx": "Found by #3790 with no importer. A UI kit primitive; the owner's call whether the kit keeps it.",
+  "packages/shared/src/sync/vectors/schema.ts": "The parity-vector schema is read by the local-store parity tests only, by design (lib/local-store/__tests__/parity)."
+}
