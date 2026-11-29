@@ -6,7 +6,7 @@
  *  - `setBaselineComplete` and `recordBaselineAnchors` (complete): `joiningPhase` locked all of a program's
  *    plan rows in id order with no lift lock, so a third session type whose row has the LOWEST id cycled with a
  *    check-in save (the check-in holds lift 1's row and wants lift 2's, the writer the other way round).
- *  - `deleteProgram` and an editor `saveProgram`: the cascade deletes the sessions' plan rows in the order the
+ *  - `deleteProgram` (a tombstone since #4145, no cascade now) and an editor `saveProgram`: the cascade deletes the sessions' plan rows in the order the
  *    sessions sit in the table.
  *  - the exercise rename (#4021) when a person has preference rows under both names.
  *  - `reconcileSessionsInPhase`: skips while the lift lock is held; and the statements it costs a read.
@@ -340,7 +340,9 @@ describe.skipIf(!canRun)('the other multi-row writers in the lift-write lock ord
       const [saved, deleted] = await interleave(() => save(), () => programs.deleteProgram(db, U, ids.program))
       expect(outcome(saved)).toBe('ok')
       expect(outcome(deleted)).toBe('ok')
-      expect((await planRows())).toHaveLength(0)
+      // #4145: the delete tombstones the program and no longer cascades, so the plan rows stay.
+      expect((await planRows())).toHaveLength(3)
+      expect((await pool.query(`SELECT deleted_at IS NOT NULL AS gone FROM programs WHERE id = $1`, [ids.program])).rows[0].gone).toBe(true)
     }, 30_000)
 
     it('against a Coach apply that rewrites both plans: both finish, no deadlock', async () => {
@@ -360,10 +362,12 @@ describe.skipIf(!canRun)('the other multi-row writers in the lift-write lock ord
       })
       expect(await busyEvents(1)).toBe(1)
       expect(await planRows()).toHaveLength(3)
-      expect((await pool.query(`SELECT count(*)::int AS n FROM programs WHERE id = $1`, [ids.program])).rows[0].n).toBe(1)
+      expect((await pool.query(`SELECT deleted_at IS NULL AS live FROM programs WHERE id = $1`, [ids.program])).rows[0].live).toBe(true)
       lockWait.ms = wasWait // the retry runs at the real bound, not the shortened one
       await programs.deleteProgram(db, U, ids.program)
-      expect(await planRows()).toHaveLength(0)
+      // #4145: tombstoned, not removed: the plan rows stay for an Undo.
+      expect(await planRows()).toHaveLength(3)
+      expect((await pool.query(`SELECT deleted_at IS NOT NULL AS gone FROM programs WHERE id = $1`, [ids.program])).rows[0].gone).toBe(true)
     }, 30_000)
   })
 

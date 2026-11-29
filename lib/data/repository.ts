@@ -724,6 +724,8 @@ export interface WorkoutRepository {
   listPrograms(userId: string): Promise<Program[]>
   saveProgram(userId: string, program: Program, opts?: { voidPrescriptions?: boolean }): Promise<Program>
   deleteProgram(userId: string, programId: string): Promise<void>
+  /** #4145: undo of `deleteProgram`: clears the tombstone. 404 when the program is not this person's or not deleted. */
+  restoreProgram(userId: string, programId: string): Promise<Program>
   // Permanently remove a single session exercise (Workout Review "drop permanently").
   // Ownership is enforced by the query (the row's session must belong to a program the
   // user owns). Returns true if a row was deleted. Program structure is a synced pull

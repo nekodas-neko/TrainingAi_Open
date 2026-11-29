@@ -73,6 +73,7 @@ async function affectedExercises(db: Db, userId: string, muscleName: string): Pr
     .where(and(
       eq(s.programs.userId, userId),
       eq(s.programs.isActive, true),
+      isNull(s.programs.deletedAt),
       isNull(s.sessionExercises.deletedAt),
       isNull(s.programSessions.deletedAt),
     ))

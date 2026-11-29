@@ -164,7 +164,7 @@ export async function listProgramLifts(
     SELECT se.id, se.exercise_name, COALESCE(se.exercise_id, l.id) AS exercise_id, se.exercise_role, se.muscle_groups
       FROM session_exercises se
       JOIN program_sessions ps ON ps.id = se.session_id AND ps.deleted_at IS NULL
-      JOIN programs p ON p.id = ps.program_id AND p.user_id = ${userId} AND p.is_active = true
+      JOIN programs p ON p.id = ps.program_id AND p.user_id = ${userId} AND p.is_active = true AND p.deleted_at IS NULL
       LEFT JOIN exercise_library l ON l.name = se.exercise_name
      WHERE se.deleted_at IS NULL
        ${opts.primaryOnly ? sql`AND se.exercise_role = 'primary'` : sql``}
@@ -190,7 +190,7 @@ export async function completedWorkoutDays(db: Db, userId: string, programId: st
     SELECT to_char(ws.started_at AT TIME ZONE ${tz}, 'YYYY-MM-DD') AS day
       FROM workout_sessions ws
       JOIN program_sessions ps ON ps.id = ws.session_id AND ps.program_id = ${programId}::uuid
-      JOIN programs p ON p.id = ps.program_id AND p.user_id = ${userId}
+      JOIN programs p ON p.id = ps.program_id AND p.user_id = ${userId} AND p.deleted_at IS NULL
      WHERE ws.user_id = ${userId} AND ws.deleted_at IS NULL AND ws.completed_at IS NOT NULL
        AND ws.started_at >= ${from.toISOString()}::timestamptz AND ws.started_at < ${to.toISOString()}::timestamptz
      ORDER BY ws.started_at

@@ -75,6 +75,7 @@ export async function loadTarget(db: Db, userId: string, id: string): Promise<Ta
     .where(and(
       eq(s.sessionExercises.id, id),
       eq(s.programs.userId, userId),
+      isNull(s.programs.deletedAt),
       isNull(s.sessionExercises.deletedAt),
       isNull(s.programSessions.deletedAt),
     ))

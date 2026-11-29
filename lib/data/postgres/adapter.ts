@@ -1215,6 +1215,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async listPrograms(userId: string): Promise<Program[]> { return prog.listPrograms(this.db, userId) }
   async saveProgram(userId: string, program: Program, opts?: { voidPrescriptions?: boolean }): Promise<Program> { return prog.saveProgram(this.db, userId, program, opts) }
   async deleteProgram(userId: string, programId: string): Promise<void> { return prog.deleteProgram(this.db, userId, programId) }
+  async restoreProgram(userId: string, programId: string): Promise<Program> { return prog.restoreProgram(this.db, userId, programId) }
   async removeSessionExercise(userId: string, sessionExerciseId: string): Promise<boolean> { return prog.removeSessionExercise(this.db, userId, sessionExerciseId) }
 
   // ── Block Periodization ───────────────────────────────────────────────────
@@ -5650,6 +5651,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
            exerciseLogs, setLogs, personalRecords, ouraDaily, dayCheckins,
            foodItemsReferenced, foodItemsCreated, ouraDailySummary, ouraDailyDerived,
            mealPlanRows, planMealAnswerRows] = await inSequence([
+      // Not filtered on `deleted_at` (#4145): this is the tombstone channel for a deleted program. Its
+      // `updated_at` moved when it was deleted (and again on an undo), so the delta carries it with
+      // `deletedAt` set, or cleared, and the device removes or restores it.
       this.db.select().from(s.programs)
         .where(and(eq(s.programs.userId, userId), gt(s.programs.updatedAt, effectiveSince))),
       this.db.select().from(s.progressionStyles)
@@ -5920,7 +5924,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     // a tombstoned session is simply absent from the replacement and disappears locally. That works
     // only because every write that tombstones one also bumps `programs.updated_at`, which is what
     // puts the program in this delta at all; a tombstone without that bump would never propagate.
-    const programIds = (programs as { id: string }[]).map(p => p.id)
+    // #4145: a deleted program rides the delta as a bare row (its `deletedAt`); its subtree stays in the database and is not sent.
+    const programIds = (programs as { id: string; deletedAt?: Date | null }[]).filter(p => !p.deletedAt).map(p => p.id)
     const styleIds   = (progressionStyles as { id: string }[]).map(p => p.id)
 
     const [programSessions, sessionExercises, schedules, scheduleDays, styleSets] = await inSequence([
@@ -6055,8 +6060,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
 
     // RV-174 — see `SyncDelta.programRoster`. Two small id-only reads, not windowed or paged:
     // a roster that stopped at a page boundary would delete the rows it did not reach.
+    // #4145: live programs only, so a device that never saw the tombstone is still pruned to the roster.
     const programRosterRows = await this.db.select({ id: s.programs.id }).from(s.programs)
-      .where(eq(s.programs.userId, userId))
+      .where(and(eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
     const styleRosterRows = await this.db.select({ id: s.progressionStyles.id }).from(s.progressionStyles)
       .where(eq(s.progressionStyles.userId, userId))
 

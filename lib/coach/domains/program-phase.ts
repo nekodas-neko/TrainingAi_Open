@@ -3,7 +3,7 @@ import * as s from '@/lib/data/postgres/schema'
 import { phaseSetIdOwned } from '@/lib/data/postgres/slices/programs'
 import { FIELD_LABEL } from '../patch'
 import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult } from './types'
-import { driftAgainst } from './types'
+import { driftAgainst, DELETED_PROGRAM_UNDO } from './types'
 import { withDomainLock } from '../lock-wait'
 
 /**
@@ -35,7 +35,7 @@ async function loadState(db: Db, userId: string): Promise<PhaseState | null> {
       phaseMode: s.programs.phaseMode,
     })
     .from(s.programs)
-    .where(and(eq(s.programs.userId, userId), eq(s.programs.isActive, true)))
+    .where(and(eq(s.programs.userId, userId), eq(s.programs.isActive, true), isNull(s.programs.deletedAt)))
     .limit(1)
   if (!program) return null
 
@@ -161,7 +161,7 @@ export const programPhaseHandler: DomainHandler = {
       // Scoped by user as well as id: `programs.id` came from our own read, but an UPDATE on a
       // client-influenced patch is exactly where an unscoped write becomes a cross-user edit.
       await t.update(s.programs).set(set)
-        .where(and(eq(s.programs.id, state.programId), eq(s.programs.userId, userId)))
+        .where(and(eq(s.programs.id, state.programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
 
       return {
         ok: true,
@@ -174,11 +174,15 @@ export const programPhaseHandler: DomainHandler = {
   },
 
   async undo(db, userId, targetId, before) {
+    // #4145: a program deleted since the change has nothing to put back. Refused, like the early-deload undo.
+    const [live] = await db.select({ id: s.programs.id }).from(s.programs)
+      .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt))).limit(1)
+    if (!live) return { ok: false, reason: 'invalid', detail: DELETED_PROGRAM_UNDO }
     const set: Record<string, unknown> = {}
     for (const [field, value] of Object.entries(before)) set[field] = value
     if (Object.keys(set).length === 0) return { ok: true }
     await db.update(s.programs).set(set)
-      .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId)))
+      .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
     return { ok: true }
   },
 }

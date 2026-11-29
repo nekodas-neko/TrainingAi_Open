@@ -100,7 +100,7 @@ export async function ownProgramSession(db: Db, userId: string, id: string) {
     .select({ id: s.programSessions.id, name: s.programSessions.name })
     .from(s.programSessions)
     .innerJoin(s.programs, eq(s.programSessions.programId, s.programs.id))
-    .where(and(eq(s.programSessions.id, id), eq(s.programs.userId, userId), isNull(s.programSessions.deletedAt)))
+    .where(and(eq(s.programSessions.id, id), eq(s.programs.userId, userId), isNull(s.programs.deletedAt), isNull(s.programSessions.deletedAt)))
     .limit(1)
   return row ?? null
 }

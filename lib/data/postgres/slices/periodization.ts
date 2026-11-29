@@ -296,7 +296,7 @@ export async function listUnfinishedLoggedSessions(db: Db | Tx, userId: string, 
  */
 async function underWaySlots(tx: Tx, userId: string, programId: string, rows: SessionPeriodization[]): Promise<Set<string>> {
   const [program] = await tx.select({ phaseMode: s.programs.phaseMode }).from(s.programs)
-    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId)))
+    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
   if (program?.phaseMode !== 'ai_dynamic') return new Set()
   const withPlan = rows.filter(slotHoldsPlan)
   if (withPlan.length === 0) return new Set()
@@ -355,7 +355,7 @@ export async function getSessionStructureStamp(db: Db, userId: string, programSe
     .select({ stamp: sql<string | null>`${sessionStructureSql(programSessionId)}` })
     .from(s.programSessions)
     .innerJoin(s.programs, eq(s.programSessions.programId, s.programs.id))
-    .where(and(eq(s.programSessions.id, programSessionId), eq(s.programs.userId, userId)))
+    .where(and(eq(s.programSessions.id, programSessionId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
     .limit(1)
   return row?.stamp ?? null
 }
@@ -1183,6 +1183,7 @@ export async function listVolumeTargets(db: Db, userId: string, programId: strin
     .where(and(
       eq(s.programVolumeTargets.programId, programId),
       eq(s.programs.userId, userId),
+      isNull(s.programs.deletedAt),
     ))
     .orderBy(asc(s.programVolumeTargets.muscleGroup))
 }
@@ -1195,7 +1196,7 @@ export async function replaceVolumeTargets(db: Db, userId: string, programId: st
     // delete-and-reinsert-by-parent-id shape that wiped rows in the saveProgressionStyle incident
     // (Q-174). The row-count guard is the check, exactly as saveProgram and saveProgressionStyle do.
     const owned = await tx.select({ id: s.programs.id }).from(s.programs)
-      .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId)))
+      .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
       .limit(1)
     if (owned.length === 0) throw new NotFoundError('Program')
 
