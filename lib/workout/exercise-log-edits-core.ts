@@ -204,8 +204,8 @@ export async function editExerciseLogWithRepo(
     // (sqlite-backend.ts applyDelta) already handles it. Re-adding the set later
     // resurrects the same row via the ON CONFLICT arm above.
     await client.query(
-      `UPDATE set_logs SET deleted_at = now(), effort_vs_plan = NULL, effort_source = NULL,
-         rpe = NULL, rpe_source = NULL
+      `UPDATE set_logs SET deleted_at = now(), effort_vs_plan = NULL, effort_source = NULL
+       , rpe = NULL, rpe_source = NULL
        WHERE exercise_log_id = $1 AND set_number > $2 AND deleted_at IS NULL`,
       [exerciseLogId, weights.length],
     )
