@@ -268,7 +268,7 @@ async function readContext(db: Db, getBasis: () => Promise<BasisInputs>, userId:
     .where(target.exerciseId ? eq(s.exerciseLibrary.id, target.exerciseId) : eq(s.exerciseLibrary.name, name))
     .limit(1)
   const [program] = await db.select({ trainingGoal: s.programs.trainingGoal }).from(s.programs)
-    .where(and(eq(s.programs.id, target.programId), eq(s.programs.userId, userId))).limit(1)
+    .where(and(eq(s.programs.id, target.programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt))).limit(1)
   // D1: the lift in every session of the program it is in, by name (the lift's identity on a slot).
   const slotRows = await db.select({
     programSessionId: s.programSessions.id,
@@ -670,6 +670,7 @@ export async function restateSpentOneShot(
       .where(and(
         eq(s.programSessions.id, p.programSessionId),
         eq(s.programs.userId, userId),
+        isNull(s.programs.deletedAt),
         eq(s.sessionExercises.exerciseName, exerciseName),
         isNull(s.sessionExercises.deletedAt),
       ))

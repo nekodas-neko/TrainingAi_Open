@@ -55,7 +55,7 @@ async function loadState(db: Db, userId: string, today: string, timezone: string
       sessionsPerCycle: s.programs.sessionsPerCycle,
     })
     .from(s.programs)
-    .where(and(eq(s.programs.userId, userId), eq(s.programs.isActive, true)))
+    .where(and(eq(s.programs.userId, userId), eq(s.programs.isActive, true), isNull(s.programs.deletedAt)))
     .limit(1)
   if (!program) return null
 
@@ -180,7 +180,7 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
         await t.transaction(async tx => {
           await tx.update(s.programs)
             .set({ earlyDeloadWeekStart: starting ? today : null })
-            .where(and(eq(s.programs.id, state.programId), eq(s.programs.userId, userId)))
+            .where(and(eq(s.programs.id, state.programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
           if (state.todaySessionIds.length > 0) {
             await tx.update(s.workoutSessions)
               .set({ isEarlyDeload: starting })
@@ -215,7 +215,7 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
       // week stays cleared, and say so.
       if (before.earlyDeloadWeekStart != null) {
         const [program] = await db.select({ phaseMode: s.programs.phaseMode }).from(s.programs)
-          .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId))).limit(1)
+          .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt))).limit(1)
         if (program && !earlyDeloadApplies(program.phaseMode)) {
           return { ok: true, note: UNDO_NOT_APPLICABLE_NOTE }
         }
@@ -223,7 +223,7 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
       await db.transaction(async tx => {
         await tx.update(s.programs)
           .set({ earlyDeloadWeekStart: (before.earlyDeloadWeekStart as string | null) ?? null })
-          .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId)))
+          .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
         if (sessionIds.length > 0) {
           await tx.update(s.workoutSessions)
             .set({ isEarlyDeload: wasFlagged })

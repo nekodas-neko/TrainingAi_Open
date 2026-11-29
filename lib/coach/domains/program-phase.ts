@@ -35,7 +35,7 @@ async function loadState(db: Db, userId: string): Promise<PhaseState | null> {
       phaseMode: s.programs.phaseMode,
     })
     .from(s.programs)
-    .where(and(eq(s.programs.userId, userId), eq(s.programs.isActive, true)))
+    .where(and(eq(s.programs.userId, userId), eq(s.programs.isActive, true), isNull(s.programs.deletedAt)))
     .limit(1)
   if (!program) return null
 
@@ -161,7 +161,7 @@ export const programPhaseHandler: DomainHandler = {
       // Scoped by user as well as id: `programs.id` came from our own read, but an UPDATE on a
       // client-influenced patch is exactly where an unscoped write becomes a cross-user edit.
       await t.update(s.programs).set(set)
-        .where(and(eq(s.programs.id, state.programId), eq(s.programs.userId, userId)))
+        .where(and(eq(s.programs.id, state.programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
 
       return {
         ok: true,
@@ -178,7 +178,7 @@ export const programPhaseHandler: DomainHandler = {
     for (const [field, value] of Object.entries(before)) set[field] = value
     if (Object.keys(set).length === 0) return { ok: true }
     await db.update(s.programs).set(set)
-      .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId)))
+      .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
     return { ok: true }
   },
 }
