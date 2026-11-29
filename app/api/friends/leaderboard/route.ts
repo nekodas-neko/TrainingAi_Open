@@ -87,7 +87,7 @@ export async function GET(_req: Request) {
     }).from(s.programs)
       .innerJoin(s.schedules, eq(s.schedules.programId, s.programs.id))
       .leftJoin(s.scheduleDays, eq(s.scheduleDays.scheduleId, s.schedules.id))
-      .where(and(inArray(s.programs.userId, allIds), eq(s.programs.isActive, true))),
+      .where(and(inArray(s.programs.userId, allIds), eq(s.programs.isActive, true), isNull(s.programs.deletedAt))),
   ])
 
   const weeklyMap = new Map(weeklyRows.map(r => [r.userId, r]))

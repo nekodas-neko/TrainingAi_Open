@@ -57,7 +57,9 @@ version is kept verbatim at [`docs/archive/CLAUDE-2026-10-05.md`](docs/archive/C
 
 ## The agents
 
-Three, plus one mode — full contract in [`docs/agents/README.md`](docs/agents/README.md):
+Three, plus one mode — full contract in [`docs/agents/README.md`](docs/agents/README.md); how the
+Orchestrator actually runs the loop (briefs, reviews, merges, releases, its helper scripts) is in
+[`docs/agents/orchestrator-playbook.md`](docs/agents/orchestrator-playbook.md):
 **🪐 Orchestrator** (cloud: triage, owner questions, release prep, merges) · **🪲 BugFix** (cloud:
 reports → issues, small fixes) · **🚧 Implementer** (the owner's machine: builds batches,
 device checks) ↳ **release-test mode**. Work out which you are first. One session per role, kept

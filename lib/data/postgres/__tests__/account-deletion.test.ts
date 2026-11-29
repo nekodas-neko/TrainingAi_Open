@@ -170,7 +170,7 @@ describe.skipIf(!canRun)('account deletion (#2120)', () => {
     await makeUser(pool, B)
     // A's rows are soft-deleted wherever a table has `deleted_at`, so every one of them is a row
     // an export would skip.
-    a = await seedEveryUserTable(pool, g, A, { softDelete: true, overrides: { native_refresh_tokens: refreshTokenRow(), ...WEEKLY_CHECKIN_OVERRIDE } })
+    a = await seedEveryUserTable(pool, g, A, { softDelete: true, keepLive: ['programs'], overrides: { native_refresh_tokens: refreshTokenRow(), ...WEEKLY_CHECKIN_OVERRIDE } })
     // B's rows name A's custom exercise: the shared catalogue entry must outlive its author for them.
     b = await seedEveryUserTable(pool, g, B, {
       overrides: LIVE_OVERRIDES,

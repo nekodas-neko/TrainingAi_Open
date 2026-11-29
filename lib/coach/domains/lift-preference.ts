@@ -228,7 +228,7 @@ interface StoredPlan {
   underWay: boolean
 }
 
-interface Context {
+export interface Context {
   target: TargetRow
   libId: string | null
   equipment: string[] | null
@@ -273,7 +273,7 @@ async function readContext(db: Db, getBasis: () => Promise<BasisInputs>, userId:
     .where(target.exerciseId ? eq(s.exerciseLibrary.id, target.exerciseId) : eq(s.exerciseLibrary.name, name))
     .limit(1)
   const [program] = await db.select({ trainingGoal: s.programs.trainingGoal }).from(s.programs)
-    .where(and(eq(s.programs.id, target.programId), eq(s.programs.userId, userId))).limit(1)
+    .where(and(eq(s.programs.id, target.programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt))).limit(1)
   // D1: the lift in every session of the program it is in, by name (the lift's identity on a slot).
   const slotRows = await db.select({
     programSessionId: s.programSessions.id,
@@ -614,12 +614,13 @@ export async function staticNextExercise(
 
 /** The reps a relative request is worked out from: the person's own range, else the next plan's reps,
  *  else what the session prescribes (`staticBaseReps`). Read only when a request needs it. */
-async function baseRepsFor(
-  ctx: Context, current: PrefColumns, accepted: LiftChange[], getReads: () => Promise<StaticReads>, userId: string, today: string,
+/** Exported for its test (4179): the timezone it hands the static reader. */
+export async function baseRepsFor(
+  ctx: Context, current: PrefColumns, accepted: LiftChange[], getReads: () => Promise<StaticReads>, userId: string, today: string, tz: string,
 ): Promise<number | null> {
   const asks = accepted.some(c => c.field === 'repRange' && (REP_RANGE_REQUESTS as readonly string[]).includes(c.to))
   if (!asks || current.repMin != null) return null
-  return nextPlanReps(ctx) ?? await staticBaseReps(await getReads(), userId, ctx.target, today)
+  return nextPlanReps(ctx) ?? await staticBaseReps(await getReads(), userId, ctx.target, today, tz)
 }
 
 // ── A one-shot that was used up or expired (#4007) ───────────────────────────
@@ -692,6 +693,7 @@ export async function restateSpentOneShot(
       .where(and(
         eq(s.programSessions.id, p.programSessionId),
         eq(s.programs.userId, userId),
+        isNull(s.programs.deletedAt),
         eq(s.sessionExercises.exerciseName, exerciseName),
         isNull(s.sessionExercises.deletedAt),
       ))
@@ -752,7 +754,7 @@ const same = (a: PrefColumns, b: PrefColumns) =>
 export type LiftPreferenceSource = 'coach' | 'checkin'
 
 export function liftPreferenceHandler(
-  getReads: () => Promise<StaticReads>, today: string = todayInTz(DEFAULT_TZ), source: LiftPreferenceSource = 'coach',
+  getReads: () => Promise<StaticReads>, today: string = todayInTz(DEFAULT_TZ), source: LiftPreferenceSource = 'coach', tz: string = DEFAULT_TZ,
 ): DomainHandler {
   return {
     transactional: true,
@@ -765,7 +767,7 @@ export function liftPreferenceHandler(
       const row = await findRow(db, userId, target.exerciseName, ctx.libId, false)
       const current = liveColumns(row)
       const drift = driftOf(current, accepted)
-      const worked = workOutChange(current, accepted, await baseRepsFor(ctx, current, accepted, getReads, userId, today))
+      const worked = workOutChange(current, accepted, await baseRepsFor(ctx, current, accepted, getReads, userId, today, tz))
       const label = { id: target.id, label: `${target.exerciseName} (${target.sessionName})` }
       if (!worked.ok) {
         return { consequences: [{ kind: 'warn', text: worked.refusal }], drift, target: label, refusal: worked.refusal }

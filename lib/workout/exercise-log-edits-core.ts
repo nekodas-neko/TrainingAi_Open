@@ -190,6 +190,10 @@ export async function editExerciseLogWithRepo(
            -- before it was removed (#4159). A live set keeps its answer through a weight/rep edit.
            effort_vs_plan = CASE WHEN set_logs.deleted_at IS NULL THEN set_logs.effort_vs_plan END,
            effort_source = CASE WHEN set_logs.deleted_at IS NULL THEN set_logs.effort_source END,
+           -- Same for the set's RPE (#4168): a plan's RPE trend reads it, so a returning set must not
+           -- carry the number from the set that was removed.
+           rpe = CASE WHEN set_logs.deleted_at IS NULL THEN set_logs.rpe END,
+           rpe_source = CASE WHEN set_logs.deleted_at IS NULL THEN set_logs.rpe_source END,
            deleted_at = NULL`,
         [exerciseLogId, i + 1, weights[i], reps[i], intensityPct],
       )
@@ -201,6 +205,7 @@ export async function editExerciseLogWithRepo(
     // resurrects the same row via the ON CONFLICT arm above.
     await client.query(
       `UPDATE set_logs SET deleted_at = now(), effort_vs_plan = NULL, effort_source = NULL
+       , rpe = NULL, rpe_source = NULL
        WHERE exercise_log_id = $1 AND set_number > $2 AND deleted_at IS NULL`,
       [exerciseLogId, weights.length],
     )

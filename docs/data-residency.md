@@ -234,7 +234,7 @@ the code. Do not edit between the markers; CI compares this block with a fresh r
 | `program_phases` | SERVER-ONLY | — | — | exported | cascade | program structure (not mirrored); writer: adapter.ts, programs.ts |
 | `program_sessions` | SERVER-FIRST MIRROR | `program_sessions` | yes | exported | cascade | server writes (API); delta pull fills a read-only local mirror; no outbox domain |
 | `program_volume_targets` | SERVER-ONLY | — | — | exported | cascade | program structure (not mirrored); writer: periodization.ts |
-| `programs` | SERVER-FIRST MIRROR | `local_programs` | — | exported | cascade | server writes (API); delta pull fills a read-only local mirror; no outbox domain |
+| `programs` | SERVER-FIRST MIRROR | `local_programs` | yes | exported | cascade | server writes (API); delta pull fills a read-only local mirror; no outbox domain |
 | `progression_styles` | SERVER-FIRST MIRROR | `local_progression_styles` | — | exported | cascade | server writes (API); delta pull fills a read-only local mirror; no outbox domain |
 | `rate_limits` | SERVER-ONLY | — | — | excluded (ops) | purged | ops: rate-limiter keys; created by a .sql migration, not schema.ts; two-day prune |
 | `readiness_verdicts` | SERVER-ONLY | — | — | exported | cascade | derived (model verdict); writer: adapter.ts |

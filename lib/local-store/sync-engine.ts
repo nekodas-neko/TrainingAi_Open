@@ -483,7 +483,10 @@ export async function pullDelta(userId: string, force = false, fullResync = fals
     syncStatus:    'synced' as const,
   } satisfies LocalPrescribedRun));
 
-  const programs = (raw.programs as Record<string, unknown>[]).map(r => ({
+  // #4145: a deleted program rides the delta with `deletedAt` set. The device mirror holds no tombstone
+  // (and so needs no schema change): the program is left out here and the roster prune below removes
+  // the copy it already holds, children and all. An undo sends it again with `deletedAt` null.
+  const programs = (raw.programs as Record<string, unknown>[]).filter(r => !r.deletedAt).map(r => ({
     id:                     String(r.id),
     name:                   String(r.name),
     isActive:               Boolean(r.isActive),

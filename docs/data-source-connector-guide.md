@@ -88,7 +88,6 @@ same table.
 | **Direct BLE (raw)** | App/native code talks GATT straight to the device; we own the decoder | Oura Ring 5 (`lib/oura-ble/`, until the 2026-10-17 switch to the Cloud API), Renpho scale (`lib/scale-ble/`), Polar H10 (`lib/polar-ble/`) | Session (or admin, for the raw Oura ingest route) |
 | **Direct BLE (learning mode)** | Same transport, but writes are isolated until trusted | Colmi R09 (`lib/colmi*` — see `docs/superpowers/plans/2026-08-26-alternative-ring-colmi-testing.md`) | Session |
 | **Platform aggregator (computed)** | OS-level health store that already merged whatever the user wears | Android Health Connect (`lib/health-connect-sync.ts`) | Session, via `/api/sync-health` |
-| **Platform aggregator, secret-gated** | Same idea, driven by an external automation (Tasker) rather than the in-app client | Health Connect via `/api/health-connect/ingest` | Shared secret, no session — **not currently multi-tenant** (single hardcoded `WEBHOOK_USER_ID`) |
 | **Manual entry** | User types a number | Body metadata form | Session |
 | **Cloud API** | Vendor's OAuth'd REST API, webhook-pushed, with a backfill on connect | Oura Cloud (`lib/oura/cloud/`) — the ring's live source since 2026-10-17 (#2808). It was removed on 2026-08-13 and rebuilt as a connector | Per-user OAuth, tokens encrypted with `OURA_TOKEN_KEY`; webhooks signed with the client secret |
 
@@ -679,7 +678,7 @@ the only ground-truth HR source in this app — see `docs/multi-device-compariso
 ## 8. The ingestion route pattern
 
 Every current ingest route (`/api/oura-ble/samples`, `/api/scale-ble/samples`, `/api/hr-ingest`,
-`/api/colmi/samples`, `/api/sync-health`, `/api/health-connect/ingest`) follows the same shape:
+`/api/colmi/samples`, `/api/sync-health`) follows the same shape:
 
 1. **Auth** — session cookie, or a shared secret with no session — never a `userId` from the body.
 2. **Rate limit** — per user/IP, matching a sibling route.

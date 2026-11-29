@@ -83,6 +83,7 @@ export const changeLabels: Record<string, string> = {
   workout_session_delete: 'Deleted workout',
   program_save: 'Program',
   program_delete: 'Deleted program',
+  program_restore: 'Restored program',
   injury_save: 'Injury',
   injury_resolve: 'Resolved injury',
   injury_delete: 'Deleted injury',

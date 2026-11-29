@@ -37,7 +37,7 @@ export function resolveMeasuredAt(measuredAt: string | undefined, now: Date = ne
  * The calendar-date analogue of `resolveMeasuredAt`, for a route that ingests a *day* rather than an
  * instant (Q-494).
  *
- * **The defect it closes.** `health-connect/ingest` bounded its `date` by regex — shape only, never
+ * **The defect it closes.** the retired Tasker ingest route bounded its `date` by regex — shape only, never
  * range — so one request filed a reading in the year 9999, and
  * `getMostRecentConfirmedWeightKg`'s `ORDER BY date DESC LIMIT 1` answered it **permanently**: no
  * later write can outrank it. Measured: `{"date":"9999/12/30","weightKg":499}` → `200`, after which

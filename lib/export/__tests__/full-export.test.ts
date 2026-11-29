@@ -126,6 +126,37 @@ describe.skipIf(!canRun)('full export (Q-288)', () => {
     expect(JSON.stringify(lines)).not.toContain('secret-hash')
   })
 
+  it("leaves out a deleted program's phase set, phases and periodization row, and keeps a live program's (#4145)", async () => {
+    const mk = async (name: string, deleted: boolean) => {
+      const { rows: [prog] } = await pool.query(
+        `INSERT INTO programs (user_id, name, deleted_at) VALUES ($1, $2, ${deleted ? 'now()' : 'NULL'}) RETURNING id`, [A, name])
+      const { rows: [ps] } = await pool.query(
+        `INSERT INTO program_sessions (program_id, name, position) VALUES ($1, 'Day', 1) RETURNING id`, [prog.id])
+      const { rows: [set] } = await pool.query(
+        `INSERT INTO phase_sets (user_id, name, owner_program_id) VALUES ($1, $2, $3) RETURNING id`, [A, `${name} set`, prog.id])
+      const { rows: [phase] } = await pool.query(
+        `INSERT INTO program_phases (phase_set_id, position, name, duration_cycles, phase_type) VALUES ($1, 0, 'Build', 1, 'normal') RETURNING id`, [set.id])
+      const { rows: [per] } = await pool.query(
+        `INSERT INTO session_periodization (user_id, program_session_id) VALUES ($1, $2) RETURNING id`, [A, ps.id])
+      return { set: set.id as string, phase: phase.id as string, per: per.id as string }
+    }
+    try {
+      const live = await mk('export-4145-live', false)
+      const gone = await mk('export-4145-gone', true)
+      const lines = await collect(A)
+      const ids = (domain: string) => lines.filter(l => l.domain === domain).map(l => (l.row as { id: string }).id)
+      expect(ids('phase_sets')).toContain(live.set)
+      expect(ids('program_phases')).toContain(live.phase)
+      expect(ids('session_periodization')).toContain(live.per)
+      expect(ids('phase_sets')).not.toContain(gone.set)
+      expect(ids('program_phases')).not.toContain(gone.phase)
+      expect(ids('session_periodization')).not.toContain(gone.per)
+    } finally {
+      await pool.query(`DELETE FROM phase_sets WHERE user_id = $1 AND name LIKE 'export-4145-%'`, [A])
+      await pool.query(`DELETE FROM programs WHERE user_id = $1 AND name LIKE 'export-4145-%'`, [A])
+    }
+  })
+
   it('exports a retired food that a live log still points at, and no other retired food (#3476)', async () => {
     try {
       const { rows: [mt] } = await pool.query(`INSERT INTO meal_types (user_id, name) VALUES ($1, 'Lunch') RETURNING id`, [A])

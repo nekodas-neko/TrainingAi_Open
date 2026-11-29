@@ -7,6 +7,7 @@ import {
 } from './delete-copy';
 import { plural } from '@trainingai/shared/format/plural';
 import { useEffect, useState } from 'react';
+import { useUndo } from '../../shared/ui/undo/UndoProvider';
 import {
   AppButton,
   AppText,
@@ -56,6 +57,7 @@ export function ProgramsScreen({
   const action = useWorkoutAction();
   const workouts = useWorkoutContext();
   const sync = useTrainingSync();
+  const undo = useUndo();
   const [reviewId, setReviewId] = useState<string | null>(null);
   const [editor, setEditor] = useState<{
     kind: 'program' | 'style' | 'phase';
@@ -87,8 +89,21 @@ export function ProgramsScreen({
         throw new Error('Sign in to delete this item.');
       }
       if (deleting.kind === 'program') {
-        await resources.changes.deleteProgram(deleting.id);
-        setDeleting(null);
+        // #4145: the server keeps a deleted program, so the delete offers the app's usual Undo.
+        const id = deleting.id;
+        const snapshot = programs.data?.programs.find((program) => program.id === id);
+        if (!snapshot) {
+          await resources.changes.deleteProgram(id);
+          setDeleting(null);
+          return;
+        }
+        const done = await undo.perform({
+          key: `program-delete:${id}`,
+          label: `Deleted ${deleting.name}`,
+          apply: () => resources.changes.deleteProgram(id),
+          revert: () => resources.changes.restoreProgram(snapshot),
+        });
+        if (done) setDeleting(null);
         return;
       }
       const path =
@@ -301,7 +316,11 @@ export function ProgramsScreen({
           <ConfirmationCard
             title={`Delete ${deleting.name}?`}
             message={
-              deleting.kind === 'program' ? deleteProgramMessage() : deleteItemMessage()
+              deleting.kind === 'program'
+                ? deleteProgramMessage(
+                    programs.data?.programs.some((program) => program.id === deleting.id) ?? false,
+                  )
+                : deleteItemMessage()
             }
             confirmLabel="Delete"
             cancelLabel="Cancel"

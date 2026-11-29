@@ -9,6 +9,7 @@
 import { lastSessionBarKg, liftPreferenceFromRow, type LiftPreference, type LiftPreferenceRow } from './lift-preference'
 import { resolveWorkingBasisWithSource } from '../1rm'
 import type { WorkoutRepository } from '@/lib/data/repository'
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * `opts.checkinWeekStart` (#3890): the local Monday of the week being planned. With it, a lift the saved
@@ -103,7 +104,7 @@ export async function loadRestateReads(repo: WorkoutRepository, userId: string, 
     repo.getLastExerciseLogsBatch(userId, names),
     repo.listPersonalRecords(userId),
     repo.getLastRealOneRmBatch(userId, names),
-    repo.getExerciseEstimates(userId).catch(() => []),
+    typedEstimatesOrNone(repo, userId),
   ])
   return { lastLogs, records, lastReal, estimates }
 }
@@ -130,7 +131,19 @@ export async function liftWorkingBases(
   if (names.length === 0) return new Map()
   const [lastReal, estimates] = await Promise.all([
     repo.getLastRealOneRmBatch(userId, [...names]),
-    repo.getExerciseEstimates(userId).catch(() => []),
+    typedEstimatesOrNone(repo, userId),
   ])
   return workingBasesFrom({ lastReal, estimates }, names, prMap)
+}
+
+/**
+ * The typed 1RM estimates, or none when the read fails (the working basis then falls back to the last
+ * real 1RM and the record, and the plan is still stored as generated). The failure is logged, like the
+ * other reads the store needs (#4007), not swallowed.
+ */
+function typedEstimatesOrNone(repo: WorkoutRepository, userId: string): Promise<{ exerciseName: string; estimated1rm: number }[]> {
+  return repo.getExerciseEstimates(userId).catch(err => {
+    logError('[lift-preference] reading the typed 1RM estimates failed; using none:', err)
+    return []
+  })
 }
