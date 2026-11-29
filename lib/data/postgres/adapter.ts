@@ -1507,6 +1507,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       // #3896: a log this write created, not a re-push of one already stored. Only a new log may
       // consume a lift's one-shot, so a retry after a newer one-shot was set cannot take it.
       if (sets.length === 0) return { exerciseLog, setLogs: [], inserted: !isReplay }
+      // #4188 review: a replay under an exercise log the person deleted writes no sets, revives none and
+      // counts none. The log's own upsert above never clears its `deleted_at`, so its sets stay with it.
+      if (r.deletedAt != null) return { exerciseLog, setLogs: [], inserted: false }
       // Collapsed once and reused: `.returning()` is zipped against this array by index below, and
       // `total_sets` is counted from it — collapsing inline would misalign the first and inflate
       // the second whenever a payload repeats a set id.
@@ -1514,12 +1517,19 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       // #4168: a set sent without an id (a caller with no `setLogIds`) takes the id of the live set
       // this log already holds at that number, so a re-upload updates it instead of inserting a second
       // row at `(exercise_log_id, set_number)`.
+      //
+      // #4188 item 3: two first uploads of one log with no ids run at once. The second waited on the
+      // exercise log's primary key above, so it read `existing` before the first committed; the live
+      // sets it sees now are the first's. Reading them also for a "new" log turns it into a replay, so
+      // it updates those rows instead of inserting a second one at each number (the unique key's 500).
       const liveIdAtNumber = new Map<number, string>()
-      if (isReplay && sets.some(set => !set.id)) {
+      let replayed = isReplay
+      if (sets.some(set => !set.id)) {
         const live = await tx.select({ id: s.setLogs.id, setNumber: s.setLogs.setNumber })
           .from(s.setLogs)
           .where(and(eq(s.setLogs.exerciseLogId, exerciseLogId), isNull(s.setLogs.deletedAt)))
         for (const row of live) liveIdAtNumber.set(row.setNumber, row.id)
+        if (live.length > 0) replayed = true
       }
       const deduped = collapseOnConflict(
         sets.map(set => ({ ...set, id: set.id ?? liveIdAtNumber.get(set.setNumber) ?? crypto.randomUUID() })),
@@ -1531,18 +1541,29 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       // every number in play. A row the upload no longer names that holds a number it needs is parked
       // too, and tombstoned (never a hard delete: a device that has not pulled yet would not see it,
       // SYNC-3) with its answers cleared as the edit path does. Rows with no clash are left alone.
-      if (isReplay) {
+      // #4188 item 1: a set this upload names that is tombstoned comes back (the phone says it exists),
+      // so the upsert below clears `deleted_at`.
+      // The counter moves by the change in this log's live sets, read before and after the writes. The
+      // exercise log's row is held by this transaction from its upsert above, so a concurrent upload of
+      // the same log has finished or not started: the delta is this upload's alone (four at once that
+      // share set ids add the sets once, not four times).
+      const liveSetCount = async () => Number((await tx.select({ n: sql<number>`COUNT(*)::int` }).from(s.setLogs)
+        .where(and(eq(s.setLogs.exerciseLogId, exerciseLogId), isNull(s.setLogs.deletedAt))))[0]?.n ?? 0)
+      const liveBefore = await liveSetCount()
+      if (replayed) {
         await tx.execute(sql`
           WITH incoming AS (
             SELECT id, n FROM jsonb_to_recordset(${JSON.stringify(deduped.map(set => ({ id: set.id, n: set.setNumber })))}::jsonb)
               AS t(id uuid, n int)
           ), moving AS (
-            SELECT sl.id, (i.id IS NULL) AS dropped,
+            SELECT sl.id, (i.id IS NULL) AS dropped, (sl.deleted_at IS NULL) AS was_live,
                    row_number() OVER (ORDER BY sl.set_number, sl.id) AS rn
             FROM set_logs sl LEFT JOIN incoming i ON i.id = sl.id
             WHERE sl.exercise_log_id = ${exerciseLogId}
               AND ((i.id IS NOT NULL AND i.n <> sl.set_number)
-                OR (i.id IS NULL AND sl.set_number IN (SELECT n FROM incoming)))
+                -- #4188 item 2: a live set the upload no longer names is dropped wherever it sits, the
+                -- last one too; an already-tombstoned one only moves when it holds a number in play.
+                OR (i.id IS NULL AND (sl.deleted_at IS NULL OR sl.set_number IN (SELECT n FROM incoming))))
           ), base AS (
             SELECT COALESCE(MAX(set_number), 0) + ${deduped.length} AS b FROM set_logs WHERE exercise_log_id = ${exerciseLogId}
           )
@@ -1555,6 +1576,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             effort_vs_plan = CASE WHEN moving.dropped THEN NULL ELSE sl.effort_vs_plan END,
             effort_source = CASE WHEN moving.dropped THEN NULL ELSE sl.effort_source END
           FROM moving, base WHERE sl.id = moving.id
+          RETURNING (moving.dropped AND moving.was_live) AS newly_dropped
         `)
       }
       const setRows = await tx.insert(s.setLogs)
@@ -1595,6 +1617,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             plannedRestSec: sql`EXCLUDED.planned_rest_sec`,
             plannedWeightKg: sql`EXCLUDED.planned_weight_kg`,
             rpeSource: sql`EXCLUDED.rpe_source`,
+            deletedAt: sql`NULL`,
+            updatedAt: sql`now()`,
             // #4159: as the exercise's own pair (#3745): a re-upload without an answer keeps the
             // stored one; one with an answer replaces both halves together.
             effortVsPlan: sql`CASE WHEN EXCLUDED.effort_vs_plan IS NULL THEN ${s.setLogs.effortVsPlan} ELSE EXCLUDED.effort_vs_plan END`,
@@ -1617,10 +1641,18 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         .from(s.workoutSessions)
         .where(and(eq(s.workoutSessions.id, log.workoutSessionId), isNull(s.workoutSessions.deletedAt)))
         .limit(1)
-      if (ws && !isReplay) {
+      const setsDelta = (await liveSetCount()) - liveBefore
+      if (ws && replayed && setsDelta !== 0) {
+        // #4188 item 2: the counter follows the live sets: a set tombstoned here takes one off, a set
+        // brought back or added adds one. Never below zero (an older counter may already be short).
+        await tx.execute(sql`
+          UPDATE user_stats SET total_sets = GREATEST(total_sets + ${setsDelta}, 0), updated_at = NOW()
+          WHERE user_id = ${ws.userId}::uuid
+        `)
+      }
+      if (ws && !replayed) {
         const sessionDelta = Number(prevExCount) === 0 ? 1 : 0
         const volumeDelta = log.volume ?? 0
-        const setsDelta = deduped.length
         await tx.execute(sql`
           INSERT INTO user_stats (user_id, total_sessions, total_volume_kg, total_sets, updated_at)
           VALUES (${ws.userId}::uuid, ${sessionDelta}, ${volumeDelta}, ${setsDelta}, NOW())
@@ -1632,7 +1664,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         `)
       }
 
-      return { exerciseLog, setLogs, inserted: !isReplay }
+      return { exerciseLog, setLogs, inserted: !replayed }
     })
   }
 
