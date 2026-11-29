@@ -163,16 +163,19 @@ describe.skipIf(!canRun)('a leak by a connection that carries no run tag (#4157)
   }, 60_000)
 })
 
-describe('mayInstallHook: the guard runs DDL only on a local or test database (#4157)', () => {
+describe('mayInstallHook: the guard runs DDL only on a local host (#4157, #4162)', () => {
   const yes = [
     'postgresql://u:p@localhost:5432/app',
     'postgresql://u:p@127.0.0.1:5433/app',
     'postgresql://u:p@[::1]:5432/app',
     'postgresql://u:p@/app?host=/tmp&port=5433',
-    'postgresql://u:p@db.example.invalid:5432/app_test',
-    'postgresql://u:p@db.example.invalid:5432/TestDb',
+    'postgresql://u:p@localhost:5432/trainingai_test',
   ]
   const no = [
+    'postgresql://u:p@db.example.invalid:5432/latest',
+    'postgresql://u:p@db.example.invalid:5432/prod_test',
+    'postgresql://u:p@db.example.invalid:5432/app_test',
+    'postgresql://u:p@db.example.invalid:5432/TestDb',
     'postgresql://u:p@db.example.invalid:5432/app',
     'postgresql://u:p@10.0.0.5:5432/app',
     'postgresql://u:p@localhost.example.invalid:5432/app',
@@ -184,10 +187,9 @@ describe('mayInstallHook: the guard runs DDL only on a local or test database (#
   it.each(no)('does not install on %s', url => { expect(mayInstallHook(url)).toBe(false) })
 })
 
-describe.skipIf(!canRun)('the guard on a database that is not local or test: nothing is installed (#4157)', () => {
+describe.skipIf(!canRun)('the guard on a database that is not on a local host: nothing is installed (#4157)', () => {
   it('sends no DDL, takes no lock, warns, tags nothing, and still compares by snapshot', async () => {
     const real = new URL(process.env.DATABASE_URL as string)
-    if (/test/i.test(decodeURIComponent(real.pathname.slice(1)))) return // a test-named database counts as safe; the case needs a non-test name
     const port = real.searchParams.get('port') ?? (real.port || '5432')
     // 0.0.0.0 reaches the local server on Linux but is none of the hosts the guard trusts.
     const url = `postgresql://${real.username}:${real.password}@0.0.0.0:${port}${real.pathname}`
@@ -218,7 +220,7 @@ describe.skipIf(!canRun)('the guard on a database that is not local or test: not
       process.env.DATABASE_URL = saved.url
       spy.mockRestore()
     }
-    expect(writes.join('')).toContain('not a local or test database')
+    expect(writes.join('')).toContain('not on a local host')
     expect(sent.length).toBeGreaterThan(0)
     expect(sent.filter(q => !/^\s*SELECT\s/i.test(q))).toEqual([]) // reads only
     expect(sent.some(q => /advisory|LISTEN|CREATE|DROP/i.test(q))).toBe(false)
