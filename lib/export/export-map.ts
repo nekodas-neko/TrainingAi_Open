@@ -122,7 +122,8 @@ export const EXPORTED: Record<string, ExportScope> = {
   oura_tags: { kind: 'user_id' },
   oura_workouts: { kind: 'user_id' },
   personal_records: { kind: 'user_id' },
-  phase_sets: { kind: 'user_id' },
+  // #4145: a set made for a deleted program stays in the database for an Undo, and leaves the export with it.
+  phase_sets: { kind: 'via', predicate: 't.user_id = $1 AND (t.owner_program_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.programs p WHERE p.id = t.owner_program_id AND p.deleted_at IS NOT NULL))' },
   plan_meal_answers: { kind: 'user_id' },
   prescribed_runs: { kind: 'user_id' },
   programs: { kind: 'user_id' },
@@ -134,7 +135,7 @@ export const EXPORTED: Record<string, ExportScope> = {
   saved_meals: { kind: 'user_id' },
   scale_raw_samples: { kind: 'user_id' },
   season_results: { kind: 'user_id' },
-  session_periodization: { kind: 'user_id' },
+  session_periodization: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.program_sessions ps JOIN public.programs p ON p.id = ps.program_id WHERE ps.id = t.program_session_id AND p.user_id = $1 AND p.deleted_at IS NULL)' },
   set_hr_stats: { kind: 'user_id' },
   source_day_tags: { kind: 'user_id' },
   source_rest_periods: { kind: 'user_id' },
@@ -186,7 +187,7 @@ export const EXPORTED: Record<string, ExportScope> = {
   meal_plan_meals: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.meal_plan_variants v JOIN public.meal_plans mp ON mp.id = v.meal_plan_id WHERE v.id = t.variant_id AND mp.user_id = $1)' },
   // Both arms, for the reason the generator documents at length: `program_id` is nullable and the
   // modern write path sets only `phase_set_id`, so a program_id-only predicate hides every row.
-  program_phases: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.phase_sets ps WHERE ps.id = t.phase_set_id AND ps.user_id = $1)' },
+  program_phases: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.phase_sets ps WHERE ps.id = t.phase_set_id AND ps.user_id = $1 AND (ps.owner_program_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.programs p WHERE p.id = ps.owner_program_id AND p.deleted_at IS NOT NULL)))' },
 }
 
 /**

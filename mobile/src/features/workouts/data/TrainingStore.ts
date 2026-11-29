@@ -720,6 +720,7 @@ export class TrainingStore {
       // deletes keep their order and the active flag) or for the same target. Nothing is reordered
       // within a family, dropped or marked refused.
       const stalled = new Set<string>();
+      let restoreRefusal: string | null = null;
       const nextCommand = () => {
         const operations = this.current.operations;
         return operations.find((operation, index) => {
@@ -761,6 +762,24 @@ export class TrainingStore {
             throw failure;
           }
           this.busyStreaks.delete(command.id);
+          if (command.kind === 'program_restore' && failure instanceof ApiError && failure.status === 409) {
+            // The undo cannot be applied (a same-named program was made since). The server still has the
+            // program deleted, so take it off this phone again, drop the change, and say why.
+            const gone = this.current.programIds[command.targetId] ?? command.targetId;
+            await this.commit((frame) => ({
+              ...frame,
+              programs: (frame.programs ?? []).filter(
+                (program) => program.id !== gone && program.id !== command.targetId,
+              ),
+              operations: frame.operations.filter((operation) => operation.id !== command.id),
+            }));
+            this.versions.programs++;
+            this.changed(true, true);
+            this.uploadingId = null;
+            restoreRefusal =
+              failure.serverMessage ?? 'The program could not be brought back, so it stays deleted.';
+            continue;
+          }
           const refusal = refusalOf(failure);
           if (refusal === null) {
             throw failure;
@@ -818,6 +837,27 @@ export class TrainingStore {
               operations: frame.operations.filter((operation) => operation.id !== command.id),
             };
           }
+          if (command.kind === 'program_restore') {
+            // The server decides which program is active after an undo; show its answer, not the flag
+            // the program had when it was deleted.
+            const answered = z
+              .object({ program: programSpec.schema.shape.programs.element })
+              .safeParse(response);
+            const remoteId = frame.programIds[command.targetId] ?? command.targetId;
+            return {
+              ...frame,
+              programs: answered.success
+                ? (frame.programs ?? []).map((program) =>
+                    program.id === remoteId || program.id === command.targetId
+                      ? answered.data.program
+                      : answered.data.program.isActive
+                        ? { ...program, isActive: false }
+                        : program,
+                  )
+                : frame.programs,
+              operations: frame.operations.filter((operation) => operation.id !== command.id),
+            };
+          }
           return {
             ...frame,
             operations: frame.operations.filter((operation) => operation.id !== command.id),
@@ -829,6 +869,8 @@ export class TrainingStore {
       }
       if (stalled.size && generation === this.generation) {
         this.publish({ error: STALLED_NOTICE });
+      } else if (restoreRefusal && generation === this.generation) {
+        this.publish({ error: restoreRefusal });
       }
     } catch (error) {
       if (generation === this.generation) {

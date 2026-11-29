@@ -316,7 +316,11 @@ export function ProgramsScreen({
           <ConfirmationCard
             title={`Delete ${deleting.name}?`}
             message={
-              deleting.kind === 'program' ? deleteProgramMessage() : deleteItemMessage()
+              deleting.kind === 'program'
+                ? deleteProgramMessage(
+                    programs.data?.programs.some((program) => program.id === deleting.id) ?? false,
+                  )
+                : deleteItemMessage()
             }
             confirmLabel="Delete"
             cancelLabel="Cancel"

@@ -40,6 +40,14 @@ test('the collapsed row has Set active and Edit only; Delete is a labelled butto
 test('ProgramsScreen uses the program message for a program only', () => {
   assert.match(
     read('ProgramsScreen.tsx'),
-    /deleting\.kind === 'program' \? deleteProgramMessage\(\) : deleteItemMessage\(\)/,
+    /deleting\.kind === 'program'\s*\? deleteProgramMessage\(\s*programs\.data\?\.programs\.some\(\(program\) => program\.id === deleting\.id\) \?\? false,?\s*\)\s*: deleteItemMessage\(\)/,
   );
+});
+
+// #4145 review: the fallback delete (no copy of the program on the screen) has no Undo, so the words say that.
+test('without a copy to put back, the confirmation says there is no Undo', () => {
+  const text = deleteProgramMessage(false);
+  assert.match(text, /no Undo for this one/);
+  assert.doesNotMatch(text, /Undo is offered/);
+  assert.match(text, /Workouts you have already logged stay in your history\./);
 });

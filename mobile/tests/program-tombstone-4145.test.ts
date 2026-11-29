@@ -173,3 +173,40 @@ test('a restore the server answers 404 to (already restored, replayed) is done: 
   assert.equal(a.store.getSnapshot().operations.length, 0, 'the 404 restore is treated as done and removed');
   assert.deepEqual(a.names(), ['Made-up block']);
 });
+
+test('a restore the server refuses with a 409 is rolled back on the phone and the reason is shown', async (t) => {
+  const s = server();
+  s.rows.set(PROGRAM, { program: saved(), deletedAt: null });
+  const a = await phone(t, s, 100);
+  await a.store.deleteProgram(PROGRAM);
+  await a.store.sync();
+  s.setOnline(false);
+  await a.store.restoreProgram(saved());
+  await a.store.sync(); // offline: the attempt fails and the restore stays queued
+  assert.deepEqual(a.names(), ['Made-up block']);
+  s.setOnline(true);
+  const wire = a.store as unknown as { connection: { post: (p: string, b: unknown) => Promise<unknown> } };
+  wire.connection.post = async () => {
+    throw new ApiError(409, undefined, undefined, '/api/workout-templates/restore', true, 'A program named "Made-up block" already exists. Rename it before undoing the delete.');
+  };
+  await a.store.sync();
+  assert.deepEqual(a.names(), [], 'the phone no longer shows a program the server still has deleted');
+  assert.equal(a.store.getSnapshot().operations.length, 0, 'the refused restore is not retried');
+  assert.match(a.store.getSnapshot().error ?? '', /already exists/);
+});
+
+test('a restored program takes the active flag the server answered with, not the one it had when deleted', async (t) => {
+  const s = server();
+  s.rows.set(PROGRAM, { program: saved(), deletedAt: null });
+  const a = await phone(t, s, 100);
+  await a.store.deleteProgram(PROGRAM);
+  await a.store.sync();
+  s.setOnline(false);
+  await a.store.restoreProgram(saved()); // the snapshot says isActive: true
+  await a.store.sync(); // offline: stays queued
+  const wire = a.store as unknown as { connection: { post: (p: string, b: unknown) => Promise<unknown> } };
+  wire.connection.post = async () => ({ ok: true, program: { ...saved(), isActive: false } });
+  s.setOnline(true);
+  await a.store.sync();
+  assert.equal((a.store.getSnapshot().programs ?? []).find((p) => p.id === PROGRAM)?.isActive, false);
+});

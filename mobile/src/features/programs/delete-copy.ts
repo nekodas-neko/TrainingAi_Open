@@ -6,8 +6,14 @@
  * seconds after the delete, and nothing in the app brings it back after that. A logged workout is not
  * touched: its link to the program session is kept.
  */
-export function deleteProgramMessage(): string {
-  return 'This removes the program, its sessions and exercises, its schedule, and the phase set made for it. Undo is offered for a few seconds right after; once it closes, the program cannot be brought back from the app. Workouts you have already logged stay in your history.';
+export function deleteProgramMessage(undoOffered = true): string {
+  const removes = 'This removes the program, its sessions and exercises, its schedule, and the phase set made for it.';
+  const logged = 'Workouts you have already logged stay in your history.';
+  if (!undoOffered) {
+    // The screen has no copy of the program to put back (#4145), so this delete has no Undo.
+    return `${removes} There is no Undo for this one, and the program cannot be brought back from the app. ${logged}`;
+  }
+  return `${removes} Undo is offered for a few seconds right after; once it closes, the program cannot be brought back from the app. ${logged}`;
 }
 
 /** The other two kinds keep their old line; only the program's cascade has been checked. */

@@ -139,3 +139,6 @@ export function driftAgainst(
   }
   return out
 }
+
+/** What a program undo says when the program was deleted after the change (#4145): both program undos refuse. */
+export const DELETED_PROGRAM_UNDO = 'This program was deleted, so the change cannot be undone'
