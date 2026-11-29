@@ -5,6 +5,8 @@
 // meaningful-change threshold so day-to-day noise doesn't read as a trend. Absolute-value
 // bands come from the 2026-07-20 training-science brief.
 
+import { mean } from '../stats'
+
 export type MarkerDirection = 'higher_better' | 'lower_better'
 export type Trend = 'improving' | 'declining' | 'stable' | 'insufficient'
 
@@ -72,10 +74,6 @@ export const MARKER_CONFIGS: Record<string, MarkerConfig> = {
       { min: 55, label: 'excellent' },
     ],
   },
-}
-
-function mean(xs: number[]): number | null {
-  return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null
 }
 
 function bandFor(value: number, bands?: MarkerBand[]): string | null {

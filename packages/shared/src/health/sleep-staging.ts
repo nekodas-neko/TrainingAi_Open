@@ -8,6 +8,7 @@
 // scale-invariant, so they hold regardless of the absolute acm_mad movement magnitude.
 
 import type { SleepStage } from './hypnogram'
+import { mean } from '../stats'
 
 export interface SleepEpoch {
   movement: number | null // accelerometer MAD magnitude (0x72 acm_mad mean); higher = more motion
@@ -182,7 +183,6 @@ const MIN_BOUT = 2           // epochs (10 min) — shorter same-stage runs get 
 const ONSET_HR_MARGIN = 2
 
 const nums = (xs: (number | null)[]): number[] => xs.filter((v): v is number => v != null && Number.isFinite(v))
-const mean = (xs: number[]): number | null => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null)
 const median = (xs: number[]): number | null => quantile(xs, 0.5)
 function quantile(xs: number[], q: number): number | null {
   if (xs.length === 0) return null

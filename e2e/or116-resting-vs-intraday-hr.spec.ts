@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { settleRouteBoundary, suppressMorningCheckin } from './fixtures'
+import { ensureRestingHrToday, settleRouteBoundary, suppressMorningCheckin } from './fixtures'
 
 /**
  * OR-116 — the owner, comparing two screens: *"I dont see any other values that match that home
@@ -17,7 +17,16 @@ import { settleRouteBoundary, suppressMorningCheckin } from './fixtures'
 test.describe('OR-116 — the two heart-rate surfaces say which metric they carry', () => {
   test.setTimeout(180_000)
 
+  let restoreRestingHr: (() => Promise<void>) | undefined
+  test.afterEach(async () => {
+    await restoreRestingHr?.()
+    restoreRestingHr = undefined
+  })
+
   test("Home's chip names the resting rate, and the row still fits", async ({ page }) => {
+    // The chip is offered only when the readiness payload holds a resting rate inside its window, and
+    // an aged local database has none (#4169). Build the row this test needs instead of trusting the seed.
+    restoreRestingHr = (await ensureRestingHrToday()).restore
     await suppressMorningCheckin(page)
     await page.goto('/')
     await settleRouteBoundary(page)
