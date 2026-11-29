@@ -29,6 +29,7 @@ import { aestMidnight, toAestDay, shiftDateStr, secondsSinceLocalMidnight } from
 import type { RollupIO } from './io'
 import type { ModelRuntime } from '@/lib/oura-models/inference/runtime'
 import { safeErrorText } from '@/lib/observability/scrub-params'
+import { logError } from '@/lib/observability/log-error'
 
 export interface RollupOptions {
   debugDate?: string
@@ -438,7 +439,7 @@ export async function runOuraRollup(
             modelOnsetSec = firstSleep > 0 ? firstSleep * EPOCH_MIN * 60 : 0
           }
         } catch (err) {
-          console.error('[oura-ble] SleepNet staging failed, using heuristic:', err)
+          logError('[oura-ble] SleepNet staging failed, using heuristic:', err)
         }
       }
 
@@ -474,7 +475,7 @@ export async function runOuraRollup(
           debugNight.sleepNet = await sleepNetDump(snInput, runtime)
         } catch (err) {
           debugNight.sleepNet = null
-          console.error('[oura-ble] sleepNet dump failed:', err)
+          logError('[oura-ble] sleepNet dump failed:', err)
         }
       }
     }

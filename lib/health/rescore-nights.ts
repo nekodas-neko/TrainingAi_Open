@@ -76,6 +76,7 @@ import { nightSessions, canonicalNightForDate } from '@trainingai/shared/health/
 import { sleepComponentsToContributors } from '@trainingai/shared/health/sleep-score'
 import { scoreSleepForDate, SLEEP_SCORE_HISTORY_DAYS } from '@trainingai/shared/health/sleep-score-for-date'
 import { scoreFinishedDayReadiness, readinessFilledOnArrival } from '@/lib/health/night-readiness'
+import { logError } from '@/lib/observability/log-error'
 
 /** How many days back a changed night is re-scored. Matches the training-stress look-back. */
 export const RESCORE_WINDOW_DAYS = 7
@@ -224,7 +225,7 @@ export type NightRescoreTarget = NightRescoreRepo | ScoringNightRescore
  * the answer. A long-running server (Railway), so the job outlives the response.
  */
 export function rescoreReadinessAfterAnswer(repo: NightRescoreRepo, scoreToday: TodayReadinessScorer): ScoringNightRescore {
-  return { repo, scoreToday, deferReadiness: job => { void job().catch(err => console.error('[rescore-nights] deferred readiness scoring failed:', err)) } }
+  return { repo, scoreToday, deferReadiness: job => { void job().catch(err => logError('[rescore-nights] deferred readiness scoring failed:', err)) } }
 }
 
 /**
@@ -420,7 +421,7 @@ export async function rescoreReadinessDocuments(
     logReadiness(await scoreReadinessForDays(repo, userId, tz, recent, { releaseAnchorOnChange: new Set(temperatureArrived), priorScores, scoreToday: scoring.scoreToday }))
   })
   const run = async () => {
-    try { await job() } catch (err) { console.error('[rescore-nights] re-scoring readiness for a readiness document failed:', err) }
+    try { await job() } catch (err) { logError('[rescore-nights] re-scoring readiness for a readiness document failed:', err) }
   }
   if (defer) defer(run)
   else await run()
@@ -455,7 +456,7 @@ export async function withNightRescore<T>(
     try {
       watch = await watchNights(repo, userId)
     } catch (err) {
-      console.error('[rescore-nights] could not read the nights before an Oura sleep write:', err)
+      logError('[rescore-nights] could not read the nights before an Oura sleep write:', err)
     }
     const result = await write()
     if (watch) {
@@ -463,7 +464,7 @@ export async function withNightRescore<T>(
         const outcome = await rescoreChangedNights(repo, watch, new Date(), ownerChanged?.(result) ?? [], scoring)
         if (outcome.changed.length > 0) console.info(`[rescore-nights] nights changed: ${JSON.stringify(outcome)}`)
       } catch (err) {
-        console.error('[rescore-nights] re-scoring the changed nights failed:', err)
+        logError('[rescore-nights] re-scoring the changed nights failed:', err)
       }
     }
     return result

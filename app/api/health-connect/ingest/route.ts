@@ -9,6 +9,7 @@ import { clientIp } from '@trainingai/shared/http/client-ip'
 import { resolveIngestDate } from "@trainingai/shared/validation/ingest-clock";
 import { IngestBodySchema } from "@trainingai/shared/validation/health-connect-ingest";
 import { settleWalkingPlanSoon } from '@/lib/health/walking-plan-service';
+import { logError } from '@/lib/observability/log-error'
 
 // Called by Tasker on Android — no session cookie, auth via shared secret.
 // Set HEALTH_CONNECT_INGEST_SECRET in Railway env vars.
@@ -95,7 +96,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: true, date: dateIso });
   } catch (err) {
     reportServerError(err, { userId, url: '/api/health-connect/ingest' })
-    console.error("[health-connect/ingest]", String(err).slice(0, 200));
+    logError("[health-connect/ingest]", err);
     return NextResponse.json({ error: "Write failed" }, { status: 500 });
   }
 }

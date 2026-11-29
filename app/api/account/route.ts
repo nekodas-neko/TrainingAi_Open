@@ -8,6 +8,7 @@ import { readOuraGrantBestEffort, revokeOuraGrantAfterCommit } from '@/lib/accou
 import { clearSessionCookies } from '@/lib/auth/clear-session-cookies'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { ACCOUNT_DELETION_PHRASE } from '@trainingai/shared/user/account-deletion'
+import { logError } from '@/lib/observability/log-error'
 
 // One short string. Anything bigger is not this request.
 const MAX_BODY_BYTES = 1024
@@ -64,7 +65,7 @@ export async function DELETE(req: NextRequest) {
     ouraToken = await readOuraGrantBestEffort(repo, userId, req.nextUrl.pathname)
     result = await repo.deleteAccount(userId)
   } catch (err) {
-    console.error('[account] deletion failed', err)
+    logError('[account] deletion failed', err)
     reportServerError(err, { userId, url: req.nextUrl.pathname })
     return NextResponse.json(
       { error: 'Your account could not be deleted, and nothing was removed. Try again.' },

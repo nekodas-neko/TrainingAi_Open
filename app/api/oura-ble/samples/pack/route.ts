@@ -5,6 +5,7 @@ import { getRepositoryAsync } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { safeErrorText } from '@/lib/observability/scrub-params'
+import { logError } from '@/lib/observability/log-error'
 
 // A single tuning number (or a short note). The body is optional on all of these.
 const MAX_BODY_BYTES = 4 * 1024
@@ -72,7 +73,7 @@ export async function POST(req: Request) {
     // A refused bucket is already reported in the result, not thrown. Reaching here means the run
     // itself failed, which must surface rather than read as "packed 0" — the caller decides whether
     // to press again, and "nothing to do" and "it broke" are different answers.
-    console.error('[oura-ble] pack failed:', err)
+    logError('[oura-ble] pack failed:', err)
     return NextResponse.json(
       { error: err instanceof Error ? safeErrorText(err) : 'pack failed' },
       { status: 500 },

@@ -65,6 +65,7 @@ import { computeHrZones } from '@trainingai/shared/health/hr-zones'
 import { accumulateZoneSeconds, type HrReading } from '@trainingai/shared/health/zone-minutes'
 import { activityHrWindows } from '@trainingai/shared/health/activity-hr-windows'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
+import { logError } from '@/lib/observability/log-error'
 
 type Db = ReturnType<typeof getDb>
 
@@ -85,7 +86,7 @@ export function recordPruneFailure(db: Db, table: string, err: unknown): void {
     userId: null, source: 'server', message: message.slice(0, 2000),
     stack: err instanceof Error && err.stack ? scrubErrorStack(err.stack).slice(0, 8000) : null,
     url: `prune:${table}`, userAgent: null,
-  }).catch(e => console.error('[prune] could not record the failure either:', e)))
+  }).catch(e => logError('[prune] could not record the failure either:', e)))
 }
 
 // ── Daily Scores ───────────────────────────────────────────────────────────────

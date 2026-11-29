@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from 'fs'
 import { join } from 'path'
 import * as schema from './schema'
 import idempotentSqlstates from './idempotent-sqlstates.json'
+import { logError } from '@/lib/observability/log-error'
 
 let _pool: Pool | null = null
 let _db: ReturnType<typeof drizzle<typeof schema>> | null = null
@@ -46,7 +47,7 @@ export function getPool(): Pool {
     // surfaces as an unhandledRejection that crashes the process. Swallow and
     // log it instead — the pool replaces the dead client on the next acquire.
     _pool.on('error', (err) => {
-      console.error('[pg pool] idle client error:', (err as Error).message)
+      logError('[pg pool] idle client error:', err)
     })
   }
   return _pool

@@ -16,6 +16,7 @@ import type { LocalBodyMetric } from "@/lib/local-store/types"
 import { metricBoundError } from "@/components/health/metric-bounds"
 import { logSeedValue } from "@/components/health/log-seed-value"
 import { withIndoorSteps } from "@trainingai/shared/health/activity-steps"
+import { logError } from '@/lib/observability/log-error'
 
 interface LogValueSheetProps {
   widget: WidgetDef | null
@@ -159,7 +160,7 @@ export function LogValueSheet({ widget, onClose, userId, metaToday, metaRecent, 
           invalidateReadinessInputs().catch(() => {});
           savedLocally = true;
         } catch (sqliteErr) {
-          console.error('Body metric SQLite write failed, falling back to API:', sqliteErr);
+          logError('Body metric SQLite write failed, falling back to API:', sqliteErr);
         }
       }
       if (!savedLocally) {

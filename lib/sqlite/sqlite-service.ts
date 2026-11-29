@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { RECONCILE_COLUMNS, RECONCILE_TABLES } from './migrations';
+import { logError, logWarn } from '@/lib/observability/log-error'
 
 export interface UpgradeStatement {
   toVersion: number;
@@ -70,7 +71,7 @@ export async function initSQLite(upgrades: UpgradeStatement[]): Promise<void> {
       try {
         await conn.checkConnectionsConsistency();
       } catch (e) {
-        console.warn('[initSQLite] could not check native connections:', e);
+        logWarn('[initSQLite] could not check native connections:', e);
       }
 
       let usedFallback = false;
@@ -89,7 +90,7 @@ export async function initSQLite(upgrades: UpgradeStatement[]): Promise<void> {
         // reconcileSchema() below then brings the schema current — creating any
         // missing table (e.g. food_items) or column via CREATE IF NOT EXISTS /
         // guarded ADD COLUMN. The store stays usable instead of half-broken.
-        console.error('[initSQLite] version upgrade failed — reopening without upgrade + reconciling:', upgradeErr);
+        logError('[initSQLite] version upgrade failed — reopening without upgrade + reconciling:', upgradeErr);
         usedFallback = true;
         try { await conn.closeConnection(DB_NAME, false); } catch { /* not registered/open — fine */ }
         _db = await conn.createConnection(DB_NAME, false, 'no-encryption', 1, false);
@@ -107,7 +108,7 @@ export async function initSQLite(upgrades: UpgradeStatement[]): Promise<void> {
           console.warn('[initSQLite] journal_mode is', mode, '— WAL not active');
         }
       } catch (e) {
-        console.warn('[initSQLite] could not enable WAL mode:', e);
+        logWarn('[initSQLite] could not enable WAL mode:', e);
       }
       const reconciled = await reconcileSchema(_db);
 
@@ -123,14 +124,14 @@ export async function initSQLite(upgrades: UpgradeStatement[]): Promise<void> {
           await _db.execute(`PRAGMA user_version = ${dbVersion};`, false);
           console.warn('[initSQLite] schema reconciled — stamped user_version to', dbVersion);
         } catch (e) {
-          console.error('[initSQLite] could not stamp user_version:', e);
+          logError('[initSQLite] could not stamp user_version:', e);
         }
       }
       _initFailed = false; // a retry after a prior failure recovered
     } catch (err) {
       // Surface the real failure in device logs — the version upgrade can fail
       // silently and leave the local store unusable (e.g. missing sync_status).
-      console.error('[initSQLite] failed to open/upgrade local DB:', err);
+      logError('[initSQLite] failed to open/upgrade local DB:', err);
       _db = null;
       _initFailed = true;  // K4: mark the store dead so getLocalStore returns null
       _initPromise = null; // allow a retry on the next call instead of caching the rejection
@@ -155,7 +156,7 @@ async function reconcileSchema(db: SQLiteDBConnection): Promise<boolean> {
       await db.execute(stmt);
     } catch (err) {
       ok = false;
-      console.error('[reconcileSchema] failed to ensure table:', err);
+      logError('[reconcileSchema] failed to ensure table:', err);
     }
   }
   for (const { table, column, ddl } of RECONCILE_COLUMNS) {

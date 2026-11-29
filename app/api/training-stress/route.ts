@@ -37,6 +37,7 @@ import { metForActivity, intensityFromRpe } from '@trainingai/shared/health/work
 import type { ActivityLog } from '@trainingai/shared/types/body';
 import { resolveMinutes } from '@trainingai/shared/inputs/cascade';
 import { stepCandidates, MAX_KCAL_RECORD_MIN } from '@trainingai/shared/inputs/adapters';
+import { logError } from '@/lib/observability/log-error'
 
 /** #2115 v4: how far back rung 1b may reach for a weight to convert active calories with. */
 const KCAL_MET_WEIGHT_WINDOW_DAYS = 30;
@@ -271,7 +272,7 @@ async function evaluateTrainingStressDay(
           },
     );
   } catch (err) {
-    console.error('[training-stress] persist failed (read still served):', err);
+    logError('[training-stress] persist failed (read still served):', err);
   }
   return rhr != null && rhr.day !== date ? { ...result, rhrFromDay: rhr.day } : result;
 }

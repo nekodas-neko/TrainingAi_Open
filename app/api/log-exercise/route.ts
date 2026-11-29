@@ -7,6 +7,8 @@ import { LogExerciseUploadSchema, logExerciseFromPayload } from "@trainingai/sha
 import { reportServerError } from "@/lib/observability";
 import { DEFAULT_TZ } from "@trainingai/shared/date-utils";
 import { readJsonLimited } from "@trainingai/shared/http/request-guards";
+import { logError } from '@/lib/observability/log-error'
+import { safeErrorText } from '@/lib/observability/scrub-params'
 
 // Measured against LogExerciseUploadSchema at its own limits — every array at 20 entries, every
 // string at 200 characters, every number at its largest — a maximal payload is 18,450 bytes, of
@@ -59,10 +61,10 @@ export async function POST(req: NextRequest) {
       // attempt is worth seeing in the server log, and is exactly the kind of correctly-refused
       // request that should NOT be filling `error_events`. Dropping the log entirely would trade one
       // problem for a blind spot.
-      console.warn(`[log-exercise] refused: ${err.message} (user ${userId}, session ${parsed.data.workoutSessionId})`);
+      console.warn(`[log-exercise] refused: ${safeErrorText(err)} (user ${userId}, session ${parsed.data.workoutSessionId})`);
       return routeErrorResponse(err);
     }
-    console.error("[log-exercise] logExerciseFromPayload threw", err);
+    logError("[log-exercise] logExerciseFromPayload threw", err);
     reportServerError(err, { userId, url: req.nextUrl.pathname });
     return NextResponse.json({ error: "Failed to log exercise" }, { status: 500 });
   }

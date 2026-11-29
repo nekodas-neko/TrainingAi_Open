@@ -24,6 +24,7 @@ import {
   exerciseDrain, levelWithExerciseDrain, shownBatteryTotals,
   WORKOUT_DRAIN_SHARE, STEP_DRAIN_SHARE, GOAL_RATIO_CAP, PER_MINUTE_COVERAGE_MIN,
 } from '@trainingai/shared/health/body-battery-exercise'
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * One day of Body Battery, computed from stored inputs. Extracted from `/api/body-battery` for TN-72
@@ -289,7 +290,7 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
     } catch (err) {
       // Best-effort: a readiness failure must not take Body Battery down with it. Falling through
       // leaves the pre-Q-42 behaviour — the provisional sleep-score anchor.
-      console.error('[body-battery] on-demand readiness failed (anchoring on sleep instead):', err)
+      logError('[body-battery] on-demand readiness failed (anchoring on sleep instead):', err)
     }
   }
 
@@ -362,7 +363,7 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
       //    waiting on exactly that count. A hardening change that turns a loud failure into a quiet
       //    degradation also removes the evidence a separate investigation was relying on; the card
       //    must still degrade, what changes is that the degradation leaves a trace.
-      console.error('[body-battery] daytime stress series failed, continuing without it:', err)
+      logError('[body-battery] daytime stress series failed, continuing without it:', err)
       reportServerError(err, { userId, url: '/api/body-battery#stress' })
     }
   }

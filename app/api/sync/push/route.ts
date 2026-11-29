@@ -10,6 +10,7 @@ import { readJsonLimited } from '@trainingai/shared/http/request-guards';
 import { withUserWriteBarrier, CUT_OFF } from '@/lib/data/postgres/user-write-barrier';
 import { SUPERSEDED_WARNING, UNSTAMPED_WARNING } from '@trainingai/shared/sync/edited-at';
 import { settleWalkingPlanSoon } from '@/lib/health/walking-plan-service';
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * The envelope caps the batch at 100 mutations, and the largest bounded domain — `workout_log`,
@@ -169,7 +170,7 @@ export async function POST(req: NextRequest) {
       rejected.length ? { ...result, errors: [...rejected, ...result.errors] } : result,
     );
   } catch (err) {
-    console.error('[sync/push] pushMutations threw', err);
+    logError('[sync/push] pushMutations threw', err);
     reportServerError(err, { userId, url: req.nextUrl.pathname });
     return NextResponse.json({ error: 'Sync push failed' }, { status: 500 });
   }

@@ -25,6 +25,7 @@ import {
 } from '@trainingai/shared/workout/duration-model'
 import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { logError } from '@/lib/observability/log-error'
 
 // Thirteen mostly-scalar fields — but `equipment` and `musclesToFocus` are `z.array(z.string())`
 // with a `.min(1)` and **no `.max()`**, so the schema alone bounds neither their count nor their
@@ -429,7 +430,7 @@ ${exerciseList}${injuryBlock}${referenceBlock}`
     return NextResponse.json({ program: programJson, notes: check.notes })
   } catch (err) {
     reportServerError(err, { userId, url: '/api/generate-program' })
-    console.error('[generate-program] Gemini error:', err)
+    logError('[generate-program] Gemini error:', err)
     return aiPausedResponse(err) ?? NextResponse.json({ error: 'Failed to generate program. Please try again.' }, { status: 500 })
   }
 }

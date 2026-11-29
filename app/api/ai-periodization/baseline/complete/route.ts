@@ -5,6 +5,7 @@ import { z } from 'zod'
 import type { Baseline1rmEntry } from '@trainingai/shared/types/ai-periodization'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { isBusyError } from '@trainingai/shared/errors'
+import { logError } from '@/lib/observability/log-error'
 
 // A baseline completion marker.
 const MAX_BODY_BYTES = 8 * 1024
@@ -112,7 +113,7 @@ export async function POST(req: NextRequest) {
       prescription = data.prescription ?? null
     }
   } catch (err) {
-    console.error('Baseline prescription generation failed (non-fatal):', err)
+    logError('Baseline prescription generation failed (non-fatal):', err)
   }
 
   return NextResponse.json({ baseline1rm, prescription })

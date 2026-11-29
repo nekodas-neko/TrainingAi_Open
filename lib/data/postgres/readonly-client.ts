@@ -1,4 +1,5 @@
 import { Pool, type QueryResult, type QueryResultRow } from 'pg'
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * Isolated connection pool for the read-only query endpoint.
@@ -53,7 +54,7 @@ export function getReadonlyPool(): Pool {
     // Same non-negotiable as the main pool: without an 'error' listener, an error on an idle client
     // surfaces as an unhandledRejection and crash-loops the process.
     _pool.on('error', (err) => {
-      console.error('[pg readonly pool] idle client error:', (err as Error).message)
+      logError('[pg readonly pool] idle client error:', err)
     })
   }
   return _pool

@@ -37,6 +37,7 @@ import { stillRhrRefresher } from './still-rhr'
 import { ouraOAuthConfig, type OuraOAuthConfig } from './config'
 import { OURA_DAILY_REPORT_INTERVAL_MS, reportOuraCloudIssue } from './report'
 import { withSessionLock } from './renewal'
+import { logError } from '@/lib/observability/log-error'
 
 /** Today and the two days before it: last night, and the nights Oura is still likely to revise. */
 export const RECONCILE_DAYS = 3
@@ -133,7 +134,7 @@ export async function reconcileOuraCloud(deps: ReconcileDeps): Promise<Reconcile
     } catch (err) {
       out.push({ userId, from, to, result: 'error' })
       const message = err instanceof Error ? err.message : 'unknown'
-      console.error('[oura] daily reconciliation failed:', message)
+      logError('[oura] daily reconciliation failed:', message)
       reportOuraCloudIssue('reconcile:error', message, { userId })
     }
   }
@@ -163,7 +164,7 @@ export function reconcilePass(run: () => Promise<ReconcileUserOutcome[] | null> 
     })
     .catch(err => {
       const message = err instanceof Error ? err.message : 'unknown'
-      console.error('[oura] daily reconciliation pass failed:', message)
+      logError('[oura] daily reconciliation pass failed:', message)
       reportOuraCloudIssue('reconcile:error', message)
     })
 }

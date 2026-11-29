@@ -18,6 +18,7 @@
  * Library port only — not wired into any surface or the rollup.
  */
 import { getSession } from './session'
+import { logWarn } from '@/lib/observability/log-error'
 
 const MODEL_FILE = 'awhr_profile_selector_1_0_1_core.onnx'
 // Vendored model constants (awhr_profile_selector_1_0_1.pt attributes).
@@ -99,7 +100,7 @@ async function runCore(merged: number[][]): Promise<number[][] | null> {
     for (let i = 0; i < n; i++) logits.push(Array.from(data.subarray(i * NUM_CLASSES, (i + 1) * NUM_CLASSES)))
     return logits
   } catch (err) {
-    console.warn('[awhr-profile-selector] inference failed:', err)
+    logWarn('[awhr-profile-selector] inference failed:', err)
     return null
   }
 }

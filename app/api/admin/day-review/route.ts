@@ -10,6 +10,7 @@ import type { DayAudit } from '@trainingai/shared/health/score-audit/types'
 import { reportServerError } from '@/lib/observability'
 import { clientIp } from '@trainingai/shared/http/client-ip'
 import { safeErrorText } from '@/lib/observability/scrub-params'
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * Admin day-review: everything that fed each scored pillar on a day, in one payload — the raw
@@ -151,7 +152,7 @@ export async function GET(req: NextRequest) {
     })
   } catch (err) {
     reportServerError(err, { userId, url: '/api/admin/day-review' })
-    console.error('[admin/day-review] failed:', err)
+    logError('[admin/day-review] failed:', err)
     return NextResponse.json(
       { error: 'Failed to assemble the day audit', detail: safeErrorText(err) },
       { status: 500 },

@@ -10,6 +10,7 @@ import { reportRollupStepErrors } from '@/lib/oura-ble/report-step-errors'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { getRepositoryAsync } from '@/lib/data'
 import { redecodeJobKind, REDECODE_BUSY_MESSAGE, REDECODE_BUSY_FOR_STRESS_MESSAGE } from '@/lib/oura-ble/redecode-job-kind'
+import { logError } from '@/lib/observability/log-error'
 
 // Issue 2236: `?stressBackfill=1` adds the daytime-stress buckets history never got. Its own strict
 // schema: any other parameter (date, dump, a typo) is a 400 rather than ignored,
@@ -78,7 +79,7 @@ export async function POST(req: Request) {
   // the requested night's per-epoch diagnostic without timing out.
   if (dumpOnly) {
     const { aggregated, aggregateError } = await runRedecodeOffLoop(userId, tz, { debugDate, dumpOnly: true }, false)
-    if (aggregateError) console.error('[oura-ble] dump re-aggregate failed:', aggregateError)
+    if (aggregateError) logError('[oura-ble] dump re-aggregate failed:', aggregateError)
     return NextResponse.json({ scanned: 0, updated: 0, redecodeError: null, aggregated: scrubStringsDeep(aggregated), aggregateError: aggregateError == null ? aggregateError : scrubErrorText(aggregateError) })
   }
 
