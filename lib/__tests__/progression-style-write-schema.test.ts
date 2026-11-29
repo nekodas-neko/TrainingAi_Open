@@ -63,7 +63,7 @@ const SESSION = {
   timeBudgetMinutes: 60,
   // `exerciseName`, not `name`, and no `sets` — see the header. This is the shape both producers
   // build and the shape `listPrograms` maps.
-  exercises: [{ id: '00000000-0000-4000-8000-00000000c001', exerciseName: 'Bench Press', styleId: null }],
+  exercises: [{ id: '00000000-0000-4000-8000-00000000c001', exerciseName: 'Bench Press', position: 0, styleId: null }],
 }
 
 /** What GET returns and the activate button posts straight back — dates as JSON strings, and every

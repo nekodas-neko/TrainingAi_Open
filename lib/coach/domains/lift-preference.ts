@@ -33,6 +33,9 @@ import { BusyError } from '@trainingai/shared/errors'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import type { buildWorkoutExercises } from '@trainingai/shared/workout/session-data'
 import { readSessionFromStoredState } from '@trainingai/shared/workout/read-session'
+import { readProgramDeloadCheck } from '@trainingai/shared/ai-periodization/program-phase'
+import { slotHoldsPlan } from '@trainingai/shared/ai-periodization/plan-status'
+import { isSessionUnderWay } from '@trainingai/shared/ai-periodization/session-under-way'
 import { isEarlyDeloadWeek, earlyDeloadApplies } from '@trainingai/shared/phase-engine'
 import { loadTarget, type TargetRow } from './session-exercise'
 import { lockLiftWrites, withBoundedLockWait } from '../lock-wait'
@@ -80,7 +83,9 @@ async function readFigureSignals(
 
 /** What the static reader (`staticBaseReps`) also reads: the program, its styles and phases, the library. */
 export type StaticReads = BasisReads & Pick<WorkoutRepository,
-  'getActiveProgram' | 'listProgressionStyles' | 'listExerciseLibrary' | 'getProgramPhaseState' | 'getLastExerciseLogsBatch'>
+  'getActiveProgram' | 'listProgressionStyles' | 'listExerciseLibrary' | 'getProgramPhaseState' | 'getLastExerciseLogsBatch'
+  // #4114: the stored plan's own state, and the three plain reads that say whether it is held or ended.
+  | 'getSessionPeriodization' | 'listSessionPeriodizationForProgram' | 'listProgramCompletions' | 'listUnfinishedLoggedSessions'>
 
 type LiftField = 'repRange' | 'restSec' | 'nextLoadStep' | 'setsDelta'
 type LiftChange = Extract<PatchChange, { field: LiftField }>
@@ -520,8 +525,8 @@ function summaryOf(name: string, after: PrefColumns, accepted: LiftChange[]): st
  * test, where a preference does not apply and the reps shown are not the person's working reps; the
  * caller then refuses and asks for the range.
  */
-export async function staticBaseReps(reads: StaticReads, userId: string, target: TargetRow, today: string): Promise<number | null> {
-  const next = await staticNextExercise(reads, userId, target, today)
+export async function staticBaseReps(reads: StaticReads, userId: string, target: TargetRow, today: string, tz: string = DEFAULT_TZ): Promise<number | null> {
+  const next = await staticNextExercise(reads, userId, target, today, undefined, tz)
   if (!next || next.excluded) return null
   const reps = next.exercise?.progressionStyle?.[0]?.reps
   return typeof reps === 'number' && Number.isInteger(reps) && reps > 0 ? reps : null
@@ -537,6 +542,7 @@ export async function staticBaseReps(reads: StaticReads, userId: string, target:
 export async function staticNextExercise(
   reads: StaticReads, userId: string, target: TargetRow, today: string,
   liftPreferences?: ReadonlyMap<string, LiftPreference>,
+  tz: string = DEFAULT_TZ,
 ): Promise<{ exercise: ReturnType<typeof buildWorkoutExercises>[number] | null; excluded: boolean } | null> {
   const program = await reads.getActiveProgram(userId)
   if (!program || program.id !== target.programId) return null
@@ -545,6 +551,21 @@ export async function staticNextExercise(
   if (!programSession || !ex) return null
 
   const isAutomatic = program.phaseMode === 'automatic'
+  const isAiDynamic = program.phaseMode === 'ai_dynamic'
+  // #4114: an AI-planned program's session is in a baseline or in the plan's own deload according to its
+  // STORED state, which the session screen and the Next workout card both read. A plain read here: the card
+  // first fits the plan to the week's check-in and adopts a plan left pending, both of which can write, and
+  // neither changes the phase, so a Coach read leaves them for the screen. A failed read is no stored state
+  // (the program as written, what this said before).
+  const periodization = isAiDynamic
+    ? await Promise.resolve().then(() => reads.getSessionPeriodization(userId, programSession.id)).catch(() => null)
+    : null
+  const [programDeload, underWay] = isAiDynamic && periodization
+    ? await Promise.all([
+        readProgramDeloadCheck(reads, userId, program.id, periodization, tz).catch(() => null),
+        slotHoldsPlan(periodization) ? isSessionUnderWay(reads, userId, programSession.id).catch(() => false) : Promise.resolve(false),
+      ])
+    : [null, false]
   const [styles, library, phaseState, lastLogs, lastReal, estimates, prMap] = await Promise.all([
     reads.listProgressionStyles(userId),
     reads.listExerciseLibrary(),
@@ -557,13 +578,14 @@ export async function staticNextExercise(
   ])
 
   // The session as the screen reads it from stored state (`readSessionFromStoredState`, which the
-  // Next workout card calls too): no AI plan (`periodization: null`), so the program as written.
+  // Next workout card calls too): the program as written, or the stored plan and phase of an AI-planned one.
   const read = readSessionFromStoredState({
     program, programSession, todayStr: today,
     allPhases: phaseState?.phases ?? [],
     thisSessionCount: phaseState?.sessionCounts.get(programSession.id) ?? 0,
-    periodization: null,
-    programDeload: null,
+    periodization,
+    programDeload,
+    underWay,
     loggedTodayInThisSession: new Set<string>(),
     shared: {
       lastLogs,

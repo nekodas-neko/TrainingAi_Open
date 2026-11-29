@@ -50,7 +50,7 @@ const PROGRAM = {
   name: 'Split', isActive: true, phaseMode: 'manual', sessionsPerCycle: 1, trainingGoal: 'strength', autoApplyPrescriptions: false,
   sessions: [{
     id: SESSION_ID, programId: PROGRAM_ID, name: 'Upper A', position: 0, timeBudgetMinutes: 60,
-    exercises: [{ id: '00000000-0000-4000-8000-00000000c001', exerciseName: 'Bench Press', styleId: null }],
+    exercises: [{ id: '00000000-0000-4000-8000-00000000c001', exerciseName: 'Bench Press', position: 0, styleId: null }],
   }],
 }
 
