@@ -137,7 +137,13 @@ export const programs = pgTable('programs', {
   trainingGoal:             text('training_goal').notNull().default('strength'),
   // 'strength' | 'hypertrophy' | 'power' | 'endurance'
   autoApplyPrescriptions:   boolean('auto_apply_prescriptions').notNull().default(false),
-}, t => [unique().on(t.userId, t.name)])
+  // #4145: a deleted program is tombstoned, not removed. Its sessions, plan rows and phase set stay
+  // in place; every read of live programs filters `deleted_at IS NULL`.
+  deletedAt:                timestamp('deleted_at', { withTimezone: true }),
+}, t => [
+  // Live rows only: a tombstone keeps its name, and the person may create a new program under it.
+  uniqueIndex('programs_user_id_name_live').on(t.userId, t.name).where(sql`deleted_at IS NULL`),
+])
 
 export const phaseSets = pgTable('phase_sets', {
   id:               uuid('id').primaryKey().defaultRandom(),
