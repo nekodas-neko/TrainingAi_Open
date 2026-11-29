@@ -64,6 +64,8 @@ export const SOFT_DELETED: Record<string, string> = {
   plan_meal_answers: 'deleted_at',
   blood_panels: 'deleted_at',
   prescribed_runs: 'deleted_at',
+  // #4145: a program the person deleted; its sessions, schedule and targets leave the export with it
+  programs: 'deleted_at',
   program_sessions: 'deleted_at',
   session_exercises: 'deleted_at',
   rest_days: 'deleted_at',
@@ -170,12 +172,12 @@ export const EXPORTED: Record<string, ExportScope> = {
   dexa_scan_regions: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.dexa_scans d WHERE d.id = t.scan_id AND d.user_id = $1)' },
   exercise_logs: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.workout_sessions p WHERE p.id = t.workout_session_id AND p.user_id = $1)' },
   set_logs: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.exercise_logs e JOIN public.workout_sessions p ON p.id = e.workout_session_id WHERE e.id = t.exercise_log_id AND p.user_id = $1)' },
-  program_sessions: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.programs p WHERE p.id = t.program_id AND p.user_id = $1)' },
-  session_exercises: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.program_sessions ps JOIN public.programs p ON p.id = ps.program_id WHERE ps.id = t.session_id AND p.user_id = $1)' },
-  schedules: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.programs p WHERE p.id = t.program_id AND p.user_id = $1)' },
-  schedule_days: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.schedules s JOIN public.programs p ON p.id = s.program_id WHERE s.id = t.schedule_id AND p.user_id = $1)' },
+  program_sessions: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.programs p WHERE p.id = t.program_id AND p.user_id = $1 AND p.deleted_at IS NULL)' },
+  session_exercises: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.program_sessions ps JOIN public.programs p ON p.id = ps.program_id WHERE ps.id = t.session_id AND p.user_id = $1 AND p.deleted_at IS NULL)' },
+  schedules: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.programs p WHERE p.id = t.program_id AND p.user_id = $1 AND p.deleted_at IS NULL)' },
+  schedule_days: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.schedules s JOIN public.programs p ON p.id = s.program_id WHERE s.id = t.schedule_id AND p.user_id = $1 AND p.deleted_at IS NULL)' },
   style_sets: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.progression_styles ps WHERE ps.id = t.style_id AND ps.user_id = $1)' },
-  program_volume_targets: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.programs p WHERE p.id = t.program_id AND p.user_id = $1)' },
+  program_volume_targets: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.programs p WHERE p.id = t.program_id AND p.user_id = $1 AND p.deleted_at IS NULL)' },
   saved_meal_items: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.saved_meals sm WHERE sm.id = t.saved_meal_id AND sm.user_id = $1)' },
   // BF-11e. Scoped through the meal, matching `saved_meal_items` — both FKs lead to a user, and
   // taking the same path keeps one rule for the two tables hanging off `saved_meals`.
