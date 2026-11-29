@@ -35,6 +35,17 @@
         android:name="android.appwidget.provider"
         android:resource="@xml/home_widget_nutrition_info" />
     </receiver>
+    <receiver
+      android:name="expo.modules.homewidgets.CollectionWidgetProvider"
+      android:exported="false"
+      android:label="@string/home_widget_collection_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/home_widget_collection_info" />
+    </receiver>
     <!-- The +250 ml button. Not exported: only the widget's own PendingIntent reaches it. -->
     <receiver
       android:name="expo.modules.homewidgets.WaterTapReceiver"

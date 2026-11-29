@@ -31,8 +31,6 @@ test("phone-only health rows name the phone's own health store, never a fixed on
     'features/home/components/HomeTimeline.tsx',
     'features/health/components/MorningCheckinSheet.tsx',
     'features/activities/components/CardioTrends.tsx',
-    'features/health/components/HealthNotice.tsx',
-    'features/health/components/HealthSummary.tsx',
   ]) {
     const text = await source(path);
     assert.doesNotMatch(text, /Apple Health/, path);

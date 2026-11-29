@@ -16,6 +16,7 @@ import { recordedIntakeOf } from '../nutrition/data/recorded-intake';
 import { usePassiveResource } from '../workouts/data/WorkoutDataProvider';
 import { useWorkoutJournal } from '../workouts/logging/WorkoutJournalProvider';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
+import { collectionSpec } from '../collection/data/models';
 import { useAccountContext } from '../account/AccountProvider';
 import { hasContent, snapshotIdentity, widgetSnapshot } from './snapshot';
 import { useWidgetWaterDrain } from './useWidgetWaterDrain';
@@ -92,6 +93,8 @@ function useWidgetSnapshot(userId: string) {
   const battery = usePassiveResource(batterySpec(today));
   const goals = usePassiveResource(goalsSpec);
   const energyState = usePassiveResource(energySpec(today));
+  // The collection is read as it stands (Home's card and the collection screen load it); never fetched here.
+  const collections = usePassiveResource(collectionSpec).data?.v2.collections ?? null;
   const energyData = energyState.data?.date === today ? energyState.data : null;
 
   // useHealthData merges the nights afresh on every render, so the chips are keyed on the two
@@ -169,9 +172,10 @@ function useWidgetSnapshot(userId: string) {
       energy,
       budget,
       water: { ml: waterMl, goalMl },
+      collections,
     });
     return hasContent(built) ? { built, identity: snapshotIdentity(built) } : null;
-  }, [userId, today, workout.timezone, scores, battery.data, recommendation, energy, budget, waterMl, goalMl]);
+  }, [userId, today, workout.timezone, scores, battery.data, recommendation, energy, budget, waterMl, goalMl, collections]);
   // Keyed on the identity string alone: the same numbers keep the same object, so the write
   // effect does not re-run when only the time would change.
   return useMemo(

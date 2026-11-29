@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { samplesInWindow } from '@/lib/walk/segment-window'
+import { samplesInWindow } from '../segment-stats'
 
 interface Sample { at: number; v: string }
 
