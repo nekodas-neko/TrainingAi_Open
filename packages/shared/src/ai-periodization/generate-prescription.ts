@@ -287,8 +287,9 @@ export function recordFullSessionOnModelDeload(
 export function buildRulesPrescription(
   signals: PrescriptionSignals,
   reasoning: string,
+  opts: { recordGenerated?: boolean } = {},
 ): AiPrescription | null {
-  const asWritten = buildProgramAsWrittenPrescription(signals, reasoning)
+  const asWritten = buildProgramAsWrittenPrescription(signals, reasoning, opts)
   // #2402. The phase is already a deload (accepted earlier), and the bar deloads every exercise in
   // it and logs every set as one. The program as written would put numbers and an Intensity toggle
   // ("Full · As prescribed") on the card for a session that never runs. This is the OPPOSITE of the
@@ -317,6 +318,8 @@ export function buildRulesPrescription(
 export function buildProgramAsWrittenPrescription(
   signals: PrescriptionSignals,
   reasoning: string,
+  // #4128: on the AI plan only, a lift's row before its rep range is recorded with it (`liftPreference.generated`).
+  opts: { recordGenerated?: boolean } = {},
 ): AiPrescription | null {
   const withBase = signals.exercises.filter(ex => ex.baseSets.length > 0)
   // Nothing to build from: every exercise is style-less. The caller keeps its error path.
@@ -344,7 +347,7 @@ export function buildProgramAsWrittenPrescription(
     const { row, applied } = applyLiftPreferenceToPlanRow(p, lp.preference, {
       trainingGoal: signals.trainingGoal, phase: signals.phase, role: p.ex.role,
       bodyweight: p.ex.exerciseType === 'bodyweight', basisKg: lp.basisKg, equipment: p.ex.equipment,
-    })
+    }, { recordGenerated: opts.recordGenerated }) // #4128: the as-written row, before the preference step
     if (Object.keys(applied).length > 0) appliedById.set(p.ex.sessionExerciseId, applied)
     return row
   })
@@ -633,7 +636,8 @@ async function runPrescriptionGeneration(
       const ctx = { programSessionId, phase: storeFor.phase as PeriodizationPhase, trainingGoal: signals.trainingGoal, weekStart: checkinWeekStart, lifts, built: liftPreferences, current }
       const moved = new Set([...liftsWithMovedPreference(ctx), ...liftsWithMovedHold(ctx)])
       const bases = workingBasesFrom(reads, [...moved], reads.records)
-      return restateForMovedPreferences(p, { ...ctx, basisKg: name => bases.get(name) ?? null })
+      // #4007: the signals this plan was costed with also cost the rows the restate moved (no read; a pure function).
+      return restateForMovedPreferences(p, { ...ctx, basisKg: name => bases.get(name) ?? null, figures: signals })
     }
     try {
       const out = await repo.storePrescriptionForCurrentPreferences(
@@ -854,6 +858,7 @@ async function runPrescriptionGeneration(
       state.phase === 'deload'
         ? 'Your AI coach could not be reached, so this is your deload week as the program runs it.'
         : 'Your AI coach could not be reached, so this is your program as written.',
+      { recordGenerated: aiPlan },
     )
     if (rules) {
       // #3900: the program's own numbers are a plan like any other on the AI plan (its low confidence
@@ -1014,12 +1019,33 @@ async function runPrescriptionGeneration(
   const signalById = new Map(signals.exercises.map(e => [e.sessionExerciseId, e]))
   const preferenceFor = (id: string) =>
     preferencesApply && !deloadedIds.has(id) ? signalById.get(id)?.liftPreference : undefined
+  // #4128: the model's own reps for a lift with a range, before the clamp, to build the row with no range from.
+  const modelRepsById = new Map<string, number>()
   for (const ex of parsed.exercises) {
     const range = preferenceFor(ex.session_exercise_id)?.preference.repRange
-    if (range) ex.reps = clampReps(ex.reps, range)
+    if (range) { modelRepsById.set(ex.session_exercise_id, ex.reps); ex.reps = clampReps(ex.reps, range) }
   }
   const appliedById = new Map<string, AppliedLiftPreference>()
 
+  // The autoregulation signal of a lift. `banded` false leaves its rep range out: the signal the lift would have had
+  // with no range, to build the row #4128 records as what the generator made.
+  const autoregSignal = (e: (typeof signals.exercises)[number], banded: boolean) => ({
+    sessionExerciseId: e.sessionExerciseId,
+    role: e.role,
+    rpeDelta: e.rpeDelta,
+    rm1Trend: e.rm1Trend,
+    repCompletionRate: e.repCompletionRate,
+    // #4061: the delta came from the lifter's tap, so a cut's note says "felt harder", not "RPE".
+    ...(e.effortAnswer !== undefined && { effortFromAnswer: true as const }),
+    // #4079: Harder or Easier only; a tapped As expected is no signal and earns no note.
+    ...((e.effortAnswer === 1 || e.effortAnswer === -1) && { effortAnswer: e.effortAnswer }),
+    ...(banded && preferenceFor(e.sessionExerciseId)?.preference.repRange && {
+      repBand: {
+        repMin: preferenceFor(e.sessionExerciseId)!.preference.repRange!.min,
+        repMax: preferenceFor(e.sessionExerciseId)!.preference.repRange!.max,
+      },
+    }),
+  })
   // RPE-based autoregulation — adjust each exercise by the RPE × 1RM quadrant (back off a
   // regressing hard lift, push an easy progressing one). Runs before the time budget so an
   // earned set can steal time from lower-value work rather than overrun the session.
@@ -1034,42 +1060,22 @@ async function runPrescriptionGeneration(
       })),
     signals.exercises
       .filter(e => !deloadedIds.has(e.sessionExerciseId))
-      .map(e => ({
-        sessionExerciseId: e.sessionExerciseId,
-        role: e.role,
-        rpeDelta: e.rpeDelta,
-        rm1Trend: e.rm1Trend,
-        repCompletionRate: e.repCompletionRate,
-        // #4061: the delta came from the lifter's tap, so a cut's note says "felt harder", not "RPE".
-        ...(e.effortAnswer !== undefined && { effortFromAnswer: true as const }),
-        // #4079: Harder or Easier only; a tapped As expected is no signal and earns no note.
-        ...((e.effortAnswer === 1 || e.effortAnswer === -1) && { effortAnswer: e.effortAnswer }),
-        ...(preferenceFor(e.sessionExerciseId)?.preference.repRange && {
-          repBand: {
-            repMin: preferenceFor(e.sessionExerciseId)!.preference.repRange!.min,
-            repMax: preferenceFor(e.sessionExerciseId)!.preference.repRange!.max,
-          },
-        }),
-      })),
+      .map(e => autoregSignal(e, true)),
     signals.trainingGoal,
     loadPhase,
   )
   const autoregById = new Map(autoreg.exercises.map(a => [a.sessionExerciseId, a]))
   const roleById = new Map(signals.exercises.map(e => [e.sessionExerciseId, e.role]))
-  for (const ex of parsed.exercises) {
-    const a = autoregById.get(ex.session_exercise_id)
-    if (!a) continue
-    const role = roleById.get(ex.session_exercise_id) ?? UNCLASSIFIED_EXERCISE_ROLE
-    ex.reps = a.reps
-    ex.sets = a.sets
+  // The role's own rule for the settled reps and load of one lift (the same rule for the row and, #4128, for the row it would
+  // have had with no rep range).
+  const settleRole = (role: string, a: { reps: number; pct: number }): { reps: number; pct: number } => {
     if (role === 'accessory') {
       // Accessories are prescribed to a target EFFORT (goal RPE); the load floats to hit that RPE
       // at the settled reps, so effort stays constant across rep ranges and progression comes from
       // the 1RM rising rather than a fixed % band. Compounds keep the phase-relative clamp below.
       // BF-221: the reps it floats against are held to the goal's accessory band first.
       const settled = settleAccessory(signals.trainingGoal, a.reps)
-      ex.reps = settled.reps
-      ex.pct = settled.pct
+      return { reps: settled.reps, pct: settled.pct }
     } else if (role === 'secondary') {
       // Secondary compounds are worked at least as hard as an accessory (owner steer 2026-07-20)
       // — they previously had NO effort floor, so the moderate band could pass a light AI pick
@@ -1085,12 +1091,31 @@ async function runPrescriptionGeneration(
       // (`secondaryTargetRpe`, shared with a lift preference's load so the two cannot drift).
       const effortPct = pctForExpectedRpe(secondaryTargetRpe(signals.trainingGoal, loadPhase), a.reps)
       const primaryCeil = primaryZone.pctMax ?? 85
-      ex.pct = Math.min(primaryCeil, Math.max(clampPrescribedPct(a.pct, exZone), effortPct))
+      return { reps: a.reps, pct: Math.min(primaryCeil, Math.max(clampPrescribedPct(a.pct, exZone), effortPct)) }
     } else {
       // Primary compound: the heavy anchor — phase-relative clamp, still climbs with the block.
       const exZone = intensityZoneForRole(signals.trainingGoal, loadPhase, role)
-      ex.pct = clampPrescribedPct(a.pct, exZone)
+      return { reps: a.reps, pct: clampPrescribedPct(a.pct, exZone) }
     }
+  }
+  // #4128: one lift's autoregulation as it would run with no rep range, from the model's own reps, sets and load.
+  const noRangeAutoreg = (id: string, sets: number, pct: number) =>
+    applyAutoregulation(
+      [{ sessionExerciseId: id, sets, reps: modelRepsById.get(id)!, pct }],
+      [autoregSignal(signalById.get(id)!, false)],
+      signals.trainingGoal,
+      loadPhase,
+    ).exercises[0]
+  for (const ex of parsed.exercises) {
+    const a = autoregById.get(ex.session_exercise_id)
+    if (!a) continue
+    const role = roleById.get(ex.session_exercise_id) ?? UNCLASSIFIED_EXERCISE_ROLE
+    const rawSets = ex.sets, rawPct = ex.pct
+    ex.reps = a.reps
+    ex.sets = a.sets
+    const settledRow = settleRole(role, a)
+    ex.reps = settledRow.reps
+    ex.pct = settledRow.pct
     // #3896: the lift's preference, over the role's own rule. With a rep range the reps are the
     // lifter's (autoregulation's climb included, inside the range) and the load is the role's target
     // effort at those reps (D3, D4); then the preferred rest and any one-shot plate step.
@@ -1104,6 +1129,11 @@ async function runPrescriptionGeneration(
           trainingGoal: signals.trainingGoal, phase: loadPhase, role,
           bodyweight: sig.exerciseType === 'bodyweight', basisKg: lp.basisKg, equipment: sig.equipment,
         },
+        // #4128: the row the generator makes for this lift with no rep range: the model's own reps through the same
+        // autoregulation (without the band) and the same role rule. Not the row in hand, whose reps the range moved.
+        aiPlan && modelRepsById.has(ex.session_exercise_id)
+          ? { generated: settleRole(role, noRangeAutoreg(ex.session_exercise_id, rawSets, rawPct)) }
+          : {},
       )
       ex.reps = row.reps
       ex.pct = row.pct
@@ -1127,6 +1157,20 @@ async function runPrescriptionGeneration(
       }),
     ).map(e => [e.id, e.pct]),
   )
+  // #4128: the row `liftPreference.generated` records is the row the generator makes with no range, and that row is
+  // capped too. Cap the no-range loads together (a lift without a record is the same row either way), so a restate that
+  // starts from the record cannot put a secondary above the primary.
+  const generatedCap = new Map(
+    capLoadToAnchor(
+      parsed.exercises.flatMap(ex => {
+        const role = roleById.get(ex.session_exercise_id)
+        return role ? [{ id: ex.session_exercise_id, role, pct: appliedById.get(ex.session_exercise_id)?.generated?.pct ?? ex.pct }] : []
+      }),
+    ).map(e => [e.id, e.pct]),
+  )
+  for (const [id, applied] of appliedById) {
+    if (applied.generated && generatedCap.has(id)) appliedById.set(id, { ...applied, generated: { ...applied.generated, pct: generatedCap.get(id)! } })
+  }
   for (const ex of parsed.exercises) {
     ex.pct = cappedPct.get(ex.session_exercise_id) ?? ex.pct
   }
@@ -1336,6 +1380,8 @@ async function runPrescriptionGeneration(
   // storePrescription: it nulls the stored prescription and resets the status as a side effect.
   const applyingTransition = prescriptionStatus === 'auto_applied' && (modelEarnedTransition || forcedMoveReclamped)
   let storeFor = generatedFor
+  // #4137: the auto-applied phase move was refused (a finish landed, or the program moved), so the 409 below says so.
+  let phaseMoveRefused = false
   if (applyingTransition) {
     // There is no session-level 1RM trend — it is per exercise. Summarise by majority so the
     // rationale never claims a direction the underlying lifts do not support.
@@ -1354,6 +1400,7 @@ async function runPrescriptionGeneration(
     // With the phase it was planned from: a program another session moved meanwhile is left alone.
     try {
       const moved = await repo.advanceProgramPhase(userId, programSessionId, prescription.phase, generatedFor)
+      if (moved?.phaseMoveRefused) phaseMoveRefused = true
       storeFor = { phase: prescription.phase, phaseStartedAt: moved?.phaseStartedAt ?? generatedFor.phaseStartedAt, structure, ...(finishMarker !== undefined && { finishMarker }) }
     } catch (err) {
       // #4082 review 2: this runs AFTER the model call, which is paid for. The move gave up waiting for the
@@ -1383,7 +1430,7 @@ async function runPrescriptionGeneration(
   // generations for this session could interleave between them and leave the status describing the
   // other run's prescription (Q-54).
   const stored = await storePrescription(prescription, expiresAt, prescriptionStatus, storeFor)
-  if (stored === false) return PHASE_MOVED
+  if (stored === false) return phaseMoveRefused ? PHASE_MOVE_REFUSED : PHASE_MOVED
 
   // BF-199 Phase 1: record what the rules prescriber would have said beside what was given.
   // Best-effort and after the store: evidence must never cost the lifter a plan.
@@ -1407,6 +1454,14 @@ function typeOnly(prescription: AiPrescription): AiPrescription {
 const PHASE_MOVED = {
   ok: false as const,
   error: 'The program or this session changed while this plan was being made. Reopen the session for a fresh one.',
+  status: 409,
+}
+
+/** #4137: the move this plan asked for was refused (a workout of this type finished while the model answered, or the program
+ *  moved), so the plan, planned for the phase it asked for, was not stored. Says that, not only that something changed. */
+const PHASE_MOVE_REFUSED = {
+  ok: false as const,
+  error: 'The phase move was not made, because a workout was finished or the program changed while this plan was being made. Reopen the session for a fresh one.',
   status: 409,
 }
 

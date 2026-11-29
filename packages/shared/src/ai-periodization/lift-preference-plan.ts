@@ -76,14 +76,24 @@ export interface PlanPreferenceCtx {
  * them. The caller never passes a deloaded row, a deload plan or a baseline.
  */
 export function applyLiftPreferenceToPlanRow<R extends PlanRow>(
-  row: R, pref: LiftPreference, ctx: PlanPreferenceCtx,
+  row: R, pref: LiftPreference, ctx: PlanPreferenceCtx, opts: { recordGenerated?: boolean; generated?: { reps: number; pct: number } } = {},
 ): { row: R; applied: AppliedLiftPreference } {
   const applied: AppliedLiftPreference = {}
   let out = { ...row }
   if (pref.repRange) {
     const reps = clampReps(out.reps, pref.repRange)
     const pct = ctx.bodyweight ? out.pct : preferredPct(ctx.trainingGoal, ctx.phase, ctx.role, reps)
-    if (reps !== out.reps || pct !== out.pct) applied.repRange = pref.repRange
+    // Moved, against the row in hand or (generation, which hands over a row its clamp already moved) against what the
+    // generator made: either way the plan carries the range, so a restate can tell and start from the record.
+    const g = opts.generated
+    if (reps !== out.reps || pct !== out.pct || (g && (reps !== g.reps || pct !== g.pct))) {
+      applied.repRange = pref.repRange
+      // #4128: the row before the range, kept so a later restate starts from it. Opt-in. A restate opts in from a row no
+      // range had touched. Generation opts in with `generated`: the row the generator makes with no range (the model's own
+      // reps through the same rules), because the row handed to this function has had its reps clamped into the range.
+      if (g) applied.generated = { ...g }
+      else if (opts.recordGenerated) applied.generated = { reps: out.reps, pct: out.pct }
+    }
     out = { ...out, reps, pct }
   }
   if (pref.restSec != null && pref.restSec !== out.restSec) {

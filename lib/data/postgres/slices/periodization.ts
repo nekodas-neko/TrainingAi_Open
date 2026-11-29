@@ -3,9 +3,10 @@ import { NotFoundError, BusyError } from '@trainingai/shared/errors'
 import { lockLiftWrites, lockWait, readLockWait, tryLiftWrites } from '../../../coach/lock-wait'
 import { isLockWaitTimeout } from '@/lib/api/route-errors'
 import { trackPendingWrite } from '@/lib/observability/pending-writes'
+import { safeErrorText } from '@/lib/observability/scrub-params'
 import type { getDb } from '../client'
 import * as s from '../schema'
-import { shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
+import { shiftDateStr, dateStrMidnightInTz, todayInTz } from '@trainingai/shared/date-utils'
 import { normalizeMuscle } from '@trainingai/shared/muscles'
 import { holdsOneDayDeload } from '@trainingai/shared/ai-periodization/one-day-deload'
 import { preferencesFromRows, withCheckinHold } from '@trainingai/shared/ai-periodization/lift-preference-read'
@@ -527,6 +528,17 @@ export async function setProgramPhase(
         ))
       if (off > 0) return false
     }
+    // #4137: a finish of this session type after the generation read its signals (#4113). A read inside this
+    // transaction on its own connection: it takes no lock and no second row, and the finish takes none.
+    const finished = opts.unlessFinishedAfter
+    if (finished) {
+      const [{ n }] = (await tx.execute(sql`
+        SELECT count(*)::int AS n FROM workout_sessions ws
+         WHERE ws.user_id = ${userId} AND ws.session_id = ${finished.programSessionId}
+           AND ws.completed_at IS NOT NULL AND ws.deleted_at IS NULL
+           AND ws.updated_at > COALESCE(${finished.marker}::timestamptz, '-infinity'::timestamptz)`)).rows as { n: number }[]
+      if (n > 0) return false
+    }
     const voidAll = new Set(opts.voidAll ?? [])
     const spared = await underWaySlots(tx, userId, programId, phased)
     const toVoid = phased.filter(r => voidAll.has(r.programSessionId) || (!holdsOneDayDeload(r) && !spared.has(r.id))).map(r => r.id)
@@ -608,14 +620,24 @@ export async function setProgramPendingTransition(db: Db, userId: string, progra
  *  caller planned from), a program that has moved since is left as it is. */
 export async function advanceProgramPhase(
   db: Db, userId: string, programSessionId: string, newPhase: PeriodizationPhase,
-  expected?: { phase: PeriodizationPhase; phaseStartedAt: Date },
+  expected?: { phase: PeriodizationPhase; phaseStartedAt: Date; finishMarker?: string | null },
 ): Promise<SessionPeriodization> {
   const programId = await programIdOf(db, programSessionId)
   if (!programId) throw new NotFoundError('Program session')
-  await setProgramPhase(db, userId, programId, newPhase, new Date(), null, { voidAll: [programSessionId], expect: expected })
+  const moved = await setProgramPhase(db, userId, programId, newPhase, new Date(), null, {
+    voidAll: [programSessionId],
+    // #4137: with a marker (a generation's), the move is refused when a workout of this type finished after it.
+    expect: expected && { phase: expected.phase, phaseStartedAt: expected.phaseStartedAt },
+    ...(expected?.finishMarker !== undefined && { unlessFinishedAfter: { programSessionId, marker: expected.finishMarker } }),
+  })
   const row = await getSessionPeriodization(db, userId, programSessionId)
   if (!row) throw new NotFoundError('Session periodization')
-  return row
+  if (moved) return row
+  // The move was refused: the program had moved since the caller planned from it, or a workout of this type finished after
+  // the marker (#4137). Nothing was written. Said in the result, so a caller that then fails to store its plan states the
+  // cause that happened, and logged (through the safe error text, no value in it) so the refusal is not silent.
+  console.error('[periodization]', safeErrorText(new Error('phase move refused: the program moved or a workout finished since the plan was read')))
+  return { ...row, phaseMoveRefused: true }
 }
 
 /**
@@ -1308,7 +1330,9 @@ export async function getLatestExerciseEfforts(
   return out
 }
 
-export async function getSetTimingRows(db: Db, userId: string, exerciseNames: string[]): Promise<TimingRow[]> {
+/** `opts.sinceDays` (#4007, #4128): only the sets of workouts that started in the last that many local days, for a caller that costs
+ *  one lift on a request path. Left out, every row since the user's timing baseline, as ever. */
+export async function getSetTimingRows(db: Db, userId: string, exerciseNames: string[], opts?: { sinceDays?: number }): Promise<TimingRow[]> {
   if (exerciseNames.length === 0) return []
   const [userRow] = await db.select({ timingBaselineDate: s.users.timingBaselineDate }).from(s.users).where(eq(s.users.id, userId)).limit(1)
   const conditions = [
@@ -1319,6 +1343,7 @@ export async function getSetTimingRows(db: Db, userId: string, exerciseNames: st
     isNull(s.workoutSessions.deletedAt),
   ]
   if (userRow?.timingBaselineDate) conditions.push(gte(s.workoutSessions.startedAt, dateStrMidnightInTz(userRow.timingBaselineDate)))
+  if (opts?.sinceDays && opts.sinceDays > 0) conditions.push(gte(s.workoutSessions.startedAt, dateStrMidnightInTz(shiftDateStr(todayInTz(), -Math.floor(opts.sinceDays)))))
   return db
     .select({
       exerciseName: s.exerciseLogs.exerciseName,

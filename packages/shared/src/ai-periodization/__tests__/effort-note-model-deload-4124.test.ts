@@ -499,7 +499,11 @@ async function runCase(c: GridCase): Promise<GridOut> {
       // The row's name is compared on its own (`names`), not inside the hash: it is the one field this
       // review changes on purpose (a row carries the lift's own name, not the model's echo).
       names[e.sessionExerciseId] = e.name
-      const { autoregNote, deloadNote, name: _name, ...rest } = e
+      const { autoregNote, deloadNote, name: _name, ...restWithRecord } = e
+      // #4128: a row a rep range moved now carries `liftPreference.generated` (the row before the range). That field is the
+      // one change this golden does not hold; everything else in the row is main's, byte for byte.
+      const { liftPreference: lp, ...restNoLp } = restWithRecord
+      const rest = lp === undefined ? restNoLp : (() => { const { generated: _g, ...lpRest } = lp; return { ...restNoLp, liftPreference: lpRest } })()
       // `m` (a deload the model wrote) is read from the plan, not part of the golden `main` recorded.
       if (autoregNote !== undefined || deloadNote !== undefined) notes[e.sessionExerciseId] = { ...(autoregNote !== undefined && { a: autoregNote }), ...(deloadNote !== undefined && { d: deloadNote }), ...(e.modelDeload && { m: true as const }) }
       return rest

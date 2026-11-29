@@ -499,7 +499,7 @@ describe('a budget re-fit keeps a one-shot set the plan applied, once', () => {
     const repo = fakeRepo('intensification', stored, {
       getSessionPeriodization: async () => ({
         phase: 'intensification', phaseStartedAt: new Date(0), prescription: current, prescriptionStatus: 'pending',
-        prescriptionExpiresAt: new Date('2026-11-28T00:00:00Z'),
+        prescriptionExpiresAt: new Date(Date.now() + 7 * 86_400_000),
       }),
     })
     const once = await refitPrescriptionToBudget('u', SESSION_ID, repo, 'Australia/Brisbane', 'standard')
@@ -546,7 +546,7 @@ describe('a rest the time budget shortened is not recorded as the preferred rest
     const repo = fakeRepo(SCENARIOS[0].phase, stored, {
       getSessionPeriodization: async () => ({
         phase: SCENARIOS[0].phase, phaseStartedAt: new Date(0), prescription: plan, prescriptionStatus: 'pending',
-        prescriptionExpiresAt: new Date('2026-11-28T00:00:00Z'),
+        prescriptionExpiresAt: new Date(Date.now() + 7 * 86_400_000),
       }),
     })
     const same = await refitPrescriptionToBudget('u', SESSION_ID, repo, 'Australia/Brisbane', 'standard')

@@ -62,7 +62,7 @@ export interface AiPrescriptionExercise {
    *  engine's override (`reevaluatePrescriptionForToday`): its own numbers and its note. Written on the first
    *  lightening only and put back, then removed, when the signal clears. `preDeload` cannot carry it: on
    *  these rows it is the program's full numbers, which `Full` restores. Absent everywhere else. */
-  preSoreness?: { sets: number; reps: number; pct: number; restSec: number; deloadNote?: string }
+  preSoreness?: { sets: number; reps: number; pct: number; restSec: number; deloadNote?: string; /** The model's own rest, kept only when a re-fit's time budget shortened `restSec` (#4137). */ fullRestSec?: number }
   /** #3896: what the lift's stored preference changed on this row (`ai-periodization/lift-preference.ts`).
    *  Only the fields that moved the plan are present; absent on a row no preference touched. Optional,
    *  so a reader that does not know it parses the row as before. */
@@ -77,6 +77,10 @@ export interface AppliedLiftPreference {
   setsDelta?: -1 | 1
   /** ISO time of the one-shot this plan applied, so a later writer can tell which one it was. */
   oneShotSetAt?: string
+  /** #4128: the reps and load the generator made for this lift, before its rep range was applied. Written
+   *  with `repRange` on a row the range moved, so a restate starts from what the generator made and not
+   *  from the last restated row. Absent on rows stored before it; a restate then starts from the row. */
+  generated?: { reps: number; pct: number }
 }
 
 export interface PendingTransition {
@@ -251,6 +255,9 @@ export interface SessionPeriodization {
   pendingTransition: PendingTransition | null
   preEmergencyDeloadPhase: PeriodizationPhase | null
   updatedAt: Date
+  /** #4137: set only on the row `advanceProgramPhase` answers with when it refused the move (the program had moved, or a
+   *  workout of this type finished after the caller's marker). Never stored: the row is read as it is. */
+  phaseMoveRefused?: true
   /** #3890: the user's saved weekly check-ins that ask for a shorter session and could apply around
    *  today, read in the same query as the row (so a person with none costs no extra query). Absent when
    *  there are none. Which one applies is the caller's to decide in the user's timezone. */

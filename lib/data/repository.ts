@@ -1456,8 +1456,9 @@ export interface WorkoutRepository {
    *  `deloadStartedAt`; leaves the slot 'consumed'. False when another call moved it first. */
   exitDeload(userId: string, programSessionId: string, newPhase: PeriodizationPhase, deloadStartedAt: Date): Promise<boolean>
   /** #3766: move the whole program the session belongs to (every session type, one start). */
-  /** With `expected`, a program that has moved since the caller read it is left as it is. */
-  advanceProgramPhase(userId: string, programSessionId: string, newPhase: PeriodizationPhase, expected?: { phase: PeriodizationPhase; phaseStartedAt: Date }): Promise<SessionPeriodization>
+  /** With `expected`, a program that has moved since the caller read it is left as it is. With `expected.finishMarker`
+   *  (#4137), also when a workout of this session type finished after it. */
+  advanceProgramPhase(userId: string, programSessionId: string, newPhase: PeriodizationPhase, expected?: { phase: PeriodizationPhase; phaseStartedAt: Date; finishMarker?: string | null }): Promise<SessionPeriodization>
   /** #3766: put every phased row of the program on one phase and start (the switch-over, and moves).
    *  False when `opts.expect` no longer held and nothing was written. */
   setProgramPhase(userId: string, programId: string, phase: PeriodizationPhase, startedAt: Date, pendingTransition: PendingTransition | null, opts?: import('@trainingai/shared/ai-periodization/program-phase').ProgramMoveOptions): Promise<boolean>
@@ -1556,7 +1557,7 @@ export interface WorkoutRepository {
   /** #3896: consume a lift's one-shot in one conditional write, only while the row's `one_shot_set_at`
    *  is the value the log's plan carried (`servedSetAt`). True only for the call that cleared it. */
   consumeLiftOneShot(userId: string, exerciseName: string, servedSetAt: Date): Promise<boolean>
-  getSetTimingRows(userId: string, exerciseNames: string[]): Promise<import('@trainingai/shared/workout/time-profile').TimingRow[]>
+  getSetTimingRows(userId: string, exerciseNames: string[], opts?: { sinceDays?: number }): Promise<import('@trainingai/shared/workout/time-profile').TimingRow[]>
   getExercise1rmHistory(userId: string, exerciseNames: string[], tz: string, windowDays?: number): Promise<Record<string, { date: string; rm: number }[]>>
   getWeeklySetsByMuscleGroup(userId: string, programId: string, weekStart: string, weekEnd: string, tz: string): Promise<Record<string, number>>
   /** Weighted sets per muscle over an arbitrary span, across every programme (LB-111). `to` is inclusive. */

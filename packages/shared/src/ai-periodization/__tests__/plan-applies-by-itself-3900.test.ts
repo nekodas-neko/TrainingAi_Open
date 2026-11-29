@@ -591,7 +591,17 @@ describe('every rule after the model still bounds a plan applied by itself', () 
     const a = ok(await ai.run()), m = ok(await auto.run())
     expect(a.prescriptionStatus).toBe('auto_applied')
     expect(m.prescriptionStatus).toBe('pending')
-    expect(a.prescription).toEqual(m.prescription)
+    // #4128: the AI plan alone records, on a row a rep range moved, the row before the range (`liftPreference.generated`);
+    // the automatic program's rows carry none. Take that one field out and the two plans are equal, as before.
+    const withoutGenerated = (p: typeof a.prescription) => ({
+      ...p,
+      exercises: p.exercises.map(e => {
+        if (!e.liftPreference?.generated) return e
+        const { generated: _g, ...lp } = e.liftPreference
+        return { ...e, liftPreference: lp }
+      }),
+    })
+    expect(withoutGenerated(a.prescription)).toEqual(m.prescription)
     return a.prescription
   }
 

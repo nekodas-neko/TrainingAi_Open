@@ -207,6 +207,43 @@ export async function loadFigureSignals(
   }
 }
 
+/**
+ * #4007: what `recostRestated` needs to price the rows ONE lift's restate changed, and nothing more: the lift's own measured
+ * time profile and its muscle credit, from two indexed reads (`getSetTimingRows`, `getExerciseMuscleAssignments`) instead of
+ * `loadFigureSignals`' four. The transition between exercises is left at the model's default: `recostRestated` shifts the stored
+ * figures by the changed rows' cost after minus before, and a row's transition is the same on both sides, so it cancels. Do not use
+ * these signals to cost a whole session.
+ */
+/** #4007, #4128: the window of the lift's sets a re-cost reads for its time profile, in days. The generator's own costing reads
+ *  every set since the user's timing baseline; the re-cost bounds it, because it runs on a request path (a Coach apply, a log's
+ *  one-off use), not in a batch. A count of sets is the wrong bound (200 old heavy sets under 450 recent light ones drops the heavy
+ *  band under its 10-sample gate), so it is a window of days: for a lift trained inside the last year the profile is the generator's,
+ *  band for band. APPROXIMATION: a lift whose only heavy sets are older than the window loses that band here (it falls back to the
+ *  overall rest, as with too few samples), so the re-cost can differ from a generation's costing by the rest of those sets; the
+ *  re-cost shifts the stored figures by the changed rows' cost after minus before, with the same profile on both sides. */
+export const RECOST_TIMING = { sinceDays: 365 } as const
+
+export async function loadLiftFigureSignals(
+  repo: Pick<WorkoutRepository, 'getSetTimingRows' | 'getExerciseMuscleAssignments'>,
+  userId: string,
+  exerciseName: string,
+  slots: ReadonlyArray<{ id: string; muscleGroups: string[] }>,
+): Promise<FigureSignals> {
+  const [timingRows, muscleAssignmentsMap] = await Promise.all([
+    repo.getSetTimingRows(userId, [exerciseName], RECOST_TIMING),
+    repo.getExerciseMuscleAssignments([exerciseName]),
+  ])
+  const timeProfiles = buildTimeProfiles(timingRows)
+  const measuredTimeBudget = buildMeasuredTimeBudget([], [], [])
+  return {
+    exercises: slots.map(slot => ({
+      sessionExerciseId: slot.id,
+      // The one derivation `loadFigureSignals` uses; its transition (no equipment, no audit) is the default and cancels.
+      ...figureInputsFor({ exerciseName, muscleGroups: slot.muscleGroups }, { muscleAssignmentsMap, equipmentMap: {}, timeProfiles, measuredTimeBudget }),
+    })),
+  }
+}
+
 // The subset of per-exercise signal the AI-prescription CARD renders — identity, role, and the
 // PR-derived strength trend. Extracted so the light read path
 // (GET /api/ai-periodization/session/[id]) and the full aggregation below derive it from exactly

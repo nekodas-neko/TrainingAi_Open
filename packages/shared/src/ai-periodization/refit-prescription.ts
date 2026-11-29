@@ -49,7 +49,9 @@ export async function refitPrescriptionToBudget(
 ): Promise<RefitResult> {
   // #3927: the program and the session's structure stamp from one snapshot, so the re-fit stores only
   // while the session is still the one this program describes (the guard generation uses, #3895).
-  const { program: activeProgram, structure } = await repo.getActiveProgramWithStructureStamp(userId, programSessionId)
+  // #4147: the same snapshot also gives the session type's latest finish, read BEFORE the plan below, as generation
+  // reads it before its signals (#4113): a workout finished after it is one this re-fit was made without.
+  const { program: activeProgram, structure, finishMarker } = await repo.getActiveProgramWithStructureStamp(userId, programSessionId)
   const validSession = activeProgram?.sessions.find(s => s.id === programSessionId)
   if (!validSession || !activeProgram) return { ok: false, reason: 'no_session' }
 
@@ -128,19 +130,39 @@ export async function refitPrescriptionToBudget(
   )
   const restShortened = stored.exercises.some(ex =>
     (budget.restSec.get(ex.sessionExerciseId) ?? fullRest[ex.sessionExerciseId]) !== fullRest[ex.sessionExerciseId])
+  // #4137: a soreness-lightened row's record keeps the model's own rest. The row's OWN rest is what the baseline keeps
+  // (`fullRest`, as on main), so a later re-fit puts back the lightened rest, never the model's. Where the budget shortened
+  // the row's rest the record follows the budget (a clear does not bring back a rest the picked length no longer allows)
+  // and keeps the model's in `fullRestSec`, so a re-fit to a longer day restores it.
+  const modelRest = (ex: { preSoreness?: { restSec: number; fullRestSec?: number } }) =>
+    ex.preSoreness ? (ex.preSoreness.fullRestSec ?? ex.preSoreness.restSec) : undefined
+  const shortenedRest = (id: string) => {
+    const r = budget.restSec.get(id)
+    return r != null && r !== fullRest[id] ? r : undefined
+  }
+  const refitRecord = (ex: AiPrescription['exercises'][number], sets: number) => {
+    const { fullRestSec: _old, ...record } = ex.preSoreness!
+    const model = modelRest(ex)!
+    const shortened = shortenedRest(ex.sessionExerciseId)
+    return { ...record, sets, restSec: shortened ?? model, ...(shortened !== undefined && shortened !== model && { fullRestSec: model }) }
+  }
   const prescription: AiPrescription = {
     ...carried,
     exercises: stored.exercises.map(ex => {
       const restSec = budget.restSec.get(ex.sessionExerciseId) ?? fullRest[ex.sessionExerciseId]
       // The re-fit can shorten a preferred rest too; the record must not claim it was used (#3896).
-      // #4126: a re-fit re-derives a lightened row's sets and rest, so what it had before the soreness would
-      // be stale; the row stays as the re-fit leaves it.
-      const { liftPreference: recorded, preSoreness: _stale, ...exRest } = ex
+      const { liftPreference: recorded, ...exRest } = ex
       const liftPreference = appliedAfterBudgetRest(recorded, restSec)
+      const sets = budget.sets.get(ex.sessionExerciseId) ?? ex.sets
       return {
         ...exRest,
-        sets: budget.sets.get(ex.sessionExerciseId) ?? ex.sets,
+        sets,
         restSec,
+        // #4137: a re-fit re-derives a lightened row's sets and rest, but the record of what the row had before the
+        // soreness (#4126) is kept, so clearing the soreness still puts the row's reps, load and note back (the
+        // symptom was a row left lightened with its "still sore" note after the soreness cleared). Its sets and rest
+        // are the re-fit's own, so the clear does not bring back a shape the picked length no longer allows.
+        ...(ex.preSoreness && { preSoreness: refitRecord(ex, sets) }),
         ...(liftPreference && { liftPreference }),
       }
     }),
@@ -172,7 +194,7 @@ export async function refitPrescriptionToBudget(
     prescription,
     state.prescriptionExpiresAt ?? new Date(Date.now() + 7 * 86_400_000),
     state.prescriptionStatus,
-    { phase: state.phase, phaseStartedAt: state.phaseStartedAt, structure },
+    { phase: state.phase, phaseStartedAt: state.phaseStartedAt, structure, ...(finishMarker !== undefined && { finishMarker }) },
     // #4098 review: the weekly check-in's fit is made by a READ (`fitStoredPlanToCheckinBudget`): its store waits
     // for a row at most `readLockWait` and a miss serves the plan as stored (`session_changed`).
     checkin ? { read: true } : undefined,

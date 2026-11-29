@@ -25,9 +25,9 @@ Code: `lib/coach/lock-wait.ts` (`lockLiftWrites`, `tryLiftWrites`, `withDomainLo
 
 | Writer (every statement that writes more than one row of the plan-row, preference or program tables) | Locks, in order | Why it cannot be one side of a cycle |
 |---|---|---|
-| Coach apply and undo, lift preference | lift lock → name/lift locks → preference row → plan rows → history | takes the lift lock first |
+| Coach apply and undo, lift preference | lift lock → name/lift locks → preference row → plan rows → history. The restated plans' figures (#4007) are costed from reads `prepare` made before the transaction opened; none is made inside it | takes the lift lock first |
 | Weekly check-in save, offer, undo | lift lock (whole transaction) → check-in row → each nested apply/undo (lift lock again, free) | same |
-| `setProgramPhase`, `realignProgramPhase`, `setProgramPendingTransition` | program lock → program's plan rows, id order | same |
+| `setProgramPhase`, `realignProgramPhase`, `setProgramPendingTransition` | program lock → program's plan rows, id order (`setProgramPhase` with `unlessFinishedAfter`, #4137, then reads `workout_sessions` once, a plain select with no row lock, on the transaction's connection) | same |
 | `clearProgramPrescriptions` | program lock → one update | same |
 | `setBaselineComplete`, `recordBaselineAnchors` (complete) | program lock → program's plan rows, id order → own row | same |
 | `recordBaselineAnchors` (partial), `revertAutoAdoptedBaseline` | none | one row, one statement |
@@ -42,7 +42,7 @@ Code: `lib/coach/lock-wait.ts` (`lockLiftWrites`, `tryLiftWrites`, `withDomainLo
 | Admin exercise delete (`adapter.ts` `deleteExercise`, the foreign keys' `ON DELETE SET NULL`) | none; one statement | The `SET NULL` updates preference rows, session exercises and check-in rows that reference the exercise, across users, in one statement. A cycle needs a check-in or a Coach write on the same exercise at that moment; the outcome is the same as above (one side rolled back whole, repeatable). An admin catalogue write, rare; not given the lift lock for the same reason (#4105) |
 | A generation's store on the AI plan, `storePrescriptionForCurrentPreferences` (#4007) | program lock (lift lock, then `lock_timeout` 4 s) → the lifts' preference rows (a plain select, no row lock) → the caller's restate (a pure function: no read, no model call) → the session's one plan row (one UPDATE, which also reads `workout_sessions` for a finish after the generation began, #4113) | takes the lift lock first, and holds one plan row for one statement. The finish read is a `NOT EXISTS` inside that UPDATE: it takes no lock and no second row. It is taken AFTER the model call and held for the re-read, the restate (CPU only) and one UPDATE, all on the transaction's own connection (measured below), so no lock spans a model call and no statement runs on another pooled connection while it is held. A writer queued behind the lift lock holds nothing |
 | Other Coach domains: apply and undo (goals, targets, program phase, early deload, injury, session exercise) | domain lock → that domain's rows | they touch none of the lift writers' rows; a session-exercise apply voids one plan row per statement and holds no second plan row while it waits |
-| `restateSpentOneShot`, `voidSessionPrescription`, `consumeLiftOneShot`, `storePrescription` (the plain store, whose UPDATE carries the same `NOT EXISTS` read of `workout_sessions`, #4113: a plan that carries no preference, a program that is not the AI plan, the check-in fit on a read, and the fallback below), `exitDeload`, `advancePhase`, `storePendingTransition`, `incrementSessionsInPhase`, the decrement, `setLastSessionRanPrescription`, `updatePrescriptionStatus`, the cache and replace writers | none | one statement on one row each, released with the statement: they wait on a row, never while holding another (#4097, #4119: `setLastSessionRanPrescription` gained a `NOT EXISTS` read of `workout_sessions`. `incrementSessionsInPhase` is now one `UPDATE ... FROM workout_sessions` that reads the finished workout's own row (`completed_at`, `plan_phase`) and writes only the one `session_periodization` row; `completeWorkoutSession` stamps `plan_phase` in the statement that already stamped `completed_at`. A plain read takes no lock, and none of the three holds a second row or takes a lift lock. Measured: with the lift lock held from another connection, a `workout_log` + `complete_workout` upload took 118-135 ms.) |
+| `restateSpentOneShot`, `voidSessionPrescription`, `consumeLiftOneShot`, `storePrescription` (the plain store, whose UPDATE carries the same `NOT EXISTS` read of `workout_sessions`, #4113: a plan that carries no preference, a program that is not the AI plan, the check-in fit on a read, the duration re-fit and the Workout Review apply, which pass the marker since #4147, and the fallback below), `exitDeload`, `advancePhase`, `storePendingTransition`, `incrementSessionsInPhase`, the decrement, `setLastSessionRanPrescription`, `updatePrescriptionStatus`, the cache and replace writers | none | one statement on one row each, released with the statement: they wait on a row, never while holding another (#4097, #4119: `setLastSessionRanPrescription` gained a `NOT EXISTS` read of `workout_sessions`. `incrementSessionsInPhase` is now one `UPDATE ... FROM workout_sessions` that reads the finished workout's own row (`completed_at`, `plan_phase`) and writes only the one `session_periodization` row; `completeWorkoutSession` stamps `plan_phase` in the statement that already stamped `completed_at`. A plain read takes no lock, and none of the three holds a second row or takes a lift lock. Measured: with the lift lock held from another connection, a `workout_log` + `complete_workout` upload took 118-135 ms.) |
 | `logExerciseAndSets` (the `workout_log` upload, both routes: `POST /api/log-exercise` and the sync push) and, since #4159, the per-set `effort_vs_plan` / `effort_source` it writes | none | no new row and no new statement: the two columns ride in the set's own `INSERT ... ON CONFLICT`, in the transaction that already wrote the exercise log and its sets. It takes no lift lock and holds no plan, preference or program row, so it cannot be one side of a cycle. Measured with the lift lock held 6 s from another connection: a `workout_log` carrying per-set answers + `complete_workout` took 93 ms (`set-log-effort-vs-plan-upload-4159.test.ts`) |
 | `replaceVolumeTargets`, phase-set and phase edits (`program_phases`), `updateProgramPhaseSettings`, `autoRecalibrateCycleAnchor`, `confirmEarlyDeload` | none | no lift writer touches `program_volume_targets` or `program_phases`; the others write one `programs` row |
 | On-device SQLite writers | none | not Postgres |
@@ -153,8 +153,19 @@ inside one locked transaction, so the loop was deleted rather than patched: one 
   UPDATE. Counted with a mocked model: 1 model call with or without a change, 0 wasted.
 - **Not covered.** A workout log that consumes a one-off takes no lift lock (one statement). The log's own restate and
   the preferences read's retry (#4007) clean a stamp it leaves in a stored plan, so that case is healed by the
-  next preferences read, not by this store. The session's stated minutes are not re-costed after a restate (#4007 item 3, the same
-  as the Coach's own restate).
+  next preferences read, not by this store.
+- **A restated plan is re-costed (#4007).** Every restate of a stored plan for a lift's preference (this store's, the Coach's apply, and
+  `restateSpentOneShot` after a one-off is used up or expires) moves the plan's `estimatedSessionDurationMin`, its
+  `weeklyVolumeContribution` and its `fullSession` figures by the cost of the rows it changed (`recostRestated`, through
+  `prescriptionFigures`' own inputs): a pure function, shifted by the changed rows' cost after and before, so a budget-shortened rest or
+  a dropped row that the stored minutes include is not re-priced. It adds no lock and no statement inside a lock: the store costs the
+  rows with the `signals` the generation already built (no read); the Coach's apply reads the lift's two figure inputs
+  (`loadLiftFigureSignals`: its measured time profile and its muscle credit) in `prepare`, before its transaction opens, with the basis
+  reads (a pool read never runs inside it); `restateSpentOneShot`
+  reads them once on the pool before it writes any plan. The transition between exercises is not read: it is the same before and
+  after, so it cancels in the shift. A first version read all four of `loadFigureSignals`' inputs for every apply and the #4082 stress
+  test (50 rounds of 20 parallel writers) failed with pool connect timeouts; two reads passes it. A failed figure read stores the restate
+  as before (its minutes as stored) and logs one line.
 - **Not taken.** Plans for `automatic` and `manual` programs, a plan the model wrote as a whole deload (`deload: true`, its rows
   carry `modelDeload`), a deload phase, a baseline, and a session with no lifts store as before, with the plain store: they carry no
   preference the Coach restates (counted: 0 of them reach the check). A plan with some rows deloaded for soreness
@@ -187,8 +198,40 @@ refuses a moved phase and a changed structure (`storePrescriptionRow`, so both t
 - **Order of the finish's two statements.** The finish stamps `completed_at` first and spends the plan second. A store that
   lands between them sees the finish and is refused (the plan it would have replaced is then spent); a store that lands before
   the stamp is spent by the finish as today.
-- **Not covered.** An auto-applied phase move (`advanceProgramPhase`) made from signals read before a finish still moves the
-  phase; only the plan is refused.
+- **Who carries the marker (#4147).** Generation, the re-fit (`refitPrescriptionToBudget`: the duration preset change and the
+  check-in budget fit on a read) and the Workout Review apply (`app/api/workout-review/session/[sessionId]/apply/route.ts`).
+  Each reads the marker from `getActiveProgramWithStructureStamp` BEFORE it reads the plan it starts from, and passes it in
+  `generatedFor` to the store. There is no model call in front of the re-fit or the apply, so the window is milliseconds; a finish
+  inside it stores nothing (the re-fit answers `session_changed` and the caller generates; the apply answers its 409). No lock is
+  added: the check is the same `NOT EXISTS` inside the store's one UPDATE. Before #4147 the re-fit and the review apply stored a
+  plan with no marker, and "both the locked store and the plain one" meant generation's two stores, not every store.
+- **What the marker can miss.** It compares `updated_at`, which the trigger sets to the transaction's start time, not its commit
+  time. A finish that waited on a row lock can be missed by the marker. Reproduced with a gated two-connection probe: two
+  overlapping finishes F and G of the same session type, G's `updated_at` later and committed before the marker was read. F is
+  missed; if the store then lands after F's spend, the store replaces the spent plan and the slot ends `pending`, not
+  `consumed`. So a finish the marker misses ends the slot `consumed` only when the store lands before the finish's spend. Two
+  overlapping finishes of one session type are very unlikely (a person finishes one workout at a time); the cost is a plan
+  offered again for a workout already done, until the next finish or regeneration.
+- **Dev snapshot restore.** The dev snapshot restore (`scripts/local-db/snapshot.js`) runs with the trigger off; nothing in
+  production does.
+- **The phase move (#4137).** The auto-applied move that runs just before the store (`advanceProgramPhase`, from a window cap, an
+  earned transition or a forced one) carries the same marker: `generatedFor.finishMarker` becomes
+  `opts.unlessFinishedAfter` of `setProgramPhase`, which counts a finish of this session type after the marker INSIDE the move's
+  own transaction, after the program lock and the row locks it already takes, on that transaction's connection, and writes
+  nothing when there is one. No lock is added and no statement runs on another pooled connection. The plan is then refused as it
+  already was when the program moved meanwhile (the store's phase check fails: the generation answers its 409 and the next open
+  plans afresh). Before, the program moved on signals read before the finish and only the plan was refused. A caller that passes
+  no marker (the deload exits, the switch-over, the Coach's early deload) is unchanged.
+  - **The window that stays.** The move commits in `setProgramPhase`'s own transaction, and the plan is stored by a later
+    statement. A finish that lands BETWEEN that commit and the store is not seen by the move (it had already committed) and is
+    seen by the store (the same marker, in its UPDATE): the phase has moved and the plan is refused, which is the "phase moved,
+    plan refused" outcome this guard removes for a finish during the model call. The window is the milliseconds between two
+    statements, not a model call. Closing it would put the store inside the move's transaction, which is not done.
+  - **A refused move is said.** `advanceProgramPhase` used to ignore `setProgramPhase`'s answer. A move refused (the program had
+    moved since it was planned, or a finish after the marker) now logs one line through `safeErrorText` and answers with the row
+    marked `phaseMoveRefused`; the generation, when the store then refuses its plan, answers its 409 with "the phase move was not
+    made" instead of the generic "the program or this session changed". Nothing else about the flow changed: a refused move
+    still goes on to the store, which decides as before.
 
 ## What a read may write
 
