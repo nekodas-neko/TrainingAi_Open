@@ -97,7 +97,6 @@ jobs:
       GOOGLE_CLIENT_SECRET: placeholder
       GOOGLE_REDIRECT_URI: http://localhost:3000/api/auth/callback/google
       GOOGLE_GENERATIVE_AI_API_KEY: placeholder
-      HEALTH_CONNECT_INGEST_SECRET: placeholder
       WEBHOOK_USER_ID: placeholder
 
     steps:

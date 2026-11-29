@@ -37,9 +37,9 @@ Required in Railway:
   - Without the first three, or without `OURA_TOKEN_KEY`, the connect routes answer 503 and the rest
     of the app is unaffected. Local development never uses production's values: tests mock Oura.
 - ~~`GEMINI_API_KEY`~~ — **no longer used by any code (Q-189, 2026-08-12).** Its only consumer was the text-to-speech route, which was deleted with the unreachable legacy chat surface. Safe to remove from Railway; the app never reads it. The `@google/genai` package stays — `lib/exercise-image-gen.ts` still uses it, but on `GOOGLE_GENERATIVE_AI_API_KEY`, so nothing reads `GEMINI_API_KEY` any more.
-- `HEALTH_CONNECT_INGEST_SECRET` + `WEBHOOK_USER_ID` — Tasker auth for `app/api/health-connect/ingest/route.ts`
 
 Optional:
+- `WEBHOOK_USER_ID` — fallback owner id for the admin export routes (`app/api/admin/day-review/route.ts`, `lib/admin/claude-token-auth.ts`) when `ADMIN_EXPORT_USER_ID` is unset.
 - `NATIVE_AUTH_ALLOW_ANDROID_DEV=1` — explicitly allow the separate Android development callback on production for internal testing. Off by default; use a test account.
 - `CLAUDE_DB_READONLY_URL` + `CLAUDE_DB_QUERY_SECRET` — enables `POST /api/admin/db-query`, a read-only
   SQL endpoint over the curated `claude_ro` view schema (whole-history audits: counter drift,

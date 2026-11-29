@@ -81,7 +81,6 @@ GOOGLE_CLIENT_ID=               # OAuth
 GOOGLE_CLIENT_SECRET=
 GOOGLE_REDIRECT_URI=
 GOOGLE_GENERATIVE_AI_API_KEY=   # Gemini
-HEALTH_CONNECT_INGEST_SECRET=   # Tasker auth for the (currently dormant) HC ingest route
 WEBHOOK_USER_ID=
 NEXT_PUBLIC_THUNDERFOREST_API_KEY=  # optional — Atlas map tiles; falls back to OSM when unset (must be referrer-restricted)
 ```
