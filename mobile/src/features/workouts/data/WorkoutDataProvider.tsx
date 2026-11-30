@@ -3,6 +3,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useSyncExternalStore,
   type PropsWithChildren,
 } from 'react';
@@ -94,8 +95,11 @@ export function useWorkoutResource<T>(spec: ResourceSpec<T>, enabled = true) {
   const resources = useWorkoutResources();
   const key = resourceKey(spec);
   const state = usePassiveResource(spec);
+  // `spec` is rebuilt every render; its key names it, so the load fires on the key and reads the latest spec.
+  const specRef = useRef(spec);
+  specRef.current = spec;
   useEffect(() => {
-    void resources?.load(spec, false, !enabled);
+    void resources?.load(specRef.current, false, !enabled);
   }, [resources, key, enabled]);
   return {
     ...state,
