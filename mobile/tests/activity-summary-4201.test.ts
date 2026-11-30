@@ -6,7 +6,7 @@ import { CadenceLog } from '../src/features/activities/data/walk-pace.ts';
 
 const start = Date.parse('2030-01-02T12:00:00Z');
 const activeSec = 600;
-const session = { type: 'treadmill', startMs: start, endMs: start + activeSec * 1000, activeSec };
+const session = { startMs: start, endMs: start + activeSec * 1000, activeSec };
 const profile = { heightCm: 170, maxHr: 180, restingHr: 60, ageYears: 30, weightKg: 70, sex: 'male' };
 
 /** A strap log with a plausible cadence for every second of the session. */
@@ -58,6 +58,17 @@ test('time in zone never exceeds the active time, however dense the readings', (
     { startMs: start, endMs: start + 1000, activeSec: 1 },
   );
   assert.ok(outside.reduce((sum, z) => sum + z.seconds, 0) <= 1);
+});
+
+test('a 200 s gap inside the activity is credited, on the shared 5½ min cap (it was dropped at 120 s)', () => {
+  const zones = activitySummary({ session, hr: hrWindow([120]), profile }).zones!;
+  const bpm = 100;
+  const credited = timeInZones(
+    [{ at: start, bpm }, { at: start + 200_000, bpm }],
+    zones,
+    { startMs: start, endMs: start + 200_000, activeSec },
+  );
+  assert.equal(credited.reduce((sum, z) => sum + z.seconds, 0), 200);
 });
 
 test('an empty window gives nulls and does not throw', () => {
@@ -135,7 +146,7 @@ async function savedPayload(withSummary: boolean) {
   if (withSummary) {
     const done = store.getSnapshot().session!;
     activitySummary({
-      session: { type: done.type.id, startMs: done.startMs!, endMs: done.endMs!, activeSec: 600 },
+      session: { startMs: done.startMs!, endMs: done.endMs!, activeSec: 600 },
       hr: hrWindow([120, 130]),
       cadence: store.cadenceFor(done),
       healthConnectSteps: 4000,

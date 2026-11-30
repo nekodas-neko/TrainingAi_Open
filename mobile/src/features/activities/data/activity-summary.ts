@@ -1,16 +1,14 @@
-import { computeHrZones, zoneForBpm, type HrZone } from '@trainingai/shared/health/hr-zones';
+import { computeHrZones, type HrZone } from '@trainingai/shared/health/hr-zones';
+import { accumulateZoneSeconds } from '@trainingai/shared/health/zone-minutes';
 import { estWorkoutKcalFromHr } from '@trainingai/shared/health/hr-energy';
 import { strideLengthM } from '@trainingai/shared/health/stride';
 import type { CadenceSeriesPoint } from '@trainingai/shared/health/cadence';
 import { hrSamples, type HrWindow } from './hr-window.ts';
 import type { CadenceLog, HrSample } from './walk-pace.ts';
 
-/** A reading counts for the gap to the next one, up to this long: a dropped strap is not time in a zone. */
-export const ZONE_GAP_CAP_SEC = 120;
-
 export type ActivitySummaryInput = {
   /** The finished session: wall-clock start and end, and the seconds it was actually moving. */
-  session: { type: string; startMs: number; endMs: number; activeSec: number };
+  session: { startMs: number; endMs: number; activeSec: number };
   hr?: HrWindow | null;
   cadence?: CadenceLog | null;
   /** Steps Health Connect holds for the window, null when it has none or cannot be read. */
@@ -30,7 +28,7 @@ export type ActivitySummaryInput = {
   stepsToday?: number | null;
 };
 
-export type ZoneTime = { zone: HrZone; seconds: number };
+type ZoneTime = { zone: HrZone; seconds: number };
 
 export type ActivitySummary = {
   steps: number | null;
@@ -52,19 +50,24 @@ export type ActivitySummary = {
 const positive = (value: number | null | undefined): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0;
 
-/** Seconds in each zone from the series, never more than `activeSec` in total. */
+/**
+ * Seconds in each zone from the series, never more than `activeSec` in total. The gap rule is the
+ * shared one (`accumulateZoneSeconds`, the activity-window cap of 5½ min, #3775); this only clamps
+ * the readings to the session's own window and the total to its active time.
+ */
 export function timeInZones(
   series: HrSample[],
   zones: HrZone[],
   window: { startMs: number; endMs: number; activeSec: number },
 ): ZoneTime[] {
-  const inside = series.filter((s) => s.at >= window.startMs && s.at <= window.endMs);
-  const seconds = zones.map(() => 0);
-  inside.forEach((sample, i) => {
-    const next = inside[i + 1]?.at ?? window.endMs;
-    const credit = Math.min(Math.max(0, (next - sample.at) / 1000), ZONE_GAP_CAP_SEC);
-    seconds[zones.indexOf(zoneForBpm(sample.bpm, zones))] += credit;
-  });
+  const readings = series
+    .filter((s) => s.at >= window.startMs && s.at <= window.endMs)
+    .map((s) => ({ timestamp: s.at, bpm: s.bpm }));
+  // The shared primitive credits an interval to the earlier reading; the last reading runs to the
+  // end of the window, so close the series there.
+  const last = readings[readings.length - 1];
+  if (last && last.timestamp < window.endMs) readings.push({ timestamp: window.endMs, bpm: last.bpm });
+  const seconds = accumulateZoneSeconds(readings, zones, { windows: 'all' });
   const total = seconds.reduce((a, b) => a + b, 0);
   const limit = Math.max(0, window.activeSec);
   const scale = total > limit && total > 0 ? limit / total : 1;

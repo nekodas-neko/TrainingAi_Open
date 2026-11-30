@@ -113,7 +113,6 @@ function ManualActivityScreen({
       done && session && session.startMs !== null && session.endMs !== null
         ? activitySummary({
             session: {
-              type: session.type.id,
               startMs: session.startMs,
               endMs: session.endMs,
               activeSec: elapsedMs(session, session.endMs) / 1000,
