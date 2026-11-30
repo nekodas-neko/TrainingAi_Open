@@ -42,6 +42,7 @@ export function ActivityProvider({ children }: PropsWithChildren) {
   const storage = useLocalStorage(),
     resources = useWorkoutResources(),
     workouts = useWorkoutContext();
+  const invalidateWorkouts = workouts.invalidate;
   const store = useMemo(
     () =>
       dataReader
@@ -65,11 +66,11 @@ export function ActivityProvider({ children }: PropsWithChildren) {
                 '/api/activity-detection/walks',
               ]);
               void resources?.refreshVisible();
-              workouts.invalidate();
+              invalidateWorkouts();
             },
           )
         : null,
-    [dataReader, storage, resources, workouts.invalidate],
+    [dataReader, storage, resources, invalidateWorkouts],
   );
   return <ActivityStateProvider store={store}>{children}</ActivityStateProvider>;
 }
@@ -133,9 +134,12 @@ function ActivityStrapHold() {
   const stats = useWorkoutResource(walkSegmentStatsSpec, startMs !== null).data;
   const hrProfile = useWorkoutResource(hrProfileSpec, startMs !== null).data;
   const speedTargets = useMemo(() => speedTargetsFromHistory(stats), [stats]);
+  // Only the two numbers the pacer reads rebuild the targets, not every refetch of the profile.
+  const anchorMax = hrProfile?.targetAnchorMax;
+  const restingHr = hrProfile?.restingHr;
   const hrTargets = useMemo(
-    () => pacerHrTargets(hrProfile),
-    [hrProfile?.targetAnchorMax, hrProfile?.restingHr],
+    () => pacerHrTargets({ targetAnchorMax: anchorMax, restingHr }),
+    [anchorMax, restingHr],
   );
   const targets = useRef({ speed: speedTargets, hr: hrTargets });
   targets.current = { speed: speedTargets, hr: hrTargets };
