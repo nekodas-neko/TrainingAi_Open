@@ -65,11 +65,12 @@ export function ExerciseReadinessSheet({
       ),
     [recovery.data],
   );
+  const hasMood = !!home.mood;
   useEffect(() => {
-    if (!home.mood && !touched) {
+    if (!hasMood && !touched) {
       setMuscles(suggestions);
     }
-  }, [suggestions, touched]);
+  }, [suggestions, touched, hasMood]);
   const assignments = useMemo(
     () => muscles.map((muscle) => ({ muscle, role: 'secondary' as const })),
     [muscles],

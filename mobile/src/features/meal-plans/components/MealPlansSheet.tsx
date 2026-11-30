@@ -11,7 +11,7 @@ import { savedMealToIngredients } from '@trainingai/shared/nutrition/saved-meal-
 import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals';
 import { sumMacroTotals } from '@trainingai/shared/nutrition/meal-macro-fit';
 import { NutritionIngredientsSchema } from '@trainingai/shared/validators/nutrition-ingredient';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import {
   AppButton,
@@ -150,9 +150,11 @@ export function MealPlansSheet({
   const [draftInstruction, setDraftInstruction] = useState('');
   const f = form.value;
   const set = (patch: Partial<typeof f>) => form.setValue({ ...f, ...patch });
+  const setRef = useRef(set);
+  setRef.current = set;
   useEffect(() => {
     if (form.ready && !f.restrictionsLoaded && dietary.data) {
-      set({
+      setRef.current({
         restrictionsLoaded: true,
         restrictions: dietary.data.mine.map((x) => ({
           restrictionId: x.restrictionId,
@@ -160,7 +162,7 @@ export function MealPlansSheet({
         })),
       });
     }
-  }, [form.ready, dietary.data]);
+  }, [form.ready, f.restrictionsLoaded, dietary.data]);
   const pins: Pin[] = [
     ...f.keepSavedMealIds.map((key) => ({
       key,
