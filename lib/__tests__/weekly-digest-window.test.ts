@@ -20,6 +20,7 @@ const getOuraDaily = vi.fn(async (_u: string, _f: string, _t: string) => [] as u
 const getOuraDailyDerived = vi.fn(async (_u: string, _f: string, _t: string) => [] as unknown[])
 const listRecentPersonalRecords = vi.fn(async (_u: string, _f: Date, _t: Date) => [] as unknown[])
 const listExerciseLibrary = vi.fn(async () => [] as unknown[])
+const listExerciseNameTypes = vi.fn(async () => [] as unknown[])
 const getExerciseMuscleAssignments = vi.fn(async (_n: string[]) => ({}) as Record<string, unknown[]>)
 const getFriendIds = vi.fn(async (_u: string) => [] as string[])
 const upsertAiHealthInsight = vi.fn(async () => undefined)
@@ -32,7 +33,7 @@ vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser 
 // above the const declarations above, so touching them at factory time is a TDZ error.
 const repo = () => ({
   getWorkoutSessionsFrom, listBodyMetrics, listSleepSessions, getOuraDaily, getOuraDailyDerived,
-  listRecentPersonalRecords, listExerciseLibrary, getExerciseMuscleAssignments, getFriendIds,
+  listRecentPersonalRecords, listExerciseLibrary, listExerciseNameTypes, getExerciseMuscleAssignments, getFriendIds,
   upsertAiHealthInsight,
 })
 vi.mock('@/lib/data', () => ({ getRepository: async () => repo(), getRepositoryAsync: async () => repo() }))
@@ -56,12 +57,12 @@ const session = (startedAt: Date, volume: number) => ({
 
 beforeEach(() => {
   for (const m of [getWorkoutSessionsFrom, listBodyMetrics, listSleepSessions, getOuraDaily,
-                   getOuraDailyDerived, listRecentPersonalRecords, listExerciseLibrary,
+                   getOuraDailyDerived, listRecentPersonalRecords, listExerciseLibrary, listExerciseNameTypes,
                    getExerciseMuscleAssignments, getFriendIds, upsertAiHealthInsight,
                    generateText]) m.mockClear()
   getWorkoutSessionsFrom.mockResolvedValue([])
   for (const m of [listBodyMetrics, listSleepSessions, getOuraDaily, getOuraDailyDerived,
-                   listRecentPersonalRecords, listExerciseLibrary]) m.mockResolvedValue([])
+                   listRecentPersonalRecords, listExerciseLibrary, listExerciseNameTypes]) m.mockResolvedValue([])
   getExerciseMuscleAssignments.mockResolvedValue({})
   getFriendIds.mockResolvedValue([])
   generateText.mockResolvedValue({ text: '  the recap  ' })
