@@ -20,7 +20,7 @@ function mockFetch(res: Partial<Response> | Error) {
 const ok = (bytes: Uint8Array, type = 'image/jpeg') => ({
   ok: true,
   headers: new Headers({ 'content-type': type }),
-  arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+  arrayBuffer: async () => new Uint8Array(bytes).buffer,
 })
 
 afterEach(() => vi.unstubAllGlobals())

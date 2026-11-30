@@ -21,7 +21,7 @@ describe('logMealItems — local food_items mirror (offline-first path)', () => 
 
   it('mirrors each saved-meal item into local food_items before writing the food_log', async () => {
     const meal: SavedMeal = {
-      id: 'meal-a', userId: 'u1', name: 'Saved Meal', createdAt: new Date(),
+      id: 'meal-a', userId: 'u1', name: 'Saved Meal', servings: 1, imageDataUri: null, mealTypeIds: [], createdAt: new Date(),
       items: [{
         id: 'smi-1', savedMealId: 'meal-a', foodItemId: 'item-2', quantityMultiplier: 1.5,
         foodItem: {
@@ -52,7 +52,7 @@ describe('logMealItems — local food_items mirror (offline-first path)', () => 
 
   it('mirrors every item for a multi-item saved meal', async () => {
     const meal: SavedMeal = {
-      id: 'meal-b', userId: 'u1', name: 'Big Meal', createdAt: new Date(),
+      id: 'meal-b', userId: 'u1', name: 'Big Meal', servings: 1, imageDataUri: null, mealTypeIds: [], createdAt: new Date(),
       items: [
         {
           id: 'smi-2', savedMealId: 'meal-b', foodItemId: 'item-3', quantityMultiplier: 1,
@@ -82,7 +82,7 @@ describe('logMealItems — local food_items mirror (offline-first path)', () => 
 
   it('returns the optimistic FoodLogWithItem entries so the caller can append without a refetch', async () => {
     const meal: SavedMeal = {
-      id: 'meal-c', userId: 'u1', name: 'Saved Meal', createdAt: new Date(),
+      id: 'meal-c', userId: 'u1', name: 'Saved Meal', servings: 1, imageDataUri: null, mealTypeIds: [], createdAt: new Date(),
       items: [{
         id: 'smi-4', savedMealId: 'meal-c', foodItemId: 'item-5', quantityMultiplier: 1.5,
         foodItem: {
@@ -147,7 +147,7 @@ describe('logMealItems — meal identity (BF-39)', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
   const twoItemMeal = (): SavedMeal => ({
-    id: 'meal-bf39', userId: 'u1', name: 'Protein Pancakes', createdAt: new Date(),
+    id: 'meal-bf39', userId: 'u1', name: 'Protein Pancakes', servings: 1, imageDataUri: null, mealTypeIds: [], createdAt: new Date(),
     items: [1, 2].map(n => ({
       id: `smi-${n}`, savedMealId: 'meal-bf39', foodItemId: `item-${n}`, quantityMultiplier: 1,
       foodItem: {

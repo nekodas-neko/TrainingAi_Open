@@ -4,7 +4,7 @@ import type { Program, ProgramSession, Schedule } from '@trainingai/shared/types
 
 function makeSessions(count: number): ProgramSession[] {
   return Array.from({ length: count }, (_, i) => ({
-    id: `s${i}`, programId: 'p1', name: `Session ${i}`, position: i, exercises: [],
+    id: `s${i}`, programId: 'p1', name: `Session ${i}`, position: i, timeBudgetMinutes: 60, exercises: [],
   }))
 }
 
@@ -19,6 +19,8 @@ function makeProgram(sessionCount: number, schedule?: Schedule): Program {
     createdAt: new Date(),
     updatedAt: new Date(),
     phaseMode: 'manual',
+    trainingGoal: 'strength',
+    autoApplyPrescriptions: false,
   }
 }
 

@@ -8,7 +8,8 @@ const completeWorkoutSession        = vi.fn<(id: string, userId: string, at: Dat
 const getWorkoutSessionProgramSessionId = vi.fn()
 const updatePrescriptionStatus      = vi.fn(async () => {})
 const incrementSessionsInPhase      = vi.fn(async () => {})
-const getSessionPeriodization       = vi.fn(async () => null)
+// Only the two fields the code under test reads; the real return is the whole periodization row.
+const getSessionPeriodization       = vi.fn<() => Promise<{ prescriptionStatus: string; prescription: { id: string } | null } | null>>(async () => null)
 const setLastSessionRanPrescription = vi.fn(async () => {})
 
 vi.mock('@/lib/data', () => ({

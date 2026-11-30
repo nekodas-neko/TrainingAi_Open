@@ -11,7 +11,7 @@ const food = (over: Partial<FoodItem>): FoodItem => ({
 } as FoodItem)
 
 const meal = (items: SavedMeal['items']): SavedMeal => ({
-  id: 'm', userId: 'u', name: 'My usual', createdAt: new Date(), items,
+  id: 'm', userId: 'u', name: 'My usual', servings: 1, imageDataUri: null, mealTypeIds: [], createdAt: new Date(), items,
   totals: { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 },
 })
 

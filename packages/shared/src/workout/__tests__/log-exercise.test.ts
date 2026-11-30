@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import type { WorkoutRepository } from '@/lib/data/repository'
 
 const getActiveProgramWithPhases = vi.fn()
 const getActiveProgram           = vi.fn()
@@ -7,10 +8,10 @@ const getDayLog                  = vi.fn(async () => [])
 const createWorkoutSession       = vi.fn(async (..._a: unknown[]) => ({ id: 'ws-1' }))
 const ensureWorkoutSession       = vi.fn()
 const setWorkoutSessionWarmupEnd = vi.fn(async () => {})
-const logExerciseAndSets         = vi.fn(async () => ({ exerciseLog: { id: 'el-1' } }))
+const logExerciseAndSets         = vi.fn(async (..._a: Parameters<WorkoutRepository['logExerciseAndSets']>) => ({ exerciseLog: { id: 'el-1' } }))
 const upsertPersonalRecordIfBetter = vi.fn(async () => true)
 const countAllSessionsSinceStart = vi.fn(async () => new Map())
-const getSessionPeriodization    = vi.fn(async () => null)
+const getSessionPeriodization    = vi.fn(async (..._a: unknown[]): Promise<{ phase: string } | null> => null)
 const getPrescriptionBasisBefore = vi.fn(async (): Promise<number | null> => null)
 // Newest-first, exactly as the real listBodyMetrics returns (ORDER BY date DESC). The ordering is
 // load-bearing: taking the last element instead of the first prices bodyweight volume at a weigh-in

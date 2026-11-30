@@ -12,7 +12,7 @@ const ctx = (runs: { type: RunType; durationMin: number | null }[], weekIndex = 
   fitness: FITNESS,
   weekIndex,
   runsThisWeek: runs,
-  goal: { kind: 'speed', targetDistanceKm: 5, targetDate: null },
+  goal: { kind: 'speed', targetDistanceKm: 5, targetDate: null, timePerSessionMinutes: null },
 })
 
 describe('cardio goal registry', () => {
