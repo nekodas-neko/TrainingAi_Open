@@ -76,7 +76,7 @@ test('the HR card shows average, max, calories, the chart on zone bands, and zon
   assert.equal(hr.chart!.axisLabels[0], '0');
   assert.ok(hr.chart!.bands.length > 0);
   assert.ok(hr.chart!.bands.every((b) => b.from >= hr.chart!.domain[0] && b.to <= hr.chart!.domain[1]));
-  assert.ok(hr.zones!.every((z) => z.minutes >= 1));
+  assert.ok(hr.zones!.every((z) => z.seconds > 0 && z.label === (z.minutes < 1 ? '<1 min' : `${z.minutes} min`)));
 });
 
 test('zone legend minutes never add up to more than the active time', () => {
@@ -124,4 +124,15 @@ test('stepTargetProgress is the one formula both views use', () => {
 test('formatHoursMinutes', () => {
   assert.equal(formatHoursMinutes(3725), '1:02');
   assert.equal(formatHoursMinutes(0), '0:00');
+});
+
+test('a zone under a minute is listed as "<1 min", and the Time tile says so under a minute', () => {
+  const short = { session: { startMs: start, endMs: start + 45_000, activeSec: 45 } };
+  const flat = { avgHr: 100, maxHr: 101, readings: Array.from({ length: 3 }, (_, i) => ({
+    timestamp: new Date(start + i * 15_000).toISOString(), bpm: 100 })) };
+  const summary = activitySummary({ ...short, profile, hr: flat });
+  const cards = activityCards({ typeLabel: 'Walk', timezone: tz, summary, ...short, savedSteps: null });
+  assert.equal(cards.tiles[0].value, '<1 min');
+  assert.deepEqual(cards.heartRate!.zones!.map((z) => z.label), ['<1 min']);
+  assert.ok(cards.heartRate!.zones!.reduce((sum, z) => sum + z.seconds, 0) <= 45);
 });

@@ -107,7 +107,7 @@ export function HeartRateCard({ heartRate }: { heartRate: NonNullable<ActivityCa
           </AppText>
           <View
             accessibilityRole="image"
-            accessibilityLabel={zones.map((row) => `Zone ${row.zone.id}, ${row.minutes} minutes`).join('. ')}
+            accessibilityLabel={zones.map((row) => `Zone ${row.zone.id}, ${row.minutes < 1 ? 'under a minute' : `${row.minutes} minutes`}`).join('. ')}
             style={{
               flexDirection: 'row',
               height: theme.spacing.md,
@@ -130,7 +130,7 @@ export function HeartRateCard({ heartRate }: { heartRate: NonNullable<ActivityCa
                     backgroundColor: colour(row.zone.id),
                   }}
                 />
-                <AppText variant="caption">{`Zone ${row.zone.id} · ${row.minutes} min`}</AppText>
+                <AppText variant="caption">{`Zone ${row.zone.id} · ${row.label}`}</AppText>
               </Stack>
             ))}
           </Stack>

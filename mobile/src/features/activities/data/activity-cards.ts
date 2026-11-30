@@ -42,12 +42,15 @@ export function sessionWhen(startMs: number, endMs: number, timezone: string): s
   return `${day} · ${formatTimeOfDay(startMs, timezone)} – ${formatTimeOfDay(endMs, timezone)}`;
 }
 
-export type ZoneLegend = { zone: HrZone; minutes: number; seconds: number };
-/** Zones with time in them only, each as whole minutes (floored, so the legend never out-adds the session). */
+export type ZoneLegend = { zone: HrZone; minutes: number; seconds: number; label: string };
+/** Zones with any time in them, each as whole minutes (floored, so the legend never out-adds the session) or "<1 min". */
 export function zoneLegend(timeInZoneSec: ActivitySummary['timeInZoneSec']): ZoneLegend[] | null {
   const rows = (timeInZoneSec ?? [])
-    .filter((row) => row.seconds >= 60)
-    .map((row) => ({ zone: row.zone, seconds: row.seconds, minutes: Math.floor(row.seconds / 60) }));
+    .filter((row) => row.seconds > 0)
+    .map((row) => {
+      const minutes = Math.floor(row.seconds / 60);
+      return { zone: row.zone, seconds: row.seconds, minutes, label: minutes < 1 ? '<1 min' : `${minutes} min` };
+    });
   return rows.length ? rows : null;
 }
 
@@ -108,7 +111,8 @@ export function activityCards(input: {
   const progress = hero ? stepTargetProgress(hero.value, input.stepTargetPerDay) : null;
 
   const tiles: CardTile[] = [];
-  if (session.activeSec > 0) tiles.push({ label: 'Time', value: formatHoursMinutes(session.activeSec), unit: 'h:mm' });
+  if (session.activeSec >= 60) tiles.push({ label: 'Time', value: formatHoursMinutes(session.activeSec), unit: 'h:mm' });
+  else if (session.activeSec > 0) tiles.push({ label: 'Time', value: '<1 min' });
   const distance = route ? route.distanceKm : summary.distanceKm;
   const estimated = !route && summary.distanceEstimated;
   if (distance != null && distance > 0) {
