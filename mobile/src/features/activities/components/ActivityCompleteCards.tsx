@@ -1,6 +1,7 @@
 import { View } from 'react-native';
 import { AppText, Card, LineChart, MetricTile, ProgressBar, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
+import { scaleAlpha } from '../../../shared/theme/alpha';
 import type { ActivityCards, CardTile } from '../data/activity-cards';
 
 /** A row of up to three figures; every tile has a value. */
@@ -89,7 +90,7 @@ export function HeartRateCard({ heartRate }: { heartRate: NonNullable<ActivityCa
           tickCount={3}
           areas={chart.bands.map((band) => ({
             // The zone's colour at low strength, so the line reads on top of it.
-            color: `${colour(band.zone.id)}33`,
+            color: scaleAlpha(colour(band.zone.id), 0.2),
             points: [
               { x: chart.xDomain[0], value: band.from },
               { x: chart.xDomain[1], value: band.from },
