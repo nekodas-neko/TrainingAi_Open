@@ -45,7 +45,8 @@ describe.skipIf(!canRun)('getSyncDelta full-history window (F1)', () => {
     await pool.query(`DELETE FROM body_metrics WHERE user_id = $1`, [TEST_USER_ID])
   })
 
-  const dates = (rows: { date: string }[]) => rows.map(r => r.date).sort()
+  // `SyncDelta` rows are deliberately opaque (`unknown[]`); this suite only reads their `date`.
+  const dates = (rows: unknown[]) => (rows as { date: string }[]).map(r => r.date).sort()
 
   it('default (90-day floor) pull from epoch misses the 200-day-old row', async () => {
     const delta = await repo.getSyncDelta(TEST_USER_ID, new Date(0))

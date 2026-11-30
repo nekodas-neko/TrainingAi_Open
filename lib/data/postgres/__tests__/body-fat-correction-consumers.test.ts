@@ -4,7 +4,7 @@
 // stops a NEW deriver from being added without one; these are the three that exist.
 //
 // Runs only against a real local dev Postgres — skips in CI.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, assert, beforeAll, afterAll } from 'vitest'
 
 const canRun = !!process.env.DATABASE_URL
 const USER = '00000000-0000-4000-8000-0000000bfc10'
@@ -113,8 +113,10 @@ describe.skipIf(!canRun)('BF-2 — every consumer of a stored body fat sees the 
     const { computeEnergyBalance } = await import('@/lib/health/energy-balance-service')
     await dropScan()
     const before = await computeEnergyBalance(repo, USER, 'Australia/Brisbane', '2026-08-27')
+    assert(before.balance, 'balance should be computed')
     await addScan()
     const after = await computeEnergyBalance(repo, USER, 'Australia/Brisbane', '2026-08-27')
+    assert(after.balance, 'balance should be computed')
     expect(after.balance.restingBaseKcal).toBeLessThan(before.balance.restingBaseKcal)
     // 3.2 points × 71.7 kg × 0.216 kcal/point × 1.2 sedentary ≈ 59 kcal/day. Asserted as a band
     // rather than a constant so a change to the multiplier is a visible failure, not silent drift.
@@ -132,12 +134,14 @@ describe.skipIf(!canRun)('BF-2 — every consumer of a stored body fat sees the 
     await addScan()
     await pool.query(`DELETE FROM measured_rmr WHERE user_id = $1`, [USER])
     const predicted = await computeEnergyBalance(repo, USER, 'Australia/Brisbane', '2026-08-27')
+    assert(predicted.balance, 'balance should be computed')
 
     // The owner's real test: 1325 kcal at 51.5 kg fat-free mass.
     await pool.query(
       `INSERT INTO measured_rmr (user_id, measured_on, rmr_kcal, ffm_kg_at_test, weight_kg_at_test)
        VALUES ($1, '2026-08-27', 1325, 51.5, 72.1)`, [USER])
     const measured = await computeEnergyBalance(repo, USER, 'Australia/Brisbane', '2026-08-27')
+    assert(measured.balance, 'balance should be computed')
 
     // Cunningham over-predicts for this person, so the measurement pulls the resting burn DOWN.
     expect(measured.balance.restingBaseKcal).toBeLessThan(predicted.balance.restingBaseKcal)
@@ -177,6 +181,7 @@ describe.skipIf(!canRun)('BF-2 — every consumer of a stored body fat sees the 
     expect(credit, 'the credit must be real, or this test silently reverts to the old assertion').toBeGreaterThan(0)
 
     const res = await computeEnergyBalance(repo, USER, 'Australia/Brisbane', '2026-08-27')
+    assert(res.balance, 'balance should be computed')
     expect(res.balance.restingBaseKcal).toBe(Math.round(onCorrected * SEDENTARY_MULTIPLIER) - credit)
     expect(res.balance.restingBaseKcal).not.toBe(Math.round(onRaw * SEDENTARY_MULTIPLIER) - credit)
     await pool.query(`DELETE FROM measured_rmr WHERE user_id = $1`, [USER])

@@ -26,7 +26,7 @@ const USER = '00000000-0000-4000-8000-00000000bf93'
 
 describe.skipIf(!canRun)('error_events retention', () => {
   let pool: import('pg').Pool
-  let repo: import('@/lib/data/repository').Repository
+  let repo: import('@/lib/data/repository').WorkoutRepository
   let flushPendingWrites: () => Promise<void>
 
   const countOlderThan = async (days: number) => Number((await pool.query(

@@ -22,7 +22,7 @@ const OVERSIZED = `data:image/png;base64,${'A'.repeat(40_000)}`
 
 describe.skipIf(!canRun)('food_items.image_data_uri (BF-35)', () => {
   let pool: import('pg').Pool
-  let repo: import('@/lib/data/repository').Repository
+  let repo: import('@/lib/data/repository').WorkoutRepository
 
   beforeAll(async () => {
     const { getPool } = await import('@/lib/data/postgres/client')
