@@ -57,9 +57,6 @@ const { isSkippedFixtureDir } = require('./lib/fixture-dirs');
 // choosing the parameter types the assertion reads, which is a judgement per site; getting one wrong
 // makes a spec assert against a shape the code never produces. Shrink it when touching the file.
 const BASELINE = {
-  'lib/__tests__/app-load-metrics.test.ts': 2,
-  'lib/__tests__/register-inactive.test.ts': 1,
-  'lib/home/__tests__/rest-day-write.test.ts': 1,
 };
 
 /** Sites in one file's source. Exported shape so the base-branch comparison runs the same code. */

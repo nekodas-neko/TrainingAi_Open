@@ -137,7 +137,7 @@ describe('reportAppLoad', () => {
 
   // The one that matters most: a reporting failure must never surface to the page.
   it('swallows a throwing sendBeacon', () => {
-    const beacon = vi.fn(() => { throw new Error('blocked by extension') })
+    const beacon = vi.fn((_url: string, _data?: BodyInit | null): boolean => { throw new Error('blocked by extension') })
     online(beacon)
     stubNavigation({ loadEventEnd: 900, transferSize: 0 })
     expect(() => reportAppLoad()).not.toThrow()
