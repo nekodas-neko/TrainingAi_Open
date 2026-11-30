@@ -393,7 +393,7 @@ function ManualActivityScreen({
               placeholder="Distance in km (optional)"
             />
           )}
-          {!route && summary?.distanceEstimated && (
+          {!route && session.type.id === 'treadmill' && (
             <AppText variant="caption" tone="muted">
               Replaces the estimate.
             </AppText>
