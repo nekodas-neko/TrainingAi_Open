@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import type { NewFoodItem } from '@trainingai/shared/nutrition/create-food-item'
+import type { SaveMealInput } from '../save-meal'
 
 const { createFoodItemMock, saveMealToLibraryMock } = vi.hoisted(() => ({
-  createFoodItemMock: vi.fn(),
-  saveMealToLibraryMock: vi.fn(() => Promise.resolve(null)),
+  createFoodItemMock: vi.fn((_input: NewFoodItem, _userId?: string): Promise<unknown> => Promise.resolve(null)),
+  saveMealToLibraryMock: vi.fn((_input: SaveMealInput) => Promise.resolve(null)),
 }))
 vi.mock('@trainingai/shared/nutrition/create-food-item', () => ({ createFoodItem: createFoodItemMock }))
 vi.mock('../save-meal', () => ({ saveMealToLibrary: saveMealToLibraryMock }))
@@ -45,7 +47,7 @@ describe('shared meal round trip', () => {
     saveMealToLibraryMock.mockClear()
     // The real one dedups and writes; here it only has to hand back an id, since what is under test
     // is the numbers handed TO it.
-    createFoodItemMock.mockImplementation((input: { name: string }) =>
+    createFoodItemMock.mockImplementation((input) =>
       Promise.resolve({ id: `new-${input.name}`, ...input }))
   })
 
