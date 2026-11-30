@@ -10,6 +10,7 @@
  * Runs only against a real Postgres (DATABASE_URL). Made-up names and numbers only.
  */
 import { sql } from 'drizzle-orm'
+import { ddlUnderLock, holdDdlLockSharedPerTest } from './test-ddl-lock'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 
 // The error report goes to the error_events table; here it is counted (a stuck lock must be reported, once).
@@ -192,6 +193,8 @@ describe.skipIf(!canRun)('concurrent Coach applies on a missing row (#4076)', ()
     let was: number
     beforeAll(async () => { lockWait = (await import('@/lib/coach/lock-wait')).lockWait; was = lockWait.ms; lockWait.ms = 300 })
     afterAll(() => { if (lockWait) lockWait.ms = was })
+    // #4193: the timed steps hold the test-DDL lock shared, so another file's gate setup never queues ahead of them.
+    holdDdlLockSharedPerTest(() => pool)
 
     /** Another session holds a lock and does not let go until `release`. */
     const hold = async (setup: (c: import('pg').PoolClient) => Promise<void>) => {
@@ -322,12 +325,12 @@ describe.skipIf(!canRun)('concurrent Coach applies on a missing row (#4076)', ()
         END $f$`)
     })
     beforeEach(async () => {
-      await pool.query(`DROP TRIGGER IF EXISTS q4080_history_timeout ON coach_changes`)
-      await pool.query(`CREATE TRIGGER q4080_history_timeout BEFORE INSERT ON coach_changes FOR EACH ROW EXECUTE FUNCTION q4080_history_timeout()`)
+      await ddlUnderLock(pool, `DROP TRIGGER IF EXISTS q4080_history_timeout ON coach_changes`)
+      await ddlUnderLock(pool, `CREATE TRIGGER q4080_history_timeout BEFORE INSERT ON coach_changes FOR EACH ROW EXECUTE FUNCTION q4080_history_timeout()`)
     })
     afterAll(async () => {
       if (!pool) return
-      await pool.query(`DROP TRIGGER IF EXISTS q4080_history_timeout ON coach_changes`)
+      await ddlUnderLock(pool, `DROP TRIGGER IF EXISTS q4080_history_timeout ON coach_changes`)
       await pool.query(`DROP FUNCTION IF EXISTS q4080_history_timeout()`)
       await pool.query(`DELETE FROM nutrition_targets WHERE user_id = $1`, [USER])
     })

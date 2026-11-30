@@ -16,6 +16,7 @@
  * Postgres (DATABASE_URL). Made-up names only; fixtures removed by id in `afterAll`.
  */
 import { randomUUID, randomInt } from 'node:crypto'
+import { ddlUnderLock, ddlLockForTimedSteps } from './test-ddl-lock'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
 
@@ -41,6 +42,8 @@ const NOW = local(2, 18)
 
 describe.skipIf(!canRun)('the other multi-row writers in the lift-write lock order (#4082 review 2)', () => {
   let pool: import('pg').Pool
+  // #4193: a test that shortens `lockWait` enters a timed step first, so another file's gate DDL cannot queue ahead of it.
+  const enterTimedStep = ddlLockForTimedSteps(() => pool)
   let db: ReturnType<typeof import('@/lib/data/postgres/client').getDb>
   let engine: typeof import('@/lib/weekly-checkin/engine')
   let apply: typeof import('@/lib/coach/apply')
@@ -146,14 +149,14 @@ describe.skipIf(!canRun)('the other multi-row writers in the lift-write lock ord
         ELSIF NEW.id = '${ROW_B}'::uuid THEN PERFORM pg_advisory_xact_lock_shared(${GATE}, 2); END IF;
         RETURN NEW;
       END $f$`)
-    await pool.query(`DROP TRIGGER IF EXISTS ${GATE_FN} ON session_periodization`)
-    await pool.query(`CREATE TRIGGER ${GATE_FN} BEFORE UPDATE ON session_periodization FOR EACH ROW EXECUTE FUNCTION ${GATE_FN}()`)
+    await ddlUnderLock(pool, `DROP TRIGGER IF EXISTS ${GATE_FN} ON session_periodization`)
+    await ddlUnderLock(pool, `CREATE TRIGGER ${GATE_FN} BEFORE UPDATE ON session_periodization FOR EACH ROW EXECUTE FUNCTION ${GATE_FN}()`)
   })
 
   afterAll(async () => {
     if (lockWait) lockWait.ms = wasWait
     if (!pool) return
-    await pool.query(`DROP TRIGGER IF EXISTS ${GATE_FN} ON session_periodization`).catch(() => undefined)
+    await ddlUnderLock(pool, `DROP TRIGGER IF EXISTS ${GATE_FN} ON session_periodization`).catch(() => undefined)
     await pool.query(`DROP FUNCTION IF EXISTS ${GATE_FN}()`).catch(() => undefined)
     await pool.query(`DELETE FROM error_events WHERE url = 'periodization/program-write' AND user_id = $1`, [U])
     await pool.query(`DELETE FROM users WHERE id = $1`, [U])
@@ -275,6 +278,7 @@ describe.skipIf(!canRun)('the other multi-row writers in the lift-write lock ord
 
     it('a writer that cannot get the lift-write lock in the wait is refused as busy, reported once, with nothing written; then it goes through', async () => {
       await seed()
+      await enterTimedStep()
       lockWait.ms = 300
       await withLiftLockHeld(async () => {
         const t0 = Date.now()
@@ -293,6 +297,7 @@ describe.skipIf(!canRun)('the other multi-row writers in the lift-write lock ord
   // The row waits AFTER the lift lock: bounded by `lockWait` (SET LOCAL), not left to the pool's 15 s statement timeout.
   it('a program writer waiting on a plan row a lock-free writer holds gives up at the bound, not at 15 s: busy, nothing written', async () => {
     await seed()
+    await enterTimedStep()
     lockWait.ms = 400
     const other = await pool.connect()
     try {
@@ -357,6 +362,7 @@ describe.skipIf(!canRun)('the other multi-row writers in the lift-write lock ord
 
     it('busy past the wait: refused 409, reported once, nothing deleted; then it deletes', async () => {
       await seed({ lFirst: true })
+      await enterTimedStep()
       lockWait.ms = 300
       await withLiftLockHeld(async () => {
         const res = await Promise.allSettled([programs.deleteProgram(db, U, ids.program)])
@@ -383,6 +389,7 @@ describe.skipIf(!canRun)('the other multi-row writers in the lift-write lock ord
 
     it('busy: the edit is NOT saved and the old plans are NOT voided (one transaction), answered 409; the retry saves and voids', async () => {
       await seed({ lFirst: true })
+      await enterTimedStep()
       lockWait.ms = 300
       await withLiftLockHeld(async () => {
         const res = await Promise.allSettled([programs.saveProgram(db, U, programPayload('Program audit edited'), { voidPrescriptions: true })])
@@ -446,6 +453,7 @@ describe.skipIf(!canRun)('the other multi-row writers in the lift-write lock ord
       await seed({ freeTextPress: true })
       await asCreator()
       await collide()
+      await enterTimedStep()
       lockWait.ms = 300
       await withLiftLockHeld(async () => {
         const res = await Promise.allSettled([repo.renameExercise(U, ids[`lib:${SQ}`], RENAMED)])

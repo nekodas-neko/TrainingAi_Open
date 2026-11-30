@@ -17,6 +17,7 @@
  * made once, with a lock_timeout and retries. Everything is removed in `afterAll`.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { ddlUnderLock } from './test-ddl-lock'
 import { randomUUID, randomInt } from 'node:crypto'
 
 vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
@@ -50,21 +51,8 @@ describe.skipIf(!canRun)('account deletion against an exercise rename (#4157)', 
       await sleep(20)
     }
   }
-  const ddl = async (text: string) => {
-    for (let i = 0; ; i++) {
-      const c = await pool.connect()
-      try {
-        await c.query(`SET lock_timeout = '3s'`)
-        await c.query(text)
-        return
-      } catch (e) {
-        if (i >= 8 || !['55P03', '40P01'].includes(code(e) ?? '')) throw e
-      } finally {
-        c.release()
-      }
-      await sleep(150 + i * 100)
-    }
-  }
+  /** DDL under the shared test-DDL lock (test-ddl-lock.ts, #4193): bounded, retried, never ahead of a short-bound writer. */
+  const ddl = (text: string) => ddlUnderLock(pool, text)
   const closeGate = async () => {
     if (!gate) return
     const g = gate

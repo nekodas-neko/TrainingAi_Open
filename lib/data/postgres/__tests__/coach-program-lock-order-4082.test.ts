@@ -14,6 +14,7 @@
  * Runs only against a real Postgres (DATABASE_URL). Made-up names only; fixtures removed by id in `afterAll`.
  */
 import { randomUUID, randomInt } from 'node:crypto'
+import { ddlUnderLock, ddlLockForTimedSteps } from './test-ddl-lock'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
 
@@ -38,6 +39,8 @@ const NOW = local(2, 18)
 
 describe.skipIf(!canRun)('program-phase writers in the lift-write lock order (#4082 review)', () => {
   let pool: import('pg').Pool
+  // #4193: a test that shortens `lockWait` enters a timed step first, so another file's gate DDL cannot queue ahead of it.
+  const enterTimedStep = ddlLockForTimedSteps(() => pool)
   let db: ReturnType<typeof import('@/lib/data/postgres/client').getDb>
   let engine: typeof import('@/lib/weekly-checkin/engine')
   let apply: typeof import('@/lib/coach/apply')
@@ -128,14 +131,14 @@ describe.skipIf(!canRun)('program-phase writers in the lift-write lock order (#4
     // waits (shared, so waiters do not block each other), holding the row. Dropped in afterAll.
     await pool.query(`CREATE OR REPLACE FUNCTION ${GATE_FN}() RETURNS trigger LANGUAGE plpgsql AS $f$
       BEGIN IF NEW.id = '${ROW_H}'::uuid THEN PERFORM pg_advisory_xact_lock_shared(${GATE}, 1); END IF; RETURN NEW; END $f$`)
-    await pool.query(`DROP TRIGGER IF EXISTS ${GATE_FN} ON session_periodization`)
-    await pool.query(`CREATE TRIGGER ${GATE_FN} BEFORE UPDATE ON session_periodization FOR EACH ROW EXECUTE FUNCTION ${GATE_FN}()`)
+    await ddlUnderLock(pool, `DROP TRIGGER IF EXISTS ${GATE_FN} ON session_periodization`)
+    await ddlUnderLock(pool, `CREATE TRIGGER ${GATE_FN} BEFORE UPDATE ON session_periodization FOR EACH ROW EXECUTE FUNCTION ${GATE_FN}()`)
   })
 
   afterAll(async () => {
     if (lockWait) lockWait.ms = wasWait
     if (!pool) return
-    await pool.query(`DROP TRIGGER IF EXISTS ${GATE_FN} ON session_periodization`).catch(() => undefined)
+    await ddlUnderLock(pool, `DROP TRIGGER IF EXISTS ${GATE_FN} ON session_periodization`).catch(() => undefined)
     await pool.query(`DROP FUNCTION IF EXISTS ${GATE_FN}()`).catch(() => undefined)
     await pool.query(`DELETE FROM error_events WHERE url = 'periodization/program-write' AND user_id = $1`, [U])
     await pool.query(`DELETE FROM users WHERE id = $1`, [U])
@@ -244,6 +247,7 @@ describe.skipIf(!canRun)('program-phase writers in the lift-write lock order (#4
 
     it('a mover that cannot get the lift-write lock in the wait is refused as busy, reported once, with nothing written', async () => {
       await seed(false)
+      await enterTimedStep()
       lockWait.ms = 300
       const other = await pool.connect()
       try {
@@ -268,6 +272,7 @@ describe.skipIf(!canRun)('program-phase writers in the lift-write lock order (#4
 
   it('clearProgramPrescriptions waits for the lock like the movers: busy past the wait, nothing cleared, then clears', async () => {
     await seed(false)
+    await enterTimedStep()
     lockWait.ms = 300
     const other = await pool.connect()
     try {
@@ -323,6 +328,8 @@ describe.skipIf(!canRun)('program-phase writers in the lift-write lock order (#4
       expect(before.history).toHaveLength(1)
       expect(before.prefs).toEqual([{ next_load_step: 'lighter' }])
       expect(before.answers[0].answer).toBe('heavy')
+
+      await enterTimedStep()
 
       lockWait.ms = 300
       const other = await pool.connect()

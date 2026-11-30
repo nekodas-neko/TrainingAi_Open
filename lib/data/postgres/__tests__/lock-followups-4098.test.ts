@@ -15,6 +15,7 @@
  * triggers) is made once, with a lock_timeout and retries, never per test.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
+import { ddlUnderLock, ddlLockForTimedSteps } from './test-ddl-lock'
 import { randomUUID, randomInt } from 'node:crypto'
 
 vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
@@ -38,6 +39,8 @@ const FAST_MS = 2500
 
 describe.skipIf(!canRun)('lock follow-ups (#4098)', () => {
   let pool: import('pg').Pool
+  // #4193: a test that shortens `lockWait` enters a timed step first, so another file's gate DDL cannot queue ahead of it.
+  const enterTimedStep = ddlLockForTimedSteps(() => pool)
   let db: ReturnType<typeof import('@/lib/data/postgres/client').getDb>
   let repo: import('@/lib/data/repository').WorkoutRepository
   let period: typeof import('@/lib/data/postgres/slices/periodization')
@@ -113,6 +116,7 @@ describe.skipIf(!canRun)('lock follow-ups (#4098)', () => {
 
     it('a write keeps the wait: the same sync without read:true waits the lock out, then is refused as busy', async () => {
       const { program } = await seed(['Bench'], 'accumulation', true)
+      await enterTimedStep()
       lock.lockWait.ms = 400
       const { syncProgramPhase } = await import('@trainingai/shared/ai-periodization/program-phase')
       await holding(async () => {
@@ -138,6 +142,7 @@ describe.skipIf(!canRun)('lock follow-ups (#4098)', () => {
 
   describe('item 4: a baseline workout finished while the lock is held keeps its measured anchors', () => {
     it('the partial write stores them; the self-heal then completes from them, not from personal records', async () => {
+      await enterTimedStep()
       lock.lockWait.ms = 200
       const { session, exercises } = await seed(['Bench', 'Row'], 'baseline', false)
       const ws = await repo.createWorkoutSession(U, session, 'Day', new Date())
@@ -173,25 +178,9 @@ describe.skipIf(!canRun)('lock follow-ups (#4098)', () => {
       // Gates: while the test holds a gate's advisory lock exclusively, an update of the slot row (the swap) or of
       // the program row (the rename's bump) waits holding the rows it already locked. Both are made once per run
       // and fire only for this run's own slot and program rows; a gate whose lock nobody holds costs one shared
-      // lock. DDL needs a lock on the table that another suite's writers may hold, so it waits a bounded time and
-      // tries again rather than failing the file.
-      const ddl = async (text: string) => {
-        for (let attempt = 1; ; attempt++) {
-          const c = await pool.connect()
-          try {
-            await c.query(`SET lock_timeout = '2s'`)
-            await c.query(text)
-            return
-          } catch (err) {
-            const code = (err as { code?: string }).code
-            if (attempt >= 10 || (code !== '55P03' && code !== '40P01')) throw err
-          } finally {
-            await c.query(`RESET lock_timeout`).catch(() => undefined)
-            c.release()
-          }
-          await new Promise(r => setTimeout(r, 100 * attempt))
-        }
-      }
+      // lock. DDL runs under the shared test-DDL lock (test-ddl-lock.ts, #4193): bounded, retried, and never queued
+      // ahead of another file's short-bound writer.
+      const ddl = (text: string) => ddlUnderLock(pool, text)
       await ddl(`CREATE OR REPLACE FUNCTION ${gateSlotFn}() RETURNS trigger LANGUAGE plpgsql AS $f$
         BEGIN PERFORM pg_advisory_xact_lock_shared(${GATE_SLOT}, 1); RETURN NEW; END $f$`)
       await ddl(`CREATE OR REPLACE FUNCTION ${gateProgramFn}() RETURNS trigger LANGUAGE plpgsql AS $f$
