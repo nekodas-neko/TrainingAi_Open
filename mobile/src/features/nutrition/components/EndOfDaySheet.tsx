@@ -1,7 +1,7 @@
 import { prefillEveningScales } from '@trainingai/shared/nutrition/day-checkin-prefill';
 import { buildTodayInsight } from '@trainingai/shared/nutrition/day-insight';
 import { EVENING_SCALES } from '@trainingai/shared/types/day-checkin';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView } from 'react-native';
 import { z } from 'zod';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -82,6 +82,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
   const [digestError, setDigestError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const setDraftValue = draft.setValue;
   const steps = visibleReviewSteps({
     mealTypes: n.view.mealTypes,
     loggedMealTypeIds: Object.entries(n.view.mealStatuses)
@@ -115,7 +116,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
       .passthrough()
       .safeParse(n.view.checkin);
     const body = health.body?.recent.find((row) => row.date === date);
-    draft.setValue({
+    setDraftValue({
       seeded: true,
       scales: raw.success
         ? raw.data
@@ -133,24 +134,44 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
   }, [
     draft.ready,
     draft.value.seeded,
+    draft.value.edited,
+    setDraftValue,
+    date,
+    n.today,
     n.view.checkin,
     n.loaded,
     n.errors,
     battery.data,
     battery.loading,
     battery.error,
+    health.connected,
     health.body,
+    health.bodyError,
+    health.error,
   ]);
+  // The digest is one model call. `n.today` is a dependency so the effect notices midnight, but a
+  // re-render with the same day must not call the route again: this holds the date last requested.
+  const digestRequestedFor = useRef<string | null>(null);
+  const mounted = useRef(true);
+  const shownDate = useRef(date);
+  shownDate.current = date;
   useEffect(() => {
-    if (!resources || date !== n.today) {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!resources || date !== n.today || digestRequestedFor.current === date) {
       return;
     }
-    let active = true;
+    digestRequestedFor.current = date;
+    const active = () => mounted.current && shownDate.current === date;
     void (async () => {
       try {
         const schema = z.object({ digest: z.string().nullable(), date: z.string() });
         const cached = await resources.draft(`nutrition-day-digest:${date}`, schema);
-        if (active && cached) {
+        if (active() && cached) {
           setDigest(cached.digest);
           // A cached summary is a real answer; a cached empty one may be stale (a meal logged
           // since), so only the server's reply may say there is nothing to summarise.
@@ -161,20 +182,17 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
           return;
         }
         await resources.saveDraft(`nutrition-day-digest:${date}`, response);
-        if (active) {
+        if (active()) {
           setDigest(response.digest);
           setDigestAnswered(true);
         }
       } catch (cause) {
-        if (active) {
+        if (active()) {
           setDigestError(aiFailureText(cause, 'Could not load the day’s summary.'));
         }
       }
     })();
-    return () => {
-      active = false;
-    };
-  }, [resources, date]);
+  }, [resources, date, n.today]);
   async function save() {
     if (!n.store || busy) {
       return;

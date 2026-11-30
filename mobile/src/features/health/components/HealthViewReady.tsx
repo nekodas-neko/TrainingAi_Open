@@ -1,6 +1,7 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type PropsWithChildren,
@@ -60,9 +61,16 @@ export function HealthViewReady({
   const resources = useWorkoutResources();
   const { theme } = useTheme();
   const [opened, setOpened] = useState(false);
+  // `requests` is usually a new array each render; the specs rebuild only when its contents change.
+  const requestsKey = JSON.stringify(requests?.map((spec) => [spec.path, spec.query, spec.partition]));
+  const stableRequests = useRef({ key: requestsKey, value: requests });
+  if (stableRequests.current.key !== requestsKey) {
+    stableRequests.current = { key: requestsKey, value: requests };
+  }
+  const requested = stableRequests.current.value;
   const specs = useMemo<readonly ResourceSpec<unknown>[]>(() => {
-    if (requests) {
-      return requests;
+    if (requested) {
+      return requested;
     }
     const today = health.today;
     switch (view) {
@@ -119,7 +127,7 @@ export function HealthViewReady({
   }, [
     view,
     health.today,
-    JSON.stringify(requests?.map((spec) => [spec.path, spec.query, spec.partition])),
+    requested,
   ]);
   useEffect(() => {
     if (opened) {

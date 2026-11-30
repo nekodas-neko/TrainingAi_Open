@@ -31,6 +31,7 @@ export function HealthDataProvider({ children }: PropsWithChildren) {
   const storage = useLocalStorage();
   const resources = useWorkoutResources();
   const workouts = useWorkoutContext();
+  const invalidateWorkouts = workouts.invalidate;
   const store = useMemo(
     () =>
       dataReader
@@ -47,11 +48,11 @@ export function HealthDataProvider({ children }: PropsWithChildren) {
                 void resources?.clearDraft(`health-insight:${section}:${day}`).catch(() => {});
               }
               void resources?.refreshVisible();
-              workouts.invalidate();
+              invalidateWorkouts();
             },
           )
         : null,
-    [dataReader, storage, resources, workouts.invalidate],
+    [dataReader, storage, resources, invalidateWorkouts],
   );
   useEffect(
     () =>

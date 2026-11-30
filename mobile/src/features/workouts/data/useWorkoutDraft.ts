@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ZodType } from 'zod';
 import { useWorkoutResources } from './WorkoutDataProvider';
 import { failureNotice } from '../../../core/reporting/index.ts';
@@ -14,17 +14,24 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
     : '';
   const scopeKey = JSON.stringify([identity, key]);
   const activeReady = ready && loadedKey === scopeKey;
+  // Both effects are scoped to the draft's identity and key, not to the object identities of the
+  // resources, schema or initial value, which are rebuilt without changing what the draft is.
+  // Re-reading the draft when they change would reset an edit in progress, and re-saving would
+  // repeat a write, so they read the latest render through a ref.
+  const latest = useRef({ resources, schema, initial });
+  latest.current = { resources, schema, initial };
   useEffect(() => {
+    const cur = latest.current;
     let current = true;
     setReady(false);
     setLoadedKey(null);
     setError(null);
-    setValue(initial);
-    if (!resources) {
+    setValue(cur.initial);
+    if (!cur.resources) {
       return;
     }
-    void resources
-      .draft(key, schema)
+    void cur.resources
+      .draft(key, cur.schema)
       .then((saved) => {
         if (current) {
           if (saved) {
@@ -45,11 +52,12 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
     return () => {
       current = false;
     };
-  }, [identity, key]);
+  }, [scopeKey, key]);
   useEffect(() => {
-    if (activeReady && resources) {
+    const cur = latest.current;
+    if (activeReady && cur.resources) {
       let current = true;
-      void resources.saveDraft(key, value).catch((failure) => {
+      void cur.resources.saveDraft(key, value).catch((failure) => {
         if (current) {
           setError(failureNotice(
             'Could not save this draft on the phone. Keep the editor open and retry.',
@@ -61,7 +69,7 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
         current = false;
       };
     }
-  }, [activeReady, value, identity, key]);
+  }, [activeReady, value, scopeKey, key]);
   return {
     value: loadedKey === scopeKey ? value : initial,
     setValue,

@@ -41,12 +41,15 @@ export function MorningCheckinSheet({ onClose }: { onClose: () => void }) {
   const [opened, setOpened] = useState(false);
   const [snapshot, setSnapshot] = useState<StoredSleepVerdict | null>(null);
   const contentReady = draft.ready && !saved.loading && !announced.loading;
+  const announcedVerdict = announced.data?.verdict ?? null;
+  const setDraftValue = draft.setValue;
+  // Takes the announced verdict once, when the sheet first has its content; `opened` stops any later change.
   useEffect(() => {
     if (contentReady && !opened) {
-      setSnapshot(announced.data?.verdict ?? null);
+      setSnapshot(announcedVerdict);
       setOpened(true);
     }
-  }, [contentReady, opened]);
+  }, [contentReady, opened, announcedVerdict]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = health.operations
@@ -57,7 +60,7 @@ export function MorningCheckinSheet({ onClose }: { onClose: () => void }) {
     if (!draft.ready || !row) {
       return;
     }
-    draft.setValue((value) =>
+    setDraftValue((value) =>
       value.edited
         ? value
         : {
@@ -69,11 +72,11 @@ export function MorningCheckinSheet({ onClose }: { onClose: () => void }) {
             illness: (row.illnessContext as typeof value.illness) ?? null,
           },
     );
-  }, [draft.ready, row]);
+  }, [draft.ready, row, setDraftValue]);
   const localNight = health.sleep.find(
     (night) => night.date === health.today && night.localOnly,
   );
-  const verdict = localNight ? null : opened ? snapshot : (announced.data?.verdict ?? null);
+  const verdict = localNight ? null : opened ? snapshot : announcedVerdict;
   const copy = verdict ? verdictCopy(verdict) : null;
   async function save() {
     if (!health.store || saving || !draft.ready) {

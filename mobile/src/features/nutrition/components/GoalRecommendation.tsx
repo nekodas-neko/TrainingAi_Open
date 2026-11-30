@@ -71,10 +71,14 @@ export function GoalRecommendation({
   const [error, setError] = useState<string | null>(null);
   const rec = draft.value.rec;
   const requested = useRef(false);
+  // The scheduled recommendation is requested once, when the draft is ready; the effect reads the
+  // latest generate so it never runs a stale closure, and `requested` stops any second request.
+  const generateRef = useRef(generate);
+  generateRef.current = generate;
   useEffect(() => {
     if (source && draft.ready && !requested.current) {
       requested.current = true;
-      void generate();
+      void generateRef.current();
     }
   }, [source, draft.ready]);
   async function generate() {

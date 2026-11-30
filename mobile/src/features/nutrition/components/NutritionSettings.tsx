@@ -3,7 +3,7 @@ import {
   carbsFromRemainder,
   MACRO_GOAL_TOLERANCE_KCAL,
 } from '@trainingai/shared/nutrition/goal-recommendation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import {
   AppButton,
@@ -411,8 +411,11 @@ function NutritionTargetsEditor({ onClose }: { onClose: () => void }) {
 }
 export function NutritionTargets({ onClose }: { onClose: () => void }) {
   const n = useNutrition();
+  // Refresh when the store is replaced; the latest refresh is read through a ref.
+  const refreshRef = useRef(n.refresh);
+  refreshRef.current = n.refresh;
   useEffect(() => {
-    n.refresh();
+    refreshRef.current();
   }, [n.store]);
   return n.loaded.includes('targets') ? (
     <NutritionTargetsEditor onClose={onClose} />

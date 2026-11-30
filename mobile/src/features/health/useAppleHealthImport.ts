@@ -12,6 +12,7 @@ export function useAppleHealthImport() {
   const storage = useLocalStorage();
   const resources = useWorkoutResources();
   const workouts = useWorkoutContext();
+  const invalidateWorkouts = workouts.invalidate;
   const store = useMemo(
     () =>
       dataReader
@@ -34,12 +35,12 @@ export function useAppleHealthImport() {
                 '/api/next-session',
                 '/api/ai/health-insight',
               ]);
-              workouts.invalidate();
+              invalidateWorkouts();
               void resources?.refreshVisible();
             },
           )
         : null,
-    [dataReader, storage, resources, workouts.invalidate],
+    [dataReader, storage, resources, invalidateWorkouts],
   );
   useEffect(() => {
     void store?.run();

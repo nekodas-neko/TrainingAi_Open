@@ -37,9 +37,10 @@ export function WorkoutJournalProvider({ children }: PropsWithChildren) {
   const account = useAccountContext();
   const storage = useLocalStorage();
   const workouts = useWorkoutContext();
+  const invalidateWorkouts = workouts.invalidate;
   const resources = useWorkoutResources();
   const uploaded = useCallback(() => {
-    workouts.invalidate();
+    invalidateWorkouts();
     resources?.invalidate([
       '/api/workout-data',
       '/api/ai-periodization',
@@ -56,7 +57,7 @@ export function WorkoutJournalProvider({ children }: PropsWithChildren) {
       ...healthReadPaths,
     ]);
     void resources?.refreshVisible();
-  }, [workouts.invalidate, resources]);
+  }, [invalidateWorkouts, resources]);
   const connection = account.dataReader;
   const controller = useMemo(
     () =>
