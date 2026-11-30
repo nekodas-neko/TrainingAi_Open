@@ -61,7 +61,7 @@ export async function computeWeeklyDigestMetrics(
     repo.listSleepSessions(userId, from14dIso, recapWeekEndIso),
     repo.listRecentPersonalRecords(userId, recapWeekStart, recapWeekEnd),
     repo.getOuraDailyDerived(userId, from14dIso, recapWeekEndIso),
-    repo.listExerciseLibrary(),
+    repo.listExerciseNameTypes(),
     repo.getOuraDaily(userId, from14dIso, recapWeekEndIso).catch(() => []),
     // #3206: a failed lookup reads as no switch, so the ring's value stands, as before the switch existed.
     (async () => repo.getOuraCloudSwitchDay(userId))().catch(() => null),

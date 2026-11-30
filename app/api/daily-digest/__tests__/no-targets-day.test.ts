@@ -29,6 +29,7 @@ vi.mock('@/lib/data', () => ({
     getUserGoals: async () => ({ stepsGoal: null, stepsGoalType: 'daily' }),
     listBodyMetrics: async () => [],
     listExerciseLibrary: async () => [],
+    listExerciseNameTypes: async () => [],
     listFoodLogsSummary: async () => Array.from({ length: 12 }, (_, i) => ({ date: `2026-08-${String(i + 1).padStart(2, '0')}` })),
   }),
 }))

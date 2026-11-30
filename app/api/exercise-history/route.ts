@@ -46,11 +46,10 @@ export async function GET(req: NextRequest) {
 
   const tz = session.user.timezone ?? DEFAULT_TZ;
   const repo = await getRepository();
-  const [rows, library] = await Promise.all([
+  const [rows, exerciseType] = await Promise.all([
     repo.getExerciseHistoryRows(userId, name, HISTORY_LIMIT),
-    repo.listExerciseLibrary(),
+    repo.getExerciseType(name),
   ]);
-  const exerciseType = library.find(e => e.name === name)?.exerciseType ?? 'weighted';
 
   const entries: ExerciseHistoryEntry[] = rows.map(row => ({
     date: formatInTimeZone(row.loggedAt, tz, "yyyy/MM/dd HH:mm"),

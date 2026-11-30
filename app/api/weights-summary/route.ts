@@ -29,7 +29,7 @@ export async function GET(_req: NextRequest) {
     repo.getActiveProgram(userId),
     repo.getExerciseSummary(userId),
     repo.listPersonalRecords(userId),
-    repo.listExerciseLibrary(),
+    repo.listExerciseNameTypes(),
     repo.listMaxReps(userId),
     repo.listRecent1rm(userId),
   ]);

@@ -13,6 +13,7 @@ const listRecentPersonalRecords = empty()
 const listFoodLogs = empty()
 const listBodyMetrics = empty()
 const listExerciseLibrary = empty()
+const listExerciseNameTypes = empty()
 const listFoodLogsSummary = empty()
 const getActiveProgram = vi.fn(async (_u: string) => null as unknown)
 const getNutritionTargets = vi.fn(async (_u: string) => null as unknown)
@@ -29,7 +30,7 @@ let userId = 'u-0'
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: userId, timezone: 'Australia/Brisbane' } }) }))
 const repo = () => ({
   getDaySessionSummaries, listRecentPersonalRecords, getActiveProgram, listFoodLogs,
-  getNutritionTargets, getDayCheckin, getUserGoals, listBodyMetrics, listExerciseLibrary,
+  getNutritionTargets, getDayCheckin, getUserGoals, listBodyMetrics, listExerciseLibrary, listExerciseNameTypes,
   listFoodLogsSummary, getWorkoutSessionsFrom, getProgramPhaseState,
 })
 vi.mock('@/lib/data', () => ({ getRepository: async () => repo(), getRepositoryAsync: async () => repo() }))
@@ -48,11 +49,11 @@ const post = () =>
 
 beforeEach(() => {
   for (const m of [getDaySessionSummaries, listRecentPersonalRecords, listFoodLogs, listBodyMetrics,
-                   listExerciseLibrary, listFoodLogsSummary, getActiveProgram,
+                   listExerciseLibrary, listExerciseNameTypes, listFoodLogsSummary, getActiveProgram,
                    getNutritionTargets, getDayCheckin, getUserGoals, getWorkoutSessionsFrom,
                    getProgramPhaseState, generateText, aiModel]) m.mockClear()
   for (const m of [getDaySessionSummaries, listRecentPersonalRecords, listFoodLogs, listBodyMetrics,
-                   listExerciseLibrary, listFoodLogsSummary,
+                   listExerciseLibrary, listExerciseNameTypes, listFoodLogsSummary,
                    getWorkoutSessionsFrom]) m.mockResolvedValue([])
   getActiveProgram.mockResolvedValue(null)
   getNutritionTargets.mockResolvedValue(null)

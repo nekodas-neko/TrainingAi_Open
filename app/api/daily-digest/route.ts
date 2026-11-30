@@ -40,7 +40,7 @@ export async function POST(_req: Request) {
     repo.getDayCheckin(userId, todayIso, 'morning'),
     repo.getUserGoals(userId),
     repo.listBodyMetrics(userId, todayIso, todayIso),
-    repo.listExerciseLibrary(),
+    repo.listExerciseNameTypes(),
   ])
 
   if (sessionsToday.length === 0 && foodLogs.length === 0 && !morningCheckin) {

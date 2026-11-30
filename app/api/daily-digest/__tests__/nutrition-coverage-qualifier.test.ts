@@ -31,6 +31,7 @@ vi.mock('@/lib/data', () => ({
     getUserGoals: async () => ({ stepsGoal: null, stepsGoalType: 'daily' }),
     listBodyMetrics: async () => [],
     listExerciseLibrary: async () => [],
+    listExerciseNameTypes: async () => [],
     getWorkoutSessionsFrom: async () => [],
     upsertAiHealthInsight: async () => {},
     listFoodLogsSummary: async (_userId: string, from: string, to: string) => {
