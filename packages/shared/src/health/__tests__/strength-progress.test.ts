@@ -9,6 +9,7 @@ function makeExercise(overrides: Partial<ExerciseSummary> = {}): ExerciseSummary
     date: null,
     sessionName: 'Push',
     estimated1rm: null,
+    previousEstimated1rm: null,
     target80: null,
     personalRecord1rm: null,
     exerciseType: 'weighted',

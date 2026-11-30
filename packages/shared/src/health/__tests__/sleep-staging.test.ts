@@ -251,7 +251,7 @@ describe('refineOnsetLatencySec', () => {
   it('pinpoints onset to the HR-sample time within the onset epoch (finer than the 5-min grid)', () => {
     // Onset epoch is index 2 (grid onset = 600s). HR settles to threshold 132s into that epoch,
     // i.e. 600 + 132 = 732s — a value the 5-min grid could never express.
-    const result = { stages: ['awake', 'awake', 'light', 'deep', 'deep'] as const, onsetEpoch: 2, settleHr: 50 }
+    const result = { stages: ['awake', 'awake', 'light', 'deep', 'deep'] as const, onsetEpoch: 2, settleHr: 50, foldedWakeBouts: 0 }
     const samples: OnsetSample[] = [
       { tSec: 610, hr: 58 }, // still elevated
       { tSec: 700, hr: 55 },
@@ -262,7 +262,7 @@ describe('refineOnsetLatencySec', () => {
   })
 
   it('stays within the onset epoch — a stray low sample in an earlier epoch is ignored', () => {
-    const result = { stages: ['awake', 'awake', 'light'] as const, onsetEpoch: 2, settleHr: 50 }
+    const result = { stages: ['awake', 'awake', 'light'] as const, onsetEpoch: 2, settleHr: 50, foldedWakeBouts: 0 }
     const samples: OnsetSample[] = [
       { tSec: 30, hr: 40 },  // transient dip while still awake — must NOT count as onset
       { tSec: 650, hr: 45 }, // real settle, inside the onset epoch
@@ -271,12 +271,12 @@ describe('refineOnsetLatencySec', () => {
   })
 
   it('falls back to the epoch-start grid value when no sample settles in the onset epoch', () => {
-    const result = { stages: ['awake', 'light'] as const, onsetEpoch: 1, settleHr: 50 }
+    const result = { stages: ['awake', 'light'] as const, onsetEpoch: 1, settleHr: 50, foldedWakeBouts: 0 }
     expect(refineOnsetLatencySec({ ...result, stages: [...result.stages] }, [])).toBe(300)
   })
 
   it('reports the whole window as latency when the night never settles', () => {
-    const result = { stages: ['awake', 'awake', 'awake'] as const, onsetEpoch: 3, settleHr: null }
+    const result = { stages: ['awake', 'awake', 'awake'] as const, onsetEpoch: 3, settleHr: null, foldedWakeBouts: 0 }
     expect(refineOnsetLatencySec({ ...result, stages: [...result.stages] }, [])).toBe(900)
   })
 

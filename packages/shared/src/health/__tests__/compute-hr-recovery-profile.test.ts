@@ -55,7 +55,7 @@ describe('computeHrRecoveryProfile', () => {
         day: '2026-05-15', activityType: 'run', start: workoutStart, end: workoutEnd,
         distanceKm: null, dismissed: false, source: 'oura_cloud',
       }],
-      getHrForWindow: async () => readings,
+      getHrForWindow: async () => readings.map(r => ({ ...r, source: null })),
       getUserById: async () => ({ dateOfBirth: null } as never),
     })
     const { profile } = await computeHrRecoveryProfile(repo, 'u1', 'Australia/Brisbane', 180)
