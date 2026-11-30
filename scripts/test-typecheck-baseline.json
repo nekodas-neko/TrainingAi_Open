@@ -14,7 +14,6 @@
   "lib/ai-chat/__tests__/tools-hr-recovery-profile.test.ts": 2,
   "lib/ai-chat/__tests__/tools-hr-trend.test.ts": 8,
   "lib/ai/__tests__/instrument.test.ts": 6,
-  "lib/data/postgres/__tests__/one-weight-goal.test.ts": 1,
   "lib/home/__tests__/rest-day-write.test.ts": 1,
   "lib/local-store/__tests__/sqlite-backend.test.ts": 16,
   "lib/oura-ble/__tests__/gate-feed.test.ts": 1,

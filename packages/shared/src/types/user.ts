@@ -15,7 +15,7 @@ export interface User {
   displayName?: string
   heightCm?: number
   dateOfBirth?: string   // 'YYYY-MM-DD'
-  weightGoalKg?: number
+  weightGoalKg?: number | null
   avatar?: string        // base64 data URL
   timezone: string       // IANA timezone, e.g. 'Australia/Brisbane'
   sex?: string | null    // 'male' | 'female' | 'other' | null
