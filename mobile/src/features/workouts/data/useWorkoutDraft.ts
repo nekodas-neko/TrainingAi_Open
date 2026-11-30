@@ -21,17 +21,17 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
   const latest = useRef({ resources, schema, initial });
   latest.current = { resources, schema, initial };
   useEffect(() => {
-    const { resources, schema, initial } = latest.current;
+    const cur = latest.current;
     let current = true;
     setReady(false);
     setLoadedKey(null);
     setError(null);
-    setValue(initial);
-    if (!resources) {
+    setValue(cur.initial);
+    if (!cur.resources) {
       return;
     }
-    void resources
-      .draft(key, schema)
+    void cur.resources
+      .draft(key, cur.schema)
       .then((saved) => {
         if (current) {
           if (saved) {
@@ -54,10 +54,10 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
     };
   }, [scopeKey, key]);
   useEffect(() => {
-    const { resources } = latest.current;
-    if (activeReady && resources) {
+    const cur = latest.current;
+    if (activeReady && cur.resources) {
       let current = true;
-      void resources.saveDraft(key, value).catch((failure) => {
+      void cur.resources.saveDraft(key, value).catch((failure) => {
         if (current) {
           setError(failureNotice(
             'Could not save this draft on the phone. Keep the editor open and retry.',
