@@ -16,9 +16,10 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { resolveDsToMs, type ClockAnchor } from '@/lib/oura-ble/clock'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const REDRAIN_USER = '00000000-0000-4000-8000-0000000536a1'
-const REKEY_USER = '00000000-0000-4000-8000-0000000536a2'
+const REDRAIN_USER = testId('00000000-0000-4000-8000-0000000536a1')
+const REKEY_USER = testId('00000000-0000-4000-8000-0000000536a2')
 
 const mig = (f: string) =>
   readFileSync(join(process.cwd(), 'lib/data/postgres/migrations', f), 'utf8')

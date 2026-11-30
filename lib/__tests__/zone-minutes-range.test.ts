@@ -5,8 +5,9 @@
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import { fromZonedTime } from 'date-fns-tz'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-0000000005d2'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-0000000005d2')
 const TZ = 'Australia/Brisbane'
 
 describe.skipIf(!canRun)('getZoneMinutesRange — dash-form iteration + cache correctness', () => {

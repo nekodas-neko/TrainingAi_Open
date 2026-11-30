@@ -5,8 +5,9 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { sql } from 'drizzle-orm'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000367301'
+const USER = testId('00000000-0000-4000-8000-000000367301')
 const MULTI = 'CANARY-first-line\n    at the gym\nCANARY-third-line'
 const LATER = 'CANARY-later-parameter'
 const WORDS = ['CANARY', 'at the gym']

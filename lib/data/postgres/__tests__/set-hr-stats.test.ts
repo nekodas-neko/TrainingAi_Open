@@ -5,22 +5,23 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import type { SetHrRow } from '@trainingai/shared/workout/set-hr-stats'
 import { computeWorkoutHr } from '@trainingai/shared/workout/compute-workout-hr'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const U = '00000000-0000-4000-8000-0000000c5e70'
-const WS = '00000000-0000-4000-8000-0000000c5e71'
-const EL = '00000000-0000-4000-8000-0000000c5e72'
-const SL1 = '00000000-0000-4000-8000-0000000c5e73'
-const SL2 = '00000000-0000-4000-8000-0000000c5e74'
-const EXID = '00000000-0000-4000-8000-0000000c5e75'
+const U = testId('00000000-0000-4000-8000-0000000c5e70')
+const WS = testId('00000000-0000-4000-8000-0000000c5e71')
+const EL = testId('00000000-0000-4000-8000-0000000c5e72')
+const SL1 = testId('00000000-0000-4000-8000-0000000c5e73')
+const SL2 = testId('00000000-0000-4000-8000-0000000c5e74')
+const EXID = testId('00000000-0000-4000-8000-0000000c5e75')
 // Isolated session for the coverage-aware missing-list test — must never see a fuller upsert from
 // another test, or the fuller-wins upsert would silently protect it from ever going back to 0.
-const WS2 = '00000000-0000-4000-8000-0000000c5e76'
-const EL2 = '00000000-0000-4000-8000-0000000c5e77'
-const SL3 = '00000000-0000-4000-8000-0000000c5e78'
-const SL4 = '00000000-0000-4000-8000-0000000c5e79'
+const WS2 = testId('00000000-0000-4000-8000-0000000c5e76')
+const EL2 = testId('00000000-0000-4000-8000-0000000c5e77')
+const SL3 = testId('00000000-0000-4000-8000-0000000c5e78')
+const SL4 = testId('00000000-0000-4000-8000-0000000c5e79')
 // Distinct identity so WS2's rows don't join the EXID/'Bench Press' per-exercise counts elsewhere
 // in this file.
-const EXID2 = '00000000-0000-4000-8000-0000000c5e7a'
+const EXID2 = testId('00000000-0000-4000-8000-0000000c5e7a')
 
 function mkRow(over: Partial<SetHrRow> & { setLogId: string }): SetHrRow {
   return {
@@ -214,9 +215,9 @@ describe.skipIf(!canRun)('set_hr_stats round-trip', () => {
 
 // Full server seam: computeWorkoutHr must resolve the baseline, join the rich set details, run the
 // formula, and hand back per-set rows the recap route can persist — the wiring the unit tests can't see.
-const WS3 = '00000000-0000-4000-8000-0000000c5e80'
-const EL3 = '00000000-0000-4000-8000-0000000c5e81'
-const SLA = '00000000-0000-4000-8000-0000000c5e82'
+const WS3 = testId('00000000-0000-4000-8000-0000000c5e80')
+const EL3 = testId('00000000-0000-4000-8000-0000000c5e81')
+const SLA = testId('00000000-0000-4000-8000-0000000c5e82')
 
 describe.skipIf(!canRun)('computeWorkoutHr → per-set rows (integration)', () => {
   let pool: import('pg').Pool

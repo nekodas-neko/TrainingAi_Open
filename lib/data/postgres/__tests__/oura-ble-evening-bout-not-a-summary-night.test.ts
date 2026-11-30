@@ -15,8 +15,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { ALWAYS_NIGHT_MIN_HOURS } from '@trainingai/shared/health/sleep-night'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-000000248701'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000248701')
 const TZ = 'Australia/Brisbane'
 
 const DS_PER_HOUR = 3600 * 10

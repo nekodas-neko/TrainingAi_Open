@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // #2297. A baseline session logs one unprescribed set, so its estimate is AMRAP-scaled, while a
 // prescribed set's estimate is divided back up by its own %1RM. `listRecent1rm` paired them, so a
 // program rebuild read as every compound declining at once (the baseline run) and then as the
@@ -8,7 +9,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 //
 // Runs only against a real local dev Postgres — skips in CI.
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-000000229701'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000229701')
 const EX = 'Issue2297 Bench'
 
 describe.skipIf(!canRun)('listRecent1rm never pairs a baseline estimate with a prescribed one', () => {

@@ -10,8 +10,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const U = '00000000-0000-4000-8000-000000003674'
+const U = testId('00000000-0000-4000-8000-000000003674')
 const TZ = 'Australia/Brisbane'
 
 describe.skipIf(!canRun)('body_metrics on the push path refuses a day after tomorrow (#3674)', () => {
@@ -65,7 +66,7 @@ describe.skipIf(!canRun)('body_metrics on the push path refuses a day after tomo
   it('a failed write reports its error without the mutation\'s bound values (#3673)', async () => {
     // A user that does not exist: the insert fails on the foreign key inside Drizzle, whose
     // message ends with `params: <the row's values>`.
-    const ghost = '00000000-0000-4000-8000-00000000367f'
+    const ghost = testId('00000000-0000-4000-8000-00000000367f')
     const r = await repo.pushMutations(ghost, [{ id: 'g1', domain: 'body_metrics', date: todayInTz(TZ), payload: { weightKg: 81.37 } }])
     expect(r.errors).toHaveLength(1)
     const msg = r.errors[0].error

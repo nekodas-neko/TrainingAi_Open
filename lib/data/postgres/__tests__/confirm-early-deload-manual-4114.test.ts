@@ -3,9 +3,10 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { EarlyDeloadNotAvailableError } from '@trainingai/shared/phase-engine'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000000d411'
-const PROGRAM = '00000000-0000-4000-8000-00000000d412'
+const USER = testId('00000000-0000-4000-8000-00000000d411')
+const PROGRAM = testId('00000000-0000-4000-8000-00000000d412')
 const TODAY = '2026-03-05'
 
 describe.skipIf(!canRun)('confirmEarlyDeload by program kind (#4114)', () => {

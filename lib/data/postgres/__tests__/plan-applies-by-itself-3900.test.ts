@@ -25,6 +25,7 @@ import { SESSION_UNDER_WAY_LAST_SET_WINDOW_MS } from '@trainingai/shared/ai-peri
 import type { WorkoutRepository } from '@/lib/data/repository'
 import type { AiPrescription } from '@trainingai/shared/types/ai-periodization'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const model = vi.hoisted(() => ({ answer: null as Record<string, unknown> | null, calls: 0 }))
 vi.mock('ai', async orig => ({
   ...(await orig<typeof import('ai')>()),
@@ -49,7 +50,7 @@ vi.mock('@trainingai/shared/ai-periodization/regenerate-in-background', () => ({
 const canRun = !!process.env.DATABASE_URL
 // Not the default timezone: the phase window starts at THIS zone's Monday.
 const TZ = 'America/Chicago'
-const USER = '00000000-0000-4000-8000-000000003900'
+const USER = testId('00000000-0000-4000-8000-000000003900')
 const LIFT = 'Window Squat 3900'
 const ACC = 'Window Curl 3900'
 const local = (day: string, hour: number) => new Date(dateStrMidnightInTz(day, TZ).getTime() + hour * 3_600_000)
@@ -177,7 +178,7 @@ describe.skipIf(!canRun)('the AI plan applies by itself (#3900)', () => {
 
     // The next plan (a completion's) is made in intensification and moves nothing more.
     model.answer = { ...stay(84), phase: 'intensification' }
-    const next = await generate(USER, push, repo, TZ, '00000000-0000-4000-8000-0000000039ff')
+    const next = await generate(USER, push, repo, TZ, testId('00000000-0000-4000-8000-0000000039ff'))
     expect(next.ok && next.prescription.phase).toBe('intensification')
     const after = await rowsOf()
     expect(after.every(r => r.phase === 'intensification' && r.phase_started_at.getTime() === rows[0].phase_started_at.getTime())).toBe(true)

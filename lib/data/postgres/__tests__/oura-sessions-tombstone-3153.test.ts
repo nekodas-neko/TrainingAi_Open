@@ -6,9 +6,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { OuraSessionRow } from '@/lib/data/postgres/slices/oura'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000023153'
-const OTHER = '00000000-0000-4000-8000-000000033153'
+const USER = testId('00000000-0000-4000-8000-000000023153')
+const OTHER = testId('00000000-0000-4000-8000-000000033153')
 
 const session = (ouraId: string, day: string): OuraSessionRow => ({
   ouraId, day, sessionType: 'meditation', mood: 'good',

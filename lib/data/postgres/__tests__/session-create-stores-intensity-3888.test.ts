@@ -7,8 +7,9 @@
 // the create-branch case in `packages/shared/src/workout/__tests__/log-exercise.test.ts`.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003888'
+const USER = testId('00000000-0000-4000-8000-000000003888')
 const TZ = 'Australia/Brisbane'
 
 describe.skipIf(!canRun)('a session created without a client id stores the intensity choice (#3888)', () => {

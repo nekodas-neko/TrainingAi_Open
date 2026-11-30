@@ -14,8 +14,9 @@ import { migrationTestLock, runMigrationSql } from './migration-test-lock'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000000228'
+const USER = testId('00000000-0000-4000-8000-000000000228')
 const EX = 'Incline Bench Press'
 
 const migrationSql = () =>

@@ -6,10 +6,11 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import type { ShadowReadinessRecord } from '@trainingai/shared/types'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER_A = '00000000-0000-4000-8000-0000000237a1'
-const USER_B = '00000000-0000-4000-8000-0000000237b1'
-const DOOMED = '00000000-0000-4000-8000-0000000237d1'
+const USER_A = testId('00000000-0000-4000-8000-0000000237a1')
+const USER_B = testId('00000000-0000-4000-8000-0000000237b1')
+const DOOMED = testId('00000000-0000-4000-8000-0000000237d1')
 
 const record = (over: Partial<ShadowReadinessRecord> = {}): ShadowReadinessRecord => ({
   date: '2026-09-15',

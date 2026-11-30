@@ -10,9 +10,10 @@
 // Runs only against a real local dev Postgres — skips cleanly in CI.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 const ROLE = 'claude_readonly'
-const OWNER = 'e9703c9c-8afe-4bd8-9ac0-ebef5b687a14'
+const OWNER = testId('e9703c9c-8afe-4bd8-9ac0-ebef5b687a14')
 
 describe.skipIf(!canRun)('bootstrapClaudeRoOwner', () => {
   let pool: import('pg').Pool
@@ -59,8 +60,8 @@ describe.skipIf(!canRun)('bootstrapClaudeRoOwner', () => {
     // The fallbacks are the same person by construction, but the audit scope should be able to
     // differ from them without editing code.
     process.env.CLAUDE_RO_OWNER_USER_ID = OWNER
-    process.env.ADMIN_EXPORT_USER_ID = '11111111-1111-1111-1111-111111111111'
-    process.env.WEBHOOK_USER_ID = '22222222-2222-2222-2222-222222222222'
+    process.env.ADMIN_EXPORT_USER_ID = testId('11111111-1111-1111-1111-111111111111')
+    process.env.WEBHOOK_USER_ID = testId('22222222-2222-2222-2222-222222222222')
     await bootstrapClaudeRoOwner()
     expect(await setting()).toBe(OWNER)
   })

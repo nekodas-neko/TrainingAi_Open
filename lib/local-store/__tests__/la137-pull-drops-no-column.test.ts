@@ -20,7 +20,8 @@ import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { NextRequest } from 'next/server'
 
-const USER = '00000000-0000-4000-8000-0000000a1370'
+import { testId } from '@/lib/__tests__/test-ids'
+const USER = testId('00000000-0000-4000-8000-0000000a1370')
 const canRun = !!process.env.DATABASE_URL
 
 vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { id: USER, timezone: 'Australia/Brisbane' } })) }))

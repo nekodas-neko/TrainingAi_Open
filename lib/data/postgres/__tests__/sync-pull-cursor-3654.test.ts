@@ -11,8 +11,9 @@
 // Runs only against a real local dev Postgres — skips cleanly without DATABASE_URL.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003654'
+const USER = testId('00000000-0000-4000-8000-000000003654')
 
 describe.skipIf(!canRun)('sync pull cursor (#3654, #3672)', () => {
   let pool: import('pg').Pool

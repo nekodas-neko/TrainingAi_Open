@@ -1,12 +1,13 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // issue 2695 — an admin may delete only a signup that never got in. "Has data" is read from the
 // tables the account-deletion cascade walks, so this test seeds a real row in one of them and reads
 // every outcome back from the database: a refusal that still deleted would pass a status-only test.
-const ADMIN = '00000000-0000-4000-8000-0000002695a1'
-const NEVER = '00000000-0000-4000-8000-0000002695b2'   // signup that never got in: only seeded defaults
-const WAS_IN = '00000000-0000-4000-8000-0000002695c3'  // deactivated, owns a body metric
-const PLAIN = '00000000-0000-4000-8000-0000002695d4'
+const ADMIN = testId('00000000-0000-4000-8000-0000002695a1')
+const NEVER = testId('00000000-0000-4000-8000-0000002695b2')   // signup that never got in: only seeded defaults
+const WAS_IN = testId('00000000-0000-4000-8000-0000002695c3')  // deactivated, owns a body metric
+const PLAIN = testId('00000000-0000-4000-8000-0000002695d4')
 
 const session = vi.hoisted(() => ({ current: null as null | { user: { id: string; isAdmin?: boolean } } }))
 vi.mock('@/auth', () => ({ auth: vi.fn(async () => session.current) }))

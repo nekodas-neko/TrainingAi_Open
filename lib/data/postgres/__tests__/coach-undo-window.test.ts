@@ -13,11 +13,12 @@
 // Runs only against a real local dev Postgres — skips in CI, like its siblings here.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const OWNER = '00000000-0000-4000-8000-0000000000d1'
-const STRANGER = '00000000-0000-4000-8000-0000000000d2'
-const CHANGE = '00000000-0000-4000-8000-0000000000d3'
+const OWNER = testId('00000000-0000-4000-8000-0000000000d1')
+const STRANGER = testId('00000000-0000-4000-8000-0000000000d2')
+const CHANGE = testId('00000000-0000-4000-8000-0000000000d3')
 const APPLIED_AT = new Date('2026-09-01T03:00:00Z')
 
 let sessionUser: { id: string; timezone?: string } | null = { id: OWNER, timezone: 'Australia/Brisbane' }

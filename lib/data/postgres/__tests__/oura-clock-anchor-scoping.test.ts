@@ -16,8 +16,9 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
 import { bytesToHex } from '@/lib/oura-ble/decode'
 import { currentEpoch, type ClockAnchor } from '@/lib/oura-ble/clock'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000c14e'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000c14e')
 
 function sample(ds: number) {
   const body = [ds & 0xff, (ds >> 8) & 0xff, (ds >> 16) & 0xff, (ds >>> 24) & 0xff, 0x01, 0x02]
@@ -112,7 +113,7 @@ describe.skipIf(!canRun)('Q-143: scoped clock-anchor reads match the full-table 
   })
 
   it('does not see another user\'s anchors', async () => {
-    const OTHER = '00000000-0000-4000-8000-00000000c14f'
+    const OTHER = testId('00000000-0000-4000-8000-00000000c14f')
     await pool.query(
       `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, $2, 'x', 'Australia/Brisbane')
        ON CONFLICT (id) DO NOTHING`,

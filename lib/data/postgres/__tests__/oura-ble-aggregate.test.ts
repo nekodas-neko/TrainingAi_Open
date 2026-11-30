@@ -9,8 +9,9 @@
 // Runs only against a real local dev Postgres — skips cleanly in CI (no DATABASE_URL).
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000bee5'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000bee5')
 
 // 8 hours in deciseconds (10 ds = 1 s).
 const START_DS = 40_000_000

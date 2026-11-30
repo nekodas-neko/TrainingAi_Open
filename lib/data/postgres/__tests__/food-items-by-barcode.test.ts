@@ -3,9 +3,10 @@
 // another user's food never is. Runs only against a local dev Postgres.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const OWNER = '00000000-0000-4000-8000-000000003651'
-const OTHER = '00000000-0000-4000-8000-000000013651'
+const OWNER = testId('00000000-0000-4000-8000-000000003651')
+const OTHER = testId('00000000-0000-4000-8000-000000013651')
 
 describe.skipIf(!canRun)('findFoodItemsByBarcode', () => {
   let pool: import('pg').Pool

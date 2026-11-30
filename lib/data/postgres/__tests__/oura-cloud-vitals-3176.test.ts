@@ -2,8 +2,9 @@
 // latest of each is read on its own and each carries its own day.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003176'
+const USER = testId('00000000-0000-4000-8000-000000003176')
 
 describe.skipIf(!canRun)('getLatestOuraCloudVitals (#3176)', () => {
   let pool: import('pg').Pool

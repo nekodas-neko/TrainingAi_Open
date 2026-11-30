@@ -17,7 +17,7 @@ import { fromZonedTime } from 'date-fns-tz'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000022168'
+const USER = testId('00000000-0000-4000-8000-000000022168')
 const TZ = 'Australia/Brisbane'
 
 const repo = vi.hoisted(() => ({
@@ -48,6 +48,7 @@ vi.mock('@/lib/data', () => ({
 
 import { buildReadinessPayload } from '@/lib/health/readiness-payload'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const today = () => todayInTz(TZ)
 /** A wall-clock instant on today's local day. */
 const local = (hh: number, mm = 0, ss = 0) =>

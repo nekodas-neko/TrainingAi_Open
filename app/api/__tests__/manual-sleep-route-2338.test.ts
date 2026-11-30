@@ -4,9 +4,10 @@
 // Runs only against a real Postgres (DATABASE_URL) — skips cleanly without one.
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER  = '00000000-0000-4000-8000-000000002338'
-const OTHER = '00000000-0000-4000-8000-000000002339'
+const USER  = testId('00000000-0000-4000-8000-000000002338')
+const OTHER = testId('00000000-0000-4000-8000-000000002339')
 const TZ = 'Australia/Brisbane'
 const NOW = new Date('2026-10-07T02:00:00.000Z') // 12:00 Brisbane
 const DATE = '2026-10-07'

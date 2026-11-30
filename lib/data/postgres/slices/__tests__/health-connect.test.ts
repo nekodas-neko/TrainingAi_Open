@@ -6,6 +6,7 @@ import { getNativeMovementIntervals } from '../native-movement';
 import { applyAppleHealthBatch, rebuildAppleHealth } from '../apple-health';
 import type { HealthConnectRecord } from '@trainingai/shared/validation/health-connect-import';
 import { dateStrMidnightInTz, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils';
+import { testId } from '@/lib/__tests__/test-ids'
 const user = randomUUID(),
   other = randomUUID();
 const record: HealthConnectRecord = {
@@ -142,7 +143,7 @@ describe.skipIf(!canRun)('Health Connect ledger and projections', () => {
     ]);
   });
   it('feeds native Apple/Android movement to the minute cascade with provenance and account/deletion guards', async () => {
-    const sampleId = '00000000-0000-4000-8000-000000000099';
+    const sampleId = testId('00000000-0000-4000-8000-000000000099');
     await engine.query(
       `INSERT INTO apple_health_samples(user_id,sample_id,sample_type,start_at,end_at,quantity_value,source_bundle_id,quantity_unit) VALUES
       ($1,$3,'HKQuantityTypeIdentifierStepCount','2026-10-12T01:00:00Z','2026-10-12T01:10:00Z',1000,'com.test.applewatch','count'),

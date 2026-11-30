@@ -12,9 +12,10 @@
 // or the worker. Runs only against a real local dev Postgres, skips in CI.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000002236'
-const OTHER = '00000000-0000-4000-8000-000000002237'
+const USER = testId('00000000-0000-4000-8000-000000002236')
+const OTHER = testId('00000000-0000-4000-8000-000000002237')
 const TZ = 'Australia/Brisbane' // +10:00 all year, so a local day is exactly 24 h
 const MODEL = { intercept: 3.5, hrCoef: -0.01, tempCoef: 0, residualStd: 0.3, nSamples: 100 }
 

@@ -10,8 +10,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { DAY, sleepPeriod } from '@/lib/oura/cloud/__tests__/fixtures'
 import { sleepRevisionChanges } from '@/lib/data/postgres/slices/oura'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000002210'
+const USER = testId('00000000-0000-4000-8000-000000002210')
 
 describe('sleepRevisionChanges (#2210)', () => {
   const night = {

@@ -5,8 +5,9 @@
 // Runs only against a real local dev Postgres — skips cleanly in CI without DATABASE_URL.
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000328001'
+const USER = testId('00000000-0000-4000-8000-000000328001')
 
 describe.skipIf(!canRun)('revoking a signed-in device (#3280)', () => {
   let pool: import('pg').Pool

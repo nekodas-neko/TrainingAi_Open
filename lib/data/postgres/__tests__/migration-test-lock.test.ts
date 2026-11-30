@@ -6,6 +6,7 @@ import {
   migrationTestLock, lockPidsEverHeld, lockPidsStillHeld, LOCK_PG_LOCKS_OBJID, runMigrationSql,
 } from './migration-test-lock'
 
+import { testId } from '@/lib/__tests__/test-ids'
 /**
  * Q-171: the lock is the whole fix, so it needs to be shown holding rather than assumed. A helper
  * that silently no-ops — because the advisory lock was taken on a pooled connection that got handed
@@ -100,7 +101,7 @@ describe.skipIf(!canRun)('migrationTestLock', () => {
  */
 describe.skipIf(!canRun)('runMigrationSql — a foreign user deleted mid-migration (DV-3)', () => {
   let pool: import('pg').Pool
-  const FOREIGN = '00000000-0000-4000-8000-0000000d0303'
+  const FOREIGN = testId('00000000-0000-4000-8000-0000000d0303')
   const migration163 = () =>
     readFileSync(join(process.cwd(), 'lib/data/postgres/migrations/163_personal_records_reconcile.sql'), 'utf8')
 

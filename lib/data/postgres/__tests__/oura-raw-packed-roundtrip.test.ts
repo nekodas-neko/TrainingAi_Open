@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { packFrames, unpackFrames, hexToBody, bodyToHex } from '@/lib/oura-ble/frame-pack'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // Q-541. The codec's own tests prove pack/unpack is reversible in memory. This proves the other
 // half — that a blob survives the `bytea` column, the pg driver and Drizzle unchanged. That is the
 // join where a byte-level format usually breaks (an encoding applied on the way in, a Buffer handed
@@ -8,7 +9,7 @@ import { packFrames, unpackFrames, hexToBody, bodyToHex } from '@/lib/oura-ble/f
 //
 // Runs only against a real local dev Postgres — skips in CI.
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-000000054100'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000054100')
 
 describe.skipIf(!canRun)('oura_raw_packed — a blob survives Postgres byte for byte', () => {
   let pool: import('pg').Pool

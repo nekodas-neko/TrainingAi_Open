@@ -8,8 +8,9 @@ import { OURA_API_BASE, type OuraOAuthConfig } from '@/lib/oura/cloud/config'
 import { encryptOuraToken } from '@/lib/oura/cloud/token-cipher'
 import { DAY, FIXTURES, heartRateRows, jsonResponse, OURA_USER, sleepPeriod } from '@/lib/oura/cloud/__tests__/fixtures'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000002859'
+const USER = testId('00000000-0000-4000-8000-000000002859')
 const CONFIG: OuraOAuthConfig = { clientId: 'cid', clientSecret: 'csecret', redirectUri: 'http://localhost:3000/api/oura/callback' }
 const DOC = `${OURA_API_BASE}/v2/usercollection/`
 

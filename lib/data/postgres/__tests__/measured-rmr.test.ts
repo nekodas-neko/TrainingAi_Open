@@ -6,9 +6,10 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { calculateBaseline } from '@trainingai/shared/nutrition/goal-recommendation'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-0000000b6f33'
-const OTHER = '00000000-0000-4000-8000-0000000b6f34'
+const USER = testId('00000000-0000-4000-8000-0000000b6f33')
+const OTHER = testId('00000000-0000-4000-8000-0000000b6f34')
 
 describe.skipIf(!canRun)('measured RMR — storage, scoping, and effect on the goal (BF-33)', () => {
   let pool: import('pg').Pool

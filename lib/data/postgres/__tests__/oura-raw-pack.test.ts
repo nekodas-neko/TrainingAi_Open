@@ -7,6 +7,7 @@ import {
   claimAutoPackSlot, resetAutoPackThrottle, AUTOPACK_THROTTLE_MS,
 } from '@/lib/data/postgres/slices/oura-raw-pack'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // Q-541 Task 4. The packer holds the only DELETE of an archival frame in this project, so what these
 // tests are actually about is the refusals: every case where the blob is not provably equal must
 // leave the hot rows exactly where they are. A test that only proves the happy path would pass
@@ -14,7 +15,7 @@ import {
 //
 // Runs only against a real local dev Postgres — skips in CI.
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-000000054102'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000054102')
 const TAG = 0x76
 
 // Bucket 200 is cold (well below the hot window); the newest frame sits far above it.
@@ -211,7 +212,7 @@ describe.skipIf(!canRun)('the raw-frame packer', () => {
   })
 
   it('scopes the delete to one user', async () => {
-    const OTHER = '00000000-0000-4000-8000-000000054103'
+    const OTHER = testId('00000000-0000-4000-8000-000000054103')
     await pool.query(
       `INSERT INTO users (id, email, password_hash, timezone)
        VALUES ($1, $2, 'x', 'Australia/Brisbane') ON CONFLICT (id) DO NOTHING`,

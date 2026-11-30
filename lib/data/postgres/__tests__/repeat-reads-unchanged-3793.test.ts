@@ -12,9 +12,10 @@ import { midnightDaysAgoInTz, shiftDateStr, todayInTz } from '@trainingai/shared
 import { metricsInDateRange } from '@trainingai/shared/health/metrics-in-date-range'
 import { setUserReadMemosEnabled } from '@/lib/data/postgres/user-read-memo'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003793'
-const OTHER = '00000000-0000-4000-8000-000000013793'
+const USER = testId('00000000-0000-4000-8000-000000003793')
+const OTHER = testId('00000000-0000-4000-8000-000000013793')
 const TZ = 'Australia/Brisbane'
 const HOUR = 3_600_000
 const DAY = 24 * HOUR

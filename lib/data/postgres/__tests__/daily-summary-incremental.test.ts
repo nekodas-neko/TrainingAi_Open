@@ -5,8 +5,9 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import { computeDailySummaries, type NightInput } from '@trainingai/shared/health/daily-summary'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-0000000005e3'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-0000000005e3')
 const TZ = 'Australia/Brisbane'
 
 function night(date: string, i: number): NightInput {

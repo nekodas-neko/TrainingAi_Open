@@ -5,11 +5,12 @@
 // Runs only against a real local dev Postgres — skips cleanly in CI without DATABASE_URL.
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
 
+import { testId, testEmail } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const ME = '00000000-0000-4000-8000-000000382901'
-const OTHER = '00000000-0000-4000-8000-000000382902'
-const EMAIL = 'link-3829@example.com'
-const OTHER_EMAIL = 'link-3829-other@example.com'
+const ME = testId('00000000-0000-4000-8000-000000382901')
+const OTHER = testId('00000000-0000-4000-8000-000000382902')
+const EMAIL = testEmail('link-3829@example.com')
+const OTHER_EMAIL = testEmail('link-3829-other@example.com')
 const SUB = 'google-sub-3829'
 
 describe.skipIf(!canRun)('#3829 — a link that clears the password sets the sign-in cut-off', () => {

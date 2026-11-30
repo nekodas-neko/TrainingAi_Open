@@ -5,8 +5,9 @@
 // `saveActivityLog` so the web route and the outbox `pushMutations` branch both get it for free.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000000307'
+const USER = testId('00000000-0000-4000-8000-000000000307')
 const TZ = 'Australia/Brisbane'
 
 describe.skipIf(!canRun)('saveActivityLog — derives pace when the caller has none (Q-307)', () => {

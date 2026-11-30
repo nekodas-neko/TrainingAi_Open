@@ -9,8 +9,9 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000002649'
+const USER = testId('00000000-0000-4000-8000-000000002649')
 const EXERCISE = 'Issue2649 Bench Press'
 
 describe.skipIf(!canRun)('getLastRealOneRmBatch says whether the basis was a baseline', () => {

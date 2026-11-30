@@ -3,6 +3,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { randomUUID } from 'crypto'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // Fix 3 needs a short statement timeout on the rename's own connection. The repository reads its db
 // through getDb(), so the test swaps in a pool of its own with a shortened timeout (client.ts is untouched).
 let timeoutDb: unknown = null
@@ -12,9 +13,9 @@ vi.mock('@/lib/data/postgres/client', async importOriginal => {
 })
 
 const canRun = !!process.env.DATABASE_URL
-const A = '00000000-0000-4000-8000-000000004021'
-const B = '00000000-0000-4000-8000-000000014021'
-const CREATOR = '00000000-0000-4000-8000-000000024021'
+const A = testId('00000000-0000-4000-8000-000000004021')
+const B = testId('00000000-0000-4000-8000-000000014021')
+const CREATOR = testId('00000000-0000-4000-8000-000000024021')
 const USERS = [A, B, CREATOR]
 
 describe.skipIf(!canRun)('rename leftovers (#4021)', () => {

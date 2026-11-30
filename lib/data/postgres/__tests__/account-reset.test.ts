@@ -9,15 +9,16 @@ import {
   type SchemaGraph, type SeededUser,
 } from './every-user-table-fixture'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const R = '00000000-0000-4000-8000-0000003369a0'   // reset, non-admin
-const O = '00000000-0000-4000-8000-0000003369b0'   // another account, must be untouched
-const ADM = '00000000-0000-4000-8000-0000003369c0' // an admin the acting admin may not touch
-const S = '00000000-0000-4000-8000-0000003369d0'   // the acting admin, resetting themselves
-const X = '00000000-0000-4000-8000-0000003369e0'   // deleted while holding data
-const F = '00000000-0000-4000-8000-0000003369f0'   // a reset that must fail closed
-const G = '00000000-0000-4000-8000-0000003369f1'   // holds a reference into F
+const R = testId('00000000-0000-4000-8000-0000003369a0')   // reset, non-admin
+const O = testId('00000000-0000-4000-8000-0000003369b0')   // another account, must be untouched
+const ADM = testId('00000000-0000-4000-8000-0000003369c0') // an admin the acting admin may not touch
+const S = testId('00000000-0000-4000-8000-0000003369d0')   // the acting admin, resetting themselves
+const X = testId('00000000-0000-4000-8000-0000003369e0')   // deleted while holding data
+const F = testId('00000000-0000-4000-8000-0000003369f0')   // a reset that must fail closed
+const G = testId('00000000-0000-4000-8000-0000003369f1')   // holds a reference into F
 // agent_action_log is append-only, so rows from earlier runs are still there; each run reads only its own.
 let runStart = new Date(0)
 const email = (id: string) => `acct-reset-${id.slice(-4)}@example.com`
@@ -345,7 +346,7 @@ describe.skipIf(!canRun)('who an admin wipe may target, and what it needs (#3369
   })
 
   it('reports not-found for an id with no account', async () => {
-    const res = await slice.resetAccountData(db, '00000000-0000-4000-8000-000000000999', { guard: { actingAdminId: S, ownerId: S, confirmEmail: 'a@b.co' }, audit })
+    const res = await slice.resetAccountData(db, testId('00000000-0000-4000-8000-000000000999'), { guard: { actingAdminId: S, ownerId: S, confirmEmail: 'a@b.co' }, audit })
     expect(res.deleted).toBe(false)
     expect(res.refused).toBeUndefined()
   })
@@ -389,8 +390,8 @@ describe.skipIf(!canRun)('a reset that cannot complete (#3369)', () => {
 // The hole found in review of #3379: `revoke-admin` let any admin demote the owner, and then the
 // "never another admin" guard no longer saw an admin. Now the owner's account is protected by id,
 // and the acting admin is judged on the row locked inside the transaction.
-const OWN = '00000000-0000-4000-8000-0000003369d1'
-const OTH = '00000000-0000-4000-8000-0000003369d2'
+const OWN = testId('00000000-0000-4000-8000-0000003369d1')
+const OTH = testId('00000000-0000-4000-8000-0000003369d2')
 describe.skipIf(!canRun)('the owner\'s account is protected from other admins (#3369)', () => {
   let pool: Pool
   let slice: typeof import('../slices/account-deletion')
@@ -465,4 +466,4 @@ describe.skipIf(!canRun)('the owner\'s account is protected from other admins (#
     expect(res.deleted).toBe(true)
   })
 })
-const X0 = '00000000-0000-4000-8000-0000003369d3'
+const X0 = testId('00000000-0000-4000-8000-0000003369d3')

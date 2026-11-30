@@ -8,8 +8,9 @@
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000000556'
+const USER = testId('00000000-0000-4000-8000-000000000556')
 
 vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { id: USER, timezone: 'Australia/Brisbane' } })) }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))

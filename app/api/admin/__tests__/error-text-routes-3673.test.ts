@@ -2,10 +2,11 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } 
 import { NextRequest } from 'next/server'
 import { sql } from 'drizzle-orm'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // #3673 review round, item 4, at the route level: the redecode route (the stored error, the dump
 // answer, the job poll) and the db-snapshot audit row. A REAL Drizzle error from a real refused
 // query is what the stubbed work throws, and the rows are read back. Values are made up.
-const OWNER = '00000000-0000-4000-8000-000000367302'
+const OWNER = testId('00000000-0000-4000-8000-000000367302')
 const SECRET = 'routes-3673-secret'
 const MULTI = 'CANARY-first-line\n    at the gym\nCANARY-third-line'
 const WORDS = ['CANARY', 'at the gym']

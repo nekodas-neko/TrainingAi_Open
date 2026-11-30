@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // PS-26, at the layer that actually publishes the number.
 //
 // Q-298 taught `listPrevious1rm` that a deload's `estimated_1rm = 0` is a sentinel, not a value.
@@ -10,7 +11,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vites
 //
 // This test exists because the repository test alone did not catch it. Reverting the route to
 // `log?.estimated1rm` left every other test green, which means the fix was untested end to end.
-const USER = '00000000-0000-4000-8000-000000026aaa'
+const USER = testId('00000000-0000-4000-8000-000000026aaa')
 const EX = 'PS26 Bench'
 
 vi.mock('@/auth', () => ({

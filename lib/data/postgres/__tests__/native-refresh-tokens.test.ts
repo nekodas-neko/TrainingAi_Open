@@ -9,10 +9,11 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { randomBytes, randomUUID } from 'crypto'
 import { hashRefreshToken, type RefreshTokenHash } from '@/lib/auth/refresh-token-hash'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER_A = '00000000-0000-4000-8000-0000000207a1'
-const USER_B = '00000000-0000-4000-8000-0000000207b1'
-const DOOMED = '00000000-0000-4000-8000-0000000207d1'
+const USER_A = testId('00000000-0000-4000-8000-0000000207a1')
+const USER_B = testId('00000000-0000-4000-8000-0000000207b1')
+const DOOMED = testId('00000000-0000-4000-8000-0000000207d1')
 
 const DAY = 86_400_000
 const newHash = (): RefreshTokenHash => hashRefreshToken(randomBytes(32).toString('base64url'))!

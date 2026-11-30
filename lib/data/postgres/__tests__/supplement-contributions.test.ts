@@ -9,8 +9,9 @@
 // Runs only against a local dev Postgres — skips in CI's "Tests" job.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000000b569'
+const USER = testId('00000000-0000-4000-8000-00000000b569')
 const DAY = '2026-08-24'
 
 describe.skipIf(!canRun)('supplement contributions (BF-69)', () => {
@@ -65,7 +66,7 @@ describe.skipIf(!canRun)('supplement contributions (BF-69)', () => {
   it('a meal dose and a hand-logged dose are two rows, and the day sums them', async () => {
     const sup = await create()
     await repo.logSupplement(sup.id, USER, DAY)
-    await addMealContribution(sup.id, 3, '00000000-0000-4000-8000-0000000f0001')
+    await addMealContribution(sup.id, 3, testId('00000000-0000-4000-8000-0000000f0001'))
 
     expect(await liveRows(sup.id)).toHaveLength(2)
     const [today] = (await repo.listSupplements(USER, DAY)).filter(s => s.id === sup.id)
@@ -76,8 +77,8 @@ describe.skipIf(!canRun)('supplement contributions (BF-69)', () => {
   // replaced by a narrower one on (supplement_id, log_date, source).
   it('the same meal logged twice counts twice', async () => {
     const sup = await create()
-    await addMealContribution(sup.id, 5, '00000000-0000-4000-8000-0000000f0002')
-    await addMealContribution(sup.id, 5, '00000000-0000-4000-8000-0000000f0003')
+    await addMealContribution(sup.id, 5, testId('00000000-0000-4000-8000-0000000f0002'))
+    await addMealContribution(sup.id, 5, testId('00000000-0000-4000-8000-0000000f0003'))
 
     const [today] = (await repo.listSupplements(USER, DAY)).filter(s => s.id === sup.id)
     expect(today.loggedAmount).toMatchObject({ amount: 10, contributions: 2 })
@@ -88,7 +89,7 @@ describe.skipIf(!canRun)('supplement contributions (BF-69)', () => {
   it('unticking removes only the manual contribution', async () => {
     const sup = await create()
     await repo.logSupplement(sup.id, USER, DAY)
-    await addMealContribution(sup.id, 3, '00000000-0000-4000-8000-0000000f0004')
+    await addMealContribution(sup.id, 3, testId('00000000-0000-4000-8000-0000000f0004'))
 
     await repo.unlogSupplement(sup.id, USER, DAY)
 
@@ -105,7 +106,7 @@ describe.skipIf(!canRun)('supplement contributions (BF-69)', () => {
   // to turn off, because DELETE has no manual contribution to remove.
   it('a meal dose alone does not tick the checkbox, but does register on the day', async () => {
     const sup = await create()
-    await addMealContribution(sup.id, 5, '00000000-0000-4000-8000-0000000f0006')
+    await addMealContribution(sup.id, 5, testId('00000000-0000-4000-8000-0000000f0006'))
 
     const [today] = (await repo.listSupplements(USER, DAY)).filter(s => s.id === sup.id)
     expect(today.loggedToday).toBe(false)
@@ -154,13 +155,13 @@ describe.skipIf(!canRun)('supplement contributions (BF-69)', () => {
     it('reaches the sync delta on the log rows as source and sourceRef', async () => {
       const sup = await create()
       await repo.logSupplement(sup.id, USER, DAY)
-      await addMealContribution(sup.id, 3, '00000000-0000-4000-8000-0000000f0005')
+      await addMealContribution(sup.id, 3, testId('00000000-0000-4000-8000-0000000f0005'))
 
       const delta = await repo.getSyncDelta(USER, new Date(0))
       const rows = (delta.supplementLogs as Record<string, unknown>[])
         .filter(r => r.supplementId === sup.id)
       expect(rows.map(r => r.source).sort()).toEqual(['manual', 'meal'])
-      expect(rows.find(r => r.source === 'meal')!.sourceRef).toBe('00000000-0000-4000-8000-0000000f0005')
+      expect(rows.find(r => r.source === 'meal')!.sourceRef).toBe(testId('00000000-0000-4000-8000-0000000f0005'))
       expect(rows.find(r => r.source === 'manual')!.sourceRef).toBeNull()
     })
   })

@@ -6,8 +6,9 @@
 // each sample's own local calendar day, so both days populate.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-0000000005b2'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-0000000005b2')
 
 // Brisbane is UTC+10. Anchor: ring ds 3_000_000 ↔ 2026-07-08T00:00:00Z, i.e.
 // 2026-07-08 10:00 Brisbane. Ring clock: 1 ds = 100 ms.

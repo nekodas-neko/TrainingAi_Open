@@ -7,9 +7,10 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const USER = '00000000-0000-4000-8000-000000003665'
+const USER = testId('00000000-0000-4000-8000-000000003665')
 
 describe.skipIf(!canRun)('getNextSession matches history by session id (issue 3665)', () => {
   let pool: import('pg').Pool

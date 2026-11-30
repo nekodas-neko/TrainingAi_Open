@@ -12,15 +12,16 @@ import { join } from 'node:path'
 import { Pool } from 'pg'
 import { withDatabase } from './migration-test-lock'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 const MIGRATION = readFileSync(
   join(process.cwd(), 'lib/data/postgres/migrations/202610071236_scale_raw_samples_unique_key.sql'), 'utf8')
 const PROBE_DB = 'la71_scale_unique_probe'
 const INDEX = 'scale_raw_samples_user_measured_raw_uq'
 
-const A = '00000000-0000-4000-8000-0000000071a1'
-const B = '00000000-0000-4000-8000-0000000071b2'
-const C = '00000000-0000-4000-8000-0000000071c3'
+const A = testId('00000000-0000-4000-8000-0000000071a1')
+const B = testId('00000000-0000-4000-8000-0000000071b2')
+const C = testId('00000000-0000-4000-8000-0000000071c3')
 const T1 = '2026-09-01T21:10:00Z'
 const T2 = '2026-09-02T21:10:00Z'
 

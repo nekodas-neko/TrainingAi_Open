@@ -9,6 +9,7 @@
 // Runs only against a real local dev Postgres — skips cleanly everywhere else.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const scorerInputs: Record<string, unknown>[] = []
 vi.mock('@trainingai/shared/ai-periodization/ai-dynamic', async (importActual) => {
   const actual = await importActual<typeof import('@trainingai/shared/ai-periodization/ai-dynamic')>()
@@ -22,7 +23,7 @@ vi.mock('@trainingai/shared/ai-periodization/ai-dynamic', async (importActual) =
 })
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003077'
+const USER = testId('00000000-0000-4000-8000-000000003077')
 const TZ = 'Australia/Brisbane'
 const CENTRED = [0.1, -0.1, 0.05, -0.08, 0.02, -0.04, 0.09, -0.11, 0.03, -0.02, 0.06, -0.07]
 

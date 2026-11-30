@@ -8,9 +8,10 @@ import { migrationTestLock } from './migration-test-lock'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000c0de'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000c0de')
 
 describe.skipIf(!canRun)('reconcileUserStats (SYNC-T1)', () => {
   let pool: import('pg').Pool
@@ -250,7 +251,7 @@ describe.skipIf(!canRun)('reconcileSessionsInPhase canonical definition (AI-5)',
     await incrementSessionsInPhase(db, TEST_USER_ID, programSessionId, id)
     expect((await readCount()).sessions_in_phase).toBe(1)
     // another user's id changes nothing
-    await incrementSessionsInPhase(db, '00000000-0000-4000-8000-0000000000aa', programSessionId, id)
+    await incrementSessionsInPhase(db, testId('00000000-0000-4000-8000-0000000000aa'), programSessionId, id)
     expect((await readCount()).sessions_in_phase).toBe(1)
 
     await deleteWorkoutSession(TEST_USER_ID, id)

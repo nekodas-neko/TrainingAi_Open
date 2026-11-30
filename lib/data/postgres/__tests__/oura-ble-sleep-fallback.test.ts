@@ -6,8 +6,9 @@
 // Runs only against a real local dev Postgres — skips in CI.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000f00b'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000f00b')
 const ANCHOR_DS = 70_000_000
 const START_DS = ANCHOR_DS - 8 * 3600 * 10 // 8h before the anchor
 const ANCHOR_UTC = '2026-07-08T09:00:00.000Z'

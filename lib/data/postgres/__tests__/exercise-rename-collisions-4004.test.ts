@@ -6,11 +6,12 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { ddlUnderLock } from './test-ddl-lock'
 import { randomUUID } from 'crypto'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const A = '00000000-0000-4000-8000-000000004004'
-const B = '00000000-0000-4000-8000-000000014004'
-const CREATOR = '00000000-0000-4000-8000-000000024004'
-const C = '00000000-0000-4000-8000-000000034004'
+const A = testId('00000000-0000-4000-8000-000000004004')
+const B = testId('00000000-0000-4000-8000-000000014004')
+const CREATOR = testId('00000000-0000-4000-8000-000000024004')
+const C = testId('00000000-0000-4000-8000-000000034004')
 
 describe.skipIf(!canRun)('rename survives collisions, per person (#4004)', () => {
   let pool: import('pg').Pool

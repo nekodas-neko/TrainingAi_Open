@@ -20,6 +20,7 @@ import type { WorkoutRepository } from '@/lib/data/repository'
 import type { AiPrescription } from '@trainingai/shared/types/ai-periodization'
 import { classifyDay } from '@/app/api/weekly-stats/classify-day'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const model = vi.hoisted(() => ({ answer: null as Record<string, unknown> | null, calls: 0, hold: null as null | Promise<void> }))
 vi.mock('ai', async orig => ({
   ...(await orig<typeof import('ai')>()),
@@ -43,7 +44,7 @@ vi.mock('@trainingai/shared/ai-periodization/regenerate-in-background', () => ({
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'America/Chicago'
-const USER = '00000000-0000-4000-8000-000000004097'
+const USER = testId('00000000-0000-4000-8000-000000004097')
 const LIFT = 'Finish Squat 4097'
 const ACC = 'Finish Curl 4097'
 const HOUR = 3_600_000
@@ -684,7 +685,7 @@ describe.skipIf(!canRun)('a finished Preview workout is recorded against the pla
     })
 
     it('only the caller\'s own workout row is written (a finish for another user\'s id changes nothing)', async () => {
-      const other = '00000000-0000-4000-8000-000000004198'
+      const other = testId('00000000-0000-4000-8000-000000004198')
       await pool.query(`DELETE FROM users WHERE id = $1`, [other])
       await pool.query(`INSERT INTO users (id, email, password_hash, timezone) VALUES ($1,'finish-4119-other@example.com','x',$2)`, [other, TZ])
       try {

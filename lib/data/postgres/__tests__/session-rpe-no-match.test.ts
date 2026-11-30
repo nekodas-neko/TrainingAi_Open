@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // Q-460. `setSessionRpe` is user-scoped, which is correct — a cross-account call changes nothing.
 // The defect was that **both callers treated "matched nothing" as success**, measured live three
 // ways: user B posting to user A's real session got `200 {"success":true}` with A's `session_rpe`
@@ -12,9 +13,9 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vites
 // Runs only against a real local dev Postgres — skips in CI.
 const canRun = !!process.env.DATABASE_URL
 
-const USER_A = '00000000-0000-4000-8000-000000000460'
-const USER_B = '00000000-0000-4000-8000-000000000461'
-const MISSING_SESSION = '00000000-0000-4000-8000-0000deadbeef'
+const USER_A = testId('00000000-0000-4000-8000-000000000460')
+const USER_B = testId('00000000-0000-4000-8000-000000000461')
+const MISSING_SESSION = testId('00000000-0000-4000-8000-0000deadbeef')
 
 let currentUser = USER_A
 vi.mock('@/auth', () => ({

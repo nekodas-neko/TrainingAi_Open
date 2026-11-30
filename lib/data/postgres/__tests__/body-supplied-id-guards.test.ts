@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // RV-47 and RV-48, together, because they are two halves of one question: does the answer a
 // body-supplied id gets mean what it says?
 //
@@ -18,8 +19,8 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 //   MALFORMED  — not a uuid at all. Never reaches the handler's query (RV-47).
 // Asserting 404 with a malformed id would pass on a route with no not-found path at all, because
 // the guard answers first.
-const USER = '00000000-0000-4000-8000-0000000047aa'
-const ABSENT_ID = '00000000-0000-4000-8000-0000deadbeef'
+const USER = testId('00000000-0000-4000-8000-0000000047aa')
+const ABSENT_ID = testId('00000000-0000-4000-8000-0000deadbeef')
 const MALFORMED = 'not-a-uuid'
 
 vi.mock('@/auth', () => ({

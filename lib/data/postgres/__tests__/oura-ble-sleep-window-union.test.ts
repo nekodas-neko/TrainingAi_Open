@@ -11,6 +11,7 @@
 // Runs only against a real local dev Postgres — skips cleanly in CI (no DATABASE_URL).
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // The models run from recordings of themselves, so this suite needs no `.onnx` file — see
 // `lib/oura-models/inference/__tests__/helpers/replay-session.ts`. The rollup itself runs for real.
 vi.mock('@/lib/oura-models/inference/session', async importOriginal => {
@@ -21,7 +22,7 @@ vi.mock('@/lib/oura-models/inference/session', async importOriginal => {
 
 
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000c105'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000c105')
 
 const H = 3600 * 10 // 1 hour in deciseconds
 // This ds base must stay unique ACROSS test files, not just within this one. The rollup derives

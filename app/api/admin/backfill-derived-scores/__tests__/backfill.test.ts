@@ -6,8 +6,9 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import { READINESS_MODEL_VERSION } from '@trainingai/shared/health/readiness-composite'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000f002'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000f002')
 const TZ = 'Australia/Brisbane'
 
 vi.mock('@/auth', () => ({

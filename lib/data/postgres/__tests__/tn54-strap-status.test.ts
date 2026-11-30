@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 /**
  * TN-54 — the strap went dark on 2026-09-15 and nothing server-side recorded why.
  *
@@ -15,7 +16,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
  * Runs only against a real local dev Postgres — skips cleanly without DATABASE_URL.
  */
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-000000054001'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000054001')
 const TZ = 'Australia/Brisbane'
 
 describe.skipIf(!canRun)('TN-54 strap status', () => {

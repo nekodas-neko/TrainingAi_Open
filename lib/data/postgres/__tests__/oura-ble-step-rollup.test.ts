@@ -30,8 +30,9 @@ import { mergeStepCounterWithLive, type StepCountWindow } from '@trainingai/shar
 import { measuredAtMs } from '@/lib/oura-ble/decode'
 import { nodeModelRuntime } from '@/lib/oura-models/inference/runtime-node'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000d011'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000d011')
 const TZ = 'Australia/Brisbane'
 
 // Fixed anchor: ds 4400000 ↔ 2026-07-08T02:00:00Z (noon AEST), so every frame lands on a

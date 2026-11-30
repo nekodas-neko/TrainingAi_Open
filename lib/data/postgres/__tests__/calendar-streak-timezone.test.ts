@@ -14,9 +14,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { fromZonedTime, formatInTimeZone } from 'date-fns-tz'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const NY_USER_ID = '00000000-0000-4000-8000-00000000744a'
+const NY_USER_ID = testId('00000000-0000-4000-8000-00000000744a')
 const NY_TZ = 'America/New_York'
 const BNE_TZ = 'Australia/Brisbane'
 

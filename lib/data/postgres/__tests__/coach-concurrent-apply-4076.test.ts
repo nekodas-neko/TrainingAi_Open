@@ -13,6 +13,7 @@ import { sql } from 'drizzle-orm'
 import { ddlUnderLock, holdDdlLockSharedPerTest } from './test-ddl-lock'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 
+import { testName } from '@/lib/__tests__/test-ids'
 // The error report goes to the error_events table; here it is counted (a stuck lock must be reported, once).
 const reportServerError = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/observability', () => ({ reportServerError }))
@@ -24,9 +25,9 @@ vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: '00000000-0000-4000-
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
 const USER = '00000000-0000-4000-8000-0000040760a1'
-const LIFT = 'Q4076 Seated Row'
-const OTHER_NAME = 'Q4076 Seated Row (renamed)'
-const NEW_LIFT = 'Q4076 Brand New Fly'
+const LIFT = testName('Q4076 Seated Row')
+const OTHER_NAME = testName('Q4076 Seated Row (renamed)')
+const NEW_LIFT = testName('Q4076 Brand New Fly')
 
 describe.skipIf(!canRun)('concurrent Coach applies on a missing row (#4076)', () => {
   let pool: import('pg').Pool

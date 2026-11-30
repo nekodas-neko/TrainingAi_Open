@@ -14,8 +14,9 @@
 // Runs only against a local dev Postgres — skips in CI's "Tests" job.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-0000000bf143'
+const USER = testId('00000000-0000-4000-8000-0000000bf143')
 
 describe.skipIf(!canRun)('revertAutoAdoptedBaseline (BF-143)', () => {
   let pool: import('pg').Pool

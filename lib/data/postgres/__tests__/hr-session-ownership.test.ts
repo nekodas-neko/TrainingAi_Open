@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // Q-155, the residual its own mutation harness is structurally blind to.
 //
 // That harness neutralises `user_id` PREDICATES. These three methods had no predicate to neutralise:
@@ -13,8 +14,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 //
 // Runs against a real local dev Postgres — skips in CI.
 const canRun = !!process.env.DATABASE_URL
-const USER_A = '00000000-0000-4000-8000-0000000155aa'
-const USER_B = '00000000-0000-4000-8000-0000000155bb'
+const USER_A = testId('00000000-0000-4000-8000-0000000155aa')
+const USER_B = testId('00000000-0000-4000-8000-0000000155bb')
 
 describe.skipIf(!canRun)('HR session reads and writes are owner-scoped (Q-155)', () => {
   let pool: import('pg').Pool

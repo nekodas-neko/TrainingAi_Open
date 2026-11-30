@@ -13,9 +13,10 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { formatInTimeZone } from 'date-fns-tz'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000de10'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000de10')
 const EXERCISE = 'Deload Gate Bench'
 // getYearReviewTopExercises reads first1rm and last1rm through two separate FILTER clauses, so one
 // exercise can only ever witness one of them. This second exercise opens its year on the deload.

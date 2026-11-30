@@ -9,13 +9,14 @@ import { formatInTimeZone } from 'date-fns-tz'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { projectRm, isRmPlateau } from '@trainingai/shared/health/strength-projection'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
 const TZ = 'Australia/Brisbane'
-const OWNER = '00000000-0000-4000-8000-000000264801'
-const STRANGER = '00000000-0000-4000-8000-000000264802'
-const PROGRAM = '00000000-0000-4000-8000-000000264803'
-const PROG_SESSION = '00000000-0000-4000-8000-000000264804'
+const OWNER = testId('00000000-0000-4000-8000-000000264801')
+const STRANGER = testId('00000000-0000-4000-8000-000000264802')
+const PROGRAM = testId('00000000-0000-4000-8000-000000264803')
+const PROG_SESSION = testId('00000000-0000-4000-8000-000000264804')
 
 const BENCH = 'Issue2648 Bench'
 const ROW = 'Issue2648 Row'

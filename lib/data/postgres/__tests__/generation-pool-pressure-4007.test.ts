@@ -17,6 +17,7 @@ import { appendFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
 
+import { testName } from '@/lib/__tests__/test-ids'
 const mocks = vi.hoisted(() => ({
   answers: [] as { userId: string; answer: unknown }[],
   started: 0,
@@ -40,8 +41,8 @@ const report = (line: string) => { console.info(line); if (process.env.MEASURE_O
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const LIFT = 'P4007 Cable Row'
-const ANCHOR = 'P4007 Back Squat'
+const LIFT = testName('P4007 Cable Row')
+const ANCHOR = testName('P4007 Back Squat')
 const W0 = shiftDateStr(weekStartForDay(todayInTz(TZ)), -7)
 const local = (dayOffset: number, hour: number) => new Date(dateStrMidnightInTz(shiftDateStr(W0, dayOffset), TZ).getTime() + hour * 3_600_000)
 

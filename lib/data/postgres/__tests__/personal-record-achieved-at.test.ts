@@ -4,8 +4,9 @@
 // Runs only against a local dev Postgres; skips in CI's "Tests" job.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000367101'
+const USER = testId('00000000-0000-4000-8000-000000367101')
 const EXERCISE = 'PR Date Test Press 3671'
 
 describe.skipIf(!canRun)('upsertPersonalRecordIfBetter dates the record by the set (#3671)', () => {

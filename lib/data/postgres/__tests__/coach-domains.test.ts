@@ -8,9 +8,10 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import type { CoachPatch } from '@/lib/coach/patch'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const OWNER = '00000000-0000-4000-8000-00000000ce01'
-const STRANGER = '00000000-0000-4000-8000-00000000ce02'
+const OWNER = testId('00000000-0000-4000-8000-00000000ce01')
+const STRANGER = testId('00000000-0000-4000-8000-00000000ce02')
 
 describe.skipIf(!canRun)('AI Coach — phase 3 write domains', () => {
   let pool: import('pg').Pool
@@ -346,8 +347,8 @@ describe.skipIf(!canRun)('AI Coach — program_phase (tier 3)', () => {
   // file's cleanup can land inside the other's run — and because the two hardcoded different
   // emails for the same id, they also raced on `users_email_unique`. Email derived from the id so
   // the two can never drift apart again (LA-32).
-  const OWNER3 = '00000000-0000-4000-8000-00000000cfa1'
-  const PROGRAM3 = '00000000-0000-4000-8000-00000000cf10'
+  const OWNER3 = testId('00000000-0000-4000-8000-00000000cfa1')
+  const PROGRAM3 = testId('00000000-0000-4000-8000-00000000cf10')
   let pool: import('pg').Pool
   let db: ReturnType<typeof import('@/lib/data/postgres/client').getDb>
   let applyCoachPatch: typeof import('@/lib/coach/apply').applyCoachPatch
@@ -431,8 +432,8 @@ describe.skipIf(!canRun)('AI Coach — program_phase (tier 3)', () => {
 describe.skipIf(!canRun)('AI Coach — early_deload', () => {
   // NOT ...cf02 — same collision as OWNER3 above, with `clear-program-prescriptions`'s
   // OTHER_USER_ID (LA-32).
-  const OWNER4 = '00000000-0000-4000-8000-00000000cfa2'
-  const PROGRAM4 = '00000000-0000-4000-8000-00000000cf20'
+  const OWNER4 = testId('00000000-0000-4000-8000-00000000cfa2')
+  const PROGRAM4 = testId('00000000-0000-4000-8000-00000000cf20')
   const TODAY = '2026-03-05'
   let pool: import('pg').Pool
   let db: ReturnType<typeof import('@/lib/data/postgres/client').getDb>
@@ -621,8 +622,8 @@ describe.skipIf(!canRun)('AI Coach — early_deload', () => {
 // not exist, so a plain swap refuses it — the patch carries the muscles to create it with, and both
 // halves land in one confirmation.
 describe.skipIf(!canRun)('AI Coach — create-on-swap', () => {
-  const ADMIN = '00000000-0000-4000-8000-00000000cf03'
-  const PLAIN = '00000000-0000-4000-8000-00000000cf04'
+  const ADMIN = testId('00000000-0000-4000-8000-00000000cf03')
+  const PLAIN = testId('00000000-0000-4000-8000-00000000cf04')
   const NEW_NAME = 'Coach Test Jefferson Curl'
   let pool: import('pg').Pool
   let db: ReturnType<typeof import('@/lib/data/postgres/client').getDb>
@@ -676,8 +677,8 @@ describe.skipIf(!canRun)('AI Coach — create-on-swap', () => {
     await pool.query(`DELETE FROM coach_changes WHERE user_id = ANY($1)`, [[ADMIN, PLAIN]])
     await pool.query(`DELETE FROM programs WHERE user_id = ANY($1)`, [[ADMIN, PLAIN]])
     await pool.query(`DELETE FROM exercise_library WHERE name = $1`, [NEW_NAME])
-    adminExId = await seedProgram(ADMIN, '00000000-0000-4000-8000-00000000cf30')
-    plainExId = await seedProgram(PLAIN, '00000000-0000-4000-8000-00000000cf31')
+    adminExId = await seedProgram(ADMIN, testId('00000000-0000-4000-8000-00000000cf30'))
+    plainExId = await seedProgram(PLAIN, testId('00000000-0000-4000-8000-00000000cf31'))
   })
 
   const createPatch = (targetId: string): CoachPatch => ({
@@ -807,9 +808,9 @@ describe.skipIf(!canRun)('AI Coach — create-on-swap', () => {
 // refuses one that names another user's phase set or progression style, as the program save route
 // does. The phase reads behind the preview and the workout screen are scoped the same way.
 describe.skipIf(!canRun)('AI Coach — foreign phase set and style ids', () => {
-  const OWNER4 = '00000000-0000-4000-8000-00000000cfb1'
-  const OTHER4 = '00000000-0000-4000-8000-00000000cfb2'
-  const PROGRAM4 = '00000000-0000-4000-8000-00000000cfb3'
+  const OWNER4 = testId('00000000-0000-4000-8000-00000000cfb1')
+  const OTHER4 = testId('00000000-0000-4000-8000-00000000cfb2')
+  const PROGRAM4 = testId('00000000-0000-4000-8000-00000000cfb3')
   let pool: import('pg').Pool
   let db: ReturnType<typeof import('@/lib/data/postgres/client').getDb>
   let applyCoachPatch: typeof import('@/lib/coach/apply').applyCoachPatch

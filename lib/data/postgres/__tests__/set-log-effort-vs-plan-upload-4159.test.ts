@@ -17,9 +17,10 @@ import { randomUUID } from 'node:crypto'
 import { appendFileSync } from 'node:fs'
 import { NextRequest } from 'next/server'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000004159'
-const OTHER = '00000000-0000-4000-8000-000000004160'
+const USER = testId('00000000-0000-4000-8000-000000004159')
+const OTHER = testId('00000000-0000-4000-8000-000000004160')
 const TZ = 'Australia/Brisbane'
 
 vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { id: USER, timezone: TZ } })) }))

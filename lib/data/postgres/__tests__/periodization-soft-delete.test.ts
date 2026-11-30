@@ -14,8 +14,9 @@
 // Runs only against a real local dev Postgres — skips in CI.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000000e002'
+const USER = testId('00000000-0000-4000-8000-00000000e002')
 const TZ = 'Australia/Brisbane'
 
 // One name the exercise library knows (drives the jsonb-muscles branch of the weekly-sets query)

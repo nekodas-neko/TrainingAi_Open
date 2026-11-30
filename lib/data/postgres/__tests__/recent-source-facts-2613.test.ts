@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 /**
  * Issue 2613 — the facts behind `connectedSources`, against a real Postgres. Pins what each flag
  * means: strap is a recent `chest_strap` heart-rate row, Health Connect is a recent `health_connect`
@@ -7,8 +8,8 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
  * window, and another user's rows never leak in. Skips cleanly without DATABASE_URL.
  */
 const canRun = !!process.env.DATABASE_URL
-const USER_A = '00000000-0000-4000-8000-000000261301'
-const USER_B = '00000000-0000-4000-8000-000000261302'
+const USER_A = testId('00000000-0000-4000-8000-000000261301')
+const USER_B = testId('00000000-0000-4000-8000-000000261302')
 const DAY = 86_400_000
 
 describe.skipIf(!canRun)('getRecentSourceFacts (issue 2613)', () => {

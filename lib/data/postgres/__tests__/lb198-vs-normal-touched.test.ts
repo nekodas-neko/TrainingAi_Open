@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { resolveVsAnswer } from '@trainingai/shared/validation/day-checkin'
 
+import { testId } from '@/lib/__tests__/test-ids'
 describe('resolveVsAnswer — the touched flag (LB-198)', () => {
   it('carries the flag as sent, and reports UNKNOWN when the client did not say', () => {
     expect(resolveVsAnswer({ vsNormal: 'same', vsNormalTouched: false })).toMatchObject({ vsNormalTouched: false })
@@ -19,7 +20,7 @@ describe('resolveVsAnswer — the touched flag (LB-198)', () => {
 })
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-0000000b1980'
+const USER = testId('00000000-0000-4000-8000-0000000b1980')
 const DAY = '2026-10-05'
 
 describe.skipIf(!canRun)('day_checkins.vs_normal_touched (LB-198)', () => {

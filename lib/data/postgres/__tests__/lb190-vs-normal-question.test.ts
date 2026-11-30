@@ -5,6 +5,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { resolveVsAnswer } from '@trainingai/shared/validation/day-checkin'
 import { VS_QUESTION, CURRENT_VS_QUESTION } from '@trainingai/shared/types/day-checkin'
 
+import { testId } from '@/lib/__tests__/test-ids'
 describe('resolveVsAnswer', () => {
   it('stamps an answer with the question the client says it asked, else the current one', () => {
     expect(resolveVsAnswer({ vsNormal: 'better', vsQuestion: 2 })).toEqual({ vsNormal: 'better', vsQuestion: 2, vsNormalTouched: null })
@@ -21,7 +22,7 @@ describe('resolveVsAnswer', () => {
 })
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-0000000b1900'
+const USER = testId('00000000-0000-4000-8000-0000000b1900')
 const DAY = '2026-09-30'
 
 describe.skipIf(!canRun)('day_checkins vs_normal + vs_question (LB-190)', () => {

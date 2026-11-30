@@ -8,23 +8,24 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import type { CoachPatch } from '@/lib/coach/patch'
 
+import { testId, testName } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const OWNER = '00000000-0000-4000-8000-00000000cc01'
-const STRANGER = '00000000-0000-4000-8000-00000000cc02'
-const PROGRAM = '00000000-0000-4000-8000-00000000cc10'
-const SESSION = '00000000-0000-4000-8000-00000000cc11'
-const EXERCISE_ROW = '00000000-0000-4000-8000-00000000cc12'
-const STRANGER_PROGRAM = '00000000-0000-4000-8000-00000000cc20'
-const STRANGER_SESSION = '00000000-0000-4000-8000-00000000cc21'
-const STRANGER_EXERCISE_ROW = '00000000-0000-4000-8000-00000000cc22'
+const OWNER = testId('00000000-0000-4000-8000-00000000cc01')
+const STRANGER = testId('00000000-0000-4000-8000-00000000cc02')
+const PROGRAM = testId('00000000-0000-4000-8000-00000000cc10')
+const SESSION = testId('00000000-0000-4000-8000-00000000cc11')
+const EXERCISE_ROW = testId('00000000-0000-4000-8000-00000000cc12')
+const STRANGER_PROGRAM = testId('00000000-0000-4000-8000-00000000cc20')
+const STRANGER_SESSION = testId('00000000-0000-4000-8000-00000000cc21')
+const STRANGER_EXERCISE_ROW = testId('00000000-0000-4000-8000-00000000cc22')
 
-const HINGE = 'Coach Test Deadlift'
-const HAMSTRING = 'Coach Test RDL'
-const MERGED = 'Coach Test Merged Lift'
+const HINGE = testName('Coach Test Deadlift')
+const HAMSTRING = testName('Coach Test RDL')
+const MERGED = testName('Coach Test Merged Lift')
 // A third live catalogue entry, so a change can be stacked ON a change (Q-468). MERGED cannot
 // play that part — apply refuses a merged-away entry, which is its own test above.
-const THIRD = 'Coach Test Good Morning'
+const THIRD = testName('Coach Test Good Morning')
 
 const patchFor = (targetId: string, from = HINGE, to = HAMSTRING): CoachPatch => ({
   domain: 'session_exercise',

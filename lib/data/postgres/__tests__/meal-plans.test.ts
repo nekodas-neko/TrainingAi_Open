@@ -10,6 +10,7 @@
 // Runs only against a real local dev Postgres — skips cleanly in CI without DATABASE_URL.
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 const USER_A = '00000000-0000-4000-8000-00000000mp01'.replace('mp01', '0001')
 const USER_B = '00000000-0000-4000-8000-00000000mp02'.replace('mp02', '0002')
@@ -337,7 +338,7 @@ describe.skipIf(!canRun)('meal plans — ownership and activation', () => {
 
     it('drops an unknown restriction id instead of raising a foreign-key 500', async () => {
       const mine = await repo.replaceUserDietaryRestrictions(USER_A, [
-        { restrictionId: '99999999-9999-4999-8999-999999999999', severity: 'avoid' },
+        { restrictionId: testId('99999999-9999-4999-8999-999999999999'), severity: 'avoid' },
       ])
       expect(mine).toHaveLength(0)
     })

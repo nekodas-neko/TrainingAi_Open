@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { stripComments } from '../../../../scripts/lib/strip-comments.js'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // RV-46. Eighteen repository methods throw a typed `NotFoundError`/`UserFacingError`; thirteen
 // mutating routes call one. Twelve mapped it through `refusalResponse`/`routeErrorResponse`. The
 // thirteenth — `PATCH /api/admin/activity-types` — wrapped only `requireAdmin` in its `try`, so
@@ -15,7 +16,7 @@ import { stripComments } from '../../../../scripts/lib/strip-comments.js'
 // that makes a client's `res.json()` throw on top of the failure. It also wrote the row that helper
 // exists to prevent — `PATCH /api/admin/activity-types | server | Activity type not found`, a
 // correctly-refused request recorded as a server fault.
-const USER = '00000000-0000-4000-8000-0000000046aa'
+const USER = testId('00000000-0000-4000-8000-0000000046aa')
 
 vi.mock('@/auth', () => ({
   auth: vi.fn(async () => ({ user: { id: USER, timezone: 'Australia/Brisbane', isAdmin: true } })),

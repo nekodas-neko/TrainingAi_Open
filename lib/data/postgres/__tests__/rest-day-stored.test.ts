@@ -19,10 +19,11 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { todayInTz, toAestDay } from '@trainingai/shared/date-utils'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const USER = '00000000-0000-4000-8000-00000000bf84'
-const OTHER = '00000000-0000-4000-8000-00000000bf85'
+const USER = testId('00000000-0000-4000-8000-00000000bf84')
+const OTHER = testId('00000000-0000-4000-8000-00000000bf85')
 
 describe.skipIf(!canRun)('rest_days — the choice is stored, not inferred', () => {
   let pool: import('pg').Pool

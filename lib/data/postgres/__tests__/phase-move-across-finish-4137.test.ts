@@ -11,6 +11,7 @@ import { resetRegenerationAttempts } from '@trainingai/shared/ai-periodization/p
 import type { WorkoutRepository } from '@/lib/data/repository'
 import type { AiPrescription } from '@trainingai/shared/types/ai-periodization'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const model = vi.hoisted(() => ({ answer: null as Record<string, unknown> | null, calls: 0, hold: null as null | Promise<void> }))
 vi.mock('ai', async orig => ({
   ...(await orig<typeof import('ai')>()),
@@ -32,7 +33,7 @@ vi.mock('@trainingai/shared/ai-periodization/regenerate-in-background', () => ({
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'America/Chicago'
-const USER = '00000000-0000-4000-8000-000000004137'
+const USER = testId('00000000-0000-4000-8000-000000004137')
 const LIFT = 'Move Squat 4137'
 const ACC = 'Move Curl 4137'
 const local = (day: string, hour: number) => new Date(dateStrMidnightInTz(day, TZ).getTime() + hour * 3_600_000)

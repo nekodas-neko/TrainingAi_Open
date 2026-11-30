@@ -3,9 +3,10 @@
 // ghost), another user's rows must not, and it writes nothing.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000275201'
-const OTHER = '00000000-0000-4000-8000-000000275202'
+const USER = testId('00000000-0000-4000-8000-000000275201')
+const OTHER = testId('00000000-0000-4000-8000-000000275202')
 
 describe.skipIf(!canRun)('listSleepSessionIds (#2752)', () => {
   let pool: import('pg').Pool
@@ -44,6 +45,6 @@ describe.skipIf(!canRun)('listSleepSessionIds (#2752)', () => {
     const { asOf, ids } = await repo.listSleepSessionIds(USER)
     expect(ids.sort()).toEqual([live, tomb].sort())
     expect(Math.abs(asOf.getTime() - before)).toBeLessThan(60_000)
-    expect((await repo.listSleepSessionIds('00000000-0000-4000-8000-0000002752ff')).ids).toEqual([])
+    expect((await repo.listSleepSessionIds(testId('00000000-0000-4000-8000-0000002752ff'))).ids).toEqual([])
   })
 })

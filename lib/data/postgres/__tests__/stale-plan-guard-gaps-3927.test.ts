@@ -12,8 +12,9 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import type { WorkoutRepository } from '@/lib/data/repository'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003927'
+const USER = testId('00000000-0000-4000-8000-000000003927')
 const TZ = 'Australia/Brisbane'
 
 vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { id: USER, timezone: TZ } })) }))

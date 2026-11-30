@@ -8,10 +8,11 @@
 // Runs only against a real local dev Postgres — skips cleanly without DATABASE_URL.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER_MID = '00000000-0000-4000-8000-0000000016a8'
-const USER_PAD = '00000000-0000-4000-8000-0000000016a9'
-const USER_OPEN = '00000000-0000-4000-8000-0000000016aa'
+const USER_MID = testId('00000000-0000-4000-8000-0000000016a8')
+const USER_PAD = testId('00000000-0000-4000-8000-0000000016a9')
+const USER_OPEN = testId('00000000-0000-4000-8000-0000000016aa')
 
 const DS_PER_MIN = 600
 const ANCHOR_DS = 50_000_000

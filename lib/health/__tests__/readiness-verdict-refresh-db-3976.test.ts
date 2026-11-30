@@ -8,8 +8,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { shiftDateStr } from '@trainingai/shared/date-utils'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-000003976a01'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000003976a01')
 // Fixed dates: the helper judges the date it is given, never the clock.
 const DAY = '2026-09-30'
 const V = 'v5:no-checkin:2026-10-06'

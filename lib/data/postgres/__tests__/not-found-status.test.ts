@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // Q-463. The measurement, turned into a test: every write route with a dynamic segment, called as an
 // AUTHENTICATED user with a fabricated UUID. Five answered 500 — four with an empty body — because
 // the repository threw a bare `Error('… not found')` and nothing mapped it.
@@ -9,8 +10,8 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 //
 // Runs only against a real local dev Postgres — skips in CI.
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000000463'
-const FAKE = '00000000-0000-4000-8000-0000000fffff'
+const USER = testId('00000000-0000-4000-8000-000000000463')
+const FAKE = testId('00000000-0000-4000-8000-0000000fffff')
 
 vi.mock('@/auth', () => ({
   auth: vi.fn(async () => ({ user: { id: USER, timezone: 'Australia/Brisbane' } })),

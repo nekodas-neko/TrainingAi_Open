@@ -12,6 +12,7 @@ import { prescribedBar } from '@trainingai/shared/workout/load-rounding'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import type { AiPrescription, SessionPeriodization } from '@trainingai/shared/types/ai-periodization'
 
+import { testId, testName } from '@/lib/__tests__/test-ids'
 const model = vi.hoisted(() => ({ answer: null as Record<string, unknown> | null, calls: 0 }))
 vi.mock('ai', async orig => ({
   ...(await orig<typeof import('ai')>()),
@@ -28,10 +29,10 @@ vi.mock('@/lib/ai/instrument', async orig => ({
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const A = '00000000-0000-4000-8000-00000389f0a1'
-const NONE = '00000000-0000-4000-8000-00000389f0b2'
-const SQ = 'Hold Squat 3890'
-const BP = 'Hold Press 3890'
+const A = testId('00000000-0000-4000-8000-00000389f0a1')
+const NONE = testId('00000000-0000-4000-8000-00000389f0b2')
+const SQ = testName('Hold Squat 3890')
+const BP = testName('Hold Press 3890')
 
 // This week is the applies-to week; the check-in reviews last week.
 const MON = weekStartForDay(todayInTz(TZ))

@@ -7,8 +7,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { randomUUID } from 'node:crypto'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003745'
+const USER = testId('00000000-0000-4000-8000-000000003745')
 const TZ = 'Australia/Brisbane'
 
 describe.skipIf(!canRun)('exercise_logs effort_vs_plan through the upload (#3745)', () => {

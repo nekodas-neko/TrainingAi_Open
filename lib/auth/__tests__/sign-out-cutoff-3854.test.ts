@@ -1,13 +1,14 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import { randomBytes } from 'crypto'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // #3854 item 1: a web sign-out moves the account's sign-in cut-off to now, so a session cookie set
 // again after the sign-out (a late beacon response, an <img> load, the service worker) is refused.
 // Real rows: only the session (`auth`) and Auth.js's own cookie clear (`signOut`) are supplied. The
 // refusal is read through the real `refreshIsActiveClaim` against the row the sign-out wrote, the
 // test every `auth()` call runs; a second account is checked to be untouched.
-const USER_A = '00000000-0000-4000-8000-0000038540a1'
-const USER_B = '00000000-0000-4000-8000-0000038540b1'
+const USER_A = testId('00000000-0000-4000-8000-0000038540a1')
+const USER_B = testId('00000000-0000-4000-8000-0000038540b1')
 
 const mocks = vi.hoisted(() => ({
   session: null as null | { user: { id: string } },
@@ -252,7 +253,7 @@ describe.skipIf(!canRun)('web sign-out sets the server-side sign-in cut-off (#38
   })
 
   it('a session whose account is gone records nothing and still clears the cookie', async () => {
-    mocks.session = { user: { id: '00000000-0000-4000-8000-0000038540ff' } }
+    mocks.session = { user: { id: testId('00000000-0000-4000-8000-0000038540ff') } }
     const { signOut } = await import('@/app/actions')
     await expect(signOut()).resolves.toBeUndefined()
     expect(mocks.authSignOut).toHaveBeenCalledTimes(1)

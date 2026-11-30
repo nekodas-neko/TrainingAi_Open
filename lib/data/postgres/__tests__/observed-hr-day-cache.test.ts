@@ -22,8 +22,9 @@ import {
   observedHrDayCacheSize, observedHrQueryCounts, setObservedHrDayCacheEnabled, splitObservedWindow,
 } from '@/lib/data/postgres/observed-hr-day-cache'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000000a774'
+const USER = testId('00000000-0000-4000-8000-00000000a774')
 /** UTC+5:30, no daylight saving: local midnight is not on a UTC hour. */
 const TZ = 'Asia/Kolkata'
 const MIN = 60_000

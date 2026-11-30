@@ -5,8 +5,9 @@
 // DB-backed because the defect is in SQL. Not exercised: a real device pulling the rows.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-0000000027a1'
+const USER = testId('00000000-0000-4000-8000-0000000027a1')
 const LIFT = 'Unit Fix Sync Lift'
 const OTHER_LIFT = 'Unit Fix Sync Untouched Lift'
 const BEFORE = '2026-03-31'

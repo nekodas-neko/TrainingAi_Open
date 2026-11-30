@@ -7,8 +7,9 @@
 // Runs only against a real local dev Postgres — skips cleanly in CI (no DATABASE_URL).
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000d17a'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000d17a')
 
 const H = 3600 * 10
 const EPOCH_DS = 5 * 60 * 10
@@ -130,7 +131,7 @@ describe.skipIf(!canRun)('aggregateOuraRawSamples — own heuristic staging (no 
 // per-epoch diagnostic must show the MAIN night, not whichever window was processed last. (Prod
 // 07-10: the debug dump surfaced a 17:33–19:24 evening fragment instead of the 9h overnight.)
 describe.skipIf(!canRun)('aggregateOuraRawSamples — debug picks the longest window on a shared wake-day', () => {
-  const USER = '00000000-0000-4000-8000-00000000d17b'
+  const USER = testId('00000000-0000-4000-8000-00000000d17b')
   let pool: import('pg').Pool
   let repo: import('@/lib/data/repository').WorkoutRepository
 
@@ -206,7 +207,7 @@ describe.skipIf(!canRun)('aggregateOuraRawSamples — debug picks the longest wi
 // burst during evening wind-down, but only streams DENSE continuous HR while asleep. The window must be
 // clamped to the LONGEST dense HR run so neither the sparse evening NOR an early burst counts as sleep.
 describe.skipIf(!canRun)('aggregateOuraRawSamples — clamps the window to the dense sleep run', () => {
-  const USER = '00000000-0000-4000-8000-00000000d17c'
+  const USER = testId('00000000-0000-4000-8000-00000000d17c')
   const BURST_EPOCHS = 3       // early dense-but-awake burst (07-15: 19:53–20:03, HR ~73, moving)
   const PRESLEEP_EPOCHS = 24   // total pre-sleep (burst + sparse evening) before real sleep at epoch 24
   const denseHr = (bpm: number) => ({ hr_bpm: Array(40).fill(bpm) }) // dense epoch: 40 beats
@@ -298,7 +299,7 @@ describe.skipIf(!canRun)('aggregateOuraRawSamples — clamps the window to the d
 // write nothing, and a dump for a night older than the rollup watermark must still find it (the
 // route promises the 35-day window; the watermark used to narrow it to the last few days).
 describe.skipIf(!canRun)('aggregateOuraRawSamples — dumpOnly is a read over the full 35 days', () => {
-  const USER = '00000000-0000-4000-8000-00000000d17d'
+  const USER = testId('00000000-0000-4000-8000-00000000d17d')
   const DS_PER_DAY = 24 * H
   // The night sits 20 days before the newest clock anchor, so a watermark at the anchor excludes it.
   const ANCHOR_DS = END_DS + 20 * DS_PER_DAY

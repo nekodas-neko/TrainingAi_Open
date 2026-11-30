@@ -8,9 +8,10 @@
 // Runs only against a real local dev Postgres; skips cleanly in CI without DATABASE_URL.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000179a01'
-const OTHER = '00000000-0000-4000-8000-000000179a02'
+const USER = testId('00000000-0000-4000-8000-000000179a01')
+const OTHER = testId('00000000-0000-4000-8000-000000179a02')
 const DATE = '2026-09-20'
 
 describe.skipIf(!canRun)('prescribed_runs.completed_as (LB-179)', () => {

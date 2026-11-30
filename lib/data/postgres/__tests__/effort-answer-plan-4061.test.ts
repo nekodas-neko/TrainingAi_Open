@@ -15,6 +15,7 @@ import { TAPPED_EASIER_RPE_DELTA, TAPPED_HARDER_RPE_DELTA } from '@trainingai/sh
 import type { WorkoutRepository } from '@/lib/data/repository'
 import type { AiPrescription } from '@trainingai/shared/types/ai-periodization'
 
+import { testId, testName } from '@/lib/__tests__/test-ids'
 const model = vi.hoisted(() => ({ answer: null as Record<string, unknown> | null, calls: 0, prompts: [] as string[] }))
 vi.mock('ai', async orig => ({
   ...(await orig<typeof import('ai')>()),
@@ -32,8 +33,8 @@ vi.mock('@/lib/ai/instrument', async orig => ({
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const USER = '00000000-0000-4000-8000-000000004061'
-const LIFT = 'Effort Squat 4061'
+const USER = testId('00000000-0000-4000-8000-000000004061')
+const LIFT = testName('Effort Squat 4061')
 // Hypertrophy (compound reps 5-12, so a rep push has room), 70 % × 10: an integer rating lands in
 // both bands (expected 7.82 met, 6.82 a rep short).
 const PCT = 70
@@ -212,6 +213,6 @@ describe.skipIf(!canRun)('the tapped effort answer in the next plan (#4061)', ()
     await seed({ ...untouched, reps: REPS, effort: { vsPlan: 1, source: 'tapped' } })
     const ids = (await pool.query(`SELECT id FROM workout_sessions WHERE user_id = $1`, [USER])).rows.map(r => r.id as string)
     expect((await repo.getLatestExerciseEfforts!(USER, ids, [LIFT])).get(LIFT)).toEqual({ vsPlan: 1, source: 'tapped' })
-    expect((await repo.getLatestExerciseEfforts!('00000000-0000-4000-8000-0000000040ff', ids, [LIFT])).size).toBe(0)
+    expect((await repo.getLatestExerciseEfforts!(testId('00000000-0000-4000-8000-0000000040ff'), ids, [LIFT])).size).toBe(0)
   })
 })

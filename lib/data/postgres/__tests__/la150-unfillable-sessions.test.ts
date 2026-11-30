@@ -11,8 +11,9 @@
 // Runs only against a real local dev Postgres — skips cleanly in CI.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000000a150'
+const USER = testId('00000000-0000-4000-8000-00000000a150')
 const TZ = 'Australia/Brisbane'
 
 describe.skipIf(!canRun)('LA-150 — the HR backfill work lists exclude what they can never fill', () => {

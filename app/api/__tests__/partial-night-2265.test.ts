@@ -5,14 +5,15 @@
 // Runs only against a real Postgres (DATABASE_URL) — skips cleanly without one.
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER  = '00000000-0000-4000-8000-000000002265'
-const OTHER = '00000000-0000-4000-8000-000000002266'
+const USER  = testId('00000000-0000-4000-8000-000000002265')
+const OTHER = testId('00000000-0000-4000-8000-000000002266')
 const TZ = 'Australia/Brisbane'
 const NOW = new Date('2026-10-07T02:00:00.000Z') // 12:00 Brisbane
 const DATE = '2026-10-07'
 const OTHER_DATE = '2026-10-06'
-const UNKNOWN = '6f1c2a4e-0b7d-4c1e-9a55-2265aa0000ff'
+const UNKNOWN = testId('6f1c2a4e-0b7d-4c1e-9a55-2265aa0000ff')
 
 const auth = vi.hoisted(() => ({ user: { id: '00000000-0000-4000-8000-000000002265', timezone: 'Australia/Brisbane' } as { id: string; timezone: string } | null }))
 const limiter = vi.hoisted(() => ({ allow: true }))

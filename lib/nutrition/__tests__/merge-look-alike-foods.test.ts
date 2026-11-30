@@ -5,9 +5,10 @@
 // Needs Postgres (DATABASE_URL). CI's Tests job provides one; the suite skips only where none is set.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000241701'
-const OTHER = '00000000-0000-4000-8000-000000241702'
+const USER = testId('00000000-0000-4000-8000-000000241701')
+const OTHER = testId('00000000-0000-4000-8000-000000241702')
 
 describe.skipIf(!canRun)('mergeLookAlikeFoods (#2417)', () => {
   let pool: import('pg').Pool

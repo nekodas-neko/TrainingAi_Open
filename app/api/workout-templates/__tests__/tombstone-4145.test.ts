@@ -3,9 +3,10 @@
 // 404/409 with a reason, never a 500. Made-up users and program names; no model call.
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const ME = '00000000-0000-4000-8000-000000004147'
-const THEM = '00000000-0000-4000-8000-000000004148'
+const ME = testId('00000000-0000-4000-8000-000000004147')
+const THEM = testId('00000000-0000-4000-8000-000000004148')
 let caller = ME
 
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: caller } }) }))

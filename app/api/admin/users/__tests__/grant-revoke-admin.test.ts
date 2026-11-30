@@ -1,14 +1,15 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // `PATCH /api/admin/users` grant-admin / revoke-admin (#3368). Nothing else sets `is_admin`, so this
 // is the whole auth surface for it. Each outcome is read back from the database: a refusal that
 // still wrote would pass a status-only test.
-const OWNER = '00000000-0000-4000-8000-00000336800f'
-const ADMIN = '00000000-0000-4000-8000-00000336801a'
-const IDLE = '00000000-0000-4000-8000-0000033680d4'
-const OTHER = '00000000-0000-4000-8000-00000336802b'
-const PLAIN = '00000000-0000-4000-8000-00000336803c'
-const UNKNOWN = '00000000-0000-4000-8000-00000336809f'
+const OWNER = testId('00000000-0000-4000-8000-00000336800f')
+const ADMIN = testId('00000000-0000-4000-8000-00000336801a')
+const IDLE = testId('00000000-0000-4000-8000-0000033680d4')
+const OTHER = testId('00000000-0000-4000-8000-00000336802b')
+const PLAIN = testId('00000000-0000-4000-8000-00000336803c')
+const UNKNOWN = testId('00000000-0000-4000-8000-00000336809f')
 
 const session = vi.hoisted(() => ({ current: null as null | { user: { id: string; isAdmin?: boolean } } }))
 vi.mock('@/auth', () => ({ auth: vi.fn(async () => session.current) }))

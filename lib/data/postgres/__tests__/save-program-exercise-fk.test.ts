@@ -11,11 +11,12 @@
 import { describe, it, expect, beforeAll, afterEach, afterAll } from 'vitest'
 import type { Program } from '@trainingai/shared/types'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const TEST_USER_ID = '00000000-0000-4000-8000-0000000168a0'
-const LIB_SQUAT = '00000000-0000-4000-8000-0000000168b1'
-const LIB_BENCH = '00000000-0000-4000-8000-0000000168b2'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-0000000168a0')
+const LIB_SQUAT = testId('00000000-0000-4000-8000-0000000168b1')
+const LIB_BENCH = testId('00000000-0000-4000-8000-0000000168b2')
 
 describe.skipIf(!canRun)('saveProgram fills the catalogue FK (RV-168)', () => {
   let pool: import('pg').Pool

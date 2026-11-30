@@ -17,9 +17,10 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000000bf53'
-const OTHER = '00000000-0000-4000-8000-00000000bf5e'
+const USER = testId('00000000-0000-4000-8000-00000000bf53')
+const OTHER = testId('00000000-0000-4000-8000-00000000bf5e')
 
 const authUser = { current: USER }
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: authUser.current, timezone: 'Australia/Brisbane' } }) }))

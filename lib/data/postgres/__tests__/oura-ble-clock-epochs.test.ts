@@ -7,8 +7,9 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
 import { bytesToHex } from '@/lib/oura-ble/decode'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000c10c'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000c10c')
 
 function sample(ds: number) {
   const body = [ds & 0xff, (ds >> 8) & 0xff, (ds >> 16) & 0xff, (ds >>> 24) & 0xff, 0x01, 0x02]

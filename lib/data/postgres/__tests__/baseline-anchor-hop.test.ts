@@ -9,8 +9,9 @@
 // Runs only against a local dev Postgres — skips in CI's "Tests" job.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-0000000bf131'
+const USER = testId('00000000-0000-4000-8000-0000000bf131')
 
 describe.skipIf(!canRun)('the baseline hop (BF-131)', () => {
   let pool: import('pg').Pool
@@ -271,7 +272,7 @@ describe.skipIf(!canRun)('the baseline hop (BF-131)', () => {
     // single-user fixture cannot show that scope exists — dropping it survived one. Here the other
     // user's workout carries the only logs, so an unscoped read would anchor this user's baseline
     // from them.
-    const OTHER = '00000000-0000-4000-8000-0000000bf132'
+    const OTHER = testId('00000000-0000-4000-8000-0000000bf132')
     await pool.query(
       `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, $2, 'x', 'Australia/Brisbane')
        ON CONFLICT (id) DO NOTHING`, [OTHER, 'bf131-other@example.com'])

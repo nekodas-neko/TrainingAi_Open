@@ -18,8 +18,9 @@ import { hasRealModels } from '@/lib/oura-models/__fixtures__/real-constants'
 import { existsSync } from 'fs'
 import path from 'path'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-000000213002'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000213002')
 
 const DS_PER_DAY = 24 * 3600 * 10
 const NOW_DS = 60_000_000

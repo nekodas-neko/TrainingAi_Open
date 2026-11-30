@@ -5,9 +5,10 @@
 // "Tests" job) so CI stays green.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const TEST_USER_ID = '00000000-0000-4000-8000-0000000005ec'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-0000000005ec')
 
 describe.skipIf(!canRun)('set_logs planned snapshot (migration 126)', () => {
   let pool: import('pg').Pool

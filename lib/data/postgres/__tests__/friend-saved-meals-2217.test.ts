@@ -13,14 +13,15 @@
 // Runs only against a real Postgres. CI's "Tests" job sets DATABASE_URL, so these run there.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const ME = '00000000-0000-4000-8000-000000002217'
-const FRIEND = '00000000-0000-4000-8000-000000002218'
-const PENDING = '00000000-0000-4000-8000-000000002219'
-const OTHER_A = '00000000-0000-4000-8000-00000000221a'
-const OTHER_B = '00000000-0000-4000-8000-00000000221b'
-const NO_FRIENDSHIP = '00000000-0000-4000-8000-00000000221f'
+const ME = testId('00000000-0000-4000-8000-000000002217')
+const FRIEND = testId('00000000-0000-4000-8000-000000002218')
+const PENDING = testId('00000000-0000-4000-8000-000000002219')
+const OTHER_A = testId('00000000-0000-4000-8000-00000000221a')
+const OTHER_B = testId('00000000-0000-4000-8000-00000000221b')
+const NO_FRIENDSHIP = testId('00000000-0000-4000-8000-00000000221f')
 const users = [ME, FRIEND, PENDING, OTHER_A, OTHER_B]
 
 let sessionUser: { id: string } | null = { id: ME }

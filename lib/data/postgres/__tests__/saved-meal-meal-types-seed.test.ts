@@ -10,8 +10,9 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000002153'
+const USER = testId('00000000-0000-4000-8000-000000002153')
 const SQL = canRun
   ? readFileSync(join(process.cwd(), 'lib/data/postgres/migrations/202610080512_seed_saved_meal_meal_types.sql'), 'utf8')
   : ''

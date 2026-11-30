@@ -9,6 +9,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 import { prescribedBar } from '@trainingai/shared/workout/load-rounding'
 
+import { testName } from '@/lib/__tests__/test-ids'
 const authUser = { id: '' }
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: authUser.id, timezone: 'Australia/Brisbane' } }) }))
 // #3896 review: "Why this weight?" is code's answer. The model wrapper is a counter, so a test can
@@ -27,9 +28,9 @@ const TZ = 'Australia/Brisbane'
 const A = '00000000-0000-4000-8000-0000038966a1' // ai_dynamic
 const B = '00000000-0000-4000-8000-0000038966b2' // another account
 const C = '00000000-0000-4000-8000-0000038966c3' // manual
-const LIFT = 'About Line Pulldown 3896'
-const OTHER = 'About Line Row 3896'
-const DIP = 'About Line Dip 3896'
+const LIFT = testName('About Line Pulldown 3896')
+const OTHER = testName('About Line Row 3896')
+const DIP = testName('About Line Dip 3896')
 
 describe.skipIf(!canRun)('the Coach\'s context line, buttons and the editor\'s rep range (#3896 steps 6-7)', () => {
   let pool: import('pg').Pool

@@ -8,8 +8,9 @@
 // Runs only against a real local dev Postgres; skips cleanly in CI without DATABASE_URL.
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000177c01'
+const USER = testId('00000000-0000-4000-8000-000000177c01')
 
 // `scaleWithTopUp` is a `generateObject` call. The limit fires BEFORE it, so the point of the case
 // below is reached without a model — but the requests under the limit would still call one, which

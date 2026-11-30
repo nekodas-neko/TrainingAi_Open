@@ -1,13 +1,14 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // #3657: an admin session reads through `/api/admin/db-query` and `/api/admin/db-snapshot` only when
 // it is the owner's. Real accounts in a real database: only the session is supplied (`@/auth`), so
 // `requireAdmin` and the owner check read the seeded rows. A second, fully active admin is refused
 // with the same 403 body as a non-admin.
-const OWNER = '00000000-0000-4000-8000-00000365700f'
-const ADMIN = '00000000-0000-4000-8000-00000365701a'
-const PLAIN = '00000000-0000-4000-8000-00000365702b'
+const OWNER = testId('00000000-0000-4000-8000-00000365700f')
+const ADMIN = testId('00000000-0000-4000-8000-00000365701a')
+const PLAIN = testId('00000000-0000-4000-8000-00000365702b')
 
 const session = vi.hoisted(() => ({ current: null as null | { user: { id: string; isAdmin?: boolean } } }))
 vi.mock('@/auth', () => ({ auth: vi.fn(async () => session.current) }))

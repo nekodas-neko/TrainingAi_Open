@@ -11,8 +11,9 @@ import { shiftDateStr, ageFromDob } from '@trainingai/shared/date-utils'
 import { mifflinStJeorBmr } from '@trainingai/shared/nutrition/goal-recommendation'
 import { SEDENTARY_MULTIPLIER } from '@trainingai/shared/health/energy-baseline'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-0000000051e0'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-0000000051e0')
 const TZ = 'Australia/Brisbane'
 // Fixed, and both sides of every comparison derive from it — never one side on the real clock.
 const TODAY = '2026-06-15'
@@ -483,7 +484,7 @@ describe.skipIf(!canRun)('energy balance — calibration window', () => {
 
   it('scopes every read to the user', async () => {
     await seedCalibratableHistory()
-    const otherUser = '00000000-0000-4000-8000-0000000051e1'
+    const otherUser = testId('00000000-0000-4000-8000-0000000051e1')
     await pool.query(
       `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, $2, 'x', $3)
        ON CONFLICT (id) DO NOTHING`,

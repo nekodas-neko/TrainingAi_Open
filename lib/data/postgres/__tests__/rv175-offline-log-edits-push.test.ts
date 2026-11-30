@@ -4,9 +4,10 @@
 // routes make (`lib/workout/exercise-log-edits.ts`, `lib/workout/delete-session.ts`).
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000175001'
-const OTHER = '00000000-0000-4000-8000-000000175002'
+const USER = testId('00000000-0000-4000-8000-000000175001')
+const OTHER = testId('00000000-0000-4000-8000-000000175002')
 const DATE = '2026-09-20'
 
 describe.skipIf(!canRun)('offline edits and deletes of logged work reach the server (RV-175)', () => {
@@ -128,7 +129,7 @@ describe.skipIf(!canRun)('offline edits and deletes of logged work reach the ser
   })
 
   it('exercise_log_edit on a log that is not there goes to errors, so the client retries it', async () => {
-    const res = await push('exercise_log_edit', { exerciseLogId: '00000000-0000-4000-8000-0000001759ff', weights: [50], reps: [5] })
+    const res = await push('exercise_log_edit', { exerciseLogId: testId('00000000-0000-4000-8000-0000001759ff'), weights: [50], reps: [5] })
     expect(res.errors.map(e => e.error)).toEqual(['No matching exercise log for exercise_log_edit'])
   })
 

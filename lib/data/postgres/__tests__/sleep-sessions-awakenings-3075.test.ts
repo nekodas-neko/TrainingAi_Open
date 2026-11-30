@@ -3,9 +3,10 @@
 // Runs only against a real local dev Postgres — skips cleanly everywhere else.
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const USER = '00000000-0000-4000-8000-000000307500'
+const USER = testId('00000000-0000-4000-8000-000000307500')
 const TZ = 'Australia/Brisbane'
 const HOUR = 3_600_000
 // 3 awake runs after onset (2, 1 and 3 epochs); latency and the final wake-up are not awakenings.

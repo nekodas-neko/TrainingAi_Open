@@ -11,8 +11,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { randomUUID } from 'crypto'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000fa50'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000fa50')
 
 describe.skipIf(!canRun)('claude_ro program_phases scoping', () => {
   let pool: import('pg').Pool
@@ -55,7 +56,7 @@ describe.skipIf(!canRun)('claude_ro program_phases scoping', () => {
     const other = await pool.query<{ n: string }>(
       `SELECT count(*)::text AS n FROM program_phases t
        WHERE (${predicate}) AND t.phase_set_id = $2`,
-      ['00000000-0000-4000-8000-0000000000ff', setId])
+      [testId('00000000-0000-4000-8000-0000000000ff'), setId])
     expect(other.rows[0].n).toBe('0')
   })
 

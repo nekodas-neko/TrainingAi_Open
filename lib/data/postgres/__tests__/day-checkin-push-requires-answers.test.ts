@@ -8,8 +8,9 @@
 // Runs only against a real local dev Postgres — skips cleanly in CI.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000000d465'
+const USER = testId('00000000-0000-4000-8000-00000000d465')
 const DAY = '2026-07-09'
 
 describe.skipIf(!canRun)('day_checkins push — a check-in has to say something', () => {

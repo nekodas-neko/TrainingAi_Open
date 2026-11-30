@@ -19,8 +19,9 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { computeTrainingStress, metGridFromDaytimeSamples } from '@trainingai/shared/health/training-stress'
 import { hasRealConstants } from '@/lib/oura-models/__fixtures__/real-constants'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-000000270001'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000270001')
 const TZ = 'Australia/Brisbane'
 const DAY = '2026-06-15'
 

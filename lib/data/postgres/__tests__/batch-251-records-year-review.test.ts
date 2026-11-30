@@ -12,8 +12,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003878'
+const USER = testId('00000000-0000-4000-8000-000000003878')
 const TZ = 'Australia/Brisbane'
 // The individually-legal 500 kg x 100 reps of Q-24 §7, as it would be stored.
 const IMPLAUSIBLE = 2166

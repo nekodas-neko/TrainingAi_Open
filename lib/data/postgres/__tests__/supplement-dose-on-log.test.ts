@@ -12,9 +12,10 @@
 // Runs only against a local dev Postgres — skips in CI's "Tests" job.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000000b503'
-const OTHER = '00000000-0000-4000-8000-00000000b504'
+const USER = testId('00000000-0000-4000-8000-00000000b503')
+const OTHER = testId('00000000-0000-4000-8000-00000000b504')
 
 describe.skipIf(!canRun)('the dose is stamped on the log (BF-3)', () => {
   let pool: import('pg').Pool

@@ -7,9 +7,10 @@
 // Runs only against a local dev Postgres; skips in CI's "Tests" job.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000026840001'
-const OTHER = '00000000-0000-4000-8000-000026840002'
+const USER = testId('00000000-0000-4000-8000-000026840001')
+const OTHER = testId('00000000-0000-4000-8000-000026840002')
 const PIC = 'data:image/webp;base64,AAAA'
 const PIC2 = 'data:image/webp;base64,BBBB'
 

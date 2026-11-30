@@ -1,13 +1,14 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // #2383 item 3 — `PATCH /api/admin/users {action: 'deactivate'}` had no self-guard. Deactivation
 // sends the user to `/pending` on their next request and only an admin can undo it, so the admin's
 // own row was one tap from a lock-out. DELETE already refused "yourself"; PATCH now runs the same
 // check, and refuses before anything is written. Every outcome is read back from the database,
 // not from the status alone: a refusal that still wrote would pass a status-only test.
-const ADMIN = '00000000-0000-4000-8000-00000238301a'
-const OTHER = '00000000-0000-4000-8000-00000238302b'
-const PLAIN = '00000000-0000-4000-8000-00000238303c'
+const ADMIN = testId('00000000-0000-4000-8000-00000238301a')
+const OTHER = testId('00000000-0000-4000-8000-00000238302b')
+const PLAIN = testId('00000000-0000-4000-8000-00000238303c')
 
 const session = vi.hoisted(() => ({ current: null as null | { user: { id: string; isAdmin?: boolean } } }))
 vi.mock('@/auth', () => ({ auth: vi.fn(async () => session.current) }))

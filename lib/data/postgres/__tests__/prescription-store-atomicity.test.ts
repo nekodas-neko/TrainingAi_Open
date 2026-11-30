@@ -12,8 +12,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import type { AiPrescription } from '@trainingai/shared/types/ai-periodization'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER_ID = '00000000-0000-4000-8000-00000000d541'
+const USER_ID = testId('00000000-0000-4000-8000-00000000d541')
 
 describe.skipIf(!canRun)('storePrescription writes content and status atomically (Q-54)', () => {
   let pool: import('pg').Pool

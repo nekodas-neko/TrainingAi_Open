@@ -5,9 +5,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { OuraWorkoutUpsertRow } from '@/lib/data/postgres/slices/oura'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003087'
-const OTHER = '00000000-0000-4000-8000-000000013087'
+const USER = testId('00000000-0000-4000-8000-000000003087')
+const OTHER = testId('00000000-0000-4000-8000-000000013087')
 
 const workout = (id: string, day: string): OuraWorkoutUpsertRow => ({
   id, day, activity: 'running',

@@ -10,8 +10,9 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type { AiPrescription, PrescriptionStatus } from '@trainingai/shared/types/ai-periodization'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000041130'
+const USER = testId('00000000-0000-4000-8000-000000041130')
 const CASES = 300
 
 // A small seeded generator, so a failure names its seed.

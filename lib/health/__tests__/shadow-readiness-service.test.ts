@@ -4,8 +4,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { SHADOW_MODEL_VERSION } from '@trainingai/shared/health/shadow-readiness/model'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-000000237701'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000237701')
 const TZ = 'Australia/Brisbane'
 
 describe.skipIf(!canRun)('shadow readiness service (#2377)', () => {
@@ -138,7 +139,7 @@ describe.skipIf(!canRun)('shadow readiness service (#2377)', () => {
     const { scheduleDailyShadowReadiness, __resetShadowThrottle } = await import('../shadow-readiness-service')
     __resetShadowThrottle()
     // A user that does not exist: the write fails on the foreign key, and that must stay inside.
-    const ghost = '00000000-0000-4000-8000-000000237703'
+    const ghost = testId('00000000-0000-4000-8000-000000237703')
     const first = scheduleDailyShadowReadiness(ghost, TZ, 1_000_000, 0)
     expect(first).not.toBeNull()
     await expect(first).resolves.toBeUndefined()

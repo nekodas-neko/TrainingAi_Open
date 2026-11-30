@@ -5,10 +5,11 @@
 // Runs only against a real local dev Postgres — skips cleanly in CI (no DATABASE_URL).
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 // Was …d012, which oura-accel-chunks.test.ts also used. Two DB-touching files on one id delete each
 // other's rows in parallel workers; `scripts/check-test-user-ids.js` keeps them distinct.
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000d0a5'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000d0a5')
 const TZ = 'Australia/Brisbane'
 const OLD_DATE = '2025-01-01'    // ~200+ days before any run date
 const RECENT_DATE = '2099-01-01' // a sentinel far-future date so it's always inside the 90d window

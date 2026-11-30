@@ -6,8 +6,9 @@
 // Runs only against a real local dev Postgres (DATABASE_URL) and skips without one.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003001'
+const USER = testId('00000000-0000-4000-8000-000000003001')
 
 describe.skipIf(!canRun)('listSleepSessions fills missing provenance keys (#3001)', () => {
   let pool: import('pg').Pool

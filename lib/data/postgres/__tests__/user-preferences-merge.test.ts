@@ -12,8 +12,9 @@
 // Runs only against a real local dev Postgres — skips in CI.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000000f001'
+const USER = testId('00000000-0000-4000-8000-00000000f001')
 
 describe.skipIf(!canRun)('user preferences — merge semantics', () => {
   let pool: import('pg').Pool
@@ -110,7 +111,7 @@ describe.skipIf(!canRun)('user preferences — merge semantics', () => {
     // one shared local database, so that delete can land between the other file's seed and its
     // query, failing it on `sleep_sessions_user_id_fkey` — a red run in a file the PR never touched.
     // Second instance of this shape found on 2026-08-26; the survey is in LA-32.
-    const other = '00000000-0000-4000-8000-00000000f0a2'
+    const other = testId('00000000-0000-4000-8000-00000000f0a2')
     await pool.query(
       `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, 'prefs-merge-other-f0a2@example.com', 'x', 'Australia/Brisbane')
        ON CONFLICT (id) DO NOTHING`, [other])

@@ -16,6 +16,7 @@ import { ddlLockForTimedSteps } from './test-ddl-lock'
 import { appendFileSync } from 'node:fs'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
 
+import { testId, testName } from '@/lib/__tests__/test-ids'
 const mocks = vi.hoisted(() => ({
   answer: null as unknown,
   /** Resolves when the model call starts; the model then waits for `release`. */
@@ -51,9 +52,9 @@ const report = (line: string) => { console.info(line); if (process.env.MEASURE_O
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const LIFT = 'R4007 Cable Row'
-const ANCHOR = 'R4007 Back Squat'
-const OTHER = 'R4007 Curl'
+const LIFT = testName('R4007 Cable Row')
+const ANCHOR = testName('R4007 Back Squat')
+const OTHER = testName('R4007 Curl')
 const W0 = shiftDateStr(weekStartForDay(todayInTz(TZ)), -7)
 const local = (dayOffset: number, hour: number) => new Date(dateStrMidnightInTz(shiftDateStr(W0, dayOffset), TZ).getTime() + hour * 3_600_000)
 const NOW = local(2, 18)
@@ -88,7 +89,7 @@ describe.skipIf(!canRun)('a lift change made while a plan is generated survives 
 
   /** A person with an AI-plan program: Upper (anchor + the lift under test), Arms (another lift). */
   const person = async (): Promise<Person> => {
-    const id = `00000000-0000-4000-8000-00000040${String(++counter).padStart(4, '0')}`
+    const id = testId(`00000000-0000-4000-8000-00000040${String(++counter).padStart(4, '0')}`)
     users.push(id)
     await pool.query(`INSERT INTO users (id, email, password_hash, timezone) VALUES ($1,$2,'x',$3)`, [id, `r4007-${id}@example.com`, TZ])
     const program = (await pool.query(

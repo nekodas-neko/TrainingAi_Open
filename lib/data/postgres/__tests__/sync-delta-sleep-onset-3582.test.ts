@@ -4,8 +4,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { formatInTimeZone } from 'date-fns-tz'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000358200'
+const USER = testId('00000000-0000-4000-8000-000000358200')
 const HOUR = 3_600_000
 // 10 awake epochs of latency, 3 awake runs (2, 1, 3 epochs) after onset, 8 awake epochs after the last sleep epoch.
 const HYPNOGRAM = '4'.repeat(10) + '2'.repeat(60) + '44' + '1'.repeat(40) + '4' + '3'.repeat(30) + '444' + '2'.repeat(20) + '4'.repeat(8)

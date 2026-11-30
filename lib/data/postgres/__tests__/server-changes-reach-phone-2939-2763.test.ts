@@ -9,8 +9,9 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { randomUUID } from 'crypto'
 import { SUPERSEDED_WARNING } from '@trainingai/shared/sync/edited-at'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000002939'
+const USER = testId('00000000-0000-4000-8000-000000002939')
 const LOGGED_AT_MS = Date.parse('2026-01-10T12:00:00+10:00')
 const MIN = 60_000
 

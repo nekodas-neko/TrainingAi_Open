@@ -1,13 +1,14 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // #3957 review: a database fault during the owner lookup answered 403 "Forbidden", so during an
 // outage the owner's own tools said "only the owner can see this". It now answers 503 and returns
 // no data. Real accounts in a real database; only the session is supplied, and only the owner
 // lookup's `getUserById` (the call made from `resolveOwnerUserId`) rejects. `requireAdmin`'s read of
 // the same row still succeeds, so each request gets past the admin check and fails on the owner.
-const OWNER = '00000000-0000-4000-8000-00000395700f'
-const OTHER = '00000000-0000-4000-8000-00000395701a'
+const OWNER = testId('00000000-0000-4000-8000-00000395700f')
+const OTHER = testId('00000000-0000-4000-8000-00000395701a')
 const SECRET = 'owner-lookup-3957-secret'
 
 const session = vi.hoisted(() => ({ current: null as null | { user: { id: string; isAdmin?: boolean } } }))

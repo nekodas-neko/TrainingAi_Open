@@ -13,10 +13,11 @@
 // no DATABASE_URL) so CI stays green.
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const USER_A = '00000000-0000-4000-8000-0000000fc0a1'
-const USER_B = '00000000-0000-4000-8000-0000000fc0a2'
+const USER_A = testId('00000000-0000-4000-8000-0000000fc0a1')
+const USER_B = testId('00000000-0000-4000-8000-0000000fc0a2')
 
 vi.mock('@/auth', () => ({
   auth: vi.fn(async () => ({ user: { id: USER_A, timezone: 'Australia/Brisbane' } })),

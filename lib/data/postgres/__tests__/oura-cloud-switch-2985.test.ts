@@ -5,8 +5,9 @@
 // no heart rate is missing from the zone-minutes read, never a day of zeros.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000002985'
+const USER = testId('00000000-0000-4000-8000-000000002985')
 // 01:10 on 18 Oct in Brisbane: the switch day is the 18th.
 const CONNECTED_AT = '2026-10-17T15:10:50Z'
 

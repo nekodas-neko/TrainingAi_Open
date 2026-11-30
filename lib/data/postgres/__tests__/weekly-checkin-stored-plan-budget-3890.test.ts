@@ -15,6 +15,7 @@ import { dateStrMidnightInTz, shiftDateStr, todayInTz, weekStartForDay } from '@
 import type { WorkoutRepository } from '@/lib/data/repository'
 import type { AiPrescription, SessionPeriodization } from '@trainingai/shared/types/ai-periodization'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const modelCalls = vi.fn()
 vi.mock('@/lib/ai/instrument', async orig => ({
   ...(await orig<typeof import('@/lib/ai/instrument')>()),
@@ -22,8 +23,8 @@ vi.mock('@/lib/ai/instrument', async orig => ({
 }))
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-0000003890f1'
-const NONE = '00000000-0000-4000-8000-0000003890f2' // no check-in at all
+const USER = testId('00000000-0000-4000-8000-0000003890f1')
+const NONE = testId('00000000-0000-4000-8000-0000003890f2') // no check-in at all
 const TZ = 'Australia/Brisbane'
 const LIFTS = ['S3890 Squat', 'S3890 Row', 'S3890 Curl', 'S3890 Raise']
 

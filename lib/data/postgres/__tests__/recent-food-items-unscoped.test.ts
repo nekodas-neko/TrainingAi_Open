@@ -13,11 +13,12 @@
 // Runs only against a local dev Postgres.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // `canRun` was computed here and never used — the bare `describe` below meant `beforeAll` ran
 // whatever the environment, so a run with no `DATABASE_URL` failed with "DATABASE_URL is not set"
 // instead of skipping. 166 of the 167 DB-backed files already guard this way; this was the one.
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000000b518'
+const USER = testId('00000000-0000-4000-8000-00000000b518')
 
 describe.skipIf(!canRun)('recent food items, unscoped by meal bucket (LB-18)', () => {
   let pool: import('pg').Pool
@@ -111,6 +112,6 @@ describe.skipIf(!canRun)('recent food items, unscoped by meal bucket (LB-18)', (
     const mine = await addFood('Mine')
     await log(mine, breakfast, '2026-08-30T07:00:00Z')
 
-    expect(await repo.listRecentFoodItems('00000000-0000-4000-8000-00000000b519', 12)).toEqual([])
+    expect(await repo.listRecentFoodItems(testId('00000000-0000-4000-8000-00000000b519'), 12)).toEqual([])
   })
 })

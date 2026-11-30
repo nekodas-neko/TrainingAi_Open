@@ -8,11 +8,12 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
 import { randomBytes } from 'crypto'
 import { hashRefreshToken } from '@/lib/auth/refresh-token-hash'
 
+import { testId, testEmail } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const ME = '00000000-0000-4000-8000-000000379701'
-const OTHER = '00000000-0000-4000-8000-000000379702'
-const EMAIL = 'link-3797@example.com'
-const OTHER_EMAIL = 'link-3797-other@example.com'
+const ME = testId('00000000-0000-4000-8000-000000379701')
+const OTHER = testId('00000000-0000-4000-8000-000000379702')
+const EMAIL = testEmail('link-3797@example.com')
+const OTHER_EMAIL = testEmail('link-3797-other@example.com')
 const SUB = 'google-sub-3797'
 
 describe.skipIf(!canRun)('#3797 — linking Google ends the cleared password\'s sign-ins', () => {

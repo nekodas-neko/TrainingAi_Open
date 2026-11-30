@@ -11,10 +11,11 @@
 // DATABASE_URL (CI's "Tests" job) so CI stays green.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const OWNER = '00000000-0000-4000-8000-0000000fc0b1'
-const STRANGER = '00000000-0000-4000-8000-0000000fc0b2'
+const OWNER = testId('00000000-0000-4000-8000-0000000fc0b1')
+const STRANGER = testId('00000000-0000-4000-8000-0000000fc0b2')
 
 describe.skipIf(!canRun)('exercise_logs.style_id ownership (RV-32)', () => {
   let pool: import('pg').Pool

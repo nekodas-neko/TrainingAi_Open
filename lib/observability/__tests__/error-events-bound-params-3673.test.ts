@@ -9,9 +9,10 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { DrizzleQueryError } from 'drizzle-orm/errors'
 import { scrubBoundParams, scrubBoundParamsInStack } from '../scrub-params'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 const HASH = '$2b$12$abcdefghijklmnopqrstuv'
-const VALUES = [HASH, '00000000-0000-4000-8000-00000000abcd', 81.37, 'Rolled oats, 2 cups']
+const VALUES = [HASH, testId('00000000-0000-4000-8000-00000000abcd'), 81.37, 'Rolled oats, 2 cups']
 
 function passwordUpdateError(): Error {
   return new DrizzleQueryError(

@@ -10,9 +10,10 @@
 // Runs only against a real local dev Postgres — skips cleanly in CI's "Tests" job.
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER  = '00000000-0000-4000-8000-000000000519'
-const OTHER = '00000000-0000-4000-8000-000000000520'
+const USER  = testId('00000000-0000-4000-8000-000000000519')
+const OTHER = testId('00000000-0000-4000-8000-000000000520')
 const DATE  = '2026-08-19'
 
 // The owner's reported night: ring fitted at ~4 am, 3 h 5 m recorded.

@@ -3,9 +3,10 @@
 // row (no period) carries none of them. Runs only against a real local dev Postgres; skips elsewhere.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const USER = '00000000-0000-4000-8000-000000307504'
+const USER = testId('00000000-0000-4000-8000-000000307504')
 const TZ = 'Australia/Brisbane'
 const HOUR = 3_600_000
 // 8 hours of 30-second epochs, every fourth one moving: 25% of the window.

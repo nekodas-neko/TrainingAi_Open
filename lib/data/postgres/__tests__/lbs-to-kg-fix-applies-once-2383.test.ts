@@ -8,12 +8,13 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-0000000023c1'
-const OTHER = '00000000-0000-4000-8000-0000000023c2'
+const USER = testId('00000000-0000-4000-8000-0000000023c1')
+const OTHER = testId('00000000-0000-4000-8000-0000000023c2')
 const LIFT = 'Unit Fix Test Lift'
 const BEFORE = '2026-03-31'
 import { LBS_TO_KG } from '@trainingai/shared/workout/units'
 
+import { testId } from '@/lib/__tests__/test-ids'
 describe.skipIf(!canRun)('applyLbsToKgFix is idempotent (issue 2383)', () => {
   let pool: import('pg').Pool
   let repo: import('@/lib/data/repository').WorkoutRepository

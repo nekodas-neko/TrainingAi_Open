@@ -8,8 +8,9 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { ACHIEVEMENT_CATEGORY_ORDER } from '@trainingai/shared/achievement-display'
 import { ACHIEVEMENT_ICONS, CATEGORY_COLORS } from '@/components/profile/achievements-grid'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003100'
+const USER = testId('00000000-0000-4000-8000-000000003100')
 
 describe.skipIf(!canRun)('every achievement the server returns can be drawn', () => {
   let pool: import('pg').Pool

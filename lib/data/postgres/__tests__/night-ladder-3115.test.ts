@@ -11,8 +11,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { randomUUID } from 'node:crypto'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003115'
+const USER = testId('00000000-0000-4000-8000-000000003115')
 
 describe.skipIf(!canRun)('the night ladder for Health Connect and Apple Health (#3115)', () => {
   let pool: import('pg').Pool

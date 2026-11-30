@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // Q-298. `listPrevious1rm` gated on `IS NOT NULL`, so a deload's deliberate `estimated_1rm = 0`
 // became "your previous 1RM" whenever the last-but-one session for an exercise was a deload.
 //
@@ -9,7 +10,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 //
 // Runs only against a real local dev Postgres — skips in CI.
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-000000029801'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000029801')
 const EX = 'Q298 Bench'
 
 describe.skipIf(!canRun)('listPrevious1rm skips deliberately-unestimated deloads', () => {

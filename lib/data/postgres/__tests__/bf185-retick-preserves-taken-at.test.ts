@@ -17,8 +17,9 @@
 // Runs only against a local dev Postgres — skips in CI's "Tests" job.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000000b185'
+const USER = testId('00000000-0000-4000-8000-00000000b185')
 
 describe.skipIf(!canRun)('a re-tick keeps the time the dose was taken (BF-185)', () => {
   let pool: import('pg').Pool

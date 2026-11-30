@@ -4,8 +4,9 @@
 // DATABASE_URL), same as the sibling BLE integration tests.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000de71'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000de71')
 const DAY = '2026-07-15'
 
 describe.skipIf(!canRun)('upsertOuraDailyDerived — completed-form + COALESCE upsert', () => {

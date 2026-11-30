@@ -9,8 +9,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { randomUUID } from 'node:crypto'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003907'
+const USER = testId('00000000-0000-4000-8000-000000003907')
 
 describe.skipIf(!canRun)('a mid-session switch between Deload and Full (#3907, current behaviour)', () => {
   let pool: import('pg').Pool

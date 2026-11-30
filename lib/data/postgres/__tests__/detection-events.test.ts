@@ -6,9 +6,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import type { DetectionEventWrite } from '@/lib/data/repository'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-00000002478a'
-const DETECTION = '7d1e2f30-4a5b-4c6d-8e9f-a0b1c2d3e4f5'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000002478a')
+const DETECTION = testId('7d1e2f30-4a5b-4c6d-8e9f-a0b1c2d3e4f5')
 
 describe.skipIf(!canRun)('detection_events persistence (#2478)', () => {
   let pool: import('pg').Pool

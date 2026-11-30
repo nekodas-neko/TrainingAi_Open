@@ -2,8 +2,9 @@
 // date, newest first, and never another user's.
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 
-const USER = '00000000-0000-4000-8000-0000000b9501'
-const OTHER = '00000000-0000-4000-8000-0000000b9502'
+import { testId } from '@/lib/__tests__/test-ids'
+const USER = testId('00000000-0000-4000-8000-0000000b9501')
+const OTHER = testId('00000000-0000-4000-8000-0000000b9502')
 
 vi.mock('@/auth', () => ({
   auth: vi.fn(async () => ({ user: { id: USER, timezone: 'Australia/Brisbane' } })),

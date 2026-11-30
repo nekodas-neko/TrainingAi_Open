@@ -3,8 +3,9 @@
 // Made-up user, lift and numbers; real Postgres, no model.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const U = '00000000-0000-4000-8000-0000000040a7'
+const U = testId('00000000-0000-4000-8000-0000000040a7')
 const LIFT = 'Prepare Row 4007'
 
 describe.skipIf(!canRun)('the lift-preference prepare asks which sessions hold the lift only on the AI plan (#4007)', () => {

@@ -13,15 +13,16 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
 
+import { testId, testName } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const A = '00000000-0000-4000-8000-00000389e0a1'
-const B = '00000000-0000-4000-8000-00000389e0b2'
-const C = '00000000-0000-4000-8000-00000389e0c3' // no rows at all: the identity case
-const SQ = 'Checkin Squat 3890'
-const BP = 'Checkin Press 3890'
-const ALT = 'Checkin Alt Press 3890'
-const ACC = 'Checkin Curl 3890'
+const A = testId('00000000-0000-4000-8000-00000389e0a1')
+const B = testId('00000000-0000-4000-8000-00000389e0b2')
+const C = testId('00000000-0000-4000-8000-00000389e0c3') // no rows at all: the identity case
+const SQ = testName('Checkin Squat 3890')
+const BP = testName('Checkin Press 3890')
+const ALT = testName('Checkin Alt Press 3890')
+const ACC = testName('Checkin Curl 3890')
 
 // Last week's Monday, and a local wall-clock instant on one of its days.
 const W0 = shiftDateStr(weekStartForDay(todayInTz(TZ)), -7)

@@ -14,9 +14,10 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { MEAL_GROUP_NAME_MAX_CHARS } from '@trainingai/shared/nutrition/meal-group-name'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000970001'
-const OTHER = '00000000-0000-4000-8000-000000970002'
+const USER = testId('00000000-0000-4000-8000-000000970001')
+const OTHER = testId('00000000-0000-4000-8000-000000970002')
 
 describe.skipIf(!canRun)('food_logs.meal_group_name (BF-97)', () => {
   let pool: import('pg').Pool

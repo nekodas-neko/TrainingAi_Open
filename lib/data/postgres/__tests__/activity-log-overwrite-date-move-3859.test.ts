@@ -6,9 +6,10 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { randomUUID } from 'node:crypto'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003859'
-const OTHER = '00000000-0000-4000-8000-000000013859'
+const USER = testId('00000000-0000-4000-8000-000000003859')
+const OTHER = testId('00000000-0000-4000-8000-000000013859')
 
 describe.skipIf(!canRun)('outbox edit that moves a timed activity log to another date (#3859)', () => {
   let pool: import('pg').Pool

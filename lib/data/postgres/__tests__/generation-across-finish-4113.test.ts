@@ -13,6 +13,7 @@ import { repCompletionFromSetLogs } from '@trainingai/shared/ai-periodization/re
 import type { WorkoutRepository } from '@/lib/data/repository'
 import type { AiPrescription } from '@trainingai/shared/types/ai-periodization'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const model = vi.hoisted(() => ({ answer: null as Record<string, unknown> | null, calls: 0, hold: null as null | Promise<void> }))
 vi.mock('ai', async orig => ({
   ...(await orig<typeof import('ai')>()),
@@ -36,7 +37,7 @@ vi.mock('@trainingai/shared/ai-periodization/regenerate-in-background', () => ({
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'America/Chicago'
-const USER = '00000000-0000-4000-8000-000000004113'
+const USER = testId('00000000-0000-4000-8000-000000004113')
 const LIFT = 'Finish Squat 4113'
 const ACC = 'Finish Curl 4113'
 const HOUR = 3_600_000

@@ -14,8 +14,9 @@
 // Runs only against a local dev Postgres — skips in CI's "Tests" job.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000000c064'
+const USER = testId('00000000-0000-4000-8000-00000000c064')
 const DAY = '2026-09-21'
 
 describe.skipIf(!canRun)('the stored ACWR survives a write and a read (TN-64a)', () => {

@@ -1,13 +1,14 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // #3369 — an admin resets a user's data or deletes an account that has data. Every outcome is read
 // back from the database: a refusal that still removed something would pass a status-only test.
-const ADMIN = '00000000-0000-4000-8000-0000003369a1'
-const OTHER_ADMIN = '00000000-0000-4000-8000-0000003369a2'
-const PERSON = '00000000-0000-4000-8000-0000003369b1'    // non-admin holding data
-const GONE = '00000000-0000-4000-8000-0000003369b2'      // non-admin holding data, deleted
-const PLAIN = '00000000-0000-4000-8000-0000003369c1'     // not an admin
+const ADMIN = testId('00000000-0000-4000-8000-0000003369a1')
+const OTHER_ADMIN = testId('00000000-0000-4000-8000-0000003369a2')
+const PERSON = testId('00000000-0000-4000-8000-0000003369b1')    // non-admin holding data
+const GONE = testId('00000000-0000-4000-8000-0000003369b2')      // non-admin holding data, deleted
+const PLAIN = testId('00000000-0000-4000-8000-0000003369c1')     // not an admin
 
 const session = vi.hoisted(() => ({ current: null as null | { user: { id: string; isAdmin?: boolean } } }))
 vi.mock('@/auth', () => ({ auth: vi.fn(async () => session.current) }))
@@ -198,7 +199,7 @@ describe.skipIf(!canRun)('admin reset and delete of a user\'s data (#3369)', () 
 
     it('404 for an id with no account', async () => {
       const { POST } = await import('@/app/api/admin/users/reset-data/route')
-      const res = await POST(post({ userId: '00000000-0000-4000-8000-000000000999', confirmEmail: 'x@y.co' }) as never)
+      const res = await POST(post({ userId: testId('00000000-0000-4000-8000-000000000999'), confirmEmail: 'x@y.co' }) as never)
       expect(res.status).toBe(404)
     })
 

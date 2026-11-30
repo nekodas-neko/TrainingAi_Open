@@ -6,9 +6,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { eq } from 'drizzle-orm'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000003150c'
-const WS = '00000000-0000-4000-8000-00000003150d'
+const USER = testId('00000000-0000-4000-8000-00000003150c')
+const WS = testId('00000000-0000-4000-8000-00000003150d')
 
 describe.skipIf(!canRun)('workout_hr_stats.hr_dense column (#3150)', () => {
   let pool: import('pg').Pool

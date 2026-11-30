@@ -7,9 +7,10 @@
 // the fifth deliberately gets past validation and therefore does reach one; see its own note.
 import { describe, it, expect, vi, beforeAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // Unique to this file. Sharing an id with another DB-touching test file lets the two delete each
 // other's rows in parallel workers — `scripts/check-test-user-ids.js` keeps them distinct.
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000d0a1'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000d0a1')
 
 const canRun = !!process.env.DATABASE_URL
 

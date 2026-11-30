@@ -14,8 +14,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { todayInTz, shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 import { encryptOuraToken } from '@/lib/oura/cloud/token-cipher'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003079'
+const USER = testId('00000000-0000-4000-8000-000000003079')
 const TZ = 'Australia/Brisbane'
 const HOUR = 3_600_000
 

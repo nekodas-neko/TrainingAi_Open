@@ -6,9 +6,11 @@
 //
 // Runs only against a real local dev Postgres.
 import { describe, it, expect, afterAll } from 'vitest'
+import { testName } from '@/lib/__tests__/test-ids'
 
 const canRun = !!process.env.DATABASE_URL
-const NAMES = ['zz 3774 Case Pair', 'ZZ 3774 case pair']
+const SALT = testName('3774').split(' ')[1]
+const NAMES = [`zz 3774 Case Pair ${SALT}`, `ZZ 3774 case pair ${SALT}`]
 
 describe.skipIf(!canRun)('listExerciseMuscleMap is listExerciseLibrary\'s names and muscles, in its order', () => {
   afterAll(async () => {

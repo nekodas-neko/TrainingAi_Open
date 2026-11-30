@@ -18,6 +18,7 @@ import { appendFileSync, writeFileSync } from 'node:fs'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 import type { WorkoutRepository } from '@/lib/data/repository'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const model = vi.hoisted(() => ({ answer: null as Record<string, unknown> | null, calls: 0 }))
 vi.mock('ai', async orig => ({
   ...(await orig<typeof import('ai')>()),
@@ -34,7 +35,7 @@ vi.mock('@/lib/ai/instrument', async orig => ({
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const USER = '00000000-0000-4000-8000-000000004161'
+const USER = testId('00000000-0000-4000-8000-000000004161')
 const LIFTS = ['Differential Squat 4159', 'Differential Bench 4159', 'Differential Row 4159']
 const uid = (n: number) => `00000000-0000-4000-9000-${String(4159_000 + n).padStart(12, '0')}`
 const local = (day: string, hour: number) => new Date(dateStrMidnightInTz(day, TZ).getTime() + hour * 3_600_000)

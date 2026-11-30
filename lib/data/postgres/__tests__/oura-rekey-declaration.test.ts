@@ -1,12 +1,13 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // Q-314, the half the pure classifier cannot cover: that the ingest path actually reads the
 // declaration, opens the epoch, and consumes the row — and that an undeclared re-drain leaves the
 // epoch alone, which is the behaviour that re-timed the owner's whole sleep history twice.
 //
 // Runs only against a real local dev Postgres — skips in CI.
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-000000000314'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000000314')
 
 const frame = (ds: number) => ({
   ringTimestampDs: ds, tag: 0x76, eventName: 'bedtime_period',
@@ -114,7 +115,7 @@ describe.skipIf(!canRun)('a ring re-key is declared, not inferred', () => {
   })
 
   it('scopes the declaration to one user', async () => {
-    const OTHER = '00000000-0000-4000-8000-000000000315'
+    const OTHER = testId('00000000-0000-4000-8000-000000000315')
     await pool.query(
       `INSERT INTO users (id, email, password_hash, timezone)
        VALUES ($1,$2,'x','Australia/Brisbane') ON CONFLICT (id) DO NOTHING`,

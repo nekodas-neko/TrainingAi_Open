@@ -11,10 +11,11 @@
 // no DATABASE_URL) so CI stays green.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const OWNER = '00000000-0000-4000-8000-0000000d0c01'
-const OTHER = '00000000-0000-4000-8000-0000000d0c02'
+const OWNER = testId('00000000-0000-4000-8000-0000000d0c01')
+const OTHER = testId('00000000-0000-4000-8000-0000000d0c02')
 
 describe.skipIf(!canRun)('updateSupplement write shape', () => {
   let pool: import('pg').Pool

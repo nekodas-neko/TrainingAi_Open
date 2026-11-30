@@ -11,6 +11,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { hasRealConstants } from '@/lib/oura-models/__fixtures__/real-constants'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // `estWorkoutKcal` reads the MET table, and the synthetic fixtures carry METs below 1.0, so the
 // derivation returns null and a derived value cannot be asserted at all. The never-overwrite,
 // zero-duration and incomplete-profile blocks assert that it degrades to null, which is exactly
@@ -18,7 +19,7 @@ import { hasRealConstants } from '@/lib/oura-models/__fixtures__/real-constants'
 const itVendor = it.skipIf(!hasRealConstants())
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000000230'
+const USER = testId('00000000-0000-4000-8000-000000000230')
 const TZ = 'Australia/Brisbane'
 
 describe.skipIf(!canRun)('saveActivityLog — derives calories when the caller has none (Q-230)', () => {
@@ -92,7 +93,7 @@ describe.skipIf(!canRun)('saveActivityLog — derives calories when the caller h
   // no recorded weight or date of birth keeps today's behaviour rather than getting a number derived
   // from a missing input.
   it('stays null when the profile is incomplete', async () => {
-    const BARE = '00000000-0000-4000-8000-000000000231'
+    const BARE = testId('00000000-0000-4000-8000-000000000231')
     await pool.query(
       `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, $2, 'x', $3)
        ON CONFLICT (id) DO NOTHING`, [BARE, `q230-bare@example.com`, TZ])

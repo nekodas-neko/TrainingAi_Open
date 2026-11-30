@@ -15,9 +15,10 @@
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER  = '00000000-0000-4000-8000-00000000bf86'
-const OTHER = '00000000-0000-4000-8000-00000000bf87'
+const USER  = testId('00000000-0000-4000-8000-00000000bf86')
+const OTHER = testId('00000000-0000-4000-8000-00000000bf87')
 const TZ    = 'Australia/Brisbane'
 const DATE  = '2026-08-19'
 

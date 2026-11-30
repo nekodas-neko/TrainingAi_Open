@@ -2,8 +2,9 @@
 // in a wall-clock window. Runs only against a real local dev Postgres — skips cleanly in CI.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000d013'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000d013')
 
 describe.skipIf(!canRun)('getOuraHeartrateBySource', () => {
   let pool: import('pg').Pool

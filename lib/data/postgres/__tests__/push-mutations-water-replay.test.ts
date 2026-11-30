@@ -9,9 +9,10 @@
 // Runs only against a real local dev Postgres — skips cleanly in CI's "Tests" job (no DATABASE_URL).
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const TEST_USER_ID = '00000000-0000-4000-8000-000000000481'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000000481')
 const DATE = '2026-08-09'
 
 describe.skipIf(!canRun)('water quick-add replay (Q-481)', () => {
@@ -77,7 +78,7 @@ describe.skipIf(!canRun)('water quick-add replay (Q-481)', () => {
   })
 
   it('scopes the ledger to the user, so two people may hold the same mutation id', async () => {
-    const other = '00000000-0000-4000-8000-000000000482'
+    const other = testId('00000000-0000-4000-8000-000000000482')
     await pool.query(
       `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, $2, 'x', 'Australia/Brisbane')
        ON CONFLICT (id) DO NOTHING`,

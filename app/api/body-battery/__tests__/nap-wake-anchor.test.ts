@@ -8,8 +8,9 @@
 // samples sat unused after the real 05:54 wake.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-0000000017a9'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-0000000017a9')
 const TZ = 'Australia/Brisbane'
 
 vi.mock('@/auth', () => ({

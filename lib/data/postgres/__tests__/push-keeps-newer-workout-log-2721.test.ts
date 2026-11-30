@@ -15,9 +15,10 @@ import { SUPERSEDED_WARNING, UNSTAMPED_WARNING } from '@trainingai/shared/sync/e
 import { INGEST_FUTURE_TOLERANCE_MS } from '@trainingai/shared/validation/ingest-clock'
 import { LBS_TO_KG } from '@trainingai/shared/workout/units'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000002721'
-const OTHER = '00000000-0000-4000-8000-000000012721'
+const USER = testId('00000000-0000-4000-8000-000000002721')
+const OTHER = testId('00000000-0000-4000-8000-000000012721')
 const BEFORE = '2026-03-31'
 // Local midday in Brisbane on a day well before the fix cutoff, so the log is in the fix's range.
 const LOGGED_AT_MS = Date.parse('2026-01-10T12:00:00+10:00')

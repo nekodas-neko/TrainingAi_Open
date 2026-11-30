@@ -7,9 +7,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { randomUUID } from 'crypto'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000002952'
-const OTHER = '00000000-0000-4000-8000-000000012952'
+const USER = testId('00000000-0000-4000-8000-000000002952')
+const OTHER = testId('00000000-0000-4000-8000-000000012952')
 
 describe.skipIf(!canRun)('an exercise rename moves updated_at on the programs that use it (issue 2952)', () => {
   let pool: import('pg').Pool

@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // #4141: the admin badge counts accounts waiting for a decision (inactive, nothing under them), the
 // same split the console lists as "Pending approval". A deactivated account that has data is not
 // counted; a fresh sign-up with only its seeded defaults is. Real rows through the repository.
-const NEW_SIGNUP = '00000000-0000-4000-8000-00000414101a'
-const DEACTIVATED = '00000000-0000-4000-8000-00000414102b'
+const NEW_SIGNUP = testId('00000000-0000-4000-8000-00000414101a')
+const DEACTIVATED = testId('00000000-0000-4000-8000-00000414102b')
 const IDS = [NEW_SIGNUP, DEACTIVATED]
 const canRun = !!process.env.DATABASE_URL
 

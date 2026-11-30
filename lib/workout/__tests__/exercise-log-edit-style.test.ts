@@ -6,9 +6,10 @@
 // packages/shared/src/workout/__tests__/logged-style.test.ts.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const TEST_USER_ID = '00000000-0000-4000-8000-000000003663'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000003663')
 const TZ = 'Australia/Brisbane'
 
 describe.skipIf(!canRun)('editExerciseLog keeps the logged style (issue 3663)', () => {

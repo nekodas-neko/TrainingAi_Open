@@ -6,8 +6,9 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { readFileSync } from 'fs'
 import { join } from 'path'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000177b01'
+const USER = testId('00000000-0000-4000-8000-000000177b01')
 const SQL = readFileSync(join(process.cwd(), 'lib/data/postgres/migrations/202609290751_backfill_styleless_active_slots.sql'), 'utf8')
 
 describe.skipIf(!canRun)('LA-177 backfill of styleless slots', () => {

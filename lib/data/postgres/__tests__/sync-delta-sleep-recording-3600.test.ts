@@ -4,8 +4,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { formatInTimeZone } from 'date-fns-tz'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000360000'
+const USER = testId('00000000-0000-4000-8000-000000360000')
 const HOUR = 3_600_000
 // 120 epochs (60 min): 20 restless ('2'), 100 still ('1').
 const MOVEMENT = '1'.repeat(40) + '2'.repeat(20) + '1'.repeat(60)

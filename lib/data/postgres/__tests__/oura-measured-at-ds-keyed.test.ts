@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { packFrames, hexToBody } from '@/lib/oura-ble/frame-pack'
 import { DS_BUCKET_SPAN } from '@/lib/data/postgres/slices/oura-raw-frames'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // Q-541 Task 7 / Q-534 finding 4. Both wall-clock readers of `oura_raw_samples` were rewritten to
 // convert their window to a ring `ds` range through the clock anchors, which is what let migration
 // 193 drop `idx_oura_raw_samples_user_measured` (136 MB).
@@ -12,7 +13,7 @@ import { DS_BUCKET_SPAN } from '@/lib/data/postgres/slices/oura-raw-frames'
 //
 // Runs only against a real local dev Postgres — skips in CI.
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-000000054104'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000054104')
 const TAG = 0x5d
 const DS_PER_HOUR = 36_000
 

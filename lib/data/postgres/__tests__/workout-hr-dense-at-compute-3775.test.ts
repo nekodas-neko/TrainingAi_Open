@@ -8,9 +8,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { fromZonedTime } from 'date-fns-tz'
 import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003775'
-const OTHER = '00000000-0000-4000-8000-000000003776'
+const USER = testId('00000000-0000-4000-8000-000000003775')
+const OTHER = testId('00000000-0000-4000-8000-000000003776')
 const TZ = 'Australia/Brisbane'
 const ws = (n: number) => `00000000-0000-4000-8000-0000000377${n}0`
 

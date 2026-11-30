@@ -7,8 +7,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { reconcilePrescription } from '@trainingai/shared/ai-periodization/reconcile-prescription'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const U = '00000000-0000-4000-8000-0000041275a1'
+const U = testId('00000000-0000-4000-8000-0000041275a1')
 const LIFT = 'Row Name Lookup Pulldown 4127'
 const SPENT = '2026-11-20T01:02:03.000Z'
 const ECHOES = { exact: LIFT, recased: LIFT.toUpperCase(), padded: `  ${LIFT}  ` } as const

@@ -2,8 +2,9 @@
 // together. Integration suite against a real Postgres; skips without DATABASE_URL (CI sets it).
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003766'
+const USER = testId('00000000-0000-4000-8000-000000003766')
 
 describe.skipIf(!canRun)('program phase storage (#3766)', () => {
   let pool: import('pg').Pool

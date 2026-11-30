@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // RV-45. Seven delete routes answered 200 to a delete that matched no row — including a correctly
 // refused cross-account one, which made an enforced ownership check indistinguishable from a
 // success and kept it out of `error_events` entirely. Q-556 had already shipped 404 on
@@ -9,7 +10,7 @@ import { describe, it, expect, vi } from 'vitest'
 // and pins none of them diverges again the next time one is touched. So the table below is the
 // assertion — a new delete route added without a 404 branch shows up here as a missing entry rather
 // than as nothing at all.
-const TEST_USER = '00000000-0000-4000-8000-0000000045aa'
+const TEST_USER = testId('00000000-0000-4000-8000-0000000045aa')
 
 vi.mock('@/auth', () => ({
   auth: vi.fn(async () => ({ user: { id: TEST_USER, timezone: 'Australia/Brisbane', isAdmin: true } })),
@@ -17,7 +18,7 @@ vi.mock('@/auth', () => ({
 
 // A syntactically valid uuid that belongs to nobody. Deliberately not a malformed one: those are
 // rejected by the id guard at 400 before the handler runs, which proves nothing about this.
-const ABSENT_ID = '00000000-0000-4000-8000-0000deadbeef'
+const ABSENT_ID = testId('00000000-0000-4000-8000-0000deadbeef')
 
 const ROUTES: { name: string; mod: string; usesQueryId?: boolean }[] = [
   { name: 'supplements/[id]',            mod: '@/app/api/supplements/[id]/route' },

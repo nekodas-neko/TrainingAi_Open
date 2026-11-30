@@ -12,8 +12,9 @@
 // Runs only against a real local dev Postgres — skips in CI.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000027e001'
+const USER = testId('00000000-0000-4000-8000-00000027e001')
 const DAY = '2026-08-14'
 
 describe.skipIf(!canRun)('oura_daily_derived.model_versions merges rather than replaces (Q-273)', () => {

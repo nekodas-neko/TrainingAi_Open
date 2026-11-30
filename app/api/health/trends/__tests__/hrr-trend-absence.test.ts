@@ -6,8 +6,9 @@
 // and a strap day keeps its measured value.
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-0000000c2234'
+const USER = testId('00000000-0000-4000-8000-0000000c2234')
 const TZ = 'Australia/Brisbane'
 const ids = (n: number) => `00000000-0000-4000-8000-0000000c22${String(40 + n).padStart(2, '0')}`
 

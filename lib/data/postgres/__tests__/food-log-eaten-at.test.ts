@@ -8,14 +8,15 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
 import { formatInTimeZone } from 'date-fns-tz'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-000000000413'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000000413')
 const TZ = 'Australia/Brisbane'
 
-const LUNCH_ID     = '00000000-0000-4000-8000-000000041301'
-const OVERNIGHT_ID = '00000000-0000-4000-8000-000000041302'
-const ALL_DAY_ID   = '00000000-0000-4000-8000-000000041303'
-const FOOD_ITEM_ID = '00000000-0000-4000-8000-000000041304'
+const LUNCH_ID     = testId('00000000-0000-4000-8000-000000041301')
+const OVERNIGHT_ID = testId('00000000-0000-4000-8000-000000041302')
+const ALL_DAY_ID   = testId('00000000-0000-4000-8000-000000041303')
+const FOOD_ITEM_ID = testId('00000000-0000-4000-8000-000000041304')
 
 describe.skipIf(!canRun)('food log eaten-at resolution (Q-413)', () => {
   let pool: import('pg').Pool

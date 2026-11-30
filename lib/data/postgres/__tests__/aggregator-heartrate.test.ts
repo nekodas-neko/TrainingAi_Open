@@ -10,9 +10,10 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { fromZonedTime } from 'date-fns-tz'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000002168'
-const OTHER = '00000000-0000-4000-8000-000000012168'
+const USER = testId('00000000-0000-4000-8000-000000002168')
+const OTHER = testId('00000000-0000-4000-8000-000000012168')
 const TZ = 'Australia/Brisbane'
 
 /** Local midday `daysAgo` days back — fixtures follow the clock and sit clear of any day boundary. */

@@ -8,9 +8,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { encryptOuraToken } from '@/lib/oura/cloud/token-cipher'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER_A = '00000000-0000-4000-8000-0000000285a1'
-const USER_B = '00000000-0000-4000-8000-0000000285b1'
+const USER_A = testId('00000000-0000-4000-8000-0000000285a1')
+const USER_B = testId('00000000-0000-4000-8000-0000000285b1')
 
 describe.skipIf(!canRun)('oura_tokens as the Oura Cloud token store (#2858)', () => {
   let pool: import('pg').Pool

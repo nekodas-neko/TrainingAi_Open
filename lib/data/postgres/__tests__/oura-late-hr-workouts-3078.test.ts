@@ -12,8 +12,9 @@ import { encryptOuraToken } from '@/lib/oura/cloud/token-cipher'
 import { jsonResponse } from '@/lib/oura/cloud/__tests__/fixtures'
 import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003078'
+const USER = testId('00000000-0000-4000-8000-000000003078')
 // Its own Oura account id: `oura_tokens.oura_user_id` is unique, and other files run in parallel.
 const OURA_USER = 'oura-user-3078'
 const TZ = 'Australia/Brisbane'

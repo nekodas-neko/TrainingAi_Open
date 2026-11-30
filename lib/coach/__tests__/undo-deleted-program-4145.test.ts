@@ -2,9 +2,10 @@
 // been deleted since: both refuse, with the same plain reason, and write nothing. Needs DATABASE_URL.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-0000000041a1'
-const PROGRAM = '00000000-0000-4000-8000-0000000041a2'
+const USER = testId('00000000-0000-4000-8000-0000000041a1')
+const PROGRAM = testId('00000000-0000-4000-8000-0000000041a2')
 
 describe.skipIf(!canRun)('Coach undo on a deleted program (#4145)', () => {
   let pool: import('pg').Pool

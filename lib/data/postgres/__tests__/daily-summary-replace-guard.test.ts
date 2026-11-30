@@ -19,8 +19,9 @@
 // Runs only against a local dev Postgres; skips in CI's "Tests" job.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000528001'
+const USER = testId('00000000-0000-4000-8000-000000528001')
 
 function summaryRow(date: string, hrvAvgMs: number | null = 50) {
   return {
@@ -113,7 +114,7 @@ describe.skipIf(!canRun)('replaceOuraDailySummary never commits a wipe (Q-528)',
   // The delete is user-scoped and must stay that way — a full-history pass for one user cannot be
   // allowed to clear another's.
   it('does not touch another user\'s rows', async () => {
-    const OTHER = '00000000-0000-4000-8000-000000528002'
+    const OTHER = testId('00000000-0000-4000-8000-000000528002')
     await pool.query(
       `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, $2, 'x', 'Australia/Brisbane')
        ON CONFLICT (id) DO NOTHING`, [OTHER, `daily-summary-guard-${OTHER}@example.com`])

@@ -7,8 +7,9 @@
 // rollup (SpO₂ included) down. The rollup now deletes its own oura_ids first.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000d21f'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000d21f')
 
 describe.skipIf(!canRun)('aggregate sleep — survives an anchor shift (oura_id collision)', () => {
   let pool: import('pg').Pool

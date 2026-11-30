@@ -2,8 +2,9 @@
 // Postgres (skips in CI without DATABASE_URL, like the sibling integration tests).
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000ff21'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000ff21')
 const PROFILE = { maxHr: 190, restingHr: 50 } // Z1≥50, Z2≥134, Z3≥148, Z4≥162, Z5≥176
 
 describe.skipIf(!canRun)('getZoneMinutesRange (reconcile-on-read)', () => {

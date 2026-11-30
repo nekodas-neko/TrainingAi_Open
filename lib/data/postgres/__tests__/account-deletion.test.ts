@@ -13,13 +13,14 @@ import {
   type SchemaGraph, type SeededUser,
 } from './every-user-table-fixture'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const A = '00000000-0000-4000-8000-0000000212a0'   // deleted
-const B = '00000000-0000-4000-8000-0000000212b0'   // another account, must be untouched
-const C = '00000000-0000-4000-8000-0000000212c0'   // a deletion that must fail closed
-const D = '00000000-0000-4000-8000-0000000212d0'   // holds a reference into C
-const E = '00000000-0000-4000-8000-0000000212e0'   // the claude_ro audit subject
+const A = testId('00000000-0000-4000-8000-0000000212a0')   // deleted
+const B = testId('00000000-0000-4000-8000-0000000212b0')   // another account, must be untouched
+const C = testId('00000000-0000-4000-8000-0000000212c0')   // a deletion that must fail closed
+const D = testId('00000000-0000-4000-8000-0000000212d0')   // holds a reference into C
+const E = testId('00000000-0000-4000-8000-0000000212e0')   // the claude_ro audit subject
 const email = (id: string) => `acct-del-${id.slice(-4)}@example.com`
 const MARK = 'acct-del-2120'
 
@@ -385,7 +386,7 @@ describe.skipIf(!canRun)('account deletion of the claude_ro audit subject (#2120
       `INSERT INTO db_query_log (sql_text, truncated, ok) VALUES ($1, false, true), ($2, false, true)`,
       [`SELECT count(*) FROM claude_ro.sleep_sessions /* ${MARK} subject-1 */`, `SELECT 1 /* ${MARK} subject-2 */`])
     // A pivoted read of a feedback sender's data: the trace of another person's data leaving.
-    const OTHER = '00000000-0000-4000-8000-00000000357a'
+    const OTHER = testId('00000000-0000-4000-8000-00000000357a')
     await pool.query(
       `INSERT INTO db_query_log (sql_text, truncated, ok, scoped_user_id) VALUES ($1, false, true, $2)`,
       [`SELECT 1 /* ${MARK} scoped-other */`, OTHER])

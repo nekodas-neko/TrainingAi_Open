@@ -3,9 +3,10 @@
 // the look-alike merge retired, nor a near match. Runs only against a local dev Postgres.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const OWNER = '00000000-0000-4000-8000-000000003749'
-const OTHER = '00000000-0000-4000-8000-000000013749'
+const OWNER = testId('00000000-0000-4000-8000-000000003749')
+const OTHER = testId('00000000-0000-4000-8000-000000013749')
 
 describe.skipIf(!canRun)('listFoodItemsByNames', () => {
   let pool: import('pg').Pool

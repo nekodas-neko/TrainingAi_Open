@@ -3,8 +3,9 @@
 // `readiness-verdict-answer-order-sql-3982.test.ts`, which CI runs.
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003982'
+const USER = testId('00000000-0000-4000-8000-000000003982')
 const DAY = '2026-11-21'
 
 describe.skipIf(!canRun)('readiness verdict answers keep their order (#3982)', () => {

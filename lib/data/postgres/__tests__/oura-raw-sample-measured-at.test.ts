@@ -25,8 +25,9 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import type { OuraRawSampleInput } from '@/lib/data/repository'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000000b182'
+const USER = testId('00000000-0000-4000-8000-00000000b182')
 
 describe.skipIf(!canRun)('insertOuraRawSamples — measured_at is never left NULL', () => {
   let pool: import('pg').Pool

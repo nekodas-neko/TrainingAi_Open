@@ -5,8 +5,9 @@
 // verified because the underlying request had never succeeded.
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000a165'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000a165')
 const TZ = 'Australia/Brisbane'
 
 vi.mock('@/auth', () => ({

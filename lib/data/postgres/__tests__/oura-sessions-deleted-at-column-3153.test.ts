@@ -5,8 +5,9 @@
 // Runs against a real Postgres (DATABASE_URL) and skips without one. Synthetic values only.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003153'
+const USER = testId('00000000-0000-4000-8000-000000003153')
 
 describe.skipIf(!canRun)('oura_sessions.deleted_at (#3153)', () => {
   let pool: import('pg').Pool

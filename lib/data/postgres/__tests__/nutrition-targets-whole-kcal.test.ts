@@ -4,8 +4,9 @@
 // Runs only against a local dev Postgres; skips in CI's "Tests" job.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000367002'
+const USER = testId('00000000-0000-4000-8000-000000367002')
 
 describe.skipIf(!canRun)('upsertNutritionTargets with a decimal calorie target (#3670)', () => {
   let pool: import('pg').Pool

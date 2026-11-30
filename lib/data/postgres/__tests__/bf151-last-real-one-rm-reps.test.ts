@@ -12,8 +12,9 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000000bf51'
+const USER = testId('00000000-0000-4000-8000-00000000bf51')
 const EXERCISE = 'BF151 Hanging Leg Raise'
 
 describe.skipIf(!canRun)('getLastRealOneRmBatch carries the reps behind the 1RM', () => {

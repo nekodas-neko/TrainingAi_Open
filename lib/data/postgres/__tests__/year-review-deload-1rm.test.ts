@@ -8,9 +8,10 @@
 // no DATABASE_URL) so CI stays green.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000dead'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000dead')
 
 describe.skipIf(!canRun)('getYearReviewTopExercises — deloaded logs (estimated_1rm = 0)', () => {
   let pool: import('pg').Pool

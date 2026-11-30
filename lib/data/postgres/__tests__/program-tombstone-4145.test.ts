@@ -5,10 +5,11 @@
 import { describe, it, expect, beforeAll, afterEach, afterAll } from 'vitest'
 import type { Program } from '@trainingai/shared/types'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const USER = '00000000-0000-4000-8000-000000004145'
-const OTHER = '00000000-0000-4000-8000-000000004146'
+const USER = testId('00000000-0000-4000-8000-000000004145')
+const OTHER = testId('00000000-0000-4000-8000-000000004146')
 
 describe.skipIf(!canRun)('a deleted program is tombstoned (#4145)', () => {
   let pool: import('pg').Pool
@@ -90,7 +91,7 @@ describe.skipIf(!canRun)('a deleted program is tombstoned (#4145)', () => {
     })
 
     it('an id that does not exist: a no-op; a program already deleted: done, and the stamp does not move', async () => {
-      await expect(prog.deleteProgram(db, USER, '00000000-0000-4000-8000-00000000dead')).resolves.toBeUndefined()
+      await expect(prog.deleteProgram(db, USER, testId('00000000-0000-4000-8000-00000000dead'))).resolves.toBeUndefined()
       const saved = await prog.saveProgram(db, USER, payload('Tomb Twice'))
       await prog.deleteProgram(db, USER, saved.id)
       const first = (await row(saved.id))!.deleted_at!.getTime()
@@ -274,7 +275,7 @@ describe.skipIf(!canRun)('a deleted program is tombstoned (#4145)', () => {
       await prog.deleteProgram(db, OTHER, theirs.id)
       await expect(prog.restoreProgram(db, USER, theirs.id)).rejects.toMatchObject({ name: 'NotFoundError' })
       expect((await row(theirs.id))!.deleted_at).not.toBeNull()
-      await expect(prog.restoreProgram(db, USER, '00000000-0000-4000-8000-00000000dead')).rejects.toMatchObject({ name: 'NotFoundError' })
+      await expect(prog.restoreProgram(db, USER, testId('00000000-0000-4000-8000-00000000dead'))).rejects.toMatchObject({ name: 'NotFoundError' })
     })
 
     it('a program made under the same name in the meantime is a 409, and the tombstone stays', async () => {

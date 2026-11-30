@@ -32,11 +32,12 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import { todayInTz, shiftDateStr, weekStartForDay, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const ME = '00000000-0000-4000-8000-0000000000e6'
-const FRIEND = '00000000-0000-4000-8000-0000000000e7'
-const STRANGER = '00000000-0000-4000-8000-0000000000e8'
+const ME = testId('00000000-0000-4000-8000-0000000000e6')
+const FRIEND = testId('00000000-0000-4000-8000-0000000000e7')
+const STRANGER = testId('00000000-0000-4000-8000-0000000000e8')
 const TZ = 'Australia/Brisbane'
 
 let sessionUser: { id: string; timezone?: string } | null = { id: ME, timezone: TZ }

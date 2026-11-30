@@ -6,10 +6,11 @@
 // Runs only against a real local dev Postgres — skips cleanly in CI (no DATABASE_URL).
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 // Was …d013, which oura-heartrate-by-source.test.ts also used. Two DB-touching files on one id delete each
 // other's rows in parallel workers; `scripts/check-test-user-ids.js` keeps them distinct.
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000d0a2'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000d0a2')
 const TZ = 'Australia/Brisbane'
 const TS = new Date('2026-07-08T02:00:00Z')
 

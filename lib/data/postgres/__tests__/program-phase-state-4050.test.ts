@@ -5,9 +5,10 @@
 // Runs only against a real Postgres (DATABASE_URL). Made-up names only.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const A = '00000000-0000-4000-8000-0000405100a1'
-const B = '00000000-0000-4000-8000-0000405100b2'
+const A = testId('00000000-0000-4000-8000-0000405100a1')
+const B = testId('00000000-0000-4000-8000-0000405100b2')
 
 describe.skipIf(!canRun)('getProgramPhaseState equals the two reads it replaces (#4050)', () => {
   let pool: import('pg').Pool
@@ -100,7 +101,7 @@ describe.skipIf(!canRun)('getProgramPhaseState equals the two reads it replaces 
     expect((await slice.getProgramPhaseState(db, A, foreign)).phases).toEqual([])
     expect(await slice.listProgramPhases(db, A, foreign)).toEqual([])
     expect((await slice.getProgramPhaseState(db, B, program)).phases).toEqual([])
-    expect((await slice.getProgramPhaseState(db, A, '00000000-0000-4000-8000-000000000000')).phases).toEqual([])
+    expect((await slice.getProgramPhaseState(db, A, testId('00000000-0000-4000-8000-000000000000'))).phases).toEqual([])
   })
 
   it('is one statement, and takes no lock', async () => {

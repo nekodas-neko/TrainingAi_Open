@@ -4,8 +4,9 @@
 // Runs only against a real local dev Postgres — skips cleanly in CI without DATABASE_URL.
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-0000000ba770'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-0000000ba770')
 
 describe.skipIf(!canRun)('oura battery-poll persistence', () => {
   let pool: import('pg').Pool
@@ -84,7 +85,7 @@ describe.skipIf(!canRun)('oura battery-poll persistence', () => {
   // #3069 review: the read is bounded, the table is not pruned, and concurrent catch-ups do not
   // store an instant twice.
   describe('bounded read, no prune, no duplicate instants', () => {
-    const USER = '00000000-0000-4000-8000-31b12c3f966b'
+    const USER = testId('00000000-0000-4000-8000-31b12c3f966b')
     const at = (iso: string, percent: number, charging: boolean | null, source: string | null = null) =>
       pool.query(`INSERT INTO oura_ble_battery_poll (user_id, measured_at, percent, charging, source) VALUES ($1, $2, $3, $4, $5)`, [USER, iso, percent, charging, source])
 

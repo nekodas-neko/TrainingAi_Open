@@ -9,10 +9,11 @@
 // Runs only against a real local dev Postgres — skips cleanly in CI without DATABASE_URL.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-0000000005ca'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-0000000005ca')
 /** The "other account" for the scoping case. Owned by this file so it cannot collide with seed data. */
-const OTHER_USER_ID = '00000000-0000-4000-8000-0000000005cb'
+const OTHER_USER_ID = testId('00000000-0000-4000-8000-0000000005cb')
 const TZ = 'Australia/Brisbane' // UTC+10, no DST
 
 describe.skipIf(!canRun)('scale-ble multi-reading gating', () => {

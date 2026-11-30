@@ -3,12 +3,13 @@ import { randomBytes } from 'crypto'
 import { NextRequest } from 'next/server'
 import { decode, encode } from 'next-auth/jwt'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // #3673 item 5: changing the password ends every other sign-in of the account. Real rows for two
 // accounts; only the session (`auth`) is supplied. Read back: the password, the account's sign-in
 // cut-off, every native sign-in row, and the cookie this browser gets, judged by the real
 // `refreshIsActiveClaim` the way every `auth()` call judges it.
-const USER_A = '00000000-0000-4000-8000-0000036730a1'
-const USER_B = '00000000-0000-4000-8000-0000036730b1'
+const USER_A = testId('00000000-0000-4000-8000-0000036730a1')
+const USER_B = testId('00000000-0000-4000-8000-0000036730b1')
 const OLD = 'old-password-3673'
 const NEW = 'new-password-3673'
 const SECRET = 'test-secret-3673-'.padEnd(40, 'x')

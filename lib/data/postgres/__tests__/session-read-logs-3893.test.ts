@@ -4,9 +4,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { randomUUID } from 'node:crypto'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003893'
-const OTHER = '00000000-0000-4000-8000-000000003894'
+const USER = testId('00000000-0000-4000-8000-000000003893')
+const OTHER = testId('00000000-0000-4000-8000-000000003894')
 
 describe.skipIf(!canRun)('getSessionReadLogs (#3893)', () => {
   let pool: import('pg').Pool

@@ -13,8 +13,9 @@
 // Runs only against a real local dev Postgres — skips in CI.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000000e017'
+const USER = testId('00000000-0000-4000-8000-00000000e017')
 const TZ = 'Australia/Brisbane'
 const DAY = '2026-09-17'
 

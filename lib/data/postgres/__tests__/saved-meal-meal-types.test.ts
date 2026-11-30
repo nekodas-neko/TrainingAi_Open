@@ -11,9 +11,10 @@
 // Runs only against a real Postgres. CI's "Tests" job DOES set DATABASE_URL, so these run there.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000000bf11'
-const OTHER = '00000000-0000-4000-8000-00000000bf12'
+const USER = testId('00000000-0000-4000-8000-00000000bf11')
+const OTHER = testId('00000000-0000-4000-8000-00000000bf12')
 
 describe.skipIf(!canRun)('saved meal meal-type tags (BF-11e)', () => {
   let pool: import('pg').Pool
@@ -102,7 +103,7 @@ describe.skipIf(!canRun)('saved meal meal-type tags (BF-11e)', () => {
   it('refuses a meal type that does not exist at all', async () => {
     await expect(
       repo.createSavedMeal(USER, 'Ghost', items(), undefined, 1, undefined,
-        ['00000000-0000-4000-8000-0000000000ff']),
+        [testId('00000000-0000-4000-8000-0000000000ff')]),
     ).rejects.toThrow(/Unknown meal type/)
   })
 

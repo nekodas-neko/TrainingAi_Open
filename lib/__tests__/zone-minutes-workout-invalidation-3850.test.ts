@@ -7,8 +7,9 @@ import { describe, it, expect, beforeAll, beforeEach } from 'vitest'
 import { fromZonedTime } from 'date-fns-tz'
 import { txBackendPid, waitUntilBlockedBy } from './helpers/lock-wait'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003850'
+const USER = testId('00000000-0000-4000-8000-000000003850')
 const TZ = 'Australia/Brisbane'
 const PROFILE = { maxHr: 190, restingHr: 60 }
 

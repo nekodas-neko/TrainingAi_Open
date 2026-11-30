@@ -22,13 +22,14 @@
 // DATABASE_URL) so CI stays green.
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const USER_A = '00000000-0000-4000-8000-00000000a01a'
-const USER_B = '00000000-0000-4000-8000-00000000b01b'
+const USER_A = testId('00000000-0000-4000-8000-00000000a01a')
+const USER_B = testId('00000000-0000-4000-8000-00000000b01b')
 // A third party exists only so `removeFriend` can be called by someone who is neither the
 // requester nor the addressee — with two users every friendship has A on one side of it.
-const USER_C = '00000000-0000-4000-8000-00000000c01c'
+const USER_C = testId('00000000-0000-4000-8000-00000000c01c')
 
 vi.mock('@/auth', () => ({
   auth: vi.fn(async () => ({ user: { id: USER_A, timezone: 'Australia/Brisbane' } })),

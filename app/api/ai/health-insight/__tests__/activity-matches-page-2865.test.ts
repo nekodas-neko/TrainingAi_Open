@@ -15,9 +15,10 @@
 // so a regression that reached the SDK would fail here rather than spend the shared key.
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const TEST_USER_ID = '00000000-0000-4000-8000-000000002865'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000002865')
 const TODAY = '2026-09-16'
 // 12:00 local on TODAY. Brisbane has no DST, so the offset is fixed at +10.
 const NOW = new Date('2026-09-16T02:00:00.000Z')

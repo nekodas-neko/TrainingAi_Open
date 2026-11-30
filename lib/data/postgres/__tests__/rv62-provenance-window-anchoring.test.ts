@@ -24,8 +24,9 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000000e062'
+const USER = testId('00000000-0000-4000-8000-00000000e062')
 
 /**
  * A fixed-offset zone in which it is currently ~01:00 local. `Etc/GMT+N` is inverted by POSIX

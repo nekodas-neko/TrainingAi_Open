@@ -2,9 +2,10 @@
 // starts after it (and is refused). Nothing lands in the fresh account.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const U = '00000000-0000-4000-8000-0000003369a9'
-const A = '00000000-0000-4000-8000-0000003369aa'
+const U = testId('00000000-0000-4000-8000-0000003369a9')
+const A = testId('00000000-0000-4000-8000-0000003369aa')
 const email = (id: string) => `barrier-${id.slice(-4)}@example.com`
 
 describe.skipIf(!canRun)('withUserWriteBarrier and a reset', () => {
@@ -74,7 +75,7 @@ describe.skipIf(!canRun)('withUserWriteBarrier and a reset', () => {
   })
 
   it('a user that does not exist is refused', async () => {
-    expect(await barrier.withUserWriteBarrier('00000000-0000-4000-8000-0000003369ff', 1, async () => 'x')).toBe(barrier.CUT_OFF)
+    expect(await barrier.withUserWriteBarrier(testId('00000000-0000-4000-8000-0000003369ff'), 1, async () => 'x')).toBe(barrier.CUT_OFF)
   })
 
   it('releases the lock and the connection when the write throws', async () => {
@@ -90,7 +91,7 @@ describe.skipIf(!canRun)('withUserWriteBarrier and a reset', () => {
 // covered writes at once used to make every connection a lock holder waiting for a query
 // connection, and all ten failed after `connectionTimeoutMillis`.
 describe.skipIf(!canRun)('withUserWriteBarrier under concurrency (#3672)', () => {
-  const V = '00000000-0000-4000-8000-0000003672aa'
+  const V = testId('00000000-0000-4000-8000-0000003672aa')
   let pool: import('pg').Pool
   let barrier: typeof import('../user-write-barrier')
 

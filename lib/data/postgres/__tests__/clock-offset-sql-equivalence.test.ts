@@ -15,8 +15,9 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { offsetsFromAnchors, type ClockAnchor } from '@/lib/oura-ble/clock'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000000c182'
+const USER = testId('00000000-0000-4000-8000-00000000c182')
 const T0 = Date.UTC(2026, 8, 1, 0, 0, 0)
 
 describe.skipIf(!canRun)('getOuraClockOffsets — SQL matches robustOffsetMs', () => {
@@ -121,13 +122,13 @@ describe.skipIf(!canRun)('getOuraClockOffsets — SQL matches robustOffsetMs', (
   it("agrees, and neither path sees another user's anchors", async () => {
     await pool.query(
       `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, $2, 'x', 'UTC')
-       ON CONFLICT (id) DO NOTHING`, ['00000000-0000-4000-8000-00000000c183', 'rv182-other@example.com'])
+       ON CONFLICT (id) DO NOTHING`, [testId('00000000-0000-4000-8000-00000000c183'), 'rv182-other@example.com'])
     await pool.query(
       `INSERT INTO oura_ble_clock_anchors (user_id, anchor_ds, anchor_utc, epoch, observed_source)
-       VALUES ($1, 5, to_timestamp(0), 9, 'drain')`, ['00000000-0000-4000-8000-00000000c183'])
+       VALUES ($1, 5, to_timestamp(0), 9, 'drain')`, [testId('00000000-0000-4000-8000-00000000c183')])
     const p = await bothAgree(spread(12))
     expect(p.epoch).toBe(0)
-    await pool.query(`DELETE FROM oura_ble_clock_anchors WHERE user_id = $1`, ['00000000-0000-4000-8000-00000000c183'])
-    await pool.query(`DELETE FROM users WHERE id = $1`, ['00000000-0000-4000-8000-00000000c183'])
+    await pool.query(`DELETE FROM oura_ble_clock_anchors WHERE user_id = $1`, [testId('00000000-0000-4000-8000-00000000c183')])
+    await pool.query(`DELETE FROM users WHERE id = $1`, [testId('00000000-0000-4000-8000-00000000c183')])
   })
 })

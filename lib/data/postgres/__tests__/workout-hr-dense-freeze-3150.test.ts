@@ -11,8 +11,9 @@ import { fromZonedTime } from 'date-fns-tz'
 import { sql } from 'drizzle-orm'
 import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003150'
+const USER = testId('00000000-0000-4000-8000-000000003150')
 const TZ = 'Australia/Brisbane'
 const ws = (n: number) => `00000000-0000-4000-8000-00000000315${n}`
 

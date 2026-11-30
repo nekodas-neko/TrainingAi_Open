@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { packFrames, hexToBody } from '@/lib/oura-ble/frame-pack'
 import { readRawFrames, readRecentRawFrames, DS_BUCKET_SPAN } from '@/lib/data/postgres/slices/oura-raw-frames'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // Q-541 Task 3. The reader's whole job is that a frame is returned regardless of which tier it
 // lives in, so every test here writes the SAME frames into different tiers and asserts the result
 // does not move. The failure this guards is silent and looks exactly like data loss: a read left on
@@ -9,7 +10,7 @@ import { readRawFrames, readRecentRawFrames, DS_BUCKET_SPAN } from '@/lib/data/p
 //
 // Runs only against a real local dev Postgres — skips in CI.
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-000000054101'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000054101')
 const TAG = 0x76
 const OTHER_TAG = 0x50
 

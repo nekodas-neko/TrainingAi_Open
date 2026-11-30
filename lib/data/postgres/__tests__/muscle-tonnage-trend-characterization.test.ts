@@ -22,17 +22,18 @@ import { fromZonedTime } from 'date-fns-tz'
 import { todayInTz, shiftDateStr, startOfWeekInTz } from '@trainingai/shared/date-utils'
 import { normalizeMuscle } from '@trainingai/shared/muscles'
 
+import { testId, testName } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const OWNER = '00000000-0000-4000-8000-000000002420'
-const STRANGER = '00000000-0000-4000-8000-000000002421'
+const OWNER = testId('00000000-0000-4000-8000-000000002420')
+const STRANGER = testId('00000000-0000-4000-8000-000000002421')
 
-const PRESS = 'T2420 Press'       // chest main, core secondary
-const ROW = 'T2420 Crunch'        // abs main — normalises onto PRESS's core
-const FLY = 'T2420 Fly'           // chest main only, so boundary arithmetic is exact
-const DIP = 'T2420 Bodyweight Dip' // library, triceps main, always 0 kg
-const FREEFORM = 'T2420 Freeform Lunge'    // not in the library: tags quads + glutes
-const PULLUP = 'T2420 Freeform Pullup'     // not in the library, 0 kg: tags lats
+const PRESS = testName('T2420 Press')       // chest main, core secondary
+const ROW = testName('T2420 Crunch')        // abs main — normalises onto PRESS's core
+const FLY = testName('T2420 Fly')           // chest main only, so boundary arithmetic is exact
+const DIP = testName('T2420 Bodyweight Dip') // library, triceps main, always 0 kg
+const FREEFORM = testName('T2420 Freeform Lunge')    // not in the library: tags quads + glutes
+const PULLUP = testName('T2420 Freeform Pullup')     // not in the library, 0 kg: tags lats
 
 const WEEKS = 6
 

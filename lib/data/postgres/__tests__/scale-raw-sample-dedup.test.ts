@@ -10,9 +10,10 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { clientBackendPid, waitUntilBlockedBy } from '@/lib/__tests__/helpers/lock-wait'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-0000000005cd'
-const OTHER_USER_ID = '00000000-0000-4000-8000-0000000005ce'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-0000000005cd')
+const OTHER_USER_ID = testId('00000000-0000-4000-8000-0000000005ce')
 const MEASURED_AT = new Date('2026-08-14T22:15:03.000Z')
 const RAW_HEX = 'a1b2c3d4e5f6'
 

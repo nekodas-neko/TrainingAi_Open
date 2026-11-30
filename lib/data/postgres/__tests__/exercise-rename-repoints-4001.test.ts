@@ -9,6 +9,7 @@ import { randomUUID } from 'crypto'
 import * as schema from '@/lib/data/postgres/schema'
 import { EXERCISE_NAME_TABLES } from '@/lib/data/postgres/exercise-name-tables'
 
+import { testId } from '@/lib/__tests__/test-ids'
 describe('every table keyed by exercise_name is accounted for by a rename (#4001)', () => {
   const nameKeyed = Object.values(schema)
     .filter(v => is(v, PgTable))
@@ -23,9 +24,9 @@ describe('every table keyed by exercise_name is accounted for by a rename (#4001
 })
 
 const canRun = !!process.env.DATABASE_URL
-const CREATOR = '00000000-0000-4000-8000-000000004001'
-const OTHER = '00000000-0000-4000-8000-000000014001'
-const STRANGER = '00000000-0000-4000-8000-000000024001'
+const CREATOR = testId('00000000-0000-4000-8000-000000004001')
+const OTHER = testId('00000000-0000-4000-8000-000000014001')
+const STRANGER = testId('00000000-0000-4000-8000-000000024001')
 
 describe.skipIf(!canRun)('rename repoints estimates, preferences and hr stats (#4001)', () => {
   let pool: import('pg').Pool

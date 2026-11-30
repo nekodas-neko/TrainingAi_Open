@@ -12,6 +12,7 @@ import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { assertLocalDatabaseUrl, parseArgs, run, DEFAULT_CUTOFF } from '../backfill-baseline-phase-tag.mjs'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const SCRIPT = path.resolve(__dirname, '../backfill-baseline-phase-tag.mjs')
 
 describe('backfill-baseline-phase-tag: local databases only', () => {
@@ -53,15 +54,15 @@ describe('backfill-baseline-phase-tag: local databases only', () => {
 })
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000246011'
-const OTHER = '00000000-0000-4000-8000-000000246012'
-const AI_PROGRAM = '00000000-0000-4000-8000-000000246013'
-const MANUAL_PROGRAM = '00000000-0000-4000-8000-000000246014'
-const UPPER = '00000000-0000-4000-8000-000000246015'
-const LOWER = '00000000-0000-4000-8000-000000246016'
-const PUSH = '00000000-0000-4000-8000-000000246017'
-const PULL = '00000000-0000-4000-8000-000000246018'
-const MANUAL_DAY = '00000000-0000-4000-8000-000000246019'
+const USER = testId('00000000-0000-4000-8000-000000246011')
+const OTHER = testId('00000000-0000-4000-8000-000000246012')
+const AI_PROGRAM = testId('00000000-0000-4000-8000-000000246013')
+const MANUAL_PROGRAM = testId('00000000-0000-4000-8000-000000246014')
+const UPPER = testId('00000000-0000-4000-8000-000000246015')
+const LOWER = testId('00000000-0000-4000-8000-000000246016')
+const PUSH = testId('00000000-0000-4000-8000-000000246017')
+const PULL = testId('00000000-0000-4000-8000-000000246018')
+const MANUAL_DAY = testId('00000000-0000-4000-8000-000000246019')
 
 describe.skipIf(!canRun)('backfill-baseline-phase-tag: the rule against real rows', () => {
   let pool: import('pg').Pool

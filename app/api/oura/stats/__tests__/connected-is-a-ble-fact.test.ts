@@ -9,9 +9,10 @@
 // token is connected, and a user with neither is not.
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const RING_USER = '00000000-0000-4000-8000-000000000224'
-const BARE_USER = '00000000-0000-4000-8000-000000000225'
+const RING_USER = testId('00000000-0000-4000-8000-000000000224')
+const BARE_USER = testId('00000000-0000-4000-8000-000000000225')
 const TZ = 'Australia/Brisbane'
 
 let currentUser = RING_USER

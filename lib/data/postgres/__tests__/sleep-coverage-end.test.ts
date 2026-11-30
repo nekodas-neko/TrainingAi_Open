@@ -7,8 +7,9 @@
 // Runs only against a real local dev Postgres — skips cleanly in CI without DATABASE_URL.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-0000000083bf'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-0000000083bf')
 
 // One anchor, so the robust offset is exactly this pair and the arithmetic below is checkable.
 const ANCHOR_DS = 49_700_000

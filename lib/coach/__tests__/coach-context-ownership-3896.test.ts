@@ -8,11 +8,12 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { CoachContextSchema } from '@trainingai/shared/coach/context'
 import { toAestDay } from '@trainingai/shared/date-utils'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const A = '00000000-0000-4000-8000-000000389601'
-const B = '00000000-0000-4000-8000-000000389602'
-const UNKNOWN = '00000000-0000-4000-8000-0000003896ff'
+const A = testId('00000000-0000-4000-8000-000000389601')
+const B = testId('00000000-0000-4000-8000-000000389602')
+const UNKNOWN = testId('00000000-0000-4000-8000-0000003896ff')
 // Local midday two days ago, so the logged day is the same in any zone the suite runs in.
 const LOGGED_AT = new Date(Date.now() - 2 * 86_400_000)
 LOGGED_AT.setUTCHours(2, 0, 0, 0)

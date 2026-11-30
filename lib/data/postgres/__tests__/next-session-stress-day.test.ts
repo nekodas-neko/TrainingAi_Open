@@ -17,9 +17,10 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { todayInTz, toAestDay } from '@trainingai/shared/date-utils'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const TEST_USER_ID = '00000000-0000-4000-8000-0000000222ee'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-0000000222ee')
 
 describe.skipIf(!canRun)('getNextSession — deload stress override reads today, not yesterday', () => {
   let pool: import('pg').Pool

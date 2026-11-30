@@ -14,6 +14,7 @@ import { join } from 'path'
 import { migrationTestLock } from './migration-test-lock'
 import { CLAUDE_RO_VIEWS_FILE, applyClaudeRoViews, claudeRoViewsMarker } from '@/lib/data/postgres/client'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const DATABASE_URL = process.env.DATABASE_URL
 const canRun = !!DATABASE_URL && !/railway|rlwy\.net/i.test(DATABASE_URL)
 const MIGRATIONS = join(process.cwd(), 'lib/data/postgres/migrations')
@@ -65,7 +66,7 @@ describe.skipIf(!canRun)('claude_ro views file against the database (BF-214)', (
         ...process.env,
         LOCAL_DATABASE_URL: DATABASE_URL,
         // Required by the generator's refusal to run unconfigured, never written into the output.
-        CLAUDE_RO_OWNER_USER_ID: '00000000-0000-0000-0000-000000000000',
+        CLAUDE_RO_OWNER_USER_ID: testId('00000000-0000-0000-0000-000000000000'),
       },
       encoding: 'utf8',
       timeout: 30_000,

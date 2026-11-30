@@ -12,11 +12,12 @@ import { migrationTestLock, runMigrationSql } from './migration-test-lock'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { testId, testName } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const USER_A = '00000000-0000-4000-8000-0000000b0d01'
-const USER_B = '00000000-0000-4000-8000-0000000b0d02'
-const EX_NAME = 'Q12 Test Pull-Up'
+const USER_A = testId('00000000-0000-4000-8000-0000000b0d01')
+const USER_B = testId('00000000-0000-4000-8000-0000000b0d02')
+const EX_NAME = testName('Q12 Test Pull-Up')
 
 const migrationSql = () =>
   readFileSync(join(process.cwd(), 'lib/data/postgres/migrations/148_bodyweight_1rm_fixed_reference.sql'), 'utf8')

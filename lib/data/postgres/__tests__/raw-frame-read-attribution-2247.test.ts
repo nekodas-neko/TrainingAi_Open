@@ -14,6 +14,7 @@ import { reportRawFrameRead, SLOW_RAW_READ_MS } from '../slices/oura-raw-frames'
 import { stripComments } from '../../../../scripts/lib/strip-comments.js'
 import { callsUnderArity } from '../../../../scripts/lib/call-arity.js'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const root = join(__dirname, '..', '..', '..', '..')
 
 afterEach(() => { vi.restoreAllMocks() })
@@ -60,7 +61,7 @@ describe.skipIf(!canRun)('readRawFrames against the database', () => {
   it('logs a slow read with its caller and stays silent on a fast one', async () => {
     const { readRawFrames } = await import('../slices/oura-raw-frames')
     const info = vi.spyOn(console, 'info').mockImplementation(() => {})
-    const USER = '00000000-0000-4000-8000-000000002247'
+    const USER = testId('00000000-0000-4000-8000-000000002247')
 
     await readRawFrames(db, USER, { tags: [0x5d], caller: 'test-fast' })
     expect(info.mock.calls.filter(c => String(c[0]).includes('[raw-frames]'))).toHaveLength(0)

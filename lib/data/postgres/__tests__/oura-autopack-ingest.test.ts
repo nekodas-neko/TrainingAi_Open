@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { DS_BUCKET_SPAN } from '@/lib/data/postgres/slices/oura-raw-frames'
 import { HOT_WINDOW_DS, resetAutoPackThrottle } from '@/lib/data/postgres/slices/oura-raw-pack'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // Q-541 Task 6. The packer was already correct and already tested; what was missing was anything
 // that runs it. This is the only test that proves the ingest path does — everything else would pass
 // against a packer wired to nothing, which is exactly the state that let `oura_raw_samples` regrow
@@ -9,7 +10,7 @@ import { HOT_WINDOW_DS, resetAutoPackThrottle } from '@/lib/data/postgres/slices
 //
 // Runs only against a real local dev Postgres — skips in CI.
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-000000054106'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000054106')
 const TAG = 0x76
 
 const COLD_BUCKET = 400

@@ -3,10 +3,11 @@
 // Runs only against a local dev Postgres — skips in CI's "Tests" job.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const OWNER = '00000000-0000-4000-8000-000000002813'
-const OTHER = '00000000-0000-4000-8000-000000012813'
-const FOOD_ID = '00000000-0000-4000-8000-00000000f813'
+const OWNER = testId('00000000-0000-4000-8000-000000002813')
+const OTHER = testId('00000000-0000-4000-8000-000000012813')
+const FOOD_ID = testId('00000000-0000-4000-8000-00000000f813')
 const DAY = '2026-10-15'
 
 describe.skipIf(!canRun)('read food item and supplement day (#2813)', () => {
@@ -54,7 +55,7 @@ describe.skipIf(!canRun)('read food item and supplement day (#2813)', () => {
     it('returns null for another user\'s id, exactly as for an unknown id', async () => {
       await create()
       expect(await repo.getFoodItemById(OTHER, FOOD_ID)).toBeNull()
-      expect(await repo.getFoodItemById(OWNER, '00000000-0000-4000-8000-0000000fffff')).toBeNull()
+      expect(await repo.getFoodItemById(OWNER, testId('00000000-0000-4000-8000-0000000fffff'))).toBeNull()
     })
 
     it('finds an item the name search would cut off at 20', async () => {
@@ -82,8 +83,8 @@ describe.skipIf(!canRun)('read food item and supplement day (#2813)', () => {
     it('splits the manual tick from food-derived doses and totals them', async () => {
       const sup = await makeSup()
       await repo.logSupplement(sup.id, OWNER, DAY)
-      await addMeal(sup.id, 3, '00000000-0000-4000-8000-0000000f0001')
-      await addMeal(sup.id, 2, '00000000-0000-4000-8000-0000000f0002')
+      await addMeal(sup.id, 3, testId('00000000-0000-4000-8000-0000000f0001'))
+      await addMeal(sup.id, 2, testId('00000000-0000-4000-8000-0000000f0002'))
 
       const day = await repo.getSupplementDayLog(OWNER, sup.id, DAY)
       expect(day.date).toBe(DAY)
@@ -96,7 +97,7 @@ describe.skipIf(!canRun)('read food item and supplement day (#2813)', () => {
     it('after the tick is removed, manual is null while the food-derived dose remains', async () => {
       const sup = await makeSup()
       await repo.logSupplement(sup.id, OWNER, DAY)
-      await addMeal(sup.id, 3, '00000000-0000-4000-8000-0000000f0001')
+      await addMeal(sup.id, 3, testId('00000000-0000-4000-8000-0000000f0001'))
       await repo.unlogSupplement(sup.id, OWNER, DAY)
 
       const day = await repo.getSupplementDayLog(OWNER, sup.id, DAY)
@@ -120,7 +121,7 @@ describe.skipIf(!canRun)('read food item and supplement day (#2813)', () => {
     it('refuses another user\'s supplement and an unknown id the same way', async () => {
       const sup = await makeSup()
       await expect(repo.getSupplementDayLog(OTHER, sup.id, DAY)).rejects.toThrow('Supplement not found')
-      await expect(repo.getSupplementDayLog(OWNER, '00000000-0000-4000-8000-0000000fffff', DAY))
+      await expect(repo.getSupplementDayLog(OWNER, testId('00000000-0000-4000-8000-0000000fffff'), DAY))
         .rejects.toThrow('Supplement not found')
     })
 

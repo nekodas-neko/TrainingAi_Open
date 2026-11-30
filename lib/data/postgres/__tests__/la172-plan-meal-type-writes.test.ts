@@ -6,8 +6,9 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
 import { readFileSync } from 'fs'
 import { join } from 'path'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000172a01'
+const USER = testId('00000000-0000-4000-8000-000000172a01')
 const BACKFILL = readFileSync(join(process.cwd(), 'lib/data/postgres/migrations/202609290804_plan_meal_type_from_suggested_time.sql'), 'utf8')
 
 describe.skipIf(!canRun)('LA-172 plan meal types', () => {

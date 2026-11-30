@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { unitsForMg, frozenReconstitution } from '@trainingai/shared/health/vial-dose'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // OR-102a. The half that cannot be repaired afterwards: the reconstitution is stamped on the LOG,
 // not only on the vial.
 //
@@ -8,7 +9,7 @@ import { unitsForMg, frozenReconstitution } from '@trainingai/shared/health/vial
 // number of syringe units. The stored mg stays correct, so nothing looks wrong — a historical
 // "15 units" just quietly starts meaning something else. This is BF-3's dose freezing one layer up,
 // and the test that matters is the one that re-mixes and checks the OLD log did not move.
-const USER = '00000000-0000-4000-8000-000000102a01'
+const USER = testId('00000000-0000-4000-8000-000000102a01')
 
 const canRun = !!process.env.DATABASE_URL
 
@@ -196,7 +197,7 @@ describe.skipIf(!canRun)('a log freezes the reconstitution it was dosed from (OR
   })
 
   it('refuses a vial against a supplement that is not yours', async () => {
-    const OTHER = '00000000-0000-4000-8000-000000102a02'
+    const OTHER = testId('00000000-0000-4000-8000-000000102a02')
     await pool.query(
       `INSERT INTO users (id, email, password_hash, timezone)
        VALUES ($1, $2, 'x', 'Australia/Brisbane') ON CONFLICT (id) DO NOTHING`,

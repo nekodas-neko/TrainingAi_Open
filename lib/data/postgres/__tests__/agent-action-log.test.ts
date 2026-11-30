@@ -10,10 +10,11 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { randomUUID } from 'node:crypto'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const OWNER = '00000000-0000-4000-8000-000000238101'
-const OTHER = '00000000-0000-4000-8000-000000238102'
-const DOOMED = '00000000-0000-4000-8000-000000238103'
+const OWNER = testId('00000000-0000-4000-8000-000000238101')
+const OTHER = testId('00000000-0000-4000-8000-000000238102')
+const DOOMED = testId('00000000-0000-4000-8000-000000238103')
 const RUN = Math.random().toString(36).slice(2, 8)
 const JOB = `test-2381-${RUN}`
 

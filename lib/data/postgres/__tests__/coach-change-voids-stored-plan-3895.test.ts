@@ -6,8 +6,9 @@
 // Runs only against a real local dev Postgres — skips cleanly in CI's "Tests" job.
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003895'
+const USER = testId('00000000-0000-4000-8000-000000003895')
 const TZ = 'Australia/Brisbane'
 
 vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { id: USER, timezone: TZ } })) }))
@@ -223,7 +224,7 @@ describe.skipIf(!canRun)('a Coach change voids the stored AI plan (#3895)', () =
 
     it('reads no stamp for another user\'s session', async () => {
       const { getSessionStructureStamp } = await import('@/lib/data/postgres/slices/periodization')
-      expect(await getSessionStructureStamp(db, '00000000-0000-4000-8000-0000000038ff', sessionId)).toBeNull()
+      expect(await getSessionStructureStamp(db, testId('00000000-0000-4000-8000-0000000038ff'), sessionId)).toBeNull()
     })
   })
 

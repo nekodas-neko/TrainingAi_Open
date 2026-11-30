@@ -18,8 +18,9 @@
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000000630'
+const USER = testId('00000000-0000-4000-8000-000000000630')
 
 describe.skipIf(!canRun)('RV-63 — collection day keys', () => {
   let pool: import('pg').Pool
@@ -137,7 +138,7 @@ describe.skipIf(!canRun)('RV-63 — collection day keys', () => {
   it('returns nothing for a user with no rows', async () => {
     await steps('2026-09-10', 5_000)
 
-    expect(await stepDays('00000000-0000-4000-8000-0000000006ff', ...ALL)).toEqual([])
+    expect(await stepDays(testId('00000000-0000-4000-8000-0000000006ff'), ...ALL)).toEqual([])
   })
 
   /**
@@ -175,7 +176,7 @@ describe.skipIf(!canRun)('RV-63 — collection day keys', () => {
 
       expect(await repo.listCardioSessionCounts(USER, '2026-09-05', '2026-09-30', CARDIO))
         .toEqual([{ date: '2026-09-10', sessions: 1 }])
-      expect(await repo.listCardioSessionCounts('00000000-0000-4000-8000-0000000006ff', ...ALL, CARDIO)).toEqual([])
+      expect(await repo.listCardioSessionCounts(testId('00000000-0000-4000-8000-0000000006ff'), ...ALL, CARDIO)).toEqual([])
     })
 
     it('returns nothing for an empty type list rather than every session', async () => {

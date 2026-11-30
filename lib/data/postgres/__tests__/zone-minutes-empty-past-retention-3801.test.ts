@@ -8,8 +8,9 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 import { zoneRetentionCutoff } from '@/lib/data/postgres/slices/oura'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-000000038012'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000038012')
 const TZ = 'Australia/Brisbane'
 const PROFILE = { maxHr: 190, restingHr: 50 }
 

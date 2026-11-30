@@ -20,9 +20,10 @@ import {
   PLAUSIBLE_MIN_BPM, PLAUSIBLE_MAX_BPM,
 } from '@trainingai/shared/health/observed-hr'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 const USER = '00000000-0000-4000-8000-0000000hr181'.replace('0000000hr181', '00000000a181')
-const OTHER = '00000000-0000-4000-8000-00000000a182'
+const OTHER = testId('00000000-0000-4000-8000-00000000a182')
 
 /** The window every case is written against. `BASE` is well clear of both ends. */
 const FROM = new Date('2026-05-01T00:00:00.000Z')

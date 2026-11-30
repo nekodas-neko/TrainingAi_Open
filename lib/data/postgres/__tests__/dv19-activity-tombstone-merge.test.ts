@@ -7,8 +7,9 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { randomUUID } from 'node:crypto'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-0000000d0019'
+const USER = testId('00000000-0000-4000-8000-0000000d0019')
 
 describe.skipIf(!canRun)('activity push at the minute of a deleted activity (DV-19)', () => {
   let pool: import('pg').Pool

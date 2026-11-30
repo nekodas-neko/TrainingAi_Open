@@ -27,11 +27,12 @@ import {
   type SchemaGraph, type SeededUser, type Row,
 } from './every-user-table-fixture'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
 // Distinct from the part-1 file's users: vitest runs files in parallel against one database.
-const USER_A = '00000000-0000-4000-8000-00000242a5a0'
-const USER_B = '00000000-0000-4000-8000-00000242a5b0'
+const USER_A = testId('00000000-0000-4000-8000-00000242a5a0')
+const USER_B = testId('00000000-0000-4000-8000-00000242a5b0')
 
 vi.mock('@/auth', () => ({
   auth: vi.fn(async () => ({ user: { id: USER_A, timezone: 'Australia/Brisbane' } })),

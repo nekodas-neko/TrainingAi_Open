@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { REDECODE_JOB_STALE_MS, reapStaleRedecodeJobs } from '@/lib/data/postgres/slices/oura'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // Q-535. `POST /api/oura-ble/samples/redecode` awaited the heaviest pair of calls in the app,
 // exceeded the gateway timeout, and Railway returned 502 — so the tester printed "redecode failed"
 // for work that had completed (measured: `scanned=1098158`, every `sleep_sessions` row stamped
@@ -13,7 +14,7 @@ import { REDECODE_JOB_STALE_MS, reapStaleRedecodeJobs } from '@/lib/data/postgre
 //
 // Runs only against a real local dev Postgres — skips in CI.
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-000000000535'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000000535')
 
 describe.skipIf(!canRun)('the redecode job row', () => {
   let pool: import('pg').Pool
@@ -236,7 +237,7 @@ describe.skipIf(!canRun)('the redecode job row', () => {
   // A job id is handed to a client, so it must not be readable across accounts just because it was
   // guessed.
   it('scopes a job to its own user', async () => {
-    const OTHER = '00000000-0000-4000-8000-000000000536'
+    const OTHER = testId('00000000-0000-4000-8000-000000000536')
     await pool.query(
       `INSERT INTO users (id, email, password_hash, timezone)
        VALUES ($1,$2,'x','Australia/Brisbane') ON CONFLICT (id) DO NOTHING`,

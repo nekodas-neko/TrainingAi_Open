@@ -6,12 +6,13 @@
 // Fixture anchored at midday of the user's local day, derived from the clock — never a hardcoded date.
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 
+import { testId, testName } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
-const USER = '00000000-0000-4000-8000-000000219001'
+const USER = testId('00000000-0000-4000-8000-000000219001')
 const TZ = 'Australia/Brisbane'
-const BW_NAME = 'RV219 Test Chin-Up'
-const WT_NAME = 'RV219 Test Bench'
+const BW_NAME = testName('RV219 Test Chin-Up')
+const WT_NAME = testName('RV219 Test Bench')
 
 vi.mock('@/auth', () => ({
   auth: vi.fn(async () => ({ user: { id: USER, timezone: TZ } })),

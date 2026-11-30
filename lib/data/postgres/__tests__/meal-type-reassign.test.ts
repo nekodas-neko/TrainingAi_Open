@@ -10,13 +10,14 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
 import { formatInTimeZone } from 'date-fns-tz'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-000000000412'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000000412')
 const TZ = 'Australia/Brisbane'
 
-const SNACK_ID = '00000000-0000-4000-8000-000000041201'   // 15–17
-const LUNCH_ID = '00000000-0000-4000-8000-000000041202'   // 12–15
-const ITEM_ID  = '00000000-0000-4000-8000-000000041203'
+const SNACK_ID = testId('00000000-0000-4000-8000-000000041201')   // 15–17
+const LUNCH_ID = testId('00000000-0000-4000-8000-000000041202')   // 12–15
+const ITEM_ID  = testId('00000000-0000-4000-8000-000000041203')
 
 describe.skipIf(!canRun)('meal type reassign + delete (Q-412)', () => {
   let pool: import('pg').Pool
@@ -132,7 +133,7 @@ describe.skipIf(!canRun)('meal type reassign + delete (Q-412)', () => {
 
   it('refuses a target that is not the user\'s, and changes nothing', async () => {
     await addLog('2026-08-18', SNACK_ID, new Date('2026-08-18T06:00:00Z'))
-    const stranger = '00000000-0000-4000-8000-0000004120ff'
+    const stranger = testId('00000000-0000-4000-8000-0000004120ff')
     await expect(repo.reassignAndDeleteMealType(TEST_USER_ID, SNACK_ID, stranger)).rejects.toThrow()
     const { rows } = await pool.query('SELECT meal_type_id FROM food_logs WHERE user_id=$1', [TEST_USER_ID])
     expect(rows[0].meal_type_id).toBe(SNACK_ID)

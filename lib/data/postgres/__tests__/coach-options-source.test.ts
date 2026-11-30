@@ -7,11 +7,12 @@
 // Runs only against a real local dev Postgres — skips in CI.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const OWNER = '00000000-0000-4000-8000-00000000d001'
-const STRANGER = '00000000-0000-4000-8000-00000000d002'
-const OWNER_PROGRAM = '00000000-0000-4000-8000-00000000d010'
-const STRANGER_PROGRAM = '00000000-0000-4000-8000-00000000d011'
+const OWNER = testId('00000000-0000-4000-8000-00000000d001')
+const STRANGER = testId('00000000-0000-4000-8000-00000000d002')
+const OWNER_PROGRAM = testId('00000000-0000-4000-8000-00000000d010')
+const STRANGER_PROGRAM = testId('00000000-0000-4000-8000-00000000d011')
 
 describe.skipIf(!canRun)('AI Coach — sourced picker options', () => {
   let pool: import('pg').Pool

@@ -5,8 +5,9 @@
 // Runs only against a real local dev Postgres — skips cleanly everywhere else.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-0000000b1180'
+const USER = testId('00000000-0000-4000-8000-0000000b1180')
 const TZ = 'Australia/Brisbane'
 
 describe.skipIf(!canRun)('next-session signals carry sore-tick provenance (LB-118)', () => {

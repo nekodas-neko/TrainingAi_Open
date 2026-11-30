@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
-const USER = '00000000-0000-4000-8000-000000192aaa'
-const EMAIL = 'rv192-invited@example.com'
+import { testId, testEmail } from '@/lib/__tests__/test-ids'
+const USER = testId('00000000-0000-4000-8000-000000192aaa')
+const EMAIL = testEmail('rv192-invited@example.com')
 const canRun = !!process.env.DATABASE_URL
 
 describe.skipIf(!canRun)('RV-192 — an invite is not proof of email ownership', () => {

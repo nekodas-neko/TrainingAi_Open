@@ -16,11 +16,12 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vites
 import { shiftDateStr } from '@trainingai/shared/date-utils'
 import { BODY_BATTERY_RESCORE_SIGNED_OFF_FROM } from '@/lib/health/rederive-body-battery'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const OWNER = '00000000-0000-4000-8000-000000238111'
-const OTHER = '00000000-0000-4000-8000-000000238112'
-const PROGRAM = '00000000-0000-4000-8000-000000238113'
-const PROGRAM_SESSION = '00000000-0000-4000-8000-000000238114'
+const OWNER = testId('00000000-0000-4000-8000-000000238111')
+const OTHER = testId('00000000-0000-4000-8000-000000238112')
+const PROGRAM = testId('00000000-0000-4000-8000-000000238113')
+const PROGRAM_SESSION = testId('00000000-0000-4000-8000-000000238114')
 const KEY = 'fake-agent-key-for-tests-only-0123456789abcdef'
 const ACTOR = `t-${Math.random().toString(36).slice(2, 8)}`
 const APPROVAL = 'https://github.com/nekodas-neko/TrainingAi_Open/issues/2381#issuecomment-1'

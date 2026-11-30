@@ -4,8 +4,9 @@
 // Runs against a real local dev Postgres — skips cleanly in CI without DATABASE_URL.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-000000000b64'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000000b64')
 // A fixed-offset zone, not Brisbane: the week-bucketing bug this window class keeps hitting only
 // shows when local midnight is not UTC midnight, and Etc/GMT-10 is stable (no DST) so the case
 // fires on every run rather than half the year.

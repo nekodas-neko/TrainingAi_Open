@@ -12,9 +12,10 @@
 // Runs only against a real local dev Postgres — skips in CI's "Tests" job.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000000d53a'
-const OTHER = '00000000-0000-4000-8000-00000000d53b'
+const USER = testId('00000000-0000-4000-8000-00000000d53a')
+const OTHER = testId('00000000-0000-4000-8000-00000000d53b')
 
 /** A synthetic report with every field filled. Grams are grams, as a printout reads them.
  *  200 cm makes height² exactly 4 m², so the indices below are the masses in kg divided by 4. */

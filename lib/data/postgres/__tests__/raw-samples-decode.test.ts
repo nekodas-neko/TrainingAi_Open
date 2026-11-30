@@ -10,8 +10,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { extractNightlyTrainingSamples, fitDaytimeHrvModel } from '@trainingai/shared/health/daytime-hrv-model'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000de01'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000de01')
 
 /** hrv_event: 5 pairs of (avg HR, avg rMSSD) per frame, one pair per 5 minutes. */
 const HRV_HEX = '3e223d313c3c3a3f3c49'

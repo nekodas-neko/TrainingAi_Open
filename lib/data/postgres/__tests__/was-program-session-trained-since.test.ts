@@ -16,9 +16,10 @@
 // Runs only against a real local dev Postgres — skips in CI.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000000e0b1'
-const OTHER = '00000000-0000-4000-8000-00000000e0b2'
+const USER = testId('00000000-0000-4000-8000-00000000e0b1')
+const OTHER = testId('00000000-0000-4000-8000-00000000e0b2')
 
 describe.skipIf(!canRun)('wasProgramSessionTrainedSince', () => {
   let pool: import('pg').Pool

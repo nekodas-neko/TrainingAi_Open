@@ -8,8 +8,9 @@ import type { WorkoutRepository } from '@/lib/data/repository'
 import { buildTimeProfiles } from '@trainingai/shared/workout/time-profile'
 import { loadLiftFigureSignals, RECOST_TIMING } from '@trainingai/shared/ai-periodization/signals'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000004007'
+const USER = testId('00000000-0000-4000-8000-000000004007')
 const LIFT = 'Timing Bound Row 4007'
 const BUSY = 'Timing Bound Busy 4007'
 const DAY = 86_400_000

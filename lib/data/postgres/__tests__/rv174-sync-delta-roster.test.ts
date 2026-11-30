@@ -3,9 +3,10 @@
 // list, so a roster built from the changed rows alone would delete every unchanged program.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000174001'
-const OTHER = '00000000-0000-4000-8000-000000174002'
+const USER = testId('00000000-0000-4000-8000-000000174001')
+const OTHER = testId('00000000-0000-4000-8000-000000174002')
 
 describe.skipIf(!canRun)('getSyncDelta sends the program and style roster (RV-174)', () => {
   let pool: import('pg').Pool

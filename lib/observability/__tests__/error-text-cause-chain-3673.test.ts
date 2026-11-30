@@ -10,10 +10,11 @@ import { DrizzleQueryError } from 'drizzle-orm/errors'
 import { summariseCause } from '../pg-cause'
 import { safeErrorText, scrubErrorText, scrubErrorStack } from '../scrub-params'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 const FAKE_HASH = '$2b$12$FAKEFAKEFAKEFAKEFAKEfa'
 const FAKE_HEALTH = 'FAKE-FOOD-Oats 81.37kg'
-const VALUES = [FAKE_HASH, FAKE_HEALTH, '00000000-0000-4000-8000-00000000fa4e']
+const VALUES = [FAKE_HASH, FAKE_HEALTH, testId('00000000-0000-4000-8000-00000000fa4e')]
 
 const pgError = () =>
   Object.assign(new Error('duplicate key value violates unique constraint "users_email_key"'), {

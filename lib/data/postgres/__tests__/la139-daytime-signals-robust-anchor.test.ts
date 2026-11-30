@@ -15,8 +15,9 @@
 // where the bulk of the series says it does.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000000139'
+const USER = testId('00000000-0000-4000-8000-000000000139')
 const EPOCH = 1
 // Truth: ds 1_000_000 is exactly this instant, per the bulk of the anchors.
 const TRUE_MS = Date.parse('2026-09-23T02:00:00.000Z')

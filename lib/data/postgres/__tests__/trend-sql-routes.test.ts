@@ -31,17 +31,18 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 
+import { testId, testName } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
 
 const TZ = 'Australia/Brisbane'
-const OWNER = '00000000-0000-4000-8000-0000000000f2'
-const STRANGER = '00000000-0000-4000-8000-0000000000f3'
-const PROGRAM = '00000000-0000-4000-8000-0000000000f4'
-const PROG_SESSION = '00000000-0000-4000-8000-0000000000f5'
+const OWNER = testId('00000000-0000-4000-8000-0000000000f2')
+const STRANGER = testId('00000000-0000-4000-8000-0000000000f3')
+const PROGRAM = testId('00000000-0000-4000-8000-0000000000f4')
+const PROG_SESSION = testId('00000000-0000-4000-8000-0000000000f5')
 
-const PRESS = 'Trend Test Press'
-const ROW = 'Trend Test Row'
-const FREEFORM = 'Trend Test Freeform Lift'
+const PRESS = testName('Trend Test Press')
+const ROW = testName('Trend Test Row')
+const FREEFORM = testName('Trend Test Freeform Lift')
 
 let sessionUser: { id: string; timezone?: string } | null = { id: OWNER, timezone: 'Australia/Brisbane' }
 vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser } : null) }))

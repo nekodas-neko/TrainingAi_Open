@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // #3891. The strength trend compares a lift's latest real estimate with the one before it, so the
 // pair `listRecent1rm` returns must come from finished, not-deleted, non-deload sessions, and a
 // session with a NULL phase_type (every row before the phase tag) must stay in. `phase_type <>
@@ -7,7 +8,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 //
 // Runs only against a real local dev Postgres — skips in CI.
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-000000389101'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000389101')
 const EX = 'Issue3891 Bench'
 
 interface Opts { phaseType?: string | null; finished?: boolean; sessionDeleted?: boolean; logDeleted?: boolean; earlyDeload?: boolean; intensityMode?: string | null }

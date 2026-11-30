@@ -1,13 +1,14 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
+import { testId } from '@/lib/__tests__/test-ids'
 // #3951: `/api/admin/errors` and `/api/admin/feedback` hold every account's rows, so an admin
 // session reads them only when it is the owner's, as db-query and db-snapshot (#3657). Real accounts
 // and real rows: only the session is supplied (`@/auth`), so `requireAdmin` and the owner check read
 // the seeded users, and the routes read the seeded error events and feedback.
-const OWNER = '00000000-0000-4000-8000-00000395100f'
-const ADMIN = '00000000-0000-4000-8000-00000395101a'
-const PLAIN = '00000000-0000-4000-8000-00000395102b'
+const OWNER = testId('00000000-0000-4000-8000-00000395100f')
+const ADMIN = testId('00000000-0000-4000-8000-00000395101a')
+const PLAIN = testId('00000000-0000-4000-8000-00000395102b')
 const USERS = [OWNER, ADMIN, PLAIN]
 const MARK = 'owner-only-3951'
 
@@ -106,9 +107,9 @@ describe.skipIf(!canRun)('admin errors and feedback: an admin session must be th
   // same for both roles; and a count of inactive users this test seeded itself is included.
   it('the pending badge counts feedback for the owner only; inactive users still count for any admin', async () => {
     const SEEDED = [
-      '00000000-0000-4000-8000-00000401201a',
-      '00000000-0000-4000-8000-00000401202b',
-      '00000000-0000-4000-8000-00000401203c',
+      testId('00000000-0000-4000-8000-00000401201a'),
+      testId('00000000-0000-4000-8000-00000401202b'),
+      testId('00000000-0000-4000-8000-00000401203c'),
     ]
     await pool.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [SEEDED])
     await pool.query(

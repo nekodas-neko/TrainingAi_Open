@@ -4,8 +4,9 @@
 // Runs only against a real local dev Postgres — skips without DATABASE_URL.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 
+import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000002802'
+const USER = testId('00000000-0000-4000-8000-000000002802')
 
 describe.skipIf(!canRun)('listBodyMetrics skips tombstoned rows', () => {
   let pool: import('pg').Pool
