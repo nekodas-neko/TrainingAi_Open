@@ -1,5 +1,6 @@
 import { activityPayload } from './models.ts';
 import { z } from 'zod';
+import { strideLengthM } from '@trainingai/shared/health/stride';
 import { getProtocol, phasesTotalSec } from '@trainingai/shared/fitness-tests/protocols';
 import { buildTestActivity } from '@trainingai/shared/fitness-tests/test-activity';
 import {
@@ -287,5 +288,6 @@ export function treadmillSteps(
   if (distanceKm == null || distanceKm <= 0 || heightCm == null || heightCm <= 0) {
     return null;
   }
-  return Math.round((distanceKm * 1000) / ((heightCm / 100) * 0.415));
+  const stride = strideLengthM(heightCm);
+  return stride === null ? null : Math.round((distanceKm * 1000) / stride);
 }

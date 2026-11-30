@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { activitySummary, timeInZones } from '../src/features/activities/data/activity-summary.ts';
+import { treadmillSteps } from '../src/features/activities/data/guidance.ts';
+import { CadenceLog } from '../src/features/activities/data/walk-pace.ts';
+
+const start = Date.parse('2030-01-02T12:00:00Z');
+const activeSec = 600;
+const session = { type: 'treadmill', startMs: start, endMs: start + activeSec * 1000, activeSec };
+const profile = { heightCm: 170, maxHr: 180, restingHr: 60, ageYears: 30, weightKg: 70, sex: 'male' };
+
+/** A strap log with a plausible cadence for every second of the session. */
+function strapLog(spm = 110) {
+  const log = new CadenceLog(start);
+  log.restore(Array.from({ length: activeSec }, (_, t) => [t, spm] as [number, number]));
+  return log;
+}
+const hrWindow = (bpms: number[], stepSec = 10) => ({
+  avgHr: 120,
+  maxHr: 150,
+  readings: bpms.map((bpm, i) => ({ timestamp: new Date(start + i * stepSec * 1000).toISOString(), bpm })),
+});
+
+test('steps: the strap first, then Health Connect, else null', () => {
+  const both = activitySummary({ session, cadence: strapLog(), healthConnectSteps: 999, profile });
+  assert.equal(both.stepsSource, 'strap');
+  assert.ok(both.steps! > 900 && both.steps! < 1300);
+  const hcOnly = activitySummary({ session, healthConnectSteps: 999.4, profile });
+  assert.deepEqual([hcOnly.steps, hcOnly.stepsSource], [999, 'health-connect']);
+  const none = activitySummary({ session, profile });
+  assert.deepEqual([none.steps, none.stepsSource, none.distanceKm], [null, null, null]);
+});
+
+test('a typed distance beats the estimate', () => {
+  const typed = activitySummary({ session, healthConnectSteps: 1000, profile, typedDistanceKm: 1.5 });
+  assert.deepEqual([typed.distanceKm, typed.distanceEstimated], [1.5, false]);
+  assert.equal(typed.paceSecPerKm, 400);
+  const guessed = activitySummary({ session, healthConnectSteps: 1000, profile, typedDistanceKm: 0 });
+  assert.equal(guessed.distanceEstimated, true);
+});
+
+test('the stride is the one treadmillSteps uses: distance round-trips to the same steps', () => {
+  const steps = treadmillSteps(2, 170)!;
+  const summary = activitySummary({ session, healthConnectSteps: steps, profile });
+  assert.equal(summary.distanceEstimated, true);
+  assert.equal(treadmillSteps(summary.distanceKm!, 170), steps);
+  assert.equal(summary.paceSecPerKm, Math.round(activeSec / summary.distanceKm!));
+});
+
+test('time in zone never exceeds the active time, however dense the readings', () => {
+  const readings = Array.from({ length: 200 }, (_, i) => 100 + (i % 80));
+  const summary = activitySummary({ session, hr: hrWindow(readings, 5), profile });
+  const total = summary.timeInZoneSec!.reduce((sum, z) => sum + z.seconds, 0);
+  assert.ok(total > 0 && total <= activeSec);
+  const outside = timeInZones(
+    [{ at: start - 5000, bpm: 100 }, { at: start, bpm: 100 }],
+    summary.zones!,
+    { startMs: start, endMs: start + 1000, activeSec: 1 },
+  );
+  assert.ok(outside.reduce((sum, z) => sum + z.seconds, 0) <= 1);
+});
+
+test('an empty window gives nulls and does not throw', () => {
+  const summary = activitySummary({ session: { ...session, activeSec: 0 }, hr: { readings: [] } });
+  assert.deepEqual(
+    [summary.steps, summary.distanceKm, summary.paceSecPerKm, summary.avgHr, summary.maxHr, summary.hrSeries,
+      summary.zones, summary.timeInZoneSec, summary.kcal, summary.cadenceSpm, summary.cadenceSeries, summary.stepTarget],
+    Array(12).fill(null),
+  );
+});
+
+test('kcal needs age, weight and sex; none is invented', () => {
+  const hr = hrWindow([120, 125, 130]);
+  assert.ok(activitySummary({ session, hr, profile }).kcal! > 0);
+  assert.equal(activitySummary({ session, hr, profile: { ...profile, weightKg: null } }).kcal, null);
+  assert.equal(activitySummary({ session, profile }).kcal, null);
+});
+
+test('a cadence log with no heart rate still gives steps, cadence and distance', () => {
+  const summary = activitySummary({ session, cadence: strapLog(), profile });
+  assert.equal(summary.stepsSource, 'strap');
+  assert.ok(summary.cadenceSpm! > 100 && summary.cadenceSeries!.length > 0);
+  assert.ok(summary.distanceKm! > 0);
+  assert.equal(summary.avgHr, null);
+  assert.equal(summary.hrSeries, null);
+});
+
+test('step target progress counts today when given, else the session', () => {
+  const base = { session, healthConnectSteps: 2000, profile, stepTargetPerDay: 8000 };
+  assert.deepEqual(activitySummary(base).stepTarget, { target: 8000, pct: 0.25 });
+  assert.equal(activitySummary({ ...base, stepsToday: 12000 }).stepTarget!.pct, 1);
+  assert.equal(activitySummary({ ...base, stepTargetPerDay: null }).stepTarget, null);
+});
