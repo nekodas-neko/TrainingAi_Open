@@ -6,7 +6,7 @@
 // same partial-day trap as the Oura `wornHours` mistake. It was live until measured.
 //
 // Runs only against a real local dev Postgres — skips cleanly in CI without DATABASE_URL.
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
+import { describe, it, expect, assert, beforeAll, beforeEach, afterAll } from 'vitest'
 import { shiftDateStr, ageFromDob } from '@trainingai/shared/date-utils'
 import { mifflinStJeorBmr } from '@trainingai/shared/nutrition/goal-recommendation'
 import { SEDENTARY_MULTIPLIER } from '@trainingai/shared/health/energy-baseline'
@@ -121,6 +121,7 @@ describe.skipIf(!canRun)('energy balance — calibration window', () => {
   it('calibrates maintenance above intake when weight is falling', async () => {
     await seedCalibratableHistory()
     const r = await computeEnergyBalance(repo, TEST_USER_ID, TZ, TODAY)
+    assert(r.maintenance, 'maintenance should be computed')
     expect(r.maintenance?.source).toBe('calibrated')
     // Ate 2000/day while losing a little weight over the window — real burn exceeds intake.
     expect(r.maintenance!.kcal).toBeGreaterThan(2000)
@@ -144,6 +145,7 @@ describe.skipIf(!canRun)('energy balance — calibration window', () => {
     }
 
     const r = await computeEnergyBalance(repo, TEST_USER_ID, TZ, TODAY)
+    assert(r.maintenance, 'maintenance should be computed')
 
     expect(r.maintenance?.source).toBe('formula')
   })
@@ -200,6 +202,7 @@ describe.skipIf(!canRun)('energy balance — calibration window', () => {
       [sup.rows[0].id, TEST_USER_ID, shiftDateStr(TODAY, -3)],
     )
     const r = await computeEnergyBalance(repo, TEST_USER_ID, TZ, TODAY)
+    assert(r.maintenance, 'maintenance should be computed')
     expect(r.maintenance?.source).toBe('formula')
     expect(r.maintenance?.doseCaveat).toBeNull()
   })
@@ -207,6 +210,7 @@ describe.skipIf(!canRun)('energy balance — calibration window', () => {
   it('calibrates once those same days ARE marked complete', async () => {
     await seedCalibratableHistory()
     const r = await computeEnergyBalance(repo, TEST_USER_ID, TZ, TODAY)
+    assert(r.maintenance, 'maintenance should be computed')
     expect(r.maintenance?.source).toBe('calibrated')
   })
 
@@ -232,6 +236,7 @@ describe.skipIf(!canRun)('energy balance — calibration window', () => {
     await seedCalibratableHistory()
     await logFood(TODAY, 400)
     const r = await computeEnergyBalance(repo, TEST_USER_ID, TZ, TODAY)
+    assert(r.maintenance, 'maintenance should be computed')
     expect(r.maintenance!.daysInWindow).toBe(28)
     // 28 seeded completed days, all logged — today is excluded, so it cannot be 29.
     expect(r.maintenance!.daysLogged).toBe(28)
@@ -245,6 +250,7 @@ describe.skipIf(!canRun)('energy balance — calibration window', () => {
       [TEST_USER_ID, TODAY],
     )
     const r = await computeEnergyBalance(repo, TEST_USER_ID, TZ, TODAY)
+    assert(r.maintenance, 'maintenance should be computed')
     expect(r.maintenance?.source).toBe('formula')
     expect(r.maintenance?.gapMessage).toBeTruthy()
     expect(r.maintenance!.kcal).toBeGreaterThan(1200)
@@ -314,6 +320,7 @@ describe.skipIf(!canRun)('energy balance — calibration window', () => {
   it('takes no deficit when no goal weight is set (#2071)', async () => {
     await seedCalibratableHistory()
     const r = await computeEnergyBalance(repo, TEST_USER_ID, TZ, TODAY)
+    assert(r.balance, 'balance should be computed')
     expect(r.balance!.deficitKcal).toBe(0)
     expect(r.balance!.targetNetKcal).toBe(0)
   })
@@ -321,6 +328,7 @@ describe.skipIf(!canRun)('energy balance — calibration window', () => {
   it('reports the goal-aware recommended target from calibrated maintenance', async () => {
     await seedCalibratableHistory()
     const r = await computeEnergyBalance(repo, TEST_USER_ID, TZ, TODAY)
+    assert(r.maintenance, 'maintenance should be computed')
     expect(r.target.recommendedKcal).toBe(r.maintenance!.kcal - 500)
   })
 
@@ -348,6 +356,8 @@ describe.skipIf(!canRun)('energy balance — calibration window', () => {
     const { STEP_BASE_CREDIT } = await import('@trainingai/shared/health/daily-energy')
     await setSteps(TODAY, STEP_BASE_CREDIT)
     const r = await computeEnergyBalance(repo, TEST_USER_ID, TZ, TODAY)
+    assert(r.maintenance, 'maintenance should be computed')
+    assert(r.balance, 'balance should be computed')
     expect(r.maintenance.source, 'this case is about the FORMULA path').toBe('formula')
 
     // What the old model produced for this day: the full base, and nothing earned from stepping.
@@ -380,6 +390,8 @@ describe.skipIf(!canRun)('energy balance — calibration window', () => {
     const { STEP_BASE_CREDIT } = await import('@trainingai/shared/health/daily-energy')
     await setSteps(TODAY, 0)
     const none = await computeEnergyBalance(repo, TEST_USER_ID, TZ, TODAY)
+    assert(none.maintenance, 'maintenance should be computed')
+    assert(none.balance, 'balance should be computed')
     const burnNone = none.balance.restingBaseKcal + none.balance.activeKcal
     // The intent of the whole entry: a day with no walking is no longer paid for incidental
     // walking that did not happen.
@@ -387,6 +399,7 @@ describe.skipIf(!canRun)('energy balance — calibration window', () => {
 
     await setSteps(TODAY, STEP_BASE_CREDIT + 7000)
     const many = await computeEnergyBalance(repo, TEST_USER_ID, TZ, TODAY)
+    assert(many.balance, 'balance should be computed')
     const burnMany = many.balance.restingBaseKcal + many.balance.activeKcal
     // Above the credit it is a pure reparameterisation: the extra 7,000 steps are worth what they
     // were worth before, on top of an unchanged total at the crossover.
@@ -411,6 +424,8 @@ describe.skipIf(!canRun)('energy balance — calibration window', () => {
     await setSteps(TODAY, STEP_BASE_CREDIT)
 
     const r = await computeEnergyBalance(repo, TEST_USER_ID, TZ, TODAY)
+    assert(r.maintenance, 'maintenance should be computed')
+    assert(r.balance, 'balance should be computed')
     expect(r.maintenance.source, 'this case is about the CALIBRATED path').toBe('calibrated')
     expect(r.balance.activeKcal, "today's steps should still earn from the first one").toBeGreaterThan(0)
 
@@ -429,8 +444,12 @@ describe.skipIf(!canRun)('energy balance — calibration window', () => {
   it('the recommended target is untouched by how many steps the day had', async () => {
     await setSteps(TODAY, 0)
     const none = await computeEnergyBalance(repo, TEST_USER_ID, TZ, TODAY)
+    assert(none.maintenance, 'maintenance should be computed')
+    assert(none.balance, 'balance should be computed')
     await setSteps(TODAY, 14_000)
     const many = await computeEnergyBalance(repo, TEST_USER_ID, TZ, TODAY)
+    assert(many.maintenance, 'maintenance should be computed')
+    assert(many.balance, 'balance should be computed')
 
     expect(many.maintenance.kcal).toBe(none.maintenance.kcal)
     expect(many.target.recommendedKcal).toBe(none.target.recommendedKcal)
@@ -444,6 +463,7 @@ describe.skipIf(!canRun)('energy balance — calibration window', () => {
   it('LB-50: the calibrated activity factor is maintenance / BMR over the calibration window', async () => {
     await seedCalibratableHistory()
     const r = await computeEnergyBalance(repo, TEST_USER_ID, TZ, TODAY)
+    assert(r.maintenance, 'maintenance should be computed')
     expect(r.maintenance?.source).toBe('calibrated')
     const f = r.maintenance!.activityFactor
     // Latest weigh-in is day 27 of the fixture: 80 − 27/27 = 79 kg; no body fat, no RMR → Mifflin.
@@ -461,6 +481,7 @@ describe.skipIf(!canRun)('energy balance — calibration window', () => {
       [TEST_USER_ID, TODAY],
     )
     const r = await computeEnergyBalance(repo, TEST_USER_ID, TZ, TODAY)
+    assert(r.maintenance, 'maintenance should be computed')
     expect(r.maintenance?.source).toBe('formula')
     const f = r.maintenance!.activityFactor
     expect(f.calibrated).toBeNull()
@@ -473,6 +494,7 @@ describe.skipIf(!canRun)('energy balance — calibration window', () => {
     // well under the calibrated figure, which carries the 2,000 kcal intake and the weight loss.
     await seedCalibratableHistory()
     const r = await computeEnergyBalance(repo, TEST_USER_ID, TZ, TODAY)
+    assert(r.maintenance, 'maintenance should be computed')
     const f = r.maintenance!.activityFactor
     expect(f.measuredMovement).not.toBeNull()
     expect(f.measuredMovement!.windowDays).toBe(28)

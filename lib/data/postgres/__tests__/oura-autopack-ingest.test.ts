@@ -74,7 +74,7 @@ describe.skipIf(!canRun)('the ingest path runs the packer', () => {
     expect(await coldHotRows()).toBe(coldFrames.length)
 
     const n = await repo.insertOuraRawSamples(TEST_USER_ID, [
-      { ringTimestampDs: FRESH_DS, tag: TAG, eventName: 'bedtime_period', bodyHex: 'aabbccdd' },
+      { ringTimestampDs: FRESH_DS, tag: TAG, eventName: 'bedtime_period', bodyHex: 'aabbccdd', decoded: null },
     ])
     expect(n).toBe(1)
 
@@ -95,7 +95,7 @@ describe.skipIf(!canRun)('the ingest path runs the packer', () => {
   // drain batch. A ring drains hourly, so without it every batch would re-scan the whole table.
   it('does not run again on the next batch in the same window', async () => {
     await repo.insertOuraRawSamples(TEST_USER_ID, [
-      { ringTimestampDs: FRESH_DS, tag: TAG, eventName: 'bedtime_period', bodyHex: 'aabbccdd' },
+      { ringTimestampDs: FRESH_DS, tag: TAG, eventName: 'bedtime_period', bodyHex: 'aabbccdd', decoded: null },
     ])
     expect(await until(async () => (await packedRows()) === 1)).toBe(true)
 
@@ -105,7 +105,7 @@ describe.skipIf(!canRun)('the ingest path runs the packer', () => {
        VALUES ($1,$2,$3,'test','beefcafe',0, now() - interval '30 days')`,
       [TEST_USER_ID, (COLD_BUCKET + 1) * DS_BUCKET_SPAN, TAG])
     await repo.insertOuraRawSamples(TEST_USER_ID, [
-      { ringTimestampDs: FRESH_DS + 10, tag: TAG, eventName: 'bedtime_period', bodyHex: 'aabbccde' },
+      { ringTimestampDs: FRESH_DS + 10, tag: TAG, eventName: 'bedtime_period', bodyHex: 'aabbccde', decoded: null },
     ])
 
     await new Promise(r => setTimeout(r, 300))
@@ -121,7 +121,7 @@ describe.skipIf(!canRun)('the ingest path runs the packer', () => {
       [TEST_USER_ID, TAG, COLD_BUCKET])
 
     const n = await repo.insertOuraRawSamples(TEST_USER_ID, [
-      { ringTimestampDs: FRESH_DS, tag: TAG, eventName: 'bedtime_period', bodyHex: 'aabbccdd' },
+      { ringTimestampDs: FRESH_DS, tag: TAG, eventName: 'bedtime_period', bodyHex: 'aabbccdd', decoded: null },
     ])
     expect(n).toBe(1)
     await new Promise(r => setTimeout(r, 500))

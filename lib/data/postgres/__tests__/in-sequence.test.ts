@@ -9,7 +9,7 @@ import { describe, it, expect } from 'vitest'
 import { inSequence } from '../in-sequence'
 
 /** A promise that records how many of its siblings are in flight when it starts and finishes. */
-function tracked(counter: { live: number; peak: number }, value: unknown, delayMs = 0) {
+function tracked<T>(counter: { live: number; peak: number }, value: T, delayMs = 0) {
   return (async () => {
     counter.live++
     counter.peak = Math.max(counter.peak, counter.live)
@@ -57,7 +57,7 @@ describe('inSequence', () => {
     // The deferred resolution is what makes it measurable: with a synchronous `res(i)` both shapes
     // look identical, because Promise.all's own iteration is in order too.
     const issued: number[] = []
-    const resolvers: ((v: number) => void)[] = []
+    const resolvers: (() => void)[] = []
     const lazy = (i: number) => ({
       then(res: (v: number) => void) { issued.push(i); resolvers.push(() => res(i)) },
     })

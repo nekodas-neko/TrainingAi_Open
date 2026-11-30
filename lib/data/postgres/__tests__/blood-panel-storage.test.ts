@@ -37,7 +37,7 @@ const ANALYTES = [
 
 describe.skipIf(!canRun)('blood panels', () => {
   let pool: import('pg').Pool
-  let repo: import('@/lib/data/repository').Repository
+  let repo: import('@/lib/data/repository').WorkoutRepository
 
   beforeAll(async () => {
     const { getPool } = await import('@/lib/data/postgres/client')
