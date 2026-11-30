@@ -28,13 +28,34 @@ const code = (e: unknown): string | undefined =>
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
+/** How long a test waits for the advisory lock before it fails. A leaked holder would otherwise hang a hook until its timeout. */
+const ADVISORY_WAIT_MS = 20_000
+
+/**
+ * Take the advisory lock (`pg_advisory_lock` or `pg_advisory_lock_shared`) with a bounded wait. `lock_timeout`
+ * covers advisory waits too; on expiry this throws a message naming the key. The timeout is reset afterwards.
+ */
+async function takeAdvisory(c: PoolClient, fn: 'pg_advisory_lock' | 'pg_advisory_lock_shared'): Promise<void> {
+  await c.query(`SET lock_timeout = '${ADVISORY_WAIT_MS}ms'`)
+  try {
+    await c.query(`SELECT ${fn}($1, $2)`, [...TEST_DDL_LOCK])
+  } catch (e) {
+    if (code(e) === '55P03') {
+      throw new Error(`test DDL advisory lock (${TEST_DDL_LOCK.join(', ')}, #4193) not free after ${ADVISORY_WAIT_MS} ms: a holder leaked or a test holds it shared while running DDL (${fn})`)
+    }
+    throw e
+  } finally {
+    await c.query(`RESET lock_timeout`).catch(() => undefined)
+  }
+}
+
 /** Run DDL under the exclusive test-DDL lock, each attempt bounded by a 2 s lock_timeout and retried. */
 export async function ddlUnderLock(pool: Pool, text: string): Promise<void> {
   for (let i = 0; ; i++) {
     const c = await pool.connect()
     let held = false
     try {
-      await c.query(`SELECT pg_advisory_lock($1, $2)`, [...TEST_DDL_LOCK])
+      await takeAdvisory(c, 'pg_advisory_lock')
       held = true
       await c.query(`SET lock_timeout = '2s'`)
       await c.query(text)
@@ -56,7 +77,7 @@ export async function ddlUnderLock(pool: Pool, text: string): Promise<void> {
 async function takeShared(pool: Pool): Promise<PoolClient> {
   const c = await pool.connect()
   try {
-    await c.query(`SELECT pg_advisory_lock_shared($1, $2)`, [...TEST_DDL_LOCK])
+    await takeAdvisory(c, 'pg_advisory_lock_shared')
   } catch (e) {
     c.release(true)
     throw e
