@@ -64,6 +64,7 @@ const repo = {
   getActiveProgram: async () => null,
   getDayCheckin: async () => null,
   listExerciseLibrary: async () => [],
+  listExerciseNameTypes: async () => [],
   upsertAiHealthInsight: async () => {},
 }
 vi.mock('@/lib/data', () => ({ getRepository: async () => repo }))

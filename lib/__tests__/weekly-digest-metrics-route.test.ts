@@ -32,6 +32,7 @@ const getOuraDailyDerived = vi.fn(async (_u: string, _f: string, _t: string) => 
 const getOuraCloudSwitchDay = vi.fn(async (_u: string) => null as string | null)
 const listRecentPersonalRecords = vi.fn(async (_u: string, _f: Date, _t: Date) => [] as unknown[])
 const listExerciseLibrary = vi.fn(async () => [] as unknown[])
+const listExerciseNameTypes = vi.fn(async () => [] as unknown[])
 const getExerciseMuscleAssignments = vi.fn(async (_n: string[]) => ({}) as Record<string, unknown[]>)
 const getFriendIds = vi.fn(async (_u: string) => [] as string[])
 const upsertAiHealthInsight = vi.fn(async () => undefined)
@@ -42,7 +43,7 @@ let sessionUser: { id: string; timezone?: string } | null = { id: 'u-0', timezon
 vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser } : null) }))
 const repo = () => ({
   getWorkoutSessionsFrom, listBodyMetrics, listSleepSessions, getOuraDaily, getOuraDailyDerived,
-  getOuraCloudSwitchDay, listRecentPersonalRecords, listExerciseLibrary, getExerciseMuscleAssignments, getFriendIds,
+  getOuraCloudSwitchDay, listRecentPersonalRecords, listExerciseLibrary, listExerciseNameTypes, getExerciseMuscleAssignments, getFriendIds,
   upsertAiHealthInsight,
 })
 vi.mock('@/lib/data', () => ({ getRepository: async () => repo(), getRepositoryAsync: async () => repo() }))
@@ -68,19 +69,20 @@ const loadFixture = () => {
   getOuraDailyDerived.mockResolvedValue(fx.derivedRows as never)
   listRecentPersonalRecords.mockResolvedValue(fx.personalRecords as never)
   listExerciseLibrary.mockResolvedValue(fx.exerciseLibrary as never)
+  listExerciseNameTypes.mockResolvedValue(fx.exerciseLibrary.map(e => ({ name: e.name, exerciseType: e.exerciseType })) as never)
   getExerciseMuscleAssignments.mockResolvedValue(fx.muscleAssignments as never)
   getFriendIds.mockResolvedValue(fx.friendIds)
 }
 
 beforeEach(() => {
   for (const m of [getWorkoutSessionsFrom, listBodyMetrics, listSleepSessions, getOuraDaily,
-                   getOuraDailyDerived, listRecentPersonalRecords, listExerciseLibrary,
+                   getOuraDailyDerived, listRecentPersonalRecords, listExerciseLibrary, listExerciseNameTypes,
                    getExerciseMuscleAssignments, getFriendIds, upsertAiHealthInsight,
                    getOuraCloudSwitchDay, generateText]) m.mockClear()
   getOuraCloudSwitchDay.mockResolvedValue(null)
   getWorkoutSessionsFrom.mockResolvedValue([])
   for (const m of [listBodyMetrics, listSleepSessions, getOuraDaily, getOuraDailyDerived,
-                   listRecentPersonalRecords, listExerciseLibrary]) m.mockResolvedValue([])
+                   listRecentPersonalRecords, listExerciseLibrary, listExerciseNameTypes]) m.mockResolvedValue([])
   getExerciseMuscleAssignments.mockResolvedValue({})
   getFriendIds.mockResolvedValue([])
   generateText.mockResolvedValue({ text: '  the recap  ' })

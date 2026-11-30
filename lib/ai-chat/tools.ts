@@ -30,7 +30,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
   // kilograms (finding Q-19). Fetched once per chat turn, and only if a 1RM-bearing tool runs.
   let typesPromise: Promise<Map<string, string>> | null = null
   const exerciseTypes = () => {
-    typesPromise ??= repo.listExerciseLibrary().then(lib => new Map(lib.map(e => [e.name, e.exerciseType])))
+    typesPromise ??= repo.listExerciseNameTypes().then(lib => new Map(lib.map(e => [e.name, e.exerciseType])))
     return typesPromise
   }
   /** The stored estimate rendered in the unit that means something for this exercise.

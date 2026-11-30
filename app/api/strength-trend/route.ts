@@ -29,7 +29,7 @@ export async function GET() {
   const tz = session.user.timezone ?? DEFAULT_TZ
 
   const repo = await getRepository()
-  const [program, library] = await Promise.all([repo.getActiveProgram(userId), repo.listExerciseLibrary()])
+  const [program, library] = await Promise.all([repo.getActiveProgram(userId), repo.listExerciseNameTypes()])
   const exerciseTypeByName = new Map(library.map(e => [e.name, e.exerciseType]))
 
   // Collect exercises from the active program (up to 12, deduped by name)
