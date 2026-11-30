@@ -75,6 +75,25 @@ export function timeInZones(
 }
 
 /**
+ * What the done screen's Steps tile shows: the number the save will carry, labelled by where it
+ * came from. `savedSteps` is the estimate the screen passes to `store.save` (a typed treadmill
+ * distance); it wins in the payload, so it wins here. Only when the save carries none does the
+ * tile fall back to the summary's own steps (the strap's, which the store saves, or Health
+ * Connect's, labelled "from your phone"). Null when there is nothing to show.
+ */
+export function stepsTile(
+  savedSteps: number | null,
+  summary: Pick<ActivitySummary, 'steps' | 'stepsSource'> | null,
+): { value: number; label: string } | null {
+  if (savedSteps !== null) return { value: savedSteps, label: 'Steps (est. from distance)' };
+  if (summary?.steps == null) return null;
+  return {
+    value: summary.steps,
+    label: summary.stepsSource === 'strap' ? 'Steps (from strap)' : 'Steps (from your phone)',
+  };
+}
+
+/**
  * Everything the Activity complete screen can show for a finished free activity. Pure: a field is
  * null when its input is missing, and nothing is guessed (a step count only ever comes from the
  * strap or Health Connect; an estimate of distance is flagged).

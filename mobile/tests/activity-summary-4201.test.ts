@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { activitySummary, timeInZones } from '../src/features/activities/data/activity-summary.ts';
+import { activitySummary, stepsTile, timeInZones } from '../src/features/activities/data/activity-summary.ts';
 import { treadmillSteps } from '../src/features/activities/data/guidance.ts';
 import { CadenceLog } from '../src/features/activities/data/walk-pace.ts';
 
@@ -125,7 +125,7 @@ import type { AccountConnection } from '../src/features/account/session.ts';
 
 // The save payload is what the store builds from the session, the strap log and the metrics the
 // screen passes. Building the summary on the done screen must not change a byte of it.
-async function savedPayload(withSummary: boolean) {
+async function savedPayload(withSummary: boolean, savedSteps: number | null = null, distance = '') {
   const values = new Map<string, string>();
   let now = Date.parse('2030-01-02T12:00:00Z');
   const connection = { origin: 'https://example.com', userId: 'one', timezone: 'Australia/Brisbane' } as AccountConnection;
@@ -142,6 +142,7 @@ async function savedPayload(withSummary: boolean) {
     Array.from({ length: 600 }, (_, t) => [t, 112] as [number, number]),
   );
   now += 600_000;
+  if (distance) await store.update({ distance });
   await store.finish();
   if (withSummary) {
     const done = store.getSnapshot().session!;
@@ -153,7 +154,7 @@ async function savedPayload(withSummary: boolean) {
       profile,
     });
   }
-  await store.save('Australia/Brisbane', { avgHr: 121, maxHr: 150, steps: null });
+  await store.save('Australia/Brisbane', { avgHr: 121, maxHr: 150, steps: savedSteps });
   return JSON.stringify(store.getSnapshot().rows[0].payload);
 }
 
@@ -161,4 +162,22 @@ test('the save payload is byte-identical with or without the summary built first
   const plain = await savedPayload(false);
   assert.match(plain, /"steps":\d+/); // the strap's steps are still saved
   assert.equal(await savedPayload(true), plain);
+});
+
+test('the Steps tile shows the number that is saved: a typed distance beats a strap log', async () => {
+  const estimate = treadmillSteps(0.8, 170)!;
+  const payload = JSON.parse(await savedPayload(true, estimate, '0.8'));
+  const summary = activitySummary({ session, cadence: strapLog(112), profile });
+  const tile = stepsTile(estimate, summary)!;
+  assert.equal(tile.value, payload.steps);
+  assert.match(tile.label, /distance/);
+  assert.notEqual(summary.steps, estimate);
+});
+
+test('without a saved count the tile shows the strap or the phone, never "est."', () => {
+  const strap = stepsTile(null, activitySummary({ session, cadence: strapLog(112), profile }))!;
+  assert.match(strap.label, /strap/);
+  const phone = stepsTile(null, activitySummary({ session, healthConnectSteps: 800, profile }))!;
+  assert.deepEqual([phone.value, phone.label], [800, 'Steps (from your phone)']);
+  assert.equal(stepsTile(null, activitySummary({ session, profile })), null);
 });

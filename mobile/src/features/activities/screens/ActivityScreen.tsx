@@ -1,6 +1,6 @@
 import { formatCount } from '@trainingai/shared/format/number';
 import { hrProfileSpec, profileSpec } from '../../health/data/models';
-import { activitySummary } from '../data/activity-summary';
+import { activitySummary, stepsTile } from '../data/activity-summary';
 import { readDeviceStepsBetween } from '../../../integrations/device-health/readSteps';
 import { treadmillSteps } from '../data/guidance';
 import { GuidedActivityScreen } from './GuidedActivityScreen';
@@ -131,6 +131,7 @@ function ManualActivityScreen({
         : null,
     [done, session, hr.data, deviceSteps, profile.data, hrProfile.data, typedKm, route, activity.store],
   );
+  const stepsTileData = done ? stepsTile(steps, summary) : null;
   async function run(operation: () => Promise<void>, after?: () => void) {
     if (busy) {
       return;
@@ -406,11 +407,7 @@ function ManualActivityScreen({
               tone="heart"
             />
           </Grid>
-          {summary?.steps != null ? (
-            <MetricTile label="Steps" value={formatCount(summary.steps)} />
-          ) : (
-            steps !== null && <MetricTile label="Steps (est.)" value={formatCount(steps)} />
-          )}
+          {stepsTileData && <MetricTile label={stepsTileData.label} value={formatCount(stepsTileData.value)} />}
           <TextField
             label="Notes (optional)"
             value={session.notes}
