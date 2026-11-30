@@ -59,10 +59,7 @@ const { isSkippedFixtureDir } = require('./lib/fixture-dirs');
 const BASELINE = {
   'lib/__tests__/app-load-metrics.test.ts': 2,
   'lib/__tests__/register-inactive.test.ts': 1,
-  'lib/ai/__tests__/instrument.test.ts': 3,
   'lib/home/__tests__/rest-day-write.test.ts': 1,
-  'lib/scale-ble/__tests__/apply-reading.test.ts': 6,
-  'lib/user/__tests__/preferences-sync.test.ts': 2,
 };
 
 /** Sites in one file's source. Exported shape so the base-branch comparison runs the same code. */

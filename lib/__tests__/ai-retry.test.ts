@@ -17,7 +17,13 @@ function noObjectError() {
   return new NoObjectGeneratedError({
     message: 'schema mismatch',
     response: { id: 'r1', timestamp: new Date(), modelId: 'test-model' },
-    usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+    usage: {
+      inputTokens: 0,
+      inputTokenDetails: { noCacheTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      outputTokens: 0,
+      outputTokenDetails: { textTokens: 0, reasoningTokens: 0 },
+      totalTokens: 0,
+    },
     finishReason: 'stop',
   })
 }

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { buildIntervalPlan, segmentAt, type WalkConfig } from '@/lib/walk/interval-plan'
 
-const base: WalkConfig = { sets: 5, fastSec: 180, slowSec: 180, warmupSec: 0, cooldownSec: 0 }
+const base: WalkConfig = { sets: 5, fastSec: 180, slowSec: 180, warmupSec: 0, cooldownSec: 0, treadmill: false }
 
 describe('interval-plan', () => {
   it('builds 2 segments per set (default 5×3/3 = 10 segments, 30 min)', () => {

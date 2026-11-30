@@ -37,6 +37,7 @@ const baseSignals: ReevaluationSignals = {
   activeInjuredMusclesInSession: [],
   trainingGoal: 'powerbuilding',
   illnessFlag: null,
+  selfReportedSick: false,
   exercises: [
     { sessionExerciseId: 'bench', name: 'Bench Press', muscleAssignments: [{ muscle: 'chest', role: 'main' }] },
     { sessionExerciseId: 'squat', name: 'Squat', muscleAssignments: [{ muscle: 'quads', role: 'main' }] },

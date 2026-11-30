@@ -7,7 +7,7 @@ import { clipSegmentsAt } from '@trainingai/shared/walking/clip-segments'
 import { ActivityLogBody } from '@trainingai/shared/validation/activity-log'
 
 // 2 sets, no warmup/cooldown → [slow 0-180, fast 180-360, slow 360-540, fast 540-720].
-const config: WalkConfig = { sets: 2, fastSec: 180, slowSec: 180, warmupSec: 0, cooldownSec: 0 }
+const config: WalkConfig = { sets: 2, fastSec: 180, slowSec: 180, warmupSec: 0, cooldownSec: 0, treadmill: false }
 const plan = buildIntervalPlan(config)
 const startedAtMs = 1_000_000
 
