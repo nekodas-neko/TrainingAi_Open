@@ -138,7 +138,7 @@ function ManualActivityScreen({
             typedDistanceKm: route ? null : typedKm,
           })
         : null,
-    [done, session, hr.data, deviceSteps, profile.data, hrProfile.data, inputs, typedKm, route, activity.store],
+    [done, session, hr.data, deviceSteps, hrProfile.data, inputs, typedKm, route, activity.store],
   );
   const cards = useMemo(
     () =>
