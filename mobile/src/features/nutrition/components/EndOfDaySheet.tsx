@@ -82,6 +82,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
   const [digestError, setDigestError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const setDraftValue = draft.setValue;
   const steps = visibleReviewSteps({
     mealTypes: n.view.mealTypes,
     loggedMealTypeIds: Object.entries(n.view.mealStatuses)
@@ -115,7 +116,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
       .passthrough()
       .safeParse(n.view.checkin);
     const body = health.body?.recent.find((row) => row.date === date);
-    draft.setValue({
+    setDraftValue({
       seeded: true,
       scales: raw.success
         ? raw.data
@@ -133,13 +134,20 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
   }, [
     draft.ready,
     draft.value.seeded,
+    draft.value.edited,
+    setDraftValue,
+    date,
+    n.today,
     n.view.checkin,
     n.loaded,
     n.errors,
     battery.data,
     battery.loading,
     battery.error,
+    health.connected,
     health.body,
+    health.bodyError,
+    health.error,
   ]);
   useEffect(() => {
     if (!resources || date !== n.today) {
@@ -174,7 +182,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
     return () => {
       active = false;
     };
-  }, [resources, date]);
+  }, [resources, date, n.today]);
   async function save() {
     if (!n.store || busy) {
       return;

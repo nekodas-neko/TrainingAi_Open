@@ -104,9 +104,10 @@ export function VialSheet({
     },
   );
   const d = draft.value;
+  const setDraftValue = draft.setValue;
   useEffect(() => {
     if (draft.ready && !d.seeded && state.data) {
-      draft.setValue({
+      setDraftValue({
         ...d,
         ...(!edit && current && !d.strengthMg.trim() && !d.waterMl.trim()
           ? {
@@ -118,7 +119,7 @@ export function VialSheet({
         seeded: true,
       });
     }
-  }, [draft.ready, d.seeded, state.data, edit]);
+  }, [draft.ready, d, setDraftValue, current, state.data, edit]);
   const mixture = {
     strengthMg: Number(d.strengthMg),
     waterMl: Number(d.waterMl),
