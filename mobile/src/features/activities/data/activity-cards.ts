@@ -4,7 +4,7 @@ import { formatDistanceKm } from '@trainingai/shared/format/units';
 import { formatPaceValue } from '@trainingai/shared/health/vdot';
 import type { HrZone } from '@trainingai/shared/health/hr-zones';
 import type { CadenceSeriesPoint } from '@trainingai/shared/health/cadence';
-import type { ActivitySummary } from './activity-summary.ts';
+import { stepTargetProgress, type ActivitySummary } from './activity-summary.ts';
 import type { HrSample } from './walk-pace.ts';
 
 /** One figure in a row of three. A tile exists only when it has a value: never a blank or a dash. */
@@ -104,8 +104,8 @@ export function activityCards(input: {
 }): ActivityCards {
   const { summary, session, route } = input;
   const hero = stepsHero(input.savedSteps, summary);
-  const target = input.stepTargetPerDay;
-  const targetOk = typeof target === 'number' && Number.isFinite(target) && target > 0;
+  // The hero's own (saved) steps against the target: this session's share, not the day's.
+  const progress = hero ? stepTargetProgress(hero.value, input.stepTargetPerDay) : null;
 
   const tiles: CardTile[] = [];
   if (session.activeSec > 0) tiles.push({ label: 'Time', value: formatHoursMinutes(session.activeSec), unit: 'h:mm' });
@@ -133,10 +133,10 @@ export function activityCards(input: {
       ? {
           value: formatCount(hero.value),
           source: hero.source,
-          target: targetOk
+          target: progress
             ? {
-                pct: Math.min(1, hero.value / target),
-                line: `${Math.round((hero.value / target) * 100)}% of today's ${formatCount(target)}-step walking target`,
+                pct: progress.pct,
+                line: `This session: ${Math.round((hero.value / progress.target) * 100)}% of today's ${formatCount(progress.target)}-step target`,
               }
             : null,
         }

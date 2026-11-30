@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { activityCards, formatHoursMinutes } from '../src/features/activities/data/activity-cards.ts';
-import { activitySummary } from '../src/features/activities/data/activity-summary.ts';
+import { activitySummary, stepTargetProgress } from '../src/features/activities/data/activity-summary.ts';
 import { CadenceLog } from '../src/features/activities/data/walk-pace.ts';
 
 const start = Date.parse('2030-01-02T02:00:00Z');
@@ -67,7 +67,7 @@ test('the step-target line and bar appear only with a target', () => {
   assert.equal(activityCards({ ...base, stepTargetPerDay: 0 }).steps!.target, null);
   const target = activityCards({ ...base, stepTargetPerDay: 8000 }).steps!.target!;
   assert.equal(target.pct, 0.25);
-  assert.equal(target.line, "25% of today's 8,000-step walking target");
+  assert.equal(target.line, "This session: 25% of today's 8,000-step target");
 });
 
 test('the HR card shows average, max, calories, the chart on zone bands, and zone minutes', () => {
@@ -112,6 +112,13 @@ test('a GPS route replaces the estimate and is not marked est.', () => {
     route: { distanceKm: 2.5, avgPaceSecPerKm: 720 },
   });
   assert.deepEqual(cards.tiles.map((t) => [t.label, t.value]), [['Time', '0:30'], ['Distance', '2.50'], ['Pace', '12:00']]);
+});
+
+test('stepTargetProgress is the one formula both views use', () => {
+  assert.deepEqual(stepTargetProgress(2000, 8000), { target: 8000, pct: 0.25 });
+  assert.equal(stepTargetProgress(9000, 8000)!.pct, 1);
+  assert.equal(stepTargetProgress(2000, 0), null);
+  assert.equal(stepTargetProgress(null, 8000), null);
 });
 
 test('formatHoursMinutes', () => {
