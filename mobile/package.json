@@ -80,7 +80,7 @@
     "android": "expo run:android",
     "verify:android": "node scripts/verify-android-upgrade.mjs",
     "inspect:legacy": "node scripts/inspect-legacy-data.mjs",
-    "lint": "eslint . --max-warnings=45"
+    "lint": "eslint . --max-warnings=32"
   },
   "pnpm": {
     "overrides": {
