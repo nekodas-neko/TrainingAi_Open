@@ -18,6 +18,7 @@
  * The library rows the cases make are removed by id in `afterAll`.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
+import { ddlUnderLock, ddlLockForTimedSteps } from './test-ddl-lock'
 import { randomUUID, randomInt } from 'node:crypto'
 
 vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
@@ -37,6 +38,8 @@ const code = (e: unknown): string | undefined =>
 
 describe.skipIf(!canRun)('rename, swap and program save lock in one order (#4096)', () => {
   let pool: import('pg').Pool
+  // #4193: a test that shortens `lockWait` enters a timed step first, so another file's gate DDL cannot queue ahead of it.
+  const enterTimedStep = ddlLockForTimedSteps(() => pool)
   let db: ReturnType<typeof import('@/lib/data/postgres/client').getDb>
   let repo: import('@/lib/data/repository').WorkoutRepository
   let apply: typeof import('@/lib/coach/apply')
@@ -54,22 +57,8 @@ describe.skipIf(!canRun)('rename, swap and program save lock in one order (#4096
     }
   }
 
-  /** DDL against a table other test files write to waits for their transactions: bounded, retried. */
-  const ddl = async (text: string) => {
-    for (let i = 0; ; i++) {
-      const c = await pool.connect()
-      try {
-        await c.query(`SET lock_timeout = '3s'`)
-        await c.query(text)
-        return
-      } catch (e) {
-        if (i >= 8 || !['55P03', '40P01'].includes(code(e) ?? '')) throw e
-      } finally {
-        c.release()
-      }
-      await sleep(150 + i * 100)
-    }
-  }
+  /** DDL under the shared test-DDL lock (test-ddl-lock.ts, #4193): bounded, retried, never ahead of a short-bound writer. */
+  const ddl = (text: string) => ddlUnderLock(pool, text)
 
   /**
    * Where the gate sits. Postgres locks a row's tuple BEFORE it fires a row-level BEFORE UPDATE trigger, so a row
@@ -259,6 +248,7 @@ describe.skipIf(!canRun)('rename, swap and program save lock in one order (#4096
     const entryId = await lib(oldName)
     const p = await seedProgram(U1, [oldName, oldName])
     const before = lockWait.ms
+    await enterTimedStep()
     lockWait.ms = 300 // the real bound is 4 s; the object exists so a test can shorten it
     const holder = await pool.connect()
     try {

@@ -7,6 +7,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
+import { ddlLockForTimedSteps } from './test-ddl-lock'
 
 const reportServerError = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/observability', () => ({ reportServerError }))
@@ -24,6 +25,7 @@ describe.skipIf(!canRun)("undo takes its domain's lock (#4082 review)", () => {
   let apply: typeof import('@/lib/coach/apply')
   let lockWait: { ms: number }
   let wasWait = 0
+  const enterTimedStep = ddlLockForTimedSteps(() => pool)
   const ids = {} as { program: string; session: string; exercise: string; injury: string }
 
   beforeAll(async () => {
@@ -127,6 +129,7 @@ describe.skipIf(!canRun)("undo takes its domain's lock (#4082 review)", () => {
       const applied = await run(c.domain, c.target(), c.changes())
       expect(applied).toMatchObject({ ok: true })
       const changeId = (applied as { changeId: string }).changeId
+      await enterTimedStep() // #4193
       lockWait.ms = 300
       const other = await pool.connect()
       try {

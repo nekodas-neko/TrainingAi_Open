@@ -3,6 +3,7 @@
 // DATABASE_URL). The one delete a rename makes is the leftover old-name record row (option A,
 // owner-approved on #4004); the tests below pin how narrow it is.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { ddlUnderLock } from './test-ddl-lock'
 import { randomUUID } from 'crypto'
 
 const canRun = !!process.env.DATABASE_URL
@@ -157,11 +158,11 @@ describe.skipIf(!canRun)('rename survives collisions, per person (#4004)', () =>
       const fn = `rn4004_hold_${tag}`
       await pool.query(`CREATE OR REPLACE FUNCTION ${fn}() RETURNS trigger AS $$ BEGIN
         IF OLD.exercise_name = '${newName}' THEN RETURN NULL; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`)
-      await pool.query(`CREATE TRIGGER ${fn} BEFORE UPDATE ON personal_records FOR EACH ROW EXECUTE FUNCTION ${fn}()`)
+      await ddlUnderLock(pool, `CREATE TRIGGER ${fn} BEFORE UPDATE ON personal_records FOR EACH ROW EXECUTE FUNCTION ${fn}()`)
       try {
         await repoint(oldName, newName)
       } finally {
-        await pool.query(`DROP TRIGGER IF EXISTS ${fn} ON personal_records`)
+        await ddlUnderLock(pool, `DROP TRIGGER IF EXISTS ${fn} ON personal_records`)
         await pool.query(`DROP FUNCTION IF EXISTS ${fn}()`)
       }
       expect((await recordsOf(A, newName))[0].estimated_1rm).toBe(100)
@@ -495,14 +496,14 @@ describe.skipIf(!canRun)('rename survives collisions, per person (#4004)', () =>
       IF NEW.name = '${racedName}' AND OLD.name <> NEW.name THEN
         INSERT INTO exercise_library (name) VALUES ('${racedName}');
       END IF; RETURN NEW; END $$ LANGUAGE plpgsql`)
-    await pool.query(`CREATE TRIGGER ${fn} BEFORE UPDATE ON exercise_library FOR EACH ROW EXECUTE FUNCTION ${fn}()`)
+    await ddlUnderLock(pool, `CREATE TRIGGER ${fn} BEFORE UPDATE ON exercise_library FOR EACH ROW EXECUTE FUNCTION ${fn}()`)
     try {
       await record(A, oldName, 80)
       await expect(repo.renameExercise(CREATOR, entry.id, racedName)).rejects.toMatchObject({ status: 409 })
       expect(await recordsOf(A, oldName)).toHaveLength(1)
       expect(await recordsOf(A, racedName)).toEqual([])
     } finally {
-      await pool.query(`DROP TRIGGER IF EXISTS ${fn} ON exercise_library`)
+      await ddlUnderLock(pool, `DROP TRIGGER IF EXISTS ${fn} ON exercise_library`)
       await pool.query(`DROP FUNCTION IF EXISTS ${fn}()`)
     }
   })
@@ -533,11 +534,11 @@ describe.skipIf(!canRun)('rename survives collisions, per person (#4004)', () =>
     // The library update is the last statement of the rename: make only it fail.
     await pool.query(`CREATE OR REPLACE FUNCTION ${fn}() RETURNS trigger AS $$ BEGIN
       IF NEW.name = '${newName}' THEN RAISE EXCEPTION 'forced failure at the last statement'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`)
-    await pool.query(`CREATE TRIGGER ${fn} BEFORE UPDATE ON exercise_library FOR EACH ROW EXECUTE FUNCTION ${fn}()`)
+    await ddlUnderLock(pool, `CREATE TRIGGER ${fn} BEFORE UPDATE ON exercise_library FOR EACH ROW EXECUTE FUNCTION ${fn}()`)
     try {
       await expect(repo.renameExercise(CREATOR, entry.id, newName)).rejects.toThrow()
     } finally {
-      await pool.query(`DROP TRIGGER IF EXISTS ${fn} ON exercise_library`)
+      await ddlUnderLock(pool, `DROP TRIGGER IF EXISTS ${fn} ON exercise_library`)
       await pool.query(`DROP FUNCTION IF EXISTS ${fn}()`)
     }
     expect(await snapshot()).toEqual(before)

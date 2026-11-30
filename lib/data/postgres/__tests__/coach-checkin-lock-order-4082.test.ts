@@ -12,6 +12,7 @@
  * Coach apply is queued behind it. Runs only against a real Postgres (DATABASE_URL). Made-up names only.
  */
 import { randomUUID, randomInt } from 'node:crypto'
+import { ddlUnderLock, holdDdlLockSharedPerTest } from './test-ddl-lock'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
 
@@ -111,14 +112,14 @@ describe.skipIf(!canRun)('check-in save and Coach apply on sibling lifts (#4082)
     // test user waits (shared, so waiters do not block each other). Dropped in afterAll.
     await pool.query(`CREATE OR REPLACE FUNCTION ${GATE_FN}() RETURNS trigger LANGUAGE plpgsql AS $f$
       BEGIN IF NEW.user_id = '${U}'::uuid THEN PERFORM pg_advisory_xact_lock_shared(${GATE}, 1); END IF; RETURN NEW; END $f$`)
-    await pool.query(`DROP TRIGGER IF EXISTS ${GATE_FN} ON coach_changes`)
-    await pool.query(`CREATE TRIGGER ${GATE_FN} BEFORE INSERT ON coach_changes FOR EACH ROW EXECUTE FUNCTION ${GATE_FN}()`)
+    await ddlUnderLock(pool, `DROP TRIGGER IF EXISTS ${GATE_FN} ON coach_changes`)
+    await ddlUnderLock(pool, `CREATE TRIGGER ${GATE_FN} BEFORE INSERT ON coach_changes FOR EACH ROW EXECUTE FUNCTION ${GATE_FN}()`)
   })
 
   // Runs on failure too: the fixtures go by id, the shared catalogue rows by the ids made here.
   afterAll(async () => {
     if (!pool) return
-    await pool.query(`DROP TRIGGER IF EXISTS ${GATE_FN} ON coach_changes`).catch(() => undefined)
+    await ddlUnderLock(pool, `DROP TRIGGER IF EXISTS ${GATE_FN} ON coach_changes`).catch(() => undefined)
     await pool.query(`DROP FUNCTION IF EXISTS ${GATE_FN}()`).catch(() => undefined)
     await pool.query(`DELETE FROM users WHERE id = $1`, [U])
     await pool.query(`DELETE FROM exercise_library WHERE id = ANY($1::uuid[]) OR name = ANY($2)`, [libIds, [SQ, BP]])
@@ -278,6 +279,8 @@ describe.skipIf(!canRun)('check-in save and Coach apply on sibling lifts (#4082)
     let was = 0
     beforeAll(async () => { wait = (await import('@/lib/coach/lock-wait')).lockWait; was = wait.ms; wait.ms = 300 })
     afterAll(() => { if (wait) wait.ms = was })
+    // #4193: every test here is short-bound, so each holds the test-DDL lock shared and another file's gate DDL waits.
+    holdDdlLockSharedPerTest(() => pool)
 
     const holding = async (run: () => Promise<unknown>) => {
       const other = await pool.connect()

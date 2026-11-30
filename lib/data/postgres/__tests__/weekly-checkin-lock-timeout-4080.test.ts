@@ -4,6 +4,7 @@
 // or the held lift behind. Real Postgres only (DATABASE_URL). Fake user and lifts, all removed afterwards.
 import { randomUUID } from 'node:crypto'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
+import { holdDdlLockSharedPerTest } from './test-ddl-lock'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
 
 const reportServerError = vi.hoisted(() => vi.fn())
@@ -26,6 +27,7 @@ describe.skipIf(!canRun)('weekly check-in save, lock wait (#4080)', () => {
   let engine: typeof import('@/lib/weekly-checkin/engine')
   let lockWait: typeof import('@/lib/coach/lock-wait').lockWait
   let was: number
+  holdDdlLockSharedPerTest(() => pool) // #4193: every test here runs at a 300 ms lockWait
   let ctx: import('@/lib/weekly-checkin/engine').EngineCtx
   const ids = {} as Record<string, string>
 
