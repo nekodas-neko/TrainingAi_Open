@@ -69,7 +69,10 @@ export function useTrophyCase(unlockedIds: readonly string[]) {
   const [saveFailed, setSaveFailed] = useState(false);
   // A string, so the carry-over effect re-runs when the set changes and not on every render.
   const unlockedKey = unlockedIds.join(',');
-  const account = data ? (data.pins ?? []) : null;
+  const account = useMemo(() => (data ? (data.pins ?? []) : null), [data]);
+  const hasData = data !== null;
+  const connectionRef = useRef(connection);
+  connectionRef.current = connection;
   useEffect(() => {
     setSettled(false);
   }, [key]);
@@ -77,8 +80,9 @@ export function useTrophyCase(unlockedIds: readonly string[]) {
   // than a change made on another device. A failed read leaves the old list for the next load.
   useEffect(() => {
     let live = true;
-    if (key && resources && scoped && data && connection) {
-      void readFreshTrophyPins(connection)
+    const reader = connectionRef.current;
+    if (key && resources && scoped && hasData && reader) {
+      void readFreshTrophyPins(reader)
         .then((fresh) =>
           carryOverTrophyCase(
             resources,
@@ -94,13 +98,13 @@ export function useTrophyCase(unlockedIds: readonly string[]) {
       live = false;
     };
     // Once per account: a later edit changes `data`, and the old list is gone by then.
-  }, [key, resources, scoped, data !== null, unlockedKey]);
+  }, [key, resources, scoped, hasData, unlockedKey]);
   const pinned = settled ? account : key ? (cachedTrophyCase(key) ?? null) : null;
   useEffect(() => {
     if (key && settled && account) {
       rememberTrophyCase(key, account);
     }
-  }, [key, settled, data]);
+  }, [key, settled, account]);
   const change = useCallback(
     (next: (pinned: readonly string[]) => string[]) => {
       if (!resources || !pinned) return;

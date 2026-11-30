@@ -9,6 +9,7 @@ import { useHomeState } from '../home/data/HomeProvider';
 import { trainingDays } from '../home/data/models';
 import { homeRecommendationModel } from '../home/data/recommendation-model';
 import { homeScoreChips } from '../home/data/score-chips';
+import { useKeyedValue } from './keyed-value';
 import { trainingDaySpecs } from '../home/data/training-days';
 import { budgetEnergyModel, nutritionEnergyModel } from '../nutrition/data/energy-model';
 import { useNutrition } from '../nutrition/data/NutritionProvider';
@@ -101,9 +102,10 @@ function useWidgetSnapshot(userId: string) {
   // nights they can read (nightsKey) rather than on the array.
   const nights = health.sleep.filter((row) => row.date === today || row.date === shiftDateStr(today, -1));
   const nightsKey = JSON.stringify(nights.map((row) => [row.date, row.durationHours, row.provisional]));
+  const keyedNights = useKeyedValue(nights, [nightsKey]);
   const scores = useMemo(
-    () => (readiness.data ? homeScoreChips(readiness.data, nights, today) : null),
-    [readiness.data, nightsKey, today],
+    () => (readiness.data ? homeScoreChips(readiness.data, keyedNights, today) : null),
+    [readiness.data, keyedNights, today],
   );
   const recommendation = useMemo(
     () =>
@@ -135,32 +137,38 @@ function useWidgetSnapshot(userId: string) {
     ],
   );
   const recordedIntake = recordedIntakeOf(nutrition, today, energyData?.balance).intake;
+  // The view is rebuilt on every read; the store's data and pending writes are what it comes from,
+  // so the memos below take the intake inputs as they stood when one of those, the energy balance
+  // or the day last changed.
+  const intake = useKeyedValue(
+    { totals: nutrition.view.totals, targets: nutrition.view.targets, recordedIntake },
+    [nutrition.data, nutrition.operations, energyData, today],
+  );
   // "kcal left" is Home's nutrition card: the energy balance's budget alone, never the calorie
   // target (budgetEnergyModel). The macro targets are the Nutrition screen's own.
   const budget = useMemo(
     () =>
       budgetEnergyModel({
-        totals: nutrition.view.totals,
-        recordedIntake,
+        totals: intake.totals,
+        recordedIntake: intake.recordedIntake,
         budgetKcal: energyData?.balance?.budgetKcal,
       }),
-    [nutrition.data, nutrition.operations, energyData, today],
+    [intake, energyData],
   );
   const energy = useMemo(
     () =>
       nutritionEnergyModel({
-        totals: nutrition.view.totals,
-        recordedIntake,
+        totals: intake.totals,
+        recordedIntake: intake.recordedIntake,
         budgetKcal: energyData?.balance?.budgetKcal,
-        targets: nutrition.view.targets,
+        targets: intake.targets,
         scaledTargets: energyData?.macroTargets?.scaled,
       }),
-    // The view is rebuilt on every read; the store's data and pending writes are what it comes from.
-    [nutrition.data, nutrition.operations, energyData, today],
+    [intake, energyData],
   );
   const waterMl = health.body?.today?.waterMl ?? null;
   const goalMl = goals.data?.waterGoalMl ?? DEFAULT_WATER_GOAL_ML;
-  const identity = useMemo(() => {
+  const candidate = useMemo(() => {
     const built = widgetSnapshot({
       user: userId,
       date: today,
@@ -178,8 +186,9 @@ function useWidgetSnapshot(userId: string) {
   }, [userId, today, workout.timezone, scores, battery.data, recommendation, energy, budget, waterMl, goalMl, collections]);
   // Keyed on the identity string alone: the same numbers keep the same object, so the write
   // effect does not re-run when only the time would change.
+  const stable = useKeyedValue(candidate, [candidate?.identity]);
   return useMemo(
-    () => (identity ? { json: JSON.stringify(identity.built), identity: identity.identity } : null),
-    [identity?.identity],
+    () => (stable ? { json: JSON.stringify(stable.built), identity: stable.identity } : null),
+    [stable],
   );
 }
