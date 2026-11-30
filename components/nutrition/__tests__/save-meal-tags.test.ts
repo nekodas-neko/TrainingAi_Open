@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import type { LocalStore } from '@/lib/local-store'
 
 const { getLocalStoreMock, pushThenRevalidateMock, invalidateSavedMealsMock } = vi.hoisted(() => ({
   getLocalStoreMock: vi.fn(() => null as unknown),
@@ -13,8 +14,8 @@ import { saveMealToLibrary, type SaveMealInput } from '../save-meal'
 
 function fakeStore() {
   return {
-    upsertSavedMeal: vi.fn(() => Promise.resolve()),
-    queueMutation: vi.fn(() => Promise.resolve()),
+    upsertSavedMeal: vi.fn((..._args: Parameters<LocalStore['upsertSavedMeal']>) => Promise.resolve()),
+    queueMutation: vi.fn((..._args: Parameters<LocalStore['queueMutation']>) => Promise.resolve()),
     getSavedMeals: vi.fn(() => Promise.resolve([])),
   }
 }
@@ -83,7 +84,7 @@ describe('saveMealToLibrary — meal-type tags travel on both write paths', () =
 
   it('sends the tags on the web fallback too', async () => {
     getLocalStoreMock.mockReturnValue(null)
-    const fetchMock = vi.fn(async () => ({ ok: true }))
+    const fetchMock = vi.fn(async (_url: string, _init: { body: string }) => ({ ok: true }))
     vi.stubGlobal('fetch', fetchMock)
 
     await saveMealToLibrary({ ...base, userId: undefined })
@@ -96,7 +97,7 @@ describe('saveMealToLibrary — meal-type tags travel on both write paths', () =
     const store = fakeStore()
     store.upsertSavedMeal.mockRejectedValueOnce(new Error('SQLite is unhappy'))
     getLocalStoreMock.mockReturnValue(store)
-    const fetchMock = vi.fn(async () => ({ ok: true }))
+    const fetchMock = vi.fn(async (_url: string, _init: { body: string }) => ({ ok: true }))
     vi.stubGlobal('fetch', fetchMock)
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
 
