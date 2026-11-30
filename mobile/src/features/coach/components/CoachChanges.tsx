@@ -92,8 +92,10 @@ export function ChangeCard({
   const guard = useRef(false),
     live = useRef(!!onResult);
   live.current = !!onResult;
+  // The preview runs for an interactive card only; a new callback identity must not repeat it.
+  const interactive = !!onResult;
   useEffect(() => {
-    if (!coach || !onResult) return;
+    if (!coach || !interactive) return;
     let current = true;
     void coach.actions
       .preview(args.patch)
@@ -112,7 +114,7 @@ export function ChangeCard({
     return () => {
       current = false;
     };
-  }, [coach, args.patch, !!onResult, retry]);
+  }, [coach, args.patch, interactive, retry]);
   const change = args.patch.changes[0],
     step =
       change.field === 'stepsGoal'
