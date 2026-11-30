@@ -9,9 +9,10 @@
 //
 // Runs only against a real local dev Postgres — skips in CI.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
+import { testId } from '@/lib/__tests__/test-ids'
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-0000000pp001'.replace('pp0', 'ab0')
+const USER = testId('00000000-0000-4000-8000-0000000pp001'.replace('pp0', 'ab0'))
 
 describe.skipIf(!canRun)('updateUserProfile is a real partial update', () => {
   let pool: import('pg').Pool

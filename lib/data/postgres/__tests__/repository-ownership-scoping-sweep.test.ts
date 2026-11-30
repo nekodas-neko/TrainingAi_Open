@@ -876,7 +876,7 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
 
     it('seedDefaultMealTypes still seeds a user whose only peer has meal types', async () => {
       // C has nothing; B has meal types. Read unscoped, "has this user ever been seeded" says yes.
-      const C = '00000000-0000-4000-8000-00000242a5c0'
+      const C = testId('00000000-0000-4000-8000-00000242a5c0')
       await pool.query(`DELETE FROM users WHERE id = $1`, [C])
       await pool.query(`INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, 'ownership-sweep-2425-c@example.com', 'x', $2)`, [C, TZ])
       try {
@@ -930,7 +930,7 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
     it('countSessionsSinceStart reads the anchor only from the caller\'s own program', async () => {
       // B's program starts 2026-09-20, after every session of A's. Read unscoped, A's count drops.
       await pool.query(`UPDATE programs SET started_at = '2026-09-20' WHERE id = $1`, [bId('programs')])
-      const unknownProgram = '00000000-0000-4000-8000-0000000242ff'
+      const unknownProgram = testId('00000000-0000-4000-8000-0000000242ff')
       expect(await repo.countSessionsSinceStart(USER_A, bId('programs')))
         .toBe(await repo.countSessionsSinceStart(USER_A, unknownProgram))
       expect(await repo.countSessionsSinceStart(USER_A, unknownProgram)).toBeGreaterThan(0)

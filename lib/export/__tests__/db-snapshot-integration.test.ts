@@ -22,6 +22,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { Client, Pool } from 'pg'
 import { migrationTestLock } from '@/lib/data/postgres/__tests__/migration-test-lock'
 import { readTableColumns, checkDrift, getPrimaryKeyColumns, streamTableRows, subMillisecondIso } from '../db-snapshot'
+import { testId } from '@/lib/__tests__/test-ids'
 
 const ADMIN_URL = process.env.DATABASE_URL
 const isTcpUrl = (u: string) => { try { return !!new URL(u).hostname } catch { return false } }
@@ -114,7 +115,7 @@ describe.skipIf(!canRun)('db-snapshot — against a real read-only role', () => 
   })
 
   it('streams every row of a table exactly once, across a chunk boundary', async () => {
-    const userId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+    const userId = testId('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')
     const admin = new Client({ connectionString: ADMIN_URL! })
     await admin.connect()
     try {
@@ -163,8 +164,8 @@ describe.skipIf(!canRun)('db-snapshot — against a real read-only role', () => 
    * one of the other account's rows. 8 rows through a chunk size of 3 crosses two page boundaries.
    */
   it('pages oura_heartrate by (user_id, timestamp), exactly once each, beside another account at the same instants', async () => {
-    const owner = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeee79'
-    const other = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeee80'
+    const owner = testId('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeee79')
+    const other = testId('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeee80')
     const admin = new Client({ connectionString: ADMIN_URL! })
     await admin.connect()
     try {
@@ -215,8 +216,8 @@ describe.skipIf(!canRun)('db-snapshot — against a real read-only role', () => 
    * on a sub-millisecond key.
    */
   it('pages a timestamptz key exactly once each when keys differ only in microseconds', async () => {
-    const owner = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeee2645'
-    const other = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeee2646'
+    const owner = testId('aaaaaaaa-bbbb-cccc-dddd-eeeeeeee2645')
+    const other = testId('aaaaaaaa-bbbb-cccc-dddd-eeeeeeee2646')
     const admin = new Client({ connectionString: ADMIN_URL! })
     await admin.connect()
     try {
@@ -293,7 +294,7 @@ describe.skipIf(!canRun)('db-snapshot — against a real read-only role', () => 
   }, 30_000)
 
   it('pages a single-column timestamptz key (oura_daytime_stress_buckets) with microsecond keys', async () => {
-    const owner = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeee2647'
+    const owner = testId('aaaaaaaa-bbbb-cccc-dddd-eeeeeeee2647')
     const admin = new Client({ connectionString: ADMIN_URL! })
     await admin.connect()
     try {

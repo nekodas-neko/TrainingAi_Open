@@ -14,6 +14,7 @@ import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { Pool } from 'pg'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import * as schema from '../schema'
+import { testId } from '@/lib/__tests__/test-ids'
 
 // Port 1 is privileged and never bound — a connection attempt is refused immediately.
 const deadPool = new Pool({
@@ -27,7 +28,7 @@ vi.mock('@/lib/data/postgres/client', async (importOriginal) => {
   return { ...actual, getDb: () => deadDb, getPool: () => deadPool }
 })
 
-const USER = '00000000-0000-4000-8000-000000000475'
+const USER = testId('00000000-0000-4000-8000-000000000475')
 
 describe('pushMutations against an unreachable database (Q-475)', () => {
   let repo: import('../adapter').PostgresWorkoutRepository

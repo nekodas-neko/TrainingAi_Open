@@ -7,11 +7,12 @@
 //   - a period with no usable hypnogram, and a row from any other source, carry none.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sleepPeriod } from '@/lib/oura/cloud/__tests__/fixtures'
+import { testId } from '@/lib/__tests__/test-ids'
 
 vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003075'
+const USER = testId('00000000-0000-4000-8000-000000003075')
 const TZ = 'Australia/Brisbane'
 // Bed window 22:30 to 06:30 Brisbane (the fixture's). Asleep from 22:35: 10 awake epochs first.
 const HYPNOGRAM = '4'.repeat(10) + '2'.repeat(60) + '44' + '1'.repeat(40) + '4' + '3'.repeat(30) + '444' + '2'.repeat(20) + '4'.repeat(8)

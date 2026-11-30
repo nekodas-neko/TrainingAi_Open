@@ -5,9 +5,10 @@
 //
 // Runs only against a real local dev Postgres — skips in CI.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { testId, testEmail } from '@/lib/__tests__/test-ids'
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-0000000bfc10'
+const USER = testId('00000000-0000-4000-8000-0000000bfc10')
 // The owner's real 2026-08-27 pair.
 const DEXA_PCT = 28.5
 const SCALE_PCT = 25.3
@@ -24,8 +25,8 @@ describe.skipIf(!canRun)('BF-2 — every consumer of a stored body fat sees the 
     repo = await getRepository()
     await pool.query(
       `INSERT INTO users (id, email, password_hash, timezone, sex, height_cm, date_of_birth, activity_level, fitness_goal)
-       VALUES ($1, 'bf-consumers@example.com', 'x', 'Australia/Brisbane', 'male', 158, '1993-06-15', 'sedentary', 'recomp')
-       ON CONFLICT (id) DO NOTHING`, [USER])
+       VALUES ($1, $2, 'x', 'Australia/Brisbane', 'male', 158, '1993-06-15', 'sedentary', 'recomp')
+       ON CONFLICT (id) DO NOTHING`, [USER, testEmail('bf-consumers@example.com')])
     await pool.query(`DELETE FROM dexa_scans WHERE user_id = $1`, [USER])
     await pool.query(`DELETE FROM body_metrics WHERE user_id = $1`, [USER])
     await pool.query(

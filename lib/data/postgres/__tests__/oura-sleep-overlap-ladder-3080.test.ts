@@ -10,12 +10,13 @@
 //   - `body_metrics` HRV and resting HR follow the day's main period across separate writes, and clear.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DAY, sleepPeriod } from '@/lib/oura/cloud/__tests__/fixtures'
+import { testId } from '@/lib/__tests__/test-ids'
 
 const reportServerError = vi.fn()
 vi.mock('@/lib/observability', () => ({ reportServerError: (...a: unknown[]) => reportServerError(...a) }))
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003080'
+const USER = testId('00000000-0000-4000-8000-000000003080')
 
 describe.skipIf(!canRun)('Oura sleep overlap follows the source ladder (#3080)', () => {
   let pool: import('pg').Pool

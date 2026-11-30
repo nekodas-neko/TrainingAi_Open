@@ -4,10 +4,11 @@
 //
 // Runs only against a real local dev Postgres — skips in CI.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { testId, testEmail } from '@/lib/__tests__/test-ids'
 
 const canRun = !!process.env.DATABASE_URL
-const USER_A = '00000000-0000-4000-8000-0000000bfc01'
-const USER_B = '00000000-0000-4000-8000-0000000bfc02'
+const USER_A = testId('00000000-0000-4000-8000-0000000bfc01')
+const USER_B = testId('00000000-0000-4000-8000-0000000bfc02')
 
 describe.skipIf(!canRun)('getBodyFatCalibration', () => {
   let pool: import('pg').Pool
@@ -21,7 +22,7 @@ describe.skipIf(!canRun)('getBodyFatCalibration', () => {
     for (const [id, tag] of [[USER_A, 'a'], [USER_B, 'b']] as const) {
       await pool.query(
         `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, $2, 'x', 'Australia/Brisbane')
-         ON CONFLICT (id) DO NOTHING`, [id, `bf-cal-${tag}@example.com`])
+         ON CONFLICT (id) DO NOTHING`, [id, testEmail(`bf-cal-${tag}@example.com`)])
       await pool.query(`DELETE FROM dexa_scans WHERE user_id = $1`, [id])
       await pool.query(`DELETE FROM body_metrics WHERE user_id = $1`, [id])
     }

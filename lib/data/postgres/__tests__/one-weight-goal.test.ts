@@ -8,9 +8,10 @@
 //
 // Runs only against a real local dev Postgres — skips cleanly everywhere else.
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
+import { testId } from '@/lib/__tests__/test-ids'
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-00000000lb42'.replace('lb42', '0042')
+const USER = testId('00000000-0000-4000-8000-00000000lb42'.replace('lb42', '0042'))
 
 describe.skipIf(!canRun)('one weight goal, one column (LB-42)', () => {
   let pool: import('pg').Pool

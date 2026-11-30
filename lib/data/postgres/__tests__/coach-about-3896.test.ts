@@ -9,7 +9,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 import { prescribedBar } from '@trainingai/shared/workout/load-rounding'
 
-import { testName } from '@/lib/__tests__/test-ids'
+import { testId, testName } from '@/lib/__tests__/test-ids'
 const authUser = { id: '' }
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: authUser.id, timezone: 'Australia/Brisbane' } }) }))
 // #3896 review: "Why this weight?" is code's answer. The model wrapper is a counter, so a test can
@@ -25,9 +25,9 @@ vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const A = '00000000-0000-4000-8000-0000038966a1' // ai_dynamic
-const B = '00000000-0000-4000-8000-0000038966b2' // another account
-const C = '00000000-0000-4000-8000-0000038966c3' // manual
+const A = testId('00000000-0000-4000-8000-0000038966a1') // ai_dynamic
+const B = testId('00000000-0000-4000-8000-0000038966b2') // another account
+const C = testId('00000000-0000-4000-8000-0000038966c3') // manual
 const LIFT = testName('About Line Pulldown 3896')
 const OTHER = testName('About Line Row 3896')
 const DIP = testName('About Line Dip 3896')

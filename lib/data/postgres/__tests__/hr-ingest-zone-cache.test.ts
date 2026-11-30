@@ -6,12 +6,13 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import { fromZonedTime } from 'date-fns-tz'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
+import { testId, testEmail } from '@/lib/__tests__/test-ids'
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000002439'
+const USER = testId('00000000-0000-4000-8000-000000002439')
 const TZ = 'Australia/Brisbane'
 
-vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { id: '00000000-0000-4000-8000-000000002439', timezone: 'Australia/Brisbane' } })) }))
+vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { id: USER, timezone: 'Australia/Brisbane' } })) }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: vi.fn(() => true) }))
 
 const dayAgo = (n: number) => shiftDateStr(todayInTz(TZ), -n)
@@ -26,8 +27,8 @@ describe.skipIf(!canRun)('POST /api/hr-ingest and the zone-minutes cache (#2439)
     pool = (await import('@/lib/data/postgres/client')).getPool()
     ;({ POST } = await import('@/app/api/hr-ingest/route'))
     await pool.query(
-      `INSERT INTO users (id, email, name, timezone) VALUES ($1, 'hr-ingest-2439@local.dev', 'Strap', $2) ON CONFLICT (id) DO NOTHING`,
-      [USER, TZ])
+      `INSERT INTO users (id, email, name, timezone) VALUES ($1, $3, 'Strap', $2) ON CONFLICT (id) DO NOTHING`,
+      [USER, TZ, testEmail('hr-ingest-2439@local.dev')])
   })
 
   afterAll(async () => {

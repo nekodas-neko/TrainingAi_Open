@@ -22,7 +22,7 @@ import {
 
 import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-0000000hr181'.replace('0000000hr181', '00000000a181')
+const USER = testId('00000000-0000-4000-8000-0000000hr181'.replace('0000000hr181', '00000000a181'))
 const OTHER = testId('00000000-0000-4000-8000-00000000a182')
 
 /** The window every case is written against. `BASE` is well clear of both ends. */

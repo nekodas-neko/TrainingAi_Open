@@ -7,11 +7,12 @@
 //     period-only write the sleep upsert never sees; a same-type period write does not move it.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sleepPeriod } from '@/lib/oura/cloud/__tests__/fixtures'
+import { testId } from '@/lib/__tests__/test-ids'
 
 vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003060'
+const USER = testId('00000000-0000-4000-8000-000000003060')
 
 describe.skipIf(!canRun)('Oura sleep type in the delta pull (#3060)', () => {
   let pool: import('pg').Pool

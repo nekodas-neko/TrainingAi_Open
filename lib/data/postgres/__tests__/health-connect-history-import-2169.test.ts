@@ -10,13 +10,14 @@
 // Runs only against a real local dev Postgres - skips cleanly in CI without DATABASE_URL.
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { NextRequest } from 'next/server'
+import { testId } from '@/lib/__tests__/test-ids'
 
 const canRun = !!process.env.DATABASE_URL
-const A = '00000000-0000-4000-8000-000000002169'
-const B = '00000000-0000-4000-8000-00000000216b'
+const A = testId('00000000-0000-4000-8000-000000002169')
+const B = testId('00000000-0000-4000-8000-00000000216b')
 const TZ = 'Australia/Brisbane'
 
-const who = vi.hoisted(() => ({ id: '00000000-0000-4000-8000-000000002169' }))
+const who = vi.hoisted(() => ({ id: 'x' }))
 vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { id: who.id, timezone: 'Australia/Brisbane' } })) }))
 
 const DAY = 86_400_000
@@ -89,7 +90,7 @@ describe.skipIf(!canRun)('Health Connect history import (issue 2169)', () => {
     who.id = A
     expect(await (await progress.GET()).json()).toEqual({ oldestDate: shiftDateStr(today, -90) })
     const rows = (await pool.query(`SELECT user_id FROM health_connect_history_import ORDER BY 1`)).rows
-    expect(rows.map(r => r.user_id)).toEqual([A, B])
+    expect(rows.map(r => r.user_id).sort()).toEqual([A, B].sort())
   })
 
   it('an imported day and a later live sync of the same day are ONE body_metrics row and ONE sleep session', async () => {

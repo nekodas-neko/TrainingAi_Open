@@ -10,11 +10,12 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { getTableConfig } from 'drizzle-orm/pg-core'
 import { exercisePreferences } from '@/lib/data/postgres/schema'
+import { testId } from '@/lib/__tests__/test-ids'
 
 const canRun = !!process.env.DATABASE_URL
 const FILE = '202611212318_exercise_preferences.sql'
-const USER_A = '00000000-0000-4000-8000-0000000038a1'
-const USER_B = '00000000-0000-4000-8000-0000000038a2'
+const USER_A = testId('00000000-0000-4000-8000-0000000038a1')
+const USER_B = testId('00000000-0000-4000-8000-0000000038a2')
 
 const migrationSql = () =>
   readFileSync(join(process.cwd(), 'lib/data/postgres/migrations', FILE), 'utf8')
@@ -162,7 +163,7 @@ describe.skipIf(!canRun)('migration 202611212318 — exercise preferences (#3896
   })
 
   it('cascades on the user, and keeps the row when the library lift goes (id set null)', async () => {
-    const tmp = '00000000-0000-4000-8000-0000000038a3'
+    const tmp = testId('00000000-0000-4000-8000-0000000038a3')
     await pool.query(`INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, $2, 'x', 'Australia/Brisbane')`, [tmp, `prefs-${tmp}@example.com`])
     await add(tmp, 'gone')
     await pool.query(`DELETE FROM users WHERE id = $1`, [tmp])

@@ -135,7 +135,7 @@ describe.skipIf(!canRun)('readiness after a typed night is removed (issue 2606)'
   })
 
   it('removal leaves the verdict row byte-equal and clears only the sleep columns', async () => {
-    const U = '00000000-0000-4000-8000-000000002661'
+    const U = testId('00000000-0000-4000-8000-000000002661')
     await pool.query('DELETE FROM users WHERE id = $1', [U])
     await pool.query(`INSERT INTO users (id, email, password_hash, timezone) VALUES ($1,$2,'x',$3)`, [U, 'clear-2660@example.com', TZ])
     try {
@@ -165,8 +165,8 @@ describe.skipIf(!canRun)('readiness after a typed night is removed (issue 2606)'
   })
 
   it('removal clears nothing for another user\'s row on the same date', async () => {
-    const A = '00000000-0000-4000-8000-000000002662'
-    const B = '00000000-0000-4000-8000-000000002663'
+    const A = testId('00000000-0000-4000-8000-000000002662')
+    const B = testId('00000000-0000-4000-8000-000000002663')
     for (const u of [A, B]) {
       await pool.query('DELETE FROM users WHERE id = $1', [u])
       await pool.query(`INSERT INTO users (id, email, password_hash, timezone) VALUES ($1,$2,'x',$3)`, [u, `clear-2660-${u}@example.com`, TZ])

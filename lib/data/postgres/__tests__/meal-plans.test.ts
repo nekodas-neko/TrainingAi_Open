@@ -12,8 +12,8 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
 
 import { testId } from '@/lib/__tests__/test-ids'
 const canRun = !!process.env.DATABASE_URL
-const USER_A = '00000000-0000-4000-8000-00000000mp01'.replace('mp01', '0001')
-const USER_B = '00000000-0000-4000-8000-00000000mp02'.replace('mp02', '0002')
+const USER_A = testId('00000000-0000-4000-8000-00000000mp01'.replace('mp01', '0001'))
+const USER_B = testId('00000000-0000-4000-8000-00000000mp02'.replace('mp02', '0002'))
 
 describe.skipIf(!canRun)('meal plans — ownership and activation', () => {
   let pool: import('pg').Pool

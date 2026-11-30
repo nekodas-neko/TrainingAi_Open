@@ -9,6 +9,7 @@ import { NextRequest } from 'next/server'
 import { buildAutomaticPhaseStatus } from '@trainingai/shared/phase-engine'
 import { getScheduledSessionsPerWeek } from '@trainingai/shared/schedule-utils'
 import { todayInTz } from '@trainingai/shared/date-utils'
+import { testId } from '@/lib/__tests__/test-ids'
 
 const authUser = { id: '' }
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: authUser.id, timezone: 'Australia/Brisbane' } }) }))
@@ -16,7 +17,7 @@ vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const USER = '00000000-0000-4000-8000-0000411400a1'
+const USER = testId('00000000-0000-4000-8000-0000411400a1')
 
 /**
  * The statements that read a program's phases or the grouped session counts. `getProgramPhaseState` sends one; the

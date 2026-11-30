@@ -22,10 +22,11 @@ import type { PoolClient } from 'pg'
 import {
   ACTIVITY_IDS_3802, SPEC_COUNTS_3802, cleanOwnerHistory3802, type CleanDeps,
 } from '@/lib/workout/clean-owner-history-3802'
+import { testId } from '@/lib/__tests__/test-ids'
 
 const canRun = !!process.env.DATABASE_URL
-const OWNER = '00000000-0000-4000-8000-000000380201'
-const OTHER = '00000000-0000-4000-8000-000000380202'
+const OWNER = testId('00000000-0000-4000-8000-000000380201')
+const OTHER = testId('00000000-0000-4000-8000-000000380202')
 const KEY = 'fake-agent-key-for-tests-only-3802-0123456789'
 const ACTOR = `t3802-${Math.random().toString(36).slice(2, 8)}`
 const APPROVAL = 'https://github.com/nekodas-neko/TrainingAi_Open/issues/3802#issuecomment-6885652396'
@@ -431,7 +432,7 @@ describe.skipIf(!canRun)('clean-owner-history-3802 (#3802)', () => {
     expect(al[ids.actKept]).toMatchObject({ deleted_at: null, deleted_reason: null })
 
     const zm = (await pool.query(
-      `SELECT user_id, day::text AS day, computed_at >= $2 AS marked FROM daily_zone_minutes WHERE user_id = ANY($1) ORDER BY user_id, day`,
+      `SELECT user_id, day::text AS day, computed_at >= $2 AS marked FROM daily_zone_minutes WHERE user_id = ANY($1) ORDER BY day, user_id`,
       [[OWNER, OTHER], writeStart])).rows
     // #3850: the job then drops the cached days its retimed and tombstoned rows covered. Since #3862 a
     // drop marks the day stale (a fresh `computed_at`) rather than deleting it, so the non-zero 22 Jun

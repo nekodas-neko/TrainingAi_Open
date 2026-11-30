@@ -10,11 +10,12 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from
 import { migrationTestLock, runMigrationSql } from './migration-test-lock'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { testId } from '@/lib/__tests__/test-ids'
 
 const canRun = !!process.env.DATABASE_URL
 
-const OWNER = '00000000-0000-4000-8000-000000002399'
-const OTHER = '00000000-0000-4000-8000-000000012399'
+const OWNER = testId('00000000-0000-4000-8000-000000002399')
+const OTHER = testId('00000000-0000-4000-8000-000000012399')
 
 const SESSION = '812fffde-0be9-408e-8612-cd56f4ef9ca2'
 const PULLDOWN = '07115bca-c74f-4b22-9de9-af9575cb16af'

@@ -246,7 +246,7 @@ describe.skipIf(!canRun)('RV-55/56 — route input that used to reach the driver
   it.each(['mealTypeId', 'foodItemId', 'savedMealId', 'mealGroupId'])(
     'nutrition/food-logs answers 400 for a non-uuid %s', async (field) => {
       const { POST } = await import('@/app/api/nutrition/food-logs/route')
-      const valid = '00000000-0000-4000-8000-0000000004f1'
+      const valid = testId('00000000-0000-4000-8000-0000000004f1')
       const res = await POST(new Request('http://localhost/api/nutrition/food-logs', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

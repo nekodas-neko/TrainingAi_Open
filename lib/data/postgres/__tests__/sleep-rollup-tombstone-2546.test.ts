@@ -18,9 +18,10 @@ import { SQLiteLocalStore } from '@/lib/local-store/sqlite-backend'
 import { openVectorDb } from '@/lib/local-store/__tests__/parity/node-sqlite-service'
 import type { OuraSleepUpsertRow } from '@/lib/data/repository'
 import type { LocalSleepSession } from '@/lib/local-store/types'
+import { testId } from '@/lib/__tests__/test-ids'
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000002546'
+const USER = testId('00000000-0000-4000-8000-000000002546')
 const DATE = '2026-10-05'
 const NEXT = '2026-10-06'
 

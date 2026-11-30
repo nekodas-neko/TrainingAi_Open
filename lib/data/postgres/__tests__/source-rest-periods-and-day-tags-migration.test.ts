@@ -11,11 +11,12 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { getTableConfig } from 'drizzle-orm/pg-core'
 import { sourceRestPeriods, sourceDayTags } from '@/lib/data/postgres/schema'
+import { testId } from '@/lib/__tests__/test-ids'
 
 const canRun = !!process.env.DATABASE_URL
 const FILE = '202611212239_source_rest_periods_and_day_tags.sql'
-const USER_A = '00000000-0000-4000-8000-00000000389a'
-const USER_B = '00000000-0000-4000-8000-00000000389b'
+const USER_A = testId('00000000-0000-4000-8000-00000000389a')
+const USER_B = testId('00000000-0000-4000-8000-00000000389b')
 
 const migrationSql = () =>
   readFileSync(join(process.cwd(), 'lib/data/postgres/migrations', FILE), 'utf8')
@@ -133,7 +134,7 @@ describe.skipIf(!canRun)('migration 202611212239 — source rest periods and day
   })
 
   it('cascades on the user, and leaves the other user alone', async () => {
-    const tmp = '00000000-0000-4000-8000-00000000389c'
+    const tmp = testId('00000000-0000-4000-8000-00000000389c')
     await pool.query(
       `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, $2, 'x', 'Australia/Brisbane')`,
       [tmp, `tags-${tmp}@example.com`])

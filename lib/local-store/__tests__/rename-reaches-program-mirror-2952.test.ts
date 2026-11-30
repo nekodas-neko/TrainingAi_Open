@@ -14,9 +14,10 @@ vi.mock('@/lib/local-store/index', () => ({ getLocalStore: () => holder.store })
 import { openVectorDb, vectorDb } from './parity/node-sqlite-service'
 import { SQLiteLocalStore } from '../sqlite-backend'
 import { pullDelta, _resetSyncBackoff } from '../sync-engine'
+import { testId } from '@/lib/__tests__/test-ids'
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000022952'
+const USER = testId('00000000-0000-4000-8000-000000022952')
 
 describe.skipIf(!canRun)('a server rename reaches the local program mirror (issue 2952)', () => {
   let pool: import('pg').Pool

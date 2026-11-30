@@ -9,10 +9,11 @@
 // Runs only against a real local dev Postgres — skips in CI.
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
 import type { SleepVerdictRecord } from '@trainingai/shared/types/body'
+import { testId, testEmail } from '@/lib/__tests__/test-ids'
 
 const canRun = !!process.env.DATABASE_URL
-const USER_A = '00000000-0000-4000-8000-00000051ee01'
-const USER_B = '00000000-0000-4000-8000-00000051ee02'
+const USER_A = testId('00000000-0000-4000-8000-00000051ee01')
+const USER_B = testId('00000000-0000-4000-8000-00000051ee02')
 const DAY = '2026-09-26'
 
 const record = (over: Partial<Omit<SleepVerdictRecord, 'responseState'>> = {}): Omit<SleepVerdictRecord, 'responseState'> => ({
@@ -43,7 +44,7 @@ describe.skipIf(!canRun)('sleep verdict repository', () => {
     for (const [id, tag] of [[USER_A, 'a'], [USER_B, 'b']] as const) {
       await pool.query(
         `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, $2, 'x', 'Australia/Brisbane')
-         ON CONFLICT (id) DO NOTHING`, [id, `sleep-verdict-${tag}@example.com`])
+         ON CONFLICT (id) DO NOTHING`, [id, testEmail(`sleep-verdict-${tag}@example.com`)])
       await pool.query(`DELETE FROM sleep_verdicts WHERE user_id = $1`, [id])
     }
   })

@@ -11,12 +11,13 @@
 //     #3153).
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FIXTURES, sleepPeriod } from '@/lib/oura/cloud/__tests__/fixtures'
+import { testId } from '@/lib/__tests__/test-ids'
 
 const reportServerError = vi.fn()
 vi.mock('@/lib/observability', () => ({ reportServerError: (...a: unknown[]) => reportServerError(...a) }))
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003081'
+const USER = testId('00000000-0000-4000-8000-000000003081')
 const NEW = 'a_value_oura_added'
 // `oura_workouts.id` is Oura's id and a global key, so the fixture's id would collide with other suites'.
 const WORKOUT = 'wo-3081'

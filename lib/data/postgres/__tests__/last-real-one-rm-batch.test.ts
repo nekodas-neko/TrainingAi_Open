@@ -22,10 +22,11 @@
 //
 // Runs only against a real local dev Postgres — skips in CI, which has no DATABASE_URL.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { testId, testEmail } from '@/lib/__tests__/test-ids'
 
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-0000002021ba'
-const OTHER_USER_ID = '00000000-0000-4000-8000-0000002021bb'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-0000002021ba')
+const OTHER_USER_ID = testId('00000000-0000-4000-8000-0000002021bb')
 const EX = 'Q202 Lateral Raise'
 
 describe.skipIf(!canRun)('getLastRealOneRmBatch — the prescription basis skips deloads (Q-202)', () => {
@@ -53,7 +54,7 @@ describe.skipIf(!canRun)('getLastRealOneRmBatch — the prescription basis skips
     for (const [id, tag] of [[TEST_USER_ID, 'a'], [OTHER_USER_ID, 'b']] as const) {
       await pool.query(
         `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, $2, 'x', 'Australia/Brisbane')
-         ON CONFLICT (id) DO NOTHING`, [id, `q202-basis-${tag}@example.com`])
+         ON CONFLICT (id) DO NOTHING`, [id, testEmail(`q202-basis-${tag}@example.com`)])
     }
   })
 
@@ -163,7 +164,7 @@ describe.skipIf(!canRun)('getLastRealOneRmBatch — a deloaded row is skipped ev
     repo = await getRepository()
     await pool.query(
       `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, $2, 'x', 'Australia/Brisbane')
-       ON CONFLICT (id) DO NOTHING`, [TEST_USER_ID, 'q202-basis-a@example.com'])
+       ON CONFLICT (id) DO NOTHING`, [TEST_USER_ID, testEmail('q202-basis-a@example.com')])
   })
 
   afterAll(async () => {

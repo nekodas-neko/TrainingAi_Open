@@ -10,13 +10,14 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import type { AiPrescription } from '@trainingai/shared/types/ai-periodization'
+import { testId } from '@/lib/__tests__/test-ids'
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000041470'
+const USER = testId('00000000-0000-4000-8000-000000041470')
 const SQUAT = randomUUID(), ROW = randomUUID()
 
 const seam = vi.hoisted(() => ({ repo: null as null | Record<string, unknown> }))
-vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: '00000000-0000-4000-8000-000000041470', timezone: 'UTC' } }) }))
+vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: USER, timezone: 'UTC' } }) }))
 vi.mock('@/lib/data', async importOriginal => ({
   ...(await importOriginal<typeof import('@/lib/data')>()),
   getRepository: async () => seam.repo,

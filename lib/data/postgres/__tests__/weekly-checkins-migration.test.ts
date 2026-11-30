@@ -10,11 +10,12 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { getTableConfig } from 'drizzle-orm/pg-core'
 import { weeklyCheckins, weeklyCheckinExercises } from '@/lib/data/postgres/schema'
+import { testId } from '@/lib/__tests__/test-ids'
 
 const canRun = !!process.env.DATABASE_URL
 const FILE = '202611221206_weekly_checkins.sql'
-const USER_A = '00000000-0000-4000-8000-0000000038b1'
-const USER_B = '00000000-0000-4000-8000-0000000038b2'
+const USER_A = testId('00000000-0000-4000-8000-0000000038b1')
+const USER_B = testId('00000000-0000-4000-8000-0000000038b2')
 const MON = '2026-11-16' // a Monday
 const MON2 = '2026-11-23'
 const FILE2 = '202611221523_weekly_checkins_days_off_written.sql' // adds weekly_checkins.days_off_written
@@ -394,7 +395,7 @@ describe.skipIf(!canRun)('migration 202611221206 — weekly check-ins (#3890)', 
   })
 
   it('cascades on the user, for both tables, and leaves the other user alone', async () => {
-    const tmp = '00000000-0000-4000-8000-0000000038b3'
+    const tmp = testId('00000000-0000-4000-8000-0000000038b3')
     await pool.query(`INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, $2, 'x', 'Australia/Brisbane')`, [tmp, `weekly-${tmp}@example.com`])
     await lift(tmp, await checkin(tmp, MON), 'gone')
     await pool.query(`DELETE FROM users WHERE id = $1`, [tmp])

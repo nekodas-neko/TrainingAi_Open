@@ -16,13 +16,14 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dateStrMidnightInTz, daysBetweenDateStrs, shiftDateStr, todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
+import { testId } from '@/lib/__tests__/test-ids'
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const A = '00000000-0000-4000-8000-0000004037a1'
-const B = '00000000-0000-4000-8000-0000004037b2'
-const C = '00000000-0000-4000-8000-0000004037c3'
-const D = '00000000-0000-4000-8000-0000004037d4'
+const A = testId('00000000-0000-4000-8000-0000004037a1')
+const B = testId('00000000-0000-4000-8000-0000004037b2')
+const C = testId('00000000-0000-4000-8000-0000004037c3')
+const D = testId('00000000-0000-4000-8000-0000004037d4')
 const SQ = 'Shape Squat 4037'
 const BP = 'Shape Press 4037'
 const ALT = 'Shape Alt Press 4037'

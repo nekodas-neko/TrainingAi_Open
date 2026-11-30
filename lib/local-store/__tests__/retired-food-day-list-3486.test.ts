@@ -21,9 +21,10 @@ import { SQLiteLocalStore } from '../sqlite-backend'
 import { pullDelta, _resetSyncBackoff } from '../sync-engine'
 import { toLocalFoodItems, toLocalFoodLogs } from '@/app/nutrition/food-log-hydration'
 import type { FoodLogWithItem } from '@trainingai/shared/types/nutrition'
+import { testId } from '@/lib/__tests__/test-ids'
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000348601'
+const USER = testId('00000000-0000-4000-8000-000000348601')
 const DAY = '2026-10-01'
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 

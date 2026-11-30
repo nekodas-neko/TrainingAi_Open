@@ -9,9 +9,10 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from
 import { migrationTestLock, runMigrationSql } from './migration-test-lock'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { testId } from '@/lib/__tests__/test-ids'
 
 const canRun = !!process.env.DATABASE_URL
-const TEST_USER_ID = '00000000-0000-4000-8000-000000000013'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-000000000013')
 
 const migrationSql = () =>
   readFileSync(join(process.cwd(), 'lib/data/postgres/migrations/152_bodyweight_volume.sql'), 'utf8')

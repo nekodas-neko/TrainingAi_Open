@@ -7,11 +7,12 @@
 // `BodyMetrics.hrvMethod`, the shape readiness reads for any source.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DAY, sleepPeriod } from '@/lib/oura/cloud/__tests__/fixtures'
+import { testId } from '@/lib/__tests__/test-ids'
 
 vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000003376'
+const USER = testId('00000000-0000-4000-8000-000000003376')
 
 describe.skipIf(!canRun)('a night is marked with how its HRV was reached (#3376)', () => {
   let pool: import('pg').Pool

@@ -5,12 +5,13 @@
 //
 // Runs only against a real local dev Postgres — skips cleanly in CI without DATABASE_URL.
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest'
+import { testId } from '@/lib/__tests__/test-ids'
 
 vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
 
 const canRun = !!process.env.DATABASE_URL
-const USER = '00000000-0000-4000-8000-000000373901'
-const DOOMED = '00000000-0000-4000-8000-0000003739d1'
+const USER = testId('00000000-0000-4000-8000-000000373901')
+const DOOMED = testId('00000000-0000-4000-8000-0000003739d1')
 
 const native = (build: string | null, version: string | null = '0.2.0') => {
   const h = new Headers()

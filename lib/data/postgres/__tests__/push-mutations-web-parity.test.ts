@@ -7,6 +7,7 @@
 // Runs only against a real local dev Postgres — skips cleanly everywhere else
 // (CI's "Tests" job has no DATABASE_URL) so CI stays green.
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { testId } from '@/lib/__tests__/test-ids'
 
 const canRun = !!process.env.DATABASE_URL
 
@@ -15,9 +16,9 @@ vi.mock('@/auth', () => ({
 }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 
-const TEST_USER_ID = '00000000-0000-4000-8000-00000000f00d'
+const TEST_USER_ID = testId('00000000-0000-4000-8000-00000000f00d')
 // A second real user, so the Q-328 delete branch's user scoping is proven rather than assumed.
-const OTHER_USER_ID = '00000000-0000-4000-8000-000000328f00'
+const OTHER_USER_ID = testId('00000000-0000-4000-8000-000000328f00')
 
 function jsonReq(url: string, body: object) {
   return new Request(url, {

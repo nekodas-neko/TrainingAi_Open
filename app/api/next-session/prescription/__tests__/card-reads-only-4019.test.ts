@@ -9,6 +9,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { prescribedBar } from '@trainingai/shared/workout/load-rounding'
 import { todayInTz } from '@trainingai/shared/date-utils'
+import { testId } from '@/lib/__tests__/test-ids'
 
 const authUser = { id: '' }
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: authUser.id, timezone: 'Australia/Brisbane' } }) }))
@@ -20,7 +21,7 @@ vi.mock('ai', async importOriginal => ({ ...(await importOriginal<typeof import(
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const USER = '00000000-0000-4000-8000-0000401900a1'
+const USER = testId('00000000-0000-4000-8000-0000401900a1')
 const LIFT = 'Card Reads Only Press 4019'
 const OTHER = 'Card Reads Only Row 4019'
 
