@@ -6,6 +6,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.535.0",
+    date: "2026-11-30",
+    changes: [
+      "TrainingAi Preview: the Activity complete screen shows the session in full. Steps come from your strap or your phone, with this session's share of today's walking target; time, distance and pace, marked est. when worked out from your steps and height; your heart rate over the session on its zone bands, with the minutes in each zone and the calories; and your step rate. A card with nothing to show is left out, and typing the treadmill's own distance replaces the estimate. This needs the new Preview build.",
+      "Behind the scenes: seven server routes read only an exercise's name and type instead of the whole exercise catalogue, and the test suite's type checks and lock tests were tidied. Nothing you see changes.",
+    ],
+  },
+  {
     version: "1.534.0",
     date: "2026-11-29",
     changes: [
