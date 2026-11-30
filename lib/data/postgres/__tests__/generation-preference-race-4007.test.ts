@@ -12,6 +12,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import pg from 'pg'
+import { ddlLockForTimedSteps } from './test-ddl-lock'
 import { appendFileSync } from 'node:fs'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
 
@@ -59,6 +60,7 @@ const NOW = local(2, 18)
 
 describe.skipIf(!canRun)('a lift change made while a plan is generated survives the store (#4007)', () => {
   let pool: import('pg').Pool
+  const enterTimedStep = ddlLockForTimedSteps(() => pool)
   let db: ReturnType<typeof import('@/lib/data/postgres/client').getDb>
   let repo: import('@/lib/data/repository').WorkoutRepository
   let generate: typeof import('@trainingai/shared/ai-periodization/generate-prescription').generatePrescriptionForSession
@@ -319,6 +321,7 @@ describe.skipIf(!canRun)('a lift change made while a plan is generated survives 
     const b = await person()
     expect(await generateFor(b)).toMatchObject({ ok: true })
     const generated = await stored(b)
+    await enterTimedStep() // #4193
     const was = lockWait.ms
     lockWait.ms = 300
     const holder = await pool.connect()
@@ -706,6 +709,7 @@ describe.skipIf(!canRun)('a lift change made while a plan is generated survives 
 
   it('a generation that finds the lift lock busy from its start writes one error row, not one for each of its two waits', async () => {
     const { lockWait } = await import('@/lib/coach/lock-wait')
+    await enterTimedStep() // #4193
     const was = lockWait.ms
     lockWait.ms = 300
     try {

@@ -14,6 +14,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { randomUUID } from 'node:crypto'
+import { ddlLockForTimedSteps } from './test-ddl-lock'
 
 const canRun = !!process.env.DATABASE_URL
 // Fresh per run, so a second run beside this one shares no rows (#4192).
@@ -26,6 +27,7 @@ describe.skipIf(!canRun)('a log that uses up a one-off takes the lift lock (#400
   let repo: import('@/lib/data/repository').WorkoutRepository
   let lockWait: typeof import('@/lib/coach/lock-wait').lockWait
   let programSession: string
+  const enterTimedStep = ddlLockForTimedSteps(() => pool)
   const setAt = new Date('2026-11-20T01:02:03.456Z')
 
   const stamped = () => ({
@@ -93,6 +95,7 @@ describe.skipIf(!canRun)('a log that uses up a one-off takes the lift lock (#400
 
   it('past the lock wait it gives up with nothing written, and the one-off stays for the next log', async () => {
     await reset()
+    await enterTimedStep() // #4193
     const saved = lockWait.ms
     lockWait.ms = 200
     const x = await pool.connect()

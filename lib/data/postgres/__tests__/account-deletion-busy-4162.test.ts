@@ -11,6 +11,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { randomUUID, randomBytes } from 'node:crypto'
 import { isBusyError } from '@trainingai/shared/errors'
+import { ddlLockForTimedSteps } from './test-ddl-lock'
 import { readSchemaGraph, seedEveryUserTable, rowExists, type SchemaGraph, type SeededUser } from './every-user-table-fixture'
 
 vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
@@ -37,6 +38,7 @@ describe.skipIf(!canRun)('account deletion behind a held program (#4162)', () =>
   let lockWait: { ms: number }
   let holder: import('pg').PoolClient | null = null
   let savedMs = 0
+  const enterTimedStep = ddlLockForTimedSteps(() => pool)
 
   const release = async () => {
     if (!holder) return
@@ -88,6 +90,7 @@ describe.skipIf(!canRun)('account deletion behind a held program (#4162)', () =>
     await holder.query('BEGIN')
     await holder.query(`SELECT id FROM programs WHERE id = $1 FOR NO KEY UPDATE`, [programId])
 
+    await enterTimedStep() // #4193: hold the test-DDL lock shared, so another file's trigger DDL is not queued ahead of this writer
     lockWait.ms = 300
     const t0 = Date.now()
     const err = await repo.deleteAccount(U).then(() => null, e => e as Error)
