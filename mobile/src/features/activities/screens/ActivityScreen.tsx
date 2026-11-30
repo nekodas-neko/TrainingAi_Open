@@ -1,7 +1,6 @@
 import { hrProfileSpec, profileSpec } from '../../health/data/models';
 import { activitySummary } from '../data/activity-summary';
-import { activityCards } from '../data/activity-cards';
-import { ageFromDob } from '@trainingai/shared/date-utils';
+import { activityCards, doneScreenInputs } from '../data/activity-cards';
 import { runningPlanSpec } from '../data/models';
 import { ActivityHeader, HeartRateCard, StepRateCard, StepsCard } from '../components/ActivityCompleteCards';
 import { readDeviceStepsBetween } from '../../../integrations/device-health/readSteps';
@@ -33,7 +32,7 @@ import { useActivities } from '../data/ActivityProvider';
 import { elapsedMs } from '../data/ActivityStore';
 import { activityIcon } from '../data/models';
 import { useHealthData } from '../../health/data/HealthDataProvider';
-import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
+import { usePassiveResource, useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { z } from 'zod';
 import { useTrainingKeepAwake } from '../../platform/useTrainingKeepAwake';
 import { failureNotice } from '../../../core/reporting/index.ts';
@@ -97,9 +96,14 @@ function ManualActivityScreen({
   }, [session?.mode, session?.pauseStartMs]);
   const hr = useWorkoutResource(hrWindowSpec(session?.startMs, session?.endMs), session?.mode === 'done');
   const hrProfile = useWorkoutResource(hrProfileSpec, done);
-  // Today's walking step target, from the Cardio Hub plan's cached read (null without a walking plan).
-  const plan = useWorkoutResource(runningPlanSpec(today), done);
-  const stepTargetPerDay = plan.data?.walking?.targets.stepsPerDay ?? null;
+  // Today's walking step target, from what the Cardio Hub plan has already cached: the done screen
+  // makes no request of its own, and without a cached plan there is no target line.
+  const plan = usePassiveResource(runningPlanSpec(today));
+  const inputs = useMemo(
+    () => doneScreenInputs({ profile: profile.data, latestWeightKg: body?.latestWeightKg, plan: plan.data, now: new Date() }),
+    [profile.data, body?.latestWeightKg, plan.data],
+  );
+  const stepTargetPerDay = inputs.stepTargetPerDay;
   // Health Connect's steps for the window; only read on the done screen, and null when it cannot say.
   const [deviceSteps, setDeviceSteps] = useState<number | null>(null);
   useEffect(() => {
@@ -127,18 +131,14 @@ function ManualActivityScreen({
             cadence: activity.store?.cadenceFor(session) ?? null,
             healthConnectSteps: deviceSteps,
             profile: {
-              heightCm: profile.data?.user.heightCm,
+              ...inputs.profile,
               maxHr: hrProfile.data?.maxHr,
               restingHr: hrProfile.data?.restingHr,
-              sex: profile.data?.user.sex,
-              // Calories need all three; a missing one leaves the tile out rather than guessing.
-              ageYears: ageFromDob(profile.data?.user.dateOfBirth, new Date()),
-              weightKg: body?.latestWeightKg,
             },
             typedDistanceKm: route ? null : typedKm,
           })
         : null,
-    [done, session, hr.data, deviceSteps, profile.data, hrProfile.data, body?.latestWeightKg, typedKm, route, activity.store],
+    [done, session, hr.data, deviceSteps, profile.data, hrProfile.data, inputs, typedKm, route, activity.store],
   );
   const cards = useMemo(
     () =>

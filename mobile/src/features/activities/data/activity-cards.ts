@@ -1,4 +1,4 @@
-import { formatTimeOfDay, toAestDay, formatDateDisplay } from '@trainingai/shared/date-utils';
+import { ageFromDob, formatTimeOfDay, toAestDay, formatDateDisplay } from '@trainingai/shared/date-utils';
 import { formatCount } from '@trainingai/shared/format/number';
 import { formatDistanceKm } from '@trainingai/shared/format/units';
 import { formatPaceValue } from '@trainingai/shared/health/vdot';
@@ -151,5 +151,28 @@ export function activityCards(input: {
       summary.cadenceSpm != null && summary.cadenceSeries && summary.cadenceSeries.length > 1
         ? { avgSpm: Math.round(summary.cadenceSpm), series: summary.cadenceSeries }
         : null,
+  };
+}
+
+/**
+ * What the done screen feeds the summary and the cards from what is already cached: age from the
+ * profile's date of birth, sex, the latest weight, and today's walking step target. Anything missing
+ * stays null so its tile or line is left out, never defaulted.
+ */
+export function doneScreenInputs(input: {
+  profile?: { user: { sex?: string | null; dateOfBirth?: string | null; heightCm?: number | null } } | null;
+  latestWeightKg?: number | null;
+  plan?: { walking?: { targets: { stepsPerDay?: number | null } } | null } | null;
+  now: Date;
+}) {
+  const user = input.profile?.user;
+  return {
+    profile: {
+      heightCm: user?.heightCm ?? null,
+      sex: user?.sex ?? null,
+      ageYears: ageFromDob(user?.dateOfBirth, input.now),
+      weightKg: input.latestWeightKg ?? null,
+    },
+    stepTargetPerDay: input.plan?.walking?.targets.stepsPerDay ?? null,
   };
 }

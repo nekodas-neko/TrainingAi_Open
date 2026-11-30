@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { activityCards, formatHoursMinutes } from '../src/features/activities/data/activity-cards.ts';
+import { activityCards, doneScreenInputs, formatHoursMinutes } from '../src/features/activities/data/activity-cards.ts';
 import { activitySummary, stepTargetProgress } from '../src/features/activities/data/activity-summary.ts';
 import { CadenceLog } from '../src/features/activities/data/walk-pace.ts';
 
@@ -135,4 +135,44 @@ test('a zone under a minute is listed as "<1 min", and the Time tile says so und
   assert.equal(cards.tiles[0].value, '<1 min');
   assert.deepEqual(cards.heartRate!.zones!.map((z) => z.label), ['<1 min']);
   assert.ok(cards.heartRate!.zones!.reduce((sum, z) => sum + z.seconds, 0) <= 45);
+});
+
+// The screen's wiring: cached profile, weight and plan in; summary and cards out.
+const user = { sex: 'male', dateOfBirth: '1990-06-15', heightCm: 170 };
+const now = new Date('2030-01-02T02:00:00Z');
+function screen(over: Parameters<typeof doneScreenInputs>[0]) {
+  const inputs = doneScreenInputs(over);
+  const summary = activitySummary({
+    session, hr: hrWindow, healthConnectSteps: 2000,
+    profile: { ...inputs.profile, maxHr: 180, restingHr: 60 },
+  });
+  return activityCards({
+    typeLabel: 'Treadmill', timezone: tz, summary, session, savedSteps: null,
+    stepTargetPerDay: inputs.stepTargetPerDay,
+  });
+}
+const plan = { walking: { targets: { stepsPerDay: 8000 } } };
+const hrLabels = (c: ReturnType<typeof screen>) => c.heartRate!.tiles.map((t) => t.label);
+
+test('screen wiring: weight, birth date and sex together give Calories', () => {
+  assert.deepEqual(doneScreenInputs({ profile: { user }, latestWeightKg: 70, now }).profile,
+    { heightCm: 170, sex: 'male', ageYears: 39, weightKg: 70 });
+  assert.deepEqual(hrLabels(screen({ profile: { user }, latestWeightKg: 70, now })), ['Average', 'Max', 'Calories']);
+});
+
+test('screen wiring: no cached weight gives no Calories', () => {
+  assert.deepEqual(hrLabels(screen({ profile: { user }, latestWeightKg: null, now })), ['Average', 'Max']);
+  assert.deepEqual(hrLabels(screen({ profile: { user }, now })), ['Average', 'Max']);
+});
+
+test('screen wiring: no date of birth gives no Calories', () => {
+  const noDob = { user: { ...user, dateOfBirth: null } };
+  assert.deepEqual(hrLabels(screen({ profile: noDob, latestWeightKg: 70, now })), ['Average', 'Max']);
+});
+
+test('screen wiring: a cached plan target gives the target line, no cache gives none', () => {
+  const withPlan = screen({ profile: { user }, latestWeightKg: 70, plan, now });
+  assert.equal(withPlan.steps!.target!.line, "This session: 25% of today's 8,000-step target");
+  assert.equal(screen({ profile: { user }, latestWeightKg: 70, plan: null, now }).steps!.target, null);
+  assert.equal(screen({ profile: { user }, latestWeightKg: 70, plan: { walking: null }, now }).steps!.target, null);
 });
