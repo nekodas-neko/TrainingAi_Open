@@ -1,5 +1,7 @@
 import { formatCount } from '@trainingai/shared/format/number';
-import { profileSpec } from '../../health/data/models';
+import { hrProfileSpec, profileSpec } from '../../health/data/models';
+import { activitySummary } from '../data/activity-summary';
+import { readDeviceStepsBetween } from '../../../integrations/device-health/readSteps';
 import { treadmillSteps } from '../data/guidance';
 import { GuidedActivityScreen } from './GuidedActivityScreen';
 import { useEffect, useMemo, useState } from 'react';
@@ -91,6 +93,45 @@ function ManualActivityScreen({
     return () => clearInterval(timer);
   }, [session?.mode, session?.pauseStartMs]);
   const hr = useWorkoutResource(hrWindowSpec(session?.startMs, session?.endMs), session?.mode === 'done');
+  const hrProfile = useWorkoutResource(hrProfileSpec, done);
+  // Health Connect's steps for the window; only read on the done screen, and null when it cannot say.
+  const [deviceSteps, setDeviceSteps] = useState<number | null>(null);
+  useEffect(() => {
+    if (!done || session?.startMs == null || session.endMs === null) return;
+    let live = true;
+    void readDeviceStepsBetween(session.startMs, session.endMs).then((value) => {
+      if (live) setDeviceSteps(value);
+    });
+    return () => {
+      live = false;
+    };
+  }, [done, session?.startMs, session?.endMs]);
+  // Everything the done screen can say about the session, built once (#4201).
+  const typedKm = session?.distance.trim() ? Number(session.distance.replace(',', '.')) : null;
+  const summary = useMemo(
+    () =>
+      done && session && session.startMs !== null && session.endMs !== null
+        ? activitySummary({
+            session: {
+              type: session.type.id,
+              startMs: session.startMs,
+              endMs: session.endMs,
+              activeSec: elapsedMs(session, session.endMs) / 1000,
+            },
+            hr: hr.data,
+            cadence: activity.store?.cadenceFor(session) ?? null,
+            healthConnectSteps: deviceSteps,
+            profile: {
+              heightCm: profile.data?.user.heightCm,
+              maxHr: hrProfile.data?.maxHr,
+              restingHr: hrProfile.data?.restingHr,
+              sex: profile.data?.user.sex,
+            },
+            typedDistanceKm: route ? null : typedKm,
+          })
+        : null,
+    [done, session, hr.data, deviceSteps, profile.data, hrProfile.data, typedKm, route, activity.store],
+  );
   async function run(operation: () => Promise<void>, after?: () => void) {
     if (busy) {
       return;
@@ -297,9 +338,14 @@ function ManualActivityScreen({
               unit="min"
             />
             <MetricTile
-              label="Distance"
+              label={!route && !session.distance.trim() && summary?.distanceKm != null ? 'Distance (est.)' : 'Distance'}
               value={
-                route ? formatDistanceKm(route.distanceKm, { unit: false }) : session.distance || null
+                route
+                  ? formatDistanceKm(route.distanceKm, { unit: false })
+                  : session.distance ||
+                    (summary?.distanceKm != null
+                      ? formatDistanceKm(summary.distanceKm, { unit: false })
+                      : null)
               }
               unit="km"
             />
@@ -361,7 +407,11 @@ function ManualActivityScreen({
               tone="heart"
             />
           </Grid>
-          {steps !== null && <MetricTile label="Steps (est.)" value={formatCount(steps)} />}
+          {summary?.steps != null ? (
+            <MetricTile label="Steps" value={formatCount(summary.steps)} />
+          ) : (
+            steps !== null && <MetricTile label="Steps (est.)" value={formatCount(steps)} />
+          )}
           <TextField
             label="Notes (optional)"
             value={session.notes}

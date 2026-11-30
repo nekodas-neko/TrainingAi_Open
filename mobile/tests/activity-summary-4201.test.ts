@@ -108,3 +108,46 @@ test('Health Connect steps: inside counts whole, an edge record is pro-rated, ou
   assert.equal(stepsInWindow([], ...win), null);
   assert.equal(stepsInWindow([{ ...rec(1, 2, 50), type: 'Weight' }], ...win), null);
 });
+
+import { ActivityStore } from '../src/features/activities/data/ActivityStore.ts';
+import type { AccountConnection } from '../src/features/account/session.ts';
+
+// The save payload is what the store builds from the session, the strap log and the metrics the
+// screen passes. Building the summary on the done screen must not change a byte of it.
+async function savedPayload(withSummary: boolean) {
+  const values = new Map<string, string>();
+  let now = Date.parse('2030-01-02T12:00:00Z');
+  const connection = { origin: 'https://example.com', userId: 'one', timezone: 'Australia/Brisbane' } as AccountConnection;
+  const storage = {
+    get: async (key: string) => values.get(key) ?? null,
+    set: async (key: string, value: string) => void values.set(key, value),
+    remove: async (key: string) => void values.delete(key),
+  };
+  const store = new ActivityStore(storage, connection, () => '10000000-0000-4000-8000-000000000009', () => {}, () => now);
+  await store.initialize();
+  await store.start({ id: 'treadmill', label: 'Treadmill', icon: 'PersonSimpleWalk', isDistanceBased: false });
+  await store.begin();
+  store.cadenceFor(store.getSnapshot().session!)!.restore(
+    Array.from({ length: 600 }, (_, t) => [t, 112] as [number, number]),
+  );
+  now += 600_000;
+  await store.finish();
+  if (withSummary) {
+    const done = store.getSnapshot().session!;
+    activitySummary({
+      session: { type: done.type.id, startMs: done.startMs!, endMs: done.endMs!, activeSec: 600 },
+      hr: hrWindow([120, 130]),
+      cadence: store.cadenceFor(done),
+      healthConnectSteps: 4000,
+      profile,
+    });
+  }
+  await store.save('Australia/Brisbane', { avgHr: 121, maxHr: 150, steps: null });
+  return JSON.stringify(store.getSnapshot().rows[0].payload);
+}
+
+test('the save payload is byte-identical with or without the summary built first', async () => {
+  const plain = await savedPayload(false);
+  assert.match(plain, /"steps":\d+/); // the strap's steps are still saved
+  assert.equal(await savedPayload(true), plain);
+});
