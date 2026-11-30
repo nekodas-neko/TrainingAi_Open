@@ -38,6 +38,7 @@ export function CoachProvider({ children }: PropsWithChildren) {
     workouts = useWorkoutContext(),
     nutrition = useNutrition(),
     home = useHome();
+  const invalidateWorkouts = workouts.invalidate;
   const coach = useMemo(
     () =>
       resources
@@ -55,7 +56,7 @@ export function CoachProvider({ children }: PropsWithChildren) {
                   resources.connection.timezone ??
                     Intl.DateTimeFormat().resolvedOptions().timeZone,
                 );
-                workouts.invalidate();
+                invalidateWorkouts();
                 void nutrition.store?.refresh('targets', today, true);
                 void home.store?.refresh('preferences', today, true);
               },
@@ -67,7 +68,7 @@ export function CoachProvider({ children }: PropsWithChildren) {
             ),
           }
         : null,
-    [resources, workouts.invalidate, nutrition.store, home.store],
+    [resources, invalidateWorkouts, nutrition.store, home.store],
   );
   useEffect(() => {
     if (!coach) return;

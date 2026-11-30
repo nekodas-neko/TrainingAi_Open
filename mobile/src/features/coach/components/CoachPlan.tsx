@@ -40,7 +40,7 @@ export function PlanCard({
         detail: args.planId ? 'That plan is gone.' : 'No active meal plan yet.',
       });
     }
-  }, [state.data, plan, onResult]);
+  }, [state.data, plan, onResult, args.planId]);
   async function save() {
     if (guard.current || !onResult || !n.store) return;
     guard.current = true;
