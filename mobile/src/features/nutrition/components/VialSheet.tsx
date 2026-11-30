@@ -1,6 +1,6 @@
 import { plural } from '@trainingai/shared/format/plural';
 import { daysBetweenDateStrs, isCalendarDate } from '@trainingai/shared/date-utils';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { z } from 'zod';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import {
@@ -105,11 +105,16 @@ export function VialSheet({
   );
   const d = draft.value;
   const setDraftValue = draft.setValue;
+  // The seed runs once per draft, when it is ready and the vials are loaded; it reads the draft
+  // through a ref so a keystroke does not re-evaluate it.
+  const latestDraft = useRef(d);
+  latestDraft.current = d;
   useEffect(() => {
     if (draft.ready && !d.seeded && state.data) {
+      const cur = latestDraft.current;
       setDraftValue({
-        ...d,
-        ...(!edit && current && !d.strengthMg.trim() && !d.waterMl.trim()
+        ...cur,
+        ...(!edit && current && !cur.strengthMg.trim() && !cur.waterMl.trim()
           ? {
               strengthMg: String(current.strengthMg),
               waterMl: String(current.waterMl),
@@ -119,7 +124,7 @@ export function VialSheet({
         seeded: true,
       });
     }
-  }, [draft.ready, d, setDraftValue, current, state.data, edit]);
+  }, [draft.ready, d.seeded, setDraftValue, current, state.data, edit]);
   const mixture = {
     strengthMg: Number(d.strengthMg),
     waterMl: Number(d.waterMl),
