@@ -1,34 +1,20 @@
-import {
-  healthConnectAvailable,
-  grantedHealthConnectTypes,
-  readHealthConnectPage,
-} from '../health-connect/reader';
-import { stepsInWindow } from '../health-connect/steps-window';
-import type { HealthConnectRecord } from '@trainingai/shared/validation/health-connect-import';
+import { aggregateHealthConnectSteps, healthConnectAvailable, grantedHealthConnectTypes } from '../health-connect/reader';
 
 /**
  * The steps Health Connect holds for a window, or null when it cannot say: not installed, Steps not
- * already granted (this never asks for a permission), or nothing recorded. Any failure is null, so
- * a read problem can only blank a field, never break the screen.
+ * already granted (this never asks for a permission), nothing recorded, or any read failure. It uses
+ * Health Connect's aggregate total, which merges the phone's and a watch's overlapping records, so a
+ * step is never counted twice. A wrong total shown as fact is worse than none, so a failure is null.
  */
 export async function readDeviceStepsBetween(startMs: number, endMs: number): Promise<number | null> {
   try {
-    if (!healthConnectAvailable()) return null;
+    if (!(endMs > startMs) || !healthConnectAvailable()) return null;
     if (!(await grantedHealthConnectTypes()).includes('Steps')) return null;
-    const records: HealthConnectRecord[] = [];
-    let token: string | undefined;
-    for (let page = 0; page < 5; page++) {
-      const result = await readHealthConnectPage(
-        'Steps',
-        new Date(startMs).toISOString(),
-        new Date(endMs).toISOString(),
-        token,
-      );
-      records.push(...result.records);
-      token = result.pageToken ?? undefined;
-      if (!token) break;
-    }
-    return stepsInWindow(records, startMs, endMs);
+    const total = await aggregateHealthConnectSteps(
+      new Date(startMs).toISOString(),
+      new Date(endMs).toISOString(),
+    );
+    return Number.isFinite(total) && total > 0 ? Math.round(total) : null;
   } catch {
     return null;
   }

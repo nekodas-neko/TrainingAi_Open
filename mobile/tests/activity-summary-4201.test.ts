@@ -103,23 +103,6 @@ test('step target progress counts today when given, else the session', () => {
   assert.equal(activitySummary({ ...base, stepTargetPerDay: null }).stepTarget, null);
 });
 
-import { stepsInWindow } from '../src/integrations/health-connect/steps-window.ts';
-
-const at = (min: number) => new Date(start + min * 60_000).toISOString();
-const rec = (from: number, to: number, value: number) =>
-  ({ type: 'Steps', start: at(from), end: at(to), value }) as const;
-
-test('Health Connect steps: inside counts whole, an edge record is pro-rated, outside is ignored', () => {
-  const win = [start, start + 10 * 60_000] as const;
-  assert.equal(stepsInWindow([rec(2, 4, 200)], ...win), 200);
-  assert.equal(stepsInWindow([rec(-5, 5, 1000)], ...win), 500);
-  assert.equal(stepsInWindow([rec(8, 12, 400)], ...win), 200);
-  assert.equal(stepsInWindow([rec(-3, 0, 90), rec(10, 13, 90)], ...win), null);
-  assert.equal(stepsInWindow([rec(1, 2, 50), rec(5, 6, 70)], ...win), 120);
-  assert.equal(stepsInWindow([], ...win), null);
-  assert.equal(stepsInWindow([{ ...rec(1, 2, 50), type: 'Weight' }], ...win), null);
-});
-
 import { ActivityStore } from '../src/features/activities/data/ActivityStore.ts';
 import type { AccountConnection } from '../src/features/account/session.ts';
 

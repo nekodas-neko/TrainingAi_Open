@@ -43,6 +43,19 @@ export async function grantedHealthConnectTypes(): Promise<HealthConnectType[]> 
     ),
   );
 }
+/**
+ * Health Connect's own total of Steps over a window. It merges the phone's and the watch's
+ * overlapping records, which summing raw records cannot. Throws when it cannot read.
+ */
+export async function aggregateHealthConnectSteps(from: string, to: string): Promise<number> {
+  const result = await (
+    await sdk()
+  ).aggregateRecord({
+    recordType: 'Steps',
+    timeRangeFilter: { operator: 'between', startTime: from, endTime: to },
+  });
+  return result.COUNT_TOTAL;
+}
 export async function readHealthConnectPage(
   type: HealthConnectType,
   from: string,
