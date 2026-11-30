@@ -77,12 +77,15 @@ export function GuidedActivityScreen({
   };
   const seconds = session ? Math.floor(elapsedMs(session, now) / 1000) : 0;
   // The walk's distance as it saves: pace over the walk's elapsed time (`walk-summary.tsx`).
+  // Only built on the done screen, where the session no longer changes; elsewhere it is null at once.
   const route = useMemo(
-    () =>
-      session?.mode === 'done' && session.endMs !== null && routeEligible(session)
-        ? summariseRoute(finishedRoute(session, activity.route), elapsedMs(session, session.endMs) / 1000)
-        : null,
-    [session?.mode, session?.endMs, session?.type, session?.guidance, activity.route],
+    () => {
+      const current = session;
+      return current?.mode === 'done' && current.endMs !== null && routeEligible(current)
+        ? summariseRoute(finishedRoute(current, activity.route), elapsedMs(current, current.endMs) / 1000)
+        : null;
+    },
+    [session, activity.route],
   );
   const walk = guidance?.kind === 'walk' ? walkPlan(guidance.config) : null;
   const protocol = guidance?.kind === 'test' ? getProtocol(guidance.protocol) : null;
@@ -102,7 +105,13 @@ export function GuidedActivityScreen({
     const timer = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(timer);
   }, [session?.mode]);
+  // The effects below fire on narrow triggers (a tick, a mode or kind change); what they act on is
+  // read from here, the latest render, so none of it is stale.
+  const latest = useRef({ session, guidance, now, seconds, total, action, store: activity.store, timezone: health.timezone, hrData: hr.data });
+  latest.current = { session, guidance, now, seconds, total, action, store: activity.store, timezone: health.timezone, hrData: hr.data };
   useEffect(() => {
+    const { session, guidance, now, seconds, total, action } = latest.current;
+    const store = latest.current.store;
     if (
       session?.mode === 'pre' &&
       guidance?.kind === 'test' &&
@@ -111,7 +120,7 @@ export function GuidedActivityScreen({
     ) {
       finishing.current = true;
       void action
-        .run(() => activity.store!.begin())
+        .run(() => store!.begin())
         .finally(() => {
           finishing.current = false;
         });
@@ -119,13 +128,14 @@ export function GuidedActivityScreen({
     if (session?.mode === 'active' && seconds >= total && total > 0 && !finishing.current) {
       finishing.current = true;
       void action
-        .run(() => activity.store!.finishGuided())
+        .run(() => store!.finishGuided())
         .finally(() => {
           finishing.current = false;
         });
     }
   }, [now, session?.mode, total]);
   useEffect(() => {
+    const { session, guidance, action, store, timezone, hrData } = latest.current;
     if (
       session?.mode === 'done' &&
       guidance?.kind === 'walk' &&
@@ -134,7 +144,7 @@ export function GuidedActivityScreen({
     ) {
       saving.current = true;
       void action
-        .run(() => activity.store!.saveWalk(health.timezone, hr.data ?? null))
+        .run(() => store!.saveWalk(timezone, hrData ?? null))
         .finally(() => {
           saving.current = false;
         });
@@ -143,6 +153,7 @@ export function GuidedActivityScreen({
   // The saved walk again once more of its heart rate has reached the server (#3641).
   const savedReadings = guidance?.kind === 'walk' ? (guidance.hrReadings ?? 0) : 0;
   useEffect(() => {
+    const { session, guidance, store, timezone, hrData } = latest.current;
     if (
       session?.mode === 'done' &&
       guidance?.kind === 'walk' &&
@@ -151,8 +162,8 @@ export function GuidedActivityScreen({
       !saving.current
     ) {
       saving.current = true;
-      void activity
-        .store!.saveWalk(health.timezone, hr.data ?? null)
+      void store!
+        .saveWalk(timezone, hrData ?? null)
         .catch(() => {})
         .finally(() => {
           saving.current = false;
