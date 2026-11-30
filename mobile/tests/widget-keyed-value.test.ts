@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 
 // WidgetSync's memos take the nights, the intake inputs and the snapshot through useKeyedValue, so
-// a render that rebuilds them with the same keys must hand back the same object (and so repeat no
-// widget write), and a changed key must hand back the new one. The real hook runs under react-dom.
+// a render that rebuilds them with the same keys must hand back the same object, and a changed key
+// must hand back the new one. This tests useKeyedValue alone under react-dom. That WidgetSync itself
+// writes no widget twice rests on its write effect's identity guard, which no test drives.
 const dom = await loadDom([]);
 const { useKeyedValue } = await import(here('../../src/features/widgets/keyed-value.ts'));
 
