@@ -77,7 +77,7 @@ export function GuidedActivityScreen({
   };
   const seconds = session ? Math.floor(elapsedMs(session, now) / 1000) : 0;
   // The walk's distance as it saves: pace over the walk's elapsed time (`walk-summary.tsx`).
-  // Only built on the done screen, where the session no longer changes; elsewhere it is null at once.
+  // Only built on the done screen, where the session changes only in its saved and heart-rate fields, so recomputing on it is cheap; elsewhere it is null at once.
   const route = useMemo(
     () => {
       const current = session;

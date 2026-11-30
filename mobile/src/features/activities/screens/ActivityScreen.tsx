@@ -69,7 +69,7 @@ function ManualActivityScreen({
   // The done screen shows what will be saved: the same builder the save uses. Only built there;
   // while recording, the live readout comes from `useRouteRecording`.
   const done = session?.mode === 'done';
-  // Only built on the done screen, where the session no longer changes; elsewhere it is null at once.
+  // Only built on the done screen, where the session changes only in its saved and heart-rate fields, so recomputing on it is cheap; elsewhere it is null at once.
   const route = useMemo(
     () => {
       const current = session;
