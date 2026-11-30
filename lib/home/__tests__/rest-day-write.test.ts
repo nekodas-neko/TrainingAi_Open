@@ -109,7 +109,7 @@ describe('chooseRestDay', () => {
   })
 
   it('still records the choice locally when the outbox write throws', async () => {
-    const fetchMock = vi.fn(() => Promise.resolve({ ok: true }))
+    const fetchMock = vi.fn((_url: string, _init: RequestInit) => Promise.resolve({ ok: true }))
     vi.stubGlobal('fetch', fetchMock)
     vi.spyOn(console, 'error').mockImplementation(() => {})
     getLocalStoreMock.mockReturnValue({ queueMutation: vi.fn(() => Promise.reject(new Error('sqlite'))) })

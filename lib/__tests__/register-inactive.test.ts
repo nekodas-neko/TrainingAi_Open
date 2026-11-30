@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const createEmailUser = vi.fn(async () => ({ id: 'u-new', email: 'new@example.com', isActive: false }))
+const createEmailUser = vi.fn(async (..._args: unknown[]) => ({ id: 'u-new', email: 'new@example.com', isActive: false }))
 const getUserByEmail = vi.fn(async () => null)
 
 vi.mock('@/lib/data', () => ({ getRepository: async () => ({ createEmailUser, getUserByEmail }) }))
@@ -23,7 +23,7 @@ describe('register route — accounts must start inactive/pending', () => {
     const res = await POST(registerReq({ email: 'new@example.com', password: 'longenough1', name: 'New' }))
     expect(res.status).toBe(200)
     expect(createEmailUser).toHaveBeenCalledTimes(1)
-    const args = createEmailUser.mock.calls[0] as unknown[]
+    const args = createEmailUser.mock.calls[0]
     expect(args[0]).toBe('new@example.com')
     expect(args[1]).not.toBe('longenough1')      // hashed, never plaintext
     expect(args.length).toBeLessThanOrEqual(3)    // no 4th isActive argument
