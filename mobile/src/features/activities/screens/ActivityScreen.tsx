@@ -1,12 +1,15 @@
-import { formatCount } from '@trainingai/shared/format/number';
 import { hrProfileSpec, profileSpec } from '../../health/data/models';
-import { activitySummary, stepsTile } from '../data/activity-summary';
+import { activitySummary } from '../data/activity-summary';
+import { activityCards } from '../data/activity-cards';
+import { ageFromDob } from '@trainingai/shared/date-utils';
+import { runningPlanSpec } from '../data/models';
+import { ActivityHeader, HeartRateCard, StepRateCard, StepsCard } from '../components/ActivityCompleteCards';
 import { readDeviceStepsBetween } from '../../../integrations/device-health/readSteps';
 import { treadmillSteps } from '../data/guidance';
 import { GuidedActivityScreen } from './GuidedActivityScreen';
 import { useEffect, useMemo, useState } from 'react';
 import { formatPace, formatPaceValue } from '@trainingai/shared/health/vdot';
-import { formatDistanceKm, formatMinutes } from '@trainingai/shared/format/units';
+import { formatDistanceKm } from '@trainingai/shared/format/units';
 import { formatDuration } from '../../../shared/hooks/useClock';
 import { summariseRoute } from '@trainingai/shared/activity/route-summary';
 import { decodeRoute } from '@trainingai/shared/activity/route-encoding';
@@ -52,7 +55,7 @@ function ManualActivityScreen({
 }) {
   const activity = useActivities(),
     session = activity.session;
-  const { timezone } = useHealthData();
+  const { timezone, today, body } = useHealthData();
   const profile = useWorkoutResource(profileSpec);
   const steps =
     session?.type.id === 'treadmill'
@@ -94,6 +97,9 @@ function ManualActivityScreen({
   }, [session?.mode, session?.pauseStartMs]);
   const hr = useWorkoutResource(hrWindowSpec(session?.startMs, session?.endMs), session?.mode === 'done');
   const hrProfile = useWorkoutResource(hrProfileSpec, done);
+  // Today's walking step target, from the Cardio Hub plan's cached read (null without a walking plan).
+  const plan = useWorkoutResource(runningPlanSpec(today), done);
+  const stepTargetPerDay = plan.data?.walking?.targets.stepsPerDay ?? null;
   // Health Connect's steps for the window; only read on the done screen, and null when it cannot say.
   const [deviceSteps, setDeviceSteps] = useState<number | null>(null);
   useEffect(() => {
@@ -125,13 +131,30 @@ function ManualActivityScreen({
               maxHr: hrProfile.data?.maxHr,
               restingHr: hrProfile.data?.restingHr,
               sex: profile.data?.user.sex,
+              // Calories need all three; a missing one leaves the tile out rather than guessing.
+              ageYears: ageFromDob(profile.data?.user.dateOfBirth, new Date()),
+              weightKg: body?.latestWeightKg,
             },
             typedDistanceKm: route ? null : typedKm,
           })
         : null,
-    [done, session, hr.data, deviceSteps, profile.data, hrProfile.data, typedKm, route, activity.store],
+    [done, session, hr.data, deviceSteps, profile.data, hrProfile.data, body?.latestWeightKg, typedKm, route, activity.store],
   );
-  const stepsTileData = done ? stepsTile(steps, summary) : null;
+  const cards = useMemo(
+    () =>
+      summary && session && session.startMs !== null && session.endMs !== null
+        ? activityCards({
+            typeLabel: session.title || session.type.label,
+            timezone,
+            summary,
+            session: { startMs: session.startMs, endMs: session.endMs, activeSec: elapsedMs(session, session.endMs) / 1000 },
+            savedSteps: steps,
+            route: route ? { distanceKm: route.distanceKm, avgPaceSecPerKm: route.avgPaceSecPerKm } : null,
+            stepTargetPerDay,
+          })
+        : null,
+    [summary, session, timezone, steps, route, stepTargetPerDay],
+  );
   async function run(operation: () => Promise<void>, after?: () => void) {
     if (busy) {
       return;
@@ -330,33 +353,10 @@ function ManualActivityScreen({
         </Stack>
       ) : (
         <>
-          <AppText variant="heading">{session.title || session.type.label}</AppText>
-          <Grid>
-            <MetricTile
-              label="Duration"
-              value={formatMinutes(seconds / 60, { unit: false })}
-              unit="min"
-            />
-            <MetricTile
-              label={!route && !session.distance.trim() && summary?.distanceKm != null ? 'Distance (est.)' : 'Distance'}
-              value={
-                route
-                  ? formatDistanceKm(route.distanceKm, { unit: false })
-                  : session.distance ||
-                    (summary?.distanceKm != null
-                      ? formatDistanceKm(summary.distanceKm, { unit: false })
-                      : null)
-              }
-              unit="km"
-            />
-            {route?.avgPaceSecPerKm != null && (
-              <MetricTile
-                label="Avg pace"
-                value={formatPaceValue(route.avgPaceSecPerKm)}
-                unit="/km"
-              />
-            )}
-          </Grid>
+          {cards && <ActivityHeader title={cards.title} when={cards.when} />}
+          {cards && <StepsCard cards={cards} />}
+          {cards?.heartRate && <HeartRateCard heartRate={cards.heartRate} />}
+          {cards?.stepRate && <StepRateCard stepRate={cards.stepRate} />}
           {route && (
             <Grid>
               <MetricTile label="Elevation gain" value={String(route.elevationGainM)} unit="m" />
@@ -386,28 +386,18 @@ function ManualActivityScreen({
           )}
           {!route && (session.type.isDistanceBased || session.type.id === 'treadmill') && (
             <TextField
-              label="Distance covered (km)"
+              label={session.type.id === 'treadmill' ? 'Treadmill says a different distance?' : 'Distance covered (km)'}
               value={session.distance}
               onChangeText={(distance) => update({ distance })}
               keyboardType="decimal-pad"
-              placeholder="Optional"
+              placeholder="Distance in km (optional)"
             />
           )}
-          <Grid>
-            <MetricTile
-              label="Average HR"
-              value={hr.data?.avgHr == null ? null : String(hr.data.avgHr)}
-              unit="bpm"
-              tone="heart"
-            />
-            <MetricTile
-              label="Max HR"
-              value={hr.data?.maxHr == null ? null : String(hr.data.maxHr)}
-              unit="bpm"
-              tone="heart"
-            />
-          </Grid>
-          {stepsTileData && <MetricTile label={stepsTileData.label} value={formatCount(stepsTileData.value)} />}
+          {!route && summary?.distanceEstimated && (
+            <AppText variant="caption" tone="muted">
+              Replaces the estimate.
+            </AppText>
+          )}
           <TextField
             label="Notes (optional)"
             value={session.notes}
