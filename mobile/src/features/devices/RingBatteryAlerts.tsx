@@ -24,15 +24,19 @@ export function RingBatteryAlerts() {
     return () => listener.remove();
   }, [refresh]);
   const latest = battery.data?.latest ?? null;
+  // The effect reads these three fields, so it re-runs when one changes and not on a new `latest` object.
+  const tsMs = latest?.tsMs,
+    percent = latest?.percent,
+    charging = latest?.charging;
   useEffect(() => {
-    if (!latest) return;
+    if (tsMs === undefined || percent === undefined) return;
     let live = true;
     void (async () => {
       const settings = parseRingAlert(await storage.get(RING_ALERT_KEY).catch(() => null));
       const verdict = checkRingAlert(settings, {
-        percent: latest.percent,
-        charging: latest.charging === true,
-        ageMinutes: (Date.now() - latest.tsMs) / 60_000,
+        percent,
+        charging: charging === true,
+        ageMinutes: (Date.now() - tsMs) / 60_000,
       });
       if (!live) return;
       if (verdict.settings.fired !== settings.fired)
@@ -40,12 +44,12 @@ export function RingBatteryAlerts() {
       if (verdict.notify)
         await deviceAlert(
           'Oura ring battery low',
-          `${Math.round(latest.percent)}% left. Put it on the charger.`,
+          `${Math.round(percent)}% left. Put it on the charger.`,
         ).catch(() => undefined);
     })();
     return () => {
       live = false;
     };
-  }, [latest?.tsMs, latest?.percent, latest?.charging, storage]);
+  }, [tsMs, percent, charging, storage]);
   return null;
 }

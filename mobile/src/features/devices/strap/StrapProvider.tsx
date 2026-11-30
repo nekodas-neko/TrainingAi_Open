@@ -95,10 +95,17 @@ export function StrapProvider({ children }: PropsWithChildren) {
     strapPaired,
     now: Date.now(),
   });
+  // The hold starts, and restarts its cutoff timer, only when the workout's id or start changes; a
+  // render that rebuilds the same workout leaves the running hold and timer alone.
+  const serviceWorkoutRef = useRef(serviceWorkout);
+  serviceWorkoutRef.current = serviceWorkout;
+  const holdId = serviceWorkout?.id,
+    holdStartedAt = serviceWorkout?.startedAt;
   useEffect(() => {
-    if (!serviceWorkout || !workoutStrapService) return;
-    return holdWorkoutServiceUntilCutoff(workoutStrapService, serviceWorkout, setAgedOut);
-  }, [serviceWorkout?.id, serviceWorkout?.startedAt]);
+    const workout = serviceWorkoutRef.current;
+    if (!workout || !workoutStrapService) return;
+    return holdWorkoutServiceUntilCutoff(workoutStrapService, workout, setAgedOut);
+  }, [holdId, holdStartedAt]);
   return <Context.Provider value={session}>{children}</Context.Provider>;
 }
 
