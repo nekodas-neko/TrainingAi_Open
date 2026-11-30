@@ -69,12 +69,15 @@ function ManualActivityScreen({
   // The done screen shows what will be saved: the same builder the save uses. Only built there;
   // while recording, the live readout comes from `useRouteRecording`.
   const done = session?.mode === 'done';
+  // Only built on the done screen, where the session changes only in its saved and heart-rate fields, so recomputing on it is cheap; elsewhere it is null at once.
   const route = useMemo(
-    () =>
-      done && routeEligible(session) && session.endMs !== null
-        ? summariseRoute(activity.route, elapsedMs(session, session.endMs) / 1000)
-        : null,
-    [done, session?.type, session?.guidance, session?.endMs, session?.pausedMs, activity.route],
+    () => {
+      const current = session;
+      return done && current && routeEligible(current) && current.endMs !== null
+        ? summariseRoute(activity.route, elapsedMs(current, current.endMs) / 1000)
+        : null;
+    },
+    [done, session, activity.route],
   );
   // The route as it will be saved: the simplified polyline, drawn as the current app's done screen
   // draws it (#2845).

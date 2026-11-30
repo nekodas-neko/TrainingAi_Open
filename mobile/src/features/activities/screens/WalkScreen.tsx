@@ -83,10 +83,14 @@ export function WalkScreen({
       return { ...value, config: next, selected: id };
     });
   }
+  // The effect fires when the draft loads or the week's plan arrives; it reads the latest `rec`
+  // and `select` through this ref.
+  const latest = useRef({ rec, select });
+  latest.current = { rec, select };
   useEffect(() => {
-    if (draft.ready && rec && !applied.current && !touched.current) {
+    if (draft.ready && latest.current.rec && !applied.current && !touched.current) {
       applied.current = true;
-      select('Today');
+      latest.current.select('Today');
     }
   }, [draft.ready, week.data]);
   function edit(key: keyof typeof config, value: number | boolean) {
