@@ -50,6 +50,15 @@ export type ActivitySummary = {
 const positive = (value: number | null | undefined): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0;
 
+/** Progress of `steps` towards a day's step target: null without a positive target, else 0 to 1. */
+export function stepTargetProgress(
+  steps: number | null | undefined,
+  target: number | null | undefined,
+): { target: number; pct: number } | null {
+  if (!positive(target) || steps == null) return null;
+  return { target, pct: Math.min(1, Math.max(0, steps / target)) };
+}
+
 /**
  * Seconds in each zone from the series, never more than `activeSec` in total. The gap rule is the
  * shared one (`accumulateZoneSeconds`, the activity-window cap of 5½ min, #3775); this only clamps
@@ -72,25 +81,6 @@ export function timeInZones(
   const limit = Math.max(0, window.activeSec);
   const scale = total > limit && total > 0 ? limit / total : 1;
   return zones.map((zone, i) => ({ zone, seconds: Math.floor(seconds[i] * scale) }));
-}
-
-/**
- * What the done screen's Steps tile shows: the number the save will carry, labelled by where it
- * came from. `savedSteps` is the estimate the screen passes to `store.save` (a typed treadmill
- * distance); it wins in the payload, so it wins here. Only when the save carries none does the
- * tile fall back to the summary's own steps (the strap's, which the store saves, or Health
- * Connect's, labelled "from your phone"). Null when there is nothing to show.
- */
-export function stepsTile(
-  savedSteps: number | null,
-  summary: Pick<ActivitySummary, 'steps' | 'stepsSource'> | null,
-): { value: number; label: string } | null {
-  if (savedSteps !== null) return { value: savedSteps, label: 'Steps (est. from distance)' };
-  if (summary?.steps == null) return null;
-  return {
-    value: summary.steps,
-    label: summary.stepsSource === 'strap' ? 'Steps (from strap)' : 'Steps (from your phone)',
-  };
 }
 
 /**
@@ -132,8 +122,6 @@ export function activitySummary(input: ActivitySummaryInput): ActivitySummary {
     sex,
   });
 
-  const target = positive(input.stepTargetPerDay) ? input.stepTargetPerDay : null;
-  const progress = input.stepsToday ?? steps;
   return {
     steps,
     stepsSource,
@@ -151,9 +139,6 @@ export function activitySummary(input: ActivitySummaryInput): ActivitySummary {
     kcal: kcal === null ? null : Math.round(kcal),
     cadenceSpm: cadenceFields?.cadenceSpm ?? null,
     cadenceSeries: cadenceFields?.cadenceSeries ?? null,
-    stepTarget:
-      target !== null && progress != null
-        ? { target, pct: Math.min(1, Math.max(0, progress / target)) }
-        : null,
+    stepTarget: stepTargetProgress(input.stepsToday ?? steps, input.stepTargetPerDay),
   };
 }

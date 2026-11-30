@@ -640,6 +640,7 @@ export const profileSpec = {
         .object({
           heightCm: n,
           sex: text,
+          dateOfBirth: text,
           name: text,
           displayName: text,
           avatar: text,

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { activitySummary, stepsTile, timeInZones } from '../src/features/activities/data/activity-summary.ts';
+import { activitySummary, timeInZones } from '../src/features/activities/data/activity-summary.ts';
+import { stepsHero as stepsTile } from '../src/features/activities/data/activity-cards.ts';
 import { treadmillSteps } from '../src/features/activities/data/guidance.ts';
 import { CadenceLog } from '../src/features/activities/data/walk-pace.ts';
 
@@ -153,14 +154,14 @@ test('the Steps tile shows the number that is saved: a typed distance beats a st
   const summary = activitySummary({ session, cadence: strapLog(112), profile });
   const tile = stepsTile(estimate, summary)!;
   assert.equal(tile.value, payload.steps);
-  assert.match(tile.label, /distance/);
+  assert.equal(tile.source, 'est. from distance');
   assert.notEqual(summary.steps, estimate);
 });
 
 test('without a saved count the tile shows the strap or the phone, never "est."', () => {
   const strap = stepsTile(null, activitySummary({ session, cadence: strapLog(112), profile }))!;
-  assert.match(strap.label, /strap/);
+  assert.equal(strap.source, 'from your strap');
   const phone = stepsTile(null, activitySummary({ session, healthConnectSteps: 800, profile }))!;
-  assert.deepEqual([phone.value, phone.label], [800, 'Steps (from your phone)']);
+  assert.deepEqual([phone.value, phone.source], [800, 'from your phone']);
   assert.equal(stepsTile(null, activitySummary({ session, profile })), null);
 });
