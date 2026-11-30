@@ -46,10 +46,13 @@ export async function GET(req: NextRequest) {
 
   const tz = session.user.timezone ?? DEFAULT_TZ;
   const repo = await getRepository();
-  const [rows, exerciseType] = await Promise.all([
+  const [rows, nameTypes] = await Promise.all([
     repo.getExerciseHistoryRows(userId, name, HISTORY_LIMIT),
-    repo.getExerciseType(name),
+    repo.listExerciseNameTypes(),
   ]);
+  // An exact, case-sensitive match, as with the full catalogue read: `getExerciseType` matches without
+  // case, which would change the answer for a name that differs only in case (#3789 review).
+  const exerciseType = nameTypes.find(e => e.name === name)?.exerciseType ?? 'weighted';
 
   const entries: ExerciseHistoryEntry[] = rows.map(row => ({
     date: formatInTimeZone(row.loggedAt, tz, "yyyy/MM/dd HH:mm"),

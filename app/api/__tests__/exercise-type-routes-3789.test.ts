@@ -11,7 +11,9 @@ vi.mock('@/lib/data/postgres/client', () => ({ ensureSchema: async () => {} }))
 vi.mock('@/lib/data', () => ({
   getRepository: async () => ({
     getExerciseHistoryRows: async () => [],
-    getExerciseType: async (n: string) => TYPES[n] ?? 'weighted',
+    // Case-insensitive, as the real query is (`LOWER(name) = LOWER($1)`).
+    getExerciseType: async (n: string) =>
+      Object.entries(TYPES).find(([k]) => k.toLowerCase() === n.toLowerCase())?.[1] ?? 'weighted',
     listExerciseNameTypes: async () => Object.entries(TYPES).map(([name, exerciseType]) => ({ name, exerciseType })),
     getActiveProgram: async () => ({
       sessions: [{ exercises: [{ exerciseName: 'Pull Up' }, { exerciseName: 'Bench Press' }, { exerciseName: 'Mystery Lift' }] }],
@@ -34,6 +36,8 @@ describe('exercise type in routes that read only name and type (#3789)', () => {
     expect(await get('Pull Up')).toBe('bodyweight')
     expect(await get('Bench Press')).toBe('weighted')
     expect(await get('Mystery Lift')).toBe('weighted')
+    // Exact match, as the full catalogue read did: a name differing only in case is unknown.
+    expect(await get('pull up')).toBe('weighted')
   })
 
   it('strength-trend returns the catalogue type for each lift', async () => {
