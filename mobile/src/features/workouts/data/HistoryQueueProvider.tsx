@@ -25,6 +25,7 @@ export function HistoryQueueProvider({ children }: PropsWithChildren) {
   const storage = useLocalStorage();
   const resources = useWorkoutResources();
   const workouts = useWorkoutContext();
+  const invalidateWorkouts = workouts.invalidate;
   const connection = account.dataReader;
   const queue = useMemo(
     () =>
@@ -51,7 +52,7 @@ export function HistoryQueueProvider({ children }: PropsWithChildren) {
               if (!change) {
                 void resources?.refreshVisible();
               }
-              workouts.invalidate();
+              invalidateWorkouts();
             },
             Date.now,
             async (change) => {
@@ -65,7 +66,7 @@ export function HistoryQueueProvider({ children }: PropsWithChildren) {
             },
           )
         : null,
-    [storage, connection, resources, workouts.invalidate],
+    [storage, connection, resources, invalidateWorkouts],
   );
   return <HistoryQueueStateProvider queue={queue}>{children}</HistoryQueueStateProvider>;
 }
