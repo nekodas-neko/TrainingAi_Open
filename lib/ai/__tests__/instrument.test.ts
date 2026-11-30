@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import type { AiCallLogInput } from '@/lib/data/repository'
 
 // Mock the data layer the fire-and-forget logger dynamically imports, so the test
 // is hermetic (no real DB) and can assert what gets logged.
-const insertAiCallLog = vi.fn(async () => {})
+const insertAiCallLog = vi.fn(async (_row: AiCallLogInput) => {})
 vi.mock('@/lib/data', () => ({
   getRepository: async () => ({ insertAiCallLog }),
   // `reportServerError` reaches for this on the give-up path, and it calls it synchronously — an

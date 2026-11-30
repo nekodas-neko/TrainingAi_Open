@@ -78,13 +78,13 @@ describe('readNavigationTiming', () => {
 })
 
 describe('reportAppLoad', () => {
-  const online = (beacon: ReturnType<typeof vi.fn>) => {
+  const online = (beacon: (url: string, data?: BodyInit | null) => boolean) => {
     vi.stubGlobal('navigator', { onLine: true, sendBeacon: beacon })
     vi.stubGlobal('window', { location: { pathname: '/health/readiness' } })
   }
 
   it('posts once and then never again in the same context', () => {
-    const beacon = vi.fn(() => true)
+    const beacon = vi.fn((_url: string, _data?: BodyInit | null) => true)
     online(beacon)
     stubNavigation({ loadEventEnd: 900, transferSize: 0 })
     reportAppLoad('abc123')
@@ -95,7 +95,7 @@ describe('reportAppLoad', () => {
   })
 
   it('sends the route pattern, the timing and the build id', async () => {
-    const beacon = vi.fn(() => true)
+    const beacon = vi.fn((_url: string, _data?: BodyInit | null) => true)
     online(beacon)
     stubNavigation({ loadEventEnd: 900, responseStart: 120, domContentLoadedEventEnd: 700, transferSize: 44_000 })
     reportAppLoad('deadbeef')
@@ -107,7 +107,7 @@ describe('reportAppLoad', () => {
   })
 
   it('does not report while offline', () => {
-    const beacon = vi.fn(() => true)
+    const beacon = vi.fn((_url: string, _data?: BodyInit | null) => true)
     vi.stubGlobal('navigator', { onLine: false, sendBeacon: beacon })
     vi.stubGlobal('window', { location: { pathname: '/' } })
     stubNavigation({ loadEventEnd: 900, transferSize: 0 })
@@ -117,7 +117,7 @@ describe('reportAppLoad', () => {
 
   // Being offline must not burn the once-per-context guard, or the load is never recorded at all.
   it('an offline attempt does not consume the one report', () => {
-    const beacon = vi.fn(() => true)
+    const beacon = vi.fn((_url: string, _data?: BodyInit | null) => true)
     vi.stubGlobal('navigator', { onLine: false, sendBeacon: beacon })
     vi.stubGlobal('window', { location: { pathname: '/' } })
     stubNavigation({ loadEventEnd: 900, transferSize: 0 })
@@ -128,7 +128,7 @@ describe('reportAppLoad', () => {
   })
 
   it('does not report a navigation it could not read', () => {
-    const beacon = vi.fn(() => true)
+    const beacon = vi.fn((_url: string, _data?: BodyInit | null) => true)
     online(beacon)
     stubNavigation(null)
     reportAppLoad()
@@ -158,7 +158,7 @@ describe('startAppLoadReporting', () => {
   }
 
   it('reports immediately when the document has already loaded', () => {
-    const beacon = vi.fn(() => true)
+    const beacon = vi.fn((_url: string, _data?: BodyInit | null) => true)
     vi.stubGlobal('navigator', { onLine: true, sendBeacon: beacon })
     stubDoc('complete', {})
     stubNavigation({ loadEventEnd: 900, transferSize: 0 })
@@ -167,7 +167,7 @@ describe('startAppLoadReporting', () => {
   })
 
   it('waits for load when the document is still loading, then reports', () => {
-    const beacon = vi.fn(() => true)
+    const beacon = vi.fn((_url: string, _data?: BodyInit | null) => true)
     const listeners: Record<string, () => void> = {}
     vi.stubGlobal('navigator', { onLine: true, sendBeacon: beacon })
     stubDoc('loading', listeners)
@@ -182,7 +182,7 @@ describe('startAppLoadReporting', () => {
 
   // An early read must not burn the once-per-context guard, or the load is never recorded.
   it('a premature read leaves the one report available', () => {
-    const beacon = vi.fn(() => true)
+    const beacon = vi.fn((_url: string, _data?: BodyInit | null) => true)
     vi.stubGlobal('navigator', { onLine: true, sendBeacon: beacon })
     vi.stubGlobal('window', { location: { pathname: '/' } })
     stubNavigation({ loadEventEnd: 0 })

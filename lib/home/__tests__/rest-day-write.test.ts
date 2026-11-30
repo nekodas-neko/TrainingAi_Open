@@ -95,14 +95,14 @@ describe('chooseRestDay', () => {
   })
 
   it('falls back to the API when there is no local store (the web/dev surface)', async () => {
-    const fetchMock = vi.fn(() => Promise.resolve({ ok: true }))
+    const fetchMock = vi.fn((_url: string, _init: RequestInit) => Promise.resolve({ ok: true }))
     vi.stubGlobal('fetch', fetchMock)
 
     chooseRestDay(undefined, { tz: WRITE_TZ })
     await settle()
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const [url, init] = fetchMock.mock.calls[0]
     expect(url).toBe('/api/log-rest-day')
     expect(JSON.parse(init.body as string)).toEqual({ date: todayInTz(WRITE_TZ), resting: true })
     expect(invalidateRestDayChoiceMock).toHaveBeenCalled()
