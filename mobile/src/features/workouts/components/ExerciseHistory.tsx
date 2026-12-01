@@ -1,12 +1,12 @@
 import { plural } from '@trainingai/shared/format/plural';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
-import { displayOneRmSeries, oneRmLabel, oneRmText } from '@trainingai/shared/1rm';
+import { displayOneRmSeries, oneRmLabel } from '@trainingai/shared/1rm';
 import { AppText, Card, LineChart, Stack } from '../../../shared/ui';
 import { useWorkoutResource } from '../data/WorkoutDataProvider';
 import { exerciseHistorySpec } from '../data/models';
 import { ResourceStatus } from './ResourceStatus';
 import { formatSetLoad } from '../logging/targets';
-import { weightUnitOf } from '../logging/preferences';
+import { oneRmTextIn, weightUnitOf } from '../logging/preferences';
 import { useWeightUnits } from '../logging/WorkoutJournalProvider';
 import { oneRmTrendEntries } from '../data/exercise-history';
 import { ExerciseHrTrendCard } from './ExerciseHrTrendCard';
@@ -60,9 +60,9 @@ export function ExerciseHistory({
                     {formatDateDisplay(entry.date, 'short')}
                   </AppText>
                 </Stack>
-                {oneRmText(entry.estimated1rm, type) !== null && (
+                {oneRmTextIn(entry.estimated1rm, type, weightUnit) !== null && (
                   <AppText variant="caption" tone="brand">
-                    {oneRmLabel(type)} · {oneRmText(entry.estimated1rm, type)}
+                    {oneRmLabel(type)} · {oneRmTextIn(entry.estimated1rm, type, weightUnit)}
                   </AppText>
                 )}
                 <Stack gap="xs">
