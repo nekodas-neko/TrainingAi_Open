@@ -34,7 +34,7 @@ import { shouldTriggerEmergencyDeload, emergencyDeloadTrigger } from '@traininga
 import { holdsOneDayDeload } from '@trainingai/shared/ai-periodization/one-day-deload'
 import { computePerExerciseDeload } from '@trainingai/shared/ai-periodization/per-exercise-deload'
 import { buildTransitionRationale } from '@trainingai/shared/ai-periodization/transition-rationale'
-import { syncProgramPhase, applyProgramPhaseCap, programMoveTarget, collectVotes, programDeloadFinished, guardMoveTarget, NEXT_PROGRAM_PHASE } from '@trainingai/shared/ai-periodization/program-phase'
+import { syncProgramPhase, applyProgramPhaseCap, programMoveTarget, collectVotes, programDeloadFinished, guardMoveTarget, effectivePhaseWindows, NEXT_PROGRAM_PHASE } from '@trainingai/shared/ai-periodization/program-phase'
 import { aiPlanStatus, isAiPlanProgram } from '@trainingai/shared/ai-periodization/plan-status'
 import { isSessionUnderWay } from '@trainingai/shared/ai-periodization/session-under-way'
 import { DELOAD_LOWER_PCT, DELOAD_REPS, DELOAD_SETS, DELOAD_REST } from '@trainingai/shared/ai-periodization/deload-constants'
@@ -805,7 +805,7 @@ async function runPrescriptionGeneration(
   const deloadedIds = perExDeload.outcome === 'per_exercise' ? perExDeload.deloadedIds : new Set<string>()
 
   // Normal AI prescription
-  const systemPrompt = buildSystemPrompt(signals.trainingGoal)
+  const systemPrompt = buildSystemPrompt(signals.trainingGoal, programPhase.aligned && programPhase.phase != null ? effectivePhaseWindows(programPhase) : undefined)
   const deloadedNames = signals.exercises
     .filter(e => deloadedIds.has(e.sessionExerciseId))
     .map(e => e.name)

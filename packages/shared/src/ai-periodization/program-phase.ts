@@ -68,6 +68,21 @@ export function phaseWindowWeeks(phase: Exclude<PeriodizationPhase, 'baseline'>,
   return windows?.[phase] ?? PROGRAM_PHASE_CAP_WEEKS[phase]
 }
 
+/**
+ * Every phase's window from the phase set (or the built-in cap where the set has none). The prompt's
+ * eligibility floors are clamped to these (#3901), so a floor is never above the window it sits in.
+ * A scheduled short block (the switch-over's) is deliberately not read here: it is a one-off the floors
+ * were never written for, and leaving it out keeps the prompt as it was for a program with no phase set.
+ */
+export function effectivePhaseWindows(view: Pick<ProgramPhaseView, 'windows'>): Record<Exclude<PeriodizationPhase, 'baseline'>, number> {
+  return {
+    accumulation: phaseWindowWeeks('accumulation', view.windows),
+    intensification: phaseWindowWeeks('intensification', view.windows),
+    realisation: phaseWindowWeeks('realisation', view.windows),
+    deload: phaseWindowWeeks('deload', view.windows),
+  }
+}
+
 /** The order a program moves through. Deload closes the cycle back to accumulation. */
 export const NEXT_PROGRAM_PHASE: Record<PeriodizationPhase, PeriodizationPhase> = {
   baseline: 'accumulation',
