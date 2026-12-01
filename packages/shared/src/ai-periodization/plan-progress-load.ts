@@ -1,0 +1,85 @@
+/**
+ * #3901: the stored rows `readPlanProgress` takes, read from the repository. A read: nothing here
+ * writes. Shared by the plan-progress route (the screen and the recap card) and by generation (the
+ * prompt's tracking block), so both see the same inputs.
+ */
+import { dateStrMidnightInTz, shiftDateStr, toAestDay } from '../date-utils'
+import { prescribedBar, weightStepFor } from '../workout/load-rounding'
+import { isReadableLog } from './session-read'
+import { SESSION_READ_LOOKBACK_DAYS } from './session-read-plan'
+import { goalRange } from './goal-ranges'
+import { readPlanProgress, type PlanProgress, type PlanProgressLift } from './plan-progress'
+import { servePrescriptionState } from './prescription-expiry'
+import type { ProgramPhaseView } from './program-phase'
+import type { Program } from '../types/program'
+import type { WorkoutRepository } from '@/lib/data/repository'
+
+type Repo = Pick<WorkoutRepository, 'getSessionReadLogs' | 'getExerciseEquipment' | 'listSessionPeriodizationForProgram'>
+
+/** The program's lifts, once each by name (a lift in two session types is one lift): the role it is
+ *  first listed with, its plate step and the top rep of its role's band. */
+export function planProgressLifts(
+  program: Pick<Program, 'sessions' | 'trainingGoal'>, equipment: Record<string, string[]>,
+): PlanProgressLift[] {
+  const seen = new Map<string, PlanProgressLift>()
+  for (const s of program.sessions) {
+    for (const ex of s.exercises) {
+      if (seen.has(ex.exerciseName)) continue
+      seen.set(ex.exerciseName, {
+        exerciseName: ex.exerciseName,
+        role: ex.exerciseRole,
+        weightStepKg: weightStepFor(equipment[ex.exerciseName]),
+        repCeiling: goalRange(program.trainingGoal, ex.exerciseRole).repMax,
+      })
+    }
+  }
+  return [...seen.values()]
+}
+
+export async function loadPlanProgress(
+  repo: Repo,
+  userId: string,
+  program: Pick<Program, 'id' | 'sessions' | 'trainingGoal'>,
+  view: ProgramPhaseView,
+  tz: string,
+  now: Date,
+  opts: { includeAccessories?: boolean; withNextBars?: boolean } = {},
+): Promise<PlanProgress> {
+  const names = [...new Set(program.sessions.flatMap(s => s.exercises.map(e => e.exerciseName)))]
+  // The 90 days the session read looks back, so a trend can pair the phase's first estimate with the one before it.
+  const from = dateStrMidnightInTz(shiftDateStr(toAestDay(now, tz), -SESSION_READ_LOOKBACK_DAYS), tz)
+  const [logs, equipment, states] = await Promise.all([
+    repo.getSessionReadLogs(userId, from, now),
+    repo.getExerciseEquipment(names),
+    opts.withNextBars ? repo.listSessionPeriodizationForProgram(userId, program.id) : Promise.resolve([]),
+  ])
+  const lifts = planProgressLifts(program, equipment ?? {})
+
+  let nextBars: Map<string, number> | undefined
+  if (opts.withNextBars) {
+    // The bar each lift's stored plan gives, from its latest real estimate (what `prescribedBar` makes of the card).
+    const latest = new Map<string, number>()
+    for (const l of [...(logs ?? [])].sort((a, b) => a.loggedAt.getTime() - b.loggedAt.getTime())) {
+      if (isReadableLog(l)) latest.set(l.exerciseName, l.estimated1rm!)
+    }
+    nextBars = new Map()
+    for (const st of states) {
+      const served = servePrescriptionState(st, now, null)
+      const plan = served.prescription
+      if (!plan || served.prescriptionAgedOut === true) continue
+      for (const ex of plan.exercises) {
+        const bar = prescribedBar(latest.get(ex.name), ex.pct, equipment?.[ex.name])
+        if (bar != null) nextBars.set(ex.name, bar)
+      }
+    }
+  }
+
+  return readPlanProgress({
+    view, tz, now,
+    sessionTypeIds: program.sessions.map(s => s.id),
+    lifts,
+    logs: logs ?? [],
+    includeAccessories: opts.includeAccessories,
+    nextBars,
+  })
+}

@@ -175,7 +175,7 @@ function harder(band: MissBand): MissBand {
 }
 
 /** Effort counts only when the lifter chose it. */
-function countedEffort(effort: SessionReadInput['effort']): -1 | 0 | 1 | null {
+export function countedEffort(effort: SessionReadInput['effort']): -1 | 0 | 1 | null {
   if (!effort || effort.source !== 'tapped') return null
   return effort.vsPlan === -1 || effort.vsPlan === 0 || effort.vsPlan === 1 ? effort.vsPlan : null
 }
