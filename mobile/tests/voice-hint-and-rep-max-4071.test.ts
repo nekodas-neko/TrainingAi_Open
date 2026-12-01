@@ -104,9 +104,9 @@ test('#4071: every mobile screen that draws the label routes the value through o
   const read = (path: string) =>
     readFile(new URL(`../src/features/workouts/${path}`, import.meta.url), 'utf8');
   const header = await read('screens/GuidedWorkoutScreen.tsx');
-  assert.match(header, /oneRmText\(exercise\.estimated1rm, exercise\.exerciseType\) \?\? 'Unavailable'/);
+  assert.match(header, /oneRmTextIn\(exercise\.estimated1rm, exercise\.exerciseType, exercise\.weightUnit\) \?\? 'Unavailable'/);
   const previous = await read('components/PreviousSession.tsx');
-  assert.match(previous, /oneRmText\(exercise\.estimated1rm, exercise\.exerciseType\)/);
+  assert.match(previous, /oneRmTextIn\(exercise\.estimated1rm, exercise\.exerciseType, exercise\.weightUnit\)/);
   assert.match(previous, /\{rm !== null && \(/);
   const summary = await read('components/ExerciseSummary.tsx');
   assert.match(summary, /isEstimatedOneRm\(exercise\.estimated1rm\)/);

@@ -69,3 +69,21 @@ test('the previous session’s date is a day and a month, from every shape the a
     assert.doesNotMatch(shown, /2026/);
   }
 });
+
+test('where the runtime cannot format a date, the card still reads a day and a month', () => {
+  const original = Date.prototype.toLocaleDateString;
+  try {
+    // What the phone's runtime handed back: the digits, or nothing it could use.
+    Date.prototype.toLocaleDateString = () => '2026-11-23';
+    assert.equal(formatDateDisplay('2026-11-23', 'short'), '23 Nov');
+    assert.match(card(lift({})), /Previous session - 23 Nov/);
+    Date.prototype.toLocaleDateString = () => {
+      throw new RangeError('Incorrect locale information provided');
+    };
+    assert.equal(formatDateDisplay('2026/11/23', 'short'), '23 Nov');
+    assert.equal(formatDateDisplay('2026-09-15', 'long'), 'Tuesday 15 September');
+    assert.equal(formatDateDisplay('2026-09-15', 'weekday-date'), 'Tue, 15 Sep');
+  } finally {
+    Date.prototype.toLocaleDateString = original;
+  }
+});
