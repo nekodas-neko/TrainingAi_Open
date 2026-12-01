@@ -1,3 +1,4 @@
+import { oneRmTextIn } from '../logging/preferences';
 import { skipExerciseMessage, skipGoesTo } from '../logging/logger-copy';
 import { plural } from '@trainingai/shared/format/plural';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
@@ -356,7 +357,7 @@ export function GuidedWorkoutScreen({
                 )}
                 <AppText variant="caption" tone="brand">
                   {oneRmLabel(exercise.exerciseType)}:{' '}
-                  {oneRmText(exercise.estimated1rm, exercise.exerciseType) ?? 'Unavailable'}
+                  {oneRmTextIn(exercise.estimated1rm, exercise.exerciseType, exercise.weightUnit) ?? 'Unavailable'}
                   {exercise.exerciseType === 'weighted' &&
                   set &&
                   barShareOfOneRm(Number(set.weight), exercise.estimated1rm) !== null
@@ -415,9 +416,10 @@ export function GuidedWorkoutScreen({
                         style={{ textAlign: 'center' }}
                       >
                         Live 1RM ·{' '}
-                        {oneRmText(
+                        {oneRmTextIn(
                           exerciseResult(workout, exercise).estimate,
                           exercise.exerciseType,
+                          exercise.weightUnit,
                         )}
                       </AppText>
                     )}

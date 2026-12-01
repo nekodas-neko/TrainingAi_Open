@@ -1,5 +1,5 @@
 import { plural } from '@trainingai/shared/format/plural';
-import { bodyweightRepMax, isEstimatedOneRm, oneRmLabel, oneRmText } from '@trainingai/shared/1rm';
+import { bodyweightRepMax, isEstimatedOneRm, oneRmLabel } from '@trainingai/shared/1rm';
 import { View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { AppText, Card, Icon, Stack } from '../../../shared/ui';
@@ -8,7 +8,7 @@ import { formatDuration } from '../../../shared/hooks/useClock';
 import type { WorkoutExercise, WorkoutRecord } from '../logging/workout';
 import { exerciseResult } from '../logging/summary';
 import { formatSetLoad } from '../logging/targets';
-import { loadLabel } from '../logging/preferences';
+import { loadLabel, oneRmTextIn } from '../logging/preferences';
 import { RestCard } from './WorkoutClocks';
 import { EffortQuestion } from './EffortQuestion';
 import { effortQuestionExercises } from '../logging/effort';
@@ -175,7 +175,7 @@ export function ExerciseSummary({
                 ? '—'
                 : exercise.exerciseType === 'bodyweight'
                   ? `${previous} RM`
-                  : (oneRmText(previous, exercise.exerciseType) ?? '—')}
+                  : (oneRmTextIn(previous, exercise.exerciseType, exercise.weightUnit) ?? '—')}
             </AppText>
           </Stack>
           {difference !== null && (
@@ -191,7 +191,7 @@ export function ExerciseSummary({
             <AppText variant="heading" style={{ color }}>
               {result.repMax !== null
                 ? `${result.repMax} RM`
-                : (oneRmText(result.estimate, exercise.exerciseType) ?? '—')}
+                : (oneRmTextIn(result.estimate, exercise.exerciseType, exercise.weightUnit) ?? '—')}
             </AppText>
           </Stack>
         </Stack>
