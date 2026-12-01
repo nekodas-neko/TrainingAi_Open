@@ -629,7 +629,8 @@ export async function loadPhaseWindows(
 ): Promise<PhaseWindows> {
   if (typeof repo.listProgramPhases !== 'function') return {}
   try {
-    return phaseWindowsFromSet(await repo.listProgramPhases(userId, programId))
+    const phases = await repo.listProgramPhases(userId, programId)
+    return Array.isArray(phases) ? phaseWindowsFromSet(phases) : {}
   } catch (err) {
     console.error('[program-phase] reading the phase set failed; using the built-in windows:', err)
     return {}

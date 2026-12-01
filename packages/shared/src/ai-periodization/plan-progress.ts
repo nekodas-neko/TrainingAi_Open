@@ -39,6 +39,9 @@ export const PLAN_CYCLE: readonly CyclePhase[] = ['accumulation', 'intensificati
 /** The sessions of a lift the screen shows (#3901, D1: its last four). */
 export const PLAN_PROGRESS_LAST_SESSIONS = 4
 
+/** The most finished weeks the adherence lists: a phase that has run on for longer shows its latest. */
+export const PLAN_PROGRESS_MAX_WEEKS = 26
+
 /** A lift of the program, as the reader needs it. Matched to logs by name, as the session read is. */
 export interface PlanProgressLift {
   exerciseName: string
@@ -249,7 +252,9 @@ export function planAdherence(
     // A phase begun after its week's Monday midnight starts counting at the next Monday: the days before
     // the move were another phase's, so they carry no plan (the view's rule for which weeks count).
     const firstWeek = trainingWeekOf(since, tz)
-    const startWeek = since.getTime() > trainingWeekStartOf(since, tz).getTime() ? shiftDateStr(firstWeek, 7) : firstWeek
+    const phaseWeek = since.getTime() > trainingWeekStartOf(since, tz).getTime() ? shiftDateStr(firstWeek, 7) : firstWeek
+    const oldest = shiftDateStr(view.currentWeek, -7 * PLAN_PROGRESS_MAX_WEEKS)
+    const startWeek = phaseWeek < oldest ? oldest : phaseWeek
     const span = Math.round(daysBetweenDateStrs(startWeek, view.currentWeek) / 7)
     for (let i = 0; i < span; i++) {
       const weekStart = shiftDateStr(startWeek, 7 * i)

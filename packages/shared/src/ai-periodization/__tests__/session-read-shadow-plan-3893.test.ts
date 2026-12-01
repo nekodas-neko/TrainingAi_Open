@@ -19,7 +19,9 @@ vi.mock('../signals', async importOriginal => ({
 }))
 vi.mock('ai', async importOriginal => ({
   ...(await importOriginal<typeof import('ai')>()),
-  generateObject: async (args: { system: string; prompt: string }) => {
+  generateObject: async (rawArgs: { system: string; prompt: string }) => {
+    const { withoutTrackingBlock } = await import('./strip-tracking-block')
+    const args = { ...rawArgs, prompt: withoutTrackingBlock(rawArgs.prompt) }
     mocks.prompts.push({ system: args.system, prompt: args.prompt })
     // A fresh copy per call, as a real reply is: generation edits the parsed answer in place.
     return { object: structuredClone(mocks.modelAnswer) }

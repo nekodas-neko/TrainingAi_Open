@@ -8,7 +8,7 @@ import { prescribedBar, weightStepFor } from '../workout/load-rounding'
 import { isReadableLog } from './session-read'
 import { SESSION_READ_LOOKBACK_DAYS } from './session-read-plan'
 import { goalRange } from './goal-ranges'
-import { readPlanProgress, type PlanProgress, type PlanProgressLift } from './plan-progress'
+import { PLAN_PROGRESS_MAX_WEEKS, readPlanProgress, type PlanProgress, type PlanProgressLift } from './plan-progress'
 import { servePrescriptionState } from './prescription-expiry'
 import type { ProgramPhaseView } from './program-phase'
 import type { Program } from '../types/program'
@@ -46,8 +46,15 @@ export async function loadPlanProgress(
   opts: { includeAccessories?: boolean; withNextBars?: boolean } = {},
 ): Promise<PlanProgress> {
   const names = [...new Set(program.sessions.flatMap(s => s.exercises.map(e => e.exerciseName)))]
-  // The 90 days the session read looks back, so a trend can pair the phase's first estimate with the one before it.
-  const from = dateStrMidnightInTz(shiftDateStr(toAestDay(now, tz), -SESSION_READ_LOOKBACK_DAYS), tz)
+  // The 90 days the session read looks back, so a trend can pair the phase's first estimate with the one
+  // before it; further back when the phase began earlier (a week before it, so its first week is whole),
+  // but never past the weeks the reader lists, so a phase that has run on for years reads a bounded range.
+  const today = toAestDay(now, tz)
+  const lookback = shiftDateStr(today, -SESSION_READ_LOOKBACK_DAYS)
+  const longest = shiftDateStr(today, -(7 * PLAN_PROGRESS_MAX_WEEKS + 14))
+  const phaseBegan = view.phaseStartedAt ? shiftDateStr(toAestDay(view.phaseStartedAt, tz), -7) : lookback
+  const day = [lookback, phaseBegan < longest ? longest : phaseBegan].sort()[0]
+  const from = dateStrMidnightInTz(day, tz)
   const [logs, equipment, states] = await Promise.all([
     repo.getSessionReadLogs(userId, from, now),
     repo.getExerciseEquipment(names),

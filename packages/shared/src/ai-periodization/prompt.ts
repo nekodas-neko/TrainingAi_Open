@@ -443,7 +443,7 @@ Program goal: ${signals.trainingGoal}
 Time budget: ${fitBudgetMin(signals) === 0 ? 'No time limit. Choose appropriate training volume; do not trim or add work to fit a duration.' : `${fitBudgetWholeMin(signals)} min`}
 
 Phase: ${phaseLine(signals)}
-
+${signals.trackingBlock ? `\n${signals.trackingBlock}\n` : ''}
 Session exercises:
 ${exerciseLines}
 

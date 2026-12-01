@@ -34,6 +34,8 @@ import { shouldTriggerEmergencyDeload, emergencyDeloadTrigger } from '@traininga
 import { holdsOneDayDeload } from '@trainingai/shared/ai-periodization/one-day-deload'
 import { computePerExerciseDeload } from '@trainingai/shared/ai-periodization/per-exercise-deload'
 import { buildTransitionRationale } from '@trainingai/shared/ai-periodization/transition-rationale'
+import { loadPlanProgress } from '@trainingai/shared/ai-periodization/plan-progress-load'
+import { renderTrackingBlock } from '@trainingai/shared/ai-periodization/plan-progress-block'
 import { syncProgramPhase, applyProgramPhaseCap, programMoveTarget, collectVotes, programDeloadFinished, guardMoveTarget, effectivePhaseWindows, NEXT_PROGRAM_PHASE } from '@trainingai/shared/ai-periodization/program-phase'
 import { aiPlanStatus, isAiPlanProgram } from '@trainingai/shared/ai-periodization/plan-status'
 import { isSessionUnderWay } from '@trainingai/shared/ai-periodization/session-under-way'
@@ -716,6 +718,15 @@ async function runPrescriptionGeneration(
   if (!signals) return { ok: false, error: 'Could not aggregate signals', status: 404 }
   if (programPhase.aligned && programPhase.phase != null) {
     signals.programPhase = { trainingWeeksDone: programPhase.trainingWeeksDone, capWeeks: programPhase.capWeeks }
+    // #3901 (owner, 20 Nov): the model is told how the block is tracking, by the same reader the screen
+    // uses. Context only. A failed read leaves the block out; it never stops a plan.
+    try {
+      const progress = await loadPlanProgress(repo, userId, activeProgram, programPhase, tz, new Date())
+      const block = renderTrackingBlock(progress, { sessionsOfThisType: state.sessionsInPhase })
+      if (block) signals.trackingBlock = block
+    } catch (err) {
+      console.error('[plan-progress] building the tracking block failed; planning without it:', err)
+    }
   }
 
   // If a one-day deload is already offered or accepted and unexpired, return it as-is rather than
