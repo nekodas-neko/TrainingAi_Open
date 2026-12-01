@@ -30,4 +30,4 @@ export function useClock(enabled = true) {
   return now;
 }
 
-export { formatDuration } from './format-duration';
+export { formatDuration, targetCountdown } from './format-duration';

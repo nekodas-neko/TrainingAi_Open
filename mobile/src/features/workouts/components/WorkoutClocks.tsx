@@ -1,8 +1,9 @@
 import { View } from 'react-native';
+import { plural } from '@trainingai/shared/format/plural';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { slopTo } from '../../../shared/ui/touchSlop';
 import { AppText, Icon, ProgressBar, Stack } from '../../../shared/ui';
-import { useClock, formatDuration } from '../../../shared/hooks/useClock';
+import { useClock, formatDuration, targetCountdown } from '../../../shared/hooks/useClock';
 import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
 import { workoutFlow } from '../logging/flow';
 import { readyTimer } from '../logging/ready-timer';
@@ -116,9 +117,11 @@ export function PausedBanner({ workout }: { workout: WorkoutRecord }) {
   );
 }
 export function WarmupTimer({ workout }: { workout: WorkoutRecord }) {
+  const { theme } = useTheme();
   const now = useClock(workout.timers.warmup);
   const elapsed = Math.max(0, (now - workout.startedAt) / 1000);
   const done = elapsed >= workout.warmupGoalSeconds;
+  const countdown = targetCountdown(workout.warmupGoalSeconds, elapsed);
   if (!workout.timers.warmup) {
     return (
       <AppText variant="caption" tone="muted">
@@ -132,12 +135,24 @@ export function WarmupTimer({ workout }: { workout: WorkoutRecord }) {
         <AppText variant="micro" tone="brand">
           {done ? 'Warm-up guide elapsed · continue when ready' : 'WARM-UP GUIDE'}
         </AppText>
-        <AppText variant="micro" tone="muted">
-          {formatDuration(Math.max(0, workout.warmupGoalSeconds - elapsed))} remaining ·
-          guide {formatDuration(workout.warmupGoalSeconds)}
+        <AppText
+          variant="micro"
+          tone="muted"
+          accessibilityLabel={
+            countdown.over
+              ? `Warm-up guide over time by ${plural(countdown.seconds, 'second', 'seconds')}`
+              : undefined
+          }
+          style={countdown.over ? { color: theme.status.warning } : undefined}
+        >
+          {countdown.text} · guide {formatDuration(workout.warmupGoalSeconds)}
         </AppText>
       </Stack>
-      <ProgressBar value={elapsed / workout.warmupGoalSeconds} complete={done} />
+      <ProgressBar
+        value={elapsed / workout.warmupGoalSeconds}
+        complete={done}
+        color={countdown.over ? theme.status.warning : undefined}
+      />
       <AppText variant="micro" tone="muted">
         {workout.warmupGoalSource === 'selected'
           ? 'Your selected timer duration.'
@@ -156,6 +171,7 @@ export function ReadyProgress({
   workout: WorkoutRecord;
   exercise: WorkoutExercise;
 }) {
+  const { theme } = useTheme();
   const clock = useClock(
     workout.timers.setup && exercise.readyStartedAt !== null && workout.pausedAt === null,
   );
@@ -166,17 +182,32 @@ export function ReadyProgress({
   }
   const elapsed = Math.max(0, (now - timer.startedAt) / 1000);
   const total = timer.seconds;
+  const countdown = targetCountdown(total, elapsed);
+  const warning = countdown.over ? { color: theme.status.warning } : undefined;
   return (
     <Stack gap="xs">
       <Stack direction="row" justify="space-between">
-        <AppText variant="micro" tone="muted">
-          Preparation
+        <AppText variant="micro" tone="muted" style={warning}>
+          {countdown.over ? 'Preparation · over time' : 'Preparation'}
         </AppText>
-        <AppText variant="micro" tone="muted">
-          {formatDuration(Math.max(0, total - elapsed))} remaining
+        <AppText
+          variant="micro"
+          tone="muted"
+          accessibilityLabel={
+            countdown.over
+              ? `Preparation over time by ${plural(countdown.seconds, 'second', 'seconds')}`
+              : undefined
+          }
+          style={warning}
+        >
+          {countdown.text}
         </AppText>
       </Stack>
-      <ProgressBar value={elapsed / total} complete={elapsed >= total} />
+      <ProgressBar
+        value={elapsed / total}
+        complete={elapsed >= total}
+        color={countdown.over ? theme.status.warning : undefined}
+      />
     </Stack>
   );
 }
