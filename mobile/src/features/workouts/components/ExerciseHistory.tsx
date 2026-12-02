@@ -1,6 +1,7 @@
 import { plural } from '@trainingai/shared/format/plural';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
-import { displayOneRmSeries, oneRmLabel } from '@trainingai/shared/1rm';
+import { displayOneRmSeries, isBodyweightType, oneRmLabel } from '@trainingai/shared/1rm';
+import { kgToLbs } from '@trainingai/shared/workout/units';
 import { AppText, Card, LineChart, Stack } from '../../../shared/ui';
 import { useWorkoutResource } from '../data/WorkoutDataProvider';
 import { exerciseHistorySpec } from '../data/models';
@@ -27,10 +28,13 @@ export function ExerciseHistory({
   const state = useWorkoutResource(exerciseHistorySpec(name));
   const type = state.data?.exerciseType ?? 'weighted';
   const dated = oneRmTrendEntries(state.data?.entries ?? []);
+  // A pound lift's rows read in pounds, so its trend does too (#4223); axis and tooltip say so.
+  const pounds = weightUnit === 'lb' && !isBodyweightType(type);
   const values = displayOneRmSeries(
     dated.map((entry) => entry.estimated1rm),
     type,
-  );
+  ).map((value) => (pounds ? kgToLbs(value) : value));
+  const chartLabel = pounds ? `${oneRmLabel(type)} (lb)` : oneRmLabel(type);
   return (
     <>
       <ResourceStatus state={state} refresh={state.refresh} />
@@ -38,10 +42,10 @@ export function ExerciseHistory({
         <>
           <Card>
             <AppText variant="eyebrow" tone="muted">
-              {oneRmLabel(type)} trend
+              {chartLabel} trend
             </AppText>
             <LineChart
-              label={oneRmLabel(type)}
+              label={chartLabel}
               points={dated.map((entry, index) => ({
                 label: entry.date.split(' ')[0],
                 value: values[index],
