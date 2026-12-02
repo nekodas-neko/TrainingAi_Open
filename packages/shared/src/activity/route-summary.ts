@@ -12,6 +12,7 @@ import {
   type PacePoint,
   type ElevationPoint,
 } from './route-metrics'
+import { removeSpikes } from './route-fix-filter'
 import { MAX_PACE_SEC_PER_KM } from '../validation/plausibility'
 
 export const ROUTE_SIMPLIFY_TOLERANCE_M = 5
@@ -70,7 +71,9 @@ export function routeUntil<P extends RoutePoint>(points: P[], endMs: number): P[
  * that slow are left out (every display keys a split by its km), pace-series buckets are clamped to
  * the cap, and an average that slow (a walk that lost GPS for most of its time) is left out.
  */
-export function summariseRoute(points: RoutePoint[], paceElapsedSec: number): RouteSummary | null {
+export function summariseRoute(recorded: RoutePoint[], paceElapsedSec: number): RouteSummary | null {
+  // There-and-back spikes the live filter could not yet see are dropped here, where the whole track is known.
+  const points = removeSpikes(recorded)
   if (points.length < 2) return null
   const distanceKm = computeTotalDistanceKm(points)
   const { gainM, lossM } = computeElevationChange(points)

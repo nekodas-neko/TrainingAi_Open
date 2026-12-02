@@ -8,7 +8,13 @@ import {
 } from './background-recording';
 import type { RoutePoint } from '@trainingai/shared/activity/route-encoding';
 import {
-  haversineDistanceKm,
+  FIX_MIN_MOVE_M,
+  filterFix,
+  initialFixFilterState,
+  removeSpikes,
+  speedCeilingMps,
+} from '@trainingai/shared/activity/route-fix-filter';
+import {
   computeAvgPaceSecPerKm,
   computeElevationChange,
   computeSplits,
@@ -36,15 +42,17 @@ export type LocationSource = {
   background?: BackgroundRecorder;
 };
 
-// The current app's watcher drops fixes under 5 m from the last one (`distanceFilter: 5` in
-// `lib/activity/gps-tracking.ts`), which keeps a standing walker's GPS jitter out of the distance.
-// Android's own distance filter would also stop the fixes, and with them any sign that the signal
-// is still there, so the filter is applied here and the dropped fixes still count as signal.
-export const ROUTE_DISTANCE_FILTER_M = 5;
-export function keepsFix(last: RoutePoint | undefined, next: RoutePoint) {
-  return (
-    !last || (next.t > last.t && haversineDistanceKm(last, next) * 1000 >= ROUTE_DISTANCE_FILTER_M)
-  );
+// Which fixes reach the route. The current app's watcher only dropped fixes under 5 m from the last
+// one (`distanceFilter: 5` in `lib/activity/gps-tracking.ts`); that let a poor fix, or a walker
+// standing inside the phone's own error circle, add distance (a 2.4 km walk saved as 4.61 km, #4235).
+// The rules are `filterFix` in the shared package: an accuracy gate, a settled start, a movement
+// floor and a speed ceiling for the activity. Android's own distance filter would also stop the
+// fixes, and with them any sign that the signal is still there, so the filter is applied here and
+// the dropped fixes still count as signal.
+export const ROUTE_DISTANCE_FILTER_M = FIX_MIN_MOVE_M;
+// Stateless form, with no speed-recovery memory; the store keeps that state with `filterFix`.
+export function keepsFix(last: RoutePoint | undefined, next: RoutePoint, activityTypeId?: string) {
+  return filterFix(last, initialFixFilterState, next, speedCeilingMps(activityTypeId)).keep;
 }
 
 // What the recording screen reads from the watcher. `now` is the readout's clock: it is set when
@@ -219,7 +227,9 @@ export const gpsStatusText: Record<GpsStatus, string> = {
 // The live readout, from the same functions the current app's activity screen uses
 // (`lib/stores/activity-store.ts` appendPoint, `run-active-screen.tsx`). Distance is null until
 // the first fix, so "no fix yet" never reads as 0 km; one fix and no movement is a real 0.
-export function liveRouteStats(points: RoutePoint[], activeSec: number) {
+export function liveRouteStats(recorded: RoutePoint[], activeSec: number) {
+  // The same spike removal the saved summary applies, so the screen and the saved row agree.
+  const points = removeSpikes(recorded);
   if (points.length === 0) {
     return { distanceKm: null, paceSecPerKm: null, gainM: null, lossM: null, splits: [] };
   }

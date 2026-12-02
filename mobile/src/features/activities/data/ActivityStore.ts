@@ -25,12 +25,17 @@ import {
   type FitnessProfile,
 } from './guidance.ts';
 import { failureNotice } from '../../../core/reporting/index.ts';
+import {
+  filterFix,
+  initialFixFilterState,
+  speedCeilingMps,
+  type FixFilterState,
+} from '@trainingai/shared/activity/route-fix-filter';
 import { routeUntil, summariseRoute } from '@trainingai/shared/activity/route-summary';
 import { CadenceLog, WalkPace, walkSegmentStats, type PaceSnapshot } from './walk-pace.ts';
 import { hrFields, hrSamples, type HrWindow } from './hr-window.ts';
 import { supportsCadence } from '@trainingai/shared/health/cadence';
 import {
-  keepsFix,
   liveRouteStats,
   routeEligible,
   routePointSchema,
@@ -339,6 +344,8 @@ export class ActivityStore {
   private generation = 0;
   private routeWrites: Promise<unknown> = Promise.resolve();
   private routeSavedMs = -Infinity;
+  // The fix filter's speed-recovery memory. In memory only: a restart begins it afresh.
+  private fixFilter: FixFilterState = initialFixFilterState;
   private routeTimer: ReturnType<typeof setTimeout> | null = null;
   constructor(
     private storage: ScopedStorage,
@@ -439,7 +446,7 @@ export class ActivityStore {
     return null;
   }
   // Records one fix from the location adapter. Kept only while a route-recording activity is
-  // running and not paused, and only past the current app's 5 m filter.
+  // running and not paused, and only past the shared fix filter.
   appendFix(point: RoutePoint) {
     const session = this.current.session;
     if (
@@ -447,9 +454,19 @@ export class ActivityStore {
       !session ||
       session.mode !== 'active' ||
       session.pauseStartMs !== null ||
-      !routeEligible(session) ||
-      !keepsFix(this.current.route.at(-1), point)
+      !routeEligible(session)
     ) {
+      return false;
+    }
+    const last = this.current.route.at(-1);
+    const verdict = filterFix(
+      last,
+      last ? this.fixFilter : initialFixFilterState,
+      point,
+      speedCeilingMps(session.type.id),
+    );
+    this.fixFilter = verdict.state;
+    if (!verdict.keep) {
       return false;
     }
     this.publish({ route: [...this.current.route, point] });
