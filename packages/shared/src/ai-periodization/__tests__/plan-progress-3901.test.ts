@@ -230,7 +230,7 @@ describe('lifts: planned against done, the status, and the estimate', () => {
 
   it('the estimate through the phase, and its trend as the card reads it', () => {
     const [bench] = run([
-      log('2026-05-28', 'Bench', { estimated1rm: 118 }), // before the phase: in the trend's pair, not the series
+      log('2026-05-28', 'Bench', { estimated1rm: 118 }), // before the phase: in neither the series nor the trend
       log('2026-06-02', 'Bench', { estimated1rm: 120 }),
       log('2026-06-09', 'Bench', { estimated1rm: 125 }),
     ]).lifts
@@ -238,12 +238,22 @@ describe('lifts: planned against done, the status, and the estimate', () => {
     expect(bench.e1rm).toMatchObject({ trend: 'up', changeKg: 5 })
   })
 
-  it('a lift with one estimate reads flat, not as a regression', () => {
-    expect(run([log('2026-06-02', 'Bench')]).lifts[0].e1rm).toMatchObject({ trend: 'flat', changeKg: 0 })
+  it('a lift with one estimate has no trend, not "flat"', () => {
+    expect(run([log('2026-06-02', 'Bench')]).lifts[0].e1rm).toMatchObject({ trend: null, changeKg: null })
+  })
+
+  it('a lift with no estimate has no trend either', () => {
+    expect(run([log('2026-06-02', 'Bench', { estimated1rm: null })]).lifts[0].e1rm).toMatchObject({ points: [], trend: null, changeKg: null })
+  })
+
+  it('the trend reads within the phase: one estimate in the phase and one before it is no trend', () => {
+    const [bench] = run([log('2026-05-28', 'Bench', { estimated1rm: 118 }), log('2026-06-02', 'Bench', { estimated1rm: 125 })]).lifts
+    expect(bench.e1rm.points).toEqual([{ day: '2026-06-02', kg: 125 }])
+    expect(bench.e1rm).toMatchObject({ trend: null, changeKg: null })
   })
 
   it('a lift never logged has empty rows and no status', () => {
-    expect(run([]).lifts[0]).toMatchObject({ sessions: [], status: null, verdict: null, e1rm: { points: [], trend: 'flat' } })
+    expect(run([]).lifts[0]).toMatchObject({ sessions: [], status: null, verdict: null, e1rm: { points: [], trend: null } })
   })
 })
 

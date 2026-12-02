@@ -148,9 +148,11 @@ export interface PlanLiftProgress {
   e1rm: {
     /** The estimates through the phase, oldest first. */
     points: Array<{ day: string; kg: number }>
-    /** The latest estimate against the one before it (`computeRm1Trend`); flat with nothing to compare. */
-    trend: 'up' | 'flat' | 'down'
-    changeKg: number
+    /** The latest estimate in the phase against the one before it (`computeRm1Trend`). Null, with a null
+     *  `changeKg`, when the phase has fewer than two estimates: there is nothing to compare, and "flat"
+     *  would be a claim. */
+    trend: 'up' | 'flat' | 'down' | null
+    changeKg: number | null
   }
 }
 
@@ -346,14 +348,17 @@ export function liftProgress(lift: PlanProgressLift, logs: readonly SessionReadL
     .filter(l => l.exerciseName === lift.exerciseName && l.session.completed)
     .sort((a, b) => a.loggedAt.getTime() - b.loggedAt.getTime())
   const inBlock = since ? mine.filter(l => inPhase(l, since)) : []
-  const readable = mine.filter(isReadableLog)
   const newest = [...inBlock].reverse().find(l => notComparedWhy(l, lift.weightStepKg) == null) ?? null
   const read = newest ? readLog(newest, lift.weightStepKg, lift.repCeiling) : null
   const { direction } = directionOf(read)
 
-  // The trend is the card's one comparison: the latest real estimate against the one before it.
-  const [latest, previous] = [...readable].reverse()
-  const { trend, changeKg } = computeRm1Trend(latest ? { latest: latest.estimated1rm!, previous: previous?.estimated1rm ?? undefined } : undefined)
+  // The trend is the card's one comparison, read over the phase's own estimates (the same ones as
+  // `points`): the latest against the one before it. Fewer than two in the phase: no trend, not "flat".
+  const points = inBlock.filter(isReadableLog)
+  const [latest, previous] = [...points].reverse()
+  const { trend, changeKg } = previous
+    ? computeRm1Trend({ latest: latest.estimated1rm!, previous: previous.estimated1rm! })
+    : { trend: null, changeKg: null }
   return {
     exerciseName: lift.exerciseName,
     role: lift.role,
@@ -361,7 +366,7 @@ export function liftProgress(lift: PlanProgressLift, logs: readonly SessionReadL
     status: statusOf(direction),
     verdict: read?.verdict ?? null,
     e1rm: {
-      points: inBlock.filter(isReadableLog).map(l => ({ day: toAestDay(l.loggedAt, tz), kg: l.estimated1rm! })),
+      points: points.map(l => ({ day: toAestDay(l.loggedAt, tz), kg: l.estimated1rm! })),
       trend,
       changeKg,
     },

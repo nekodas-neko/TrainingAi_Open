@@ -46,9 +46,9 @@ export async function loadPlanProgress(
   opts: { includeAccessories?: boolean; withNextBars?: boolean } = {},
 ): Promise<PlanProgress> {
   const names = [...new Set(program.sessions.flatMap(s => s.exercises.map(e => e.exerciseName)))]
-  // The 90 days the session read looks back, so a trend can pair the phase's first estimate with the one
-  // before it; further back when the phase began earlier (a week before it, so its first week is whole),
-  // but never past the weeks the reader lists, so a phase that has run on for years reads a bounded range.
+  // The logs from the start of the phase (a week before it, so its first week is whole), or the 90 days the
+  // session read looks back when that is nearer, but never past the weeks the reader lists, so a phase
+  // that has run on for years reads a bounded range.
   const today = toAestDay(now, tz)
   const lookback = shiftDateStr(today, -SESSION_READ_LOOKBACK_DAYS)
   const longest = shiftDateStr(today, -(7 * PLAN_PROGRESS_MAX_WEEKS + 14))

@@ -43,8 +43,8 @@ export function renderTrackingBlock(progress: PlanProgress, opts: { sessionsOfTh
 
   const trends = progress.lifts.slice(0, TRACKING_BLOCK_MAX_LIFTS)
     .filter(l => l.e1rm.points.length > 0 || l.sessions.length > 0)
-    .map(l => `${promptLineName(l.exerciseName)} ${l.e1rm.trend}`)
-  if (trends.length > 0) lines.push(`Main lifts' estimated 1RM trend (latest estimate against the one before): ${trends.join(', ')}.`)
+    .map(l => `${promptLineName(l.exerciseName)} ${l.e1rm.trend ?? 'no trend yet'}`)
+  if (trends.length > 0) lines.push(`Main lifts' estimated 1RM trend (latest estimate in this phase against the one before): ${trends.join(', ')}.`)
 
   return [
     'Block tracking (worked out by code from the stored plan and logs; context only. Do not repeat these figures as findings):',
