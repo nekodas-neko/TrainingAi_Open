@@ -51,7 +51,7 @@ export async function POST(
   const program = await repo.getActiveProgram(userId)
   const onProgram = program?.sessions.some(ps => ps.id === sessionId) ?? false
   const programPhase = program && onProgram
-    ? await syncProgramPhase(repo, userId, program.id, tz)
+    ? await syncProgramPhase(repo, userId, program.id, tz, new Date(), { program })
     : null
 
   const state = await repo.getSessionPeriodization(userId, sessionId)

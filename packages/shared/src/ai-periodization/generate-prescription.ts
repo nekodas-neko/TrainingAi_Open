@@ -551,7 +551,7 @@ async function runPrescriptionGeneration(
   //
   // #3766: the program's phase is read (and the switch-over run, when it is due) in the same step,
   // which reconciles first.
-  let programPhase = await syncProgramPhase(repo, userId, activeProgram.id, tz)
+  let programPhase = await syncProgramPhase(repo, userId, activeProgram.id, tz, new Date(), { program: activeProgram })
   state = (await repo.getSessionPeriodization(userId, programSessionId)) ?? state
   // #3876 (owner, 19 Nov): a deload ends by itself after its two sessions, with no tap and whether or
   // not auto-apply is on. It used to wait for "Move to accumulation", which was easy to miss and cost
@@ -569,13 +569,13 @@ async function runPrescriptionGeneration(
     await repo.exitDeload(
       userId, programSessionId, deloadExitPhase(state.preEmergencyDeloadPhase, programPhase.phase), state.phaseStartedAt,
     )
-    programPhase = await syncProgramPhase(repo, userId, activeProgram.id, tz)
+    programPhase = await syncProgramPhase(repo, userId, activeProgram.id, tz, new Date(), { program: activeProgram })
     state = (await repo.getSessionPeriodization(userId, programSessionId)) ?? state
   } else if (programDeloadFinished(programPhase)) {
     await repo.advanceProgramPhase(
       userId, programSessionId, NEXT_PROGRAM_PHASE.deload, { phase: 'deload', phaseStartedAt: programPhase.phaseStartedAt! },
     )
-    programPhase = await syncProgramPhase(repo, userId, activeProgram.id, tz)
+    programPhase = await syncProgramPhase(repo, userId, activeProgram.id, tz, new Date(), { program: activeProgram })
     state = (await repo.getSessionPeriodization(userId, programSessionId)) ?? state
   }
   // The deload count this plan was made at, stored on it: `workout-data` regenerates a plan in a

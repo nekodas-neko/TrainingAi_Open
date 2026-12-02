@@ -562,7 +562,7 @@ export async function staticNextExercise(
     : null
   const [programDeload, underWay] = isAiDynamic && periodization
     ? await Promise.all([
-        readProgramDeloadCheck(reads, userId, program.id, periodization, tz).catch(() => null),
+        readProgramDeloadCheck(reads, userId, program.id, periodization, tz, undefined, program).catch(() => null),
         slotHoldsPlan(periodization) ? isSessionUnderWay(reads, userId, programSession.id).catch(() => false) : Promise.resolve(false),
       ])
     : [null, false]

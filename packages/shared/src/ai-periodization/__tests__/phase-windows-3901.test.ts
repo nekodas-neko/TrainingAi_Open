@@ -21,7 +21,7 @@ const SET_4321 = [
   phase(0, 4, 'normal', 'Build'), phase(1, 3, 'normal', 'Intensify'), phase(2, 2, 'peak', 'Peak'), phase(3, 1, 'deload', 'Rest'),
 ]
 
-describe('phaseWindowsFromSet: one cycle is one training week', () => {
+describe('phaseWindowsFromSet: cycles to training weeks', () => {
   it('a set of 4/3/2/1 gives windows of 4/3/2/1', () => {
     expect(phaseWindowsFromSet(SET_4321)).toEqual({ accumulation: 4, intensification: 3, realisation: 2, deload: 1 })
   })
@@ -49,6 +49,26 @@ describe('phaseWindowsFromSet: one cycle is one training week', () => {
 
   it('an empty set, or no set, carries nothing', () => {
     expect(phaseWindowsFromSet([])).toEqual({})
+  })
+
+  const types = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `t${i}` }))
+
+  it('5 per cycle and 5 types: one cycle is one week, unchanged for the owner', () => {
+    expect(phaseWindowsFromSet(SET_4321, { sessionsPerCycle: 5, sessions: types(5) })).toEqual({ accumulation: 4, intensification: 3, realisation: 2, deload: 1 })
+  })
+
+  it('10 per cycle and 5 types: a cycle is 2 weeks', () => {
+    expect(phaseWindowsFromSet(SET_4321, { sessionsPerCycle: 10, sessions: types(5) })).toEqual({ accumulation: 8, intensification: 6, realisation: 4, deload: 2 })
+  })
+
+  it('3 per cycle and 5 types: n cycles are ceil(0.6 n) weeks, never under 1', () => {
+    expect(phaseWindowsFromSet(SET_4321, { sessionsPerCycle: 3, sessions: types(5) })).toEqual({ accumulation: 3, intensification: 2, realisation: 2, deload: 1 })
+    expect(phaseWindowsFromSet([phase(0, 1, 'deload')], { sessionsPerCycle: 1, sessions: types(5) })).toEqual({ deload: 1 })
+  })
+
+  it('with no shape known a cycle is a week', () => {
+    expect(phaseWindowsFromSet(SET_4321, { sessionsPerCycle: null, sessions: types(5) })).toEqual(phaseWindowsFromSet(SET_4321))
+    expect(phaseWindowsFromSet(SET_4321, { sessionsPerCycle: 5, sessions: [] })).toEqual(phaseWindowsFromSet(SET_4321))
   })
 })
 

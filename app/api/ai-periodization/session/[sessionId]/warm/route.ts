@@ -70,7 +70,7 @@ export async function POST(
   // #3876: an aligned program's deload ends at the program's cap, which a Monday reaches with no new
   // session, so a plan the warm made on the deload week's Sunday is regenerated, which runs the exit.
   const programDeload = isAiDynamic
-    ? await readProgramDeloadCheck(repo, userId, program.id, state, tz).catch(() => null)
+    ? await readProgramDeloadCheck(repo, userId, program.id, state, tz, undefined, program).catch(() => null)
     : null
   // #3900 second review (1): a workout under way keeps the plan it started with; nothing warms over it.
   const underWay = isAiDynamic && state != null && slotHoldsPlan(state)

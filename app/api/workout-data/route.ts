@@ -194,7 +194,7 @@ async function handleWorkoutData(req: NextRequest) {
     // read covers them all; none when no type is in a deload. A failed read falls back to the type's count.
     const programDeload = isAiDynamic
       ? await readProgramDeloadCheck(repo, userId, program.id,
-          [...periodizationBySession.values()].find(s => s?.phase === 'deload'), tz).catch(() => null)
+          [...periodizationBySession.values()].find(s => s?.phase === 'deload'), tz, undefined, program).catch(() => null)
       : null
 
     // #3900 second review (1): a type with a workout under way keeps the plan it started with.
@@ -333,7 +333,7 @@ async function handleWorkoutData(req: NextRequest) {
   // #3876: an aligned program's deload ends at the program's cap, not the type's count, and the cap can
   // be reached with no new session. A failed read falls back to the type's count.
   const programDeload = isAiDynamic
-    ? await readProgramDeloadCheck(repo, userId, program.id, aiPeriodizationState, tz).catch(() => null)
+    ? await readProgramDeloadCheck(repo, userId, program.id, aiPeriodizationState, tz, undefined, program).catch(() => null)
     : null
   // #3900 second review (1): while a workout of this type is under way (`isSessionUnderWay`, the one
   // definition generation uses), the plan it started with keeps driving the bar. It is not pending

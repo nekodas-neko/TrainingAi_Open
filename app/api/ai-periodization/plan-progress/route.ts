@@ -41,7 +41,7 @@ export async function GET(req: Request) {
   const tz = session.user?.timezone ?? DEFAULT_TZ
   const now = new Date()
   // A read path: its repairs try-lock and are skipped when busy (#4098), as `program-overview` does.
-  const view = await syncProgramPhase(repo, userId, program.id, tz, now, { read: true })
+  const view = await syncProgramPhase(repo, userId, program.id, tz, now, { read: true, program })
   const progress = await loadPlanProgress(repo, userId, program, view, tz, now, {
     includeAccessories: parsed.data.all === '1',
     withNextBars: parsed.data.next === '1',

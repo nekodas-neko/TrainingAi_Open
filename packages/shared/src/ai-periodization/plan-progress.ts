@@ -16,7 +16,7 @@
  * What "the block" means here: the CURRENT PHASE, from the day the program moved into it. The app keeps
  * no history of earlier phases, so the timeline marks the phases before the current one as past (by
  * order in the cycle) without dates, and adherence, effort and the e1RM series run from this phase's
- * start. A phase set's `duration_cycles` is read as weeks (`phaseWindowsFromSet`).
+ * start. A phase set's `duration_cycles` is converted to training weeks by the program's sessions per cycle and type count (`phaseWindowsFromSet`).
  */
 import { daysBetweenDateStrs, shiftDateStr, toAestDay } from '../date-utils'
 import { computeRm1Trend } from './signals'
