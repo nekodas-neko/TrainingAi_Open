@@ -13,7 +13,7 @@ import { PLAN_PHASES, type CatalogIdentity, type SessionPreview } from '../catal
 import { workoutFlow } from './flow.ts';
 import { dropOpenDefaults, dropUnseenDefaults, effortPayload } from './effort.ts';
 import { measuredExerciseTiming } from './timing.ts';
-import { expectedRpe, initialWeight, prescribedWeight } from './targets.ts';
+import { expectedRpe, initialWeight, plannedKg, prescribedWeight } from './targets.ts';
 import {
   defaultTimers,
   defaultWorkoutPreferences,
@@ -570,7 +570,12 @@ export function mutationFor(
   );
   const rests = prefix(sets, (set) => set.restAfterSec);
   const rpeValues = prefix(sets, (set) => set.rpe);
-  const plannedWeights = sets.map((set) => set.plannedWeight);
+  // #4231: a pounds lift's plan goes up as the kg of the weight the phone showed (rounded up to a real
+  // 2.5 lb dumbbell, as #4229 does), so the server compares done against plan like for like. The set keeps
+  // its raw plan. A set does not record the unit it was done in, so the lift's unit at upload is used.
+  const plannedWeights = sets.map((set) =>
+    set.plannedWeight === null ? null : plannedKg(set.plannedWeight, exercise.weightUnit),
+  );
   const measured = measuredExerciseTiming(workout, exercise);
   const effort = effortPayload(exercise);
   const payload = LogExercisePayloadSchema.parse({
