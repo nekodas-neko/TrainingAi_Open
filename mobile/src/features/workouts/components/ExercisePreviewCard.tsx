@@ -1,7 +1,7 @@
 import { plural } from '@trainingai/shared/format/plural';
 import { AppText, Badge, Card, Disclosure, Stack } from '../../../shared/ui';
 import type { ExercisePreview } from '../catalog';
-import { prescribedWeight } from '../logging/targets';
+import { plannedKg, prescribedWeight } from '../logging/targets';
 import { loadLabel, weightUnitOf } from '../logging/preferences';
 import { useWeightUnits } from '../logging/WorkoutJournalProvider';
 
@@ -43,7 +43,7 @@ export function ExercisePreviewCard({
                 : ''}
               {prescribedWeight(exercise, set) === null
                 ? ''
-                : ` · ${loadLabel(prescribedWeight(exercise, set)!, unit)}`}
+                : ` · ${loadLabel(plannedKg(prescribedWeight(exercise, set)!, unit), unit)}`}
             </AppText>
             <AppText variant="caption" tone="muted">
               {set.restSeconds} sec rest

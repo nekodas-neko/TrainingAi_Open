@@ -122,7 +122,7 @@ test('the session list and the exercise preview read a lift’s load by the unit
     sets: [{ number: 1, reps: 10, percent: 50, restSeconds: 60 }],
   };
   state.units = { [exercise.id]: 'lb' };
-  assert.match(words(createElement(ExercisePreviewCard, { exercise: planned, position: 1 })), /50% 1RM · 88.2 lb/);
+  assert.match(words(createElement(ExercisePreviewCard, { exercise: planned, position: 1 })), /50% 1RM · 90 lb/);
   state.units = {};
   assert.match(words(createElement(ExercisePreviewCard, { exercise: planned, position: 1 })), /50% 1RM · 40 kg/);
   state.units = {};

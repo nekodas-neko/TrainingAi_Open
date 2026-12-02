@@ -17,8 +17,9 @@ import { answerEffort, askEffort, settleLeftEffort, showEffort } from './effort.
 import type { EffortVsPlan } from '@trainingai/shared/workout/effort-vs-plan';
 import {
   expectedRpe,
-  initialWeight,
+  initialWeightIn,
   loadSuggestion,
+  withWeightUnit,
   prescribedWeight,
 } from './targets.ts';
 import { timerPreferencesSchema, type TimerPreferences } from './preferences.ts';
@@ -375,10 +376,9 @@ export class WorkoutJournalStore {
         workout.warmupGoalSeconds = workout.timers.warmupSeconds;
         workout.warmupGoalSource = 'selected';
       }
-      workout.exercises = workout.exercises.map((x) => ({
-        ...x,
-        weightUnit: this.current.data.preferences.units[x.id] ?? 'kg',
-      }));
+      workout.exercises = workout.exercises.map((x) =>
+        withWeightUnit(x, this.current.data.preferences.units[x.id] ?? 'kg'),
+      );
       Object.assign(workout, recordedIntensity(options, workout.exercises));
       await this.write((data) => ({ ...data, workouts: [...data.workouts, workout] }));
       if (generation !== this.generation) {
@@ -502,7 +502,7 @@ export class WorkoutJournalStore {
         ...replaceWorkout(data, workoutId, (workout) => ({
           ...workout,
           exercises: workout.exercises.map((x) =>
-            x.id === exerciseId ? { ...x, weightUnit: unit } : x,
+            x.id === exerciseId ? withWeightUnit(x, unit) : x,
           ),
         })),
         preferences: {
@@ -633,7 +633,7 @@ export class WorkoutJournalStore {
           throw new Error('Record the running set first.');
         }
         let restSeconds = 0;
-        const next = replaceSet(
+        const recordedSet = replaceSet(
           endRest(running(workout), now, false),
           exerciseId,
           setId,
@@ -649,6 +649,7 @@ export class WorkoutJournalStore {
             };
           },
         );
+        const next = recordedSet;
         const partner = supersetNext(next, exerciseId, setId);
         const summary =
           !partner &&
@@ -924,7 +925,8 @@ export class WorkoutJournalStore {
           sets: remaining.map((set) => ({
             ...set,
             id: setIds.get(set.id)!,
-            weight: String(initialWeight(basis, set.planned)),
+            weight: String(initialWeightIn(basis, set.planned, source.weightUnit)),
+            filledWeight: String(initialWeightIn(basis, set.planned, source.weightUnit)),
             startedAt: null,
             plannedWeight: prescribedWeight(basis, set.planned),
             suggestionHandled: false,

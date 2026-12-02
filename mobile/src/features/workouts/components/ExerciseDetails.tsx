@@ -7,8 +7,7 @@ import {
   cappedTarget,
   isAmrap,
   loadBasis,
-  roundLoad,
-  weightStep,
+  rampLoadLabel,
 } from '../logging/targets';
 
 export function ExerciseDetails({
@@ -110,7 +109,7 @@ export function ExerciseDetails({
                 {x.pct}%
               </AppText>
               <AppText variant="label">
-                {roundLoad((weight * x.pct) / 100, weightStep(exercise.equipment))} kg ×{' '}
+                {rampLoadLabel(weight, x.pct, exercise)} ×{' '}
                 {plural(x.reps, 'rep', 'reps')}
               </AppText>
             </Stack>
