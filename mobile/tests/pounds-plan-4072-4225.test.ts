@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { barShareOfOneRm } from '@trainingai/shared/1rm';
-import { kgToLbs, lbsToKg } from '@trainingai/shared/workout/units';
+import { lbsToKg } from '@trainingai/shared/workout/units';
 import { createLocalStorage } from '../src/core/storage/LocalStorage.ts';
 import { carryWeightForward } from '../src/features/workouts/logging/carry.ts';
 import { loadLabel, storedLoad } from '../src/features/workouts/logging/preferences.ts';
@@ -143,12 +143,37 @@ test('a set recorded at the weight it opened on changes nothing', () => {
   assert.deepEqual(weights(one), [10, 10, 10]);
 });
 
-test('a pound lift carries pounds, rounded up to 2.5 lb', () => {
+test('a pound lift with straight sets copies the weight exactly, in pounds', () => {
   const start = withWeightUnit(lift({}, [lb(20), lb(20), lb(20)]), 'lb');
   const one = record(start, 0, lb(23.5));
   assert.deepEqual(
     one.sets.map((s) => loadLabel(s.weight, 'lb')),
-    ['23.5 lb', '25 lb', '25 lb'],
+    ['23.5 lb', '23.5 lb', '23.5 lb'],
+  );
+});
+
+test('no 5 kg clamp: 5 / 5 / 5 with set 1 at 2.5 opens the later sets at 2.5', () => {
+  const one = record(lift({ equipment: ['dumbbell'] }, [5, 5, 5]), 0, 2.5);
+  assert.deepEqual(weights(one), [2.5, 2.5, 2.5]);
+});
+
+test('straight sets copy the recorded weight exactly: 12.3 from a 10 fill', () => {
+  const one = record(lift({ equipment: ['barbell'] }, [10, 10, 10]), 0, 12.3);
+  assert.deepEqual(one.sets.map((s) => s.weight), ['12.3', '12.3', '12.3']);
+});
+
+test('a bodyweight lift carries +3 kg as +3', () => {
+  const start = lift({ exerciseType: 'bodyweight', equipment: [] }, [0, 0, 0]);
+  const one = record(start, 0, 3);
+  assert.deepEqual(weights(one), [3, 3, 3]);
+});
+
+test('a pound ramp rounds to 2.5 lb', () => {
+  const start = lift({ weightUnit: 'lb' }, [lb(40), lb(50), lb(60)]);
+  const one = record(start, 0, lb(46));
+  assert.deepEqual(
+    one.sets.map((s) => loadLabel(s.weight, 'lb')),
+    ['46 lb', '55 lb', '65 lb'],
   );
 });
 
@@ -187,9 +212,7 @@ test('recording a set carries its weight to the next set in the live store, in p
   assert.equal(await f.controller.recordSet(id, exerciseId, a.id), true);
   const after = read().sets;
   assert.equal(loadLabel(after[0].weight, 'lb'), '45 lb');
-  const fill = kgToLbs(Number(a.filledWeight));
-  const carried = plannedKg(lbsToKg(kgToLbs(Number(b.filledWeight)) + 45 - fill), 'lb');
-  assert.equal(after[1].weight, String(Math.round(carried * 1e6) / 1e6));
+  assert.equal(after[1].weight, after[0].weight);
   assert.equal(after[1].filledWeight, after[1].weight);
   assert.equal(after[1].plannedWeight, b.plannedWeight);
 });
