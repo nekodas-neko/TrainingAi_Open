@@ -96,6 +96,15 @@ export function holdLastGood<T>(current: T | null | undefined, last: T | null): 
   return { shown: last, stale: last != null };
 }
 
+export type ScreenBody = 'plan' | 'error' | 'no-plan' | 'baseline' | 'waiting';
+
+/** Which body the screen draws: a first-load failure with nothing saved is an error, not a blank. */
+export function screenBody(data: z.infer<typeof planProgressResponse> | null | undefined, error: string | null): ScreenBody {
+  if (!data) return error ? 'error' : 'waiting';
+  if (data.progress === null) return 'no-plan';
+  return data.progress.timeline ? 'plan' : 'baseline';
+}
+
 /** What a surface shows: null when there is no AI program (or no timeline to place it on). */
 export function planProgressOf(data: z.infer<typeof planProgressResponse> | null | undefined) {
   const progress = data?.progress ?? null;

@@ -14,6 +14,7 @@ import {
   planProgressSpec,
   recapCardView,
   recapRows,
+  screenBody,
   timelineView,
 } from '../src/features/health/data/plan-progress-view.ts';
 
@@ -289,4 +290,14 @@ test('plan progress opened from the recap is its own entry on the stack, marked 
   nav = stack.push(stack.initialNavigation, { screen: 'plan-progress' });
   const health = stack.top(nav);
   assert.equal(health?.screen === 'plan-progress' && !!health.fromRecap, false);
+});
+
+test('the screen body: an error with nothing saved, no plan, and a baseline each read as themselves', () => {
+  assert.equal(screenBody(null, 'Could not load'), 'error');
+  assert.equal(screenBody(null, null), 'waiting');
+  assert.equal(screenBody(parse({ progress: null }), null), 'no-plan');
+  assert.equal(screenBody(parse(fixture({ timeline: null })), null), 'baseline');
+  assert.equal(screenBody(parse(fixture()), null), 'plan');
+  // A saved answer wins over a refresh error: the screen keeps showing what it has.
+  assert.equal(screenBody(parse(fixture()), 'Could not load'), 'plan');
 });

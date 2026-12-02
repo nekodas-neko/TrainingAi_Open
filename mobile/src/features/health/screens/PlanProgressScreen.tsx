@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 import {
+  AppButton,
   AppText,
   Badge,
   Card,
@@ -21,6 +22,7 @@ import {
   phaseStrip,
   pinPosition,
   planProgressSpec,
+  screenBody,
   timelineView,
   type ColumnKind,
   type LiftRowView,
@@ -125,6 +127,7 @@ export function PlanProgressScreen({
   const [all, setAll] = useState(false);
   const state = usePlanProgress({ all, next: true });
   const progress = state.progress;
+  const body = screenBody(state.raw, state.error);
   const timeline = progress ? timelineView(progress.timeline) : null;
   const effort = progress ? effortView(progress.adherence.effortByWeek) : null;
   return (
@@ -281,8 +284,17 @@ export function PlanProgressScreen({
             </Card>
           </>
         )}
-        {state.data && !progress && (
+        {body === 'error' && (
+          <Stack gap="sm">
+            <Notice title="Plan progress" message={state.error ?? 'Could not load.'} error />
+            <AppButton title="Try again" variant="secondary" onPress={state.refresh} />
+          </Stack>
+        )}
+        {body === 'no-plan' && (
           <Notice title="No AI plan" message="Plan progress shows once you train on an AI program." />
+        )}
+        {body === 'baseline' && (
+          <Notice title="Plan progress" message="Plan progress appears once the baseline is done." />
         )}
       </HealthViewReady>
     </WorkoutLayout>
