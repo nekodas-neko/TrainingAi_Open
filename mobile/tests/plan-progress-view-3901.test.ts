@@ -213,11 +213,12 @@ test('the effort bar totals the tapped answers', () => {
   assert.equal(effortView([]).total, 0);
 });
 
-test('the recap lists only the lifts the session read moved, with their reasons', () => {
+test('the recap lists every lift that changes, and a hold only with its reason', () => {
   const rows = recapRows(parse(fixture()).progress!);
   assert.deepEqual(rows, [
     { name: 'Test Press', direction: 'up', change: '82.5 kg next time', reason: 'You beat the plan, so the bar goes up' },
     { name: 'Test Row', direction: 'hold', change: 'Same weight', reason: 'It felt hard, so the weight holds' },
+    { name: 'Test Squat', direction: 'up', change: '102.5 kg next time', reason: 'The plan moves the bar up' },
   ]);
   const card = recapCardView(parse(fixture()));
   assert.equal(card?.eyebrow, 'Plan progress');
@@ -225,9 +226,23 @@ test('the recap lists only the lifts the session read moved, with their reasons'
   assert.equal(card?.strip.length, 4);
 });
 
-test('the recap shows nothing when every lift stays on plan or there is no change data', () => {
+test('a hold with no reason is left out, and an up or down move with no reason is shown', () => {
+  const data = fixture();
+  data.progress.nextTime = [
+    { exerciseName: 'Test Press', direction: 'hold', fromKg: 80, toKg: 80, why: null, reason: 'The plan holds the bar' },
+    { exerciseName: 'Test Squat', direction: 'up', fromKg: 100, toKg: 102.5, why: null, reason: 'The plan moves the bar up' },
+    { exerciseName: 'Test Row', direction: 'down', fromKg: 60, toKg: 57.5, why: null, reason: 'The plan brings the bar down' },
+  ];
+  const rows = recapRows(parse(data).progress!);
+  assert.deepEqual(rows.map((r) => [r.name, r.direction, r.reason]), [
+    ['Test Squat', 'up', 'The plan moves the bar up'],
+    ['Test Row', 'down', 'The plan brings the bar down'],
+  ]);
+});
+
+test('the recap shows nothing when every lift only holds with no reason, or there is no change data', () => {
   const stay = fixture();
-  stay.progress.nextTime = stay.progress.nextTime.map((c) => ({ ...c, why: null }));
+  stay.progress.nextTime = stay.progress.nextTime.map((c) => ({ ...c, direction: 'hold' as const, why: null }));
   assert.equal(recapCardView(parse(stay)), null);
   assert.equal(recapCardView(parse(fixture({ nextTime: [] }))), null);
 });

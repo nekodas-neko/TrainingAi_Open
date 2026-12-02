@@ -293,12 +293,13 @@ export type RecapRow = {
 };
 
 /**
- * The lifts the session read moved: each has a reason. A lift whose next bar is simply the plan's
- * has none and is left out, so the card says only what this workout changed.
+ * Every lift that changes next time, plus a hold that has a reason (the "Same weight" row). A hold
+ * with no reason is the plan's own bar and is left out. A move with no `why` still reads the route's
+ * `reason`, which is `reasonLine`'s fallback for it.
  */
 export function recapRows(data: PlanProgressData, unitOf: UnitOf = () => 'kg'): RecapRow[] {
   return data.nextTime
-    .filter((c) => c.why != null)
+    .filter((c) => c.direction !== 'hold' || c.why != null)
     .map((c) => ({
       name: c.exerciseName,
       direction: c.direction,
