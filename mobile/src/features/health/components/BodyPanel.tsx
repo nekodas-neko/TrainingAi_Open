@@ -15,6 +15,7 @@ import { MetricLogSheet, type LogMetric } from './MetricLogSheet';
 import { MetricHistorySheet, type MetricKind } from './MetricHistorySheet';
 import { HrDayCard } from './HrDayCard';
 import type { HealthDetail } from '../screens/HealthDetailScreen';
+import { PlanProgressEntry } from './PlanProgressEntry';
 import { HrRecoveryProfileCard } from './HrRecoveryProfileCard';
 import { TimeInZoneCard, SleepPerformanceCard } from './RecordedHealthCards';
 import { useAppleImport } from '../HealthProvider';
@@ -35,9 +36,11 @@ function GroupTitle({ children }: { children: string }) {
 }
 export function BodyPanel({
   openDetail,
+  openPlanProgress,
   openDevices,
 }: {
   openDetail: (detail: HealthDetail) => void;
+  openPlanProgress: () => void;
   openDevices: () => void;
 }) {
   const health = useHealthData();
@@ -67,6 +70,7 @@ export function BodyPanel({
   return (
     <>
       <MuscleStatusCard />
+      <PlanProgressEntry onOpen={openPlanProgress} />
       <GroupTitle>Body</GroupTitle>
       <BodyWeightCard
         rows={rows}

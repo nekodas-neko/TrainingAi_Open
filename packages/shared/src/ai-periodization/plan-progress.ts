@@ -256,6 +256,9 @@ export function planAdherence(
   const sessions = sessionsOf(blockLogs, tz)
   const typeSet = new Set(sessionTypeIds)
   const planned = typeSet.size
+  // Reps, rest and effort read the same sessions the counts do: the program's own types. A freestyle
+  // workout, or one of a type the program no longer has, is in none of them.
+  const programLogs = blockLogs.filter(l => l.programSessionId != null && typeSet.has(l.programSessionId))
 
   // Finished weeks: from the phase's first local week up to the one before the current week.
   const weeks: PlanWeek[] = []
@@ -284,7 +287,7 @@ export function planAdherence(
   const allSets: Array<{ exerciseName: string; reps: number; plannedReps: number | null }> = []
   let restMeasured = 0
   let restKept = 0
-  for (const l of blockLogs) {
+  for (const l of programLogs) {
     for (const s of l.sets) allSets.push({ exerciseName: l.exerciseName, reps: s.reps, plannedReps: s.plannedReps })
     if (l.session.wasOverride) continue
     for (const { result } of classifySets(l.sets, stepFor(l.exerciseName))) {
@@ -295,7 +298,7 @@ export function planAdherence(
   }
 
   const byWeek = new Map<string, EffortWeek>()
-  for (const l of blockLogs) {
+  for (const l of programLogs) {
     const effort = countedEffort({ vsPlan: l.effortVsPlan, source: l.effortSource })
     if (effort == null) continue
     const w = logWeek(l, tz)

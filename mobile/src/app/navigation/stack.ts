@@ -16,6 +16,7 @@ type Plain = Exclude<
   | 'health-week'
   | 'friend-profile'
   | 'more-devices'
+  | 'plan-progress'
 >;
 export type Route =
   | { screen: Plain }
@@ -25,6 +26,8 @@ export type Route =
   | { screen: 'workout-log'; workoutId: string }
   | { screen: 'health-day'; date: string }
   | { screen: 'health-week'; week: string }
+  /** `fromRecap` when opened from the post-workout recap, so Back reads "Back" and not "Back to Health". */
+  | { screen: 'plan-progress'; fromRecap?: boolean }
   | { screen: 'friend-profile'; friendId: string }
   /** The running screen with its goal picker already open (from the Cardio plan choice). */
   | { screen: 'running'; setup: true }

@@ -118,6 +118,11 @@ export function useWeightUnits() {
   return useContext(Context)?.data.preferences.units ?? {};
 }
 
+/** The journal when a provider is above, else null: for a card that only reads it for labels. */
+export function useWorkoutJournalOptional() {
+  return useContext(Context);
+}
+
 export function useWorkoutJournal() {
   const value = useContext(Context);
   if (!value) {

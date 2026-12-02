@@ -160,6 +160,19 @@ describe('adherence', () => {
     expect(a.restKeptShare).toBeCloseTo(1 / 2)
   })
 
+  it('a freestyle workout in the week moves none of the reps, rest or effort shares', () => {
+    const short: SessionReadSet[] = [set(1), set(2, { reps: 3, restTimeSec: 60 }), set(3, { reps: 5, restTimeSec: 180 })]
+    const program = log('2026-06-02', 'Bench', { effortVsPlan: 0, effortSource: 'tapped' }, short)
+    const freestyle = log('2026-06-03', 'Bench', { programSessionId: null, effortVsPlan: 1, effortSource: 'tapped' },
+      [set(1, { reps: 1 }), set(2, { reps: 1, restTimeSec: 10 })], null as unknown as string)
+    const alone = readPlanProgress(input([program])).adherence
+    const both = readPlanProgress(input([program, freestyle])).adherence
+    expect(both.repsHitShare).toBe(alone.repsHitShare)
+    expect(both.restKeptShare).toBe(alone.restKeptShare)
+    expect(both.effortByWeek).toEqual(alone.effortByWeek)
+    expect(both.sessions).toEqual(alone.sessions)
+  })
+
   it('no planned set, no measured rest: those shares are null, not zero', () => {
     const free = [set(1, { plannedReps: null, plannedWeightKg: null, plannedPct: null, restTimeSec: null, plannedRestSec: null })]
     const a = readPlanProgress(input([log('2026-06-02', 'Bench', {}, free)])).adherence

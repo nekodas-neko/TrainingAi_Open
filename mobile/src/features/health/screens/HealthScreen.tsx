@@ -32,6 +32,7 @@ const panels = [
 export type HealthPanel = (typeof panels)[number]['id'];
 export function HealthScreen({
   openDetail,
+  openPlanProgress,
   openDevices,
   openPrograms,
   openSettings,
@@ -42,6 +43,7 @@ export function HealthScreen({
   sleepRequest,
 }: {
   openDetail: (detail: HealthDetail) => void;
+  openPlanProgress: () => void;
   openDevices: () => void;
   openPrograms: () => void;
   openSettings: () => void;
@@ -150,7 +152,7 @@ export function HealthScreen({
               {visited.has(panel.id) && (
                 <HealthViewReady view={panel.id}>
                   {panel.id === 'body' ? (
-                    <BodyPanel openDetail={openDetail} openDevices={openDevices} />
+                    <BodyPanel openDetail={openDetail} openPlanProgress={openPlanProgress} openDevices={openDevices} />
                   ) : panel.id === 'training' ? (
                     <TrainingPanel
                       openPrograms={openPrograms}
