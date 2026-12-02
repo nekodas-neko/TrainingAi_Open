@@ -13,10 +13,12 @@ export function formatDuration(seconds: number) {
  * for as long as it likes (#4223). `over` also tells the caller to draw the warning tone.
  */
 export function targetCountdown(targetSeconds: number, elapsedSeconds: number) {
-  const over = elapsedSeconds >= targetSeconds;
+  // Overtime starts one whole second past the target, so "+0:00 over" never flashes: until then
+  // the clock reads "0:00 remaining".
+  const over = Math.floor(elapsedSeconds - targetSeconds) >= 1;
   const seconds = over
     ? Math.floor(elapsedSeconds - targetSeconds)
-    : Math.ceil(targetSeconds - elapsedSeconds);
+    : Math.max(0, Math.ceil(targetSeconds - elapsedSeconds));
   return {
     over,
     seconds,

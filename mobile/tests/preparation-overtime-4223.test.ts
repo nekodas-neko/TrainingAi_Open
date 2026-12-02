@@ -82,3 +82,19 @@ test('warm-up guide: remaining, then +m:ss over with the warning bar, keeping it
   assert.match(html, /aria-label="Warm-up guide over time by 72 seconds"/);
   assert.match(text(html), /Your selected timer duration\./);
 });
+
+test('overtime starts one whole second past the target, not at it', () => {
+  clock.now = START + TARGET * 1000;
+  let html = ready(workout());
+  assert.match(text(html), /Preparation 0:00 remaining/);
+  assert.doesNotMatch(html, /over/);
+  assert.match(html, /data-bar="default"/);
+  clock.now = START + TARGET * 1000 + 500;
+  html = ready(workout());
+  assert.match(text(html), /0:00 remaining/);
+  assert.doesNotMatch(html, /over/);
+  clock.now = START + (TARGET + 1) * 1000;
+  html = ready(workout());
+  assert.match(text(html), /\+0:01 over/);
+  assert.match(html, /data-bar="#fa0"/);
+});
