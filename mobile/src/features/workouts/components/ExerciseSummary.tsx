@@ -161,7 +161,9 @@ export function ExerciseSummary({
               {difference > 0 ? '+' : ''}
               {exercise.exerciseType === 'bodyweight'
                 ? plural(difference, 'rep', 'reps')
-                : `${difference.toFixed(2)} kg`}
+                : exercise.weightUnit === 'lb'
+                  ? loadLabel(difference, 'lb')
+                  : `${difference.toFixed(2)} kg`}
             </AppText>
           )}
         </Stack>

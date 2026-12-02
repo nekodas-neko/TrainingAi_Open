@@ -15,7 +15,7 @@ import {
 } from '@trainingai/shared/workout/load-rounding';
 import type { ExercisePreview, SetPreview } from '../catalog';
 import type { WorkoutExercise, WorkoutRecord, WorkoutSet } from './workout';
-import { loadLabel } from './preferences';
+import { loadLabel, oneRmTextIn } from './preferences';
 
 export function weightStep(equipment: string[] = []) {
   return weightStepFor(equipment);
@@ -153,7 +153,7 @@ export function loadBasis(exercise: WorkoutExercise, set: WorkoutSet) {
   const step = weightStep(exercise.equipment);
   const basis =
     set.plannedWeight !== null && exercise.estimated1rm !== null && set.planned
-      ? `Suggested from the previous strength estimate (${exercise.estimated1rm} kg), prescribed ${set.planned.percent}%, rounded up to ${step} kg increments.`
+      ? `Suggested from the previous strength estimate (${oneRmTextIn(exercise.estimated1rm, exercise.exerciseType, exercise.weightUnit)}), prescribed ${set.planned.percent}%, rounded up to ${step} kg increments.`
       : exercise.target80 !== null || exercise.estimated1rm !== null
         ? `Suggested from the saved strength target, rounded to ${step} kg increments.`
         : exercise.latestWeight !== null

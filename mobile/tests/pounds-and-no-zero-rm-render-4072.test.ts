@@ -73,6 +73,20 @@ test('the rest card lists a pound lift’s sets in pounds and a kilogram lift’
   assert.match(words(createElement(ExerciseSummary, { workout, exercise: kg })), /60 kg × 10 reps/);
 });
 
+test('the 1RM difference on the rest card reads in the lift’s unit, and a missing 1RM stays a dash', () => {
+  const workout = base();
+  const lb = done({ ...workout.exercises[0], weightUnit: 'lb', estimated1rm: 10 }, dumbbell);
+  const shown = words(createElement(ExerciseSummary, { workout, exercise: lb }));
+  assert.match(shown, /\+\d+(\.\d)? lb/);
+  assert.doesNotMatch(shown, /\d kg/);
+  const kg = done({ ...workout.exercises[0], weightUnit: 'kg', estimated1rm: 10 }, '60');
+  assert.match(words(createElement(ExerciseSummary, { workout, exercise: kg })), /\+\d+\.\d\d kg/);
+  const none = done({ ...workout.exercises[0], weightUnit: 'lb', estimated1rm: null }, dumbbell);
+  const text = words(createElement(ExerciseSummary, { workout, exercise: none }));
+  assert.match(text, /Previous —/);
+  assert.doesNotMatch(text, /null|NaN|0 lb 1RM/);
+});
+
 test('"Up Next" names the next lift’s load in that lift’s own unit', () => {
   const workout = base();
   const current = done({ ...workout.exercises[0], estimated1rm: null }, '60');

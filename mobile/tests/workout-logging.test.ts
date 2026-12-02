@@ -1187,6 +1187,15 @@ test('a load stored as unrounded kg from the lb wheel reads 9.07 kg on read-only
   assert.match(event.notes, /Curl: 9\.07 kg × 8/);
 });
 
+test('the load basis names the previous 1RM in the lift’s unit', () => {
+  const lift = (weightUnit: 'kg' | 'lb') =>
+    ({ exerciseType: 'weighted', equipment: [], estimated1rm: 13.75, target80: null, latestWeight: null, weightUnit }) as never;
+  const set = { plannedWeight: 10, planned: { percent: 70 } } as never;
+  assert.match(loadBasis(lift('lb'), set), /previous strength estimate \(30\.3 lb\)/);
+  assert.doesNotMatch(loadBasis(lift('lb'), set), /13\.75 kg/);
+  assert.match(loadBasis(lift('kg'), set), /previous strength estimate \(13\.75 kg\)/);
+});
+
 // #3638. A workout log the server refuses for good is set aside after five counted refusals, and
 // the rest of that workout and the workout finished after it still upload.
 test('a refused workout upload is set aside and the next workout still uploads', async (t) => {
