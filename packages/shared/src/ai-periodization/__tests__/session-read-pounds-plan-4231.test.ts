@@ -2,10 +2,10 @@
 // did exactly that weight reads against it like for like. Server code is unchanged.
 import { describe, it, expect } from 'vitest'
 import { readSession, unexcusedMissAtPlan, type SessionReadSet } from '../session-read'
+import { lbsToKg } from '../../workout/units'
 
-const LB = 0.45359237
 // 7.5 kg planned; the phone shows 17.5 lb (7.94 kg), what the lifter lifts and what is now uploaded.
-const shown = Math.round(17.5 * LB * 1e6) / 1e6
+const shown = lbsToKg(17.5)
 const set = (n: number, over: Partial<SessionReadSet> = {}): SessionReadSet => ({
   setNumber: n, reps: 8, weightKg: shown, plannedReps: 8, plannedWeightKg: shown, plannedPct: null,
   restTimeSec: 120, plannedRestSec: 120, rpe: null, rpeSource: null, hr: null, ...over,
