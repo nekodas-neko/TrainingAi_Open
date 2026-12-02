@@ -22,6 +22,7 @@ import {
   withWeightUnit,
   prescribedWeight,
 } from './targets.ts';
+import { carryWeightForward } from './carry.ts';
 import { timerPreferencesSchema, type TimerPreferences } from './preferences.ts';
 import { previousValueChanges, reusePreviousValues } from './reuse.ts';
 import { prepareSession, recordedIntensity, type SessionStartOptions } from './session-options.ts';
@@ -649,7 +650,13 @@ export class WorkoutJournalStore {
             };
           },
         );
-        const next = recordedSet;
+        // #4225: a weight recorded away from the one the set opened on carries to the later sets.
+        const next: WorkoutRecord = {
+          ...recordedSet,
+          exercises: recordedSet.exercises.map((x) =>
+            x.id === exerciseId ? carryWeightForward(x, setId) : x,
+          ),
+        };
         const partner = supersetNext(next, exerciseId, setId);
         const summary =
           !partner &&
