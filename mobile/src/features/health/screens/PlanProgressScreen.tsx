@@ -31,9 +31,6 @@ import { usePlanProgress } from '../data/usePlanProgress';
 import { HealthViewReady } from '../components/HealthViewReady';
 import { PlanStrip } from '../components/PlanStrip';
 
-const COLUMN_HEIGHT = 40;
-const COLUMN_WIDTH = 10;
-
 function useColumnColor() {
   const { theme } = useTheme();
   return (kind: ColumnKind) =>
@@ -48,6 +45,8 @@ function useColumnColor() {
 function LiftRow({ row }: { row: LiftRowView }) {
   const { theme } = useTheme();
   const color = useColumnColor();
+  const columnWidth = theme.spacing.snug;
+  const columnHeight = theme.spacing.xxxl + theme.spacing.sm;
   const statusTone =
     row.status?.word === 'On plan'
       ? theme.status.success
@@ -85,8 +84,8 @@ function LiftRow({ row }: { row: LiftRowView }) {
           <View
             key={c.key}
             style={{
-              width: COLUMN_WIDTH,
-              height: COLUMN_HEIGHT,
+              width: columnWidth,
+              height: columnHeight,
               justifyContent: 'flex-end',
               borderWidth: 1,
               borderStyle: 'dashed',
@@ -233,7 +232,7 @@ export function PlanProgressScreen({
                       height: theme.spacing.md,
                       borderRadius: theme.radii.pill,
                       overflow: 'hidden',
-                      gap: 2,
+                      gap: theme.spacing.xxs,
                     }}
                   >
                     {effort.parts

@@ -1,7 +1,10 @@
+import { useState } from 'react';
 import { View } from 'react-native';
 import { AppText } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import type { StripSegment } from '../data/plan-progress-view';
+import { pinOffset, type StripSegment } from '../data/plan-progress-view';
+
+const PIN_WIDTH = 2;
 
 /**
  * The phase strip, drawn to scale: each segment's width is its window in weeks. The current one is
@@ -24,6 +27,10 @@ export function PlanStrip({
   const { theme } = useTheme();
   const barHeight = height ?? theme.spacing.md;
   const gap = theme.spacing.xxs;
+  const [width, setWidth] = useState(0);
+  // Segments share the width left after the gaps, so the pin counts the gaps it has crossed.
+  const current = Math.max(0, segments.findIndex((s) => s.state === 'current'));
+  const pinLeft = pinOffset(width, gap, segments.length, current, pin, PIN_WIDTH);
   const tone = (s: StripSegment) =>
     s.state === 'current' && overrun
       ? theme.status.warning
@@ -36,7 +43,7 @@ export function PlanStrip({
       accessibilityLabel={`Plan phases: ${segments.map((s) => s.label).join(', ')}`}
       style={{ gap: theme.spacing.xs }}
     >
-      <View style={{ flexDirection: 'row', gap }}>
+      <View style={{ flexDirection: 'row', gap }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
         {segments.map((s) => (
           <View
             key={s.phase}
@@ -66,8 +73,8 @@ export function PlanStrip({
             position: 'absolute',
             top: -theme.spacing.xxs,
             bottom: -theme.spacing.xxs,
-            left: `${Math.min(99, Math.max(0, pin * 100))}%`,
-            width: 2,
+            left: pinLeft,
+            width: PIN_WIDTH,
             borderRadius: 1,
             backgroundColor: theme.colors.text,
           }}

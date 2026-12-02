@@ -33,6 +33,7 @@ const sessionRowSchema = z.object({
   workoutSessionId: z.string(),
   day: z.string(),
   repShare: share,
+  against: z.enum(['beat', 'met', 'short', 'heavier', 'not_compared']),
 });
 
 const liftSchema = z.object({
@@ -158,6 +159,15 @@ export function pinPosition(t: PlanTimelineData): number {
   return 0;
 }
 
+/**
+ * The pin's left edge in pixels. Segments share the width left after the gaps between them, so the
+ * pin adds one gap for each it has crossed (the current segment's index).
+ */
+export function pinOffset(width: number, gap: number, segmentCount: number, currentIndex: number, pin: number, pinWidth = 2): number {
+  const raw = (width - gap * Math.max(0, segmentCount - 1)) * pin + gap * currentIndex;
+  return Math.min(Math.max(0, width - pinWidth), Math.max(0, raw));
+}
+
 export type TimelineView = {
   eyebrow: string;
   totalWeeksBadge: string;
@@ -232,7 +242,8 @@ export function liftColumn(
   inDeload: boolean,
 ): LiftColumn {
   const fill = row.repShare == null ? 0 : Math.min(1, Math.max(0, row.repShare));
-  const missed = row.repShare != null && row.repShare < 1 - 1e-9;
+  // The route's own read of the session: short of the plan, not a share re-derived here.
+  const missed = row.against === 'short';
   return {
     key: row.workoutSessionId,
     fill,

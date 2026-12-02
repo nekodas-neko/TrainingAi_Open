@@ -7,6 +7,7 @@ import {
   liftRows,
   liftUnitLookup,
   phaseStrip,
+  pinOffset,
   pinPosition,
   planProgressOf,
   planProgressQuery,
@@ -36,13 +37,13 @@ const timeline = (over: Record<string, unknown> = {}) => ({
   nextPhaseDue: '2026-06-29',
   ...over,
 });
-const session = (id: string, repShare: number | null) => ({
+const session = (id: string, repShare: number | null, against = repShare != null && repShare < 1 ? 'short' : 'met') => ({
   workoutSessionId: id,
   day: '2026-06-02',
   planned: { kg: 80, reps: 8 },
   done: { kg: 80, reps: 8 },
   repShare,
-  against: 'as_planned',
+  against,
   notComparedWhy: null,
 });
 const fixture = (over: Record<string, unknown> = {}) => ({
@@ -300,4 +301,19 @@ test('the screen body: an error with nothing saved, no plan, and a baseline each
   assert.equal(screenBody(parse(fixture()), null), 'plan');
   // A saved answer wins over a refresh error: the screen keeps showing what it has.
   assert.equal(screenBody(parse(fixture()), 'Could not load'), 'plan');
+});
+
+test('a column is missed by the route\'s against field, not by its share', () => {
+  const data = fixture();
+  data.progress.lifts[0].sessions = [session('a', 0.9, 'met'), session('b', 1, 'short')];
+  const cols = liftRows(parse(data).progress!)[0].columns;
+  assert.deepEqual(cols.map((c) => c.kind), ['done', 'missed']);
+});
+
+test('the pin counts the gaps between segments it has crossed', () => {
+  // 4 segments, 2 px gaps, 306 px wide: 300 px of segments. Pin at 0.4 sits in the second (index 1).
+  assert.equal(pinOffset(306, 2, 4, 1, 0.4), 300 * 0.4 + 2);
+  assert.equal(pinOffset(306, 2, 4, 0, 0), 0);
+  assert.equal(pinOffset(306, 2, 4, 3, 1), 304);
+  assert.equal(pinOffset(0, 2, 4, 0, 0.5), 0);
 });
