@@ -44,6 +44,7 @@ export const routeLocation: LocationSource = {
           lat: fix.coords.latitude,
           lng: fix.coords.longitude,
           ...(fix.coords.altitude != null ? { ele: fix.coords.altitude } : {}),
+          ...(fix.coords.accuracy != null ? { acc: fix.coords.accuracy } : {}),
           t: fix.timestamp,
         }),
       () => {
