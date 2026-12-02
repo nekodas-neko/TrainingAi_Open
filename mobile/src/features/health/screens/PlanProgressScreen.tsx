@@ -11,6 +11,7 @@ import {
   StatusIndicator,
   SwitchRow,
 } from '../../../shared/ui';
+import { BACK_LABEL } from '../../../shared/ui/headerMetrics';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { WorkoutLayout } from '../../workouts/components/WorkoutLayout';
 import {
@@ -113,7 +114,13 @@ function LiftRow({ row }: { row: LiftRowView }) {
   );
 }
 
-export function PlanProgressScreen({ onBack }: { onBack: () => void }) {
+export function PlanProgressScreen({
+  onBack,
+  fromRecap = false,
+}: {
+  onBack: () => void;
+  fromRecap?: boolean;
+}) {
   const { theme } = useTheme();
   const [all, setAll] = useState(false);
   const state = usePlanProgress({ all, next: true });
@@ -124,7 +131,7 @@ export function PlanProgressScreen({ onBack }: { onBack: () => void }) {
     <WorkoutLayout
       title="Plan progress"
       onBack={onBack}
-      backLabel="Back to Health"
+      backLabel={fromRecap ? BACK_LABEL : 'Back to Health'}
       actions={
         <StatusIndicator
           label="Plan progress"

@@ -278,3 +278,15 @@ test('the started date is the local day, not the UTC slice', () => {
   // The next-phase date is already a local day string and passes through untouched.
   assert.equal(timelineView(t, 'Australia/Sydney').nextLine[1].text, '29 June');
 });
+
+test('plan progress opened from the recap is its own entry on the stack, marked fromRecap', async () => {
+  const stack = await import('../src/app/navigation/stack.ts');
+  let nav = stack.push(stack.initialNavigation, { screen: 'workout-log', workoutId: 'w1' });
+  nav = stack.push(nav, { screen: 'plan-progress', fromRecap: true });
+  const top = stack.top(nav);
+  assert.equal(top?.screen, 'plan-progress');
+  assert.equal(top?.screen === 'plan-progress' && top.fromRecap, true);
+  nav = stack.push(stack.initialNavigation, { screen: 'plan-progress' });
+  const health = stack.top(nav);
+  assert.equal(health?.screen === 'plan-progress' && !!health.fromRecap, false);
+});

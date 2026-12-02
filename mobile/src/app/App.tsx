@@ -186,7 +186,8 @@ function AppShell() {
     openOn('Workout', { screen: 'workout-log', workoutId: id });
   const openDay = (date: string) => open({ screen: 'health-day', date });
   const openWeek = (week: string) => open({ screen: 'health-week', week });
-  const openPlanProgress = () => open({ screen: 'plan-progress' });
+  const openPlanProgress = (fromRecap: boolean) =>
+    open(fromRecap ? { screen: 'plan-progress', fromRecap: true } : { screen: 'plan-progress' });
   const openHealthDetail = (next: HealthDetail) => open({ screen: 'health-detail', detail: next });
   const openPrograms = () => open({ screen: 'programs' });
   const openActivity = () => open({ screen: 'activity-recording' });
@@ -305,7 +306,7 @@ function AppShell() {
         return (
           <WorkoutLogScreen
             openCoach={() => openCoach()}
-            openPlanProgress={openPlanProgress}
+            openPlanProgress={() => openPlanProgress(true)}
             workoutId={entry.workoutId}
             openSettings={openSettings}
             closeWorkout={back}
@@ -380,7 +381,7 @@ function AppShell() {
           <HealthWeekScreen key={`${accountKey}:${entry.week}`} week={entry.week} onBack={back} />
         );
       case 'plan-progress':
-        return <PlanProgressScreen key={accountKey} onBack={back} />;
+        return <PlanProgressScreen key={accountKey} onBack={back} fromRecap={entry.fromRecap} />;
       case 'health-data':
       case 'settings':
         return (
@@ -470,7 +471,7 @@ function AppShell() {
             panel={healthPanel}
             onPanelChange={setHealthPanel}
             openDetail={openHealthDetail}
-            openPlanProgress={openPlanProgress}
+            openPlanProgress={() => openPlanProgress(false)}
             openDevices={() => open({ screen: 'more-devices' })}
             openPrograms={openPrograms}
             openSettings={openSettings}
