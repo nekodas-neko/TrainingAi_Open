@@ -122,17 +122,27 @@ export function computePaceSeries(points: RoutePoint[], bucketSec = 30): PacePoi
   return series
 }
 
-/** Total elevation gain and loss in meters, ignoring points without elevation data. */
+/** A rise or fall counts only once altitude has moved this far from the last counted level. GPS
+ *  altitude wanders a metre or two either way, and summing every step turned that into climbing. */
+export const ELEVATION_HYSTERESIS_M = 3
+
+/** Total elevation gain and loss in meters, ignoring points without elevation data. Altitude must
+ *  move `ELEVATION_HYSTERESIS_M` from the last counted level before it counts. */
 export function computeElevationChange(points: RoutePoint[]): { gainM: number; lossM: number } {
   let gain = 0
   let loss = 0
-  for (let i = 1; i < points.length; i++) {
-    const prev = points[i - 1].ele
-    const curr = points[i].ele
-    if (prev == null || curr == null) continue
-    const diff = curr - prev
+  let level: number | null = null
+  for (const { ele } of points) {
+    if (ele == null) continue
+    if (level === null) {
+      level = ele
+      continue
+    }
+    const diff = ele - level
+    if (Math.abs(diff) < ELEVATION_HYSTERESIS_M) continue
     if (diff > 0) gain += diff
     else loss += -diff
+    level = ele
   }
   return { gainM: Math.round(gain), lossM: Math.round(loss) }
 }

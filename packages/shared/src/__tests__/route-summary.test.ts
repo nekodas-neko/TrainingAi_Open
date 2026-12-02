@@ -39,8 +39,9 @@ describe('summariseRoute (#2845)', () => {
     const paused = [...points.slice(0, 61), ...points.slice(61).map(p => ({ ...p, t: p.t + 120_000 }))]
     expect(summariseRoute(paused, 240)!.avgPaceSecPerKm).toBe(Math.round(240 / km))
     expect(route.splits).toHaveLength(1)
-    expect(route.elevationGainM).toBe(60)
-    expect(route.elevationLossM).toBe(60)
+    // The fixture's 1 m altitude wobble is noise, not climbing: it no longer sums (#4235).
+    expect(route.elevationGainM).toBe(0)
+    expect(route.elevationLossM).toBe(0)
     expect(decodeRoute(route.routePolyline)).toHaveLength(2)
   })
 })

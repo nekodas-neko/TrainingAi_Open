@@ -175,7 +175,8 @@ test('distance, pace, splits and elevation come from the recorded track', async 
   assert.equal(payload.distanceKm, Math.round(expectedKm * 100) / 100);
   // Over active time (#3092): Start to Finish, 502 s, the seconds the duration counts.
   assert.equal(payload.avgPaceSecPerKm, Math.round(502 / expectedKm));
-  assert.equal(payload.elevationGainM, 250);
+  // A 1 m rise per fix counts in 3 m steps (#4235), so the last 1 m of the 250 is not yet counted.
+  assert.equal(payload.elevationGainM, 249);
   assert.equal(payload.elevationLossM, 0);
   assert.equal(payload.splits!.length, 2);
   assert.ok(payload.splits!.every((split) => Math.abs(split.paceSec - 200) <= 1));
