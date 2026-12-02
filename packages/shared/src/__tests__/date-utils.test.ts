@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { formatInTimeZone } from 'date-fns-tz'
 import { isCalendarDate, shiftDateStr, aestMidnight, toAestDay, normalizeDateParam, normalizeDateParamIso, dateStrMidnightInTz, ageFromDob, weekStartForDay, formatDateDisplay, formatDayShort, dayKeyInTz, midnightDaysAgoInTz, clockSkipOnDay, closeClockSkip, wallClockMinuteReader, formatDayAndTime } from '../date-utils'
 
@@ -202,6 +202,23 @@ describe('formatDateDisplay (Q-130)', () => {
     // happily while this function's own header comment claimed it produced "Monday, 5 January",
     // and a review then quoted that comment as evidence of what a screen rendered (LB-125).
     expect(formatDateDisplay('2026-07-06', 'long')).toBe('Monday 6 July')
+  })
+
+  // #4223. The cause on the phone is not confirmed: the input is already a bare day, and a Node
+  // run with real Intl passes with or without the fallback. This pins the fallback itself, with the
+  // formatter stubbed to what a runtime without working Intl returns; the phone check pins the cause.
+  it('spells the date out when the runtime formatter returns digits or throws', () => {
+    const spy = vi.spyOn(Date.prototype, 'toLocaleDateString')
+    try {
+      spy.mockReturnValue('2026-11-23')
+      expect(formatDateDisplay('2026-11-23', 'short')).toBe('23 Nov')
+      spy.mockImplementation(() => { throw new RangeError('Incorrect locale information provided') })
+      expect(formatDateDisplay('2026/09/15', 'long')).toBe('Tuesday 15 September')
+      expect(formatDateDisplay('2026-09-15', 'weekday-date')).toBe('Tue, 15 Sep')
+      expect(formatDateDisplay('2026-09-15', 'weekday')).toBe('Tue')
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   // LB-125. Every style's exact output, so the doc comment above the function can be checked
