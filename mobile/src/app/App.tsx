@@ -50,6 +50,7 @@ import { ActiveWorkoutBar } from '../features/workouts/components/ActiveWorkoutB
 import { ClinicalScreen } from '../features/health/screens/ClinicalScreen';
 import { HealthDayScreen } from '../features/health/screens/HealthDayScreen';
 import { HealthWeekScreen } from '../features/health/screens/HealthWeekScreen';
+import { PlanProgressScreen } from '../features/health/screens/PlanProgressScreen';
 import { DataSyncScreen } from '../features/settings/screens/DataSyncScreen';
 import { AccountScreen } from '../features/settings/screens/AccountScreen';
 import { AboutScreen } from '../features/settings/screens/AboutScreen';
@@ -185,6 +186,7 @@ function AppShell() {
     openOn('Workout', { screen: 'workout-log', workoutId: id });
   const openDay = (date: string) => open({ screen: 'health-day', date });
   const openWeek = (week: string) => open({ screen: 'health-week', week });
+  const openPlanProgress = () => open({ screen: 'plan-progress' });
   const openHealthDetail = (next: HealthDetail) => open({ screen: 'health-detail', detail: next });
   const openPrograms = () => open({ screen: 'programs' });
   const openActivity = () => open({ screen: 'activity-recording' });
@@ -303,6 +305,7 @@ function AppShell() {
         return (
           <WorkoutLogScreen
             openCoach={() => openCoach()}
+            openPlanProgress={openPlanProgress}
             workoutId={entry.workoutId}
             openSettings={openSettings}
             closeWorkout={back}
@@ -376,6 +379,8 @@ function AppShell() {
         return (
           <HealthWeekScreen key={`${accountKey}:${entry.week}`} week={entry.week} onBack={back} />
         );
+      case 'plan-progress':
+        return <PlanProgressScreen key={accountKey} onBack={back} />;
       case 'health-data':
       case 'settings':
         return (
@@ -465,6 +470,7 @@ function AppShell() {
             panel={healthPanel}
             onPanelChange={setHealthPanel}
             openDetail={openHealthDetail}
+            openPlanProgress={openPlanProgress}
             openDevices={() => open({ screen: 'more-devices' })}
             openPrograms={openPrograms}
             openSettings={openSettings}

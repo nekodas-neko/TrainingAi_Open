@@ -13,6 +13,7 @@ export type DetailScreen =
   | 'clinical'
   | 'health-day'
   | 'health-week'
+  | 'plan-progress'
   | 'running'
   | 'cardio-plan'
   | 'guided-walk'

@@ -24,6 +24,7 @@ import { personalRecordNames, personalRecordsLine, workoutResult } from '../logg
 import { PersonalRecords } from '../components/PersonalRecords';
 import { activeElapsedMs } from '../logging/workout';
 import { WorkoutLayout } from '../components/WorkoutLayout';
+import { PlanProgressCard } from '../../health/components/PlanProgressCard';
 import { RecapCard } from '../components/RecapCard';
 import { localRecap } from '../logging/local-recap';
 import { NextPrescription } from '../components/NextPrescription';
@@ -40,12 +41,14 @@ import { StaleWorkoutCard, useStaleWorkout } from '../components/StaleWorkoutCar
 
 export function WorkoutLogScreen({
   openCoach,
+  openPlanProgress,
   workoutId,
   openSettings,
   closeWorkout,
   minimizeWorkout,
 }: {
   openCoach?: () => void;
+  openPlanProgress?: () => void;
   workoutId: string | null;
   openSettings: () => void;
   closeWorkout: () => void;
@@ -250,6 +253,7 @@ export function WorkoutLogScreen({
 
       <WorkoutHrRecovery workout={workout} />
       <RecapLifts workout={workout} />
+      {openPlanProgress && <PlanProgressCard onOpen={openPlanProgress} />}
       <NextPrescription />
       <Stack style={{ width: '100%', maxWidth: theme.sizes.summaryWidth }}>
         {openCoach && (
