@@ -87,6 +87,15 @@ export const planProgressSpec = (opts: { all?: boolean; next?: boolean } = {}) =
   schema: planProgressResponse,
 });
 
+/**
+ * A key change (the "All lifts" toggle) starts with no data for the new key. The screen keeps the last
+ * good answer on show meanwhile, so the body and the toggle never vanish, and it reads busy.
+ */
+export function holdLastGood<T>(current: T | null | undefined, last: T | null): { shown: T | null; stale: boolean } {
+  if (current != null) return { shown: current, stale: false };
+  return { shown: last, stale: last != null };
+}
+
 /** What a surface shows: null when there is no AI program (or no timeline to place it on). */
 export function planProgressOf(data: z.infer<typeof planProgressResponse> | null | undefined) {
   const progress = data?.progress ?? null;

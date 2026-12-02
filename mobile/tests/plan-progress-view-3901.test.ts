@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   adherenceTiles,
   effortView,
+  holdLastGood,
   liftRows,
   liftUnitLookup,
   phaseStrip,
@@ -243,4 +244,13 @@ test('the requests send only all and next, and never anything else', () => {
   }
   assert.equal(planProgressSpec({ all: true }).query.all, '1');
   assert.equal(planProgressSpec({ next: true }).query.all, undefined);
+});
+
+test('a key change with null data keeps the last good answer on show and reads busy', () => {
+  const good = parse(fixture());
+  assert.deepEqual(holdLastGood(null, good), { shown: good, stale: true });
+  assert.deepEqual(holdLastGood(undefined, good), { shown: good, stale: true });
+  assert.deepEqual(holdLastGood(good, null), { shown: good, stale: false });
+  assert.deepEqual(holdLastGood(null, null), { shown: null, stale: false });
+  assert.notEqual(planProgressOf(holdLastGood(null, good).shown), null);
 });

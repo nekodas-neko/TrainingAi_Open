@@ -1,6 +1,7 @@
+import { useRef } from 'react';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutJournalOptional } from '../../workouts/logging/WorkoutJournalProvider';
-import { liftUnitLookup, planProgressOf, planProgressSpec, type UnitOf } from './plan-progress-view';
+import { holdLastGood, liftUnitLookup, planProgressOf, planProgressSpec, type UnitOf } from './plan-progress-view';
 
 /**
  * The plan-progress read, through the same resource layer as the other Health cards: it paints from
@@ -13,5 +14,15 @@ export function usePlanProgress(opts: { all?: boolean; next?: boolean }, enabled
   const unitOf: UnitOf = journal
     ? liftUnitLookup(journal.data.workouts, journal.data.preferences.units)
     : () => 'kg';
-  return { ...state, progress: planProgressOf(state.data), raw: state.data, unitOf };
+  // Across a key change (the "All lifts" toggle) the new key has nothing yet: keep the last good answer.
+  const last = useRef<typeof state.data>(null);
+  const { shown, stale } = holdLastGood(state.data, last.current);
+  last.current = shown;
+  return {
+    ...state,
+    loading: state.loading || stale,
+    progress: planProgressOf(shown),
+    raw: shown,
+    unitOf,
+  };
 }
