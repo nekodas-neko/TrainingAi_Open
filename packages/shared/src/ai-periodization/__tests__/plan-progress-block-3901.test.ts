@@ -282,7 +282,7 @@ describe('generation writes the block, and changes nothing else', () => {
     quiet.mockRestore()
   })
 
-  it('a held one-day deload returns before the block\'s read, so it does not make the block's log read', async () => {
+  it('a held one-day deload returns before the block read, so it does not make that log read', async () => {
     // The session read every generation makes is one; the block's is the second, and only a plan that reaches the model makes it.
     await generate({ heldDeload: true })
     expect(logReads).toBe(1)
