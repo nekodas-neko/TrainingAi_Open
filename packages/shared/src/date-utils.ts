@@ -417,7 +417,36 @@ export function formatDateDisplay(raw: string, style: DateDisplayStyle = 'short'
   if (!m) return raw
   const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
   if (isNaN(d.getTime())) return raw
-  return d.toLocaleDateString('en-AU', DATE_DISPLAY_OPTIONS[style])
+  // A runtime whose `Intl` is missing or ignores the options (Hermes on the phone) hands back the
+  // input's own digits, or throws, and the screen printed the raw "2026-11-23" (#4223). Every style
+  // names a month or a weekday, so a result with no letter in it did not format: spell it out.
+  try {
+    const shown = d.toLocaleDateString('en-AU', DATE_DISPLAY_OPTIONS[style])
+    if (/[A-Za-z]/.test(shown)) return shown
+  } catch {
+    // fall through to the plain spelling
+  }
+  return spellDateDisplay(d, style)
+}
+
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+]
+
+/** `formatDateDisplay` without `Intl`: the same word order as en-AU, months and weekdays in three letters where it abbreviates. */
+function spellDateDisplay(d: Date, style: DateDisplayStyle): string {
+  const day = d.getDate()
+  const month = MONTH_NAMES[d.getMonth()]
+  const weekday = WEEKDAY_NAMES[d.getDay()]
+  switch (style) {
+    case 'short': return `${day} ${month.slice(0, 3)}`
+    case 'long': return `${weekday} ${day} ${month}`
+    case 'weekday': return weekday.slice(0, 3)
+    case 'weekday-date': return `${weekday.slice(0, 3)}, ${day} ${month.slice(0, 3)}`
+    case 'weekday-date-long': return `${weekday} ${day} ${month.slice(0, 3)}`
+  }
 }
 
 /**

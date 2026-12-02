@@ -75,6 +75,30 @@ test('the history sheet opened from a kilogram lift, or from no lift, reads kilo
   state.units = {};
 });
 
+test('the 1RM trend plots a pound lift in pounds, labelled so, and a kilogram lift as before', () => {
+  const chart = (unit: 'kg' | 'lb') => {
+    state.units = { [lift.id]: unit };
+    state.chart = null;
+    state.resources = {
+      '/api/exercise-history': {
+        exerciseType: 'weighted',
+        entries: [
+          { date: '2026/11/16 09:00', sessionName: 'Legs', estimated1rm: 10, weightKg: [], reps: [], isDeload: false },
+        ],
+      },
+    };
+    words(createElement(ExerciseHistory, { name: 'Dumbbell Calf Raise', sessionExerciseId: lift.id }));
+    return state.chart as unknown as { label: string; points: { value: number }[] };
+  };
+  const lb = chart('lb');
+  assert.equal(lb.label, 'Estimated 1RM (lb)');
+  assert.ok(Math.abs(lb.points[0].value - 22.0462) < 0.01);
+  const kg = chart('kg');
+  assert.equal(kg.label, 'Estimated 1RM');
+  assert.equal(kg.points[0].value, 10);
+  state.units = {};
+});
+
 function dayRow(logId: string) {
   return {
     name: 'Dumbbell Calf Raise',

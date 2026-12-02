@@ -10,11 +10,12 @@ import {
   Sheet,
   Stack,
 } from '../../../shared/ui';
-import { oneRmLabel, oneRmText } from '@trainingai/shared/1rm';
+import { oneRmLabel } from '@trainingai/shared/1rm';
 import type { WorkoutExercise, WorkoutRecord } from '../logging/workout';
 import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
 import { previousValueChanges } from '../logging/reuse';
 import { formatSetLoad } from '../logging/targets';
+import { oneRmTextIn } from '../logging/preferences';
 import { useWorkoutResource } from '../data/WorkoutDataProvider';
 import { exerciseHistorySpec } from '../data/models';
 
@@ -43,7 +44,7 @@ export function PreviousSession({
   );
   const source = sources?.length === 1 ? sources[0] : null;
   const changes = previousValueChanges(exercise);
-  const rm = oneRmText(exercise.estimated1rm, exercise.exerciseType);
+  const rm = oneRmTextIn(exercise.estimated1rm, exercise.exerciseType, exercise.weightUnit);
   return (
     <Card>
       <AppText variant="micro" tone="muted">

@@ -11,7 +11,8 @@ export const state: {
   units: Record<string, 'kg' | 'lb'>;
   resources: Record<string, unknown>;
   next: unknown;
-} = { units: {}, resources: {}, next: null };
+  chart: { label?: string; points?: { value: number | null }[] } | null;
+} = { units: {}, resources: {}, next: null, chart: null };
 
 export const View = box;
 export const Pressable = box;
@@ -24,7 +25,10 @@ export const Badge = ({ label }: Props) => h('span', null, label as string);
 export const ListRow = ({ title, subtitle }: Props) => h('div', null, `${title} | ${subtitle}`);
 export const Icon = () => null;
 export const IconButton = () => null;
-export const LineChart = () => null;
+export const LineChart = (props: NonNullable<typeof state.chart>) => {
+  state.chart = props;
+  return null;
+};
 export const PageDots = () => null;
 export const Sheet = () => null;
 export const useTheme = () => ({

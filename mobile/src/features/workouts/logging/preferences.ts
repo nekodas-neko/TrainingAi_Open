@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { kgToLbs, lbsToKg } from '@trainingai/shared/workout/units';
+import { displayOneRm, isEstimatedOneRm, oneRmText } from '@trainingai/shared/1rm';
 
 export const timerPreferencesSchema = z.object({
   warmup: z.boolean().default(true),
@@ -44,6 +45,23 @@ export function loadLabel(kg: string | number, unit: 'kg' | 'lb' = 'kg') {
   const lb = kgToLbs(Number(kg));
   const tenths = Math.sign(lb) * (Math.round(Math.abs(lb) * 10) / 10);
   return `${tenths === 0 ? 0 : tenths} lb`;
+}
+
+/**
+ * An estimated 1RM as `oneRmText` reads it, in the unit the lift is logged in (#4223): a pound lift's
+ * "13.75 kg" reads "30.3 lb", next to its sets. A kilogram lift, a bodyweight rep max and a missing
+ * estimate read exactly as `oneRmText` gives them.
+ */
+export function oneRmTextIn(
+  oneRm: number | null | undefined,
+  exerciseType: string | null | undefined,
+  unit: 'kg' | 'lb' = 'kg',
+): string | null {
+  if (unit === 'kg' || !isEstimatedOneRm(oneRm)) {
+    return oneRmText(oneRm, exerciseType);
+  }
+  const shown = displayOneRm(oneRm, exerciseType);
+  return shown.unit === 'kg' ? loadLabel(shown.value, 'lb') : shown.text;
 }
 
 /** The unit a lift is logged in: the one its set card's toggle last chose, kilograms until then. */
