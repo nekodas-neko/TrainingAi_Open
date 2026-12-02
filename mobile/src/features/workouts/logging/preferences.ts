@@ -72,6 +72,27 @@ export function weightUnitOf(
   return (exerciseId ? units[exerciseId] : undefined) ?? 'kg';
 }
 
+/**
+ * The unit each lift name is logged in, read from the workouts saved on this phone, newest first
+ * (#4226). Strength and records know a lift only by name, not by session-exercise id, so this is
+ * how they find the unit its set card last chose. A lift with no saved workout here reads kg.
+ */
+export function weightUnitsByName(
+  workouts: ReadonlyArray<{
+    date: string;
+    exercises: ReadonlyArray<{ name: string; weightUnit: 'kg' | 'lb' }>;
+  }>,
+): Record<string, 'kg' | 'lb'> {
+  const units: Record<string, 'kg' | 'lb'> = {};
+  const newestFirst = [...workouts].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  for (const workout of newestFirst) {
+    for (const exercise of workout.exercises) {
+      units[exercise.name] ??= exercise.weightUnit;
+    }
+  }
+  return units;
+}
+
 export function storedLoad(value: string, unit: 'kg' | 'lb') {
   if (!/^-?\d+(\.\d+)?$/.test(value.trim())) {
     return value;

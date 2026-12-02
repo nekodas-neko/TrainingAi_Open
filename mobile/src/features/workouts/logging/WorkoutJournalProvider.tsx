@@ -15,6 +15,7 @@ import { useWorkoutContext } from '../WorkoutProvider';
 import { WorkoutJournalStore, type JournalState } from './WorkoutJournalStore';
 import { healthReadPaths } from '../../../core/sync/health-invalidation';
 import { emptyJournal } from './workout';
+import { weightUnitsByName } from './preferences';
 import { useWorkoutResources } from '../data/WorkoutDataProvider';
 import { onResume } from '../../../core/sync/resume';
 
@@ -116,6 +117,12 @@ export function WorkoutJournalStateProvider({
  */
 export function useWeightUnits() {
   return useContext(Context)?.data.preferences.units ?? {};
+}
+
+/** The unit each lift is logged in, by lift name (#4226); empty outside the provider. */
+export function useWeightUnitsByName() {
+  const workouts = useContext(Context)?.data.workouts;
+  return useMemo(() => weightUnitsByName(workouts ?? []), [workouts]);
 }
 
 /** The journal when a provider is above, else null: for a card that only reads it for labels. */
