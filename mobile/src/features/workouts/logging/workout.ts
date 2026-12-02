@@ -42,6 +42,10 @@ const setSchema = z.object({
   rpe: z.number().int().min(5).max(10).nullable().default(null),
   rpeSource: z.enum(['expected', 'rated']).nullable().default(null),
   suggestionHandled: z.boolean().default(false),
+  // #4225: the weight this set was last filled in with (from the plan, or carried from the set
+  // before). A weight that differs from it was edited by hand or recorded. Absent in a workout saved
+  // before this build: such a set is never carried to.
+  filledWeight: z.string().max(20).nullable().optional(),
 });
 const exerciseSchema = z.object({
   id: z.uuid(),
@@ -466,6 +470,7 @@ export function createWorkout(
         return {
           id: uuid(),
           weight: String(initialWeight(exercise, planned)),
+          filledWeight: String(initialWeight(exercise, planned)),
           reps: String(
             (planned?.reps ?? 8) +
               (exercise.lastSetMode && index === exercise.setCount - 1 ? 1 : 0),

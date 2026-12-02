@@ -250,8 +250,8 @@ test('a lift logged in pounds reads in pounds, and so does its change', () => {
   const model = planStartModel(
     input({ exercises: [lift('a')], units: { a: 'lb' }, previousTops: { a: 80 } }),
   )!;
-  assert.equal(model.rows[0].scheme, '3 × 8 @ 181.9 lb');
-  assert.deepEqual(model.rows[0].change, { direction: 'up', amount: '5.5' });
+  assert.equal(model.rows[0].scheme, '3 × 8 @ 182.5 lb');
+  assert.deepEqual(model.rows[0].change, { direction: 'up', amount: '6.1' });
 });
 
 test('sets that differ read as a range', () => {

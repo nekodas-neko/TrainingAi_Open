@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest'
+import { plannedLoad } from '../load-rounding'
+import { lbsToKg } from '../units'
 import { barIsCapped, initialSetWeight, mroundStep, mroundStepUp, prescribedBar, weightStepFor } from '../load-rounding'
 
 describe('load rounding', () => {
@@ -27,5 +29,20 @@ describe('load rounding', () => {
     expect(initialSetWeight({ ...ex, target80: null, estimated1rm: null }, null)).toBe(60)
     expect(initialSetWeight({ ...ex, target80: null, estimated1rm: null, latestWeight: null }, null)).toBe(60)
     expect(initialSetWeight({ ...ex, exerciseType: 'bodyweight' }, 70)).toBe(0)
+  })
+})
+
+describe('plannedLoad (#4072)', () => {
+  it('rounds a pound lift up to the next 2.5 lb and returns the kg it stands for', () => {
+    expect(plannedLoad(lbsToKg(16.5), 'lb').value).toBe(17.5)
+    expect(plannedLoad(lbsToKg(22.5), 'lb').value).toBe(22.5)
+    expect(plannedLoad(lbsToKg(22.6), 'lb').value).toBe(25)
+    expect(plannedLoad(lbsToKg(22.6), 'lb').kg).toBeCloseTo(lbsToKg(25), 10)
+  })
+  it('leaves a kilogram lift exactly as it was', () => {
+    expect(plannedLoad(11.25, 'kg')).toEqual({ value: 11.25, kg: 11.25 })
+  })
+  it('does not raise a small dumbbell to the 5 kg bar floor', () => {
+    expect(plannedLoad(lbsToKg(5), 'lb').kg).toBeCloseTo(2.268, 3)
   })
 })

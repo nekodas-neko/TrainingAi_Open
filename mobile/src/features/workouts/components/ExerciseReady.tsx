@@ -4,7 +4,7 @@ import { plateBreakdown } from '@trainingai/shared/workout/plate-loading';
 import { barShareOfOneRm } from '@trainingai/shared/1rm';
 import { AppText, Badge, Card, IconButton, Stack } from '../../../shared/ui';
 import type { WorkoutExercise, WorkoutRecord, WorkoutSet } from '../logging/workout';
-import { formatSetLoad } from '../logging/targets';
+import { formatSetLoad, plannedKg } from '../logging/targets';
 import { loadLabel } from '../logging/preferences';
 import { ExerciseHeading } from './ExerciseHeading';
 import { ReadyProgress } from './WorkoutClocks';
@@ -103,7 +103,7 @@ export function ExerciseReady({
                 <AppText variant="caption" tone="muted">
                   Set {index + 1}
                   {item.planned
-                    ? ` (${barShareOfOneRm(item.plannedWeight, exercise.estimated1rm) ?? item.planned.percent}%)`
+                    ? ` (${barShareOfOneRm(item.plannedWeight === null ? null : plannedKg(item.plannedWeight, exercise.weightUnit), exercise.estimated1rm) ?? item.planned.percent}%)`
                     : ''}
                 </AppText>
                 <AppText variant="label" tone="brand">
@@ -111,7 +111,7 @@ export function ExerciseReady({
                     weight:
                       item.plannedWeight === null
                         ? item.weight
-                        : String(item.plannedWeight),
+                        : String(plannedKg(item.plannedWeight, exercise.weightUnit)),
                     reps: String(item.planned?.reps ?? item.reps),
                   })}
                 </AppText>

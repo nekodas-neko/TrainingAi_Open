@@ -4,6 +4,7 @@ import { nextPrescriptionSpec } from '../data/models';
 import { ResourceCard } from './ResourceCard';
 import { LiftCoachMenu } from '../../coach/components/LiftCoachMenu';
 import { loadLabel, weightUnitOf } from '../logging/preferences';
+import { plannedKg } from '../logging/targets';
 import { useWeightUnits } from '../logging/WorkoutJournalProvider';
 
 export function NextPrescription() {
@@ -47,7 +48,7 @@ export function NextPrescription() {
                         set.weightKg === null ||
                         (exercise.exerciseType === 'bodyweight' && set.weightKg === 0)
                           ? plural(set.reps, 'rep', 'reps')
-                          : `${loadLabel(set.weightKg, weightUnitOf(units, exercise.sessionExerciseId))} × ${set.reps}`
+                          : `${loadLabel(plannedKg(set.weightKg, weightUnitOf(units, exercise.sessionExerciseId)), weightUnitOf(units, exercise.sessionExerciseId))} × ${set.reps}`
                       }
                     />
                   ))}

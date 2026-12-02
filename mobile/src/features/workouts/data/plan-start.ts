@@ -3,7 +3,7 @@ import { plural } from '@trainingai/shared/format/plural';
 import { normalizeMuscle } from '@trainingai/shared/muscles';
 import type { ExercisePreview } from '../catalog';
 import { loadLabel, weightUnitOf } from '../logging/preferences';
-import { initialWeight } from '../logging/targets';
+import { initialWeight, plannedKg } from '../logging/targets';
 import { intensityToggleModel } from './intensity-toggle';
 
 // The AI plan's pre-workout screen (#3900, mockup 1A): one card for the day's plan, one Start, and
@@ -115,10 +115,10 @@ export function resumeLabel(active: { sessionId: string; sessionName: string }, 
 
 const lifted = (exercise: ExercisePreview) => exercise.exerciseType === 'weighted';
 
-function plannedLoads(exercise: ExercisePreview) {
+function plannedLoads(exercise: ExercisePreview, unit: 'kg' | 'lb') {
   return exercise.sets.flatMap((set) => {
     const weight = initialWeight(exercise, set);
-    return weight === null ? [] : [weight];
+    return weight === null ? [] : [plannedKg(weight, unit)];
   });
 }
 
@@ -135,7 +135,7 @@ function scheme(exercise: ExercisePreview, unit: 'kg' | 'lb') {
     return plural(count, 'set', 'sets');
   }
   const base = `${count} × ${range(reps, String)}`;
-  const loads = lifted(exercise) ? plannedLoads(exercise) : [];
+  const loads = lifted(exercise) ? plannedLoads(exercise, unit) : [];
   if (!loads.length) {
     return base;
   }
@@ -158,7 +158,7 @@ function change(
   if (dayIsDeload || exercise.deloaded || !lifted(exercise) || !previousTop || previousTop <= 0) {
     return null;
   }
-  const loads = plannedLoads(exercise);
+  const loads = plannedLoads(exercise, unit);
   if (!loads.length) {
     return null;
   }

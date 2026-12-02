@@ -25,7 +25,7 @@ import {
   PROGRAM_AS_WRITTEN,
   WorkoutJournalStore,
 } from '../src/features/workouts/logging/WorkoutJournalStore.ts';
-import { loadBasis } from '../src/features/workouts/logging/targets.ts';
+import { loadBasis, plannedKg } from '../src/features/workouts/logging/targets.ts';
 import { workoutCalendarEvent } from '../src/features/platform/data/CalendarStore.ts';
 import { workoutFlow } from '../src/features/workouts/logging/flow.ts';
 import {
@@ -1038,7 +1038,9 @@ test('unit changes preserve canonical kilograms and previous reuse changes only 
     plannedWeight: x.plannedWeight,
   }));
   assert.equal(await f.controller.setWeightUnit(id, exerciseId, 'lb'), true);
-  assert.equal(exercise().sets[0].weight, first.weight);
+  // #4072: a pound lift opens on a real 2.5 lb dumbbell, up from the kilogram fill-in.
+  const filled = String(plannedKg(Number(first.weight), 'lb'));
+  assert.equal(exercise().sets[0].weight, filled);
   assert.equal(exercise().weightUnit, 'lb');
   for (const pounds of ['5', '-20', '2.5', '2.76', '14.88', '15', '17.5']) {
     assert.equal(displayLoad(storedLoad(pounds, 'lb'), 'lb'), pounds);
@@ -1055,7 +1057,7 @@ test('unit changes preserve canonical kilograms and previous reuse changes only 
     [second.id],
   );
   assert.equal(await f.controller.reusePrevious(id, exerciseId, changes), true);
-  assert.equal(exercise().sets[0].weight, first.weight);
+  assert.equal(exercise().sets[0].weight, filled);
   assert.equal(exercise().sets[1].weight, '15');
   assert.equal(exercise().sets[1].reps, '4');
   assert.equal(exercise().sets[1].completedAt, null);

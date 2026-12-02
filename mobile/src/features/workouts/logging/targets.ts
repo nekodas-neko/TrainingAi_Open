@@ -10,6 +10,7 @@ import {
   initialSetWeight,
   mroundStep,
   mroundStepUp,
+  plannedLoad,
   prescribedBar,
   weightStepFor,
 } from '@trainingai/shared/workout/load-rounding';
@@ -42,6 +43,57 @@ export function initialWeight(
   planned: SetPreview | null,
 ) {
   return initialSetWeight(exercise, prescribedWeight(exercise, planned));
+}
+
+/** #4072: a planned or suggested weight (kg) as the lift's unit reads it: a pound lift rounds up to a
+ *  real 2.5 lb dumbbell, a kilogram lift is unchanged. Returns the kg it stands for. */
+export function plannedKg(kg: number, unit: 'kg' | 'lb' = 'kg') {
+  return plannedLoad(kg, unit).kg;
+}
+
+/** The weight a set opens on for a lift logged in `unit` (#4072). */
+export function initialWeightIn(
+  exercise: Parameters<typeof initialWeight>[0],
+  planned: SetPreview | null,
+  unit: 'kg' | 'lb' = 'kg',
+) {
+  return plannedKg(initialWeight(exercise, planned), unit);
+}
+
+const sameLoad = (a: string, b: string) => Math.abs(Number(a) - Number(b)) < 1e-6;
+
+/**
+ * The exercise logged in `unit` (#4072): its sets that have not started and still hold the weight
+ * they were filled in with are filled in again from the plan in that unit. Once a set is recorded
+ * the unit only changes how loads read, never what a set is waiting on.
+ */
+export function withWeightUnit(exercise: WorkoutExercise, unit: 'kg' | 'lb'): WorkoutExercise {
+  if (exercise.sets.some((set) => set.completedAt !== null)) {
+    return { ...exercise, weightUnit: unit };
+  }
+  return {
+    ...exercise,
+    weightUnit: unit,
+    sets: exercise.sets.map((set) => {
+      if (set.filledWeight == null || !sameLoad(set.weight, set.filledWeight)) {
+        return set;
+      }
+      const weight = String(initialWeightIn(exercise, set.planned, unit));
+      return { ...set, weight, filledWeight: weight };
+    }),
+  };
+}
+
+/** The "% of 1RM" workings of a ramp-up row, in the lift's unit. */
+export function rampLoadLabel(
+  workingKg: number,
+  pct: number,
+  exercise: Pick<WorkoutExercise, 'equipment' | 'weightUnit'>,
+) {
+  const raw = roundLoad((workingKg * pct) / 100, weightStep(exercise.equipment));
+  return exercise.weightUnit === 'lb'
+    ? loadLabel(plannedKg((workingKg * pct) / 100, 'lb'), 'lb')
+    : `${raw} kg`;
 }
 
 export function expectedRpe(percent?: number, reps?: number) {
@@ -126,10 +178,10 @@ export function loadSuggestion(
       band: { repMin: previous.planned.reps, repMax: previous.planned.reps },
     },
   );
-  const weightKg = roundLoad(
-    weight * adjustment.pctMultiplier,
-    weightStep(exercise.equipment),
-  );
+  const weightKg =
+    exercise.weightUnit === 'lb'
+      ? plannedKg(weight * adjustment.pctMultiplier, 'lb')
+      : roundLoad(weight * adjustment.pctMultiplier, weightStep(exercise.equipment));
   return adjustment.note && adjustment.pctMultiplier < 1 && weightKg < weight
     ? { weightKg, note: adjustment.note }
     : null;
@@ -150,14 +202,15 @@ export function loadBasis(exercise: WorkoutExercise, set: WorkoutSet) {
   if (exercise.exerciseType === 'bodyweight') {
     return 'Bodyweight reps; positive load is added weight and negative load is assistance. Strength is a rep-max estimate.';
   }
-  const step = weightStep(exercise.equipment);
+  const lb = exercise.weightUnit === 'lb';
+  const step = lb ? '2.5 lb' : `${weightStep(exercise.equipment)} kg`;
   const basis =
     set.plannedWeight !== null && exercise.estimated1rm !== null && set.planned
-      ? `Suggested from the previous strength estimate (${oneRmTextIn(exercise.estimated1rm, exercise.exerciseType, exercise.weightUnit)}), prescribed ${set.planned.percent}%, rounded up to ${step} kg increments.`
+      ? `Suggested from the previous strength estimate (${oneRmTextIn(exercise.estimated1rm, exercise.exerciseType, exercise.weightUnit)}), prescribed ${set.planned.percent}%, rounded up to ${step} increments.`
       : exercise.target80 !== null || exercise.estimated1rm !== null
-        ? `Suggested from the saved strength target, rounded to ${step} kg increments.`
+        ? `Suggested from the saved strength target, rounded to ${step} increments.`
         : exercise.latestWeight !== null
-          ? `Starting suggestion from the last saved load (${loadLabel(exercise.latestWeight, exercise.weightUnit)}), rounded to equipment increments.`
+          ? `Starting suggestion from the last saved load (${loadLabel(exercise.latestWeight, exercise.weightUnit)}), rounded to ${lb ? '2.5 lb increments, rounded up' : 'equipment increments'}.`
           : 'Default starting load; no personalised strength or previous-load basis is available. Choose a suitable load.';
   return `${basis} Your edits change this workout's entered load; the original prescription stays saved.`;
 }
