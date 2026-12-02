@@ -7,6 +7,7 @@ import { computeRpeAdjustment, loadCutPhase } from '@trainingai/shared/ai-period
 import {
   MAX_BAR_KG,
   barIsCapped,
+  droppedLoad,
   initialSetWeight,
   mroundStep,
   mroundStepUp,
@@ -49,6 +50,12 @@ export function initialWeight(
  *  real 2.5 lb dumbbell, a kilogram lift is unchanged. Returns the kg it stands for. */
 export function plannedKg(kg: number, unit: 'kg' | 'lb' = 'kg') {
   return plannedLoad(kg, unit).kg;
+}
+
+/** #4230: a suggested DROP (kg) as the lift's unit reads it: a pound lift rounds down to the next
+ *  lower 2.5 lb so a real cut always shows; a kilogram lift is unchanged. Returns the kg. */
+export function droppedKg(kg: number, unit: 'kg' | 'lb' = 'kg') {
+  return droppedLoad(kg, unit).kg;
 }
 
 /** The weight a set opens on for a lift logged in `unit` (#4072). */
@@ -180,7 +187,7 @@ export function loadSuggestion(
   );
   const weightKg =
     exercise.weightUnit === 'lb'
-      ? plannedKg(weight * adjustment.pctMultiplier, 'lb')
+      ? droppedKg(weight * adjustment.pctMultiplier, 'lb')
       : roundLoad(weight * adjustment.pctMultiplier, weightStep(exercise.equipment));
   return adjustment.note && adjustment.pctMultiplier < 1 && weightKg < weight
     ? { weightKg, note: adjustment.note }
