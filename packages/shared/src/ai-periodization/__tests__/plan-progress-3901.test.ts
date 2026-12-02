@@ -112,6 +112,25 @@ describe('adherence', () => {
     expect(a.thisWeek).toEqual({ done: 1, planned: 2 })
   })
 
+  it('counts distinct types: two sessions of one type are one done, so done + missed is planned', () => {
+    const logs = [
+      log('2026-06-02', 'Bench'), log('2026-06-04', 'Bench'), // week 1: upper twice, lower missed
+      log('2026-06-09', 'Bench'), log('2026-06-10', 'Bench', {}, undefined, 'lower'),
+      log('2026-06-16', 'Bench'), log('2026-06-17', 'Bench', { workoutSessionId: 'second-upper' }), // this week: upper twice
+    ]
+    const a = readPlanProgress(input(logs)).adherence
+    expect(a.weeks.map(w => [w.done, w.planned, w.missedTypeIds])).toEqual([[1, 2, ['lower']], [2, 2, []]])
+    for (const w of a.weeks) expect(w.done + w.missedTypeIds.length).toBe(w.planned)
+    expect(a.sessions).toEqual({ done: 3, planned: 4 })
+    expect(a.thisWeek).toEqual({ done: 1, planned: 2 })
+  })
+
+  it('a session with no program type, or a type the program no longer has, counts for none', () => {
+    const logs = [log('2026-06-02', 'Bench', { programSessionId: null }), log('2026-06-03', 'Bench', {}, undefined, 'gone')]
+    const a = readPlanProgress(input(logs)).adherence
+    expect(a.weeks[0]).toMatchObject({ done: 0, planned: 2, missedTypeIds: ['upper', 'lower'] })
+  })
+
   it('counts a workout once, whatever number of its lifts were logged', () => {
     const logs = [log('2026-06-02', 'Bench'), log('2026-06-02', 'Row')]
     expect(readPlanProgress(input(logs)).adherence.sessions.done).toBe(1)

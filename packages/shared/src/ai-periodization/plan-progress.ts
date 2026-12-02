@@ -109,7 +109,7 @@ export interface EffortWeek {
 }
 
 export interface PlanAdherence {
-  /** Over the phase's finished local weeks: sessions done against planned (one per type per week). */
+  /** Over the phase's finished local weeks: session types trained against planned (each type counts once a week, however many times it was trained). */
   sessions: { done: number; planned: number }
   /** The current local week, still running. */
   thisWeek: { done: number; planned: number }
@@ -237,6 +237,14 @@ function sessionsOf(logs: readonly SessionReadLog[], tz: string): SessionKey[] {
   return [...seen.values()]
 }
 
+/** The distinct program session types trained in a local week. A session with no type (`programSessionId`
+ *  null) or one the program no longer has counts for none, so `done + missed === planned`. */
+function typesTrainedIn(sessions: readonly SessionKey[], week: string, types: ReadonlySet<string>): Set<string> {
+  const out = new Set<string>()
+  for (const s of sessions) if (s.week === week && s.programSessionId != null && types.has(s.programSessionId)) out.add(s.programSessionId)
+  return out
+}
+
 export function planAdherence(
   view: ProgramPhaseView, logs: readonly SessionReadLog[], sessionTypeIds: readonly string[],
   tz: string, stepFor: (name: string) => number,
@@ -244,7 +252,8 @@ export function planAdherence(
   const since = view.phaseStartedAt
   const blockLogs = since ? logs.filter(l => inPhase(l, since)) : []
   const sessions = sessionsOf(blockLogs, tz)
-  const planned = sessionTypeIds.length
+  const typeSet = new Set(sessionTypeIds)
+  const planned = typeSet.size
 
   // Finished weeks: from the phase's first local week up to the one before the current week.
   const weeks: PlanWeek[] = []
@@ -258,17 +267,16 @@ export function planAdherence(
     const span = Math.round(daysBetweenDateStrs(startWeek, view.currentWeek) / 7)
     for (let i = 0; i < span; i++) {
       const weekStart = shiftDateStr(startWeek, 7 * i)
-      const inWeek = sessions.filter(s => s.week === weekStart)
-      const trained = new Set(inWeek.map(s => s.programSessionId))
+      const trained = typesTrainedIn(sessions, weekStart, typeSet)
       weeks.push({
         weekStart,
-        done: inWeek.length,
+        done: trained.size,
         planned,
         missedTypeIds: sessionTypeIds.filter(id => !trained.has(id)),
       })
     }
   }
-  const thisWeekDone = sessions.filter(s => s.week === view.currentWeek).length
+  const thisWeekDone = typesTrainedIn(sessions, view.currentWeek, typeSet).size
 
   // Reps and rest, from the planned sets and the set-by-set classes the session read already makes.
   const allSets: Array<{ exerciseName: string; reps: number; plannedReps: number | null }> = []
