@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { buildTransitionRationale } from '../transition-rationale'
 import { intensityZone } from '../prompt'
+import { phaseFloors } from '../prompt'
+import { effectivePhaseWindows, phaseWindowsFromSet } from '../program-phase'
 import { canAutoApplyTransition } from '../phase-guards'
 
 describe('buildTransitionRationale', () => {
@@ -11,6 +13,22 @@ describe('buildTransitionRationale', () => {
     expect(text).toContain('5 training weeks of accumulation for the program')
     expect(text).toContain('eligibility floor 4')
     expect(text).toContain('threshold ≤ +0.3')
+  })
+
+  it('a 3-week accumulation window prints floor 3, the one the prompt states, not 4', () => {
+    const windows = effectivePhaseWindows({ windows: phaseWindowsFromSet([
+      { position: 0, durationCycles: 3, phaseType: 'normal' }, { position: 1, durationCycles: 3, phaseType: 'normal' },
+    ]) })
+    const floorWeeks = phaseFloors(windows).accumulation
+    expect(floorWeeks).toBe(3)
+    const text = buildTransitionRationale('accumulation', 'intensification', 'powerbuilding', { ...evidence, trainingWeeksInPhase: 3, floorWeeks })!
+    expect(text).toContain('(eligibility floor 3)')
+    expect(text).not.toContain('eligibility floor 4')
+  })
+
+  it('with no floor passed (no phase set) the text is the built-in floors, as on main', () => {
+    expect(buildTransitionRationale('intensification', 'realisation', 'powerbuilding', evidence)!).toContain('eligibility floor 3')
+    expect(buildTransitionRationale('intensification', 'realisation', 'powerbuilding', evidence)!).toContain('threshold ≤ +0.5')
   })
 
   it('quotes the real load zones for the goal, not hardcoded numbers', () => {

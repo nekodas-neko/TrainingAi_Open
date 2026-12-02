@@ -13,7 +13,7 @@ import { prescriptionExpiresAt } from '@trainingai/shared/ai-periodization/presc
  */
 const RULES_PRESCRIPTION_TTL_MS = 6 * 60 * 60 * 1000
 import { aggregateSignals } from '@trainingai/shared/ai-periodization/signals'
-import { buildSystemPrompt, buildUserPrompt, intensityZoneForRole, phaseRestBounds, phaseSetsMax } from '@trainingai/shared/ai-periodization/prompt'
+import { buildSystemPrompt, buildUserPrompt, intensityZoneForRole, phaseRestBounds, phaseSetsMax, phaseFloors, PHASE_FLOOR_WEEKS } from '@trainingai/shared/ai-periodization/prompt'
 import { settleAccessory } from '@trainingai/shared/ai-periodization/goal-ranges'
 import { pctForExpectedRpe } from '@trainingai/shared/ai-periodization/expected-rpe'
 import {
@@ -1406,6 +1406,11 @@ async function runPrescriptionGeneration(
         trainingWeeksInPhase: programPhase.trainingWeeksDone,
         rm1Trend: ups > downs ? 'up' : downs > ups ? 'down' : 'flat',
         rpeDelta: signals.rpeTrend?.delta ?? null,
+        // #3901: the floor the prompt stated for the phase being left, clamped to the program's window.
+        // With no phase set the windows are the built-in caps and the floors are the built-in floors.
+        ...(programPhase.aligned && programPhase.phase != null && state.phase in PHASE_FLOOR_WEEKS
+          ? { floorWeeks: phaseFloors(effectivePhaseWindows(programPhase))[state.phase as keyof typeof PHASE_FLOOR_WEEKS] }
+          : {}),
       },
     ) ?? undefined
     // With the phase it was planned from: a program another session moved meanwhile is left alone.
