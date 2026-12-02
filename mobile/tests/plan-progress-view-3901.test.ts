@@ -254,3 +254,12 @@ test('a key change with null data keeps the last good answer on show and reads b
   assert.deepEqual(holdLastGood(null, null), { shown: null, stale: false });
   assert.notEqual(planProgressOf(holdLastGood(null, good).shown), null);
 });
+
+test('the started date is the local day, not the UTC slice', () => {
+  const t = parse(fixture({ timeline: timeline({ phaseStartedAt: '2026-05-31T22:00:00.000Z' }) })).progress!.timeline!;
+  // 22:00 UTC on 31 May is 08:00 on 1 June in Sydney, and still 31 May in UTC.
+  assert.equal(timelineView(t, 'Australia/Sydney').eyebrow, 'Block 1 · started 1 June');
+  assert.equal(timelineView(t, 'UTC').eyebrow, 'Block 1 · started 31 May');
+  // The next-phase date is already a local day string and passes through untouched.
+  assert.equal(timelineView(t, 'Australia/Sydney').nextLine[1].text, '29 June');
+});

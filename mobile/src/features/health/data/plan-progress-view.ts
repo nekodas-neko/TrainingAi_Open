@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { formatDateDisplay } from '@trainingai/shared/date-utils';
+import { formatDateDisplay, toAestDay } from '@trainingai/shared/date-utils';
 import { plural } from '@trainingai/shared/format/plural';
 import { phaseLabel } from '@trainingai/shared/ai-periodization/status-labels';
 import { loadLabel } from '../../workouts/logging/preferences.ts';
@@ -158,11 +158,14 @@ export type TimelineView = {
   overrun: { badge: string; line: string } | null;
 };
 
-export function timelineView(t: PlanTimelineData): TimelineView {
+/** The device's zone, which is where the person trains; the route's day strings are already local days. */
+export const deviceTimezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+export function timelineView(t: PlanTimelineData, tz: string = deviceTimezone()): TimelineView {
   const current = phaseLabel(t.currentPhase);
   const next = phaseLabel(t.nextPhase);
   const block = PHASES.indexOf(t.currentPhase) + 1;
-  const started = formatDateDisplay(t.phaseStartedAt.slice(0, 10), 'short');
+  const started = formatDateDisplay(toAestDay(new Date(t.phaseStartedAt), tz), 'short');
   return {
     eyebrow: `Block ${block} · started ${started}`,
     totalWeeksBadge: `${weeksTotal(t)} wk`,
@@ -316,6 +319,7 @@ export type RecapCardView = {
 export function recapCardView(
   data: z.infer<typeof planProgressResponse> | null | undefined,
   unitOf: UnitOf = () => 'kg',
+  tz: string = deviceTimezone(),
 ): RecapCardView | null {
   const progress = planProgressOf(data);
   if (!progress) return null;
@@ -323,7 +327,7 @@ export function recapCardView(
   if (rows.length === 0) return null;
   return {
     eyebrow: 'Plan progress',
-    heading: timelineView(progress.timeline).heading,
+    heading: timelineView(progress.timeline, tz).heading,
     strip: phaseStrip(progress.timeline),
     pin: pinPosition(progress.timeline),
     rows,
