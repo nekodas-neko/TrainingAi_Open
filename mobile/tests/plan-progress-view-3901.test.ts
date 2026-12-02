@@ -1,0 +1,246 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  adherenceTiles,
+  effortView,
+  liftRows,
+  liftUnitLookup,
+  phaseStrip,
+  pinPosition,
+  planProgressOf,
+  planProgressQuery,
+  planProgressResponse,
+  planProgressSpec,
+  recapCardView,
+  recapRows,
+  timelineView,
+} from '../src/features/health/data/plan-progress-view.ts';
+
+// Made-up lifts and numbers (the repository is public).
+const timeline = (over: Record<string, unknown> = {}) => ({
+  phases: [
+    { phase: 'accumulation', windowWeeks: 4, state: 'current' },
+    { phase: 'intensification', windowWeeks: 3, state: 'upcoming' },
+    { phase: 'realisation', windowWeeks: 2, state: 'upcoming' },
+    { phase: 'deload', windowWeeks: 1, state: 'upcoming' },
+  ],
+  currentPhase: 'accumulation',
+  phaseStartedAt: '2026-06-01T00:00:00.000Z',
+  weekNumber: 2,
+  trainingWeeksDone: 1,
+  windowWeeks: 4,
+  overrunWeeks: 0,
+  nextPhase: 'intensification',
+  nextPhaseDue: '2026-06-29',
+  ...over,
+});
+const session = (id: string, repShare: number | null) => ({
+  workoutSessionId: id,
+  day: '2026-06-02',
+  planned: { kg: 80, reps: 8 },
+  done: { kg: 80, reps: 8 },
+  repShare,
+  against: 'as_planned',
+  notComparedWhy: null,
+});
+const fixture = (over: Record<string, unknown> = {}) => ({
+  programId: 'p1',
+  progress: {
+    timeline: timeline(),
+    adherence: {
+      sessions: { done: 3, planned: 4 },
+      thisWeek: { done: 1, planned: 2 },
+      weeks: [],
+      repsHitShare: 0.93,
+      restKeptShare: 0.5,
+      effortByWeek: [
+        { weekStart: '2026-06-01', easier: 1, asExpected: 3, harder: 0 },
+        { weekStart: '2026-06-08', easier: 0, asExpected: 1, harder: 1 },
+      ],
+    },
+    lifts: [
+      {
+        exerciseName: 'Test Press',
+        role: 'primary',
+        sessions: [session('a', 1), session('b', 0.75), session('c', 1), session('d', 1)],
+        status: 'on-plan',
+        verdict: 'on_plan',
+        e1rm: { points: [], trend: null, changeKg: null },
+      },
+      {
+        exerciseName: 'Test Row',
+        role: 'secondary',
+        sessions: [session('e', null)],
+        status: 'holding',
+        verdict: null,
+        e1rm: { points: [], trend: null, changeKg: null },
+      },
+    ],
+    nextTime: [
+      { exerciseName: 'Test Press', direction: 'up', fromKg: 80, toKg: 82.5, why: 'more_load', reason: 'You beat the plan, so the bar goes up' },
+      { exerciseName: 'Test Row', direction: 'hold', fromKg: 60, toKg: 60, why: 'felt_hard', reason: 'It felt hard, so the weight holds' },
+      { exerciseName: 'Test Squat', direction: 'up', fromKg: 100, toKg: 102.5, why: null, reason: 'The plan moves the bar up' },
+    ],
+    ...over,
+  },
+});
+const parse = (x: unknown) => planProgressResponse.parse(x);
+
+test('the schema parses a fixture of the route response, extra fields and all', () => {
+  const data = parse(fixture());
+  assert.equal(data.progress?.timeline?.currentPhase, 'accumulation');
+  assert.equal(data.progress?.lifts.length, 2);
+  assert.equal(data.progress?.nextTime[0].toKg, 82.5);
+});
+
+test('progress: null parses and shows nothing on either surface', () => {
+  const data = parse({ progress: null });
+  assert.equal(planProgressOf(data), null);
+  assert.equal(recapCardView(data), null);
+  assert.equal(planProgressOf(undefined), null);
+  assert.equal(recapCardView(undefined), null);
+  const noTimeline = parse(fixture({ timeline: null }));
+  assert.equal(planProgressOf(noTimeline), null);
+  assert.equal(recapCardView(noTimeline), null);
+});
+
+test('the strip segments are the phase windows, drawn to scale', () => {
+  const t = parse(fixture()).progress!.timeline!;
+  const strip = phaseStrip(t);
+  assert.deepEqual(strip.map((s) => s.label), ['Accum. · 4 wk', 'Intens. · 3', 'Realise · 2', 'Deload']);
+  const total = 10;
+  assert.deepEqual(strip.map((s) => s.fraction), [4 / total, 3 / total, 2 / total, 1 / total]);
+  assert.ok(Math.abs(strip.reduce((n, s) => n + s.fraction, 0) - 1) < 1e-12);
+  // The current segment is filled to its share of the window: week 2 of 4.
+  assert.deepEqual(strip.map((s) => s.fill), [0.5, 0, 0, 0]);
+  assert.equal(pinPosition(t), (4 / total) * 0.5);
+});
+
+test('the built-in 6/5/2/1 windows scale the same way, and a past phase is full', () => {
+  const t = parse(
+    fixture({
+      timeline: timeline({
+        phases: [
+          { phase: 'accumulation', windowWeeks: 6, state: 'past' },
+          { phase: 'intensification', windowWeeks: 5, state: 'current' },
+          { phase: 'realisation', windowWeeks: 2, state: 'upcoming' },
+          { phase: 'deload', windowWeeks: 1, state: 'upcoming' },
+        ],
+        currentPhase: 'intensification', windowWeeks: 5, weekNumber: 5, nextPhase: 'realisation',
+      }),
+    }),
+  ).progress!.timeline!;
+  const strip = phaseStrip(t);
+  assert.deepEqual(strip.map((s) => s.fraction), [6 / 14, 5 / 14, 2 / 14, 1 / 14]);
+  assert.deepEqual(strip.map((s) => s.fill), [1, 1, 0, 0]);
+});
+
+test('the heading, eyebrow, badge and next-phase line', () => {
+  const view = timelineView(parse(fixture()).progress!.timeline!);
+  assert.equal(view.heading, 'Accum. · week 2 of 4');
+  assert.equal(view.eyebrow, 'Block 1 · started 1 June');
+  assert.equal(view.totalWeeksBadge, '10 wk');
+  assert.equal(view.nextLine.map((r) => r.text).join(''), 'Intens. starts 29 June. The phase moves on by itself.');
+  assert.deepEqual(view.nextLine.filter((r) => r.bold).map((r) => r.text), ['29 June']);
+  assert.equal(view.overrun, null);
+});
+
+test('an overrun shows its badge and line, with the current segment full', () => {
+  const t = parse(fixture({ timeline: timeline({ weekNumber: 5, overrunWeeks: 1 }) })).progress!.timeline!;
+  const view = timelineView(t);
+  assert.equal(view.overrun?.badge, 'Over by 1 week');
+  assert.equal(view.overrun?.line, 'Accum. has run 5 weeks of 4. The next plan moves to Intens.');
+  assert.equal(phaseStrip(t)[0].fill, 1);
+  const two = timelineView(parse(fixture({ timeline: timeline({ weekNumber: 6, overrunWeeks: 2 }) })).progress!.timeline!);
+  assert.equal(two.overrun?.badge, 'Over by 2 weeks');
+});
+
+test('the three tiles read the route and show a dash for a missing share', () => {
+  const a = parse(fixture()).progress!.adherence;
+  assert.deepEqual(adherenceTiles(a), [
+    { value: '3 of 4', label: 'Sessions', caption: 'planned so far' },
+    { value: '93%', label: 'Reps hit', caption: 'of planned' },
+    { value: '50%', label: 'Rest kept', caption: 'full rest taken' },
+  ]);
+  const none = adherenceTiles({ ...a, repsHitShare: null, restKeptShare: null });
+  assert.equal(none[1].value, '–');
+  assert.equal(none[2].value, '–');
+});
+
+test('a lift row: its next bar, its columns by share of reps, its status word', () => {
+  const rows = liftRows(parse(fixture()).progress!);
+  assert.equal(rows[0].name, 'Test Press');
+  assert.equal(rows[0].next, 'Next: 82.5 kg');
+  assert.deepEqual(rows[0].columns.map((c) => [c.fill, c.kind]), [[1, 'done'], [0.75, 'missed'], [1, 'done'], [1, 'done']]);
+  assert.deepEqual(rows[0].status, { word: 'On plan', icon: 'check' });
+  assert.deepEqual(rows[1].status, { word: 'Holding', icon: 'minus' });
+  // No plan to compare: an empty column, not a full one.
+  assert.deepEqual(rows[1].columns.map((c) => [c.fill, c.kind]), [[0, 'done']]);
+});
+
+test('in a deload phase the columns take the deload tone, and a miss still reads as missed', () => {
+  const data = parse(
+    fixture({
+      timeline: timeline({ currentPhase: 'deload', phases: timeline().phases.map((p) => ({ ...p, state: p.phase === 'deload' ? 'current' : 'past' })) }),
+    }),
+  ).progress!;
+  const kinds = liftRows(data)[0].columns.map((c) => c.kind);
+  assert.deepEqual(kinds, ['deload', 'missed', 'deload', 'deload']);
+});
+
+test('a pound lift reads in pounds', () => {
+  const rows = liftRows(parse(fixture()).progress!, (name) => (name === 'Test Press' ? 'lb' : 'kg'));
+  assert.equal(rows[0].next, 'Next: 181.9 lb');
+  assert.equal(rows[1].next, 'Next: 60 kg');
+});
+
+test('the unit comes from the newest workout that trained the lift', () => {
+  const workouts = [
+    { startedAt: 1_000, exercises: [{ id: 'old', name: 'Test Press' }] },
+    { startedAt: 2_000, exercises: [{ id: 'new', name: 'Test Press' }, { id: 'r', name: 'Test Row' }] },
+  ];
+  const unitOf = liftUnitLookup(workouts, { old: 'kg', new: 'lb' });
+  assert.equal(unitOf('Test Press'), 'lb');
+  assert.equal(unitOf('Test Row'), 'kg');
+  assert.equal(unitOf('Unknown'), 'kg');
+});
+
+test('the effort bar totals the tapped answers', () => {
+  const view = effortView(parse(fixture()).progress!.adherence.effortByWeek);
+  assert.equal(view.total, 6);
+  assert.deepEqual(view.parts.map((p) => [p.label, p.count]), [['Easier', 1], ['As expected', 4], ['Harder', 1]]);
+  assert.equal(effortView([]).total, 0);
+});
+
+test('the recap lists only the lifts the session read moved, with their reasons', () => {
+  const rows = recapRows(parse(fixture()).progress!);
+  assert.deepEqual(rows, [
+    { name: 'Test Press', direction: 'up', change: '82.5 kg next time', reason: 'You beat the plan, so the bar goes up' },
+    { name: 'Test Row', direction: 'hold', change: 'Same weight', reason: 'It felt hard, so the weight holds' },
+  ]);
+  const card = recapCardView(parse(fixture()));
+  assert.equal(card?.eyebrow, 'Plan progress');
+  assert.equal(card?.heading, 'Accum. · week 2 of 4');
+  assert.equal(card?.strip.length, 4);
+});
+
+test('the recap shows nothing when every lift stays on plan or there is no change data', () => {
+  const stay = fixture();
+  stay.progress.nextTime = stay.progress.nextTime.map((c) => ({ ...c, why: null }));
+  assert.equal(recapCardView(parse(stay)), null);
+  assert.equal(recapCardView(parse(fixture({ nextTime: [] }))), null);
+});
+
+test('the requests send only all and next, and never anything else', () => {
+  assert.deepEqual(planProgressQuery({}), {});
+  assert.deepEqual(planProgressQuery({ next: true }), { next: '1' });
+  assert.deepEqual(planProgressQuery({ all: true, next: true }), { all: '1', next: '1' });
+  assert.deepEqual(planProgressQuery({ all: false, next: true }), { next: '1' });
+  for (const opts of [{}, { next: true }, { all: true }, { all: true, next: true }]) {
+    const spec = planProgressSpec(opts);
+    assert.equal(spec.path, '/api/ai-periodization/plan-progress');
+    for (const key of Object.keys(spec.query)) assert.ok(['all', 'next'].includes(key), key);
+  }
+  assert.equal(planProgressSpec({ all: true }).query.all, '1');
+  assert.equal(planProgressSpec({ next: true }).query.all, undefined);
+});
