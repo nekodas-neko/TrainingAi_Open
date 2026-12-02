@@ -13,7 +13,7 @@ import { prescriptionExpiresAt } from '@trainingai/shared/ai-periodization/presc
  */
 const RULES_PRESCRIPTION_TTL_MS = 6 * 60 * 60 * 1000
 import { aggregateSignals } from '@trainingai/shared/ai-periodization/signals'
-import { buildSystemPrompt, buildUserPrompt, intensityZoneForRole, phaseRestBounds, phaseSetsMax } from '@trainingai/shared/ai-periodization/prompt'
+import { buildSystemPrompt, buildUserPrompt, intensityZoneForRole, phaseRestBounds, phaseSetsMax, phaseFloors, PHASE_FLOOR_WEEKS } from '@trainingai/shared/ai-periodization/prompt'
 import { settleAccessory } from '@trainingai/shared/ai-periodization/goal-ranges'
 import { pctForExpectedRpe } from '@trainingai/shared/ai-periodization/expected-rpe'
 import {
@@ -34,7 +34,9 @@ import { shouldTriggerEmergencyDeload, emergencyDeloadTrigger } from '@traininga
 import { holdsOneDayDeload } from '@trainingai/shared/ai-periodization/one-day-deload'
 import { computePerExerciseDeload } from '@trainingai/shared/ai-periodization/per-exercise-deload'
 import { buildTransitionRationale } from '@trainingai/shared/ai-periodization/transition-rationale'
-import { syncProgramPhase, applyProgramPhaseCap, programMoveTarget, collectVotes, programDeloadFinished, guardMoveTarget, NEXT_PROGRAM_PHASE } from '@trainingai/shared/ai-periodization/program-phase'
+import { loadPlanProgress } from '@trainingai/shared/ai-periodization/plan-progress-load'
+import { renderTrackingBlock } from '@trainingai/shared/ai-periodization/plan-progress-block'
+import { syncProgramPhase, applyProgramPhaseCap, programMoveTarget, collectVotes, programDeloadFinished, guardMoveTarget, effectivePhaseWindows, NEXT_PROGRAM_PHASE } from '@trainingai/shared/ai-periodization/program-phase'
 import { aiPlanStatus, isAiPlanProgram } from '@trainingai/shared/ai-periodization/plan-status'
 import { isSessionUnderWay } from '@trainingai/shared/ai-periodization/session-under-way'
 import { DELOAD_LOWER_PCT, DELOAD_REPS, DELOAD_SETS, DELOAD_REST } from '@trainingai/shared/ai-periodization/deload-constants'
@@ -549,7 +551,7 @@ async function runPrescriptionGeneration(
   //
   // #3766: the program's phase is read (and the switch-over run, when it is due) in the same step,
   // which reconciles first.
-  let programPhase = await syncProgramPhase(repo, userId, activeProgram.id, tz)
+  let programPhase = await syncProgramPhase(repo, userId, activeProgram.id, tz, new Date(), { program: activeProgram })
   state = (await repo.getSessionPeriodization(userId, programSessionId)) ?? state
   // #3876 (owner, 19 Nov): a deload ends by itself after its two sessions, with no tap and whether or
   // not auto-apply is on. It used to wait for "Move to accumulation", which was easy to miss and cost
@@ -567,13 +569,13 @@ async function runPrescriptionGeneration(
     await repo.exitDeload(
       userId, programSessionId, deloadExitPhase(state.preEmergencyDeloadPhase, programPhase.phase), state.phaseStartedAt,
     )
-    programPhase = await syncProgramPhase(repo, userId, activeProgram.id, tz)
+    programPhase = await syncProgramPhase(repo, userId, activeProgram.id, tz, new Date(), { program: activeProgram })
     state = (await repo.getSessionPeriodization(userId, programSessionId)) ?? state
   } else if (programDeloadFinished(programPhase)) {
     await repo.advanceProgramPhase(
       userId, programSessionId, NEXT_PROGRAM_PHASE.deload, { phase: 'deload', phaseStartedAt: programPhase.phaseStartedAt! },
     )
-    programPhase = await syncProgramPhase(repo, userId, activeProgram.id, tz)
+    programPhase = await syncProgramPhase(repo, userId, activeProgram.id, tz, new Date(), { program: activeProgram })
     state = (await repo.getSessionPeriodization(userId, programSessionId)) ?? state
   }
   // The deload count this plan was made at, stored on it: `workout-data` regenerates a plan in a
@@ -804,8 +806,21 @@ async function runPrescriptionGeneration(
 
   const deloadedIds = perExDeload.outcome === 'per_exercise' ? perExDeload.deloadedIds : new Set<string>()
 
+  // #3901 (owner, 20 Nov): the model is told how the block is tracking, by the same reader the screen
+  // uses. Read here, after the one-day-deload hold and the deload returns above, so a plan that never
+  // reaches the model does no extra read. Context only: a failed read leaves the block out; it never stops a plan.
+  if (programPhase.aligned && programPhase.phase != null) {
+    try {
+      const progress = await loadPlanProgress(repo, userId, activeProgram, programPhase, tz, new Date())
+      const block = renderTrackingBlock(progress, { sessionsOfThisType: state.sessionsInPhase })
+      if (block) signals.trackingBlock = block
+    } catch (err) {
+      console.error('[plan-progress] building the tracking block failed; planning without it:', err)
+    }
+  }
+
   // Normal AI prescription
-  const systemPrompt = buildSystemPrompt(signals.trainingGoal)
+  const systemPrompt = buildSystemPrompt(signals.trainingGoal, programPhase.aligned && programPhase.phase != null ? effectivePhaseWindows(programPhase) : undefined)
   const deloadedNames = signals.exercises
     .filter(e => deloadedIds.has(e.sessionExerciseId))
     .map(e => e.name)
@@ -1395,6 +1410,11 @@ async function runPrescriptionGeneration(
         trainingWeeksInPhase: programPhase.trainingWeeksDone,
         rm1Trend: ups > downs ? 'up' : downs > ups ? 'down' : 'flat',
         rpeDelta: signals.rpeTrend?.delta ?? null,
+        // #3901: the floor the prompt stated for the phase being left, clamped to the program's window.
+        // With no phase set the windows are the built-in caps and the floors are the built-in floors.
+        ...(programPhase.aligned && programPhase.phase != null && state.phase in PHASE_FLOOR_WEEKS
+          ? { floorWeeks: phaseFloors(effectivePhaseWindows(programPhase))[state.phase as keyof typeof PHASE_FLOOR_WEEKS] }
+          : {}),
       },
     ) ?? undefined
     // With the phase it was planned from: a program another session moved meanwhile is left alone.

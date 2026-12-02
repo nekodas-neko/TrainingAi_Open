@@ -7,6 +7,7 @@ import { isSessionUnderWay } from '@trainingai/shared/ai-periodization/session-u
 import type {
   AiPrescription, PendingTransition, PeriodizationPhase, SessionPeriodization,
 } from '@trainingai/shared/types/ai-periodization'
+import type { ProgramPhase } from '@trainingai/shared/types/program'
 
 // One phase for the whole program (#3766, the rule the owner signed on 15 Nov).
 //
@@ -23,6 +24,82 @@ export const PROGRAM_PHASE_CAP_WEEKS: Record<Exclude<PeriodizationPhase, 'baseli
   intensification: 5,
   realisation: 2,
   deload: 1,
+}
+
+/** A phase's window in training weeks, by AI phase. A missing key means "no window from a phase set". */
+export type PhaseWindows = Partial<Record<Exclude<PeriodizationPhase, 'baseline'>, number>>
+
+/**
+ * #3901: the windows an `ai_dynamic` program reads from its phase set (`program_phases` through
+ * `programs.phase_set_id`), in training weeks.
+ *
+ * THE CONVERSION, written once: a phase's `duration_cycles` is a count of cycles, and one cycle is
+ * `sessionsPerCycle` sessions. A program trains each of its session types about once a training week, so
+ * it does `typeCount` sessions a week, and
+ *
+ *     weeks = max(1, ceil(durationCycles × sessionsPerCycle / typeCount))
+ *
+ * where `typeCount` is the number of the program's session types. With 5 per cycle and 5 types one cycle
+ * is one week, so `duration_cycles` IS the window in weeks (4/3/2/1 cycles = 4/3/2/1 weeks, the owner's
+ * "4 weeks build, 3 intensify, 2 peak, 1 deload", and the numbers #3766 sized the caps at). 10 per cycle
+ * with 5 types is 2 weeks a cycle; 3 per cycle with 5 types is 0.6 of a week, so n cycles are
+ * `ceil(0.6 × n)` weeks. With no shape known (no `sessionsPerCycle`, or no session types) a cycle is a
+ * week, as before.
+ *
+ * Which row is which AI phase is decided by `phase_type` and order, never by the name a person gave it:
+ *  - the first `normal` phase (by position) is accumulation, the second `normal` is intensification;
+ *  - `peak` is realisation, `deload` is deload;
+ *  - `baseline`, `testing`, `accessory` and any further `normal` phase have no AI counterpart;
+ *  - a phase of 0 cycles is not a window (the built-in sets keep a 0-cycle accessory row), and the
+ *    first row of a kind wins when a set repeats one.
+ * A phase the set does not carry is simply absent: the caller falls back to `PROGRAM_PHASE_CAP_WEEKS`.
+ */
+export function phaseWindowsFromSet(
+  phases: ReadonlyArray<Pick<ProgramPhase, 'position' | 'durationCycles' | 'phaseType'>>,
+  shape?: ProgramCycleShape | null,
+): PhaseWindows {
+  const windows: PhaseWindows = {}
+  const perCycle = shape?.sessionsPerCycle
+  const types = shape?.sessions?.length ?? 0
+  const sessionsPerWeekFactor = perCycle != null && Number.isFinite(perCycle) && perCycle >= 1 && types >= 1 ? perCycle / types : 1
+  let normals = 0
+  for (const p of [...phases].sort((a, b) => a.position - b.position)) {
+    if (!Number.isFinite(p.durationCycles) || p.durationCycles < 1) continue
+    const weeks = Math.max(1, Math.ceil(Math.floor(p.durationCycles) * sessionsPerWeekFactor - 1e-9))
+    if (p.phaseType === 'normal') {
+      normals++
+      if (normals === 1) windows.accumulation ??= weeks
+      else if (normals === 2) windows.intensification ??= weeks
+    } else if (p.phaseType === 'peak') windows.realisation ??= weeks
+    else if (p.phaseType === 'deload') windows.deload ??= weeks
+  }
+  return windows
+}
+
+/** What the cycle → week conversion reads of a program: its sessions per cycle and its session types. A `Program` fits. */
+export interface ProgramCycleShape {
+  sessionsPerCycle?: number | null
+  sessions?: ReadonlyArray<unknown>
+}
+
+/** The window of one phase: the phase set's when it carries one, else the built-in cap. */
+export function phaseWindowWeeks(phase: Exclude<PeriodizationPhase, 'baseline'>, windows?: PhaseWindows | null): number {
+  return windows?.[phase] ?? PROGRAM_PHASE_CAP_WEEKS[phase]
+}
+
+/**
+ * Every phase's window from the phase set (or the built-in cap where the set has none). The prompt's
+ * eligibility floors are clamped to these (#3901), so a floor is never above the window it sits in.
+ * A scheduled short block (the switch-over's) is deliberately not read here: it is a one-off the floors
+ * were never written for, and leaving it out keeps the prompt as it was for a program with no phase set.
+ */
+export function effectivePhaseWindows(view: Pick<ProgramPhaseView, 'windows'>): Record<Exclude<PeriodizationPhase, 'baseline'>, number> {
+  return {
+    accumulation: phaseWindowWeeks('accumulation', view.windows),
+    intensification: phaseWindowWeeks('intensification', view.windows),
+    realisation: phaseWindowWeeks('realisation', view.windows),
+    deload: phaseWindowWeeks('deload', view.windows),
+  }
 }
 
 /** The order a program moves through. Deload closes the cycle back to accumulation. */
@@ -125,6 +202,9 @@ export interface ProgramPhaseView {
   /** `trainingWeeksDone + 1`: the week the program is in now. */
   weekNumber: number
   capWeeks: number | null
+  /** #3901: the windows the program's phase set gave (empty or absent: the built-in caps). `capWeeks` is
+   *  already read through them; the prompt's floors and the plan-progress reader use them too. */
+  windows?: PhaseWindows
   /** Session types with a completed session in the current local week, since the phase began. */
   trainedThisWeek: Set<string>
   /** Each of those types' latest completed session this week. */
@@ -138,6 +218,7 @@ export function programPhaseView(
   completions: ProgramCompletion[],
   tz: string,
   now: Date = new Date(),
+  windows?: PhaseWindows | null,
 ): ProgramPhaseView {
   const currentWeek = trainingWeekOf(now, tz)
   const phased = phasedRows(rows)
@@ -175,7 +256,8 @@ export function programPhaseView(
     phaseStartedAt,
     trainingWeeksDone,
     weekNumber: trainingWeeksDone + 1,
-    capWeeks: programPhaseCapWeeks(phase, pendingTransition),
+    capWeeks: programPhaseCapWeeks(phase, pendingTransition, windows),
+    windows: windows ?? {},
     trainedThisWeek: new Set(lastTrainedThisWeek.keys()),
     lastTrainedThisWeek,
     currentWeek,
@@ -183,11 +265,12 @@ export function programPhaseView(
 }
 
 /** The cap for the phase the program is in. A scheduled move (the switch-over's short first block)
- *  overrides the standard cap for that one block; any move clears it. */
-export function programPhaseCapWeeks(phase: PeriodizationPhase, pending: PendingTransition | null): number | null {
+ *  overrides the window for that one block, whatever its source; any move clears it. Otherwise the
+ *  phase set's window (#3901) or, with none for this phase, the built-in cap. */
+export function programPhaseCapWeeks(phase: PeriodizationPhase, pending: PendingTransition | null, windows?: PhaseWindows | null): number | null {
   if (phase === 'baseline') return null
   if (pending?.afterTrainingWeeks != null && pending.newPhase === NEXT_PROGRAM_PHASE[phase]) return pending.afterTrainingWeeks
-  return PROGRAM_PHASE_CAP_WEEKS[phase]
+  return phaseWindowWeeks(phase, windows)
 }
 
 /** #3876 (owner, 19 Nov): an aligned program's deload has reached its cap, so it ends by itself at
@@ -530,6 +613,8 @@ export interface ProgramPhaseRepo {
   reconcileSessionsInPhase(userId: string, programId: string): Promise<void>
   listSessionPeriodizationForProgram(userId: string, programId: string): Promise<SessionPeriodization[]>
   listProgramCompletions(userId: string, programId: string, since: Date): Promise<ProgramCompletion[]>
+  /** #3901: the program's phase set, scoped to the caller. Optional: a repo without it reads no windows. */
+  listProgramPhases?(userId: string, programId: string): Promise<ProgramPhase[]>
   /** Resolves false when the expectation no longer held and nothing was written. */
   setProgramPhase(
     userId: string, programId: string, phase: PeriodizationPhase, startedAt: Date,
@@ -554,6 +639,24 @@ export function staleTypeMoveOffer(r: Pick<SessionPeriodization, 'phase' | 'pres
 }
 
 /**
+ * #3901: the windows of the program's phase set, or `{}` (the built-in caps) when none is attached, the
+ * repo cannot read one, or the read fails. A failed read must never stop a plan or a phase read, so it
+ * logs and falls back, like the other optional context reads.
+ */
+export async function loadPhaseWindows(
+  repo: Pick<ProgramPhaseRepo, 'listProgramPhases'>, userId: string, programId: string, shape?: ProgramCycleShape | null,
+): Promise<PhaseWindows> {
+  if (typeof repo.listProgramPhases !== 'function') return {}
+  try {
+    const phases = await repo.listProgramPhases(userId, programId)
+    return Array.isArray(phases) ? phaseWindowsFromSet(phases, shape) : {}
+  } catch (err) {
+    console.error('[program-phase] reading the phase set failed; using the built-in windows:', err)
+    return {}
+  }
+}
+
+/**
  * Read the program's phase, first doing what the rows call for: marking a program that already shares
  * one phase, stamping (and dating) a program that waits for its switch-over, running the switch-over
  * when it is due, or re-aligning a program on one phase whose rows have come to disagree. Idempotent:
@@ -567,7 +670,8 @@ export async function syncProgramPhase(
   now: Date = new Date(),
   /** #4098: `read: true` from a READ path (a GET): each repair try-locks and is skipped when busy, so the read
    *  never waits the write's 4 s. A write path (the transition route, a generation) leaves it off. */
-  mode: { read?: boolean } = {},
+  /** #3901: `program` carries the cycle shape the phase set's windows are converted with. */
+  mode: { read?: boolean; program?: ProgramCycleShape | null } = {},
 ): Promise<ProgramPhaseView> {
   await repo.reconcileSessionsInPhase(userId, programId)
   let rows = await repo.listSessionPeriodizationForProgram(userId, programId)
@@ -596,7 +700,7 @@ export async function syncProgramPhase(
     rows = await repo.listSessionPeriodizationForProgram(userId, programId)
     completions = await completionsFor(repo, userId, programId, rows, tz)
   }
-  return programPhaseView(rows, completions, tz, now)
+  return programPhaseView(rows, completions, tz, now, await loadPhaseWindows(repo, userId, programId, mode.program))
 }
 
 /**
@@ -606,17 +710,22 @@ export async function syncProgramPhase(
  * without a query.
  */
 export async function readProgramDeloadCheck(
-  repo: Pick<ProgramPhaseRepo, 'listSessionPeriodizationForProgram' | 'listProgramCompletions'>,
+  repo: Pick<ProgramPhaseRepo, 'listSessionPeriodizationForProgram' | 'listProgramCompletions' | 'listProgramPhases'>,
   userId: string,
   programId: string,
   state: { phase: string } | null | undefined,
   tz: string,
   now: Date = new Date(),
+  shape?: ProgramCycleShape | null,
 ): Promise<ProgramDeloadCheck | null> {
   if (state?.phase !== 'deload') return null
   const rows = await repo.listSessionPeriodizationForProgram(userId, programId)
   if (!isProgramAligned(rows)) return { aligned: false, deloadFinished: false, trainingWeeksDone: 0 }
-  return programDeloadCheckOf(programPhaseView(rows, await completionsFor(repo, userId, programId, rows, tz), tz, now))
+  const [completions, windows] = await Promise.all([
+    completionsFor(repo, userId, programId, rows, tz),
+    loadPhaseWindows(repo, userId, programId, shape),
+  ])
+  return programDeloadCheckOf(programPhaseView(rows, completions, tz, now, windows))
 }
 
 /**
@@ -627,16 +736,16 @@ export async function readProgramDeloadCheck(
  */
 export async function serveStoredPrescription<T extends Pick<SessionPeriodization, 'prescriptionStatus' | 'prescriptionExpiresAt'>
   & Partial<Pick<SessionPeriodization, 'prescription' | 'phase' | 'sessionsInPhase' | 'programSessionId'>>>(
-  repo: Pick<ProgramPhaseRepo, 'listSessionPeriodizationForProgram' | 'listProgramCompletions'>
+  repo: Pick<ProgramPhaseRepo, 'listSessionPeriodizationForProgram' | 'listProgramCompletions' | 'listProgramPhases'>
     & Partial<Pick<WorkoutRepository, 'listUnfinishedLoggedSessions'>>,
   userId: string,
-  program: { id: string; phaseMode: string } | null | undefined,
+  program: ({ id: string; phaseMode: string } & ProgramCycleShape) | null | undefined,
   state: T,
   tz: string,
   now: Date = new Date(),
 ): Promise<ServedPrescriptionState<T>> {
   const programDeload = program?.phaseMode === 'ai_dynamic' && state.phase != null
-    ? await readProgramDeloadCheck(repo, userId, program.id, { phase: state.phase }, tz, now).catch(() => null)
+    ? await readProgramDeloadCheck(repo, userId, program.id, { phase: state.phase }, tz, now, program).catch(() => null)
     : null
   const served = servePrescriptionState(state, now, programDeload)
   // #3900 third review (1): a plan held because its workout is under way is served as the plan, as

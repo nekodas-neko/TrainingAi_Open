@@ -186,6 +186,14 @@ const SHADOW_READERS: Record<string, Carrier> = {
       'effort: { vsPlan: log.effortVsPlan, source: log.effortSource },',
     ],
   },
+  // #3901 (owner, 20 Nov): the plan-progress reader counts the tapped answers per week for the screen and
+  // for the prompt's tracking block. A count shown as context, never a load: nothing there is a rule.
+  'packages/shared/src/ai-periodization/plan-progress.ts': {
+    why: 'counts the tapped answers per week through the session read\'s own `countedEffort`, for display and the prompt\'s context block (#3901)',
+    lines: [
+      'const effort = countedEffort({ vsPlan: l.effortVsPlan, source: l.effortSource })',
+    ],
+  },
 }
 
 /**
@@ -241,6 +249,10 @@ const SESSION_READ_IMPORTERS = [
   'app/api/admin/session-read-replay/route.ts',
   'lib/data/postgres/slices/session-read.ts',
   'lib/data/repository.ts',
+  // #3901: the plan-progress reader reads the session read for a lift's status and reason and its loader
+  // gathers the rows; both are display and prompt context, and neither sets a load.
+  'packages/shared/src/ai-periodization/plan-progress-load.ts',
+  'packages/shared/src/ai-periodization/plan-progress.ts',
   'packages/shared/src/ai-periodization/session-read-plan.ts',
   'packages/shared/src/types/ai-periodization.ts',
   // #3890: the weekly check-in's summary compares the logged sets with the plan through the read's own

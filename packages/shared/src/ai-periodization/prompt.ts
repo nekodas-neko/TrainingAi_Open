@@ -152,7 +152,29 @@ function renderZones(trainingGoal: string): string {
     .join('')
 }
 
-export function buildSystemPrompt(trainingGoal: string): string {
+/**
+ * #3819's eligibility floors, in training weeks: the least a phase runs before the prompt calls a move
+ * eligible. They were written against the built-in windows (6/5/2/1). #3901 (owner, 20 Nov): a floor
+ * never exceeds its phase's window, so a program on a 3-week intensification keeps no 3-plus floor that
+ * stops it moving on the day the window ends. With the built-in windows nothing is clamped, so the
+ * prompt is byte-identical to before.
+ */
+export const PHASE_FLOOR_WEEKS = { accumulation: 4, intensification: 3, realisation: 2, deload: 1 } as const
+
+export function phaseFloors(windows?: Partial<Record<keyof typeof PHASE_FLOOR_WEEKS, number>> | null): Record<keyof typeof PHASE_FLOOR_WEEKS, number> {
+  const clamp = (phase: keyof typeof PHASE_FLOOR_WEEKS) => Math.max(1, Math.min(PHASE_FLOOR_WEEKS[phase], windows?.[phase] ?? PHASE_FLOOR_WEEKS[phase]))
+  return {
+    accumulation: clamp('accumulation'), intensification: clamp('intensification'),
+    realisation: clamp('realisation'), deload: clamp('deload'),
+  }
+}
+
+export function buildSystemPrompt(
+  trainingGoal: string,
+  /** The program's windows in training weeks (`effectivePhaseWindows`); absent: the built-in ones. */
+  windows?: Partial<Record<keyof typeof PHASE_FLOOR_WEEKS, number>> | null,
+): string {
+  const floors = phaseFloors(windows)
   const zones = renderZones(trainingGoal)
   const secondaryNote = MODERATE_SECONDARY_GOALS.has(trainingGoal)
     ? `\n\nRole loading: keep ONE heavy anchor (the primary compound) per session at the phase zone. Prescribe SECONDARY compounds a moderate step lighter — about 7.5% below the zone with ~2 more reps (a hypertrophy load) — and accessories lighter still. A deterministic guard enforces this, so aim there yourself.`
@@ -174,10 +196,10 @@ Phase transition rules. These are ELIGIBILITY FLOORS, not triggers — meeting t
 does not by itself mean the block is finished. Default to "stay" and only
 recommend a transition when the current phase's work is genuinely complete (the strength
 signal has stopped improving within the phase, or the phase is at its documented cap):
-- accumulation→intensification: eligible from 4+ training weeks in phase, RPE delta ≤+0.3, 1RM trending up
-- intensification→realisation: eligible from 3+ training weeks, RPE delta ≤+0.5, 1RM flat or up
-- realisation→deload: always after 2 training weeks
-- deload→accumulation: after 1 training week with low soreness
+- accumulation→intensification: eligible from ${floors.accumulation}+ training weeks in phase, RPE delta ≤+0.3, 1RM trending up
+- intensification→realisation: eligible from ${floors.intensification}+ training weeks, RPE delta ≤+0.5, 1RM flat or up
+- realisation→deload: always after ${floors.realisation} training week${floors.realisation === 1 ? '' : 's'}
+- deload→accumulation: after ${floors.deload} training week${floors.deload === 1 ? '' : 's'} with low soreness
 
 When phase_action is "transition_recommended", the "phase" field MUST be the phase you are
 moving TO, and it must differ from current_phase. A transition to the phase already in
@@ -421,7 +443,7 @@ Program goal: ${signals.trainingGoal}
 Time budget: ${fitBudgetMin(signals) === 0 ? 'No time limit. Choose appropriate training volume; do not trim or add work to fit a duration.' : `${fitBudgetWholeMin(signals)} min`}
 
 Phase: ${phaseLine(signals)}
-
+${signals.trackingBlock ? `\n${signals.trackingBlock}\n` : ''}
 Session exercises:
 ${exerciseLines}
 

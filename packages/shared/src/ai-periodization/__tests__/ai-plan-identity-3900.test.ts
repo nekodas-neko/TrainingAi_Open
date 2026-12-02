@@ -54,7 +54,9 @@ vi.mock('../signals', async importOriginal => ({
 }))
 vi.mock('ai', async importOriginal => ({
   ...(await importOriginal<typeof import('ai')>()),
-  generateObject: async (args: { system: string; prompt: string }) => {
+  generateObject: async (rawArgs: { system: string; prompt: string }) => {
+    const { withoutTrackingBlock } = await import('./strip-tracking-block')
+    const args = { ...rawArgs, prompt: withoutTrackingBlock(rawArgs.prompt) }
     mocks.prompts.push(`${args.system}\n----\n${args.prompt}`)
     if (mocks.fail) throw new Error('model unavailable in this test')
     return { object: structuredClone(mocks.answer) }

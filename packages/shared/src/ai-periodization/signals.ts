@@ -90,6 +90,9 @@ export interface PrescriptionSignals {
   /** #3766: the program's training weeks in its phase, set by generation once the program is on one
    *  phase. Absent while it waits for the switch-over, and on callers that do not read it. */
   programPhase?: { trainingWeeksDone: number; capWeeks: number | null }
+  /** #3901: the "how are we tracking" block, written by code from the plan-progress reader (`renderTrackingBlock`).
+   *  Context for the model only. Absent when there is none, so a prompt without it is as before. */
+  trackingBlock?: string
   hoursSinceLastSession: number | null
   consecutiveSessionDaysOfThisType: number
   // Muscle-specific soreness cross-referenced against today's session exercises.
