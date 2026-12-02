@@ -1,4 +1,3 @@
-import { oneRmTextIn } from '../logging/preferences';
 import { skipExerciseMessage, skipGoesTo } from '../logging/logger-copy';
 import { plural } from '@trainingai/shared/format/plural';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
@@ -54,6 +53,7 @@ import { WorkoutTimerControls } from '../components/WorkoutTimerOptions';
 import { ExerciseDetails } from '../components/ExerciseDetails';
 import { ExerciseHistory } from '../components/ExerciseHistory';
 import { InjuryControls } from '../components/InjuryControls';
+import { oneRmTextIn } from '../logging/preferences';
 
 type ConfirmationKind = 'finish' | 'discard' | 'leave' | 'skip';
 type WorkoutPanel =
