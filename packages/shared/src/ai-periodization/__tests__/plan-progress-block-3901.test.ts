@@ -189,12 +189,20 @@ const genSignals = {
 } as unknown as PrescriptionSignals
 
 let n = 0
-async function generate(opts: { phases?: unknown[]; logsThrow?: boolean } = {}) {
+let logReads = 0
+async function generate(opts: { phases?: unknown[]; logsThrow?: boolean; heldDeload?: boolean } = {}) {
+  logReads = 0
   const stored: AiPrescription[] = []
   const state = {
     programSessionId: 'upper', phase: 'accumulation', baselineComplete: true, sessionsInPhase: 2, phaseStartedAt: START,
     pendingTransition: { newPhase: 'intensification', reasoning: 'x', urgency: 'normal', programPhase: true },
     prescription: null, prescriptionStatus: 'consumed', prescriptionExpiresAt: null, prescriptionGeneratedAt: null,
+  } as Record<string, unknown>
+  if (opts.heldDeload) {
+    Object.assign(state, {
+      prescription: { deload: true, phaseAction: 'deload_recommended', exercises: [], estimatedSessionDurationMin: 30 },
+      prescriptionStatus: 'accepted', prescriptionExpiresAt: at('2026-06-10T23:59:00'), prescriptionGeneratedAt: at('2026-06-10T08:00:00'),
+    })
   }
   const program = {
     id: 'prog-1', createdAt: new Date('2026-05-01T00:00:00Z'), trainingGoal: 'strength',
@@ -215,6 +223,7 @@ async function generate(opts: { phases?: unknown[]; logsThrow?: boolean } = {}) 
     realignProgramPhase: async () => undefined,
     voidSessionPrescription: async () => undefined,
     getSessionReadLogs: async () => {
+      logReads++
       if (opts.logsThrow) throw new Error('db down')
       return [log('2026-06-02', 'Bench', [set(1), set(2), set(3)])]
     },
@@ -271,6 +280,14 @@ describe('generation writes the block, and changes nothing else', () => {
     expect(stored.exercises).toHaveLength(1)
     expect(call.prompt).not.toContain('Block tracking')
     quiet.mockRestore()
+  })
+
+  it('a held one-day deload returns before the block\'s read, so it does not make the block's log read', async () => {
+    // The session read every generation makes is one; the block's is the second, and only a plan that reaches the model makes it.
+    await generate({ heldDeload: true })
+    expect(logReads).toBe(1)
+    await generate()
+    expect(logReads).toBe(2)
   })
 
   it('the stored plan carries no tracking text: the block is context, never an output', async () => {

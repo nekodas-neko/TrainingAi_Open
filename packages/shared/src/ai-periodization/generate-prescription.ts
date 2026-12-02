@@ -718,15 +718,6 @@ async function runPrescriptionGeneration(
   if (!signals) return { ok: false, error: 'Could not aggregate signals', status: 404 }
   if (programPhase.aligned && programPhase.phase != null) {
     signals.programPhase = { trainingWeeksDone: programPhase.trainingWeeksDone, capWeeks: programPhase.capWeeks }
-    // #3901 (owner, 20 Nov): the model is told how the block is tracking, by the same reader the screen
-    // uses. Context only. A failed read leaves the block out; it never stops a plan.
-    try {
-      const progress = await loadPlanProgress(repo, userId, activeProgram, programPhase, tz, new Date())
-      const block = renderTrackingBlock(progress, { sessionsOfThisType: state.sessionsInPhase })
-      if (block) signals.trackingBlock = block
-    } catch (err) {
-      console.error('[plan-progress] building the tracking block failed; planning without it:', err)
-    }
   }
 
   // If a one-day deload is already offered or accepted and unexpired, return it as-is rather than
@@ -814,6 +805,19 @@ async function runPrescriptionGeneration(
   }
 
   const deloadedIds = perExDeload.outcome === 'per_exercise' ? perExDeload.deloadedIds : new Set<string>()
+
+  // #3901 (owner, 20 Nov): the model is told how the block is tracking, by the same reader the screen
+  // uses. Read here, after the one-day-deload hold and the deload returns above, so a plan that never
+  // reaches the model does no extra read. Context only: a failed read leaves the block out; it never stops a plan.
+  if (programPhase.aligned && programPhase.phase != null) {
+    try {
+      const progress = await loadPlanProgress(repo, userId, activeProgram, programPhase, tz, new Date())
+      const block = renderTrackingBlock(progress, { sessionsOfThisType: state.sessionsInPhase })
+      if (block) signals.trackingBlock = block
+    } catch (err) {
+      console.error('[plan-progress] building the tracking block failed; planning without it:', err)
+    }
+  }
 
   // Normal AI prescription
   const systemPrompt = buildSystemPrompt(signals.trainingGoal, programPhase.aligned && programPhase.phase != null ? effectivePhaseWindows(programPhase) : undefined)
