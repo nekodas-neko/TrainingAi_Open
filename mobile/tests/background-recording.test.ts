@@ -344,6 +344,44 @@ test('the service feed keeps driving the watch state while the service is on', a
   }
 });
 
+test('weak fixes through the service count as signal but not as usable, until a good fix arrives', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'Date'], now: midday });
+  try {
+    const f = fixture(),
+      store = await begun(f),
+      service = new FakeService('on');
+    let watch: RouteWatchState = { problem: null, lastFixMs: null, now: Date.now() };
+    const stop = runServiceRecording(
+      service,
+      store,
+      backgroundNotification(store.getSnapshot().session!),
+      () => {},
+      (next) => (watch = next),
+      f.now,
+    );
+    await settle();
+    // Four 40 m fixes: past the 25 m gate, so nothing is kept and nothing is usable.
+    for (let i = 0; i < 4; i++) {
+      f.advance(3000);
+      mock.timers.tick(3000);
+      service.options!.fix({ lat: metresNorth(i * 10), lng: origin.lng, t: f.now(), acc: 40 });
+    }
+    assert.equal(store.getSnapshot().route.length, 0);
+    assert.equal(watch.lastFixMs, f.now(), 'the weak fixes still show the signal is there');
+    assert.ok(!watch.lastUsableMs, 'none of them is usable');
+    // Then a good fix: it is kept and becomes the last usable signal.
+    f.advance(3000);
+    mock.timers.tick(3000);
+    service.options!.fix({ lat: metresNorth(40), lng: origin.lng, t: f.now(), acc: 6 });
+    assert.equal(store.getSnapshot().route.length, 1);
+    assert.equal(watch.lastUsableMs, f.now());
+    stop();
+    f.done();
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 // #3595: a treadmill walk or other indoor activity runs the connected-device service, so the
 // strap's link survives the background; a GPS recording keeps the location service.
 const treadmill = { isDistanceBased: false };
