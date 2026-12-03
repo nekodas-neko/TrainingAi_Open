@@ -190,7 +190,7 @@ export function activityServiceNotification(session: ActivitySession): ServiceNo
 // the last fix: a pause that ended after the last fix is already subtracted, and measuring to the
 // fix then read 0:00/km after every resume.
 export function liveRouteReadout(session: ActivitySession, route: RoutePoint[], now: number) {
-  return liveRouteStats(route, elapsedMs(session, now) / 1000);
+  return liveRouteStats(route, elapsedMs(session, now) / 1000, session.type.id);
 }
 /** A free walk, run, hike or treadmill: the recordings that save the strap's cadence (#3648). */
 export function logsCadence(session: { type: { id: string }; guidance?: unknown }) {
@@ -218,7 +218,7 @@ export function sessionPayload(
   // The same fields the current app saves for a GPS activity, with the average pace over the
   // activity's active time, the seconds its duration counts (#3092).
   const summary = routeEligible(session)
-    ? summariseRoute(route, elapsedMs(session, session.endMs) / 1000)
+    ? summariseRoute(route, elapsedMs(session, session.endMs) / 1000, { activityTypeId: session.type.id })
     : null;
   const { distanceKm: routeKm, ...routeFields } = summary ?? {};
   const distanceKm = summary

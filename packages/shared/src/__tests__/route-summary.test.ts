@@ -32,12 +32,14 @@ describe('summariseRoute (#2845)', () => {
   it('paces over the active seconds it is given, not the GPS fix span (#3092)', () => {
     const points = Array.from({ length: 121 }, (_, i) => north(i * 10, i * 2, 10 + (i % 2)))
     const km = computeTotalDistanceKm(points)
-    const route = summariseRoute(points, 240)!
+    // Unsmoothed, so the pace arithmetic is exact (smoothing has its own tests).
+    const raw = { smooth: false }
+    const route = summariseRoute(points, 240, raw)!
     expect(route.distanceKm).toBe(Math.round(km * 100) / 100)
     expect(route.avgPaceSecPerKm).toBe(Math.round(240 / km))
     // A 2-minute pause in the middle: the fixes span 360 s, the run was 240 s of it.
     const paused = [...points.slice(0, 61), ...points.slice(61).map(p => ({ ...p, t: p.t + 120_000 }))]
-    expect(summariseRoute(paused, 240)!.avgPaceSecPerKm).toBe(Math.round(240 / km))
+    expect(summariseRoute(paused, 240, raw)!.avgPaceSecPerKm).toBe(Math.round(240 / km))
     expect(route.splits).toHaveLength(1)
     // The fixture's 1 m altitude wobble is noise, not climbing: it no longer sums (#4235).
     expect(route.elevationGainM).toBe(0)
@@ -78,8 +80,8 @@ describe('summariseRoute output always fits the save schema (#3093)', () => {
     })
   }
   it('keeps the average out rather than saving a standstill as a pace', () => {
-    expect(summariseRoute(leg(0, 0, 10, 6), 240)!.avgPaceSecPerKm).toBeUndefined()
-    expect(summariseRoute(leg(0, 0, 10, 6), 18)!.avgPaceSecPerKm).toBe(Math.round(18 / 0.054))
+    expect(summariseRoute(leg(0, 0, 10, 6), 240, { smooth: false })!.avgPaceSecPerKm).toBeUndefined()
+    expect(summariseRoute(leg(0, 0, 10, 6), 18, { smooth: false })!.avgPaceSecPerKm).toBe(Math.round(18 / 0.054))
   })
 })
 

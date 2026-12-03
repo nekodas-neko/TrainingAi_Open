@@ -82,7 +82,9 @@ export function GuidedActivityScreen({
     () => {
       const current = session;
       return current?.mode === 'done' && current.endMs !== null && routeEligible(current)
-        ? summariseRoute(finishedRoute(current, activity.route), elapsedMs(current, current.endMs) / 1000)
+        ? summariseRoute(finishedRoute(current, activity.route), elapsedMs(current, current.endMs) / 1000, {
+            activityTypeId: current.type.id,
+          })
         : null;
     },
     [session, activity.route],
@@ -321,7 +323,7 @@ export function GuidedActivityScreen({
             (gps.distanceKm != null && gps.distanceKm > 0 ? (
               <AppText variant="caption" tone="muted">
                 {formatDistanceKm(gps.distanceKm)}
-                {gps.status === 'lost' ? ` · ${gpsProblemText.lost}` : ''}
+                {gps.status === 'lost' || gps.status === 'weak' ? ` · ${gpsProblemText[gps.status]}` : ''}
               </AppText>
             ) : (
               gps.status !== 'tracking' &&

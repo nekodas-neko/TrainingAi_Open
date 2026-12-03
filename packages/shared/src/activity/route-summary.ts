@@ -12,7 +12,7 @@ import {
   type PacePoint,
   type ElevationPoint,
 } from './route-metrics'
-import { removeSpikes } from './route-fix-filter'
+import { routePointsForDistance } from './route-fix-filter'
 import { MAX_PACE_SEC_PER_KM } from '../validation/plausibility'
 
 export const ROUTE_SIMPLIFY_TOLERANCE_M = 5
@@ -63,6 +63,8 @@ export function routeUntil<P extends RoutePoint>(points: P[], endMs: number): P[
  * from the first GPS fix to the last, keeps running through a pause and so counted the paused
  * minutes as running ones (#3092). Splits and the pace series stay on fix time.
  *
+ * `options.smooth` defaults to true; the older web app passes false.
+ *
  * Null with fewer than two points: one fix is a position, not a route.
  *
  * A pace slower than `MAX_PACE_SEC_PER_KM` never reaches the save schema, which rejects it. A 30 s
@@ -71,9 +73,15 @@ export function routeUntil<P extends RoutePoint>(points: P[], endMs: number): P[
  * that slow are left out (every display keys a split by its km), pace-series buckets are clamped to
  * the cap, and an average that slow (a walk that lost GPS for most of its time) is left out.
  */
-export function summariseRoute(recorded: RoutePoint[], paceElapsedSec: number): RouteSummary | null {
-  // There-and-back spikes the live filter could not yet see are dropped here, where the whole track is known.
-  const points = removeSpikes(recorded)
+export function summariseRoute(
+  recorded: RoutePoint[],
+  paceElapsedSec: number,
+  options: { activityTypeId?: string; smooth?: boolean } = {},
+): RouteSummary | null {
+  // There-and-back spikes the live filter could not yet see are dropped here, where the whole track
+  // is known, and the track is smoothed (`smooth: false` for the older web app, which has no fix
+  // accuracy to weight it by). Distance, splits, pace and the saved row all read these points.
+  const points = routePointsForDistance(recorded, options.activityTypeId, options.smooth ?? true)
   if (points.length < 2) return null
   const distanceKm = computeTotalDistanceKm(points)
   const { gainM, lossM } = computeElevationChange(points)
