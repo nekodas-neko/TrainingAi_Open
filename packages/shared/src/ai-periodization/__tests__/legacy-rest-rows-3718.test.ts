@@ -18,7 +18,7 @@ const legacy = {
 
 describe('a stored legacy rest row', () => {
   it('still parses on read and keeps its action', () => {
-    const out = normalizeStoredPrescription(legacy as never, 'accumulation')
+    const out = normalizeStoredPrescription(legacy, 'accumulation')
     expect(out.phaseAction).toBe('rest_day_recommended')
   })
 
