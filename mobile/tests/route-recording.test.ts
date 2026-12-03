@@ -1,8 +1,8 @@
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
+import { routeDistanceKm } from '@trainingai/shared/activity/route-fix-filter';
 import { decodeRoute } from '@trainingai/shared/activity/route-encoding';
 import {
-  computeTotalDistanceKm,
   haversineDistanceKm,
 } from '@trainingai/shared/activity/route-metrics';
 import {
@@ -15,6 +15,7 @@ import { ActivityLogBody } from '@trainingai/shared/validation/activity-log';
 import { MAX_PACE_SEC_PER_KM } from '@trainingai/shared/validation/plausibility';
 import {
   GPS_LOST_AFTER_MS,
+  gpsStatusText,
   gpsStatus,
   keepsFix,
   liveRouteStats,
@@ -162,8 +163,12 @@ test('distance, pace, splits and elevation come from the recorded track', async 
   walkNorth(f, source, 0, 251);
   const track = store.getSnapshot().route;
   assert.equal(track.length, 251);
-  const expectedKm = haversineDistanceKm(track[0], track.at(-1)!);
-  const live = liveRouteStats(track, 500);
+  // The one route distance: spikes out, the track smoothed. A straight line stays within 3% of its
+  // true length (the smoothing pulls each end in a few metres).
+  const straightKm = haversineDistanceKm(track[0], track.at(-1)!);
+  const expectedKm = routeDistanceKm(track, 'run');
+  assert.ok(Math.abs(expectedKm - straightKm) / straightKm < 0.03);
+  const live = liveRouteStats(track, 500, 'run');
   assert.ok(Math.abs(live.distanceKm! - expectedKm) < 1e-9);
   assert.equal(live.paceSecPerKm, Math.round(500 / expectedKm));
   assert.deepEqual(
@@ -175,15 +180,16 @@ test('distance, pace, splits and elevation come from the recorded track', async 
   assert.equal(payload.distanceKm, Math.round(expectedKm * 100) / 100);
   // Over active time (#3092): Start to Finish, 502 s, the seconds the duration counts.
   assert.equal(payload.avgPaceSecPerKm, Math.round(502 / expectedKm));
-  assert.equal(payload.elevationGainM, 250);
+  // A 1 m rise per fix counts in 3 m steps (#4235), so the last 1 m of the 250 is not yet counted.
+  assert.equal(payload.elevationGainM, 249);
   assert.equal(payload.elevationLossM, 0);
   assert.equal(payload.splits!.length, 2);
   assert.ok(payload.splits!.every((split) => Math.abs(split.paceSec - 200) <= 1));
   assert.ok(payload.paceSeries!.length > 0);
-  // A straight line simplifies to its two ends.
+  // A straight line simplifies to its two ends (the smoothed end sits a few metres in from the last fix).
   const line = decodeRoute(payload.routePolyline!);
   assert.equal(line.length, 2);
-  assert.ok(Math.abs(line[1].lat - track.at(-1)!.lat) < 1e-5);
+  assert.ok(Math.abs(line[1].lat - track.at(-1)!.lat) < 1e-4);
   f.done();
 });
 
@@ -421,7 +427,8 @@ test('a guided walk saves its route with pace over the walk time', async () => {
   await store.saveWalk(timezone);
   const row = store.getSnapshot().rows[0].payload;
   const route = store.getSnapshot().route;
-  const km = haversineDistanceKm(route[0], route.at(-1)!);
+  const km = routeDistanceKm(route, 'walk');
+  assert.ok(Math.abs(km - haversineDistanceKm(route[0], route.at(-1)!)) < 0.03);
   assert.equal(row.distanceKm, Math.round(km * 100) / 100);
   assert.equal(row.avgPaceSecPerKm, Math.round(240 / km));
   assert.ok(row.routePolyline);
@@ -447,7 +454,8 @@ test('a guided walk that ends with the phone locked saves only the walking up to
   const all = store.getSnapshot().route;
   const walked = all.filter((point) => point.t <= endMs);
   assert.ok(all.length > walked.length, 'the fixes after the end were recorded');
-  const km = haversineDistanceKm(walked[0], walked.at(-1)!);
+  const km = routeDistanceKm(walked, 'walk');
+  assert.ok(Math.abs(km - haversineDistanceKm(walked[0], walked.at(-1)!)) < 0.03);
   assert.equal(row.distanceKm, Math.round(km * 100) / 100);
   assert.equal(row.avgPaceSecPerKm, Math.round(240 / km));
   assert.equal(decodeRoute(row.routePolyline!).length > 0, true);
@@ -524,7 +532,7 @@ test('a run with a pause saves, and live pace after resuming is not 0:00', async
   const live = liveRouteReadout(store.getSnapshot().session!, store.getSnapshot().route, f.now());
   assert.equal(live.paceSecPerKm, Math.round(362 / live.distanceKm!));
   await store.finish();
-  const km = computeTotalDistanceKm(store.getSnapshot().route);
+  const km = routeDistanceKm(store.getSnapshot().route, 'run');
   await store.save(timezone);
   const row = store.getSnapshot().rows[0].payload;
   assert.ok(row.distanceKm! > 0.9);
@@ -623,4 +631,136 @@ test('the readout clock starts with the watcher and moves with every fix', async
   } finally {
     mock.timers.reset();
   }
+});
+
+// #4235: the store's use of the shared fix filter, through `appendFix`.
+const eastOf = (metres: number) => origin.lng + metres / (111_195 * Math.cos((origin.lat * Math.PI) / 180));
+const fixAt = (metres: number, t: number, acc = 5): RoutePoint => ({
+  lat: origin.lat,
+  lng: eastOf(metres),
+  acc,
+  t,
+});
+
+test('a tunnel jump is recovered once three fixes agree, and not before', async () => {
+  const f = fixture(),
+    store = await begun(f);
+  let t = f.now();
+  for (let n = 0; n < 4; n++) {
+    store.appendFix(fixAt(n * 8, (t += 3000)));
+  }
+  const before = store.getSnapshot().route.length;
+  // 400 m further on in 3 s: 130 m/s, held back as a jump until three in a row agree.
+  assert.equal(store.appendFix(fixAt(430, (t += 3000))), false);
+  assert.equal(store.appendFix(fixAt(436, (t += 3000))), false);
+  assert.equal(store.getSnapshot().route.length, before);
+  assert.equal(store.appendFix(fixAt(442, (t += 3000))), true);
+  assert.equal(store.getSnapshot().route.length, before + 1);
+  f.done();
+});
+
+test('the filter\'s memory does not leak into the next activity', async () => {
+  const f = fixture(),
+    store = await begun(f);
+  let t = f.now();
+  store.appendFix(fixAt(0, (t += 3000)));
+  // Two speed-rejected fixes, one short of re-anchoring.
+  store.appendFix(fixAt(500, (t += 3000)));
+  store.appendFix(fixAt(505, (t += 3000)));
+  await store.discard();
+  await store.start(run);
+  await store.begin();
+  t = f.now();
+  store.appendFix(fixAt(0, (t += 3000)));
+  // Had the two held-back fixes carried over, this fix would be the third and be kept as a jump.
+  assert.equal(store.appendFix(fixAt(510, (t += 3000))), false);
+  assert.equal(store.getSnapshot().route.length, 1);
+  f.done();
+});
+
+test('the speed ceiling is read from the activity type', async () => {
+  const walkType = { id: 'walk', label: 'Walk', icon: 'PersonSimpleWalk', isDistanceBased: true };
+  const cycleType = { id: 'cycle', label: 'Cycle', icon: 'PersonSimpleBike', isDistanceBased: true };
+  const kept: Record<string, boolean> = {};
+  for (const type of [walkType, run, cycleType]) {
+    const f = fixture(),
+      store = f.create();
+    await store.initialize();
+    await store.start(type);
+    await store.begin();
+    const t = f.now();
+    store.appendFix(fixAt(0, t + 1000));
+    // 30 m in 3 s is 10 m/s: past a walk's 4 and a run's 8, under a bike's 20.
+    kept[type.id] = store.appendFix(fixAt(30, t + 4000));
+    f.done();
+  }
+  assert.deepEqual(kept, { walk: false, run: false, cycle: true });
+});
+
+test('a long pause, then resume, carries on from the last kept fix', async () => {
+  const f = fixture(),
+    store = await begun(f);
+  let t = f.now();
+  for (let n = 0; n < 4; n++) {
+    store.appendFix(fixAt(n * 8, (t += 3000)));
+  }
+  await store.pause();
+  f.advance(20 * 60_000);
+  await store.pause();
+  t = f.now();
+  // The walker is 38 m on from the last kept fix (16 m) after twenty minutes: far under the ceiling.
+  assert.equal(store.appendFix(fixAt(54, (t += 3000))), true);
+  assert.equal(store.appendFix(fixAt(70, (t += 3000))), true);
+  const route = store.getSnapshot().route;
+  assert.equal(route.length, 4);
+  // The gap is a real step in the track, and the distance counts it.
+  assert.ok(Math.abs(routeDistanceKm(route, 'run', false) - 0.07) < 0.002);
+  f.done();
+});
+
+test('a stream of 40 m fixes reads as weak GPS, good fixes clear it, and standing still is not weak', async () => {
+  const f = fixture(),
+    store = await begun(f),
+    source = new FakeLocation();
+  const state = new Array<RouteWatchState>();
+  const stop = watchRoute(source, store, (next) => state.push(next), f.now);
+  const status = (now: number) => {
+    const s = state.at(-1)!;
+    return gpsStatus({
+      problem: s.problem,
+      paused: false,
+      points: store.getSnapshot().route.length,
+      lastFixMs: s.lastFixMs,
+      lastUsableMs: s.lastUsableMs,
+      startedMs: s.startedMs,
+      now,
+    });
+  };
+  await Promise.resolve();
+  // Indoors from the start: fixes arrive, none is usable.
+  for (let n = 0; n < 15; n++) {
+    f.advance(3000);
+    source.fix(fixAt(n * 3, f.now(), 40));
+  }
+  assert.equal(store.getSnapshot().route.length, 0);
+  assert.equal(status(f.now()), 'weak');
+  assert.equal(gpsStatusText.weak, 'Weak GPS signal · distance paused');
+  // Good fixes clear it.
+  f.advance(3000);
+  source.fix(fixAt(0, f.now(), 5));
+  assert.equal(status(f.now()), 'tracking');
+  // Standing in the open: good fixes the movement floor drops are still a signal.
+  for (let n = 0; n < 15; n++) {
+    f.advance(3000);
+    source.fix(fixAt(n % 2, f.now(), 5));
+  }
+  assert.equal(status(f.now()), 'tracking');
+  // Poor fixes for over 30 s after good ones: weak again.
+  for (let n = 0; n < 12; n++) {
+    f.advance(3000);
+    source.fix(fixAt(2, f.now(), 40));
+  }
+  assert.equal(status(f.now()), 'weak');
+  stop();
+  f.done();
 });

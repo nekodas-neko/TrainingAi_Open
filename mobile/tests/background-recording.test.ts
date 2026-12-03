@@ -212,6 +212,20 @@ test('fixes delivered while the app is backgrounded reach the checkpoint, and su
   f.done();
 });
 
+test('a fix carries its reported accuracy, and omits it when the platform gave none', async () => {
+  const seen: unknown[] = [];
+  setBackgroundFixSink((point) => seen.push(point));
+  deliverBackgroundLocations([
+    { coords: { latitude: 1, longitude: 1, altitude: null, accuracy: 7.5 }, timestamp: 1 },
+    { coords: { latitude: 1, longitude: 1, altitude: null, accuracy: null }, timestamp: 2 },
+  ]);
+  setBackgroundFixSink(null);
+  assert.deepEqual(seen, [
+    { lat: 1, lng: 1, acc: 7.5, t: 1 },
+    { lat: 1, lng: 1, t: 2 },
+  ]);
+});
+
 test('fixes arriving with no activity open are dropped, and the task has a name', () => {
   setBackgroundFixSink(null);
   assert.equal(

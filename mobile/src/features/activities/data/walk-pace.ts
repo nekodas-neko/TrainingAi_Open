@@ -407,6 +407,7 @@ export function walkSegmentStats(input: {
     rawPoints: input.route,
     cadenceSeries: input.cadenceSeries ?? null,
     pacerTallies: input.tallies ?? null,
+    smooth: true,
   });
 }
 

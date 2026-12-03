@@ -74,7 +74,9 @@ function ManualActivityScreen({
     () => {
       const current = session;
       return done && current && routeEligible(current) && current.endMs !== null
-        ? summariseRoute(activity.route, elapsedMs(current, current.endMs) / 1000)
+        ? summariseRoute(activity.route, elapsedMs(current, current.endMs) / 1000, {
+            activityTypeId: current.type.id,
+          })
         : null;
     },
     [done, session, activity.route],

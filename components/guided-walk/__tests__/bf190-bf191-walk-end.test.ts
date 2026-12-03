@@ -48,7 +48,7 @@ describe('BF-190 — the elapsed time reaches the summary', () => {
     expect(s).toMatch(/const durationMin = Math\.round\(actualSec \/ 60\)/)
     expect(s).toMatch(/msToHHMMInTz\(startedAtMs \+ actualSec \* 1000,\s*tz\)/)
     // Average pace: actualSec is the denominator summariseRoute is handed.
-    expect(s).toMatch(/summariseRoute\(rawPoints,\s*actualSec\)/)
+    expect(s).toMatch(/summariseRoute\(rawPoints,\s*actualSec[,)]/)
     // …and none of them is still reading plan.totalSec.
     expect(s).not.toMatch(/Math\.round\(plan\.totalSec \/ 60\)/)
     expect(s).not.toMatch(/startedAtMs \+ plan\.totalSec \* 1000/)

@@ -12,7 +12,7 @@ import {
   restingHrFrom,
   baselineHrr1,
 } from '@trainingai/shared/health/fitness-tests';
-import { computeTotalDistanceKm } from '@trainingai/shared/activity/route-metrics';
+import { routeDistanceKm } from '@trainingai/shared/activity/route-fix-filter';
 import { routeUntil } from '@trainingai/shared/activity/route-summary';
 import type { RoutePoint } from '@trainingai/shared/activity/route-encoding';
 import { hrSamples, type HrWindow } from './hr-window.ts';
@@ -188,7 +188,7 @@ export function fitnessResult(
   // Whole metres, as the current app saves its GPS distance.
   const gpsDistanceM =
     protocol.captureDistance && route.length >= 2
-      ? Math.round(computeTotalDistanceKm(route) * 1000)
+      ? Math.round(routeDistanceKm(route, protocol.activityType ?? undefined) * 1000)
       : undefined;
   const distanceM = typedDistanceM ?? gpsDistanceM;
   const early = durationSec < testDuration(protocol.id) * 0.9;
