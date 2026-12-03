@@ -1,10 +1,8 @@
 import { deviceHealthName } from '../../../integrations/device-health/platform';
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
-import {
-  ILLNESS_CONTEXT_OPTIONS,
-  storedOrderLabels,
-} from '@trainingai/shared/types/day-checkin';
+import { ILLNESS_CONTEXT_OPTIONS } from '@trainingai/shared/types/day-checkin';
+import { morningScaleOptions } from '../data/morning-scale';
 import {
   AppText,
   AppButton,
@@ -163,10 +161,7 @@ export function MorningCheckinSheet({ onClose }: { onClose: () => void }) {
                     : 'You set this'
                 }
                 value={draft.value.correction}
-                options={storedOrderLabels('sleepQualityFeel').map((label, i) => ({
-                  label,
-                  value: i + 1,
-                }))}
+                options={morningScaleOptions('sleepQualityFeel')}
                 disabled={!draft.ready}
                 onChange={(correction) => update({ correction, acknowledged: false })}
               />
