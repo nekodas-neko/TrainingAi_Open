@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { RoutePoint } from '../activity/route-encoding'
-import { filterFix, filterTrack, initialFixFilterState, removeSpikes, speedCeilingMps } from '../activity/route-fix-filter'
+import { filterFix, filterTrack, initialFixFilterState, removeSpikes, routeDistanceKm, speedCeilingMps } from '../activity/route-fix-filter'
 import { computeElevationChange, computeTotalDistanceKm, haversineDistanceKm } from '../activity/route-metrics'
 
 // Made-up coordinates only. Local midday, clear of any date boundary.
@@ -23,8 +23,8 @@ function rng(seed: number) {
 
 /** A 2.4 km circular walk at 1.3 m/s, a fix every 3 s, Gaussian noise of `sigma` metres a side, 10% bad
  *  fixes (30-80 m accuracy, 40-150 m off), a 6-fix unsettled start. Good fixes report 10-14 m accuracy. */
-function noisyLoop(sigma: number) {
-  const { uniform, gauss } = rng(42)
+function noisyLoop(sigma: number, seed = 42) {
+  const { uniform, gauss } = rng(seed)
   const radius = 2400 / (2 * Math.PI)
   const fixes: RoutePoint[] = []
   const total = Math.round(2400 / 1.3 / 3)
@@ -60,22 +60,54 @@ function bareFiveMetreRule(fixes: RoutePoint[]) {
   return kept
 }
 
+const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 42]
+const measured = (sigma: number, seed: number) => routeDistanceKm(filterTrack(noisyLoop(sigma, seed), 'walk'), 'walk')
+
+/** A route of straight legs with right-angle corners every 100 m, walked at `mps`, a fix every `every` s. */
+function windingRoute(mps: number, every: number, acc: number) {
+  const fixes: RoutePoint[] = []
+  const legs: Array<[number, number]> = [[1, 0], [0, 1], [1, 0], [0, -1]]
+  let x = 0, y = 0, sec = 0
+  for (let leg = 0; leg < 24; leg++) {
+    const [dx, dy] = legs[leg % 4]
+    for (let m = 0; m < 100; m += mps * every) {
+      fixes.push(at(x + dx * m, y + dy * m, sec, { acc }))
+      sec += every
+    }
+    x += dx * 100
+    y += dy * 100
+  }
+  return fixes
+}
+
 describe('fix filter replay (#4235)', () => {
-  it('a noisy 2.4 km loop read over 3.5 km before, and reads within 10% of 2.4 km after', () => {
-    const fixes = noisyLoop(3)
-    expect(computeTotalDistanceKm(bareFiveMetreRule(fixes))).toBeGreaterThan(3.5)
-    const km = computeTotalDistanceKm(removeSpikes(filterTrack(fixes, 'walk')))
-    expect(km).toBeGreaterThan(2.4 * 0.9)
-    expect(km).toBeLessThan(2.4 * 1.1)
+  it('a noisy 2.4 km loop read over 3.5 km before the filter', () => {
+    expect(computeTotalDistanceKm(bareFiveMetreRule(noisyLoop(3)))).toBeGreaterThan(3.5)
   })
-  it('at 8 m of noise a side the filter cuts the over-count by a third or more, and no further', () => {
-    // Raw fixes this noisy cannot be summed to the true length: each kept chord carries the noise
-    // of both its ends. Recorded as a known limit (a smoother is a separate piece of work).
-    const fixes = noisyLoop(8)
-    const before = computeTotalDistanceKm(bareFiveMetreRule(fixes))
-    const after = computeTotalDistanceKm(removeSpikes(filterTrack(fixes, 'walk')))
-    expect(after).toBeLessThan(before * 0.67)
-    expect(after).toBeGreaterThan(2.4)
+  it.each([3, 5, 8])('at %i m of noise a side the loop reads within 10%% of 2.4 km, on every seed', (sigma) => {
+    for (const seed of SEEDS) {
+      const km = measured(sigma, seed)
+      expect(km, `seed ${seed}`).toBeGreaterThan(2.4 * 0.9)
+      expect(km, `seed ${seed}`).toBeLessThan(2.4 * 1.1)
+    }
+  })
+  it('with no noise a winding route with a right-angle corner every 100 m loses under 3%', () => {
+    const fixes = windingRoute(1.3, 3, 3)
+    const truth = computeTotalDistanceKm(fixes)
+    const km = routeDistanceKm(filterTrack(fixes, 'walk'), 'walk')
+    expect(km).toBeGreaterThan(truth * 0.97)
+    expect(km).toBeLessThan(truth * 1.03)
+  })
+  it('a straight 1 km at run speed reads within 3%', () => {
+    const fixes = Array.from({ length: 112 }, (_, i) => at(i * 3.5 * 2.55, 0, i * 3.5, { acc: 6 }))
+    const truth = computeTotalDistanceKm(fixes)
+    const km = routeDistanceKm(filterTrack(fixes, 'run'), 'run')
+    expect(km).toBeGreaterThan(truth * 0.97)
+    expect(km).toBeLessThan(truth * 1.03)
+  })
+  it('smoothing is optional: the web app measures spike-free raw fixes', () => {
+    const fixes = noisyLoop(3)
+    expect(routeDistanceKm(fixes, undefined, false)).toBeCloseTo(computeTotalDistanceKm(removeSpikes(fixes)), 9)
   })
   it('keeps nothing until a fix is settled', () => {
     const kept = filterTrack([at(0, 0, 0, { acc: 60 }), at(30, 0, 3, { acc: 40 }), at(1, 0, 6, { acc: 10 })], 'walk')
@@ -91,9 +123,12 @@ describe('fix filter replay (#4235)', () => {
   it("treats standing jitter inside the fix's own error as no distance", () => {
     const base = at(0, 0, 0, { acc: 12 })
     expect(filterFix(base, initialFixFilterState, at(8, 0, 3, { acc: 12 }), 4).keep).toBe(false)
-    expect(filterFix(base, initialFixFilterState, at(13, 0, 6, { acc: 12 }), 4).keep).toBe(true)
-    // The floor tops out at 15 m however poor the accuracy.
-    expect(filterFix(at(0, 0, 0, { acc: 24 }), initialFixFilterState, at(16, 0, 9, { acc: 24 }), 4).keep).toBe(true)
+    // The floor is twice the accuracy: 24 m here.
+    expect(filterFix(base, initialFixFilterState, at(23, 0, 6, { acc: 12 }), 4).keep).toBe(false)
+    expect(filterFix(base, initialFixFilterState, at(25, 0, 9, { acc: 12 }), 4).keep).toBe(true)
+    // The floor tops out at 30 m however poor the accuracy.
+    expect(filterFix(at(0, 0, 0, { acc: 24 }), initialFixFilterState, at(31, 0, 12, { acc: 24 }), 8).keep).toBe(true)
+    expect(filterFix(at(0, 0, 0, { acc: 24 }), initialFixFilterState, at(29, 0, 12, { acc: 24 }), 8).keep).toBe(false)
   })
   it('has a ceiling per activity and never reads a session name', () => {
     expect([speedCeilingMps('walk'), speedCeilingMps('hike'), speedCeilingMps('run'), speedCeilingMps('cycle'), speedCeilingMps('other')]).toEqual([4, 4, 8, 20, 8])
