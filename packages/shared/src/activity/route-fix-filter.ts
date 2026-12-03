@@ -137,6 +137,7 @@ export function smoothTrack<P extends RoutePoint>(points: P[], activityTypeId?: 
   const y = points.map((p) => (p.lat - points[0].lat) * M_PER_DEG)
   const sigmaV = speedCeilingMps(activityTypeId) * SMOOTH_SPEED_FRACTION
   const r = points.map((p) => (SMOOTH_ACC_SCALE * Math.max(p.acc ?? SMOOTH_DEFAULT_ACC_M, SMOOTH_MIN_ACC_M)) ** 2)
+  // q = σv²·dt is a diffusion model: variance grows linearly with the gap, so after a gap of about 10 s or more the smoother trusts the next fix over its own track and lags behind a steady walker.
   const q = points.map((p, i) => (i === 0 ? 0 : sigmaV ** 2 * Math.max((p.t - points[i - 1].t) / 1000, 0)))
   // Both axes share one gain.
   const m = { x: new Array<number>(n), y: new Array<number>(n) }, pv = new Array<number>(n)

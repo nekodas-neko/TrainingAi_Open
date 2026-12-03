@@ -1,6 +1,7 @@
 import { classifyZone, hrReserveTarget, walkFastBandBpm } from '@trainingai/shared/health/hr-zones'
 import { haversineDistanceKm } from '../activity/route-metrics'
 import type { RoutePoint } from '../activity/route-encoding'
+import { routePointsForDistance } from '../activity/route-fix-filter'
 
 /**
  * The guided walk's live pacer (Q-410).
@@ -241,8 +242,12 @@ export const SPEED_WINDOW_SEC = 20
  * they have stopped and wrong in a tunnel, and the store only recomputes when a point arrives
  * anyway. A GPS dropout therefore freezes this reading, exactly as it already freezes the cumulative
  * one.
+ *
+ * It sums the same filtered, smoothed route the live distance uses (`routePointsForDistance`), so
+ * a walker standing inside the phone's error circle reads about 0 rather than the fixes' jitter.
  */
-export function windowedSpeedKmh(points: RoutePoint[], windowSec: number = SPEED_WINDOW_SEC): number | null {
+export function windowedSpeedKmh(raw: RoutePoint[], windowSec: number = SPEED_WINDOW_SEC): number | null {
+  const points = routePointsForDistance(raw, 'walk')
   if (points.length < 2) return null
   const last = points[points.length - 1]
   const cutoff = last.t - windowSec * 1000

@@ -22,8 +22,9 @@ function rng(seed: number) {
 }
 
 /** A 2.4 km circular walk at 1.3 m/s, a fix every 3 s, Gaussian noise of `sigma` metres a side, 10% bad
- *  fixes (30-80 m accuracy, 40-150 m off), a 6-fix unsettled start. Good fixes report 10-14 m accuracy. */
-function noisyLoop(sigma: number, seed = 42) {
+ *  fixes (30-80 m accuracy, 40-150 m off), a 6-fix unsettled start. Good fixes report 10-14 m accuracy,
+ *  or `accFactor` times the noise when given. */
+function noisyLoop(sigma: number, seed = 42, accFactor?: number) {
   const { uniform, gauss } = rng(seed)
   const radius = 2400 / (2 * Math.PI)
   const fixes: RoutePoint[] = []
@@ -31,7 +32,7 @@ function noisyLoop(sigma: number, seed = 42) {
   for (let i = -6; i < total; i++) {
     const sec = 3 * (i + 6)
     const angle = (Math.max(i, 0) * 3 * 1.3) / radius
-    let x = radius * Math.cos(angle), y = radius * Math.sin(angle), acc = 10 + uniform() * 4
+    let x = radius * Math.cos(angle), y = radius * Math.sin(angle), acc = accFactor ? accFactor * sigma : 10 + uniform() * 4
     if (i < 0) {
       // Unsettled start: wandering fixes, with the phone still reporting a poor accuracy.
       x += gauss() * 40
@@ -81,6 +82,24 @@ function windingRoute(mps: number, every: number, acc: number) {
 }
 
 describe('fix filter replay (#4235)', () => {
+  // The rows above report a fixed 10-14 m accuracy at every noise level. These two let the accuracy
+  // follow the noise. Measured over SEEDS at 3, 5 and 8 m: accuracy about 1.5 sigma reads +3.5% to
+  // +9.2%; accuracy about 1 sigma (a phone that understates its error) reads +17.5% to +27%. The
+  // second is the known weakness, pinned so a change to it shows. The filter's constants are untouched.
+  it.each([3, 5, 8])('with accuracy tracking the noise (1.5 sigma, sigma %i m) the loop reads +3% to +12% long', (sigma) => {
+    for (const seed of SEEDS) {
+      const ratio = routeDistanceKm(filterTrack(noisyLoop(sigma, seed, 1.5), 'walk'), 'walk') / 2.4
+      expect(ratio, `seed ${seed}`).toBeGreaterThan(1.03)
+      expect(ratio, `seed ${seed}`).toBeLessThan(1.12)
+    }
+  })
+  it.each([3, 5, 8])('when the phone understates its error (1 sigma, sigma %i m) the loop reads +15% to +30% long: a known weakness', (sigma) => {
+    for (const seed of SEEDS) {
+      const ratio = routeDistanceKm(filterTrack(noisyLoop(sigma, seed, 1), 'walk'), 'walk') / 2.4
+      expect(ratio, `seed ${seed}`).toBeGreaterThan(1.15)
+      expect(ratio, `seed ${seed}`).toBeLessThan(1.3)
+    }
+  })
   it('a noisy 2.4 km loop read over 3.5 km before the filter', () => {
     expect(computeTotalDistanceKm(bareFiveMetreRule(noisyLoop(3)))).toBeGreaterThan(3.5)
   })

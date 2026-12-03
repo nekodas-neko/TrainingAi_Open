@@ -4,6 +4,7 @@ import path from 'node:path'
 import { windowedSpeedKmh, SPEED_WINDOW_SEC, STOPPED_KMH, readPacer, bandFor } from '../walk-pacer'
 import { computeAvgPaceSecPerKm } from '@/lib/activity/activity-metrics'
 import type { RoutePoint } from '@/lib/activity/route-encoding'
+import { haversineDistanceKm } from '@trainingai/shared/activity/route-metrics'
 import { stripComments } from '../../../scripts/lib/strip-comments.js'
 
 /**
@@ -34,7 +35,8 @@ const ORIGIN: RoutePoint = { lat: -27.47, lng: 153.03, t: 1_700_000_000_000 }
 describe('windowedSpeedKmh reads now, not the whole walk', () => {
   it('matches the steady speed it was built from', () => {
     const pts = [ORIGIN, ...leg(ORIGIN, 5, 120)]
-    expect(windowedSpeedKmh(pts)).toBeCloseTo(5, 1)
+    // The smoother lags a little at the end of a track (about 5% here), hence the tolerance.
+    expect(windowedSpeedKmh(pts)).toBeCloseTo(5, 0)
   })
 
   it('tracks a mid-walk slow-down that a cumulative average cannot', () => {
@@ -111,6 +113,53 @@ describe('windowedSpeedKmh reads now, not the whole walk', () => {
     // One fix per minute: nothing but the last point falls inside a 20 s window.
     const sparse = [ORIGIN, { lat: ORIGIN.lat + 0.001, lng: ORIGIN.lng, t: ORIGIN.t + 60_000 }]
     expect(windowedSpeedKmh(sparse)).toBeCloseTo(6.68, 1)
+  })
+})
+
+describe('windowedSpeedKmh reads the smoothed route, not raw fix noise', () => {
+  // Made-up coordinates and a seeded generator, so the rows are repeatable.
+  const M_PER_DEG = 111_195
+  function track(seed: number, sigmaM: number, accM: number, speedMps: number): RoutePoint[] {
+    let a = seed * 977
+    const r = () => ((a = (a * 1664525 + 1013904223) % 4294967296) / 4294967296)
+    const gauss = () => Math.sqrt(-2 * Math.log(r() || 1e-9)) * Math.cos(2 * Math.PI * r())
+    const out: RoutePoint[] = []
+    for (let i = 0; i < 60; i++) {
+      out.push({
+        lat: ORIGIN.lat + (speedMps * 3 * i + gauss() * sigmaM) / M_PER_DEG,
+        lng: ORIGIN.lng + (gauss() * sigmaM) / (M_PER_DEG * Math.cos((ORIGIN.lat * Math.PI) / 180)),
+        t: ORIGIN.t + i * 3000,
+        acc: accM,
+      })
+    }
+    return out
+  }
+  // What the pacer read before: the kept fixes summed over the window.
+  function rawKmh(points: RoutePoint[]): number {
+    const last = points[points.length - 1]
+    const start = points.findIndex(p => p.t >= last.t - SPEED_WINDOW_SEC * 1000)
+    let km = 0
+    for (let i = start + 1; i < points.length; i++) km += haversineDistanceKm(points[i - 1], points[i])
+    return km / ((last.t - points[start].t) / 3_600_000)
+  }
+  const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length
+  const seeds = Array.from({ length: 60 }, (_, i) => i + 1)
+
+  // Measured over 60 seeds, 3 s fixes, a 20 s window. The smoother cuts the jitter by about 40%, but
+  // 20 s is only seven fixes, so a still phone does not read 0: it reads a few km/h, not ten.
+  it('reads a still phone with jittery fixes well below the raw sum', () => {
+    const smooth = mean(seeds.map(s => windowedSpeedKmh(track(s, 3, 5, 0))!))
+    const raw = mean(seeds.map(s => rawKmh(track(s, 3, 5, 0))))
+    expect(smooth).toBeLessThan(0.7 * raw)
+    expect(smooth).toBeLessThan(5)
+  })
+
+  it('reads a steady 1.3 m/s walk (4.7 km/h) near its speed, and below the raw sum', () => {
+    const smooth = mean(seeds.map(s => windowedSpeedKmh(track(s, 3, 5, 1.3))!))
+    const raw = mean(seeds.map(s => rawKmh(track(s, 3, 5, 1.3))))
+    expect(smooth).toBeGreaterThan(4.7 * 0.9)
+    expect(smooth).toBeLessThan(4.7 * 1.3)
+    expect(smooth).toBeLessThan(0.85 * raw)
   })
 })
 

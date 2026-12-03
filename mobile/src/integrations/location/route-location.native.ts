@@ -5,7 +5,7 @@ import { backgroundRecorder } from './background-recorder';
 // The screen-on route watcher for TrainingAi Preview (#2845 phase 1), plus the foreground-service
 // recorder that keeps recording with the screen locked (#2846). The recorder is used when the
 // service starts; this watcher is the fallback and records as it always did.
-// Every fix is passed on: the shared fix filter is applied by the recorder (`keepsFix`),
+// Every fix is passed on: the shared fix filter is applied by the recorder (`filterFix`),
 // so a walker who has stopped still shows a live signal.
 export const routeLocation: LocationSource = {
   background: backgroundRecorder,
