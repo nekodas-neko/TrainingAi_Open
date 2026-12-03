@@ -18,6 +18,7 @@ import {
   defaultTimers,
   defaultWorkoutPreferences,
   timerPreferencesSchema,
+  weightUnitsByName,
   workoutPreferencesSchema,
 } from './preferences.ts';
 import { warmupBudgetMin } from '@trainingai/shared/workout/duration-model';
@@ -229,11 +230,13 @@ export function openJournal(
   }
   const identities = new Set<string>();
   const workouts: WorkoutRecord[] = [];
+  const readAll: WorkoutRecord[] = [];
   const setAside = [...saved.setAside];
   let rewrite = false;
   for (const value of saved.workouts) {
     const read = readSavedWorkout(value, identities, workouts.some((w) => w.status === 'active'));
     if (read.ok) {
+      readAll.push(read.workout);
       if (!retained(read.workout, now)) {
         rewrite = true;
         continue;
@@ -246,7 +249,16 @@ export function openJournal(
       setAside.push(setAsideWorkout(value, read.error, now));
     }
   }
-  return { journal: { ...saved, workouts, setAside }, rewrite };
+  // Seed the durable per-lift unit map from every workout read, before the prune above can lose
+  // them (#4226). Names already in the map win, so a toggle is never overwritten.
+  const unitsByName = { ...weightUnitsByName(readAll), ...saved.preferences.unitsByName };
+  if (Object.keys(unitsByName).length !== Object.keys(saved.preferences.unitsByName).length) {
+    rewrite = true;
+  }
+  return {
+    journal: { ...saved, preferences: { ...saved.preferences, unitsByName }, workouts, setAside },
+    rewrite,
+  };
 }
 
 /** One set-aside workout read again: back into the journal if it now reads, else its new error. */

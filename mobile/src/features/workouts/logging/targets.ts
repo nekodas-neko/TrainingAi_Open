@@ -7,6 +7,8 @@ import { computeRpeAdjustment, loadCutPhase } from '@trainingai/shared/ai-period
 import {
   MAX_BAR_KG,
   barIsCapped,
+  droppedLoad,
+  LB_PLAN_STEP,
   initialSetWeight,
   mroundStep,
   mroundStepUp,
@@ -14,6 +16,7 @@ import {
   prescribedBar,
   weightStepFor,
 } from '@trainingai/shared/workout/load-rounding';
+import { kgToLbs } from '@trainingai/shared/workout/units';
 import type { ExercisePreview, SetPreview } from '../catalog';
 import type { WorkoutExercise, WorkoutRecord, WorkoutSet } from './workout';
 import { loadLabel, oneRmTextIn } from './preferences';
@@ -49,6 +52,12 @@ export function initialWeight(
  *  real 2.5 lb dumbbell, a kilogram lift is unchanged. Returns the kg it stands for. */
 export function plannedKg(kg: number, unit: 'kg' | 'lb' = 'kg') {
   return plannedLoad(kg, unit).kg;
+}
+
+/** #4230: a suggested DROP (kg) as the lift's unit reads it: a pound lift rounds down to the next
+ *  lower 2.5 lb so a real cut always shows; a kilogram lift is unchanged. Returns the kg. */
+export function droppedKg(kg: number, unit: 'kg' | 'lb' = 'kg') {
+  return droppedLoad(kg, unit).kg;
 }
 
 /** The weight a set opens on for a lift logged in `unit` (#4072). */
@@ -178,9 +187,16 @@ export function loadSuggestion(
       band: { repMin: previous.planned.reps, repMax: previous.planned.reps },
     },
   );
+  // A drop that would reach 0 lb is no suggestion at all (#4230).
+  if (
+    exercise.weightUnit === 'lb' &&
+    kgToLbs(weight * adjustment.pctMultiplier) < LB_PLAN_STEP
+  ) {
+    return null;
+  }
   const weightKg =
     exercise.weightUnit === 'lb'
-      ? plannedKg(weight * adjustment.pctMultiplier, 'lb')
+      ? droppedKg(weight * adjustment.pctMultiplier, 'lb')
       : roundLoad(weight * adjustment.pctMultiplier, weightStep(exercise.equipment));
   return adjustment.note && adjustment.pctMultiplier < 1 && weightKg < weight
     ? { weightKg, note: adjustment.note }

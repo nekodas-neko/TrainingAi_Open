@@ -20,7 +20,7 @@ const parents = new Set(
 );
 const stubs = at('./fixtures/unit-and-rm-stubs.ts');
 const replaced =
-  /^(react-native|(\.\.\/)+shared\/.*|\.\/(WorkoutClocks|EffortQuestion|ExerciseHeading|ResourceCard|ResourceStatus)|\.\.\/health\/progressPresentation|\.\.\/workouts\/(WorkoutProvider|data\/WorkoutDataProvider|components\/(ResourceStatus|ExerciseHistory))|\.\.\/logging\/WorkoutJournalProvider|\.\.\/\.\.\/coach\/components\/LiftCoachMenu)$/;
+  /^(react-native|(\.\.\/)+shared\/.*|\.\/(WorkoutClocks|EffortQuestion|ExerciseHeading|ResourceCard|ResourceStatus)|\.\.\/health\/progressPresentation|\.\.\/workouts\/(WorkoutProvider|data\/WorkoutDataProvider|logging\/WorkoutJournalProvider|components\/(ResourceStatus|ExerciseHistory))|\.\.\/logging\/WorkoutJournalProvider|\.\.\/\.\.\/coach\/components\/LiftCoachMenu)$/;
 registerHooks({
   resolve(specifier, context, next) {
     if (context.parentURL && parents.has(context.parentURL) && replaced.test(specifier))
@@ -224,4 +224,85 @@ test('a personal record with no estimate shows a dash, a real one its weight', (
   const shown = words(createElement(StrengthScreen, { section: 'records' }));
   assert.doesNotMatch(shown, /\b0 (RM|kg)\b/);
   assert.match(shown, /92\.5 kg/);
+});
+
+// #4226: the Strength screen reads a pounds lift in pounds, chart and records included.
+const squat = {
+  name: 'Squat',
+  exerciseType: 'weighted',
+  history: [
+    { date: '2026-11-01', rm: 13.75 },
+    { date: '2026-11-08', rm: 20 },
+  ],
+  currentRm: 20,
+  peakRm: 20,
+  startRm: 13.75,
+  gainPct: 45,
+};
+test('a pounds lift reads in lb on the Strength screen, chart and records too (#4226)', () => {
+  state.unitsByName = { squat: 'lb' };
+  state.chart = null;
+  state.resources = {
+    '/api/strength-trend': { exercises: [squat] },
+    '/api/personal-records': {
+      records: [{ exerciseName: 'Squat', estimated1rm: 20, achievedAt: '2026-11-08T00:00:00Z' }],
+    },
+    '/api/exercise-library': { exercises: [{ name: 'Squat', exerciseType: 'weighted' }] },
+  };
+  const trend = words(createElement(StrengthScreen, { section: 'trend' }));
+  assert.match(trend, /44\.1 lb/);
+  assert.match(trend, /Peak: 44\.1 lb/);
+  assert.match(trend, /90d low: 30\.3 lb/);
+  assert.doesNotMatch(trend, /\bkg\b/);
+  assert.match(String(state.chart?.label), /\(lb\)$/);
+  assert.ok(Math.abs((state.chart?.points?.[1].value ?? 0) - 44.09) < 0.05);
+  const records = words(createElement(StrengthScreen, { section: 'records' }));
+  assert.match(records, /Squat \| 44\.1 lb/);
+  state.unitsByName = {};
+});
+
+test('a kg lift on the Strength screen is unchanged (#4226)', () => {
+  state.unitsByName = {};
+  state.chart = null;
+  state.resources = {
+    '/api/strength-trend': { exercises: [squat] },
+    '/api/personal-records': { records: [] },
+    '/api/exercise-library': { exercises: [] },
+  };
+  const trend = words(createElement(StrengthScreen, { section: 'trend' }));
+  assert.match(trend, /20 kg/);
+  assert.doesNotMatch(trend, /\blb\b/);
+  assert.doesNotMatch(String(state.chart?.label), /lb/);
+  assert.equal(state.chart?.points?.[1].value, 20);
+});
+
+const lift = (name: string, weightUnit: 'kg' | 'lb', extra: object = {}) => ({
+  name, weightUnit, retired: false, skipped: false, ...extra,
+});
+const scanned = (date: string, startedAt: number, exercises: ReturnType<typeof lift>[], status = 'completed' as 'completed' | 'active') => ({
+  date, startedAt, status, exercises,
+});
+
+test('weightUnitsByName takes each lift\'s newest real unit, by normalised name (#4226)', async () => {
+  const { weightUnitsByName } = await import('../src/features/workouts/logging/preferences.ts');
+  const T = 1_790_000_000_000;
+  const units = weightUnitsByName([
+    scanned('2026-11-20', T, [lift('Squat', 'kg')]),
+    scanned('2026-11-27', T, [lift('squat ', 'lb'), lift('Row', 'kg')]),
+    // Not real sets: an active workout, a skipped lift and a retired one say nothing.
+    scanned('2026-11-28', T, [lift('Row', 'lb')], 'active'),
+    scanned('2026-11-28', T, [lift('Row', 'lb', { skipped: true }), lift('Curl', 'lb', { retired: true })]),
+    // Same date: the later start wins.
+    scanned('2026-11-27', T + 5_000, [lift('Press', 'lb')]),
+    scanned('2026-11-27', T, [lift('Press', 'kg')]),
+  ]);
+  assert.deepEqual(units, { squat: 'lb', row: 'kg', press: 'lb' });
+});
+
+test('a lift whose workouts were pruned still reads lb from the saved map (#4226)', async () => {
+  const { weightUnitForName } = await import('../src/features/workouts/logging/preferences.ts');
+  assert.equal(weightUnitForName('Squat ', { squat: 'lb' }, {}), 'lb');
+  assert.equal(weightUnitForName('Squat', {}, { squat: 'lb' }), 'lb', 'the scan is the fallback');
+  assert.equal(weightUnitForName('Squat', { squat: 'kg' }, { squat: 'lb' }), 'kg', 'the map wins');
+  assert.equal(weightUnitForName('Row', {}, {}), 'kg');
 });

@@ -15,6 +15,7 @@ import { useWorkoutContext } from '../WorkoutProvider';
 import { WorkoutJournalStore, type JournalState } from './WorkoutJournalStore';
 import { healthReadPaths } from '../../../core/sync/health-invalidation';
 import { emptyJournal } from './workout';
+import { weightUnitsByName, weightUnitForName } from './preferences';
 import { useWorkoutResources } from '../data/WorkoutDataProvider';
 import { onResume } from '../../../core/sync/resume';
 
@@ -116,6 +117,20 @@ export function WorkoutJournalStateProvider({
  */
 export function useWeightUnits() {
   return useContext(Context)?.data.preferences.units ?? {};
+}
+
+/**
+ * The unit each lift is logged in, by lift name (#4226), as a lookup. Reads the durable per-name map
+ * first and the saved workouts only as a fallback; falls back to kg outside the provider.
+ */
+export function useWeightUnitsByName() {
+  const data = useContext(Context)?.data;
+  const workouts = data?.workouts;
+  const saved = data?.preferences.unitsByName;
+  return useMemo(() => {
+    const scanned = weightUnitsByName(workouts ?? []);
+    return (name: string) => weightUnitForName(name, saved ?? {}, scanned);
+  }, [workouts, saved]);
 }
 
 /** The journal when a provider is above, else null: for a card that only reads it for labels. */

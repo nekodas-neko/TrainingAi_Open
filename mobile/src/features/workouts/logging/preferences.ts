@@ -16,6 +16,9 @@ export const defaultTimers = () => timerPreferencesSchema.parse({});
 export const workoutPreferencesSchema = z.object({
   timers: timerPreferencesSchema.default(defaultTimers),
   units: z.record(z.string(), z.enum(['kg', 'lb'])).default({}),
+  // The unit each lift NAME was last logged in, by `liftKey` (#4226). Strength and records know a
+  // lift only by name, and the workouts it could be read from are pruned after two weeks.
+  unitsByName: z.record(z.string(), z.enum(['kg', 'lb'])).default({}),
 });
 export const defaultWorkoutPreferences = () => workoutPreferencesSchema.parse({});
 
@@ -70,6 +73,58 @@ export function weightUnitOf(
   exerciseId: string | null | undefined,
 ): 'kg' | 'lb' {
   return (exerciseId ? units[exerciseId] : undefined) ?? 'kg';
+}
+
+/** One key for a lift name everywhere a unit is stored or looked up (#4226): "squat " is "Squat". */
+export const liftKey = (name: string) => name.trim().toLowerCase();
+
+type ScannedWorkout = {
+  date: string;
+  startedAt: number;
+  status: 'active' | 'completed' | 'discarded';
+  exercises: ReadonlyArray<{
+    name: string;
+    weightUnit: 'kg' | 'lb';
+    retired: boolean;
+    skipped: boolean;
+  }>;
+};
+
+/**
+ * The unit each lift name is logged in, read from the workouts saved on this phone (#4226). Only
+ * completed workouts count, and a skipped or retired exercise had no sets, so it says nothing. The
+ * newest workout wins; same-day workouts are ordered by when they started. This is only the seed
+ * and fallback: the durable record is `preferences.unitsByName`, because the phone drops an
+ * uploaded workout after two weeks.
+ */
+export function weightUnitsByName(
+  workouts: ReadonlyArray<ScannedWorkout>,
+): Record<string, 'kg' | 'lb'> {
+  const units: Record<string, 'kg' | 'lb'> = {};
+  const newestFirst = workouts
+    .filter((workout) => workout.status === 'completed')
+    .sort((a, b) =>
+      a.date !== b.date ? (a.date < b.date ? 1 : -1) : b.startedAt - a.startedAt,
+    );
+  for (const workout of newestFirst) {
+    for (const exercise of workout.exercises) {
+      if (exercise.skipped || exercise.retired) {
+        continue;
+      }
+      units[liftKey(exercise.name)] ??= exercise.weightUnit;
+    }
+  }
+  return units;
+}
+
+/** A lift's unit by name: the durable map first, the saved workouts only as a fallback. */
+export function weightUnitForName(
+  name: string,
+  saved: Record<string, 'kg' | 'lb'>,
+  scanned: Record<string, 'kg' | 'lb'>,
+): 'kg' | 'lb' {
+  const key = liftKey(name);
+  return saved[key] ?? scanned[key] ?? 'kg';
 }
 
 export function storedLoad(value: string, unit: 'kg' | 'lb') {

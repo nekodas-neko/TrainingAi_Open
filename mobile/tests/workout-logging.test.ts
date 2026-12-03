@@ -1328,6 +1328,30 @@ test('uploaded workouts are pruned after the retention; anything unsent never is
   assert.equal(openJournal(JSON.stringify(journal), f.connection, now).rewrite, false);
 });
 
+test('a lift\'s pound unit is kept after its workout is pruned (#4226)', async (t) => {
+  const { f, uploaded } = await finishedJournal(t);
+  const now = f.clock();
+  const pounds = (id: string, at: number) => {
+    const w = uploaded(at, id);
+    return { ...w, exercises: w.exercises.map((e) => ({ ...e, weightUnit: 'lb' as const })) };
+  };
+  const old = pounds(wid(6), now - UPLOADED_WORKOUT_RETENTION_MS - 1);
+  const name = old.exercises[0].name;
+  const raw = JSON.stringify({ ...emptyJournal(f.connection), workouts: [old] });
+  const first = openJournal(raw, f.connection, now);
+  assert.equal(first.journal.workouts.length, 0, 'the workout is pruned');
+  assert.equal(first.rewrite, true);
+  assert.equal(first.journal.preferences.unitsByName[name.trim().toLowerCase()], 'lb');
+  // A saved journal from before this build has no map and still parses.
+  const legacy = JSON.parse(raw);
+  delete legacy.preferences.unitsByName;
+  assert.equal(readJournal(JSON.stringify(legacy), f.connection, now).preferences.unitsByName[name.trim().toLowerCase()], 'lb');
+  // The pruned journal reopens with the unit still there, and a saved toggle is never overwritten.
+  const again = openJournal(JSON.stringify(first.journal), f.connection, now);
+  assert.equal(again.journal.preferences.unitsByName[name.trim().toLowerCase()], 'lb');
+  assert.equal(again.rewrite, false);
+});
+
 test('an unreadable uploaded workout is dropped, an unreadable unsent one set aside, and the rest still load (#3671)', async (t) => {
   const { f, finished, uploaded } = await finishedJournal(t);
   const now = f.clock();

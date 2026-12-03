@@ -9,10 +9,11 @@ const text = ({ children }: Props) => h('span', null, children);
 
 export const state: {
   units: Record<string, 'kg' | 'lb'>;
+  unitsByName: Record<string, 'kg' | 'lb'>;
   resources: Record<string, unknown>;
   next: unknown;
   chart: { label?: string; points?: { value: number | null }[] } | null;
-} = { units: {}, resources: {}, next: null, chart: null };
+} = { units: {}, unitsByName: {}, resources: {}, next: null, chart: null };
 
 export const View = box;
 export const Pressable = box;
@@ -50,6 +51,7 @@ export const gainColor = () => '#888';
 export const useWorkoutContext = () => ({ timezone: 'Australia/Brisbane' });
 export const useWorkoutResource = (spec: { path: string }) => ({ data: state.resources[spec.path] ?? null });
 export const useWeightUnits = () => state.units;
+export const useWeightUnitsByName = () => (name: string) => state.unitsByName[name.trim().toLowerCase()] ?? 'kg';
 export const ResourceCard = ({ children }: Props) =>
   (children as unknown as (data: unknown) => ReactNode)(state.next);
 
