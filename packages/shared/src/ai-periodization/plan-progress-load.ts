@@ -63,6 +63,7 @@ export async function loadPlanProgress(
   const lifts = planProgressLifts(program, equipment ?? {})
 
   let nextBars: Map<string, number> | undefined
+  let nextSets: Map<string, { sets: number; reps: number }> | undefined
   if (opts.withNextBars) {
     // The bar each lift's stored plan gives, from its latest real estimate (what `prescribedBar` makes of the card).
     const latest = new Map<string, number>()
@@ -70,13 +71,17 @@ export async function loadPlanProgress(
       if (isReadableLog(l)) latest.set(l.exerciseName, l.estimated1rm!)
     }
     nextBars = new Map()
+    nextSets = new Map()
     for (const st of states) {
       const served = servePrescriptionState(st, now, null)
       const plan = served.prescription
       if (!plan || served.prescriptionAgedOut === true) continue
       for (const ex of plan.exercises) {
         const bar = prescribedBar(latest.get(ex.name), ex.pct, equipment?.[ex.name])
-        if (bar != null) nextBars.set(ex.name, bar)
+        if (bar != null) {
+          nextBars.set(ex.name, bar)
+          if (Number.isFinite(ex.sets) && Number.isFinite(ex.reps) && ex.sets > 0 && ex.reps > 0) nextSets!.set(ex.name, { sets: ex.sets, reps: ex.reps })
+        }
       }
     }
   }
@@ -88,5 +93,6 @@ export async function loadPlanProgress(
     logs: logs ?? [],
     includeAccessories: opts.includeAccessories,
     nextBars,
+    nextSets,
   })
 }

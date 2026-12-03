@@ -66,6 +66,8 @@ export interface PlanProgressInput {
   includeAccessories?: boolean
   /** The bar the NEXT prescription gives each lift, by exercise name, for "what changes next time". */
   nextBars?: ReadonlyMap<string, number>
+  /** Sets and reps of the same stored prescription, by lift name. */
+  nextSets?: ReadonlyMap<string, { sets: number; reps: number }>
 }
 
 // ── Output ───────────────────────────────────────────────────────────────────────────────────
@@ -161,6 +163,9 @@ export interface NextTimeChange {
   direction: 'up' | 'hold' | 'down'
   fromKg: number
   toKg: number
+  /** The stored prescription's sets and reps for the lift's next session; null when it has none. */
+  sets: number | null
+  reps: number | null
   /** The session read's reason, in machine words and in one short line. */
   why: LiftWhy
   reason: string
@@ -380,6 +385,7 @@ export function liftProgress(lift: PlanProgressLift, logs: readonly SessionReadL
 export function nextTimeChanges(
   lifts: readonly PlanProgressLift[], logs: readonly SessionReadLog[], since: Date | null,
   nextBars: ReadonlyMap<string, number> | undefined,
+  nextSets?: ReadonlyMap<string, { sets: number; reps: number }>,
 ): NextTimeChange[] {
   if (!nextBars || !since) return []
   const out: NextTimeChange[] = []
@@ -395,7 +401,8 @@ export function nextTimeChanges(
     if (fromKg == null) continue
     const direction = Math.abs(toKg - fromKg) < 1e-6 ? 'hold' : toKg > fromKg ? 'up' : 'down'
     const { why } = directionOf(readLog(newest, lift.weightStepKg, lift.repCeiling))
-    out.push({ exerciseName: lift.exerciseName, direction, fromKg, toKg, why, reason: reasonLine(why, direction) })
+    out.push({ exerciseName: lift.exerciseName, direction, fromKg, toKg,
+      sets: nextSets?.get(lift.exerciseName)?.sets ?? null, reps: nextSets?.get(lift.exerciseName)?.reps ?? null, why, reason: reasonLine(why, direction) })
   }
   return out
 }
@@ -411,6 +418,6 @@ export function readPlanProgress(input: PlanProgressInput): PlanProgress {
     timeline: planTimeline(view, now, tz),
     adherence: planAdherence(view, logs, input.sessionTypeIds, tz, stepFor),
     lifts: shown.map(l => liftProgress(l, logs, view.phaseStartedAt, tz)),
-    nextTime: nextTimeChanges(shown, logs, view.phaseStartedAt, input.nextBars),
+    nextTime: nextTimeChanges(shown, logs, view.phaseStartedAt, input.nextBars, input.nextSets),
   }
 }

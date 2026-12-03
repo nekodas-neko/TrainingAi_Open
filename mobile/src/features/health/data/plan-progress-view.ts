@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { formatDateDisplay, toAestDay } from '@trainingai/shared/date-utils';
 import { plural } from '@trainingai/shared/format/plural';
 import { phaseLabel } from '@trainingai/shared/ai-periodization/status-labels';
+import { plannedLoad } from '@trainingai/shared/workout/load-rounding';
 import { loadLabel } from '../../workouts/logging/preferences.ts';
 
 // #3901: the AI plan's progress, read from `GET /api/ai-periodization/plan-progress`. Everything
@@ -48,6 +49,8 @@ const nextTimeSchema = z.object({
   direction: z.enum(['up', 'hold', 'down']),
   fromKg: z.number().finite(),
   toKg: z.number().finite(),
+  sets: z.number().finite().nullable(),
+  reps: z.number().finite().nullable(),
   why: z.string().nullable(),
   reason: z.string(),
 });
@@ -183,10 +186,9 @@ export const deviceTimezone = () => Intl.DateTimeFormat().resolvedOptions().time
 export function timelineView(t: PlanTimelineData, tz: string = deviceTimezone()): TimelineView {
   const current = phaseLabel(t.currentPhase);
   const next = phaseLabel(t.nextPhase);
-  const block = PHASES.indexOf(t.currentPhase) + 1;
   const started = formatDateDisplay(toAestDay(new Date(t.phaseStartedAt), tz), 'short');
   return {
-    eyebrow: `Block ${block} · started ${started}`,
+    eyebrow: `${current} · started ${started}`,
     totalWeeksBadge: `${weeksTotal(t)} wk`,
     heading: `${current} · week ${t.weekNumber} of ${t.windowWeeks}`,
     nextLine: [
@@ -258,6 +260,13 @@ export function liftColumn(
 /** A lift's logged unit; kilograms until a set card's toggle says otherwise. */
 export type UnitOf = (exerciseName: string) => 'kg' | 'lb';
 
+/** "Next: 3 × 8 @ 82.5 kg"; "Next: 82.5 kg" when the stored plan has no sets or reps. A pound lift's
+ *  load rounds up to a real 2.5 lb step, as the workout screens do (#4229). */
+function nextLine(c: PlanProgressData['nextTime'][number], unit: 'kg' | 'lb') {
+  const load = loadLabel(plannedLoad(c.toKg, unit).kg, unit);
+  return c.sets != null && c.reps != null ? `Next: ${c.sets} × ${c.reps} @ ${load}` : `Next: ${load}`;
+}
+
 export function liftRows(
   data: PlanProgressData,
   unitOf: UnitOf = () => 'kg',
@@ -269,7 +278,7 @@ export function liftRows(
     const change = next.get(lift.exerciseName);
     return {
       name: lift.exerciseName,
-      next: change ? `Next: ${loadLabel(change.toKg, unitOf(lift.exerciseName))}` : null,
+      next: change ? nextLine(change, unitOf(lift.exerciseName)) : null,
       columns: lift.sessions.map((s) => liftColumn(s, inDeload)),
       status: lift.status ? STATUS[lift.status] : null,
     };

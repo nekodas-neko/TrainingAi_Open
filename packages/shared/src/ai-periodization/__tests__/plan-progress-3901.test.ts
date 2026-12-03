@@ -280,8 +280,17 @@ describe('what changes next time', () => {
     const beat = [set(1), set(2), set(3, { reps: 7 })] // the last set beaten by 2
     const [bench] = next([log('2026-06-02', 'Bench', {}, beat)], [['Bench', 102.5]])
     expect(bench).toEqual({
-      exerciseName: 'Bench', direction: 'up', fromKg: 100, toKg: 102.5, why: 'more_load', reason: 'You beat the plan, so the bar goes up',
+      exerciseName: 'Bench', direction: 'up', fromKg: 100, toKg: 102.5, sets: null, reps: null, why: 'more_load', reason: 'You beat the plan, so the bar goes up',
     })
+  })
+
+  it('carries the stored plan\'s sets and reps beside the bar', () => {
+    const beat = [set(1), set(2), set(3, { reps: 7 })]
+    const [bench] = readPlanProgress({
+      view, tz: TZ, now, sessionTypeIds: TYPES, lifts: [BENCH], logs: [log('2026-06-02', 'Bench', {}, beat)],
+      nextBars: new Map([['Bench', 102.5]]), nextSets: new Map([['Bench', { sets: 3, reps: 8 }]]),
+    }).nextTime
+    expect(bench).toMatchObject({ sets: 3, reps: 8, toKg: 102.5 })
   })
 
   it('a lift that holds, and one that comes down, each with the read\'s reason', () => {
