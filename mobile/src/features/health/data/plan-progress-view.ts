@@ -186,10 +186,9 @@ export const deviceTimezone = () => Intl.DateTimeFormat().resolvedOptions().time
 export function timelineView(t: PlanTimelineData, tz: string = deviceTimezone()): TimelineView {
   const current = phaseLabel(t.currentPhase);
   const next = phaseLabel(t.nextPhase);
-  const block = PHASES.indexOf(t.currentPhase) + 1;
   const started = formatDateDisplay(toAestDay(new Date(t.phaseStartedAt), tz), 'short');
   return {
-    eyebrow: `Block ${block} · started ${started}`,
+    eyebrow: `${current} · started ${started}`,
     totalWeeksBadge: `${weeksTotal(t)} wk`,
     heading: `${current} · week ${t.weekNumber} of ${t.windowWeeks}`,
     nextLine: [
