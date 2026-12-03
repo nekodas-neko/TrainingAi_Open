@@ -240,7 +240,7 @@ const squat = {
   gainPct: 45,
 };
 test('a pounds lift reads in lb on the Strength screen, chart and records too (#4226)', () => {
-  state.unitsByName = { Squat: 'lb' };
+  state.unitsByName = { squat: 'lb' };
   state.chart = null;
   state.resources = {
     '/api/strength-trend': { exercises: [squat] },
@@ -276,11 +276,33 @@ test('a kg lift on the Strength screen is unchanged (#4226)', () => {
   assert.equal(state.chart?.points?.[1].value, 20);
 });
 
-test('weightUnitsByName takes each lift\'s newest saved unit (#4226)', async () => {
+const lift = (name: string, weightUnit: 'kg' | 'lb', extra: object = {}) => ({
+  name, weightUnit, retired: false, skipped: false, ...extra,
+});
+const scanned = (date: string, startedAt: number, exercises: ReturnType<typeof lift>[], status = 'completed' as 'completed' | 'active') => ({
+  date, startedAt, status, exercises,
+});
+
+test('weightUnitsByName takes each lift\'s newest real unit, by normalised name (#4226)', async () => {
   const { weightUnitsByName } = await import('../src/features/workouts/logging/preferences.ts');
+  const T = 1_790_000_000_000;
   const units = weightUnitsByName([
-    { date: '2026-11-20', exercises: [{ name: 'Squat', weightUnit: 'kg' }] },
-    { date: '2026-11-27', exercises: [{ name: 'Squat', weightUnit: 'lb' }, { name: 'Row', weightUnit: 'kg' }] },
+    scanned('2026-11-20', T, [lift('Squat', 'kg')]),
+    scanned('2026-11-27', T, [lift('squat ', 'lb'), lift('Row', 'kg')]),
+    // Not real sets: an active workout, a skipped lift and a retired one say nothing.
+    scanned('2026-11-28', T, [lift('Row', 'lb')], 'active'),
+    scanned('2026-11-28', T, [lift('Row', 'lb', { skipped: true }), lift('Curl', 'lb', { retired: true })]),
+    // Same date: the later start wins.
+    scanned('2026-11-27', T + 5_000, [lift('Press', 'lb')]),
+    scanned('2026-11-27', T, [lift('Press', 'kg')]),
   ]);
-  assert.deepEqual(units, { Squat: 'lb', Row: 'kg' });
+  assert.deepEqual(units, { squat: 'lb', row: 'kg', press: 'lb' });
+});
+
+test('a lift whose workouts were pruned still reads lb from the saved map (#4226)', async () => {
+  const { weightUnitForName } = await import('../src/features/workouts/logging/preferences.ts');
+  assert.equal(weightUnitForName('Squat ', { squat: 'lb' }, {}), 'lb');
+  assert.equal(weightUnitForName('Squat', {}, { squat: 'lb' }), 'lb', 'the scan is the fallback');
+  assert.equal(weightUnitForName('Squat', { squat: 'kg' }, { squat: 'lb' }), 'kg', 'the map wins');
+  assert.equal(weightUnitForName('Row', {}, {}), 'kg');
 });

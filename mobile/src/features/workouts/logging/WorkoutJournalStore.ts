@@ -23,7 +23,7 @@ import {
   prescribedWeight,
 } from './targets.ts';
 import { carryWeightForward } from './carry.ts';
-import { timerPreferencesSchema, type TimerPreferences } from './preferences.ts';
+import { liftKey, timerPreferencesSchema, type TimerPreferences } from './preferences.ts';
 import { previousValueChanges, reusePreviousValues } from './reuse.ts';
 import { prepareSession, recordedIntensity, type SessionStartOptions } from './session-options.ts';
 import {
@@ -509,6 +509,7 @@ export class WorkoutJournalStore {
         preferences: {
           ...data.preferences,
           units: { ...data.preferences.units, [exercise.relogOf ?? exerciseId]: unit },
+          unitsByName: { ...data.preferences.unitsByName, [liftKey(exercise.name)]: unit },
         },
       };
     });

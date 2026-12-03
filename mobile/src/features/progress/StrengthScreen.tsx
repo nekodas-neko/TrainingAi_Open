@@ -33,14 +33,14 @@ export function StrengthScreen({ section }: { section: 'trend' | 'records' }) {
   const strength = useWorkoutResource(strengthSpec);
   const records = useWorkoutResource(recordsSpec, section !== 'trend');
   const library = useWorkoutResource(librarySpec, section !== 'trend');
-  const unitsByName = useWeightUnitsByName();
+  const unitOfLift = useWeightUnitsByName();
   const [index, setIndex] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const exercises = strength.data?.exercises ?? [];
   const currentIndex = Math.min(index, Math.max(0, exercises.length - 1));
   const exercise = exercises[currentIndex];
   // A pound lift reads in pounds everywhere on the card, chart included (#4226).
-  const unit = exercise ? (unitsByName[exercise.name] ?? 'kg') : 'kg';
+  const unit = exercise ? unitOfLift(exercise.name) : 'kg';
   const pounds = unit === 'lb' && exercise?.exerciseType !== 'bodyweight';
   const values = exercise
     ? displayOneRmSeries(
@@ -227,7 +227,7 @@ export function StrengthScreen({ section }: { section: 'trend' | 'records' }) {
                 title={record.exerciseName}
                 subtitle={
                   (type
-                    ? (oneRmTextIn(record.estimated1rm, type, unitsByName[record.exerciseName] ?? 'kg') ?? '—')
+                    ? (oneRmTextIn(record.estimated1rm, type, unitOfLift(record.exerciseName)) ?? '—')
                     : 'Load type unavailable') +
                   ' · ' +
                   date

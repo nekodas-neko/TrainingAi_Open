@@ -51,7 +51,7 @@ export const gainColor = () => '#888';
 export const useWorkoutContext = () => ({ timezone: 'Australia/Brisbane' });
 export const useWorkoutResource = (spec: { path: string }) => ({ data: state.resources[spec.path] ?? null });
 export const useWeightUnits = () => state.units;
-export const useWeightUnitsByName = () => state.unitsByName;
+export const useWeightUnitsByName = () => (name: string) => state.unitsByName[name.trim().toLowerCase()] ?? 'kg';
 export const ResourceCard = ({ children }: Props) =>
   (children as unknown as (data: unknown) => ReactNode)(state.next);
 
