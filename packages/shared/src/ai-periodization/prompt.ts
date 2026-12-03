@@ -6,7 +6,7 @@ import { PCT_BANDS } from '@trainingai/shared/workout/time-profile'
 import { displayOneRm, displayOneRmDelta } from '@trainingai/shared/1rm'
 import { FEVER_TEMP_Z } from '@trainingai/shared/health/illness-radar'
 import {
-  PROMPT_REST_DAY_READINESS_BELOW, REST_DAY_SLEEP_TREND_BELOW, REST_DAY_HRV_TREND_BELOW, REST_DAY_SPO2_TREND_BELOW, cutFor,
+  PROMPT_REST_DAY_READINESS_BELOW, cutFor,
 } from '@trainingai/shared/health/readiness-decision-thresholds'
 import { formatTrendRatio } from '@trainingai/shared/health/trend-ratio-shown'
 import { READINESS_MODEL_VERSION } from '@trainingai/shared/health/readiness-composite'
@@ -231,18 +231,7 @@ phase_action rules:
   (used if they choose to train anyway), but reduce load/volume on any exercise whose
   muscles overlap an active injury — never prescribe an increase there.
   EXCEPTION: if the input states per-exercise deloads were already applied for this
-  soreness, it is handled — do not use this action (or rest_day_recommended) for that
-  soreness alone.
-- "rest_day_recommended": multiple systemic stress indicators simultaneously poor
-  (sleep_score_trend < ${REST_DAY_SLEEP_TREND_BELOW} AND hrv_trend < ${REST_DAY_HRV_TREND_BELOW} — use sleep_trend in place of
-  sleep_score_trend when the quality trend is not given; OR external_readiness < ${PROMPT_REST_DAY_READINESS_BELOW},
-  OR spo2_trend < ${REST_DAY_SPO2_TREND_BELOW}, OR temp_z >= ${FEVER_TEMP_Z} [skin temperature fever-consistent
-  vs personal baseline]),
-  OR the illness radar is elevated or fever (temperature/RHR/HRV moving together against the
-  user's own baseline — training hard while fighting something makes both worse);
-  recommend skipping training entirely today.
-  An illness radar of "watch" is context only — never recommend a rest day from watch alone.
-  If no sleep/HRV/SpO2/illness/temperature data, do NOT output rest_day_recommended from those signals alone.
+  soreness, it is handled — do not use this action for that soreness alone.
 
 Null values in recovery signals mean "no data recorded" — omit those signals from your
 reasoning entirely. Do not infer or guess from absent data.
