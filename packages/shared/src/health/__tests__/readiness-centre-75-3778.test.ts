@@ -170,10 +170,12 @@ describe('every decision cut moved with the centre', () => {
     expect(gate(72)).toBe('proceed')
   })
 
-  it('the AI prompt states the moved rest-day cut', () => {
+  // #3718: the model no longer answers rest, so the system prompt states no rest-day cut. The cut
+  // itself (45) is still the daily check's, read from the shared constant.
+  it('the AI prompt states no rest-day cut; the daily check keeps the moved one', () => {
     const prompt = buildSystemPrompt('strength')
-    expect(prompt).toContain('OR external_readiness < 45,')
-    expect(prompt).not.toContain('external_readiness < 40')
+    expect(prompt).not.toContain('external_readiness <')
+    expect(T.PROMPT_REST_DAY_READINESS_BELOW).toBe(45)
   })
 })
 
