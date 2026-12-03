@@ -8,6 +8,7 @@ import {
   MAX_BAR_KG,
   barIsCapped,
   droppedLoad,
+  LB_PLAN_STEP,
   initialSetWeight,
   mroundStep,
   mroundStepUp,
@@ -15,6 +16,7 @@ import {
   prescribedBar,
   weightStepFor,
 } from '@trainingai/shared/workout/load-rounding';
+import { kgToLbs } from '@trainingai/shared/workout/units';
 import type { ExercisePreview, SetPreview } from '../catalog';
 import type { WorkoutExercise, WorkoutRecord, WorkoutSet } from './workout';
 import { loadLabel, oneRmTextIn } from './preferences';
@@ -185,6 +187,13 @@ export function loadSuggestion(
       band: { repMin: previous.planned.reps, repMax: previous.planned.reps },
     },
   );
+  // A drop that would reach 0 lb is no suggestion at all (#4230).
+  if (
+    exercise.weightUnit === 'lb' &&
+    kgToLbs(weight * adjustment.pctMultiplier) < LB_PLAN_STEP
+  ) {
+    return null;
+  }
   const weightKg =
     exercise.weightUnit === 'lb'
       ? droppedKg(weight * adjustment.pctMultiplier, 'lb')

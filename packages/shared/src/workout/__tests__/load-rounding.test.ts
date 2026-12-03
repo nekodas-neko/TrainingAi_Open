@@ -48,6 +48,9 @@ describe('plannedLoad (#4072)', () => {
 })
 
 describe('droppedLoad (#4230)', () => {
+  it('never drops below one 2.5 lb step', () => {
+    expect(droppedLoad(lbsToKg(2.4), 'lb').value).toBe(2.5)
+  })
   it('rounds a pound drop down to the next lower 2.5 lb', () => {
     expect(droppedLoad(lbsToKg(21.4), 'lb').value).toBe(20)
     expect(droppedLoad(lbsToKg(22.4), 'lb').value).toBe(20)

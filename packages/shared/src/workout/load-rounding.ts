@@ -90,13 +90,14 @@ export function plannedLoad(kg: number, unit: 'kg' | 'lb'): { value: number; kg:
 
 /**
  * A suggested DROP as a lift logged in `unit` should be shown (#4230). Pounds: rounded DOWN to the
- * next lower 2.5 lb, so a real cut always shows (22.5 lb less 5% is 21.4 lb, which reads 20 lb, not
+ * next lower 2.5 lb (never below one step), so a real cut always shows (22.5 lb less 5% is 21.4 lb, which reads 20 lb, not
  * 22.5 lb again). Kilograms: unchanged. Planned and increased weights keep `plannedLoad`'s round-up.
  */
 export function droppedLoad(kg: number, unit: 'kg' | 'lb'): { value: number; kg: number } {
   if (unit === 'kg' || !Number.isFinite(kg)) {
     return { value: kg, kg }
   }
-  const value = Math.floor(kgToLbs(kg) / LB_PLAN_STEP + 1e-9) * LB_PLAN_STEP
+  // Never below one step: a drop never reaches 0 lb.
+  const value = Math.max(LB_PLAN_STEP, Math.floor(kgToLbs(kg) / LB_PLAN_STEP + 1e-9) * LB_PLAN_STEP)
   return { value, kg: lbsToKg(value) }
 }

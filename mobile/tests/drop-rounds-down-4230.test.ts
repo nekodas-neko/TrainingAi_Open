@@ -43,3 +43,9 @@ test('a kg lift keeps its kilogram suggestion', () => {
   const kg = suggestion(11.25, 'kg');
   assert.ok(kg && kg.weightKg < 11.25);
 });
+
+test('a drop never reaches 0 lb: a 2.5 lb lift gets no suggestion, and droppedLoad floors at one step', () => {
+  assert.equal(suggestion(lbsToKg(2.5), 'lb'), null);
+  assert.equal(droppedLoad(lbsToKg(2.4), 'lb').value, 2.5);
+  assert.equal(droppedLoad(lbsToKg(1), 'lb').value, 2.5);
+});
