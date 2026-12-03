@@ -236,6 +236,7 @@ function suggestionOf(
     return null;
   }
   const message = prescription.reasoning.trim();
+  // Legacy stored value: read only, never written again (#3718). "Rest today" now comes from the daily check.
   if (prescription.phaseAction === 'rest_day_recommended') {
     return {
       title: 'A rest day is suggested',
