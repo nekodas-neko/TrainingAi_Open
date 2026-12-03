@@ -54,6 +54,7 @@ import { bandColor, sleepGoalBar } from '../../../shared/theme/tokens';
 import { shiftDateStr, formatTimeOfDay } from '@trainingai/shared/date-utils';
 import { DEFAULT_SLEEP_GOAL_HOURS } from '@trainingai/shared/health/daily-goals';
 import { formatHoursMinutes } from '@trainingai/shared/format/units'
+import { sleepFeelDisplay } from '../../health/data/morning-scale';
 
 /**
  * A macro for Home's tiles and nutrition card. Nothing logged is "—", not "0 g": the totals of an
@@ -643,7 +644,8 @@ function HomeWidgetBody({
     );
   }
   if (id === 'moodWidget') {
-    const feel = health.checkins[health.today]?.sleepQualityFeel;
+    const stored = health.checkins[health.today]?.sleepQualityFeel;
+    const feel = stored != null ? sleepFeelDisplay(stored) : null;
     const logged = (
       <TouchSurface
         onPress={openReadiness}
@@ -703,7 +705,7 @@ function HomeWidgetBody({
                 <Stack direction="row" align="center">
                   <Icon name="moon" color={theme.scores.sleep} />
                   <AppText variant="label">
-                    {['Terrible', 'Poor', 'OK', 'Good', 'Great'][feel - 1]}
+                    {feel.label}
                   </AppText>
                 </Stack>
                 <Stack direction="row" align="center" gap="xxs">
@@ -714,12 +716,12 @@ function HomeWidgetBody({
                         width: theme.spacing.xs,
                         height: theme.spacing.xs,
                         borderRadius: theme.radii.pill,
-                        backgroundColor: dot <= feel ? theme.colors.brand : theme.colors.border,
+                        backgroundColor: dot <= feel.goodness ? theme.colors.brand : theme.colors.border,
                       }}
                     />
                   ))}
                   <AppText variant="micro" tone="muted">
-                    {feel}/5
+                    {feel.goodness}/5
                   </AppText>
                 </Stack>
               </Stack>
