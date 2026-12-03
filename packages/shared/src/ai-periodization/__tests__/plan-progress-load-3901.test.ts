@@ -76,7 +76,7 @@ describe('loadPlanProgress', () => {
     const p = await loadPlanProgress(r.repo, 'u-1', program, view, TZ, NOW, { withNextBars: true })
     expect(r.reads).toEqual(['logs:u-1', 'states:u-1'])
     // 82% of the latest estimate (125 kg) rounded up to the plate step: 102.5 → above the 100 kg planned last time.
-    expect(p.nextTime).toEqual([expect.objectContaining({ exerciseName: 'Bench', direction: 'up', fromKg: 100, toKg: 102.5 })])
+    expect(p.nextTime).toEqual([expect.objectContaining({ exerciseName: 'Bench', direction: 'up', fromKg: 100, toKg: 102.5, sets: 3, reps: 5 })])
   })
 
   it('an aged-out plan is not "next time"', async () => {

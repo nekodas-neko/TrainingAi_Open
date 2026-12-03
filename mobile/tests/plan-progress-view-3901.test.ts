@@ -80,9 +80,9 @@ const fixture = (over: Record<string, unknown> = {}) => ({
       },
     ],
     nextTime: [
-      { exerciseName: 'Test Press', direction: 'up', fromKg: 80, toKg: 82.5, why: 'more_load', reason: 'You beat the plan, so the bar goes up' },
-      { exerciseName: 'Test Row', direction: 'hold', fromKg: 60, toKg: 60, why: 'felt_hard', reason: 'It felt hard, so the weight holds' },
-      { exerciseName: 'Test Squat', direction: 'up', fromKg: 100, toKg: 102.5, why: null, reason: 'The plan moves the bar up' },
+      { exerciseName: 'Test Press', direction: 'up', fromKg: 80, toKg: 82.5, sets: 3, reps: 8, why: 'more_load', reason: 'You beat the plan, so the bar goes up' },
+      { exerciseName: 'Test Row', direction: 'hold', fromKg: 60, toKg: 60, sets: null, reps: null, why: 'felt_hard', reason: 'It felt hard, so the weight holds' },
+      { exerciseName: 'Test Squat', direction: 'up', fromKg: 100, toKg: 102.5, sets: null, reps: null, why: null, reason: 'The plan moves the bar up' },
     ],
     ...over,
   },
@@ -173,7 +173,7 @@ test('the three tiles read the route and show a dash for a missing share', () =>
 test('a lift row: its next bar, its columns by share of reps, its status word', () => {
   const rows = liftRows(parse(fixture()).progress!);
   assert.equal(rows[0].name, 'Test Press');
-  assert.equal(rows[0].next, 'Next: 82.5 kg');
+  assert.equal(rows[0].next, 'Next: 3 × 8 @ 82.5 kg');
   assert.deepEqual(rows[0].columns.map((c) => [c.fill, c.kind]), [[1, 'done'], [0.75, 'missed'], [1, 'done'], [1, 'done']]);
   assert.deepEqual(rows[0].status, { word: 'On plan', icon: 'check' });
   assert.deepEqual(rows[1].status, { word: 'Holding', icon: 'minus' });
@@ -193,7 +193,7 @@ test('in a deload phase the columns take the deload tone, and a miss still reads
 
 test('a pound lift reads in pounds', () => {
   const rows = liftRows(parse(fixture()).progress!, (name) => (name === 'Test Press' ? 'lb' : 'kg'));
-  assert.equal(rows[0].next, 'Next: 181.9 lb');
+  assert.equal(rows[0].next, 'Next: 3 × 8 @ 182.5 lb');
   assert.equal(rows[1].next, 'Next: 60 kg');
 });
 
@@ -231,9 +231,9 @@ test('the recap lists every lift that changes, and a hold only with its reason',
 test('a hold with no reason is left out, and an up or down move with no reason is shown', () => {
   const data = fixture();
   data.progress.nextTime = [
-    { exerciseName: 'Test Press', direction: 'hold', fromKg: 80, toKg: 80, why: null, reason: 'The plan holds the bar' },
-    { exerciseName: 'Test Squat', direction: 'up', fromKg: 100, toKg: 102.5, why: null, reason: 'The plan moves the bar up' },
-    { exerciseName: 'Test Row', direction: 'down', fromKg: 60, toKg: 57.5, why: null, reason: 'The plan brings the bar down' },
+    { exerciseName: 'Test Press', direction: 'hold', fromKg: 80, toKg: 80, sets: null, reps: null, why: null, reason: 'The plan holds the bar' },
+    { exerciseName: 'Test Squat', direction: 'up', fromKg: 100, toKg: 102.5, sets: null, reps: null, why: null, reason: 'The plan moves the bar up' },
+    { exerciseName: 'Test Row', direction: 'down', fromKg: 60, toKg: 57.5, sets: null, reps: null, why: null, reason: 'The plan brings the bar down' },
   ];
   const rows = recapRows(parse(data).progress!);
   assert.deepEqual(rows.map((r) => [r.name, r.direction, r.reason]), [
@@ -316,4 +316,10 @@ test('the pin counts the gaps between segments it has crossed', () => {
   assert.equal(pinOffset(306, 2, 4, 0, 0), 0);
   assert.equal(pinOffset(306, 2, 4, 3, 1), 304);
   assert.equal(pinOffset(0, 2, 4, 0, 0.5), 0);
+});
+
+test('a lift whose stored plan has no sets or reps keeps the load-only line', () => {
+  const data = parse(fixture()).progress!;
+  data.nextTime = data.nextTime.map((c) => ({ ...c, sets: 3, reps: null }));
+  assert.equal(liftRows(data)[0].next, 'Next: 82.5 kg');
 });
