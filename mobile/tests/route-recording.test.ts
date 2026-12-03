@@ -1,6 +1,6 @@
 import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { routeDistanceKm } from '@trainingai/shared/activity/route-fix-filter';
+import { filterTrack, routeDistanceKm } from '@trainingai/shared/activity/route-fix-filter';
 import { decodeRoute } from '@trainingai/shared/activity/route-encoding';
 import {
   haversineDistanceKm,
@@ -17,7 +17,6 @@ import {
   GPS_LOST_AFTER_MS,
   gpsStatusText,
   gpsStatus,
-  keepsFix,
   liveRouteStats,
   type LocationProblem,
   type LocationSource,
@@ -206,13 +205,10 @@ test('standing still keeps GPS jitter out of the distance, and paused fixes are 
   }
   assert.equal(store.getSnapshot().route.length, 1);
   assert.equal(liveRouteStats(store.getSnapshot().route, 60).distanceKm, 0);
+  // A move past the floor from the kept fix is kept by the shared filter.
   assert.equal(
-    keepsFix(store.getSnapshot().route[0], {
-      lat: metresNorth(6),
-      lng: origin.lng,
-      t: f.now() + 1,
-    }),
-    true,
+    filterTrack([store.getSnapshot().route[0], { lat: metresNorth(6), lng: origin.lng, t: f.now() + 1 }], 'run').length,
+    2,
   );
   await store.pause();
   f.advance(3000);
