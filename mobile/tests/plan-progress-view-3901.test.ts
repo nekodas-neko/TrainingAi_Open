@@ -80,9 +80,9 @@ const fixture = (over: Record<string, unknown> = {}) => ({
       },
     ],
     nextTime: [
-      { exerciseName: 'Test Press', direction: 'up', fromKg: 80, toKg: 82.5, sets: 3, reps: 8, why: 'more_load', reason: 'You beat the plan, so the bar goes up' },
-      { exerciseName: 'Test Row', direction: 'hold', fromKg: 60, toKg: 60, sets: null, reps: null, why: 'felt_hard', reason: 'It felt hard, so the weight holds' },
-      { exerciseName: 'Test Squat', direction: 'up', fromKg: 100, toKg: 102.5, sets: null, reps: null, why: null, reason: 'The plan moves the bar up' },
+      { exerciseName: 'Test Press', direction: 'up', fromKg: 80, toKg: 82.5, sets: 3 as number | null, reps: 8 as number | null, why: 'more_load' as string | null, reason: 'You beat the plan, so the bar goes up' },
+      { exerciseName: 'Test Row', direction: 'hold', fromKg: 60, toKg: 60, sets: null as number | null, reps: null as number | null, why: 'felt_hard' as string | null, reason: 'It felt hard, so the weight holds' },
+      { exerciseName: 'Test Squat', direction: 'up', fromKg: 100, toKg: 102.5, sets: null as number | null, reps: null as number | null, why: null as string | null, reason: 'The plan moves the bar up' },
     ],
     ...over,
   },
@@ -232,7 +232,7 @@ test('a hold with no reason is left out, and an up or down move with no reason i
   const data = fixture();
   data.progress.nextTime = [
     { exerciseName: 'Test Press', direction: 'hold', fromKg: 80, toKg: 80, sets: null, reps: null, why: null, reason: 'The plan holds the bar' },
-    { exerciseName: 'Test Squat', direction: 'up', fromKg: 100, toKg: 102.5, sets: null, reps: null, why: null, reason: 'The plan moves the bar up' },
+    { exerciseName: 'Test Squat', direction: 'up', fromKg: 100, toKg: 102.5, sets: null as number | null, reps: null as number | null, why: null as string | null, reason: 'The plan moves the bar up' },
     { exerciseName: 'Test Row', direction: 'down', fromKg: 60, toKg: 57.5, sets: null, reps: null, why: null, reason: 'The plan brings the bar down' },
   ];
   const rows = recapRows(parse(data).progress!);
