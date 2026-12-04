@@ -33,7 +33,8 @@ import { useRecordedIntake } from '../../nutrition/data/useRecordedIntake';
 import { useHealthData } from '../data/HealthDataProvider';
 import { energySpec, goalsSpec, trendsSpec } from '../data/models';
 import { ouraStatsSpec, ringBatterySpec } from '../data/body-models';
-import { readingAge } from '../../devices/data/ring-battery';
+import { readingAge, ringBatteryTone, ringBatteryWord } from '../../devices/data/ring-battery';
+import { useRingAlertLevel } from '../../devices/useRingAlertLevel';
 import { todayNonWearSec, waterGoalText, weekdayAxis, wornSeconds } from '../data/body-view';
 import type { HealthDetail } from '../screens/HealthDetailScreen';
 import { HealthMetricCard } from './HealthMetricCard';
@@ -293,6 +294,7 @@ export function RingCards({ openDetail }: { openDetail: (detail: HealthDetail) =
   const cueColor = useCueColor();
   const stats = useWorkoutResource(ouraStatsSpec(today));
   const battery = useWorkoutResource(ringBatterySpec);
+  const alertLevel = useRingAlertLevel();
   const trendsState = useWorkoutResource(trendsSpec(today));
   if (stats.error && !stats.data) {
     return (
@@ -330,13 +332,18 @@ export function RingCards({ openDetail }: { openDetail: (detail: HealthDetail) =
                 label="Battery"
                 value={`${Math.round(level)}%`}
                 caption={
-                  battery.data?.latest?.charging
-                    ? 'Charging'
-                    : batteryAge >= 6 * 60
-                      ? readingAge(batteryAge)
-                      : undefined
+                  [
+                    ringBatteryWord(ringBatteryTone(level, alertLevel)),
+                    battery.data?.latest?.charging
+                      ? 'Charging'
+                      : batteryAge >= 6 * 60
+                        ? readingAge(batteryAge)
+                        : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || undefined
                 }
-                color={cueColor(level >= 60 ? 'good' : level >= 25 ? 'watch' : 'bad')}
+                color={cueColor(ringBatteryTone(level, alertLevel) === 'low' ? 'bad' : 'good')}
               />
             )}
             {worn !== null && (

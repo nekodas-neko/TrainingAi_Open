@@ -28,6 +28,8 @@ import {
   parseRingAlert,
   readingAge,
   readingState,
+  ringBatteryTone,
+  ringBatteryWord,
   type RingAlertSettings,
 } from '../data/ring-battery';
 
@@ -68,6 +70,8 @@ export function RingBatteryCard() {
   const chart = drainChart(data?.series ?? []);
   const state = readingState(latest, Date.now());
   const charging = latest?.charging === true;
+  const tone = latest ? ringBatteryTone(latest.percent, alert.level) : 'ok';
+  const word = ringBatteryWord(tone);
   return (
     <>
       <Card>
@@ -83,13 +87,14 @@ export function RingBatteryCard() {
           <>
             <Stack direction="row" align="center" gap="md">
               <Icon
-                name={latest.percent < alert.level ? 'batteryLow' : 'batteryFull'}
-                tone={latest.percent < alert.level ? 'danger' : 'brand'}
+                name={tone === 'low' ? 'batteryLow' : 'batteryFull'}
+                tone={tone === 'low' ? 'danger' : 'brand'}
                 size={theme.sizes.emphasizedIcon}
               />
               <Stack gap="xxs">
                 <AppText variant="wheelValue">{Math.round(latest.percent)}%</AppText>
                 <AppText variant="caption" tone="muted">
+                  {word ? `${word} · ` : ''}
                   {charging ? 'Charging' : 'Not charging'} · synced{' '}
                   {readingAge((Date.now() - latest.tsMs) / 60_000)}
                 </AppText>

@@ -73,6 +73,16 @@ export function checkRingAlert(
   return { notify: decision.notify && settings.enabled, settings: { ...settings, fired } };
 }
 
+/**
+ * The one rule for colouring the ring's battery level (#4241): low is below the person's own alert
+ * level, anything else is fine. Both the Health Ring card and the Devices card read it.
+ */
+export type RingBatteryTone = 'ok' | 'low';
+export const ringBatteryTone = (percent: number, alertLevel: number): RingBatteryTone =>
+  percent < alertLevel ? 'low' : 'ok';
+/** The word that goes beside the colour, so the status never rests on colour alone. */
+export const ringBatteryWord = (tone: RingBatteryTone) => (tone === 'low' ? 'Low' : null);
+
 /** How long ago a ring reading was taken, in the shared `timeAgo` wording ("3 minutes ago"). */
 export function readingAge(minutes: number, now: Date = new Date()) {
   return timeAgo(now.getTime() - minutes * 60_000, now) ?? '';

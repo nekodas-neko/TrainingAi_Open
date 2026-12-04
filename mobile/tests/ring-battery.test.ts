@@ -13,6 +13,8 @@ import {
   drainChart,
   parseRingAlert,
   readingAge,
+  ringBatteryTone,
+  ringBatteryWord,
   ringAlertWanted,
 } from '../src/features/devices/data/ring-battery.ts';
 import { ringBatterySpec } from '../src/features/health/data/body-models.ts';
@@ -144,4 +146,26 @@ test('the ring alert asks for notification permission only when it is on and the
   assert.equal(ringAlertWanted({ enabled: true, level: 20, fired: false }, true), true);
   assert.equal(ringAlertWanted({ enabled: false, level: 20, fired: false }, true), false);
   assert.equal(ringAlertWanted({ enabled: true, level: 20, fired: false }, false), false);
+});
+
+test('the ring battery reads by the owner’s alert level, the same on every screen (#4241)', () => {
+  assert.equal(ringBatteryTone(30, 20), 'ok');
+  assert.equal(ringBatteryTone(19, 20), 'low');
+  assert.equal(ringBatteryTone(20, 20), 'ok');
+  // the old Health cut-offs (60 / 25) no longer decide anything
+  assert.equal(ringBatteryTone(50, 20), 'ok');
+  assert.equal(ringBatteryTone(24, 20), 'ok');
+  // moving the alert level moves the cut-off for the same reading
+  assert.equal(ringBatteryTone(28, 30), 'low');
+  assert.equal(ringBatteryTone(28, 25), 'ok');
+  assert.equal(ringBatteryWord('low'), 'Low');
+  assert.equal(ringBatteryWord('ok'), null);
+});
+
+test('both screens use the one helper and no fixed cut-off is left', () => {
+  const health = readFileSync(new URL('../src/features/health/components/BodyActivityCards.tsx', import.meta.url), 'utf8');
+  const devices = readFileSync(new URL('../src/features/devices/components/RingBatteryCard.tsx', import.meta.url), 'utf8');
+  assert.match(health, /ringBatteryTone\(/);
+  assert.match(devices, /ringBatteryTone\(/);
+  assert.doesNotMatch(health, /level >= (60|25)/);
 });
