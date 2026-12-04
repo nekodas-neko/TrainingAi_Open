@@ -42,13 +42,17 @@ describe('a stored legacy rest row', () => {
 })
 
 describe("the program's recovery vote", () => {
-  it('still counts a legacy stored rest answer, and keeps deload_recommended', () => {
-    for (const phaseAction of ['rest_day_recommended', 'deload_recommended']) {
-      const votes = [
-        { phaseAction: 'transition_recommended', phase: 'intensification' },
-        { phaseAction, phase: 'accumulation' },
-      ]
-      expect(programMoveTarget(votes as never, 'accumulation')).toBeNull()
-    }
+  const vote = (phaseAction: string, phase = 'accumulation') => ({ phaseAction, phase })
+  const transitions = [vote('transition_recommended', 'intensification'), vote('transition_recommended', 'intensification')]
+
+  it('a legacy stored rest answer still holds the program where it is', () => {
+    // Two of three types want the move, so with a `stay` as the third the program moves. The same
+    // set with a legacy rest answer in its place must not. Fails if the value leaves RECOVERY_ACTIONS.
+    expect(programMoveTarget([...transitions, vote('stay')] as never, 'accumulation')).toBe('intensification')
+    expect(programMoveTarget([...transitions, vote('rest_day_recommended')] as never, 'accumulation')).toBeNull()
+  })
+
+  it('keeps deload_recommended as a recovery vote', () => {
+    expect(programMoveTarget([...transitions, vote('deload_recommended')] as never, 'accumulation')).toBeNull()
   })
 })
