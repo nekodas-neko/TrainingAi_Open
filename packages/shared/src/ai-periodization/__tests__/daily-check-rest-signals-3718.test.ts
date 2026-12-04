@@ -189,17 +189,9 @@ describe('the three-training-day rule works as before', () => {
   })
 })
 
-describe('the daily check uses the cuts the AI prompt prints', () => {
-  const prompt = buildSystemPrompt('strength')
-  it('the prompt states each cut from the shared constant', () => {
-    expect(prompt).toContain(`sleep_score_trend < ${REST_DAY_SLEEP_TREND_BELOW} AND hrv_trend < ${REST_DAY_HRV_TREND_BELOW}`)
-    expect(prompt).toContain(`external_readiness < ${PROMPT_REST_DAY_READINESS_BELOW}`)
-    expect(prompt).toContain(`spo2_trend < ${REST_DAY_SPO2_TREND_BELOW}`)
-  })
-  it('the rendered prompt still carries the literal wording (#3718 byte-identical rule)', () => {
-    expect(prompt).toContain('sleep_score_trend < 0.75 AND hrv_trend < 0.75')
-    expect(prompt).toContain('spo2_trend < 0.97')
-    expect(prompt).toContain('external_readiness < 45')
+describe('the daily check fires on the shared cuts (the AI prompt no longer prints them, #3718)', () => {
+  it('the AI prompt no longer asks for a rest day', () => {
+    expect(buildSystemPrompt('strength')).not.toContain('rest_day_recommended')
   })
   it('and the check fires just under each of those same numbers', () => {
     // One displayed step (0.01) under the cut: the ratios are compared as the prompt prints them.

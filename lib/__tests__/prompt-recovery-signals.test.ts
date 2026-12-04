@@ -58,13 +58,15 @@ describe('buildUserPrompt — temp + sleep-quality signals', () => {
   })
 })
 
-describe('buildSystemPrompt — rest-day rule covers temperature + sleep quality', () => {
+describe('buildSystemPrompt — the rest-day rule is gone (#3718)', () => {
   const p = buildSystemPrompt('powerbuilding')
-  it('folds temp_z into rest_day_recommended at the shared fever threshold', () => {
-    expect(p).toContain('temp_z >= 2.5')
+  it('does not mention rest_day_recommended or its thresholds', () => {
+    expect(p).not.toContain('rest_day_recommended')
+    expect(p).not.toContain('temp_z >= 2.5')
   })
-  it('prefers sleep_score_trend, keeping sleep_trend as the fallback', () => {
-    expect(p).toContain('sleep_score_trend')
-    expect(p).toContain('sleep_trend')
+  it('still lists the other phase actions', () => {
+    for (const a of ['stay', 'transition_recommended', 'deload_recommended', 'session_swap_recommended']) {
+      expect(p).toContain(`"${a}"`)
+    }
   })
 })

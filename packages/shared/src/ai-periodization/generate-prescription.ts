@@ -738,7 +738,8 @@ async function runPrescriptionGeneration(
 
   // Emergency deload check — only for severe systemic overtraining.
   // Muscle-specific soreness and mild recovery issues are handled by the AI's
-  // session_swap_recommended / rest_day_recommended phase_action in the normal path.
+  // session_swap_recommended phase_action in the normal path. "Rest today" is the daily
+  // check's alone (#3718); the model can no longer answer it.
   const isEmergencyDeload = shouldTriggerEmergencyDeload(signals, state)
 
   if (isEmergencyDeload) {
