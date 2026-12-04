@@ -6,6 +6,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.536.0",
+    date: "2026-12-04",
+    changes: [
+      "TrainingAi Preview: a plan progress screen for the AI plan, under Health then Body. It shows your block's phases drawn to scale with where you are and when the next phase starts, sessions done against planned, reps hit and rest kept, each main lift's last four sessions planned against done with On plan, Holding or Behind, the next session's sets, reps and weight, and how your sets felt. After a workout, a card lists each lift that changes next time and why. This needs the new Preview build.",
+      "Both apps: the AI now plans each session knowing how your block is going: the phase and its week, sessions and reps against plan, rest, how sets felt and each main lift's trend. A program with a phase set attached takes its phase lengths from that set.",
+      "TrainingAi Preview: a lift you log in pounds plans in real dumbbells. Suggested and planned weights round up to the next 2.5 lb, so 16.5 lb reads 17.5 lb, and a suggested drop rounds down to a real step. Its 1RM, history chart and Strength screen read in pounds too. This needs the new Preview build.",
+      "TrainingAi Preview: change a set's weight and the sets after it follow. Straight sets copy what you lifted; a ramp keeps its shape. A set you edited by hand is left alone. This needs the new Preview build.",
+      "TrainingAi Preview: the exercise preparation bar and the warm-up guide show when you have run over, counting up as +1:12 over in the warning colour. The previous session's date reads as a date. This needs the new Preview build.",
+      "TrainingAi Preview: outdoor walks, runs and rides measure distance properly. GPS fixes the phone reports as poor are ignored, the start waits for the signal to settle, and the track is smoothed before it is measured, so a 2.4 km walk no longer saves as 4.6 km. Climb counts only real changes of 3 m or more, and the screen says when the GPS signal is too weak to count. Past activities are unchanged. This needs the new Preview build.",
+      "TrainingAi Preview: the morning check-in reads worst to best, left to right, and Home shows your saved sleep answer the right way round. A Good used to show there as Poor. This needs the new Preview build.",
+      "TrainingAi Preview: the ring battery is coloured by your own low-battery alert level on every screen, with the word Low beside the colour. This needs the new Preview build.",
+      "Both apps: rest today comes only from the app's daily check. The AI plans training and no longer answers rest itself; in the week measured it never had.",
+      "Behind the scenes: a cleared weight goal is treated as no goal everywhere, and the test suite and Preview's code checks were tidied. Nothing you see changes.",
+    ],
+  },
+  {
     version: "1.535.0",
     date: "2026-11-30",
     changes: [
