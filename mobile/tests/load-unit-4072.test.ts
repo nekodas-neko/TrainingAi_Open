@@ -6,7 +6,7 @@ import {
   storedLoad,
   weightUnitOf,
 } from '../src/features/workouts/logging/preferences.ts';
-import { formatSetLoad } from '../src/features/workouts/logging/targets.ts';
+import { formatSetLoad, plannedKg } from '../src/features/workouts/logging/targets.ts';
 import { workoutStatusFor, knownLoad } from '../src/features/workouts/status/workout-status.ts';
 import { workoutCalendarEvent } from '../src/features/platform/data/CalendarStore.ts';
 import { createWorkout, mutationFor } from '../src/features/workouts/logging/workout.ts';
@@ -122,4 +122,26 @@ test('a pound label rounds a tie away from zero, for an assistance (negative) lo
   assert.equal(loadLabel(-0.1587573295, 'lb'), '-0.4 lb');
   assert.equal(loadLabel(-0.0113398, 'lb'), '0 lb', 'no negative zero');
   assert.equal(loadLabel('0', 'lb'), '0 lb');
+});
+
+// #4231: a pounds lift uploads the plan the phone showed, as kg; a kilogram lift and a null are untouched.
+test('the uploaded plan is the weight the phone showed for a pound lift', () => {
+  const f = loggingFixture();
+  const upload = (unit: 'kg' | 'lb', plan: number | null) => {
+    let n = 0;
+    const same = () => `40000000-0000-4000-8000-${String(++n).padStart(12, '0')}`;
+    const workout = createWorkout(f.session, programId, null, true, T, same);
+    const exercise = workout.exercises[0];
+    exercise.weightUnit = unit;
+    exercise.sets = [
+      { ...exercise.sets[0], plannedWeight: plan, reps: '10', startedAt: T + 2_000, completedAt: T + 20_000 },
+    ];
+    const mutation = mutationFor(workout, { id: exercise.logId, domain: 'workout_log', exerciseId: exercise.id });
+    return (mutation.payload as { plannedWeights?: (number | null)[] }).plannedWeights;
+  };
+  assert.deepEqual(upload('lb', 7.5), [plannedKg(7.5, 'lb')]);
+  assert.ok(plannedKg(7.5, 'lb') > 7.5 && plannedKg(7.5, 'lb') - 7.5 < 1.2);
+  assert.deepEqual(upload('kg', 7.5), [7.5]);
+  assert.equal(upload('lb', null), undefined, 'no plan at all uploads no plan');
+  assert.equal(upload('kg', null), undefined);
 });
