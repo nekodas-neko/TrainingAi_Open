@@ -117,13 +117,14 @@ export const SWITCH_OVER_BLOCK_WEEKS = 3
 /** The switch-over never starts before this local Monday (the first one after the sign-off). */
 export const PROGRAM_PHASE_SWITCH_EARLIEST = '2026-11-16'
 
-/** Phase actions that mean "stay, for a recovery reason": a deload or a rest day. Any one of them in
- *  the current week's vote holds the program where it is. A session swap is not one: it asks to train
- *  a different session today because some of this one's muscles are sore or injured, says nothing
- *  about the program's phase, and so counts in the vote without agreeing. */
-/** #3718: `rest_day_recommended` is a legacy stored answer here: a row written before the model lost
+/** Phase actions that mean "stay, for a recovery reason". Any one of them in the current week's vote
+ *  holds the program where it is. A session swap is not one: it asks to train a different session
+ *  today because some of this one's muscles are sore or injured, says nothing about the program's
+ *  phase, and so counts in the vote without agreeing.
+ *
+ *  #3718: `rest_day_recommended` is a legacy stored answer here: a row written before the model lost
  *  the ability to answer rest still counts in the vote, and no new one is written. The daily check
- *  (`decideDailyRest`) does not vote; the program's recovery vote keeps `deload_recommended`. */
+ *  (`decideDailyRest`) does not vote; the recovery vote keeps `deload_recommended`. */
 const RECOVERY_ACTIONS = new Set(['deload_recommended', 'rest_day_recommended'])
 
 export type PhaseRow = Pick<
