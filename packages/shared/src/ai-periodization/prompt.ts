@@ -246,15 +246,15 @@ ${PROSE_FIELD_GUARDS}`
 
 
 /**
- * #3824. The system prompt's rest-day rule names the cut for the current readiness scale. A score
- * stored before #3778 (today's row on release day, until it is recomputed) is on the old scale, so
- * its line says which cut applies to it. On the current scale the line is unchanged.
+ * #3824. A score stored before #3778 (today's row on release day, until it is recomputed) is on the
+ * old scale, so its line says so. On the current scale the line is unchanged. (#3718: the model no
+ * longer answers rest, so the line no longer names a rest-day cut.)
  */
 function externalReadinessScaleNote(modelVersion: string | null | undefined): string {
   const cut = cutFor('promptRestDay', modelVersion === undefined ? READINESS_MODEL_VERSION : modelVersion)
   return cut === PROMPT_REST_DAY_READINESS_BELOW
     ? ''
-    : `; scored on the earlier scale, so its rest-day cut is ${cut}, not ${PROMPT_REST_DAY_READINESS_BELOW}`
+    : `; scored on the earlier scale, so read it with that in mind`
 }
 /** #3766: the program's phase and its training weeks, beside this type's own sessions in it. */
 function phaseLine(signals: PrescriptionSignals): string {
@@ -419,7 +419,7 @@ export function buildUserPrompt(
   if (perExerciseDeloadedNames && perExerciseDeloadedNames.length > 0) {
     recoveryLines.push(
       `  Per-exercise deloads already applied to: ${perExerciseDeloadedNames.map(promptLineName).join(', ')} — ` +
-      `this soreness is handled; prescribe the session normally and do NOT recommend a rest day or session swap for this soreness alone.`,
+      `this soreness is handled; prescribe the session normally and do NOT recommend a session swap for this soreness alone.`,
     )
   }
 
