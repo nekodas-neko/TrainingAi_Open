@@ -15,6 +15,8 @@ import { minutesFromNoon } from '@trainingai/shared/health/sleep-consistency'
 import { sessionEffort, type SessionRpeSource } from '@trainingai/shared/workout/derive-session-rpe'
 import { isPlausibleSessionDuration } from '@trainingai/shared/health/workout-energy'
 import { sessionActiveMin } from '@trainingai/shared/workout/active-duration'
+import { rowsOfDeviceInUse } from '@trainingai/shared/health/per-device-normal'
+import { ouraTemperatureDeviations } from '@/lib/oura/cloud/readiness-signals-map'
 
 export interface TrendsResponse {
   view: string
@@ -261,7 +263,13 @@ export async function GET(req: Request) {
     // Percent-of-baseline, matching the sibling HRV view: a raw-ms bucket boundary is meaningless to
     // anyone but the user it was tuned on, and r is unchanged by the rescale.
     const hrvByDate = new Map(bodyMetrics.filter(m => m.hrvMs != null).map(m => [m.date, m.hrvMs!]))
-    const hrvWindow = bodyMetrics.filter(m => m.date >= from28dIso && m.hrvMs != null).map(m => m.hrvMs!)
+    // #4254: the normal of the device in use, never a pool of the ring's nights and Oura's, whose
+    // HRVs sit at different levels. The same rule the HRV card's baseline follows.
+    const hrvWindow = rowsOfDeviceInUse(
+      bodyMetrics.filter(m => m.date >= from28dIso),
+      m => m.hrvMs,
+      m => m.hrvSource,
+    ).map(m => m.hrvMs!)
     const hrvBaseline = hrvWindow.length >= 5
       ? hrvWindow.reduce((a, v) => a + v, 0) / hrvWindow.length
       : null
@@ -297,10 +305,11 @@ export async function GET(req: Request) {
     result = { view, insight, buckets: toBucketResponse(buckets), hasSufficientData, stats, withheld }
 
   } else if (view === 'recovery-vs-strength') {
-    const [workoutSessions, bodyMetrics, ouraDaily] = await Promise.all([
+    const [workoutSessions, bodyMetrics, ouraDaily, ringSummaries] = await Promise.all([
       repo.getWorkoutSessionsFrom(userId, from90dDate),
       repo.listBodyMetrics(userId, from90dIso, todayIso),
       repo.getOuraDaily(userId, from90dIso, todayIso),
+      repo.getOuraDailySummary(userId, from90dIso, todayIso),
     ])
     const baseline = buildExercise1rmBaseline(workoutSessions)
 
@@ -313,7 +322,11 @@ export async function GET(req: Request) {
     let withheld: WithheldReason | undefined
 
     if (metric === 'temp') {
-      const tempByDate = new Map(ouraDaily.map(d => [d.date, d.temperatureDeviation ?? null]))
+      // #4254: the night's temperature in the generic shape, as readiness reads it: the ring's summary
+      // where it has one, else the cloud source's deviation (`DailyTemperatureDeviation`). It used to
+      // read `oura_daily` alone, which left the ring's nights out.
+      const tempByDate = new Map<string, number>(ouraTemperatureDeviations(ouraDaily).filter(t => !t.superseded).map(t => [t.date, t.deviationC]))
+      for (const r of ringSummaries) if (r.tempDevC != null) tempByDate.set(r.date, r.tempDevC)
       for (const ws of workoutSessions) {
         const date = toAestDay(ws.startedAt, tz)
         const temp = tempByDate.get(date)
