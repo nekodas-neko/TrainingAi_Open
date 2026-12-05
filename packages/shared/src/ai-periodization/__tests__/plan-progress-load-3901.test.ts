@@ -79,6 +79,39 @@ describe('loadPlanProgress', () => {
     expect(p.nextTime).toEqual([expect.objectContaining({ exerciseName: 'Bench', direction: 'up', fromKg: 100, toKg: 102.5, sets: 3, reps: 5 })])
   })
 
+  describe('a lift in two session types (#4249)', () => {
+    // Bench is in `upper` (3 × 5 at 82%) and in `lower` (4 × 8 at 60%).
+    const stored = (programSessionId: string, sets: number, reps: number, pct: number) => ({
+      programSessionId, phase: 'accumulation', phaseStartedAt: START, prescriptionStatus: 'pending',
+      prescriptionExpiresAt: new Date(NOW.getTime() + 86_400_000),
+      prescription: { phase: 'accumulation', phaseAction: 'stay', exercises: [{ sessionExerciseId: 'e', name: 'Bench', sets, reps, pct, restSec: 180 }] },
+    })
+    const states = [stored('upper', 3, 5, 82), stored('lower', 4, 8, 60)]
+    const bench = async (completions: { programSessionId: string; completedAt: Date }[]) => {
+      const v = programPhaseView(row(START), completions, TZ, NOW)
+      const p = await loadPlanProgress(repo({ states }).repo, 'u-1', program, v, TZ, NOW, { withNextBars: true })
+      return p.nextTime.find(c => c.exerciseName === 'Bench')
+    }
+
+    it('reads the plan of the type trained next, first in program order when none is trained yet', async () => {
+      expect(await bench([])).toEqual(expect.objectContaining({ sets: 3, reps: 5, toKg: 102.5 }))
+    })
+
+    it('reads the other type once one has been trained this week', async () => {
+      const upperDone = [{ programSessionId: 'upper', completedAt: at('2026-06-16T12:00:00') }]
+      // 60% of 125 kg, to the plate step.
+      expect(await bench(upperDone)).toEqual(expect.objectContaining({ sets: 4, reps: 8, toKg: 75 }))
+    })
+
+    it('reads the type trained most recently when every type has been trained this week', async () => {
+      const both = [
+        { programSessionId: 'lower', completedAt: at('2026-06-15T12:00:00') },
+        { programSessionId: 'upper', completedAt: at('2026-06-16T12:00:00') },
+      ]
+      expect(await bench(both)).toEqual(expect.objectContaining({ sets: 3, reps: 5 }))
+    })
+  })
+
   it('an aged-out plan is not "next time"', async () => {
     const aged = { programSessionId: 'upper', phase: 'accumulation', phaseStartedAt: START, prescriptionStatus: 'pending',
       prescriptionExpiresAt: new Date(NOW.getTime() - 1000),

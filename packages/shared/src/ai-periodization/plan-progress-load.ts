@@ -36,6 +36,28 @@ export function planProgressLifts(
   return [...seen.values()]
 }
 
+/**
+ * The session type whose stored plan "next time" reads for a lift that sits in more than one: the
+ * type trained next (the first, in program order, not yet trained this week), else the one trained
+ * most recently this week. A type with no plan for the lift is not a candidate.
+ */
+function typeForLift(
+  sessions: ReadonlyArray<{ id: string; exercises: ReadonlyArray<{ exerciseName: string }> }>,
+  name: string,
+  planned: ReadonlyMap<string, ReadonlyMap<string, unknown>>,
+  view: ProgramPhaseView,
+): string | null {
+  const candidates = sessions.filter(s => s.exercises.some(e => e.exerciseName === name) && planned.get(s.id)?.has(name))
+  const next = candidates.find(s => !view.trainedThisWeek.has(s.id))
+  if (next) return next.id
+  let latest: { id: string; at: number } | null = null
+  for (const s of candidates) {
+    const at = view.lastTrainedThisWeek.get(s.id)?.getTime() ?? 0
+    if (!latest || at > latest.at) latest = { id: s.id, at }
+  }
+  return latest?.id ?? null
+}
+
 export async function loadPlanProgress(
   repo: Repo,
   userId: string,
@@ -70,19 +92,30 @@ export async function loadPlanProgress(
     for (const l of [...(logs ?? [])].sort((a, b) => a.loggedAt.getTime() - b.loggedAt.getTime())) {
       if (isReadableLog(l)) latest.set(l.exerciseName, l.estimated1rm!)
     }
-    nextBars = new Map()
-    nextSets = new Map()
+    // A lift can sit in two session types, each with its own stored plan, so a plan is held per type
+    // and name, then one is chosen per lift (#4249).
+    const planned = new Map<string, Map<string, { bar: number; sets: { sets: number; reps: number } | null }>>()
     for (const st of states) {
       const served = servePrescriptionState(st, now, null)
       const plan = served.prescription
       if (!plan || served.prescriptionAgedOut === true) continue
+      const byName = planned.get(st.programSessionId) ?? new Map()
       for (const ex of plan.exercises) {
         const bar = prescribedBar(latest.get(ex.name), ex.pct, equipment?.[ex.name])
-        if (bar != null) {
-          nextBars.set(ex.name, bar)
-          if (Number.isFinite(ex.sets) && Number.isFinite(ex.reps) && ex.sets > 0 && ex.reps > 0) nextSets!.set(ex.name, { sets: ex.sets, reps: ex.reps })
-        }
+        if (bar == null) continue
+        const hasSets = Number.isFinite(ex.sets) && Number.isFinite(ex.reps) && ex.sets > 0 && ex.reps > 0
+        byName.set(ex.name, { bar, sets: hasSets ? { sets: ex.sets, reps: ex.reps } : null })
       }
+      planned.set(st.programSessionId, byName)
+    }
+    nextBars = new Map()
+    nextSets = new Map()
+    for (const name of names) {
+      const typeId = typeForLift(program.sessions, name, planned, view)
+      const chosen = typeId == null ? undefined : planned.get(typeId)?.get(name)
+      if (!chosen) continue
+      nextBars.set(name, chosen.bar)
+      if (chosen.sets) nextSets.set(name, chosen.sets)
     }
   }
 
