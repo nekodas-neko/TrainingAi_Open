@@ -46,6 +46,7 @@ import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useNutrition } from '../../nutrition/data/NutritionProvider';
 import { useHome } from '../data/HomeProvider';
 import { ReadinessPromptCard } from './ReadinessPromptCard';
+import { SleepRatingRow } from './SleepRatingRow';
 import { CollectionCard } from '../../collection/components/CollectionCard';
 import { metricLabels } from '../data/models';
 import { budgetEnergyModel } from '../../nutrition/data/energy-model';
@@ -692,47 +693,26 @@ function HomeWidgetBody({
             <Icon name="mind" color={theme.tones.checkin.foreground} />
           </Stack>
           {feel != null && (
-            <Stack
+            <View
               style={{
                 borderTopWidth: 1,
                 borderTopColor: theme.colors.border,
                 paddingTop: theme.spacing.md,
               }}
-              gap="xs"
             >
-              <Stack direction="row" align="center" justify="space-between">
-                <Stack direction="row" align="center">
-                  <Icon name="moon" color={theme.scores.sleep} />
-                  <AppText variant="label">
-                    {feel.label}
-                  </AppText>
-                </Stack>
-                <Stack direction="row" align="center" gap="xxs">
-                  {[1, 2, 3, 4, 5].map((dot) => (
-                    <View
-                      key={dot}
-                      style={{
-                        width: theme.spacing.xs,
-                        height: theme.spacing.xs,
-                        borderRadius: theme.radii.pill,
-                        backgroundColor: dot <= feel.goodness ? theme.colors.brand : theme.colors.border,
-                      }}
-                    />
-                  ))}
-                  <AppText variant="micro" tone="muted">
-                    {feel.goodness}/5
-                  </AppText>
-                </Stack>
-              </Stack>
-              <AppText variant="micro" tone="muted">
-                Your rating, not a score
-              </AppText>
-            </Stack>
+              <SleepRatingRow feel={feel} />
+            </View>
           )}
         </Card>
       </TouchSurface>
     );
-    return <ReadinessPromptCard openReadiness={openReadiness} logged={logged} />;
+    return (
+      <ReadinessPromptCard
+        openReadiness={openReadiness}
+        logged={logged}
+        rating={feel != null ? <SleepRatingRow feel={feel} /> : null}
+      />
+    );
   }
   if (id === 'acwrWidget') {
     const data = load?.data;

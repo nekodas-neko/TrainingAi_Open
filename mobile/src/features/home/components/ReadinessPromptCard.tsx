@@ -15,9 +15,12 @@ import { useReadinessQuestion } from '../data/useReadinessQuestion';
 export function ReadinessPromptCard({
   openReadiness,
   logged,
+  rating = null,
 }: {
   openReadiness: () => void;
   logged: ReactNode;
+  /** The sleep rating row, when that answer is given; shown above the prompt when no energy is logged (#4244). */
+  rating?: ReactNode;
 }) {
   const { theme } = useTheme();
   const home = useHome();
@@ -45,7 +48,7 @@ export function ReadinessPromptCard({
   if (home.mood) {
     return <>{logged}</>;
   }
-  return (
+  const promptRow = (
     <View
       style={{
         flexDirection: 'row',
@@ -63,6 +66,15 @@ export function ReadinessPromptCard({
         {line ? `${line} Sore somewhere?` : 'Sore somewhere?'}
       </AppText>
       {soreness}
+    </View>
+  );
+  if (rating == null) {
+    return promptRow;
+  }
+  return (
+    <View style={{ gap: theme.spacing.sm }}>
+      <View style={{ paddingHorizontal: theme.spacing.md }}>{rating}</View>
+      {promptRow}
     </View>
   );
 }
