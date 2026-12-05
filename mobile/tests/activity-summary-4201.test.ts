@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { computeHrZones } from '@trainingai/shared/health/hr-zones';
 import { activitySummary, timeInZones } from '../src/features/activities/data/activity-summary.ts';
 import { stepsHero as stepsTile } from '../src/features/activities/data/activity-cards.ts';
 import { treadmillSteps } from '../src/features/activities/data/guidance.ts';
@@ -164,4 +165,23 @@ test('without a saved count the tile shows the strap or the phone, never "est."'
   const phone = stepsTile(null, activitySummary({ session, healthConnectSteps: 800, profile }))!;
   assert.deepEqual([phone.value, phone.source], [800, 'from your phone']);
   assert.equal(stepsTile(null, activitySummary({ session, profile })), null);
+});
+
+test('a resting pause adds nothing to its zone, and the work in the others is not scaled down (#4253)', () => {
+  const zones = computeHrZones({ maxHr: 180, restingHr: 60 });
+  const zoneOf = (bpm: number) => zones.find((z) => bpm >= z.minBpm && bpm < z.maxBpm)!;
+  const hard = 165;
+  const resting = 62;
+  // 20 minutes at 165, a 10-minute pause at 62, then 5 more minutes at 165; a reading every 10 s.
+  const t0 = Date.parse('2030-01-02T12:00:00Z');
+  const pauseStart = t0 + 20 * 60_000;
+  const pauseEnd = pauseStart + 10 * 60_000;
+  const end = pauseEnd + 5 * 60_000;
+  const series = [];
+  for (let at = t0; at < end; at += 10_000) series.push({ at, bpm: at >= pauseStart && at < pauseEnd ? resting : hard });
+  const window = { startMs: t0, endMs: end, activeSec: 25 * 60, pausedRanges: [{ startMs: pauseStart, endMs: pauseEnd }] };
+  const result = timeInZones(series, zones, window);
+  const secondsIn = (bpm: number) => result.find((r) => r.zone === zoneOf(bpm))!.seconds;
+  assert.ok(Math.abs(secondsIn(hard) - 25 * 60) <= 20, `hard zone ${secondsIn(hard)} s, wanted about 1500`);
+  assert.ok(secondsIn(resting) <= 20, `resting zone ${secondsIn(resting)} s, wanted about 0`);
 });

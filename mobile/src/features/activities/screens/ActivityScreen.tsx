@@ -132,6 +132,7 @@ function ManualActivityScreen({
               startMs: session.startMs,
               endMs: session.endMs,
               activeSec: elapsedMs(session, session.endMs) / 1000,
+              pausedRanges: session.pausedRanges,
             },
             hr: hr.data,
             cadence: activity.store?.cadenceFor(session) ?? null,
