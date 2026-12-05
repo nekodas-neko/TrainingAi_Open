@@ -1,5 +1,6 @@
 import { plural } from '@trainingai/shared/format/plural';
 import { AppButton, AppText, Card, Stack } from '../../../shared/ui';
+import { loadLabel } from '../logging/preferences';
 import { barShareOfOneRm } from '@trainingai/shared/1rm';
 import { plateBreakdown } from '@trainingai/shared/workout/plate-loading';
 import type { WorkoutExercise, WorkoutRecord, WorkoutSet } from '../logging/workout';
@@ -64,7 +65,7 @@ export function ExerciseDetails({
           )}
           {cap !== null && (
             <AppText variant="caption" tone="muted">
-              Automatic target capped at {cap} kg.
+              Automatic target capped at {loadLabel(cap, exercise.weightUnit)}.
             </AppText>
           )}
           {!workout.isBaseline &&

@@ -16,6 +16,7 @@ import {
 } from '../../../shared/ui';
 import { StrengthScreen } from '../../progress/StrengthScreen';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
+import { useWeightUnitsByName } from '../../workouts/logging/WorkoutJournalProvider';
 import { useHealthData } from '../data/HealthDataProvider';
 import {
   correlationSpec,
@@ -219,7 +220,8 @@ function StrengthWorkingCard() {
   const [mode, setMode] = useState<StrengthMode>('working');
   const state = useWorkoutResource(weightsSpec);
   const exercises = state.data?.exercises ?? [];
-  const groups = strengthGroups(exercises, mode);
+  const unitOfLift = useWeightUnitsByName();
+  const groups = strengthGroups(exercises, mode, (exercise) => unitOfLift(exercise.exercise));
   const lastSession = lastTrainedSession(exercises);
   return (
     <Card accent={theme.progress.strength}>
