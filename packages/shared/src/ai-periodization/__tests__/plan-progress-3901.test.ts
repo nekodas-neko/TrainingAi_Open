@@ -131,6 +131,20 @@ describe('adherence', () => {
     expect(a.weeks[0]).toMatchObject({ done: 0, planned: 2, missedTypeIds: ['upper', 'lower'] })
   })
 
+  it('#4258: a workout that ran over a Sunday midnight counts in the week it was completed, as the phase view buckets it', () => {
+    // Started Sun 7 Jun, finished Mon 8 Jun (week 2); `done` is its completion, as the view reads it.
+    const v = programPhaseView(row('accumulation'), [done('2026-06-02'), done('2026-06-08', 'lower')], TZ, now, SET_4321)
+    const logs = [
+      log('2026-06-02', 'Bench'),
+      log('2026-06-07', 'Bench', { workoutSessionId: 'lower-long' }, undefined, 'lower'),
+      log('2026-06-08', 'Row', { workoutSessionId: 'lower-long' }, undefined, 'lower'),
+    ]
+    const a = readPlanProgress({ view: v, tz: TZ, now, sessionTypeIds: TYPES, lifts: [BENCH], logs }).adherence
+    expect(a.weeks.map(w => [w.weekStart, w.done, w.missedTypeIds])).toEqual([
+      ['2026-06-01', 1, ['lower']], ['2026-06-08', 1, ['upper']],
+    ])
+  })
+
   it('counts a workout once, whatever number of its lifts were logged', () => {
     const logs = [log('2026-06-02', 'Bench'), log('2026-06-02', 'Row')]
     expect(readPlanProgress(input(logs)).adherence.sessions.done).toBe(1)

@@ -7,8 +7,10 @@ import type { ProgramPhase } from '@trainingai/shared/types/program'
 import type { SessionPeriodization } from '@trainingai/shared/types/ai-periodization'
 import {
   phaseWindowsFromSet, programPhaseCapWeeks, programPhaseView, syncProgramPhase, programMoveMark, PROGRAM_PHASE_CAP_WEEKS,
-  type PhaseRow, type ProgramPhaseRepo,
+  heldPhaseWindows, type PhaseRow, type ProgramPhaseRepo,
 } from '../program-phase'
+import { phaseFloors } from '../prompt'
+import { buildTransitionRationale } from '../transition-rationale'
 
 const TZ = 'Australia/Brisbane'
 const DAY = 86_400_000
@@ -156,5 +158,32 @@ describe('syncProgramPhase reads the phase set through the repo', () => {
   it('a failed read of the set falls back and never fails the phase read', async () => {
     const view = await syncProgramPhase(repoWith(async () => { throw new Error('db down') }), 'u', 'p', TZ, now)
     expect(view.capWeeks).toBe(6)
+  })
+})
+
+// #4258 item 4: the switch-over's scheduled 3-week accumulation has cap 3; the floor the prompt and the
+// rationale print comes from the same view, so it is never 4 in a block forced out at week 3.
+describe('the floor follows the window the program is held to (#4258)', () => {
+  const start = at('2026-06-01T00:00:00')
+  const short = { newPhase: 'intensification' as const, reasoning: 'x', urgency: 'normal' as const, afterTrainingWeeks: 3 }
+  const rows = (pendingTransition: PhaseRow['pendingTransition']): PhaseRow[] =>
+    ['upper', 'lower'].map(id => ({ programSessionId: id, phase: 'accumulation' as const, phaseStartedAt: start, sessionsInPhase: 0, baselineComplete: true, pendingTransition }))
+  const view = (pending: PhaseRow['pendingTransition']) => programPhaseView(rows(pending), [], TZ, at('2026-06-17T10:00:00'), phaseWindowsFromSet(SET_4321))
+
+  it('a scheduled 3-week block gives a floor of 3, as its cap is 3', () => {
+    const v = view(short)
+    expect(v.capWeeks).toBe(3)
+    expect(heldPhaseWindows(v).accumulation).toBe(3)
+    expect(phaseFloors(heldPhaseWindows(v)).accumulation).toBe(3)
+    const text = buildTransitionRationale('accumulation', 'intensification', 'strength',
+      { trainingWeeksInPhase: 3, rm1Trend: 'up', rpeDelta: 0, floorWeeks: phaseFloors(heldPhaseWindows(v)).accumulation })!
+    expect(text).toContain('eligibility floor 3')
+    expect(text).not.toContain('eligibility floor 4')
+  })
+
+  it('with no scheduled block the window is the set\'s, and the other phases are never changed', () => {
+    const v = view(null)
+    expect(heldPhaseWindows(v)).toEqual({ accumulation: 4, intensification: 3, realisation: 2, deload: 1 })
+    expect(heldPhaseWindows(view(short))).toMatchObject({ intensification: 3, realisation: 2, deload: 1 })
   })
 })

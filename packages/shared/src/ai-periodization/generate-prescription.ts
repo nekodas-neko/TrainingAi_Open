@@ -36,7 +36,7 @@ import { computePerExerciseDeload } from '@trainingai/shared/ai-periodization/pe
 import { buildTransitionRationale } from '@trainingai/shared/ai-periodization/transition-rationale'
 import { loadPlanProgress } from '@trainingai/shared/ai-periodization/plan-progress-load'
 import { renderTrackingBlock } from '@trainingai/shared/ai-periodization/plan-progress-block'
-import { syncProgramPhase, applyProgramPhaseCap, programMoveTarget, collectVotes, programDeloadFinished, guardMoveTarget, effectivePhaseWindows, NEXT_PROGRAM_PHASE } from '@trainingai/shared/ai-periodization/program-phase'
+import { syncProgramPhase, applyProgramPhaseCap, programMoveTarget, collectVotes, programDeloadFinished, guardMoveTarget, heldPhaseWindows, NEXT_PROGRAM_PHASE } from '@trainingai/shared/ai-periodization/program-phase'
 import { aiPlanStatus, isAiPlanProgram } from '@trainingai/shared/ai-periodization/plan-status'
 import { isSessionUnderWay } from '@trainingai/shared/ai-periodization/session-under-way'
 import { DELOAD_LOWER_PCT, DELOAD_REPS, DELOAD_SETS, DELOAD_REST } from '@trainingai/shared/ai-periodization/deload-constants'
@@ -821,7 +821,7 @@ async function runPrescriptionGeneration(
   }
 
   // Normal AI prescription
-  const systemPrompt = buildSystemPrompt(signals.trainingGoal, programPhase.aligned && programPhase.phase != null ? effectivePhaseWindows(programPhase) : undefined)
+  const systemPrompt = buildSystemPrompt(signals.trainingGoal, programPhase.aligned && programPhase.phase != null ? heldPhaseWindows(programPhase) : undefined)
   const deloadedNames = signals.exercises
     .filter(e => deloadedIds.has(e.sessionExerciseId))
     .map(e => e.name)
@@ -1429,7 +1429,7 @@ async function runPrescriptionGeneration(
         // #3901: the floor the prompt stated for the phase being left, clamped to the program's window.
         // With no phase set the windows are the built-in caps and the floors are the built-in floors.
         ...(programPhase.aligned && programPhase.phase != null && state.phase in PHASE_FLOOR_WEEKS
-          ? { floorWeeks: phaseFloors(effectivePhaseWindows(programPhase))[state.phase as keyof typeof PHASE_FLOOR_WEEKS] }
+          ? { floorWeeks: phaseFloors(heldPhaseWindows(programPhase))[state.phase as keyof typeof PHASE_FLOOR_WEEKS] }
           : {}),
       },
     ) ?? undefined

@@ -260,7 +260,9 @@ function sessionsOf(logs: readonly SessionReadLog[], tz: string): SessionKey[] {
   for (const l of logs) {
     const prev = seen.get(l.workoutSessionId)
     const week = logWeek(l, tz)
-    if (!prev || week < prev.week) seen.set(l.workoutSessionId, { id: l.workoutSessionId, programSessionId: l.programSessionId, week })
+    // #4258: a session belongs to the week it was completed in, as `programPhaseView` buckets it (by
+    // `completedAt`), not the week its first lift was logged in: the last log is the nearest read of it.
+    if (!prev || week > prev.week) seen.set(l.workoutSessionId, { id: l.workoutSessionId, programSessionId: l.programSessionId, week })
   }
   return [...seen.values()]
 }
@@ -322,11 +324,12 @@ export function planAdherence(
     }
   }
 
+  const weekOfSession = new Map(sessions.map(x => [x.id, x.week]))
   const byWeek = new Map<string, EffortWeek>()
   for (const l of programLogs) {
     const effort = countedEffort({ vsPlan: l.effortVsPlan, source: l.effortSource })
     if (effort == null) continue
-    const w = logWeek(l, tz)
+    const w = weekOfSession.get(l.workoutSessionId) ?? logWeek(l, tz)
     const row = byWeek.get(w) ?? { weekStart: w, easier: 0, asExpected: 0, harder: 0 }
     if (effort === -1) row.easier++
     else if (effort === 0) row.asExpected++

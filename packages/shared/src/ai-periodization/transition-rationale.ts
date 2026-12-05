@@ -16,7 +16,7 @@ export interface TransitionEvidence {
   rm1Trend: 'up' | 'flat' | 'down' | null
   rpeDelta: number | null
   /** #3901: the eligibility floor of the phase being left, in weeks, as the prompt states it
-   *  (`phaseFloors(effectivePhaseWindows(view))`). Omitted, it is the built-in `PHASE_FLOOR_WEEKS`. */
+   *  (`phaseFloors(heldPhaseWindows(view))`). Omitted, it is the built-in `PHASE_FLOOR_WEEKS`. */
   floorWeeks?: number
   /**
    * #4258: the move was forced by the phase's window running out, not chosen on the signals. Then the
@@ -100,21 +100,25 @@ export function buildTransitionRationale(
 
   // #4258: each criterion is tested here against the same thresholds the prompt states, so the lead says
   // what held. A criterion with no reading is not claimed.
-  const missed: string[] = []
-  if (floor && evidence.trainingWeeksInPhase < floor.minWeeks) missed.push('the eligibility floor')
-  if (floor && evidence.rpeDelta != null && evidence.rpeDelta > floor.maxRpeDelta) missed.push('the RPE threshold')
-  if (floor && evidence.rpeDelta == null) missed.push('the RPE threshold (not measured)')
+  const failed: string[] = []
+  const unread: string[] = []
+  if (floor && evidence.trainingWeeksInPhase < floor.minWeeks) failed.push('the eligibility floor')
+  if (floor && evidence.rpeDelta != null && evidence.rpeDelta > floor.maxRpeDelta) failed.push('the RPE threshold')
+  if (floor && evidence.rpeDelta == null) unread.push('the RPE threshold')
   const rm1Ok = RM1_OK[toPhase]
-  if (rm1Ok && (evidence.rm1Trend == null || !rm1Ok.includes(evidence.rm1Trend))) {
-    missed.push(evidence.rm1Trend == null ? 'the 1RM trend (not measured)' : 'the 1RM trend')
-  }
+  if (rm1Ok && evidence.rm1Trend == null) unread.push('the 1RM trend')
+  else if (rm1Ok && evidence.rm1Trend != null && !rm1Ok.includes(evidence.rm1Trend)) failed.push('the 1RM trend')
+  const missed = [
+    ...(failed.length ? [`${failed.join(' and ')} did not hold`] : []),
+    ...(unread.length ? [`${unread.join(' and ')} had no reading`] : []),
+  ]
   // Into accumulation the rule also asks for low soreness, and into the deload there is only the week
   // floor; neither is tested here, so "every criterion" is not claimed for them.
   const untested = toPhase === 'accumulation' || toPhase === 'deload'
   const lead = evidence.windowEnded
     ? "the phase's window ended"
     : missed.length > 0
-      ? `not every criterion held (${missed.join(', ')})`
+      ? `not every criterion held: ${missed.join('; ')}`
       : untested
         ? 'the phase had run its minimum weeks'
         : 'you met every criterion for this transition'

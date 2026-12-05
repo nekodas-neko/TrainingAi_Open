@@ -88,6 +88,18 @@ export function phaseWindowWeeks(phase: Exclude<PeriodizationPhase, 'baseline'>,
 }
 
 /**
+ * #4258: the windows the program is HELD to now. The phase it is in keeps `capWeeks`, which a scheduled
+ * short block (the switch-over's 3-week accumulation) overrides; the others keep their set's windows
+ * (`effectivePhaseWindows`). The prompt's floors and the rationale's floor are both read from this, so a
+ * floor is never above the week the program's own cap forces the move, and the two cannot differ.
+ */
+export function heldPhaseWindows(view: Pick<ProgramPhaseView, 'windows' | 'phase' | 'capWeeks'>): Record<Exclude<PeriodizationPhase, 'baseline'>, number> {
+  const windows = effectivePhaseWindows(view)
+  if (view.phase == null || view.phase === 'baseline' || view.capWeeks == null) return windows
+  return { ...windows, [view.phase]: view.capWeeks }
+}
+
+/**
  * Every phase's window from the phase set (or the built-in cap where the set has none). The prompt's
  * eligibility floors are clamped to these (#3901), so a floor is never above the window it sits in.
  * A scheduled short block (the switch-over's) is deliberately not read here: it is a one-off the floors

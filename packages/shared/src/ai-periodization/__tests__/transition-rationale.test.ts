@@ -76,10 +76,10 @@ describe('buildTransitionRationale', () => {
     expect(met).toContain('you met every criterion for this transition')
     const rpeHigh = buildTransitionRationale('accumulation', 'intensification', 'strength', { ...evidence, rpeDelta: 1.2 })!
     expect(rpeHigh).not.toContain('met every criterion')
-    expect(rpeHigh).toContain('not every criterion held (the RPE threshold)')
+    expect(rpeHigh).toContain('not every criterion held: the RPE threshold did not hold')
     expect(rpeHigh).toContain('RPE running +1.2 vs expected (threshold ≤ +0.3)')
     const early = buildTransitionRationale('accumulation', 'intensification', 'strength', { ...evidence, trainingWeeksInPhase: 2, rm1Trend: 'down' })!
-    expect(early).toContain('not every criterion held (the eligibility floor, the 1RM trend)')
+    expect(early).toContain('not every criterion held: the eligibility floor and the 1RM trend did not hold')
   })
 
   it('#4258: a move the phase window forced says the window ended', () => {
@@ -91,6 +91,7 @@ describe('buildTransitionRationale', () => {
   it('#4258: a criterion with no reading is not claimed, and untested transitions do not say "every criterion"', () => {
     const none = buildTransitionRationale('accumulation', 'intensification', 'strength', { trainingWeeksInPhase: 5, rm1Trend: null, rpeDelta: null })!
     expect(none).not.toContain('met every criterion')
+    expect(none).toContain('the RPE threshold and the 1RM trend had no reading')
     const restart = buildTransitionRationale('deload', 'accumulation', 'strength', { trainingWeeksInPhase: 2, rm1Trend: 'flat', rpeDelta: null })!
     expect(restart).not.toContain('met every criterion')
   })
