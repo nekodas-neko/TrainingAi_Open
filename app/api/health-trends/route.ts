@@ -334,6 +334,7 @@ export async function GET(req: Request) {
       // #4254: the night's temperature in the generic shape, as readiness reads it: the ring's summary
       // where it has one, else the cloud source's deviation (`DailyTemperatureDeviation`). It used to
       // read `oura_daily` alone, which left the ring's nights out.
+      // The mix of ring and cloud deviations is intentional: the ring wins on a night with both, as in readiness.
       const tempByDate = new Map<string, number>(ouraTemperatureDeviations(ouraDaily).filter(t => !t.superseded).map(t => [t.date, t.deviationC]))
       for (const r of ringSummaries) if (r.tempDevC != null) tempByDate.set(r.date, r.tempDevC)
       for (const ws of workoutSessions) {
