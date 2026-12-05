@@ -337,14 +337,17 @@ export function guardMoveTarget(
 /**
  * The early trigger: the program moves before a cap when the model recommends the same move for at
  * least half of the distinct session types in the vote, and none of them recommends staying for a
- * recovery reason. One type alone never moves the program. `votes` holds one answer per session
+ * recovery reason. One type alone never moves the program. A vote counts only when its phase is the
+ * next one in `NEXT_PROGRAM_PHASE`; the prompt asks for that, and this is where it is enforced. `votes` holds one answer per session
  * type (an abstaining type is in the vote as `none`).
  */
 export function programMoveTarget(votes: PhaseVote[], currentPhase: PeriodizationPhase): PeriodizationPhase | null {
   if (votes.some(v => RECOVERY_ACTIONS.has(v.phaseAction))) return null
   const counts = new Map<string, number>()
+  // Only the NEXT phase is a legal move: a vote for any other phase (a skip, a step back) is ignored.
+  const legal = NEXT_PROGRAM_PHASE[currentPhase]
   for (const v of votes) {
-    if (v.phaseAction !== 'transition_recommended' || v.phase === currentPhase) continue
+    if (v.phaseAction !== 'transition_recommended' || v.phase !== legal) continue
     counts.set(v.phase, (counts.get(v.phase) ?? 0) + 1)
   }
   let best: string | null = null
@@ -715,26 +718,55 @@ export async function syncProgramPhase(
 /**
  * #3876: the program's side of `deloadEndDue`, for a read that serves a stored plan. Read-only: it
  * neither reconciles nor stamps, so a poll can call it (generation runs `syncProgramPhase`, which
- * does both, before it decides the exit). Only a type in a deload needs it; any other returns null
- * without a query.
+ * does both, before it decides the exit). #4257: every phase but baseline needs it now (the cap);
+ * baseline returns null without a query.
  */
 export async function readProgramDeloadCheck(
   repo: Pick<ProgramPhaseRepo, 'listSessionPeriodizationForProgram' | 'listProgramCompletions' | 'listProgramPhases'>,
   userId: string,
   programId: string,
-  state: { phase: string } | null | undefined,
+  state: { phase: string; prescription?: { programWeeksDoneAtPlan?: number | null } | null; prescriptionGeneratedAt?: Date | null } | null | undefined,
   tz: string,
   now: Date = new Date(),
   shape?: ProgramCycleShape | null,
 ): Promise<ProgramDeloadCheck | null> {
-  if (state?.phase !== 'deload') return null
+  // #4257: every phase with a cap needs it (a plan made before the count reached the cap is due again);
+  // baseline has none, and a type with no state has nothing to check.
+  if (state?.phase == null || state.phase === 'baseline') return null
+  // The cap refresh (`deloadEndDue`) only ever acts on a stamped plan, so no plan, or one with no stamp,
+  // cannot be due outside a deload and costs no program read (#4050). A caller that passes no plan
+  // field at all (`prescription` undefined) is not asked to know it, and reads.
+  if (state.prescription === null) return null
+  if (state.phase !== 'deload' && state.prescription !== undefined
+      && state.prescription.programWeeksDoneAtPlan == null) return null
+  // The count only rises at a week boundary, so a plan made in this training week was stamped with the
+  // count that still holds: it cannot be due before the week turns. (A deload's end can come with no
+  // new session, so a deload is always read.)
+  if (state.phase !== 'deload' && state.prescriptionGeneratedAt != null
+      && trainingWeekStartOf(state.prescriptionGeneratedAt, tz).getTime() === trainingWeekStartOf(now, tz).getTime()) return null
   const rows = await repo.listSessionPeriodizationForProgram(userId, programId)
-  if (!isProgramAligned(rows)) return { aligned: false, deloadFinished: false, trainingWeeksDone: 0 }
+  if (!isProgramAligned(rows)) return { aligned: false, deloadFinished: false, trainingWeeksDone: 0, capWeeks: null, phase: null }
   const [completions, windows] = await Promise.all([
     completionsFor(repo, userId, programId, rows, tz),
     loadPhaseWindows(repo, userId, programId, shape),
   ])
   return programDeloadCheckOf(programPhaseView(rows, completions, tz, now, windows))
+}
+
+/**
+ * The one stored state a batch read hands `readProgramDeloadCheck` for a whole program: the program's
+ * phase and count are shared by every type, so one state covers them all, but it must be a type that
+ * has a phase of the program's (not still in `baseline`, which reads as no cap) and a plan the read
+ * could act on. None, and the read is not made.
+ */
+export function programDeloadProbe<T extends { phase?: string | null; prescription?: { programWeeksDoneAtPlan?: number | null } | null }>(
+  states: Iterable<T | null | undefined>,
+): T | undefined {
+  for (const s of states) {
+    if (s?.phase == null || s.phase === 'baseline' || s.prescription == null) continue
+    if (s.phase === 'deload' || s.prescription.programWeeksDoneAtPlan != null) return s
+  }
+  return undefined
 }
 
 /**
@@ -744,7 +776,7 @@ export async function readProgramDeloadCheck(
  * (`readProgramDeloadCheck`); with no such program, or a failed read, the type's own count does.
  */
 export async function serveStoredPrescription<T extends Pick<SessionPeriodization, 'prescriptionStatus' | 'prescriptionExpiresAt'>
-  & Partial<Pick<SessionPeriodization, 'prescription' | 'phase' | 'sessionsInPhase' | 'programSessionId'>>>(
+  & Partial<Pick<SessionPeriodization, 'prescription' | 'phase' | 'sessionsInPhase' | 'programSessionId' | 'prescriptionGeneratedAt'>>>(
   repo: Pick<ProgramPhaseRepo, 'listSessionPeriodizationForProgram' | 'listProgramCompletions' | 'listProgramPhases'>
     & Partial<Pick<WorkoutRepository, 'listUnfinishedLoggedSessions'>>,
   userId: string,
@@ -754,7 +786,8 @@ export async function serveStoredPrescription<T extends Pick<SessionPeriodizatio
   now: Date = new Date(),
 ): Promise<ServedPrescriptionState<T>> {
   const programDeload = program?.phaseMode === 'ai_dynamic' && state.phase != null
-    ? await readProgramDeloadCheck(repo, userId, program.id, { phase: state.phase }, tz, now, program).catch(() => null)
+    ? await readProgramDeloadCheck(repo, userId, program.id,
+      { phase: state.phase, prescription: state.prescription, prescriptionGeneratedAt: state.prescriptionGeneratedAt }, tz, now, program).catch(() => null)
     : null
   const served = servePrescriptionState(state, now, programDeload)
   // #3900 third review (1): a plan held because its workout is under way is served as the plan, as
@@ -766,7 +799,7 @@ export async function serveStoredPrescription<T extends Pick<SessionPeriodizatio
 
 /** `deloadEndDue`'s program side from a view already read (`syncProgramPhase` returns one). */
 export function programDeloadCheckOf(view: ProgramPhaseView): ProgramDeloadCheck {
-  return { aligned: view.aligned, deloadFinished: programDeloadFinished(view), trainingWeeksDone: view.trainingWeeksDone }
+  return { aligned: view.aligned, deloadFinished: programDeloadFinished(view), trainingWeeksDone: view.trainingWeeksDone, capWeeks: view.capWeeks, phase: view.phase }
 }
 
 /** The program's completions from the start of the training week its earliest phase began in: the

@@ -1,4 +1,5 @@
 import type { AiPrescription, PeriodizationPhase } from '@trainingai/shared/types/ai-periodization'
+import { isOneDayDeload } from '@trainingai/shared/ai-periodization/one-day-deload'
 
 // Whether a transition may be applied AUTOMATICALLY (auto-apply on, confidence met).
 //
@@ -104,11 +105,24 @@ export function typeDeloadFinished(
  * it is served. A plan stored before the field existed has no count and is regenerated once.
  */
 export function deloadEndDue(
-  prescription: Pick<AiPrescription, 'sessionsInPhaseAtPlan' | 'programWeeksDoneAtPlan'>,
+  prescription: Pick<AiPrescription, 'sessionsInPhaseAtPlan' | 'programWeeksDoneAtPlan' | 'deload' | 'phaseAction'>,
   state: { phase: string; sessionsInPhase?: number },
   program?: ProgramDeloadCheck | null,
 ): boolean {
-  if (state.phase !== 'deload') return false
+  // #4257: the same refresh for every other phase of an aligned program. A plan is made right after a
+  // session completes, while the program count still holds the old week, and kept for 7 days; made in
+  // the last week below the cap, it would outlive the cap ("week 7 of 6" at the phase's loads). It is
+  // due once the program has reached the cap and the plan was made before the count got there. A
+  // one-day deload (held until it is trained, #3799) is spared, as is a plan made at or after the count.
+  if (state.phase !== 'deload') {
+    if (!program?.aligned || program.capWeeks == null || program.trainingWeeksDone < program.capWeeks) return false
+    // The cap is the program's phase's. A type lagging a phase behind has a cap of its own phase's to meet.
+    if (program.phase == null || program.phase !== state.phase) return false
+    if (isOneDayDeload(prescription)) return false
+    // A plan with no stamp (made before the field, or by a path that does not write it) is left as it is,
+    // so no reader can loop on one: only a stamped plan older than the count is due.
+    return prescription.programWeeksDoneAtPlan != null && prescription.programWeeksDoneAtPlan < program.trainingWeeksDone
+  }
   // An aligned program's deload is the program's: it ends at the program's cap (`programDeloadFinished`,
   // which generation runs), never at the type's count, so the type's count says nothing here. Its cap
   // can be reached with no new session: a plan made on the deload week's Sunday is read on Monday.
@@ -127,6 +141,11 @@ export interface ProgramDeloadCheck {
   aligned: boolean
   deloadFinished: boolean
   trainingWeeksDone: number
+  /** #4257: the program's cap in training weeks for its current phase; absent or null, no cap. */
+  capWeeks?: number | null
+  /** #4257: the program's phase. The cap is that phase's, so it refreshes only a plan of that phase
+   *  (as `guardMoveTarget` does); absent or null, no plan's phase matches. */
+  phase?: PeriodizationPhase | null
 }
 
 /**

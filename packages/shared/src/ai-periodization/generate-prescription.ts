@@ -877,10 +877,14 @@ async function runPrescriptionGeneration(
       { recordGenerated: aiPlan },
     )
     if (rules) {
+      // #4257: the window cap runs on the program's own numbers too. The rules plan is always a `stay`, so
+      // without it a failed model call left a program past its cap in the phase, while the screen says the
+      // phase moves on by itself. The loads stay the current phase's, so the move waits for a tap.
+      const capped = programPhase.aligned ? applyProgramPhaseCap(rules, programPhase) : rules
       // #3900: the program's own numbers are a plan like any other on the AI plan (its low confidence
       // no longer asks for a tap); they still expire after `RULES_PRESCRIPTION_TTL_MS`.
-      const status = aiPlan ? aiPlanStatus({ phaseAction: rules.phaseAction, movesPhase: false }) : 'pending'
-      const stored = await storePrescription(rules, new Date(Date.now() + RULES_PRESCRIPTION_TTL_MS), status, generatedFor)
+      const status = aiPlan ? aiPlanStatus({ phaseAction: capped.phaseAction, movesPhase: false }) : 'pending'
+      const stored = await storePrescription(capped, new Date(Date.now() + RULES_PRESCRIPTION_TTL_MS), status, generatedFor)
       if (stored === false) return PHASE_MOVED
       return {
         ok: true,
@@ -982,7 +986,11 @@ async function runPrescriptionGeneration(
   const forcedMove = aiPlan && programPhase.aligned
     ? guardMoveTarget(programPhase, programMove, state.phase, parsed.phase_action)
     : null
-  const loadPhase = (forcedMove ?? parsed.phase) as typeof parsed.phase
+  // #4257: a deload the model writes is made for the deload phase whatever its `phase` field says (the
+  // prompt never asks it to write `deload`). Its rows were clamped into that field's zone, and
+  // `intoZone` could raise sets, so a "deload" came out at about 75 % x 4.
+  const modelDeload = aiPlan && parsed.phase_action === 'deload_recommended'
+  const loadPhase = (forcedMove ?? (modelDeload ? 'deload' : parsed.phase)) as typeof parsed.phase
   // The model wrote its rows for the phase it was asked in. The clamp below alone would keep a load the
   // old phase's zone gave (its floor is one back-off under the zone's, room left for autoregulation), so
   // the first session of the new phase would still be trained at the old phase's numbers. Each compound
@@ -1277,8 +1285,11 @@ async function runPrescriptionGeneration(
   // week" sentence (it ran in `loadPhase` = deload) but this plan is built apart from its rows, so the
   // sentence is carried onto the row's deload note, where a deloaded row's note is read from. Only a
   // row with no note of its own takes it; no number moves.
-  const engineDeload = forcedMove === 'deload'
-    ? withEffortNotes(buildWholeSessionDeloadPrescription(signals, parsed.reasoning), autoreg.notes)
+  // #4257: a deload the model writes is built the same way: its prose stays, the numbers are the engine's.
+  const engineDeload = forcedMove === 'deload' || modelDeload
+    // The per-exercise soreness note ("quads still sore") goes on a row that has no note, after the effort
+    // notes; without it `recordFullSessionOnModelDeload` gives the row the generic "prescribed by your plan".
+    ? withEffortNotes(withEffortNotes(buildWholeSessionDeloadPrescription(signals, parsed.reasoning), autoreg.notes), perExDeload.notes)
     : null
   const builtPrescription: AiPrescription = engineDeload ? {
     ...engineDeload,
@@ -1335,7 +1346,9 @@ async function runPrescriptionGeneration(
   // program's numbers to put back, as it has on the engine's deloads. Rows stay the model's.
   // The gate is the plan being a deload the model wrote (`deload`: the phase and the action, #3877), not
   // the action's name, so a `stay` answered in the planned deload week is restorable too.
-  const aiPrescription = aiPlan && !engineDeload && builtPrescription.deload && state.phase !== 'baseline'
+  // #4257: that plan is now built from the engine's deload, so the model's deload is recognised by its
+  // action rather than by the absence of `engineDeload`.
+  const aiPrescription = aiPlan && (modelDeload || !engineDeload) && builtPrescription.deload && state.phase !== 'baseline'
     ? recordFullSessionOnModelDeload(builtPrescription, signals, state.phase, { all: autoreg.notes, unacted: autoreg.unactedNotes })
     : builtPrescription
 
