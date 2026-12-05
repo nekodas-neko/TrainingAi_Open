@@ -163,7 +163,7 @@ export function effortNoteBesideArrow(note: string | null, direction: 'up' | 'do
   if (note == null || direction == null || !note.endsWith(UNACTED_TAIL)) return note
   const said = note.slice(0, -UNACTED_TAIL.length).replace(/[,\s]+$/, '')
   const moved = direction === 'up' ? 'higher' : 'lower'
-  return `${said}, so your answer is not what made this load ${moved} than last time. That comes from the plan's rounding, its phase or an injury limit.`
+  return `${said}, so your answer is not what made this load ${moved} than last time. That comes from last time's logged load, the plan's rounding, its phase or an injury limit.`
 }
 
 /**

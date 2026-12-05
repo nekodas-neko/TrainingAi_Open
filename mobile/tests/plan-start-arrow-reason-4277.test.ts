@@ -75,3 +75,14 @@ test('with no arrow the note is unchanged, and a rule\'s own note is never rewor
   const own = '+1 rep — it felt easy and you hit every rep';
   assert.equal(planStartModel(input(own, 1000))!.rows[0]!.note, own);
 });
+
+test("the arrow's reason lists last time's logged load as a source, not a closed list", () => {
+  const row = planStartModel(input(UNACTED, 1000))!.rows[0]!;
+  assert.match(row.note ?? '', /last time's logged load/);
+});
+
+test('a dismissed plan drives no load, so its per-lift note is not shown (not just a pending one)', () => {
+  const base = input(UNACTED, 0);
+  const row = planStartModel({ ...base, prescriptionStatus: 'dismissed' })!.rows[0]!;
+  assert.equal(row.note, null);
+});
