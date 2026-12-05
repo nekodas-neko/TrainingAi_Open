@@ -152,11 +152,16 @@ ${PROSE_FIELD_GUARDS}`
 
     if (body.image && body.mimeType) {
       origin = 'photo'
+      // The body is client JSON: a number, array or object here is a bad request, not a 502 from
+      // `Buffer.from` throwing inside the model call's try block.
+      if (typeof body.image !== 'string') {
+        return NextResponse.json({ error: 'Image must be a base64 string' }, { status: 400 })
+      }
       if (!isAllowedImageMime(body.mimeType)) {
         return NextResponse.json({ error: 'Unsupported image type' }, { status: 415 })
       }
       const mimeType = body.mimeType
-      const imageBuffer = Buffer.from(body.image as string, 'base64')
+      const imageBuffer = Buffer.from(body.image, 'base64')
       const userNote = typeof body.text === 'string'
         ? String(body.text).slice(0, 500).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '').trim()
         : ''

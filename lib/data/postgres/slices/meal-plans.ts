@@ -636,6 +636,14 @@ export async function savePlanMealAnswer(
     .returning()
   if (revived) return rowToAnswer(revived)
 
+  // A client-supplied id that is already another user's row would collide on the primary key, which
+  // the conflict target below does not cover, and surface as a 500. Answer it as not found instead.
+  if (input.id) {
+    const [taken] = await db.select({ userId: s.planMealAnswers.userId })
+      .from(s.planMealAnswers).where(eq(s.planMealAnswers.id, input.id)).limit(1)
+    if (taken && taken.userId !== userId) return null
+  }
+
   // No row yet. `onConflictDoUpdate` is the race guard, not the normal path: two devices replaying
   // the same outbox mutation can both reach this insert.
   const [row] = await db.insert(s.planMealAnswers)

@@ -85,6 +85,15 @@ describe.skipIf(!canRun)('plan meal answers — ownership, tombstone, re-decline
     expect(rows[0].n).toBe(0)
   })
 
+  // #4250. A client-supplied id that is another user's row collided on the primary key: a 500.
+  it("answers null, not a 500, when the supplied id is another user's row", async () => {
+    const theirs = await repo.savePlanMealAnswer(USER_B, { planMealId: mealB, logDate: DATE })
+    expect(theirs).not.toBeNull()
+    const saved = await repo.savePlanMealAnswer(USER_A, { id: theirs!.id, planMealId: mealA, logDate: DATE })
+    expect(saved).toBeNull()
+    expect(await repo.listPlanMealAnswers(USER_A, DATE)).toEqual([])
+  })
+
   it('scopes the read to the day, not just the user', async () => {
     await repo.savePlanMealAnswer(USER_A, { planMealId: mealA, logDate: DATE })
     expect(await repo.listPlanMealAnswers(USER_A, '2026-08-15')).toEqual([])
