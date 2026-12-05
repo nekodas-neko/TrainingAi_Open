@@ -1412,17 +1412,13 @@ async function runPrescriptionGeneration(
   // #4137: the auto-applied phase move was refused (a finish landed, or the program moved), so the 409 below says so.
   let phaseMoveRefused = false
   if (applyingTransition) {
-    // There is no session-level 1RM trend — it is per exercise. Summarise by majority so the
-    // rationale never claims a direction the underlying lifts do not support.
-    const ups = signals.exercises.filter(e => e.rm1Trend === 'up').length
-    const downs = signals.exercises.filter(e => e.rm1Trend === 'down').length
     prescription.transitionRationale = buildTransitionRationale(
       state.phase,
       prescription.phase,
       signals.trainingGoal,
       {
         trainingWeeksInPhase: programPhase.trainingWeeksDone,
-        rm1Trend: ups > downs ? 'up' : downs > ups ? 'down' : 'flat',
+        rm1Trend: sessionRm1Trend(signals.exercises),
         rpeDelta: signals.rpeTrend?.delta ?? null,
         // #4258: a move the model did not choose was made by the phase's window running out.
         windowEnded: !modelEarnedTransition,
@@ -1574,4 +1570,19 @@ const SESSION_UNDER_WAY = {
   ok: false as const,
   error: 'This session is under way, so its plan stays as it is until it is finished.',
   status: 409,
+}
+
+/**
+ * The session-level 1RM trend the phase-move reason quotes. There is none per session — it is per
+ * exercise — so it is the majority of the lifts'. A lift with no estimate reads 'flat' (computeRm1Trend),
+ * which passes the realisation rule; so with no lift holding a reading the answer is null (unread), never
+ * a claimed 'flat'.
+ */
+export function sessionRm1Trend(
+  exercises: ReadonlyArray<{ rm1Trend: 'up' | 'flat' | 'down'; latest1rm?: number | null }>,
+): 'up' | 'flat' | 'down' | null {
+  if (!exercises.some(e => e.rm1Trend !== 'flat' || e.latest1rm != null)) return null
+  const ups = exercises.filter(e => e.rm1Trend === 'up').length
+  const downs = exercises.filter(e => e.rm1Trend === 'down').length
+  return ups > downs ? 'up' : downs > ups ? 'down' : 'flat'
 }
