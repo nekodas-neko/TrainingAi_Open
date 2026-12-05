@@ -30,6 +30,7 @@ import { GET as zoneMinutes } from '@/app/api/zone-minutes/route'
 import { GET as cardioTrends } from '@/app/api/cardio-trends/route'
 import { GET as cardioWeek } from '@/app/api/cardio-week/route'
 import { GET as activityLogs } from '@/app/api/activity-logs/route'
+import { GET as fitnessTests } from '@/app/api/fitness-tests/route'
 import { GET as segmentStats } from '@/app/api/guided-walk/segment-stats/route'
 import { GET as runningBests } from '@/app/api/running-bests/route'
 import { GET as runTypeStats } from '@/app/api/running-plan/run-type-stats/route'
@@ -67,6 +68,10 @@ describe.each(Object.keys(CLOCKS))('windows count back in local days — %s', (t
     await cardioTrends()
     expect(firstCall('getZoneMinutesRange')[1]).toBe(exp.trendsZone)
     expect(firstCall('listActivityLogs')[1]).toBe(exp.trendsRun)
+  })
+  it('fitness-tests `days` is that many local days including today', async () => {
+    await fitnessTests(req('/api/fitness-tests?days=30'))
+    expect(firstCall('listFitnessTests')[1]).toBe(exp.z)
   })
   it('activity-logs `days` is that many local days including today', async () => {
     await activityLogs(req('/api/activity-logs?days=14'))

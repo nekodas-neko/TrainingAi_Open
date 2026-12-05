@@ -127,3 +127,21 @@ describe('buildRecoverySummary', () => {
     expect(out).toContain('Some biomarkers are drifting from your baseline')
   })
 })
+
+describe('buildWeekSchedule counts back in local days (#4256)', () => {
+  // Cairo's clocks went forward at midnight on Friday 24 Apr 2026, inside the Mon–Sun week. Stepping
+  // 24 h back from Sunday's midnight put Monday at 23:00 on the Sunday before, so it was labelled
+  // "Sun" and the week listed the wrong days.
+  it('labels a week that holds a clock change Mon to Sun, once each', () => {
+    const out = buildWeekSchedule([], 'Africa/Cairo', '2026-04-26')
+    expect(out.split('\n').slice(1).map(l => l.slice(0, 14))).toEqual([
+      '2026/04/20 Mon', '2026/04/21 Tue', '2026/04/22 Wed', '2026/04/23 Thu',
+      '2026/04/24 Fri', '2026/04/25 Sat', '2026/04/26 Sun',
+    ])
+  })
+
+  it('does not move for Brisbane', () => {
+    const out = buildWeekSchedule([], 'Australia/Brisbane', '2026-04-26')
+    expect(out.split('\n')[1].slice(0, 14)).toBe('2026/04/20 Mon')
+  })
+})
