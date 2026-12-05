@@ -57,6 +57,21 @@ describe.skipIf(!canRun)('Coach reorder (#4329)', () => {
     })
   })
 
+  it('a reorder and its undo each move the program\'s updated_at, so other devices pull the new order', async () => {
+    const { sessionExerciseHandler: h } = await import('@/lib/coach/domains/session-exercise')
+    await inRolledBackTx(async (db, run) => {
+      const stamp = async () => (await run(`SELECT updated_at > '2020-01-02' AS moved FROM programs WHERE id = '${PROGRAM}'`)).rows[0].moved
+      await run(`UPDATE programs SET updated_at = '2020-01-01' WHERE id = '${PROGRAM}'`)
+      const patch = move(idOf(3), 3, 1)
+      const applied = await h.apply(db, USER, patch, patch.changes)
+      if (!applied.ok) throw new Error('apply refused')
+      expect(await stamp()).toBe(true)
+      await run(`UPDATE programs SET updated_at = '2020-01-01' WHERE id = '${PROGRAM}'`)
+      expect((await h.undo(db, USER, idOf(3), applied.beforeState)).ok).toBe(true)
+      expect(await stamp()).toBe(true)
+    })
+  })
+
   it('moves 0 → 3, and undoes it', async () => {
     const { sessionExerciseHandler: h } = await import('@/lib/coach/domains/session-exercise')
     await inRolledBackTx(async (db, run) => {

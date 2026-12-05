@@ -505,6 +505,9 @@ export const sessionExerciseHandler: DomainHandler = {
         // The move goes through the shift, which also places the row; the rest of the patch is written here.
         if (moveChange) await moveWithinSession(t, row.sessionId, row.id, row.position, moveChange.to as number)
         await t.update(s.sessionExercises).set(set).where(eq(s.sessionExercises.id, row.id))
+        // #4329 review: a swap, a style change or a reorder reaches other devices only through the program's
+        // `updated_at`, as the removal path already moves it.
+        await bumpProgramOfSession(t, row.sessionId)
       }
 
       // #3895: the stored AI plan was made for the session as it was, and keeps driving the bar until
@@ -559,6 +562,7 @@ export const sessionExerciseHandler: DomainHandler = {
     if ('styleId' in before) set.styleId = before.styleId
     await db.update(s.sessionExercises).set(set).where(eq(s.sessionExercises.id, targetId))
     if ('position' in before) await moveWithinSession(db, row.sessionId, targetId, row.position, before.position as number)
+    await bumpProgramOfSession(db, row.sessionId)
     // A plan regenerated since the apply was made for the changed session, so it goes too.
     await voidSessionPrescription(db, userId, row.sessionId)
     return { ok: true }
