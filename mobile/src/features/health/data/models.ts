@@ -123,6 +123,8 @@ export const sleepSchema = z
     recordingIncomplete: z.boolean().nullish(),
     sourceAlgorithmVersion: text,
     ...numericFields(['restlessMin', 'movementMeasuredMin'] as const),
+    /** #4254: the night's HRV the HRV card shows (`body_metrics.hrv_ms`); `averageHrvMs` is the source's own average. */
+    ...numericFields(['overnightHrvMs'] as const),
     provisional: z.boolean().optional(),
     localOnly: z.boolean().optional(),
     sourceLabel: text,

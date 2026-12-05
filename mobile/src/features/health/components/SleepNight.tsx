@@ -4,7 +4,7 @@ import Svg, { Rect } from 'react-native-svg';
 import { formatTimeOfDay } from '@trainingai/shared/date-utils';
 import { formatHoursMinutes } from '@trainingai/shared/format/units';
 import { stageValue } from '../data/stage-value';
-import { sleepWokeEnd } from '../data/body-view';
+import { nightHrv, sleepWokeEnd } from '../data/body-view';
 import {
   hypnogramSegments,
   STAGE_LEVEL,
@@ -64,6 +64,9 @@ export function SleepNight({
       setSaving(false);
     }
   }
+  // #4254: the night's HRV the HRV card shows, else the source's own average labelled as the source's.
+  const hrv = nightHrv(night);
+  const shown = { ...night, overnightHrvMs: hrv?.ms ?? null };
   const segments = night.sleepPhase5Min ? hypnogramSegments(night.sleepPhase5Min) : [];
   const phaseStart = night.phaseWindowStart ?? night.sleepStart;
   const phaseEnd = night.phaseWindowEnd ?? night.sleepEnd;
@@ -168,16 +171,16 @@ export function SleepNight({
               ['lightSleepHours', 'Light', 'h'],
               ['awakHours', 'Awake', 'h'],
               ['efficiency', 'Efficiency', '%'],
-              ['averageHrvMs', 'HRV (overnight)', 'ms'],
+              ['overnightHrvMs', hrv?.label ?? 'HRV (overnight)', 'ms'],
               ['avgHeartRate', 'Average HR', 'bpm'],
               ['lowestHeartRate', 'Lowest HR', 'bpm'],
               ['respiratoryRate', 'Breathing rate', 'br/min'],
             ] as const
           )
-            .filter(([field]) => night[field] != null)
+            .filter(([field]) => shown[field] != null)
             .map(([field, label, unit]) => ({
               label,
-              value: stageValue(night[field], unit),
+              value: stageValue(shown[field], unit),
             }))}
         />
       ) : (
@@ -189,19 +192,19 @@ export function SleepNight({
               ['lightSleepHours', 'Light', 'h'],
               ['awakHours', 'Awake', 'h'],
               ['efficiency', 'Efficiency', '%'],
-              ['averageHrvMs', 'HRV (overnight)', 'ms'],
+              ['overnightHrvMs', hrv?.label ?? 'HRV (overnight)', 'ms'],
               ['avgHeartRate', 'Average HR', 'bpm'],
               ['lowestHeartRate', 'Lowest HR', 'bpm'],
               ['respiratoryRate', 'Breathing rate', 'br/min'],
             ] as const
           )
-            .filter(([field]) => night[field] !== null)
+            .filter(([field]) => shown[field] != null)
             .map(([field, label, unit]) => (
               <View
                 key={field}
                 style={{ opacity: partial && PARTIAL_DIMMED_FIELDS.has(field) ? 0.4 : 1 }}
               >
-                <MetricTile label={label} value={stageValue(night[field], unit)} tone="sleep" />
+                <MetricTile label={label} value={stageValue(shown[field], unit)} tone="sleep" />
               </View>
             ))}
         </Grid>

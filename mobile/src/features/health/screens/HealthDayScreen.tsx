@@ -255,7 +255,13 @@ export function DayReadThrough({
       )}
       <ActivityDay logs={data.activityLogs} date={date} />
       <EnergyDay date={date} energy={energy.data} hr={data.hr} />
-      {data.sleep && <SleepNight compact night={{ ...data.sleep, date }} />}
+      {data.sleep && (
+        <SleepNight
+          compact
+          // #4254: the day's stored night HRV, the HRV card's number, over the source's own average.
+          night={{ ...data.sleep, date, overnightHrvMs: data.sleep.overnightHrvMs ?? data.bodyMeta?.hrvMs ?? null }}
+        />
+      )}
       {tempDeviation && (
         <Card>
           <KeyValueGrid
