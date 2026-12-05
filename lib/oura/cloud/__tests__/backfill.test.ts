@@ -27,8 +27,8 @@ const FULL_SCOPE = 'extapi:personal extapi:daily extapi:heartrate extapi:workout
 
 function fakeRepo(connected = true, scope: string | null = FULL_SCOPE) {
   const calls: string[] = []
-  const absent: { from: string; to: string; keepIds: string[]; dryRun?: boolean }[] = []
-  const absentSessions: { from: string; to: string; keepIds: string[]; dryRun?: boolean }[] = []
+  const absent: { from: string; to: string; keepIds: string[]; dryRun?: boolean; readStartedAt?: Date }[] = []
+  const absentSessions: { from: string; to: string; keepIds: string[]; dryRun?: boolean; readStartedAt?: Date }[] = []
   const row: OuraCloudTokenRow | null = connected ? {
     userId: USER,
     accessToken: encryptOuraToken('acc', USER, 'access_token'),
@@ -462,15 +462,30 @@ describe('backfillOuraCloud tombstoneAbsent: workouts (#3087)', () => {
     const { repo, absent } = fakeRepo()
     const out = await backfillOuraCloud({ repo, config: CONFIG }, USER, { ...RANGE, dryRun: false, tombstoneAbsent: true })
     // The read's last day is left out: the spec does not say `end_date` is inclusive.
-    expect(absent).toEqual([{ from: '2026-10-08', to: '2026-10-09', keepIds: ['wo-1'] }])
+    expect(absent).toEqual([{ from: '2026-10-08', to: '2026-10-09', keepIds: ['wo-1'], readStartedAt: expect.any(Date) }])
     expect(out.ok && out.report.workoutsTombstoned).toBe(1)
+  })
+
+  // #4313: a row a webhook wrote after the list was read is not on the list. The sweep is told when the
+  // read began, so it can leave such rows alone.
+  it('stamps each sweep with a time taken before the first list read', async () => {
+    const reads: number[] = []
+    oura(path => { if (path === 'workout') reads.push(Date.now()); return null })
+    const { repo, absent, absentSessions } = fakeRepo()
+    const before = Date.now()
+    await backfillOuraCloud({ repo, config: CONFIG }, USER, { ...RANGE, dryRun: false, tombstoneAbsent: true })
+    expect(reads.length).toBeGreaterThan(0)
+    for (const r of [...absent, ...absentSessions]) {
+      expect(r.readStartedAt!.getTime()).toBeGreaterThanOrEqual(before)
+      expect(r.readStartedAt!.getTime()).toBeLessThanOrEqual(reads[0])
+    }
   })
 
   it('an empty day list keeps nothing, so every stored workout on those days goes', async () => {
     oura(path => (path === 'workout' ? jsonResponse({ data: [], next_token: null }) : null))
     const { repo, absent } = fakeRepo()
     await backfillOuraCloud({ repo, config: CONFIG }, USER, { ...RANGE, dryRun: false, tombstoneAbsent: true })
-    expect(absent).toEqual([{ from: '2026-10-08', to: '2026-10-09', keepIds: [] }])
+    expect(absent).toEqual([{ from: '2026-10-08', to: '2026-10-09', keepIds: [], readStartedAt: expect.any(Date) }])
   })
 
   // #3429: the chunks used to meet end to end, and each swept [from, to-1], so the last day of every
@@ -529,7 +544,7 @@ describe('backfillOuraCloud tombstoneAbsent: workouts (#3087)', () => {
     oura()
     const dry = fakeRepo()
     const out = await backfillOuraCloud({ repo: dry.repo, config: CONFIG }, USER, { ...RANGE, dryRun: true, tombstoneAbsent: true })
-    expect(dry.absent).toEqual([{ from: '2026-10-08', to: '2026-10-09', keepIds: ['wo-1'], dryRun: true }])
+    expect(dry.absent).toEqual([{ from: '2026-10-08', to: '2026-10-09', keepIds: ['wo-1'], readStartedAt: expect.any(Date), dryRun: true }])
     expect(out.ok && out.report.workoutsTombstoned).toBe(1)
   })
 
@@ -573,9 +588,9 @@ describe('backfillOuraCloud tombstoneAbsent: sessions (#3153)', () => {
     oura()
     const { repo, absent, absentSessions } = fakeRepo()
     const out = await backfillOuraCloud({ repo, config: CONFIG }, USER, { ...RANGE, dryRun: false, tombstoneAbsent: true })
-    expect(absentSessions).toEqual([{ from: '2026-10-08', to: '2026-10-09', keepIds: [FIXTURES.session.id] }])
+    expect(absentSessions).toEqual([{ from: '2026-10-08', to: '2026-10-09', keepIds: [FIXTURES.session.id], readStartedAt: expect.any(Date) }])
     // Each type's ids go to its own table: a session id never keeps a workout, nor the reverse.
-    expect(absent).toEqual([{ from: '2026-10-08', to: '2026-10-09', keepIds: ['wo-1'] }])
+    expect(absent).toEqual([{ from: '2026-10-08', to: '2026-10-09', keepIds: ['wo-1'], readStartedAt: expect.any(Date) }])
     expect(out.ok && out.report.sessionsTombstoned).toBe(1)
     expect(out.ok && out.report.workoutsTombstoned).toBe(1)
   })
