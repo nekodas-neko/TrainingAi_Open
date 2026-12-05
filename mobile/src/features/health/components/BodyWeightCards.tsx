@@ -3,6 +3,7 @@ import { correctedSpan } from '@trainingai/shared/health/body-fat-display';
 import {
   WEIGHT_TREND_WINDOW_DAYS,
   goalProgressPct,
+  goalGapText,
   goalRemaining,
 } from '@trainingai/shared/health/long-term-goal-progress';
 import { AppText, Badge, Disclosure, ProgressBar, Stack } from '../../../shared/ui';
@@ -45,6 +46,7 @@ export function BodyWeightCard({
   weight,
   weightDate,
   targetWeightKg,
+  startWeightKg,
   weightRateKgPerWeek,
   onLog,
   onOpen,
@@ -56,6 +58,8 @@ export function BodyWeightCard({
   weight: number | null;
   weightDate: string | undefined;
   targetWeightKg: number | null;
+  /** The earliest weight ever logged: with the target it says whether this is a loss or a gain goal. */
+  startWeightKg?: number | null;
   /** The progress summary's weekly rate: the figure the current app grades the pace with. */
   weightRateKgPerWeek: number | null;
   onLog: () => void;
@@ -70,7 +74,7 @@ export function BodyWeightCard({
     (row) => row.weightKg ?? null,
   );
   const gap =
-    weight !== null && targetWeightKg !== null ? goalRemaining(weight, targetWeightKg) : null;
+    weight !== null && targetWeightKg !== null ? goalRemaining(weight, targetWeightKg, startWeightKg) : null;
   const pace = weightPaceLine(weight, targetWeightKg, weightRateKgPerWeek);
   return (
     <HealthMetricCard
@@ -88,7 +92,7 @@ export function BodyWeightCard({
     >
       {gap && (
         <AppText variant="label" style={{ color: cueColor(gap.reached ? 'good' : 'watch') }}>
-          {gap.reached ? '✓ Goal reached' : `↓ ${gap.diff} kg to go`}
+          {gap.reached ? '✓ Goal reached' : goalGapText(gap, ' kg')}
         </AppText>
       )}
       {pace && (
@@ -181,12 +185,14 @@ export function WeightTrendCard({
 export function BodyFatCard({
   rows,
   targetBfPct,
+  startBfPct,
   calibration,
   onLog,
   onOpen,
 }: {
   rows: readonly BodyRow[];
   targetBfPct: number | null;
+  startBfPct?: number | null;
   calibration: Calibration;
   onLog: () => void;
   onOpen: () => void;
@@ -198,7 +204,7 @@ export function BodyFatCard({
   if (latest === null) return null;
   const delta = readings.length >= 2 ? parseFloat((latest - readings[0].value).toFixed(1)) : null;
   const span = correctedSpan(rows);
-  const gap = targetBfPct !== null ? goalRemaining(latest, targetBfPct) : null;
+  const gap = targetBfPct !== null ? goalRemaining(latest, targetBfPct, startBfPct) : null;
   return (
     <HealthMetricCard
       title="Body Fat"
@@ -233,7 +239,7 @@ export function BodyFatCard({
       )}
       {gap && (
         <AppText variant="label" style={{ color: cueColor(gap.reached ? 'good' : 'watch') }}>
-          {gap.reached ? '✓ Goal reached' : `↓ ${metricValue(gap.diff, '', 1)}% to go`}
+          {gap.reached ? '✓ Goal reached' : `${gap.direction === 'gain' ? '↑' : '↓'} ${metricValue(gap.diff, '', 1)}% to go`}
         </AppText>
       )}
     </HealthMetricCard>

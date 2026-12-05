@@ -232,7 +232,9 @@ export function ActivityTrendCharts() {
         .filter((def) => trends.some((day) => day[def.key] !== null))
         .map((def) => {
           const shown = trimLeadingGaps(trends, (day) => day[def.key]) ?? [];
-          const change = weekOverWeekChange(trends.map((day) => day[def.key]));
+          const change = weekOverWeekChange(trends.map((day) => day[def.key]), {
+            partialLastDay: true,
+          });
           return (
             <HealthMetricCard
               key={def.key}
@@ -314,7 +316,9 @@ export function RingCards({ openDetail }: { openDetail: (detail: HealthDetail) =
   );
   const days = trendsState.data?.trends ?? [];
   const shown = trimLeadingGaps(days, (day) => day.wornHours) ?? [];
-  const change = weekOverWeekChange(days.map((day) => day.wornHours));
+  const change = weekOverWeekChange(days.map((day) => day.wornHours), {
+    partialLastDay: true,
+  });
   return (
     <>
       <AppText variant="groupTitle" tone="muted" accessibilityRole="header" style={{ marginTop: theme.spacing.sm }}>

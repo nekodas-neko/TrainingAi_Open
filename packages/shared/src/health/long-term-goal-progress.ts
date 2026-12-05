@@ -8,13 +8,27 @@ export function goalProgressPct(starting: number, current: number, target: numbe
 }
 
 /**
- * The "to go" line on the weight and body-fat cards: how far the latest reading is above the
- * target, to one decimal. The cards treat a target at or below the reading as a loss goal, so
- * `reached` is true once the reading is at or under it. One copy for both apps.
+ * The "to go" line on the weight and body-fat cards: the distance still to cover, to one decimal,
+ * always >= 0 when the goal is not reached. The direction comes from where the goal STARTED
+ * (`start`, the earliest reading ever logged) to the target, so a gain goal (80 kg now, 85 kg
+ * target) is not reported as reached. Without a usable start (none logged, or it equals the
+ * target) the direction is read from the reading itself: below the target is a gain still to make,
+ * so only an exact match is "reached". `diff` is signed toward the target (positive = still to go).
+ * One copy for both apps.
  */
-export function goalRemaining(current: number, target: number): { diff: number; reached: boolean } {
-  const diff = parseFloat((current - target).toFixed(1))
-  return { diff, reached: diff <= 0 }
+export function goalRemaining(
+  current: number,
+  target: number,
+  start?: number | null,
+): { diff: number; reached: boolean; direction: 'lose' | 'gain' } {
+  const gain = start != null && start !== target ? target > start : target > current
+  const toGo = parseFloat(((gain ? target - current : current - target)).toFixed(1))
+  return { diff: toGo, reached: toGo <= 0, direction: gain ? 'gain' : 'lose' }
+}
+
+/** "3.2 kg to go" with an arrow for the direction: ↓ to lose, ↑ to gain. */
+export function goalGapText(gap: { diff: number; direction: 'lose' | 'gain' }, unit: string): string {
+  return `${gap.direction === 'gain' ? '↑' : '↓'} ${gap.diff}${unit} to go`
 }
 
 /**

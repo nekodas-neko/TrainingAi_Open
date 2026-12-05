@@ -9,6 +9,7 @@ import { aggregateWorkoutDay, type DaySession } from '@trainingai/shared/health/
 import { rollupDailyBestHrr, setHrr60Values } from '@trainingai/shared/workout/hrr-trend'
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
 import { toCurrentReadinessScale } from '@trainingai/shared/health/readiness-scale'
+import { dailyProteinG } from '@trainingai/shared/health/daily-protein'
 import { readinessModelVersionOf } from '@trainingai/shared/health/readiness-decision-thresholds'
 
 export interface HealthTrendDay {
@@ -52,14 +53,17 @@ export async function GET() {
   const from14dIso = shiftDateStr(todayIso, -14)
   const from14dDate = dateStrMidnightInTz(from14dIso, tz)
 
-  const [ouraRows, derivedRows, bodyRows, workoutSessions, activityLogs] = await Promise.all([
+  const [ouraRows, derivedRows, bodyRows, workoutSessions, activityLogs, foodRows] = await Promise.all([
     repo.getOuraDaily(userId, from14dIso, todayIso),
     repo.getOuraDailyDerived(userId, from14dIso, todayIso),
     repo.listBodyMetrics(userId, from14dIso, todayIso),
     repo.getWorkoutSessionsFrom(userId, from14dDate),
     // #3095: indoor (treadmill) steps join each day's count, as on the Steps history beside it.
     repo.listActivityLogs(userId, from14dIso, todayIso).catch(() => []),
+    // #4328: logged food first, then body_metrics, as /api/body-metadata does (`dailyProteinG`).
+    repo.listFoodLogsSummary(userId, from14dIso, todayIso).catch(() => []),
   ])
+  const foodProteinByDate = new Map(foodRows.map(r => [r.date, r.proteinG]))
 
   // #3691: wear and temperature through the Oura connector's generic shapes, never its field names.
   // Every deviation is shown, a superseded one included, as the chart always has.
@@ -107,6 +111,7 @@ export async function GET() {
     const derived = derivedByDate.get(d)
     const body = bodyByDate.get(d)
     const { sessionDurationMin, workoutDensity } = aggregateWorkoutDay(sessionsByDate.get(d) ?? [])
+    const proteinG = dailyProteinG(foodProteinByDate.get(d), body?.proteinG)
     trends.push({
       date: d,
       readinessScore: derived?.readinessScore ?? null,
@@ -121,8 +126,8 @@ export async function GET() {
       wornHours: wornHours(wearOn.get(d)?.nonWearSec, d === todayIso ? secondsSinceLocalMidnight(tz) : 86400),
       sessionDurationMin,
       workoutDensity,
-      proteinPerKg: body?.proteinG != null && latestWeightKg != null
-        ? Math.round((body.proteinG / latestWeightKg) * 10) / 10
+      proteinPerKg: proteinG != null && latestWeightKg != null
+        ? Math.round((proteinG / latestWeightKg) * 10) / 10
         : null,
       steps: stepsByDate.get(d) ?? null,
       waterMl: body?.waterMl ?? null,

@@ -232,3 +232,17 @@ test("the sleep night's HRV is the stored night HRV; the source's average is lab
   );
   assert.equal(nightHrv(night()), null);
 });
+
+test('a gain goal is not "reached" below its target, and the gap reads either way (#4328)', async () => {
+  const { goalGapText, goalRemaining } = await import('@trainingai/shared/health/long-term-goal-progress');
+  const gain = goalRemaining(80, 85, 70);
+  assert.equal(gain.reached, false);
+  assert.equal(goalGapText(gain, ' kg'), '↑ 5 kg to go');
+  assert.equal(goalGapText(goalRemaining(90, 85, 100), ' kg'), '↓ 5 kg to go');
+});
+
+test('a rising resting heart rate is bad news, a rising step count good (#4328)', async () => {
+  const { trendCue } = await import('@trainingai/shared/health/trend-delta');
+  assert.equal(trendCue('up', true), 'bad');
+  assert.equal(trendCue('up'), 'good');
+});

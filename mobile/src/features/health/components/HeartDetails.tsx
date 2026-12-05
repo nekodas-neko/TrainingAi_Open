@@ -5,7 +5,7 @@ import {
   type TrendPoint,
 } from '@trainingai/shared/health/progress-markers';
 import { seriesShape, trimLeadingGaps } from '@trainingai/shared/health/series-gaps';
-import { weekOverWeekChange } from '@trainingai/shared/health/trend-delta';
+import { trendCue, weekOverWeekChange } from '@trainingai/shared/health/trend-delta';
 import {
   computeHrZones,
   zoneForBpm,
@@ -211,11 +211,14 @@ export function HeartTrendCard({
   days,
   color,
   emptyText,
+  lowerIsBetter = false,
 }: {
   title: string;
   days: readonly { date: string; value: number | null }[];
   color: string;
   emptyText: string;
+  /** Resting HR: a lower reading is the better one, so the cue colours swap. */
+  lowerIsBetter?: boolean;
 }) {
   const { theme } = useTheme();
   const cueColor = useReadableCueColor();
@@ -267,7 +270,7 @@ export function HeartTrendCard({
             style={
               change.direction === 'same'
                 ? undefined
-                : { color: cueColor(change.direction === 'up' ? 'good' : 'bad') }
+                : { color: cueColor(trendCue(change.direction, lowerIsBetter) === 'good' ? 'good' : 'bad') }
             }
           >
             {change.text}
