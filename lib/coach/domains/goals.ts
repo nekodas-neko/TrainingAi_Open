@@ -13,9 +13,10 @@ const TARGET_FIELDS = ['calories', 'proteinG', 'carbsG', 'fatG'] as const
 // OWN target (issue 2622), and restored by undo from the state `apply` captured.
 const GOAL_FIELDS = ['stepsGoal', 'calorieGoal', 'calorieGoalType', 'waterGoalMl'] as const
 
-/** #4310: `calories` and `waterGoalMl` are integer columns. Drop the decimal from `to` (and `from`) once, at the door, as the app's form (`parseInt`) and `wholeCalorieTarget` do. */
+/** #4310: `calories`, `waterGoalMl`, `stepsGoal` and `calorieGoal` are integer columns. Drop the decimal from `to` (and `from`) once, at the door, as the app's form (`parseInt`) and `wholeCalorieTarget` do. */
+const WHOLE_FIELDS = new Set(['calories', 'waterGoalMl', 'stepsGoal', 'calorieGoal'])
 export function wholeGoal(c: PatchChange): PatchChange {
-  if (c.field !== 'calories' && c.field !== 'waterGoalMl') return c
+  if (!WHOLE_FIELDS.has(c.field)) return c
   const whole = (v: unknown) => (typeof v === 'number' ? Math.trunc(v) : v)
   return { ...c, to: whole(c.to), from: whole(c.from) } as PatchChange
 }

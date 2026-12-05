@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { goalBoundSchema } from '@trainingai/shared/validation/goal-bounds';
-/** #4310: the two patch goal fields whose column is an integer and whose bound allows a decimal for the forms. */
+/** #4310: the patch goal fields whose column is an integer and whose bound allows a decimal for the forms. */
+const WHOLE_GOAL_FIELDS = new Set(['calories', 'waterGoalMl', 'stepsGoal', 'calorieGoal']);
 function wholeInPatch(field: string, n: ReturnType<typeof goalBoundSchema>) {
-  return field === 'calories' || field === 'waterGoalMl' ? n.int() : n;
+  return WHOLE_GOAL_FIELDS.has(field) ? n.int() : n;
 }
 export const COACH_PATCH_DOMAINS = [
   'session_exercise',
@@ -113,7 +114,7 @@ const BASE_PATCH_CHANGES = [
       z.object({
         id: z.string().min(1),
         field: z.literal(f),
-        // #4310: `calories` and `waterGoalMl` are integer columns; a decimal `to` was a 500 (or a silent
+        // #4310: `calories`, `waterGoalMl` and `stepsGoal` are integer columns; a decimal `to` was a 500 (or a silent
         // truncation) and left undo's drift check unmatchable. Whole numbers only here, for the patch.
         from: wholeInPatch(f, goalBoundSchema(f)).nullable(),
         to: wholeInPatch(f, goalBoundSchema(f)),
@@ -122,8 +123,9 @@ const BASE_PATCH_CHANGES = [
   z.object({
     id: z.string().min(1),
     field: z.literal('calorieGoal'),
-    from: goalBoundSchema('calorieGoal').nullable(),
-    to: goalBoundSchema('calorieGoal').nullable(),
+    // #4310: `users.calorie_goal` is an integer column too.
+    from: wholeInPatch('calorieGoal', goalBoundSchema('calorieGoal')).nullable(),
+    to: wholeInPatch('calorieGoal', goalBoundSchema('calorieGoal')).nullable(),
   }),
   z.object({
     id: z.string().min(1),
