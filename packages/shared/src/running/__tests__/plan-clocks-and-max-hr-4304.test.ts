@@ -109,6 +109,15 @@ describe('#4305 hard-run gate', () => {
     expect(overnight.getTime()).toBe(dateStrMidnightInTz('2026-12-02', TZ).getTime() + 30 * 60_000) // ended past midnight
   })
 
+  it('reads the HH:MM:SS clocks Postgres returns, and ignores an activity from another day', () => {
+    const pg = hardRunEnd('2026-12-01', { date: '2026-12-01', startTime: '17:00:00', endTime: '18:00:00' }, TZ)
+    expect(pg.getTime()).toBe(dateStrMidnightInTz('2026-12-01', TZ).getTime() + 18 * 3_600_000)
+    const byDuration = hardRunEnd('2026-12-01', { date: '2026-12-01', startTime: '17:00:00', durationMin: 45 }, TZ)
+    expect(byDuration.getTime()).toBe(dateStrMidnightInTz('2026-12-01', TZ).getTime() + (17 * 60 + 45) * 60_000)
+    const otherDay = hardRunEnd('2026-12-01', { date: '2026-11-28', startTime: '07:00:00', endTime: '08:00:00' }, TZ)
+    expect(otherDay.getTime()).toBe(dateStrMidnightInTz('2026-12-02', TZ).getTime())
+  })
+
   it('reads a run\'s end clock through the timezone on a daylight-saving day', () => {
     // Sydney falls back on 5 Apr 2026 (03:00 AEDT -> 02:00 AEST): 18:00 that evening is 08:00 UTC,
     // one hour later than midnight + 18 h would put it, which would read the gap as an hour longer.

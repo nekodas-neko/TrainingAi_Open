@@ -40,16 +40,20 @@ export function hardRunEnd(
     const m = v ? /^(\d{1,2}):(\d{2})/.exec(v) : null
     return m ? Number(m[1]) * 60 + Number(m[2]) : null
   }
-  const start = clock(log.startTime), end = clock(log.endTime)
-  const day = log.date || runDate
+  // A link to an activity on another day says nothing about when this run ended.
+  if (log.date && log.date !== runDate) return endOfDay
+  // Postgres hands `time` columns back as HH:MM:SS; the clock helper takes HH:MM.
+  const hhmm = (v?: string | null) => (v ? v.slice(0, 5) : null)
+  const startClock = hhmm(log.startTime), endClock = hhmm(log.endTime)
+  const start = clock(startClock), end = clock(endClock)
   // Wall clock to instant through the profile timezone, never midnight + minutes: on a 25-hour
   // fall-back day that sum lands an hour early, which reads the gap as longer than it was.
   if (end != null) {
-    const endDay = start != null && end < start ? shiftDateStr(day, 1) : day
-    return localClockTimeToDate(endDay, log.endTime, tz) ?? endOfDay
+    const endDay = start != null && end < start ? shiftDateStr(runDate, 1) : runDate
+    return localClockTimeToDate(endDay, endClock, tz) ?? endOfDay
   }
   if (start != null && log.durationMin != null && log.durationMin > 0) {
-    const startedAt = localClockTimeToDate(day, log.startTime, tz)
+    const startedAt = localClockTimeToDate(runDate, startClock, tz)
     // Elapsed minutes are real minutes, so adding them to the start instant is DST-safe.
     return startedAt ? new Date(startedAt.getTime() + log.durationMin * 60_000) : endOfDay
   }
