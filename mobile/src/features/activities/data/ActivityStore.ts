@@ -466,13 +466,13 @@ export class ActivityStore {
   lastUsableMs: number | null = null;
   appendFix(point: RoutePoint) {
     const session = this.current.session;
-    if (
-      !this.current.ready ||
-      !session ||
-      session.mode !== 'active' ||
-      session.pauseStartMs !== null ||
-      !routeEligible(session)
-    ) {
+    if (!this.current.ready || !session || session.mode !== 'active' || !routeEligible(session)) {
+      return false;
+    }
+    if (session.pauseStartMs !== null) {
+      // Not kept, but a good fix during a pause still shows the signal is there, so Resume does not
+      // start on a stale "GPS lost".
+      if (fixIsUsable(point, false)) this.lastUsableMs = this.now();
       return false;
     }
     const last = this.current.route.at(-1);

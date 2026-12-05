@@ -75,7 +75,7 @@ export const ROUTE_CLOCK_TICK_MS = 5000;
 // apart from React so the clock can be tested with fake timers; `useRouteRecording` wraps it.
 export function watchRoute(
   source: LocationSource,
-  sink: { appendFix(point: RoutePoint): unknown },
+  sink: { appendFix(point: RoutePoint): unknown; lastUsableMs?: number | null },
   onState: (state: RouteWatchState) => void,
   clock: () => number = Date.now,
 ) {
@@ -95,12 +95,13 @@ export function watchRoute(
         if (cancelled) {
           return;
         }
-        const kept = sink.appendFix(point);
+        sink.appendFix(point);
         const at = clock();
+        // The store decides what is usable; the watch only reports it.
         publish({
           problem: null,
           lastFixMs: at,
-          ...(fixIsUsable(point, kept) ? { lastUsableMs: at } : {}),
+          ...(sink.lastUsableMs !== undefined ? { lastUsableMs: sink.lastUsableMs } : {}),
           now: at,
         });
       },
@@ -138,10 +139,11 @@ export function watchServiceFixes(
   };
   const timer = setInterval(() => publish({ now: clock() }), ROUTE_CLOCK_TICK_MS);
   return {
-    /** `usable` is `fixIsUsable` for the fix just delivered; omitted, the fix counts as usable. */
-    fix(usable = true) {
+    /** `lastUsableMs` is the store's, read after it judged the fix just delivered. Omitted, the fix
+     *  counts as usable now. */
+    fix(lastUsableMs?: number | null) {
       const at = clock();
-      publish({ problem: null, lastFixMs: at, ...(usable ? { lastUsableMs: at } : {}), now: at });
+      publish({ problem: null, lastFixMs: at, lastUsableMs: lastUsableMs === undefined ? at : lastUsableMs, now: at });
     },
     stop() {
       stopped = true;
@@ -156,7 +158,7 @@ export function watchServiceFixes(
  */
 export function runServiceRecording(
   recorder: BackgroundRecorder,
-  sink: { appendFix(point: RoutePoint): unknown },
+  sink: { appendFix(point: RoutePoint): unknown; lastUsableMs?: number | null },
   notification: BackgroundNotification,
   onBackground: (state: BackgroundState) => void,
   onWatch: (state: RouteWatchState) => void,
@@ -176,7 +178,7 @@ export function runServiceRecording(
       }
       onBackground(state);
     },
-    (point, kept) => feed.fix(fixIsUsable(point, kept)),
+    () => feed.fix(sink.lastUsableMs),
   );
   return () => {
     feed.stop();
