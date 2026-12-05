@@ -4,7 +4,7 @@
 import { completedAsRun } from './run-completion'
 import { getRepository } from '@/lib/data'
 import {
-  todayInTz, todayMidnightUtc, toAestDay, startOfWeekInTz, shiftDateStr, dateStrMidnightInTz, ageFromDob,
+  todayInTz, todayMidnightUtc, toAestDay, startOfWeekInTz, shiftDateStr, dateStrMidnightInTz, ageFromDob, localClockTimeToDate,
 } from '@trainingai/shared/date-utils'
 import { computeVolumeAcwr, computeMonotonyStrain, acwrBaselineDaysRemaining } from '@trainingai/shared/ai-periodization/acwr'
 import { newestFullCooperWithPeak } from '@trainingai/shared/health/hr-zones'
@@ -41,12 +41,19 @@ export function hardRunEnd(
     return m ? Number(m[1]) * 60 + Number(m[2]) : null
   }
   const start = clock(log.startTime), end = clock(log.endTime)
-  let minutesIntoDay: number | null = null
-  if (end != null) minutesIntoDay = start != null && end < start ? end + 1440 : end
-  else if (start != null && log.durationMin != null && log.durationMin > 0) minutesIntoDay = start + log.durationMin
-  if (minutesIntoDay == null) return endOfDay
-  const at = dateStrMidnightInTz(log.date || runDate, tz).getTime() + minutesIntoDay * 60_000
-  return new Date(at)
+  const day = log.date || runDate
+  // Wall clock to instant through the profile timezone, never midnight + minutes: on a 25-hour
+  // fall-back day that sum lands an hour early, which reads the gap as longer than it was.
+  if (end != null) {
+    const endDay = start != null && end < start ? shiftDateStr(day, 1) : day
+    return localClockTimeToDate(endDay, log.endTime, tz) ?? endOfDay
+  }
+  if (start != null && log.durationMin != null && log.durationMin > 0) {
+    const startedAt = localClockTimeToDate(day, log.startTime, tz)
+    // Elapsed minutes are real minutes, so adding them to the start instant is DST-safe.
+    return startedAt ? new Date(startedAt.getTime() + log.durationMin * 60_000) : endOfDay
+  }
+  return endOfDay
 }
 
 // Build the deterministic recovery-gate inputs + framework context from persisted signals.

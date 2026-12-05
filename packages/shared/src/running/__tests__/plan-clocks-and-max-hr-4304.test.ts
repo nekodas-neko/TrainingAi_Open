@@ -109,6 +109,19 @@ describe('#4305 hard-run gate', () => {
     expect(overnight.getTime()).toBe(dateStrMidnightInTz('2026-12-02', TZ).getTime() + 30 * 60_000) // ended past midnight
   })
 
+  it('reads a run\'s end clock through the timezone on a daylight-saving day', () => {
+    // Sydney falls back on 5 Apr 2026 (03:00 AEDT -> 02:00 AEST): 18:00 that evening is 08:00 UTC,
+    // one hour later than midnight + 18 h would put it, which would read the gap as an hour longer.
+    const fallBack = hardRunEnd('2026-04-05', { date: '2026-04-05', startTime: '17:00', endTime: '18:00' }, 'Australia/Sydney')
+    expect(fallBack.toISOString()).toBe('2026-04-05T08:00:00.000Z')
+    // Spring forward on 4 Oct 2026 (02:00 AEST -> 03:00 AEDT): 18:00 is 07:00 UTC.
+    const springOn = hardRunEnd('2026-10-04', { date: '2026-10-04', startTime: '17:00', endTime: '18:00' }, 'Australia/Sydney')
+    expect(springOn.toISOString()).toBe('2026-10-04T07:00:00.000Z')
+    // Start + duration on the fall-back day: elapsed minutes from the start instant.
+    const byDuration = hardRunEnd('2026-04-05', { date: '2026-04-05', startTime: '01:30', durationMin: 120 }, 'Australia/Sydney')
+    expect(byDuration.getTime()).toBe(new Date('2026-04-04T14:30:00.000Z').getTime() + 120 * 60_000)
+  })
+
   const run = (date: string, runType: string, activityLogId: string | null = null) => ({
     id: date, userId: 'u', planId: 'p', date, runType, durationMin: 40, distanceKm: 6, targetHrLow: null, targetHrHigh: null,
     targetZoneIds: [], rationale: '', gateAction: '', status: 'completed' as const, activityLogId, updatedAt: NOW, completedAs: 'run' as const,
