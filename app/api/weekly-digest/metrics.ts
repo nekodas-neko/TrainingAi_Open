@@ -7,7 +7,7 @@
 
 import { getRepository } from '@/lib/data'
 import { formatInTimeZone } from 'date-fns-tz'
-import { todayMidnightUtc, todayDayOfWeek } from '@trainingai/shared/date-utils'
+import { dateStrMidnightInTz, shiftDateStr, todayInTz, todayDayOfWeek } from '@trainingai/shared/date-utils'
 import { normalizeMuscle, roleWeight } from '@trainingai/shared/muscles'
 import { liveReadinessByDayOnCurrentScale } from '@trainingai/shared/health/live-readiness'
 import { resilienceLevelToBand } from '@/lib/health/stress-resilience'
@@ -38,11 +38,16 @@ export async function computeWeeklyDigestMetrics(
   // The last completed Mon–Sun week in the user's timezone. currentWeekStart is this
   // week's Monday (00:00); the recap week is the full 7 days before it, and the prior
   // week is the 7 days before that — so every comparison is full-week vs full-week.
-  const currentWeekStart = new Date(todayMidnightUtc(tz).getTime() - todayDayOfWeek(tz) * 86_400_000)
-  const recapWeekStart = new Date(currentWeekStart.getTime() - 7 * 86_400_000)
+  // Counted in local calendar days: a 23- or 25-hour day at a daylight-saving change would move a
+  // 24-hour step off midnight and, in the 25-hour case, give the wrong week key.
+  const currentWeekStartStr = shiftDateStr(todayInTz(tz), -todayDayOfWeek(tz))
+  const recapWeekStartStr = shiftDateStr(currentWeekStartStr, -7)
+  const priorWeekStartStr = shiftDateStr(recapWeekStartStr, -7)
+  const currentWeekStart = dateStrMidnightInTz(currentWeekStartStr, tz)
+  const recapWeekStart = dateStrMidnightInTz(recapWeekStartStr, tz)
   const recapWeekEnd   = currentWeekStart // exclusive — start of the current, in-progress week
-  const priorWeekStart = new Date(recapWeekStart.getTime() - 7 * 86_400_000)
-  const isoWeekKey = formatInTimeZone(recapWeekStart, tz, 'yyyy-MM-dd')
+  const priorWeekStart = dateStrMidnightInTz(priorWeekStartStr, tz)
+  const isoWeekKey = recapWeekStartStr
 
 
   // Q-293: the cache check used to sit here and serve the first digest written for the week for
@@ -51,9 +56,9 @@ export async function computeWeeklyDigestMetrics(
 
   // Last day of the recap week = the Sunday just gone (recapWeekEnd is the exclusive
   // start of the current week, so step back 1 ms to land on that Sunday's date).
-  const recapWeekEndIso = formatInTimeZone(new Date(recapWeekEnd.getTime() - 1), tz, 'yyyy-MM-dd')
-  const priorWeekEndIso = formatInTimeZone(new Date(recapWeekStart.getTime() - 1), tz, 'yyyy-MM-dd')
-  const from14dIso = formatInTimeZone(priorWeekStart, tz, 'yyyy-MM-dd')
+  const recapWeekEndIso = shiftDateStr(currentWeekStartStr, -1)
+  const priorWeekEndIso = shiftDateStr(recapWeekStartStr, -1)
+  const from14dIso = priorWeekStartStr
 
   const [sessions, bodyMetrics, sleepSessions, weekPrs, derivedRows, exerciseLibrary, ouraRows, switchDay] = await Promise.all([
     repo.getWorkoutSessionsFrom(userId, priorWeekStart),
