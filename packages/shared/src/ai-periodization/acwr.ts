@@ -343,6 +343,11 @@ export function trainingLoadBand(load: AcwrResult, program: ProgramAgeInput | nu
   return { acwr: parseFloat(load.acwr.toFixed(2)), acuteLoad, chronicLoad, interpretation: acwrBand(load.acwr).key }
 }
 
+/** Foster monotony cut-offs, once (#4255): above `MONOTONY_HIGH` is high, above `MONOTONY_WATCH` is
+ *  worth watching. The Body screen's meter and the running recovery gate both read these. */
+export const MONOTONY_HIGH = 2.0
+export const MONOTONY_WATCH = 1.5
+
 export interface MonotonyStrainResult {
   monotony: number | null
   strain: number | null

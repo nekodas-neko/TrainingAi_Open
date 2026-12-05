@@ -8,7 +8,8 @@
  * which `calorie-balance.ts` and `goal-recommendation.ts` also import. This module re-exports it so
  * existing `components/` imports keep working, and adds the two shapes only the UI needs.
  */
-import { KCAL_PER_G } from '@trainingai/shared/nutrition/atwater'
+import { KCAL_PER_G, macroKcal as totalMacroKcal } from '@trainingai/shared/nutrition/atwater'
+
 
 export { KCAL_PER_G }
 
@@ -23,7 +24,7 @@ export function macroKcal({ proteinG, carbsG, fatG }: MacroGrams) {
   const protein = proteinG * KCAL_PER_G.protein
   const carbs = carbsG * KCAL_PER_G.carbs
   const fat = fatG * KCAL_PER_G.fat
-  return { protein, carbs, fat, total: protein + carbs + fat }
+  return { protein, carbs, fat, total: totalMacroKcal({ proteinG, carbsG, fatG }) }
 }
 
 /**
