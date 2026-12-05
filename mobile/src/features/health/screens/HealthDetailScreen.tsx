@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { currentReadinessScore } from '@trainingai/shared/health/sleep-card-night';
 import { scoreBand } from '@trainingai/shared/health/score-band';
 import { knownInputKeys, limitedInputsNote } from '@trainingai/shared/health/readiness-input-labels';
 import { READINESS_WEIGHTS } from '@trainingai/shared/health/readiness-composite';
@@ -72,7 +73,11 @@ export function HealthDetailScreen({
       : detail === 'activity'
         ? 'activityScore'
         : 'readinessDisplayScore';
-  const score = state.data?.[field] ?? null;
+  // #4252: the Readiness detail shows a dash, not an older night's number as today's.
+  const score =
+    field === 'readinessDisplayScore'
+      ? currentReadinessScore(state.data, health.today)
+      : (state.data?.[field] ?? null);
   const tone =
     detail === 'sleep'
       ? 'sleep'

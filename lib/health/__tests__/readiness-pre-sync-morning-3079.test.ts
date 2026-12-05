@@ -130,6 +130,38 @@ describe.each([
     }
   })
 
+  // #4252: the readiness inputs' night is named too, whatever its age.
+  it('dates the readiness inputs by the night they came from', async () => {
+    for (const gap of [0, 1, 4]) {
+      const { today, sleep, body } = history(tz, BASELINE_MIN_NIGHTS + 8, gap)
+      repo.listSleepSessions.mockResolvedValue(sleep)
+      repo.listBodyMetrics.mockResolvedValue(body)
+      const out = await buildReadinessPayload('u1', tz)
+      expect(out.nightDate, `gap ${gap}`).toBe(shiftDateStr(today, -gap))
+    }
+  })
+
+  // #4252: a score built on a night older than yesterday is not served as today's, the way the sleep
+  // score is not. Last night's (gap 0 and 1) is unchanged.
+  it('serves no readiness score on a night older than yesterday', async () => {
+    for (const gap of [0, 1, 2, 4]) {
+      const { today, sleep, body } = history(tz, BASELINE_MIN_NIGHTS + 8, gap)
+      repo.listSleepSessions.mockResolvedValue(sleep)
+      repo.listBodyMetrics.mockResolvedValue(body)
+      const out = await buildReadinessPayload('u1', tz)
+      const current = gap <= 1
+      expect(out.readinessDisplayScore === null, `gap ${gap}`).toBe(!current)
+      expect(out.score === null, `gap ${gap}`).toBe(!current)
+      expect(out.nightDate, `gap ${gap}`).toBe(shiftDateStr(today, -gap))
+      expect(out.availability?.find(a => a.metric === 'readiness')?.state === 'present', `gap ${gap}`).toBe(current)
+      // The band label goes with the score, so no surface shows "Good" for a number it hides. The
+      // components stay: they explain the night's inputs.
+      expect(out.label === null, `gap ${gap}`).toBe(!current)
+      expect(out.availability?.find(a => a.metric === 'readiness')?.gap, `gap ${gap}`).toBe(current ? null : 'stale_night')
+      expect(out.components, `gap ${gap}`).toBeDefined()
+    }
+  })
+
   it("after the sync: writes today's row, and only today's", async () => {
     const { today, sleep, body } = history(tz, BASELINE_MIN_NIGHTS + 8, 0)
     repo.listSleepSessions.mockResolvedValue(sleep)

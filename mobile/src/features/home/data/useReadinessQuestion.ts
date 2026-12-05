@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { currentReadinessScore } from '@trainingai/shared/health/sleep-card-night';
 import { CURRENT_VS_QUESTION } from '@trainingai/shared/types/day-checkin';
 import { useHealthData } from '../../health/data/HealthDataProvider';
 import { readinessVerdictSpec } from '../../health/data/checkin';
@@ -37,7 +38,7 @@ export function useReadinessQuestion() {
   const prompt = readinessPrompt(
     verdict.data?.verdict,
     feelAnswered || respondedToday(health.readinessResponses, health.today),
-    readiness.data?.readinessDisplayScore,
+    currentReadinessScore(readiness.data, health.today),
   );
   const dismissedToday = !!home.markers[readinessQuestionDismissKey(health.today)];
   async function answer(feel: Feel) {

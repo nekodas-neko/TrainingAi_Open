@@ -39,6 +39,9 @@ describe('early-deload card at the moved boundary', () => {
     expect(earlyDeloadFires(50, acwr)).toBe(true)
     expect(earlyDeloadFires(51, acwr)).toBe(false)
     expect(earlyDeloadFires(50, EARLY_DELOAD_ACWR_MIN)).toBe(false)
+    // #4252: the same pair on a night older than yesterday does not fire.
+    expect(earlyDeloadFires(50, acwr, true)).toBe(false)
+    expect(earlyDeloadFires(50, acwr, false)).toBe(true)
   })
 })
 

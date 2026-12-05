@@ -1,10 +1,11 @@
-import { currentSleepScore } from '@trainingai/shared/health/sleep-card-night';
+import { currentReadinessScore, currentSleepScore } from '@trainingai/shared/health/sleep-card-night';
 
 // The four scores at the top of Home: which value each shows and what it is called. Home's chips
 // and the home-screen widget both read this, so the two never word or pick a score differently.
 
 type Readiness = {
   readinessDisplayScore?: number | null;
+  nightDate?: string | null;
   sleepScore?: number | null;
   sleepScoreDate?: string | null;
   activityScore?: number | null;
@@ -47,7 +48,8 @@ export function homeScoreChips(
       key: 'readiness',
       label: 'Readiness',
       shortLabel: 'Ready',
-      value: data?.readinessDisplayScore ?? null,
+      // #4252: a score built on a night older than yesterday is a dash, never today's number.
+      value: currentReadinessScore(data, today),
       qualified: Boolean(data?.limited || data?.isLowWearToday),
     },
     {

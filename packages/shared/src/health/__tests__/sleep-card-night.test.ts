@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { shiftDateStr } from '../../date-utils'
-import { currentSleepScore, isCurrentNightDate, pickSleepCardNight, sleepNightDateLabel } from '../sleep-card-night'
+import { currentReadinessScore, currentSleepScore, isCurrentNightDate, pickSleepCardNight, sleepNightDateLabel } from '../sleep-card-night'
 
 const TZ = 'Australia/Brisbane' // UTC+10, no DST
 
@@ -130,5 +130,20 @@ describe('currentSleepScore', () => {
   it('is the same rule as the card\'s night', () => {
     expect(isCurrentNightDate('2026-11-07', today)).toBe(true)
     expect(isCurrentNightDate('2026-11-06', today)).toBe(false)
+  })
+})
+
+// #4252: the readiness score follows the same rule through the night its inputs came from.
+describe('currentReadinessScore', () => {
+  const today = '2026-11-08'
+  it('shows a score built on last night or the night before, never an older one', () => {
+    expect(currentReadinessScore({ readinessDisplayScore: 71, nightDate: today }, today)).toBe(71)
+    expect(currentReadinessScore({ readinessDisplayScore: 71, nightDate: '2026-11-07' }, today)).toBe(71)
+    expect(currentReadinessScore({ readinessDisplayScore: 71, nightDate: '2026-11-04' }, today)).toBeNull()
+  })
+  it('no score is no score; a payload from before the date existed shows as it did', () => {
+    expect(currentReadinessScore({ readinessDisplayScore: null, nightDate: null }, today)).toBeNull()
+    expect(currentReadinessScore(null, today)).toBeNull()
+    expect(currentReadinessScore({ readinessDisplayScore: 71 }, today)).toBe(71)
   })
 })
