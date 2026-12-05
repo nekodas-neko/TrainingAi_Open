@@ -4,17 +4,28 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { ACTIVITY_LEVELS, FITNESS_GOALS } from '@trainingai/shared/types/user'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { isCalendarDate } from '@trainingai/shared/date-utils'
 import { invalidBodyResponse, withRouteErrors } from '@/lib/api/route-errors'
 
 // Eight fields, the longest capped at 100 characters by the schema below. 8 KB is generous.
 const MAX_BODY_BYTES = 8 * 1024
 
+/** An IANA zone `Intl` knows. A stored unknown zone makes `todayInTz` throw on every day-windowed route. */
+function isKnownTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat(undefined, { timeZone: tz })
+    return true
+  } catch {
+    return false
+  }
+}
+
 const ProfileSchema = z.object({
   displayName:   z.string().min(1).max(100).optional().nullable(),
   heightCm:      z.number().min(50).max(300).optional().nullable(),
-  dateOfBirth:   z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  dateOfBirth:   z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isCalendarDate, 'Not a real calendar date').optional().nullable(),
   weightGoalKg:  z.number().min(20).max(500).optional().nullable(),
-  timezone:      z.string().max(60).optional().nullable(),
+  timezone:      z.string().max(60).refine(isKnownTimeZone, 'Unknown timezone').optional().nullable(),
   sex:           z.enum(['male', 'female', 'other']).optional().nullable(),
   activityLevel: z.enum([...ACTIVITY_LEVELS]).optional().nullable(),
   fitnessGoal:   z.enum([...FITNESS_GOALS]).optional().nullable(),
@@ -77,6 +88,8 @@ export async function PATCH(req: NextRequest) {
     if (key in parsed.data) {
       // Each key's type is checked by the schema above; the loop is what keeps the eight in step.
       ;(patch as Record<string, unknown>)[key] = parsed.data[key]
+      // `users.height_cm` is an integer: a decimal already queued on a phone is rounded, not refused.
+      if (key === 'heightCm' && typeof parsed.data.heightCm === 'number') patch.heightCm = Math.round(parsed.data.heightCm)
     }
   }
 
