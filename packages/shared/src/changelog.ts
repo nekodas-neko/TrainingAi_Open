@@ -6,6 +6,24 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.537.0",
+    date: "2026-12-05",
+    changes: [
+      "Both apps: the AI plan can no longer skip a phase. It moves only to the next one, a deload the AI writes uses real deload weights instead of your working weights, and a plan made just before a phase's time ran out is refreshed in the next training week. If the AI is unavailable, the fallback plan respects the phase limits too. None of your past plans would have come out differently.",
+      "Both apps: readiness is not shown from a night that is more than a day old. If the ring has not synced for two nights, the score shows a dash with No recent night to score from, and no early deload is suggested from stale data.",
+      "TrainingAi Preview: activities leave pauses out. Km splits, the pace chart and zone minutes no longer count time spent paused, a long GPS gap no longer makes an impossible split, and the guided walk says Stopped when you stand still. This needs the new Preview build.",
+      "TrainingAi Preview: Home only shows a sleep rating you gave, and shows it even before you log energy. The Coach no longer reads an untouched morning scale as your answer. This needs the new Preview build.",
+      "Both apps: one overnight HRV number. The weekly digest, the Coach and the sleep screen now show the same HRV as the HRV card, and Oura's own average is labelled as Oura's where it appears.",
+      "TrainingAi Preview: the plan screens say what the plan actually did. A recap reason agrees with the weight, a row's note no longer contradicts its arrow, You met every criterion appears only when each was checked and held, a waiting plan that will drive your weights shows its notes, and the plan card's header reads week 3 of 4, the same count as plan progress. This needs the new Preview build.",
+      "TrainingAi Preview: plan progress keeps a pounds lift in pounds, rounds the recap the same way as the plan, counts a phase's first week correctly, and follows the right session type for a lift you do in two. The Estimated 1RM card shows pounds lifts in lb, and an exercise's history chart says when its latest session was a deload and is not plotted. This needs the new Preview build.",
+      "TrainingAi Preview: Preview no longer closes when the Sleep screen opens at the largest system text size, the activity start screens no longer let the title field cover the Start button, and text fields across the app no longer collapse over what is below them. This needs the new Preview build.",
+      "TrainingAi Preview: a no connection notice clears by itself once the phone is back online, on Data & Sync and on every screen that shows one. This needs the new Preview build.",
+      "Both apps: a food scanned from Open Food Facts is saved per serving only when the serving's grams are known, otherwise per 100 g, so calories and the serving match. Answering a plan meal twice no longer errors, and a bad scan image gives a clear error.",
+      "Health trends: recovery is compared on the current readiness scale, energy balance skips days you did not finish logging, bodyweight sessions such as pull-ups show their real volume on the phone, and the HRV chart compares each night with the device it came from.",
+      "Behind the scenes: date windows count in local days rather than 24-hour steps, which matters only in places with daylight saving, and a test that could fail at random now runs on its own. Nothing you see changes.",
+    ],
+  },
+  {
     version: "1.536.0",
     date: "2026-12-04",
     changes: [
