@@ -31,8 +31,9 @@ type Kind = keyof typeof U
 /** The most statements one read may send, per route and program kind. Lower the number when a read gets cheaper. */
 const CEILING: Record<'screen' | 'card' | 'coach', Record<Kind, number>> = {
   // main before #4050: screen 14 / 19 / 21, card 15 / 20 / 36, coach 15 / 20 / 11 (manual / automatic / AI-planned).
-  screen: { manual: 14, automatic: 15, ai: 21 },
-  card: { manual: 15, automatic: 16, ai: 36 },
+  // #4257: +3 on the AI plan, the program read every phase's cap needs (readProgramDeloadCheck).
+  screen: { manual: 14, automatic: 15, ai: 24 },
+  card: { manual: 15, automatic: 16, ai: 39 },
   coach: { manual: 15, automatic: 16, ai: 11 },
 }
 

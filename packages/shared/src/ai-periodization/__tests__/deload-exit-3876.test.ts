@@ -411,7 +411,7 @@ describe('a stored deload plan stops being the plan once the deload has ended', 
     setNow(at('2026-11-23T08:00:00'))
     const stored = p.row('b')
     const program = await readProgramDeloadCheck(p.repo, 'u', 'prog', stored, TZ)
-    expect(program).toEqual({ aligned: true, deloadFinished: true, trainingWeeksDone: 1 })
+    expect(program).toEqual({ aligned: true, deloadFinished: true, trainingWeeksDone: 1, capWeeks: 1 })
     // Without the program's view the type's count decides, and the plan was made at this count.
     expect(isAiPrescriptionPending(stored, { isAiDynamic: true, isBaselinePhase: false })).toBe(false)
     expect(isAiPrescriptionPending(stored, { isAiDynamic: true, isBaselinePhase: false, programDeload: program })).toBe(true)
@@ -441,14 +441,14 @@ describe('a stored deload plan stops being the plan once the deload has ended', 
       [done('b', '2026-11-17T12:00:00'), done('b', '2026-11-19T12:00:00')])
     setNow(at('2026-11-20T12:00:00'))
     const program = await readProgramDeloadCheck(p.repo, 'u', 'prog', p.row('b'), TZ)
-    expect(program).toEqual({ aligned: true, deloadFinished: false, trainingWeeksDone: 0 })
+    expect(program).toEqual({ aligned: true, deloadFinished: false, trainingWeeksDone: 0, capWeeks: 1 })
     const state = { ...p.row('b'), prescription: { deload: true } as AiPrescription, prescriptionStatus: 'pending' as const }
     expect(isAiPrescriptionPending(state, { isAiDynamic: true, isBaselinePhase: false, programDeload: program })).toBe(false)
   })
 
-  it('a type not in a deload costs no program read', async () => {
+  it('a type in baseline costs no program read (#4257: every other phase reads its cap)', async () => {
     const list = vi.fn()
-    expect(await readProgramDeloadCheck({ listSessionPeriodizationForProgram: list, listProgramCompletions: list }, 'u', 'prog', { phase: 'accumulation' }, TZ)).toBeNull()
+    expect(await readProgramDeloadCheck({ listSessionPeriodizationForProgram: list, listProgramCompletions: list }, 'u', 'prog', { phase: 'baseline' }, TZ)).toBeNull()
     expect(list).not.toHaveBeenCalled()
   })
 

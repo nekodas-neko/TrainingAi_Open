@@ -117,7 +117,9 @@ export function deloadEndDue(
   if (state.phase !== 'deload') {
     if (!program?.aligned || program.capWeeks == null || program.trainingWeeksDone < program.capWeeks) return false
     if (isOneDayDeload(prescription)) return false
-    return prescription.programWeeksDoneAtPlan == null || prescription.programWeeksDoneAtPlan < program.trainingWeeksDone
+    // A plan with no stamp (made before the field, or by a path that does not write it) is left as it is,
+    // so no reader can loop on one: only a stamped plan older than the count is due.
+    return prescription.programWeeksDoneAtPlan != null && prescription.programWeeksDoneAtPlan < program.trainingWeeksDone
   }
   // An aligned program's deload is the program's: it ends at the program's cap (`programDeloadFinished`,
   // which generation runs), never at the type's count, so the type's count says nothing here. Its cap
