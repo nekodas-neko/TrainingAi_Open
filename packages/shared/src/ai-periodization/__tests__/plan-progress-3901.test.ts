@@ -316,6 +316,27 @@ describe('what changes next time', () => {
     expect(next([], [['Bench', 100]])).toEqual([])
   })
 
+  it('#4258: a reason that disagrees with the bar is not shown (missed reps under a bar that went up)', () => {
+    // The newest session read says missed reps (no rise earned), but the stored plan's bar went up anyway.
+    const small = [set(1), set(2), set(3, { reps: 4 })]
+    const [bench] = next([log('2026-06-02', 'Bench', {}, small)], [['Bench', 102.5]])
+    expect(bench).toMatchObject({ direction: 'up', why: null, reason: 'The plan moves the bar up' })
+    expect(bench.reason).not.toContain('does not go up')
+  })
+
+  it('#4258: "the bar goes up" is not said under a bar that held, and a hold with no agreeing reason is not listed', () => {
+    const beat = [set(1), set(2), set(3, { reps: 7 })]
+    const out = next([log('2026-06-02', 'Bench', {}, beat)], [['Bench', 100]])
+    expect(out).toEqual([expect.objectContaining({ direction: 'hold', why: null, reason: 'The plan holds the bar' })])
+  })
+
+  it('#4258: a reason is shown only beside a bar that does what it says', () => {
+    expect(reasonLine('more_load', 'hold')).toBe('The plan holds the bar')
+    expect(reasonLine('missed_reps', 'up')).toBe('The plan moves the bar up')
+    expect(reasonLine('missed_reps', 'down')).toContain('does not go up')
+    expect(reasonLine('felt_hard', 'down')).toBe('The plan brings the bar down')
+  })
+
   it('every reason has a line, and a direction with no reason has a plain one', () => {
     expect(reasonLine('short_rest', 'hold')).toContain('short rests')
     expect(reasonLine(null, 'up')).toBe('The plan moves the bar up')

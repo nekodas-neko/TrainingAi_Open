@@ -191,8 +191,29 @@ export const REASON_TEXT: Record<Exclude<LiftWhy, null>, string> = {
   logging_slip: 'You rated it easy but missed reps, which looks like a logging slip, so the weight holds',
 }
 
+/**
+ * The bar movements each reason can sit under (#4258). A reason is a claim about what the bar does, so it
+ * prints only beside a bar that does it: "the weight does not go up" never under a bar that went up, and
+ * "so the bar goes up" never under one that held. `weekly-checkin/summary.ts` follows the same rule.
+ */
+const REASON_DIRECTIONS: Record<Exclude<LiftWhy, null>, readonly NextTimeChange['direction'][]> = {
+  more_load: ['up'],
+  more_reps: ['hold'],
+  short_rest: ['hold'],
+  heart_rate: ['hold'],
+  felt_hard: ['hold'],
+  missed_reps: ['hold', 'down'],
+  logging_slip: ['hold'],
+}
+
+/** The reason when it agrees with where the bar goes; null when it would contradict the bar. */
+export function agreeingWhy(why: LiftWhy, direction: NextTimeChange['direction']): LiftWhy {
+  return why != null && REASON_DIRECTIONS[why].includes(direction) ? why : null
+}
+
 export function reasonLine(why: LiftWhy, direction: NextTimeChange['direction']): string {
-  if (why != null) return REASON_TEXT[why]
+  const agreed = agreeingWhy(why, direction)
+  if (agreed != null) return REASON_TEXT[agreed]
   return direction === 'up' ? 'The plan moves the bar up' : direction === 'down' ? 'The plan brings the bar down' : 'The plan holds the bar'
 }
 
@@ -399,7 +420,9 @@ export function nextTimeChanges(
       ?? topSet(newest.sets)?.weightKg
     if (fromKg == null) continue
     const direction = Math.abs(toKg - fromKg) < 1e-6 ? 'hold' : toKg > fromKg ? 'up' : 'down'
-    const { why } = directionOf(readLog(newest, lift.weightStepKg, lift.repCeiling))
+    // A reason that disagrees with the bar is dropped, not shown (#4258): the line then falls back to the
+    // plan's own direction, and a hold left with no reason is the plan's own bar and is not listed.
+    const why = agreeingWhy(directionOf(readLog(newest, lift.weightStepKg, lift.repCeiling)).why, direction)
     out.push({ exerciseName: lift.exerciseName, direction, fromKg, toKg,
       sets: nextSets?.get(lift.exerciseName)?.sets ?? null, reps: nextSets?.get(lift.exerciseName)?.reps ?? null, why, reason: reasonLine(why, direction) })
   }
