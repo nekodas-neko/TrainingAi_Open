@@ -1,10 +1,11 @@
 // #4254: a night on /api/sleep-sessions carries the stored night HRV (`body_metrics.hrv_ms`, the HRV
 // card's number) as `overnightHrvMs`, beside the source's own `averageHrvMs`. Made-up numbers.
 import { describe, expect, it, vi } from 'vitest'
+import { todayInTz } from '@trainingai/shared/date-utils'
 
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'u-4254', timezone: 'Australia/Brisbane' } }) }))
 vi.mock('@/lib/data', () => {
-  const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Brisbane' })
+  const day = todayInTz('Australia/Brisbane')
   const repo = {
     listSleepSessions: async () => [{
       id: 's1', date: day, ouraId: 'o1', durationHours: 7.2, averageHrvMs: 61,
