@@ -436,3 +436,62 @@ test('the done screen makes no recap request until the recap is asked for (#2111
   assert.deepEqual(paths, ['/api/workout-sessions/workout-1/recap']);
   assert.equal(resources.state(spec).data?.recap, 'Solid session.');
 });
+
+test('a "no connection" notice clears when the next read succeeds, and stays while reads fail (#4276)', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const storage = await createLocalStorage(db.database);
+  let now = 1_000_000;
+  let mode: "ok" | "down" = "ok";
+  let reads = 0;
+  const connection = {
+    origin: "https://example.com",
+    userId: "one",
+    timezone: null,
+    get: async () => {
+      reads++;
+      if (mode === "down") throw new TypeError("Network request failed");
+      return { count: 7 };
+    },
+    post: async () => ({}),
+  };
+  const spec = {
+    path: "/api/workout-data",
+    schema: z.object({ count: z.number() }),
+    ttl: 60_000,
+  };
+  const resources = new WorkoutResources(
+    storage.account("https://example.com", "one"),
+    connection,
+    () => now,
+  );
+  await resources.load(spec);
+  assert.equal(resources.state(spec).error, null);
+
+  mode = "down";
+  now += 120_000;
+  await resources.load(spec);
+  assert.match(
+    resources.state(spec).error ?? "",
+    /Showing saved data\. \(no connection\)/,
+  );
+  assert.equal(resources.state(spec).data?.count, 7);
+
+  // Still failing after the backoff: the retry runs, fails, and the notice stays.
+  now += 120_000;
+  const before = reads;
+  await resources.retryFailed();
+  assert.equal(reads, before + 1);
+  assert.match(resources.state(spec).error ?? "", /no connection/);
+
+  // The connection is back: the next retry reads fresh data and the notice is gone.
+  mode = "ok";
+  now += 600_000;
+  await resources.retryFailed();
+  assert.equal(resources.state(spec).error, null);
+  assert.equal(resources.state(spec).data?.count, 7);
+  // Nothing shows a notice now, so a retry makes no request.
+  const settled = reads;
+  await resources.retryFailed();
+  assert.equal(reads, settled);
+});

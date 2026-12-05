@@ -57,6 +57,7 @@ export function WorkoutResourcesProvider({
     const retry = setInterval(() => {
       if (AppState.currentState === 'active') {
         void resources?.changes.sync();
+        void resources?.retryFailed();
       }
     }, 60_000);
     return () => {
