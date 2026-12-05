@@ -547,6 +547,21 @@ export class WorkoutResources {
         .map((entry) => this.load(entry.spec, manual)),
     );
   }
+  /**
+   * #4276: a view that failed to refresh keeps its saved data and a "Could not update" notice. The
+   * reconnect signal only sees a request that never reached the server, so a timeout leaves the
+   * notice with nothing to re-read it. Called on a timer while the app is open: re-reads each view
+   * showing that notice, through the view's own backoff, and a read that succeeds clears it.
+   */
+  retryFailed() {
+    return Promise.all(
+      [...this.entries.values()]
+        .filter(
+          (entry) => !entry.localOnly && !entry.denied && entry.state.error && entry.state.data,
+        )
+        .map((entry) => this.load(entry.spec)),
+    );
+  }
   async draft<T>(key: string, schema: ZodType<T>): Promise<T | null> {
     const raw = await this.storage.get(`workout-draft.v1:${key}`);
     if (!raw) {
