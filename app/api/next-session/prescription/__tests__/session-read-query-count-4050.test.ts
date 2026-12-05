@@ -31,9 +31,9 @@ type Kind = keyof typeof U
 /** The most statements one read may send, per route and program kind. Lower the number when a read gets cheaper. */
 const CEILING: Record<'screen' | 'card' | 'coach', Record<Kind, number>> = {
   // main before #4050: screen 14 / 19 / 21, card 15 / 20 / 36, coach 15 / 20 / 11 (manual / automatic / AI-planned).
-  // #4257: +3 on the AI plan, the program read every phase's cap needs (readProgramDeloadCheck).
-  screen: { manual: 14, automatic: 15, ai: 24 },
-  card: { manual: 15, automatic: 16, ai: 39 },
+  // #4257: a stamped AI plan costs +3 more (the program read the cap refresh needs, readProgramDeloadCheck); this fixture's plan has no stamp, so the read is skipped.
+  screen: { manual: 14, automatic: 15, ai: 21 },
+  card: { manual: 15, automatic: 16, ai: 36 },
   coach: { manual: 15, automatic: 16, ai: 11 },
 }
 
@@ -100,7 +100,7 @@ describe.skipIf(!canRun)('what a session read costs in statements (#4050)', () =
       if (kind === 'ai') {
         const plan = {
           phase: 'accumulation', phaseAction: 'stay', deload: false, reasoning: '', confidence: 1, source: 'model',
-          estimatedSessionDurationMin: 45, weeklyVolumeContribution: {},
+          estimatedSessionDurationMin: 45, weeklyVolumeContribution: {}, programWeeksDoneAtPlan: 0,
           exercises: [{ sessionExerciseId: lift, name: LIFT, sets: 3, reps: 5, pct: 80, restSec: 150 }],
         }
         await pool.query(

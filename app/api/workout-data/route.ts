@@ -195,7 +195,7 @@ async function handleWorkoutData(req: NextRequest) {
     // A failed read falls back to the type's count.
     const programDeload = isAiDynamic
       ? await readProgramDeloadCheck(repo, userId, program.id,
-          [...periodizationBySession.values()].find(s => s?.phase != null), tz, undefined, program).catch(() => null)
+          [...periodizationBySession.values()].find(s => s?.phase != null && s.phase !== 'baseline'), tz, undefined, program).catch(() => null)
       : null
 
     // #3900 second review (1): a type with a workout under way keeps the plan it started with.

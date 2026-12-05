@@ -440,9 +440,9 @@ describe('a stored deload plan stops being the plan once the deload has ended', 
     const p = memoryProgram([row('b', 'deload', start, 2, { pendingTransition: programMoveMark('deload') })],
       [done('b', '2026-11-17T12:00:00'), done('b', '2026-11-19T12:00:00')])
     setNow(at('2026-11-20T12:00:00'))
-    const program = await readProgramDeloadCheck(p.repo, 'u', 'prog', p.row('b'), TZ)
-    expect(program).toEqual({ aligned: true, deloadFinished: false, trainingWeeksDone: 0, capWeeks: 1 })
     const state = { ...p.row('b'), prescription: { deload: true } as AiPrescription, prescriptionStatus: 'pending' as const }
+    const program = await readProgramDeloadCheck(p.repo, 'u', 'prog', state, TZ)
+    expect(program).toEqual({ aligned: true, deloadFinished: false, trainingWeeksDone: 0, capWeeks: 1 })
     expect(isAiPrescriptionPending(state, { isAiDynamic: true, isBaselinePhase: false, programDeload: program })).toBe(false)
   })
 
@@ -456,12 +456,12 @@ describe('a stored deload plan stops being the plan once the deload has ended', 
   // without it, neither app's toggle adopts Deload, and a client copy of the served state stays hidden.
   it('waiting program: a finished type deload\'s plan is served as no plan, and the toggle adopts Full', async () => {
     const p = memoryProgram(productionRows(legacyStamp('2026-11-23')), productionHistory())
-    const program = await readProgramDeloadCheck(p.repo, 'u', 'prog', p.row('b'), TZ)
-    expect(program?.aligned).toBe(false)
     const stale = {
       ...p.row('b'), prescriptionStatus: 'auto_applied' as const, prescriptionExpiresAt: at('2026-11-25T12:00:00'),
       prescription: { deload: true, phase: 'deload', phaseAction: 'stay', sessionsInPhaseAtPlan: 1 } as AiPrescription,
     }
+    const program = await readProgramDeloadCheck(p.repo, 'u', 'prog', stale, TZ)
+    expect(program?.aligned).toBe(false)
     const now = at('2026-11-20T12:00:00')
     expect(prescribedDeloadDefault(stale, now)).toBe(true) // what both toggles adopted before
     const served = servePrescriptionState(stale, now, program)

@@ -725,7 +725,7 @@ export async function readProgramDeloadCheck(
   repo: Pick<ProgramPhaseRepo, 'listSessionPeriodizationForProgram' | 'listProgramCompletions' | 'listProgramPhases'>,
   userId: string,
   programId: string,
-  state: { phase: string } | null | undefined,
+  state: { phase: string; prescription?: { programWeeksDoneAtPlan?: number | null } | null; prescriptionGeneratedAt?: Date | null } | null | undefined,
   tz: string,
   now: Date = new Date(),
   shape?: ProgramCycleShape | null,
@@ -733,6 +733,17 @@ export async function readProgramDeloadCheck(
   // #4257: every phase with a cap needs it (a plan made before the count reached the cap is due again);
   // baseline has none, and a type with no state has nothing to check.
   if (state?.phase == null || state.phase === 'baseline') return null
+  // The cap refresh (`deloadEndDue`) only ever acts on a stamped plan, so no plan, or one with no stamp,
+  // cannot be due outside a deload and costs no program read (#4050). A caller that passes no plan
+  // field at all (`prescription` undefined) is not asked to know it, and reads.
+  if (state.prescription === null) return null
+  if (state.phase !== 'deload' && state.prescription !== undefined
+      && state.prescription.programWeeksDoneAtPlan == null) return null
+  // The count only rises at a week boundary, so a plan made in this training week was stamped with the
+  // count that still holds: it cannot be due before the week turns. (A deload's end can come with no
+  // new session, so a deload is always read.)
+  if (state.phase !== 'deload' && state.prescriptionGeneratedAt != null
+      && trainingWeekStartOf(state.prescriptionGeneratedAt, tz).getTime() === trainingWeekStartOf(now, tz).getTime()) return null
   const rows = await repo.listSessionPeriodizationForProgram(userId, programId)
   if (!isProgramAligned(rows)) return { aligned: false, deloadFinished: false, trainingWeeksDone: 0, capWeeks: null }
   const [completions, windows] = await Promise.all([
@@ -759,7 +770,7 @@ export async function serveStoredPrescription<T extends Pick<SessionPeriodizatio
   now: Date = new Date(),
 ): Promise<ServedPrescriptionState<T>> {
   const programDeload = program?.phaseMode === 'ai_dynamic' && state.phase != null
-    ? await readProgramDeloadCheck(repo, userId, program.id, { phase: state.phase }, tz, now, program).catch(() => null)
+    ? await readProgramDeloadCheck(repo, userId, program.id, state, tz, now, program).catch(() => null)
     : null
   const served = servePrescriptionState(state, now, programDeload)
   // #3900 third review (1): a plan held because its workout is under way is served as the plan, as
