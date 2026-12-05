@@ -112,15 +112,15 @@ export function buildTransitionRationale(
     ...(failed.length ? [`${failed.join(' and ')} did not hold`] : []),
     ...(unread.length ? [`${unread.join(' and ')} had no reading`] : []),
   ]
-  // Into accumulation the rule also asks for low soreness, and into the deload there is only the week
-  // floor; neither is tested here, so "every criterion" is not claimed for them.
+  // Into accumulation the rule also asks for low soreness, and into the deload there is no criterion
+  // tested here, so neither claims "every criterion" nor a minimum of weeks it did not test.
   const untested = toPhase === 'accumulation' || toPhase === 'deload'
   const lead = evidence.windowEnded
     ? "the phase's window ended"
     : missed.length > 0
       ? `not every criterion held: ${missed.join('; ')}`
       : untested
-        ? 'the phase had run its minimum weeks'
+        ? 'the phase moved on'
         : 'you met every criterion for this transition'
   return `Applied automatically — ${lead}: ${facts.join(', ')}. ${mechanism} ${loadShift}`
 }
