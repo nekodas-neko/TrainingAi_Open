@@ -337,14 +337,17 @@ export function guardMoveTarget(
 /**
  * The early trigger: the program moves before a cap when the model recommends the same move for at
  * least half of the distinct session types in the vote, and none of them recommends staying for a
- * recovery reason. One type alone never moves the program. `votes` holds one answer per session
+ * recovery reason. One type alone never moves the program. A vote counts only when its phase is the
+ * next one in `NEXT_PROGRAM_PHASE`; the prompt asks for that, and this is where it is enforced. `votes` holds one answer per session
  * type (an abstaining type is in the vote as `none`).
  */
 export function programMoveTarget(votes: PhaseVote[], currentPhase: PeriodizationPhase): PeriodizationPhase | null {
   if (votes.some(v => RECOVERY_ACTIONS.has(v.phaseAction))) return null
   const counts = new Map<string, number>()
+  // Only the NEXT phase is a legal move: a vote for any other phase (a skip, a step back) is ignored.
+  const legal = NEXT_PROGRAM_PHASE[currentPhase]
   for (const v of votes) {
-    if (v.phaseAction !== 'transition_recommended' || v.phase === currentPhase) continue
+    if (v.phaseAction !== 'transition_recommended' || v.phase !== legal) continue
     counts.set(v.phase, (counts.get(v.phase) ?? 0) + 1)
   }
   let best: string | null = null

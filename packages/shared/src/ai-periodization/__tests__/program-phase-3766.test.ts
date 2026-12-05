@@ -9,7 +9,7 @@ import type { PrescriptionSignals } from '../signals'
 import { shiftDateStr, toAestDay } from '@trainingai/shared/date-utils'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import {
-  trainingWeekOf, programPhaseView, workoutCountsInPhase, applyProgramPhaseCap, programMoveTarget, collectVotes,
+  trainingWeekOf, programPhaseView, workoutCountsInPhase, applyProgramPhaseCap, programMoveTarget, collectVotes, NEXT_PROGRAM_PHASE,
   planSwitchOver, syncProgramPhase, isProgramAligned, programMoveMark, switchOverPendingTransition, PROGRAM_PHASE_CAP_WEEKS,
   type PhaseRow, type ProgramCompletion, type PhaseVote, type PhaseAnswer, type ProgramPhaseRepo,
 } from '../program-phase'
@@ -179,6 +179,17 @@ describe('the early move: half of this week\'s session types, none asking to sta
 
   it('agreement is on the SAME move', () => {
     expect(programMoveTarget([v('a', 'transition_recommended'), v('b', 'transition_recommended', 'realisation')], 'accumulation')).toBeNull()
+  })
+
+  it('counts a vote only for the NEXT phase, in every phase (#4257)', () => {
+    const phases = ['baseline', 'accumulation', 'intensification', 'realisation', 'deload'] as const
+    for (const current of phases) {
+      const next = NEXT_PROGRAM_PHASE[current]
+      expect(programMoveTarget([v('a', 'transition_recommended', next), v('b', 'transition_recommended', next)], current)).toBe(next)
+      for (const other of phases.filter(p => p !== next)) {
+        expect(programMoveTarget([v('a', 'transition_recommended', other), v('b', 'transition_recommended', other)], current)).toBeNull()
+      }
+    }
   })
 
   describe('who votes, and with which answer', () => {
