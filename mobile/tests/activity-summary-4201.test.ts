@@ -185,3 +185,18 @@ test('a resting pause adds nothing to its zone, and the work in the others is no
   assert.ok(Math.abs(secondsIn(hard) - 25 * 60) <= 20, `hard zone ${secondsIn(hard)} s, wanted about 1500`);
   assert.ok(secondsIn(resting) <= 20, `resting zone ${secondsIn(resting)} s, wanted about 0`);
 });
+
+test('an activity paused before ranges were kept scales zone time down to its moving time (#4253)', () => {
+  const zones = computeHrZones({ maxHr: 180, restingHr: 60 });
+  const t0 = Date.parse('2030-01-02T12:00:00Z');
+  const end = t0 + 30 * 60_000;
+  const series = [];
+  for (let at = t0; at < end; at += 10_000) series.push({ at, bpm: 165 });
+  // 30 minutes of readings, 20 minutes moving, and no ranges: the old open session on the phone.
+  const total = (r: ReturnType<typeof timeInZones>) => r.reduce((sum, z) => sum + z.seconds, 0);
+  const old = timeInZones(series, zones, { startMs: t0, endMs: end, activeSec: 20 * 60 });
+  assert.ok(total(old) <= 20 * 60 && total(old) >= 20 * 60 - zones.length, `got ${total(old)} s`);
+  // With no pause and a total under the moving time, nothing is scaled.
+  const under = timeInZones(series, zones, { startMs: t0, endMs: end, activeSec: 40 * 60 });
+  assert.ok(total(under) >= 30 * 60 - zones.length - 20);
+});

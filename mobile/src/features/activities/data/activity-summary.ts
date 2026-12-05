@@ -105,6 +105,16 @@ export function timeInZones(
     if (last && last.timestamp < stretch.endMs) readings.push({ timestamp: stretch.endMs, bpm: last.bpm });
     accumulateZoneSeconds(readings, zones, { windows: 'all' }).forEach((sec, i) => (totals[i] += sec));
   }
+  // An activity paused before ranges were kept, still open on the phone, has none to cut out: fall
+  // back to the old rule and scale down only when the total passes the seconds it was moving.
+  if (window.pausedRanges === undefined && window.activeSec !== undefined) {
+    const total = totals.reduce((a, b) => a + b, 0);
+    const limit = Math.max(0, window.activeSec);
+    if (total > limit && total > 0) {
+      const scale = limit / total;
+      return zones.map((zone, i) => ({ zone, seconds: Math.floor(totals[i] * scale) }));
+    }
+  }
   return zones.map((zone, i) => ({ zone, seconds: Math.floor(totals[i]) }));
 }
 
@@ -162,6 +172,7 @@ export function activitySummary(input: ActivitySummaryInput): ActivitySummary {
         ? timeInZones(hrSeries, zones, {
             startMs: session.startMs,
             endMs: session.endMs,
+            activeSec,
             pausedRanges: session.pausedRanges,
           })
         : null,
