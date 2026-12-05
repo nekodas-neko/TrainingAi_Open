@@ -38,7 +38,7 @@ export type PlanStartInput = {
   /** The session as the server sent it, before Full puts any weights back. */
   asSent: readonly ExercisePreview[];
   durationMinutes: number | null;
-  /** The phase as the screen already words it ("Accumulation · Session 3"). */
+  /** The phase as the screen already words it ("Accumulation · week 3 of 4", or "Session 3" with no program week). */
   phaseDetail: string | null;
   /** The plan being made right now (`aiPrescriptionPending`). */
   preparing: boolean;

@@ -5,6 +5,7 @@ import { prescriptionDrivesLoad } from '@trainingai/shared/ai-periodization/appl
 import { normalizeStoredPrescription } from '@trainingai/shared/ai-periodization/reconcile-prescription'
 import { isAiPrescriptionPending } from '@trainingai/shared/ai-periodization/prescription-pending'
 import type { ProgramDeloadCheck } from '@trainingai/shared/ai-periodization/phase-guards'
+import { programWeekLabel } from '@trainingai/shared/ai-periodization/program-phase'
 import type { AiPrescription, SessionPeriodization } from '@trainingai/shared/types/ai-periodization'
 import type { Program, ProgramPhase, ProgramSession } from '@trainingai/shared/types/program'
 import {
@@ -34,6 +35,8 @@ export interface ReadSessionInputs {
   /** `ai_dynamic` only: the session's stored periodization, already served (and fitted to the check-in budget where that applies). */
   periodization: SessionPeriodization | null
   programDeload: ProgramDeloadCheck | null
+  /** #4291: the program's week for the label. Defaults to `programDeload`, which is null when its read was skipped; the load decision never reads this. */
+  programWeek?: ProgramDeloadCheck | null
   /** A workout of this type is under way (`sessionUnderWayCheck`): its plan keeps driving the bar. */
   underWay?: boolean
   loggedTodayInThisSession: Set<string>
@@ -150,6 +153,19 @@ export function resolveSessionPhase(i: SessionPhaseInputs): SessionPhase {
  * the screen starts from. Called by `/api/workout-data?tab=all` (every session) and by
  * `/api/next-session/prescription` (the Next workout card).
  */
+/**
+ * #4291: an `ai_dynamic` status carries the program's week and window, so the card says "Accumulation ·
+ * week 3 of 4" as Plan progress does. Only the open-ended status of the type's own phase gets them; a
+ * baseline, a confirmed deload and a program with no week keep their labels. Labels only: no load reads it.
+ */
+export function withProgramWeek(
+  status: PhaseStatus | null, check: ProgramDeloadCheck | null | undefined, periodization: Pick<SessionPeriodization, 'phase'> | null,
+): PhaseStatus | null {
+  if (!status?.openEnded || status.isBaseline || status.isDeloadActive) return status
+  const week = programWeekLabel(check, periodization?.phase)
+  return week ? { ...status, ...week } : status
+}
+
 export function readSessionFromStoredState(i: ReadSessionInputs): ReadSessionResult {
   const { program, programSession, allPhases, periodization, programDeload } = i
   const isAiDynamic = program.phaseMode === 'ai_dynamic'
@@ -189,5 +205,5 @@ export function readSessionFromStoredState(i: ReadSessionInputs): ReadSessionRes
     trainingGoal: program.trainingGoal,
   })
 
-  return { exercises, phaseStatus, aiPrescription, aiPrescriptionPending, aiDrivesLoad, isBaselinePhase }
+  return { exercises, phaseStatus: withProgramWeek(phaseStatus, i.programWeek ?? programDeload, periodization), aiPrescription, aiPrescriptionPending, aiDrivesLoad, isBaselinePhase }
 }

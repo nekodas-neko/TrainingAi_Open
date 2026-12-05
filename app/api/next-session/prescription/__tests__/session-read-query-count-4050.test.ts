@@ -32,7 +32,8 @@ type Kind = keyof typeof U
 const CEILING: Record<'screen' | 'card' | 'coach', Record<Kind, number>> = {
   // main before #4050: screen 14 / 19 / 21, card 15 / 20 / 36, coach 15 / 20 / 11 (manual / automatic / AI-planned).
   // #4257: a stamped AI plan costs +3 more (the program read the cap refresh needs, readProgramDeloadCheck); this fixture's plan has no stamp, so the read is skipped.
-  screen: { manual: 14, automatic: 15, ai: 21 },
+  // #4291: the screen's AI cell is +3, the one program read that gives the plan card's "week 3 of 4" when the deload check skipped its own (this fixture's plan has no stamp). The card and the Coach do not send the label.
+  screen: { manual: 14, automatic: 15, ai: 24 },
   card: { manual: 15, automatic: 16, ai: 36 },
   coach: { manual: 15, automatic: 16, ai: 11 },
 }
@@ -116,6 +117,18 @@ describe.skipIf(!canRun)('what a session read costs in statements (#4050)', () =
     await pool.query(`DELETE FROM users WHERE id = ANY($1)`, [Object.values(U)])
     await pool.query(`DELETE FROM exercise_library WHERE id = ANY($1)`, [libIds])
     console.info(`[#4050 statements per read]\n${table.join('\n')}`)
+  })
+
+  // #4291: the screen read sends the program's week and window for an AI program, the plan card's label; no other kind gets them.
+  it('screen · ai sends the program week and window; the other kinds send none', async () => {
+    const week = async (kind: Kind) => {
+      authUser.id = U[kind]
+      const body = await (await routes.screen(kind)).json() as { phaseStatus: { weekNumber?: number; windowWeeks?: number } | null }
+      return [body.phaseStatus?.weekNumber, body.phaseStatus?.windowWeeks]
+    }
+    expect(await week('ai')).toEqual([1, 6])
+    expect(await week('manual')).toEqual([undefined, undefined])
+    expect(await week('automatic')).toEqual([undefined, undefined])
   })
 
   for (const kind of Object.keys(U) as Kind[]) {
