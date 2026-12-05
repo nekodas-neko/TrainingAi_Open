@@ -5,11 +5,11 @@
 // `lib/health/__tests__/data-layer-readiness-cycle.test.ts` fails if one comes back.
 import { isDeloadedForEstimate } from '../1rm';
 import { oneRmImplausible } from '@trainingai/shared/validation/plausibility'
-import { aestMidnight, todayInTz, normalizeDateParam, shiftDateStr } from '@trainingai/shared/date-utils';
+import { aestMidnight, todayInTz, normalizeDateParam } from '@trainingai/shared/date-utils';
 import { resolveSessionPhase, isStoredBaseline } from '@trainingai/shared/workout/read-session';
 import { estimateOneRm, BW_REF, withPrescribedBars } from '@trainingai/shared/1rm';
-import { computeSetAggregates, computeIntensityPct } from '@trainingai/shared/workout/set-aggregates';
-import { bodyweightSetLoadKg } from '@trainingai/shared/workout/bodyweight-load';
+import { computeIntensityPct } from '@trainingai/shared/workout/set-aggregates';
+import { priceExerciseVolume } from '@trainingai/shared/workout/exercise-volume';
 import { defaultUseFor1rm } from '@trainingai/shared/workout/default-use-for-1rm';
 import type { ProgramPhaseType } from '@trainingai/shared/types/program';
 import type { EditStamp } from '@trainingai/shared/sync/edited-at';
@@ -254,17 +254,9 @@ export async function logExerciseWithRepo(
   // the same sets were simultaneously scored at 82-88% intensity off `effectiveWeights`. Body
   // weight comes from the most recent weigh-in at or before this session, never BW_REF: that
   // constant exists to keep the 1RM off the scales and would put ~100 kg on every rep here.
-  let volumeWeights = weights;
-  if (exerciseType === 'bodyweight') {
-    const isoDate = rawDate.replace(/\//g, '-');
-    // `listBodyMetrics` already returns NEWEST FIRST, so find() takes the most recent weigh-in at
-    // or before this session. Reversing it first would take the OLDEST in the window — a body
-    // weight up to 90 days stale.
-    const metrics = await repo.listBodyMetrics(userId, shiftDateStr(isoDate, -90), isoDate);
-    const bodyweightKg = metrics.find(m => m.weightKg != null && m.weightKg > 0)?.weightKg ?? null;
-    volumeWeights = weights.map(w => bodyweightSetLoadKg(exercise, bodyweightKg, w));
-  }
-  const { volume, avgReps } = computeSetAggregates(volumeWeights, reps);
+  const { volume, avgReps } = await priceExerciseVolume(repo, {
+    userId, exerciseName: exercise, exerciseType, weights, reps, loggedDate: rawDate,
+  });
 
   const setData = weights.map((w, i) => {
     const r = reps[i] ?? reps[reps.length - 1];
@@ -349,11 +341,13 @@ export async function logExerciseWithRepo(
     effortSource: effort?.source ?? null,
   }, setData.map((s, i) => ({ ...s, id: clientSetLogIds?.[i] })), stamp);
   const superseded = logged.superseded === true;
+  // #4316: a replay under an exercise log the person deleted. It stores nothing, so it mints no record.
+  const deleted = logged.deleted === true;
 
   let isPR = false;
   // A superseded copy was not written, so its estimate must not reach personal_records either: a
   // stale lbs-as-kg log would otherwise re-mint the record the fix just corrected.
-  if (!superseded && shouldCountTowardPr({
+  if (!superseded && !deleted && shouldCountTowardPr({
     estimated1rm,
     isAnyDeload,
     isBaseline,
