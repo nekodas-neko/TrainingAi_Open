@@ -5,6 +5,7 @@ import { buildCardExerciseSignals } from '@trainingai/shared/ai-periodization/si
 import { normalizeStoredPrescription } from '@trainingai/shared/ai-periodization/reconcile-prescription'
 import { fitStoredPlanToCheckinBudget } from '@trainingai/shared/ai-periodization/checkin-plan-budget'
 import { adoptPendingAiPlan } from '@trainingai/shared/ai-periodization/pending-plan-adoption'
+import { prescriptionDrivesLoad } from '@trainingai/shared/ai-periodization/apply-prescription'
 import { serveStoredPrescription } from '@trainingai/shared/ai-periodization/program-phase'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import type { Baseline1rmEntry } from '@trainingai/shared/types/ai-periodization'
@@ -138,5 +139,11 @@ export async function GET(
   ])
   const signals = { exercises: buildCardExerciseSignals(validSession.exercises, allPrs, recent1rm) }
 
-  return NextResponse.json({ state: shown, signals }, { headers: { 'Cache-Control': 'private, no-store' } })
+  // #4258: whether the stored plan sets today's load, by the one rule the bar itself reads
+  // (`prescriptionDrivesLoad`). A `pending` stay or move still drives it, so the phone must not treat
+  // "pending" as "the program as written".
+  const aiDrivesLoad = shown.prescription != null
+    && prescriptionDrivesLoad(shown.prescription.phaseAction, shown.prescriptionStatus)
+
+  return NextResponse.json({ state: shown, signals, aiDrivesLoad }, { headers: { 'Cache-Control': 'private, no-store' } })
 }

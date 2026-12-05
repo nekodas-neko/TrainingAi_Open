@@ -142,6 +142,24 @@ describe('GET …/session/[sessionId] — the prescription card (#3716)', () => 
   })
 })
 
+// #4258: the phone is told whether the stored plan sets today's load, by the rule the bar reads, so a
+// pending stay or move is not taken for "the program as written".
+describe('GET …/session/[sessionId] — aiDrivesLoad (#4258)', () => {
+  it('is true for a live pending stay or move, and for an applied plan', async () => {
+    for (const [action, status] of [['stay', 'pending'], ['transition_recommended', 'pending'], ['stay', 'auto_applied']]) {
+      ensureSessionPeriodization.mockResolvedValue(live(prescription({ phaseAction: action }), status))
+      expect((await getCard()).aiDrivesLoad).toBe(true)
+    }
+  })
+
+  it('is false for a pending deload, and for a plan that is aged out', async () => {
+    ensureSessionPeriodization.mockResolvedValue(live(illnessDeload(), 'pending'))
+    expect((await getCard()).aiDrivesLoad).toBe(false)
+    ensureSessionPeriodization.mockResolvedValue(expired(prescription(), 'accepted'))
+    expect((await getCard()).aiDrivesLoad).toBe(false)
+  })
+})
+
 describe('POST …/respond refuses an aged-out prescription (#3716)', () => {
   it('will not accept an expired deload: no phase flip, no status write', async () => {
     getSessionPeriodization.mockResolvedValue(expired(illnessDeload(), 'pending'))

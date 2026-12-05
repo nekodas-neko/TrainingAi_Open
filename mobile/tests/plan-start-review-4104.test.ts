@@ -296,8 +296,25 @@ test('the server\'s last log of a lift (lastWeights) no longer drives an arrow',
   assert.equal(model.rows[0]!.change, null);
 });
 
-// 5. A pending plan explains nothing it is not driving.
-test('a pending plan hides its reason and notes; its waiting move keeps its note and Accept', () => {
+// 5. A plan explains the numbers it drives, and nothing it does not (#4258: "drives", not "pending").
+test('a pending plan that does not drive the load hides its reason and notes', () => {
+  const note = 'Lighter today.';
+  const prescription = {
+    phase: 'deload',
+    phaseAction: 'deload_recommended',
+    reasoning: 'Three hard weeks in a row.',
+    deload: false,
+    estimatedSessionDurationMin: 60,
+    exercises: [{ sessionExerciseId: 'a', autoregNote: note }],
+  };
+  const pending = planStartModel(input({ prescription, prescriptionStatus: 'pending' }))!;
+  assert.equal(pending.reason, null);
+  assert.equal(pending.rows[0]!.note, null);
+  const accepted = planStartModel(input({ prescription, prescriptionStatus: 'accepted' }))!;
+  assert.equal(accepted.rows[0]!.note, note);
+});
+
+test('a pending move that drives the load keeps its notes and reason and does not say "as written"', () => {
   const note = 'Lighter today.';
   const prescription = {
     phase: 'intensification',
@@ -307,10 +324,23 @@ test('a pending plan hides its reason and notes; its waiting move keeps its note
     estimatedSessionDurationMin: 60,
     exercises: [{ sessionExerciseId: 'a', autoregNote: note }],
   };
-  const pending = planStartModel(input({ prescription, prescriptionStatus: 'pending' }))!;
-  assert.equal(pending.reason, null);
-  assert.equal(pending.rows[0]!.note, null);
-  assert.deepEqual(pending.suggestion?.action, { kind: 'accept', label: 'Accept move to Intensification' });
+  // The server's flag decides; an older server sends none and the same rule is worked out here.
+  for (const aiDrivesLoad of [true, undefined]) {
+    const pending = planStartModel(
+      input({ prescription, prescriptionStatus: 'pending', aiDrivesLoad }),
+    )!;
+    assert.equal(pending.rows[0]!.note, note);
+    assert.equal(pending.reason, 'You are ready to move on.');
+    assert.deepEqual(pending.suggestion?.action, { kind: 'accept', label: 'Accept move to Intensification' });
+    assert.doesNotMatch(pending.suggestion?.message ?? '', /as written/);
+  }
+  // A server that says the plan does not drive the load keeps the old words and hides the notes.
+  const notDriving = planStartModel(
+    input({ prescription, prescriptionStatus: 'pending', aiDrivesLoad: false }),
+  )!;
+  assert.equal(notDriving.rows[0]!.note, null);
+  assert.equal(notDriving.reason, null);
+  assert.match(notDriving.suggestion?.message ?? '', /program as written/);
   const applied = planStartModel(input({ prescription, prescriptionStatus: 'auto_applied' }))!;
   assert.equal(applied.reason, 'You are ready to move on.');
   assert.equal(applied.rows[0]!.note, note);

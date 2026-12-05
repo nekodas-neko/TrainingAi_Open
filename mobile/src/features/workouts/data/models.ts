@@ -467,6 +467,8 @@ export const periodizationSchema = z.object({
     .passthrough()
     .nullable(),
   signals: z.unknown().optional(),
+  /** #4258: the stored plan sets today's load (`prescriptionDrivesLoad`). Older servers do not send it. */
+  aiDrivesLoad: z.boolean().optional().catch(undefined),
 });
 /** /api/workout-data for one session, as Start reads it before a workout. */
 export const sessionPreparationSchema = z

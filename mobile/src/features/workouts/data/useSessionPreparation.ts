@@ -149,6 +149,8 @@ export function useSessionPreparation(
     state,
     /** The session's prescription state as the screen may use it: aged out → no prescription. */
     prescribedState,
+    /** #4258: the stored plan sets today's load; undefined from an older server or while it is aged out. */
+    aiDrivesLoad: prescribedState?.prescription ? state.data?.aiDrivesLoad : undefined,
     current,
     options,
     parseError,
