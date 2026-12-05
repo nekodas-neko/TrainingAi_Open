@@ -4,6 +4,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useTheme } from '../theme/ThemeProvider';
 import type { Tone } from '../theme/theme';
 import { nativeColor } from './ColorSwatches';
+import { BoundedSvgLayer } from './BoundedSvgLayer';
 import { washSize, type WashSize } from './card-wash';
 
 export function Card({
@@ -65,22 +66,26 @@ export function Card({
           }}
         >
           {wash && (
-            <Svg width={wash.width} height={wash.height}>
-              <Defs>
-                <LinearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
-                  {faint
-                    ? [
-                        <Stop key="from" offset="0" stopColor={color} stopOpacity="0.06" />,
-                        <Stop key="to" offset="1" stopColor={color} stopOpacity="0.02" />,
-                      ]
-                    : [
-                        <Stop key="from" offset="0" stopColor={color} stopOpacity="0.3" />,
-                        <Stop key="to" offset="1" stopColor={color} stopOpacity="0.12" />,
-                      ]}
-                </LinearGradient>
-              </Defs>
-              <Rect width={wash.width} height={wash.height} fill={`url(#${gradientId})`} />
-            </Svg>
+            <BoundedSvgLayer size={wash}>
+              {(drawn) => (
+                <Svg width={drawn.width} height={drawn.height}>
+                  <Defs>
+                    <LinearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
+                      {faint
+                        ? [
+                            <Stop key="from" offset="0" stopColor={color} stopOpacity="0.06" />,
+                            <Stop key="to" offset="1" stopColor={color} stopOpacity="0.02" />,
+                          ]
+                        : [
+                            <Stop key="from" offset="0" stopColor={color} stopOpacity="0.3" />,
+                            <Stop key="to" offset="1" stopColor={color} stopOpacity="0.12" />,
+                          ]}
+                    </LinearGradient>
+                  </Defs>
+                  <Rect width={drawn.width} height={drawn.height} fill={`url(#${gradientId})`} />
+                </Svg>
+              )}
+            </BoundedSvgLayer>
           )}
         </View>
       )}
