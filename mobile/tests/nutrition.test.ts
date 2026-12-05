@@ -1212,3 +1212,29 @@ test('a server that ignores a cleared target fails the read-back (#4317)', async
   await store.sync();
   assert.equal(store.getSnapshot().http.length, 1);
 });
+
+// #4319. `qtyFromInput` rounded to 0.01 servings, so a tiny amount became 0 (the write then refused)
+// and a large serving was distorted: 14 g of a 1,000 g serving became 10 g.
+test('qtyFromInput returns no quantity for an amount below the minimum (#4319)', async () => {
+  const { qtyFromInput } = await import('../src/features/nutrition/data/quantities.ts');
+  assert.equal(qtyFromInput('0.4', 'g', 100), null);
+  assert.equal(qtyFromInput('0.004', 'serving', 100), null);
+  assert.equal(qtyFromInput('1', 'g', 100), 0.01);
+});
+
+test('qtyFromInput keeps a small amount of a large serving exact (#4319)', async () => {
+  const { qtyFromInput } = await import('../src/features/nutrition/data/quantities.ts');
+  const q = qtyFromInput('14', 'g', 1000);
+  assert.equal(q, 0.014);
+  assert.equal(Math.round(1000 * q!), 14);
+  assert.equal(qtyFromInput('250', 'serving', 1), 100);
+});
+
+test('a recipe leaves out an ingredient too small to store instead of a zero quantity (#4319)', () => {
+  const salt = {
+    name: 'Salt', weightG: 0.05, caloriesPer100g: 0, proteinPer100g: 0, carbsPer100g: 0, fatPer100g: 0,
+  };
+  const items = ingredientItems([salt, { ...salt, name: 'Oats', weightG: 40 }], 1, () => id(201));
+  assert.equal(items.length, 1);
+  assert.ok(items.every((i) => i.quantityMultiplier >= 0.01));
+});

@@ -89,7 +89,7 @@ export function usePlanMealLogging({ mealPlan, mealTypes, logs, userId, dateRef,
     try {
       for (const meal of meals) {
         try {
-          const written = await logPlanMeal(
+          const { logs: written, dropped } = await logPlanMeal(
             {
               name: meal.name,
               ingredients: meal.ingredients,
@@ -119,7 +119,7 @@ export function usePlanMealLogging({ mealPlan, mealTypes, logs, userId, dateRef,
   const logMeal = useCallback(async (meal: MealPlanMeal) => {
     setLoggingPosition(meal.position)
     try {
-      const written = await logPlanMeal(
+      const { logs: written, dropped } = await logPlanMeal(
         {
           name: meal.name,
           ingredients: meal.ingredients,
@@ -133,6 +133,7 @@ export function usePlanMealLogging({ mealPlan, mealTypes, logs, userId, dateRef,
         tz,
       )
       toast.success(`${meal.name} logged`)
+      if (dropped.length > 0) toast(`Left out as too small to log: ${dropped.join(', ')}`)
       for (const log of written) onLogged(log)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not log that meal')

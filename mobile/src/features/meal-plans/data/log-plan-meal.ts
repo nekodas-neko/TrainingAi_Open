@@ -1,7 +1,7 @@
 import { secondsSinceLocalMidnight } from '@trainingai/shared/date-utils';
 import { mealTypeForHour } from '@trainingai/shared/nutrition/meal-type-for-time';
 import type { MealType } from '@trainingai/shared/types/nutrition';
-import { ingredientItems } from '../../nutrition/data/recipes.ts';
+import { ingredientItems, tooSmallToLog } from '../../nutrition/data/recipes.ts';
 import type { NutritionStore } from '../../nutrition/data/NutritionStore.ts';
 import type { MealPlan } from '../../nutrition/data/models.ts';
 
@@ -43,6 +43,8 @@ export async function logPlanMeal(
       'This older plan has no ingredients to log. Log your actual food, or replace this meal first.',
     );
   }
+  // #4319. An ingredient too small to log is left out and named in the result; the rest are logged.
+  const dropped = tooSmallToLog(m.ingredients);
   const foods = ingredientItems(m.ingredients, 1, uuid).flatMap((item) =>
     item.food
       ? [
@@ -66,4 +68,5 @@ export async function logPlanMeal(
     { name: m.name, savedMealId: m.savedMealId ?? undefined },
     options.clearEstimateFor,
   );
+  return { dropped };
 }

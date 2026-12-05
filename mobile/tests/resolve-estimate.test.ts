@@ -263,3 +263,28 @@ test('a plan meal whose ingredients all weigh nothing throws instead of clearing
   );
   assert.deepEqual(calls, []);
 });
+
+// #4319. A pinch too small to log used to refuse the whole meal's write.
+test('a plan meal logs its other ingredients and names the one too small to log (#4319)', async () => {
+  const calls: unknown[][] = [];
+  const meal = {
+    ...bowl,
+    ingredients: [
+      { ...ingredient('Rice'), weightG: 150 },
+      { ...ingredient('Pinch of salt'), weightG: 0.05 },
+    ],
+  } as PlanMeal;
+  const result = await logPlanMeal(
+    {
+      store: { logFoods: async (...args: unknown[]) => void calls.push(args) } as never,
+      timezone: 'Australia/Sydney',
+      view: { mealTypes: [lunch] },
+    },
+    meal,
+    date,
+    uuid,
+    { mealTypeId: lunch.id },
+  );
+  assert.deepEqual(result, { dropped: ['Pinch of salt'] });
+  assert.equal((calls[0][0] as unknown[]).length, 1);
+});

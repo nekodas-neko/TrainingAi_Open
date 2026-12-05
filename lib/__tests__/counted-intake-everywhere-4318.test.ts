@@ -55,7 +55,7 @@ describe('Coach getNutritionDay (#4318)', () => {
   it('reports eatenKcal from the counted intake and keeps loggedKcal labelled', async () => {
     const { buildChatTools } = await import('@/lib/ai-chat/tools')
     const tools = buildChatTools(repo as never, USER_ID, TZ, TODAY)
-    const day = await tools.getNutritionDay.execute!({ date: null }, { toolCallId: 't', messages: [] }) as Record<string, number>
+    const day = await tools.getNutritionDay.execute!({ date: null }, { toolCallId: 't', messages: [] }) as unknown as Record<string, number>
     expect(day.eatenKcal).toBe(1250)
     expect(day.loggedKcal).toBe(600)
     expect(day.remainingKcal).toBe(1350)

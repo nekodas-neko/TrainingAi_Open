@@ -1,6 +1,7 @@
 import type { FoodLogWithItem, MealType, NutritionIngredient } from '@trainingai/shared/types/nutrition'
 import { DEFAULT_TZ, msToHHMMInTz } from '../date-utils'
 import { logFoodEntries, type NewFoodEntry } from '@trainingai/shared/nutrition/log-food'
+import { splitLoggableIngredients } from './quantity-bounds'
 
 /**
  * Logging a meal the plan suggested.
@@ -71,9 +72,15 @@ export async function logPlanMeal(
   userId?: string,
   now: Date = new Date(),
   tz: string = DEFAULT_TZ,
-): Promise<FoodLogWithItem[]> {
+): Promise<{ logs: FoodLogWithItem[]; dropped: string[] }> {
   if (meal.ingredients.length === 0) {
     throw new Error('This meal has no ingredients to log')
+  }
+  // #4319. An ingredient too small to log (a 0.4 g pinch of salt) is left out and named in `dropped`,
+  // rather than refusing the whole meal.
+  const { kept, dropped } = splitLoggableIngredients(meal.ingredients)
+  if (kept.length === 0) {
+    throw new Error('Every ingredient in this meal is too small to log')
   }
 
   const suggestedHour = meal.suggestedTime
@@ -86,5 +93,6 @@ export async function logPlanMeal(
   const mealTypeId = meal.mealTypeId ?? mealTypeForHour(mealTypes, hour)
   if (!mealTypeId) throw new Error('No meal type available')
 
-  return logFoodEntries(meal.ingredients.map(ingredientToEntry), date, mealTypeId, userId, tz)
+  const logs = await logFoodEntries(kept.map(ingredientToEntry), date, mealTypeId, userId, tz)
+  return { logs, dropped }
 }
