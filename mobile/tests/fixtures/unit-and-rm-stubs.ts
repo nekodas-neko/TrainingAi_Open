@@ -66,3 +66,4 @@ export const useHistoryQueue = () => ({ operations: [], ready: true, syncing: fa
 export const useWorkoutAction = () => ({ error: null, busy: false, run: async () => {} });
 export const journal: { workouts: unknown[] } = { workouts: [] };
 export const useWorkoutJournal = () => ({ data: { workouts: journal.workouts, preferences: { units: state.units } } });
+export const useWorkoutJournalOptional = useWorkoutJournal;

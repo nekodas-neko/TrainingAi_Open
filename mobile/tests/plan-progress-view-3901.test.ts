@@ -5,7 +5,6 @@ import {
   effortView,
   holdLastGood,
   liftRows,
-  liftUnitLookup,
   phaseStrip,
   pinOffset,
   pinPosition,
@@ -195,17 +194,6 @@ test('a pound lift reads in pounds', () => {
   const rows = liftRows(parse(fixture()).progress!, (name) => (name === 'Test Press' ? 'lb' : 'kg'));
   assert.equal(rows[0].next, 'Next: 3 × 8 @ 182.5 lb');
   assert.equal(rows[1].next, 'Next: 60 kg');
-});
-
-test('the unit comes from the newest workout that trained the lift', () => {
-  const workouts = [
-    { startedAt: 1_000, exercises: [{ id: 'old', name: 'Test Press' }] },
-    { startedAt: 2_000, exercises: [{ id: 'new', name: 'Test Press' }, { id: 'r', name: 'Test Row' }] },
-  ];
-  const unitOf = liftUnitLookup(workouts, { old: 'kg', new: 'lb' });
-  assert.equal(unitOf('Test Press'), 'lb');
-  assert.equal(unitOf('Test Row'), 'kg');
-  assert.equal(unitOf('Unknown'), 'kg');
 });
 
 test('the effort bar totals the tapped answers', () => {

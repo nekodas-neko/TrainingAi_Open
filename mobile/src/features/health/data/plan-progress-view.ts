@@ -363,22 +363,3 @@ export function recapCardView(
     rows,
   };
 }
-
-/** Name → logged unit, from the journal's newest workout that trained the lift. */
-export function liftUnitLookup(
-  workouts: readonly {
-    startedAt: number | string;
-    exercises: readonly { id: string; name: string; relogOf?: string | null }[];
-  }[],
-  units: Record<string, 'kg' | 'lb'>,
-): UnitOf {
-  const sorted = [...workouts].sort((a, b) => Number(new Date(b.startedAt)) - Number(new Date(a.startedAt)));
-  return (name) => {
-    for (const w of sorted) {
-      for (const e of w.exercises) {
-        if (e.name === name) return units[e.relogOf ?? e.id] ?? 'kg';
-      }
-    }
-    return 'kg';
-  };
-}
