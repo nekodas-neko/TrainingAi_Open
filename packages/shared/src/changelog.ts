@@ -21,6 +21,13 @@ export const CHANGELOG: ChangelogEntry[] = [
       "Both apps: a food scanned from Open Food Facts is saved per serving only when the serving's grams are known, otherwise per 100 g, so calories and the serving match. Answering a plan meal twice no longer errors, and a bad scan image gives a clear error.",
       "Health trends: recovery is compared on the current readiness scale, energy balance skips days you did not finish logging, bodyweight sessions such as pull-ups show their real volume on the phone, and the HRV chart compares each night with the device it came from.",
       "Behind the scenes: date windows count in local days rather than 24-hour steps, which matters only in places with daylight saving, and a test that could fail at random now runs on its own. Nothing you see changes.",
+      "Both apps: a supplement's reminder stays inside its own dates. A course that has stopped, or has not started yet, no longer sends Don't forget to log. In Preview this needs the new build.",
+      "Both apps: the running plan takes its max heart rate from your newest full Cooper test, a Cooper test you ended early no longer lowers your heart-rate zones, the plan's week turns over on the right day, and a hard run is spaced from yesterday's even across the start of a new week. Today's run targets are unchanged.",
+      "Both apps: a Coach change to your periodisation keeps your place in the block like the program screen does, its preview names the cycle the app shows, and undoing it no longer reverts a later program change. A failed save no longer loses a Coach conversation, and calorie, water and step goals are whole numbers.",
+      "Both apps: a nutrition target can be cleared, and stays cleared. The Coach, the daily digest and the 7-day chart count an estimated meal as eaten, as the ring does. A pinch-sized ingredient no longer stops the rest of a meal from logging, and 14 g of a large serving logs as 14 g. In Preview this needs the new build.",
+      "Both apps: editing a past bodyweight exercise such as pull-ups keeps its volume at your body weight instead of dropping it to zero, the friends leaderboard and the year in review count bodyweight work and finished sessions only, and a personal record no longer survives a deleted workout after a retry. Past edits are unchanged.",
+      "Both apps: moving an activity to the start time of one you deleted now saves instead of being refused.",
+      "Behind the scenes: a workout Oura sends during the nightly sync is no longer hidden until the next one. Nothing you see changes.",
     ],
   },
   {
