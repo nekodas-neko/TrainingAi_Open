@@ -189,17 +189,34 @@ describe('1 — the bug: Full on a deload the model wrote', () => {
   })
 })
 
+describe('#4257 — a deload the model writes carries the deload\'s loads whatever phase it names', () => {
+  for (const phase of ['accumulation', 'intensification', 'realisation', 'deload']) {
+    it(`deload_recommended with phase: ${phase} is stored at the engine's 2 x 6 @ 50, with the model's prose and a restorable Full`, async () => {
+      mocks.answer = { ...deloadAnswer(75, 5), phase, deload: false }
+      const h = program('ai_dynamic')
+      ok(await h.run())
+      const stored = h.db.get('push')!.prescription!
+      expect(stored.deload).toBe(true)
+      for (const row of stored.exercises) {
+        expect(NUM(row)).toEqual({ sets: 2, reps: 6, pct: 50, restSec: 120 })
+        expect(row.deloaded).toBe(true)
+        expect(row.modelDeload).toBe(true)
+        expect(row.preDeload).toBeDefined()
+      }
+      expect(stored.reasoning).toContain('Model says take it easy.')
+    })
+  }
+})
+
 describe('2 — what is recorded, and what is not touched', () => {
-  it('the deload\'s own numbers are exactly what the model wrote, clamped as before; every row is flagged and records the program\'s numbers', async () => {
+  it('the deload\'s own numbers are the engine\'s (#4257), not the model\'s; every row is flagged and records the program\'s numbers', async () => {
     const h = program('ai_dynamic')
     ok(await h.run())
     const stored = h.db.get('push')!.prescription!
     expect(stored.deload).toBe(true)
-    // Captured from `main` (d65958c6) before this change: the same answer, the same rows and minutes.
-    expect(NUM(rowOf(stored, 'p'))).toEqual({ sets: 3, reps: 6, pct: 55, restSec: 90 })
-    expect(NUM(rowOf(stored, 's'))).toEqual({ sets: 3, reps: 8, pct: 55, restSec: 90 })
-    expect(NUM(rowOf(stored, 'a'))).toEqual({ sets: 3, reps: 10, pct: 55, restSec: 60 })
-    expect(stored.estimatedSessionDurationMin).toBe(22)
+    // #4257: the model's 55 % rows are replaced by the engine's own deload, 2 x 6 @ 50 on every row.
+    for (const id of ['p', 's', 'a']) expect(NUM(rowOf(stored, id))).toEqual({ sets: 2, reps: 6, pct: 50, restSec: 120 })
+    expect(stored.reasoning).toContain('Model says take it easy.')
     const asWritten = buildProgramAsWrittenPrescription(mocks.signals as PrescriptionSignals, 'x')!
     for (const row of stored.exercises) {
       expect(row.deloaded).toBe(true)
@@ -245,7 +262,7 @@ describe('2 — what is recorded, and what is not touched', () => {
     expect(row.preDeload).toEqual(NUM(want))
     expect(rowUnderFull(row)).toMatchObject(NUM(want))
     // The deload's own numbers carry neither.
-    expect(NUM(row)).toEqual({ sets: 3, reps: 6, pct: 55, restSec: 90 })
+    expect(NUM(row)).toEqual({ sets: 2, reps: 6, pct: 50, restSec: 120 })
   })
 
   it('an extreme program row is restored inside the phase\'s bounds', async () => {
@@ -508,9 +525,10 @@ describe('review 2 — a soreness or illness signal still lightens a model-writt
   }
   const lightened = { sets: override.sets, reps: override.reps, pct: override.pct, restSec: override.restSec }
 
-  it('the engine\'s override is lighter than the model\'s deload in the stored plan (the premise)', async () => {
+  it('the engine\'s override is lighter than the model\'s deload in the stored plan (#4257: now equal)', async () => {
     const h = await stored()
-    expect(NUM(rowOf(h.db.get('push')!.prescription!, 'p'))).toEqual({ sets: 3, reps: 6, pct: 55, restSec: 90 })
+    // #4257: the stored deload is already the engine's, so the override lightens nothing further here.
+    expect(NUM(rowOf(h.db.get('push')!.prescription!, 'p'))).toEqual({ sets: 2, reps: 6, pct: 50, restSec: 120 })
     expect(lightened).toEqual({ sets: 2, reps: 6, pct: 50, restSec: 120 })
   })
 
