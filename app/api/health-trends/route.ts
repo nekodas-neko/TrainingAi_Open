@@ -6,6 +6,12 @@ import { DEFAULT_TZ, toAestDay, todayInTz, shiftDateStr, dateStrMidnightInTz } f
 import { bucketize, correlationInsight, buildExercise1rmBaseline, sessionMean1RmPct, type BucketDef, type CorrelationBucket, type CorrelationStats, type WithheldReason } from '@trainingai/shared/health/correlation'
 import { restAdherencePct, restAdherenceSets } from '@trainingai/shared/workout/rest-adherence'
 import { energyBalanceByDay } from '@trainingai/shared/health/energy-balance'
+import { countedIntakeKcal } from '@trainingai/shared/nutrition/counted-intake'
+import { countedEstimatesForRange, sharedEstimateReads } from '@/lib/health/energy-balance-service'
+import { foodLoggingCoverage } from '@/lib/nutrition/logging-completeness'
+import { liveReadinessByDayOnCurrentScale } from '@trainingai/shared/health/live-readiness'
+import { SCORE_BAND_MODERATE_MIN, SCORE_BAND_HIGH_MIN } from '@trainingai/shared/health/score-band'
+import { REST_DAY_RECOVERED_MIN } from '@trainingai/shared/health/readiness-decision-thresholds'
 import { median as medianOfValues } from '@trainingai/shared/stats'
 import { sorenessVsVolumePoints } from '@trainingai/shared/health/soreness-volume'
 import { nightSessions } from '@trainingai/shared/health/sleep-night'
@@ -38,11 +44,14 @@ export interface TrendsResponse {
   restSets?: { plannedRestSec: number; restTimeSec: number }[]
 }
 
+// Cut on the CURRENT readiness scale (v18, centre 75; #3778), read from that scale's own band
+// constants: the Moderate and High band floors, and the rest-day "Recovered" floor. The old fixed
+// 50/65/80 were v17 cut-offs.
 const RECOVERY_BUCKETS: BucketDef[] = [
-  { label: '<50',   min: 0,  max: 50  },
-  { label: '50–65', min: 50, max: 65  },
-  { label: '65–80', min: 65, max: 80  },
-  { label: '80+',   min: 80, max: 200 },
+  { label: `<${SCORE_BAND_MODERATE_MIN}`, min: 0, max: SCORE_BAND_MODERATE_MIN },
+  { label: `${SCORE_BAND_MODERATE_MIN}–${SCORE_BAND_HIGH_MIN}`, min: SCORE_BAND_MODERATE_MIN, max: SCORE_BAND_HIGH_MIN },
+  { label: `${SCORE_BAND_HIGH_MIN}–${REST_DAY_RECOVERED_MIN}`, min: SCORE_BAND_HIGH_MIN, max: REST_DAY_RECOVERED_MIN },
+  { label: `${REST_DAY_RECOVERED_MIN}+`, min: REST_DAY_RECOVERED_MIN, max: 200 },
 ]
 
 const REST_ADHERENCE_BUCKETS: BucketDef[] = [
@@ -131,8 +140,8 @@ export async function GET(req: Request) {
     ])
     // Our readiness only, matching /api/health/trends. Oura's readiness is never ours, so a day we
     // did not score drops out of the pairing rather than pairing on Oura's number (#3000).
-    const readinessByDate = new Map<string, number | null>()
-    for (const d of derivedDaily) if (d.readinessScore != null) readinessByDate.set(d.day, d.readinessScore)
+    // Every day on the current scale (#3824): a pre-v18 day is converted, one that cannot be is left out.
+    const readinessByDate = liveReadinessByDayOnCurrentScale(derivedDaily)
     // TN-57: `perceivedRecoveryTouched`, not just non-null. This is a user-facing correlation
     // against a series with a standard deviation of 0.286 across two distinct values, none of them
     // answered — a coefficient that cannot mean anything, presented as though it did.
@@ -144,7 +153,7 @@ export async function GET(req: Request) {
     const buckets = bucketize(points, RECOVERY_BUCKETS)
     const { insight, hasSufficientData, stats, withheld } = correlationInsight(
       buckets,
-      (best, worst) => `You feel most recovered (perceived recovery ${worst.avg}/5) after ${worst.label} readiness nights, vs ${best.avg}/5 after ${best.label} nights.`,
+      (best, worst) => `You feel most recovered (perceived recovery ${worst.avg}/5, 1 = best) after ${worst.label} readiness nights, vs ${best.avg}/5 after ${best.label} nights.`,
       undefined, undefined,
       { points, control: paired.map(pt => pt.d) },
     )
@@ -424,7 +433,31 @@ export async function GET(req: Request) {
       repo.listBodyMetrics(userId, from90dIso, todayIso),
     ])
     const baseline = buildExercise1rmBaseline(workoutSessions)
-    const balanceByDate = energyBalanceByDay(bodyMetrics)
+    // Counted intake (#2863) on days the user marked food logging finished, against a device active
+    // kcal reading. A day missing either is skipped, never read as zero.
+    const dates = bodyMetrics.map(m => m.date).sort()
+    const [foodSummary, dayCheckins] = await Promise.all([
+      repo.listFoodLogsSummary(userId, from90dIso, todayIso),
+      repo.listDayCheckins(userId, from90dIso, todayIso, 'evening').catch(() => []),
+    ])
+    const loggedByDate = new Map(foodSummary.map(r => [r.date, r.calories]))
+    const allDates = [...new Set([...dates, ...loggedByDate.keys()])].sort()
+    const [estimatesByDate, { complete }] = await Promise.all([
+      countedEstimatesForRange(repo, userId, allDates, sharedEstimateReads(repo, userId)),
+      foodLoggingCoverage(repo, userId, from90dIso, todayIso,
+        dayCheckins.filter(c => c.foodLoggingCompletedAt != null).map(c => c.logDate)),
+    ])
+    const balanceByDate = energyBalanceByDay(bodyMetrics.map(m => {
+      const logged = loggedByDate.get(m.date)
+      const estimates = estimatesByDate.get(m.date) ?? []
+      return {
+        date: m.date,
+        intakeKcal: logged == null && estimates.length === 0 ? null
+          : countedIntakeKcal({ loggedKcal: logged ?? 0, estimates }),
+        activeCalories: m.activeCalories,
+        loggingComplete: complete.has(m.date),
+      }
+    }))
     const median = medianOfValues([...balanceByDate.values()])
 
     const points: { x: number; y: number }[] = []
