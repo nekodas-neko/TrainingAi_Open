@@ -190,7 +190,8 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
     getNutritionDay: tool({
       description: 'Food logs and daily targets for one date: per-item calories/protein/carbs/fat plus totals. ' +
         '`targets.calories` is the calorie BUDGET for the day — the same number every screen in the app shows — ' +
-        'and `remainingKcal` is that budget minus what was eaten. Quote these; never recompute them.',
+        'and `remainingKcal` is that budget minus what was eaten. `eatenKcal` is what was eaten: logged food plus ' +
+        'the day\'s counted plan-meal estimates, the figure the ring shows (`loggedKcal` is the food log alone). Quote these; never recompute them.',
       inputSchema: z.object({
         date: z.string().nullable().describe('YYYY-MM-DD; null = today'),
       }),
@@ -218,6 +219,10 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
           targets: budgetKcal != null || grams != null
             ? { calories: budgetKcal, proteinG: grams?.proteinG ?? null, carbsG: grams?.carbsG ?? null, fatG: grams?.fatG ?? null }
             : null,
+          // #4318. `eatenKcal` is the ring's figure (logged food plus counted plan-meal estimates), the
+          // one `remainingKcal` is taken from; `loggedKcal` is the food-log part alone.
+          eatenKcal: energy?.balance ? Math.round(energy.balance.intakeKcal) : Math.round(totals.calories),
+          loggedKcal: Math.round(totals.calories),
           remainingKcal: energy?.balance?.remainingKcal ?? null,
           totals: { calories: Math.round(totals.calories), proteinG: Math.round(totals.proteinG), carbsG: Math.round(totals.carbsG), fatG: Math.round(totals.fatG) },
           items: logs.map(l => ({ name: l.foodItem.name, meal: l.mealTypeId, calories: Math.round(l.calories), proteinG: Math.round(l.proteinG) })),

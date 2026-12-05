@@ -1,7 +1,7 @@
 import type { MealPlanMeal, NutritionIngredient } from '@trainingai/shared/types/nutrition'
 import { ingredientToEntry } from '@trainingai/shared/nutrition/log-plan-meal'
 import { createFoodItem } from '@trainingai/shared/nutrition/create-food-item'
-import { QUANTITY_MULTIPLIER_MIN } from './quantity-bounds'
+import { splitLoggableIngredients } from './quantity-bounds'
 import { todayInTz } from '../date-utils'
 import { getLocalStore } from '@/lib/local-store'
 import { pushThenRevalidate } from '@/lib/local-store/push-then-revalidate'
@@ -35,14 +35,16 @@ export interface PlanMealToSave {
 export async function savePlanMealToLibrary(meal: PlanMealToSave, userId?: string): Promise<string> {
   if (meal.ingredients.length === 0) throw new Error('This meal has no ingredients to save')
 
-  const entries = meal.ingredients.map(ingredientToEntry)
+  // #4319: an ingredient too small to store is left out of the saved meal, as it is when logged.
+  const { kept } = splitLoggableIngredients(meal.ingredients)
+  if (kept.length === 0) throw new Error('Every ingredient in this meal is too small to save')
+  const entries = kept.map(ingredientToEntry)
   // Serial, not `Promise.all`: each one writes to the same local table and queues its own outbox
   // row, and a nine-ingredient meal is not worth racing them for.
   const items: { foodItemId: string; quantityMultiplier: number }[] = []
   for (const entry of entries) {
     const item = await createFoodItem(entry, userId)
-    // The schema floor is 0.01, and a sub-gram garnish rounds to 0.00 two decimals in.
-    items.push({ foodItemId: item.id, quantityMultiplier: Math.max(QUANTITY_MULTIPLIER_MIN, entry.quantityMultiplier) })
+    items.push({ foodItemId: item.id, quantityMultiplier: entry.quantityMultiplier })
   }
 
   const mealId = crypto.randomUUID()

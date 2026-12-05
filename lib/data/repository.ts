@@ -13,7 +13,7 @@ import type { HealthSource } from '@/lib/data/health-source'
 import type { SetHrRow, RichSetMarker } from '@trainingai/shared/workout/set-hr-stats'
 import type {
   MealType, FoodItem, FoodLog, FoodLogWithItem,
-  SavedMeal, NutritionTargets,
+  SavedMeal, NutritionTargets, NutritionTargetsInput,
   MealPlan, MealPlanMeal, DietaryRestriction, UserDietaryRestriction, DietarySeverity,
 } from '@trainingai/shared/types/nutrition'
 import type {
@@ -1228,7 +1228,7 @@ export interface WorkoutRepository {
   replaceUserDietaryRestrictions(userId: string, entries: { restrictionId: string; severity: DietarySeverity }[]): Promise<UserDietaryRestriction[]>
 
   getNutritionTargets(userId: string): Promise<NutritionTargets | null>
-  upsertNutritionTargets(userId: string, data: Omit<NutritionTargets, 'id' | 'userId' | 'updatedAt'>): Promise<NutritionTargets>
+  upsertNutritionTargets(userId: string, data: NutritionTargetsInput): Promise<NutritionTargets>
 
   // ── Goal Recommendations ───────────────────────────────────────────────────
   createGoalRecommendation(userId: string, data: Omit<GoalRecommendation, 'id' | 'userId' | 'createdAt' | 'status' | 'appliedAt' | 'dismissedAt'>): Promise<GoalRecommendation>

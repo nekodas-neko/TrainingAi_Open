@@ -279,7 +279,10 @@ function matches(row: unknown, expected: Record<string, unknown>) {
   return Object.entries(expected).every(
     ([key, value]) =>
       value === undefined ||
-      JSON.stringify((row as Record<string, unknown>)[key]) === JSON.stringify(value),
+      // A cleared field (`null`) reads back as null or as an absent key (#4317).
+      (value === null
+        ? (row as Record<string, unknown>)[key] == null
+        : JSON.stringify((row as Record<string, unknown>)[key]) === JSON.stringify(value)),
   );
 }
 function confirmedOperation(state: NutritionState, op: NutritionOperation) {

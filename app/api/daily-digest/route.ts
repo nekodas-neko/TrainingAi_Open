@@ -42,8 +42,20 @@ export async function POST(_req: Request) {
     repo.listBodyMetrics(userId, todayIso, todayIso),
     repo.listExerciseNameTypes(),
   ])
+  // #4318. The day's counted intake and budget come from the energy balance, as the ring's do, and
+  // are read whether or not a targets row exists. The balance is a heavy read, so only a day that has
+  // food or an "estimated" plan-meal answer pays for it. A failed read costs the figures, not the digest.
+  const hasEstimatedAnswer = foodLogs.length > 0
+    ? false
+    : await Promise.resolve().then(() => repo.listPlanMealAnswers(userId, todayIso))
+      .then(rows => rows.some(a => a.answer === 'estimated')).catch(() => false)
+  const energy = foodLogs.length > 0 || hasEstimatedAnswer
+    ? await computeEnergyBalance(repo, userId, tz, todayIso).catch(() => null)
+    : null
+  // Plan-meal estimates count as eaten, so a day holding only an estimate still has a nutrition line.
+  const hasEstimate = (energy?.balance?.estimatedKcal ?? 0) > 0
 
-  if (sessionsToday.length === 0 && foodLogs.length === 0 && !morningCheckin) {
+  if (sessionsToday.length === 0 && foodLogs.length === 0 && !hasEstimate && !morningCheckin) {
     return NextResponse.json({ digest: null, date: todayIso, cached: false })
   }
 
@@ -64,22 +76,19 @@ export async function POST(_req: Request) {
     facts.prs = weekPrs.map(pr => describePersonalRecord(pr.exerciseName, pr.estimated1rm, typeByName.get(pr.exerciseName)))
   }
 
-  // A day with food but no targets row still gets the eaten-so-far line, without a budget or a
-  // protein target to set it against.
-  if (foodLogs.length > 0) {
+  // A day with food (or an estimated meal) but no targets row still gets the eaten-so-far line,
+  // without a protein target to set it against.
+  if (foodLogs.length > 0 || hasEstimate) {
     const totals = foodLogs.reduce((acc, l) => ({
       calories: acc.calories + l.calories, proteinG: acc.proteinG + l.proteinG,
       carbsG: acc.carbsG + l.carbsG, fatG: acc.fatG + l.fatG,
     }), { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 })
-    // #2071. The denominator is the day's budget — the number the end-of-day review this digest sits
-    // in prints above it — not the typed goal (`nutritionTargets.calories`). Read only when there is
-    // food to judge, and a failed read costs the figure rather than the digest.
-    const dayBudgetKcal = nutritionTargets
-      ? await computeEnergyBalance(repo, userId, tz, todayIso)
-        .then(r => r.balance?.budgetKcal ?? null)
-        .catch(() => null)
-      : null
-    const weeklyKg = dayBudgetKcal != null ? projectWeeklyWeightChangeKg(totals.calories - dayBudgetKcal) : null
+    // #2071 / #4318. "Eaten" is the ring's figure: logged food plus the day's counted estimates
+    // (`balance.intakeKcal`), set against the day's budget, never the typed goal. If the balance could
+    // not be read, the logged total stands in and the budget is left off.
+    const eatenKcal = energy?.balance?.intakeKcal ?? totals.calories
+    const dayBudgetKcal = energy?.balance?.budgetKcal ?? null
+    const weeklyKg = dayBudgetKcal != null ? projectWeeklyWeightChangeKg(eatenKcal - dayBudgetKcal) : null
 
     // Q-303: a single logged day looks exactly like a representative one, so the digest says how
     // thin the history is. Reuse Q-302's own gate (MIN_LOGGED_DAYS over a 14-day window) rather
@@ -87,7 +96,7 @@ export async function POST(_req: Request) {
     const windowStart = shiftDateStr(todayIso, -(DEFAULT_WINDOW_DAYS - 1))
     const nutritionWindow = await repo.listFoodLogsSummary(userId, windowStart, todayIso)
     facts.nutrition = {
-      kcal: totals.calories,
+      kcal: eatenKcal,
       budgetKcal: dayBudgetKcal,
       proteinG: totals.proteinG,
       proteinTargetG: nutritionTargets?.proteinG ?? null,

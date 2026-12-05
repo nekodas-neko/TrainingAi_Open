@@ -21,6 +21,8 @@ import { TrendRowCard } from '../../health/components/TrendRowCard';
 import { MealLoggingStatus } from './MealLoggingStatus';
 import { mealTypeIconName } from './meal-type-icon-names';
 import { aiFailureText } from '../../account/api/client';
+import { ingredientsToEntries } from '@trainingai/shared/nutrition/food-source';
+import { splitLoggableIngredients } from '@trainingai/shared/nutrition/quantity-bounds';
 import { failureNotice } from '../../../core/reporting/index.ts';
 const values = z.object({
   restingHeartRate: z.number().nullable(),
@@ -76,6 +78,7 @@ export function MealBackfill({
   const draft = useWorkoutDraft('meal-backfill:' + date, z.record(z.string(), z.string()), {});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   async function log(id: string) {
     if (!resources || busy) {
       return;
@@ -89,22 +92,24 @@ export function MealBackfill({
         }),
       );
       const ingredients = scan.ingredients ?? [];
+      // #4319. One entry per ingredient through the shared builder; an ingredient too small to log
+      // is left out and named, and the rest are still logged.
+      const { kept, dropped } = splitLoggableIngredients(ingredients);
       const entries =
         ingredients.length > 1
-          ? ingredients.map((i) => ({
-              name: i.name,
-              source: 'text',
-              servingSizeG: 100,
-              calories: i.caloriesPer100g,
-              proteinG: i.proteinPer100g,
-              carbsG: i.carbsPer100g,
-              fatG: i.fatPer100g,
-              quantityMultiplier: i.weightG / 100,
-            }))
+          ? ingredientsToEntries(kept, 1, 'text')
           : [{ ...scan, source: 'text', quantityMultiplier: 1 }];
+      if (!entries.length) {
+        throw new Error('Every ingredient was too small to log.');
+      }
       await n.store!.logFoods(entries, date, id, { name: scan.name });
       draft.setValue({ ...draft.value, [id]: '' });
       setError(null);
+      setNotice(
+        dropped.length && ingredients.length > 1
+          ? `Logged. Left out as too small to log: ${dropped.join(', ')}.`
+          : null,
+      );
     } catch (cause) {
       setError(
         aiFailureText(cause, 'Could not identify or save the food. Your description is preserved.'),
@@ -119,6 +124,7 @@ export function MealBackfill({
         label="Missing meals"
         busy={!!busy || !draft.ready}
         error={error ?? draft.error}
+        message={notice}
       />
       {n.view.mealTypes.map((mt) => {
         const logs = n.view.logs.filter((l) => l.mealTypeId === mt.id);
