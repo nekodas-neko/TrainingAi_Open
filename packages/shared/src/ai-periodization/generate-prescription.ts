@@ -1287,7 +1287,9 @@ async function runPrescriptionGeneration(
   // row with no note of its own takes it; no number moves.
   // #4257: a deload the model writes is built the same way: its prose stays, the numbers are the engine's.
   const engineDeload = forcedMove === 'deload' || modelDeload
-    ? withEffortNotes(buildWholeSessionDeloadPrescription(signals, parsed.reasoning), autoreg.notes)
+    // The per-exercise soreness note ("quads still sore") goes on a row that has no note, after the effort
+    // notes; without it `recordFullSessionOnModelDeload` gives the row the generic "prescribed by your plan".
+    ? withEffortNotes(withEffortNotes(buildWholeSessionDeloadPrescription(signals, parsed.reasoning), autoreg.notes), perExDeload.notes)
     : null
   const builtPrescription: AiPrescription = engineDeload ? {
     ...engineDeload,

@@ -626,3 +626,16 @@ describe('#4102 edge 2 — a `stay` in the planned deload week is a deload Full 
     })
   }
 })
+
+describe('#4257 review — a model deload keeps the per-exercise soreness note', () => {
+  it('a sore lift\'s row says why it is deloaded, not the generic plan note', async () => {
+    // One of three lifts sore: per-exercise soreness (not whole session), so the engine writes a note for it.
+    mocks.signals = signals({ soreMusclesInSession: ['quadriceps'] })
+    mocks.answer = deloadAnswer()
+    const h = program('ai_dynamic')
+    ok(await h.run())
+    const stored = h.db.get('push')!.prescription!
+    expect(stored.deload).toBe(true)
+    expect(rowOf(stored, 'p').deloadNote).toBe('Deload — quadriceps still sore')
+  })
+})
