@@ -241,7 +241,8 @@ test('Home’s readiness question passes the live score the chips show', async (
     'utf8',
   );
   assert.match(card, /useWorkoutResource\(readinessSpec\(health\.today\)\)/);
-  assert.match(card, /readiness\.data\?\.readinessDisplayScore,\s*\);/);
+  // #4252: the chips' own rule, so an older night's score is not today's live score.
+  assert.match(card, /currentReadinessScore\(readiness\.data, health\.today\),\s*\);/);
 });
 
 // #3953: the question has its own card, whatever Home cards are switched on.
