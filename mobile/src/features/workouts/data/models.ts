@@ -261,6 +261,8 @@ export const dayExerciseSchema = z.object({
   setWeights: z.array(finite),
   sets: finite.nullable(),
   reps: z.array(finite),
+  /** The stored exercise volume; absent from a day log cached before it existed (#4255). */
+  volume: finite.nullable().optional(),
   timeToCompleteSet: finite.nullable(),
   loggedAt: text.nullable(),
   exerciseLogId: text,

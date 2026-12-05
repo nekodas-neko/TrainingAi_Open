@@ -24,7 +24,7 @@ import { dayHistory, unitKeyForLog } from '../data/workout-view';
 import { useWeightUnits, useWorkoutJournal } from '../logging/WorkoutJournalProvider';
 import { useWorkoutAction } from '../data/useWorkoutAction';
 import { formatSetLoad } from '../logging/targets';
-import { exerciseVolume } from '../logging/summary';
+import { entryVolume } from '../logging/summary';
 
 export function HistoryDay({
   date,
@@ -299,7 +299,7 @@ export function HistoryDay({
                 {formatVolumeKg(
                   entries
                     .filter((e) => e.workoutSessionId === id)
-                    .reduce((n, e) => n + exerciseVolume(e.setWeights, e.reps), 0),
+                    .reduce((n, e) => n + entryVolume(e), 0),
                 )}{' '}
                 volume
               </AppText>

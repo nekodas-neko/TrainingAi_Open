@@ -70,6 +70,7 @@ function dayEntry(workout: WorkoutRecord, exercise: WorkoutRecord['exercises'][n
     setWeights: values.map((value) => value.weight),
     sets: values.length || null,
     reps: values.map((value) => value.reps),
+    volume: null,
     timeToCompleteSet: null,
     loggedAt: new Date(Math.max(...sets.map((set) => set.completedAt!))).toISOString(),
     exerciseLogId: exercise.logId,

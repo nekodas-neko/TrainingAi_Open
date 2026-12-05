@@ -11,6 +11,20 @@ export function exerciseVolume(weights: readonly number[], reps: readonly number
   return weights.length && reps.length ? computeSetAggregates([...weights], [...reps]).volume : 0;
 }
 
+/**
+ * A history entry's volume. The stored figure when the entry carries one, because the server prices
+ * a bodyweight set by body mass and the raw weights alone read a pull-up session as about 0 (#4255).
+ * An entry with no stored volume (a cached payload, or one edited on this device and not yet
+ * re-read) falls back to the raw weights.
+ */
+export function entryVolume(entry: {
+  volume?: number | null;
+  setWeights: readonly number[];
+  reps: readonly number[];
+}) {
+  return entry.volume ?? exerciseVolume(entry.setWeights, entry.reps);
+}
+
 export function exerciseResult(workout: WorkoutRecord, exercise: WorkoutExercise) {
   const recorded = exercise.sets.filter((set) => set.completedAt !== null);
   const values = recorded.flatMap((set) => {

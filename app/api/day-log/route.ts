@@ -25,6 +25,10 @@ export interface DayExercise {
   setWeights: number[];
   sets: number | null;
   reps: number[];
+  /** The stored exercise volume (kg): the figure the weekly review and the scores read, which prices
+   *  a bodyweight set by body mass. A client must show this, not recompute it from `setWeights`
+   *  (#4255). Null when the log carries none. */
+  volume: number | null;
   timeToCompleteSet: number | null;
   loggedAt: string | null;
   exerciseLogId: string;
@@ -176,6 +180,7 @@ export async function GET(req: NextRequest) {
       setWeights: el.sets.map(s => s.weightKg),
       sets: el.sets.length || null,
       reps: el.sets.map(s => s.reps),
+      volume: el.volume ?? null,
       timeToCompleteSet: el.timeToComplete ?? null,
       loggedAt: el.loggedAt.toISOString(),
       exerciseLogId: el.id,
