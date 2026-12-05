@@ -84,6 +84,7 @@ export function GuidedActivityScreen({
       return current?.mode === 'done' && current.endMs !== null && routeEligible(current)
         ? summariseRoute(finishedRoute(current, activity.route), elapsedMs(current, current.endMs) / 1000, {
             activityTypeId: current.type.id,
+            pausedRanges: current.pausedRanges,
           })
         : null;
     },
@@ -312,6 +313,7 @@ export function GuidedActivityScreen({
               segment={segment}
               route={activity.route}
               treadmill={guidance.config.treadmill}
+              lastUsableMs={activity.store?.lastUsableMs ?? null}
             />
           )}
           {gps.notice && (

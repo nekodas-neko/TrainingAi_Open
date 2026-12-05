@@ -76,6 +76,7 @@ function ManualActivityScreen({
       return done && current && routeEligible(current) && current.endMs !== null
         ? summariseRoute(activity.route, elapsedMs(current, current.endMs) / 1000, {
             activityTypeId: current.type.id,
+            pausedRanges: current.pausedRanges,
           })
         : null;
     },

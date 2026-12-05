@@ -36,6 +36,7 @@ import { CadenceLog, WalkPace, walkSegmentStats, type PaceSnapshot } from './wal
 import { hrFields, hrSamples, type HrWindow } from './hr-window.ts';
 import { supportsCadence } from '@trainingai/shared/health/cadence';
 import {
+  fixIsUsable,
   liveRouteStats,
   routeEligible,
   routePointSchema,
@@ -53,6 +54,9 @@ const sessionSchema = z.object({
   endMs: z.number().nullable(),
   pausedMs: z.number().nonnegative(),
   pauseStartMs: z.number().nullable(),
+  // Each finished pause, wall clock, beside the `pausedMs` total: splits, the pace series and time in
+  // zone need to know where the pauses fell (#4253). Absent on a recording started before this.
+  pausedRanges: z.array(z.object({ startMs: z.number(), endMs: z.number() })).optional(),
   notes: z.string().max(1000),
   distance: z.string(),
   guidance: guidanceSchema.optional(),
@@ -157,6 +161,13 @@ const routeKey = 'activities.route.v1';
 const paceKey = 'activities.pace.v1';
 // At most this long between route checkpoints, so a kill loses a few seconds of points at most.
 export const ROUTE_CHECKPOINT_MS = 5000;
+/** The session's finished pauses, with the one now open (if any) closed at `now`. */
+export function closePause(session: ActivitySession, now: number) {
+  const ranges = session.pausedRanges ?? [];
+  return session.pauseStartMs === null
+    ? ranges
+    : [...ranges, { startMs: session.pauseStartMs, endMs: Math.max(session.pauseStartMs, now) }];
+}
 export function elapsedMs(session: ActivitySession, now: number) {
   if (session.startMs === null) {
     return 0;
@@ -190,7 +201,7 @@ export function activityServiceNotification(session: ActivitySession): ServiceNo
 // the last fix: a pause that ended after the last fix is already subtracted, and measuring to the
 // fix then read 0:00/km after every resume.
 export function liveRouteReadout(session: ActivitySession, route: RoutePoint[], now: number) {
-  return liveRouteStats(route, elapsedMs(session, now) / 1000, session.type.id);
+  return liveRouteStats(route, elapsedMs(session, now) / 1000, session.type.id, session.pausedRanges);
 }
 /** A free walk, run, hike or treadmill: the recordings that save the strap's cadence (#3648). */
 export function logsCadence(session: { type: { id: string }; guidance?: unknown }) {
@@ -218,7 +229,10 @@ export function sessionPayload(
   // The same fields the current app saves for a GPS activity, with the average pace over the
   // activity's active time, the seconds its duration counts (#3092).
   const summary = routeEligible(session)
-    ? summariseRoute(route, elapsedMs(session, session.endMs) / 1000, { activityTypeId: session.type.id })
+    ? summariseRoute(route, elapsedMs(session, session.endMs) / 1000, {
+        activityTypeId: session.type.id,
+        pausedRanges: session.pausedRanges,
+      })
     : null;
   const { distanceKm: routeKm, ...routeFields } = summary ?? {};
   const distanceKm = summary
@@ -447,6 +461,9 @@ export class ActivityStore {
   }
   // Records one fix from the location adapter. Kept only while a route-recording activity is
   // running and not paused, and only past the shared fix filter.
+  /** When the last fix the filter could use arrived: kept, or only dropped for standing still. The
+   *  pacer reads it to tell a walker who stopped from a signal that went (#4253). */
+  lastUsableMs: number | null = null;
   appendFix(point: RoutePoint) {
     const session = this.current.session;
     if (
@@ -466,6 +483,9 @@ export class ActivityStore {
       speedCeilingMps(session.type.id),
     );
     this.fixFilter = verdict.state;
+    if (fixIsUsable(point, verdict.keep)) {
+      this.lastUsableMs = this.now();
+    }
     if (!verdict.keep) {
       return false;
     }
@@ -616,6 +636,7 @@ export class ActivityStore {
           endMs: null,
           pausedMs: 0,
           pauseStartMs: null,
+          pausedRanges: [],
           notes: '',
           distance: '',
           ...(guidance ? { guidance } : {}),
@@ -656,6 +677,7 @@ export class ActivityStore {
               (session.pauseStartMs === null
                 ? 0
                 : Math.max(0, this.now() - session.pauseStartMs)),
+            pausedRanges: closePause(session, this.now()),
             pauseStartMs: session.pauseStartMs === null ? this.now() : null,
           },
     );
@@ -675,6 +697,7 @@ export class ActivityStore {
               (session.pauseStartMs === null
                 ? 0
                 : Math.max(0, this.now() - session.pauseStartMs)),
+            pausedRanges: closePause(session, this.now()),
             pauseStartMs: null,
           },
     );
@@ -702,6 +725,7 @@ export class ActivityStore {
     return this.cadence;
   }
   async discard() {
+    this.lastUsableMs = null;
     this.pace = null;
     this.cadence = null;
     await this.write((data) => ({ ...data, session: null }));

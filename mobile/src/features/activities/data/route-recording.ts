@@ -16,6 +16,7 @@ import {
   computeElevationChange,
   computeSplits,
   computeTotalDistanceKm,
+  type PausedRange,
 } from '@trainingai/shared/activity/route-metrics';
 
 export type { RoutePoint };
@@ -254,7 +255,12 @@ export const gpsStatusText: Record<GpsStatus, string> = {
 // The live readout, from the same functions the current app's activity screen uses
 // (`lib/stores/activity-store.ts` appendPoint, `run-active-screen.tsx`). Distance is null until
 // the first fix, so "no fix yet" never reads as 0 km; one fix and no movement is a real 0.
-export function liveRouteStats(recorded: RoutePoint[], activeSec: number, activityTypeId?: string) {
+export function liveRouteStats(
+  recorded: RoutePoint[],
+  activeSec: number,
+  activityTypeId?: string,
+  pausedRanges?: PausedRange[],
+) {
   // The same spike removal and smoothing the saved summary applies, so the screen and the saved row agree.
   const points = routePointsForDistance(recorded, activityTypeId);
   if (points.length === 0) {
@@ -267,7 +273,7 @@ export function liveRouteStats(recorded: RoutePoint[], activeSec: number, activi
     paceSecPerKm: computeAvgPaceSecPerKm(distanceKm, activeSec),
     gainM: elevation?.gainM ?? null,
     lossM: elevation?.lossM ?? null,
-    splits: computeSplits(points),
+    splits: computeSplits(points, pausedRanges),
   };
 }
 
