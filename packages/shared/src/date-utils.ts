@@ -140,8 +140,10 @@ export function formatTime12h(hhmm: string): string {
 
 // Returns the UTC Date for midnight-in-tz today (used for accurate i-days-ago arithmetic).
 // e.g. at 9 AM AEST, Date.now() - 86400000 is NOT "yesterday AEST midnight" — this is.
+// On a midnight-gap day (Cairo 24 Apr 2026, Havana) it is the first instant of the day (01:00), the
+// same instant `dateStrMidnightInTz` gives, never 23:00 the evening before (#4287).
 export function todayMidnightUtc(tz = DEFAULT_TZ): Date {
-  return fromZonedTime(formatInTimeZone(new Date(), tz, 'yyyy-MM-dd') + 'T00:00:00', tz)
+  return dateStrMidnightInTz(todayInTz(tz), tz)
 }
 
 // Converts a "YYYY-MM-DD" date string into the UTC Date for the first instant of that local day in `tz`.
@@ -179,6 +181,9 @@ function utcOffsetMin(atMs: number, tz: string): number {
  * one. An instant outside the day lands outside 0–1439, as it does in elapsed minutes: where the change
  * falls at midnight (Havana), `dayStartMs` is the first instant of the day, which reads 01:00 and so
  * reads 60 (#4268). Only a day that is not 24 hours long pays for the zone lookup.
+ *
+ * `dayStartMs` must be the first instant of its local day (`dateStrMidnightInTz` or `todayMidnightUtc`),
+ * not a hand-built 00:00 that a midnight-gap day does not have.
  */
 export function wallClockMinuteReader(dayStartMs: number, tz = DEFAULT_TZ): (atMs: number) => number {
   const startOffset = utcOffsetMin(dayStartMs, tz)
@@ -215,7 +220,9 @@ export interface ClockSkip { fromMin: number; toMin: number }
  * (`closeClockSkip`). A fall-back day needs nothing: its minutes only step backward, never a false gap.
  * `dayStartMs` is the day's first instant. Where the change falls at midnight itself (Havana, 00:00 →
  * 01:00) there is no 00:00: `dateStrMidnightInTz` returns the instant the day begins, which reads 01:00,
- * and the skip is the day's first hour (`{ fromMin: 0, toMin: 60 }`).
+ * and the skip is the day's first hour (`{ fromMin: 0, toMin: 60 }`). Like `wallClockMinuteReader`, it
+ * expects `dayStartMs` to be the first instant of its local day, from `dateStrMidnightInTz` or
+ * `todayMidnightUtc`.
  */
 export function clockSkipOnDay(dayStartMs: number, tz = DEFAULT_TZ): ClockSkip | null {
   const startOffset = utcOffsetMin(dayStartMs, tz)

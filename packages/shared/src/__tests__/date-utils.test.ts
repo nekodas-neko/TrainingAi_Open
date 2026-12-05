@@ -1,6 +1,6 @@
-import { describe, it, expect, vi } from 'vitest'
-import { formatInTimeZone } from 'date-fns-tz'
-import { isCalendarDate, shiftDateStr, aestMidnight, toAestDay, normalizeDateParam, normalizeDateParamIso, dateStrMidnightInTz, ageFromDob, weekStartForDay, formatDateDisplay, formatDayShort, dayKeyInTz, midnightDaysAgoInTz, clockSkipOnDay, closeClockSkip, wallClockMinuteReader, formatDayAndTime } from '../date-utils'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
+import { isCalendarDate, shiftDateStr, aestMidnight, toAestDay, normalizeDateParam, normalizeDateParamIso, dateStrMidnightInTz, todayMidnightUtc, todayInTz, ageFromDob, weekStartForDay, formatDateDisplay, formatDayShort, dayKeyInTz, midnightDaysAgoInTz, clockSkipOnDay, closeClockSkip, wallClockMinuteReader, formatDayAndTime } from '../date-utils'
 
 describe('ageFromDob', () => {
   const today = new Date('2026-07-22T00:00:00Z')
@@ -533,5 +533,31 @@ describe('formatDayAndTime', () => {
   })
   it('returns empty for an unparseable input', () => {
     expect(formatDayAndTime('not a date')).toBe('')
+  })
+})
+
+describe('todayMidnightUtc (#4287)', () => {
+  const at = (iso: string) => { vi.useFakeTimers(); vi.setSystemTime(new Date(iso)) }
+  afterEach(() => vi.useRealTimers())
+
+  it('matches the plain 00:00 conversion on every ordinary day of a year', () => {
+    for (const tz of ['Australia/Brisbane', 'Australia/Sydney', 'America/New_York']) {
+      for (let d = 0; d < 365; d++) {
+        for (const hour of [1, 9, 17, 23]) {
+          const now = new Date(Date.UTC(2026, 0, 1 + d, hour, 30))
+          vi.useFakeTimers(); vi.setSystemTime(now)
+          const expected = fromZonedTime(formatInTimeZone(now, tz, 'yyyy-MM-dd') + 'T00:00:00', tz)
+          expect(todayMidnightUtc(tz).getTime(), `${tz} ${now.toISOString()}`).toBe(expected.getTime())
+        }
+      }
+    }
+  })
+
+  it('reads the asked date on a midnight-gap day (Cairo, 24 Apr 2026)', () => {
+    at('2026-04-24T10:00:00Z') // 13:00 in Cairo
+    const mid = todayMidnightUtc('Africa/Cairo')
+    expect(formatInTimeZone(mid, 'Africa/Cairo', 'yyyy-MM-dd')).toBe('2026-04-24')
+    expect(formatInTimeZone(new Date(mid.getTime() - 1), 'Africa/Cairo', 'yyyy-MM-dd')).toBe('2026-04-23')
+    expect(mid.getTime()).toBe(dateStrMidnightInTz(todayInTz('Africa/Cairo'), 'Africa/Cairo').getTime())
   })
 })
