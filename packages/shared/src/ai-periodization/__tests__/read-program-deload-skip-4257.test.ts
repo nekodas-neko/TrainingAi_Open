@@ -3,7 +3,7 @@
  * skipped when the stored plan cannot be due. Pure, no model.
  */
 import { describe, it, expect, vi } from 'vitest'
-import { readProgramDeloadCheck } from '../program-phase'
+import { programDeloadProbe, readProgramDeloadCheck } from '../program-phase'
 
 const TZ = 'Australia/Brisbane'
 const repoWith = () => {
@@ -56,5 +56,18 @@ describe('a plan made in this training week cannot be due before the week turns'
     list.mockClear()
     await readProgramDeloadCheck(repo, 'u', 'prog', { phase: 'deload', prescription: stamped, prescriptionGeneratedAt: new Date('2026-11-16T03:00:00Z') }, TZ, now)
     expect(list).toHaveBeenCalled()
+  })
+})
+
+describe('the batch read picks a type the program read can act on (#4257 review)', () => {
+  const planned = { phase: 'accumulation', prescription: { programWeeksDoneAtPlan: 2 } }
+  it('passes over a type still in baseline, so the other types get the refresh', () => {
+    const baseline = { phase: 'baseline', prescription: { programWeeksDoneAtPlan: 2 } }
+    expect(programDeloadProbe([baseline, planned])).toBe(planned)
+  })
+  it('passes over a type with no state, no plan or an unstamped plan; a deload is picked unstamped', () => {
+    const deload = { phase: 'deload', prescription: {} }
+    expect(programDeloadProbe([null, { phase: 'accumulation', prescription: null }, { phase: 'accumulation', prescription: {} }, deload, planned])).toBe(deload)
+    expect(programDeloadProbe([null, { phase: 'baseline' }])).toBeUndefined()
   })
 })

@@ -8,7 +8,7 @@ import { prescriptionDrivesLoad } from "@trainingai/shared/ai-periodization/appl
 import { reevaluateStoredPlanForToday } from "@trainingai/shared/ai-periodization/reevaluate-for-today";
 import { normalizeStoredPrescription } from "@trainingai/shared/ai-periodization/reconcile-prescription";
 import { isAiPrescriptionPending } from "@trainingai/shared/ai-periodization/prescription-pending";
-import { readProgramDeloadCheck } from "@trainingai/shared/ai-periodization/program-phase";
+import { programDeloadProbe, readProgramDeloadCheck } from "@trainingai/shared/ai-periodization/program-phase";
 import type { AiPrescription, PeriodizationPhase } from "@trainingai/shared/types/ai-periodization";
 import {
   buildWorkoutExercises,
@@ -195,7 +195,7 @@ async function handleWorkoutData(req: NextRequest) {
     // A failed read falls back to the type's count.
     const programDeload = isAiDynamic
       ? await readProgramDeloadCheck(repo, userId, program.id,
-          [...periodizationBySession.values()].find(s => s?.phase != null && s.phase !== 'baseline'), tz, undefined, program).catch(() => null)
+          programDeloadProbe(periodizationBySession.values()), tz, undefined, program).catch(() => null)
       : null
 
     // #3900 second review (1): a type with a workout under way keeps the plan it started with.

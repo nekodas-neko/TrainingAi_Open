@@ -754,6 +754,22 @@ export async function readProgramDeloadCheck(
 }
 
 /**
+ * The one stored state a batch read hands `readProgramDeloadCheck` for a whole program: the program's
+ * phase and count are shared by every type, so one state covers them all, but it must be a type that
+ * has a phase of the program's (not still in `baseline`, which reads as no cap) and a plan the read
+ * could act on. None, and the read is not made.
+ */
+export function programDeloadProbe<T extends { phase?: string | null; prescription?: { programWeeksDoneAtPlan?: number | null } | null }>(
+  states: Iterable<T | null | undefined>,
+): T | undefined {
+  for (const s of states) {
+    if (s?.phase == null || s.phase === 'baseline' || s.prescription == null) continue
+    if (s.phase === 'deload' || s.prescription.programWeeksDoneAtPlan != null) return s
+  }
+  return undefined
+}
+
+/**
  * #3907: one stored state as every route that serves or acts on a stored plan must see it
  * (`servePrescriptionState`): an aged-out plan, or one whose deload has ended, comes back as `null`
  * with `prescriptionAgedOut`. On an `ai_dynamic` program an aligned program's cap decides the deload
