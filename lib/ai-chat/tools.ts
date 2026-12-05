@@ -374,12 +374,21 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
           repo.listBodyMetrics(userId, fromIso, todayIso),
           repo.getOuraDailyDerived(userId, fromIso, todayIso),
         ])
-        const sessionsByDate = new Map<string, { volume: number; avgRpe: number | null }>()
+        const sessionsByDate = new Map<string, { volume: number; avgRpe: number | null; rpeN: number }>()
         for (const ws of sessions) {
           if (ws.exercises.length === 0) continue
           const dateKey = formatInTimeZone(ws.startedAt, tz, 'yyyy-MM-dd')
           const volume = ws.exercises.reduce((s, ex) => s + (ex.volume ?? 0), 0)
-          sessionsByDate.set(dateKey, { volume, avgRpe: ws.sessionRpe ?? null })
+          // #4310: two sessions on one day add up, as `getDayOfWeekTrends` counts each of them. Effort is the
+          // mean of the day's rated sessions (that tool reads none, so there is no other rule to follow).
+          const prev = sessionsByDate.get(dateKey)
+          if (!prev) {
+            sessionsByDate.set(dateKey, { volume, avgRpe: ws.sessionRpe ?? null, rpeN: ws.sessionRpe != null ? 1 : 0 })
+          } else {
+            const rpeN = prev.rpeN + (ws.sessionRpe != null ? 1 : 0)
+            const rpeSum = (prev.avgRpe ?? 0) * prev.rpeN + (ws.sessionRpe ?? 0)
+            sessionsByDate.set(dateKey, { volume: prev.volume + volume, avgRpe: rpeN > 0 ? rpeSum / rpeN : null, rpeN })
+          }
         }
         // Overnight HRV per night: `body_metrics.hrv_ms`, one row per date, the number the HRV card
         // shows (#4254). Oura's average on the sleep row is a different measure and a nap's HRV is

@@ -33,40 +33,52 @@ export async function saveThread(
   threadId: string | null,
   messages: StoredMessage[],
 ): Promise<string> {
-  const title = firstUserText(messages).slice(0, 120)
+  const title = stripNulChars(firstUserText(messages).slice(0, 120)) as string
 
-  let id = threadId
-  if (id) {
-    // Ownership check and update in one statement — a client-supplied id must not be able to
-    // rewrite another user's thread.
-    const updated = await db
-      .update(s.coachThreads)
-      .set({ updatedAt: new Date(), ...(title ? { title } : {}) })
-      .where(and(eq(s.coachThreads.id, id), eq(s.coachThreads.userId, userId)))
-      .returning({ id: s.coachThreads.id })
-    if (updated.length === 0) id = null   // not ours (or gone) — fall through and create a new one
-  }
+  // #4309: one transaction. A failed insert used to leave the delete committed, and the whole
+  // conversation gone; now it rolls back and the old messages stay.
+  const clean = messages.map(m => ({ ...m, parts: stripNulChars(m.parts) as unknown[] }))
+  const id = await db.transaction(async tx => {
+    let id = threadId
+    if (id) {
+      // Row lock first (and the ownership check with it): two overlapping saves of one thread queue
+      // here instead of interleaving into the (thread_id, position) unique index. A client-supplied
+      // id must not reach another user's thread.
+      const [locked] = await tx
+        .select({ id: s.coachThreads.id })
+        .from(s.coachThreads)
+        .where(and(eq(s.coachThreads.id, id), eq(s.coachThreads.userId, userId)))
+        .for('update')
+      if (!locked) id = null   // not ours (or gone) — fall through and create a new one
+      else {
+        await tx.update(s.coachThreads)
+          .set({ updatedAt: new Date(), ...(title ? { title } : {}) })
+          .where(and(eq(s.coachThreads.id, id), eq(s.coachThreads.userId, userId)))
+      }
+    }
 
-  if (!id) {
-    const [created] = await db
-      .insert(s.coachThreads)
-      .values({ userId, title })
-      .returning({ id: s.coachThreads.id })
-    id = created.id
-  }
+    if (!id) {
+      const [created] = await tx
+        .insert(s.coachThreads)
+        .values({ userId, title })
+        .returning({ id: s.coachThreads.id })
+      id = created.id
+    }
 
-  await db.delete(s.coachMessages).where(eq(s.coachMessages.threadId, id))
-  if (messages.length > 0) {
-    await db.insert(s.coachMessages).values(
-      messages.map((m, position) => ({
-        threadId: id!,
-        userId,
-        role: m.role,
-        parts: m.parts,
-        position,
-      })),
-    )
-  }
+    await tx.delete(s.coachMessages).where(eq(s.coachMessages.threadId, id))
+    if (clean.length > 0) {
+      await tx.insert(s.coachMessages).values(
+        clean.map((m, position) => ({
+          threadId: id!,
+          userId,
+          role: m.role,
+          parts: m.parts,
+          position,
+        })),
+      )
+    }
+    return id
+  })
 
   await pruneOldThreads(db, userId)
   return id
@@ -142,4 +154,14 @@ function firstUserText(messages: StoredMessage[]): string {
     }
   }
   return ''
+}
+
+/** Postgres `jsonb` and `text` refuse U+0000 (`\u0000`), so one in a message part failed the whole save. Removed from every string, at any depth. */
+export function stripNulChars(value: unknown): unknown {
+  if (typeof value === 'string') return value.includes('\u0000') ? value.replaceAll('\u0000', '') : value
+  if (Array.isArray(value)) return value.map(stripNulChars)
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k.replaceAll('\u0000', ''), stripNulChars(v)]))
+  }
+  return value
 }

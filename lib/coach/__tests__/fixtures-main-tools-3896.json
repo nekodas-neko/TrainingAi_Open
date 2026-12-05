@@ -537,7 +537,7 @@
             "from": {
              "anyOf": [
               {
-               "type": "number",
+               "type": "integer",
                "minimum": 0,
                "maximum": 20000
               },
@@ -547,7 +547,7 @@
              ]
             },
             "to": {
-             "type": "number",
+             "type": "integer",
              "minimum": 0,
              "maximum": 20000
             }
@@ -722,7 +722,7 @@
             "from": {
              "anyOf": [
               {
-               "type": "number",
+               "type": "integer",
                "minimum": 0,
                "maximum": 20000
               },
@@ -732,7 +732,7 @@
              ]
             },
             "to": {
-             "type": "number",
+             "type": "integer",
              "minimum": 0,
              "maximum": 20000
             }
@@ -759,7 +759,7 @@
             "from": {
              "anyOf": [
               {
-               "type": "number",
+               "type": "integer",
                "minimum": 0,
                "maximum": 30000
               },
@@ -771,7 +771,7 @@
             "to": {
              "anyOf": [
               {
-               "type": "number",
+               "type": "integer",
                "minimum": 0,
                "maximum": 30000
               },
@@ -1339,7 +1339,7 @@
             "from": {
              "anyOf": [
               {
-               "type": "number",
+               "type": "integer",
                "minimum": 0,
                "maximum": 20000
               },
@@ -1349,7 +1349,7 @@
              ]
             },
             "to": {
-             "type": "number",
+             "type": "integer",
              "minimum": 0,
              "maximum": 20000
             }
@@ -1524,7 +1524,7 @@
             "from": {
              "anyOf": [
               {
-               "type": "number",
+               "type": "integer",
                "minimum": 0,
                "maximum": 20000
               },
@@ -1534,7 +1534,7 @@
              ]
             },
             "to": {
-             "type": "number",
+             "type": "integer",
              "minimum": 0,
              "maximum": 20000
             }
@@ -1561,7 +1561,7 @@
             "from": {
              "anyOf": [
               {
-               "type": "number",
+               "type": "integer",
                "minimum": 0,
                "maximum": 30000
               },
@@ -1573,7 +1573,7 @@
             "to": {
              "anyOf": [
               {
-               "type": "number",
+               "type": "integer",
                "minimum": 0,
                "maximum": 30000
               },
@@ -2366,7 +2366,7 @@
             "from": {
              "anyOf": [
               {
-               "type": "number",
+               "type": "integer",
                "minimum": 0,
                "maximum": 20000
               },
@@ -2376,7 +2376,7 @@
              ]
             },
             "to": {
-             "type": "number",
+             "type": "integer",
              "minimum": 0,
              "maximum": 20000
             }
@@ -2551,7 +2551,7 @@
             "from": {
              "anyOf": [
               {
-               "type": "number",
+               "type": "integer",
                "minimum": 0,
                "maximum": 20000
               },
@@ -2561,7 +2561,7 @@
              ]
             },
             "to": {
-             "type": "number",
+             "type": "integer",
              "minimum": 0,
              "maximum": 20000
             }
@@ -2588,7 +2588,7 @@
             "from": {
              "anyOf": [
               {
-               "type": "number",
+               "type": "integer",
                "minimum": 0,
                "maximum": 30000
               },
@@ -2600,7 +2600,7 @@
             "to": {
              "anyOf": [
               {
-               "type": "number",
+               "type": "integer",
                "minimum": 0,
                "maximum": 30000
               },
@@ -3164,7 +3164,7 @@
             "from": {
              "anyOf": [
               {
-               "type": "number",
+               "type": "integer",
                "minimum": 0,
                "maximum": 20000
               },
@@ -3174,7 +3174,7 @@
              ]
             },
             "to": {
-             "type": "number",
+             "type": "integer",
              "minimum": 0,
              "maximum": 20000
             }
@@ -3349,7 +3349,7 @@
             "from": {
              "anyOf": [
               {
-               "type": "number",
+               "type": "integer",
                "minimum": 0,
                "maximum": 20000
               },
@@ -3359,7 +3359,7 @@
              ]
             },
             "to": {
-             "type": "number",
+             "type": "integer",
              "minimum": 0,
              "maximum": 20000
             }
@@ -3386,7 +3386,7 @@
             "from": {
              "anyOf": [
               {
-               "type": "number",
+               "type": "integer",
                "minimum": 0,
                "maximum": 30000
               },
@@ -3398,7 +3398,7 @@
             "to": {
              "anyOf": [
               {
-               "type": "number",
+               "type": "integer",
                "minimum": 0,
                "maximum": 30000
               },
