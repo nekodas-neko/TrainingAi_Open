@@ -760,3 +760,29 @@ test('a stream of 40 m fixes reads as weak GPS, good fixes clear it, and standin
   stop();
   f.done();
 });
+
+test('the store owns the last usable fix: a good fix during a pause keeps Resume from reading GPS lost (#4253)', async () => {
+  const f = fixture(),
+    store = await begun(f),
+    source = new FakeLocation();
+  const state = new Array<RouteWatchState>();
+  const stop = watchRoute(source, store, (next) => state.push(next), f.now);
+  await Promise.resolve();
+  f.advance(3000);
+  source.fix(fixAt(0, f.now(), 5));
+  await store.pause();
+  // Poor fixes in the pause are not a signal; a good one is, though it is not kept.
+  f.advance(60_000);
+  source.fix(fixAt(1, f.now(), 40));
+  assert.notEqual(store.lastUsableMs, f.now());
+  f.advance(3000);
+  source.fix(fixAt(2, f.now(), 5));
+  assert.equal(store.lastUsableMs, f.now());
+  assert.equal(store.getSnapshot().route.length, 1, 'nothing is kept while paused');
+  await store.pause();
+  // The watch reports the store's value, so the two cannot disagree.
+  assert.equal(state.at(-1)!.lastUsableMs, store.lastUsableMs);
+  assert.ok(f.now() + 1000 - store.lastUsableMs! < 5000, 'the pacer sees a fresh signal on Resume');
+  stop();
+  f.done();
+});

@@ -839,3 +839,35 @@ test('a blob stored before rejections existed, without `rejected`, loads and upl
   assert.equal(reopened.getSnapshot().rows[0].pending, false);
   assert.equal(runRow(reopened, runA).pending, false);
 });
+test('each pause is kept as a range, and a reopened app keeps them (#4253)', async () => {
+  const f = fixture(),
+    store = f.create();
+  await store.initialize();
+  await store.start(type);
+  await store.begin();
+  const startMs = f.now();
+  f.advance(60_000);
+  await store.pause();
+  const pausedAt = f.now();
+  f.advance(180_000);
+  const reopened = f.create();
+  await reopened.initialize();
+  // Killed and reopened mid-pause: the open pause is still open, the earlier ones are kept.
+  assert.deepEqual(reopened.getSnapshot().session!.pausedRanges, []);
+  assert.equal(reopened.getSnapshot().session!.pauseStartMs, pausedAt);
+  await reopened.pause();
+  const resumedAt = f.now();
+  f.advance(60_000);
+  await reopened.pause();
+  f.advance(30_000);
+  await reopened.pause();
+  f.advance(60_000);
+  await reopened.finish();
+  const done = reopened.getSnapshot().session!;
+  assert.deepEqual(done.pausedRanges, [
+    { startMs: pausedAt, endMs: resumedAt },
+    { startMs: resumedAt + 60_000, endMs: resumedAt + 90_000 },
+  ]);
+  assert.equal(done.pausedMs, 180_000 + 30_000);
+  assert.ok(startMs < pausedAt);
+});

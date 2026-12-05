@@ -188,3 +188,24 @@ describe('the screen and the store are wired to the windowed reading', () => {
     expect(source('components/guided-walk/walk-active.tsx')).toMatch(/avg \{Math\.floor\(currentPaceSecPerKm/)
   })
 })
+
+describe('windowedSpeedKmh follows the clock when given one (#4253)', () => {
+  // The movement floor drops a standing walker's fixes, so the newest kept point goes stale.
+  const walked = [ORIGIN, ...leg(ORIGIN, 5, 120)]
+  const lastT = walked[walked.length - 1].t
+
+  it('a walker standing for 30 s reads 0, where the points alone still read the last walking speed', () => {
+    expect(windowedSpeedKmh(walked)).toBeGreaterThan(STOPPED_KMH)
+    expect(windowedSpeedKmh(walked, SPEED_WINDOW_SEC, { nowMs: lastT + 30_000 })).toBe(0)
+  })
+
+  it('reads null, not 0, when the signal is lost', () => {
+    expect(windowedSpeedKmh(walked, SPEED_WINDOW_SEC, { nowMs: lastT + 30_000, gpsLost: true })).toBeNull()
+  })
+
+  it('is unchanged while the newest point is inside the window, and without a clock', () => {
+    const live = windowedSpeedKmh(walked, SPEED_WINDOW_SEC, { nowMs: lastT + 5_000 })
+    expect(live).toBe(windowedSpeedKmh(walked))
+    expect(live).toBeCloseTo(5, 0)
+  })
+})

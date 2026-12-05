@@ -8,7 +8,13 @@ import type { CadenceLog, HrSample } from './walk-pace.ts';
 
 export type ActivitySummaryInput = {
   /** The finished session: wall-clock start and end, and the seconds it was actually moving. */
-  session: { startMs: number; endMs: number; activeSec: number };
+  session: {
+    startMs: number;
+    endMs: number;
+    activeSec: number;
+    /** Each pause, wall clock; heart rate inside one is not time in a zone (#4253). */
+    pausedRanges?: { startMs: number; endMs: number }[];
+  };
   hr?: HrWindow | null;
   cadence?: CadenceLog | null;
   /** Steps Health Connect holds for the window, null when it has none or cannot be read. */
@@ -60,27 +66,56 @@ export function stepTargetProgress(
 }
 
 /**
- * Seconds in each zone from the series, never more than `activeSec` in total. The gap rule is the
- * shared one (`accumulateZoneSeconds`, the activity-window cap of 5½ min, #3775); this only clamps
- * the readings to the session's own window and the total to its active time.
+ * Seconds in each zone from the series. The gap rule is the shared one (`accumulateZoneSeconds`,
+ * the activity-window cap of 5½ min, #3775). Readings are clamped to the session's own window, and
+ * a pause is cut out of it: the series is split at each paused range and an interval is credited
+ * only from moving time, so a resting heart rate in a pause is never a zone (#4253). It used to
+ * count the whole window and scale the result down to `activeSec` evenly, which took minutes off
+ * the zone the runner was actually working in.
  */
 export function timeInZones(
   series: HrSample[],
   zones: HrZone[],
-  window: { startMs: number; endMs: number; activeSec: number },
+  window: {
+    startMs: number;
+    endMs: number;
+    activeSec?: number;
+    pausedRanges?: { startMs: number; endMs: number }[];
+  },
 ): ZoneTime[] {
-  const readings = series
-    .filter((s) => s.at >= window.startMs && s.at <= window.endMs)
-    .map((s) => ({ timestamp: s.at, bpm: s.bpm }));
-  // The shared primitive credits an interval to the earlier reading; the last reading runs to the
-  // end of the window, so close the series there.
-  const last = readings[readings.length - 1];
-  if (last && last.timestamp < window.endMs) readings.push({ timestamp: window.endMs, bpm: last.bpm });
-  const seconds = accumulateZoneSeconds(readings, zones, { windows: 'all' });
-  const total = seconds.reduce((a, b) => a + b, 0);
-  const limit = Math.max(0, window.activeSec);
-  const scale = total > limit && total > 0 ? limit / total : 1;
-  return zones.map((zone, i) => ({ zone, seconds: Math.floor(seconds[i] * scale) }));
+  const paused = (window.pausedRanges ?? [])
+    .filter((r) => r.endMs > window.startMs && r.startMs < window.endMs)
+    .sort((a, b) => a.startMs - b.startMs);
+  // The moving stretches of the window, between pauses.
+  const stretches: { startMs: number; endMs: number }[] = [];
+  let from = window.startMs;
+  for (const r of paused) {
+    if (r.startMs > from) stretches.push({ startMs: from, endMs: r.startMs });
+    from = Math.max(from, r.endMs);
+  }
+  if (from < window.endMs) stretches.push({ startMs: from, endMs: window.endMs });
+  const totals = zones.map(() => 0);
+  for (const stretch of stretches) {
+    const readings = series
+      .filter((s) => s.at >= stretch.startMs && s.at <= stretch.endMs)
+      .map((s) => ({ timestamp: s.at, bpm: s.bpm }));
+    // The shared primitive credits an interval to the earlier reading; the last reading runs to the
+    // end of the stretch, so close the series there.
+    const last = readings[readings.length - 1];
+    if (last && last.timestamp < stretch.endMs) readings.push({ timestamp: stretch.endMs, bpm: last.bpm });
+    accumulateZoneSeconds(readings, zones, { windows: 'all' }).forEach((sec, i) => (totals[i] += sec));
+  }
+  // An activity paused before ranges were kept, still open on the phone, has none to cut out: fall
+  // back to the old rule and scale down only when the total passes the seconds it was moving.
+  if (window.pausedRanges === undefined && window.activeSec !== undefined) {
+    const total = totals.reduce((a, b) => a + b, 0);
+    const limit = Math.max(0, window.activeSec);
+    if (total > limit && total > 0) {
+      const scale = limit / total;
+      return zones.map((zone, i) => ({ zone, seconds: Math.floor(totals[i] * scale) }));
+    }
+  }
+  return zones.map((zone, i) => ({ zone, seconds: Math.floor(totals[i]) }));
 }
 
 /**
@@ -134,7 +169,12 @@ export function activitySummary(input: ActivitySummaryInput): ActivitySummary {
     zones,
     timeInZoneSec:
       zones && hrSeries
-        ? timeInZones(hrSeries, zones, { startMs: session.startMs, endMs: session.endMs, activeSec })
+        ? timeInZones(hrSeries, zones, {
+            startMs: session.startMs,
+            endMs: session.endMs,
+            activeSec,
+            pausedRanges: session.pausedRanges,
+          })
         : null,
     kcal: kcal === null ? null : Math.round(kcal),
     cadenceSpm: cadenceFields?.cadenceSpm ?? null,

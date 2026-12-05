@@ -168,6 +168,7 @@ function ActivityStrapHold() {
         route: store.getSnapshot().route,
         treadmill: config.treadmill,
         strap: strap.getSnapshot(),
+        lastUsableMs: store.lastUsableMs,
       });
       // The tally goes to the checkpoint, so a kill keeps this walk's adherence (#3549).
       if (counted) store.pacerUpdated();

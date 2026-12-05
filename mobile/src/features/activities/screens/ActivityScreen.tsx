@@ -76,6 +76,7 @@ function ManualActivityScreen({
       return done && current && routeEligible(current) && current.endMs !== null
         ? summariseRoute(activity.route, elapsedMs(current, current.endMs) / 1000, {
             activityTypeId: current.type.id,
+            pausedRanges: current.pausedRanges,
           })
         : null;
     },
@@ -131,6 +132,7 @@ function ManualActivityScreen({
               startMs: session.startMs,
               endMs: session.endMs,
               activeSec: elapsedMs(session, session.endMs) / 1000,
+              pausedRanges: session.pausedRanges,
             },
             hr: hr.data,
             cadence: activity.store?.cadenceFor(session) ?? null,

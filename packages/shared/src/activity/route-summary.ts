@@ -8,6 +8,7 @@ import {
   computeElevationChange,
   computeElevationProfile,
   computeAvgPaceSecPerKm,
+  type PausedRange,
   type Split,
   type PacePoint,
   type ElevationPoint,
@@ -61,9 +62,11 @@ export function routeUntil<P extends RoutePoint>(points: P[], endMs: number): P[
  * `paceElapsedSec` is the denominator of the average pace: the activity's active (unpaused) seconds,
  * the same time its saved duration counts. It is required because the obvious default, the span
  * from the first GPS fix to the last, keeps running through a pause and so counted the paused
- * minutes as running ones (#3092). Splits and the pace series stay on fix time.
+ * minutes as running ones (#3092). Splits and the pace series take the pauses out of fix time when
+ * `options.pausedRanges` gives them.
  *
- * `options.smooth` defaults to true; the older web app passes false.
+ * `options.smooth` defaults to true; the older web app passes false. `options.pausedRanges` are the
+ * activity's pauses: splits and the pace series count moving time only (#4253).
  *
  * Null with fewer than two points: one fix is a position, not a route.
  *
@@ -76,7 +79,7 @@ export function routeUntil<P extends RoutePoint>(points: P[], endMs: number): P[
 export function summariseRoute(
   recorded: RoutePoint[],
   paceElapsedSec: number,
-  options: { activityTypeId?: string; smooth?: boolean } = {},
+  options: { activityTypeId?: string; smooth?: boolean; pausedRanges?: PausedRange[] } = {},
 ): RouteSummary | null {
   // There-and-back spikes the live filter could not yet see are dropped here, where the whole track
   // is known, and the track is smoothed (`smooth: false` for the older web app, which has no fix
@@ -88,11 +91,11 @@ export function summariseRoute(
   return {
     distanceKm: Math.round(distanceKm * 100) / 100,
     routePolyline: encodeRoute(simplifyRoute(points, ROUTE_SIMPLIFY_TOLERANCE_M)),
-    splits: computeSplits(points).filter(split => split.paceSec <= MAX_PACE_SEC_PER_KM),
+    splits: computeSplits(points, options.pausedRanges).filter(split => split.paceSec <= MAX_PACE_SEC_PER_KM),
     bestEfforts: computeBestEfforts(points),
     // Clamped, not dropped: the route map's scrub marker and HR-zone colours turn the series back
     // into distance bucket by bucket, so a missing bucket would count the pause at running pace.
-    paceSeries: computePaceSeries(points).map(point => ({
+    paceSeries: computePaceSeries(points, undefined, options.pausedRanges).map(point => ({
       ...point,
       paceSec: Math.min(point.paceSec, MAX_PACE_SEC_PER_KM),
     })),

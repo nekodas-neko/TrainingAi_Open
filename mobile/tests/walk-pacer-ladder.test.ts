@@ -289,3 +289,19 @@ test('a NaN in the pace snapshot still lets checkpoint resolve and keeps the rou
   assert.ok(f.values.has('activities.route.v1'), 'the route was kept');
   assert.equal(f.values.has('activities.pace.v1'), false, 'the bad tally was not written');
 });
+
+test('a walker standing for 30 s reads Stopped; a lost signal does not (#4253)', () => {
+  // Walking at about 5 km/h for a minute, then standing: the movement floor drops those fixes, so
+  // the route ends at 60 s while the clock runs on.
+  const route = Array.from({ length: 61 }, (_, i) => ({ lat: -27 + i * 0.0000125, lng: 153, t: i * 1000 }));
+  const strap = null;
+  const walking = paceSignals({ route, treadmill: false, strap, nowMs: 60_500, lastUsableMs: 60_500 });
+  assert.ok(walking.speedKmh !== null && walking.speedKmh > 3, 'still walking just after the last fix');
+  const standing = paceSignals({ route, treadmill: false, strap, nowMs: 90_000, lastUsableMs: 89_000 });
+  assert.equal(standing.speedKmh, 0);
+  const pace = walker();
+  assert.equal(pace.reading(90_000, fastBlock, standing)!.band, 'stopped');
+  // No usable fix for over 30 s is a signal that went, not a walker who stopped: unknown speed.
+  const lost = paceSignals({ route, treadmill: false, strap, nowMs: 120_000, lastUsableMs: 60_000 });
+  assert.equal(lost.speedKmh, null);
+});
