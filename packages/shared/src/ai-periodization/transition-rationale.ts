@@ -18,6 +18,12 @@ export interface TransitionEvidence {
   /** #3901: the eligibility floor of the phase being left, in weeks, as the prompt states it
    *  (`phaseFloors(effectivePhaseWindows(view))`). Omitted, it is the built-in `PHASE_FLOOR_WEEKS`. */
   floorWeeks?: number
+  /**
+   * #4258: the move was forced by the phase's window running out, not chosen on the signals. Then the
+   * criteria are not what moved the plan, so the text says the window ended and never "you met every
+   * criterion".
+   */
+  windowEnded?: boolean
 }
 
 // The RPE ceiling of each transition's eligibility rule (prompt.ts). The week floor is not held here:
@@ -46,6 +52,10 @@ const MECHANISM: Record<string, string> = {
     'remains. Returning to accumulation restarts the cycle at a higher baseline: volume at ' +
     'submaximal loads to drive the next round of hypertrophy and work capacity.',
 }
+
+// The 1RM trends each transition's rule accepts (prompt.ts: "1RM trending up" into intensification,
+// "flat or up" into realisation). The other transitions list no 1RM criterion.
+const RM1_OK: Record<string, readonly string[]> = { intensification: ['up'], realisation: ['flat', 'up'] }
 
 function fmtDelta(d: number): string {
   return d >= 0 ? `+${d.toFixed(1)}` : d.toFixed(1)
@@ -88,5 +98,25 @@ export function buildTransitionRationale(
     `Working load moves from ${prevZone.pctMin}–${prevZone.pctMax}% for ${prevZone.repMin}–${prevZone.repMax} reps ` +
     `to ${zone.pctMin}–${zone.pctMax}% for ${zone.repMin}–${zone.repMax} reps.`
 
-  return `Applied automatically — you met every criterion for this transition: ${facts.join(', ')}. ${mechanism} ${loadShift}`
+  // #4258: each criterion is tested here against the same thresholds the prompt states, so the lead says
+  // what held. A criterion with no reading is not claimed.
+  const missed: string[] = []
+  if (floor && evidence.trainingWeeksInPhase < floor.minWeeks) missed.push('the eligibility floor')
+  if (floor && evidence.rpeDelta != null && evidence.rpeDelta > floor.maxRpeDelta) missed.push('the RPE threshold')
+  if (floor && evidence.rpeDelta == null) missed.push('the RPE threshold (not measured)')
+  const rm1Ok = RM1_OK[toPhase]
+  if (rm1Ok && (evidence.rm1Trend == null || !rm1Ok.includes(evidence.rm1Trend))) {
+    missed.push(evidence.rm1Trend == null ? 'the 1RM trend (not measured)' : 'the 1RM trend')
+  }
+  // Into accumulation the rule also asks for low soreness, and into the deload there is only the week
+  // floor; neither is tested here, so "every criterion" is not claimed for them.
+  const untested = toPhase === 'accumulation' || toPhase === 'deload'
+  const lead = evidence.windowEnded
+    ? "the phase's window ended"
+    : missed.length > 0
+      ? `not every criterion held (${missed.join(', ')})`
+      : untested
+        ? 'the phase had run its minimum weeks'
+        : 'you met every criterion for this transition'
+  return `Applied automatically — ${lead}: ${facts.join(', ')}. ${mechanism} ${loadShift}`
 }

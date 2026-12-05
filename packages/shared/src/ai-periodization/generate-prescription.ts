@@ -1424,6 +1424,8 @@ async function runPrescriptionGeneration(
         trainingWeeksInPhase: programPhase.trainingWeeksDone,
         rm1Trend: ups > downs ? 'up' : downs > ups ? 'down' : 'flat',
         rpeDelta: signals.rpeTrend?.delta ?? null,
+        // #4258: a move the model did not choose was made by the phase's window running out.
+        windowEnded: !modelEarnedTransition,
         // #3901: the floor the prompt stated for the phase being left, clamped to the program's window.
         // With no phase set the windows are the built-in caps and the floors are the built-in floors.
         ...(programPhase.aligned && programPhase.phase != null && state.phase in PHASE_FLOOR_WEEKS
