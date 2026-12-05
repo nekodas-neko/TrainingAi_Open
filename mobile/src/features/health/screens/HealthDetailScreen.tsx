@@ -349,6 +349,7 @@ export function HealthDetailScreen({
               title={card.title}
               color={card.color}
               emptyText={card.empty}
+              lowerIsBetter={card.key === 'rhrBpm'}
               days={trends.data!.trends.map((day) => ({
                 date: day.date,
                 value: day[card.key],

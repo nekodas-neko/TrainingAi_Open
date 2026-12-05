@@ -22,3 +22,28 @@ describe('weekOverWeekChange', () => {
     })
   })
 })
+
+describe('weekOverWeekChange on a day-total metric (#4328)', () => {
+  const week = (v: number) => Array<number>(7).fill(v)
+  // 14 days, oldest first: the last is today, 09:00, a fraction of a day.
+  it('leaves out today\'s partial value: 1,800 steps at 9 am is not a drop', () => {
+    const series = [...week(9000), ...week(9000).slice(0, 6), 9200, 1800]
+    expect(weekOverWeekChange(series)).toMatchObject({ direction: 'down', amount: 7200 })
+    expect(weekOverWeekChange(series, { partialLastDay: true })).toMatchObject({ direction: 'up', amount: 200 })
+  })
+  it('compares yesterday with the first seven days, and is null when yesterday is empty', () => {
+    expect(weekOverWeekChange([...week(100), ...week(100).slice(0, 6), null, 5], { partialLastDay: true })).toBeNull()
+    expect(weekOverWeekChange([...week(100), 0, 0, 0, 0, 0, 0, 97, 3], { partialLastDay: true })).toMatchObject({ direction: 'down', amount: 3 })
+  })
+})
+
+describe('trendCue (#4328)', () => {
+  it('a rise is good, a fall bad, same neither', async () => {
+    const { trendCue } = await import('../trend-delta')
+    expect([trendCue('up'), trendCue('down'), trendCue('same')]).toEqual(['good', 'bad', 'same'])
+  })
+  it('resting heart rate swaps them: a rising RHR is bad', async () => {
+    const { trendCue } = await import('../trend-delta')
+    expect([trendCue('up', true), trendCue('down', true), trendCue('same', true)]).toEqual(['bad', 'good', 'same'])
+  })
+})

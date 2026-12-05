@@ -1,7 +1,7 @@
 /**
  * The "vs last week" cue on a 14-day trend: today's value against the average of the first seven
  * days of the window. `values` is oldest first, as `/api/health/trends` returns it. Null when
- * today has no value or the first week has none.
+ * the latest value is missing or the first week has none.
  */
 export interface TrendDelta {
   direction: 'up' | 'down' | 'same'
@@ -11,7 +11,17 @@ export interface TrendDelta {
   text: string
 }
 
-export function weekOverWeekChange(values: readonly (number | null | undefined)[]): TrendDelta | null {
+/**
+ * `partialLastDay` is for day-total metrics (steps, water, protein, wear time): the last value is
+ * today, still being added to, so 1,800 steps at 9 am against a 9,000 average would read as a drop
+ * every morning. It is left out and yesterday, the last whole day, is compared with the first
+ * seven days (the week before the last seven). Overnight values (HRV, resting HR) leave it off.
+ */
+export function weekOverWeekChange(
+  all: readonly (number | null | undefined)[],
+  opts: { partialLastDay?: boolean } = {},
+): TrendDelta | null {
+  const values = opts.partialLastDay ? all.slice(0, -1) : all
   const today = values[values.length - 1]
   const weekAgo = values.slice(0, 7).filter((v): v is number => v != null)
   if (today == null || weekAgo.length === 0) return null
@@ -24,4 +34,13 @@ export function weekOverWeekChange(values: readonly (number | null | undefined)[
     amount: Math.abs(diff),
     text: `${up ? '▲' : '▼'} ${Math.abs(diff)} vs last week`,
   }
+}
+
+/**
+ * Whether a change is good or bad news. A rise is good unless a lower reading is the better one
+ * (resting heart rate), which swaps the two. "same" is neither.
+ */
+export function trendCue(direction: TrendDelta['direction'], lowerIsBetter = false): 'good' | 'bad' | 'same' {
+  if (direction === 'same') return 'same'
+  return (direction === 'up') !== lowerIsBetter ? 'good' : 'bad'
 }

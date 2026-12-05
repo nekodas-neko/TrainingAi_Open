@@ -354,8 +354,13 @@ export async function GET(req: Request) {
       ))
     } else {
       const field = metric === 'rhr' ? 'restingHeartRate' : 'hrvMs'
-      const valueByDate = new Map(bodyMetrics.map(m => [m.date, m[field] ?? null]))
-      const baselineWindow = bodyMetrics.filter(m => m.date >= from28dIso && m[field] != null).map(m => m[field] as number)
+      // #4328: the nights of the device in use, as `hrv-volume` above does (#4254, #4275). Pooling
+      // devices put two insights on different HRV baselines in the month after a switch.
+      const deviceRows = metric === 'rhr'
+        ? rowsOfDeviceInUse(bodyMetrics, m => m.restingHeartRate, m => m.restingHeartRateSource)
+        : rowsOfDeviceInUse(bodyMetrics, m => m.hrvMs, m => m.hrvSource)
+      const valueByDate = new Map(deviceRows.map(m => [m.date, m[field] ?? null]))
+      const baselineWindow = deviceRows.filter(m => m.date >= from28dIso && m[field] != null).map(m => m[field] as number)
       const metricBaseline = baselineWindow.length >= 5
         ? baselineWindow.reduce((a, v) => a + v, 0) / baselineWindow.length
         : null

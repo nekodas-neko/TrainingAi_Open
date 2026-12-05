@@ -79,6 +79,7 @@ export function BodyPanel({
         weight={weight}
         weightDate={weightDate ?? undefined}
         targetWeightKg={targetWeightKg}
+        startWeightKg={progress.data?.bodyBaseline.weightKg ?? null}
         weightRateKgPerWeek={progress.data?.weightRateKgPerWeek ?? null}
         onLog={() => setLog('weightKg')}
         onOpen={() => setMetric('weightKg')}
@@ -98,6 +99,7 @@ export function BodyPanel({
       <BodyFatCard
         rows={rows}
         targetBfPct={targetBfPct}
+        startBfPct={progress.data?.bodyBaseline.bodyFatPct ?? null}
         calibration={health.body?.bodyFatCalibration}
         onOpen={() => setMetric('bodyFat')}
         onLog={() => setLog('bodyFat')}

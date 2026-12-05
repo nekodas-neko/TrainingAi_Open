@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { dailyProteinG } from '@trainingai/shared/health/daily-protein';
 import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
 import { formatInTimeZone, toZonedTime, fromZonedTime } from "date-fns-tz";
@@ -285,7 +286,7 @@ export async function GET(req: NextRequest) {
       // #2863. Logged food plus the counted estimates — the ring's figure, from the shared rule.
       // Macros stay logged-only: an estimate carries calories, and nothing reads its macros here.
       calories: countedIntakeKcal({ loggedKcal: totals.calories, estimates: todayEstimates }),
-      protein:  Math.round(totals.protein  * 10) / 10,
+      protein:  dailyProteinG(totals.protein, null),
       carb:     Math.round(totals.carb     * 10) / 10,
       fat:      Math.round(totals.fat      * 10) / 10,
     };
