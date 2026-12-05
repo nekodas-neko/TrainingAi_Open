@@ -12,14 +12,12 @@ import { formatDistanceKm } from '@trainingai/shared/format/units';
 import { formatDuration } from '../../../shared/hooks/useClock';
 import { summariseRoute } from '@trainingai/shared/activity/route-summary';
 import { decodeRoute } from '@trainingai/shared/activity/route-encoding';
-import { View } from 'react-native';
 import {
   AppButton,
   Card,
   AppText,
   ConfirmationCard,
   Grid,
-  Icon,
   MetricTile,
   PageLayout,
   Sheet,
@@ -27,10 +25,8 @@ import {
   StatusIndicator,
   TextField,
 } from '../../../shared/ui';
-import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useActivities } from '../data/ActivityProvider';
 import { elapsedMs } from '../data/ActivityStore';
-import { activityIcon } from '../data/models';
 import { useHealthData } from '../../health/data/HealthDataProvider';
 import { usePassiveResource, useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { z } from 'zod';
@@ -38,6 +34,7 @@ import { useTrainingKeepAwake } from '../../platform/useTrainingKeepAwake';
 import { failureNotice } from '../../../core/reporting/index.ts';
 import { useStrap } from '../../devices/strap/StrapProvider';
 import { noStrapHint } from '../../devices/strap/labels';
+import { ActivityPreStart } from '../components/ActivityPreStart';
 import { LiveStrapBpm } from '../components/LiveStrapBpm';
 import { wantsLiveCadence } from '../data/live-cadence';
 import { useRouteRecording } from '../data/useRouteRecording';
@@ -63,7 +60,6 @@ function ManualActivityScreen({
           profile.data?.user.heightCm,
         )
       : null;
-  const { theme } = useTheme();
   const strapHint = noStrapHint(useStrap().state);
   const gps = useRouteRecording();
   // The done screen shows what will be saved: the same builder the save uses. Only built there;
@@ -253,40 +249,13 @@ function ManualActivityScreen({
       }
     >
       {session.mode === 'pre' ? (
-        <Stack
-          align="center"
-          justify="center"
-          gap="xl"
-          style={{ flex: 1, paddingHorizontal: theme.spacing.xl }}
-        >
-          <Icon
-            name={activityIcon(session.type.icon)}
-            size={theme.sizes.icon * 2}
-            tone="brand"
-          />
-          <AppText variant="eyebrow" tone="muted">
-            {session.type.label}
-          </AppText>
-          <View style={{ width: '100%' }}>
-            <TextField
-              label="Title"
-              value={session.title}
-              maxLength={120}
-              onChangeText={(title) => update({ title })}
-            />
-          </View>
-          {session.type.isDistanceBased && (
-            <AppText variant="caption" tone="muted">
-              Your route, distance and pace will be tracked using GPS while the app is open.
-            </AppText>
-          )}
-          <AppButton
-            title="Start"
-            busy={busy}
-            style={{ width: '100%' }}
-            onPress={() => void run(() => activity.store!.begin())}
-          />
-        </Stack>
+        <ActivityPreStart
+          type={session.type}
+          title={session.title}
+          busy={busy}
+          onTitle={(title) => update({ title })}
+          onStart={() => void run(() => activity.store!.begin())}
+        />
       ) : session.mode === 'active' ? (
         <Stack style={{ flex: 1 }} justify="center" align="center" gap="xl">
           <AppText variant="eyebrow" tone="muted">
