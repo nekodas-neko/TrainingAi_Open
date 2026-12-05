@@ -86,7 +86,7 @@ describe('a read that fails is never stored as a finished day’s final score', 
   })
 
   it('flags an unreadable age even when a Cooper test or an observed max names the ceiling (#3392)', async () => {
-    const cooper = { testType: 'cooper12', date: '2026-09-14', maxHr: 175 }
+    const cooper = { testType: 'cooper12', date: '2026-09-14', maxHr: 175, durationSec: 720 }
     const withCooper = (failUser: boolean) => {
       const f = monthFixture(TODAY, TZ)
       f.failReads = failUser ? { user: true } : undefined

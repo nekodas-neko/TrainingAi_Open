@@ -7,6 +7,7 @@ import {
   todayInTz, todayMidnightUtc, toAestDay, startOfWeekInTz, shiftDateStr, dateStrMidnightInTz, ageFromDob,
 } from '@trainingai/shared/date-utils'
 import { computeVolumeAcwr, computeMonotonyStrain, acwrBaselineDaysRemaining } from '@trainingai/shared/ai-periodization/acwr'
+import { newestFullCooperWithPeak } from '@trainingai/shared/health/hr-zones'
 import { resolveFitnessSnapshot } from '@trainingai/shared/running/fitness-snapshot'
 import { isLowerBodyMuscle } from '@trainingai/shared/running/lower-body'
 import { isPushSession, inferEnvironment } from '@trainingai/shared/running/push-sessions'
@@ -24,6 +25,29 @@ import type { RunningPlan } from '@/lib/data/repository'
 
 // Quality run types — kept in sync with the gate's HARD set; used to find the last completed hard run.
 export const HARD_RUN_TYPES = new Set(['interval', 'tempo', 'long'])
+
+/** #4305: when a hard run ended. The linked activity's end clock time when it has one (rolling past
+ *  midnight when it is earlier than the start, or from start + duration when there is no end);
+ *  otherwise the end of the run's local day, the latest it could have been. */
+export function hardRunEnd(
+  runDate: string,
+  log: { date: string; startTime?: string | null; endTime?: string | null; durationMin?: number | null } | null,
+  tz: string,
+): Date {
+  const endOfDay = dateStrMidnightInTz(shiftDateStr(runDate, 1), tz)
+  if (!log) return endOfDay
+  const clock = (v?: string | null) => {
+    const m = v ? /^(\d{1,2}):(\d{2})/.exec(v) : null
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null
+  }
+  const start = clock(log.startTime), end = clock(log.endTime)
+  let minutesIntoDay: number | null = null
+  if (end != null) minutesIntoDay = start != null && end < start ? end + 1440 : end
+  else if (start != null && log.durationMin != null && log.durationMin > 0) minutesIntoDay = start + log.durationMin
+  if (minutesIntoDay == null) return endOfDay
+  const at = dateStrMidnightInTz(log.date || runDate, tz).getTime() + minutesIntoDay * 60_000
+  return new Date(at)
+}
 
 // Build the deterministic recovery-gate inputs + framework context from persisted signals.
 // Every signal degrades to neutral (null) on absence — the gate never fabricates.
@@ -43,7 +67,9 @@ export async function assembleInputs(
     repo.getWorkoutSessionsFrom(userId, dateStrMidnightInTz(shiftDateStr(todayIso, -3), tz)),
     // Last night only — the gate's short-sleep guard is "last night", not the week's best night (E2-5/J-4).
     repo.listSleepSessions(userId, shiftDateStr(todayIso, -1), todayIso),
-    repo.getPrescribedRuns(userId, weekStartIso, todayIso),
+    // #4305: from the day before the week starts, so on a Monday the previous Sunday's hard run is seen
+    // by the gate. The week's own sequence below is still cut at `weekStartIso`.
+    repo.getPrescribedRuns(userId, shiftDateStr(weekStartIso, -1), todayIso),
     repo.getActiveProgram(userId),
   ])
 
@@ -88,16 +114,22 @@ export async function assembleInputs(
   }
   const { monotony } = computeMonotonyStrain([...loadByDay.values()])
 
-  // Hours since the most recent COMPLETED hard (quality) run — anchored at the run day's local
-  // midnight vs now (day-granular data; the conservative estimate). Gives the gate real
-  // no-back-to-back-quality protection.
+  // Hours since the most recent COMPLETED hard (quality) run, measured from where it really ended:
+  // the linked activity's end time when it has one, otherwise the end of the run's local day (#4305).
+  // Both err conservative: a later end means a shorter gap, so the gate holds longer. Gives the gate
+  // real no-back-to-back-quality protection.
   const lastHardRun = weekRuns
     // LB-179: a walk that satisfied a hard prescription is not a hard run.
     .filter(r => completedAsRun(r) && HARD_RUN_TYPES.has(r.runType))
     .sort((a, b) => b.date.localeCompare(a.date))[0]
-  const hoursSinceLastHardRun = lastHardRun
-    ? (Date.now() - dateStrMidnightInTz(lastHardRun.date, tz).getTime()) / 3_600_000
-    : null
+  let hoursSinceLastHardRun: number | null = null
+  if (lastHardRun) {
+    const log = lastHardRun.activityLogId
+      ? await repo.getActivityLogById(userId, lastHardRun.activityLogId).catch(() => null)
+      : null
+    const endedAt = hardRunEnd(lastHardRun.date, log, tz)
+    hoursSinceLastHardRun = Math.max(0, (Date.now() - endedAt.getTime()) / 3_600_000)
+  }
 
   // Sleep hours last night: the longest session whose wake date is today. The week's best night is
   // the wrong signal for a "last night" guard (E2-5/J-4); absent → neutral (null), never softens.
@@ -110,10 +142,10 @@ export async function assembleInputs(
   // Only COMPLETED runs count toward the week's 80/20 sequence — a never-run pending row (created
   // just by opening the tab) must not advance the framework toward an interval day (E2-7).
   // LB-179: a walk that satisfied the prescription does not advance the sequence either.
-  const runsThisWeek = weekRuns.filter(completedAsRun)
+  const runsThisWeek = weekRuns.filter(r => r.date >= weekStartIso && completedAsRun(r))
   const ctx = {
     fitness,
-    weekIndex: weekIndexSince(plan.createdAt, todayMid),
+    weekIndex: weekIndexSince(plan.createdAt, todayIso, tz),
     runsThisWeek: runsThisWeek.map(r => ({ type: r.runType as RunType, durationMin: r.durationMin })),
     goal: {
       kind: plan.goalKind as RunningGoal['kind'],
@@ -142,7 +174,6 @@ export async function resolveSnapshot(
   repo: Awaited<ReturnType<typeof getRepository>>, userId: string, tz: string,
 ): Promise<FitnessSnapshot> {
   const todayIso = todayInTz(tz)
-  const from90 = shiftDateStr(todayIso, -90)
   const restingWindow = restingHrWindow(todayIso)
   const [user, metrics, sleepSessions] = await Promise.all([
     repo.getUserById(userId),
@@ -160,9 +191,15 @@ export async function resolveSnapshot(
   // so this route works before that sibling ships (falls back to age-based zones).
   let baseline = null
   try {
-    const tests = await repo.listFitnessTests(userId, from90, todayIso)
-    const best = [...tests].reverse().find(t => t.vo2maxEst != null || t.maxHr != null)
-    if (best) baseline = { vo2max: best.vo2maxEst ?? null, maxHr: best.maxHr ?? null, thresholdHr: null, weeklyBaseMinutes: null }
+    // #4304: no 90-day window, newest first. maxHr is the newest FULL Cooper test's raw peak (the same
+    // pick `zoneMaxFromTests` makes); vo2max is the newest test of any type with an estimate. The two are
+    // picked independently, so a later 6MWT's estimate never drags the peak with it.
+    const tests = await repo.listFitnessTests(userId, '2000-01-01', todayIso)
+    const cooper = newestFullCooperWithPeak(tests)
+    const vo2 = tests
+      .filter(t => t.vo2maxEst != null && Number.isFinite(t.vo2maxEst) && t.vo2maxEst > 0)
+      .reduce<(typeof tests)[number] | null>((b, t) => (b == null || t.date >= b.date ? t : b), null)
+    if (cooper || vo2) baseline = { vo2max: vo2?.vo2maxEst ?? null, maxHr: cooper?.maxHr ?? null, thresholdHr: null, weeklyBaseMinutes: null }
   } catch { baseline = null }
   return resolveFitnessSnapshot({ age: ageFromDob(user?.dateOfBirth, todayMidnightUtc(tz)), restingHr, baseline })
 }
