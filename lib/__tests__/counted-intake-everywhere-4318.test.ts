@@ -28,6 +28,7 @@ const repo = {
   listFoodLogs: async () => foodLogs,
   getNutritionTargets: async () => null,
   listFoodLogsSummary: async () => summary,
+  listPlanMealAnswers: async () => [{ answer: 'estimated' }],
   getDaySessionSummaries: async () => [],
   listRecentPersonalRecords: async () => [],
   getActiveProgram: async () => null,

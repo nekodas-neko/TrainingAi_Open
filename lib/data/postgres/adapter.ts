@@ -119,7 +119,7 @@ import type {
 } from '@trainingai/shared/types'
 import type { ExerciseLibraryEntry, MuscleAssignment, ProgramPhase, ProgramPhaseType, PhaseSetWithPhases, ExerciseType } from '@trainingai/shared/types/program'
 import type {
-  MealType, FoodItem, FoodLog, NutritionTargets, NutritionTargetsInput,
+  MealType, FoodItem, FoodLog, NutritionTargetsInput,
   DietarySeverity,
 } from '@trainingai/shared/types/nutrition'
 import type { Injury } from '@trainingai/shared/types/injury'

@@ -89,7 +89,7 @@ export function usePlanMealLogging({ mealPlan, mealTypes, logs, userId, dateRef,
     try {
       for (const meal of meals) {
         try {
-          const { logs: written, dropped } = await logPlanMeal(
+          const { logs: written } = await logPlanMeal(
             {
               name: meal.name,
               ingredients: meal.ingredients,

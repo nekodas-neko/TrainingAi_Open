@@ -24,8 +24,9 @@ const USER = '00000000-0000-4000-8000-0000411400a1'
  * row and its session names (5 in all, so the digest's 20 statements became 16).
  */
 const PHASE_STATEMENTS_CEILING = 1
-/** The most statements a whole digest read may send. On main it sent 20: the five above were the phase part. */
-const DIGEST_CEILING = 16
+/** The most statements a whole digest read may send. On main it sent 20: the five above were the phase part.
+ *  17 since #4318: a day with no food logged reads its plan-meal answers once, to know whether an estimate counts. */
+const DIGEST_CEILING = 17
 
 describe.skipIf(!canRun)('the digest and ?tab=meta read a program\'s phases once (#4114)', () => {
   let pool: import('pg').Pool

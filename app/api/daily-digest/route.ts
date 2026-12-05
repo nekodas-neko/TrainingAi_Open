@@ -29,7 +29,7 @@ export async function POST(_req: Request) {
   const todayIso = todayInTz(tz)
   const repo = await getRepository()
 
-  const [sessionsToday, weekPrs, program, foodLogs, nutritionTargets, morningCheckin, userGoals, bodyMetricsToday, exerciseLibrary, energy] = await Promise.all([
+  const [sessionsToday, weekPrs, program, foodLogs, nutritionTargets, morningCheckin, userGoals, bodyMetricsToday, exerciseLibrary] = await Promise.all([
     // getDaySessionSummaries takes a slash-formatted date ("YYYY/MM/DD"), not the
     // hyphenated todayIso — matches the same conversion app/api/workout-sessions/day/route.ts uses.
     repo.getDaySessionSummaries(userId, todayIso.replace(/-/g, '/'), tz),
@@ -41,10 +41,17 @@ export async function POST(_req: Request) {
     repo.getUserGoals(userId),
     repo.listBodyMetrics(userId, todayIso, todayIso),
     repo.listExerciseNameTypes(),
-    // #4318. The day's counted intake and budget come from the energy balance, as the ring's do, and
-    // are read whether or not a targets row exists. A failed read costs the figures, not the digest.
-    computeEnergyBalance(repo, userId, tz, todayIso).catch(() => null),
   ])
+  // #4318. The day's counted intake and budget come from the energy balance, as the ring's do, and
+  // are read whether or not a targets row exists. The balance is a heavy read, so only a day that has
+  // food or an "estimated" plan-meal answer pays for it. A failed read costs the figures, not the digest.
+  const hasEstimatedAnswer = foodLogs.length > 0
+    ? false
+    : await Promise.resolve().then(() => repo.listPlanMealAnswers(userId, todayIso))
+      .then(rows => rows.some(a => a.answer === 'estimated')).catch(() => false)
+  const energy = foodLogs.length > 0 || hasEstimatedAnswer
+    ? await computeEnergyBalance(repo, userId, tz, todayIso).catch(() => null)
+    : null
   // Plan-meal estimates count as eaten, so a day holding only an estimate still has a nutrition line.
   const hasEstimate = (energy?.balance?.estimatedKcal ?? 0) > 0
 
