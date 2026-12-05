@@ -215,6 +215,10 @@ export interface ProgramPhaseView {
   lastTrainedThisWeek: Map<string, Date>
   /** The current local week's Monday. */
   currentWeek: string
+  /** #4249: the Monday of the phase's first counted week. The week the phase began in counts only when
+   *  no earlier session fell in it; otherwise the count starts the Monday after. Null with no phase.
+   *  Plan adherence starts its weeks here, so the timeline and the adherence rows agree. */
+  firstCountedWeek: string | null
 }
 
 export function programPhaseView(
@@ -230,7 +234,7 @@ export function programPhaseView(
   if (!aligned || phased.length === 0) {
     return {
       aligned, phase: null, phaseStartedAt: null, trainingWeeksDone: 0, weekNumber: 1, capWeeks: null,
-      trainedThisWeek: new Set(), lastTrainedThisWeek: new Map(), currentWeek,
+      trainedThisWeek: new Set(), lastTrainedThisWeek: new Map(), currentWeek, firstCountedWeek: null,
     }
   }
   const { phase, phaseStartedAt, pendingTransition } = phased[0]
@@ -265,6 +269,7 @@ export function programPhaseView(
     trainedThisWeek: new Set(lastTrainedThisWeek.keys()),
     lastTrainedThisWeek,
     currentWeek,
+    firstCountedWeek: startWeekBegunBefore ? shiftDateStr(startWeek, 7) : startWeek,
   }
 }
 

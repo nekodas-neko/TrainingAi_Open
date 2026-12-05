@@ -145,11 +145,19 @@ describe('adherence', () => {
     expect(readPlanProgress(input(logs)).adherence.sessions).toEqual({ done: 0, planned: 4 })
   })
 
-  it('a phase begun after its Monday starts counting at the next Monday', () => {
+  it('a phase begun after its Monday, with a session before the move that week, starts counting at the next Monday', () => {
     const thursday = at('2026-06-04T09:00:00')
-    const v = programPhaseView(row('accumulation', { phaseStartedAt: thursday }), [], TZ, now, SET_4321)
+    const v = programPhaseView(row('accumulation', { phaseStartedAt: thursday }), [done('2026-06-02')], TZ, now, SET_4321)
     const a = readPlanProgress({ view: v, tz: TZ, now, sessionTypeIds: TYPES, lifts: [BENCH], logs: [log('2026-06-05', 'Bench')] }).adherence
     expect(a.weeks.map(w => w.weekStart)).toEqual(['2026-06-08'])
+  })
+
+  it('a phase begun after its Monday with no earlier session that week counts that week, as the timeline does (#4249)', () => {
+    const wednesday = at('2026-06-03T09:00:00')
+    const v = programPhaseView(row('accumulation', { phaseStartedAt: wednesday }), [done('2026-06-04')], TZ, now, SET_4321)
+    const a = readPlanProgress({ view: v, tz: TZ, now, sessionTypeIds: TYPES, lifts: [BENCH], logs: [log('2026-06-04', 'Bench')] }).adherence
+    expect(a.weeks.map(w => w.weekStart)).toEqual(['2026-06-01', '2026-06-08'])
+    expect(v.firstCountedWeek).toBe('2026-06-01')
   })
 
   it('the share of reps hit and of rest kept', () => {
