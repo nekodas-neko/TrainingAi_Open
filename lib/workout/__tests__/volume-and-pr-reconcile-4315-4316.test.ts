@@ -117,6 +117,17 @@ describe.skipIf(!canRun)('workout volume and PR reconcile (#4315, #4316)', () =>
       expect(await prRows(name)).toHaveLength(0) // main mints it back
     })
 
+    it('the record write itself refuses a log that is deleted or another user\'s', async () => {
+      const name = `${MOVER} direct`
+      const id = randomUUID()
+      await logExerciseFromPayload(USER, payload(name, [80], [5], { exerciseLogId: id }), TZ)
+      await deleteExerciseLogWithRepo(repo, USER, id)
+      // A delete landing between the log's commit and the record step: the write sees a gone log.
+      expect(await repo.upsertPersonalRecordIfBetter(USER, name, 999, new Date(), id)).toBe(false)
+      expect(await prRows(name)).toHaveLength(0)
+      expect(await repo.upsertPersonalRecordIfBetter(randomUUID(), name, 999, new Date(), id)).toBe(false)
+    })
+
     it('a retried session delete reconciles even though the session is already tombstoned', async () => {
       const name = `${MOVER} session`
       const logged = await logExerciseFromPayload(USER, payload(name, [100], [5]), TZ)

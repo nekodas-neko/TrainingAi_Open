@@ -71,10 +71,10 @@ export async function editExerciseLogWithRepo(
   const db = getPool()
   const { rows: ctxRows } = await db.query<{
     exercise_name: string; style_id: string | null; phase_type: string | null; workout_session_id: string
-    logged_at: Date; exercise_deloaded: boolean; is_early_deload: boolean
+    logged_at: Date; exercise_deloaded: boolean; is_early_deload: boolean; session_started_at: Date
   }>(
     `SELECT el.exercise_name, el.style_id, ws.phase_type, el.workout_session_id, el.logged_at,
-            el.exercise_deloaded, ws.is_early_deload
+            el.exercise_deloaded, ws.is_early_deload, ws.started_at AS session_started_at
      FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
      WHERE el.id = $1 AND el.deleted_at IS NULL`,
     [exerciseLogId],
@@ -129,12 +129,13 @@ export async function editExerciseLogWithRepo(
     : weights
 
   // #4315: priced as the log path prices it, so an edit never reprices a bodyweight set from its raw
-  // weights. The weigh-in is the latest at or before the log's own local day, read before the
-  // transaction so the lock below is not held across it.
+  // weights. The weigh-in is the latest at or before the session's local day (the day the log path
+  // priced it on; the last set's `logged_at` can fall past midnight), read before the transaction so
+  // the lock below is not held across it. A blank timezone falls back to the default, never throws.
   const { rows: tzRows } = await db.query<{ timezone: string | null }>(`SELECT timezone FROM users WHERE id = $1`, [userId])
   const { volume, avgReps } = await priceExerciseVolume(repo, {
     userId, exerciseName, exerciseType, weights, reps,
-    loggedDate: toAestDateStr(new Date(ctxRows[0].logged_at), tzRows[0]?.timezone ?? undefined),
+    loggedDate: toAestDateStr(new Date(ctxRows[0].session_started_at), tzRows[0]?.timezone || undefined),
   })
 
   const client = await db.connect()

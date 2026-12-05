@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OuraCloudTokenRow } from '@/lib/data/postgres/slices/oura-cloud-tokens'
 import { OURA_API_BASE, type OuraOAuthConfig } from '../config'
 import { encryptOuraToken } from '../token-cipher'
-import { backfillOuraCloud, MAX_RATE_LIMIT_WAITS, startOuraConnectBackfill, validBackfillRange, type OuraBackfillDeps } from '../backfill'
+import { backfillOuraCloud, MAX_RATE_LIMIT_WAITS, startOuraConnectBackfill, validBackfillRange, SWEEP_CLOCK_MARGIN_MS, type OuraBackfillDeps } from '../backfill'
 import { parseRetryAfter } from '../data'
 import { isRingBatteryBackedOff, resetRingBatteryBackoff } from '../ring-battery-backoff'
 import { reconcileOuraCloud } from '../reconcile'
@@ -476,8 +476,9 @@ describe('backfillOuraCloud tombstoneAbsent: workouts (#3087)', () => {
     await backfillOuraCloud({ repo, config: CONFIG }, USER, { ...RANGE, dryRun: false, tombstoneAbsent: true })
     expect(reads.length).toBeGreaterThan(0)
     for (const r of [...absent, ...absentSessions]) {
-      expect(r.readStartedAt!.getTime()).toBeGreaterThanOrEqual(before)
-      expect(r.readStartedAt!.getTime()).toBeLessThanOrEqual(reads[0])
+      // Set a clock-skew margin before the read began, never after it.
+      expect(r.readStartedAt!.getTime()).toBeGreaterThanOrEqual(before - SWEEP_CLOCK_MARGIN_MS)
+      expect(r.readStartedAt!.getTime()).toBeLessThanOrEqual(reads[0] - SWEEP_CLOCK_MARGIN_MS)
     }
   })
 

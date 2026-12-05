@@ -5064,10 +5064,12 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           .select({ name: s.exerciseLogs.exerciseName })
           .from(s.exerciseLogs)
           .innerJoin(s.workoutSessions, eq(s.workoutSessions.id, s.exerciseLogs.workoutSessionId))
-          // #4316: a deleted log is not the log whose name the record is written under.
           .where(and(eq(s.exerciseLogs.id, exerciseLogId), eq(s.workoutSessions.userId, userId), isNull(s.exerciseLogs.deletedAt)))
           .for('share', { of: s.exerciseLogs })
-        if (current) name = current.name
+        // #4316: a log that is deleted (or not the caller's) mints no record. A delete landing between the
+        // log's commit and this step would otherwise leave a record standing on a log that is gone.
+        if (!current) return false
+        name = current.name
       }
       const [lib] = await tx.select({ id: s.exerciseLibrary.id }).from(s.exerciseLibrary)
         .where(eq(s.exerciseLibrary.name, name)).limit(1)
