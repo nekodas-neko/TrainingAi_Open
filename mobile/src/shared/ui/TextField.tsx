@@ -22,6 +22,7 @@ export function TextField({
   label: string;
   hint?: string;
   error?: string;
+  /** Content-sized by default; a field beside others in a row passes `{ flex: 1 }` to share the width. */
   containerStyle?: StyleProp<ViewStyle>;
   hideLabel?: boolean;
   /** A glyph inside the field's left edge, e.g. 'search'. */
@@ -32,7 +33,7 @@ export function TextField({
   const { theme, allowFontScaling } = useTheme();
   const id = useId();
   return (
-    <Stack gap="xs" style={[{ flex: 1 }, containerStyle]}>
+    <Stack gap="xs" style={containerStyle}>
       {!hideLabel && (
         <AppText nativeID={id} variant="caption" tone="muted">
           {label}
