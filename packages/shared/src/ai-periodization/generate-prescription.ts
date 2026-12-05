@@ -36,7 +36,7 @@ import { computePerExerciseDeload } from '@trainingai/shared/ai-periodization/pe
 import { buildTransitionRationale } from '@trainingai/shared/ai-periodization/transition-rationale'
 import { loadPlanProgress } from '@trainingai/shared/ai-periodization/plan-progress-load'
 import { renderTrackingBlock } from '@trainingai/shared/ai-periodization/plan-progress-block'
-import { syncProgramPhase, applyProgramPhaseCap, programMoveTarget, collectVotes, programDeloadFinished, guardMoveTarget, effectivePhaseWindows, NEXT_PROGRAM_PHASE } from '@trainingai/shared/ai-periodization/program-phase'
+import { syncProgramPhase, applyProgramPhaseCap, programMoveTarget, collectVotes, programDeloadFinished, guardMoveTarget, heldPhaseWindows, NEXT_PROGRAM_PHASE } from '@trainingai/shared/ai-periodization/program-phase'
 import { aiPlanStatus, isAiPlanProgram } from '@trainingai/shared/ai-periodization/plan-status'
 import { isSessionUnderWay } from '@trainingai/shared/ai-periodization/session-under-way'
 import { DELOAD_LOWER_PCT, DELOAD_REPS, DELOAD_SETS, DELOAD_REST } from '@trainingai/shared/ai-periodization/deload-constants'
@@ -821,7 +821,7 @@ async function runPrescriptionGeneration(
   }
 
   // Normal AI prescription
-  const systemPrompt = buildSystemPrompt(signals.trainingGoal, programPhase.aligned && programPhase.phase != null ? effectivePhaseWindows(programPhase) : undefined)
+  const systemPrompt = buildSystemPrompt(signals.trainingGoal, programPhase.aligned && programPhase.phase != null ? heldPhaseWindows(programPhase) : undefined)
   const deloadedNames = signals.exercises
     .filter(e => deloadedIds.has(e.sessionExerciseId))
     .map(e => e.name)
@@ -1412,22 +1412,20 @@ async function runPrescriptionGeneration(
   // #4137: the auto-applied phase move was refused (a finish landed, or the program moved), so the 409 below says so.
   let phaseMoveRefused = false
   if (applyingTransition) {
-    // There is no session-level 1RM trend — it is per exercise. Summarise by majority so the
-    // rationale never claims a direction the underlying lifts do not support.
-    const ups = signals.exercises.filter(e => e.rm1Trend === 'up').length
-    const downs = signals.exercises.filter(e => e.rm1Trend === 'down').length
     prescription.transitionRationale = buildTransitionRationale(
       state.phase,
       prescription.phase,
       signals.trainingGoal,
       {
         trainingWeeksInPhase: programPhase.trainingWeeksDone,
-        rm1Trend: ups > downs ? 'up' : downs > ups ? 'down' : 'flat',
+        rm1Trend: sessionRm1Trend(signals.exercises),
         rpeDelta: signals.rpeTrend?.delta ?? null,
+        // #4258: a move the model did not choose was made by the phase's window running out.
+        windowEnded: !modelEarnedTransition,
         // #3901: the floor the prompt stated for the phase being left, clamped to the program's window.
         // With no phase set the windows are the built-in caps and the floors are the built-in floors.
         ...(programPhase.aligned && programPhase.phase != null && state.phase in PHASE_FLOOR_WEEKS
-          ? { floorWeeks: phaseFloors(effectivePhaseWindows(programPhase))[state.phase as keyof typeof PHASE_FLOOR_WEEKS] }
+          ? { floorWeeks: phaseFloors(heldPhaseWindows(programPhase))[state.phase as keyof typeof PHASE_FLOOR_WEEKS] }
           : {}),
       },
     ) ?? undefined
@@ -1572,4 +1570,19 @@ const SESSION_UNDER_WAY = {
   ok: false as const,
   error: 'This session is under way, so its plan stays as it is until it is finished.',
   status: 409,
+}
+
+/**
+ * The session-level 1RM trend the phase-move reason quotes. There is none per session — it is per
+ * exercise — so it is the majority of the lifts'. A lift with no estimate reads 'flat' (computeRm1Trend),
+ * which passes the realisation rule; so with no lift holding a reading the answer is null (unread), never
+ * a claimed 'flat'.
+ */
+export function sessionRm1Trend(
+  exercises: ReadonlyArray<{ rm1Trend: 'up' | 'flat' | 'down'; latest1rm?: number | null }>,
+): 'up' | 'flat' | 'down' | null {
+  if (!exercises.some(e => e.rm1Trend !== 'flat' || e.latest1rm != null)) return null
+  const ups = exercises.filter(e => e.rm1Trend === 'up').length
+  const downs = exercises.filter(e => e.rm1Trend === 'down').length
+  return ups > downs ? 'up' : downs > ups ? 'down' : 'flat'
 }

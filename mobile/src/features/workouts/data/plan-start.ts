@@ -1,3 +1,5 @@
+import { effortNoteBesideArrow } from '@trainingai/shared/ai-periodization/autoregulation';
+import { prescriptionDrivesLoad } from '@trainingai/shared/ai-periodization/apply-prescription';
 import { capitalize } from '@trainingai/shared/format/capitalize';
 import { plural } from '@trainingai/shared/format/plural';
 import { normalizeMuscle } from '@trainingai/shared/muscles';
@@ -43,6 +45,12 @@ export type PlanStartInput = {
   /** The stored prescription, already hidden when aged out; null when there is none. */
   prescription: PlanPrescription | null | undefined;
   prescriptionStatus: string | undefined;
+  /**
+   * #4258: the stored plan sets today's load, as the server decides it (`prescriptionDrivesLoad`). A
+   * `pending` stay or move still does, so "pending" alone says nothing about the numbers on screen.
+   * Absent from an older server: worked out here from the same rule.
+   */
+  aiDrivesLoad?: boolean;
   /** The Deload side is on screen: chosen today and its rows have loaded. */
   deloadChosen: boolean;
   /** A deload was asked for and its rows are still loading: the link is busy, the card unchanged. */
@@ -228,9 +236,24 @@ export function lastComparableLoads(
   return tops;
 }
 
+/** Whether the stored plan sets the load on screen: the server's word, else its rule worked out here. */
+function drivesLoad(input: PlanStartInput): boolean {
+  if (input.aiDrivesLoad != null) {
+    return input.aiDrivesLoad;
+  }
+  return (
+    !!input.prescription &&
+    prescriptionDrivesLoad(
+      input.prescription.phaseAction,
+      (input.prescriptionStatus ?? 'pending') as Parameters<typeof prescriptionDrivesLoad>[1],
+    )
+  );
+}
+
 function suggestionOf(
   prescription: PlanPrescription | null | undefined,
   status: string | undefined,
+  drives: boolean,
 ): PlanSuggestion | null {
   if (!prescription) {
     return null;
@@ -253,7 +276,10 @@ function suggestionOf(
   if (status === 'pending' && prescription.phaseAction === 'transition_recommended') {
     return {
       title: `A move to ${capitalize(prescription.phase)} is waiting`,
-      message: 'Start still works with your program as written.',
+      // A pending move still drives today's load (#4258): "your program as written" is only true when it does not.
+      message: drives
+        ? "Today's plan is already in the numbers above; only the move itself waits for you."
+        : 'Start still works with your program as written.',
       action: { kind: 'accept', label: `Accept move to ${capitalize(prescription.phase)}` },
     };
   }
@@ -267,9 +293,11 @@ export function planStartModel(input: PlanStartInput): PlanStartModel | null {
   }
   const { prescription, active } = input;
   const prescribedDeload = !!prescription?.deload;
-  // A plan that is only `pending` does not drive the load: the rows carry the program's numbers, so
-  // the plan's reasoning and its per-lift notes would describe numbers the person is not seeing.
-  const pending = input.prescriptionStatus === 'pending';
+  // A plan that does not drive the load leaves the rows at the program's numbers, so the plan's reasoning
+  // and its per-lift notes would describe numbers the person is not seeing. A `pending` stay or move
+  // does drive it (#4258), so it is the driving flag that decides, never the status alone.
+  const drives = drivesLoad(input);
+  const pending = !!prescription && !drives;
   // A prescribed deload whose rows cannot be put back to full (no `preDeloadStyle`: a plan stored
   // before the numbers were recorded) stays deloaded under Full. What is drawn follows what is trained.
   const light = input.exercises.filter((exercise) => exercise.deloaded);
@@ -293,13 +321,15 @@ export function planStartModel(input: PlanStartInput): PlanStartModel | null {
   const rows = input.exercises.map((exercise): PlanRow => {
     const unit = weightUnitOf(input.units, exercise.id);
     const lines = notes.get(exercise.id);
+    const moved = change(exercise, unit, input.previousTops?.[exercise.id], deloadChosen);
     const note = pending ? null : ((exercise.deloaded ? lines?.deload : lines?.autoreg) ?? null);
     return {
       id: exercise.id,
       name: exercise.name,
       scheme: scheme(exercise, unit),
-      change: change(exercise, unit, input.previousTops?.[exercise.id], deloadChosen),
-      note: note || null,
+      change: moved,
+      // #4277: beside an arrow, a note that says the answer changed nothing says what the arrow is from.
+      note: effortNoteBesideArrow(note, moved?.direction ?? null) || null,
       done: (input.completedIds ?? []).includes(exercise.id),
       injured: [
         ...exercise.muscles,
@@ -330,7 +360,7 @@ export function planStartModel(input: PlanStartInput): PlanStartModel | null {
     const minutes = someStayLight && deloadMinutes != null ? deloadMinutes : (toggle.card?.minutes ?? input.durationMinutes);
     return minutes != null ? ` · about ${Math.round(minutes)} min` : '';
   })();
-  const suggestion = suggestionOf(prescription, input.prescriptionStatus);
+  const suggestion = suggestionOf(prescription, input.prescriptionStatus, drives);
   // A rest or swap plan's text is in its note above Start; the card does not say it twice.
   const restOrSwap = ['rest_day_recommended', 'session_swap_recommended'].includes(
     prescription?.phaseAction ?? '',

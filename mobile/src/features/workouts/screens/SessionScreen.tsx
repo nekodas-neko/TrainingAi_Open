@@ -83,6 +83,7 @@ export function SessionScreen({
           preparing: session.prescriptionPending,
           prescription: preparation.prescribedState?.prescription,
           prescriptionStatus: preparation.prescribedState?.prescriptionStatus,
+          aiDrivesLoad: preparation.aiDrivesLoad,
           deloadChosen: preparation.deload,
           deloadLoading: preparation.deloadLoading,
           deloadFailure: preparation.deloadFailure,

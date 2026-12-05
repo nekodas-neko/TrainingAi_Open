@@ -4,6 +4,7 @@ import { intensityZone } from '../prompt'
 import { phaseFloors } from '../prompt'
 import { effectivePhaseWindows, phaseWindowsFromSet } from '../program-phase'
 import { canAutoApplyTransition } from '../phase-guards'
+import { sessionRm1Trend } from '../generate-prescription'
 
 describe('buildTransitionRationale', () => {
   const evidence = { trainingWeeksInPhase: 5, rm1Trend: 'up' as const, rpeDelta: -0.3 }
@@ -71,6 +72,31 @@ describe('buildTransitionRationale', () => {
     expect(text).not.toContain('trending up')
   })
 
+  it('#4258: "you met every criterion" only when each criterion held', () => {
+    const met = buildTransitionRationale('accumulation', 'intensification', 'strength', evidence)!
+    expect(met).toContain('you met every criterion for this transition')
+    const rpeHigh = buildTransitionRationale('accumulation', 'intensification', 'strength', { ...evidence, rpeDelta: 1.2 })!
+    expect(rpeHigh).not.toContain('met every criterion')
+    expect(rpeHigh).toContain('not every criterion held: the RPE threshold did not hold')
+    expect(rpeHigh).toContain('RPE running +1.2 vs expected (threshold ≤ +0.3)')
+    const early = buildTransitionRationale('accumulation', 'intensification', 'strength', { ...evidence, trainingWeeksInPhase: 2, rm1Trend: 'down' })!
+    expect(early).toContain('not every criterion held: the eligibility floor and the 1RM trend did not hold')
+  })
+
+  it('#4258: a move the phase window forced says the window ended', () => {
+    const text = buildTransitionRationale('accumulation', 'intensification', 'strength', { ...evidence, rpeDelta: 1.2, windowEnded: true })!
+    expect(text).toContain("the phase's window ended")
+    expect(text).not.toContain('met every criterion')
+  })
+
+  it('#4258: a criterion with no reading is not claimed, and untested transitions do not say "every criterion"', () => {
+    const none = buildTransitionRationale('accumulation', 'intensification', 'strength', { trainingWeeksInPhase: 5, rm1Trend: null, rpeDelta: null })!
+    expect(none).not.toContain('met every criterion')
+    expect(none).toContain('the RPE threshold and the 1RM trend had no reading')
+    const restart = buildTransitionRationale('deload', 'accumulation', 'strength', { trainingWeeksInPhase: 2, rm1Trend: 'flat', rpeDelta: null })!
+    expect(restart).not.toContain('met every criterion')
+  })
+
   it('returns null for a phase with no documented mechanism', () => {
     expect(buildTransitionRationale('accumulation', 'baseline', 'strength', evidence)).toBeNull()
   })
@@ -117,5 +143,30 @@ describe('canAutoApplyTransition — which transitions may skip the lifter', () 
 
   it('refuses a realisation-ceiling-forced deload (model wanted to stay)', () => {
     expect(canAutoApplyTransition('stay', 'realisation', 'transition_recommended', 'deload')).toBe(false)
+  })
+})
+
+describe('#4258 review: honest leads', () => {
+  it('a move into accumulation or the deload does not claim a minimum of weeks it never tested', () => {
+    const toAcc = buildTransitionRationale('deload', 'accumulation', 'powerbuilding', { trainingWeeksInPhase: 1, rm1Trend: 'flat', rpeDelta: null })!
+    expect(toAcc).toContain('the phase moved on')
+    expect(toAcc).not.toContain('minimum weeks')
+  })
+
+  it('with no 1RM reading into realisation the lead never says every criterion held', () => {
+    const text = buildTransitionRationale('intensification', 'realisation', 'powerbuilding', { trainingWeeksInPhase: 4, rm1Trend: null, rpeDelta: -0.5 })!
+    expect(text).toContain('the 1RM trend had no reading')
+    expect(text).not.toContain('you met every criterion')
+  })
+})
+
+describe('sessionRm1Trend', () => {
+  it('is null when no lift has a reading, so "flat" is never claimed', () => {
+    expect(sessionRm1Trend([{ rm1Trend: 'flat', latest1rm: null }, { rm1Trend: 'flat' }])).toBeNull()
+    expect(sessionRm1Trend([])).toBeNull()
+  })
+  it('is the majority of the lifts, and flat when one lift holds a reading that is level', () => {
+    expect(sessionRm1Trend([{ rm1Trend: 'up' }, { rm1Trend: 'up' }, { rm1Trend: 'down' }])).toBe('up')
+    expect(sessionRm1Trend([{ rm1Trend: 'flat', latest1rm: 100 }, { rm1Trend: 'flat' }])).toBe('flat')
   })
 })

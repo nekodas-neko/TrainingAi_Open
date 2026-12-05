@@ -131,6 +131,20 @@ describe('adherence', () => {
     expect(a.weeks[0]).toMatchObject({ done: 0, planned: 2, missedTypeIds: ['upper', 'lower'] })
   })
 
+  it('#4258: a workout that ran over a Sunday midnight counts in the week it was completed, as the phase view buckets it', () => {
+    // Started Sun 7 Jun, finished Mon 8 Jun (week 2); `done` is its completion, as the view reads it.
+    const v = programPhaseView(row('accumulation'), [done('2026-06-02'), done('2026-06-08', 'lower')], TZ, now, SET_4321)
+    const logs = [
+      log('2026-06-02', 'Bench'),
+      log('2026-06-07', 'Bench', { workoutSessionId: 'lower-long' }, undefined, 'lower'),
+      log('2026-06-08', 'Row', { workoutSessionId: 'lower-long' }, undefined, 'lower'),
+    ]
+    const a = readPlanProgress({ view: v, tz: TZ, now, sessionTypeIds: TYPES, lifts: [BENCH], logs }).adherence
+    expect(a.weeks.map(w => [w.weekStart, w.done, w.missedTypeIds])).toEqual([
+      ['2026-06-01', 1, ['lower']], ['2026-06-08', 1, ['upper']],
+    ])
+  })
+
   it('counts a workout once, whatever number of its lifts were logged', () => {
     const logs = [log('2026-06-02', 'Bench'), log('2026-06-02', 'Row')]
     expect(readPlanProgress(input(logs)).adherence.sessions.done).toBe(1)
@@ -314,6 +328,27 @@ describe('what changes next time', () => {
   it('a lift with no next bar, or no comparable last session, is left out', () => {
     expect(next([log('2026-06-02', 'Bench')], [])).toEqual([])
     expect(next([], [['Bench', 100]])).toEqual([])
+  })
+
+  it('#4258: a reason that disagrees with the bar is not shown (missed reps under a bar that went up)', () => {
+    // The newest session read says missed reps (no rise earned), but the stored plan's bar went up anyway.
+    const small = [set(1), set(2), set(3, { reps: 4 })]
+    const [bench] = next([log('2026-06-02', 'Bench', {}, small)], [['Bench', 102.5]])
+    expect(bench).toMatchObject({ direction: 'up', why: null, reason: 'The plan moves the bar up' })
+    expect(bench.reason).not.toContain('does not go up')
+  })
+
+  it('#4258: "the bar goes up" is not said under a bar that held, and a hold with no agreeing reason is not listed', () => {
+    const beat = [set(1), set(2), set(3, { reps: 7 })]
+    const out = next([log('2026-06-02', 'Bench', {}, beat)], [['Bench', 100]])
+    expect(out).toEqual([expect.objectContaining({ direction: 'hold', why: null, reason: 'The plan holds the bar' })])
+  })
+
+  it('#4258: a reason is shown only beside a bar that does what it says', () => {
+    expect(reasonLine('more_load', 'hold')).toBe('The plan holds the bar')
+    expect(reasonLine('missed_reps', 'up')).toBe('The plan moves the bar up')
+    expect(reasonLine('missed_reps', 'down')).toContain('does not go up')
+    expect(reasonLine('felt_hard', 'down')).toBe('The plan brings the bar down')
   })
 
   it('every reason has a line, and a direction with no reason has a plain one', () => {
