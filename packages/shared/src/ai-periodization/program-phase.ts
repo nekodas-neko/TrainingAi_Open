@@ -756,6 +756,13 @@ export async function readProgramDeloadCheck(
   // new session, so a deload is always read.)
   if (state.phase !== 'deload' && state.prescriptionGeneratedAt != null
       && trainingWeekStartOf(state.prescriptionGeneratedAt, tz).getTime() === trainingWeekStartOf(now, tz).getTime()) return null
+  return readProgramCheck(repo, userId, programId, tz, now, shape)
+}
+
+async function readProgramCheck(
+  repo: Pick<ProgramPhaseRepo, 'listSessionPeriodizationForProgram' | 'listProgramCompletions' | 'listProgramPhases'>,
+  userId: string, programId: string, tz: string, now: Date, shape?: ProgramCycleShape | null,
+): Promise<ProgramDeloadCheck> {
   const rows = await repo.listSessionPeriodizationForProgram(userId, programId)
   if (!isProgramAligned(rows)) return { aligned: false, deloadFinished: false, trainingWeeksDone: 0, capWeeks: null, phase: null }
   const [completions, windows] = await Promise.all([
@@ -763,6 +770,34 @@ export async function readProgramDeloadCheck(
     loadPhaseWindows(repo, userId, programId, shape),
   ])
   return programDeloadCheckOf(programPhaseView(rows, completions, tz, now, windows))
+}
+
+/**
+ * #4291: the program's week in its phase, for the session read's label ("Accumulation · week 3 of 4"),
+ * from the same `ProgramPhaseView` Plan progress reads. `readProgramDeloadCheck` skips its read when a
+ * plan is not due, and the label still needs the week, so a caller that has no check of its own calls
+ * this: the one extra program read (3 statements). Read-only; baseline has no week and costs nothing.
+ */
+export async function readProgramWeekCheck(
+  repo: Pick<ProgramPhaseRepo, 'listSessionPeriodizationForProgram' | 'listProgramCompletions' | 'listProgramPhases'>,
+  userId: string,
+  programId: string,
+  state: { phase: string } | null | undefined,
+  tz: string,
+  now: Date = new Date(),
+  shape?: ProgramCycleShape | null,
+): Promise<ProgramDeloadCheck | null> {
+  if (state?.phase == null || state.phase === 'baseline') return null
+  return readProgramCheck(repo, userId, programId, tz, now, shape)
+}
+
+/** #4291: the week and window the phase label shows, or null where the program has no week for it (not
+ *  aligned, no cap, or the type is in another phase than the program). Same numbers as `planTimeline`. */
+export function programWeekLabel(
+  check: ProgramDeloadCheck | null | undefined, sessionPhase: string | null | undefined,
+): { weekNumber: number; windowWeeks: number } | null {
+  if (!check?.aligned || check.phase == null || check.capWeeks == null || check.phase !== sessionPhase) return null
+  return { weekNumber: check.trainingWeeksDone + 1, windowWeeks: check.capWeeks }
 }
 
 /**

@@ -36,6 +36,11 @@ export interface PhaseStatus {
    *  and meaningless as a "cycle X/Y" label. Clients show "Phase · Session N" instead when set. */
   openEnded?: boolean
   phaseSessionNumber?: number
+  /** #4291: the program's week in the phase and the phase's window, as Plan progress counts them. Set on an
+   *  `ai_dynamic` program's status when the program has them; clients word "Phase · week N of W" from them
+   *  and fall back to "Session N" when absent. */
+  weekNumber?: number
+  windowWeeks?: number
 }
 
 /**

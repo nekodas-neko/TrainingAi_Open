@@ -433,9 +433,13 @@ export function buildCatalog(
           ? object(phaseStatus.phase).phaseType === 'deload'
             ? 'Deload Week'
             : 'Recovery Week'
-          : phaseStatus.openEnded && typeof phaseStatus.phaseSessionNumber === 'number'
-            ? `${phase} · Session ${phaseStatus.phaseSessionNumber}`
-            : typeof phaseStatus.cycleInPhase === 'number' &&
+          : phaseStatus.openEnded &&
+              typeof phaseStatus.weekNumber === 'number' &&
+              typeof phaseStatus.windowWeeks === 'number'
+            ? `${phase} · week ${phaseStatus.weekNumber} of ${phaseStatus.windowWeeks}`
+            : phaseStatus.openEnded && typeof phaseStatus.phaseSessionNumber === 'number'
+              ? `${phase} · Session ${phaseStatus.phaseSessionNumber}`
+              : typeof phaseStatus.cycleInPhase === 'number' &&
                 typeof phaseStatus.totalPhaseCycles === 'number'
               ? `${phase} · Cycle ${phaseStatus.cycleInPhase}/${phaseStatus.totalPhaseCycles}`
               : phase;

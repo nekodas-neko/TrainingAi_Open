@@ -8,7 +8,7 @@ import { prescriptionDrivesLoad } from "@trainingai/shared/ai-periodization/appl
 import { reevaluateStoredPlanForToday } from "@trainingai/shared/ai-periodization/reevaluate-for-today";
 import { normalizeStoredPrescription } from "@trainingai/shared/ai-periodization/reconcile-prescription";
 import { isAiPrescriptionPending } from "@trainingai/shared/ai-periodization/prescription-pending";
-import { programDeloadProbe, readProgramDeloadCheck } from "@trainingai/shared/ai-periodization/program-phase";
+import { programDeloadProbe, readProgramDeloadCheck, readProgramWeekCheck } from "@trainingai/shared/ai-periodization/program-phase";
 import type { AiPrescription, PeriodizationPhase } from "@trainingai/shared/types/ai-periodization";
 import {
   buildWorkoutExercises,
@@ -26,7 +26,7 @@ import { isSessionUnderWay, sessionUnderWayCheck } from "@trainingai/shared/ai-p
 import { slotHoldsPlan } from "@trainingai/shared/ai-periodization/plan-status";
 import { regeneratePrescriptionInBackground as regeneratePrescriptionSingleFlight } from "@trainingai/shared/ai-periodization/regenerate-in-background";
 import { loadLiftPreferences } from "@trainingai/shared/ai-periodization/lift-preference-read";
-import { readSessionFromStoredState, resolveSessionPhase } from "@trainingai/shared/workout/read-session";
+import { readSessionFromStoredState, resolveSessionPhase, withProgramWeek } from "@trainingai/shared/workout/read-session";
 
 // Re-exported so existing type imports (e.g. `import('@/app/api/workout-data/route').PhaseStatus`)
 // keep resolving after the interfaces moved to lib/workout/session-data.ts.
@@ -198,6 +198,13 @@ async function handleWorkoutData(req: NextRequest) {
           programDeloadProbe(periodizationBySession.values()), tz, undefined, program).catch(() => null)
       : null
 
+    // #4291: the week for the phase label. The check above is skipped when no plan is due, so read the
+    // program once more then (one read for every type: they share the phase). Label only.
+    const programWeek = isAiDynamic
+      ? programDeload ?? await readProgramWeekCheck(repo, userId, program.id,
+          [...periodizationBySession.values()].find(s => s?.phase != null && s.phase !== 'baseline'), tz, undefined, program).catch(() => null)
+      : null
+
     // #3900 second review (1): a type with a workout under way keeps the plan it started with.
     const underWayFor = isAiDynamic ? await sessionUnderWayCheck(repo, userId) : () => false
 
@@ -225,6 +232,7 @@ async function handleWorkoutData(req: NextRequest) {
         thisSessionCount: sessionCounts.get(programSession.id) ?? 0,
         periodization: aiPeriodizationState,
         programDeload,
+        programWeek,
         underWay: underWayFor(programSession.id),
         loggedTodayInThisSession: new Set(
           todayExercises
@@ -312,7 +320,7 @@ async function handleWorkoutData(req: NextRequest) {
 
   // Phase, baseline and a confirmed deload week: the one resolver the card and the `?tab=all` batch
   // call too (#4019). The pre-workout toggle (`aiDeload`) is this read's own input.
-  const { currentPhase, phaseStatus: sessionPhaseStatus, isBaselinePhase } = resolveSessionPhase({
+  const { currentPhase, phaseStatus: resolvedPhaseStatus, isBaselinePhase } = resolveSessionPhase({
     program, todayStr, allPhases,
     thisSessionCount: sessionCounts.get(programSession.id) ?? 0,
     periodization: aiPeriodizationState,
@@ -336,6 +344,11 @@ async function handleWorkoutData(req: NextRequest) {
   const programDeload = isAiDynamic
     ? await readProgramDeloadCheck(repo, userId, program.id, aiPeriodizationState, tz, undefined, program).catch(() => null)
     : null
+  // #4291: the week for the phase label; the check above is skipped when no plan is due, so read then. Label only.
+  const programWeek = isAiDynamic
+    ? programDeload ?? await readProgramWeekCheck(repo, userId, program.id, aiPeriodizationState, tz, undefined, program).catch(() => null)
+    : null
+  const sessionPhaseStatus = withProgramWeek(resolvedPhaseStatus, programWeek, aiPeriodizationState)
   // #3900 second review (1): while a workout of this type is under way (`isSessionUnderWay`, the one
   // definition generation uses), the plan it started with keeps driving the bar. It is not pending
   // after its expiry or deload count passes, it does not fall back to the base numbers, and nothing
