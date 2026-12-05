@@ -3,6 +3,8 @@ import { todayInTz } from '@trainingai/shared/date-utils';
 import { formatCount } from '@trainingai/shared/format/number';
 import { lastTwelveMonthLabels } from '../data/year-months';
 import { yearTiles } from '../data/year-tiles';
+import { useWeightUnitsByName } from '../../workouts/logging/WorkoutJournalProvider';
+import { loadLabel } from '../../workouts/logging/preferences';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import {
   AppText,
@@ -43,7 +45,13 @@ const schema = z.object({
     })
     .nullable(),
 });
+/** A stored-kilogram 1RM in the lift's unit, one decimal as the screen always read it (#4270). */
+function yearLoad(kg: number, unit: 'kg' | 'lb') {
+  return unit === 'lb' ? loadLabel(kg, 'lb') : `${kg.toFixed(1)} kg`;
+}
+
 export function YearReviewScreen({ onBack }: { onBack: () => void }) {
+  const unitOfLift = useWeightUnitsByName();
   const state = useWorkoutResource({ path: '/api/year-review', ttl: 1800000, schema }),
     { theme } = useTheme(),
     { timezone } = useWorkoutContext();
@@ -94,10 +102,9 @@ export function YearReviewScreen({ onBack }: { onBack: () => void }) {
                   <AppText variant="heading">Biggest personal record</AppText>
                   <AppText>{data.biggestPr.exerciseName}</AppText>
                   <AppText variant="hero">
-                    {data.biggestPr.estimated1rm.toFixed(1)}{' '}
                     {data.biggestPr.exerciseType === 'bodyweight'
-                      ? 'BW-relative index'
-                      : 'kg estimated 1RM'}
+                      ? `${data.biggestPr.estimated1rm.toFixed(1)} BW-relative index`
+                      : `${yearLoad(data.biggestPr.estimated1rm, unitOfLift(data.biggestPr.exerciseName))} estimated 1RM`}
                   </AppText>
                 </Card>
               )}
@@ -110,10 +117,9 @@ export function YearReviewScreen({ onBack }: { onBack: () => void }) {
                         {row.exerciseName} · {formatCount(row.setCount)} {row.setCount === 1 ? 'set' : 'sets'}
                       </AppText>
                       <AppText variant="caption" tone="muted">
-                        {row.first1rm?.toFixed(1) ?? '—'} → {row.last1rm?.toFixed(1) ?? '—'}{' '}
                         {row.exerciseType === 'bodyweight'
-                          ? 'BW-relative index'
-                          : 'kg estimated 1RM'}
+                          ? `${row.first1rm?.toFixed(1) ?? '—'} → ${row.last1rm?.toFixed(1) ?? '—'} BW-relative index`
+                          : `${row.first1rm == null ? '—' : yearLoad(row.first1rm, unitOfLift(row.exerciseName))} → ${row.last1rm == null ? '—' : yearLoad(row.last1rm, unitOfLift(row.exerciseName))} estimated 1RM`}
                       </AppText>
                     </Stack>
                   ))
