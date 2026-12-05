@@ -1,6 +1,6 @@
-import { and, eq, isNull, sql } from 'drizzle-orm'
+import { and, eq, isNull } from 'drizzle-orm'
 import * as s from '@/lib/data/postgres/schema'
-import { phaseSetIdOwned } from '@/lib/data/postgres/slices/programs'
+import { phaseSetIdOwned, updateProgramPhaseSettings, autoRecalibrateCycleAnchor, countSessionsSinceStart } from '@/lib/data/postgres/slices/programs'
 import { FIELD_LABEL } from '../patch'
 import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult } from './types'
 import { driftAgainst, DELETED_PROGRAM_UNDO } from './types'
@@ -21,6 +21,10 @@ interface PhaseState {
   phaseSetId: string | null
   sessionsPerCycle: number | null
   phaseMode: string
+  /** The cycle anchor the app's own writer sets (#4308). Not a patch field; kept for undo. */
+  startedAt: string | null
+  cycleAnchorAt: string | null
+  /** Sessions since the anchor, counted the app's way (`countSessionsSinceStart`). */
   loggedSessions: number
   exerciseCount: number
 }
@@ -33,16 +37,17 @@ async function loadState(db: Db, userId: string): Promise<PhaseState | null> {
       phaseSetId: s.programs.phaseSetId,
       sessionsPerCycle: s.programs.sessionsPerCycle,
       phaseMode: s.programs.phaseMode,
+      startedAt: s.programs.startedAt,
+      cycleAnchorAt: s.programs.cycleAnchorAt,
     })
     .from(s.programs)
     .where(and(eq(s.programs.userId, userId), eq(s.programs.isActive, true), isNull(s.programs.deletedAt)))
     .limit(1)
   if (!program) return null
 
-  const [{ n: loggedSessions }] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(s.workoutSessions)
-    .where(eq(s.workoutSessions.userId, userId))
+  // #4308: the app's count (anchor-bounded, no deleted or early-deload rows), so the preview quotes the
+  // cycle the program screens show.
+  const loggedSessions = await countSessionsSinceStart(db, userId, program.id)
 
   const exercises = await db
     .select({ id: s.sessionExercises.id })
@@ -60,6 +65,8 @@ async function loadState(db: Db, userId: string): Promise<PhaseState | null> {
     phaseSetId: program.phaseSetId,
     sessionsPerCycle: program.sessionsPerCycle,
     phaseMode: program.phaseMode,
+    startedAt: program.startedAt ?? null,
+    cycleAnchorAt: program.cycleAnchorAt ? program.cycleAnchorAt.toISOString() : null,
     loggedSessions: Number(loggedSessions ?? 0),
     exerciseCount: exercises.length,
   }
@@ -152,16 +159,26 @@ export const programPhaseHandler: DomainHandler = {
       }
 
       const beforeState: Record<string, unknown> = {}
-      const set: Record<string, unknown> = {}
-      for (const c of accepted) {
-        beforeState[c.field] = (state as unknown as Record<string, unknown>)[c.field] ?? null
-        set[c.field] = c.to
-      }
+      for (const c of accepted) beforeState[c.field] = (state as unknown as Record<string, unknown>)[c.field] ?? null
+      // #4308: the writer below may also set the anchor, so undo needs what it was.
+      beforeState.startedAt = state.startedAt
+      beforeState.cycleAnchorAt = state.cycleAnchorAt
 
-      // Scoped by user as well as id: `programs.id` came from our own read, but an UPDATE on a
-      // client-influenced patch is exactly where an unscoped write becomes a cross-user edit.
-      await t.update(s.programs).set(set)
-        .where(and(eq(s.programs.id, state.programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
+      // Through the app's own writer, so entering `automatic` anchors the cycle exactly as the program
+      // screen does. Scoped by user inside it, like every write on this table.
+      const modeChange = accepted.find(c => c.field === 'phaseMode')
+      const cycleChange = accepted.find(c => c.field === 'sessionsPerCycle')
+      const mode = (modeChange ? modeChange.to : state.phaseMode) as 'manual' | 'automatic' | 'ai_dynamic'
+      await updateProgramPhaseSettings(t, state.programId, userId, {
+        phaseMode: mode,
+        ...(cycleChange ? { sessionsPerCycle: cycleChange.to as number | null } : {}),
+        ...(setChange ? { phaseSetId: setChange.to as string | null } : {}),
+      })
+      // The template route's rule: a different phase set on an automatic program changes the block
+      // length, so the old anchor puts the person at the wrong point in the new cycle.
+      if (mode === 'automatic' && setChange?.to && state.phaseSetId && setChange.to !== state.phaseSetId) {
+        await autoRecalibrateCycleAnchor(t, userId, state.programId)
+      }
 
       return {
         ok: true,
@@ -169,7 +186,6 @@ export const programPhaseHandler: DomainHandler = {
         beforeState,
         targetId: state.programId,
       }
-  
     })
   },
 
@@ -179,7 +195,10 @@ export const programPhaseHandler: DomainHandler = {
       .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt))).limit(1)
     if (!live) return { ok: false, reason: 'invalid', detail: DELETED_PROGRAM_UNDO }
     const set: Record<string, unknown> = {}
-    for (const [field, value] of Object.entries(before)) set[field] = value
+    for (const [field, value] of Object.entries(before)) {
+      // `cycleAnchorAt` is stored in `beforeState` as an ISO string; the column wants a Date.
+      set[field] = field === 'cycleAnchorAt' && typeof value === 'string' ? new Date(value) : value
+    }
     if (Object.keys(set).length === 0) return { ok: true }
     await db.update(s.programs).set(set)
       .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))

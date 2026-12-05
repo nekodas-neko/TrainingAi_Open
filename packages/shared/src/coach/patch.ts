@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import { goalBoundSchema } from '@trainingai/shared/validation/goal-bounds';
+/** #4310: the two patch goal fields whose column is an integer and whose bound allows a decimal for the forms. */
+function wholeInPatch(field: string, n: ReturnType<typeof goalBoundSchema>) {
+  return field === 'calories' || field === 'waterGoalMl' ? n.int() : n;
+}
 export const COACH_PATCH_DOMAINS = [
   'session_exercise',
   'nutrition_targets',
@@ -109,8 +113,10 @@ const BASE_PATCH_CHANGES = [
       z.object({
         id: z.string().min(1),
         field: z.literal(f),
-        from: goalBoundSchema(f).nullable(),
-        to: goalBoundSchema(f),
+        // #4310: `calories` and `waterGoalMl` are integer columns; a decimal `to` was a 500 (or a silent
+        // truncation) and left undo's drift check unmatchable. Whole numbers only here, for the patch.
+        from: wholeInPatch(f, goalBoundSchema(f)).nullable(),
+        to: wholeInPatch(f, goalBoundSchema(f)),
       }),
   ),
   z.object({

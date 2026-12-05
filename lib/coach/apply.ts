@@ -6,6 +6,7 @@ import type { ApplyOutcome, Db, DomainHandler } from './domains/types'
 import { sessionExerciseHandler } from './domains/session-exercise'
 import { nutritionTargetsHandler, userGoalsHandler } from './domains/goals'
 import { injuryHandler } from './domains/injury'
+import { wholeGoal } from './domains/goals'
 import { programPhaseHandler } from './domains/program-phase'
 import { earlyDeloadHandler } from './domains/early-deload'
 import { liftPreferenceHandler, StaleLiftPreference, type LiftPreferenceSource } from './domains/lift-preference'
@@ -196,7 +197,8 @@ export async function undoCoachChange(db: Db, userId: string, changeId: string):
       if (current) {
         // Only fields the handler actually reports as state. The rest — `removed`, the
         // create-on-swap fields — describe an action rather than a value that can have moved.
-        const stateful = applied.filter(c => c.field in current)
+        // #4310: a stored decimal `to` (written before the schema went whole-number) is compared as the whole value the row holds.
+        const stateful = applied.filter(c => c.field in current).map(wholeGoal)
         const drift = driftAgainst(stateful, current, undefined, 'to')
         if (drift.length > 0) return { ok: false, reason: 'stale', drift }
       }
