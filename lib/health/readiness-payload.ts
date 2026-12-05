@@ -70,9 +70,14 @@ import { logError } from '@/lib/observability/log-error'
 export const EARLY_DELOAD_SCORE_MAX = cutFor('earlyDeload', READINESS_MODEL_VERSION)
 export const EARLY_DELOAD_ACWR_MIN = ACWR_THRESHOLDS.elevatedMin
 
-/** The early-deload pair on today's score, which is scored in this request (current model). */
-export function earlyDeloadFires(score: number, acwr: number): boolean {
-  return score < EARLY_DELOAD_SCORE_MAX && acwr > EARLY_DELOAD_ACWR_MIN
+/**
+ * The early-deload pair on today's score, which is scored in this request (current model).
+ *
+ * #4252: never on a stale night. A score built from a night older than yesterday is served as none, so
+ * it must not prompt a deload the person cannot see the reason for.
+ */
+export function earlyDeloadFires(score: number, acwr: number, nightIsStale = false): boolean {
+  return !nightIsStale && score < EARLY_DELOAD_SCORE_MAX && acwr > EARLY_DELOAD_ACWR_MIN
 }
 
 /** One pillar's contribution to the `oura_daily_derived` write at the end of a readiness computation. */
@@ -805,7 +810,7 @@ export async function buildReadinessPayload(
     // issue 2151: early deload is gated on the HRV baseline alone. Oura's readiness score used to be
     // a second way in, but it is permanently null, so it never opened this gate.
     if (!inDeloadPhase && baselineHrv != null && acwr != null) {
-      earlyDeloadRecommended = earlyDeloadFires(score, acwr)
+      earlyDeloadRecommended = earlyDeloadFires(score, acwr, nightIsStale)
       if (earlyDeloadRecommended) {
         earlyDeload = {
           score,
