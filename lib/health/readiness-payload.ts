@@ -22,6 +22,7 @@ import { recentDoses, withDoseContext, DOSE_EFFECT_LOOKBACK_DAYS, type RecentDos
 import { getCurrentPhase } from '@trainingai/shared/phase-engine'
 import { ACWR_THRESHOLDS } from '@trainingai/shared/ai-periodization/acwr'
 import { scoreBand } from '@trainingai/shared/health/score-band'
+import { isCurrentNightDate } from '@trainingai/shared/health/sleep-card-night'
 import { beforeSourceSwitch } from '@trainingai/shared/health/source-rank'
 import { latestRestingHrRow } from '@trainingai/shared/health/latest-resting-hr'
 import { rowsOfDeviceInUse, nightAlgorithmVersion } from '@trainingai/shared/health/per-device-normal'
@@ -745,7 +746,13 @@ export async function buildReadinessPayload(
   // actually have a recovery signal (an HRV or RHR baseline, or the A4 daily_summary composite).
   // Without one the composite is just sleep+load and would mislead, so leave it null and let
   // the chip hide itself.
-  const readinessDisplayScore = (baselineHrv != null || baselineRhr != null || ownComposite != null) ? score : null
+  //
+  // #4252: and only when the night those inputs came from is last night or tonight's. With the ring off
+  // for days the newest night is old, its baselines are still mature, and a composite built on it
+  // (plus today's activity and load) was served as today's. A stale night serves no score, the way a
+  // stale sleep score is shown as none (#3667); `nightDate` says which night it was.
+  const nightIsStale = night.nightDate != null && !isCurrentNightDate(night.nightDate, todayIso)
+  const readinessDisplayScore = !nightIsStale && (baselineHrv != null || baselineRhr != null || ownComposite != null) ? score : null
 
   const hasSufficientData = (sleepHours != null || lastNightPartial) && (baselineHrv != null || baselineRhr != null || ownComposite != null)
 
