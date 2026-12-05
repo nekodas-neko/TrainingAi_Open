@@ -26,7 +26,7 @@ import {
   type SessionReadLog, type SessionVerdict,
 } from './session-read'
 import {
-  effectivePhaseWindows, NEXT_PROGRAM_PHASE, trainingWeekOf, trainingWeekStartOf, type ProgramPhaseView,
+  effectivePhaseWindows, NEXT_PROGRAM_PHASE, trainingWeekOf, type ProgramPhaseView,
 } from './program-phase'
 import { againstPlan, directionOf, notComparedWhy, type LastSessionAgainstPlan, type LiftDirection, type LiftWhy, type NotComparedWhy } from '../weekly-checkin/summary'
 import type { PeriodizationPhase } from '../types/ai-periodization'
@@ -267,11 +267,10 @@ export function planAdherence(
 
   // Finished weeks: from the phase's first local week up to the one before the current week.
   const weeks: PlanWeek[] = []
-  if (since && planned > 0) {
-    // A phase begun after its week's Monday midnight starts counting at the next Monday: the days before
-    // the move were another phase's, so they carry no plan (the view's rule for which weeks count).
-    const firstWeek = trainingWeekOf(since, tz)
-    const phaseWeek = since.getTime() > trainingWeekStartOf(since, tz).getTime() ? shiftDateStr(firstWeek, 7) : firstWeek
+  if (since && planned > 0 && view.firstCountedWeek) {
+    // The view's own decision on the phase's first week: it counts unless an earlier session of the
+    // week came before the move, so the timeline and these rows agree (#4249).
+    const phaseWeek = view.firstCountedWeek
     const oldest = shiftDateStr(view.currentWeek, -7 * PLAN_PROGRESS_MAX_WEEKS)
     const startWeek = phaseWeek < oldest ? oldest : phaseWeek
     const span = Math.round(daysBetweenDateStrs(startWeek, view.currentWeek) / 7)

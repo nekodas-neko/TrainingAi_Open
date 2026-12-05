@@ -332,7 +332,7 @@ export function recapRows(data: PlanProgressData, unitOf: UnitOf = () => 'kg'): 
     .map((c) => ({
       name: c.exerciseName,
       direction: c.direction,
-      change: c.direction === 'hold' ? 'Same weight' : `${loadLabel(c.toKg, unitOf(c.exerciseName))} next time`,
+      change: c.direction === 'hold' ? 'Same weight' : `${loadLabel(plannedLoad(c.toKg, unitOf(c.exerciseName)).kg, unitOf(c.exerciseName))} next time`,
       reason: c.reason,
     }));
 }
@@ -361,24 +361,5 @@ export function recapCardView(
     strip: phaseStrip(progress.timeline),
     pin: pinPosition(progress.timeline),
     rows,
-  };
-}
-
-/** Name → logged unit, from the journal's newest workout that trained the lift. */
-export function liftUnitLookup(
-  workouts: readonly {
-    startedAt: number | string;
-    exercises: readonly { id: string; name: string; relogOf?: string | null }[];
-  }[],
-  units: Record<string, 'kg' | 'lb'>,
-): UnitOf {
-  const sorted = [...workouts].sort((a, b) => Number(new Date(b.startedAt)) - Number(new Date(a.startedAt)));
-  return (name) => {
-    for (const w of sorted) {
-      for (const e of w.exercises) {
-        if (e.name === name) return units[e.relogOf ?? e.id] ?? 'kg';
-      }
-    }
-    return 'kg';
   };
 }
