@@ -16,8 +16,20 @@ import { todayMidnightUtc, shiftDateStr, dateStrMidnightInTz } from '@trainingai
 import { nightSessions } from '@trainingai/shared/health/sleep-night'
 import { computeEnergyBalance } from '@/lib/health/energy-balance-service'
 import { budgetProvenance } from '@trainingai/shared/nutrition/calorie-balance'
+import { answeredMorningScales } from '@trainingai/shared/health/self-report'
+import type { DayCheckin } from '@trainingai/shared/types/day-checkin'
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
 import { ouraDaytimeHighStress, ouraResilienceLevels, ouraTemperatureDeviations } from '@/lib/oura/cloud/readiness-signals-map'
+
+/**
+ * A morning check-in as the Coach may read it: the two scales only where the person moved them
+ * (null otherwise, #4251), the retired columns (wakeMood, motivation, restingSoreness) and the
+ * touched flags dropped. Stored direction, 1 = best, is stated in the tool description.
+ */
+export function morningForCoach(row: DayCheckin) {
+  const { wakeMood: _w, motivation: _m, restingSoreness: _r, perceivedRecoveryTouched: _pt, sleepQualityFeelTouched: _st, ...rest } = row
+  return { ...rest, ...answeredMorningScales(row) }
+}
 
 export function buildChatTools(repo: WorkoutRepository, userId: string, tz: string, todayIso: string) {
   // User-local midnight, shared by every lookback window below — never Date.now(), which
@@ -316,7 +328,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
     }),
 
     getDayCheckins: tool({
-      description: 'The subjective morning and evening wellness check-ins (1-5 scales: tiredness, mental drain, movement, hydration, late meal; sore muscles; journal) for one date.',
+      description: 'The subjective morning and evening wellness check-ins for one date. Every 1-5 scale runs 1 = best, 5 = worst (evening: tiredness, mental drain, movement, hydration, late meal; morning: perceived recovery and sleep-quality feel), so a 4 is poor, not "4 out of 5". A morning scale that is null was not answered by the person (the sheet pre-fills untouched ones), so never treat it as a rating. Also sore muscles and the journal.',
       inputSchema: z.object({
         date: z.string().nullable().describe('YYYY-MM-DD; null = today'),
       }),
@@ -326,7 +338,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
           repo.getDayCheckin(userId, d, 'morning'),
           repo.getDayCheckin(userId, d, 'evening'),
         ])
-        return { date: d, morning, evening }
+        return { date: d, morning: morning ? morningForCoach(morning) : null, evening }
       },
     }),
 

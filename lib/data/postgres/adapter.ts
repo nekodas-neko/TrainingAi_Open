@@ -2424,7 +2424,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     // ── AI Dynamic mode ────────────────────────────────────────────────────────
     if (program.phaseMode === 'ai_dynamic') {
       const todayIso = todayInTz(timezone)
-      const from7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+      // #4251: the muscle-recovery window opens at the user's local midnight seven days back, not at
+      // "now minus 7 × 24 h", which cuts a morning session off the oldest day and slips on DST days.
+      const from7d = dateStrMidnightInTz(shiftDateStr(todayIso, -7), timezone)
       // Q-489: a calendar day is derived by shifting the date STRING, never by subtracting
       // milliseconds. On a 25-hour DST fall-back day `now − 24h` lands back on today, so the
       // "yesterday" below silently became "today" and dropped a real row from the range.

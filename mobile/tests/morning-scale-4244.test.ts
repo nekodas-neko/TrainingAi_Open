@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { morningScaleOptions, sleepFeelDisplay } from '../src/features/health/data/morning-scale.ts';
+import { morningScaleOptions, sleepFeelDisplay, answeredSleepFeelDisplay } from '../src/features/health/data/morning-scale.ts';
 
 test('sleep chips run worst to best, left to right', () => {
   assert.deepEqual(
@@ -28,4 +28,18 @@ test('Home reads a stored 2 as Good, 4/5', () => {
   assert.deepEqual(sleepFeelDisplay(2), { label: 'Good', goodness: 4 });
   assert.deepEqual(sleepFeelDisplay(1), { label: 'Great', goodness: 5 });
   assert.deepEqual(sleepFeelDisplay(5), { label: 'Terrible', goodness: 1 });
+});
+
+test('Home shows no sleep answer for an untouched save, even with a stored number (#4251)', () => {
+  assert.equal(answeredSleepFeelDisplay({ sleepQualityFeel: 3, sleepQualityFeelTouched: false }), null);
+  assert.equal(answeredSleepFeelDisplay({ sleepQualityFeel: 4 }), null);
+  assert.equal(answeredSleepFeelDisplay(null), null);
+  assert.equal(answeredSleepFeelDisplay({ sleepQualityFeel: null, sleepQualityFeelTouched: true }), null);
+});
+
+test('Home shows a touched sleep answer', () => {
+  assert.deepEqual(
+    answeredSleepFeelDisplay({ sleepQualityFeel: 2, sleepQualityFeelTouched: true }),
+    { label: 'Good', goodness: 4 },
+  );
 });

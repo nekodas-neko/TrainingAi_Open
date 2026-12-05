@@ -54,7 +54,7 @@ import { bandColor, sleepGoalBar } from '../../../shared/theme/tokens';
 import { shiftDateStr, formatTimeOfDay } from '@trainingai/shared/date-utils';
 import { DEFAULT_SLEEP_GOAL_HOURS } from '@trainingai/shared/health/daily-goals';
 import { formatHoursMinutes } from '@trainingai/shared/format/units'
-import { sleepFeelDisplay } from '../../health/data/morning-scale';
+import { answeredSleepFeelDisplay } from '../../health/data/morning-scale';
 
 /**
  * A macro for Home's tiles and nutrition card. Nothing logged is "—", not "0 g": the totals of an
@@ -644,8 +644,7 @@ function HomeWidgetBody({
     );
   }
   if (id === 'moodWidget') {
-    const stored = health.checkins[health.today]?.sleepQualityFeel;
-    const feel = stored != null ? sleepFeelDisplay(stored) : null;
+    const feel = answeredSleepFeelDisplay(health.checkins[health.today]);
     const logged = (
       <TouchSurface
         onPress={openReadiness}
