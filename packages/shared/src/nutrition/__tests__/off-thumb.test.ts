@@ -29,6 +29,7 @@ describe('OFF_FIELDS', () => {
   // The whole "an image costs nothing extra" claim is this one field riding a call already made.
   it('asks for the thumbnail, so no second request is needed to find one', () => {
     expect(OFF_FIELDS).toContain('image_front_thumb_url')
+    expect(OFF_FIELDS).toContain('serving_quantity')
   })
 })
 
