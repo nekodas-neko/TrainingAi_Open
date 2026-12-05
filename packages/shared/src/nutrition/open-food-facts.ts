@@ -11,6 +11,8 @@ export interface OffProduct {
   product_name?: string
   brands?: string
   serving_size?: string
+  /** The serving in g or ml as a number; OFF sends it as a number or a numeric string. */
+  serving_quantity?: number | string
   nutriments?: Record<string, number | undefined>
   code?: string
   /**
@@ -54,6 +56,22 @@ export function servingSizeGrams(servingSize: string | undefined): number {
 }
 
 /**
+ * The serving's grams when they are actually known: the amount in `serving_size` text, else OFF's
+ * own `serving_quantity`. Null when neither says, which is the case `servingSizeGrams` papers over
+ * with 100 — and the case where the `*_serving` values must not be trusted, because they are per
+ * "1 slice" or "1 cup", not per the 100 that default stands for.
+ */
+export function knownServingGrams(p: Pick<OffProduct, 'serving_size' | 'serving_quantity'>): number | null {
+  const s = p.serving_size ?? ''
+  const grams = GRAMS.exec(s)
+  if (grams) return num(grams[1])
+  const ml = MILLILITRES.exec(s)
+  if (ml) return num(ml[1])
+  const q = typeof p.serving_quantity === 'string' ? parseFloat(p.serving_quantity) : p.serving_quantity
+  return q != null && Number.isFinite(q) && q > 0 ? q : null
+}
+
+/**
  * One OFF product as a nutrition result.
  *
  * Returns null when the product carries **no energy field at all** — OFF has many entries that are a
@@ -71,16 +89,21 @@ export function servingSizeGrams(servingSize: string | undefined): number {
  */
 export function offProductToNutrition(p: OffProduct): NutritionScanResult | null {
   const n = p.nutriments ?? {}
-  const servingSizeG = servingSizeGrams(p.serving_size)
+  // The `*_serving` values are per the serving, so they only belong with a serving whose grams are
+  // known. Without them ("1 slice") the item is stored as 100 g, and every macro has to be per 100 g
+  // to match — mixing the two saved "100 g = 80 kcal" for a product that is 250 kcal per 100 g.
+  const known = knownServingGrams(p)
+  const servingSizeG = known ?? 100
   const scale = servingSizeG / 100
+  const useServing = known != null
 
   const perServing = (servingVal: number | undefined, per100g: number | undefined): number => {
-    if (servingVal != null && servingVal > 0) return servingVal
+    if (useServing && servingVal != null && servingVal > 0) return servingVal
     if (per100g != null) return per100g * scale
     return 0
   }
 
-  const kcalServing = n['energy-kcal_serving']
+  const kcalServing = useServing ? n['energy-kcal_serving'] : undefined
   const kcal100g = n['energy-kcal_100g']
   if (kcalServing == null && kcal100g == null) return null
 
@@ -97,7 +120,7 @@ export function offProductToNutrition(p: OffProduct): NutritionScanResult | null
     fatG: perServing(n['fat_serving'], n['fat_100g']),
     fiberG: perServing(n['fiber_serving'], n['fiber_100g']) || undefined,
     sugarG: perServing(n['sugars_serving'], n['sugars_100g']) || undefined,
-    sodiumMg: n['sodium_serving'] != null && n['sodium_serving'] > 0
+    sodiumMg: useServing && n['sodium_serving'] != null && n['sodium_serving'] > 0
       ? n['sodium_serving'] * 1000
       : n['sodium_100g'] != null ? n['sodium_100g'] * scale * 1000 : undefined,
     satFatG: perServing(n['saturated-fat_serving'], n['saturated-fat_100g']) || undefined,
@@ -109,7 +132,7 @@ export function offProductToNutrition(p: OffProduct): NutritionScanResult | null
 }
 
 /** The fields both the barcode and search calls ask OFF for. */
-export const OFF_FIELDS = 'code,product_name,brands,serving_size,nutriments,image_front_thumb_url,image_thumb_url'
+export const OFF_FIELDS = 'code,product_name,brands,serving_size,serving_quantity,nutriments,image_front_thumb_url,image_thumb_url'
 export const OFF_USER_AGENT = 'TrainingAI/1.0'
 
 /**
