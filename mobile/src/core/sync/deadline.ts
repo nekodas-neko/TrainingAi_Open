@@ -53,6 +53,9 @@ type StepOptions = {
  */
 export class SyncBoard {
   private readonly failed = new Map<string, string>();
+  /** The work of each step that threw, so a drained outbox can try it again (#3906 step 4). */
+  private readonly retries = new Map<string, () => Promise<unknown>>();
+  private recovering = false;
   private readonly pending = new Set<{ label: string; still: StepOptions['still'] }>();
   private readonly checks = new Map<string, SyncCheck[]>();
   /** Counts read after a store's own checks: they name a store that has no reason of its own. */
@@ -81,6 +84,7 @@ export class SyncBoard {
       (cause) => {
         settled = true;
         this.failed.set(label, reasonOf(cause));
+        this.retries.set(label, work);
         this.release(entry);
       },
     );
@@ -89,6 +93,35 @@ export class SyncBoard {
     } catch {
       // Thrown work is recorded above; a bound that fired leaves the step pending until it settles.
       if (!settled) this.notify();
+    }
+  }
+  /** True when every registered pending count reads zero: nothing is queued to upload. */
+  outboxEmpty() {
+    for (const reads of this.counts.values()) for (const read of reads) if (read()) return false;
+    return true;
+  }
+  /**
+   * After a background drain: run the steps that threw once more. One that now succeeds is no
+   * longer listed; one that still fails keeps its (new) reason. Never throws.
+   */
+  async recover() {
+    if (this.recovering || !this.retries.size) return;
+    this.recovering = true;
+    try {
+      await Promise.all(
+        [...this.retries].map(async ([label, work]) => {
+          try {
+            await withDeadline(Promise.resolve().then(work), SYNC_STEP_LIMIT_MS, NO_ANSWER);
+            this.failed.delete(label);
+            this.retries.delete(label);
+          } catch (cause) {
+            this.failed.set(label, reasonOf(cause));
+          }
+        }),
+      );
+    } finally {
+      this.recovering = false;
+      this.notify();
     }
   }
   private release(entry: object) {
@@ -258,7 +291,14 @@ export function syncNowRunner(
         current = null;
         const waiting = board.waiting();
         if (mine === generation && (waiting.length || !finished || board.alsoText())) {
-          stopFollowing = board.follow(show);
+          // Outbox went from something to nothing on its own: try the failed views again.
+          let wasEmpty = board.outboxEmpty();
+          stopFollowing = board.follow(() => {
+            const empty = board.outboxEmpty();
+            if (empty && !wasEmpty && mine === generation) void board.recover();
+            wasEmpty = empty;
+            show();
+          });
         }
       });
     current = run;
