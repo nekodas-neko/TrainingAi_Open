@@ -877,10 +877,14 @@ async function runPrescriptionGeneration(
       { recordGenerated: aiPlan },
     )
     if (rules) {
+      // #4257: the window cap runs on the program's own numbers too. The rules plan is always a `stay`, so
+      // without it a failed model call left a program past its cap in the phase, while the screen says the
+      // phase moves on by itself. The loads stay the current phase's, so the move waits for a tap.
+      const capped = programPhase.aligned ? applyProgramPhaseCap(rules, programPhase) : rules
       // #3900: the program's own numbers are a plan like any other on the AI plan (its low confidence
       // no longer asks for a tap); they still expire after `RULES_PRESCRIPTION_TTL_MS`.
-      const status = aiPlan ? aiPlanStatus({ phaseAction: rules.phaseAction, movesPhase: false }) : 'pending'
-      const stored = await storePrescription(rules, new Date(Date.now() + RULES_PRESCRIPTION_TTL_MS), status, generatedFor)
+      const status = aiPlan ? aiPlanStatus({ phaseAction: capped.phaseAction, movesPhase: false }) : 'pending'
+      const stored = await storePrescription(capped, new Date(Date.now() + RULES_PRESCRIPTION_TTL_MS), status, generatedFor)
       if (stored === false) return PHASE_MOVED
       return {
         ok: true,
