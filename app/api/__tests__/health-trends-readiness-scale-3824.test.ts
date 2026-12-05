@@ -31,6 +31,7 @@ vi.mock('@/lib/data', () => ({
     listBodyMetrics: async () => [],
     getWorkoutSessionsFrom: async () => [],
     listActivityLogs: async () => [],
+    listFoodLogsSummary: async () => [],
   }),
 }))
 

@@ -20,6 +20,7 @@ vi.mock('@/lib/data', () => ({
     getOuraDailyDerived: async () => [],
     listBodyMetrics: async () => [{ date: today, steps: 9_000 }, { date: yesterday, steps: 8_000 }],
     getWorkoutSessionsFrom: async () => [],
+    listFoodLogsSummary: async () => [],
     listActivityLogs: async () => [
       { date: today, activityType: 'treadmill', steps: 3_500, startTime: '12:00:00' },
       { date: yesterday, activityType: 'walk', steps: 4_100, startTime: '12:00:00' },
