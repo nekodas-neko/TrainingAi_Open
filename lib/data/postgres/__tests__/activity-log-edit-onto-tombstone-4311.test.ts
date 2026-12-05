@@ -46,13 +46,17 @@ describe.skipIf(!canRun)('activity edit onto a start time held by a tombstone (#
     const dead = randomUUID(), mover = randomUUID()
     await push(payload(dead, '09:00', 'Old walk'))
     await push(payload(mover, '07:00', 'Mover'))
-    await pool.query(`UPDATE activity_logs SET deleted_at = now() WHERE id = $1`, [dead])
+    // The tombstone's updated_at starts in the past, so the bump below is visible to the delta pull.
+    await pool.query(`UPDATE activity_logs SET deleted_at = now(), updated_at = now() - interval '1 day' WHERE id = $1`, [dead])
 
     const result = await push(payload(mover, '09:00', 'Mover'))
     expect(result.errors).toEqual([])
     const r = await rows()
     expect(r.find(x => x.title === 'Mover')).toMatchObject({ startTime: '09:00', deleted: false })
     expect(r.find(x => x.title === 'Old walk')).toMatchObject({ startTime: null, deleted: true })
+    const { rows: [bumped] } = await pool.query(
+      `SELECT updated_at > now() - interval '1 hour' AS fresh FROM activity_logs WHERE id = $1`, [dead])
+    expect(bumped.fresh).toBe(true)
     await clean()
   })
 

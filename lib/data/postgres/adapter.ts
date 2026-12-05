@@ -3143,9 +3143,17 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
               )).limit(1)
             if (clash && !clash.deletedAt) throw new Error(`Another activity is already logged on ${data.date} at ${data.startTime}`)
             if (clash) {
-              await x.update(s.activityLogs)
+              // Only while it is still a tombstone: a create revived it between the read and here,
+              // so it is live now and the edit is refused like any live clash (the push retries).
+              const cleared = await x.update(s.activityLogs)
                 .set({ startTime: null, updatedAt: new Date() })
-                .where(and(eq(s.activityLogs.id, clash.id), eq(s.activityLogs.userId, userId)))
+                .where(and(
+                  eq(s.activityLogs.id, clash.id),
+                  eq(s.activityLogs.userId, userId),
+                  isNotNull(s.activityLogs.deletedAt),
+                ))
+                .returning({ id: s.activityLogs.id })
+              if (cleared.length !== 1) throw new Error(`Another activity is already logged on ${data.date} at ${data.startTime}`)
             }
           }
           return x.update(s.activityLogs)
