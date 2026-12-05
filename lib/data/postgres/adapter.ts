@@ -3119,24 +3119,40 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         // and the mutation dead-lettered; and the id-keyed branch never set `date` at all, so an
         // untimed date move silently stayed on the old day.
         //
-        // Moving onto the minute of a DIFFERENT row of the user's is refused, not merged. Both
+        // Moving onto the minute of a DIFFERENT LIVE row of the user's is refused, not merged. Both
         // rows have their own id, which devices and prescribed runs point at, so a merge would
         // have to delete one of them; the natural-key merge further down is for a new id, where
-        // nothing is lost. Tombstones are included because the unique index covers them too.
-        if (data.startTime) {
-          const [clash] = await this.db.select({ id: s.activityLogs.id }).from(s.activityLogs)
-            .where(and(
-              eq(s.activityLogs.userId, userId),
-              eq(s.activityLogs.date, data.date),
-              eq(s.activityLogs.startTime, data.startTime),
-              ne(s.activityLogs.id, id!),
-            )).limit(1)
-          if (clash) throw new Error(`Another activity is already logged on ${data.date} at ${data.startTime}`)
-        }
-        const updated = await this.db.update(s.activityLogs)
-          .set({ ...set, date: values.date })
-          .where(and(eq(s.activityLogs.id, id!), eq(s.activityLogs.userId, userId)))
-          .returning()
+        // nothing is lost.
+        //
+        // #4311: a clash with a TOMBSTONE is not refused. The unique index covers tombstones, but
+        // the person cannot see one, so the refusal named an activity that was not there and Preview
+        // set the edit aside after 5 tries. The tombstone's `start_time` is cleared in the same
+        // transaction and the edit then lands. The index is partial (`WHERE start_time IS NOT NULL`),
+        // so a NULL start time is outside it: the cleared row can never clash with anything, now or
+        // when it is next written, whereas shifting it to another minute could hit a third row.
+        // `updated_at` is bumped so the change reaches every device.
+        const updated = await this.db.transaction(async x => {
+          if (data.startTime) {
+            const [clash] = await x.select({ id: s.activityLogs.id, deletedAt: s.activityLogs.deletedAt })
+              .from(s.activityLogs)
+              .where(and(
+                eq(s.activityLogs.userId, userId),
+                eq(s.activityLogs.date, data.date),
+                eq(s.activityLogs.startTime, data.startTime),
+                ne(s.activityLogs.id, id!),
+              )).limit(1)
+            if (clash && !clash.deletedAt) throw new Error(`Another activity is already logged on ${data.date} at ${data.startTime}`)
+            if (clash) {
+              await x.update(s.activityLogs)
+                .set({ startTime: null, updatedAt: new Date() })
+                .where(and(eq(s.activityLogs.id, clash.id), eq(s.activityLogs.userId, userId)))
+            }
+          }
+          return x.update(s.activityLogs)
+            .set({ ...set, date: values.date })
+            .where(and(eq(s.activityLogs.id, id!), eq(s.activityLogs.userId, userId)))
+            .returning()
+        })
         if (updated.length !== 1) throw new Error('Activity log not found')
         await this.dropZoneMinutesForActivityDates(userId, [before.date, updated[0].date], opts?.tz)
         return this.rowToActivityLog(updated[0])
