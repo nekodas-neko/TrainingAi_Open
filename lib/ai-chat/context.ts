@@ -2,7 +2,7 @@ import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { shiftDateStr } from "@trainingai/shared/date-utils";
 import { mround, displayOneRm, isBodyweightType, bodyweightRepMax } from '@trainingai/shared/1rm'
 import type { WorkoutSession } from "@trainingai/shared/types";
-import type { SleepSession } from '@trainingai/shared/types'
+import type { SleepSession, BodyMetrics } from '@trainingai/shared/types'
 import type { OuraDailyRow, OuraDailyDerivedRow } from '@/lib/data/repository'
 import type { DayCheckin } from '@trainingai/shared/types/day-checkin'
 import { illnessAdvisory, type LatestIllness } from '@trainingai/shared/health/illness-radar'
@@ -110,6 +110,8 @@ export function buildRecoverySummary(
   bleTempDevC: number | null = null,
   /** oura_daily_derived rows: our own readiness, sleep and activity scores, never Oura's (#3000). */
   derived: OuraDailyDerivedRow[] = [],
+  /** body_metrics rows: `hrvMs` is the night's HRV the HRV card shows, not Oura's sleep-row average (#4254). */
+  bodyMetrics: Pick<BodyMetrics, 'date' | 'hrvMs'>[] = [],
 ): string {
   const lines: string[] = ['## Recovery & Wellness']
 
@@ -136,11 +138,15 @@ export function buildRecoverySummary(
 
   const sorted = [...sleepSessions].sort((a, b) => b.date.localeCompare(a.date))
   const lastSleep = sorted[0] ?? null
+  // #4254: the night's HRV is `body_metrics.hrv_ms`, the number the HRV card shows. The sleep row's
+  // `averageHrvMs` is Oura's own average (#3075) and is not narrated as "overnight HRV".
+  const nightHrvOf = (date: string) => bodyMetrics.find(m => m.date === date)?.hrvMs ?? null
   if (lastSleep) {
+    const lastHrv = nightHrvOf(lastSleep.date)
     const sleepParts = [
       lastSleep.durationHours != null ? `${lastSleep.durationHours.toFixed(1)}h sleep` : null,
       lastSleep.efficiency != null ? `efficiency ${lastSleep.efficiency}%` : null,
-      lastSleep.averageHrvMs != null ? `overnight HRV ${Math.round(lastSleep.averageHrvMs)} ms` : null,
+      lastHrv != null ? `overnight HRV ${Math.round(lastHrv)} ms` : null,
       lastSleep.lowestHeartRate != null ? `lowest HR ${lastSleep.lowestHeartRate} bpm` : null,
     ].filter(Boolean)
     if (sleepParts.length > 0) lines.push(`Last night: ${sleepParts.join(', ')}`)
@@ -159,9 +165,9 @@ export function buildRecoverySummary(
     const avg = Math.round(weekReadiness.reduce((s, v) => s + v, 0) / weekReadiness.length)
     lines.push(`7-day readiness avg: ${avg}/100 (current scale; older days converted)`)
   }
-  const hrvWeek = sleepSessions.filter(s => s.averageHrvMs != null)
+  const hrvWeek = bodyMetrics.filter(m => m.hrvMs != null)
   if (hrvWeek.length >= 3) {
-    const avg = Math.round(hrvWeek.reduce((s, r) => s + r.averageHrvMs!, 0) / hrvWeek.length)
+    const avg = Math.round(hrvWeek.reduce((s, r) => s + r.hrvMs!, 0) / hrvWeek.length)
     lines.push(`7-day overnight HRV avg: ${avg} ms`)
   }
 
