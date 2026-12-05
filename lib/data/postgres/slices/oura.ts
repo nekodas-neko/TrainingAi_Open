@@ -1082,13 +1082,18 @@ export async function tombstoneOuraWorkouts(db: Db, userId: string, ids: string[
  * rows it would tombstone (#3389).
  */
 export async function tombstoneOuraWorkoutsAbsent(
-  db: Db, userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean },
+  db: Db, userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean; readStartedAt?: Date },
 ): Promise<number> {
   const conditions = [
     eq(s.ouraWorkouts.userId, userId),
     gte(s.ouraWorkouts.day, range.from), lte(s.ouraWorkouts.day, range.to),
     isNull(s.ouraWorkouts.deletedAt),
   ]
+  // #4313: a row written after the list was read is not in `keepIds` only because the read was
+  // earlier. `oura_workouts` has no `updated_at` (no migration in this change), so `created_at` stands
+  // in: it covers a workout a webhook INSERTED mid-run, not one it revived, which is tracked in a
+  // follow-up issue that adds the column.
+  if (range.readStartedAt) conditions.push(lt(s.ouraWorkouts.createdAt, range.readStartedAt))
   if (range.keepIds.length > 0) conditions.push(sql`${s.ouraWorkouts.id} NOT IN (${sql.join(range.keepIds.map(id => sql`${id}`), sql`, `)})`)
   if (range.dryRun) {
     const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(s.ouraWorkouts).where(and(...conditions))
@@ -1329,10 +1334,12 @@ export async function tombstoneOuraSessions(db: Db, userId: string, ids: string[
  * `dryRun` it writes nothing and returns how many rows it would tombstone (#3389).
  */
 export async function tombstoneOuraSessionsAbsent(
-  db: Db, userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean },
+  db: Db, userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean; readStartedAt?: Date },
 ): Promise<number> {
   const t = s.ouraSessions
   const conditions = [eq(t.userId, userId), gte(t.day, range.from), lte(t.day, range.to), isNull(t.deletedAt)]
+  // #4313: a row a webhook wrote or revived after the list was read stays; the next reconcile decides it.
+  if (range.readStartedAt) conditions.push(lt(t.updatedAt, range.readStartedAt))
   if (range.keepIds.length > 0) conditions.push(sql`${t.ouraId} NOT IN (${sql.join(range.keepIds.map(id => sql`${id}`), sql`, `)})`)
   if (range.dryRun) {
     const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(t).where(and(...conditions))

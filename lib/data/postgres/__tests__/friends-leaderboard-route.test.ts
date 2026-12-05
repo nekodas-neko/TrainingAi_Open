@@ -86,13 +86,15 @@ describe.skipIf(!canRun)('friends leaderboard — who appears and what they are 
   } = {}) => {
     const at = new Date(`${day}T12:00:00+10:00`)
     const { rows: [ws] } = await pool.query(
-      `INSERT INTO workout_sessions (user_id, session_name, started_at, deleted_at)
-       VALUES ($1, 'Upper', $2, $3) RETURNING id`,
+      // #4315: only finished sessions count, so the fixture finishes its session an hour in.
+      `INSERT INTO workout_sessions (user_id, session_name, started_at, completed_at, deleted_at)
+       VALUES ($1, 'Upper', $2, $2::timestamptz + interval '1 hour', $3) RETURNING id`,
       [userId, at, opts.sessionDeleted ? new Date() : null])
     const { rows: [el] } = await pool.query(
-      `INSERT INTO exercise_logs (workout_session_id, exercise_name, muscle_groups, logged_at, deleted_at)
-       VALUES ($1, 'Press', ARRAY['chest'], $2, $3) RETURNING id`,
-      [ws.id, at, opts.logDeleted ? new Date() : null])
+      // #4315: the leaderboard sums the STORED volume; a deleted set is a log whose edit left no volume.
+      `INSERT INTO exercise_logs (workout_session_id, exercise_name, muscle_groups, logged_at, deleted_at, volume)
+       VALUES ($1, 'Press', ARRAY['chest'], $2, $3, $4) RETURNING id`,
+      [ws.id, at, opts.logDeleted ? new Date() : null, opts.setDeleted ? 0 : (opts.weightKg ?? 100) * (opts.reps ?? 10)])
     await pool.query(
       `INSERT INTO set_logs (exercise_log_id, set_number, weight_kg, reps, deleted_at)
        VALUES ($1, 1, $2, $3, $4)`,
@@ -129,6 +131,7 @@ describe.skipIf(!canRun)('friends leaderboard — who appears and what they are 
     await trained(ME, today());
     await pool.query(`INSERT INTO set_logs (exercise_log_id,set_number,weight_kg,reps)
       SELECT el.id,2,100,10 FROM exercise_logs el JOIN workout_sessions ws ON ws.id=el.workout_session_id WHERE ws.user_id=$1`,[ME]);
+    await pool.query(`UPDATE exercise_logs SET volume=2000 WHERE workout_session_id IN (SELECT id FROM workout_sessions WHERE user_id=$1)`,[ME]);
     const entry=(await entryFor(ME))!;
     expect(entry.weeklySessions).toBe(1);
     expect(entry.allTimeSessions).toBe(1);
@@ -137,7 +140,7 @@ describe.skipIf(!canRun)('friends leaderboard — who appears and what they are 
   });
   it('includes local Monday midnight and excludes the preceding instant',async()=>{
     const monday=dateStrMidnightInTz(weekStartForDay(today()),TZ);
-    await pool.query(`INSERT INTO workout_sessions(user_id,session_name,started_at) VALUES ($1,'Before',$2),($1,'After',$3)`,[ME,new Date(monday.getTime()-1),new Date(monday.getTime()+1)]);
+    await pool.query(`INSERT INTO workout_sessions(user_id,session_name,started_at,completed_at) VALUES ($1,'Before',$2,$2),($1,'After',$3,$3)`,[ME,new Date(monday.getTime()-1),new Date(monday.getTime()+1)]);
     const entry=(await entryFor(ME))!;
     expect(entry.weeklySessions).toBe(1);
     expect(entry.allTimeSessions).toBe(2);
@@ -154,6 +157,17 @@ describe.skipIf(!canRun)('friends leaderboard — who appears and what they are 
     expect(await entryFor(FRIEND)).toMatchObject({
       weeklySessions: 0, weeklyVolumeKg: 0, allTimeSessions: 0, allTimeVolumeKg: 0,
     })
+  })
+
+  // #4315: unfinished sessions do not count, and volume is the stored figure, so a bodyweight set priced
+  // at body mass is credited at that price rather than at raw weight x reps (zero for an unloaded set).
+  it('leaves out an unfinished session, and credits the stored volume', async () => {
+    await trained(ME, today(), { weightKg: 0, reps: 10 })
+    await pool.query(`UPDATE exercise_logs SET volume = 800 WHERE workout_session_id IN (SELECT id FROM workout_sessions WHERE user_id = $1)`, [ME])
+    await pool.query(`INSERT INTO workout_sessions (user_id, session_name, started_at) VALUES ($1, 'Unfinished', now())`, [ME])
+    const me = (await entryFor(ME))!
+    expect(me.allTimeSessions).toBe(1)
+    expect(me.allTimeVolumeKg).toBe(800)
   })
 
   it('credits volume as weight times reps', async () => {

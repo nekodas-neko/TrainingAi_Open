@@ -8,7 +8,9 @@ import { getPool } from '@/lib/data/postgres/client'
 import { DECREMENT_SESSIONS_IN_PHASE_SQL } from '@/lib/data/postgres/slices/periodization'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { estimateOneRm, isDeloadedForEstimate, BW_REF, withPrescribedBars, type OneRmSetInput, type RMStyleSet } from '@trainingai/shared/1rm'
-import { computeSetAggregates, computeIntensityPct } from '@trainingai/shared/workout/set-aggregates'
+import { computeIntensityPct } from '@trainingai/shared/workout/set-aggregates'
+import { priceExerciseVolume } from '@trainingai/shared/workout/exercise-volume'
+import { toAestDateStr } from '@trainingai/shared/date-utils'
 import { PushedEditedAtSchema, isSupersededEdit, type EditStamp } from '@trainingai/shared/sync/edited-at'
 import { loggedStyleFromSetRows } from '@trainingai/shared/workout/logged-style'
 
@@ -69,10 +71,10 @@ export async function editExerciseLogWithRepo(
   const db = getPool()
   const { rows: ctxRows } = await db.query<{
     exercise_name: string; style_id: string | null; phase_type: string | null; workout_session_id: string
-    logged_at: Date; exercise_deloaded: boolean; is_early_deload: boolean
+    logged_at: Date; exercise_deloaded: boolean; is_early_deload: boolean; session_started_at: Date
   }>(
     `SELECT el.exercise_name, el.style_id, ws.phase_type, el.workout_session_id, el.logged_at,
-            el.exercise_deloaded, ws.is_early_deload
+            el.exercise_deloaded, ws.is_early_deload, ws.started_at AS session_started_at
      FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
      WHERE el.id = $1 AND el.deleted_at IS NULL`,
     [exerciseLogId],
@@ -126,6 +128,16 @@ export async function editExerciseLogWithRepo(
     ? weights.map(w => Math.max(1, BW_REF + w))
     : weights
 
+  // #4315: priced as the log path prices it, so an edit never reprices a bodyweight set from its raw
+  // weights. The weigh-in is the latest at or before the session's local day (the day the log path
+  // priced it on; the last set's `logged_at` can fall past midnight), read before the transaction so
+  // the lock below is not held across it. A blank timezone falls back to the default, never throws.
+  const { rows: tzRows } = await db.query<{ timezone: string | null }>(`SELECT timezone FROM users WHERE id = $1`, [userId])
+  const { volume, avgReps } = await priceExerciseVolume(repo, {
+    userId, exerciseName, exerciseType, weights, reps,
+    loggedDate: toAestDateStr(new Date(ctxRows[0].session_started_at), tzRows[0]?.timezone || undefined),
+  })
+
   const client = await db.connect()
   try {
     await client.query('BEGIN')
@@ -171,8 +183,6 @@ export async function editExerciseLogWithRepo(
       `SELECT COUNT(*)::int AS n FROM set_logs WHERE exercise_log_id = $1 AND deleted_at IS NULL`, [exerciseLogId],
     )).rows[0].n)
     const liveBefore = countsSets ? await liveSets() : 0
-
-    const { volume, avgReps } = computeSetAggregates(weights, reps)
 
     await client.query(
       `UPDATE exercise_logs
@@ -254,7 +264,23 @@ export async function deleteExerciseLogWithRepo(
   userId: string,
   exerciseLogId: string,
 ): Promise<{ found: boolean; sessionDeleted: boolean }> {
-  if (!(await ownsExerciseLog(userId, exerciseLogId))) return { found: false, sessionDeleted: false }
+  if (!(await ownsExerciseLog(userId, exerciseLogId))) {
+    // #4316: a retry of a delete whose reconcile failed. The tombstone is committed, so the log reads
+    // as absent, but the personal record and the session's zone minutes may still stand. Both steps
+    // are idempotent; the name and session come from the tombstoned row, and a session that is itself
+    // tombstoned has its window dropped.
+    const { rows: gone } = await getPool().query<{ exercise_name: string; workout_session_id: string; session_deleted: boolean }>(
+      `SELECT el.exercise_name, el.workout_session_id, (ws.deleted_at IS NOT NULL) AS session_deleted
+       FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
+       WHERE el.id = $1 AND ws.user_id = $2 AND el.deleted_at IS NOT NULL`,
+      [exerciseLogId, userId],
+    )
+    if (gone.length > 0) {
+      if (gone[0].session_deleted) await repo.dropZoneMinutesForWorkoutSessions(userId, [gone[0].workout_session_id])
+      await repo.reconcilePersonalRecord(userId, gone[0].exercise_name)
+    }
+    return { found: false, sessionDeleted: false }
+  }
 
   const db = getPool()
   const client = await db.connect()

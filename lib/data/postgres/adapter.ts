@@ -1401,7 +1401,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     log: Omit<ExerciseLog, 'id' | 'sets'> & { exerciseLogId?: string },
     sets: (Omit<SetLog, 'id' | 'exerciseLogId'> & { id?: string })[],
     stamp: EditStamp = { kind: 'server' },
-  ): Promise<{ exerciseLog: ExerciseLog; setLogs: SetLog[]; superseded?: true; inserted?: boolean }> {
+  ): Promise<{ exerciseLog: ExerciseLog; setLogs: SetLog[]; superseded?: true; inserted?: boolean; deleted?: true }> {
     return this.db.transaction(async tx => {
       // Resolve exercise_id from library (best-effort; NULL for custom exercises)
       const [libRow] = await tx.select({ id: s.exerciseLibrary.id })
@@ -1506,10 +1506,11 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       const exerciseLog: ExerciseLog = { ...log, id: exerciseLogId, sets: [] }
       // #3896: a log this write created, not a re-push of one already stored. Only a new log may
       // consume a lift's one-shot, so a retry after a newer one-shot was set cannot take it.
-      if (sets.length === 0) return { exerciseLog, setLogs: [], inserted: !isReplay }
+      if (sets.length === 0) return { exerciseLog, setLogs: [], inserted: !isReplay, ...(r.deletedAt != null ? { deleted: true as const } : {}) }
       // #4188 review: a replay under an exercise log the person deleted writes no sets, revives none and
       // counts none. The log's own upsert above never clears its `deleted_at`, so its sets stay with it.
-      if (r.deletedAt != null) return { exerciseLog, setLogs: [], inserted: false }
+      // #4316: `deleted` tells the caller this log is a tombstone, so it mints no personal record.
+      if (r.deletedAt != null) return { exerciseLog, setLogs: [], inserted: false, deleted: true as const }
       // Collapsed once and reused: `.returning()` is zipped against this array by index below, and
       // `total_sets` is counted from it — collapsing inline would misalign the first and inflate
       // the second whenever a payload repeats a set id.
@@ -1948,7 +1949,6 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     const [setRow] = await this.db
       .select({
         totalSets: sql<number>`COUNT(${s.setLogs.id})`,
-        totalVolumeKg: sql<number>`COALESCE(SUM(${s.setLogs.weightKg} * ${s.setLogs.reps}), 0)`,
       })
       .from(s.setLogs)
       .innerJoin(s.exerciseLogs, eq(s.exerciseLogs.id, s.setLogs.exerciseLogId))
@@ -1960,10 +1960,22 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         isNull(s.exerciseLogs.deletedAt), isNull(s.setLogs.deletedAt),
       ))
 
+    // #4315: the stored, priced volume of the live logs (bodyweight sets at body mass), summed from
+    // `exercise_logs` so a set is never counted once per join row. Same finished-workout filter.
+    const [volRow] = await this.db
+      .select({ totalVolumeKg: sql<number>`COALESCE(SUM(${s.exerciseLogs.volume}), 0)` })
+      .from(s.exerciseLogs)
+      .innerJoin(s.workoutSessions, eq(s.workoutSessions.id, s.exerciseLogs.workoutSessionId))
+      .where(and(
+        eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from),
+        isNull(s.workoutSessions.deletedAt), isNotNull(s.workoutSessions.completedAt),
+        isNull(s.exerciseLogs.deletedAt),
+      ))
+
     return {
       sessionCount: sessions.length,
       totalSets: Number(setRow?.totalSets ?? 0),
-      totalVolumeKg: Number(setRow?.totalVolumeKg ?? 0),
+      totalVolumeKg: Number(volRow?.totalVolumeKg ?? 0),
       totalMinutes: Math.round(totalMinutes),
     }
   }
@@ -5076,9 +5088,12 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           .select({ name: s.exerciseLogs.exerciseName })
           .from(s.exerciseLogs)
           .innerJoin(s.workoutSessions, eq(s.workoutSessions.id, s.exerciseLogs.workoutSessionId))
-          .where(and(eq(s.exerciseLogs.id, exerciseLogId), eq(s.workoutSessions.userId, userId)))
+          .where(and(eq(s.exerciseLogs.id, exerciseLogId), eq(s.workoutSessions.userId, userId), isNull(s.exerciseLogs.deletedAt)))
           .for('share', { of: s.exerciseLogs })
-        if (current) name = current.name
+        // #4316: a log that is deleted (or not the caller's) mints no record. A delete landing between the
+        // log's commit and this step would otherwise leave a record standing on a log that is gone.
+        if (!current) return false
+        name = current.name
       }
       const [lib] = await tx.select({ id: s.exerciseLibrary.id }).from(s.exerciseLibrary)
         .where(eq(s.exerciseLibrary.name, name)).limit(1)
@@ -9031,14 +9046,14 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async withOuraSleepWriteLock<T>(userId: string, run: () => Promise<T>) { return withUserLock(getPool(), `oura-sleep-write:${userId}`, run, { label: 'oura sleep write' }) }
   async upsertOuraWorkouts(userId: string, rows: oura.OuraWorkoutUpsertRow[]) { return oura.upsertOuraWorkouts(this.db, userId, rows) }
   async tombstoneOuraWorkouts(userId: string, ids: string[]) { return oura.tombstoneOuraWorkouts(this.db, userId, ids) }
-  async tombstoneOuraWorkoutsAbsent(userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean }) { return oura.tombstoneOuraWorkoutsAbsent(this.db, userId, range) }
+  async tombstoneOuraWorkoutsAbsent(userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean; readStartedAt?: Date }) { return oura.tombstoneOuraWorkoutsAbsent(this.db, userId, range) }
   async upsertOuraCloudHeartrate(userId: string, rows: { timestamp: Date; bpm: number; context?: string | null }[], tz: string) { return oura.upsertOuraCloudHeartrate(this.db, userId, rows, tz) }
   async upsertOuraCloudSleepPeriods(userId: string, rows: oura.OuraCloudSleepPeriodRow[]) { return oura.upsertOuraCloudSleepPeriods(this.db, userId, rows) }
   async upsertOuraCloudDaily(userId: string, rows: oura.OuraCloudDailyRow[]) { return oura.upsertOuraCloudDaily(this.db, userId, rows) }
   async getOuraCloudReadinessContributors(userId: string, from: string, to: string) { return oura.getOuraCloudReadinessContributors(this.db, userId, from, to) }
   async upsertOuraSessions(userId: string, rows: oura.OuraSessionRow[]) { return oura.upsertOuraSessions(this.db, userId, rows) }
   async tombstoneOuraSessions(userId: string, ids: string[]) { return oura.tombstoneOuraSessions(this.db, userId, ids) }
-  async tombstoneOuraSessionsAbsent(userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean }) { return oura.tombstoneOuraSessionsAbsent(this.db, userId, range) }
+  async tombstoneOuraSessionsAbsent(userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean; readStartedAt?: Date }) { return oura.tombstoneOuraSessionsAbsent(this.db, userId, range) }
   async getOuraCloudActivitySeries(userId: string, from: string, to: string) { return oura.getOuraCloudActivitySeries(this.db, userId, from, to) }
   async getPerMinuteMovementSeries(userId: string, from: string, to: string) { return perMinuteMovementSeries(this.db, userId, from, to) }
   async getSourceActivitySessions(userId: string, range: { from: string; to: string }) { return sourceActivitySessions(this.db, userId, range) }

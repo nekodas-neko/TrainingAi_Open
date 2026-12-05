@@ -35,6 +35,26 @@ export async function deleteWorkoutSession(
 }
 
 /**
+ * #4316: the exercise names of a session this user owns that is ALREADY tombstoned, or null when it
+ * is not theirs, not deleted, or absent. The retry of a delete whose reconcile failed lands here: the
+ * tombstone committed, so `deleteWorkoutSession` reports nothing deleted, and these names are what is
+ * left to reconcile. Reads the tombstoned logs too, as `tombstoneWorkoutSessionInTx` does.
+ */
+export async function tombstonedSessionExerciseNames(userId: string, workoutSessionId: string): Promise<string[] | null> {
+  const db = getPool()
+  const { rows: owned } = await db.query(
+    `SELECT 1 FROM workout_sessions WHERE id = $1 AND user_id = $2 AND deleted_at IS NOT NULL`,
+    [workoutSessionId, userId],
+  )
+  if (owned.length === 0) return null
+  const { rows } = await db.query<{ exercise_name: string }>(
+    `SELECT DISTINCT exercise_name FROM exercise_logs WHERE workout_session_id = $1`,
+    [workoutSessionId],
+  )
+  return rows.map(r => r.exercise_name)
+}
+
+/**
  * The delete itself, inside a transaction the caller owns: tombstones the session, its exercise logs
  * and their sets, and keeps the phase counter honest. Null when the session is not the user's or is
  * already deleted (nothing written). Shared by `deleteWorkoutSession` and the #3802 clean-up job, so
