@@ -3,7 +3,8 @@ import { todayInTz } from '@trainingai/shared/date-utils'
 
 // #3304 made a day with food logged but no `nutrition_targets` row return `digest: null`, so the
 // End of Day card showed nothing for anyone without targets (#3326). That day now gets the
-// eaten-so-far line, without a budget or a protein target.
+// eaten-so-far line, without a protein target. The budget does not depend on a targets row, so it is
+// there too (#4318).
 
 const USER_ID = '00000000-0000-4000-8000-000000003326'
 const TODAY = todayInTz('Australia/Brisbane')
@@ -50,10 +51,10 @@ describe('daily digest — food logged, no nutrition targets (#3326)', () => {
     ]
   })
 
-  it('still says what was eaten, with no budget or protein target', async () => {
+  it('still says what was eaten against the budget, with no protein target', async () => {
     targets = null
     expect(await digestOf()).toBe(
-      'Today was a rest day, with no training logged. You have eaten 1,800 kcal and 90 g protein.',
+      'Today was a rest day, with no training logged. You have eaten 1,800 of your 2,400 kcal budget and 90 g protein. At today\'s rate that is -0.55 kg a week.',
     )
   })
 
