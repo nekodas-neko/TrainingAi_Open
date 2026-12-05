@@ -171,7 +171,8 @@ export interface ReadinessScoreResponse {
    * have a branch for it.
    */
   score: number | null
-  label: 'High' | 'Moderate' | 'Low'
+  /** `null` with `score`: a stale night serves no band either (#4252). */
+  label: 'High' | 'Moderate' | 'Low' | null
   components: {
     sleep: number   // 0–40 (custom signal — kept for fallback + ACWR display)
     hrv: number     // 0–30
@@ -745,7 +746,7 @@ export async function buildReadinessPayload(
   // radar is elevated/fever) from the displayed score before banding and the deload check.
   if (illness) score = applyIllnessSuppression(score, illness.readinessSuppression)
 
-  const label: ReadinessScoreResponse['label'] = scoreBand(score).label
+  const bandLabel = scoreBand(score).label
 
   // Readiness for the chip/detail: our composite — but only when we
   // actually have a recovery signal (an HRV or RHR baseline, or the A4 daily_summary composite).
@@ -981,7 +982,7 @@ export async function buildReadinessPayload(
     // signal. The local `score` above stays a number because the early-deload gate and the band label
     // read it, and the gate is itself closed without a recovery baseline. The load component stays in
     // `components` below, so the breakdown still shows what did contribute.
-    score: readinessDisplayScore, label,
+    score: readinessDisplayScore, label: nightIsStale ? null : bandLabel,
     components: { sleep: sleepComponent, hrv: hrvScore, rhr: rhrScore, load: loadScore },
     hasSufficientData,
     earlyDeloadRecommended,
@@ -997,7 +998,7 @@ export async function buildReadinessPayload(
     availability: [
       // Keyed on the DISPLAY score: derived from the raw one it read `present` for a score of 5 built
       // from load alone, and the chip showed a dash with no reason (#2336).
-      metricAvailability('readiness', readinessDisplayScore, ownComposite?.contributors ?? {}),
+      metricAvailability('readiness', readinessDisplayScore, ownComposite?.contributors ?? {}, nightIsStale),
       metricAvailability('sleep', sleepScore100),
       metricAvailability('activity', ownActivityScore),
       // #2423. The two lowest-coverage pillars. Present/absent only, like sleep and activity: neither

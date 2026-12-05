@@ -4,7 +4,7 @@
  *
  * Only `awaiting_baseline` is fixed by waiting. `no_input` is fixed by recording something.
  */
-export type ScoreGap = 'no_input' | 'awaiting_baseline'
+export type ScoreGap = 'no_input' | 'awaiting_baseline' | 'stale_night'
 
 export interface ScoreAvailabilityEntry {
   metric: string
@@ -15,6 +15,8 @@ export interface ScoreAvailabilityEntry {
 export const SCORE_GAP_TEXT: Record<ScoreGap, string> = {
   no_input: 'Nothing recorded for today',
   awaiting_baseline: 'Not enough history to score this yet',
+  // #4252: the newest night is older than yesterday, so no score is built on it.
+  stale_night: 'No recent night to score from',
 }
 
 /** Shown in place of a contributor's meaning while its personal baseline is still maturing. */
@@ -32,7 +34,7 @@ export function scoreGapText(
   const entry = availability?.find(a => a.metric === metric)
   if (!entry || entry.state !== 'absent') return null
   const gap = entry.gap
-  return gap === 'no_input' || gap === 'awaiting_baseline' ? SCORE_GAP_TEXT[gap] : null
+  return gap === 'no_input' || gap === 'awaiting_baseline' || gap === 'stale_night' ? SCORE_GAP_TEXT[gap] : null
 }
 
 /** The ring's own recovery reading, used as the input because there is no raw measurement to score. */

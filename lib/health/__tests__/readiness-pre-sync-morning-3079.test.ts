@@ -154,6 +154,11 @@ describe.each([
       expect(out.score === null, `gap ${gap}`).toBe(!current)
       expect(out.nightDate, `gap ${gap}`).toBe(shiftDateStr(today, -gap))
       expect(out.availability?.find(a => a.metric === 'readiness')?.state === 'present', `gap ${gap}`).toBe(current)
+      // The band label goes with the score, so no surface shows "Good" for a number it hides. The
+      // components stay: they explain the night's inputs.
+      expect(out.label === null, `gap ${gap}`).toBe(!current)
+      expect(out.availability?.find(a => a.metric === 'readiness')?.gap, `gap ${gap}`).toBe(current ? null : 'stale_night')
+      expect(out.components, `gap ${gap}`).toBeDefined()
     }
   })
 

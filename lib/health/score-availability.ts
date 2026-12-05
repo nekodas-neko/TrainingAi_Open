@@ -85,7 +85,7 @@ export function trailingBaselineZ(
  * "the baseline is too cold" and threw the difference away. An enum with `below_gate`/`not_yet`
  * members would read well and always report the same thing, because nothing computes them.
  */
-export type MetricGap = ContributorGap
+export type MetricGap = ContributorGap | 'stale_night'
 
 export interface MetricAvailability {
   /** Whatever the caller renders — 'readiness', 'sleep', 'activity', 'daytimeStress', … */
@@ -113,13 +113,16 @@ export interface MetricAvailability {
 export function metricAvailability(
   metric: string,
   value: number | null | undefined,
-  contributors: Record<string, { gap: MetricGap | null }> = {},
+  contributors: Record<string, { gap: ContributorGap | null }> = {},
+  /** #4252: the score is withheld because the night it came from is older than yesterday. */
+  staleNight = false,
 ): MetricAvailability {
   const degradedInputs = Object.entries(contributors)
     .filter(([, c]) => c.gap != null)
-    .map(([key, c]) => ({ key, gap: c.gap as MetricGap }))
+    .map(([key, c]) => ({ key, gap: c.gap as ContributorGap }))
 
   if (value != null) return { metric, state: 'present', gap: null, degradedInputs }
+  if (staleNight) return { metric, state: 'absent', gap: 'stale_night', degradedInputs }
 
   const awaiting = degradedInputs.length > 0 && degradedInputs.every(d => d.gap === 'awaiting_baseline')
   return { metric, state: 'absent', gap: awaiting ? 'awaiting_baseline' : 'no_input', degradedInputs }
