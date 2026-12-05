@@ -118,14 +118,16 @@ describe.skipIf(!canRun)('outbox edit that moves a timed activity log to another
     ])
   })
 
-  it('a deleted row on that minute also refuses the move, and the edited row stays put', async () => {
+  it('a deleted row on that minute does not refuse the move: it is cleared aside and the edit lands (#4311)', async () => {
     const mover = randomUUID()
     const gone = randomUUID()
     await push(DAY, payload(mover))
     await push(MOVED, payload(gone))
     await repo.deleteActivityLog(USER, gone)
-    expect((await push(MOVED, payload(mover))).errors).toHaveLength(1)
-    expect((await rows()).find(r => r.id === mover)?.date).toBe(DAY)
+    expect((await push(MOVED, payload(mover))).errors).toEqual([])
+    const after = await rows()
+    expect(after.find(r => r.id === mover)).toMatchObject({ date: MOVED, startTime: '08:00', deleted: false })
+    expect(after.find(r => r.id === gone)).toMatchObject({ startTime: null, deleted: true })
   })
 
   it('an edit to a deleted log keeps it deleted (delete still wins over a stale edit)', async () => {
