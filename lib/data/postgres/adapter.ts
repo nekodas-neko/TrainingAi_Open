@@ -119,7 +119,7 @@ import type {
 } from '@trainingai/shared/types'
 import type { ExerciseLibraryEntry, MuscleAssignment, ProgramPhase, ProgramPhaseType, PhaseSetWithPhases, ExerciseType } from '@trainingai/shared/types/program'
 import type {
-  MealType, FoodItem, FoodLog, NutritionTargets,
+  MealType, FoodItem, FoodLog, NutritionTargets, NutritionTargetsInput,
   DietarySeverity,
 } from '@trainingai/shared/types/nutrition'
 import type { Injury } from '@trainingai/shared/types/injury'
@@ -5380,7 +5380,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async updateSavedMeal(id: string, userId: string, name: string, items: { foodItemId: string; quantityMultiplier: number }[], servings?: number, imageDataUri?: string | null, mealTypeIds?: string[]) { return n.updateSavedMeal(this.db, id, userId, name, items, servings, imageDataUri, mealTypeIds) }
   async deleteSavedMeal(id: string, userId: string) { return n.deleteSavedMeal(this.db, id, userId) }
   async getNutritionTargets(userId: string) { return n.getNutritionTargets(this.db, userId) }
-  async upsertNutritionTargets(userId: string, data: Omit<NutritionTargets, 'id' | 'userId' | 'updatedAt'>) { return n.upsertNutritionTargets(this.db, userId, data) }
+  async upsertNutritionTargets(userId: string, data: NutritionTargetsInput) { return n.upsertNutritionTargets(this.db, userId, data) }
 
   // ── Meal Plan (Q-186) ────────────────────────────────────────────────────────
   async listMealPlans(userId: string) { return mp.listMealPlans(this.db, userId) }

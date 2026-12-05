@@ -115,6 +115,15 @@ export interface SavedMeal {
   totals: { calories: number; proteinG: number; carbsG: number; fatG: number }
 }
 
+/** A targets write: a number sets the column, `null` clears it, `undefined` leaves it alone. */
+export type NutritionTargetsInput = {
+  calories?: number | null
+  proteinG?: number | null
+  carbsG?: number | null
+  fatG?: number | null
+  fiberG?: number | null
+}
+
 export interface NutritionTargets {
   id?: string
   userId: string

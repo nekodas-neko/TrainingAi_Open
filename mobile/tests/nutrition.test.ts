@@ -1158,3 +1158,57 @@ test('a decimal calorie target queued by an earlier build loads, uploads and doe
   assert.equal(store.getSnapshot().http.length, 0);
   assert.equal(store.view(date).targets.calories, 2150);
 });
+
+// #4317. A target could be set but never cleared: the editor dropped blank fields, the route turned
+// an explicit null into "leave it", and the read-back skipped the key, so the save looked fine.
+test('a blank targets field is sent as null and a field the draft lacks is left out (#4317)', async () => {
+  const { targetsPayload } = await import('../src/features/nutrition/data/targets-payload.ts');
+  assert.deepEqual(targetsPayload({ calories: '2100', proteinG: ' ', carbsG: '240' }), {
+    calories: 2100,
+    proteinG: null,
+    carbsG: 240,
+  });
+});
+
+test('clearing one target clears it on the server and leaves the others (#4317)', async () => {
+  const f = fixture();
+  let targets: Record<string, unknown> = { calories: 2100, proteinG: 150, carbsG: 240 };
+  const puts: Record<string, unknown>[] = [];
+  const connection = {
+    ...f.connection,
+    get: (path: string, query?: Record<string, string>) =>
+      path.endsWith('targets') ? Promise.resolve(targets) : f.connection.get(path, query),
+    put: async (_path: string, body: unknown) => {
+      const b = body as Record<string, unknown>;
+      puts.push(b);
+      // The fixed server: null clears the column, an absent key is left alone.
+      targets = { ...targets, ...b };
+      return targets;
+    },
+  };
+  const store = new NutritionStore(f.storage, connection, () => id(990));
+  await store.initialize();
+  await store.queueHttp('targets', date, { proteinG: null });
+  assert.equal(store.view(date).targets.proteinG, null);
+  await store.sync();
+  assert.deepEqual(puts, [{ proteinG: null }]);
+  assert.equal(store.getSnapshot().http.length, 0);
+  assert.equal(store.view(date).targets.proteinG, null);
+  assert.equal(store.view(date).targets.carbsG, 240);
+});
+
+test('a server that ignores a cleared target fails the read-back (#4317)', async () => {
+  const f = fixture();
+  const targets: Record<string, unknown> = { proteinG: 150 };
+  const connection = {
+    ...f.connection,
+    get: (path: string, query?: Record<string, string>) =>
+      path.endsWith('targets') ? Promise.resolve(targets) : f.connection.get(path, query),
+    put: async () => targets,
+  };
+  const store = new NutritionStore(f.storage, connection, () => id(991));
+  await store.initialize();
+  await store.queueHttp('targets', date, { proteinG: null });
+  await store.sync();
+  assert.equal(store.getSnapshot().http.length, 1);
+});

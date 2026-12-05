@@ -1,3 +1,4 @@
+import { targetsPayload } from '../data/targets-payload.ts';
 import {
   caloriesFromMacros,
   carbsFromRemainder,
@@ -355,15 +356,7 @@ function NutritionTargetsEditor({ onClose }: { onClose: () => void }) {
           }
           setBusy(true);
           try {
-            const payload = Object.fromEntries(
-              Object.entries(draft.value)
-                .filter(
-                  ([key, value]) =>
-                    ['calories', 'proteinG', 'carbsG', 'fatG', 'fiberG'].includes(key) &&
-                    value.trim(),
-                )
-                .map(([key, value]) => [key, Number(value)]),
-            );
+            const payload = targetsPayload(draft.value);
             await n.store?.queueHttp('targets', n.today, payload);
             await resources?.clearDraft('nutrition-targets-editor');
             onClose();

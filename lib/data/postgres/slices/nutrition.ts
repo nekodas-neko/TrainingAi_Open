@@ -13,7 +13,7 @@ import type { getDb } from '../client'
 import * as s from '../schema'
 import type {
   MealType, FoodItem, FoodLog, FoodLogWithItem,
-  SavedMeal, SavedMealItem, NutritionTargets,
+  SavedMeal, SavedMealItem, NutritionTargets, NutritionTargetsInput,
 } from '@trainingai/shared/types/nutrition'
 
 type Db = ReturnType<typeof getDb>
@@ -1044,7 +1044,7 @@ export async function getNutritionTargets(db: Db, userId: string): Promise<Nutri
   }
 }
 
-export async function upsertNutritionTargets(db: Db, userId: string, input: Omit<NutritionTargets, 'id' | 'userId' | 'updatedAt'>): Promise<NutritionTargets> {
+export async function upsertNutritionTargets(db: Db, userId: string, input: NutritionTargetsInput): Promise<NutritionTargets> {
   // #3670 ②: the column is an integer, so a decimal is a 500 unless it is made whole here.
   const data = input.calories === undefined ? input : { ...input, calories: wholeCalorieTarget(input.calories) }
   const [r] = await db.insert(s.nutritionTargets)
