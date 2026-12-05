@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { DEFAULT_TZ, todayInTz, toAestDay, secondsSinceLocalMidnight, shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
+import { logWarn } from '@/lib/observability/log-error'
 import { rateLimit } from '@/lib/rate-limit'
 import { wornHours, wearByDate } from '@trainingai/shared/health/wear-confidence'
 import { ouraDailyWear, ouraTemperatureDeviations } from '@/lib/oura/cloud/readiness-signals-map'
@@ -63,7 +64,7 @@ export async function GET() {
     // #4328: logged food first, then body_metrics, as /api/body-metadata does (`dailyProteinG`). A
     // failed read leaves the card on the imported figure rather than failing the route, and says so.
     Promise.resolve().then(() => repo.listFoodLogsSummary(userId, from14dIso, todayIso)).catch((err: unknown) => {
-      console.warn('[health/trends] food log read failed; protein falls back to body metrics', err)
+      logWarn('[health/trends] food log read failed; protein falls back to body metrics', err)
       return []
     }),
   ])
