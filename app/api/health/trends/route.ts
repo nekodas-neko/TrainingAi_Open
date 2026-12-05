@@ -60,8 +60,12 @@ export async function GET() {
     repo.getWorkoutSessionsFrom(userId, from14dDate),
     // #3095: indoor (treadmill) steps join each day's count, as on the Steps history beside it.
     repo.listActivityLogs(userId, from14dIso, todayIso).catch(() => []),
-    // #4328: logged food first, then body_metrics, as /api/body-metadata does (`dailyProteinG`).
-    repo.listFoodLogsSummary(userId, from14dIso, todayIso).catch(() => []),
+    // #4328: logged food first, then body_metrics, as /api/body-metadata does (`dailyProteinG`). A
+    // failed read leaves the card on the imported figure rather than failing the route, and says so.
+    Promise.resolve().then(() => repo.listFoodLogsSummary(userId, from14dIso, todayIso)).catch((err: unknown) => {
+      console.warn('[health/trends] food log read failed; protein falls back to body metrics', err)
+      return []
+    }),
   ])
   const foodProteinByDate = new Map(foodRows.map(r => [r.date, r.proteinG]))
 
