@@ -1,3 +1,4 @@
+import { effortNoteBesideArrow } from '@trainingai/shared/ai-periodization/autoregulation';
 import { capitalize } from '@trainingai/shared/format/capitalize';
 import { plural } from '@trainingai/shared/format/plural';
 import { normalizeMuscle } from '@trainingai/shared/muscles';
@@ -293,13 +294,15 @@ export function planStartModel(input: PlanStartInput): PlanStartModel | null {
   const rows = input.exercises.map((exercise): PlanRow => {
     const unit = weightUnitOf(input.units, exercise.id);
     const lines = notes.get(exercise.id);
+    const moved = change(exercise, unit, input.previousTops?.[exercise.id], deloadChosen);
     const note = pending ? null : ((exercise.deloaded ? lines?.deload : lines?.autoreg) ?? null);
     return {
       id: exercise.id,
       name: exercise.name,
       scheme: scheme(exercise, unit),
-      change: change(exercise, unit, input.previousTops?.[exercise.id], deloadChosen),
-      note: note || null,
+      change: moved,
+      // #4277: beside an arrow, a note that says the answer changed nothing says what the arrow is from.
+      note: effortNoteBesideArrow(note, moved?.direction ?? null) || null,
       done: (input.completedIds ?? []).includes(exercise.id),
       injured: [
         ...exercise.muscles,

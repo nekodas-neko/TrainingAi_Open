@@ -148,6 +148,24 @@ export function computeRpeAdjustment(sig: AutoregSignal, ctx: AutoregContext): A
   return NONE
 }
 
+const UNACTED_TAIL = "so your answer doesn't change the plan."
+
+/**
+ * #4277: a plan row with a load arrow (this lift's load differs from last time) cannot also say "your
+ * answer doesn't change the plan": the reader sees a changed load and a note that says nothing changed.
+ * The arrow is the plan's load against the last logged one, and its source is not the answer (the rule
+ * above acted on nothing): it is the rounding of the load, the phase, an injury cap, or a lift logged
+ * heavier or lighter than it was planned. So beside an arrow the note keeps what the answer did and says
+ * separately that the change is not from it. Any other note (a rule's own note, "Trained recently") is
+ * returned as it is, and so is the unacted note when there is no arrow. Words only.
+ */
+export function effortNoteBesideArrow(note: string | null, direction: 'up' | 'down' | null): string | null {
+  if (note == null || direction == null || !note.endsWith(UNACTED_TAIL)) return note
+  const said = note.slice(0, -UNACTED_TAIL.length).replace(/[,\s]+$/, '')
+  const moved = direction === 'up' ? 'higher' : 'lower'
+  return `${said}, so your answer is not what made this load ${moved} than last time. That comes from the plan's rounding, its phase or an injury limit.`
+}
+
 /**
  * #4079: one plain sentence for a lift whose tapped Harder or Easier the rule read and changed
  * nothing for, so the lifter is not left wondering whether the tap counted. Written here from the same
@@ -173,7 +191,7 @@ export function unactedEffortNote(sig: AutoregSignal, ctx: AutoregContext): stri
   if (said == null) return null
   const lead = `You said it felt ${said}.`
   const butLead = `You said it felt ${said},`
-  const tail = "so your answer doesn't change the plan."
+  const tail = UNACTED_TAIL
 
   // Deload weeks take no adjustment at all (the rule returns before reading the answer).
   if (ctx.phase === 'deload') return `${lead} This is a deload week, ${tail}`
