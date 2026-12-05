@@ -26,6 +26,7 @@ vi.mock('@trainingai/shared/health/hr-profile', async (orig) => ({
   hasHrSource: () => false,
 }))
 
+import { dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 import { GET as zoneMinutes } from '@/app/api/zone-minutes/route'
 import { GET as cardioTrends } from '@/app/api/cardio-trends/route'
 import { GET as cardioWeek } from '@/app/api/cardio-week/route'
@@ -43,9 +44,9 @@ const CLOCKS = {
 } as const
 // Expected start dates, counted on the calendar from 2026-03-09 (New York, Brisbane) and 2026-10-05 (Sydney).
 const FROM: Record<string, Record<string, string>> = {
-  'America/New_York': { z: '2026-02-08', trendsZone: '2026-01-12', trendsRun: '2025-12-09', activity14: '2026-02-24', long: '2023-03-10' },
-  'Australia/Sydney': { z: '2026-09-06', trendsZone: '2026-08-10', trendsRun: '2026-07-07', activity14: '2026-09-22', long: '2023-10-06' },
-  'Australia/Brisbane': { z: '2026-02-08', trendsZone: '2026-01-12', trendsRun: '2025-12-09', activity14: '2026-02-24', long: '2023-03-10' },
+  'America/New_York': { z: '2026-02-08', trendsZone: '2026-01-12', trendsRun: '2025-12-09', activity14: '2026-02-24', long: '2023-03-10', obs30: '2026-02-07', obs60: '2026-01-08' },
+  'Australia/Sydney': { z: '2026-09-06', trendsZone: '2026-08-10', trendsRun: '2026-07-07', activity14: '2026-09-22', long: '2023-10-06', obs30: '2026-09-05', obs60: '2026-08-06' },
+  'Australia/Brisbane': { z: '2026-02-08', trendsZone: '2026-01-12', trendsRun: '2025-12-09', activity14: '2026-02-24', long: '2023-03-10', obs30: '2026-02-07', obs60: '2026-01-08' },
 }
 const req = (url: string) => new NextRequest(`http://localhost${url}`)
 const firstCall = (name: string) => state.calls.find(c => c.name === name)!.args
@@ -93,5 +94,8 @@ describe.each(Object.keys(CLOCKS))('windows count back in local days — %s', (t
     expect(localMidnight(observedFrom)).toBe('00:00')
     expect(localMidnight(prior[1])).toBe('00:00')
     expect(prior[2].getTime()).toBe(observedFrom.getTime())
+    // Exact instants: a 29- or 31-day window would land on another date and fail.
+    expect(observedFrom.getTime()).toBe(dateStrMidnightInTz(exp.obs30, tz).getTime())
+    expect(prior[1].getTime()).toBe(dateStrMidnightInTz(exp.obs60, tz).getTime())
   })
 })
