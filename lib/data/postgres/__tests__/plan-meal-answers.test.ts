@@ -94,6 +94,28 @@ describe.skipIf(!canRun)('plan meal answers — ownership, tombstone, re-decline
     expect(await repo.listPlanMealAnswers(USER_A, DATE)).toEqual([])
   })
 
+  // Review round 1 on #4263. The same user's id, but for a different day: also a primary-key clash.
+  it("saves under a fresh id, not a 500, when the supplied id is this user's row for another day", async () => {
+    const earlier = await repo.savePlanMealAnswer(USER_A, { planMealId: mealA, logDate: '2026-08-13' })
+    expect(earlier).not.toBeNull()
+    const saved = await repo.savePlanMealAnswer(USER_A, { id: earlier!.id, planMealId: mealA, logDate: DATE })
+    expect(saved).not.toBeNull()
+    expect(saved!.id).not.toBe(earlier!.id)
+    expect((await repo.listPlanMealAnswers(USER_A, DATE)).map(a => a.planMealId)).toEqual([mealA])
+    expect((await repo.listPlanMealAnswers(USER_A, '2026-08-13')).map(a => a.id)).toEqual([earlier!.id])
+  })
+
+  it("stores an estimate under a fresh id when the device id is this user's row for another meal", async () => {
+    const decl = await repo.savePlanMealAnswer(USER_A, { planMealId: mealA, logDate: DATE })
+    const { rows: [other] } = await pool.query(
+      `SELECT id FROM meal_plan_meals WHERE variant_id = (SELECT variant_id FROM meal_plan_meals WHERE id = $1) AND id <> $1 LIMIT 1`, [mealA])
+    const n = await repo.upsertEstimatedAnswers(USER_A, DATE, [{
+      id: decl!.id, planMealId: other.id, calories: 500, proteinG: 30, carbsG: 50, fatG: 15, biasKcal: 0,
+    }], 'planA')
+    expect(n).toBe(1)
+    expect((await repo.listPlanMealAnswers(USER_A, DATE)).length).toBe(2)
+  })
+
   it('scopes the read to the day, not just the user', async () => {
     await repo.savePlanMealAnswer(USER_A, { planMealId: mealA, logDate: DATE })
     expect(await repo.listPlanMealAnswers(USER_A, '2026-08-15')).toEqual([])

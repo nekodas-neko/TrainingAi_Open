@@ -636,19 +636,23 @@ export async function savePlanMealAnswer(
     .returning()
   if (revived) return rowToAnswer(revived)
 
-  // A client-supplied id that is already another user's row would collide on the primary key, which
-  // the conflict target below does not cover, and surface as a 500. Answer it as not found instead.
-  if (input.id) {
+  // A client-supplied id that already names a row (another user's, or this user's row for a different
+  // meal or day) would collide on the primary key, which the conflict target below does not cover,
+  // and surface as a 500. Another user's id is answered as not found; our own is just a stale
+  // device id, so the row gets a fresh one.
+  let id = input.id
+  if (id) {
     const [taken] = await db.select({ userId: s.planMealAnswers.userId })
-      .from(s.planMealAnswers).where(eq(s.planMealAnswers.id, input.id)).limit(1)
+      .from(s.planMealAnswers).where(eq(s.planMealAnswers.id, id)).limit(1)
     if (taken && taken.userId !== userId) return null
+    if (taken) id = undefined
   }
 
   // No row yet. `onConflictDoUpdate` is the race guard, not the normal path: two devices replaying
   // the same outbox mutation can both reach this insert.
   const [row] = await db.insert(s.planMealAnswers)
     .values({
-      ...(input.id ? { id: input.id } : {}),
+      ...(id ? { id } : {}),
       userId, planMealId: input.planMealId, logDate: input.logDate, answer: 'no',
     })
     .onConflictDoUpdate({
@@ -688,9 +692,16 @@ export async function upsertEstimatedAnswers(
   db: Db, userId: string, logDate: string, estimates: readonly EstimateToStore[], basis: string,
 ): Promise<number> {
   if (estimates.length === 0) return 0
+  // A device id that already names any row would collide on the primary key, which the conflict
+  // target below does not cover, and surface as a 500 (another user's row, this user's row for a
+  // different meal or day, or a tombstone for the same slot). Such an estimate takes a fresh id; a
+  // replay of a live slot still no-ops on the unique index.
+  const wanted = estimates.flatMap(e => (e.id ? [e.id] : []))
+  const taken = new Set(wanted.length === 0 ? [] : (await db.select({ id: s.planMealAnswers.id })
+    .from(s.planMealAnswers).where(inArray(s.planMealAnswers.id, wanted))).map(r => r.id))
   const rows = await db.insert(s.planMealAnswers)
     .values(estimates.map(e => ({
-      ...(e.id ? { id: e.id } : {}),
+      ...(e.id && !taken.has(e.id) ? { id: e.id } : {}),
       userId, planMealId: e.planMealId, logDate, answer: 'estimated',
       estCalories: e.calories, estProteinG: e.proteinG, estCarbsG: e.carbsG, estFatG: e.fatG,
       estBiasKcal: e.biasKcal, estBasis: basis,
