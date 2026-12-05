@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
-import { DEFAULT_TZ, todayInTz, startOfWeekInTz, todayMidnightUtc, toAestDay, ageFromDob } from '@trainingai/shared/date-utils'
+import { DEFAULT_TZ, todayInTz, startOfWeekInTz, shiftDateStr, dateStrMidnightInTz, toAestDay, ageFromDob } from '@trainingai/shared/date-utils'
 import { resolveHrProfile, hasHrSource } from '@trainingai/shared/health/hr-profile'
 import { EMPTY_OBSERVED_HR } from '@trainingai/shared/health/observed-hr'
 import { getDailyGoals } from '@trainingai/shared/health/daily-goals'
@@ -33,14 +33,14 @@ export async function GET() {
 
   const today = todayInTz(tz)
   const { from, to } = weekWindow(today, startOfWeekInTz(tz))
-  const from28dIso = toAestDay(new Date(todayMidnightUtc(tz).getTime() - WEIGHT_LOOKBACK_DAYS * 86_400_000), tz)
+  const from28dIso = shiftDateStr(today, -WEIGHT_LOOKBACK_DAYS)
 
   const observedTo = new Date()
-  const observedFrom = new Date(todayMidnightUtc(tz).getTime() - OBSERVED_WINDOW_DAYS * 86_400_000)
+  const observedFrom = dateStrMidnightInTz(shiftDateStr(today, -OBSERVED_WINDOW_DAYS), tz)
   // Rolling prior window (the 30 days immediately before the current one) — the baseline
   // the "how does this compare to last month" delta on the heart card is measured against.
   const priorTo = observedFrom
-  const priorFrom = new Date(observedFrom.getTime() - OBSERVED_WINDOW_DAYS * 86_400_000)
+  const priorFrom = dateStrMidnightInTz(shiftDateStr(today, -2 * OBSERVED_WINDOW_DAYS), tz)
   const currentWindowFromIso = toAestDay(observedFrom, tz)
   const priorWindowFromIso = toAestDay(priorFrom, tz)
   const priorWindowToIso = toAestDay(priorTo, tz)
@@ -105,7 +105,7 @@ export async function GET() {
   // #3216, option A: the profile's 28-day mean, the resting HR this card's zone minutes are counted
   // with. This used to read the OLDEST reading in 28 days (`.reverse().find()` over date-DESC rows).
   const restingHr = profile.restingHr
-  const ageYears = ageFromDob(user?.dateOfBirth, todayMidnightUtc(tz))
+  const ageYears = ageFromDob(user?.dateOfBirth, dateStrMidnightInTz(today, tz))
   const fitness = resolveFitnessSnapshot({ age: ageYears, restingHr, baseline: null })
 
   const targets = weeklyZoneTargets(plan?.frameworkKey ?? 'zone2-base', fitness.weeklyBaseMinutes)

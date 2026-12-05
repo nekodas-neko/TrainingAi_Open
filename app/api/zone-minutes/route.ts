@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
-import { DEFAULT_TZ, todayInTz, normalizeDateParamIso, toAestDay, todayMidnightUtc } from '@trainingai/shared/date-utils'
+import { DEFAULT_TZ, todayInTz, normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils'
 import { rateLimit } from '@/lib/rate-limit'
 import { resolveHrProfile, hasHrSource } from '@trainingai/shared/health/hr-profile'
 
@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
   const to = toParam ? normalizeDateParamIso(toParam) : today
   const from = fromParam
     ? normalizeDateParamIso(fromParam)
-    : toAestDay(new Date(todayMidnightUtc(tz).getTime() - 29 * 86_400_000), tz) // default: last 30 days
+    : shiftDateStr(today, -29) // default: last 30 days
   if (!to || !from) return NextResponse.json({ error: 'Invalid date' }, { status: 400 })
 
   const repo = await getRepository()

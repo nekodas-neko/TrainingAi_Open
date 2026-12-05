@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
-import { DEFAULT_TZ, toAestDay, todayInTz, todayMidnightUtc } from '@trainingai/shared/date-utils'
+import { DEFAULT_TZ, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 import { z } from 'zod'
 import { FitnessTestCreateBody } from '@trainingai/shared/validation/fitness-test'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
   const days = Math.min(parseInt(searchParams.get('days') ?? '365', 10) || 365, 730)
 
   const today = todayInTz(tz)
-  const from = toAestDay(new Date(todayMidnightUtc(tz).getTime() - (days - 1) * 86_400_000), tz)
+  const from = shiftDateStr(today, -(days - 1))
 
   const repo = await getRepository()
   const fitnessTests = await repo.listFitnessTests(session.user.id, from, today)

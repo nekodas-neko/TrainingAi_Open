@@ -3,7 +3,7 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { aggregateExerciseHrTrend } from '@trainingai/shared/workout/exercise-hr-trend'
-import { DEFAULT_TZ, todayMidnightUtc } from '@trainingai/shared/date-utils'
+import { DEFAULT_TZ, dateStrMidnightInTz, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 
 // Per-exercise HR trend (plan 2026-07-21-per-set-hr-metrics) — reads the durable per-set snapshots
 // (set_hr_stats) for one exercise over a trailing window and rolls them up to per-session points +
@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
   // Anchored at the user's local midnight, not `Date.now() - N days`: a raw ms offset straddles
   // two local days and merges them into one bucket (the banned pattern, session 62 / Q-130).
   const tz = session.user?.timezone ?? DEFAULT_TZ
-  const since = new Date(todayMidnightUtc(tz).getTime() - days * 86_400_000)
+  const since = dateStrMidnightInTz(shiftDateStr(todayInTz(tz), -days), tz)
 
   const repo = await getRepository()
   const rows = await repo.getSetHrStatsForExercise(userId, { exerciseId, exerciseName, since })

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getRepositoryAsync } from "@/lib/data";
 import { formatInTimeZone } from "date-fns-tz";
-import { DEFAULT_TZ } from "@trainingai/shared/date-utils";
+import { DEFAULT_TZ, shiftDateStr } from "@trainingai/shared/date-utils";
 import { mergeByDate } from "@/lib/sleep/merge-sessions";
 import { isNightProvisional, isRingRollupNight } from "@/lib/sleep/provisional";
 
@@ -13,7 +13,7 @@ export async function GET() {
   const tz = session.user.timezone ?? DEFAULT_TZ;
   const now = new Date();
   const to   = formatInTimeZone(now, tz, "yyyy-MM-dd");
-  const from = formatInTimeZone(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000), tz, "yyyy-MM-dd");
+  const from = shiftDateStr(to, -30);
 
   const repo = await getRepositoryAsync();
   const [rows, dailyRows, coverageEnd] = await Promise.all([

@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
-import { DEFAULT_TZ, todayInTz, todayMidnightUtc, toAestDay } from '@trainingai/shared/date-utils'
+import { DEFAULT_TZ, todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { computeRunTypeStats, type CompletedRunForStats } from '@trainingai/shared/running/run-type-stats'
 
 // ~3 years — mirrors running-bests' lookback; there's no dedicated unbounded
@@ -21,7 +21,7 @@ export async function GET() {
   const tz = session.user?.timezone ?? DEFAULT_TZ
   const repo = await getRepository()
   const today = todayInTz(tz)
-  const from = toAestDay(new Date(todayMidnightUtc(tz).getTime() - RUN_LOOKBACK_DAYS * 86_400_000), tz)
+  const from = shiftDateStr(today, -RUN_LOOKBACK_DAYS)
 
   // Run type is only known for runs completed via the running-plan "prescribed run" flow
   // (prescribed_runs.runType) — a freeform run logged outside that flow has no type

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
-import { DEFAULT_TZ, todayInTz, todayMidnightUtc, toAestDay } from '@trainingai/shared/date-utils'
+import { DEFAULT_TZ, todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { computeRunningBests } from '@trainingai/shared/health/cardio-trends'
 
 // ~3 years — there's no dedicated unbounded "all activity logs ever" query, so this
@@ -20,7 +20,7 @@ export async function GET() {
   const tz = session.user?.timezone ?? DEFAULT_TZ
   const repo = await getRepository()
   const today = todayInTz(tz)
-  const from = toAestDay(new Date(todayMidnightUtc(tz).getTime() - RUN_LOOKBACK_DAYS * 86_400_000), tz)
+  const from = shiftDateStr(today, -RUN_LOOKBACK_DAYS)
 
   const logs = await repo.listActivityLogs(userId, from, today).catch(() => [])
   const runLogs = logs.filter((l) => l.activityType === 'run')

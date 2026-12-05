@@ -1,4 +1,5 @@
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
+import { shiftDateStr } from "@trainingai/shared/date-utils";
 import { mround, displayOneRm, isBodyweightType, bodyweightRepMax } from '@trainingai/shared/1rm'
 import type { WorkoutSession } from "@trainingai/shared/types";
 import type { SleepSession } from '@trainingai/shared/types'
@@ -21,9 +22,9 @@ export function buildWeekSchedule(sessions: WorkoutSession[], tz: string, todayI
 
   const lines: string[] = ['## This Week (Mon–today) — a session listed for a day means it was ALREADY COMPLETED that day, including today'];
   for (let i = 0; i <= daysSinceMon; i++) {
-    const dayUTC = new Date(todayMidUTC.getTime() - (daysSinceMon - i) * 86_400_000);
-    const dayIso = formatInTimeZone(dayUTC, tz, 'yyyy-MM-dd');
-    const dayLabel = formatInTimeZone(dayUTC, tz, 'yyyy/MM/dd EEE');
+    // Counted in local calendar days: a 24 h step lands on 23:00 the evening before after the clocks go forward.
+    const dayIso = shiftDateStr(todayIso, -(daysSinceMon - i));
+    const dayLabel = formatInTimeZone(new Date(`${dayIso}T12:00:00Z`), 'UTC', 'yyyy/MM/dd EEE');
     const isToday = i === daysSinceMon;
     const daySessions = sessions.filter(ws => formatInTimeZone(ws.startedAt, tz, 'yyyy-MM-dd') === dayIso);
     const suffix = isToday ? ' (today)' : '';

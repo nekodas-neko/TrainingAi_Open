@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
-import { DEFAULT_TZ, todayInTz, todayMidnightUtc, toAestDay } from '@trainingai/shared/date-utils'
+import { DEFAULT_TZ, todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { resolveHrProfile, hasHrSource } from '@trainingai/shared/health/hr-profile'
 import { bucketZoneMinutesByWeek, buildEfficiencyCurve, buildCadenceTrend } from '@trainingai/shared/health/cardio-trends'
 
@@ -21,8 +21,8 @@ export async function GET() {
   const repo = await getRepository()
 
   const today = todayInTz(tz)
-  const zoneFrom = toAestDay(new Date(todayMidnightUtc(tz).getTime() - ZONE_WEEKS * 7 * 86_400_000), tz)
-  const runFrom = toAestDay(new Date(todayMidnightUtc(tz).getTime() - RUN_LOOKBACK_DAYS * 86_400_000), tz)
+  const zoneFrom = shiftDateStr(today, -ZONE_WEEKS * 7)
+  const runFrom = shiftDateStr(today, -RUN_LOOKBACK_DAYS)
 
   const profile = await resolveHrProfile(repo, userId, tz)
 
