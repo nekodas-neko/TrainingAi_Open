@@ -718,8 +718,8 @@ export async function syncProgramPhase(
 /**
  * #3876: the program's side of `deloadEndDue`, for a read that serves a stored plan. Read-only: it
  * neither reconciles nor stamps, so a poll can call it (generation runs `syncProgramPhase`, which
- * does both, before it decides the exit). Only a type in a deload needs it; any other returns null
- * without a query.
+ * does both, before it decides the exit). #4257: every phase but baseline needs it now (the cap);
+ * baseline returns null without a query.
  */
 export async function readProgramDeloadCheck(
   repo: Pick<ProgramPhaseRepo, 'listSessionPeriodizationForProgram' | 'listProgramCompletions' | 'listProgramPhases'>,
@@ -730,9 +730,11 @@ export async function readProgramDeloadCheck(
   now: Date = new Date(),
   shape?: ProgramCycleShape | null,
 ): Promise<ProgramDeloadCheck | null> {
-  if (state?.phase !== 'deload') return null
+  // #4257: every phase with a cap needs it (a plan made before the count reached the cap is due again);
+  // baseline has none, and a type with no state has nothing to check.
+  if (state?.phase == null || state.phase === 'baseline') return null
   const rows = await repo.listSessionPeriodizationForProgram(userId, programId)
-  if (!isProgramAligned(rows)) return { aligned: false, deloadFinished: false, trainingWeeksDone: 0 }
+  if (!isProgramAligned(rows)) return { aligned: false, deloadFinished: false, trainingWeeksDone: 0, capWeeks: null }
   const [completions, windows] = await Promise.all([
     completionsFor(repo, userId, programId, rows, tz),
     loadPhaseWindows(repo, userId, programId, shape),
@@ -769,7 +771,7 @@ export async function serveStoredPrescription<T extends Pick<SessionPeriodizatio
 
 /** `deloadEndDue`'s program side from a view already read (`syncProgramPhase` returns one). */
 export function programDeloadCheckOf(view: ProgramPhaseView): ProgramDeloadCheck {
-  return { aligned: view.aligned, deloadFinished: programDeloadFinished(view), trainingWeeksDone: view.trainingWeeksDone }
+  return { aligned: view.aligned, deloadFinished: programDeloadFinished(view), trainingWeeksDone: view.trainingWeeksDone, capWeeks: view.capWeeks }
 }
 
 /** The program's completions from the start of the training week its earliest phase began in: the

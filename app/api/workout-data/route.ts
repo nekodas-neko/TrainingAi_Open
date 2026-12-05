@@ -191,10 +191,11 @@ async function handleWorkoutData(req: NextRequest) {
       )),
     )
     // #3876: an aligned program's deload ends at the program's cap, which every type shares, so one
-    // read covers them all; none when no type is in a deload. A failed read falls back to the type's count.
+    // read covers them all. #4257: and so does the cap of any other phase, so any type with a phase will do.
+    // A failed read falls back to the type's count.
     const programDeload = isAiDynamic
       ? await readProgramDeloadCheck(repo, userId, program.id,
-          [...periodizationBySession.values()].find(s => s?.phase === 'deload'), tz, undefined, program).catch(() => null)
+          [...periodizationBySession.values()].find(s => s?.phase != null), tz, undefined, program).catch(() => null)
       : null
 
     // #3900 second review (1): a type with a workout under way keeps the plan it started with.
