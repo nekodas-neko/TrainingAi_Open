@@ -116,6 +116,8 @@ export function deloadEndDue(
   // one-day deload (held until it is trained, #3799) is spared, as is a plan made at or after the count.
   if (state.phase !== 'deload') {
     if (!program?.aligned || program.capWeeks == null || program.trainingWeeksDone < program.capWeeks) return false
+    // The cap is the program's phase's. A type lagging a phase behind has a cap of its own phase's to meet.
+    if (program.phase == null || program.phase !== state.phase) return false
     if (isOneDayDeload(prescription)) return false
     // A plan with no stamp (made before the field, or by a path that does not write it) is left as it is,
     // so no reader can loop on one: only a stamped plan older than the count is due.
@@ -141,6 +143,9 @@ export interface ProgramDeloadCheck {
   trainingWeeksDone: number
   /** #4257: the program's cap in training weeks for its current phase; absent or null, no cap. */
   capWeeks?: number | null
+  /** #4257: the program's phase. The cap is that phase's, so it refreshes only a plan of that phase
+   *  (as `guardMoveTarget` does); absent or null, no plan's phase matches. */
+  phase?: PeriodizationPhase | null
 }
 
 /**

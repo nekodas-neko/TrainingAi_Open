@@ -411,7 +411,7 @@ describe('a stored deload plan stops being the plan once the deload has ended', 
     setNow(at('2026-11-23T08:00:00'))
     const stored = p.row('b')
     const program = await readProgramDeloadCheck(p.repo, 'u', 'prog', stored, TZ)
-    expect(program).toEqual({ aligned: true, deloadFinished: true, trainingWeeksDone: 1, capWeeks: 1 })
+    expect(program).toEqual({ aligned: true, deloadFinished: true, trainingWeeksDone: 1, capWeeks: 1, phase: 'deload' })
     // Without the program's view the type's count decides, and the plan was made at this count.
     expect(isAiPrescriptionPending(stored, { isAiDynamic: true, isBaselinePhase: false })).toBe(false)
     expect(isAiPrescriptionPending(stored, { isAiDynamic: true, isBaselinePhase: false, programDeload: program })).toBe(true)
@@ -442,7 +442,7 @@ describe('a stored deload plan stops being the plan once the deload has ended', 
     setNow(at('2026-11-20T12:00:00'))
     const state = { ...p.row('b'), prescription: { deload: true } as AiPrescription, prescriptionStatus: 'pending' as const }
     const program = await readProgramDeloadCheck(p.repo, 'u', 'prog', state, TZ)
-    expect(program).toEqual({ aligned: true, deloadFinished: false, trainingWeeksDone: 0, capWeeks: 1 })
+    expect(program).toEqual({ aligned: true, deloadFinished: false, trainingWeeksDone: 0, capWeeks: 1, phase: 'deload' })
     expect(isAiPrescriptionPending(state, { isAiDynamic: true, isBaselinePhase: false, programDeload: program })).toBe(false)
   })
 

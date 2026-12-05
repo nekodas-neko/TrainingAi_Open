@@ -4,7 +4,7 @@
  * Pure rules, no model.
  */
 import { describe, it, expect } from 'vitest'
-import { deloadEndDue } from '../phase-guards'
+import { deloadEndDue, type ProgramDeloadCheck } from '../phase-guards'
 import { servePrescriptionState } from '../prescription-expiry'
 import { isAiPrescriptionPending } from '../prescription-pending'
 import type { AiPrescription } from '@trainingai/shared/types/ai-periodization'
@@ -13,8 +13,8 @@ const now = new Date('2026-11-10T00:00:00Z')
 const live = new Date(now.getTime() + 3 * 86_400_000)
 const plan = (over: Partial<AiPrescription> = {}) =>
   ({ phaseAction: 'stay', deload: false, exercises: [], ...over }) as unknown as AiPrescription
-const program = (trainingWeeksDone: number, capWeeks: number | null = 6) =>
-  ({ aligned: true, deloadFinished: false, trainingWeeksDone, capWeeks })
+const program = (trainingWeeksDone: number, capWeeks: number | null = 6, phase: string | null = 'accumulation') =>
+  ({ aligned: true, deloadFinished: false, trainingWeeksDone, capWeeks, phase } as ProgramDeloadCheck)
 
 describe('a stored plan made before the program reached the cap is due again', () => {
   it('is due when made at week 5 and the program is now at its cap of 6', () => {
@@ -40,8 +40,15 @@ describe('a stored plan made before the program reached the cap is due again', (
 
   it('every phase with a cap follows the rule', () => {
     for (const phase of ['accumulation', 'intensification', 'realisation']) {
-      expect(deloadEndDue(plan({ programWeeksDoneAtPlan: 2 }), { phase }, program(3, 3))).toBe(true)
+      expect(deloadEndDue(plan({ programWeeksDoneAtPlan: 2 }), { phase }, program(3, 3, phase))).toBe(true)
     }
+  })
+
+  it('is the program\'s phase\'s cap: a type lagging a phase behind is not refreshed by it', () => {
+    const lagging = plan({ programWeeksDoneAtPlan: 5 })
+    expect(deloadEndDue(lagging, { phase: 'accumulation' }, program(6, 6, 'intensification'))).toBe(false)
+    expect(deloadEndDue(lagging, { phase: 'intensification' }, program(6, 6, 'intensification'))).toBe(true)
+    expect(deloadEndDue(lagging, { phase: 'accumulation' }, program(6, 6, null))).toBe(false)
   })
 
   it('the deload rule is as it was', () => {

@@ -745,7 +745,7 @@ export async function readProgramDeloadCheck(
   if (state.phase !== 'deload' && state.prescriptionGeneratedAt != null
       && trainingWeekStartOf(state.prescriptionGeneratedAt, tz).getTime() === trainingWeekStartOf(now, tz).getTime()) return null
   const rows = await repo.listSessionPeriodizationForProgram(userId, programId)
-  if (!isProgramAligned(rows)) return { aligned: false, deloadFinished: false, trainingWeeksDone: 0, capWeeks: null }
+  if (!isProgramAligned(rows)) return { aligned: false, deloadFinished: false, trainingWeeksDone: 0, capWeeks: null, phase: null }
   const [completions, windows] = await Promise.all([
     completionsFor(repo, userId, programId, rows, tz),
     loadPhaseWindows(repo, userId, programId, shape),
@@ -798,7 +798,7 @@ export async function serveStoredPrescription<T extends Pick<SessionPeriodizatio
 
 /** `deloadEndDue`'s program side from a view already read (`syncProgramPhase` returns one). */
 export function programDeloadCheckOf(view: ProgramPhaseView): ProgramDeloadCheck {
-  return { aligned: view.aligned, deloadFinished: programDeloadFinished(view), trainingWeeksDone: view.trainingWeeksDone, capWeeks: view.capWeeks }
+  return { aligned: view.aligned, deloadFinished: programDeloadFinished(view), trainingWeeksDone: view.trainingWeeksDone, capWeeks: view.capWeeks, phase: view.phase }
 }
 
 /** The program's completions from the start of the training week its earliest phase began in: the
