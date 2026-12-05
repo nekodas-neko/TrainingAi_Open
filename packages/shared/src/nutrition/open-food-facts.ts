@@ -43,21 +43,9 @@ const MILLILITRES = new RegExp(`${NUM}\\s*(?:ml|millilitres?|milliliters?)(?![a-
 
 const num = (s: string) => parseFloat(s.replace(',', '.'))
 
-/** Grams per serving from OFF's free-text `serving_size`, defaulting to 100 g. */
-export function servingSizeGrams(servingSize: string | undefined): number {
-  const s = servingSize ?? ''
-  const grams = GRAMS.exec(s)
-  if (grams) return num(grams[1])
-  // OFF states beverages per 100 ml and writes their servings the same way. Water's density is
-  // close enough for a drink that 1 ml ≈ 1 g beats falling back to a flat 100 g.
-  const ml = MILLILITRES.exec(s)
-  if (ml) return num(ml[1])
-  return 100
-}
-
 /**
  * The serving's grams when they are actually known: the amount in `serving_size` text, else OFF's
- * own `serving_quantity`. Null when neither says, which is the case `servingSizeGrams` papers over
+ * own `serving_quantity`. Null when neither says, which callers paper over
  * with 100 — and the case where the `*_serving` values must not be trusted, because they are per
  * "1 slice" or "1 cup", not per the 100 that default stands for.
  */
@@ -69,6 +57,11 @@ export function knownServingGrams(p: Pick<OffProduct, 'serving_size' | 'serving_
   if (ml) return num(ml[1])
   const q = typeof p.serving_quantity === 'string' ? parseFloat(p.serving_quantity) : p.serving_quantity
   return q != null && Number.isFinite(q) && q > 0 ? q : null
+}
+
+/** Grams per serving from OFF's free-text `serving_size`, defaulting to 100 g. */
+export function servingSizeGrams(servingSize: string | undefined): number {
+  return knownServingGrams({ serving_size: servingSize }) ?? 100
 }
 
 /**
