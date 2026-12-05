@@ -776,7 +776,7 @@ export function programDeloadProbe<T extends { phase?: string | null; prescripti
  * (`readProgramDeloadCheck`); with no such program, or a failed read, the type's own count does.
  */
 export async function serveStoredPrescription<T extends Pick<SessionPeriodization, 'prescriptionStatus' | 'prescriptionExpiresAt'>
-  & Partial<Pick<SessionPeriodization, 'prescription' | 'phase' | 'sessionsInPhase' | 'programSessionId'>>>(
+  & Partial<Pick<SessionPeriodization, 'prescription' | 'phase' | 'sessionsInPhase' | 'programSessionId' | 'prescriptionGeneratedAt'>>>(
   repo: Pick<ProgramPhaseRepo, 'listSessionPeriodizationForProgram' | 'listProgramCompletions' | 'listProgramPhases'>
     & Partial<Pick<WorkoutRepository, 'listUnfinishedLoggedSessions'>>,
   userId: string,
@@ -786,7 +786,8 @@ export async function serveStoredPrescription<T extends Pick<SessionPeriodizatio
   now: Date = new Date(),
 ): Promise<ServedPrescriptionState<T>> {
   const programDeload = program?.phaseMode === 'ai_dynamic' && state.phase != null
-    ? await readProgramDeloadCheck(repo, userId, program.id, state, tz, now, program).catch(() => null)
+    ? await readProgramDeloadCheck(repo, userId, program.id,
+      { phase: state.phase, prescription: state.prescription, prescriptionGeneratedAt: state.prescriptionGeneratedAt }, tz, now, program).catch(() => null)
     : null
   const served = servePrescriptionState(state, now, programDeload)
   // #3900 third review (1): a plan held because its workout is under way is served as the plan, as
