@@ -75,6 +75,33 @@ describe.skipIf(!canRun)('Coach periodisation change (#4308)', () => {
     })
   })
 
+  it('undo leaves a newer anchor alone when the program was re-anchored after the change', async () => {
+    await inRolledBackTx(async (tx, h, q) => {
+      const oldAnchor = '2026-01-01T00:00:00.000Z'
+      const laterAnchor = '2026-11-20T00:00:00.000Z'
+      await q(`INSERT INTO programs (id, user_id, name, is_active, phase_mode, phase_set_id, sessions_per_cycle, started_at, cycle_anchor_at) VALUES ($1, $2, 'Iron Block', true, 'automatic', $3, 4, '2026-01-01', $4)`, PROGRAM, USER, SET_A, oldAnchor)
+      const changes = [change('phaseSetId', SET_A, SET_B)]
+      const applied = await h.apply(tx, USER, patch(changes), changes)
+      if (!applied.ok) throw new Error('apply refused')
+      // The program screen re-anchors after the Coach's change; that is newer than the change.
+      await q(`UPDATE programs SET cycle_anchor_at = $1 WHERE id = $2`, laterAnchor, PROGRAM)
+      await h.undo(tx, USER, PROGRAM, applied.beforeState)
+      const [back] = await q(`SELECT phase_set_id, cycle_anchor_at FROM programs WHERE id = $1`, PROGRAM)
+      expect(back.phase_set_id).toBe(SET_A)
+      expect(new Date(back.cycle_anchor_at as string).toISOString()).toBe(laterAnchor)
+    })
+  })
+
+  it('a change that does not move the anchor records no anchor to restore', async () => {
+    await inRolledBackTx(async (tx, h, q) => {
+      await q(`INSERT INTO programs (id, user_id, name, is_active, phase_mode, phase_set_id, sessions_per_cycle, started_at, cycle_anchor_at) VALUES ($1, $2, 'Iron Block', true, 'automatic', $3, 4, '2026-01-01', '2026-01-01T00:00:00Z')`, PROGRAM, USER, SET_A)
+      const changes = [change('sessionsPerCycle', 4, 5)]
+      const applied = await h.apply(tx, USER, patch(changes), changes)
+      if (!applied.ok) throw new Error('apply refused')
+      expect(Object.keys(applied.beforeState)).toEqual(['sessionsPerCycle'])
+    })
+  })
+
   it('the preview counts sessions since the anchor, not deleted, early-deload or older rows', async () => {
     await inRolledBackTx(async (tx, h, q) => {
       await q(`INSERT INTO programs (id, user_id, name, is_active, phase_mode, phase_set_id, sessions_per_cycle, started_at, cycle_anchor_at) VALUES ($1, $2, 'Iron Block', true, 'automatic', $3, 4, '2026-10-01', '2026-10-01T00:00:00Z')`, PROGRAM, USER, SET_A)

@@ -6,6 +6,9 @@ import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult 
 import { driftAgainst, DELETED_PROGRAM_UNDO } from './types'
 import { withDomainLock } from '../lock-wait'
 
+/** Key in `beforeState` holding the anchor this change wrote; never a column. */
+const ANCHOR_AFTER = '_anchorAfter'
+
 /**
  * The periodisation model behind a program — the only tier-3 domain.
  *
@@ -160,9 +163,6 @@ export const programPhaseHandler: DomainHandler = {
 
       const beforeState: Record<string, unknown> = {}
       for (const c of accepted) beforeState[c.field] = (state as unknown as Record<string, unknown>)[c.field] ?? null
-      // #4308: the writer below may also set the anchor, so undo needs what it was.
-      beforeState.startedAt = state.startedAt
-      beforeState.cycleAnchorAt = state.cycleAnchorAt
 
       // Through the app's own writer, so entering `automatic` anchors the cycle exactly as the program
       // screen does. Scoped by user inside it, like every write on this table.
@@ -179,6 +179,15 @@ export const programPhaseHandler: DomainHandler = {
       if (mode === 'automatic' && setChange?.to && state.phaseSetId && setChange.to !== state.phaseSetId) {
         await autoRecalibrateCycleAnchor(t, userId, state.programId)
       }
+      // #4308: the writer may also have moved the anchor. Undo puts back what it was, but only while
+      // the anchor is still the one this change wrote (`ANCHOR_AFTER`): a later program save that
+      // re-anchored is newer than this change and must not be reverted by it.
+      const after = await loadState(t, userId)
+      if (after && (after.startedAt !== state.startedAt || after.cycleAnchorAt !== state.cycleAnchorAt)) {
+        beforeState.startedAt = state.startedAt
+        beforeState.cycleAnchorAt = state.cycleAnchorAt
+        beforeState[ANCHOR_AFTER] = { startedAt: after.startedAt, cycleAnchorAt: after.cycleAnchorAt }
+      }
 
       return {
         ok: true,
@@ -194,8 +203,20 @@ export const programPhaseHandler: DomainHandler = {
     const [live] = await db.select({ id: s.programs.id }).from(s.programs)
       .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt))).limit(1)
     if (!live) return { ok: false, reason: 'invalid', detail: DELETED_PROGRAM_UNDO }
+    const { [ANCHOR_AFTER]: anchorAfter, ...fields } = before as Record<string, unknown>
+    if (anchorAfter && typeof anchorAfter === 'object') {
+      const wrote = anchorAfter as { startedAt: string | null; cycleAnchorAt: string | null }
+      const now = await loadState(db, userId)
+      const sameInstant = (a: string | null, b: string | null) =>
+        a == null || b == null ? a === b : new Date(a).getTime() === new Date(b).getTime()
+      if (!now || now.programId !== targetId
+        || !sameInstant(now.startedAt, wrote.startedAt) || !sameInstant(now.cycleAnchorAt, wrote.cycleAnchorAt)) {
+        delete fields.startedAt
+        delete fields.cycleAnchorAt
+      }
+    }
     const set: Record<string, unknown> = {}
-    for (const [field, value] of Object.entries(before)) {
+    for (const [field, value] of Object.entries(fields)) {
       // `cycleAnchorAt` is stored in `beforeState` as an ISO string; the column wants a Date.
       set[field] = field === 'cycleAnchorAt' && typeof value === 'string' ? new Date(value) : value
     }
