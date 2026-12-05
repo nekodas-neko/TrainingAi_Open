@@ -102,6 +102,7 @@ export function WeatherSettings() {
           <Stack direction="row" align="flex-end">
             <TextField
               label="City or suburb"
+              containerStyle={{ flex: 1 }}
               placeholder="Search e.g. Brisbane"
               value={query}
               onChangeText={(value) => {
