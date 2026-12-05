@@ -329,6 +329,38 @@ describe('dateStrMidnightInTz in far-east zones and across a daylight-saving cha
   })
 })
 
+describe('dateStrMidnightInTz where local midnight does not exist (#4268)', () => {
+  const day = (iso: Date, tz: string) => formatInTimeZone(iso, tz, 'yyyy-MM-dd')
+  it('is the first instant of the day in Cairo on its change day, not the evening before', () => {
+    const d = dateStrMidnightInTz('2026-04-24', 'Africa/Cairo')
+    expect(day(d, 'Africa/Cairo')).toBe('2026-04-24')
+    expect(formatInTimeZone(d, 'Africa/Cairo', 'HH:mm')).toBe('01:00')
+    expect(d.toISOString()).toBe('2026-04-23T22:00:00.000Z')
+    expect(day(new Date(d.getTime() - 1), 'Africa/Cairo')).toBe('2026-04-23')
+  })
+  it('is the first instant of the day in Havana on its change day', () => {
+    const d = dateStrMidnightInTz('2026-03-08', 'America/Havana')
+    expect(day(d, 'America/Havana')).toBe('2026-03-08')
+    expect(d.toISOString()).toBe('2026-03-08T05:00:00.000Z')
+    expect(day(new Date(d.getTime() - 1), 'America/Havana')).toBe('2026-03-07')
+  })
+  it('still starts the days around a gap at 00:00', () => {
+    expect(formatInTimeZone(dateStrMidnightInTz('2026-04-23', 'Africa/Cairo'), 'Africa/Cairo', 'HH:mm')).toBe('00:00')
+    expect(formatInTimeZone(dateStrMidnightInTz('2026-04-25', 'Africa/Cairo'), 'Africa/Cairo', 'HH:mm')).toBe('00:00')
+  })
+  it('leaves Brisbane, New York and Sydney unchanged, DST days included', () => {
+    const cases: Array<[string, string, string]> = [
+      ['2026-03-08', 'Australia/Brisbane', '2026-03-07T14:00:00.000Z'],
+      ['2026-03-08', 'America/New_York', '2026-03-08T05:00:00.000Z'],
+      ['2026-11-01', 'America/New_York', '2026-11-01T04:00:00.000Z'],
+      ['2026-10-04', 'Australia/Sydney', '2026-10-03T14:00:00.000Z'],
+      ['2026-10-05', 'Australia/Sydney', '2026-10-04T13:00:00.000Z'],
+      ['2027-04-04', 'Australia/Sydney', '2027-04-03T13:00:00.000Z'],
+    ]
+    for (const [d, tz, iso] of cases) expect(dateStrMidnightInTz(d, tz).toISOString()).toBe(iso)
+  })
+})
+
 describe('dayKeyInTz (Q-163)', () => {
   // The calendar-day key the week strip, the streak card and the local-history fill all bucket by.
   // It existed as two copies hardcoded to DEFAULT_TZ, so a user outside Brisbane saw another zone's
@@ -439,6 +471,10 @@ describe('clockSkipOnDay / closeClockSkip (#3445)', () => {
     expect(clockSkipOnDay(start('2026-03-08', 'America/Havana'), 'America/Havana')).toEqual({ fromMin: 0, toMin: 60 })
     expect(clockSkipOnDay(start('2026-03-09', 'America/Havana'), 'America/Havana')).toBeNull()
   })
+  it('names Cairo\'s first hour on its change day (#4268)', () => {
+    expect(clockSkipOnDay(start('2026-04-24', 'Africa/Cairo'), 'Africa/Cairo')).toEqual({ fromMin: 0, toMin: 60 })
+    expect(clockSkipOnDay(start('2026-04-25', 'Africa/Cairo'), 'Africa/Cairo')).toBeNull()
+  })
   it('finds the half-hour skip of Lord Howe', () => {
     expect(clockSkipOnDay(start('2026-10-04', 'Australia/Lord_Howe'), 'Australia/Lord_Howe')).toEqual({ fromMin: 120, toMin: 150 })
   })
@@ -455,7 +491,7 @@ describe('wallClockMinuteReader anchor (#3470)', () => {
   const read = (day: string, tz: string, iso: string) => wallClockMinuteReader(start(day, tz), tz)(Date.parse(iso))
 
   it('reads 01:00 on the clock as minute 60 where the change falls at midnight (Havana)', () => {
-    // The day starts at 04:00Z, which reads 23:00 on the 7th; 05:00Z is 01:00 on the 8th.
+    // The day starts at 05:00Z, the first instant it reads the 8th (01:00); 04:00Z is 23:00 on the 7th.
     expect(read('2026-03-08', 'America/Havana', '2026-03-08T04:00:00Z')).toBe(-60)
     expect(read('2026-03-08', 'America/Havana', '2026-03-08T05:00:00Z')).toBe(60)
     expect(read('2026-03-08', 'America/Havana', '2026-03-08T16:00:00Z')).toBe(12 * 60) // noon (UTC-4)
