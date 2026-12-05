@@ -7,6 +7,7 @@ import {
   latestReading,
   readingCount,
   signedRate,
+  nightHrv,
   sleepChips,
   sleepTimeRange,
   sleepTrendAt,
@@ -68,7 +69,7 @@ test('sleep chips cover every vital and hide a zero Awake', () => {
       awakHours: 0,
       efficiency: 91,
       onsetLatencySec: 780,
-      averageHrvMs: 64,
+      overnightHrvMs: 64,
       lowestHeartRate: 48,
       respiratoryRate: 14.26,
     }),
@@ -212,4 +213,22 @@ test('the wake trend plots the time you woke and the bedtime trend the raw bedti
   });
   assert.equal(sleepTrendAt(inBed, 'wake'), '2026-10-16T20:05:00.000Z');
   assert.equal(sleepTrendAt(inBed, 'bedtime'), '2026-10-16T12:00:00.000Z');
+});
+
+test("the sleep night's HRV is the stored night HRV; the source's average is labelled as the source's (#4254)", () => {
+  // Stored 54 (the HRV card's number) beside the source's own 61: the chip says 54 and never 61.
+  const both = night({ overnightHrvMs: 54, averageHrvMs: 61 });
+  assert.deepEqual(nightHrv(both), { ms: 54, label: 'HRV (overnight)' });
+  assert.deepEqual(
+    sleepChips(both).vitals.map((c) => c.label),
+    ['HRV (overnight) 54ms'],
+  );
+  // No stored value: the source's average still shows, but under its own name.
+  const only = night({ overnightHrvMs: null, averageHrvMs: 61 });
+  assert.deepEqual(nightHrv(only), { ms: 61, label: 'HRV (source average)' });
+  assert.deepEqual(
+    sleepChips(only).vitals.map((c) => c.label),
+    ['HRV (source average) 61ms'],
+  );
+  assert.equal(nightHrv(night()), null);
 });

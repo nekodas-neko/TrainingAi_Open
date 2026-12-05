@@ -45,6 +45,21 @@ export function sleepTimeRange(row: SleepRow | undefined, timezone: string): str
 
 export type SleepChip = { key: string; label: string; tone: Tone };
 
+/**
+ * The night's HRV as the HRV card has it (#4254), else the source's own average labelled as the
+ * source's, never both under one name.
+ */
+export function nightHrv(row: Pick<SleepRow, 'overnightHrvMs' | 'averageHrvMs'>): { ms: number; label: string } | null {
+  if (row.overnightHrvMs != null) return { ms: row.overnightHrvMs, label: 'HRV (overnight)' };
+  if (row.averageHrvMs != null) return { ms: row.averageHrvMs, label: 'HRV (source average)' };
+  return null;
+}
+
+function hrvChipLabel(row: SleepRow): string | null {
+  const h = nightHrv(row);
+  return h === null ? null : `${h.label} ${h.ms}ms`;
+}
+
 /** The stage chips (a zero Awake is hidden) then the efficiency, onset, HRV, HR and breathing chips. */
 export function sleepChips(row: SleepRow): { stages: SleepChip[]; vitals: SleepChip[] } {
   const stage = (key: string, title: string, hours: number | null, tone: Tone): SleepChip[] =>
@@ -70,11 +85,7 @@ export function sleepChips(row: SleepRow): { stages: SleepChip[]; vitals: SleepC
         row.onsetLatencySec === null ? null : `↓ ${Math.round(row.onsetLatencySec / 60)}m onset`,
         'checkin',
       ),
-      ...vital(
-        'hrv',
-        row.averageHrvMs === null ? null : `HRV (overnight) ${row.averageHrvMs}ms`,
-        'heart',
-      ),
+      ...vital('hrv', hrvChipLabel(row), 'heart'),
       ...vital(
         'hr',
         row.lowestHeartRate === null ? null : `Lowest HR ${row.lowestHeartRate}bpm`,

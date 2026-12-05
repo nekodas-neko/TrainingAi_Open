@@ -16,11 +16,15 @@ export async function GET() {
   const from = shiftDateStr(to, -30);
 
   const repo = await getRepositoryAsync();
-  const [rows, dailyRows, coverageEnd] = await Promise.all([
+  const [rows, dailyRows, coverageEnd, bodyRows] = await Promise.all([
     repo.listSleepSessions(session.user.id, from, to),
     repo.getOuraDaily(session.user.id, from, to),
     repo.getSleepCoverageEnd(session.user.id),
-  ]);
+    repo.listBodyMetrics(session.user.id, from, to),
+  ])
+  // #4254: the night's HRV the HRV card shows (`body_metrics.hrv_ms`). `averageHrvMs` on the row below
+  // stays the source's own average (#3075) and the screens label it as such when this is absent.
+  const nightHrvByDate = new Map(bodyRows.filter(b => b.hrvMs != null).map(b => [b.date, b.hrvMs!]));
   const sleepTimeRecommendationByDate = new Map(
     dailyRows.filter(d => d.sleepTimeRecommendation != null).map(d => [d.date, d.sleepTimeRecommendation]),
   );
@@ -86,6 +90,7 @@ export async function GET() {
     ...r,
     // A merged row without an end is not a night whose end can still move — `mergeByDate` only
     // drops the field when no cluster survived, and there is nothing to badge.
+    overnightHrvMs: nightHrvByDate.get(r.date) ?? null,
     provisional: ringDates.has(r.date) && r.sleepEnd != null && isNightProvisional(new Date(r.sleepEnd).getTime(), coverageEndMs),
   }));
 

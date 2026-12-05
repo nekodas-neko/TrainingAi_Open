@@ -163,13 +163,15 @@ export async function POST(req: Request) {
       headline = { label: 'Sleep duration', value: `${Math.round(todaySleep.durationHours * 60)} min`, band: null }
     }
     weakest = weakestContributor(sleepContributors)
+    const nightHrvMs = bodyMetrics.find(r => r.date === (todaySleep?.date ?? date))?.hrvMs ?? null
     entries = [
       ...(sleepScore == null ? [metric('Sleep score', null)] : []),
       ...(sleepScore != null
         ? [metric('Duration', todaySleep?.durationHours != null ? `${Math.round(todaySleep.durationHours * 60)} min` : null)]
         : []),
       metric('Efficiency', todaySleep?.efficiency != null ? `${todaySleep.efficiency}%` : null),
-      metric('Overnight HRV', todaySleep?.averageHrvMs != null ? `${Math.round(todaySleep.averageHrvMs)} ms` : null),
+      // #4254: the night's `body_metrics.hrv_ms`, the number the HRV card shows, not Oura's sleep-row average.
+      metric('Overnight HRV', nightHrvMs != null ? `${Math.round(nightHrvMs)} ms` : null),
       metric('Avg sleeping HR', todaySleep?.avgHeartRate != null ? `${Math.round(todaySleep.avgHeartRate)} bpm` : null),
       `Contributors: ${formatContributors(sleepContributors)}`,
     ]

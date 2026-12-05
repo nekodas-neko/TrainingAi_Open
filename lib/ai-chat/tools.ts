@@ -128,9 +128,11 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
           })),
           // Nights, not rows (Q-76): the model reads this as one row per night, so a same-day nap
           // arrives as a second "night" with a 0.1 h duration and its own efficiency.
+          // #4254: `overnightHrvMs` is the night's `body_metrics.hrv_ms`, the number the HRV card
+          // shows, not Oura's average off the sleep row.
           sleepSessions: nightSessions(sleep, tz).map(s => ({
             date: s.date, durationHours: s.durationHours ?? null, efficiencyPct: s.efficiency ?? null,
-            overnightHrvMs: s.averageHrvMs ?? null, lowestHrBpm: s.lowestHeartRate ?? null,
+            overnightHrvMs: metrics.find(m => m.date === s.date)?.hrvMs ?? null, lowestHrBpm: s.lowestHeartRate ?? null,
           })),
           bodyMetrics: metrics.map(m => ({
             date: m.date, hrvMs: m.hrvMs ?? null, restingHrBpm: m.restingHeartRate ?? null,
@@ -367,9 +369,9 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
       execute: async ({ days }) => {
         const from = daysAgo(days ?? 60)
         const fromIso = formatInTimeZone(from, tz, 'yyyy-MM-dd')
-        const [sessions, sleepSessions, derivedRows] = await Promise.all([
+        const [sessions, bodyRows, derivedRows] = await Promise.all([
           repo.getWorkoutSessionsFrom(userId, from),
-          repo.listSleepSessions(userId, fromIso, todayIso),
+          repo.listBodyMetrics(userId, fromIso, todayIso),
           repo.getOuraDailyDerived(userId, fromIso, todayIso),
         ])
         const sessionsByDate = new Map<string, { volume: number; avgRpe: number | null }>()
@@ -379,9 +381,10 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
           const volume = ws.exercises.reduce((s, ex) => s + (ex.volume ?? 0), 0)
           sessionsByDate.set(dateKey, { volume, avgRpe: ws.sessionRpe ?? null })
         }
-        // Overnight HRV per night (Q-76) — a nap's HRV is not an overnight reading, and keying by
-        // date let it overwrite the real one before this correlation ever ran.
-        const hrvByDate = new Map(nightSessions(sleepSessions, tz).filter(s => s.averageHrvMs != null).map(s => [s.date, s.averageHrvMs!]))
+        // Overnight HRV per night: `body_metrics.hrv_ms`, one row per date, the number the HRV card
+        // shows (#4254). Oura's average on the sleep row is a different measure and a nap's HRV is
+        // not an overnight reading, so neither is read here.
+        const hrvByDate = new Map(bodyRows.filter(m => m.hrvMs != null).map(m => [m.date, m.hrvMs!]))
         // Our readiness days, never Oura's (#3000).
         const readinessByDate = liveReadinessByDay(derivedRows)
 
