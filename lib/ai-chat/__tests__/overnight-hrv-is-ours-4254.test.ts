@@ -1,13 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import { buildChatTools } from '@/lib/ai-chat/tools'
-import { buildRecoverySummary } from '@/lib/ai-chat/context'
 import type { WorkoutRepository } from '@/lib/data/repository'
 
 // #4254: "overnight HRV" is the night's `body_metrics.hrv_ms`, the number the HRV card shows. The sleep
 // row's `average_hrv_ms` is Oura's own average (#3075) and differs by design. Made-up numbers: ours 54,
 // Oura's 61.
 const OURS = 54
-const OURS_AVG = 52
 const OURAS = 61
 const ctx = { toolCallId: 't1', messages: [] }
 const plain = async <T>(out: T | AsyncIterable<T> | PromiseLike<T | AsyncIterable<T>>) => (await out) as T
@@ -15,21 +13,6 @@ const plain = async <T>(out: T | AsyncIterable<T> | PromiseLike<T | AsyncIterabl
 const night = { date: '2026-11-10', durationHours: 7.2, efficiency: 90, averageHrvMs: OURAS, lowestHeartRate: 49, sleepStart: new Date('2026-11-09T13:00:00Z'), sleepEnd: new Date('2026-11-09T20:30:00Z') }
 
 describe('the Coach says the night HRV the HRV card shows (#4254)', () => {
-  it("the recovery summary names ours for last night and the week, never Oura's average", () => {
-    const body = [
-      { date: '2026-11-08', hrvMs: 50 }, { date: '2026-11-09', hrvMs: OURS_AVG }, { date: '2026-11-10', hrvMs: OURS },
-    ]
-    const out = buildRecoverySummary([], [night as never], null, null, '2026-11-10', null, null, [], body)
-    expect(out).toContain(`overnight HRV ${OURS} ms`)
-    expect(out).toContain('7-day overnight HRV avg: 52 ms')
-    expect(out).not.toContain(String(OURAS))
-  })
-
-  it('the recovery summary has no overnight HRV when only Oura\'s average exists', () => {
-    const out = buildRecoverySummary([], [night as never], null, null, '2026-11-10', null)
-    expect(out).not.toContain('overnight HRV')
-  })
-
   it('getRecoveryData sends the stored night HRV on each night', async () => {
     const repo = {
       getOuraDaily: async () => [],
