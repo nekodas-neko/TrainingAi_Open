@@ -311,3 +311,16 @@ test('a lift whose stored plan has no sets or reps keeps the load-only line', ()
   data.nextTime = data.nextTime.map((c) => ({ ...c, sets: 3, reps: null }));
   assert.equal(liftRows(data)[0].next, 'Next: 82.5 kg');
 });
+
+test('the recap card and the lift row print the same pounds weight (#4249)', () => {
+  const data = fixture();
+  data.progress.nextTime = [
+    { exerciseName: 'Test Press', direction: 'up', fromKg: 9, toKg: 10, sets: null, reps: null, why: null, reason: 'The plan moves the bar up' },
+  ];
+  const unitOf = () => 'lb' as const;
+  const progress = parse(data).progress!;
+  const row = liftRows(progress, unitOf).find((r) => r.name === 'Test Press')!;
+  // 10 kg is 22.05 lb: the workout opens at the next 2.5 lb step, 22.5 lb.
+  assert.equal(row.next, 'Next: 22.5 lb');
+  assert.equal(recapRows(progress, unitOf)[0].change, '22.5 lb next time');
+});

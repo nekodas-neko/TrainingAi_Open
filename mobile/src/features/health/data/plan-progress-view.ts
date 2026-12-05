@@ -332,7 +332,7 @@ export function recapRows(data: PlanProgressData, unitOf: UnitOf = () => 'kg'): 
     .map((c) => ({
       name: c.exerciseName,
       direction: c.direction,
-      change: c.direction === 'hold' ? 'Same weight' : `${loadLabel(c.toKg, unitOf(c.exerciseName))} next time`,
+      change: c.direction === 'hold' ? 'Same weight' : `${loadLabel(plannedLoad(c.toKg, unitOf(c.exerciseName)).kg, unitOf(c.exerciseName))} next time`,
       reason: c.reason,
     }));
 }
