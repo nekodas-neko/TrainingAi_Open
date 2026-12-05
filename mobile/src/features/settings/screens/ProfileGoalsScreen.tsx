@@ -1,5 +1,5 @@
 import { ACTIVITY_LEVELS, FITNESS_GOALS } from '@trainingai/shared/types/user';
-import { goalBoundSchema } from '@trainingai/shared/validation/goal-bounds';
+import { goalBoundSchema, wholeCalorieTarget } from '@trainingai/shared/validation/goal-bounds';
 import { useState } from 'react';
 import { z } from 'zod';
 import {
@@ -180,12 +180,17 @@ function ProfileGoalsForm({
             'waterGoalMl',
             'targetWeightKg',
             'targetBfPct',
-          ].map((k) => [k, f.goals[k]?.trim() ? Number(f.goals[k]) : null]),
+          ].map((k) => {
+            const n = f.goals[k]?.trim() ? Number(f.goals[k]) : null;
+            return [k, k === 'waterGoalMl' && n != null ? Math.round(n) : n];
+          }),
           ['stepsGoalType', f.goals.stepsGoalType],
           ['waterGoalType', f.goals.waterGoalType],
           [
             'calorieGoal',
-            f.own && f.goals.calorieGoal?.trim() ? Number(f.goals.calorieGoal) : null,
+            f.own && f.goals.calorieGoal?.trim()
+              ? wholeCalorieTarget(Number(f.goals.calorieGoal))
+              : null,
           ],
           ['calorieGoalType', f.own ? 'own' : 'daily'],
         ]),
@@ -274,7 +279,7 @@ function ProfileGoalsForm({
             <Stack key={k}>
               <TextField
                 label={label}
-                keyboardType="decimal-pad"
+                keyboardType={k === 'stepsGoal' || k === 'waterGoalMl' ? 'number-pad' : 'decimal-pad'}
                 value={f.goals[k]}
                 onChangeText={(v) => setGoal(k, v)}
               />
@@ -307,7 +312,7 @@ function ProfileGoalsForm({
             {f.own && (
               <TextField
                 label="Own daily calorie target"
-                keyboardType="decimal-pad"
+                keyboardType="number-pad"
                 value={f.goals.calorieGoal}
                 onChangeText={(v) => setGoal('calorieGoal', v)}
               />

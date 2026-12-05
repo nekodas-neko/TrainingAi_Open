@@ -234,7 +234,7 @@ function ProfileDetailsForm({
           editable={draft.ready}
           value={f.heightCm}
           placeholder="175"
-          keyboardType="decimal-pad"
+          keyboardType="number-pad"
           onChangeText={(value) => change('heightCm', value)}
           onBlur={() => saveIfDirty('heightCm')}
         />

@@ -122,7 +122,7 @@ export function profilePatch(
               key,
               fields[key]?.trim()
                 ? key === 'heightCm'
-                  ? Number(fields[key])
+                  ? Math.round(Number(fields[key]))
                   : fields[key].trim()
                 : null,
             ],

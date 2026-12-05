@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { goalBoundSchema } from '@trainingai/shared/validation/goal-bounds'
+import { goalBoundSchema, wholeCalorieTarget } from '@trainingai/shared/validation/goal-bounds'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { goalToDailyKcal } from '@trainingai/shared/nutrition/calorie-balance'
@@ -51,7 +51,13 @@ export async function PATCH(req: NextRequest) {
   if (!parsed.success) {
     return invalidBodyResponse(parsed.error)
   }
-  const body = parsed.data
+  // `calorie_goal` and `water_goal_ml` are integer columns; a decimal already queued on a phone is
+  // rounded here, not refused (#4327). The bounds stay decimal-tolerant for that reason.
+  const body = {
+    ...parsed.data,
+    ...('calorieGoal' in parsed.data ? { calorieGoal: wholeCalorieTarget(parsed.data.calorieGoal) } : {}),
+    ...(typeof parsed.data.waterGoalMl === 'number' ? { waterGoalMl: Math.round(parsed.data.waterGoalMl) } : {}),
+  }
 
   // `?? undefined` here used to collapse "clear this goal" into "leave it alone": a PATCH of
   // `{ targetWeightKg: null }` returned 200 and changed nothing, so a goal could be set forever but
