@@ -272,14 +272,13 @@ export async function GET(req: Request) {
     ])
     // Percent-of-baseline, matching the sibling HRV view: a raw-ms bucket boundary is meaningless to
     // anyone but the user it was tuned on, and r is unchanged by the rescale.
-    const hrvByDate = new Map(bodyMetrics.filter(m => m.hrvMs != null).map(m => [m.date, m.hrvMs!]))
+    // #4275: the nights of the device in use, for the points and the baseline alike, so an earlier
+    // device's nights are not scored against the new device's normal in the month after a switch.
+    const hrvRows = rowsOfDeviceInUse(bodyMetrics, m => m.hrvMs, m => m.hrvSource)
+    const hrvByDate = new Map(hrvRows.map(m => [m.date, m.hrvMs!]))
     // #4254: the normal of the device in use, never a pool of the ring's nights and Oura's, whose
     // HRVs sit at different levels. The same rule the HRV card's baseline follows.
-    const hrvWindow = rowsOfDeviceInUse(
-      bodyMetrics.filter(m => m.date >= from28dIso),
-      m => m.hrvMs,
-      m => m.hrvSource,
-    ).map(m => m.hrvMs!)
+    const hrvWindow = hrvRows.filter(m => m.date >= from28dIso).map(m => m.hrvMs!)
     const hrvBaseline = hrvWindow.length >= 5
       ? hrvWindow.reduce((a, v) => a + v, 0) / hrvWindow.length
       : null
@@ -335,6 +334,7 @@ export async function GET(req: Request) {
       // #4254: the night's temperature in the generic shape, as readiness reads it: the ring's summary
       // where it has one, else the cloud source's deviation (`DailyTemperatureDeviation`). It used to
       // read `oura_daily` alone, which left the ring's nights out.
+      // The mix of ring and cloud deviations is intentional: the ring wins on a night with both, as in readiness.
       const tempByDate = new Map<string, number>(ouraTemperatureDeviations(ouraDaily).filter(t => !t.superseded).map(t => [t.date, t.deviationC]))
       for (const r of ringSummaries) if (r.tempDevC != null) tempByDate.set(r.date, r.tempDevC)
       for (const ws of workoutSessions) {

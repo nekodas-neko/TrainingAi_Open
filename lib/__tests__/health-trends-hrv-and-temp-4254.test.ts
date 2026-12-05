@@ -68,6 +68,23 @@ describe('hrv-volume baseline is the device in use (#4254)', () => {
   })
 })
 
+describe('hrv-volume points are the device in use too (#4275)', () => {
+  it("does not score an earlier device's night against the new device's normal", async () => {
+    // A ring night 40 days ago (40 ms) and an Oura night 3 days ago (80 ms), a lift on each. Only the
+    // Oura night is on the device in use; the ring night would read 40 / 80 = 50% of baseline.
+    const rows = [
+      { date: day(40), hrvMs: 40, hrvSource: 'ring' },
+      ...[10, 9, 8, 7, 6, 3].map(d => ({ date: day(d), hrvMs: 80, hrvSource: 'oura_cloud' })),
+    ]
+    listBodyMetrics.mockResolvedValue(rows)
+    getWorkoutSessionsFrom.mockResolvedValue([lift(day(40), 5000), lift(day(3), 5000)])
+    const body = await get('view=hrv-volume')
+    const total = body.buckets.reduce((s, b) => s + b.count, 0)
+    expect(total).toBe(1)
+    expect(bucketOf(body, '0–10%')?.count).toBe(1)
+  })
+})
+
 describe("recovery-vs-strength temperature reads the ring's nights as well as the cloud's (#4254)", () => {
   const run = async () => {
     getWorkoutSessionsFrom.mockResolvedValue([lift(day(20), 5000), lift(day(3), 5000)])
