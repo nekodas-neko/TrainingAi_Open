@@ -225,6 +225,8 @@ export const readinessSpec = (date: string) => ({
         .nullish(),
       // #3667: the wake date of the night `sleepScore` scored.
       sleepScoreDate: text,
+      // #4252: the wake date of the night the readiness inputs came from.
+      nightDate: text,
       sleepScoreCoverage: z
         .object({
           ratio: z.number(),

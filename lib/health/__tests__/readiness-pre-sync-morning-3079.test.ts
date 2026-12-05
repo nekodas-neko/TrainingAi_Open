@@ -130,6 +130,17 @@ describe.each([
     }
   })
 
+  // #4252: the readiness inputs' night is named too, whatever its age.
+  it('dates the readiness inputs by the night they came from', async () => {
+    for (const gap of [0, 1, 4]) {
+      const { today, sleep, body } = history(tz, BASELINE_MIN_NIGHTS + 8, gap)
+      repo.listSleepSessions.mockResolvedValue(sleep)
+      repo.listBodyMetrics.mockResolvedValue(body)
+      const out = await buildReadinessPayload('u1', tz)
+      expect(out.nightDate, `gap ${gap}`).toBe(shiftDateStr(today, -gap))
+    }
+  })
+
   it("after the sync: writes today's row, and only today's", async () => {
     const { today, sleep, body } = history(tz, BASELINE_MIN_NIGHTS + 8, 0)
     repo.listSleepSessions.mockResolvedValue(sleep)

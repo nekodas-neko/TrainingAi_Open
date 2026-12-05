@@ -225,6 +225,13 @@ export interface ReadinessScoreResponse {
    * `currentSleepScore`, the Sleep card's own today-or-yesterday rule.
    */
   sleepScoreDate: string | null
+  /**
+   * #4252: the wake date of the night the readiness inputs (resting HR, HRV, temperature, sleep
+   * balance, the previous night's sleep score) came from, null when there was none. The newest night
+   * can be days old (ring off or unsynced), so a surface shows `readinessDisplayScore` as current only
+   * through `currentReadinessScore`, the same today-or-yesterday rule as the Sleep card's night.
+   */
+  nightDate: string | null
   /** OR-204: how complete today's own sleep score is. Null when there is no score. */
   sleepScoreCoverage: import('@trainingai/shared/health/sleep-score').SleepScoreCoverage | null
   activityScore: number | null      // Oura activity score blended with logged training load
@@ -998,6 +1005,7 @@ export async function buildReadinessPayload(
     // could not score shows no score rather than Oura's (scoring doc rule 5, #3000).
     sleepScore:              sleepScore100,
     sleepScoreDate:          sleepScore100 != null && lastSleep ? lastSleep.date : null,
+    nightDate:               night.nightDate,
     sleepScoreCoverage:      sleepScoreResult?.coverage ?? null,
     activityScore:           activityBlend.final,
     activityBlend,
