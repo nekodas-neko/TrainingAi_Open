@@ -28,30 +28,41 @@ describe.skipIf(!canRun)('countPendingApprovalUsers (#4141)', () => {
 
   it('counts a sign-up with no data and skips a deactivated account that has data', async () => {
     const { randomUUID } = await import('node:crypto')
-    const base = await repo.countPendingApprovalUsers()
+    const { sql } = await import('drizzle-orm')
+    const { getDb } = await import('@/lib/data/postgres/client')
+    const { countPendingApprovalUsers } = await import('@/lib/data/postgres/slices/account-deletion')
+    const ROLLBACK = new Error('rollback')
 
-    await pool.query(
-      `INSERT INTO users (id, email, password_hash, timezone, is_admin, is_active) VALUES
-         ($1, 'badge-new-4141@example.com', 'x', 'Australia/Brisbane', false, false),
-         ($2, 'badge-off-4141@example.com', 'x', 'Australia/Brisbane', false, false)`,
-      IDS)
-    for (const uid of IDS) {
-      await pool.query('INSERT INTO progression_styles (id, user_id, name) VALUES ($1, $2, $3)', [randomUUID(), uid, 'Hypertrophy'])
-    }
-    // Both inactive, both seeded; only the second has a row of its own.
-    const { rows } = await pool.query(
-      `SELECT column_name FROM information_schema.columns WHERE table_name = 'body_metrics' AND is_nullable = 'NO' AND column_default IS NULL`)
-    const cols = rows.map(r => r.column_name as string).filter(c => c !== 'user_id')
-    const values = cols.map(c => /date/.test(c) ? '2026-09-15' : /_at$/.test(c) ? new Date() : 1)
-    await pool.query(
-      `INSERT INTO body_metrics (user_id, ${cols.join(', ')}) VALUES ($1, ${cols.map((_, i) => `$${i + 2}`).join(', ')})`,
-      [DEACTIVATED, ...values])
+    // One REPEATABLE READ transaction, rolled back at the end: every read sees one snapshot, so a user
+    // another test file adds or deactivates between the reads cannot move the count, and the rows this
+    // test inserts never become visible to those files either. (#4295)
+    await getDb().transaction(async tx => {
+      const base = await countPendingApprovalUsers(tx)
 
-    // Two inactive accounts added, one of them with data: the count rises by one, not two.
-    expect(await repo.countPendingApprovalUsers()).toBe(base + 1)
+      await tx.execute(sql`
+        INSERT INTO users (id, email, password_hash, timezone, is_admin, is_active) VALUES
+          (${NEW_SIGNUP}, 'badge-new-4141@example.com', 'x', 'Australia/Brisbane', false, false),
+          (${DEACTIVATED}, 'badge-off-4141@example.com', 'x', 'Australia/Brisbane', false, false)`)
+      for (const uid of IDS) {
+        await tx.execute(sql`INSERT INTO progression_styles (id, user_id, name) VALUES (${randomUUID()}, ${uid}, 'Hypertrophy')`)
+      }
+      // Both inactive, both seeded; only the second has a row of its own.
+      const { rows } = await tx.execute<{ column_name: string }>(sql`
+        SELECT column_name FROM information_schema.columns WHERE table_name = 'body_metrics' AND is_nullable = 'NO' AND column_default IS NULL`)
+      const cols = rows.map(r => r.column_name).filter(c => c !== 'user_id')
+      const values = cols.map(c => /date/.test(c) ? '2026-09-15' : /_at$/.test(c) ? new Date() : 1)
+      await tx.execute(sql`
+        INSERT INTO body_metrics (user_id, ${sql.raw(cols.join(', '))})
+        VALUES (${DEACTIVATED}, ${sql.join(values.map(v => sql`${v}`), sql`, `)})`)
 
-    await pool.query('UPDATE users SET is_active = true WHERE id = $1', [NEW_SIGNUP])
-    expect(await repo.countPendingApprovalUsers()).toBe(base)
+      // Two inactive accounts added, one of them with data: the count rises by one, not two.
+      expect(await countPendingApprovalUsers(tx)).toBe(base + 1)
+
+      await tx.execute(sql`UPDATE users SET is_active = true WHERE id = ${NEW_SIGNUP}`)
+      expect(await countPendingApprovalUsers(tx)).toBe(base)
+
+      throw ROLLBACK
+    }, { isolationLevel: 'repeatable read' }).catch(err => { if (err !== ROLLBACK) throw err })
   })
 
   it('answers the same as the console split (inactive minus usersWithData) in two statements, no ids inlined', async () => {
@@ -59,10 +70,17 @@ describe.skipIf(!canRun)('countPendingApprovalUsers (#4141)', () => {
       `INSERT INTO users (id, email, password_hash, timezone, is_admin, is_active) VALUES
          ($1, 'badge-new-4141@example.com', 'x', 'Australia/Brisbane', false, false)
        ON CONFLICT (id) DO UPDATE SET is_active = false`, [NEW_SIGNUP])
-    const { rows } = await pool.query('SELECT id::text AS id FROM users WHERE is_active = false')
-    const ids = rows.map(r => r.id as string)
-    const withData = await repo.usersWithData(ids)
-    const expected = ids.filter(id => !withData.has(id)).length
+    // The console split and the count are read in one snapshot, so a concurrent file's sign-up can't
+    // land between them. (#4295)
+    const { sql } = await import('drizzle-orm')
+    const { getDb } = await import('@/lib/data/postgres/client')
+    const { countPendingApprovalUsers, usersWithData } = await import('@/lib/data/postgres/slices/account-deletion')
+    const { expected, snapshotCount } = await getDb().transaction(async tx => {
+      const { rows } = await tx.execute<{ id: string }>(sql`SELECT id::text AS id FROM users WHERE is_active = false`)
+      const ids = rows.map(r => r.id)
+      const withData = await usersWithData(tx, ids)
+      return { expected: ids.filter(id => !withData.has(id)).length, snapshotCount: await countPendingApprovalUsers(tx) }
+    }, { isolationLevel: 'repeatable read' })
 
     const seen: string[] = []
     const original = pool.query.bind(pool)
@@ -71,10 +89,9 @@ describe.skipIf(!canRun)('countPendingApprovalUsers (#4141)', () => {
       seen.push(typeof first === 'string' ? first : first.text ?? '')
       return (original as (...a: unknown[]) => unknown)(...args)
     }
-    let count: number
-    try { count = await repo.countPendingApprovalUsers() } finally { (pool as unknown as { query: unknown }).query = original }
+    try { await repo.countPendingApprovalUsers() } finally { (pool as unknown as { query: unknown }).query = original }
 
-    expect(count).toBe(expected)
+    expect(snapshotCount).toBe(expected)
     expect(expected).toBeGreaterThan(0)
     expect(seen.length).toBe(2) // was 3: the inactive-id read, the schema read, the data union
     expect(seen.some(text => text.includes(NEW_SIGNUP))).toBe(false)
