@@ -67,3 +67,6 @@ export const useWorkoutAction = () => ({ error: null, busy: false, run: async ()
 export const journal: { workouts: unknown[] } = { workouts: [] };
 export const useWorkoutJournal = () => ({ data: { workouts: journal.workouts, preferences: { units: state.units } } });
 export const useWorkoutJournalOptional = useWorkoutJournal;
+
+// The history screen reads the latest weigh-in to price bodyweight volume (#4255); none here.
+export const useLatestBodyweightKg = () => null;

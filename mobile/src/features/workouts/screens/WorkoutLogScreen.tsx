@@ -27,6 +27,7 @@ import { WorkoutLayout } from '../components/WorkoutLayout';
 import { PlanProgressCard } from '../../health/components/PlanProgressCard';
 import { RecapCard } from '../components/RecapCard';
 import { localRecap } from '../logging/local-recap';
+import { useLatestBodyweightKg } from '../../health/data/HealthDataProvider';
 import { NextPrescription } from '../components/NextPrescription';
 import { RecapLifts } from '../components/RecapLifts';
 import { useCoachLaunch } from '../../coach/CoachProvider';
@@ -55,6 +56,7 @@ export function WorkoutLogScreen({
   minimizeWorkout: () => void;
 }) {
   const journal = useWorkoutJournal();
+  const bodyweightKg = useLatestBodyweightKg();
   const { theme } = useTheme();
   const launchCoach = useCoachLaunch();
   const workout = journal.data.workouts.find((workout) => workout.id === workoutId);
@@ -145,7 +147,7 @@ export function WorkoutLogScreen({
       </WorkoutLayout>
     );
   }
-  const result = workoutResult(workout);
+  const result = workoutResult(workout, bodyweightKg);
   const duration = formatDuration(activeElapsedMs(workout, workout.completedAt!) / 1000);
   // #3671: the records this session set, and the share line the current app adds for them.
   const records = personalRecordNames(workout);
@@ -242,7 +244,7 @@ export function WorkoutLogScreen({
       <RecapCard
         workoutId={workout.id}
         local={
-          workout.pending.length > 0 ? localRecap(workout, journal.data.workouts) : undefined
+          workout.pending.length > 0 ? localRecap(workout, journal.data.workouts, bodyweightKg) : undefined
         }
       />
       <WorkoutTiming workout={workout} />

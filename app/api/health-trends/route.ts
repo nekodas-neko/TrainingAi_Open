@@ -45,8 +45,9 @@ export interface TrendsResponse {
 }
 
 // Cut on the CURRENT readiness scale (v18, centre 75; #3778), read from that scale's own band
-// constants: the Moderate and High band floors, and the rest-day "Recovered" floor. The old fixed
-// 50/65/80 were v17 cut-offs.
+// constants: the Moderate and High band floors (`SCORE_BAND_*`), plus the top cut-off, 80, which is
+// `REST_DAY_RECOVERED_MIN`, the rest-day "Recovered" threshold and not a band constant. The old
+// fixed 50/65/80 were v17 cut-offs.
 const RECOVERY_BUCKETS: BucketDef[] = [
   { label: `<${SCORE_BAND_MODERATE_MIN}`, min: 0, max: SCORE_BAND_MODERATE_MIN },
   { label: `${SCORE_BAND_MODERATE_MIN}–${SCORE_BAND_HIGH_MIN}`, min: SCORE_BAND_MODERATE_MIN, max: SCORE_BAND_HIGH_MIN },

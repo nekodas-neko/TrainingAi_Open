@@ -10,7 +10,6 @@
  */
 import { KCAL_PER_G, macroKcal as totalMacroKcal } from '@trainingai/shared/nutrition/atwater'
 
-
 export { KCAL_PER_G }
 
 export interface MacroGrams {
