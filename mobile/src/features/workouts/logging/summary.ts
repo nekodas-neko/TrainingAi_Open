@@ -1,5 +1,6 @@
 import { beatsPersonalRecord, estimateOneRm, withPrescribedBars } from '@trainingai/shared/1rm';
 import { computeSetAggregates } from '@trainingai/shared/workout/set-aggregates';
+import { bodyweightSetLoadKg } from '@trainingai/shared/workout/bodyweight-load';
 import { setValues, type WorkoutExercise, type WorkoutRecord } from './workout';
 
 /**
@@ -7,11 +8,58 @@ import { setValues, type WorkoutExercise, type WorkoutRecord } from './workout';
  * The finish screen and the history list both read this, so they show the figure that is saved
  * (#3756). An assisted set's negative weight subtracts, because that is what the stored figure does.
  */
-export function exerciseVolume(weights: readonly number[], reps: readonly number[]) {
-  return weights.length && reps.length ? computeSetAggregates([...weights], [...reps]).volume : 0;
+export function exerciseVolume(
+  weights: readonly number[],
+  reps: readonly number[],
+  /**
+   * A bodyweight exercise, priced as the server prices it (`logExerciseCore`): body mass times the
+   * movement's share, plus the added weight. `bodyweightKg` is the latest weigh-in on this phone,
+   * or null when there is none, which then reads exactly as the server does with no weigh-in.
+   */
+  bodyweight?: { name: string; bodyweightKg: number | null | undefined },
+) {
+  if (!weights.length || !reps.length) return 0;
+  const priced = bodyweight
+    ? weights.map((weight) =>
+        bodyweightSetLoadKg(bodyweight.name, bodyweight.bodyweightKg, weight),
+      )
+    : [...weights];
+  return computeSetAggregates(priced, [...reps]).volume;
 }
 
-export function exerciseResult(workout: WorkoutRecord, exercise: WorkoutExercise) {
+/**
+ * A history entry's volume. The stored figure when the entry carries one, because the server prices
+ * a bodyweight set by body mass and the raw weights alone read a pull-up session as about 0 (#4255).
+ * An entry with no stored volume (a cached payload, or one edited on this device and not yet
+ * re-read) falls back to the raw weights.
+ */
+export function entryVolume(
+  entry: {
+    volume?: number | null;
+    name?: string;
+    exerciseType?: string | null;
+    setWeights: readonly number[];
+    reps: readonly number[];
+  },
+  bodyweightKg: number | null | undefined = null,
+) {
+  return (
+    entry.volume ??
+    exerciseVolume(
+      entry.setWeights,
+      entry.reps,
+      entry.exerciseType === 'bodyweight' && entry.name
+        ? { name: entry.name, bodyweightKg }
+        : undefined,
+    )
+  );
+}
+
+export function exerciseResult(
+  workout: WorkoutRecord,
+  exercise: WorkoutExercise,
+  bodyweightKg: number | null | undefined = null,
+) {
   const recorded = exercise.sets.filter((set) => set.completedAt !== null);
   const values = recorded.flatMap((set) => {
     try {
@@ -50,6 +98,7 @@ export function exerciseResult(workout: WorkoutRecord, exercise: WorkoutExercise
     loadVolume: exerciseVolume(
       values.map((set) => set.weight),
       values.map((set) => set.reps),
+      exercise.exerciseType === 'bodyweight' ? { name: exercise.name, bodyweightKg } : undefined,
     ),
     estimate: estimate && estimate > 0 ? estimate : null,
     repMax:
@@ -62,8 +111,10 @@ export function exerciseResult(workout: WorkoutRecord, exercise: WorkoutExercise
   };
 }
 
-export function workoutResult(workout: WorkoutRecord) {
-  const exercises = workout.exercises.map((exercise) => exerciseResult(workout, exercise));
+export function workoutResult(workout: WorkoutRecord, bodyweightKg: number | null | undefined = null) {
+  const exercises = workout.exercises.map((exercise) =>
+    exerciseResult(workout, exercise, bodyweightKg),
+  );
   const sets = workout.exercises.flatMap((exercise) => exercise.sets);
   const timed = sets.filter((set) => set.completedAt !== null && set.startedAt !== null);
   const rests = sets.filter((set) => set.restAfterSec !== null);

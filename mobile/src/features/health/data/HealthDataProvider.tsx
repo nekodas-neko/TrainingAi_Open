@@ -13,6 +13,7 @@ import { todayInTz } from '@trainingai/shared/date-utils';
 import { useAccountContext } from '../../account/AccountProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
+import { latestMetric } from './models';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { HealthStore, emptyHealthState, overlayBody, overlaySleep } from './HealthStore';
 import { manualHealthWritePaths } from './manual-write-paths';
@@ -133,4 +134,14 @@ export function useHealthData() {
       void store?.refresh(true);
     },
   };
+}
+
+/**
+ * The latest weigh-in this phone holds, in kg, or null when there is none. Workout volume prices a
+ * bodyweight set by it (#4255), the same way the server does at upload.
+ */
+export function useLatestBodyweightKg(): number | null {
+  const { body } = useHealthData();
+  const kg = body?.latestWeightKg ?? latestMetric(body?.recent ?? [], 'weightKg')?.weightKg ?? null;
+  return typeof kg === 'number' && kg > 0 ? kg : null;
 }

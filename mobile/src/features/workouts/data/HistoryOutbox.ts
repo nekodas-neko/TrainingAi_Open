@@ -305,6 +305,7 @@ export function overlayHistory<
     reps: number[];
     weightKg?: number | null;
     sets?: number | null;
+    volume?: number | null;
   },
 >(entries: T[], operations: HistoryOperation[]): T[] {
   return entries.flatMap((entry) => {
@@ -328,6 +329,8 @@ export function overlayHistory<
           ...value,
           setWeights: weights,
           reps: operation.payload.reps as number[],
+          // The stored volume described the old sets; an edited entry is re-priced on read.
+          ...('volume' in value ? { volume: null } : {}),
           // As the day log derives them from the edited sets (#3880): the first set's weight and
           // the set count, so the card doesn't show the old top weight beside the new volume.
           ...('weightKg' in value ? { weightKg: weights[0] ?? null } : {}),

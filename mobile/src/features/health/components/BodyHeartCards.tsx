@@ -2,7 +2,7 @@ import { formatCount } from '@trainingai/shared/format/number';
 import { plural } from '@trainingai/shared/format/plural';
 import { View } from 'react-native';
 import { formatDayShort } from '@trainingai/shared/date-utils';
-import { acwrBandByKey } from '@trainingai/shared/ai-periodization/acwr';
+import { acwrBandByKey, MONOTONY_HIGH, MONOTONY_WATCH } from '@trainingai/shared/ai-periodization/acwr';
 import { rangeStats } from '@trainingai/shared/health/range-stats';
 import { AppButton, AppText, Card, Disclosure, Grid, LineChart, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -176,7 +176,7 @@ export function HrvBaselineCard() {
 }
 
 const meterCue = (monotony: number): Cue =>
-  monotony > 2 ? 'bad' : monotony > 1.5 ? 'watch' : 'good';
+  monotony > MONOTONY_HIGH ? 'bad' : monotony > MONOTONY_WATCH ? 'watch' : 'good';
 
 function MonotonyMeter({ monotony, strain }: { monotony: number; strain: number | null }) {
   const { theme } = useTheme();

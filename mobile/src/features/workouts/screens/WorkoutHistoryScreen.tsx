@@ -24,7 +24,8 @@ import { dayHistory, unitKeyForLog } from '../data/workout-view';
 import { useWeightUnits, useWorkoutJournal } from '../logging/WorkoutJournalProvider';
 import { useWorkoutAction } from '../data/useWorkoutAction';
 import { formatSetLoad } from '../logging/targets';
-import { exerciseVolume } from '../logging/summary';
+import { entryVolume } from '../logging/summary';
+import { useLatestBodyweightKg } from '../../health/data/HealthDataProvider';
 
 export function HistoryDay({
   date,
@@ -43,6 +44,7 @@ export function HistoryDay({
   const state = useWorkoutResource(daySpec(date));
   const queue = useHistoryQueue();
   const journal = useWorkoutJournal();
+  const bodyweightKg = useLatestBodyweightKg();
   const action = useWorkoutAction();
   const [edit, setEdit] = useState<DayExercise | null>(null);
   const [weights, setWeights] = useState<string[]>([]);
@@ -59,6 +61,7 @@ export function HistoryDay({
     journal.data.workouts,
     queue.operations,
     Date.now(),
+    bodyweightKg,
   );
   const units = useWeightUnits();
   // The unit a row is logged in, where this phone knows it; kilograms otherwise.
@@ -299,7 +302,7 @@ export function HistoryDay({
                 {formatVolumeKg(
                   entries
                     .filter((e) => e.workoutSessionId === id)
-                    .reduce((n, e) => n + exerciseVolume(e.setWeights, e.reps), 0),
+                    .reduce((n, e) => n + entryVolume(e, bodyweightKg), 0),
                 )}{' '}
                 volume
               </AppText>

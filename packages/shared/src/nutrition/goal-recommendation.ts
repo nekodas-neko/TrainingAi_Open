@@ -1,4 +1,4 @@
-import { KCAL_PER_G } from './atwater'
+import { KCAL_PER_G, macroKcal } from './atwater'
 import { ACTIVITY_LEVELS, type ActivityLevel, type FitnessGoal } from '../types/user'
 import { bodyComposition, cunninghamBmr, personalRmr, type MeasuredRmr } from '../health/body-composition'
 import { SEDENTARY_MULTIPLIER } from '../health/energy-baseline'
@@ -125,7 +125,7 @@ export const MACRO_RECONCILE_TOLERANCE_KCAL = 2
 
 /** What a macro set actually comes to, by Atwater. */
 export function caloriesFromMacros(macros: DailyMacros): number {
-  return macros.proteinG * KCAL_PER_G.protein + macros.carbsG * KCAL_PER_G.carbs + macros.fatG * KCAL_PER_G.fat
+  return macroKcal(macros)
 }
 
 export interface DailyMacros {
