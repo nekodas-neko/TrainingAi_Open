@@ -144,24 +144,16 @@ export async function computeWeeklyDigestMetrics(
   const sleepScoreOf = (from: string, to: string) =>
     meanOrNull(scoredPairs.filter(([d]) => d >= from && d <= to).map(([, v]) => v))
 
-  // HRV: the overnight average of each date's night (a nap's HRV is not an overnight value), falling
-  // back to body_metrics.hrvMs. The fallback is chosen for the WHOLE window, never per day — a series
-  // mixing the two would draw points from two instruments on one line with nothing marking where it changed.
-  const overnightHrvPairs: [string, number][] = [...nightByDate]
-    .filter(([, n]) => n.averageHrvMs != null)
-    .map(([d, n]) => [d, n.averageHrvMs!])
-  const hrvOf = (from: string, to: string) => {
-    const sleepVals = overnightHrvPairs.filter(([d]) => d >= from && d <= to).map(([, v]) => v)
-    const bmVals = bodyMetrics.filter(m => m.date >= from && m.date <= to && m.hrvMs != null).map(m => m.hrvMs!)
-    return meanOrNull(sleepVals.length > 0 ? sleepVals : bmVals)
-  }
-  const hrvSleepRecap = overnightHrvPairs.filter(([d]) => d >= isoWeekKey && d <= recapWeekEndIso)
+  // HRV: the night's HRV as `body_metrics.hrv_ms` holds it, the number the HRV card and readiness use
+  // (#4254). Oura's own average on the sleep row (`average_hrv_ms`) is a different measure (#3075) and
+  // is not read here: a week that took it for some nights and the stored series for others mixed the
+  // ring era and Oura's averages in one week-over-week change. One source, so `source` is 'overnight'
+  // whenever the recap week has a reading.
+  const hrvOf = (from: string, to: string) =>
+    meanOrNull(bodyMetrics.filter(m => m.date >= from && m.date <= to && m.hrvMs != null).map(m => m.hrvMs!))
   const hrvBmRecap = bodyMetrics.filter(m => m.date >= isoWeekKey && m.date <= recapWeekEndIso && m.hrvMs != null)
-  const hrvSource: 'overnight' | 'body-metrics' | null =
-    hrvSleepRecap.length > 0 ? 'overnight' : hrvBmRecap.length > 0 ? 'body-metrics' : null
-  const hrvPairs: [string, number][] =
-    hrvSource === 'overnight'   ? hrvSleepRecap :
-    hrvSource === 'body-metrics' ? hrvBmRecap.map(m => [m.date, m.hrvMs!]) : []
+  const hrvSource: 'overnight' | null = hrvBmRecap.length > 0 ? 'overnight' : null
+  const hrvPairs: [string, number][] = hrvBmRecap.map(m => [m.date, m.hrvMs!])
 
   // Readiness: the app's own BLE-derived composite (the frozen Cloud column is dead since the
   // 2026-07-07 re-key, so the digest's readiness line silently vanished — F8). Recap-week avg vs
