@@ -59,6 +59,13 @@ export async function POST(req: NextRequest) {
   if (!body.program?.name) {
     return NextResponse.json({ error: "Invalid program" }, { status: 400 });
   }
+  // #4329 review: the save replaces an existing program's sessions and their exercises with what it is
+  // sent, so a body that leaves either out would tombstone them all. For an existing program both must be
+  // stated; only a new program may leave them out (it starts empty).
+  if (body.program.id && (!Array.isArray(body.program.sessions)
+    || body.program.sessions.some(sess => !Array.isArray(sess.exercises)))) {
+    return NextResponse.json({ error: 'An existing program is saved with its sessions and their exercises' }, { status: 400 });
+  }
 
   try {
     // A client-supplied FK into a strictly user-scoped table: `phase_sets.user_id` is NOT NULL and

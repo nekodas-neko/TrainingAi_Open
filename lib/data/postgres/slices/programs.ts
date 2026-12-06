@@ -13,6 +13,7 @@ import { aestMidnight, toAestDateStr, todayInTz, DEFAULT_TZ } from '@trainingai/
 import { buildOwnedPhaseSetName } from '@trainingai/shared/phase-set-naming'
 import { isUuid } from '@trainingai/shared/validation/uuid'
 import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role'
+import { programSessionFor } from '@trainingai/shared/workout/session-identity'
 import { withProgramWriteLock, voidProgramPrescriptionsIn } from './periodization'
 
 type Db = ReturnType<typeof getDb>
@@ -182,7 +183,16 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
  * a wait past the bound, a statement timeout or a deadlock rolls the whole save back as `BusyError` (409).
  * A new program has no plan rows and takes none.
  */
-export async function saveProgram(db: Db, userId: string, program: Program, opts: { voidPrescriptions?: boolean } = {}): Promise<Program> {
+export async function saveProgram(db: Db, userId: string, input: Program, opts: { voidPrescriptions?: boolean } = {}): Promise<Program> {
+  // #4329: the write schema makes sessions, exercises and muscle groups optional, so a hand-built body can
+  // omit them. Default them here, where the repository reads them, so the route and the repository agree.
+  const program: Program = {
+    ...input,
+    sessions: (input.sessions ?? []).map(sess => ({
+      ...sess,
+      exercises: (sess.exercises ?? []).map(ex => ({ ...ex, muscleGroups: ex.muscleGroups ?? [] })),
+    })),
+  }
   const write = async (tx: Tx): Promise<Program> => {
     const [nameClash] = await tx.select({ id: s.programs.id })
       .from(s.programs)
@@ -923,11 +933,12 @@ export async function countAllSessionsSinceStart(db: Db, userId: string, program
 type SessionCountGroup = { sessionId: string | null; sessionName: string; count: number }
 
 /** Resolves the groups to a count per current program-session id, name-matching the null-id rows. */
-function foldSessionCounts(progSessions: { id: string; name: string }[], rows: SessionCountGroup[]): Map<string, number> {
-  const idByNameLower = new Map(progSessions.map(ps => [ps.name.toLowerCase(), ps.id]))
+export function foldSessionCounts(progSessions: { id: string; name: string }[], rows: SessionCountGroup[]): Map<string, number> {
   const counts = new Map<string, number>()
   for (const r of rows) {
-    const id = r.sessionId ?? idByNameLower.get(r.sessionName)
+    // The shared rule rotation and the scorer use (`loggedAsSession`): a live id decides; no id, or an id that
+    // names a removed session, falls back to the name. #4329.
+    const id = programSessionFor({ programSessionId: r.sessionId, sessionName: r.sessionName }, progSessions)?.id
     if (!id) continue
     counts.set(id, (counts.get(id) ?? 0) + r.count)
   }
