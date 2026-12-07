@@ -74,6 +74,12 @@ export function partitionUsers(users: readonly AdminUser[]) {
   };
 }
 
+/** The Users tab's label: the pending-approval count the avatar badge uses, no number when none wait (#4333). */
+export function usersTabLabel(users: readonly AdminUser[]): string {
+  const waiting = partitionUsers(users).pending.length;
+  return waiting > 0 ? `Users (${waiting})` : 'Users';
+}
+
 export type UserAction = 'activate' | 'deactivate' | 'delete' | 'grant-admin' | 'revoke-admin';
 
 /** Which actions a row offers. The server refuses the self ones too; this only hides them. */

@@ -23,7 +23,7 @@ import { AdminInvitesPanel } from '../components/AdminInvitesPanel';
 import { AdminUsersPanel } from '../components/AdminUsersPanel';
 import { adminActivityTypesSpec, adminExercisesSpec, adminUnitFixNamesSpec } from '../data/admin-content';
 import { adminErrorsSpec, isOwnerOnlyRefusal } from '../data/admin-monitoring';
-import { adminFeedbackSpec, adminInvitesSpec, adminUsersSpec } from '../data/admin-users';
+import { adminFeedbackSpec, adminInvitesSpec, adminUsersSpec, usersTabLabel } from '../data/admin-users';
 
 type Tab =
   | 'users'
@@ -51,7 +51,6 @@ export function AdminConsoleScreen({ onBack }: { onBack: () => void }) {
   const exercises = useWorkoutResource(adminExercisesSpec, admin && tab === 'exercises');
   const activities = useWorkoutResource(adminActivityTypesSpec, admin && tab === 'activities');
   const unitNames = useWorkoutResource(adminUnitFixNamesSpec, admin && tab === 'units');
-  const inactive = users.data ? users.data.users.filter((u) => !u.isActive).length : 0;
   const timezone = typeof user?.timezone === 'string' ? user.timezone : undefined;
   const feedbackCount = feedback.data?.length ?? 0;
 
@@ -94,7 +93,7 @@ export function AdminConsoleScreen({ onBack }: { onBack: () => void }) {
               value={tab}
               onChange={setTab}
               options={[
-                { label: `Users${inactive > 0 ? ` (${inactive})` : ''}`, value: 'users' },
+                { label: usersTabLabel(users.data?.users ?? []), value: 'users' },
                 { label: 'Invites', value: 'invites' },
                 { label: `Feedback${feedbackCount > 0 ? ` (${feedbackCount})` : ''}`, value: 'feedback' },
                 { label: 'Errors', value: 'errors' },
