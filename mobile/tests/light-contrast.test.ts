@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createTheme } from '../src/shared/theme/theme';
 import { batteryColor } from '../src/shared/battery-color';
-import { bodyCardColors, bodyHeadingColors } from '../src/shared/theme/tokens';
+import { bodyCardColors, colorChoices, homeCardColors } from '../src/shared/theme/tokens';
+import { accentHeadingColor, accentWash, blendHex } from '../src/shared/theme/accent-heading';
 import { palettes, type Brand } from '../src/shared/theme/palettes';
 
 function luminance(hex: string) {
@@ -169,30 +170,51 @@ test('no CSS variable survives mapping the calorie bar stops through bandColor',
   }
 });
 
-function blend(top: string, base: string, alpha: number) {
-  const channel = (hex: string, at: number) => parseInt(hex.slice(at, at + 2), 16);
-  return `#${[1, 3, 5]
-    .map((at) => Math.round(channel(top, at) * alpha + channel(base, at) * (1 - alpha)))
-    .map((v) => v.toString(16).padStart(2, '0'))
-    .join('')}`;
-}
+// #4354: a card heading drawn in the card's accent was 1.7 to 2.3:1 on its own wash in Light.
+// Every accent a card can take: the Body and Home tables, and the swatch list the owner picks from.
+const cardAccents = [
+  ...Object.values(bodyCardColors),
+  ...Object.values(homeCardColors),
+  ...colorChoices,
+].filter((color) => /^#[\da-f]{6}$/i.test(color));
 
-// #3019: the Body Weight and Sleep headings took the accent, 1.4:1 on its own wash in Light.
-// Card.tsx paints raised at 88% over the page, then the accent wash at 30% at its strong corner.
-test('the Body Weight and Sleep card headings reach 4.5:1 on their washes in Light', () => {
+test('a card heading reaches 4.5:1 on its strongest wash in Light, for every accent and brand', () => {
+  let faint = 0;
   for (const brand of brands) {
     const light = createTheme('light', brand);
-    const card = blend(light.colors.raised, light.colors.background, 0.88);
-    for (const key of ['weight', 'sleep'] as const) {
-      const wash = blend(bodyCardColors[key], card, 0.3);
-      const heading = bodyHeadingColors.light[key];
+    for (const accent of cardAccents) {
+      const wash = accentWash(accent, light.colors);
+      const heading = accentHeadingColor(accent, light);
       const ratio = contrast(heading, wash);
-      assert.ok(ratio >= 4.5, `${brand} ${key} heading ${heading} on ${wash}: ${ratio.toFixed(2)}:1`);
-      assert.ok(contrast(bodyCardColors[key], wash) < 4.5, 'the accent alone is the faint one');
+      assert.ok(ratio >= 4.5, `${brand} ${accent} -> ${heading} on ${wash}: ${ratio.toFixed(2)}:1`);
+      if (contrast(accent, wash) < 4.5) faint += 1;
     }
   }
+  assert.ok(faint > 0, 'the raw accents are the faint ones');
+});
+
+test('a darkened heading keeps its accent when the accent already reads, and its hue otherwise', () => {
+  const light = createTheme('light', 'green');
+  assert.equal(accentHeadingColor('#000000', light), '#000000');
+  const heading = accentHeadingColor('#00d4ff', light);
+  const [r, g, b] = [1, 3, 5].map((at) => parseInt(heading.slice(at, at + 2), 16));
+  assert.ok(r < g && g <= b + 1 && b > r, `${heading} stays cyan`);
 });
 
 test('Dark keeps the accent as the heading', () => {
-  assert.deepEqual(bodyHeadingColors.dark, { weight: bodyCardColors.weight, sleep: bodyCardColors.sleep });
+  const dark = createTheme('dark', 'green');
+  for (const accent of [...cardAccents, 'transparent']) {
+    assert.equal(accentHeadingColor(accent, dark), accent);
+  }
+});
+
+test('the Body Weight and Sleep headings reach 4.5:1 without a special case', () => {
+  for (const brand of brands) {
+    const light = createTheme('light', brand);
+    for (const key of ['weight', 'sleep'] as const) {
+      const wash = blendHex(bodyCardColors[key], blendHex(light.colors.raised, light.colors.background, 0.88), 0.3);
+      const ratio = contrast(accentHeadingColor(bodyCardColors[key], light), wash);
+      assert.ok(ratio >= 4.5, `${brand} ${key}: ${ratio.toFixed(2)}:1`);
+    }
+  }
 });

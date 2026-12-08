@@ -413,6 +413,19 @@ export const homeCardColors = {
   energyBalanceWidget: '#22c55e',
   collectionWidget: '#fb923c',
 };
+// The swatches the owner picks a card or tile colour from.
+export const colorChoices = [
+  '#00d4ff',
+  '#06b6d4',
+  '#2dd4bf',
+  '#22c55e',
+  '#f97316',
+  '#fbbf24',
+  '#8b5cf6',
+  '#bf5fff',
+  '#f87171',
+  'transparent',
+];
 // Health > Body. health-sections.tsx accentCardStyle(...) on each card; the same in both modes.
 export const bodyCardColors = {
   weight: '#00d4ff',
@@ -422,13 +435,6 @@ export const bodyCardColors = {
   composition: '#a78bfa',
   leanMass: '#22c55e',
   sleep: '#2dd4bf',
-};
-// The card headings on those washes. Dark keeps the accent. In Light the accent sat at 1.4:1 on its
-// own wash, so Body Weight and Sleep take darker steps that reach 4.5:1 on the strongest end of it
-// (tests/light-contrast.test.ts).
-export const bodyHeadingColors = {
-  light: { weight: '#02608d', sleep: '#0b665e' },
-  dark: { weight: bodyCardColors.weight, sleep: bodyCardColors.sleep },
 };
 export const domainTones = {
   light: {

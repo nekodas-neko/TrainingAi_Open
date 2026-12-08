@@ -28,6 +28,7 @@ import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider';
 import { useHealthData } from '../../health/data/HealthDataProvider';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
+import { accentHeadingColor } from '../../../shared/theme/accent-heading';
 import type { SessionPreview } from '../../workouts/catalog';
 import { soreChipColor } from '../data/recommendation-presentation';
 import { homeRecommendationModel } from '../data/recommendation-model';
@@ -180,7 +181,7 @@ export function HomeRecommendation({
   const done = model.state === 'done';
   const accent = home.preferences.cardColors?.recommendedToday ?? theme.homeCards.recommendedToday;
   const soreColor = soreChipColor(theme.mode, theme.status.warning);
-  const eyebrowColor = done ? theme.status.success : accent;
+  const eyebrowColor = accentHeadingColor(done ? theme.status.success : accent, theme);
   const controls = recommendationControls(model.action);
   const why = rec && controls === 'rest-and-full' ? deloadWhy(rec) : null;
   return withStrip(
