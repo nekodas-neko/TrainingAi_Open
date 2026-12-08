@@ -20,6 +20,8 @@ export const Pressable = box;
 export const TouchSurface = box;
 export const Stack = box;
 export const Card = box;
+export const Grid = box;
+export const MetricTile = () => null;
 export const Disclosure = ({ children }: Props) => h('div', null, children);
 export const AppText = text;
 export const Badge = ({ label }: Props) => h('span', null, label as string);
