@@ -298,7 +298,7 @@ export function RestCard({
         ring
       )}
       {startable && (
-        <AppText variant="caption" style={{ color: labelColor, opacity: 0.6 }}>
+        <AppText variant="caption" tone="muted">
           {ringOvertime ? 'Rest complete · Tap to start' : 'Tap to start early'}
         </AppText>
       )}

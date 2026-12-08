@@ -26,6 +26,7 @@ vi.mock('@/lib/data', () => ({
     listActivityLogs: async () => repo.activityLogs,
     getOuraDailySummary: async () => [],
     getOuraCloudSwitchDay: async () => null,
+    getOuraDaily: async () => [],   // #4338: read with the first batch, used only from the switch day
   }),
 }))
 

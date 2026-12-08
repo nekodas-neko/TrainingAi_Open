@@ -1,4 +1,4 @@
-import { dateStrMidnightInTz, shiftDateStr, toAestDay } from '@trainingai/shared/date-utils';
+import { shiftDateStr, toAestDay } from '@trainingai/shared/date-utils';
 import { RetryLater } from '../../../core/sync/HistoryDownload.ts';
 import { readPushAnswer } from '../../../core/sync/push-answer.ts';
 import {
@@ -1072,6 +1072,15 @@ export class NutritionStore {
     if (!this.current.ready || this.current.denied || this.canceled) {
       return Promise.resolve();
     }
+    // Nothing queued and no error to clear: a sync would only publish "syncing" twice. The queues
+    // are all it uploads, and the only other thing it does is clear a stale error, so keep that.
+    if (
+      !this.current.error &&
+      !this.current.operations.some((op) => !deadLettered(op)) &&
+      !this.current.http.some((op) => !deadLettered(op))
+    ) {
+      return Promise.resolve();
+    }
     const generation = this.generation;
     this.publish({ syncing: true });
     this.flushing = (async () => {
@@ -1476,45 +1485,36 @@ export class NutritionStore {
       doseText: z.string().nullable(),
       deletedAt: z.string().nullish(),
     });
-    const deltaSchema = z.object({
-      supplementLogs: z.array(rowSchema),
-      syncedAt: z.string(),
-      hasMore: z.boolean(),
-    });
-    let since = dateStrMidnightInTz(
-      op.date,
-      this.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-    ).toISOString();
-    for (let page = 0; page < 60; page++) {
-      const response = deltaSchema.parse(
-        await this.connection.get('/api/sync/pull', { since, mode: 'restore' }),
-      );
-      if (this.canceled) {
-        throw new Error('Account changed.');
-      }
-      const row = response.supplementLogs.find(
-        (x) =>
-          x.supplementId === op.payload.supplementId &&
-          x.logDate === op.date &&
-          (x.source ?? 'manual') === 'manual',
-      );
-      if (
-        row &&
-        (op.payload.deleted
-          ? !!row.deletedAt
-          : !row.deletedAt &&
-            matches(row, {
-              amount: op.payload.amount ?? null,
-              unit: op.payload.unit ?? null,
-              doseText: op.payload.doseText ?? null,
-            }))
-      ) {
-        return;
-      }
-      if (!response.hasMore || Date.parse(response.syncedAt) <= Date.parse(since)) {
-        break;
-      }
-      since = response.syncedAt;
+    const readbackSchema = z.object({ logs: z.array(rowSchema) });
+    // #4339: one owner-scoped read of this supplement's logs for the dose's day, tombstones
+    // included, in place of paging the whole sync delta since that day.
+    const response = readbackSchema.parse(
+      await this.connection.get(`/api/supplements/${op.payload.supplementId}/log/range`, {
+        from: op.date,
+        to: op.date,
+      }),
+    );
+    if (this.canceled) {
+      throw new Error('Account changed.');
+    }
+    const row = response.logs.find(
+      (x) =>
+        x.supplementId === op.payload.supplementId &&
+        x.logDate === op.date &&
+        (x.source ?? 'manual') === 'manual',
+    );
+    if (
+      row &&
+      (op.payload.deleted
+        ? !!row.deletedAt
+        : !row.deletedAt &&
+          matches(row, {
+            amount: op.payload.amount ?? null,
+            unit: op.payload.unit ?? null,
+            doseText: op.payload.doseText ?? null,
+          }))
+    ) {
+      return;
     }
     throw new ChangeRefused('Historical dose readback not confirmed.');
   }

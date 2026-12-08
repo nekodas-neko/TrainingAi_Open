@@ -1,3 +1,4 @@
+import { CONFIRMATION_COPY, type ConfirmationKind } from '../logging/confirmation-copy';
 import { skipExerciseMessage, skipGoesTo } from '../logging/logger-copy';
 import { plural } from '@trainingai/shared/format/plural';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
@@ -55,7 +56,6 @@ import { ExerciseHistory } from '../components/ExerciseHistory';
 import { InjuryControls } from '../components/InjuryControls';
 import { oneRmTextIn } from '../logging/preferences';
 
-type ConfirmationKind = 'finish' | 'discard' | 'leave' | 'skip';
 type WorkoutPanel =
   | ConfirmationKind
   | 'options'
@@ -290,7 +290,7 @@ export function GuidedWorkoutScreen({
           flow.stage === 'summary' && !last ? 'Continue to next exercise' : 'Back to session'
         }
         actions={
-          <Stack direction="row" gap="xs">
+          <Stack direction="row" gap="sm">
             <IconButton
               icon="more"
               label="Workout options"
@@ -449,13 +449,7 @@ export function GuidedWorkoutScreen({
     );
   }
   const sheetTitle = confirmation
-    ? confirmation === 'skip'
-      ? 'Skip this exercise?'
-      : confirmation === 'leave'
-        ? 'Leave this exercise?'
-        : confirmation === 'discard'
-          ? 'Discard workout?'
-          : 'Finish workout?'
+    ? CONFIRMATION_COPY[confirmation].title
     : {
         options: 'Workout options',
         timers: 'Workout timers',
@@ -492,33 +486,16 @@ export function GuidedWorkoutScreen({
           <>
             <WorkoutSaveNotice />
             <ConfirmationCard
-              title={
-                confirmation === 'skip'
-                  ? 'Skip this exercise?'
-                  : confirmation === 'leave'
-                    ? 'Return to session?'
-                    : confirmation === 'discard'
-                      ? 'Discard this workout?'
-                      : 'Finish this workout?'
-              }
               message={
                 confirmation === 'discard'
-                  ? 'Discard this unfinished workout? It cannot be resumed and will not upload.'
+                  ? 'This workout cannot be resumed once discarded, and it will not upload.'
                   : confirmation === 'skip'
                     ? skipExerciseMessage(exercise.name, skipGoesTo(workout))
                     : confirmation === 'finish'
-                    ? `${plural(count, 'set', 'sets')} recorded. Save these sets and finish?`
+                    ? `${plural(count, 'set', 'sets')} recorded. Your logged sets are saved and the workout ends.`
                     : 'Your recorded progress stays saved on this phone.'
               }
-              confirmLabel={
-                confirmation === 'skip'
-                  ? 'Skip'
-                  : confirmation === 'leave'
-                    ? 'Leave'
-                    : confirmation === 'discard'
-                      ? 'Discard workout'
-                      : 'Save finished workout'
-              }
+              confirmLabel={CONFIRMATION_COPY[confirmation].confirmLabel}
               danger={confirmation === 'discard'}
               busy={journal.busy}
               onConfirm={() =>
@@ -563,7 +540,7 @@ export function GuidedWorkoutScreen({
               onPress={() => setPanel('timers')}
             />
             <AppButton
-              title="Minimise workout"
+              title="Minimize workout"
               variant="surface"
               disabled={journal.saveStatus !== 'saved' || journal.busy}
               onPress={() => afterDismiss(closeWorkout)}

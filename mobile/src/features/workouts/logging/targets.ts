@@ -146,6 +146,33 @@ export function formatSetLoad(
   return `${prefix}${loadLabel(set.weight, exercise.weightUnit)} × ${repsLabel(set.reps)}`;
 }
 
+/**
+ * Last time's sets on one line (#4346): equal loads collapse to "68 kg × 8, 8, 7", so the unit is
+ * printed once. Loads that differ keep a load on every set.
+ */
+export function formatLastSets(
+  exercise: Pick<WorkoutExercise, 'exerciseType'> & Partial<Pick<WorkoutExercise, 'weightUnit'>>,
+  weights: readonly number[],
+  reps: readonly number[],
+) {
+  const sets = reps.map((r, index) => ({
+    weight: String(weights[index] ?? weights.at(-1) ?? 0),
+    reps: String(r),
+  }));
+  if (sets.length === 0) {
+    return '';
+  }
+  if (sets.every((set) => set.weight === sets[0].weight)) {
+    const counts = sets.map((set) => set.reps).join(', ');
+    if (isUnloadedSet(exercise, sets[0])) {
+      return `${counts} reps`;
+    }
+    const first = formatSetLoad(exercise, sets[0]);
+    return `${first.slice(0, first.lastIndexOf(' × '))} × ${counts}`;
+  }
+  return sets.map((set) => formatSetLoad(exercise, set)).join(', ');
+}
+
 // #4061: this only fires after a rated set. Preview's set card no longer has an RPE row, so for new
 // sets it does not appear; whether it should come back is #4068.
 export function loadSuggestion(

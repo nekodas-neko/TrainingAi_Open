@@ -1,3 +1,4 @@
+import { formatVolumeKg } from '@trainingai/shared/format/number';
 import { beatsPersonalRecord, estimateOneRm, withPrescribedBars } from '@trainingai/shared/1rm';
 import { computeSetAggregates } from '@trainingai/shared/workout/set-aggregates';
 import { bodyweightSetLoadKg } from '@trainingai/shared/workout/bodyweight-load';
@@ -175,4 +176,38 @@ export function personalRecordShareText(name: string) {
 /** The line the workout's own share adds when it set records, as the current app writes it. */
 export function personalRecordsLine(names: readonly string[]) {
   return names.length ? `🏆 New PRs: ${names.join(', ')}` : null;
+}
+
+/** Differing sets beyond this many collapse to the first six and "+N more" so the row fits 384 px. */
+export const REPS_SUMMARY_LIMIT = 6;
+
+/** An exercise row's reps: "3 × 8" when every set matched, "8, 8, 7, 6" when they did not (#4346). */
+export function repsSummary(reps: readonly number[], sets?: number | null) {
+  if (reps.length === 0) return '—';
+  if (reps.every((rep) => rep === reps[0])) return `${sets ?? reps.length} × ${reps[0]}`;
+  return reps.length > REPS_SUMMARY_LIMIT
+    ? `${reps.slice(0, REPS_SUMMARY_LIMIT).join(', ')} +${reps.length - REPS_SUMMARY_LIMIT} more`
+    : reps.join(', ');
+}
+
+/** A day-log workout card's three counts and its optional energy sentence, as drawn. */
+export function workoutDaySummary(
+  entries: readonly { reps: readonly number[]; setWeights: readonly number[]; volume?: number | null; name?: string; exerciseType?: string | null }[],
+  bodyweightKg: number | null | undefined,
+  energy?: { kcal: number; source: 'hr' | 'met' } | null,
+) {
+  return {
+    counts: [
+      {
+        label: 'Volume',
+        value: formatVolumeKg(entries.reduce((n, e) => n + entryVolume(e, bodyweightKg), 0)),
+      },
+      { label: 'Exercises', value: String(entries.length) },
+      { label: 'Sets', value: String(entries.reduce((n, e) => n + e.reps.length, 0)) },
+    ],
+    energy:
+      energy && energy.kcal > 0
+        ? `~${Math.round(energy.kcal)} kcal estimated ${energy.source === 'hr' ? 'from heart rate' : 'from the exercises'}`
+        : null,
+  };
 }

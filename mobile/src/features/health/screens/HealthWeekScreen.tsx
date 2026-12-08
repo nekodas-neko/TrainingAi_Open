@@ -12,6 +12,7 @@ import {
   StatusIndicator,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
+import { useWeightUnitsByName } from '../../workouts/logging/WorkoutJournalProvider';
 import { WorkoutLayout } from '../../workouts/components/WorkoutLayout';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { digestSpec, monthWindowSpec, metricValue } from '../data/models';
@@ -34,6 +35,7 @@ import {
 export function HealthWeekScreen({ week, onBack }: { week: string; onBack: () => void }) {
   const { theme } = useTheme();
   const state = useWorkoutResource(digestSpec(week));
+  const unitOfLift = useWeightUnitsByName();
   const m = state.data?.metrics;
   const training = m ? trainingHeadline(m.training.volumeKg, m.training.sessions) : null;
   return (
@@ -165,9 +167,7 @@ export function HealthWeekScreen({ week, onBack }: { week: string; onBack: () =>
                     <AppText variant="caption" style={{ flex: 1 }}>
                       {pr.exerciseName}
                     </AppText>
-                    <AppText variant="micro" tone="muted">
-                      {prDetail(pr)}
-                    </AppText>
+                    <AppText variant="caption">{prDetail(pr, unitOfLift(pr.exerciseName))}</AppText>
                   </Stack>
                 ))}
               </Card>

@@ -78,6 +78,8 @@ test('a delta carries an arrow, and stress is better when it falls', () => {
   assert.equal(weekDelta(60, 60).cue, 'same');
   assert.equal(weekDelta(60, null).text, 'No week before this one');
   assert.equal(weekDelta(null, 60).text, 'Not measured this week');
+  // #4345: a tile with nothing of its own this week says so even with no week before it.
+  assert.equal(weekDelta(null, null).text, 'Not measured this week');
 });
 
 test('the delta and good-or-bad colours read on the card in both themes', () => {

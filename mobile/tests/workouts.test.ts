@@ -174,6 +174,37 @@ test('shows saved data while refreshing; concurrent refreshes share requests', a
   assert.equal(restored.getSnapshot().source, 'server');
 });
 
+test('the Workouts tab starts meta, next-session and all together', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const storage = await createLocalStorage(db.database);
+  const f = workoutFixture();
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => { release = resolve; });
+  const started: string[] = [];
+  const reader = {
+    ...f.reader,
+    get: async (path: string, query?: Record<string, string>) => {
+      started.push(query?.tab ? `${path}?tab=${query.tab}` : path);
+      await waiting;
+      return f.reader.get(path, query);
+    },
+  };
+  const controller = new WorkoutCatalogStore(storage.account(reader.origin, reader.userId), reader);
+  const loading = controller.initialize();
+  for (let turn = 0; turn < 50 && started.length < 3; turn++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.deepEqual(started.slice(0, 3).sort(), [
+    '/api/next-session',
+    '/api/workout-data?tab=all',
+    '/api/workout-data?tab=meta',
+  ]);
+  release();
+  await loading;
+  assert.equal(controller.getSnapshot().status, 'ready');
+});
+
 test('an empty local cache finishes startup without waiting for program downloads', async (t) => {
   const db = sqliteFixture();
   t.after(() => db.connection.close());
@@ -213,6 +244,10 @@ test('a removed active program replaces the old cache without loading session de
     get: async (path: string, query?: Record<string, string>) => {
       if (path === '/api/next-session') {
         return { isRestDay: false, reason: 'No active program configured' };
+      }
+      // `all` is requested alongside `meta` and its answer is ignored without a program.
+      if (query?.tab === 'all') {
+        throw new Error('no program');
       }
       assert.equal(query?.tab, 'meta');
       return { exercises: [], sessions: [] };
@@ -299,7 +334,7 @@ test('cancelled responses cannot populate the cache or continue requesting sessi
   controller.cancel();
   release();
   await loading;
-  assert.deepEqual(calls, ['meta', '/api/next-session']);
+  assert.deepEqual(calls, ['meta', '/api/next-session', 'all']);
   assert.equal(writes.length, 0);
   assert.equal(controller.getSnapshot().catalog, null);
 });
@@ -403,25 +438,25 @@ test('failed automatic checks back off, keep saved data and allow an immediate m
   for (let visit = 0; visit < 5; visit++) {
     await controller.refreshIfStale();
   }
-  assert.equal(requests, 7);
+  assert.equal(requests, 8);
   assert.equal(controller.getSnapshot().catalog?.program?.name, 'Strength plan');
   now += 30_000;
   const retry = controller.refreshIfStale();
   assert.equal(controller.getSnapshot().notice, notice);
   await retry;
-  assert.equal(requests, 9);
+  assert.equal(requests, 11);
   now += 59_999;
   await controller.refreshIfStale();
-  assert.equal(requests, 9);
+  assert.equal(requests, 11);
   now++;
   await controller.refreshIfStale();
-  assert.equal(requests, 11);
+  assert.equal(requests, 14);
   offline = false;
   await controller.refresh();
-  assert.equal(requests, 16);
+  assert.equal(requests, 19);
   assert.equal(controller.getSnapshot().notice, null);
   await controller.refreshIfStale();
-  assert.equal(requests, 16);
+  assert.equal(requests, 19);
 });
 
 test('a completed write invalidates fresh data and rechecks if an older request is already running', async (t) => {

@@ -7,7 +7,7 @@ import { quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity
 import { wholeCalorieTarget } from '@trainingai/shared/validation/goal-bounds'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { summariseSupplementDay } from '@trainingai/shared/nutrition/supplement-day-totals'
-import type { SupplementDayLog, SupplementDayContributionRow } from '@trainingai/shared/types/supplement'
+import type { SupplementDayLog, SupplementDayContributionRow, SupplementLogReadbackRow } from '@trainingai/shared/types/supplement'
 import { randomUUID } from 'node:crypto'
 import type { getDb } from '../client'
 import * as s from '../schema'
@@ -487,6 +487,36 @@ export async function listRetiredFoodItems(
     retired: rows.map(r => ({ id: r.id, deletedAt: r.deletedAt!.toISOString() })),
     keepers: keepers.map(rowToFoodItem),
   }
+}
+
+/**
+ * #4339 — one supplement's log rows over a date range, tombstones included, for the phone to confirm an
+ * edited or deleted past dose without paging the whole sync delta. Owner-scoped: a supplement that is not
+ * the caller's or does not exist throws `NotFoundError`; a tombstoned definition is still read, because an
+ * offline dose can be uploaded and read back after the definition is deleted. Row shape and date form match
+ * what `/api/sync/pull` sends for `supplementLogs`, so one matching rule serves both.
+ */
+export async function listSupplementLogsInRange(
+  db: Db, userId: string, supplementId: string, from: string, to: string,
+): Promise<SupplementLogReadbackRow[]> {
+  const [sup] = await db.select({ id: s.supplements.id })
+    .from(s.supplements)
+    .where(and(eq(s.supplements.id, supplementId), eq(s.supplements.userId, userId)))
+    .limit(1)
+  if (!sup) throw new NotFoundError('Supplement')
+  const rows = await db.select({
+    id: s.supplementLogs.id, supplementId: s.supplementLogs.supplementId,
+    logDate: s.supplementLogs.logDate, source: s.supplementLogs.source,
+    amount: s.supplementLogs.amount, unit: s.supplementLogs.unit, doseText: s.supplementLogs.doseText,
+    deletedAt: s.supplementLogs.deletedAt,
+  }).from(s.supplementLogs)
+    .where(and(
+      eq(s.supplementLogs.supplementId, supplementId),
+      gte(s.supplementLogs.logDate, from),
+      lte(s.supplementLogs.logDate, to),
+    ))
+    .orderBy(asc(s.supplementLogs.logDate), asc(s.supplementLogs.createdAt), asc(s.supplementLogs.id))
+  return rows.map(r => ({ ...r, deletedAt: r.deletedAt ? r.deletedAt.toISOString() : null }))
 }
 
 /**

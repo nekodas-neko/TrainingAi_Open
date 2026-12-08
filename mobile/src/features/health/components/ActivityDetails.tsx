@@ -1,3 +1,4 @@
+import { clockLabel } from '../../activities/data/figure-labels';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { useMemo, useState } from 'react';
 import { ActivityEditor } from '../../activities/components/ActivityEditor';
@@ -122,8 +123,8 @@ export function ActivityDetails({ log: original }: { log: HealthActivity }) {
   return (
     <HealthViewReady view="day" requests={[hrProfileSpec, ...(enabled ? [windowSpec] : [])]}>
       <AppText variant="caption" tone="muted">
-        {formatDateDisplay(log.date, 'short')} · {log.startTime ?? ''}
-        {log.endTime ? ` → ${log.endTime}` : ''}
+        {formatDateDisplay(log.date, 'short')} · {clockLabel(log.startTime)}
+        {log.endTime ? ` → ${clockLabel(log.endTime)}` : ''}
       </AppText>
       <Grid columns={3}>
         <MetricTile label="Duration" value={metricValue(log.durationMin, 'min')} />

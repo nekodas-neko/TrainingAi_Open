@@ -36,6 +36,7 @@ type Row = Record<string, unknown>
 const getActiveProgram = vi.fn(async (_u: string) => program() as Row | null)
 const listProgressionStyles = vi.fn(async (_u: string) => [] as Row[])
 const listExerciseLibrary = vi.fn(async () => [] as Row[])
+const listExerciseEquipment = vi.fn(async () => [] as Row[])
 const listProgramPhases = vi.fn(async (_u: string, _p: string) => [] as Row[])
 const countAllSessionsSinceStart = vi.fn(async (_u: string, _p: string) => new Map<string, number>())
 // The route reads phases and counts in one call (#4050); this answers from the two mocks above.
@@ -75,7 +76,7 @@ vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser 
 vi.mock('@/lib/data', () => {
   // Built inside the returned function: `vi.mock` is hoisted above the consts above.
   const repo = async () => ({
-    getActiveProgram, listProgressionStyles, listExerciseLibrary, listProgramPhases,
+    getActiveProgram, listProgressionStyles, listExerciseLibrary, listExerciseEquipment, listProgramPhases,
     countAllSessionsSinceStart, getProgramPhaseState, getLastExerciseLogsBatch, getLastRealOneRmBatch,
     getDayExerciseNames, listPersonalRecords, getExerciseEstimates, getSessionPeriodization,
     reconcileSessionsInPhase, getMoodLog, getDayCheckin, listInjuries, getRecentSessionsOfType,
@@ -162,6 +163,7 @@ beforeEach(() => {
   listProgramCompletions.mockResolvedValue([])
   listProgressionStyles.mockResolvedValue([])
   listExerciseLibrary.mockResolvedValue([])
+  listExerciseEquipment.mockResolvedValue([])
   listProgramPhases.mockResolvedValue([])
   countAllSessionsSinceStart.mockResolvedValue(new Map())
   getLastExerciseLogsBatch.mockResolvedValue(new Map())
@@ -263,6 +265,18 @@ describe('GET /api/workout-data?tab=meta — program structure', () => {
 
   it('answers the same for an empty tab param', async () => {
     expect((await (await get('')).json()).program.id).toBe('p-1')
+  })
+
+  // #4339: the program-structure read needs a library entry's equipment alone, so it never reads the
+  // whole library (instruction text included); the other tabs put the whole entry in their response.
+  it('reads the library for equipment only, and the other tabs read it whole', async () => {
+    await get('?tab=meta')
+    expect(listExerciseEquipment).toHaveBeenCalledTimes(1)
+    expect(listExerciseLibrary).not.toHaveBeenCalled()
+    listExerciseEquipment.mockClear()
+    await get('?tab=all')
+    expect(listExerciseLibrary).toHaveBeenCalledTimes(1)
+    expect(listExerciseEquipment).not.toHaveBeenCalled()
   })
 
   // The leader is the session furthest through the program, not the first one listed.
