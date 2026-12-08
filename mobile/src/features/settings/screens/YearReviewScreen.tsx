@@ -85,6 +85,8 @@ export function YearReviewScreen({ onBack }: { onBack: () => void }) {
                   label="Sessions by month"
                   unit="sessions"
                   height={theme.sizes.weekVolumeChart}
+                  yAxis
+                  tickCount={4}
                   bars={data.monthlySessionCounts.map((value, index) => ({
                     label: months[index],
                     value,
