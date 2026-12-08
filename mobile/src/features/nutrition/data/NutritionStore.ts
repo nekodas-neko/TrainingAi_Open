@@ -1072,6 +1072,15 @@ export class NutritionStore {
     if (!this.current.ready || this.current.denied || this.canceled) {
       return Promise.resolve();
     }
+    // Nothing queued and no error to clear: a sync would only publish "syncing" twice. The queues
+    // are all it uploads, and the only other thing it does is clear a stale error, so keep that.
+    if (
+      !this.current.error &&
+      !this.current.operations.some((op) => !deadLettered(op)) &&
+      !this.current.http.some((op) => !deadLettered(op))
+    ) {
+      return Promise.resolve();
+    }
     const generation = this.generation;
     this.publish({ syncing: true });
     this.flushing = (async () => {
