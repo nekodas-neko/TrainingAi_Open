@@ -154,6 +154,44 @@ test('exit sheet at 0:30 says it is too short, with no Save walk', async () => {
   assert.ok(![...sheet()!.querySelectorAll('button')].some((b) => b.textContent === 'Save walk'));
 });
 
+// A test whose `begin` takes 3 ms starts on 3003, not 3000. The clock restarts when the mode changes,
+// so its ticks fall on 3003 + n x 250 as they did on `main` (where the screen's interval was keyed on
+// the mode): "Rest 2:59" first shows at 4003 and the test ends at 183003. A clock left running from
+// the countdown ticks on 3000 + n x 250 and would show them at 4250 and 183250.
+test('fitness test: the first tick after the countdown lands as it did on main', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: T0 });
+  sim.calls.length = 0;
+  sim.beginMs = 3;
+  sim.total = testDuration('resting_hrr');
+  setSession({
+    ...base,
+    mode: 'pre',
+    startMs: null,
+    guidance: { kind: 'test', protocol: 'resting_hrr', activityId: base.id, countdownUntil: T0 + 3000 },
+  });
+  await dom.act(async () => dom.root.render(dom.h(GuidedActivityScreen, { onBack() {}, onSaved() {} })));
+  const step = async (ms: number) => {
+    for (let i = 0; i < ms; i++) await dom.act(async () => void mock.timers.tick(1));
+  };
+  await dom.act(async () => void mock.timers.tick(3000));
+  const appears = async (text: RegExp, from: number, to: number) => {
+    for (let at = from; at <= to; at++) {
+      if (text.test(shown())) return at;
+      await step(1);
+    }
+    return null;
+  };
+  assert.deepEqual(sim.calls.map((c) => [c.name, c.at - T0]), [['begin', 3003]]);
+  assert.equal(await appears(/0:01 elapsed/, 3003, 4500), 4003);
+  await dom.act(async () => void mock.timers.tick(182_000 - 4003 - 1));
+  await step(1_300);
+  assert.deepEqual(
+    sim.calls.map((c) => [c.name, c.at - T0]),
+    [['begin', 3003], ['finishGuided', 183003]],
+  );
+  sim.beginMs = 0;
+});
+
 afterEach(async () => {
   mock.timers.reset();
   await dom.act(async () => dom.root.render(null));

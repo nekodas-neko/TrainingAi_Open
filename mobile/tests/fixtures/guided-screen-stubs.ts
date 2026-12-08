@@ -1,6 +1,7 @@
 // Stand-ins for what GuidedActivityScreen imports (#4341): the shared UI as plain elements, and the
 // activity store as a small object a test drives. The screen's own clock, effects and arithmetic run
 // for real.
+import { mock } from 'node:test';
 import { createElement as h, useSyncExternalStore, type ReactNode } from 'react';
 
 type Props = Record<string, unknown> & { children?: ReactNode };
@@ -55,7 +56,9 @@ export const sim: {
   listeners: Set<() => void>;
   calls: { name: string; at: number }[];
   total: number;
-} = { session: null, listeners: new Set(), calls: [], total: 0 };
+  /** How long `begin` takes, so the test's start lands after the tick that began it. */
+  beginMs: number;
+} = { session: null, listeners: new Set(), calls: [], total: 0, beginMs: 0 };
 export const setSession = (next: Session) => {
   sim.session = next;
   sim.listeners.forEach((fn) => fn());
@@ -65,6 +68,7 @@ const store = {
   lastUsableMs: null,
   sync: async () => {},
   begin: async () => {
+    if (sim.beginMs) mock.timers.tick(sim.beginMs);
     sim.calls.push({ name: 'begin', at: Date.now() });
     const s = sim.session as Record<string, unknown>;
     setSession({ ...s, mode: 'active', startMs: Date.now() });

@@ -410,7 +410,10 @@ export function GuidedActivityScreen({
       }
     >
       {(session.mode === 'pre' && guidance.kind === 'test') || session.mode === 'active' ? (
+        // Keyed on the mode so the interval restarts when the test begins, as it did when it lived in the
+        // screen: its phase then follows the moment `startMs` was taken, not the countdown's.
         <GuidedClock
+          key={session.mode}
           session={session}
           guidance={guidance}
           protocol={protocol}
