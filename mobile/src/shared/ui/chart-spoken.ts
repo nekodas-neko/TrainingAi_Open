@@ -26,6 +26,7 @@ export function lineChartSpokenLabel(
     (point): point is { label: string; value: number } =>
       point.value !== null && Number.isFinite(point.value),
   );
+  if (readings.length === 0) return `${label}: no data`;
   const withUnit = (value: number) => `${round(value)}${unit ? ` ${unit}` : ''}`;
   if (readings.length > SPOKEN_POINT_LIMIT) {
     const values = readings.map((point) => point.value);

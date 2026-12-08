@@ -41,3 +41,12 @@ test('gaps are not counted as readings', () => {
   const text = lineChartSpokenLabel('Pulse', [{ label: 'a', value: null }, { label: 'b', value: 60 }]);
   assert.equal(text, 'Pulse: b: 60');
 });
+
+test('a chart with no readings says so', () => {
+  assert.equal(lineChartSpokenLabel('Heart rate', [], 'bpm'), 'Heart rate: no data');
+});
+
+test('a chart whose readings are all null says so', () => {
+  const nulls = [{ label: 'Mon', value: null }, { label: 'Tue', value: null }];
+  assert.equal(lineChartSpokenLabel('Heart rate', nulls, 'bpm'), 'Heart rate: no data');
+});
