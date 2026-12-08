@@ -27,6 +27,7 @@ import {
   StatusIndicator,
   TextField,
   Thumbnail,
+  SheetFooter,
 } from '../../../shared/ui';
 import { energySpec } from '../../health/data/models';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -550,11 +551,10 @@ export function FoodLogger({
         }
         footer={
           d.step !== 'capture' ? (
-            <Stack direction="row">
-              <AppButton
-                title="Previous"
-                variant="secondary"
-                onPress={() =>
+            <SheetFooter
+              back={{
+                title: 'Previous',
+                onPress: () =>
                   update({
                     step:
                       d.step === 'assign' && d.itemId
@@ -562,9 +562,9 @@ export function FoodLogger({
                         : d.step === 'assign'
                           ? 'review'
                           : 'capture',
-                  })
-                }
-              />
+                  }),
+              }}
+            >
               <AppButton
                 title={d.step === 'review' ? 'Next' : 'Log Food'}
                 busy={busy}
@@ -602,7 +602,7 @@ export function FoodLogger({
                   }
                 }}
               />
-            </Stack>
+            </SheetFooter>
           ) : undefined
         }
       >
