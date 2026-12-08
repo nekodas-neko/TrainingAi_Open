@@ -1,5 +1,4 @@
 import { plural } from '@trainingai/shared/format/plural';
-import { formatVolumeKg } from '@trainingai/shared/format/number';
 import { useState } from 'react';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { ExerciseHistory } from '../components/ExerciseHistory';
@@ -8,7 +7,9 @@ import {
   AppText,
   Card,
   ConfirmationCard,
+  Grid,
   IconButton,
+  MetricTile,
   Notice,
   NumericStepper,
   Sheet,
@@ -24,7 +25,7 @@ import { dayHistory, unitKeyForLog } from '../data/workout-view';
 import { useWeightUnits, useWorkoutJournal } from '../logging/WorkoutJournalProvider';
 import { useWorkoutAction } from '../data/useWorkoutAction';
 import { formatSetLoad } from '../logging/targets';
-import { entryVolume } from '../logging/summary';
+import { repsSummary, workoutDaySummary } from '../logging/summary';
 import { useLatestBodyweightKg } from '../../health/data/HealthDataProvider';
 
 export function HistoryDay({
@@ -213,7 +214,7 @@ export function HistoryDay({
                     <AppText variant="caption">{entry.name}</AppText>
                   </Pressable>
                   <AppText variant="micro" tone="muted">
-                    {entry.sets ?? entry.reps.length} × {entry.reps[0] ?? '—'}
+                    {repsSummary(entry.reps, entry.sets)}
                   </AppText>
                   <AppText variant="micro">
                     {entry.exerciseType === 'bodyweight'
@@ -296,38 +297,27 @@ export function HistoryDay({
                 </Stack>
               ),
             )}
-          {compact && (
-            <Stack direction="row" justify="space-between">
-              <AppText variant="micro" tone="muted">
-                {formatVolumeKg(
-                  entries
-                    .filter((e) => e.workoutSessionId === id)
-                    .reduce((n, e) => n + entryVolume(e, bodyweightKg), 0),
-                )}{' '}
-                volume
-              </AppText>
-              <AppText variant="micro" tone="muted">
-                {plural(entries.filter((e) => e.workoutSessionId === id).length, 'exercise', 'exercises')}
-              </AppText>
-              <AppText variant="micro" tone="muted">
-                {plural(
-                  entries
-                    .filter((e) => e.workoutSessionId === id)
-                    .reduce((n, e) => n + e.reps.length, 0),
-                  'set',
-                  'sets',
+          {compact && (() => {
+            const summary = workoutDaySummary(
+              entries.filter((e) => e.workoutSessionId === id),
+              bodyweightKg,
+              sessionEnergy?.find((e) => e.id === id),
+            );
+            return (
+              <Stack gap="xs">
+                <Grid columns={3} gap="xs">
+                  {summary.counts.map((count) => (
+                    <MetricTile compact key={count.label} label={count.label} value={count.value} tone="neutral" />
+                  ))}
+                </Grid>
+                {summary.energy && (
+                  <AppText variant="micro" tone="muted">
+                    {summary.energy}
+                  </AppText>
                 )}
-              </AppText>
-              {sessionEnergy?.find((e) => e.id === id && e.kcal > 0) && (
-                <AppText variant="micro" tone="muted">
-                  ~{Math.round(sessionEnergy.find((e) => e.id === id)!.kcal)} kcal estimated{' '}
-                  {sessionEnergy.find((e) => e.id === id)!.source === 'hr'
-                    ? 'from heart rate'
-                    : 'from the exercises'}
-                </AppText>
-              )}
-            </Stack>
-          )}
+              </Stack>
+            );
+          })()}
         </Card>
       ))}
       {state.data && entries.length === 0 && (

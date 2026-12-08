@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { repsSummary, workoutDaySummary } from '../src/features/workouts/logging/summary.ts';
+
+test('matching sets read as sets × reps, differing sets list every count', () => {
+  assert.equal(repsSummary([8, 8, 8], 3), '3 × 8');
+  assert.equal(repsSummary([8, 8, 7, 6], 4), '8, 8, 7, 6');
+  assert.equal(repsSummary([], 0), '—');
+});
+
+test('the day summary pairs each count with its label and keeps the energy sentence apart', () => {
+  const entries = [
+    { reps: [8, 8], setWeights: [60, 60], volume: 960 },
+    { reps: [10], setWeights: [40], volume: 400 },
+  ];
+  const summary = workoutDaySummary(entries, null, { kcal: 212.4, source: 'hr' });
+  assert.deepEqual(summary.counts, [
+    { label: 'Volume', value: '1,360 kg' },
+    { label: 'Exercises', value: '2' },
+    { label: 'Sets', value: '3' },
+  ]);
+  assert.equal(summary.energy, '~212 kcal estimated from heart rate');
+  assert.equal(workoutDaySummary(entries, null, { kcal: 0, source: 'met' }).energy, null);
+  assert.equal(workoutDaySummary(entries, null).energy, null);
+});
