@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { useAccountContext } from '../account/AccountProvider';
 import { useLocalStorage } from '../../core/storage/StorageProvider';
@@ -65,5 +65,8 @@ export function useAppleHealthImport() {
     store?.getSnapshot ?? (() => emptyAppleImport),
     () => emptyAppleImport,
   );
-  return { ...state, store, refresh: () => store?.run(true) ?? Promise.resolve() };
+  const refresh = useCallback(() => store?.run(true) ?? Promise.resolve(), [store]);
+  // #4341: one object per import state, so ImportContext consumers re-render on an import tick and
+  // on nothing else.
+  return useMemo(() => ({ ...state, store, refresh }), [state, store, refresh]);
 }
