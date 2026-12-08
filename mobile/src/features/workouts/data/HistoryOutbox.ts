@@ -168,7 +168,12 @@ export class HistoryOutbox {
     if (this.flushing) {
       return this.flushing;
     }
-    if (!this.current.ready) {
+    // Nothing to upload: a sync would only publish "syncing" twice. Its flush only uploads and sets
+    // an error on failure, so there is nothing else to keep.
+    if (
+      !this.current.ready ||
+      !this.current.operations.some((operation) => !deadLettered(operation))
+    ) {
       return Promise.resolve();
     }
     const generation = this.generation;

@@ -1234,6 +1234,9 @@ test('a refused workout upload is set aside and the next workout still uploads',
   assert.equal(await f.controller.recordSet(secondId, exerciseId, secondSet.id), true);
   await f.controller.finish(secondId);
   const second = { id: secondId };
+  // Let the upload that finish() started fail offline first, so the counted syncs below do not
+  // depend on how many ticks that one takes.
+  await f.controller.sync();
   offline = false;
   for (let n = 0; n < 4; n++) {
     await f.controller.sync();

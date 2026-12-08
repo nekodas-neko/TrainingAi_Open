@@ -395,6 +395,14 @@ export class HomeStore {
     if (this.flushing) {
       return this.flushing;
     }
+    // Loaded, nothing queued and no error to clear: a sync would only publish "syncing" twice.
+    if (
+      this.current.ready &&
+      !this.current.error &&
+      !this.current.operations.length
+    ) {
+      return Promise.resolve();
+    }
     const generation = this.generation;
     this.flushing = (async () => {
       await this.initialize();

@@ -542,6 +542,16 @@ export class HealthStore {
     if (this.canceled || !this.current.ready || this.current.denied) {
       return Promise.resolve();
     }
+    // Nothing queued and no error to clear: skip the two "syncing" publishes. A sync uploads the
+    // three queues and clears a stale error on success; nothing else.
+    if (
+      !this.current.error &&
+      !this.current.operations.length &&
+      !this.current.verdictResponses.length &&
+      !this.current.readinessResponses.length
+    ) {
+      return Promise.resolve();
+    }
     const generation = this.generation;
     this.publish({ syncing: true });
     this.flushing = (async () => {

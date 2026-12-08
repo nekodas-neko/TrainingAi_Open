@@ -1,7 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import type { ZodType } from 'zod';
 import { useWorkoutResources } from './WorkoutDataProvider';
 import { failureNotice } from '../../../core/reporting/index.ts';
+
+// A draft is saved this long after the last change, and at once when the editor closes, its key
+// changes or the app leaves the foreground (#4340). The draft can carry photos, so writing it on
+// every keystroke rewrote the whole string per character.
+export const DRAFT_SAVE_DELAY_MS = 400;
 
 export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) {
   const resources = useWorkoutResources();
@@ -53,23 +59,66 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
       current = false;
     };
   }, [scopeKey, key]);
+  const pending = useRef<{
+    resources: NonNullable<typeof resources>;
+    key: string;
+    scope: string;
+    value: T;
+    cleared: number;
+  } | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scopeNow = useRef(scopeKey);
+  scopeNow.current = scopeKey;
+  // Writes the waiting change, if any. Safe to call at any time and more than once.
+  const flush = useCallback(() => {
+    if (timer.current !== null) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+    const save = pending.current;
+    pending.current = null;
+    if (!save) {
+      return;
+    }
+    // clearDraft ran after this value was typed: the draft was discarded, so the value is stale.
+    if ((save.resources.draftClearCount(save.key) ?? 0) !== save.cleared) {
+      return;
+    }
+    void save.resources.saveDraft(save.key, save.value).catch((failure) => {
+      if (scopeNow.current === save.scope) {
+        setError(failureNotice(
+          'Could not save this draft on the phone. Keep the editor open and retry.',
+          failure,
+        ));
+      }
+    });
+  }, []);
   useEffect(() => {
     const cur = latest.current;
     if (activeReady && cur.resources) {
-      let current = true;
-      void cur.resources.saveDraft(key, value).catch((failure) => {
-        if (current) {
-          setError(failureNotice(
-            'Could not save this draft on the phone. Keep the editor open and retry.',
-            failure,
-          ));
-        }
-      });
-      return () => {
-        current = false;
+      pending.current = {
+        resources: cur.resources,
+        key,
+        scope: scopeKey,
+        value,
+        cleared: cur.resources.draftClearCount(key) ?? 0,
       };
+      if (timer.current !== null) {
+        clearTimeout(timer.current);
+      }
+      timer.current = setTimeout(flush, DRAFT_SAVE_DELAY_MS);
     }
-  }, [activeReady, value, scopeKey, key]);
+  }, [activeReady, value, scopeKey, key, flush]);
+  // A key or account change and unmount write what is waiting, under the key it was typed for.
+  useEffect(() => flush, [scopeKey, flush]);
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') {
+        flush();
+      }
+    });
+    return () => subscription.remove();
+  }, [flush]);
   return {
     value: loadedKey === scopeKey ? value : initial,
     setValue,
