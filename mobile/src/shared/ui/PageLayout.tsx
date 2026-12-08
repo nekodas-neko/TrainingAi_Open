@@ -98,6 +98,7 @@ export function PageLayout({
         {scroll ? (
           <NestedScrollGesture.Provider value={nestedScroll.control}>
             <ContentScrollView
+              {...(reorderable ? { trackScroll: true } : {})}
               scrollEnabled={!nestedScroll.locked}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"

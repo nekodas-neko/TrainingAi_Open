@@ -185,7 +185,7 @@ export function HomeScreen(navigation: HomeNavigation) {
           <AppButton title="Account settings" onPress={navigation.openMore} />
         </View>
       ) : (
-        <TabPanel refreshing={manual} onRefresh={() => void refresh()}>
+        <TabPanel refreshing={manual} onRefresh={() => void refresh()} trackScroll={editing}>
           <Stack
             style={{
               paddingHorizontal: theme.spacing.lg,

@@ -8,7 +8,12 @@ import {
   useState,
   type Ref,
 } from 'react';
-import { ScrollView, type ScrollViewProps } from 'react-native';
+import {
+  ScrollView,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type ScrollViewProps,
+} from 'react-native';
 
 type DragScroll = {
   begin: (pageY: number, onScroll: (delta: number) => void) => void;
@@ -24,8 +29,14 @@ export function ReorderScrollView({
   onContentSizeChange,
   scrollEnabled = true,
   scrollRef,
+  trackScroll = false,
+  scrollEventThrottle,
   ...props
-}: ScrollViewProps & { scrollRef?: Ref<ScrollView> }) {
+}: ScrollViewProps & {
+  scrollRef?: Ref<ScrollView>;
+  /** Follow the offset every frame (a rearrange drag auto-scrolls from it). Off: nothing per frame. */
+  trackScroll?: boolean;
+}) {
   const view = useRef<ScrollView>(null);
   const attach = useCallback(
     (node: ScrollView | null) => {
@@ -91,13 +102,16 @@ export function ReorderScrollView({
     }),
     [],
   );
+  const rest = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    geometry.current.offset = event.nativeEvent.contentOffset.y;
+  };
   return (
     <Context.Provider value={control}>
       <ScrollView
         {...props}
         ref={attach}
         scrollEnabled={scrollEnabled && !dragging}
-        scrollEventThrottle={16}
+        scrollEventThrottle={trackScroll || onScroll ? (scrollEventThrottle ?? 16) : undefined}
         onLayout={(event) => {
           geometry.current.height = event.nativeEvent.layout.height;
           onLayout?.(event);
@@ -106,10 +120,19 @@ export function ReorderScrollView({
           geometry.current.content = height;
           onContentSizeChange?.(width, height);
         }}
-        onScroll={(event) => {
-          geometry.current.offset = event.nativeEvent.contentOffset.y;
-          onScroll?.(event);
-        }}
+        onScroll={
+          trackScroll || onScroll
+            ? (event) => {
+                geometry.current.offset = event.nativeEvent.contentOffset.y;
+                onScroll?.(event);
+              }
+            : undefined
+        }
+        // Resting offsets arrive without a per-frame handler, so a rearrange that starts after
+        // a scroll (even one the handler was off for) begins from where the list stopped.
+        onScrollBeginDrag={rest}
+        onScrollEndDrag={rest}
+        onMomentumScrollEnd={rest}
       >
         {children}
       </ScrollView>
