@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { NumericStepper } from '../../../shared/ui/NumericStepper';
-import { applyTypedQuantity, type QtyUnit } from '../data/quantities';
+import { applyTypedQuantity, quantityBoxText, type QtyUnit, type TypedQuantity } from '../data/quantities';
 
 // A servings or grams box that keeps the typed text. `shown` is the stored quantity in the box's unit;
 // it takes over again on blur (clamped) or when the quantity is changed from outside the box.
@@ -25,9 +25,9 @@ export function QuantityStepper({
   step: number;
   onQuantity: (quantity: number) => void;
 }) {
-  const [typed, setTyped] = useState<{ text: string; quantity: number } | null>(null);
-  // The typed text stands while the quantity is the one it produced; any other change takes over.
-  const showing = typed && typed.quantity === quantity ? typed.text : shown;
+  const [typed, setTyped] = useState<TypedQuantity | null>(null);
+  // The typed text stands while the quantity and unit are the ones it produced; any other change takes over.
+  const showing = quantityBoxText(typed, quantity, unit, shown);
   return (
     <NumericStepper
       label={label}
@@ -39,7 +39,7 @@ export function QuantityStepper({
       onChange={(raw) => {
         const next = applyTypedQuantity(raw, unit, servingSizeG, quantity);
         onQuantity(next.quantity);
-        setTyped(next);
+        setTyped({ ...next, unit });
       }}
     />
   );

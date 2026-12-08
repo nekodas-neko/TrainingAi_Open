@@ -42,6 +42,19 @@ export function applyTypedQuantity(
   return { text: raw, quantity: qtyFromInput(raw, unit, servingSizeG) ?? current };
 }
 
+// What a quantity box shows: the typed text while the quantity and unit are still the ones that text
+// produced, otherwise the stored amount. A unit switch changes the unit but not the quantity, so the
+// unit is part of the test (otherwise "2" typed in Servings would stay in the Grams box).
+export type TypedQuantity = { text: string; quantity: number; unit: QtyUnit };
+export function quantityBoxText(
+  typed: TypedQuantity | null,
+  quantity: number,
+  unit: QtyUnit,
+  shown: string,
+): string {
+  return typed && typed.quantity === quantity && typed.unit === unit ? typed.text : shown;
+}
+
 // The amount typed into the edit-serving sheet, judged before the write so a refusal is one sentence
 // in that sheet instead of the store's validation error in a second one.
 export function editedServings(

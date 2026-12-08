@@ -178,6 +178,7 @@ export function FoodLogger({
   const [mealQuery, setMealQuery] = useState('');
   const term = useSearchTerm(query);
   const [unit, setUnit] = useState<QtyUnit>('serving');
+  const [chipEpoch, setChipEpoch] = useState(0);
   const recent = useWorkoutResource(
     { path: '/api/nutrition/recent-for-meal', ttl: 300000, schema: z.array(foodSchema) },
     d.tab === 'recent',
@@ -877,6 +878,7 @@ export function FoodLogger({
               onChange={setUnit}
             />
             <QuantityStepper
+              key={`${unit}:${chipEpoch}`}
               label={unit === 'g' ? 'Grams' : 'Servings'}
               shown={
                 unit === 'g'
@@ -897,7 +899,11 @@ export function FoodLogger({
                   key={q}
                   title={String(q) + '×'}
                   variant={Number(d.quantity) === q ? 'primary' : 'surface'}
-                  onPress={() => update({ quantity: String(q) })}
+                  onPress={() => {
+                    // A chip sets the amount: the box shows it, not what was typed before.
+                    setChipEpoch((n) => n + 1);
+                    update({ quantity: String(q) });
+                  }}
                 />
               ))}
             </Stack>
