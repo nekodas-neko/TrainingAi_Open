@@ -23,6 +23,9 @@ import { recoverySpec } from '../data/models';
 import { titleCaseWords } from '../data/body-view';
 import { TrainingSyncNotice } from '../../workouts/components/TrainingSyncNotice';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
+import { WaitingBlock } from './WaitingBlock';
+import { reservedHeights } from '../data/reserved-heights';
+import { resourceWaiting } from '../../workouts/data/resource-wait';
 
 export function MuscleStatusCard() {
   const { theme } = useTheme();
@@ -95,6 +98,10 @@ export function MuscleStatusCard() {
             }}
           />
         </Stack>
+        <WaitingBlock
+          waiting={!assignments.length && (resourceWaiting(injuries) || resourceWaiting(recovery))}
+          height={reservedHeights.muscleStatus}
+        />
         {!!assignments.length && (
           <>
             <Stack direction="row" wrap>

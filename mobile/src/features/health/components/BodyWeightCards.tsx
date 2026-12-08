@@ -19,6 +19,8 @@ import {
 } from '../data/body-view';
 import { HealthMetricCard } from './HealthMetricCard';
 import { useCueColor } from './RangeBar';
+import { WaitingBlock } from './WaitingBlock';
+import { reservedHeights } from '../data/reserved-heights';
 
 type WeighIn = { date: string; weightKg?: number | null };
 type Calibration = { offsetPct: number | null; pairCount: number | null } | null | undefined;
@@ -48,6 +50,7 @@ export function BodyWeightCard({
   targetWeightKg,
   startWeightKg,
   weightRateKgPerWeek,
+  goalsPending = false,
   onLog,
   onOpen,
 }: {
@@ -62,6 +65,8 @@ export function BodyWeightCard({
   startWeightKg?: number | null;
   /** The progress summary's weekly rate: the figure the current app grades the pace with. */
   weightRateKgPerWeek: number | null;
+  /** The goals or progress read is still in flight: hold the goal line's place. */
+  goalsPending?: boolean;
   onLog: () => void;
   onOpen: () => void;
 }) {
@@ -90,6 +95,7 @@ export function BodyWeightCard({
       points={points}
       chart={{ readable: true, gaps: 'connect', axisLabels: endLabels(points) }}
     >
+      <WaitingBlock waiting={goalsPending && !gap} height={reservedHeights.weightPaceRow} />
       {gap && (
         <AppText variant="label" style={{ color: cueColor(gap.reached ? 'good' : 'watch') }}>
           {gap.reached ? '✓ Goal reached' : goalGapText(gap, ' kg')}
@@ -115,7 +121,10 @@ export function WeightTrendCard({
   baselineBodyFatPct,
   targetWeightKg,
   targetBfPct,
+  goalsPending = false,
 }: {
+  /** The goals or progress read is still in flight: hold the goal row's place. */
+  goalsPending?: boolean;
   rows: readonly BodyRow[];
   /** The 30-day weigh-ins (`weightTrend`), or none when that read failed: the chart falls back to `rows`. */
   weightSeries?: readonly { date: string; weightKg: number }[] | null;
@@ -153,6 +162,7 @@ export function WeightTrendCard({
           readings to calculate.
         </AppText>
       </Disclosure>
+      <WaitingBlock waiting={goalsPending} height={reservedHeights.weightGoalRow} />
       {weight !== null && baselineWeightKg !== null && targetWeightKg !== null && (
         <Stack gap="xs">
           <Stack direction="row" justify="space-between">

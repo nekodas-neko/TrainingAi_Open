@@ -16,6 +16,9 @@ import {
 } from '../../../shared/ui';
 import { StrengthScreen } from '../../progress/StrengthScreen';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
+import { resourceWaiting } from '../../workouts/data/resource-wait';
+import { WaitingBlock } from './WaitingBlock';
+import { reservedHeights } from '../data/reserved-heights';
 import { useWeightUnitsByName } from '../../workouts/logging/WorkoutJournalProvider';
 import { useHealthData } from '../data/HealthDataProvider';
 import {
@@ -246,6 +249,7 @@ function StrengthWorkingCard() {
         }
       />
 
+      <WaitingBlock waiting={resourceWaiting(state)} height={reservedHeights.strengthWorking} />
       {(state.data?.phaseName || lastSession) && (
         <Stack direction="row" align="center" wrap>
           {state.data?.phaseName && (

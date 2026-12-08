@@ -18,7 +18,7 @@ import { energySpec } from '../../health/data/models';
 import { adherenceSpec, weeklySpec } from '../data/models';
 import { useNutrition } from '../data/NutritionProvider';
 import { useRecordedIntake } from '../data/useRecordedIntake';
-import { adherenceBlockHeight } from '../data/reserved-heights';
+import { WEEKLY_CHART_HEIGHT, adherenceBlockHeight } from '../data/reserved-heights';
 import { resourceWaiting } from '../../workouts/data/resource-wait';
 import { loggedAverage, weekWithToday } from '../data/weekly-today';
 const percent = (value: number | null | undefined) =>
@@ -110,7 +110,7 @@ export function WeeklyNutrition({
           }))}
         />
       ) : (
-        <Skeleton style={{ height: theme.sizes.chartHeight + theme.spacing.xxl }} />
+        <Skeleton style={{ height: WEEKLY_CHART_HEIGHT }} />
       )}
       <AppText variant="caption" tone="muted">
         {average == null

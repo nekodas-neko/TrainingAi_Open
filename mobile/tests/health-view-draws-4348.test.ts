@@ -49,3 +49,31 @@ test('the view no longer waits for every spec', () => {
   assert.match(view, /healthViewOpens\(/);
   assert.ok(!/specs\.every\(/.test(view));
 });
+
+test('each server-fed Health card holds its place while its own read waits', () => {
+  const cards: [string, RegExp][] = [
+    ['features/health/components/MuscleStatusCard.tsx', /reservedHeights\.muscleStatus/],
+    ['features/health/components/BodyWeightCards.tsx', /reservedHeights\.weightPaceRow/],
+    ['features/health/components/BodyWeightCards.tsx', /reservedHeights\.weightGoalRow/],
+    ['features/health/components/TrainingPanel.tsx', /reservedHeights\.trainingLoad/],
+    ['features/health/components/TrainingPanel.tsx', /reservedHeights\.periodizationRows/],
+    ['features/health/components/TrainingPanel.tsx', /reservedHeights\.muscleVolume/],
+    ['features/health/components/TrainingPanel.tsx', /reservedHeights\.movementRows/],
+    ['features/health/components/TrainingPanel.tsx', /reservedHeights\.activityRow/],
+    ['features/health/components/ProgressPanel.tsx', /reservedHeights\.strengthWorking/],
+    ['features/progress/StrengthScreen.tsx', /resourceWaiting\(strength\)/],
+  ];
+  for (const [file, pattern] of cards) assert.match(src(file), pattern, `${file} ${pattern}`);
+});
+test('a repeat visit shows saved figures, not the placeholder', () => {
+  // The placeholder is drawn only for a read with no data; cached data makes it null.
+  const block = src('features/health/components/WaitingBlock.tsx');
+  assert.match(block, /return waiting \? /);
+  const training = src('features/health/components/TrainingPanel.tsx');
+  assert.match(training, /waiting=\{resourceWaiting\(muscles\)\}/);
+  assert.equal(resourceWaiting({ data: { muscles: [] }, loading: true }), false);
+});
+test('the strength card says nothing about unavailable history while the read is pending', () => {
+  const screen = src('features/progress/StrengthScreen.tsx');
+  assert.ok(screen.indexOf('resourceWaiting(strength)') < screen.indexOf('Your strength history is unavailable'));
+});
