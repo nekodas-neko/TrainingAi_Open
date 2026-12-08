@@ -105,7 +105,7 @@ function TrendsCard() {
               <SeriesBarChart
                 label={label}
                 bars={series.map((point) => ({
-                  label: point.date.slice(5),
+                  label: formatDateDisplay(point.date, 'short'),
                   value: point.sessionLoad,
                   description: `${point.date}: RPE ${point.sessionRpe}/10, effort load ${point.sessionLoad}`,
                 }))}
