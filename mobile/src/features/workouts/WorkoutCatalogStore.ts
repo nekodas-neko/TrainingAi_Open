@@ -151,16 +151,19 @@ export class WorkoutCatalogStore {
   }
   private async fetch(generation: number, revision: number) {
     try {
-      const [meta, next] = await Promise.all([
-        this.reader.get('/api/workout-data', { tab: 'meta' }),
-        this.reader.get('/api/next-session'),
-      ]);
+      // `all` starts with the other two so the tab opens in one round, not two in series.
+      // Its failure is only read when a program exists; otherwise it is ignored.
+      const metaRequest = this.reader.get('/api/workout-data', { tab: 'meta' });
+      const nextRequest = this.reader.get('/api/next-session');
+      const allRequest = this.reader.get('/api/workout-data', { tab: 'all' });
+      allRequest.catch(() => undefined);
+      const [meta, next] = await Promise.all([metaRequest, nextRequest]);
       if (generation !== this.generation) {
         return;
       }
       const hasProgram =
         typeof meta === 'object' && meta !== null && 'program' in meta && !!meta.program;
-      const all = hasProgram ? await this.reader.get('/api/workout-data', { tab: 'all' }) : null;
+      const all = hasProgram ? await allRequest : null;
       if (generation !== this.generation) {
         return;
       }
