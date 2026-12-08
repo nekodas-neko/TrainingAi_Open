@@ -16,6 +16,7 @@ import {
 } from '../../../shared/ui';
 import type { Food } from '../data/models';
 import { useNutrition } from '../data/NutritionProvider';
+import { nutritionBusy } from '../data/nutrition-status';
 export const macroKeys = ['calories', 'proteinG', 'carbsG', 'fatG'] as const;
 export function MacroComparison({
   actual,
@@ -220,7 +221,7 @@ export function NutritionStatus({ date }: { date?: string }) {
   return (
     <StatusIndicator
       label="Nutrition records"
-      busy={n.syncing || n.loading.length > 0 || !n.ready}
+      busy={nutritionBusy(n)}
       error={error}
       message={
         n.waiting ? 'Saved on this phone. Waiting to sync.' : null

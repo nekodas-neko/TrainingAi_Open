@@ -24,6 +24,7 @@ import {
   dexaSchema,
 } from '../data/clinical';
 import { metricValue } from '../data/models';
+import { dexaCaption, rmrCaption } from '../data/clinical-lines';
 import { HealthViewReady } from '../components/HealthViewReady';
 import { HealthResourceHeader } from '../components/HealthResourceHeader';
 type Rmr = z.infer<typeof rmrSchema>;
@@ -210,10 +211,7 @@ export function ClinicalScreen({ onBack }: { onBack: () => void }) {
             <>
               <AppText variant="title">{metricValue(latestRmr.rmrKcal, 'kcal/day')}</AppText>
               <AppText variant="caption" tone="muted">
-                Measured {latestRmr.measuredOn}
-                {latestRmr.ffmKgAtTest != null
-                  ? ` · at ${latestRmr.ffmKgAtTest} kg fat-free mass`
-                  : ''}
+                {rmrCaption(latestRmr)}
               </AppText>
               {latestRmr.ffmKgAtTest == null && (
                 <AppText variant="caption" tone="muted">
@@ -238,7 +236,7 @@ export function ClinicalScreen({ onBack }: { onBack: () => void }) {
                 {metricValue(latestDexa.pctFat, '%', 1)} body fat
               </AppText>
               <AppText variant="caption" tone="muted">
-                Scanned {latestDexa.scannedOn}
+                {dexaCaption(latestDexa)}
               </AppText>
             </>
           ) : (

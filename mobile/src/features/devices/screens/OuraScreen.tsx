@@ -12,7 +12,7 @@ import {
   PageLayout,
   Section,
   Stack,
-  StatusIndicator,
+  BodyStatus,
   TabPanel,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -41,6 +41,7 @@ import {
   type OuraResult,
   type OuraStatus,
 } from '../data/oura';
+import { OuraSyncRow } from '../components/OuraSyncRow';
 import { ChestStrapCard } from '../components/ChestStrapCard';
 import { RingBatteryCard } from '../components/RingBatteryCard';
 import { ScaleCard } from '../components/ScaleCard';
@@ -218,7 +219,7 @@ export function OuraScreen({
                 {ouraFeedStatus(status, Date.now(), health.timezone)}
               </AppText>
             )}
-            <StatusIndicator
+            <BodyStatus
               label={
                 busy === 'disconnect'
                   ? 'Disconnecting'
@@ -266,23 +267,16 @@ export function OuraScreen({
               onCancel={() => setConfirm(false)}
             />
           )}
-          <Card padded={false}>
-            <ListRow
-              title="Sync now"
-              subtitle="Opens the Oura app, which sends its latest data to TrainingAi"
-              leading={<Icon name="refresh" />}
-              onPress={() => {
-                void openOuraApp().then((opened) => {
-                  if (!opened)
-                    setActionError({
-                      title: 'Oura did not open',
-                      message: 'Open the Oura app to sync.',
-                    });
-                });
-              }}
-              divider={false}
-            />
-          </Card>
+          <OuraSyncRow
+            connected={connected}
+            open={openOuraApp}
+            onNotOpened={() =>
+              setActionError({
+                title: 'Oura did not open',
+                message: 'Open the Oura app to sync.',
+              })
+            }
+          />
           {connected && <RingBatteryCard />}
           {ouraSettingsAvailable && (
             <Section title="Keep Oura syncing in the background">
