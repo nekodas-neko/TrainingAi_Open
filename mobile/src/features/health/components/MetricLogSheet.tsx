@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { parseDecimalInput } from '../../../shared/decimal-input';
 import { ZodError } from 'zod';
 import { AppButton, Grid, Notice, Sheet, TextField } from '../../../shared/ui';
 import { useHealthData } from '../data/HealthDataProvider';
@@ -40,16 +41,17 @@ export function MetricLogSheet({
     setBusy(true);
     try {
       const entered = preset === undefined ? value : String(preset);
-      if (!entered.trim() || !Number.isFinite(Number(entered))) {
+      const amount = parseDecimalInput(entered);
+      if (amount === null) {
         throw new Error('Enter a valid number.');
       }
       if (!health.store) {
         throw new Error('Sign in to save health records.');
       }
       if (field === 'waterMl') {
-        await health.store.addWater(Number(entered), health.today);
+        await health.store.addWater(amount, health.today);
       } else {
-        await health.store.logMetric(field, Number(entered), health.today);
+        await health.store.logMetric(field, amount, health.today);
       }
       onClose();
     } catch (error) {

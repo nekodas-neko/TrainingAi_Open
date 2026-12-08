@@ -1,3 +1,4 @@
+import { numberFromTyped } from '../../../shared/decimal-input';
 export const TARGET_KEYS = ['calories', 'proteinG', 'carbsG', 'fatG', 'fiberG'] as const;
 /**
  * The body Preview's targets editor sends. A number sets the target, a blank field is `null`
@@ -9,7 +10,7 @@ export function targetsPayload(draft: Record<string, string>): Record<string, nu
   for (const key of TARGET_KEYS) {
     const value = draft[key];
     if (value === undefined) continue;
-    out[key] = value.trim() ? Number(value) : null;
+    out[key] = value.trim() ? numberFromTyped(value) : null;
   }
   return out;
 }

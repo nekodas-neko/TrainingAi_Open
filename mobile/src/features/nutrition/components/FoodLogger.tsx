@@ -47,6 +47,7 @@ import {
   type SavedMeal,
   type Scan,
 } from '../data/models';
+import { numberFromTyped } from '../../../shared/decimal-input';
 import { type QtyUnit } from '../data/quantities';
 import { QuantityStepper } from './QuantityStepper';
 import { ingredientItems, sharedMealIngredients } from '../data/recipes';
@@ -421,11 +422,11 @@ export function FoodLogger({
   }
   function formBasis(): ScanBasis {
     return {
-      calories: Number(d.fields.calories),
-      proteinG: Number(d.fields.proteinG),
-      carbsG: Number(d.fields.carbsG),
-      fatG: Number(d.fields.fatG),
-      servingSizeG: Number(d.fields.servingSizeG),
+      calories: numberFromTyped(d.fields.calories ?? ''),
+      proteinG: numberFromTyped(d.fields.proteinG ?? ''),
+      carbsG: numberFromTyped(d.fields.carbsG ?? ''),
+      fatG: numberFromTyped(d.fields.fatG ?? ''),
+      servingSizeG: numberFromTyped(d.fields.servingSizeG ?? ''),
     };
   }
   function value() {
@@ -433,14 +434,14 @@ export function FoodLogger({
       id: '10000000-0000-4000-8000-000000000001',
       name: d.fields.name?.trim(),
       brand: d.fields.brand?.trim() || undefined,
-      servingSizeG: Number(d.fields.servingSizeG),
+      servingSizeG: numberFromTyped(d.fields.servingSizeG ?? ''),
       source: savedSource(d.scanSource, d.scanBasis, formBasis(), d.source),
       barcode: d.barcode ?? undefined,
       imageDataUri: d.imageDataUri,
     };
     for (const key of [...macroKeys, 'fiberG', 'sugarG', 'sodiumMg', 'satFatG']) {
       Object.assign(food, {
-        [key]: Number(d.fields[key] ?? ''),
+        [key]: numberFromTyped(d.fields[key] ?? ''),
       });
     }
     const valid = FoodItemPushSchema.parse(food);
@@ -879,12 +880,12 @@ export function FoodLogger({
               label={unit === 'g' ? 'Grams' : 'Servings'}
               shown={
                 unit === 'g'
-                  ? String(Number(d.quantity) * Number(d.fields.servingSizeG))
+                  ? String(Number(d.quantity) * numberFromTyped(d.fields.servingSizeG ?? ''))
                   : d.quantity
               }
               quantity={Number(d.quantity)}
               unit={unit}
-              servingSizeG={Number(d.fields.servingSizeG)}
+              servingSizeG={numberFromTyped(d.fields.servingSizeG ?? '')}
               min={QUANTITY_MULTIPLIER_MIN}
               max={unit === 'g' ? 5000 : QUANTITY_MULTIPLIER_MAX}
               step={unit === 'g' ? 5 : 0.5}
@@ -910,7 +911,7 @@ export function FoodLogger({
                 // #2863: the shared counted intake, with this food superseding its meal's estimate.
                 const after = countedIntakeKcal({
                   loggedKcal:
-                    n.view.totals.calories + Number(d.fields.calories) * Number(d.quantity),
+                    n.view.totals.calories + numberFromTyped(d.fields.calories ?? '') * Number(d.quantity),
                   estimates: readEstimateRows(energy.data.balance.estimatedMeals),
                   loggedMealTypeIds: [...n.view.logs.map((x) => x.mealTypeId), d.mealTypeId],
                 });
@@ -929,10 +930,10 @@ export function FoodLogger({
               })()}
             <MacroLine
               value={{
-                calories: Number(d.fields.calories) || 0,
-                proteinG: Number(d.fields.proteinG) || 0,
-                carbsG: Number(d.fields.carbsG) || 0,
-                fatG: Number(d.fields.fatG) || 0,
+                calories: numberFromTyped(d.fields.calories ?? '') || 0,
+                proteinG: numberFromTyped(d.fields.proteinG ?? '') || 0,
+                carbsG: numberFromTyped(d.fields.carbsG ?? '') || 0,
+                fatG: numberFromTyped(d.fields.fatG ?? '') || 0,
               }}
               portion={Number(d.quantity) || 1}
             />

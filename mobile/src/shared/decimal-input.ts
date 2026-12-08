@@ -20,3 +20,9 @@ export function typedTextStands(typed: TypedText | null, value: number): boolean
   if (typed.parsed !== null) return Object.is(typed.parsed, value);
   return Object.is(typed.before, value) || Number.isNaN(value);
 }
+
+// For a field read at save time where an empty box has always meant 0 (as Number("") did) and a
+// bad entry must fail validation downstream: a comma reads as a point, anything unfinished is NaN.
+export function numberFromTyped(raw: string): number {
+  return raw.trim() === '' ? 0 : (parseDecimalInput(raw) ?? NaN);
+}
