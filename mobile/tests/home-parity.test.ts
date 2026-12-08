@@ -4,7 +4,7 @@ import { timelineCardContent } from '../src/features/home/data/timeline-presenta
 import type { TimelineEvent } from '../src/features/home/data/timeline.ts';
 import {
   SORE_CHIP_COLOR,
-  lastTrainedLabel,
+  lastSessionDayLabel,
   sessionFacts,
   soreChipColor,
 } from '../src/features/home/data/recommendation-presentation.ts';
@@ -150,10 +150,14 @@ test('the session facts line leaves the length out when the session has none', (
 });
 
 test('the last-trained line says Today, Yesterday or the short weekday', () => {
-  assert.equal(lastTrainedLabel('2026-10-23', '2026-10-23'), 'Today');
-  assert.equal(lastTrainedLabel('2026-10-22', '2026-10-23'), 'Yesterday');
-  assert.match(lastTrainedLabel('2026-10-20', '2026-10-23'), /^[A-Z][a-z]{2}$/);
-  assert.equal(lastTrainedLabel(null, '2026-10-23'), '—');
+  assert.equal(lastSessionDayLabel('2026-10-23', '2026-10-23'), 'Today');
+  assert.equal(lastSessionDayLabel('2026-10-22', '2026-10-23'), 'Yesterday');
+  assert.match(lastSessionDayLabel('2026-10-20', '2026-10-23'), /^[A-Z][a-z]{2}$/);
+  assert.equal(lastSessionDayLabel(null, '2026-10-23'), '—');
+  // Inside the last week a weekday; older than that the shared "Nd ago" (#4350: not "Tue" for 25 days).
+  assert.match(lastSessionDayLabel('2026-10-17', '2026-10-23'), /^[A-Z][a-z]{2}$/);
+  assert.equal(lastSessionDayLabel('2026-10-16', '2026-10-23'), '7d ago');
+  assert.equal(lastSessionDayLabel('2026-09-28', '2026-10-23'), '25d ago');
 });
 
 test('the soreness chip is the warning step on a light card, the current orange on a dark one', () => {
