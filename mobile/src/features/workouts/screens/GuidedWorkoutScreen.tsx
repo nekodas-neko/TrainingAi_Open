@@ -290,7 +290,7 @@ export function GuidedWorkoutScreen({
           flow.stage === 'summary' && !last ? 'Continue to next exercise' : 'Back to session'
         }
         actions={
-          <Stack direction="row" gap="xs">
+          <Stack direction="row" gap="sm">
             <IconButton
               icon="more"
               label="Workout options"

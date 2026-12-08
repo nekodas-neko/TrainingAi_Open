@@ -202,7 +202,7 @@ export function HistoryDay({
             .filter((entry) => entry.workoutSessionId === id)
             .map((entry) =>
               compact ? (
-                <Stack key={entry.exerciseLogId} direction="row" align="center" gap="xs">
+                <Stack key={entry.exerciseLogId} direction="row" align="center" gap="sm">
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={entry.name + ' history'}
