@@ -22,6 +22,7 @@ import { nightSourceRank, beforeSourceSwitch } from '@trainingai/shared/health/s
 import { isNightWindow } from '@trainingai/shared/health/sleep-night'
 import { getOuraCloudSwitchDay } from './oura-cloud-tokens'
 import { createUserReadMemo, userReadMemosEnabled } from '../user-read-memo'
+import { dropSessionHrr } from '../session-hrr-memo'
 import { resolveDsToMs, LAG_PERCENTILE, type ClockAnchor, type ClockOffsets } from '@/lib/oura-ble/clock'
 import { CORROBORATION, MIN_RELIABLE_SAMPLES, PLAUSIBLE_MIN_BPM, PLAUSIBLE_MAX_BPM, observedHrFromCounts, type ObservedHrProfile } from '@trainingai/shared/health/observed-hr'
 import { redecodeJobKind, canFollowRunningRedecode } from '@/lib/oura-ble/redecode-job-kind'
@@ -1790,6 +1791,7 @@ export async function pruneHeartrate(db: Db | Tx): Promise<void> {
 /** Drop a user's kept observed-profile counts for the heart-rate rows just written or deleted. */
 export function dropObservedHrDayFor(userId: string, changed: readonly Date[]): void {
   if (changed.length === 0) return
+  dropSessionHrr(userId)   // #4338: a finished workout's recovery reads these rows
   let earliestMs = Infinity
   let latestMs = -Infinity
   for (const d of changed) { earliestMs = Math.min(earliestMs, d.getTime()); latestMs = Math.max(latestMs, d.getTime()) }
@@ -3292,6 +3294,7 @@ export async function markHrSynced(db: Db, userId: string, workoutSessionId: str
     .update(s.workoutSessions)
     .set({ hrSyncedAt: new Date() })
     .where(and(eq(s.workoutSessions.id, workoutSessionId), eq(s.workoutSessions.userId, userId)))
+  dropSessionHrr(userId)   // #4338: its heart rate was just written back
 }
 
 // No production caller today — only the adapter wrapper, the repository interface and a test. Kept

@@ -5,6 +5,7 @@
 // `lib/health/__tests__/data-layer-readiness-cycle.test.ts` fails if one comes back.
 import { z } from 'zod'
 import { getPool } from '@/lib/data/postgres/client'
+import { dropSessionHrr } from '@/lib/data/postgres/session-hrr-memo'
 import { DECREMENT_SESSIONS_IN_PHASE_SQL } from '@/lib/data/postgres/slices/periodization'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { estimateOneRm, isDeloadedForEstimate, BW_REF, withPrescribedBars, type OneRmSetInput, type RMStyleSet } from '@trainingai/shared/1rm'
@@ -245,6 +246,7 @@ export async function editExerciseLogWithRepo(
   } finally {
     client.release()
   }
+  dropSessionHrr(userId)   // #4338: the edit committed; a remembered recovery for this workout goes
   await repo.reconcilePersonalRecord(userId, exerciseName)
   return { found: true, superseded: false }
 }

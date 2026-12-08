@@ -11,6 +11,7 @@ import { rollupDailyBestHrr, setHrr60Values } from '@trainingai/shared/workout/h
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
 import { toCurrentReadinessScale } from '@trainingai/shared/health/readiness-scale'
 import { dailyProteinG } from '@trainingai/shared/health/daily-protein'
+import { sessionHrrFor, sessionHrrKey } from '@/lib/data/postgres/session-hrr-memo'
 import { readinessModelVersionOf } from '@trainingai/shared/health/readiness-decision-thresholds'
 
 export interface HealthTrendDay {
@@ -95,17 +96,28 @@ export async function GET() {
   // one-minute recovery: it needs dense HR, so a ring-only set is null and its day a gap. #2234: the
   // nearest-reading `hrr1` from analyseHrRecovery turned two idle ring readings a minute apart into
   // a 0-bpm "recovery", which the sparkline plotted as a point. Bounded: one HR-window read + one
-  // set-timestamp read per completed session in range (≤ ~14), parallelised.
+  // set-timestamp read per completed session in range (≤ ~14), parallelised, and only for a session
+  // not already derived (#4338).
   const completedSessions = workoutSessions.filter(ws => ws.completedAt != null)
+  // #4338: a finished workout's result never changes unless its heart rate or sets do, so it is kept
+  // per workout (`session-hrr-memo.ts` lists the writers that drop it, and ages it out after 60 s).
+  const remembered = await sessionHrrFor(userId)
   const perSessionHrr = await Promise.all(
     completedSessions.map(async ws => {
-      const from = new Date(ws.startedAt.getTime() - 10 * 60 * 1000)
-      const to   = new Date(ws.completedAt!.getTime() + 10 * 60 * 1000)
-      const [readings, sets] = await Promise.all([
-        repo.getHrForWindow(userId, from, to),
-        repo.getSetTimestampsForSession(userId, ws.id),
-      ])
-      return { day: toAestDay(ws.startedAt, tz), hrr1Values: setHrr60Values(readings, sets) }
+      const key = sessionHrrKey(ws.id, ws.completedAt!)
+      let hrr1Values = remembered.get(key)
+      if (!hrr1Values) {
+        const from = new Date(ws.startedAt.getTime() - 10 * 60 * 1000)
+        const to   = new Date(ws.completedAt!.getTime() + 10 * 60 * 1000)
+        hrr1Values = Promise.all([
+          repo.getHrForWindow(userId, from, to),
+          repo.getSetTimestampsForSession(userId, ws.id),
+        ]).then(([readings, sets]) => setHrr60Values(readings, sets))
+        remembered.set(key, hrr1Values)
+        // A failed derivation is not kept: the next request tries again.
+        hrr1Values.catch(() => { if (remembered.get(key) === hrr1Values) remembered.delete(key) })
+      }
+      return { day: toAestDay(ws.startedAt, tz), hrr1Values: await hrr1Values }
     }),
   )
   const hrrByDay = rollupDailyBestHrr(perSessionHrr)
