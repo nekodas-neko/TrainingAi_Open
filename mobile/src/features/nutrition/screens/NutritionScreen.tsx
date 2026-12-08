@@ -32,6 +32,7 @@ import {
   Sheet,
   Skeleton,
   Stack,
+  StateCard,
   SwipeDelete,
   TabPanel,
   Thumbnail,
@@ -308,6 +309,14 @@ export function NutritionScreen({
               <AppText>Sign in to load your nutrition records.</AppText>
               <AppButton title="Account settings" onPress={openSettings} />
             </>
+          ) : !n.ready && n.error ? (
+            <StateCard
+              error
+              title="Nutrition records unavailable"
+              message={n.error}
+              action="Retry"
+              onAction={() => void n.store?.initialize()}
+            />
           ) : available ? (
             <ReadyContent
               key={date}

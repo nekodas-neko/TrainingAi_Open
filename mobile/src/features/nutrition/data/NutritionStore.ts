@@ -499,7 +499,7 @@ export class NutritionStore {
           await this.persistence.opened(frame);
         }
         if (generation === this.generation) {
-          this.publish({ ...frame, ready: true });
+          this.publish({ ...frame, ready: true, error: null });
         }
       } catch (failure) {
         if (generation === this.generation) {
