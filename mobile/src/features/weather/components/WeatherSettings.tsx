@@ -15,7 +15,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWeather } from '../WeatherProvider';
 import { searchCities } from '../data/open-meteo';
 import { isWeatherDay, temperatureLabel, type WeatherPlace } from '../data/models';
-import { attemptWrite } from '../../../shared/attempt-write';
+import { refreshWeather, saveWeatherSetting } from '../data/settings-write';
 import { failureNotice } from '../../../core/reporting/index.ts';
 import { formatTimeOfDay } from '@trainingai/shared/date-utils';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
@@ -39,16 +39,11 @@ export function WeatherSettings() {
     };
   }, []);
   // A refused write leaves the stored setting as it was, so the switch and unit control read it back.
-  async function configure(patch: Parameters<typeof store.configure>[0]) {
-    const failed = await attemptWrite(
-      () => store.configure(patch),
-      'Could not save your weather settings.',
-    );
-    if (mounted.current) setConfigureError(failed);
+  function configure(patch: Parameters<typeof store.configure>[0]) {
+    return saveWeatherSetting(store, patch, setConfigureError, () => mounted.current);
   }
-  async function retry() {
-    const failed = await attemptWrite(() => store.retry(), 'Could not refresh the weather.');
-    if (mounted.current) setConfigureError(failed);
+  function retry() {
+    return refreshWeather(store, setConfigureError, () => mounted.current);
   }
   async function search() {
     if (query.trim().length < 2 || searching) return;

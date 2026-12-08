@@ -19,6 +19,7 @@ import {
 import { formatDuration as clock } from '../../../shared/hooks/useClock';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { attemptWrite } from '../../../shared/attempt-write';
+import { saveGuidedChange } from '../data/guided-write';
 import { useActivities } from '../data/ActivityProvider';
 import { elapsedMs, finishedRoute } from '../data/ActivityStore';
 import { fitnessResult, testDuration, testProfile, walkPlan, walkSegments } from '../data/guidance';
@@ -212,10 +213,7 @@ export function GuidedActivityScreen({
   // Typed distance, heart rate and notes save per keystroke. A refusal is reported and shown, and the
   // next write that stores clears it.
   const update = (patch: Parameters<NonNullable<typeof activity.store>['update']>[0]) =>
-    void attemptWrite(
-      () => activity.store?.update(patch),
-      'Could not save this change on this phone.',
-    ).then(setSaveError);
+    void saveGuidedChange(activity.store, patch, setSaveError);
   async function finish() {
     if (await action.run(() => activity.store!.finishGuided())) {
       setExit(null);

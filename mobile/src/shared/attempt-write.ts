@@ -14,3 +14,15 @@ export async function attemptWrite(
     return failureNotice(notice, failure);
   }
 }
+
+// attemptWrite, then hand the result to a notice slot: the notice when the write was refused, null
+// when it stored (which clears an earlier notice). `alive` skips the slot once its screen is gone.
+export async function reportWrite(
+  write: () => Promise<unknown> | unknown,
+  notice: string,
+  show: (notice: string | null) => void,
+  alive: () => boolean = () => true,
+): Promise<void> {
+  const failed = await attemptWrite(write, notice);
+  if (alive()) show(failed);
+}
