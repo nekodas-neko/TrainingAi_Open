@@ -308,7 +308,7 @@ export function HistoryDay({
                     <Stack key={count.label} direction="row" gap="xs" align="baseline">
                       <AppText variant="micro">{count.value}</AppText>
                       <AppText variant="micro" tone="muted">
-                        {count.label.toLowerCase()}
+                        {count.value === '1' ? count.label.toLowerCase().replace(/s$/, '') : count.label.toLowerCase()}
                       </AppText>
                     </Stack>
                   ))}
