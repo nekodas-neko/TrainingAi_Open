@@ -23,3 +23,9 @@ test('the day summary pairs each count with its label and keeps the energy sente
   assert.equal(workoutDaySummary(entries, null, { kcal: 0, source: 'met' }).energy, null);
   assert.equal(workoutDaySummary(entries, null).energy, null);
 });
+
+test('the day card draws its counts as one borderless row, not a grid of tiles', async () => {
+  const { readFileSync } = await import('node:fs');
+  const screen = readFileSync(new URL('../src/features/workouts/screens/WorkoutHistoryScreen.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(screen, /MetricTile|<Grid\b/);
+});

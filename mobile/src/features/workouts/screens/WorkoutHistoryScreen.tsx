@@ -7,9 +7,7 @@ import {
   AppText,
   Card,
   ConfirmationCard,
-  Grid,
   IconButton,
-  MetricTile,
   Notice,
   NumericStepper,
   Sheet,
@@ -305,11 +303,16 @@ export function HistoryDay({
             );
             return (
               <Stack gap="xs">
-                <Grid columns={3} gap="xs">
+                <Stack direction="row" justify="space-between">
                   {summary.counts.map((count) => (
-                    <MetricTile compact key={count.label} label={count.label} value={count.value} tone="neutral" />
+                    <Stack key={count.label} direction="row" gap="xs" align="baseline">
+                      <AppText variant="micro">{count.value}</AppText>
+                      <AppText variant="micro" tone="muted">
+                        {count.label.toLowerCase()}
+                      </AppText>
+                    </Stack>
                   ))}
-                </Grid>
+                </Stack>
                 {summary.energy && (
                   <AppText variant="micro" tone="muted">
                     {summary.energy}
