@@ -15,9 +15,12 @@ import {
   ProgressBar,
   SegmentRing,
   Stack,
+  StableContent,
   StatusIndicator,
 } from '../../../shared/ui';
 import { energySpec } from '../../health/data/models';
+import { resourceWaitingFor } from '../../workouts/data/resource-wait';
+import { energyDetailHeight } from '../data/reserved-heights';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { balanceProvenance, budgetLine, earnedChipText } from '../data/budget-line';
 import { useNutrition } from '../data/NutritionProvider';
@@ -30,6 +33,7 @@ export function NutritionEnergyCard({ date, onGoals }: { date: string; onGoals: 
   const state = useWorkoutResource(energySpec(date));
   const data = state.data?.date === date ? state.data : null;
   const b = data?.balance;
+  const waiting = resourceWaitingFor(state, (d) => d.date === date);
   const resolved = useRecordedIntake(date, b);
   const scaled = data?.macroTargets;
   const { total, goal, remaining, targets } = nutritionEnergyModel({
@@ -135,6 +139,8 @@ export function NutritionEnergyCard({ date, onGoals }: { date: string; onGoals: 
           ? 'All meals recorded or skipped.'
           : 'Recorded intake so far · unrecorded meals are excluded.'}
       </AppText>
+      {(waiting || b) && (
+      <StableContent loading={waiting} minHeight={energyDetailHeight(theme)} releaseWhenLoaded>
       {b && (
         <>
           <Stack direction="row" align="center" justify="space-between">
@@ -224,6 +230,8 @@ export function NutritionEnergyCard({ date, onGoals }: { date: string; onGoals: 
             </Stack>
           )}
         </>
+      )}
+      </StableContent>
       )}
       {!b && data && data.missingProfileFields.length > 0 && (
         <AppText tone="muted">

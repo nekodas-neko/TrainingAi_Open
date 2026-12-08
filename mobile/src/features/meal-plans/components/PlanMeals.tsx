@@ -24,9 +24,11 @@ import {
   Card,
   Disclosure,
   Icon,
+  Skeleton,
   Stack,
   StatusIndicator,
 } from '../../../shared/ui';
+import { resourceWaiting } from '../../workouts/data/resource-wait';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { energySpec } from '../../health/data/models';
 import { MacroLine } from '../../nutrition/components/NutritionElements';
@@ -183,6 +185,10 @@ export function ActiveMealPlan({
   const overdue = last
     ? daysBetweenDateStrs(toAestDay(new Date(last), n.timezone), n.today) >= 28
     : false;
+  // The plan read is still in flight: hold the card's place rather than offer to build a plan.
+  if (!plan && resourceWaiting(state)) {
+    return <PlanPlaceholder />;
+  }
   if (!plan || !variant) {
     return <BuildPlanPrompt onSetup={() => onSetup()} onStepByStep={onStepByStep} />;
   }
@@ -394,6 +400,16 @@ export function ActiveMealPlan({
         </>
       </Card>
     </>
+  );
+}
+
+/** Holds the active plan card's place while the plans read is in flight (#4343). */
+function PlanPlaceholder() {
+  const { theme } = useTheme();
+  return (
+    <Card accessibilityLabel="Loading meal plan" accessibilityState={{ busy: true }}>
+      <Skeleton style={{ height: theme.sizes.chartHeight * 2 }} />
+    </Card>
   );
 }
 

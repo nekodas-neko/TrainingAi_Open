@@ -57,6 +57,8 @@ import { NutritionSettings, NutritionTargets } from '../components/NutritionSett
 import { RecipesSheet } from '../components/RecipesSheet';
 import { SupplementsSection } from '../components/SupplementsSection';
 import { WeeklyNutrition } from '../components/WeeklyNutrition';
+import { resourceWaiting } from '../../workouts/data/resource-wait';
+import { nutritionDayReady } from '../data/day-gate';
 import { useNutrition } from '../data/NutritionProvider';
 import {
   type FoodLog,
@@ -138,13 +140,13 @@ export function NutritionScreen({
   const plans = useWorkoutResource(planSpec);
   const weekly = useWorkoutResource(weeklySpec);
   const adherence = useWorkoutResource(adherenceSpec);
-  const contentReady =
-    [energy, plans, weekly, adherence].every(
-      (state) => state.data !== null || (!state.loading && state.error !== null),
-    ) &&
-    (date !== n.today ||
-      n.loaded.includes('supplements:' + date) ||
-      !!n.errors['supplements:' + date]);
+  // Only the phone's own state gates the day; the server reads fill their own cards (#4343).
+  const contentReady = nutritionDayReady({
+    date,
+    today: n.today,
+    loaded: n.loaded,
+    errors: n.errors,
+  });
   useEffect(() => {
     setDate((d) => (d === previousToday.current ? n0.today : d));
     previousToday.current = n0.today;
@@ -482,6 +484,7 @@ export function NutritionScreen({
                 daysLogged={energy.data?.maintenance?.daysLogged ?? null}
                 calibrated={energy.data?.maintenance?.source === 'calibrated'}
                 gapMessage={energy.data?.maintenance?.gapMessage ?? null}
+                progressPending={resourceWaiting(energy)}
               />
               {/* day-tools-section.tsx: the week's chart and the supplements share one bordered box,
                   and the supplement rows run edge to edge under hairlines. */}
