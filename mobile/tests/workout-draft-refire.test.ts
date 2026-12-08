@@ -14,7 +14,7 @@ const dom = await loadDom([
     specifiers: ['./WorkoutDataProvider', '../../../core/reporting/index.ts'],
   },
 ]);
-const { useWorkoutDraft } = await import(hook);
+const { useWorkoutDraft, DRAFT_SAVE_DELAY_MS } = await import(hook);
 const { state } = await import('./fixtures/workout-draft-stubs.ts');
 
 const calls = { draft: 0, saved: [] as unknown[] };
@@ -54,7 +54,7 @@ test('re-rendering with new resources, schema and initial objects does not reloa
 test('an edit is saved once, and a later re-render neither resets nor repeats it', async () => {
   const before = calls.saved.length;
   await dom.act(async () => hookResult.setValue({ n: 5 }));
-  await dom.act(async () => dom.wait(10));
+  await dom.act(async () => dom.wait(DRAFT_SAVE_DELAY_MS + 50));
   assert.equal(calls.saved.length, before + 1);
   assert.deepEqual(calls.saved.at(-1), { n: 5 });
   await render();
