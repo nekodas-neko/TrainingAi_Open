@@ -1,0 +1,11 @@
+/**
+ * The most RR intervals one uploaded heart-rate sample may carry. `/api/hr-ingest` rejects a
+ * longer array, and the phone's strap outbox refuses to save one, so the two cannot drift apart.
+ * Keep it in step with `PolarAmbientThinner.MAX_RR_PER_SAMPLE` (Kotlin), which splits a longer
+ * window into several samples rather than truncating it.
+ *
+ * It is a structural cap, not the DoS bound: the route rejects a body over 512 KB before parsing.
+ * TN-51 raised it from 16, because a 30-second ambient sample legitimately holds ~30 beats at rest
+ * and ~100 at 200 bpm.
+ */
+export const MAX_RR_PER_SAMPLE = 100

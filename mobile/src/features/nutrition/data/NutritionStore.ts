@@ -73,6 +73,7 @@ import {
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { QUANTITY_MULTIPLIER_MAX, QUANTITY_MULTIPLIER_MIN, quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds';
 import { lookAlikeFactor } from '@trainingai/shared/nutrition/food-merge';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
 const logBody = z.object({
   id: z.uuid(),
   mealTypeId: z.uuid(),
@@ -469,7 +470,7 @@ export class NutritionStore {
     return shiftDateStr(
       toAestDay(
         new Date(this.now()),
-        this.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+        this.connection.timezone ?? deviceTimezone(),
       ),
       -(NUTRITION_DAYS_KEPT - 1),
     );
@@ -623,7 +624,7 @@ export class NutritionStore {
     if (kind === 'supplements') {
       date = toAestDay(
         new Date(this.now()),
-        this.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+        this.connection.timezone ?? deviceTimezone(),
       );
     }
     const key =
@@ -832,7 +833,7 @@ export class NutritionStore {
       date,
       window: mealType,
       at: new Date(this.now()),
-      tz: this.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+      tz: this.connection.timezone ?? deviceTimezone(),
     }).toISOString();
     const groupId = entries.length > 1 || group?.savedMealId ? this.uuid() : null;
     const changes: {
@@ -1256,7 +1257,7 @@ export class NutritionStore {
       op.date !==
         toAestDay(
           new Date(this.now()),
-          this.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+          this.connection.timezone ?? deviceTimezone(),
         )
     ) {
       await this.confirmHistoricalDose(op);

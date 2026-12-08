@@ -2,6 +2,8 @@ import { z } from 'zod';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import type { AccountConnection } from '../../account/session.ts';
 import { ApiError, isValidationRejection } from '../../account/api/client.ts';
+import { MAX_RR_PER_SAMPLE } from '@trainingai/shared/devices/hr-sample-limits';
+import { reportError } from '../../../core/reporting/index.ts';
 
 // Strap samples are saved on the phone first, then sent to `/api/hr-ingest`, the route the current
 // app's strap service posts to. The server stores them in `oura_heartrate` as `chest_strap` and
@@ -15,7 +17,7 @@ export const UPLOAD_BATCH = 500;
 const sample = z.object({
   at: z.number().int().nonnegative(),
   bpm: z.number().int(),
-  rr: z.array(z.number().int()).max(100),
+  rr: z.array(z.number().int()).max(MAX_RR_PER_SAMPLE),
 });
 export type StrapSample = z.infer<typeof sample>;
 const saved = z.object({
@@ -30,6 +32,7 @@ export class HrOutbox {
   private loaded: Promise<void> | null = null;
   private writes: Promise<unknown> = Promise.resolve();
   private uploading: Promise<void> | null = null;
+  private refused = 0;
   constructor(
     private storage: ScopedStorage,
     private connection: Pick<AccountConnection, 'origin' | 'userId' | 'post'>,
@@ -75,6 +78,14 @@ export class HrOutbox {
     return this.samples.length;
   }
 
+  /**
+   * Samples the server refused for good (a 400 or 413) and this outbox dropped, since it was opened.
+   * Data & Sync shows the count beside the other things that could not be saved (#4350).
+   */
+  refusedSamples() {
+    return this.refused;
+  }
+
   /** Saves the samples on the phone. Resolves once they are written. */
   async append(samples: StrapSample[]) {
     if (!samples.length) return;
@@ -97,23 +108,21 @@ export class HrOutbox {
     let sent = false;
     while (this.samples.length) {
       const batch = this.samples.slice(0, UPLOAD_BATCH);
-      let drop = true;
       try {
         await this.connection.post('/api/hr-ingest', { samples: batch });
         sent = true;
       } catch (error) {
         // A 400 or 413 would fail the same way forever; dropping it keeps the queue moving. The
-        // route already filters implausible values per sample, so this is a malformed batch.
-        drop = isValidationRejection(error) || (error instanceof ApiError && error.status === 413);
-        if (!drop) break;
-      } finally {
-        if (drop) {
-          // By identity: an append during the upload may have trimmed the head already.
-          const done = new Set(batch);
-          this.samples = this.samples.filter((x) => !done.has(x));
-          await this.save().catch(() => {});
-        }
+        // route already filters implausible values per sample, so this is a malformed batch. It is
+        // counted, so Data & Sync can say the strap lost some samples rather than staying silent.
+        if (!(isValidationRejection(error) || (error instanceof ApiError && error.status === 413)))
+          break;
+        this.refused += batch.length;
       }
+      // By identity: an append during the upload may have trimmed the head already.
+      const done = new Set(batch);
+      this.samples = this.samples.filter((x) => !done.has(x));
+      await this.save().catch((failure) => reportError(failure, { apiPath: '/api/hr-ingest' }));
     }
     if (sent) this.onUploaded();
   }

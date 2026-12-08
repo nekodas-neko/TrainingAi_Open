@@ -17,6 +17,7 @@ import { useHealthData } from '../../health/data/HealthDataProvider';
 import { HomeStore, emptyHome } from './HomeStore';
 import { homeWritePaths } from './models';
 import { onResume } from '../../../core/sync/resume';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
 
 const Context = createContext<HomeStore | null>(null);
 const noSubscribe = () => () => {};
@@ -53,7 +54,7 @@ export function HomeStoreProvider({
     const listener = onResume(() => {
       void store?.sync();
       const day = todayInTz(
-        store?.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+        store?.connection.timezone ?? deviceTimezone(),
       );
       void store?.refresh('preferences', day);
       void store?.refresh('mood', day);

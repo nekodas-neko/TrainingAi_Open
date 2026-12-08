@@ -1,12 +1,16 @@
 import { PrescribedRunPatchBody } from '@trainingai/shared/validation/prescribed-run';
 import { resolveFailedOutboxIds } from '@trainingai/shared/sync/push-retry';
-import { countRefusal, rejectionSchema, type Rejection } from '../../../core/sync/set-aside.ts';
+import {
+  countRefusal,
+  refusalOf,
+  rejectionSchema,
+  type Rejection,
+} from '../../../core/sync/set-aside.ts';
 import { z } from 'zod';
 import { deadLettered, discardRow, retryRow, type QueueList } from './sync-health.ts';
 import { msToHHMMInTz, toAestDay } from '@trainingai/shared/date-utils';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import type { AccountConnection } from '../../account/session.ts';
-import { isRefusedByServer } from '../../account/api/client.ts';
 import {
   activityPayload,
   activityTypeSchema,
@@ -971,11 +975,12 @@ export class ActivityStore {
             // Our own JSON 4xx (not a 429) counts against this run, so one run cannot hold the ones behind
             // it. A 5xx (the server's own trouble, as with pushes), a 429 or a lost connection says
             // nothing about it: it is not counted and is retried on the next sync, as is a 4xx from a proxy.
-            if (isRefusedByServer(failure)) {
+            // A sign-in refusal is not counted either: it would fail every run alike.
+            if (refusalOf(failure) !== null) {
               if (generation !== this.generation) {
                 return;
               }
-              await this.reject('runs', run, failure.message);
+              await this.reject('runs', run, (failure as Error).message);
               continue;
             }
             deferred.add(run.payload.id);
@@ -1032,15 +1037,12 @@ export class ActivityStore {
         } catch (failure) {
           // Our own JSON 4xx other than 429 refused the request itself, so it counts against this row, as the
           // current app does. A 429, a 5xx, a proxy's 4xx or a lost connection says nothing about it and retries.
-          if (isRefusedByServer(failure)) {
+          const refusal = refusalOf(failure);
+          if (refusal !== null) {
             if (generation !== this.generation) {
               return;
             }
-            await this.reject(
-              activityRow ? 'rows' : 'tests',
-              row,
-              `push rejected: HTTP ${failure.status}`,
-            );
+            await this.reject(activityRow ? 'rows' : 'tests', row, refusal);
             continue;
           }
           throw failure;

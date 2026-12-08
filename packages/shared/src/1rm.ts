@@ -353,7 +353,7 @@ export function describePersonalRecord(
 ): string {
   return isBodyweightType(exerciseType)
     ? `${exerciseName} ${displayOneRm(oneRm, exerciseType).text}`
-    : `${exerciseName} ${Math.round(oneRm)}kg est. 1RM`
+    : `${exerciseName} ${Math.round(oneRm)} kg est. 1RM`
 }
 
 

@@ -32,6 +32,7 @@ import {
 } from './models.ts';
 import { failureNotice } from '../../../core/reporting/index.ts';
 import { withLoggedDeviceSteps } from '@trainingai/shared/health/activity-steps';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
 
 const operationSchema = MutationSchema.extend({
   id: z.uuid(),
@@ -194,7 +195,7 @@ export class HealthStore {
         this.publish({ ...(saved ?? {}), ready: true, error: null });
         this.policyDay = toAestDay(
           new Date(saved?.bodyAt || this.now()),
-          this.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+          this.connection.timezone ?? deviceTimezone(),
         );
         if (saved?.bodyAt && saved.sleepAt && !saved.stale) {
           this.policy.succeeded(Math.min(saved.bodyAt, saved.sleepAt));
@@ -409,7 +410,7 @@ export class HealthStore {
     this.reading = (async () => {
       await this.initialize();
       const timezone =
-        this.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+        this.connection.timezone ?? deviceTimezone();
       const day = toAestDay(new Date(this.now()), timezone);
       if (this.policyDay !== day) {
         this.policyDay = day;
@@ -609,7 +610,7 @@ export class HealthStore {
               this.revision++;
               const today = toAestDay(
                 new Date(this.now()),
-                this.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+                this.connection.timezone ?? deviceTimezone(),
               );
               await this.write((state) => ({
                 ...keepLocally(state, change, today),
