@@ -1,4 +1,5 @@
 import { formatWaterMl } from '@trainingai/shared/format/number';
+import { recordsUnavailableCard } from '../data/nutrition-status';
 import { randomUUID } from 'expo-crypto';
 import { useUndo } from '../../../shared/ui/undo/UndoProvider';
 import { useReducedMotion } from '../../../shared/ui/useReducedMotion';
@@ -134,6 +135,7 @@ export function NutritionScreen({
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const previousToday = useRef(n0.today);
   const [manualRefresh, setManualRefresh] = useState(false);
+  const [reopening, setReopening] = useState(false);
   const energy = useWorkoutResource(energySpec(date));
   const plans = useWorkoutResource(planSpec);
   const weekly = useWorkoutResource(weeklySpec);
@@ -313,9 +315,11 @@ export function NutritionScreen({
             <StateCard
               error
               title="Nutrition records unavailable"
-              message={n.error}
-              action="Retry"
-              onAction={() => void n.store?.initialize()}
+              {...recordsUnavailableCard(n.error, reopening)}
+              onAction={() => {
+                setReopening(true);
+                void Promise.resolve(n.store?.initialize()).finally(() => setReopening(false));
+              }}
             />
           ) : available ? (
             <ReadyContent

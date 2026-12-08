@@ -12,6 +12,7 @@ import {
   type Rejection,
   type RetryState,
 } from '../../../core/sync/set-aside.ts';
+import { WRONG_ACCOUNT_NOTICE } from './nutrition-status.ts';
 import { NUTRITION_DAYS_KEPT, NutritionPersistence } from './nutrition-persistence.ts';
 import { resolveEatenAt } from '@trainingai/shared/nutrition/eaten-at';
 import {
@@ -429,6 +430,12 @@ export function nutritionRefreshError(
   return `Could not refresh ${label}. Saved records have been kept. Check your connection and retry.`;
 }
 export type { FoodEntry } from './food-values.ts';
+class WrongAccountError extends Error {
+  constructor() {
+    super('Wrong account.');
+  }
+}
+
 export class NutritionBusy extends RetryLater {
   constructor() {
     super('Nutrition changed during refresh.');
@@ -491,7 +498,7 @@ export class NutritionStore {
           frame &&
           (frame.origin !== this.connection.origin || frame.userId !== this.connection.userId)
         ) {
-          throw new Error('Wrong account.');
+          throw new WrongAccountError();
         }
         // Checked in the same synchronous run that queues the move, so an account cleared after
         // `cancel()` never gets the old record written back into its scope.
@@ -505,10 +512,13 @@ export class NutritionStore {
         if (generation === this.generation) {
           this.initializing = null;
           this.publish({
-            error: failureNotice(
-              'Could not open saved nutrition records. Existing records are preserved.',
-              failure,
-            ),
+            error:
+              failure instanceof WrongAccountError
+                ? WRONG_ACCOUNT_NOTICE
+                : failureNotice(
+                    'Could not open saved nutrition records. Existing records are preserved.',
+                    failure,
+                  ),
           });
         }
       }
