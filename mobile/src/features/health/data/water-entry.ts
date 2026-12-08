@@ -1,5 +1,5 @@
 import { parseDecimalInput } from '../../../shared/decimal-input';
-import { formatCount } from '@trainingai/shared/format/number';
+import { formatCount, formatWaterMl } from '@trainingai/shared/format/number';
 import {
   validWaterMlDeltaOrNull,
   WATER_ML_DELTA_MAX,
@@ -18,4 +18,9 @@ export function waterEntry(raw: string): { ml: number | null; error: string | nu
   return ml === null || ml < 1
     ? { ml: null, error: `Enter a value between 1 and ${formatCount(WATER_ML_DELTA_MAX)} ml` }
     : { ml, error: null };
+}
+
+/** The line the water sheet shows: the total the Water tile shows, in the same words (#4361). */
+export function waterTodayLine(totalMl: number | null | undefined): string {
+  return `Today so far: ${totalMl ? formatWaterMl(totalMl) : 'none yet'}`;
 }
