@@ -19,3 +19,5 @@ export const useTheme = () => ({
 });
 export const MAX_TEXT_SCALE = 1.3;
 export const withGeist = (style: object) => style;
+export const fieldMessageLiveRegion = () => undefined;
+export const textLiveRegion = () => undefined;

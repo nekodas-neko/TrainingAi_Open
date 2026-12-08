@@ -292,7 +292,7 @@ export type TextVariant = keyof typeof typography;
 // tinted cards, so light keeps its own step. `info` is the cool step for a state that is neither good nor bad.
 export const statusColors = {
   light: { success: '#177a3c', warning: '#b04e06', danger: '#b91c1c', info: '#1d4ed8' },
-  dark: { success: '#56ee66', warning: '#efaf00', danger: '#ff6467', info: '#60a5fa' },
+  dark: { success: '#56ee66', warning: '#efaf00', danger: '#ff6b6e', info: '#60a5fa' },
 };
 // The shared band modules (`acwr.ts`, `calorie-balance.ts`, `strength-progress.ts`, `score-band.ts`)
 // return the web tokens as `var(--…)`, which React Native cannot paint. This maps them to the status
@@ -449,29 +449,29 @@ export const bodyCardColors = {
 };
 export const domainTones = {
   light: {
-    checkin: { foreground: '#a16207', background: '#fffbeb', border: '#fcd34d' },
+    checkin: { foreground: '#9e6007', background: '#fffbeb', border: '#fcd34d' },
     sleep: {
-      foreground: '#7e54e0',
+      foreground: '#7d53df',
       background: '#f7f4fe',
       border: '#e1d5fd',
     },
     heart: {
-      foreground: '#cb3a3a',
+      foreground: '#ca3a3a',
       background: '#fef2f2',
       border: '#fbcece',
     },
     activity: {
-      foreground: '#1b8175',
+      foreground: '#1a7c71',
       background: '#f0fcfb',
       border: '#c8f4ee',
     },
     nutrition: {
-      foreground: '#994ccc',
+      foreground: '#974bca',
       background: '#fbf4ff',
       border: '#eed5ff',
     },
     recovery: {
-      foreground: '#047c90',
+      foreground: '#047a8e',
       background: '#eefafc',
       border: '#beecf4',
     },

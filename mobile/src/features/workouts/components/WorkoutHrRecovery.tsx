@@ -89,6 +89,7 @@ export function WorkoutHrRecovery({ workout }: { workout: WorkoutRecord }) {
             {points.length > 0 ? (
               <LineChart
                 label="Recorded workout heart rate"
+                unit="bpm"
                 points={points}
                 bands={bands}
                 interactive

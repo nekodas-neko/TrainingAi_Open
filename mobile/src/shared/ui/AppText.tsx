@@ -3,6 +3,7 @@ import { Platform, StyleSheet, Text, type TextProps, type TextStyle } from 'reac
 import { useTheme } from '../theme/ThemeProvider';
 import type { TextVariant } from '../theme/tokens';
 import { MAX_TEXT_SCALE } from '../theme/text-scale';
+import { textLiveRegion } from './live-region';
 import { resolveWeight, withGeist } from '../theme/fonts';
 import { OnAccentContext } from './accent-context';
 
@@ -42,6 +43,7 @@ export function AppText({
         allowFontScaling={allowFontScaling}
         maxFontSizeMultiplier={MAX_TEXT_SCALE}
         accessibilityRole={variant === 'title' || variant === 'heading' ? 'header' : undefined}
+        accessibilityLiveRegion={textLiveRegion(tone, props.accessibilityLiveRegion)}
         {...props}
         style={withGeist(flat, inherited)}
       />

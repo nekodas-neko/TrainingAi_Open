@@ -1,6 +1,7 @@
 import { feedback } from '../../../integrations/feedback/haptics';
 import { useCallback, useState } from 'react';
-import { View } from 'react-native';
+import { AccessibilityInfo, View } from 'react-native';
+import { effectiveRestSec } from '@trainingai/shared/workout/rest-target';
 import {
   AppButton,
   Disclosure,
@@ -14,6 +15,7 @@ import type { WorkoutExercise, WorkoutRecord, WorkoutSet } from '../logging/work
 import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
 import { isAmrap, isUnloadedSet, weightStep } from '../logging/targets';
 import { displayLoad, loadLabel, storedLoad } from '../logging/preferences';
+import { setLoggedAnnouncement, setNotLoggedAnnouncement } from '../logging/set-announcements';
 import { VoiceLogButton } from './VoiceLogButton';
 import { applyHeardSet } from '../voice/voice';
 import { useVoiceEngine } from '../voice/useVoiceEngine';
@@ -209,7 +211,16 @@ export function SetActions({
             ? journal.controller?.recordSet(workout.id, exercise.id, set.id)
             : journal.controller?.startSet(workout.id, exercise.id, set.id)
         )?.then((saved) => {
-          if (saved && running) feedback('success');
+          if (!running) return;
+          if (saved) {
+            feedback('success');
+            // After the save resolved, with the same rest the store started (90 s unless the plan sets one).
+            AccessibilityInfo.announceForAccessibility(
+              setLoggedAnnouncement(index + 1, effectiveRestSec(set.planned?.restSeconds ?? 0)),
+            );
+          } else {
+            AccessibilityInfo.announceForAccessibility(setNotLoggedAnnouncement(index + 1));
+          }
         });
       }}
     />

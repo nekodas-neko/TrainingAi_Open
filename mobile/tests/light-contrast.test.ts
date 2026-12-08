@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import { createTheme } from '../src/shared/theme/theme';
 import { batteryColor } from '../src/shared/battery-color';
 import { bodyCardColors, colorChoices, homeCardColors } from '../src/shared/theme/tokens';
@@ -88,13 +88,13 @@ test('dark theme colour tokens are unchanged', () => {
   assert.deepEqual(theme.status, {
     success: '#56ee66',
     warning: '#efaf00',
-    danger: '#ff6467',
+    danger: '#ff6b6e',
     info: '#60a5fa',
   });
   assert.deepEqual(theme.anatomy, {
     main: '#56ee66',
     secondary: '#efaf00',
-    injured: '#ff6467',
+    injured: '#ff6b6e',
     untrained: '#3f3f3f',
     head: '#bebebe',
     outline: 'rgba(128,128,128,0.3)',
@@ -302,4 +302,42 @@ test('Light has no fade on small text, and its colours read on every accent wash
 test('Dark keeps its fades', () => {
   const dark = createTheme('dark', 'green');
   assert.deepEqual(dark.fade, { noteOpacity: 0.7, wordOpacity: 0.4, wordColor: dark.colors.text });
+});
+
+// #4353 item 8: every tone's text colour reaches 4.5:1 on the surfaces it is drawn on.
+// A tone's foreground is drawn on the page, a card, a raised chip and its own tint; in Light also on
+// the other tints, which a card sits beside and inside. Dark's cross-tone pairs (a heart red on the
+// activity green tint) are not pairings a screen makes; they are held above a 3.5 floor instead.
+describe('tone foregrounds on every surface (#4353)', () => {
+  const DARK_CROSS_TONE_FLOOR = 3.5;
+  for (const mode of ['light', 'dark'] as const) {
+    test(`${mode}: each tone foreground reaches 4.5:1 on its surfaces, and danger on every tint`, () => {
+      const failures: string[] = [];
+      for (const brand of brands) {
+        const theme = createTheme(mode, brand);
+        const plain: Record<string, string> = {
+          background: theme.colors.background,
+          surface: theme.colors.surface,
+          raised: theme.colors.raised,
+        };
+        const tints = Object.entries(theme.tones).map(([name, tone]) => [name, tone.background] as const);
+        const check = (what: string, color: string, on: string, onName: string, minimum: number) => {
+          const ratio = contrast(color, on);
+          if (ratio < minimum)
+            failures.push(`${mode} ${brand} ${what} ${color} on ${onName} ${on}: ${ratio.toFixed(2)} (< ${minimum})`);
+        };
+        for (const [tone, palette] of Object.entries(theme.tones)) {
+          for (const [name, color] of Object.entries(plain))
+            check(`tones.${tone}.foreground`, palette.foreground, color, name, 4.5);
+          for (const [tint, color] of tints) {
+            const minimum = mode === 'light' || tint === tone ? 4.5 : DARK_CROSS_TONE_FLOOR;
+            check(`tones.${tone}.foreground`, palette.foreground, color, `tones.${tint}.background`, minimum);
+          }
+        }
+        for (const [name, color] of Object.entries(plain)) check('colors.danger', theme.colors.danger, color, name, 4.5);
+        for (const [tint, color] of tints) check('colors.danger', theme.colors.danger, color, `tones.${tint}.background`, 4.5);
+      }
+      assert.deepEqual(failures, []);
+    });
+  }
 });
