@@ -3295,6 +3295,16 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return rows.map(r => ({ name: r.name, exerciseType: (r.exerciseType as ExerciseType) ?? 'weighted' }))
   }
 
+  async listExerciseEquipment(): Promise<Pick<ExerciseLibraryEntry, 'name' | 'equipment'>[]> {
+    const rows = await this.db
+      .select({ name: s.exerciseLibrary.name, equipment: s.exerciseLibrary.equipment })
+      .from(s.exerciseLibrary)
+      // Same rows (unfiltered, global) and same order as `listExerciseLibrary`, and the same `[]`
+      // default, so a reader that keys by lower-cased name resolves every name identically.
+      .orderBy(asc(s.exerciseLibrary.name))
+    return rows.map(r => ({ name: r.name, equipment: r.equipment ?? [] }))
+  }
+
   async getExerciseType(exerciseName: string): Promise<ExerciseType> {
     const rows = await this.db
       .select({ exerciseType: s.exerciseLibrary.exerciseType })
@@ -5403,6 +5413,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async getFoodItemById(userId: string, id: string) { return n.getFoodItemById(this.db, userId, id) }
   async listRetiredFoodItems(userId: string, since: Date) { return n.listRetiredFoodItems(this.db, userId, since) }
   async getSupplementDayLog(userId: string, supplementId: string, date: string) { return n.getSupplementDayLog(this.db, userId, supplementId, date) }
+  async listSupplementLogsInRange(userId: string, supplementId: string, from: string, to: string) { return n.listSupplementLogsInRange(this.db, userId, supplementId, from, to) }
   async listFoodLogs(userId: string, date: string) { return n.listFoodLogs(this.db, userId, date) }
   async createFoodLog(userId: string, data: Pick<FoodLog, 'date' | 'mealTypeId' | 'foodItemId' | 'quantityMultiplier'>
     & { id?: string; loggedAt?: Date; savedMealId?: string | null; mealGroupId?: string | null; mealGroupName?: string | null }) { return n.createFoodLog(this.db, userId, data) }
