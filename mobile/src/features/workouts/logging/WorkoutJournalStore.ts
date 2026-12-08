@@ -158,6 +158,10 @@ export class WorkoutJournalStore {
       this.listeners.delete(listener);
     };
   };
+  // Changes made to the journal in memory, and the count the last successful write covered. They
+  // differ while something is unsaved (or a write failed), so a sync writes only then (#4340).
+  private changes = 0;
+  private persisted = 0;
   private publish(patch: Partial<JournalState>) {
     this.current = { ...this.current, ...patch };
     this.listeners.forEach((listener) => listener());
@@ -196,6 +200,7 @@ export class WorkoutJournalStore {
         // #3671: pruned or set-aside workouts are written out once, so the next launch reads less.
         // A failure here loses nothing: the next write saves the same journal.
         if (rewrite) {
+          this.changes++;
           void this.write().catch(() => undefined);
         }
         void this.sync();
@@ -217,13 +222,18 @@ export class WorkoutJournalStore {
   private write(update?: (data: WorkoutJournal) => WorkoutJournal): Promise<void> {
     const generation = this.generation;
     const issued = ++this.issued;
+    if (update) {
+      this.changes++;
+    }
     this.publish({ saveStatus: 'saving' });
     const result = this.writes.then(async () => {
       if (generation !== this.generation) {
         return;
       }
       const next = update ? update(this.current.data) : this.current.data;
+      const covers = this.changes;
       await this.storage.set(key, JSON.stringify(next));
+      this.persisted = Math.max(this.persisted, covers);
       if (generation !== this.generation) {
         return;
       }
@@ -436,6 +446,7 @@ export class WorkoutJournalStore {
       return false;
     }
     this.publish({ data, message: null });
+    this.changes++;
     const saving = this.write();
     const issued = this.issued;
     try {
@@ -1112,6 +1123,16 @@ export class WorkoutJournalStore {
     if (this.syncing) {
       return this.syncing;
     }
+    // Nothing unsaved and nothing to upload: a sync would only publish and rewrite the journal.
+    if (
+      this.changes === this.persisted &&
+      !this.current.data.workouts.some(
+        (workout) =>
+          workout.status === 'completed' && workout.pending.some((item) => !deadLettered(item)),
+      )
+    ) {
+      return Promise.resolve();
+    }
     const generation = this.generation;
     this.publish({ syncing: true });
     this.syncing = this.flush(generation).finally(() => {
@@ -1124,7 +1145,12 @@ export class WorkoutJournalStore {
   };
   private async flush(generation: number) {
     try {
-      await this.write();
+      if (this.changes !== this.persisted) {
+        await this.write();
+      } else {
+        // The write that used to open every flush also made it wait for the ones already queued.
+        await this.writes;
+      }
       while (generation === this.generation && !this.current.busy) {
         // A write set aside (#3638) is passed over, so the workouts behind it still upload. One
         // short of that holds the queue, and the next sync tries it again.
