@@ -280,7 +280,7 @@ test('a refused edit amount reads as a sentence, not the schema issue list (#433
   );
   assert.ok(cause instanceof Error);
   assert.match(cause.message, /^\[/);
-  const shown = saveErrorMessage(cause, 'Could not save this change.');
+  const shown = saveErrorMessage(cause, 'Could not save this change.', { food: true });
   assert.doesNotMatch(shown, /[\[\]{}"]/);
   assert.match(shown, /\.$/);
   assert.equal(saveErrorMessage(new Error('Check your account before saving.'), 'x'), 'Check your account before saving.');
@@ -293,4 +293,31 @@ test('the edit-serving amount is checked against the store limits before any wri
   for (const raw of ['', '0', '0.', 'abc', '101', '0.001'])
     assert.match(editedServings(raw).error ?? '', /^Enter an amount of servings between 0\.01 and 100\.$/, raw);
   assert.equal(editedServings('100').quantity, 100);
+});
+
+// Fix round on #4336: food wording is for food sites only.
+test('a schema failure reads as food wording at food sites and as the site\'s own sentence elsewhere', async () => {
+  const { saveErrorMessage } = await import('../src/features/nutrition/data/food-values.ts');
+  const { readFile } = await import('node:fs/promises');
+  const { z } = await import('zod');
+  const cause = new z.ZodError([{ code: 'custom', message: 'bad', path: ['name'] }]);
+  const food = saveErrorMessage(cause, 'Could not save this change.', { food: true });
+  assert.notEqual(food, 'Could not save this change.');
+  assert.match(food, /food|amount/i);
+  // Goal and meal-plan sites: their own fallback, never "Check the food details".
+  for (const fallback of ['Could not apply the selected goals.', 'Could not save this change.']) {
+    assert.equal(saveErrorMessage(cause, fallback), fallback);
+  }
+  const read = (p: string) => readFile(new URL(p, import.meta.url), 'utf8');
+  for (const p of [
+    '../src/features/nutrition/components/GoalRecommendation.tsx',
+    '../src/features/meal-plans/components/PlanMeals.tsx',
+    '../src/features/meal-plans/components/EstimatedMeals.tsx',
+  ])
+    assert.doesNotMatch(await read(p), /saveErrorMessage\([^)]*food: true/, p);
+  for (const p of [
+    '../src/features/nutrition/screens/NutritionScreen.tsx',
+    '../src/features/nutrition/components/RecipesSheet.tsx',
+  ])
+    assert.match(await read(p), /saveErrorMessage\([^)]*\{ food: true \}/, p);
 });

@@ -149,7 +149,7 @@ export function RecipesSheet({
       await resources?.clearDraft(`recipe-editor:${editor}`);
       setEditor(null);
     } catch (cause) {
-      setError(saveErrorMessage(cause, 'Could not save this meal.'));
+      setError(saveErrorMessage(cause, 'Could not save this meal.', { food: true }));
     } finally {
       setBusy(false);
     }

@@ -185,7 +185,7 @@ export function NutritionScreen({
       await fn();
       setActionError(null);
     } catch (cause) {
-      setActionError(saveErrorMessage(cause, 'Could not save this change.'));
+      setActionError(saveErrorMessage(cause, 'Could not save this change.', { food: true }));
     }
   }
   function openFood(log: FoodLog) {
