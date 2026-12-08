@@ -36,6 +36,7 @@ import {
   OURA_ACCOUNT_COPY,
   ouraAccountState,
   ouraMessage,
+  ouraSyncRow,
   parseOuraCallback,
   readOuraStatus,
   type OuraResult,
@@ -195,6 +196,7 @@ export function OuraScreen({
   }
 
   const connected = status?.connected === true;
+  const syncRow = ouraSyncRow(connected);
   // #3794: a grant Oura refused reads as stopped, not as never connected.
   const accountState = ouraAccountState(status);
   const copy = OURA_ACCOUNT_COPY[accountState ?? 'not_connected'];
@@ -266,23 +268,25 @@ export function OuraScreen({
               onCancel={() => setConfirm(false)}
             />
           )}
-          <Card padded={false}>
-            <ListRow
-              title="Sync now"
-              subtitle="Opens the Oura app, which sends its latest data to TrainingAi"
-              leading={<Icon name="refresh" />}
-              onPress={() => {
-                void openOuraApp().then((opened) => {
-                  if (!opened)
-                    setActionError({
-                      title: 'Oura did not open',
-                      message: 'Open the Oura app to sync.',
-                    });
-                });
-              }}
-              divider={false}
-            />
-          </Card>
+          {syncRow && (
+            <Card padded={false}>
+              <ListRow
+                title={syncRow.title}
+                subtitle={syncRow.subtitle}
+                leading={<Icon name="refresh" />}
+                onPress={() => {
+                  void openOuraApp().then((opened) => {
+                    if (!opened)
+                      setActionError({
+                        title: 'Oura did not open',
+                        message: 'Open the Oura app to sync.',
+                      });
+                  });
+                }}
+                divider={false}
+              />
+            </Card>
+          )}
           {connected && <RingBatteryCard />}
           {ouraSettingsAvailable && (
             <Section title="Keep Oura syncing in the background">
