@@ -20,6 +20,7 @@ import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useNutrition } from '../data/NutritionProvider';
 import { goalReviewError } from '../data/goal-recommendation-error';
 import { failureNotice } from '../../../core/reporting/index.ts';
+import { saveErrorMessage } from '../data/food-values';
 const recSchema = z.object({
   id: z.string(),
   current: z
@@ -177,7 +178,7 @@ export function GoalRecommendation({
       });
       onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not apply the selected goals.');
+      setError(saveErrorMessage(cause, 'Could not apply the selected goals.'));
     } finally {
       setBusy(false);
     }

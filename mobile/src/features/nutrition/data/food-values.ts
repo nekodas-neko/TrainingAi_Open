@@ -62,3 +62,10 @@ export function normaliseFood(input: FoodEntry, id: string) {
     ),
   });
 }
+
+// What a failed save shows: a schema failure becomes a plain sentence (as in Log Food), never the
+// issue list; any other error keeps its own message.
+export function saveErrorMessage(cause: unknown, fallback: string): string {
+  if (cause instanceof z.ZodError) return foodValidationMessage(cause);
+  return cause instanceof Error && cause.message ? cause.message : fallback;
+}

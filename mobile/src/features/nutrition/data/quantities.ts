@@ -3,6 +3,7 @@ import { parseDecimalInput } from '../../../shared/decimal-input';
 import {
   QUANTITY_MULTIPLIER_MAX,
   QUANTITY_MULTIPLIER_MIN,
+  quantityMultiplierInRange,
 } from '@trainingai/shared/nutrition/quantity-bounds';
 const round2 = (n: number) => Math.round(n * 100) / 100;
 // Four places, not two: on a 0.01 grid 14 g of a 1,000 g serving became 10 g (#4319).
@@ -39,4 +40,17 @@ export function applyTypedQuantity(
   current: number,
 ): { text: string; quantity: number } {
   return { text: raw, quantity: qtyFromInput(raw, unit, servingSizeG) ?? current };
+}
+
+// The amount typed into the edit-serving sheet, judged before the write so a refusal is one sentence
+// in that sheet instead of the store's validation error in a second one.
+export function editedServings(
+  raw: string,
+): { quantity: number; error: null } | { quantity: null; error: string } {
+  const n = parseDecimalInput(raw);
+  if (n !== null && quantityMultiplierInRange(n)) return { quantity: n, error: null };
+  return {
+    quantity: null,
+    error: `Enter an amount of servings between ${QUANTITY_MULTIPLIER_MIN} and ${QUANTITY_MULTIPLIER_MAX}.`,
+  };
 }

@@ -21,7 +21,7 @@ test('targets read a comma and clear a blank', () => {
 
 test('a clinical number takes a comma; junk still fails validation', () => {
   const ok = clinicalPayload('rmr', { measuredOn: '2026-01-02', rmrKcal: '1500', ffmKgAtTest: '55,5' });
-  assert.equal(ok.ffmKgAtTest, 55.5);
+  assert.equal((ok as { ffmKgAtTest?: number }).ffmKgAtTest, 55.5);
   assert.throws(() =>
     clinicalPayload('rmr', { measuredOn: '2026-01-02', rmrKcal: '1500', ffmKgAtTest: '5x' }),
   );

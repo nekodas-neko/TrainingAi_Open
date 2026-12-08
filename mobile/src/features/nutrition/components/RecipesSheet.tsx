@@ -36,6 +36,7 @@ import { aiFailureText } from '../../account/api/client';
 import { readRecipeScan, recipePhotoError } from '../data/scan-response';
 import { failureNotice } from '../../../core/reporting/index.ts';
 import { keeperItems } from '../data/retired-foods';
+import { saveErrorMessage } from '../data/food-values';
 const editorSchema = z.object({
   name: z.string(),
   servings: z.string(),
@@ -148,7 +149,7 @@ export function RecipesSheet({
       await resources?.clearDraft(`recipe-editor:${editor}`);
       setEditor(null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save this meal.');
+      setError(saveErrorMessage(cause, 'Could not save this meal.'));
     } finally {
       setBusy(false);
     }
