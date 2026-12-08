@@ -22,6 +22,7 @@ import {
   Disclosure,
   ListRow,
   MultiChoice,
+  DecimalStepper,
   NumericStepper,
   Picker,
   SegmentedControl,
@@ -674,14 +675,15 @@ export function MealPlansSheet({
                           ))}
                           <Disclosure title="Edit ingredients">
                             {m.ingredients.map((ing, index) => (
-                              <NumericStepper
+                              <DecimalStepper
                                 key={index}
                                 label={ing.name + ' (g)'}
-                                value={String(ing.weightG)}
+                                value={ing.weightG}
                                 min={0.1}
                                 max={5000}
                                 step={5}
-                                onChange={(weight) => {
+                                onValue={(weight) => {
+                                  if (weight == null) return;
                                   const draft = {
                                     ...f.draft!,
                                     variants: f.draft!.variants.map((variant) => ({
@@ -692,7 +694,7 @@ export function MealPlansSheet({
                                         }
                                         const ingredients = meal.ingredients.map((item, i) =>
                                           i === index
-                                            ? { ...item, weightG: Number(weight) }
+                                            ? { ...item, weightG: weight }
                                             : item,
                                         );
                                         return {
@@ -1097,20 +1099,21 @@ export function MealPlansSheet({
               }
             />
             {edit.meal.ingredients.map((ing, index) => (
-              <NumericStepper
+              <DecimalStepper
                 key={index}
                 label={ing.name + ' (g)'}
-                value={String(ing.weightG)}
+                value={ing.weightG}
                 min={0.1}
                 max={5000}
                 step={5}
-                onChange={(weight) =>
+                onValue={(weight) =>
+                  weight != null &&
                   setEdit({
                     ...edit,
                     meal: {
                       ...edit.meal,
                       ingredients: edit.meal.ingredients.map((x, i) =>
-                        i === index ? { ...x, weightG: Number(weight) } : x,
+                        i === index ? { ...x, weightG: weight } : x,
                       ),
                     },
                   })

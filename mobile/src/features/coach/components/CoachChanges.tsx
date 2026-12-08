@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { View } from 'react-native';
 import type { z } from 'zod';
-import { AppButton, AppText, Card, Icon, NumericStepper, Stack, SwitchRow } from '../../../shared/ui';
+import { AppButton, AppText, Card, DecimalStepper, Icon, Stack, SwitchRow } from '../../../shared/ui';
 import { GOAL_BOUNDS } from '@trainingai/shared/validation/goal-bounds';
 import { useCoach } from '../CoachProvider';
 import { coachError, type previewSchema } from '../data/models';
@@ -153,10 +153,10 @@ export function ChangeCard({
       <AppText variant="label">{args.title}</AppText>
       {dial ? (
         <Stack>
-          <NumericStepper
+          <DecimalStepper
             label={FIELD_LABEL[change.field]}
-            value={String(value)}
-            onChange={(v) => setValue(v.trim() ? Number(v) : NaN)}
+            value={value}
+            onValue={(v) => setValue(v ?? NaN)}
             step={step}
             min={0}
             max={GOAL_BOUNDS[change.field as keyof typeof GOAL_BOUNDS]?.max ?? 0}

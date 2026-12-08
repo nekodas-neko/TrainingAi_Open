@@ -1,3 +1,4 @@
+import { numberFromTyped } from '../../../shared/decimal-input';
 import { targetsPayload } from '../data/targets-payload.ts';
 import {
   caloriesFromMacros,
@@ -315,12 +316,12 @@ function NutritionTargetsEditor({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState(false);
   const macros = {
-    proteinG: Number(draft.value.proteinG) || 0,
-    carbsG: Number(draft.value.carbsG) || 0,
-    fatG: Number(draft.value.fatG) || 0,
+    proteinG: numberFromTyped(draft.value.proteinG ?? '') || 0,
+    carbsG: numberFromTyped(draft.value.carbsG ?? '') || 0,
+    fatG: numberFromTyped(draft.value.fatG ?? '') || 0,
   };
   const implied = caloriesFromMacros(macros);
-  const goal = Number(draft.value.calories);
+  const goal = numberFromTyped(draft.value.calories ?? '');
   const mismatch =
     goal > 0 && implied > 0 && Math.abs(implied - goal) > MACRO_GOAL_TOLERANCE_KCAL;
   return (

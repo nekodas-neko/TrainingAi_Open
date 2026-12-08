@@ -37,6 +37,7 @@ import {
   useWorkoutResource,
   useWorkoutResources,
 } from '../../workouts/data/WorkoutDataProvider';
+import { saveErrorMessage } from '../../nutrition/data/food-values';
 type Nutrition = ReturnType<typeof useNutrition>;
 type Meal = MealPlan['variants'][number]['meals'][number];
 export async function logPlanMeal(n: Nutrition, m: Meal, date: string, _plan?: MealPlan) {
@@ -172,7 +173,7 @@ export function ActiveMealPlan({
       await fn();
       setError(null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save this change.');
+      setError(saveErrorMessage(cause, 'Could not save this change.'));
     } finally {
       guard.current = false;
       setBusy(false);
