@@ -155,6 +155,8 @@ export function SegmentedControl<T extends string>({
             alignItems: 'center',
             justifyContent: 'center',
             borderRadius: theme.radii.small,
+            borderWidth: 1,
+            borderColor: !animated && value === option.value ? theme.off.pillEdge : 'transparent',
             backgroundColor:
               !animated && value === option.value ? theme.colors.brandSurface : 'transparent',
           }}

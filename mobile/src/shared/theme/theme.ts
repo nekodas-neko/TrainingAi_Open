@@ -95,6 +95,7 @@ export type Theme = {
     track: string;
     dot: string;
     segmentEdge: string;
+    pillEdge: string;
     dayEdge: string;
     thumb: string | undefined;
   };
@@ -215,6 +216,7 @@ export function createTheme(
             track: colors.raised,
             dot: colors.border,
             segmentEdge: colors.border,
+            pillEdge: colors.brandSurface,
             dayEdge: colors.raised,
             thumb: undefined,
           }
@@ -222,6 +224,7 @@ export function createTheme(
             track: offControlLight,
             dot: offControlLight,
             segmentEdge: offControlLight,
+            pillEdge: offControlLight,
             dayEdge: offControlLight,
             thumb: '#ffffff',
           },
