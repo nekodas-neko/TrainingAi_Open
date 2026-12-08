@@ -100,7 +100,7 @@ export function PageDots({
               style={{
                 width: theme.spacing.sm,
                 height: theme.spacing.sm,
-                backgroundColor: theme.colors.border,
+                backgroundColor: theme.off.dot,
                 borderRadius: theme.radii.pill,
               }}
             />

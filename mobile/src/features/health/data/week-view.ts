@@ -94,7 +94,7 @@ export function prDetail(
   const detail = pr.description.startsWith(pr.exerciseName)
     ? pr.description.slice(pr.exerciseName.length).trim()
     : pr.description;
-  if (pr.estimated1rm != null && /\dkg est\. 1RM$/.test(pr.description)) {
+  if (pr.estimated1rm != null && /\d ?kg est\. 1RM$/.test(pr.description)) {
     return estimatedOneRmLine(pr.estimated1rm, 'weighted', unit) ?? detail;
   }
   return detail;

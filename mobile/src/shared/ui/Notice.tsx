@@ -11,8 +11,13 @@ export function Notice({
   error?: boolean;
 }) {
   return (
-    <Card accessibilityRole={error ? 'alert' : undefined} tone={error ? 'heart' : 'neutral'}>
-      <AppText variant="label" tone={error ? 'danger' : 'text'}>
+    <Card
+      accessibilityRole={error ? 'alert' : undefined}
+      accessibilityLiveRegion={error ? 'polite' : undefined}
+      tone={error ? 'heart' : 'neutral'}
+    >
+      {/* The card is the live region; the red title inside it must not say it twice. */}
+      <AppText variant="label" tone={error ? 'danger' : 'text'} accessibilityLiveRegion="none">
         {title}
       </AppText>
       <AppText variant="caption" tone="muted">

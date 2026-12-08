@@ -8,7 +8,7 @@ import {
 } from '@trainingai/shared/health/long-term-goal-progress';
 import { AppText, Badge, Disclosure, ProgressBar, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { bodyCardColors, bodyHeadingColors } from '../../../shared/theme/tokens';
+import { bodyCardColors } from '../../../shared/theme/tokens';
 import { displayFat, metricValue, type BodyRow } from '../data/models';
 import {
   WEIGHT_PACE_WINDOW_DAYS,
@@ -70,7 +70,6 @@ export function BodyWeightCard({
   onLog: () => void;
   onOpen: () => void;
 }) {
-  const { theme } = useTheme();
   const cueColor = useCueColor();
   // The pace is fitted over the last 14 days, so the line is drawn over those 14 days.
   const drawn = weightWindow<WeighIn>(weightSeries, rows, today, WEIGHT_PACE_WINDOW_DAYS);
@@ -88,7 +87,6 @@ export function BodyWeightCard({
       unit="kg"
       decimals={1}
       accent={bodyCardColors.weight}
-      headingColor={bodyHeadingColors[theme.mode].weight}
       caption={weightDate && weightDate !== today ? `Last logged ${formatDateDisplay(weightDate, 'short')}` : `Last ${drawn.days} days`}
       onLog={onLog}
       onOpen={onOpen}

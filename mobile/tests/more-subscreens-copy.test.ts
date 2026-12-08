@@ -2,11 +2,8 @@ import assert from 'node:assert/strict';
 import { webReference } from './web-reference.ts';
 import { test } from 'node:test';
 import { feedIconName, leaderIconName } from '../src/features/social/data/feed-icons.ts';
-import {
-  HISTORY_WINDOW_DAYS,
-  dataSyncCopy,
-  importCaption,
-} from '../src/features/settings/data/data-sync-copy.ts';
+import { HISTORY_WINDOW_DAYS } from '@trainingai/shared/health/health-connect-sync-limits';
+import { dataSyncCopy, importCaption } from '../src/features/settings/data/data-sync-copy.ts';
 
 test('the history import reads 30 days at a time, as the current app says', () => {
   assert.equal(HISTORY_WINDOW_DAYS, 30);

@@ -98,6 +98,9 @@ export class HomeStore {
   private listeners = new Set<() => void>();
   private initializing: Promise<void> | null = null;
   private writes: Promise<unknown> = Promise.resolve();
+  // Writes begun and not yet settled. An enqueue publishes only after its write, so while this is
+  // above zero a queue that looks empty may be about to fill (#4356).
+  private unsettled = 0;
   private flushing: Promise<void> | null = null;
   private requests = new Map<string, Promise<void>>();
   private policies = new Map<string, RefreshPolicy>();
@@ -157,6 +160,7 @@ export class HomeStore {
   }
   private write(update: (state: HomeState) => Partial<HomeState>) {
     const generation = this.generation;
+    this.unsettled++;
     const work = this.writes.then(async () => {
       if (generation !== this.generation || !this.current.ready) {
         return;
@@ -177,6 +181,8 @@ export class HomeStore {
       if (generation === this.generation) {
         this.publish(patch);
       }
+    }).finally(() => {
+      this.unsettled--;
     });
     this.writes = work.catch(() => {});
     return work;
@@ -401,7 +407,8 @@ export class HomeStore {
       !this.current.error &&
       !this.current.operations.length
     ) {
-      return Promise.resolve();
+      // A write still in flight may be the change about to be queued: wait for it, then decide.
+      return this.unsettled ? this.writes.then(() => this.sync()) : Promise.resolve();
     }
     const generation = this.generation;
     this.flushing = (async () => {

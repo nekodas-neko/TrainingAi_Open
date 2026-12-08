@@ -727,8 +727,8 @@ test('a 400 push is counted against the item and the next one uploads', async ()
   assert.match(rows.find((row) => row.payload.id === id)!.rejected!.error, /HTTP 400/);
   assert.equal(rows.find((row) => row.payload.id === second)!.pending, false);
 });
-test('every status our push route answers in JSON is counted against the item', async () => {
-  for (const status of [400, 401, 403, 413]) {
+test('every status our push route answers in JSON, except the sign-in gate, is counted against the item', async () => {
+  for (const status of [400, 404, 413]) {
     const { store, calls } = await refusedWith(status);
     const attempts = () => store.getSnapshot().rows.find((row) => row.payload.id === id)!;
     assert.equal(attempts().rejected!.attempts, 1);
@@ -870,4 +870,58 @@ test('each pause is kept as a range, and a reopened app keeps them (#4253)', asy
   ]);
   assert.equal(done.pausedMs, 180_000 + 30_000);
   assert.ok(startMs < pausedAt);
+});
+
+// A sign-in refusal says nothing about the activity (#4350): every change would fail alike.
+test('a JSON 401 on the activity push five times leaves the row queued, a JSON 422 is set aside', async () => {
+  for (const [status, counted] of [
+    [401, false],
+    [403, false],
+    [422, true],
+  ] as const) {
+    const f = fixture();
+    f.online();
+    let posts = 0;
+    f.connection.post = async () => {
+      posts++;
+      throw new ApiError(status, undefined, undefined, undefined, true);
+    };
+    const store = f.create();
+    await store.initialize();
+    await store.saveRecord(record(id, '12:00'));
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      await store.sync();
+      f.advance(2 * HOUR);
+    }
+    const row = store.getSnapshot().rows[0];
+    assert.equal(posts >= 5, true);
+    if (counted) {
+      assert.equal(row.rejected!.attempts, 5);
+      assert.equal(row.rejected!.error, `push rejected: HTTP ${status}`);
+      assert.equal(deadLettered(row), true);
+    } else {
+      assert.equal(row.rejected, undefined);
+      assert.equal(row.pending, true);
+    }
+  }
+});
+test('a JSON 401 on a run PATCH five times leaves the run queued, a 422 is set aside', async () => {
+  for (const [status, counted] of [
+    [401, false],
+    [422, true],
+  ] as const) {
+    const { f, store } = runFixture(failing(status));
+    await store.initialize();
+    await store.completeRun('2026-10-12', runBody(runA));
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      await store.sync();
+      f.advance(2 * HOUR);
+    }
+    if (counted) {
+      assert.equal(runRow(store, runA).rejected!.attempts, 5);
+    } else {
+      assert.equal(runRow(store, runA).rejected, undefined);
+      assert.equal(runRow(store, runA).pending, true);
+    }
+  }
 });

@@ -5,8 +5,8 @@ import { STRENGTH_BAR_LABELLED_MARKERS, STRENGTH_BAR_MARKERS } from '../src/feat
 
 test('a personal-record row does not repeat the exercise name', () => {
   assert.equal(
-    prDetail({ exerciseName: 'Bench Press', description: 'Bench Press 96kg est. 1RM' }),
-    '96kg est. 1RM',
+    prDetail({ exerciseName: 'Bench Press', description: 'Bench Press 96 kg est. 1RM' }),
+    '96 kg est. 1RM',
   );
   assert.equal(prDetail({ exerciseName: 'Squat', description: '100kg' }), '100kg');
 });

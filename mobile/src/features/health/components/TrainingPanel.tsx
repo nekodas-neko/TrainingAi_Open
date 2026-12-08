@@ -105,6 +105,7 @@ function TrendChartCard({
   color: string;
   status?: ReactNode;
 }) {
+  const { theme } = useTheme();
   const cueColor = useReadableCueColor();
   const { change } = series;
   // trend-sparkline.tsx: "Title — 14 days" with the missing-days note beside it and the change
@@ -123,7 +124,7 @@ function TrendChartCard({
             <AppText
               variant="eyebrow"
               tone="muted"
-              style={{ textTransform: 'none', letterSpacing: 0, fontWeight: '400', opacity: 0.7 }}
+              style={{ textTransform: 'none', letterSpacing: 0, fontWeight: '400', opacity: theme.fade.noteOpacity }}
             >
               {'  '}
               {series.missing}

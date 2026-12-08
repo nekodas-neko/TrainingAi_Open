@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ScrollView, View } from 'react-native';
+import { AccessibilityInfo, ScrollView, View } from 'react-native';
 import { useChat } from '@ai-sdk/react';
 import {
   AppButton,
@@ -14,7 +14,8 @@ import {
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useCoach } from '../CoachProvider';
-import { coachError, type CoachScope, type previewSchema } from '../data/models';
+import { coachAnnouncement, type CoachSpoken } from '../data/announcements';
+import { coachError, stripToolCitations, type CoachScope, type previewSchema } from '../data/models';
 import type { ChangePreviewArgs } from '../data/widgets';
 import type { z } from 'zod';
 import { CoachMessage } from '../components/CoachMessage';
@@ -31,6 +32,7 @@ import {
   useDropGoneContext,
   usePendingChip,
 } from '../components/CoachStart';
+const STOPPED_TEXT = 'This reply was stopped. Retry to get the rest of the answer.';
 export function CoachScreen({
   scope,
   onBack,
@@ -81,6 +83,28 @@ function Conversation({
     return () => conversation.leave();
   }, [conversation]);
   const lastAssistant = chat.messages.findLastIndex((m) => m.role === 'assistant');
+  const errorText = chat.error
+    ? coachError(chat.error)
+    : state.stopped
+      ? STOPPED_TEXT
+      : null;
+  // Say a finished reply and a new error aloud; the first render stays quiet.
+  const spoken = useRef<CoachSpoken | undefined>(undefined);
+  const replyText =
+    lastAssistant >= 0
+      ? stripToolCitations(
+          (chat.messages[lastAssistant].parts as { type: string; text?: string }[])
+            .filter((p) => p.type === 'text' && typeof p.text === 'string')
+            .map((p) => p.text)
+            .join(''),
+        )
+      : null;
+  useEffect(() => {
+    const now = { busy, error: errorText, reply: replyText };
+    const said = coachAnnouncement(spoken.current, now);
+    spoken.current = now;
+    if (said) AccessibilityInfo.announceForAccessibility(said);
+  }, [busy, errorText, replyText]);
   // #3896 steps 6-7: the context line and the buttons, chosen by the server for this context.
   const about = useCoachAbout(scope, state.context);
   const chips = about.data?.chips;
@@ -205,7 +229,7 @@ function Conversation({
                 />
               </Stack>
             )}
-            <Stack style={{ opacity: state.input.trim() ? 0.6 : 1 }}>
+            <Stack>
               {chat.messages.map((message, i) => (
                 <CoachMessage
                   key={message.id}
@@ -222,7 +246,7 @@ function Conversation({
               ))}
             </Stack>
             {busy && (
-              <AppText variant="caption" tone="muted">
+              <AppText variant="caption" tone="muted" accessibilityLiveRegion="polite">
                 Thinking…
               </AppText>
             )}
@@ -236,12 +260,8 @@ function Conversation({
               </Card>
             )}
             {(chat.error || state.stopped) && (
-              <Card tone="heart">
-                <AppText>
-                  {chat.error
-                    ? coachError(chat.error)
-                    : 'This reply was stopped. Retry to get the rest of the answer.'}
-                </AppText>
+              <Card tone="heart" accessibilityRole="alert">
+                <AppText>{errorText}</AppText>
                 <AppButton
                   title="Retry reply"
                   disabled={busy}

@@ -5,6 +5,7 @@ import { Sheet } from './Sheet';
 import { TextField } from './TextField';
 import { Stack } from './Stack';
 import { AppText } from './AppText';
+import { pickerOptionRow, pickerSpokenLabel } from './picker-spoken';
 import { useTheme } from '../theme/ThemeProvider';
 
 export function Picker({
@@ -54,7 +55,7 @@ export function Picker({
                 }
               : undefined
           }
-          accessibilityLabel={label}
+          accessibilityLabel={pickerSpokenLabel(label, display ?? selected?.label)}
           variant="surface"
           disabled={disabled}
           onPress={() => {
@@ -69,17 +70,22 @@ export function Picker({
           .filter((option) =>
             `${option.label} ${option.subtitle ?? ''}`.toLowerCase().includes(search.toLowerCase()),
           )
-          .map((option) => (
-            <ListRow
-              key={option.value}
-              title={`${option.label}${option.value === value ? ' ✓' : ''}`}
-              subtitle={option.subtitle}
-              onPress={() => {
-                onChange(option.value);
-                setOpen(false);
-              }}
-            />
-          ))}
+          .map((option) => {
+            const row = pickerOptionRow(option, value);
+            return (
+              <ListRow
+                key={option.value}
+                title={row.title}
+                accessibilityLabel={row.spokenLabel}
+                checked={row.checked}
+                subtitle={option.subtitle}
+                onPress={() => {
+                  onChange(option.value);
+                  setOpen(false);
+                }}
+              />
+            );
+          })}
       </Sheet>
     </>
   );

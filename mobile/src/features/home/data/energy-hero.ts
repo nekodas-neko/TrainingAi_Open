@@ -2,6 +2,7 @@
 // rule for which Body Battery figure it shows, are `energyHero` in
 // packages/shared/src/health/body-battery-energy.ts; the weights and past days come later through
 // a tuning proposal.
+import { clamp } from '@trainingai/shared/stats';
 
 export const ENERGY_HERO_SIZES = ['full', 'compact', 'slim'] as const;
 export type EnergyHeroSize = (typeof ENERGY_HERO_SIZES)[number];
@@ -15,7 +16,6 @@ export function energyHeroSize(value: string | undefined): EnergyHeroSize {
   return ENERGY_HERO_SIZES.find((size) => size === value) ?? DEFAULT_ENERGY_HERO_SIZE;
 }
 
-const clamp = (value: number) => Math.max(0, Math.min(100, value));
 
 // ── Gauge geometry ─────────────────────────────────────────────────────────────────────────────
 // Angles are degrees clockwise from 3 o'clock, y pointing down, as in SVG.
@@ -32,7 +32,7 @@ export const DIAL = { start: 150, sweep: 240 } as const;
 export const TIDE = { start: -90, sweep: 360 } as const;
 
 export function angleAt(shape: { start: number; sweep: number }, level: number) {
-  return shape.start + (shape.sweep * clamp(level)) / 100;
+  return shape.start + (shape.sweep * clamp(level, 0, 100)) / 100;
 }
 
 /** An SVG arc from one level to another along the gauge; null when it has no length. */

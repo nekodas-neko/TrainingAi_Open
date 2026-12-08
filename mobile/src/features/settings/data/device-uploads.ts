@@ -20,6 +20,21 @@ export function useQueued(session: QueuedSource | null) {
   return useSyncExternalStore(session?.subscribe ?? noSubscribe, read, read);
 }
 
+/** Samples the strap's outbox dropped because the server refused them for good (#4350); zero without a strap. */
+export function useRefusedSamples(
+  session: { subscribe: QueuedSource['subscribe']; getSnapshot: () => { refused: number } } | null,
+) {
+  const read = () => session?.getSnapshot().refused ?? 0;
+  return useSyncExternalStore(session?.subscribe ?? noSubscribe, read, read);
+}
+/** The line under "waiting to upload" when the strap lost samples; null when it lost none. */
+export function refusedSamplesNote(count: number) {
+  if (count <= 0) return null;
+  return count === 1
+    ? "1 heart-rate sample from your strap couldn't be uploaded and was dropped."
+    : `${count} heart-rate samples from your strap couldn't be uploaded and were dropped.`;
+}
+
 type Queue = readonly object[];
 /** What every counted store has waiting; the one place the Data & Sync tally is defined. */
 export type PendingSources = {

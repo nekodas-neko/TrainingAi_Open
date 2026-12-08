@@ -19,7 +19,11 @@ export function StateCard({
   onAction?: () => void;
 }) {
   return (
-    <Card tone={error ? 'heart' : 'neutral'} accessibilityRole={error ? 'alert' : undefined}>
+    <Card
+      tone={error ? 'heart' : 'neutral'}
+      accessibilityRole={error ? 'alert' : undefined}
+      accessibilityLiveRegion={error ? 'polite' : undefined}
+    >
       {loading && <LoadingIndicator accessibilityLabel={title} />}
       <AppText variant="heading">{title}</AppText>
       <AppText tone="muted">{message}</AppText>

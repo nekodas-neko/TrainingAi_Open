@@ -219,12 +219,15 @@ test('clinical fields reject invalid dates and values while preserving signed bo
 });
 import { dayTimeInstant } from '../src/features/health/data/manual-night.ts';
 import { HistoryOutbox } from '../src/features/workouts/data/HistoryOutbox.ts';
-test('activity timestamps retain the account timezone and reject nonexistent DST wall times', () => {
+test('activity timestamps retain the account timezone and resolve a skipped DST wall time', () => {
   assert.equal(
     dayTimeInstant(date, '23:15:22', 'Australia/Brisbane'),
     '2026-10-11T13:15:22.000Z',
   );
-  assert.equal(dayTimeInstant('2026-03-08', '02:30:00', 'America/New_York'), null);
+  assert.equal(
+    dayTimeInstant('2026-03-08', '02:30:00', 'America/New_York'),
+    '2026-03-08T06:30:00.000Z',
+  );
   assert.equal(dayTimeInstant(date, '25:15:00', 'Australia/Brisbane'), null);
 });
 test('activity deletion remains queued through failed or mismatched readback and retries idempotently', async () => {

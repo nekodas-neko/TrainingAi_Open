@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import { z } from 'zod';
 import type { ScopedStorage } from '../../core/storage/LocalStorage';
@@ -117,10 +117,11 @@ export function useAppleSleepReadings(storage: ScopedStorage, timezone: string) 
       clearInterval(timer);
     };
   }, [storage, timezone, refresh]);
-  return {
-    ...(scope.current.storage === storage && scope.current.timezone === timezone
+  const shown =
+    scope.current.storage === storage && scope.current.timezone === timezone
       ? state
-      : emptyAppleSleep),
-    refresh,
-  };
+      : emptyAppleSleep;
+  // #4341: the same object while the readings are unchanged, so every health consumer is not
+  // re-rendered by a render of the provider that holds this hook.
+  return useMemo(() => ({ ...shown, refresh }), [shown, refresh]);
 }

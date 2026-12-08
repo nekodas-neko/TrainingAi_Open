@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { TextInput, View, type TextInputProps, type ViewStyle, type StyleProp } from 'react-native';
 import { AppText } from './AppText';
+import { fieldMessageLiveRegion } from './live-region';
 import { Icon, type IconName } from './Icon';
 import { Stack } from './Stack';
 import { useTheme } from '../theme/ThemeProvider';
@@ -84,6 +85,7 @@ export function TextField({
           variant="caption"
           style={error ? { color: theme.colors.danger } : undefined}
           tone="muted"
+          accessibilityLiveRegion={fieldMessageLiveRegion(!!error)}
         >
           {error ?? hint}
         </AppText>

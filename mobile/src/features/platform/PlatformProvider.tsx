@@ -23,7 +23,7 @@ import { AlertScheduler } from './data/AlertScheduler';
 import { anyMealReminderOn, planAlerts } from './data/alert-plan';
 import { useMealEstimateReminders } from '../meal-plans/useMealEstimateReminders';
 import { useDailyReminders } from './useDailyReminders';
-import { useNutrition } from '../nutrition/data/NutritionProvider';
+import { useMealTypes } from '../nutrition/data/NutritionProvider';
 import { useRingBatteryAlertOn } from '../devices/useRingBatteryAlertOn';
 import {
   nativeAlerts,
@@ -63,7 +63,7 @@ export function PlatformProvider({ children }: PropsWithChildren) {
   const lastMealReminders = useRef<NonNullable<typeof mealReminders>>([]);
   if (mealReminders) lastMealReminders.current = mealReminders;
   const daily = useDailyReminders(lastMealReminders.current);
-  const mealRemindersOn = anyMealReminderOn(useNutrition().view.mealTypes);
+  const mealRemindersOn = anyMealReminderOn(useMealTypes());
   const ringBatteryAlertOn = useRingBatteryAlertOn();
   const requestedRestPermission = useRef<string | null>(null);
   const requestedCuePermission = useRef<string | null>(null);

@@ -228,7 +228,7 @@ describe('the route returns the metrics it used to throw away', () => {
 // Captured, not transcribed — see the file header.
 const DIGEST_TEXT = `• 2 sessions, 7,000 kg total (+40% vs the week before, which had 1)
 • Most-worked muscles by weighted sets: chest 1.5, triceps 1.5, quads 1.0
-• Personal records: Bench 103kg est. 1RM; Squat 142kg est. 1RM
+• Personal records: Bench 103 kg est. 1RM; Squat 142 kg est. 1RM
 • Recovery — overnight HRV up 4 ms to 44 ms, readiness down 5 to 66, sleep quality up 12 to 67/100, sleep averaging 7.3 h a night
 • High daytime stress ~51 min/day (week before ~44)
 • Training stress averaged 4.8, with at least one high-load day

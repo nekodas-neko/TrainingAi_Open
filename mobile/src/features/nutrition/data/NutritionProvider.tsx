@@ -20,9 +20,15 @@ import { useHomeState } from '../../home/data/HomeProvider';
 import { foodRegionChoice, foodRegionPatch } from './account-preferences';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { nutritionPaths } from './models';
-import { NutritionStore, emptyNutrition } from './NutritionStore';
+import {
+  NutritionStore,
+  emptyNutrition,
+  sortedMealTypesOf,
+  type NutritionState,
+} from './NutritionStore';
 import { onResume } from '../../../core/sync/resume';
 import { dayKinds, reloadDayOnReconnect } from './reconnect';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
 const Context = createContext<{
   store: NutritionStore | null;
   today: string;
@@ -35,7 +41,7 @@ export function NutritionProvider({ children }: PropsWithChildren) {
   const { dataReader } = useAccountContext();
   const storage = useLocalStorage();
   const resources = useWorkoutResources();
-  const timezone = dataReader?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const timezone = dataReader?.timezone ?? deviceTimezone();
   const [today, setToday] = useState(() => todayInTz(timezone));
   const store = useMemo(
     () =>
@@ -114,6 +120,31 @@ export function NutritionStoreProvider({
     [store, today, timezone, region, setPreferences, homeStore],
   );
   return <Context.Provider value={context}>{children}</Context.Provider>;
+}
+/**
+ * #4341. The store alone, with no subscription: a caller that only calls store methods (the Coach
+ * provider) is not re-rendered by every nutrition publish.
+ */
+export function useNutritionStore() {
+  const context = useContext(Context);
+  if (!context) {
+    throw new Error('Nutrition provider missing.');
+  }
+  return context.store;
+}
+/**
+ * #4341. Subscribes to one slice of the store: the component re-renders only when `select`'s
+ * result changes by identity, so `select` must return a stable reference for an unchanged input
+ * (a field of the state, or `store.view(date)`, which is memoised).
+ */
+export function useNutritionSelector<T>(select: (state: NutritionState, store: NutritionStore | null) => T): T {
+  const store = useNutritionStore();
+  const get = () => select(store?.getSnapshot() ?? emptyNutrition, store);
+  return useSyncExternalStore(store?.subscribe ?? noop, get, () => select(emptyNutrition, store));
+}
+/** Just the ordered meal types, for the platform provider's reminder check. */
+export function useMealTypes() {
+  return useNutritionSelector(sortedMealTypesOf);
 }
 export function useNutrition(date?: string) {
   const context = useContext(Context);

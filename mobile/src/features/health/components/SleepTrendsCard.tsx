@@ -1,3 +1,4 @@
+import { SleepStageKey } from './SleepStageKey';
 import { useState } from 'react';
 import {
   computeSleepStartConsistency,
@@ -10,7 +11,6 @@ import {
   LineChart,
   SegmentedControl,
   StackedBarChart,
-  Stack,
   StableContent,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -93,13 +93,7 @@ export function SleepTrendsCard() {
                   };
                 })}
               />
-              <Stack direction="row" wrap>
-                {Object.entries(theme.sleepStages).map(([stage, color]) => (
-                  <AppText key={stage} variant="micro" style={{ color }}>
-                    {stage.toUpperCase()}
-                  </AppText>
-                ))}
-              </Stack>
+              <SleepStageKey stages={['deep', 'light', 'rem', 'awake']} />
             </>
           ) : (
             <>

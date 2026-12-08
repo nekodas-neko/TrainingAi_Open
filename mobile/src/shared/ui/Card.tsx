@@ -5,6 +5,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import type { Tone } from '../theme/theme';
 import { nativeColor } from './ColorSwatches';
 import { BoundedSvgLayer } from './BoundedSvgLayer';
+import { OnAccentContext } from './accent-context';
 import { washSize, type WashSize } from './card-wash';
 
 export function Card({
@@ -89,7 +90,7 @@ export function Card({
           )}
         </View>
       )}
-      {children}
+      <OnAccentContext.Provider value={tinted}>{children}</OnAccentContext.Provider>
     </View>
   );
 }

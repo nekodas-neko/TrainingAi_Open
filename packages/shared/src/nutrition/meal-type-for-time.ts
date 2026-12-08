@@ -1,5 +1,8 @@
 import type { MealType } from '@trainingai/shared/types/nutrition'
 
+/** The three fields these helpers read; a caller's own meal-type shape need only carry them. */
+export type MealTypeWindow = Pick<MealType, 'id' | 'timeStartHour' | 'timeEndHour'>
+
 // Pure: no store, no network. Imported by the client's plan-meal logging and by the server's
 // plan-meal writes (LA-172), so both decide a meal's bucket by one rule.
 
@@ -10,7 +13,7 @@ import type { MealType } from '@trainingai/shared/types/nutrition'
  * moment someone edits their meal-type hours. Falls back to the first bucket rather than refusing —
  * a gap in the user's configured hours should not lose a log.
  */
-export function mealTypeForHour(mealTypes: MealType[], hour: number): string | null {
+export function mealTypeForHour(mealTypes: readonly MealTypeWindow[], hour: number): string | null {
   return mealTypes.find(m => hour >= m.timeStartHour && hour < m.timeEndHour)?.id
     ?? mealTypes[0]?.id
     ?? null
@@ -32,7 +35,7 @@ export function mealTypeForHour(mealTypes: MealType[], hour: number): string | n
  */
 export function planMealTypeId(
   meal: { mealTypeId?: string | null; suggestedTime?: string | null },
-  mealTypes: MealType[],
+  mealTypes: readonly MealTypeWindow[],
 ): string | null {
   if (meal.mealTypeId) return meal.mealTypeId
   const m = /^(\d{1,2}):(\d{2})/.exec(meal.suggestedTime ?? '')
