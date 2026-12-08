@@ -17,6 +17,7 @@ import {
   deloadStrengthColors,
   macroColorsLight,
   hrZoneColorsLight,
+  sleepStageColorsLight,
   sessionTones,
   sessionFills,
   scoreColors,
@@ -196,7 +197,10 @@ export function createTheme(
       mode === 'dark'
         ? { background: colors.text, foreground: colors.background }
         : { background: colors.brand, foreground: colors.onBrand },
-    sleepStages: { ...STAGE_COLOR, ...overrides.sleepStages },
+    sleepStages: {
+      ...(mode === 'dark' ? STAGE_COLOR : sleepStageColorsLight),
+      ...overrides.sleepStages,
+    },
     hrZoneColors:
       overrides.hrZoneColors ??
       (mode === 'dark' ? HR_ZONE_META.map((zone) => zone.color) : hrZoneColorsLight),

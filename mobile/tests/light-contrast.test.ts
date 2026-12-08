@@ -218,3 +218,22 @@ test('the Body Weight and Sleep headings reach 4.5:1 without a special case', ()
     }
   }
 });
+
+// #4354: the sleep stage colours were the same pale set in both themes, awake at 1.4:1 on white.
+test('every sleep stage fill is 3:1 on every light card colour, and each stage is its own colour', () => {
+  for (const brand of brands) {
+    const light = createTheme('light', brand);
+    for (const [stage, color] of Object.entries(light.sleepStages)) {
+      for (const background of lightBackgrounds(brand)) {
+        const ratio = contrast(color, background);
+        assert.ok(ratio >= 3, `${brand} ${stage} ${color} on ${background}: ${ratio.toFixed(2)}:1`);
+      }
+    }
+    assert.equal(new Set(Object.values(light.sleepStages)).size, 4);
+  }
+});
+
+test('Dark keeps the shared sleep stage colours', async () => {
+  const { STAGE_COLOR } = await import('@trainingai/shared/health/hypnogram');
+  assert.deepEqual(createTheme('dark', 'green').sleepStages, STAGE_COLOR);
+});

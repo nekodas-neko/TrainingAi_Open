@@ -392,6 +392,14 @@ export const macroColorsLight = {
 };
 // Heart-rate zones 1 to 5 in light, a darker step of each. Dark is the shared HR_ZONE_META.
 export const hrZoneColorsLight = ['#1d4ed8', '#177a3c', '#8a5a00', '#c2410c', '#b91c1c'];
+// Sleep stages in light: the shared STAGE_COLOR (hypnogram.ts) is pale for a dark page, awake at 1.4:1 on
+// white. Each step here is 3:1 or better on a light card, the floor for a filled shape (#4354).
+export const sleepStageColorsLight = {
+  deep: '#1e3a70',
+  light: '#3f7dc9',
+  rem: '#1d8f9f',
+  awake: '#c2722c',
+};
 // hr-day-chart.tsx windowDefs: the workout window is orange-500 (249,115,22), the sleep window
 // indigo-500 (99,102,241). The estimated bridge is teal at 60%: 400 on dark, 600 on light.
 export const hrDayChartColors = {
