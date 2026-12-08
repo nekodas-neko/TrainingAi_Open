@@ -24,3 +24,8 @@ export function waterEntry(raw: string): { ml: number | null; error: string | nu
 export function waterTodayLine(totalMl: number | null | undefined): string {
   return `Today so far: ${totalMl ? formatWaterMl(totalMl) : 'none yet'}`;
 }
+
+/** The Water tile's caption: the total, or "Not logged" rather than a dash that reads as a minus (#4361). */
+export function waterTileCaption(totalMl: number | null | undefined): string {
+  return totalMl ? formatWaterMl(totalMl) : 'Not logged';
+}

@@ -1,4 +1,4 @@
-import { formatWaterMl } from '@trainingai/shared/format/number';
+import { waterTileCaption } from '../../health/data/water-entry';
 import { NutritionRecordsCard } from '../components/NutritionRecordsCard';
 import { randomUUID } from 'expo-crypto';
 import { useUndo } from '../../../shared/ui/undo/UndoProvider';
@@ -348,9 +348,7 @@ export function NutritionScreen({
                       layout="row"
                       title="Water"
                       icon="water"
-                      caption={
-                        formatWaterMl(health.body?.today?.waterMl)
-                      }
+                      caption={waterTileCaption(health.body?.today?.waterMl)}
                       onPress={() => setModal('water')}
                     />
                   </Grid>
