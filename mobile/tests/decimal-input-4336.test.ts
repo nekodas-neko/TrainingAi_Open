@@ -30,3 +30,23 @@ test('typed text stands while the number is what it produced, and never reads Na
   // a +/- press moved the number: show it, not the old text
   assert.equal(typedTextStands({ text: '1,5', parsed: 1.5, before: 5 }, 6.5), false);
 });
+
+import { waterEntry } from '../src/features/health/data/water-entry';
+import { metricAmount } from '../src/features/health/data/metric-amount';
+import { numberFromTyped } from '../src/shared/decimal-input';
+
+test('a comma plus exactly three digits is ambiguous and refused, not read as a decimal', () => {
+  for (const raw of ['1,500', '1,234', '0,125', '12,000']) {
+    assert.equal(parseDecimalInput(raw), null, raw);
+  }
+  assert.equal(parseDecimalInput('72,5'), 72.5);
+  assert.equal(parseDecimalInput('1,25'), 1.25);
+  assert.equal(parseDecimalInput('0,5'), 0.5);
+});
+
+test('callers refuse the ambiguous comma instead of storing a wrong figure', () => {
+  assert.deepEqual(waterEntry('1,500'), { ml: null, error: 'Enter a number' });
+  assert.throws(() => metricAmount('12,000'), /Enter a valid number/);
+  assert.equal(metricAmount('72,5'), 72.5);
+  assert.ok(Number.isNaN(numberFromTyped('1,500')));
+});

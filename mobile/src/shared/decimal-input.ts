@@ -2,9 +2,13 @@
 // ("", "0.", "1,", "abc", "1e3") is null, so a half-typed keystroke never becomes a value.
 const FINISHED = /^-?(\d+|\d*[.,]\d+)$/;
 
+// A comma followed by exactly three digits and nothing else ("1,500", "0,125") may be a thousands
+// separator as much as a decimal comma. Guessing would store 1.5 for 1,500, so it is refused.
+const AMBIGUOUS_COMMA = /,\d{3}$/;
+
 export function parseDecimalInput(raw: string): number | null {
   const text = raw.trim();
-  if (!FINISHED.test(text)) return null;
+  if (!FINISHED.test(text) || AMBIGUOUS_COMMA.test(text)) return null;
   const n = Number(text.replace(',', '.'));
   return Number.isFinite(n) ? n : null;
 }

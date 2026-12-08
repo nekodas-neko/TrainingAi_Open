@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { parseDecimalInput } from '../../../shared/decimal-input';
+import { metricAmount } from '../data/metric-amount';
 import { ZodError } from 'zod';
 import { AppButton, Grid, Notice, Sheet, TextField } from '../../../shared/ui';
 import { useHealthData } from '../data/HealthDataProvider';
@@ -41,10 +41,7 @@ export function MetricLogSheet({
     setBusy(true);
     try {
       const entered = preset === undefined ? value : String(preset);
-      const amount = parseDecimalInput(entered);
-      if (amount === null) {
-        throw new Error('Enter a valid number.');
-      }
+      const amount = metricAmount(entered);
       if (!health.store) {
         throw new Error('Sign in to save health records.');
       }
