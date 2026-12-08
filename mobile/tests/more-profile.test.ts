@@ -15,10 +15,10 @@ import {
 } from '../src/features/settings/data/profile.ts';
 
 test('Member since reads the month the account was made in the user timezone', () => {
-  assert.equal(memberSinceLabel('2025-03-14T02:00:00.000Z', 'Australia/Brisbane'), 'Mar 25');
+  assert.equal(memberSinceLabel('2025-03-14T02:00:00.000Z', 'Australia/Brisbane'), 'Mar 2025');
   // 31 Dec 20:00 UTC is already 1 Jan in Brisbane: the label follows the user, not UTC.
-  assert.equal(memberSinceLabel('2025-12-31T20:00:00.000Z', 'Australia/Brisbane'), 'Jan 26');
-  assert.equal(memberSinceLabel('2025-12-31T20:00:00.000Z', 'UTC'), 'Dec 25');
+  assert.equal(memberSinceLabel('2025-12-31T20:00:00.000Z', 'Australia/Brisbane'), 'Jan 2026');
+  assert.equal(memberSinceLabel('2025-12-31T20:00:00.000Z', 'UTC'), 'Dec 2025');
 });
 
 test('Member since is blank, not "Invalid", without a usable timestamp', () => {
@@ -33,7 +33,7 @@ test('Member since is blank, not a crash, for a timezone Intl rejects', () => {
 
 test('the sixth tile follows the current app: cycle, then tenure weeks, then Member since', () => {
   assert.deepEqual(
-    programTile({ mode: 'cycle', cycleCurrent: 3, cycleTotal: 6, phaseName: 'Build' }, 'Mar 25'),
+    programTile({ mode: 'cycle', cycleCurrent: 3, cycleTotal: 6, phaseName: 'Build' }, 'Mar 2025'),
     { label: 'Build', value: '3/6' },
   );
   assert.deepEqual(
@@ -44,19 +44,19 @@ test('the sixth tile follows the current app: cycle, then tenure weeks, then Mem
     label: 'Cycle',
     value: '2/4',
   });
-  assert.deepEqual(programTile({ mode: 'tenure', weeksRunning: 11 }, 'Mar 25'), {
+  assert.deepEqual(programTile({ mode: 'tenure', weeksRunning: 11 }, 'Mar 2025'), {
     label: 'On program',
     value: '11w',
   });
-  assert.deepEqual(programTile({ mode: 'tenure', weeksRunning: 4 }, 'Mar 25'), {
+  assert.deepEqual(programTile({ mode: 'tenure', weeksRunning: 4 }, 'Mar 2025'), {
     label: 'On program',
     value: '4w',
   });
-  assert.deepEqual(programTile({ mode: 'tenure', weeksRunning: 12 }, 'Mar 25'), {
+  assert.deepEqual(programTile({ mode: 'tenure', weeksRunning: 12 }, 'Mar 2025'), {
     label: 'Review?',
     value: '12w',
   });
-  assert.deepEqual(programTile(null, 'Mar 25'), { label: 'Member since', value: 'Mar 25' });
+  assert.deepEqual(programTile(null, 'Mar 2025'), { label: 'Member since', value: 'Mar 2025' });
   assert.deepEqual(programTile({ mode: 'tenure' }, null), { label: 'Member since', value: '—' });
   assert.deepEqual(programTile(undefined, null), { label: 'Member since', value: '—' });
 });

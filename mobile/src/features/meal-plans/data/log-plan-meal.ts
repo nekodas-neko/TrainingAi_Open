@@ -1,6 +1,5 @@
 import { secondsSinceLocalMidnight } from '@trainingai/shared/date-utils';
-import { mealTypeForHour } from '@trainingai/shared/nutrition/meal-type-for-time';
-import type { MealType } from '@trainingai/shared/types/nutrition';
+import { mealTypeForHour, type MealTypeWindow } from '@trainingai/shared/nutrition/meal-type-for-time';
 import { ingredientItems, tooSmallToLog } from '../../nutrition/data/recipes.ts';
 import type { NutritionStore } from '../../nutrition/data/NutritionStore.ts';
 import type { MealPlan } from '../../nutrition/data/models.ts';
@@ -10,7 +9,7 @@ type Meal = MealPlan['variants'][number]['meals'][number];
 export type PlanLogging = {
   store: Pick<NutritionStore, 'logFoods'> | null;
   timezone: string;
-  view: { mealTypes: readonly unknown[] };
+  view: { mealTypes: readonly MealTypeWindow[] };
 };
 
 /**
@@ -34,7 +33,7 @@ export async function logPlanMeal(
   const bucket =
     options.mealTypeId ??
     m.mealTypeId ??
-    mealTypeForHour(n.view.mealTypes as unknown as MealType[], hour);
+    mealTypeForHour(n.view.mealTypes, hour);
   if (!bucket) {
     throw new Error('Create a meal group first.');
   }

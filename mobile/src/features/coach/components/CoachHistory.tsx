@@ -11,6 +11,7 @@ import {
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useCoach } from '../CoachProvider';
 import { coachError, historySpec, when, type LocalThread } from '../data/models';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
 export function CoachHistory({
   onOpen,
   onNew,
@@ -29,7 +30,7 @@ export function CoachHistory({
   const guard = useRef(false);
   const [closed, setClosed] = useState<string[]>([]);
   const timezone =
-    history.resources?.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+    history.resources?.connection.timezone ?? deviceTimezone();
   const local = localThreads.filter(
     (thread) => !history.data?.threads.some((remote) => remote.id === thread.frame.threadId),
   );

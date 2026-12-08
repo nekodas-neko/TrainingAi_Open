@@ -4,6 +4,7 @@ import { plural } from '@trainingai/shared/format/plural';
 import { phaseLabel } from '@trainingai/shared/ai-periodization/status-labels';
 import { plannedLoad } from '@trainingai/shared/workout/load-rounding';
 import { loadLabel } from '../../workouts/logging/preferences.ts';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
 
 // #3901: the AI plan's progress, read from `GET /api/ai-periodization/plan-progress`. Everything
 // printed here comes from that route; the only arithmetic is layout fractions.
@@ -181,7 +182,6 @@ export type TimelineView = {
 };
 
 /** The device's zone, which is where the person trains; the route's day strings are already local days. */
-export const deviceTimezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export function timelineView(t: PlanTimelineData, tz: string = deviceTimezone()): TimelineView {
   const current = phaseLabel(t.currentPhase);

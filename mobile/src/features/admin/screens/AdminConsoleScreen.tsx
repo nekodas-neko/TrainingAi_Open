@@ -23,7 +23,13 @@ import { AdminInvitesPanel } from '../components/AdminInvitesPanel';
 import { AdminUsersPanel } from '../components/AdminUsersPanel';
 import { adminActivityTypesSpec, adminExercisesSpec, adminUnitFixNamesSpec } from '../data/admin-content';
 import { adminErrorsSpec, isOwnerOnlyRefusal } from '../data/admin-monitoring';
-import { adminFeedbackSpec, adminInvitesSpec, adminUsersSpec, usersTabLabel } from '../data/admin-users';
+import {
+  adminFeedbackSpec,
+  adminInvitesSpec,
+  adminSubtitle,
+  adminUsersSpec,
+  usersTabLabel,
+} from '../data/admin-users';
 
 type Tab =
   | 'users'
@@ -61,6 +67,14 @@ export function AdminConsoleScreen({ onBack }: { onBack: () => void }) {
           <Stack style={{ paddingHorizontal: theme.spacing.lg }}>
             {profile.data ? (
               <StateCard title="Admins only" message="This account is not an admin." />
+            ) : profile.error ? (
+              <StateCard
+                error
+                title="Could not load"
+                message={profile.error}
+                action="Retry"
+                onAction={profile.refresh}
+              />
             ) : (
               <LoadingIndicator accessibilityLabel="Loading" />
             )}
@@ -80,7 +94,7 @@ export function AdminConsoleScreen({ onBack }: { onBack: () => void }) {
   return (
     <PageLayout
       title="Admin Console"
-      subtitle={`${users.data?.users.length ?? 0} users · ${invites.data?.emails.length ?? 0} invites`}
+      subtitle={adminSubtitle(users.data?.users.length, invites.data?.emails.length)}
       onBack={onBack}
     >
       <TabPanel>

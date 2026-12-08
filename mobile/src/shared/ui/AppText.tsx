@@ -5,6 +5,7 @@ import type { TextVariant } from '../theme/tokens';
 import { MAX_TEXT_SCALE } from '../theme/text-scale';
 import { textLiveRegion } from './live-region';
 import { resolveWeight, withGeist } from '../theme/fonts';
+import { OnAccentContext } from './accent-context';
 
 // The weight of the AppText a span sits in, so a nested one without its own weight keeps it.
 const InheritedWeight = createContext<TextStyle['fontWeight']>(undefined);
@@ -23,9 +24,15 @@ export function AppText({
 }) {
   const { theme, allowFontScaling } = useTheme();
   const inherited = useContext(InheritedWeight);
+  const onAccent = useContext(OnAccentContext);
   const flat = StyleSheet.flatten([
     theme.typography[variant],
-    { color: theme.colors[tone === 'brand' ? 'brandText' : tone] },
+    {
+      color:
+        theme.colors[
+          tone === 'brand' ? 'brandText' : tone === 'muted' && onAccent ? 'mutedOnAccent' : tone
+        ],
+    },
     mono ? { fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }) } : undefined,
     style,
   ]);

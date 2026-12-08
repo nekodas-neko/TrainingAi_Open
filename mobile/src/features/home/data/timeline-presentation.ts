@@ -95,8 +95,9 @@ export type TimelineCardContent = {
   metrics: TimelineCardMetric[];
 };
 
-// A count with its noun, thousands separated: "1,200 sets", "1 set".
-const plural = (count: number, one: string, many: string) =>
+// A count with its noun, thousands separated: "1,200 sets", "1 set". The shared `plural` prints the
+// bare number, so this stays local (#4090 pins the separators).
+const countWithNoun = (count: number, one: string, many: string) =>
   `${formatCount(count)} ${count === 1 ? one : many}`;
 
 /**
@@ -135,9 +136,9 @@ export function timelineCardContent(event: TimelineEvent): TimelineCardContent {
     case 'workout':
       duration();
       if (event.sets != null)
-        metrics.push({ icon: 'workout', text: plural(event.sets, 'set', 'sets') });
+        metrics.push({ icon: 'workout', text: countWithNoun(event.sets, 'set', 'sets') });
       if (event.exerciseCount != null)
-        metrics.push({ text: plural(event.exerciseCount, 'exercise', 'exercises') });
+        metrics.push({ text: countWithNoun(event.exerciseCount, 'exercise', 'exercises') });
       break;
     case 'meal': {
       const parts = subtitle?.split(' · ') ?? [];

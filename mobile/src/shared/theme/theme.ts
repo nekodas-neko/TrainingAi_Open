@@ -17,6 +17,8 @@ import {
   deloadStrengthColors,
   macroColorsLight,
   hrZoneColorsLight,
+  sleepStageColorsLight,
+  offControlLight,
   sessionTones,
   sessionFills,
   scoreColors,
@@ -46,6 +48,8 @@ export type ThemeColors = {
   brandBorder: string;
   text: string;
   muted: string;
+  /** Muted text inside an accented card, where the wash lowers it below 4.5:1 in light. Dark: the muted colour. */
+  mutedOnAccent: string;
   border: string;
   danger: string;
   disabled: string;
@@ -85,6 +89,20 @@ export type Theme = {
   status: typeof statusColors.dark;
   deload: typeof deloadStrengthColors.dark;
   coachFab: { background: string; foreground: string };
+  /** Quiet small text. Dark keeps its fades; light has none, so the text reads on its own colour (#4354). */
+  fade: { noteOpacity: number; wordOpacity: number; wordColor: string };
+  /**
+   * The part of a control that shows it is off or unselected. Dark keeps what each control always
+   * drew; light uses one 3:1 grey (#4354).
+   */
+  off: {
+    track: string;
+    dot: string;
+    segmentEdge: string;
+    pillEdge: string;
+    dayEdge: string;
+    thumb: string | undefined;
+  };
   sessions: TonePalette[];
   sleepStages: typeof STAGE_COLOR;
   hrZoneColors: string[];
@@ -134,6 +152,7 @@ export function createTheme(
     primary: mode === 'dark' ? '#e5e5e5' : '#171717',
     onPrimary: mode === 'dark' ? '#171717' : '#fafafa',
     muted: mode === 'dark' ? '#b2b8b3' : '#666666',
+    mutedOnAccent: mode === 'dark' ? '#b2b8b3' : '#525252',
     border: mode === 'dark' ? '#ffffff18' : '#e8e8e8',
     danger: statusColors[mode].danger,
     disabled: mode === 'dark' ? '#809084' : '#717a73',
@@ -196,7 +215,32 @@ export function createTheme(
       mode === 'dark'
         ? { background: colors.text, foreground: colors.background }
         : { background: colors.brand, foreground: colors.onBrand },
-    sleepStages: { ...STAGE_COLOR, ...overrides.sleepStages },
+    fade:
+      mode === 'dark'
+        ? { noteOpacity: 0.7, wordOpacity: 0.4, wordColor: colors.text }
+        : { noteOpacity: 1, wordOpacity: 1, wordColor: colors.mutedOnAccent },
+    off:
+      mode === 'dark'
+        ? {
+            track: colors.raised,
+            dot: colors.border,
+            segmentEdge: colors.border,
+            pillEdge: 'transparent',
+            dayEdge: 'transparent',
+            thumb: undefined,
+          }
+        : {
+            track: offControlLight,
+            dot: offControlLight,
+            segmentEdge: offControlLight,
+            pillEdge: offControlLight,
+            dayEdge: offControlLight,
+            thumb: '#ffffff',
+          },
+    sleepStages: {
+      ...(mode === 'dark' ? STAGE_COLOR : sleepStageColorsLight),
+      ...overrides.sleepStages,
+    },
     hrZoneColors:
       overrides.hrZoneColors ??
       (mode === 'dark' ? HR_ZONE_META.map((zone) => zone.color) : hrZoneColorsLight),

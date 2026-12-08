@@ -12,7 +12,6 @@ import {
 } from '@trainingai/shared/date-utils';
 import { planMealTypeId } from '@trainingai/shared/nutrition/meal-type-for-time';
 import { rescaleRemaining } from '@trainingai/shared/nutrition/plan-rescale';
-import type { MealType } from '@trainingai/shared/types/nutrition';
 import { randomUUID } from 'expo-crypto';
 import { useRef, useState } from 'react';
 import { View } from 'react-native';
@@ -117,12 +116,12 @@ export function ActiveMealPlan({
   usePlanEstimates(n, date, plan, knownTraining);
   const hour = secondsSinceLocalMidnight(n.timezone) / 3600;
   const logged = (m: Meal) =>
-    plannedMealRecorded(m, n.view.logs, n.view.mealTypes as unknown as MealType[]);
+    plannedMealRecorded(m, n.view.logs, n.view.mealTypes);
   const answer = (m: Meal) => n.view.answers.find((a) => a.planMealId === m.id);
   const skipped = (m: Meal) => {
     const type = planMealTypeId(
       { ...m, mealTypeId: m.mealTypeId ?? null, suggestedTime: m.suggestedTime ?? null },
-      n.view.mealTypes as unknown as MealType[],
+      n.view.mealTypes,
     );
     return !!type && n.view.mealStatuses[type] === 'skipped';
   };
@@ -131,7 +130,7 @@ export function ActiveMealPlan({
     const start = m.suggestedTime
       ? Number(m.suggestedTime.split(':')[0])
       : n.view.mealTypes.find((t) => t.id === m.mealTypeId)?.timeStartHour;
-    const type = planMealTypeId(m, n.view.mealTypes as unknown as MealType[]);
+    const type = planMealTypeId(m, n.view.mealTypes);
     return (
       !!type &&
       n.view.mealStatuses[type] !== 'recorded' &&

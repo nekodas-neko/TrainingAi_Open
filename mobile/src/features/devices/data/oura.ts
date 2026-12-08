@@ -223,3 +223,15 @@ export async function disconnectOura(connection: AccountConnection): Promise<Our
     return { ok: false, message: ouraMessage(error) };
   }
 }
+
+/** The Oura screen's row that hands off to the Oura app. It is not Data & Sync's "Sync now" (which
+ *  pulls from the server), so it says what it does, and it is offered only while Oura is connected
+ *  (#4347). */
+export function ouraSyncRow(connected: boolean): { title: string; subtitle: string } | null {
+  return connected
+    ? {
+        title: 'Open Oura to sync',
+        subtitle: 'Opens the Oura app, which sends its latest data to TrainingAi',
+      }
+    : null;
+}

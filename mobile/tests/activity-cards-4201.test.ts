@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { activityCards, doneScreenInputs, formatHoursMinutes } from '../src/features/activities/data/activity-cards.ts';
+import { activityCards, doneScreenInputs } from '../src/features/activities/data/activity-cards.ts';
 import { activitySummary, stepTargetProgress } from '../src/features/activities/data/activity-summary.ts';
 import { CadenceLog } from '../src/features/activities/data/walk-pace.ts';
 
@@ -40,7 +40,7 @@ test('with no data at all only the time tile is left: no steps card hero, no HR,
   assert.equal(cards.heartRate, null);
   assert.equal(cards.stepRate, null);
   assert.deepEqual(cards.tiles.map((t) => t.label), ['Time']);
-  assert.equal(cards.tiles[0].value, '0:30');
+  assert.equal(cards.tiles[0].value, '30m');
   for (const tile of cards.tiles) assert.ok(tile.value !== '' && tile.value !== '—');
 });
 
@@ -111,7 +111,7 @@ test('a GPS route replaces the estimate and is not marked est.', () => {
     typeLabel: 'Walk', timezone: tz, summary, session, savedSteps: null,
     route: { distanceKm: 2.5, avgPaceSecPerKm: 720 },
   });
-  assert.deepEqual(cards.tiles.map((t) => [t.label, t.value]), [['Time', '0:30'], ['Distance', '2.50'], ['Pace', '12:00']]);
+  assert.deepEqual(cards.tiles.map((t) => [t.label, t.value]), [['Time', '30m'], ['Distance', '2.50'], ['Pace', '12:00']]);
 });
 
 test('stepTargetProgress is the one formula both views use', () => {
@@ -121,9 +121,15 @@ test('stepTargetProgress is the one formula both views use', () => {
   assert.equal(stepTargetProgress(null, 8000), null);
 });
 
-test('formatHoursMinutes', () => {
-  assert.equal(formatHoursMinutes(3725), '1:02');
-  assert.equal(formatHoursMinutes(0), '0:00');
+test('the Time tile reads like the rest of the app: "45m", "1h 02m", with no h:mm unit (#4350)', () => {
+  const timeTile = (activeSec: number) =>
+    activityCards({
+      typeLabel: 'Walk', timezone: tz, savedSteps: null,
+      summary: activitySummary({ session: { ...session, activeSec }, profile, healthConnectSteps: 3000 }),
+      session: { ...session, activeSec },
+    }).tiles.find((t) => t.label === 'Time');
+  assert.deepEqual(timeTile(2700), { label: 'Time', value: '45m' });
+  assert.deepEqual(timeTile(3725), { label: 'Time', value: '1h 02m' });
 });
 
 test('a zone under a minute is listed as "<1 min", and the Time tile says so under a minute', () => {

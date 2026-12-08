@@ -12,6 +12,7 @@ import {
   type Rejection,
   type RetryState,
 } from '../../../core/sync/set-aside.ts';
+import { WRONG_ACCOUNT_NOTICE } from './nutrition-status.ts';
 import { NUTRITION_DAYS_KEPT, NutritionPersistence } from './nutrition-persistence.ts';
 import { resolveEatenAt } from '@trainingai/shared/nutrition/eaten-at';
 import {
@@ -72,6 +73,7 @@ import {
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { QUANTITY_MULTIPLIER_MAX, QUANTITY_MULTIPLIER_MIN, quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds';
 import { lookAlikeFactor } from '@trainingai/shared/nutrition/food-merge';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
 const logBody = z.object({
   id: z.uuid(),
   mealTypeId: z.uuid(),
@@ -429,6 +431,12 @@ export function nutritionRefreshError(
   return `Could not refresh ${label}. Saved records have been kept. Check your connection and retry.`;
 }
 export type { FoodEntry } from './food-values.ts';
+class WrongAccountError extends Error {
+  constructor() {
+    super('Wrong account.');
+  }
+}
+
 export class NutritionBusy extends RetryLater {
   constructor() {
     super('Nutrition changed during refresh.');
@@ -438,6 +446,9 @@ export class NutritionStore {
   private current = emptyNutrition;
   private listeners = new Set<() => void>();
   private writes: Promise<unknown> = Promise.resolve();
+  // Writes begun and not yet settled. An enqueue publishes only after its write, so while this is
+  // above zero a queue that looks empty may be about to fill (#4356).
+  private unsettled = 0;
   private initializing: Promise<void> | null = null;
   private flushing: Promise<void> | null = null;
   private requests = new Map<string, Promise<boolean | undefined>>();
@@ -462,7 +473,7 @@ export class NutritionStore {
     return shiftDateStr(
       toAestDay(
         new Date(this.now()),
-        this.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+        this.connection.timezone ?? deviceTimezone(),
       ),
       -(NUTRITION_DAYS_KEPT - 1),
     );
@@ -491,7 +502,7 @@ export class NutritionStore {
           frame &&
           (frame.origin !== this.connection.origin || frame.userId !== this.connection.userId)
         ) {
-          throw new Error('Wrong account.');
+          throw new WrongAccountError();
         }
         // Checked in the same synchronous run that queues the move, so an account cleared after
         // `cancel()` never gets the old record written back into its scope.
@@ -499,16 +510,19 @@ export class NutritionStore {
           await this.persistence.opened(frame);
         }
         if (generation === this.generation) {
-          this.publish({ ...frame, ready: true });
+          this.publish({ ...frame, ready: true, error: null });
         }
       } catch (failure) {
         if (generation === this.generation) {
           this.initializing = null;
           this.publish({
-            error: failureNotice(
-              'Could not open saved nutrition records. Existing records are preserved.',
-              failure,
-            ),
+            error:
+              failure instanceof WrongAccountError
+                ? WRONG_ACCOUNT_NOTICE
+                : failureNotice(
+                    'Could not open saved nutrition records. Existing records are preserved.',
+                    failure,
+                  ),
           });
         }
       }
@@ -517,6 +531,7 @@ export class NutritionStore {
   }
   private write(change: (state: NutritionState) => Partial<NutritionState>) {
     const generation = this.generation;
+    this.unsettled++;
     const work = this.writes.then(async () => {
       if (this.canceled || generation !== this.generation) {
         throw new Error('Account changed.');
@@ -543,6 +558,8 @@ export class NutritionStore {
               : (patch.denied ?? this.current.denied),
         });
       }
+    }).finally(() => {
+      this.unsettled--;
     });
     this.writes = work.catch(() => {});
     return work;
@@ -613,7 +630,7 @@ export class NutritionStore {
     if (kind === 'supplements') {
       date = toAestDay(
         new Date(this.now()),
-        this.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+        this.connection.timezone ?? deviceTimezone(),
       );
     }
     const key =
@@ -822,7 +839,7 @@ export class NutritionStore {
       date,
       window: mealType,
       at: new Date(this.now()),
-      tz: this.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+      tz: this.connection.timezone ?? deviceTimezone(),
     }).toISOString();
     const groupId = entries.length > 1 || group?.savedMealId ? this.uuid() : null;
     const changes: {
@@ -1065,7 +1082,7 @@ export class NutritionStore {
       },
     ]);
   }
-  sync() {
+  sync(): Promise<void> {
     if (this.flushing) {
       return this.flushing;
     }
@@ -1079,7 +1096,8 @@ export class NutritionStore {
       !this.current.operations.some((op) => !deadLettered(op)) &&
       !this.current.http.some((op) => !deadLettered(op))
     ) {
-      return Promise.resolve();
+      // A write still in flight may be the change about to be queued: wait for it, then decide.
+      return this.unsettled ? this.writes.then(() => this.sync()) : Promise.resolve();
     }
     const generation = this.generation;
     this.publish({ syncing: true });
@@ -1246,7 +1264,7 @@ export class NutritionStore {
       op.date !==
         toAestDay(
           new Date(this.now()),
-          this.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+          this.connection.timezone ?? deviceTimezone(),
         )
     ) {
       await this.confirmHistoricalDose(op);
@@ -1462,8 +1480,47 @@ export class NutritionStore {
     this.changed();
     return 'done';
   }
+  // #4341: the view is rebuilt from scratch (every food flattened, each queued change parsed), and
+  // roots ask for it on every render. It is a pure function of: `data`, `operations`, `http`,
+  // `loaded`, whether the store is `denied` (which swaps in the empty state), and the date. So the
+  // result is kept per date for as long as those identities hold; any publish that replaces one of
+  // them starts a fresh cache. Other fields (syncing, loading, errors, savedAt) are not inputs.
+  private viewCache: {
+    data: NutritionState['data'];
+    operations: NutritionState['operations'];
+    http: NutritionState['http'];
+    loaded: NutritionState['loaded'];
+    views: Map<string, ReturnType<typeof nutritionView>>;
+  } | null = null;
   view(date: string) {
-    return nutritionView(this.current.denied ? emptyNutrition : this.current, date);
+    const state = this.current.denied ? emptyNutrition : this.current;
+    let cache = this.viewCache;
+    if (
+      !cache ||
+      cache.data !== state.data ||
+      cache.operations !== state.operations ||
+      cache.http !== state.http ||
+      cache.loaded !== state.loaded
+    ) {
+      cache = {
+        data: state.data,
+        operations: state.operations,
+        http: state.http,
+        loaded: state.loaded,
+        views: new Map(),
+      };
+      this.viewCache = cache;
+    }
+    let view = cache.views.get(date);
+    if (!view) {
+      view = nutritionView(state, date);
+      // A person pages through days: keep the latest few, dropping the oldest (insertion order).
+      if (cache.views.size >= VIEW_CACHE_DATES) {
+        cache.views.delete(cache.views.keys().next().value as string);
+      }
+      cache.views.set(date, view);
+    }
+    return view;
   }
   async forgetPlanLink(id: string) {
     await this.write((state) => ({
@@ -1537,8 +1594,25 @@ export class NutritionStore {
     }
   }
 }
+/** Dates whose view `NutritionStore.view` keeps for one unchanged state. */
+const VIEW_CACHE_DATES = 8;
 function mergeIds<T extends { id: string }>(base: T[], updated: T[]) {
   return [...new Map([...base, ...updated].map((row) => [row.id, row])).values()];
+}
+const sortedMealTypes = new WeakMap<object, NutritionState['data']['mealTypes']>();
+/** The meal types in display order, the same array until the stored list itself changes. */
+export function sortedMealTypesOf(state: NutritionState) {
+  const types = (state.denied ? emptyNutrition : state).data.mealTypes;
+  let sorted = sortedMealTypes.get(types);
+  if (!sorted) {
+    sorted = types.slice().sort((a, b) => a.sortOrder - b.sortOrder);
+    sortedMealTypes.set(types, sorted);
+  }
+  return sorted;
+}
+/** What a screen sees with no store: the empty state's view (nothing logged, no targets). */
+export function emptyNutritionView() {
+  return nutritionView(emptyNutrition, '');
 }
 export function nutritionView(state: NutritionState, date: string) {
   let foods = [

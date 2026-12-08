@@ -2,7 +2,7 @@ import { formatCount, formatLifetimeDistance, formatLifetimeVolume } from '@trai
 import { View } from 'react-native';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { Grid, MetricTile, type IconName } from '../../../shared/ui';
-import { programTile, type ProgramWeekSummary } from '../data/profile';
+import { bestStreakValue, programTile, type ProgramWeekSummary } from '../data/profile';
 
 export function ProfileStats({
   lifetime,
@@ -44,7 +44,7 @@ export function ProfileStats({
     },
     {
       label: 'Best streak',
-      value: formatCount(lifetime?.bestStreak),
+      value: bestStreakValue(lifetime?.bestStreak),
       icon: 'flame',
       color: theme.tones.checkin.foreground,
     },

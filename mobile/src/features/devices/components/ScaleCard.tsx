@@ -11,7 +11,7 @@ import {
   ListRow,
   Notice,
   Stack,
-  StatusIndicator,
+  BodyStatus,
 } from '../../../shared/ui';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
@@ -146,7 +146,7 @@ export function ScaleCard() {
             />
           ))}
           {state.scanError && (
-            <StatusIndicator
+            <BodyStatus
               label="Scan"
               error={state.scanError}
               onRetry={() => void session.scan()}

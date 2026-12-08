@@ -9,7 +9,6 @@ import {
   msToHHMMInTz,
 } from '@trainingai/shared/date-utils';
 import {
-  readingGroups,
   sleepAverages,
   circularMeanMinutes,
   clockFromMinutes,
@@ -17,9 +16,11 @@ import {
   type ReadingGroup,
 } from '@trainingai/shared/profile/measured-overview';
 import { performanceGroups } from '@trainingai/shared/profile/performance-overview';
-import { AppButton, AppText, Card, ListRow, Stack, StatusIndicator } from '../../../shared/ui';
+import { AppButton, AppText, Card, ListRow, Stack, BodyStatus } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
-import { bodyOverviewSpec } from '../../health/data/models';
+import { bodyOverviewSpec, metricValue } from '../../health/data/models';
+import { METRIC_GROUPS, readingGroups } from '@trainingai/shared/profile/measured-overview';
+import { profileFigure } from '../data/profile';
 import { useHealthData } from '../../health/data/HealthDataProvider';
 import { useAppleImport } from '../../health/HealthProvider';
 import { rmrSpec, dexaSpec } from '../../health/data/clinical';
@@ -87,6 +88,8 @@ export function ProfileOverview({
         ...x,
         bodyFatPct: displayBodyFat(x),
       })) as unknown as MetricRow[],
+    METRIC_GROUPS,
+    profileFigure,
   );
   const hrv = apple.completed?.hrv;
   if (hrv)
@@ -95,7 +98,7 @@ export function ProfileOverview({
       readings: [
         {
           label: `HRV · ${hrv.method}`,
-          value: `${hrv.value.toFixed(1)} ms`,
+          value: metricValue(hrv.value, 'ms', 1),
           asOf: toAestDay(new Date(hrv.at), health.timezone),
         },
       ],
@@ -123,7 +126,7 @@ export function ProfileOverview({
       <AppText variant="caption" tone="muted">
         The latest reading of each metric and when it was taken.
       </AppText>
-      <StatusIndicator
+      <BodyStatus
         label="Recorded readings"
         busy={history.refreshing}
         error={history.error}
@@ -135,7 +138,7 @@ export function ProfileOverview({
           Showing recent saved readings. Older history couldn’t be loaded.
         </AppText>
       )}
-      <StatusIndicator
+      <BodyStatus
         label="Sleep readings"
         busy={health.refreshing}
         error={health.sleepError}
@@ -154,15 +157,15 @@ export function ProfileOverview({
             ['Bedtime', bedtime == null ? null : clockFromMinutes(bedtime)],
             [
               'Efficiency',
-              sleep.efficiency == null ? null : `${Math.round(sleep.efficiency)}%`,
+              sleep.efficiency == null ? null : metricValue(sleep.efficiency, '%'),
             ],
             [
               'Lowest heart rate overnight',
-              sleep.lowestHeartRate == null ? null : `${Math.round(sleep.lowestHeartRate)} bpm`,
+              sleep.lowestHeartRate == null ? null : metricValue(sleep.lowestHeartRate, 'bpm'),
             ],
             [
               'Breathing rate',
-              sleep.respiratoryRate == null ? null : `${sleep.respiratoryRate.toFixed(1)} /min`,
+              sleep.respiratoryRate == null ? null : metricValue(sleep.respiratoryRate, '/min', 1),
             ],
           ]
             .filter(([, value]) => value != null)
@@ -172,7 +175,7 @@ export function ProfileOverview({
         </Card>
       )}
       <AppText variant="subheading">Tests and scans</AppText>
-      <StatusIndicator
+      <BodyStatus
         label="Tests and scans"
         busy={rmr.refreshing || dexa.refreshing || tests.refreshing}
         error={rmr.error ?? dexa.error ?? tests.error}

@@ -43,7 +43,8 @@ export function SwitchRow({
           onValueChange(next);
         }}
         disabled={disabled}
-        trackColor={{ false: theme.colors.raised, true: theme.colors.brand }}
+        trackColor={{ false: theme.off.track, true: theme.colors.brand }}
+        thumbColor={theme.off.thumb}
       />
     </Stack>
   );

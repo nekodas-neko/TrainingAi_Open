@@ -1,5 +1,4 @@
 import { randomUUID } from 'expo-crypto';
-import type { MealType } from '@trainingai/shared/types/nutrition';
 import { useEffect, useRef, useState } from 'react';
 import { TouchSurface } from '../../../shared/ui/TouchSurface';
 import { z } from 'zod';
@@ -112,7 +111,7 @@ export function EstimatedMeals({
       return;
     // Not claimed until the meal is found: on a cold start it can be missing until the plan has
     // loaded, and the effect has to run again for it.
-    const target = reminderTarget(request.planMealId, meals, n.view.mealTypes as unknown as MealType[]);
+    const target = reminderTarget(request.planMealId, meals, n.view.mealTypes);
     if (!target) return;
     const { meal, mealTypeId } = target;
     handled.current = request.id;

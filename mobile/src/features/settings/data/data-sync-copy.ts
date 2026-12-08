@@ -1,7 +1,6 @@
 // Data & Sync wording, word for word as the current app's Data & Sync panel writes it
 // (`components/more/data-sync-panel.tsx`, `components/more/history-import-row.tsx`).
-/** The current app's import window (`HISTORY_WINDOW_DAYS` in `lib/health-connect-history-import.ts`). */
-export const HISTORY_WINDOW_DAYS = 30;
+import { HISTORY_WINDOW_DAYS } from '@trainingai/shared/health/health-connect-sync-limits';
 
 export const dataSyncCopy = {
   sync: { title: 'Sync now', caption: 'Pull latest data from server' },

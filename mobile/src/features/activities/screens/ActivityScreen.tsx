@@ -9,7 +9,7 @@ import { GuidedActivityScreen } from './GuidedActivityScreen';
 import { useEffect, useMemo, useState } from 'react';
 import { formatPace, formatPaceValue } from '@trainingai/shared/health/vdot';
 import { formatDistanceKm } from '@trainingai/shared/format/units';
-import { formatDuration } from '../../../shared/hooks/useClock';
+import { ElapsedClock } from '../components/ElapsedClock';
 import { summariseRoute } from '@trainingai/shared/activity/route-summary';
 import { decodeRoute } from '@trainingai/shared/activity/route-encoding';
 import {
@@ -84,18 +84,9 @@ function ManualActivityScreen({
     () => (route?.routePolyline ? decodeRoute(route.routePolyline) : []),
     [route?.routePolyline],
   );
-  const [now, setNow] = useState(Date.now),
-    [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null),
     [discard, setDiscard] = useState(false);
-  useEffect(() => {
-    setNow(Date.now());
-    if (session?.mode !== 'active' || session.pauseStartMs !== null) {
-      return;
-    }
-    const timer = setInterval(() => setNow(Date.now()), 500);
-    return () => clearInterval(timer);
-  }, [session?.mode, session?.pauseStartMs]);
   const hr = useWorkoutResource(hrWindowSpec(session?.startMs, session?.endMs), session?.mode === 'done');
   const hrProfile = useWorkoutResource(hrProfileSpec, done);
   // Today's walking step target, from what the Cardio Hub plan has already cached: the done screen
@@ -186,8 +177,6 @@ function ManualActivityScreen({
       </PageLayout>
     );
   }
-  const seconds = Math.floor(elapsedMs(session, now) / 1000);
-  const clock = formatDuration(seconds);
   const update = (patch: Parameters<NonNullable<typeof activity.store>['update']>[0]) => {
     void activity.store
       ?.update(patch)
@@ -261,9 +250,7 @@ function ManualActivityScreen({
           <AppText variant="eyebrow" tone="muted">
             {session.title || session.type.label}
           </AppText>
-          <AppText variant="score" accessibilityLabel={`Elapsed time ${clock}`}>
-            {clock}
-          </AppText>
+          <ElapsedClock session={session} />
           <AppText tone="muted">
             {gps.eligible
               ? gpsStatusText[gps.status]
