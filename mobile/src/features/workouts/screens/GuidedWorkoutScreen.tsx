@@ -1,5 +1,5 @@
 import { CONFIRMATION_COPY, type ConfirmationKind } from '../logging/confirmation-copy';
-import { lastSetsLine, oneRmLine, skipExerciseMessage, skipGoesTo } from '../logging/logger-copy';
+import { lastSetsLine, oneRmLine, setsRemain, skipExerciseMessage, skipGoesTo } from '../logging/logger-copy';
 import { plural } from '@trainingai/shared/format/plural';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -548,6 +548,7 @@ export function GuidedWorkoutScreen({
             />
             <AppButton
               title="Finish early"
+              variant={setsRemain(workout) ? 'surface' : 'primary'}
               disabled={count === 0 || !!workout.runningSet}
               onPress={() => setPanel('finish')}
             />

@@ -30,3 +30,11 @@ export function lastSetsLine(
 export function oneRmLine(estimate: string, loadShare: number | null): string {
   return loadShare === null ? estimate : `${estimate} · ${loadShare}% of 1RM`;
 }
+
+/** True while any exercise that is still in play has a set not yet done: ending now is early, not the natural finish (#4361). */
+export function setsRemain(workout: Pick<WorkoutRecord, 'exercises'>): boolean {
+  return workout.exercises.some(
+    (exercise) =>
+      !exercise.skipped && !exercise.retired && exercise.sets.some((set) => set.completedAt === null),
+  );
+}
