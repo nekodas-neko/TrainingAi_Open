@@ -4,7 +4,7 @@ import { formatCount } from '@trainingai/shared/format/number';
 import { lastTwelveMonthLabels } from '../data/year-months';
 import { yearTiles } from '../data/year-tiles';
 import { useWeightUnitsByName } from '../../workouts/logging/WorkoutJournalProvider';
-import { loadLabel } from '../../workouts/logging/preferences';
+import { estimatedOneRmLine, oneRmTextIn } from '../../workouts/logging/preferences';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import {
   AppText,
@@ -45,11 +45,6 @@ const schema = z.object({
     })
     .nullable(),
 });
-/** A stored-kilogram 1RM in the lift's unit, one decimal as the screen always read it (#4270). */
-function yearLoad(kg: number, unit: 'kg' | 'lb') {
-  return unit === 'lb' ? loadLabel(kg, 'lb') : `${kg.toFixed(1)} kg`;
-}
-
 export function YearReviewScreen({ onBack }: { onBack: () => void }) {
   const unitOfLift = useWeightUnitsByName();
   const state = useWorkoutResource({ path: '/api/year-review', ttl: 1800000, schema }),
@@ -104,7 +99,7 @@ export function YearReviewScreen({ onBack }: { onBack: () => void }) {
                   <AppText variant="hero">
                     {data.biggestPr.exerciseType === 'bodyweight'
                       ? `${data.biggestPr.estimated1rm.toFixed(1)} BW-relative index`
-                      : `${yearLoad(data.biggestPr.estimated1rm, unitOfLift(data.biggestPr.exerciseName))} estimated 1RM`}
+                      : (estimatedOneRmLine(data.biggestPr.estimated1rm, data.biggestPr.exerciseType, unitOfLift(data.biggestPr.exerciseName)) ?? '—')}
                   </AppText>
                 </Card>
               )}
@@ -119,7 +114,7 @@ export function YearReviewScreen({ onBack }: { onBack: () => void }) {
                       <AppText variant="caption" tone="muted">
                         {row.exerciseType === 'bodyweight'
                           ? `${row.first1rm?.toFixed(1) ?? '—'} → ${row.last1rm?.toFixed(1) ?? '—'} BW-relative index`
-                          : `${row.first1rm == null ? '—' : yearLoad(row.first1rm, unitOfLift(row.exerciseName))} → ${row.last1rm == null ? '—' : yearLoad(row.last1rm, unitOfLift(row.exerciseName))} estimated 1RM`}
+                          : `${oneRmTextIn(row.first1rm, row.exerciseType, unitOfLift(row.exerciseName)) ?? '—'} → ${estimatedOneRmLine(row.last1rm, row.exerciseType, unitOfLift(row.exerciseName)) ?? '—'}`}
                       </AppText>
                     </Stack>
                   ))
