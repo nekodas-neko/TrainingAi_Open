@@ -20,6 +20,7 @@ import {
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useHealthData } from '../data/HealthDataProvider';
 import { readinessSpec, trendsSpec, metricValue } from '../data/models';
+import { heartDetailTiles } from '../data/heart-detail';
 import { HealthMetricCard } from '../components/HealthMetricCard';
 import { ContributorCard } from '../components/ContributorCard';
 import { ResilienceNote } from '../components/ResilienceNote';
@@ -94,6 +95,7 @@ export function HealthDetailScreen({
         : // Readiness's own breakdown is `readinessCompositeContributors` below. The payload's
           // `readinessContributors` was Oura's and is never shown as ours (#3000).
           null;
+  const heartTiles = heartDetailTiles(state.data);
   const gapText = scoreGapText(state.data?.availability, detail);
   const currentNight = health.sleep[0];
   const trendField =
@@ -191,15 +193,15 @@ export function HealthDetailScreen({
                 Today so far
               </AppText>
               <Grid columns={2}>
-                {(['hrCurrent', 'hrMin', 'hrAvg', 'hrMax'] as const).map((key, index) => (
-                  <TodayTile
-                    key={key}
-                    label={['Current', 'Min', 'Average', 'Max'][index]}
-                    value={state.data?.[key]}
-                    unit="bpm"
-                  />
+                {heartTiles.tiles.map((tile) => (
+                  <TodayTile key={tile.label} label={tile.label} value={tile.value} unit="bpm" />
                 ))}
               </Grid>
+              {heartTiles.gapText && (
+                <AppText variant="caption" tone="muted">
+                  {heartTiles.gapText}
+                </AppText>
+              )}
             </Stack>
             <ObservedHeartCard />
             <HeartFactors data={state.data} />
