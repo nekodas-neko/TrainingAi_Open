@@ -66,6 +66,7 @@ export { CompactToggle } from './CompactToggle';
 export { Legend } from './Legend';
 export { Skeleton } from './Skeleton';
 export { RetainedView } from './RetainedView';
+export { BodyStatus } from './BodyStatus';
 export { StatusIndicator } from './StatusIndicator';
 export { StableContent } from './StableContent';
 export { HealthHero } from './HealthHero';

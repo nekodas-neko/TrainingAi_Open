@@ -17,7 +17,7 @@ import {
   type ReadingGroup,
 } from '@trainingai/shared/profile/measured-overview';
 import { performanceGroups } from '@trainingai/shared/profile/performance-overview';
-import { AppButton, AppText, Card, ListRow, Stack, StatusIndicator } from '../../../shared/ui';
+import { AppButton, AppText, Card, ListRow, Stack, BodyStatus } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { bodyOverviewSpec } from '../../health/data/models';
 import { useHealthData } from '../../health/data/HealthDataProvider';
@@ -123,7 +123,7 @@ export function ProfileOverview({
       <AppText variant="caption" tone="muted">
         The latest reading of each metric and when it was taken.
       </AppText>
-      <StatusIndicator
+      <BodyStatus
         label="Recorded readings"
         busy={history.refreshing}
         error={history.error}
@@ -135,7 +135,7 @@ export function ProfileOverview({
           Showing recent saved readings. Older history couldn’t be loaded.
         </AppText>
       )}
-      <StatusIndicator
+      <BodyStatus
         label="Sleep readings"
         busy={health.refreshing}
         error={health.sleepError}
@@ -172,7 +172,7 @@ export function ProfileOverview({
         </Card>
       )}
       <AppText variant="subheading">Tests and scans</AppText>
-      <StatusIndicator
+      <BodyStatus
         label="Tests and scans"
         busy={rmr.refreshing || dexa.refreshing || tests.refreshing}
         error={rmr.error ?? dexa.error ?? tests.error}

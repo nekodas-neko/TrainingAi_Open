@@ -12,6 +12,7 @@ import {
   Skeleton,
   Stack,
   StatusIndicator,
+  BodyStatus,
   TextField,
 } from '../../../shared/ui';
 import { useAccountContext } from '../../account/AccountProvider';
@@ -186,7 +187,7 @@ function ProfileDetailsForm({
         <AppText variant="caption" tone="muted">
           Text fields save when you finish editing. Choices save immediately.
         </AppText>
-        <StatusIndicator
+        <BodyStatus
           label="Profile details"
           busy={saving > 0}
           error={error ?? draft.error}

@@ -12,7 +12,7 @@ import {
   PageLayout,
   Section,
   Stack,
-  StatusIndicator,
+  BodyStatus,
   TabPanel,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -218,7 +218,7 @@ export function OuraScreen({
                 {ouraFeedStatus(status, Date.now(), health.timezone)}
               </AppText>
             )}
-            <StatusIndicator
+            <BodyStatus
               label={
                 busy === 'disconnect'
                   ? 'Disconnecting'
