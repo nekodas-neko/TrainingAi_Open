@@ -45,7 +45,6 @@ export function StatusIndicator({
   }, [detail]);
   return (
     <View
-      accessibilityLiveRegion="polite"
       style={{
         width: theme.sizes.touchTarget,
         height: theme.sizes.touchTarget,
