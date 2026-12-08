@@ -9,7 +9,7 @@ import { CatSprite } from './CatSprite';
 
 /**
  * The ladder as the thing it is: every tier in a row, and on each link between two the number of the
- * lower one that makes one of the higher. Tiers you hold none of are dimmed, so the empty rungs show
+ * lower one that makes one of the higher. Tiers you hold none of have a dimmed sprite, so the empty rungs show
  * how far the ladder goes.
  */
 export function TierChain({
@@ -61,17 +61,20 @@ export function TierChain({
               width: theme.sizes.chainRung,
               alignItems: 'center',
               gap: theme.spacing.xxs,
-              opacity: tier.count > 0 ? 1 : 0.35,
             }}
           >
-            <CatSprite faucet={faucet} tier={i} size={theme.sizes.chainSprite} />
+            {/* Only the picture dims: dimming the numbers too left them at about 2:1 contrast. */}
+            <View style={{ opacity: tier.count > 0 ? 1 : 0.35 }}>
+              <CatSprite faucet={faucet} tier={i} size={theme.sizes.chainSprite} />
+            </View>
             <AppText
               variant="caption"
+              tone={tier.count > 0 ? undefined : 'muted'}
               style={{ fontWeight: tier.count > 0 ? '600' : '400', fontVariant: ['tabular-nums'] }}
             >
               {tier.count}
             </AppText>
-            <AppText variant="micro" tone="muted" style={{ fontWeight: '400' }}>
+            <AppText variant="caption" tone="muted" style={{ fontWeight: '400' }}>
               {tier.numeral}
             </AppText>
           </View>
