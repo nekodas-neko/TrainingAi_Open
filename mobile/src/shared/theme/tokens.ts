@@ -400,6 +400,9 @@ export const sleepStageColorsLight = {
   rem: '#1d8f9f',
   awake: '#c2722c',
 };
+// The off switch track, inactive page dot and selected-cell outline in light: 3:1 on every light card
+// colour, the floor for the part of a control that shows its state (#4354).
+export const offControlLight = '#80877f';
 // hr-day-chart.tsx windowDefs: the workout window is orange-500 (249,115,22), the sleep window
 // indigo-500 (99,102,241). The estimated bridge is teal at 60%: 400 on dark, 600 on light.
 export const hrDayChartColors = {

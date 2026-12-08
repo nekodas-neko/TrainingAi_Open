@@ -117,7 +117,7 @@ export function SegmentedControl<T extends string>({
             borderRadius: theme.radii.small,
             backgroundColor: theme.colors.brandSurface,
             borderWidth: 1,
-            borderColor: theme.colors.border,
+            borderColor: theme.off.segmentEdge,
             transform: [
               {
                 translateX: position

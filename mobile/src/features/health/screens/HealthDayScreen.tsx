@@ -113,6 +113,8 @@ export function HealthDayScreen({
               justifyContent: 'center',
               borderRadius: theme.radii.control,
               backgroundColor: day === date ? theme.colors.raised : 'transparent',
+              borderWidth: 1,
+              borderColor: day === date ? theme.off.dayEdge : 'transparent',
               opacity: day > today ? 0.3 : 1,
             }}
           >

@@ -237,3 +237,31 @@ test('Dark keeps the shared sleep stage colours', async () => {
   const { STAGE_COLOR } = await import('@trainingai/shared/health/hypnogram');
   assert.deepEqual(createTheme('dark', 'green').sleepStages, STAGE_COLOR);
 });
+
+// #4354: an off switch, an inactive page dot and a selected tab or day were 1.0 to 1.25:1 tints in Light.
+test('the off token is 3:1 on every light surface it is drawn on', () => {
+  for (const brand of brands) {
+    const light = createTheme('light', brand);
+    for (const [name, color] of Object.entries(light.off)) {
+      if (!color) continue;
+      for (const background of lightBackgrounds(brand)) {
+        const bar = name === 'thumb' ? 0 : 3;
+        assert.ok(contrast(color, background) >= bar, `${brand} off.${name} on ${background}`);
+      }
+    }
+    assert.ok(contrast(light.off.thumb!, light.off.track) >= 3, `${brand} the thumb shows on the track`);
+  }
+});
+
+test('Dark keeps what each off control always drew', () => {
+  for (const brand of brands) {
+    const dark = createTheme('dark', brand);
+    assert.deepEqual(dark.off, {
+      track: dark.colors.raised,
+      dot: dark.colors.border,
+      segmentEdge: dark.colors.border,
+      dayEdge: dark.colors.raised,
+      thumb: undefined,
+    });
+  }
+});

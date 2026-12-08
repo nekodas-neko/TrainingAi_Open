@@ -18,6 +18,7 @@ import {
   macroColorsLight,
   hrZoneColorsLight,
   sleepStageColorsLight,
+  offControlLight,
   sessionTones,
   sessionFills,
   scoreColors,
@@ -86,6 +87,17 @@ export type Theme = {
   status: typeof statusColors.dark;
   deload: typeof deloadStrengthColors.dark;
   coachFab: { background: string; foreground: string };
+  /**
+   * The part of a control that shows it is off or unselected. Dark keeps what each control always
+   * drew; light uses one 3:1 grey (#4354).
+   */
+  off: {
+    track: string;
+    dot: string;
+    segmentEdge: string;
+    dayEdge: string;
+    thumb: string | undefined;
+  };
   sessions: TonePalette[];
   sleepStages: typeof STAGE_COLOR;
   hrZoneColors: string[];
@@ -197,6 +209,22 @@ export function createTheme(
       mode === 'dark'
         ? { background: colors.text, foreground: colors.background }
         : { background: colors.brand, foreground: colors.onBrand },
+    off:
+      mode === 'dark'
+        ? {
+            track: colors.raised,
+            dot: colors.border,
+            segmentEdge: colors.border,
+            dayEdge: colors.raised,
+            thumb: undefined,
+          }
+        : {
+            track: offControlLight,
+            dot: offControlLight,
+            segmentEdge: offControlLight,
+            dayEdge: offControlLight,
+            thumb: '#ffffff',
+          },
     sleepStages: {
       ...(mode === 'dark' ? STAGE_COLOR : sleepStageColorsLight),
       ...overrides.sleepStages,
