@@ -30,3 +30,11 @@ test('heart tiles and their change carry bpm', () => {
   assert.deepEqual(heartTileFigure(54, 3), { value: '54 bpm', caption: '+3 bpm' });
   assert.deepEqual(heartTileFigure(null, 0), { value: null, caption: undefined });
 });
+
+test('walk blocks read Warm-up, Slow, Fast and Cool-down, with no dangling separator', async () => {
+  const { segmentHeading, segmentKindLabel } = await import('../src/features/activities/data/figure-labels.ts');
+  assert.deepEqual(['warmup', 'slow', 'fast', 'cooldown'].map(segmentKindLabel), ['Warm-up', 'Slow', 'Fast', 'Cool-down']);
+  assert.equal(segmentHeading({ kind: 'warmup' }, 6), 'Warm-up');
+  assert.equal(segmentHeading({ kind: 'cooldown', setNumber: null }, 6), 'Cool-down');
+  assert.equal(segmentHeading({ kind: 'fast', setNumber: 2 }, 6), 'Fast · set 2/6');
+});

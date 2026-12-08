@@ -35,3 +35,24 @@ export function heartTileFigure(value: number | null | undefined, delta: number 
     caption: delta ? `${delta > 0 ? '+' : ''}${delta} bpm` : undefined,
   };
 }
+
+const SEGMENT_KIND_LABELS: Record<string, string> = {
+  warmup: 'Warm-up',
+  slow: 'Slow',
+  fast: 'Fast',
+  cooldown: 'Cool-down',
+};
+
+/** A walk block's kind as a person reads it ("warmup" is "Warm-up"). */
+export function segmentKindLabel(kind: string): string {
+  return SEGMENT_KIND_LABELS[kind] ?? kind;
+}
+
+/** The active-walk heading: "Fast · set 2/6", or just "Warm-up" when the block has no set number. */
+export function segmentHeading(
+  segment: { kind: string; setNumber?: number | null },
+  totalSets: number,
+): string {
+  const kind = segmentKindLabel(segment.kind);
+  return segment.setNumber ? `${kind} · set ${segment.setNumber}/${totalSets}` : kind;
+}
