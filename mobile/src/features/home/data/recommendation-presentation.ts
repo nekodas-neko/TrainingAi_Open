@@ -12,7 +12,9 @@ export type SessionFact = { icon: IconName; text: string };
 export function lastSessionDayLabel(lastTrained: string | null | undefined, today: string) {
   if (!lastTrained) return '—';
   const days = daysBetweenDateStrs(lastTrained, today);
-  if (days === 0) return 'Today';
+  // A date that does not parse says nothing; one ahead of today (a clock or timezone step) is today.
+  if (!Number.isFinite(days)) return '—';
+  if (days <= 0) return 'Today';
   if (days === 1) return 'Yesterday';
   if (days > 1 && days < 7) return formatDateDisplay(lastTrained, 'weekday');
   return agoLabel(days);

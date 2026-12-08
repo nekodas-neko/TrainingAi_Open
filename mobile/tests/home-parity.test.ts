@@ -152,6 +152,10 @@ test('the session facts line leaves the length out when the session has none', (
 test('the last-trained line says Today, Yesterday or the short weekday', () => {
   assert.equal(lastSessionDayLabel('2026-10-23', '2026-10-23'), 'Today');
   assert.equal(lastSessionDayLabel('2026-10-22', '2026-10-23'), 'Yesterday');
+  // Review round 1 (#4369): no "NaNd ago" for a date that does not parse, no "Trained today" for a future one.
+  assert.equal(lastSessionDayLabel('garbage', '2026-10-23'), '—');
+  assert.equal(lastSessionDayLabel('2026-13-45', '2026-10-23'), '—');
+  assert.equal(lastSessionDayLabel('2026-10-26', '2026-10-23'), 'Today');
   assert.match(lastSessionDayLabel('2026-10-20', '2026-10-23'), /^[A-Z][a-z]{2}$/);
   assert.equal(lastSessionDayLabel(null, '2026-10-23'), '—');
   // Inside the last week a weekday; older than that the shared "Nd ago" (#4350: not "Tue" for 25 days).

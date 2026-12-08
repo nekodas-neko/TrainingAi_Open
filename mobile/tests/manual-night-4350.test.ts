@@ -493,7 +493,10 @@ test("a time inside the skipped spring-forward hour is not refused (#4350)", () 
     },
   );
 });
-test("a time in the repeated fall-back hour is the first of the two", () => {
+// Which of the two instants a repeated-hour time means is the shared helper's choice and differs by
+// zone (Sydney and London take the second, New York the first). It is pinned here so it cannot move
+// unnoticed; it is the same instant the phone's own helper gave before #4350.
+test("a time in the repeated fall-back hour resolves to one instant, the same as before", () => {
   assert.equal(
     dayTimeInstant("2026-04-05", "02:30", "Australia/Sydney"),
     "2026-04-04T16:30:00.000Z",
