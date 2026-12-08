@@ -28,7 +28,7 @@ const dom = await loadDom([
   },
 ]);
 const { GuidedActivityScreen } = await import(screen);
-const { sim, setSession } = await import('./fixtures/guided-screen-stubs.ts');
+const { sim, setSession, renders } = await import('./fixtures/guided-screen-stubs.ts');
 const { walkPlan, testDuration } = await import('../src/features/activities/data/guidance.ts');
 
 const T0 = Date.UTC(2026, 2, 2, 2, 0, 0);
@@ -110,6 +110,22 @@ test('fitness test: the countdown, the phases, the end and the saved duration', 
   // Every one of the screen's changes, in order, so no second moves.
   assert.equal(createHash('sha256').update(JSON.stringify(trace)).digest('hex'), 'a5da76b677ad6575f3180b0ea4b8c5181ab95d0f03e73ab7fbbcf5e6e0d29123');
 });
+test('one second of a walk renders the screen body at most once', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: T0 });
+  sim.total = walkPlan(walkConfig).totalSec;
+  setSession({
+    ...base,
+    mode: 'active',
+    startMs: T0,
+    guidance: { kind: 'walk', config: walkConfig, saved: false },
+  });
+  await dom.act(async () => dom.root.render(dom.h(GuidedActivityScreen, { onBack() {}, onSaved() {} })));
+  const before = renders.page;
+  for (let i = 0; i < 4; i++) await dom.act(async () => void mock.timers.tick(250));
+  assert.ok(renders.page - before <= 1, `the screen body rendered ${renders.page - before} times`);
+  assert.match(shown(), /0:01 elapsed/, 'and the clock still moved');
+});
+
 afterEach(async () => {
   mock.timers.reset();
   await dom.act(async () => dom.root.render(null));

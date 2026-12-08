@@ -23,7 +23,14 @@ import { attemptWrite } from '../../../shared/attempt-write';
 import { saveGuidedChange } from '../data/guided-write';
 import { useActivities } from '../data/ActivityProvider';
 import { elapsedMs, finishedRoute } from '../data/ActivityStore';
-import { fitnessResult, testDuration, testProfile, walkPlan, walkSegments } from '../data/guidance';
+import {
+  fitnessResult,
+  testDuration,
+  testProfile,
+  walkPlan,
+  walkSegments,
+  type Guidance,
+} from '../data/guidance';
 import { useHealthData } from '../../health/data/HealthDataProvider';
 import { profileSpec, healthDaySpec, healthDaySchema, hrProfileSpec } from '../../health/data/models';
 import { baselinesSpec } from '../data/models';
@@ -35,6 +42,146 @@ import { wantsLiveCadence } from '../data/live-cadence';
 import { useRouteRecording } from '../data/useRouteRecording';
 import { gpsProblemText, routeEligible } from '../data/route-recording';
 import { hrSamples, hrWindowSpec } from '../data/hr-window';
+type GuidedClockProps = {
+  session: NonNullable<ReturnType<typeof useActivities>['session']>;
+  guidance: Guidance;
+  protocol: ReturnType<typeof getProtocol> | null;
+  walk: ReturnType<typeof walkPlan> | null;
+  total: number;
+  tick: { current: { now: number } };
+  action: ReturnType<typeof useWorkoutAction>;
+  gps: ReturnType<typeof useRouteRecording>;
+};
+/**
+ * The countdown and the live walk or test, with the clock that drives them (#4341). The 250 ms tick
+ * lives here, so it re-renders this body and not the screen around it. The cadence, the whole-second
+ * arithmetic and the moments the test begins and the walk ends are exactly what the screen had
+ * before the clock moved: `tests/guided-clock-4341.test.ts` pins them. It is not `useClock`: that
+ * ticks once a second and pauses in the background, which would move the second a block changes at
+ * and the moment the end is noticed.
+ */
+function GuidedClock({ session, guidance, protocol, walk, total, tick, action, gps }: GuidedClockProps) {
+  const { theme } = useTheme();
+  const activity = useActivities();
+  const [now, setNow] = useState(Date.now);
+  const finishing = useRef(false);
+  const seconds = Math.floor(elapsedMs(session, now) / 1000);
+  tick.current = { now };
+  useEffect(() => {
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, []);
+  const segment = walk?.segments.find(
+    (block) => seconds >= block.startSec && seconds < block.endSec,
+  );
+  const phase = useMemo(
+    () =>
+      protocol?.phases?.find((phase, index, all) => {
+        const start = all.slice(0, index).reduce((sum, item) => sum + item.durationSec, 0);
+        return seconds >= start && seconds < start + phase.durationSec;
+      }),
+    [protocol, seconds],
+  );
+  // What the effect acts on is read from the latest render, so none of it is stale.
+  const latest = useRef({ session, guidance, seconds, total, action, store: activity.store });
+  latest.current = { session, guidance, seconds, total, action, store: activity.store };
+  useEffect(() => {
+    const { session, guidance, seconds, total, action, store } = latest.current;
+    if (
+      session.mode === 'pre' &&
+      guidance.kind === 'test' &&
+      now >= guidance.countdownUntil &&
+      !finishing.current
+    ) {
+      finishing.current = true;
+      void action
+        .run(() => store!.begin())
+        .finally(() => {
+          finishing.current = false;
+        });
+    }
+    if (session.mode === 'active' && seconds >= total && total > 0 && !finishing.current) {
+      finishing.current = true;
+      void action
+        .run(() => store!.finishGuided())
+        .finally(() => {
+          finishing.current = false;
+        });
+    }
+  }, [now, session.mode, total]);
+  return session.mode === 'pre' && guidance.kind === 'test' ? (
+      <Stack style={{ flex: 1 }} align="center" justify="center">
+        <AppText variant="display">
+          {Math.max(1, Math.ceil((guidance.countdownUntil - now) / 1000))}
+        </AppText>
+        <AppText tone="muted">Get ready</AppText>
+      </Stack>
+  ) : (
+      <Stack
+        style={{ flex: 1, paddingHorizontal: theme.spacing.lg }}
+        align="center"
+        justify="center"
+        gap="lg"
+      >
+        <AppText variant="eyebrow" tone="brand">
+          {segment
+            ? segmentHeading(segment, guidance.kind === 'walk' ? guidance.config.sets : 0)
+            : (phase?.label ?? protocol?.shortName)}
+        </AppText>
+        <TimerRing
+          value={clock(segment ? segment.endSec - seconds : total - seconds)}
+          caption={segment ? 'This block' : 'Remaining'}
+          progress={seconds / total}
+        />
+        <AppText variant="caption" tone="muted">
+          {phase?.instruction ??
+            (segment?.kind === 'fast'
+              ? 'Walk briskly for this block.'
+              : 'Walk at an easy, comfortable pace.')}
+        </AppText>
+        <AppText variant="caption">
+          {clock(seconds)} elapsed · {clock(total)} total
+        </AppText>
+        <LiveStrapBpm cadence={!!session && wantsLiveCadence(session)} />
+        {guidance.kind === 'walk' && segment && (segment.kind === 'fast' || segment.kind === 'slow') && (
+          <WalkPacingCard
+            kind={segment.kind}
+            target={
+              segment.kind === 'fast'
+                ? guidance.config.fastCadenceSpm
+                : guidance.config.slowCadenceSpm
+            }
+            pace={activity.store?.pace ?? null}
+            now={now}
+            segment={segment}
+            route={activity.route}
+            treadmill={guidance.config.treadmill}
+            lastUsableMs={activity.store?.lastUsableMs ?? null}
+          />
+        )}
+        {gps.notice && (
+          <AppText variant="micro" tone="muted">
+            {gps.notice}
+          </AppText>
+        )}
+        {gps.eligible &&
+          (gps.distanceKm != null && gps.distanceKm > 0 ? (
+            <AppText variant="caption" tone="muted">
+              {formatDistanceKm(gps.distanceKm)}
+              {gps.status === 'lost' || gps.status === 'weak' ? ` · ${gpsProblemText[gps.status]}` : ''}
+            </AppText>
+          ) : (
+            gps.status !== 'tracking' &&
+            gps.status !== 'paused' && (
+              <AppText variant="micro" tone="muted">
+                {gpsProblemText[gps.status]}
+              </AppText>
+            )
+          ))}
+      </Stack>
+  );
+}
 export function GuidedActivityScreen({
   onBack,
   onSaved,
@@ -48,8 +195,7 @@ export function GuidedActivityScreen({
   const health = useHealthData(),
     profile = useWorkoutResource(profileSpec),
     action = useWorkoutAction(),
-    [saveError, setSaveError] = useState<string | null>(null),
-    { theme } = useTheme();
+    [saveError, setSaveError] = useState<string | null>(null);
   const baseline = useWorkoutResource(baselinesSpec);
   const hrProfile = useWorkoutResource(hrProfileSpec, guidance?.kind === 'test');
   const gps = useRouteRecording();
@@ -70,16 +216,17 @@ export function GuidedActivityScreen({
   const hrCount = hrSamples(hr.data).length;
   const parsedDay=healthDaySchema.safeParse(day.data);
   const recorded=parsedDay.success?parsedDay.data.activityLogs.find(row=>row.id===session?.id):undefined;
-  const [now, setNow] = useState(Date.now),
-    [exit, setExit] = useState<number | null>(null);
-  const finishing = useRef(false),
-    saving = useRef(false);
+  const [exit, setExit] = useState<number | null>(null);
+  const saving = useRef(false);
+  // The last tick of the clock child, which owns the 250 ms interval (#4341): what the exit sheet and
+  // the done screen read, the same moment the screen read before the clock moved out of it.
+  const tick = useRef({ now: Date.now() });
   const [exitSeconds, setExitSeconds] = useState(0);
+  const seconds = session ? Math.floor(elapsedMs(session, tick.current.now) / 1000) : 0;
   const openExit = () => {
     setExitSeconds(seconds);
     setExit(seconds);
   };
-  const seconds = session ? Math.floor(elapsedMs(session, now) / 1000) : 0;
   // The walk's distance as it saves: pace over the walk's elapsed time (`walk-summary.tsx`).
   // Only built on the done screen, where the session changes only in its saved and heart-rate fields, so recomputing on it is cheap; elsewhere it is null at once.
   const route = useMemo(
@@ -94,53 +241,18 @@ export function GuidedActivityScreen({
     },
     [session, activity.route],
   );
-  const walk = guidance?.kind === 'walk' ? walkPlan(guidance.config) : null;
+  // The plan or protocol only changes with the guidance, so the clock child and this screen share
+  // one lookup instead of redoing it on every render.
+  const walk = useMemo(
+    () => (guidance?.kind === 'walk' ? walkPlan(guidance.config) : null),
+    [guidance],
+  );
   const protocol = guidance?.kind === 'test' ? getProtocol(guidance.protocol) : null;
   const total = walk?.totalSec ?? (protocol ? testDuration(protocol.id) : 0);
-  const segment = walk?.segments.find(
-    (block) => seconds >= block.startSec && seconds < block.endSec,
-  );
-  const phase = protocol?.phases?.find((phase, index, all) => {
-    const start = all.slice(0, index).reduce((sum, item) => sum + item.durationSec, 0);
-    return seconds >= start && seconds < start + phase.durationSec;
-  });
-  useEffect(() => {
-    setNow(Date.now());
-    if (session?.mode === 'done') {
-      return;
-    }
-    const timer = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(timer);
-  }, [session?.mode]);
-  // The effects below fire on narrow triggers (a tick, a mode or kind change); what they act on is
-  // read from here, the latest render, so none of it is stale.
-  const latest = useRef({ session, guidance, now, seconds, total, action, store: activity.store, timezone: health.timezone, hrData: hr.data });
-  latest.current = { session, guidance, now, seconds, total, action, store: activity.store, timezone: health.timezone, hrData: hr.data };
-  useEffect(() => {
-    const { session, guidance, now, seconds, total, action } = latest.current;
-    const store = latest.current.store;
-    if (
-      session?.mode === 'pre' &&
-      guidance?.kind === 'test' &&
-      now >= guidance.countdownUntil &&
-      !finishing.current
-    ) {
-      finishing.current = true;
-      void action
-        .run(() => store!.begin())
-        .finally(() => {
-          finishing.current = false;
-        });
-    }
-    if (session?.mode === 'active' && seconds >= total && total > 0 && !finishing.current) {
-      finishing.current = true;
-      void action
-        .run(() => store!.finishGuided())
-        .finally(() => {
-          finishing.current = false;
-        });
-    }
-  }, [now, session?.mode, total]);
+  // The effects below fire on narrow triggers (a mode or kind change); what they act on is read from
+  // here, the latest render, so none of it is stale.
+  const latest = useRef({ session, guidance, action, store: activity.store, timezone: health.timezone, hrData: hr.data });
+  latest.current = { session, guidance, action, store: activity.store, timezone: health.timezone, hrData: hr.data };
   useEffect(() => {
     const { session, guidance, action, store, timezone, hrData } = latest.current;
     if (
@@ -179,18 +291,33 @@ export function GuidedActivityScreen({
         });
     }
   }, [session?.mode, guidance?.kind, guidance?.saved, hrCount, savedReadings]);
+  // #4341: the test profile and the past-test lookup are built when what they read changes, not on
+  // every render.
+  const user = profile.data?.user;
+  const dateOfBirth = typeof user?.dateOfBirth === 'string' ? user.dateOfBirth : null;
+  const sex = user?.sex;
+  const measured = useMemo(
+    () =>
+      testProfile({
+        today: health.today,
+        now: new Date(),
+        dateOfBirth,
+        sex,
+        body: health.body,
+        hrProfile: hrProfile.data,
+      }),
+    [health.today, dateOfBirth, sex, health.body, hrProfile.data],
+  );
+  const previous = useMemo(
+    () =>
+      [...(baseline.data?.fitnessTests ?? [])]
+        .filter((row) => row.testType === protocol?.id && row.id !== session?.id)
+        .sort((a, b) => b.date.localeCompare(a.date))[0],
+    [baseline.data, protocol?.id, session?.id],
+  );
   if (!session || !guidance) {
     return <PageLayout title="Activity" onBack={onBack} />;
   }
-  const user = profile.data?.user;
-  const measured = testProfile({
-    today: health.today,
-    now: new Date(),
-    dateOfBirth: typeof user?.dateOfBirth === 'string' ? user.dateOfBirth : null,
-    sex: user?.sex,
-    body: health.body,
-    hrProfile: hrProfile.data,
-  });
   let result: ReturnType<typeof fitnessResult> | null = null;
   try {
     if (session.mode === 'done' && guidance.kind === 'test') {
@@ -200,9 +327,6 @@ export function GuidedActivityScreen({
       });
     }
   } catch {}
-  const previous = [...(baseline.data?.fitnessTests ?? [])]
-    .filter((row) => row.testType === protocol?.id && row.id !== session.id)
-    .sort((a, b) => b.date.localeCompare(a.date))[0];
   const previousValue = protocol?.captureHrr ? previous?.hrr1Bpm : previous?.vo2maxEst;
   const resultValue = protocol?.captureHrr
     ? result?.payload.hrr1Bpm
@@ -274,76 +398,17 @@ export function GuidedActivityScreen({
         )
       }
     >
-      {session.mode === 'pre' && guidance.kind === 'test' ? (
-        <Stack style={{ flex: 1 }} align="center" justify="center">
-          <AppText variant="display">
-            {Math.max(1, Math.ceil((guidance.countdownUntil - now) / 1000))}
-          </AppText>
-          <AppText tone="muted">Get ready</AppText>
-        </Stack>
-      ) : session.mode === 'active' ? (
-        <Stack
-          style={{ flex: 1, paddingHorizontal: theme.spacing.lg }}
-          align="center"
-          justify="center"
-          gap="lg"
-        >
-          <AppText variant="eyebrow" tone="brand">
-            {segment
-              ? segmentHeading(segment, guidance.kind === 'walk' ? guidance.config.sets : 0)
-              : (phase?.label ?? protocol?.shortName)}
-          </AppText>
-          <TimerRing
-            value={clock(segment ? segment.endSec - seconds : total - seconds)}
-            caption={segment ? 'This block' : 'Remaining'}
-            progress={seconds / total}
-          />
-          <AppText variant="caption" tone="muted">
-            {phase?.instruction ??
-              (segment?.kind === 'fast'
-                ? 'Walk briskly for this block.'
-                : 'Walk at an easy, comfortable pace.')}
-          </AppText>
-          <AppText variant="caption">
-            {clock(seconds)} elapsed · {clock(total)} total
-          </AppText>
-          <LiveStrapBpm cadence={!!session && wantsLiveCadence(session)} />
-          {guidance.kind === 'walk' && segment && (segment.kind === 'fast' || segment.kind === 'slow') && (
-            <WalkPacingCard
-              kind={segment.kind}
-              target={
-                segment.kind === 'fast'
-                  ? guidance.config.fastCadenceSpm
-                  : guidance.config.slowCadenceSpm
-              }
-              pace={activity.store?.pace ?? null}
-              now={now}
-              segment={segment}
-              route={activity.route}
-              treadmill={guidance.config.treadmill}
-              lastUsableMs={activity.store?.lastUsableMs ?? null}
-            />
-          )}
-          {gps.notice && (
-            <AppText variant="micro" tone="muted">
-              {gps.notice}
-            </AppText>
-          )}
-          {gps.eligible &&
-            (gps.distanceKm != null && gps.distanceKm > 0 ? (
-              <AppText variant="caption" tone="muted">
-                {formatDistanceKm(gps.distanceKm)}
-                {gps.status === 'lost' || gps.status === 'weak' ? ` · ${gpsProblemText[gps.status]}` : ''}
-              </AppText>
-            ) : (
-              gps.status !== 'tracking' &&
-              gps.status !== 'paused' && (
-                <AppText variant="micro" tone="muted">
-                  {gpsProblemText[gps.status]}
-                </AppText>
-              )
-            ))}
-        </Stack>
+      {(session.mode === 'pre' && guidance.kind === 'test') || session.mode === 'active' ? (
+        <GuidedClock
+          session={session}
+          guidance={guidance}
+          protocol={protocol}
+          walk={walk}
+          total={total}
+          tick={tick}
+          action={action}
+          gps={gps}
+        />
       ) : (
         <>
           <AppText variant="heading">{protocol?.name ?? 'Interval walk'}</AppText>

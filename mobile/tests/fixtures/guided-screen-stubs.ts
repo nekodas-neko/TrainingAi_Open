@@ -19,8 +19,11 @@ export const MetricTile = ({ label, value }: Props) =>
 export const AppButton = ({ title }: Props) => h('button', { 'data-ui': 'AppButton' }, title as string);
 export const TimerRing = ({ value, caption }: Props) =>
   h('div', { 'data-ui': 'TimerRing' }, `${String(value)} ${String(caption)}`);
-export const PageLayout = ({ title, children, footer }: Props) =>
-  h('main', { 'data-title': title as string }, children as ReactNode, footer as ReactNode);
+export const renders = { page: 0 };
+export const PageLayout = ({ title, children, footer }: Props) => (
+  renders.page++,
+  h('main', { 'data-title': title as string }, children as ReactNode, footer as ReactNode)
+);
 export const useTheme = () => ({
   theme: { spacing: { lg: 16 }, colors: {}, status: {}, radii: {} },
 });
