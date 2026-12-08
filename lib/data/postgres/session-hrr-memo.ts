@@ -9,8 +9,9 @@
 // **Writers that drop it** (`dropSessionHrr`): every heart-rate write (`dropObservedHrDayFor`, which
 // the ring upload, the strap upload, the Health Connect import and the rollup delete already call),
 // `logExerciseAndSets` (a sync push of sets), `editExerciseLogWithRepo` (a set edit),
-// `completeWorkoutSession`, `markHrSynced`, and `dropZoneMinutesForWorkoutSessions` (a session or an
-// exercise log deleted). **Not covered:** a hand-run script, the #3802 clean-up job, and a superseded stale edit
+// `completeWorkoutSession`, `markHrSynced`, `deleteExerciseLogWithRepo` (any exercise log deleted,
+// whether or not it was the workout's last) and `dropZoneMinutesForWorkoutSessions` (a session
+// deleted). **Not covered:** a hand-run script, the #3802 clean-up job, and a superseded stale edit
 // (it only touches `updated_at`), which write rows without telling this process. That is why the entry also ages out after 60 s, so a missed
 // writer shows for a minute at most.
 import { createUserReadMemo } from './user-read-memo'

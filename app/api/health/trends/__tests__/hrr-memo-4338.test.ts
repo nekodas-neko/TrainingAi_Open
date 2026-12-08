@@ -117,6 +117,24 @@ describe.skipIf(!canRun)('health/trends — heart-rate recovery is remembered pe
     }
   })
 
+  // Review round 2: a delete that leaves other exercises behind tombstones no session, so it never
+  // reached the session-level drop, and the remembered figure outlived the set it was built from.
+  it('reads again after one of two exercises is deleted from a finished workout', async () => {
+    await pool.query(`INSERT INTO exercise_logs (id, workout_session_id, exercise_name, logged_at) VALUES ($1, $2, 'Row', $3)`, [id(61), id(1), end])
+    await pool.query(
+      `INSERT INTO set_logs (id, exercise_log_id, set_number, weight_kg, reps, set_start_ms, set_end_ms) VALUES ($1, $2, 1, 60, 8, $3, $4)`,
+      [id(62), id(61), end.getTime() - 30_000, end.getTime() + 5_000])
+    await request()                                     // fill, with both exercises' sets
+    const { deleteExerciseLogWithRepo } = await import('@/lib/workout/exercise-log-edits-core')
+    expect(await deleteExerciseLogWithRepo(repo, USER, id(61))).toEqual({ found: true, sessionDeleted: false })
+    const { hr, sets } = spies()
+    try {
+      await request()
+      expect(hr).toHaveBeenCalled()
+      expect(sets).toHaveBeenCalled()
+    } finally { hr.mockRestore(); sets.mockRestore() }
+  })
+
   it('does not remember for another user', async () => {
     await request()
     const { hr } = spies()

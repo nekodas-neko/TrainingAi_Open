@@ -278,6 +278,7 @@ export async function deleteExerciseLogWithRepo(
       [exerciseLogId, userId],
     )
     if (gone.length > 0) {
+      dropSessionHrr(userId)   // #4338: the tombstone is committed, so the workout's set times changed
       if (gone[0].session_deleted) await repo.dropZoneMinutesForWorkoutSessions(userId, [gone[0].workout_session_id])
       await repo.reconcilePersonalRecord(userId, gone[0].exercise_name)
     }
@@ -350,6 +351,9 @@ export async function deleteExerciseLogWithRepo(
   } finally {
     client.release()
   }
+  // #4338: any committed delete changes the workout's set times, whether or not it was the last
+  // exercise, so a remembered recovery for this workout goes.
+  dropSessionHrr(userId)
   // #3850: deleting the last exercise tombstones the session, which takes its window off its days.
   if (sessionDeleted && workoutSessionId) await repo.dropZoneMinutesForWorkoutSessions(userId, [workoutSessionId])
   if (exerciseName) await repo.reconcilePersonalRecord(userId, exerciseName)
