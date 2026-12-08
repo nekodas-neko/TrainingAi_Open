@@ -5,6 +5,7 @@ import { AppText, ProgressBar, Stack } from "../../../shared/ui";
 import { energySpec } from "../../health/data/models";
 import { useWorkoutResource } from "../../workouts/data/WorkoutDataProvider";
 import { batteryColor, dayTotalFigures } from "../data/display";
+import { BatteryDrained } from "./BatteryDrained";
 import { useNutrition } from "../data/NutritionProvider";
 import { useRecordedIntake } from "../data/useRecordedIntake";
 
@@ -110,9 +111,7 @@ export function DayTotals({
             {battery.current}
           </AppText>
           {battery.drained > 0 && (
-            <AppText variant="micro" tone="danger">
-              down {Math.round(battery.drained)}
-            </AppText>
+            <BatteryDrained drained={battery.drained} />
           )}
         </Stack>
       )}
