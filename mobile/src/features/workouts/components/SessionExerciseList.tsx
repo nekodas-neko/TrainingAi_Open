@@ -7,7 +7,7 @@ import { AppText, Badge, Card, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import type { ExercisePreview } from '../catalog';
 import { ExerciseThumbnail } from './ExerciseHeading';
-import { formatSetLoad } from '../logging/targets';
+import { formatLastSets } from '../logging/targets';
 import { weightUnitOf } from '../logging/preferences';
 import { useWeightUnits } from '../logging/WorkoutJournalProvider';
 import { normalizeMuscle } from '@trainingai/shared/muscles';
@@ -65,9 +65,9 @@ export function SessionExerciseList({
                         <AppText variant="micro" tone="brand">
                           {plural(exercise.setCount, 'set', 'sets')}{exercise.style ? ` · ${exercise.style}` : ''}
                         </AppText>
-                        <AppText variant="micro" tone="muted">
+                        <AppText variant="caption" tone="muted">
                           {exercise.lastReps?.length
-                            ? `Last: ${exercise.lastReps.map((reps, index) => formatSetLoad({ ...exercise, weightUnit: weightUnitOf(units, exercise.id) }, { weight: String(exercise.lastWeights[index] ?? exercise.lastWeights.at(-1) ?? 0), reps: String(reps) })).join(', ')}${exercise.lastDate ? ` · ${formatDateDisplay(exercise.lastDate, 'short')}` : ''}`
+                            ? `Last: ${formatLastSets({ ...exercise, weightUnit: weightUnitOf(units, exercise.id) }, exercise.lastWeights, exercise.lastReps)}${exercise.lastDate ? ` · ${formatDateDisplay(exercise.lastDate, 'short')}` : ''}`
                             : 'No previous data'}
                         </AppText>
                       </>
