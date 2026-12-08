@@ -6,6 +6,25 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.538.0",
+    date: "2026-12-09",
+    changes: [
+      "TrainingAi Preview: decimals can be typed. Servings in Log Food take 0.5 or 1,5 and show exactly what you type, weight and body fat accept a comma, and no number box reads NaN. A figure with a thousands comma, such as 1,500, is refused rather than guessed. A bad amount shows one plain sentence in the sheet you are in. This needs the new Preview build.",
+      "TrainingAi Preview: when a save fails, the screen says so. Weather settings, Show section on Home and the guided walk's notes used to fail silently. This needs the new Preview build.",
+      "TrainingAi Preview: small fixes on Home and Health. Tapping Resting HR opens a screen that shows it, a day that is still loading shows dashes instead of No score, the readiness question says above or below your usual, empty Collection rungs are readable, the heart-rate card says Repeated max, and the week and year reviews write a lift's 1RM one way. This needs the new Preview build.",
+      "TrainingAi Preview: small fixes on the training screens. Last time's sets read on one line as 68 kg × 8, 8, 7, making a program active can be undone, the Zone minutes chart has a key and real dates, activity times read 12:00 pm, the workout's confirm sheets ask their question once, and the rest ring's hint is readable. This needs the new Preview build.",
+      "TrainingAi Preview: small fixes on profile, devices and admin. No blank gaps on Profile details or Devices, Saved shows in the header without moving the fields, goal names read Lose weight and Build muscle, Member since shows the year, the Oura row says Open Oura to sync, the Admin Console's tabs fit, and Nutrition shows a retry if its saved records cannot be opened. This needs the new Preview build.",
+      "TrainingAi Preview: the light theme is readable. Card headings, sleep stage colours, off switches, selected tabs and small grey labels reach proper contrast. The dark theme is unchanged, except that the sleep stage key is now grey text with a coloured dot, which fixes a Deep label that was hard to read. This needs the new Preview build.",
+      "TrainingAi Preview: less work in the background. The app no longer wakes every minute when nothing is waiting to upload, a draft saves when you pause typing instead of on every key, and the Workout tab loads in one round. A draft you cleared stays cleared. This needs the new Preview build.",
+      "TrainingAi Preview: the phone and the server now use one copy of several helpers. Home says 25d ago for a session last done weeks back, the activity Time tile reads 45m, a bedtime in the hour the clocks skip is accepted, a sign-in problem no longer sets an activity aside, and Data & Sync says if the strap had heart-rate samples refused. This needs the new Preview build.",
+      "Both apps: a personal record reads 98 kg est. 1RM everywhere, with the space.",
+      "Both apps: height, water goal and your own calorie target accept a decimal and save it rounded, and a date of birth or timezone that cannot be right is refused.",
+      "Health trends: the morning no longer shows a false drop, protein and the weight-gain goal are compared the right way, resting heart rate is coloured correctly, and the HRV baseline is the one the HRV card uses.",
+      "Both apps: the Coach can move an exercise into a slot that is taken, and a program save that left out its sessions is refused instead of removing them.",
+      "Behind the scenes: Health trends and the day screen ask the database for less and return exactly the same figures, a supplement dose is confirmed with one small read, and the Admin Console's Users tab counts only pending signups. Nothing else you see changes.",
+    ],
+  },
+  {
     version: "1.537.0",
     date: "2026-12-05",
     changes: [
