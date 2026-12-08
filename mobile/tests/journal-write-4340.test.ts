@@ -7,10 +7,13 @@ import { WorkoutJournalStore } from '../src/features/workouts/logging/WorkoutJou
 
 function setup() {
   const values = new Map<string, string>();
-  const state = { writes: 0, failNext: false };
+  const state = { writes: 0, failNext: false, failAt: 0, calls: 0 };
   const storage = {
     get: async (key: string) => values.get(key) ?? null,
     set: async (key: string, value: string) => {
+      if (state.failAt && ++state.calls === state.failAt) {
+        throw new Error('disk full');
+      }
       if (state.failNext) {
         state.failNext = false;
         throw new Error('disk full');
@@ -81,4 +84,22 @@ test('an edit whose write failed is saved by the next sync', async () => {
   const written = state.writes;
   await store.sync();
   assert.equal(state.writes, written + 1);
+});
+
+test('two overlapping writes where the second fails leave the next sync to retry it', async () => {
+  const { store, state, inner } = setup();
+  await store.initialize();
+  await store.sync();
+  state.calls = 0;
+  state.failAt = 2; // the second set from here on fails
+  const first = inner.write((data) => data);
+  const second = inner.write((data) => data);
+  await first;
+  await assert.rejects(second);
+  assert.equal(store.getSnapshot().saveStatus, 'error');
+  state.failAt = 0;
+  const written = state.writes;
+  await store.sync();
+  assert.equal(state.writes, written + 1, 'one write retries the unsaved change');
+  assert.equal(store.getSnapshot().saveStatus, 'saved');
 });

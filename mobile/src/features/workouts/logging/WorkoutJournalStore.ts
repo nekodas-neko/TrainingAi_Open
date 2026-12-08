@@ -225,13 +225,15 @@ export class WorkoutJournalStore {
     if (update) {
       this.changes++;
     }
+    // What this write covers is fixed when it is issued. Read at run time, an earlier queued write
+    // would claim a later change as saved, and if that later write failed nothing would retry it.
+    const covers = this.changes;
     this.publish({ saveStatus: 'saving' });
     const result = this.writes.then(async () => {
       if (generation !== this.generation) {
         return;
       }
       const next = update ? update(this.current.data) : this.current.data;
-      const covers = this.changes;
       await this.storage.set(key, JSON.stringify(next));
       this.persisted = Math.max(this.persisted, covers);
       if (generation !== this.generation) {
