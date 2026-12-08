@@ -137,9 +137,6 @@ export function NutritionScreen({
   const previousToday = useRef(n0.today);
   const [manualRefresh, setManualRefresh] = useState(false);
   const energy = useWorkoutResource(energySpec(date));
-  const plans = useWorkoutResource(planSpec);
-  const weekly = useWorkoutResource(weeklySpec);
-  const adherence = useWorkoutResource(adherenceSpec);
   // Only the phone's own state gates the day; the server reads fill their own cards (#4343).
   const contentReady = nutritionDayReady({
     date,

@@ -48,8 +48,8 @@ test("the energy card keeps a repeat visit's figures and waits on another day's"
   assert.equal(resourceWaitingFor(same, (d) => d.date === past), false);
   assert.equal(resourceWaitingFor({ ...same, loading: true }, (d) => d.date === past), false);
   assert.equal(resourceWaitingFor({ data: { date: today }, loading: true }, (d) => d.date === past), true);
-  assert.equal(resourceWaitingFor({ data: null, loading: true }, (d) => d.date === past), true);
-  assert.equal(resourceWaitingFor({ data: null, loading: false }, (d) => d.date === past), false);
+  assert.equal(resourceWaitingFor<{ date: string }>({ data: null, loading: true }, (d) => d.date === past), true);
+  assert.equal(resourceWaitingFor<{ date: string }>({ data: null, loading: false }, (d) => d.date === past), false);
 });
 test('the energy card reserves its budget block only while that read is pending', () => {
   const card = src('features/nutrition/components/NutritionEnergyCard.tsx');
