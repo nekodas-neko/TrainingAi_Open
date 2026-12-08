@@ -392,6 +392,17 @@ export const macroColorsLight = {
 };
 // Heart-rate zones 1 to 5 in light, a darker step of each. Dark is the shared HR_ZONE_META.
 export const hrZoneColorsLight = ['#1d4ed8', '#177a3c', '#8a5a00', '#c2410c', '#b91c1c'];
+// Sleep stages in light: the shared STAGE_COLOR (hypnogram.ts) is pale for a dark page, awake at 1.4:1 on
+// white. Each step here is 3:1 or better on a light card, the floor for a filled shape (#4354).
+export const sleepStageColorsLight = {
+  deep: '#1e3a70',
+  light: '#3f7dc9',
+  rem: '#1d8f9f',
+  awake: '#c2722c',
+};
+// The off switch track, inactive page dot and selected-cell outline in light: 3:1 on every light card
+// colour, the floor for the part of a control that shows its state (#4354).
+export const offControlLight = '#80877f';
 // hr-day-chart.tsx windowDefs: the workout window is orange-500 (249,115,22), the sleep window
 // indigo-500 (99,102,241). The estimated bridge is teal at 60%: 400 on dark, 600 on light.
 export const hrDayChartColors = {
@@ -413,6 +424,19 @@ export const homeCardColors = {
   energyBalanceWidget: '#22c55e',
   collectionWidget: '#fb923c',
 };
+// The swatches the owner picks a card or tile colour from.
+export const colorChoices = [
+  '#00d4ff',
+  '#06b6d4',
+  '#2dd4bf',
+  '#22c55e',
+  '#f97316',
+  '#fbbf24',
+  '#8b5cf6',
+  '#bf5fff',
+  '#f87171',
+  'transparent',
+];
 // Health > Body. health-sections.tsx accentCardStyle(...) on each card; the same in both modes.
 export const bodyCardColors = {
   weight: '#00d4ff',
@@ -422,13 +446,6 @@ export const bodyCardColors = {
   composition: '#a78bfa',
   leanMass: '#22c55e',
   sleep: '#2dd4bf',
-};
-// The card headings on those washes. Dark keeps the accent. In Light the accent sat at 1.4:1 on its
-// own wash, so Body Weight and Sleep take darker steps that reach 4.5:1 on the strongest end of it
-// (tests/light-contrast.test.ts).
-export const bodyHeadingColors = {
-  light: { weight: '#02608d', sleep: '#0b665e' },
-  dark: { weight: bodyCardColors.weight, sleep: bodyCardColors.sleep },
 };
 export const domainTones = {
   light: {

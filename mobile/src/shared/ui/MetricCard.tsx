@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { Pressable } from './Pressable';
 import { useTheme } from '../theme/ThemeProvider';
+import { accentHeadingColor } from '../theme/accent-heading';
 import type { Tone } from '../theme/theme';
 import { AppText } from './AppText';
 import { Card } from './Card';
@@ -21,7 +22,6 @@ export function MetricCard({
   icon,
   tone = 'neutral',
   accent,
-  headingColor,
   dense = false,
   centered = false,
   onOpen,
@@ -39,8 +39,6 @@ export function MetricCard({
   icon?: IconName;
   tone?: Tone;
   accent?: string;
-  /** The heading's colour when the accent is too faint to read on its own wash (Light). */
-  headingColor?: string;
   dense?: boolean;
   centered?: boolean;
   onOpen?: () => void;
@@ -58,7 +56,9 @@ export function MetricCard({
     setMenu(true);
   }
   const color =
-    headingColor ?? (accent && accent !== 'transparent' ? accent : theme.tones[tone].foreground);
+    accent && accent !== 'transparent'
+      ? accentHeadingColor(accent, theme)
+      : theme.tones[tone].foreground;
   const header = (
     <Stack
       direction="row"
@@ -90,7 +90,7 @@ export function MetricCard({
             <AppText
               variant="caption"
               tone="muted"
-              style={{ textTransform: 'none', letterSpacing: 0, fontWeight: '400', opacity: 0.7 }}
+              style={{ textTransform: 'none', letterSpacing: 0, fontWeight: '400', opacity: theme.fade.noteOpacity }}
             >
               {'  '}
               {labelNote}

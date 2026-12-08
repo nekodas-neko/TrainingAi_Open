@@ -122,7 +122,7 @@ export function SegmentedControl<T extends string>({
             borderRadius: theme.radii.small,
             backgroundColor: theme.colors.brandSurface,
             borderWidth: 1,
-            borderColor: theme.colors.border,
+            borderColor: theme.off.segmentEdge,
             transform: [
               {
                 translateX: position
@@ -160,6 +160,8 @@ export function SegmentedControl<T extends string>({
             alignItems: 'center',
             justifyContent: 'center',
             borderRadius: theme.radii.small,
+            borderWidth: 1,
+            borderColor: !animated && value === option.value ? theme.off.pillEdge : 'transparent',
             backgroundColor:
               !animated && value === option.value ? theme.colors.brandSurface : 'transparent',
           }}

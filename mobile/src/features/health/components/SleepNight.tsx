@@ -1,3 +1,4 @@
+import { SleepStageKey } from './SleepStageKey';
 import { useState } from 'react';
 import { View } from 'react-native';
 import Svg, { Rect } from 'react-native-svg';
@@ -8,7 +9,6 @@ import { nightHrv, sleepWokeEnd } from '../data/body-view';
 import {
   hypnogramSegments,
   STAGE_LEVEL,
-  type SleepStage,
 } from '@trainingai/shared/health/hypnogram';
 import {
   AppText,
@@ -100,13 +100,7 @@ export function SleepNight({
               />
             ))}
           </Svg>
-          <Stack direction="row" wrap>
-            {(['awake', 'rem', 'light', 'deep'] as SleepStage[]).map((stage) => (
-              <AppText key={stage} variant="micro" style={{ color: theme.sleepStages[stage] }}>
-                {stage.toUpperCase()}
-              </AppText>
-            ))}
-          </Stack>
+          <SleepStageKey stages={['awake', 'rem', 'light', 'deep']} />
         </>
       )}
     </Stack>
