@@ -23,6 +23,7 @@ import { nutritionPaths } from './models';
 import { NutritionStore, emptyNutrition } from './NutritionStore';
 import { onResume } from '../../../core/sync/resume';
 import { dayKinds, reloadDayOnReconnect } from './reconnect';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
 const Context = createContext<{
   store: NutritionStore | null;
   today: string;
@@ -35,7 +36,7 @@ export function NutritionProvider({ children }: PropsWithChildren) {
   const { dataReader } = useAccountContext();
   const storage = useLocalStorage();
   const resources = useWorkoutResources();
-  const timezone = dataReader?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const timezone = dataReader?.timezone ?? deviceTimezone();
   const [today, setToday] = useState(() => todayInTz(timezone));
   const store = useMemo(
     () =>

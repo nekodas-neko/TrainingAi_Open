@@ -23,12 +23,13 @@ import {
   signedInLabel,
   type SignedInDevice,
 } from '../data/signed-in-devices';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
 
 /** More → Devices & connections → Signed-in devices (#3280). */
 export function SignedInDevicesScreen({ onBack }: { onBack: () => void }) {
   const { theme } = useTheme();
   const connection = useAccountContext().dataReader;
-  const tz = connection?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const tz = connection?.timezone ?? deviceTimezone();
   const [devices, setDevices] = useState<SignedInDevice[] | null>(null);
   const [loading, setLoading] = useState(() => !!connection);
   const [loadError, setLoadError] = useState<string | null>(null);

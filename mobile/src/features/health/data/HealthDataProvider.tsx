@@ -20,6 +20,7 @@ import { manualHealthWritePaths } from './manual-write-paths';
 import { useAppleSleep } from '../HealthProvider';
 import { mergeAppleSleep } from '../../../integrations/apple-health/sleep-data';
 import { onResume } from '../../../core/sync/resume';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
 
 const Context = createContext<{
   store: HealthStore | null;
@@ -43,7 +44,7 @@ export function HealthDataProvider({ children }: PropsWithChildren) {
             () => {
               resources?.invalidate(manualHealthWritePaths);
               const day = todayInTz(
-                dataReader.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+                dataReader.timezone ?? deviceTimezone(),
               );
               for (const section of ['sleep', 'readiness', 'activity', 'heart-rate']) {
                 void resources?.clearDraft(`health-insight:${section}:${day}`).catch(() => {});

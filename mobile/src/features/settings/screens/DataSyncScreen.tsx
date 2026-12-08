@@ -21,10 +21,12 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { deviceHealthName } from '../../../integrations/device-health/platform';
 import { dateStrMidnightInTz, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils';
 import { HISTORY_DOWNLOAD_DAYS } from '../data/history-domains';
-import { HISTORY_WINDOW_DAYS, dataSyncCopy, importCaption } from '../data/data-sync-copy';
+import { HISTORY_WINDOW_DAYS } from '@trainingai/shared/health/health-connect-sync-limits';
+import { dataSyncCopy, importCaption } from '../data/data-sync-copy';
 import { useHistoryDownload } from '../data/HistoryDownloadProvider';
 import { importPermissionNote, importStatusError, permissionAnswer } from '../../health/data/device-import';
 import { IMPORT_NEEDS_PERMISSION } from '../../health/data/HealthConnectImportStore';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
 export function DataSyncScreen({ onBack }: { onBack: () => void }) {
   const actions = useNativeDataActions(),
     account = useAccountContext(),
@@ -32,7 +34,7 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
     history = useHistoryDownload(),
     { theme } = useTheme();
   const timezone =
-    account.dataReader?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+    account.dataReader?.timezone ?? deviceTimezone();
   const today = todayInTz(timezone);
   const [restore, setRestore] = useState(false),
     [days, setDays] = useState('30'),

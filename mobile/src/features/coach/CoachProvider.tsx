@@ -17,6 +17,7 @@ import { CoachConversation, type CoachOpenRequest } from './data/CoachConversati
 import { CoachActions } from './data/CoachActions';
 import { scopes, type CoachScope } from './data/models';
 import { todayInTz } from '@trainingai/shared/date-utils';
+import { deviceTimezone } from '../../shared/device-timezone.ts';
 
 export type Coach = {
   conversations: Record<CoachScope, CoachConversation>;
@@ -54,7 +55,7 @@ export function CoachProvider({ children }: PropsWithChildren) {
               () => {
                 const today = todayInTz(
                   resources.connection.timezone ??
-                    Intl.DateTimeFormat().resolvedOptions().timeZone,
+                    deviceTimezone(),
                 );
                 invalidateWorkouts();
                 void nutrition.store?.refresh('targets', today, true);

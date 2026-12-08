@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { isCalendarDate } from '@trainingai/shared/date-utils';
 import { ACTIVITY_LEVELS, FITNESS_GOALS } from '@trainingai/shared/types/user';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
 export const profileFields = z.object({
   displayName: z.string().min(1).max(100).nullable(),
   heightCm: z.number().min(50).max(300).nullable(),
@@ -135,7 +136,7 @@ export function timezoneOptions(current: string) {
   return [
     ...new Set([
       current,
-      Intl.DateTimeFormat().resolvedOptions().timeZone,
+      deviceTimezone(),
       'Australia/Brisbane',
       'UTC',
       ...(intl.supportedValuesOf?.('timeZone') ?? [

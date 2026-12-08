@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import type { AccountConnection } from '../../account/session.ts';
 import { ApiError, isValidationRejection } from '../../account/api/client.ts';
+import { MAX_RR_PER_SAMPLE } from '@trainingai/shared/devices/hr-sample-limits';
 import { reportError } from '../../../core/reporting/index.ts';
 
 // Strap samples are saved on the phone first, then sent to `/api/hr-ingest`, the route the current
@@ -16,7 +17,7 @@ export const UPLOAD_BATCH = 500;
 const sample = z.object({
   at: z.number().int().nonnegative(),
   bpm: z.number().int(),
-  rr: z.array(z.number().int()).max(100),
+  rr: z.array(z.number().int()).max(MAX_RR_PER_SAMPLE),
 });
 export type StrapSample = z.infer<typeof sample>;
 const saved = z.object({

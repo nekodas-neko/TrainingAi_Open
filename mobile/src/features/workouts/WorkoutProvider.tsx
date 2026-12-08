@@ -11,6 +11,7 @@ import { useAccountContext } from '../account/AccountProvider';
 import { useLocalStorage } from '../../core/storage/StorageProvider';
 import { WorkoutCatalogStore, type CatalogState } from './WorkoutCatalogStore';
 import { onResume } from '../../core/sync/resume';
+import { deviceTimezone } from '../../shared/device-timezone.ts';
 
 type WorkoutContext = CatalogState & {
   signedIn: boolean;
@@ -48,7 +49,7 @@ export function WorkoutProvider({ children }: PropsWithChildren) {
     <WorkoutCatalogProvider
       controller={controller}
       accountLoading={account.state.status === 'loading' || account.state.status === 'checking'}
-      timezone={reader?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone}
+      timezone={reader?.timezone ?? deviceTimezone()}
     >
       {children}
     </WorkoutCatalogProvider>
@@ -58,7 +59,7 @@ export function WorkoutProvider({ children }: PropsWithChildren) {
 export function WorkoutCatalogProvider({
   controller,
   accountLoading = false,
-  timezone = Intl.DateTimeFormat().resolvedOptions().timeZone,
+  timezone = deviceTimezone(),
   children,
 }: PropsWithChildren<{
   controller: WorkoutCatalogStore | null;
