@@ -12,7 +12,9 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { calendarSpec, injurySpec, strengthSpec, weeklySpec } from '../../workouts/data/models';
 import type { ResourceSpec } from '../../workouts/data/WorkoutResources';
+import { resourceWaiting } from '../../workouts/data/resource-wait';
 import { useHealthData } from '../data/HealthDataProvider';
+import { FIRST_PAINT_LIMIT_MS, healthViewOpens } from '../data/view-gate';
 import {
   goalsSpec,
   profileSpec,
@@ -137,16 +139,20 @@ export function HealthViewReady({
       void resources?.load(spec);
     }
   }, [resources, specs, opened]);
-  const settled = useSyncExternalStore(
+  // Only the first card's read holds the first paint; the others draw in place (#4348).
+  const firstWaiting = useSyncExternalStore(
     resources?.subscribe ?? noSubscribe,
-    () =>
-      !resources ||
-      specs.every((spec) => {
-        const state = resources.state(spec);
-        return state.data !== null || (!state.loading && state.error !== null);
-      }),
-    () => false,
+    () => !!resources && specs.length > 0 && resourceWaiting(resources.state(specs[0])),
+    () => true,
   );
+  const [limitReached, setLimitReached] = useState(false);
+  useEffect(() => {
+    if (opened) {
+      return;
+    }
+    const timer = setTimeout(() => setLimitReached(true), FIRST_PAINT_LIMIT_MS);
+    return () => clearTimeout(timer);
+  }, [opened]);
   const recordsReady =
     !['body', 'progress', 'sleep'].includes(view) ||
     !health.connected ||
@@ -156,7 +162,7 @@ export function HealthViewReady({
       ? (view === 'sleep' || health.body !== null || !!health.bodyError) &&
         (view === 'progress' || health.hasSleepRecords || !!health.sleepError)
       : !!health.error);
-  const ready = settled && recordsReady;
+  const ready = healthViewOpens({ firstWaiting, recordsReady, limitReached });
   useEffect(() => {
     if (ready) {
       setOpened(true);
