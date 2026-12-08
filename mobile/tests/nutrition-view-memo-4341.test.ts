@@ -3,12 +3,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AccountConnection } from '../src/features/account/session.ts';
-import {
-  NutritionStore,
-  emptyNutrition,
-  sortedMealTypesOf,
-  type NutritionState,
-} from '../src/features/nutrition/data/NutritionStore.ts';
+import * as nutritionStore from '../src/features/nutrition/data/NutritionStore.ts';
+import type { NutritionState } from '../src/features/nutrition/data/NutritionStore.ts';
+
+// Namespace import: a name this change adds must fail its own test on `main`, not the whole file.
+const { NutritionStore, emptyNutrition } = nutritionStore;
 
 const id = (n: number) => `30000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const day = '2026-03-02';
@@ -110,6 +109,7 @@ test('view: a changed data, queue, http queue, loaded list or denial gives a fre
 });
 
 test('sortedMealTypesOf: a stable ordered list until the stored list changes', () => {
+  const sortedMealTypesOf = nutritionStore.sortedMealTypesOf;
   const data = { ...emptyNutrition.data, mealTypes: [mealType(2, 2), mealType(3, 1)] };
   const state = { ...emptyNutrition, data } as NutritionState;
   const first = sortedMealTypesOf(state);
@@ -127,4 +127,22 @@ test('sortedMealTypesOf: a stable ordered list until the stored list changes', (
     changed.map((m) => m.id),
     [id(2), id(3)],
   );
+});
+
+test('view: the cache holds eight dates; a ninth evicts the oldest, and every view is right', () => {
+  const { store, publish } = makeStore();
+  publish({
+    loaded: Array.from({ length: 9 }, (_, i) => `logs:2026-03-0${i + 1}`),
+    operations: [{ id: id(9), domain: 'food_items', date: '2026-03-01', payload: food(5, 'Oats') }] as never,
+  });
+  const dates = Array.from({ length: 9 }, (_, i) => `2026-03-0${i + 1}`);
+  const views = dates.slice(0, 8).map((d) => store.view(d));
+  dates.slice(0, 8).forEach((d, i) => assert.equal(store.view(d), views[i], 'eight dates are all kept'));
+  const ninth = store.view(dates[8]);
+  assert.equal(store.view(dates[8]), ninth);
+  assert.equal(store.view(dates[1]), views[1], 'the second is still cached');
+  const rebuilt = store.view(dates[0]);
+  assert.notEqual(rebuilt, views[0], 'the oldest was evicted');
+  assert.deepEqual(rebuilt, views[0], 'and rebuilds to the same content');
+  assert.deepEqual(rebuilt.foods.map((f) => f.name), ['Oats']);
 });

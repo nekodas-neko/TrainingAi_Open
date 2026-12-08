@@ -1513,6 +1513,10 @@ export class NutritionStore {
     let view = cache.views.get(date);
     if (!view) {
       view = nutritionView(state, date);
+      // A person pages through days: keep the latest few, dropping the oldest (insertion order).
+      if (cache.views.size >= VIEW_CACHE_DATES) {
+        cache.views.delete(cache.views.keys().next().value as string);
+      }
       cache.views.set(date, view);
     }
     return view;
@@ -1589,6 +1593,8 @@ export class NutritionStore {
     }
   }
 }
+/** Dates whose view `NutritionStore.view` keeps for one unchanged state. */
+const VIEW_CACHE_DATES = 8;
 function mergeIds<T extends { id: string }>(base: T[], updated: T[]) {
   return [...new Map([...base, ...updated].map((row) => [row.id, row])).values()];
 }
