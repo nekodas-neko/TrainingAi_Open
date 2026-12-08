@@ -1,4 +1,5 @@
 export type QtyUnit = 'serving' | 'g';
+import { parseDecimalInput } from '../../../shared/decimal-input';
 import {
   QUANTITY_MULTIPLIER_MAX,
   QUANTITY_MULTIPLIER_MIN,
@@ -11,8 +12,8 @@ export function qtyFromInput(
   unit: QtyUnit,
   servingSizeG: number | null | undefined,
 ): number | null {
-  const n = parseFloat(raw);
-  if (!Number.isFinite(n) || n <= 0) return null;
+  const n = parseDecimalInput(raw);
+  if (n == null || n <= 0) return null;
   const serving = servingSizeG ?? 0;
   if (unit === 'g' && serving <= 0) return null;
   const qty = Math.min(QUANTITY_MULTIPLIER_MAX, round4(unit === 'g' ? n / serving : n));
@@ -27,4 +28,15 @@ export function ingredientAmountLabel(
   if (serving > 0) return `${Math.round(serving * qty)} g`;
   const servings = round2(qty);
   return `${servings} ${servings === 1 ? 'serving' : 'servings'}`;
+}
+
+// The box shows what was typed. The quantity follows only once the text is a finished amount in range,
+// so "0", "0." and "" on the way to "0.5" leave the last quantity standing instead of snapping back (#4336).
+export function applyTypedQuantity(
+  raw: string,
+  unit: QtyUnit,
+  servingSizeG: number | null | undefined,
+  current: number,
+): { text: string; quantity: number } {
+  return { text: raw, quantity: qtyFromInput(raw, unit, servingSizeG) ?? current };
 }

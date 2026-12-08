@@ -1238,3 +1238,16 @@ test('a recipe leaves out an ingredient too small to store instead of a zero qua
   assert.equal(items.length, 1);
   assert.ok(items.every((i) => i.quantityMultiplier >= 0.01));
 });
+
+// #4336. Typing "0.5" into Servings: the "0" and "0." used to be refused and the box snapped back.
+test('typing 0, 0., 0.5 into servings leaves the box reading 0.5 and the quantity 0.5 (#4336)', async () => {
+  const { applyTypedQuantity } = await import('../src/features/nutrition/data/quantities.ts');
+  let state = { text: '1', quantity: 1 };
+  for (const raw of ['0', '0.', '0.5']) {
+    state = applyTypedQuantity(raw, 'serving', 100, state.quantity);
+    assert.equal(state.text, raw);
+  }
+  assert.deepEqual(state, { text: '0.5', quantity: 0.5 });
+  assert.equal(applyTypedQuantity('1,5', 'serving', 100, 1).quantity, 1.5);
+  assert.equal(applyTypedQuantity('', 'serving', 100, 2).quantity, 2);
+});

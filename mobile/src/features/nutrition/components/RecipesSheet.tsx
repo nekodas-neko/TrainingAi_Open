@@ -25,7 +25,8 @@ import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { foodSchema, type SavedMeal, type Scan } from '../data/models';
 import { useNutrition } from '../data/NutritionProvider';
-import { ingredientAmountLabel, qtyFromInput } from '../data/quantities';
+import { ingredientAmountLabel } from '../data/quantities';
+import { QuantityStepper } from './QuantityStepper';
 import { recipeDuplicate, recipeTotals, scanRecipe } from '../data/recipes';
 import { IngredientPicker } from './IngredientPicker';
 import { MealLabelSheet } from './MealLabelSheet';
@@ -353,23 +354,23 @@ export function RecipesSheet({
                     }
                   />
                 </Stack>
-                <NumericStepper
+                <QuantityStepper
                   label={`${item.food.name} grams`}
-                  value={String(Math.round(item.food.servingSizeG * item.quantityMultiplier))}
+                  shown={String(Math.round(item.food.servingSizeG * item.quantityMultiplier))}
+                  quantity={item.quantityMultiplier}
+                  unit="g"
+                  servingSizeG={item.food.servingSizeG}
                   min={0.1}
                   max={5000}
                   step={5}
-                  onChange={(raw) => {
-                    const q = qtyFromInput(raw, 'g', item.food.servingSizeG);
-                    if (q != null) {
-                      draft.setValue({
-                        ...d,
-                        items: d.items.map((x, i) =>
-                          i === index ? { ...x, quantityMultiplier: q } : x,
-                        ),
-                      });
-                    }
-                  }}
+                  onQuantity={(q) =>
+                    draft.setValue({
+                      ...d,
+                      items: d.items.map((x, i) =>
+                        i === index ? { ...x, quantityMultiplier: q } : x,
+                      ),
+                    })
+                  }
                 />
               </Card>
             ))}

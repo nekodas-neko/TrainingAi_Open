@@ -47,7 +47,8 @@ import {
   type SavedMeal,
   type Scan,
 } from '../data/models';
-import { qtyFromInput, type QtyUnit } from '../data/quantities';
+import { type QtyUnit } from '../data/quantities';
+import { QuantityStepper } from './QuantityStepper';
 import { ingredientItems, sharedMealIngredients } from '../data/recipes';
 import { useSearchTerm } from './IngredientPicker';
 import { SavedMealList } from './SavedMealList';
@@ -874,22 +875,20 @@ export function FoodLogger({
               ]}
               onChange={setUnit}
             />
-            <NumericStepper
+            <QuantityStepper
               label={unit === 'g' ? 'Grams' : 'Servings'}
-              value={
+              shown={
                 unit === 'g'
                   ? String(Number(d.quantity) * Number(d.fields.servingSizeG))
                   : d.quantity
               }
+              quantity={Number(d.quantity)}
+              unit={unit}
+              servingSizeG={Number(d.fields.servingSizeG)}
               min={QUANTITY_MULTIPLIER_MIN}
               max={unit === 'g' ? 5000 : QUANTITY_MULTIPLIER_MAX}
               step={unit === 'g' ? 5 : 0.5}
-              onChange={(raw) => {
-                const q = qtyFromInput(raw, unit, Number(d.fields.servingSizeG));
-                if (q != null) {
-                  update({ quantity: String(q) });
-                }
-              }}
+              onQuantity={(q) => update({ quantity: String(q) })}
             />
             <Stack direction="row" wrap>
               {[0.5, 1, 1.5, 2].map((q) => (
