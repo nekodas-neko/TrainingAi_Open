@@ -1,5 +1,6 @@
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { formatCount } from '@trainingai/shared/format/number';
+import { estimatedOneRmLine } from '../../workouts/logging/preferences';
 import { rankedContributors } from '@trainingai/shared/health/contributor-ranking';
 
 // Week in review wording and figures, kept out of the screen so they can be tested (#2935).
@@ -80,9 +81,21 @@ export function digestLines(digest: string) {
     .join('\n');
 }
 
-/** `description` already opens with the exercise name, which the row shows on its left. */
-export function prDetail(pr: { exerciseName: string; description: string }) {
-  return pr.description.startsWith(pr.exerciseName)
+/**
+ * `description` already opens with the exercise name, which the row shows on its left. A weighted
+ * record's figure is read again from the raw estimate in the lift's unit, through the same helper
+ * the Year screen uses, so one lift reads one way on both (#4345). A bodyweight record ("7 RM") keeps
+ * the server's words.
+ */
+export function prDetail(
+  pr: { exerciseName: string; description: string; estimated1rm?: number },
+  unit: 'kg' | 'lb' = 'kg',
+) {
+  const detail = pr.description.startsWith(pr.exerciseName)
     ? pr.description.slice(pr.exerciseName.length).trim()
     : pr.description;
+  if (pr.estimated1rm != null && /\dkg est\. 1RM$/.test(pr.description)) {
+    return estimatedOneRmLine(pr.estimated1rm, 'weighted', unit) ?? detail;
+  }
+  return detail;
 }

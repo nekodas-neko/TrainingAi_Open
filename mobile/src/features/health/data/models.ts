@@ -812,7 +812,9 @@ export const digestSpec = (week: string) => ({
           ),
         }),
         muscleSets: z.array(z.object({ muscle: z.string(), sets: z.number() })),
-        prs: z.array(z.object({ exerciseName: z.string(), description: z.string() })),
+        prs: z.array(
+          z.object({ exerciseName: z.string(), description: z.string(), estimated1rm: z.number().optional() }),
+        ),
         hrv: weekMetric,
         readiness: weekMetric,
         sleepScore: weekMetric,

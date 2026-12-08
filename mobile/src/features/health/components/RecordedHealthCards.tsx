@@ -21,6 +21,7 @@ import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { ResourceStatus } from '../../workouts/components/ResourceStatus';
 import { useHealthData } from '../data/HealthDataProvider';
 import { zoneSpec, sleepCorrelationSpec, hrProfileSpec, metricValue } from '../data/models';
+import { hrProfileTail, OBSERVED_MAX_LABEL } from '../data/hr-profile-line';
 import { HealthMetricCard } from './HealthMetricCard';
 
 export function TimeInZoneCard() {
@@ -171,7 +172,7 @@ export function ObservedHeartCard() {
         <>
           <Grid columns={3}>
             <MetricTile
-              label="Max recorded"
+              label={OBSERVED_MAX_LABEL}
               emphasize
               value={metricValue(observed.max)}
               unit="bpm"
@@ -202,8 +203,7 @@ export function ObservedHeartCard() {
             <AppText variant="caption" tone="muted">
               Working max{' '}
               <AppText variant="caption">{metricValue(profile.workingMax, 'bpm')}</AppText> (
-              {maxNote.label}). Age estimate {metricValue(profile.estimatedMax)} · resting{' '}
-              {metricValue(profile.restingHr)}.
+              {maxNote.label}). {hrProfileTail(profile)}
             </AppText>
             {maxNote.detail && (
               <AppText variant="caption" style={warning}>

@@ -24,7 +24,8 @@ export function weekDelta(
   { unit = '', decimals = 0, higherIsBetter = true }: WeekDeltaOptions = {},
 ): { text: string; cue: DeltaCue } {
   if (week == null || priorWeek == null) {
-    return { text: priorWeek == null ? 'No week before this one' : 'Not measured this week', cue: null }
+    // This week first: a tile with nothing of its own says so, whether or not an earlier week exists.
+    return { text: week == null ? 'Not measured this week' : 'No week before this one', cue: null }
   }
   const change = week - priorWeek
   const rose = change > 0

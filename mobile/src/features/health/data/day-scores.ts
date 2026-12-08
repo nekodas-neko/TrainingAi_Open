@@ -14,6 +14,15 @@ export function dayScoreTile(
   return text === '—' ? { text: missing, muted: true } : { text, muted: false };
 }
 
+/**
+ * Whether the day has an answer to show. A day that has loaded once keeps its figures while a
+ * later refresh runs or fails (the status icon reports the failure); only a day with nothing
+ * loaded yet, or whose first load failed, is unsettled.
+ */
+export function dayScoresSettled(state: { data: unknown; loading?: boolean; error?: unknown }): boolean {
+  return state.data != null;
+}
+
 /** The day screen's four tiles, in order, each already worded: a figure, or what is missing in its own words. */
 export function dayScoreRows(
   data:
@@ -23,7 +32,12 @@ export function dayScoreRows(
       }
     | null
     | undefined,
+  /** False while the day is loading or its load failed: every tile is a bare dash, never a statement. */
+  settled = true,
 ): { label: 'Readiness' | 'HR' | 'Sleep' | 'Move'; text: string; muted: boolean }[] {
+  if (!settled) {
+    return (['Readiness', 'HR', 'Sleep', 'Move'] as const).map((label) => ({ label, text: '—', muted: true }));
+  }
   return [
     { label: 'Readiness' as const, ...dayScoreTile(data?.scores?.readiness, 'No score') },
     { label: 'HR' as const, ...dayScoreTile(data?.bodyMeta?.restingHeartRate, 'No reading') },

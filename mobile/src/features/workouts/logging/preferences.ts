@@ -67,6 +67,19 @@ export function oneRmTextIn(
   return shown.unit === 'kg' ? loadLabel(shown.value, 'lb') : shown.text;
 }
 
+/** What follows a lift's estimated 1RM figure wherever it is printed (#4345). */
+export const EST_ONE_RM_SUFFIX = 'est. 1RM';
+
+/** "98 kg est. 1RM": the figure in the lift's unit through `oneRmTextIn`, then the one shared suffix. */
+export function estimatedOneRmLine(
+  oneRm: number | null | undefined,
+  exerciseType: string | null | undefined,
+  unit: 'kg' | 'lb' = 'kg',
+): string | null {
+  const figure = oneRmTextIn(oneRm, exerciseType, unit);
+  return figure === null ? null : `${figure} ${EST_ONE_RM_SUFFIX}`;
+}
+
 /** The unit a lift is logged in: the one its set card's toggle last chose, kilograms until then. */
 export function weightUnitOf(
   units: Record<string, 'kg' | 'lb'>,

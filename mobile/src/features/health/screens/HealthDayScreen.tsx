@@ -1,4 +1,4 @@
-import { dayScoreRows } from '../data/day-scores';
+import { dayScoreRows, dayScoresSettled } from '../data/day-scores';
 import {
   TEMPERATURE_DEVIATION_LABEL,
   TEMPERATURE_DEVIATION_NOTE,
@@ -103,7 +103,7 @@ export function HealthDayScreen({
             feedback="none"
             disabled={day > today}
             accessibilityRole="button"
-            accessibilityLabel={day}
+            accessibilityLabel={formatDateDisplay(day, 'weekday-date-long')}
             accessibilityState={{ selected: day === date, disabled: day > today }}
             onPress={() => setDate(day)}
             style={{
@@ -125,13 +125,15 @@ export function HealthDayScreen({
       </Stack>
       <View style={{ paddingHorizontal: theme.spacing.lg }}>
         <Grid columns={4}>
-          {dayScoreRows(data).map((tile) => {
+          {dayScoreRows(data, dayScoresSettled(state)).map((tile) => {
             return (
             <Stack key={tile.label} align="center">
               {tile.muted ? (
-                <AppText variant="label" tone="muted" numberOfLines={1}>
-                  {tile.text}
-                </AppText>
+                <View style={{ minHeight: theme.typography.title.lineHeight, justifyContent: 'center' }}>
+                  <AppText variant="label" tone="muted" numberOfLines={1}>
+                    {tile.text}
+                  </AppText>
+                </View>
               ) : (
                 <AppText variant="title" style={{ color: dayScoreColors[tile.label] }}>
                   {tile.text}
