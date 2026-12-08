@@ -64,6 +64,7 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
     key: string;
     scope: string;
     value: T;
+    cleared: number;
   } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scopeNow = useRef(scopeKey);
@@ -79,6 +80,10 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
     if (!save) {
       return;
     }
+    // clearDraft ran after this value was typed: the draft was discarded, so the value is stale.
+    if ((save.resources.draftClearCount(save.key) ?? 0) !== save.cleared) {
+      return;
+    }
     void save.resources.saveDraft(save.key, save.value).catch((failure) => {
       if (scopeNow.current === save.scope) {
         setError(failureNotice(
@@ -91,7 +96,13 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
   useEffect(() => {
     const cur = latest.current;
     if (activeReady && cur.resources) {
-      pending.current = { resources: cur.resources, key, scope: scopeKey, value };
+      pending.current = {
+        resources: cur.resources,
+        key,
+        scope: scopeKey,
+        value,
+        cleared: cur.resources.draftClearCount(key) ?? 0,
+      };
       if (timer.current !== null) {
         clearTimeout(timer.current);
       }

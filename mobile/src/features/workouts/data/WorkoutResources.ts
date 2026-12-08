@@ -596,7 +596,14 @@ export class WorkoutResources {
   saveDraft(key: string, value: unknown) {
     return this.storage.set(`workout-draft.v1:${key}`, JSON.stringify(value));
   }
+  // Counts clears per key so a hook can tell that a save it is still holding was typed before the
+  // draft was cleared, and drop it instead of bringing the draft back.
+  private draftClears = new Map<string, number>();
+  draftClearCount(key: string) {
+    return this.draftClears.get(key) ?? 0;
+  }
   clearDraft(key: string) {
+    this.draftClears.set(key, this.draftClearCount(key) + 1);
     return this.storage.remove(`workout-draft.v1:${key}`);
   }
   write(

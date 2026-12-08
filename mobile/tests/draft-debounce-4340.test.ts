@@ -19,7 +19,9 @@ const { state } = await import('./fixtures/workout-draft-stubs.ts');
 type Save = { key: string; value: unknown };
 const saves: Save[] = [];
 let failing = false;
+const clears = new Map<string, number>();
 state.resources = {
+  draftClearCount: (key: string) => clears.get(key) ?? 0,
   connection: { origin: 'https://example.test', userId: 'u1' },
   draft: async () => null,
   saveDraft: async (key: string, value: unknown) => {
@@ -98,4 +100,51 @@ test('a failed save still shows the notice', async () => {
   await settle();
   assert.match(result.error ?? '', /Could not save this draft/);
   failing = false;
+});
+
+// A clear (submit, ✕, Back, discard) must beat a save still waiting out its pause. FoodLogger's
+// abandon() is this sequence: change, clearDraft, close the sheet.
+const clear = (key: string) => clears.set(key, (clears.get(key) ?? 0) + 1);
+
+test('clear then unmount inside the pause leaves no draft', async () => {
+  await mount('f');
+  await settle();
+  saves.length = 0;
+  await type(2, 100);
+  clear('f');
+  await dom.act(async () => dom.root.render(null));
+  await settle();
+  assert.deepEqual(saves, []);
+});
+
+test('clear then the timer firing leaves no draft', async () => {
+  await mount('g');
+  await settle();
+  saves.length = 0;
+  await type(2, 110);
+  clear('g');
+  await settle();
+  assert.deepEqual(saves, []);
+});
+
+test('a change after the clear is a new draft and saves', async () => {
+  await mount('h');
+  await settle();
+  saves.length = 0;
+  await type(1, 120);
+  clear('h');
+  await type(1, 130);
+  await settle();
+  assert.deepEqual(saves, [{ key: 'h', value: { n: 130 } }]);
+});
+
+test('FoodLogger abandon(): ✕ within the pause, then reopen, is clean', async () => {
+  await mount('food');
+  await settle();
+  saves.length = 0;
+  await type(1, 140);
+  clear('food'); // abandon() clears photoKey and loggerKey, then onClose() unmounts the sheet
+  await dom.act(async () => dom.root.render(null));
+  await settle();
+  assert.deepEqual(saves, [], 'nothing is written after the clear');
 });
