@@ -62,3 +62,16 @@ export function normaliseFood(input: FoodEntry, id: string) {
     ),
   });
 }
+
+// What a failed save shows, never the schema's issue list. A schema failure at a food site
+// (`{ food: true }`) reads through foodValidationMessage; anywhere else it is the site's own
+// fallback sentence, since "Enter a food name." means nothing on a goal or a meal plan. Any other
+// error keeps its own message.
+export function saveErrorMessage(
+  cause: unknown,
+  fallback: string,
+  options: { food?: boolean } = {},
+): string {
+  if (cause instanceof z.ZodError) return options.food ? foodValidationMessage(cause) : fallback;
+  return cause instanceof Error && cause.message ? cause.message : fallback;
+}

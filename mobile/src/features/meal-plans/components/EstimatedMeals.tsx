@@ -25,6 +25,7 @@ import {
   slotOf,
   type Slot,
 } from '../data/resolve-estimate';
+import { saveErrorMessage } from '../../nutrition/data/food-values';
 
 type Nutrition = ReturnType<typeof useNutrition>;
 type Step = 'choices' | 'picker';
@@ -85,7 +86,7 @@ export function EstimatedMeals({
       then?.();
       return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save this change.');
+      setError(saveErrorMessage(cause, 'Could not save this change.'));
       return false;
     } finally {
       guard.current = false;

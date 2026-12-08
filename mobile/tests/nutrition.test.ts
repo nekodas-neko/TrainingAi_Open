@@ -1238,3 +1238,36 @@ test('a recipe leaves out an ingredient too small to store instead of a zero qua
   assert.equal(items.length, 1);
   assert.ok(items.every((i) => i.quantityMultiplier >= 0.01));
 });
+
+// #4336. Typing "0.5" into Servings: the "0" and "0." used to be refused and the box snapped back.
+test('typing 0, 0., 0.5 into servings leaves the box reading 0.5 and the quantity 0.5 (#4336)', async () => {
+  const { applyTypedQuantity } = await import('../src/features/nutrition/data/quantities.ts');
+  let state = { text: '1', quantity: 1 };
+  for (const raw of ['0', '0.', '0.5']) {
+    state = applyTypedQuantity(raw, 'serving', 100, state.quantity);
+    assert.equal(state.text, raw);
+  }
+  assert.deepEqual(state, { text: '0.5', quantity: 0.5 });
+  assert.equal(applyTypedQuantity('1,5', 'serving', 100, 1).quantity, 1.5);
+  assert.equal(applyTypedQuantity('', 'serving', 100, 2).quantity, 2);
+});
+
+// Fix round on #4336: the typed text must not outlive a unit switch or a chip press.
+test('a unit switch shows the converted amount, not the text typed in the other unit (#4336)', async () => {
+  const { quantityBoxText } = await import('../src/features/nutrition/data/quantities.ts');
+  const typed = { text: '2', quantity: 2, unit: 'serving' as const };
+  assert.equal(quantityBoxText(typed, 2, 'serving', '2'), '2');
+  // Servings -> Grams on a 100 g serving: same quantity 2, the box must read 200.
+  assert.equal(quantityBoxText(typed, 2, 'g', '200'), '200');
+  assert.equal(quantityBoxText(null, 2, 'g', '200'), '200');
+});
+
+test('a chip press remounts the quantity box so it shows the chip value (#4336)', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(
+    new URL('../src/features/nutrition/components/FoodLogger.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(src, /<QuantityStepper\s+key=\{`\$\{unit\}:\$\{chipEpoch\}`\}/);
+  assert.match(src, /setChipEpoch\(\(n\) => n \+ 1\);\s+update\(\{ quantity: String\(q\) \}\)/);
+});

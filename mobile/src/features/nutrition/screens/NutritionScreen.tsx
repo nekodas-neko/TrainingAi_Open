@@ -24,6 +24,7 @@ import {
   Grid,
   IconButton,
   ListRow,
+  Notice,
   NumericStepper,
   PageLayout,
   Picker,
@@ -47,6 +48,9 @@ import { FoodLoggingComplete } from '../components/FoodLoggingComplete';
 import { MealSectionHeader } from '../components/MealSectionHeader';
 import { MacroLine, NutritionStatus } from '../components/NutritionElements';
 import { foodAmount } from '../data/display';
+import { parseDecimalInput } from '../../../shared/decimal-input';
+import { saveErrorMessage } from '../data/food-values';
+import { editedServings } from '../data/quantities';
 import { NutritionEnergyCard } from '../components/NutritionEnergyCard';
 import { NutritionSettings, NutritionTargets } from '../components/NutritionSettings';
 import { RecipesSheet } from '../components/RecipesSheet';
@@ -116,6 +120,7 @@ export function NutritionScreen({
   const [library, setLibrary] = useState(false);
   const [edit, setEdit] = useState<FoodLog | null>(null);
   const [quantity, setQuantity] = useState('1');
+  const [quantityError, setQuantityError] = useState<string | null>(null);
   const [bucket, setBucket] = useState('');
   const undo = useUndo();
   const reduced = useReducedMotion();
@@ -180,12 +185,13 @@ export function NutritionScreen({
       await fn();
       setActionError(null);
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not save this change.');
+      setActionError(saveErrorMessage(cause, 'Could not save this change.', { food: true }));
     }
   }
   function openFood(log: FoodLog) {
     setEdit(log);
     setQuantity(String(log.quantityMultiplier));
+    setQuantityError(null);
     setBucket(log.mealTypeId);
   }
   async function removeFood(logs: FoodLog[]) {
@@ -559,38 +565,46 @@ export function NutritionScreen({
               min={QUANTITY_MULTIPLIER_MIN}
               max={QUANTITY_MULTIPLIER_MAX}
               step={0.5}
-              onChange={setQuantity}
+              onChange={(raw) => {
+                setQuantity(raw);
+                setQuantityError(null);
+              }}
             />
+            {quantityError && <Notice title="Check the amount" message={quantityError} error />}
             <Picker
               label="Meal group"
               value={bucket}
               options={n.view.mealTypes.map((mt) => ({ value: mt.id, label: mt.name }))}
               onChange={setBucket}
             />
-            <MacroLine value={edit.foodItem} portion={Number(quantity)} />
+            <MacroLine value={edit.foodItem} portion={parseDecimalInput(quantity.replace(/[.,]$/, '')) ?? 0} />
             <Stack direction="row">
               <AppButton
                 title="Save"
-                onPress={() =>
+                onPress={() => {
+                  const edited = editedServings(quantity);
+                  if (edited.quantity === null) return setQuantityError(edited.error);
                   void change(async () => {
-                    await n.store!.editLog(edit, Number(quantity), bucket);
+                    await n.store!.editLog(edit, edited.quantity, bucket);
                     setEdit(null);
-                  })
-                }
+                  });
+                }}
               />
               <AppButton
                 title="Duplicate"
                 variant="secondary"
-                onPress={() =>
+                onPress={() => {
+                  const edited = editedServings(quantity);
+                  if (edited.quantity === null) return setQuantityError(edited.error);
                   void change(async () => {
                     await n.store!.logFoods(
-                      [{ ...edit.foodItem, quantityMultiplier: Number(quantity) }],
+                      [{ ...edit.foodItem, quantityMultiplier: edited.quantity }],
                       date,
                       bucket,
                     );
                     setEdit(null);
-                  })
-                }
+                  });
+                }}
               />
               <AppButton
                 title="Delete"

@@ -19,6 +19,8 @@ import {
 } from '../../../shared/ui';
 import { formatDuration as clock } from '../../../shared/hooks/useClock';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
+import { attemptWrite } from '../../../shared/attempt-write';
+import { saveGuidedChange } from '../data/guided-write';
 import { useActivities } from '../data/ActivityProvider';
 import { elapsedMs, finishedRoute } from '../data/ActivityStore';
 import { fitnessResult, testDuration, testProfile, walkPlan, walkSegments } from '../data/guidance';
@@ -46,6 +48,7 @@ export function GuidedActivityScreen({
   const health = useHealthData(),
     profile = useWorkoutResource(profileSpec),
     action = useWorkoutAction(),
+    [saveError, setSaveError] = useState<string | null>(null),
     { theme } = useTheme();
   const baseline = useWorkoutResource(baselinesSpec);
   const hrProfile = useWorkoutResource(hrProfileSpec, guidance?.kind === 'test');
@@ -166,9 +169,11 @@ export function GuidedActivityScreen({
       !saving.current
     ) {
       saving.current = true;
-      void store!
-        .saveWalk(timezone, hrData ?? null)
-        .catch(() => {})
+      void attemptWrite(
+        () => store!.saveWalk(timezone, hrData ?? null),
+        'Could not save your heart-rate readings on this phone.',
+      )
+        .then(setSaveError)
         .finally(() => {
           saving.current = false;
         });
@@ -206,8 +211,10 @@ export function GuidedActivityScreen({
     previousValue != null && resultValue != null
       ? Math.round((resultValue - previousValue) * 10) / 10
       : null;
+  // Typed distance, heart rate and notes save per keystroke. A refusal is reported and shown, and the
+  // next write that stores clears it.
   const update = (patch: Parameters<NonNullable<typeof activity.store>['update']>[0]) =>
-    void activity.store?.update(patch).catch(() => {});
+    void saveGuidedChange(activity.store, patch, setSaveError);
   async function finish() {
     if (await action.run(() => activity.store!.finishGuided())) {
       setExit(null);
@@ -236,7 +243,7 @@ export function GuidedActivityScreen({
         <StatusIndicator
           label="Guided activity"
           busy={action.busy || activity.syncing}
-          error={action.error ?? activity.error}
+          error={action.error ?? activity.error ?? saveError}
           onRetry={() => void activity.store?.sync()}
         />
       }
