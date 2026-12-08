@@ -20,6 +20,7 @@ import {
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useHealthData } from '../data/HealthDataProvider';
 import { readinessSpec, trendsSpec, metricValue } from '../data/models';
+import { detailRingLabel } from '../data/detail-ring-label';
 import { heartDetailTiles } from '../data/heart-detail';
 import { HealthMetricCard } from '../components/HealthMetricCard';
 import { ContributorCard } from '../components/ContributorCard';
@@ -137,7 +138,7 @@ export function HealthDetailScreen({
         ) : (
           <ScoreRing
             value={score}
-            label={`${title} Score`}
+            label={detailRingLabel(title)}
             caption={score === null ? undefined : scoreBand(score).label}
             tone={tone}
             signal={
