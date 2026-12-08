@@ -247,6 +247,19 @@ export async function GET(req: NextRequest) {
   sharedActivityLogs?.catch(() => {});
   sharedBodyMetrics?.catch(() => {});
 
+  // #4338: the body-temperature reads (28 days of the ring's summary, the day Oura Cloud took over,
+  // and the day's Oura Cloud row) depend on nothing above, so they start with the first batch and the
+  // `beforeSourceSwitch` check below decides which answer is used. They used to start one after
+  // another once everything else had resolved. The `.catch` marks each handled: each is still awaited
+  // where it was and fails there (the switch day still reads as no switch). The Oura Cloud row is
+  // started whichever side of the switch the day is on, and is simply not used before it.
+  const dateIso = date.replace(/\//g, '-');
+  const tempWindowRead = repo.getOuraDailySummary(userId, shiftDateStr(dateIso, -27), dateIso);
+  const switchDayRead = repo.getOuraCloudSwitchDay(userId).catch(() => null);
+  const cloudDayRead = repo.getOuraDaily(userId, dateIso, dateIso);
+  tempWindowRead.catch(() => {});
+  cloudDayRead.catch(() => {});
+
   // Body metadata from Postgres
   let bodyMeta: DayBodyMeta | null = null;
   try {
@@ -410,12 +423,9 @@ export async function GET(req: NextRequest) {
   // cannot catch it — both forms are `string`, so the `find` just never matches and the field is
   // silently always null. The helper's own comment in `date-utils.ts` says to use the ISO form for
   // exactly these two consumers.
-  const dateIso = date.replace(/\//g, '-');
-  const [tempWindow, switchDay] = await Promise.all([
-    repo.getOuraDailySummary(userId, shiftDateStr(dateIso, -27), dateIso),
-    // A failed lookup reads as no switch, so the ring's value stands, as before the switch existed.
-    repo.getOuraCloudSwitchDay(userId).catch(() => null),
-  ]);
+  // (`dateIso` and the three reads are started above, with the first batch.) A failed switch-day
+  // lookup reads as no switch, so the ring's value stands, as before the switch existed.
+  const [tempWindow, switchDay] = await Promise.all([tempWindowRead, switchDayRead]);
   const daySummary = tempWindow.find(r => r.date === dateIso) ?? null;
   const tempTrusted = isTemperatureBaselineCentred(tempWindow.map(r => r.tempDevC));
   let bodyTemp: DayBodyTemp | null =
@@ -426,7 +436,7 @@ export async function GET(req: NextRequest) {
   // (the value readiness v8 scores for temperature, `resolveReadinessNightInputs`). It is already
   // relative to Oura's baseline, so the ring-baseline gate above does not apply; Oura sends no mean.
   if (!beforeSourceSwitch(dateIso, switchDay)) {
-    const cloud = (await repo.getOuraDaily(userId, dateIso, dateIso)).find(r => r.date === dateIso);
+    const cloud = (await cloudDayRead).find(r => r.date === dateIso);
     const dev = cloud != null && !isPreRekey(cloud.date) ? cloud.temperatureDeviation ?? null : null;
     bodyTemp = dev != null ? { meanC: null, devC: dev, source: 'oura_cloud' } : null;
   }

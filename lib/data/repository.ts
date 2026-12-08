@@ -197,6 +197,15 @@ export interface SessionLoad {
   volume: number
 }
 
+/** One workout with its total volume, for the Health trends route: no exercise or set rows. */
+export interface SessionVolume {
+  id: string
+  startedAt: Date
+  completedAt: Date | null
+  pausedSec: number | null
+  volume: number
+}
+
 export interface YearReviewTotals {
   sessionCount: number
   totalSets: number
@@ -1030,6 +1039,9 @@ export interface WorkoutRepository {
   // Lightweight alternative to getWorkoutSessionsFrom for training-load aggregates —
   // sums exercise_logs.volume in SQL instead of hydrating full exercise/set_log trees.
   getSessionLoadsFrom(userId: string, from: Date): Promise<SessionLoad[]>
+  // Each workout's id, times and total volume (#4338): `getWorkoutSessionsFrom`'s sessions without
+  // the exercise and set rows, the volume summed in SQL in logged order so it equals the in-memory sum.
+  getSessionVolumesFrom(userId: string, from: Date): Promise<SessionVolume[]>
   // Year-in-review aggregates — session/set/volume/minute totals and top-5
   // exercises by set count, each one grouped SQL query (no full-tree hydration).
   getYearReviewTotals(userId: string, from: Date): Promise<YearReviewTotals>

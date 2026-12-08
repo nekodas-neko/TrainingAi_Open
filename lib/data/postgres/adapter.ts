@@ -94,7 +94,7 @@ import { ActivityLogBody, deriveEndTime } from '@trainingai/shared/validation/ac
 import { averagePaceSecPerKm } from '@trainingai/shared/activity/route-summary'
 import { HEALTH_CONNECT_SOURCE } from '@trainingai/shared/health/health-connect-workouts'
 import { describeZodFailure } from './push-error-detail'
-import type { WorkoutRepository, HealthConnectActivityLogInput, HealthConnectActivityLogOutcome, UserGoals, EnsuredWorkoutSession, SessionLoad, YearReviewTotals, YearReviewTopExercise, UnitFixResult, SyncDelta, IncomingMutation, PushResult, OuraRawSampleInput, OuraRawSampleSummary, OuraRawSampleLatest, OuraRawSampleRow, FitnessTest, RunningPlan, PrescribedRun, PrescribedRunUpdate, AiCallLogInput, AiCallUsageSummary, ScaleRawSampleInput, ScalePendingSample, LastRealOneRm, BloodPanel, BloodPanelInput, BloodAnalyte, StrapStatusWrite, StrapStatusRow, OuraLinkStatsWrite, DetectionEventWrite } from '../repository'
+import type { WorkoutRepository, HealthConnectActivityLogInput, HealthConnectActivityLogOutcome, UserGoals, EnsuredWorkoutSession, SessionLoad, SessionVolume, YearReviewTotals, YearReviewTopExercise, UnitFixResult, SyncDelta, IncomingMutation, PushResult, OuraRawSampleInput, OuraRawSampleSummary, OuraRawSampleLatest, OuraRawSampleRow, FitnessTest, RunningPlan, PrescribedRun, PrescribedRunUpdate, AiCallLogInput, AiCallUsageSummary, ScaleRawSampleInput, ScalePendingSample, LastRealOneRm, BloodPanel, BloodPanelInput, BloodAnalyte, StrapStatusWrite, StrapStatusRow, OuraLinkStatsWrite, DetectionEventWrite } from '../repository'
 import { FitnessTestBody } from '@trainingai/shared/validation/fitness-test'
 import { PrescribedRunPatchBody } from '@trainingai/shared/validation/prescribed-run'
 import type {
@@ -134,6 +134,7 @@ import { listExercisePreferences, consumeLiftOneShot, type ClearedOneShot } from
 import { getCheckinSessionBudgetMin, listCheckinHeldLifts, writeRestDay } from './slices/weekly-checkin'
 import * as userStatsSlice from './slices/user-stats'
 import * as oura from './slices/oura'
+import { dropSessionHrr } from './session-hrr-memo'
 import { readRawFrames, readRecentRawFrames, DS_BUCKET_SPAN } from './slices/oura-raw-frames'
 import { runOuraRollup } from '@/lib/oura-ble/rollup/run'
 import { createPostgresRollupIO } from './rollup-io'
@@ -1341,7 +1342,10 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .returning({ id: s.workoutSessions.id })
     // #3850: completing is what gives the session its heart-rate window, so a past day it falls on
     // (a workout finished offline and synced later) recomputes its zone minutes.
-    if (rows.length > 0) await this.dropZoneMinutesForWorkoutSessions(userId, [workoutSessionId])
+    if (rows.length > 0) {
+      dropSessionHrr(userId)   // #4338: completing a session is what gives it a recovery to derive
+      await this.dropZoneMinutesForWorkoutSessions(userId, [workoutSessionId])
+    }
     return rows.length > 0
   }
 
@@ -1402,7 +1406,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     sets: (Omit<SetLog, 'id' | 'exerciseLogId'> & { id?: string })[],
     stamp: EditStamp = { kind: 'server' },
   ): Promise<{ exerciseLog: ExerciseLog; setLogs: SetLog[]; superseded?: true; inserted?: boolean; deleted?: true }> {
-    return this.db.transaction(async tx => {
+    const written = await this.db.transaction(async tx => {
       // Resolve exercise_id from library (best-effort; NULL for custom exercises)
       const [libRow] = await tx.select({ id: s.exerciseLibrary.id })
         .from(s.exerciseLibrary)
@@ -1667,6 +1671,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
 
       return { exerciseLog, setLogs, inserted: !replayed }
     })
+    // #4338: set times for a finished workout may have changed; its remembered recovery goes.
+    dropSessionHrr(userId)
+    return written
   }
 
   // ── Queries ───────────────────────────────────────────────────────────────
@@ -1931,6 +1938,28 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       isEarlyDeload: r.isEarlyDeload,
       phaseType: (r.phaseType as ProgramPhaseType | null) ?? null,
       volume: Number(r.volume),
+    }))
+  }
+
+  async getSessionVolumesFrom(userId: string, from: Date): Promise<SessionVolume[]> {
+    const rows = await this.db
+      .select({
+        id: s.workoutSessions.id,
+        startedAt: s.workoutSessions.startedAt,
+        completedAt: s.workoutSessions.completedAt,
+        pausedSec: s.workoutSessions.pausedSec,
+        // Summed in logged order, from zero, as the route's `reduce` over the hydrated exercises did:
+        // doubles add in order, so the total is the same to the last bit.
+        volume: sql<number>`COALESCE(SUM(${s.exerciseLogs.volume} ORDER BY ${s.exerciseLogs.loggedAt} ASC, ${s.exerciseLogs.id} ASC), 0)`,
+      })
+      .from(s.workoutSessions)
+      .leftJoin(s.exerciseLogs, and(eq(s.exerciseLogs.workoutSessionId, s.workoutSessions.id), isNull(s.exerciseLogs.deletedAt)))
+      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), isNull(s.workoutSessions.deletedAt)))
+      .groupBy(s.workoutSessions.id)
+      .orderBy(asc(s.workoutSessions.startedAt))
+    return rows.map(r => ({
+      id: r.id, startedAt: r.startedAt, completedAt: r.completedAt ?? null,
+      pausedSec: r.pausedSec ?? null, volume: Number(r.volume),
     }))
   }
 
@@ -9076,7 +9105,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async upsertOuraHeartrate(userId: string, rows: { timestamp: Date; bpm: number; source: string | null }[]) { return oura.upsertOuraHeartrate(this.db, userId, rows) }
   async upsertAggregatorHeartrate(userId: string, rows: { timestamp: Date; bpm: number }[], source: HealthSource, tz: string) { return oura.upsertAggregatorHeartrate(this.db, userId, rows, source, tz) }
   async dropZoneMinutesFrom(userId: string, fromDay: string, tz: string) { return oura.deleteZoneMinutesFrom(this.db, userId, fromDay, tz) }
-  async dropZoneMinutesForWorkoutSessions(userId: string, sessionIds: readonly string[], spans?: readonly { startedAt: Date; completedAt: Date | null }[], tz?: string) { return oura.deleteZoneMinutesForWorkoutSessions(this.db, userId, sessionIds, spans, tz) }
+  // #4338: also the one call every session or exercise-log delete makes, so it forgets the remembered recovery.
+  async dropZoneMinutesForWorkoutSessions(userId: string, sessionIds: readonly string[], spans?: readonly { startedAt: Date; completedAt: Date | null }[], tz?: string) { dropSessionHrr(userId); return oura.deleteZoneMinutesForWorkoutSessions(this.db, userId, sessionIds, spans, tz) }
   async dropZoneMinutesForActivityDates(userId: string, dates: readonly (string | null | undefined)[], tz?: string) { return oura.deleteZoneMinutesForActivityDates(this.db, userId, dates, tz) }
   async upsertHealthConnectIntervals(userId: string, rows: readonly import('../repository').HealthConnectIntervalRow[]) { return hcIntervals.upsertHealthConnectIntervals(this.db, userId, rows) }
   async getHealthConnectHistoryOldest(userId: string) { return hcHistory.getHealthConnectHistoryOldest(this.db, userId) }
