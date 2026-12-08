@@ -44,14 +44,14 @@ export function WorkoutLogScreen({
   openCoach,
   openPlanProgress,
   workoutId,
-  openSettings,
+  openAccount,
   closeWorkout,
   minimizeWorkout,
 }: {
   openCoach?: () => void;
   openPlanProgress?: () => void;
   workoutId: string | null;
-  openSettings: () => void;
+  openAccount: () => void;
   closeWorkout: () => void;
   minimizeWorkout: () => void;
 }) {
@@ -123,8 +123,8 @@ export function WorkoutLogScreen({
           <StateCard
             title="Connect your account"
             message="Sign in to resume your saved workout."
-            action="Account & settings"
-            onAction={openSettings}
+            action="Sign in"
+            onAction={openAccount}
           />
         ) : !journal.ready ? (
           <StateCard

@@ -64,7 +64,7 @@ import { cardioPlanMode, showStepsQuotaCard } from '../data/cardio-plan-view';
 export function CardioScreen({
   onBack,
   openActivity,
-  openSettings,
+  openAccount,
   openRunning,
   openPlanChoice,
   openWalk,
@@ -72,7 +72,7 @@ export function CardioScreen({
 }: {
   onBack: () => void;
   openActivity: () => void;
-  openSettings: () => void;
+  openAccount: () => void;
   openRunning: () => void;
   openPlanChoice: () => void;
   openWalk: () => void;
@@ -269,8 +269,8 @@ export function CardioScreen({
         <StateCard
           title="Connect your account"
           message="Sign in to load your cardio week and log activities."
-          action="Account & settings"
-          onAction={openSettings}
+          action="Sign in"
+          onAction={openAccount}
         />
       ) : (
         <>

@@ -69,13 +69,13 @@ import {
 } from '../data/models';
 export function NutritionScreen({
   openCoach,
-  openSettings,
+  openAccount,
   reviewRequest = 0,
   dateRequest,
   estimateRequest,
 }: {
   openCoach?: () => void;
-  openSettings: () => void;
+  openAccount: () => void;
   reviewRequest?: number;
   dateRequest?: { date: string; count: number };
   /** A reminder's action on an estimated meal (#2123); shown on its own day. */
@@ -307,7 +307,7 @@ export function NutritionScreen({
           {!n.connected || n.denied ? (
             <>
               <AppText>Sign in to load your nutrition records.</AppText>
-              <AppButton title="Account settings" onPress={openSettings} />
+              <AppButton title="Sign in" onPress={openAccount} />
             </>
           ) : !n.ready && n.error ? (
             <NutritionRecordsCard error={n.error} reopen={() => n.store?.initialize()} />
