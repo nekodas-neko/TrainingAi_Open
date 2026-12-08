@@ -1,3 +1,4 @@
+import { segmentHeading, segmentKindLabel } from '../data/figure-labels';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { summariseRoute } from '@trainingai/shared/activity/route-summary';
 import { toAestDay } from '@trainingai/shared/date-utils';
@@ -289,7 +290,7 @@ export function GuidedActivityScreen({
         >
           <AppText variant="eyebrow" tone="brand">
             {segment
-              ? `${segment.kind === 'fast' ? 'Fast' : segment.kind === 'slow' ? 'Slow' : segment.kind === 'warmup' ? 'Warm-up' : 'Cool-down'} · ${segment.setNumber ? `set ${segment.setNumber}/${guidance.kind === 'walk' ? guidance.config.sets : 0}` : ''}`
+              ? segmentHeading(segment, guidance.kind === 'walk' ? guidance.config.sets : 0)
               : (phase?.label ?? protocol?.shortName)}
           </AppText>
           <TimerRing
@@ -464,7 +465,7 @@ export function GuidedActivityScreen({
                   <Stack key={block.index} direction="row" justify="space-between">
                     <AppText variant="caption">
                       {block.setNumber ? `Set ${block.setNumber} · ` : ''}
-                      {block.kind}
+                      {segmentKindLabel(block.kind)}
                     </AppText>
                     <AppText variant="caption">
                       {clock(Math.round(block.endSec - block.startSec))}

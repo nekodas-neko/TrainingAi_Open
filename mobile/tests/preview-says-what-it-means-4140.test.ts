@@ -77,7 +77,7 @@ for (const [file, wants] of DATE_SITES) {
 }
 
 const COUNT_SITES: [string, RegExp][] = [
-  ['workouts/screens/WorkoutHistoryScreen.tsx', /plural\(\s*entries\s*\.filter/],
+  ['workouts/screens/WorkoutHistoryScreen.tsx', /workoutDaySummary\(/],
   ['workouts/components/SessionSelectionCard.tsx', /plural\(session\.exercises\.length/],
   ['workouts/screens/ExerciseLibraryScreen.tsx', /plural\(exercises\.length/],
   ['admin/components/AdminExercisesPanel.tsx', /plural\(shown\.length/],

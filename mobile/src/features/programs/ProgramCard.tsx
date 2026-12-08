@@ -41,7 +41,7 @@ export function ProgramCard({
           .filter(Boolean)
           .join(' · ')}
         trailing={
-          <Stack direction="row" gap="xs">
+          <Stack direction="row" gap="sm">
             {!program.isActive && (
               <IconButton
                 icon="check"

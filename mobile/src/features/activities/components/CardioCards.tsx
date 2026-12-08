@@ -24,6 +24,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import type { z } from 'zod';
 import { cardioWeekSpec } from '../data/models';
 import { weekRowView, weekRows } from '../data/cardio-week-view';
+import { HRR_UNIT, VO2_UNIT, heartTileFigure } from '../data/figure-labels';
 import type { FitnessTest, HeartHealthDay } from '../data/cardio-view';
 type CardioWeek = z.infer<ReturnType<typeof cardioWeekSpec>['schema']>;
 export function HeartProfileCard({
@@ -65,10 +66,10 @@ export function HeartProfileCard({
             compact
             key={label}
             label={label}
-            value={value == null ? null : String(value)}
+            value={heartTileFigure(value, delta).value}
             tone="neutral"
             // Up is red and down is green, as in the current app.
-            caption={delta ? `${delta > 0 ? '+' : ''}${delta}` : undefined}
+            caption={heartTileFigure(value, delta).caption}
             captionColor={
               delta ? (delta > 0 ? theme.colors.danger : theme.progress.trendUp) : undefined
             }
@@ -121,11 +122,7 @@ export function ZoneQuotaCard({ data }: { data: CardioWeek }) {
             .map((row) => {
               const meta = HR_ZONE_META.find((zone) => zone.id === row.zoneId);
               return (
-                <Stack
-                  key={row.zoneId}
-                  gap="xxs"
-                  style={row.status === 'not-required' ? { opacity: 0.45 } : undefined}
-                >
+                <Stack key={row.zoneId} gap="xxs">
                   <Stack direction="row" justify="space-between">
                     <Stack direction="row" align="center" gap="xs">
                       <View
@@ -136,7 +133,7 @@ export function ZoneQuotaCard({ data }: { data: CardioWeek }) {
                           backgroundColor: zoneColor(row.zoneId, meta?.color),
                         }}
                       />
-                      <AppText variant="caption">
+                      <AppText variant="caption" tone={row.status === 'not-required' ? 'muted' : undefined}>
                         Z{row.zoneId} {meta?.name}
                       </AppText>
                     </Stack>
@@ -193,7 +190,7 @@ export function StepsQuotaCard({ steps }: { steps: CardioWeek['steps'] }) {
         {(
           [
             [steps.today, steps.todayGoal, 'today'],
-            [steps.week, steps.weekGoal, 'wk'],
+            [steps.week, steps.weekGoal, 'this week'],
           ] as const
         ).map(([value, goal, label]) => (
           <Stack key={label}>
@@ -225,7 +222,7 @@ export function BaselinesRow({ tests }: { tests: readonly FitnessTest[] }) {
               {value ?? '—'}
               <AppText variant="micro" tone="muted">
                 {' '}
-                {vo2 ? 'VO₂max' : 'HRR'}
+                {vo2 ? `VO₂max ${VO2_UNIT}` : `HRR ${HRR_UNIT}`}
               </AppText>
             </AppText>
           </View>
