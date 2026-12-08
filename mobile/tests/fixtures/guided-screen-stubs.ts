@@ -39,7 +39,14 @@ export const saveGuidedChange = async () => {};
 export const LiveStrapBpm = () => null;
 export const WalkPacingCard = () => null;
 export const useRouteRecording = () => ({ notice: null });
-export const useHealthData = () => ({ today: '2026-03-02', timezone: 'Australia/Brisbane', body: null });
+// A new body object on every call, as the real provider builds one on every render.
+export const bodyFigures = { weightKg: 80 as number | null };
+export const useHealthData = () => ({
+  today: '2026-03-02',
+  timezone: 'Australia/Brisbane',
+  body: { today: null, latestWeightKg: bodyFigures.weightKg, latestWeightDate: '2026-03-01' },
+});
+export const savedProfiles: unknown[] = [];
 export const useWorkoutResource = () => ({ data: undefined });
 export const useWorkoutAction = () => ({
   busy: false,
@@ -77,6 +84,8 @@ const store = {
     const s = sim.session as { startMs: number; endMs: number };
     sim.calls.push({ name: 'saveWalk:' + (s.endMs - s.startMs), at: Date.now() });
   },
+  saveFitness: async (_timezone: string, profile: unknown) => void savedProfiles.push(profile),
+  discard: async () => {},
   finishGuided: async () => {
     sim.calls.push({ name: 'finishGuided', at: Date.now() });
     const s = sim.session as { mode: string; startMs: number };

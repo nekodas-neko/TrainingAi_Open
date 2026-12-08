@@ -28,7 +28,7 @@ const dom = await loadDom([
   },
 ]);
 const { GuidedActivityScreen } = await import(screen);
-const { sim, setSession, renders } = await import('./fixtures/guided-screen-stubs.ts');
+const { sim, setSession, renders, bodyFigures, savedProfiles } = await import('./fixtures/guided-screen-stubs.ts');
 const { walkPlan, testDuration } = await import('../src/features/activities/data/guidance.ts');
 
 const T0 = Date.UTC(2026, 2, 2, 2, 0, 0);
@@ -190,6 +190,37 @@ test('fitness test: the first tick after the countdown lands as it did on main',
     [['begin', 3003], ['finishGuided', 183003]],
   );
   sim.beginMs = 0;
+});
+
+// The profile a test is scored with is rebuilt only when what it reads changes. The provider's body
+// object is new on every render, so an unrelated re-render must not rebuild it.
+test('test profile: the same figures keep it, a changed weight rebuilds it', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: T0 });
+  savedProfiles.length = 0;
+  bodyFigures.weightKg = 80;
+  const done = (notes: string) => ({
+    ...base,
+    mode: 'done',
+    startMs: T0,
+    endMs: T0 + 180_000,
+    notes,
+    guidance: { kind: 'test', protocol: 'resting_hrr', activityId: base.id, countdownUntil: T0 },
+  });
+  setSession(done('a'));
+  await dom.act(async () => dom.root.render(dom.h(GuidedActivityScreen, { onBack() {}, onSaved() {} })));
+  const save = async () => {
+    const button = [...rootEl().querySelectorAll('button')].find((b) => b.textContent === 'Save test result')!;
+    await dom.act(async () => void button.click());
+  };
+  await save();
+  await dom.act(async () => setSession(done('b')));
+  await save();
+  assert.equal(savedProfiles[1], savedProfiles[0], 'a re-render with the same figures keeps the profile');
+  bodyFigures.weightKg = 81;
+  await dom.act(async () => setSession(done('c')));
+  await save();
+  assert.notEqual(savedProfiles[2], savedProfiles[1]);
+  assert.equal((savedProfiles[2] as { weightKg: number }).weightKg, 81);
 });
 
 afterEach(async () => {
