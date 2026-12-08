@@ -237,7 +237,7 @@ export function GuidedWorkoutScreen({
     ) : (
       <Stack direction="row" gap="md">
         <AppButton
-          title="Skip"
+          title="Skip exercise"
           icon="skip"
           variant="surface"
           accessibilityLabel={`Skip ${exercise.name}`}
