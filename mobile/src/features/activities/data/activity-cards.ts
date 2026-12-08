@@ -1,6 +1,6 @@
 import { ageFromDob, formatTimeOfDay, toAestDay, formatDateDisplay } from '@trainingai/shared/date-utils';
 import { formatCount } from '@trainingai/shared/format/number';
-import { formatDistanceKm } from '@trainingai/shared/format/units';
+import { formatDistanceKm, formatHoursMinutes } from '@trainingai/shared/format/units';
 import { formatPaceValue } from '@trainingai/shared/health/vdot';
 import type { HrZone } from '@trainingai/shared/health/hr-zones';
 import type { CadenceSeriesPoint } from '@trainingai/shared/health/cadence';
@@ -28,12 +28,6 @@ export function stepsHero(
     value: summary.steps,
     source: summary.stepsSource === 'strap' ? 'from your strap' : 'from your phone',
   };
-}
-
-/** Whole seconds as h:mm. */
-export function formatHoursMinutes(sec: number): string {
-  const total = Math.max(0, Math.round(sec / 60));
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
 /** The day and the time range in the user's timezone, from the shared formatters. */
@@ -111,7 +105,7 @@ export function activityCards(input: {
   const progress = hero ? stepTargetProgress(hero.value, input.stepTargetPerDay) : null;
 
   const tiles: CardTile[] = [];
-  if (session.activeSec >= 60) tiles.push({ label: 'Time', value: formatHoursMinutes(session.activeSec), unit: 'h:mm' });
+  if (session.activeSec >= 60) tiles.push({ label: 'Time', value: formatHoursMinutes(session.activeSec / 60) });
   else if (session.activeSec > 0) tiles.push({ label: 'Time', value: '<1 min' });
   const distance = route ? route.distanceKm : summary.distanceKm;
   const estimated = !route && summary.distanceEstimated;
