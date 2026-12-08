@@ -265,3 +265,59 @@ test('the read-back compares grams only across a food change, and only with the 
   assert.equal(logReadbackMatches(found, { foodItemId: keeper.id, quantityMultiplier: 2 }, 50), false);
   assert.equal(logReadbackMatches(found, { foodItemId: keeper.id, quantityMultiplier: 1 }, undefined), true);
 });
+
+// #4336 point 3. Before: clearing Servings and tapping Save threw this ZodError out of editLog and the
+// screen showed `cause.message`, which is the schema's issue list as JSON:
+//   [ { "code": "custom", "message": "Invalid nutrition change.", "path": [] } ]
+test('a refused edit amount reads as a sentence, not the schema issue list (#4336)', async () => {
+  const { saveErrorMessage } = await import('../src/features/nutrition/data/food-values.ts');
+  const f = fixture();
+  const store = await opened(f);
+  const log = store.view('2026-10-20').logs[0];
+  const cause = await store.editLog(log, Number('')).then(
+    () => null,
+    (e: unknown) => e,
+  );
+  assert.ok(cause instanceof Error);
+  assert.match(cause.message, /^\[/);
+  const shown = saveErrorMessage(cause, 'Could not save this change.', { food: true });
+  assert.doesNotMatch(shown, /[\[\]{}"]/);
+  assert.match(shown, /\.$/);
+  assert.equal(saveErrorMessage(new Error('Check your account before saving.'), 'x'), 'Check your account before saving.');
+  assert.equal(saveErrorMessage('odd', 'Could not save this change.'), 'Could not save this change.');
+});
+
+test('the edit-serving amount is checked against the store limits before any write (#4336)', async () => {
+  const { editedServings } = await import('../src/features/nutrition/data/quantities.ts');
+  assert.deepEqual(editedServings('1,5'), { quantity: 1.5, error: null });
+  for (const raw of ['', '0', '0.', 'abc', '101', '0.001'])
+    assert.match(editedServings(raw).error ?? '', /^Enter an amount of servings between 0\.01 and 100\.$/, raw);
+  assert.equal(editedServings('100').quantity, 100);
+});
+
+// Fix round on #4336: food wording is for food sites only.
+test('a schema failure reads as food wording at food sites and as the site\'s own sentence elsewhere', async () => {
+  const { saveErrorMessage } = await import('../src/features/nutrition/data/food-values.ts');
+  const { readFile } = await import('node:fs/promises');
+  const { z } = await import('zod');
+  const cause = new z.ZodError([{ code: 'custom', message: 'bad', path: ['name'] }]);
+  const food = saveErrorMessage(cause, 'Could not save this change.', { food: true });
+  assert.notEqual(food, 'Could not save this change.');
+  assert.match(food, /food|amount/i);
+  // Goal and meal-plan sites: their own fallback, never "Check the food details".
+  for (const fallback of ['Could not apply the selected goals.', 'Could not save this change.']) {
+    assert.equal(saveErrorMessage(cause, fallback), fallback);
+  }
+  const read = (p: string) => readFile(new URL(p, import.meta.url), 'utf8');
+  for (const p of [
+    '../src/features/nutrition/components/GoalRecommendation.tsx',
+    '../src/features/meal-plans/components/PlanMeals.tsx',
+    '../src/features/meal-plans/components/EstimatedMeals.tsx',
+  ])
+    assert.doesNotMatch(await read(p), /saveErrorMessage\([^)]*food: true/, p);
+  for (const p of [
+    '../src/features/nutrition/screens/NutritionScreen.tsx',
+    '../src/features/nutrition/components/RecipesSheet.tsx',
+  ])
+    assert.match(await read(p), /saveErrorMessage\([^)]*\{ food: true \}/, p);
+});
