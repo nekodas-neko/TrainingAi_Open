@@ -178,11 +178,15 @@ export function personalRecordsLine(names: readonly string[]) {
   return names.length ? `🏆 New PRs: ${names.join(', ')}` : null;
 }
 
+/** Differing sets beyond this many collapse to the first six and "+N more" so the row fits 384 px. */
+export const REPS_SUMMARY_LIMIT = 6;
+
 /** An exercise row's reps: "3 × 8" when every set matched, "8, 8, 7, 6" when they did not (#4346). */
 export function repsSummary(reps: readonly number[], sets?: number | null) {
   if (reps.length === 0) return '—';
-  return reps.every((rep) => rep === reps[0])
-    ? `${sets ?? reps.length} × ${reps[0]}`
+  if (reps.every((rep) => rep === reps[0])) return `${sets ?? reps.length} × ${reps[0]}`;
+  return reps.length > REPS_SUMMARY_LIMIT
+    ? `${reps.slice(0, REPS_SUMMARY_LIMIT).join(', ')} +${reps.length - REPS_SUMMARY_LIMIT} more`
     : reps.join(', ');
 }
 

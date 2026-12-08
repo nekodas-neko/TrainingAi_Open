@@ -29,3 +29,8 @@ test('the day card draws its counts as one borderless row, not a grid of tiles',
   const screen = readFileSync(new URL('../src/features/workouts/screens/WorkoutHistoryScreen.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(screen, /MetricTile|<Grid\b/);
 });
+
+test('more than six differing sets show the first six and how many are left', () => {
+  assert.equal(repsSummary([10, 9, 9, 8, 8, 7, 7, 6], 8), '10, 9, 9, 8, 8, 7 +2 more');
+  assert.equal(repsSummary([10, 9, 9, 8, 8, 7], 6), '10, 9, 9, 8, 8, 7');
+});
