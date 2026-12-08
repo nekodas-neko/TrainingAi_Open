@@ -36,12 +36,12 @@ import {
   OURA_ACCOUNT_COPY,
   ouraAccountState,
   ouraMessage,
-  ouraSyncRow,
   parseOuraCallback,
   readOuraStatus,
   type OuraResult,
   type OuraStatus,
 } from '../data/oura';
+import { OuraSyncRow } from '../components/OuraSyncRow';
 import { ChestStrapCard } from '../components/ChestStrapCard';
 import { RingBatteryCard } from '../components/RingBatteryCard';
 import { ScaleCard } from '../components/ScaleCard';
@@ -196,7 +196,6 @@ export function OuraScreen({
   }
 
   const connected = status?.connected === true;
-  const syncRow = ouraSyncRow(connected);
   // #3794: a grant Oura refused reads as stopped, not as never connected.
   const accountState = ouraAccountState(status);
   const copy = OURA_ACCOUNT_COPY[accountState ?? 'not_connected'];
@@ -268,25 +267,16 @@ export function OuraScreen({
               onCancel={() => setConfirm(false)}
             />
           )}
-          {syncRow && (
-            <Card padded={false}>
-              <ListRow
-                title={syncRow.title}
-                subtitle={syncRow.subtitle}
-                leading={<Icon name="refresh" />}
-                onPress={() => {
-                  void openOuraApp().then((opened) => {
-                    if (!opened)
-                      setActionError({
-                        title: 'Oura did not open',
-                        message: 'Open the Oura app to sync.',
-                      });
-                  });
-                }}
-                divider={false}
-              />
-            </Card>
-          )}
+          <OuraSyncRow
+            connected={connected}
+            open={openOuraApp}
+            onNotOpened={() =>
+              setActionError({
+                title: 'Oura did not open',
+                message: 'Open the Oura app to sync.',
+              })
+            }
+          />
           {connected && <RingBatteryCard />}
           {ouraSettingsAvailable && (
             <Section title="Keep Oura syncing in the background">

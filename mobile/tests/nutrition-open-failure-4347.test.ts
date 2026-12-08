@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { NutritionStore } from '../src/features/nutrition/data/NutritionStore.ts';
+import { here, loadDom } from './fixtures/dom-harness.ts';
 import {
   WRONG_ACCOUNT_NOTICE,
   nutritionBusy,
@@ -45,14 +46,41 @@ test('a failed open leaves an error and not ready; Retry opens it and clears the
   assert.equal(store.getSnapshot().error, null);
 });
 
-test('the screen shows a Retry card for a failed open instead of the skeleton', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const source = await readFile(
-    new URL('../src/features/nutrition/screens/NutritionScreen.tsx', import.meta.url),
-    'utf8',
-  );
-  assert.match(source, /!n\.ready && n\.error \? \(\s*<StateCard\s+error/);
-  assert.match(source, /n\.store\?\.initialize\(\)/);
+// Rendered, not read as source (#4362): the card the screen mounts, with a fake store's reopen.
+const cardFile = here('../../src/features/nutrition/components/NutritionRecordsCard.tsx');
+const dom = await loadDom([
+  { from: cardFile, to: here('./records-ui-stubs.ts'), specifiers: ['../../../shared/ui'] },
+]);
+const { NutritionRecordsCard } = await import(cardFile);
+const mountCard = (error: string, reopen: () => Promise<unknown>) =>
+  dom.act(async () => dom.root.render(dom.h(NutritionRecordsCard, { error, reopen })));
+const card = () => document.querySelector('section')!;
+
+test('the card shows Retry; pressing it shows it working until the records reopen', async () => {
+  let finish!: () => void;
+  const waiting = new Promise<void>((resolve) => (finish = resolve));
+  let reopened = 0;
+  await mountCard('Could not open saved nutrition records.', () => {
+    reopened += 1;
+    return waiting;
+  });
+  assert.equal(card().dataset.loading, 'no');
+  await dom.act(async () => {
+    [...document.querySelectorAll('button')].find((b) => b.textContent === 'Retry')!.click();
+  });
+  assert.equal(reopened, 1);
+  assert.equal(card().dataset.loading, 'yes');
+  await dom.act(async () => {
+    finish();
+    await waiting;
+  });
+  assert.equal(card().dataset.loading, 'no');
+});
+
+test('the card for another account has the sentence and no button', async () => {
+  await mountCard(WRONG_ACCOUNT_NOTICE, async () => {});
+  assert.equal(document.querySelectorAll('button').length, 0);
+  assert.match(document.body.textContent!, /Sign out and sign in again/);
 });
 
 test('Retry shows it is working while it runs (#4362)', () => {

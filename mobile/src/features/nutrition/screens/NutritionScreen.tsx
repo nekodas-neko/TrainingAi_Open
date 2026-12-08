@@ -1,5 +1,5 @@
 import { formatWaterMl } from '@trainingai/shared/format/number';
-import { recordsUnavailableCard } from '../data/nutrition-status';
+import { NutritionRecordsCard } from '../components/NutritionRecordsCard';
 import { randomUUID } from 'expo-crypto';
 import { useUndo } from '../../../shared/ui/undo/UndoProvider';
 import { useReducedMotion } from '../../../shared/ui/useReducedMotion';
@@ -33,7 +33,6 @@ import {
   Sheet,
   Skeleton,
   Stack,
-  StateCard,
   SwipeDelete,
   TabPanel,
   Thumbnail,
@@ -135,7 +134,6 @@ export function NutritionScreen({
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const previousToday = useRef(n0.today);
   const [manualRefresh, setManualRefresh] = useState(false);
-  const [reopening, setReopening] = useState(false);
   const energy = useWorkoutResource(energySpec(date));
   const plans = useWorkoutResource(planSpec);
   const weekly = useWorkoutResource(weeklySpec);
@@ -312,15 +310,7 @@ export function NutritionScreen({
               <AppButton title="Account settings" onPress={openSettings} />
             </>
           ) : !n.ready && n.error ? (
-            <StateCard
-              error
-              title="Nutrition records unavailable"
-              {...recordsUnavailableCard(n.error, reopening)}
-              onAction={() => {
-                setReopening(true);
-                void Promise.resolve(n.store?.initialize()).finally(() => setReopening(false));
-              }}
-            />
+            <NutritionRecordsCard error={n.error} reopen={() => n.store?.initialize()} />
           ) : available ? (
             <ReadyContent
               key={date}
