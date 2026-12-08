@@ -64,6 +64,8 @@ export class WorkoutResources {
   private generation = 0;
   private writes: Promise<unknown> = Promise.resolve();
   private invalidationWrites: Promise<unknown> = Promise.resolve();
+  // The cache epoch is read from storage once and then kept here; `invalidate` bumps both (#4340).
+  private epoch: Promise<number> | null = null;
   private mediaRequests = new Map<string, Promise<string>>();
   readonly changes: TrainingStore;
   constructor(
@@ -158,6 +160,21 @@ export class WorkoutResources {
     }
     return entry;
   }
+  private readEpoch(): Promise<number> {
+    if (!this.epoch) {
+      const read = this.storage
+        .get('workout-resource-epoch.v1')
+        .then((value) => Number(value) || 0);
+      this.epoch = read;
+      // A failed read is not remembered, so the next load tries again.
+      read.catch(() => {
+        if (this.epoch === read) {
+          this.epoch = null;
+        }
+      });
+    }
+    return this.epoch;
+  }
   load<T>(spec: ResourceSpec<T>, manual = false, localOnly = false): Promise<void> {
     const entry = this.entry(spec);
     if (entry.request) {
@@ -220,7 +237,7 @@ export class WorkoutResources {
     let cacheEpoch = -1;
     try {
       await this.invalidationWrites;
-      cacheEpoch = Number(await this.storage.get('workout-resource-epoch.v1')) || 0;
+      cacheEpoch = await this.readEpoch();
     } catch (failure) {
       reportError(failure);
     }
@@ -249,8 +266,11 @@ export class WorkoutResources {
             ) {
               entry.policy.succeeded(saved.savedAt);
             }
+            // Only a view the outbox overlays has a second copy to check; otherwise `data` is the
+            // value just parsed.
+            const overlaid = this.changes.data(entry.spec.path);
             this.publish(entry, {
-              data: entry.spec.schema.parse(this.changes.data(entry.spec.path) ?? data),
+              data: overlaid === undefined ? data : entry.spec.schema.parse(overlaid),
               loading: false,
               refreshing: false,
               saved: true,
@@ -373,7 +393,7 @@ export class WorkoutResources {
     if (generation !== this.generation) {
       return;
     }
-    const cacheEpoch = Number(await this.storage.get('workout-resource-epoch.v1')) || 0;
+    const cacheEpoch = await this.readEpoch();
     if (generation !== this.generation) {
       return;
     }
@@ -400,7 +420,7 @@ export class WorkoutResources {
     const key = resourceKey(spec);
     const revision = this.entries.get(key)?.revision;
     await this.invalidationWrites;
-    const cacheEpoch = Number(await this.storage.get('workout-resource-epoch.v1')) || 0;
+    const cacheEpoch = await this.readEpoch();
     const data = spec.schema.parse(await this.connection.get(spec.path, spec.query));
     if (generation !== this.generation) {
       throw new Error('The account changed.');
@@ -463,10 +483,14 @@ export class WorkoutResources {
     }
     paths = withRewardState(paths);
     this.invalidationListeners.forEach((listener) => listener(paths));
+    const generation = this.generation;
     this.invalidationWrites = this.invalidationWrites
       .then(async () => {
-        const epoch = Number(await this.storage.get('workout-resource-epoch.v1')) || 0;
-        await this.storage.set('workout-resource-epoch.v1', String(epoch + 1));
+        const next = (await this.readEpoch()) + 1;
+        await this.storage.set('workout-resource-epoch.v1', String(next));
+        if (generation === this.generation) {
+          this.epoch = Promise.resolve(next);
+        }
       })
       .catch(() => undefined);
     for (const entry of this.entries.values()) {
@@ -660,6 +684,7 @@ export class WorkoutResources {
     this.generation++;
     this.entries.clear();
     this.mediaRequests.clear();
+    this.epoch = null;
     this.changes.cancel();
     this.listeners.forEach((listener) => listener());
   }
