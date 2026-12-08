@@ -21,6 +21,7 @@ import {
 import {
   AppButton,
   AppText,
+  BulletRow,
   Card,
   Disclosure,
   PageLayout,
@@ -113,16 +114,12 @@ export function AboutScreen({ onBack }: { onBack: () => void }) {
           <Card>
             <AppText variant="heading">What’s new in v{CHANGELOG[0].version}</AppText>
             {changelog.first.map((change) => (
-              <AppText key={change} variant="caption" tone="muted">
-                · {change}
-              </AppText>
+              <BulletRow key={change} text={change} />
             ))}
             {changelog.rest.length > 0 && (
               <Disclosure title="Show all">
                 {changelog.rest.map((change) => (
-                  <AppText key={change} variant="caption" tone="muted">
-                    · {change}
-                  </AppText>
+                  <BulletRow key={change} text={change} />
                 ))}
               </Disclosure>
             )}
