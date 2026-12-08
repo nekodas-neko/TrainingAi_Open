@@ -1,5 +1,4 @@
 import { AppButton } from './AppButton';
-import { AppText } from './AppText';
 import { LoadingIndicator } from './LoadingIndicator';
 import { Notice } from './Notice';
 import { Stack } from './Stack';
@@ -12,14 +11,12 @@ export function BodyStatus({
   busy = false,
   error,
   onRetry,
-  message,
   actionLabel = 'Retry',
 }: {
   label: string;
   busy?: boolean;
   error?: string | null;
   onRetry?: () => void;
-  message?: string | null;
   actionLabel?: string;
 }) {
   if (error) {
@@ -31,12 +28,5 @@ export function BodyStatus({
     );
   }
   if (busy) return <LoadingIndicator accessibilityLabel={`Loading ${label}`} />;
-  if (message) {
-    return (
-      <AppText variant="caption" tone="muted">
-        {message}
-      </AppText>
-    );
-  }
   return null;
 }

@@ -50,6 +50,7 @@ export function ProfileDetailsScreen({
   openHealthBody: () => void;
 }) {
   const state = useWorkoutResource(profileSpec);
+  const [form, setForm] = useState<FormStatus>(IDLE_FORM);
   return (
     <PageLayout
       title="Profile details"
@@ -58,8 +59,9 @@ export function ProfileDetailsScreen({
       actions={
         <StatusIndicator
           label="Profile"
-          busy={state.refreshing}
+          busy={state.refreshing || form.busy}
           error={state.error}
+          message={form.saved ? 'Saved' : null}
           onRetry={state.refresh}
         />
       }
@@ -73,6 +75,7 @@ export function ProfileDetailsScreen({
           openClinical={openClinical}
           openBaselines={openBaselines}
           openHealthBody={openHealthBody}
+          onStatus={setForm}
         />
       ) : (
         <Skeleton style={{ flex: 1 }} />
@@ -80,12 +83,16 @@ export function ProfileDetailsScreen({
     </PageLayout>
   );
 }
+type FormStatus = { busy: boolean; saved: boolean };
+const IDLE_FORM: FormStatus = { busy: false, saved: false };
 function ProfileDetailsForm({
   user,
   openClinical,
   openBaselines,
   openHealthBody,
+  onStatus,
 }: {
+  onStatus: (status: FormStatus) => void;
   user: z.infer<typeof profileSpec.schema>['user'];
   openClinical: () => void;
   openBaselines: () => void;
@@ -103,6 +110,11 @@ function ProfileDetailsForm({
   const [saving, setSaving] = useState(0),
     [error, setError] = useState<string | null>(null),
     [saved, setSaved] = useState(false);
+  // Busy and Saved show in the screen header, which keeps a fixed box; a row in the body would push
+  // the field being typed in (mobile/AGENTS.md: status must not insert or remove rows).
+  useEffect(() => {
+    onStatus({ busy: saving > 0, saved });
+  }, [onStatus, saving, saved]);
   const current = useRef(draft.value);
   current.current = draft.value;
   const setDraft = draft.setValue;
@@ -189,11 +201,7 @@ function ProfileDetailsForm({
         </AppText>
         <BodyStatus
           label="Profile details"
-          busy={saving > 0}
           error={error ?? draft.error}
-          message={
-            saved ? 'Saved' : draft.value.dirty.length ? 'Edits saved on this phone' : null
-          }
           onRetry={() => void save()}
         />
         <TextField

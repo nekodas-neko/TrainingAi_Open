@@ -1,7 +1,7 @@
 import { ACTIVITY_LEVELS, FITNESS_GOALS } from '@trainingai/shared/types/user';
 import { ACTIVITY_LEVEL_LABELS, FITNESS_GOAL_LABELS } from '../data/goal-labels';
 import { goalBoundSchema, wholeCalorieTarget } from '@trainingai/shared/validation/goal-bounds';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { z } from 'zod';
 import {
   AppButton,
@@ -82,6 +82,7 @@ export function ProfileGoalsScreen({
     schema: z.object({ user: profile }),
   });
   const g = useWorkoutResource({ path: '/api/user/goals', ttl: 300000, schema: goals });
+  const [form, setForm] = useState({ busy: false, saved: false });
   return (
     <PageLayout
       title="My goals"
@@ -90,8 +91,9 @@ export function ProfileGoalsScreen({
       actions={
         <StatusIndicator
           label="Profile and goals"
-          busy={p.loading || g.loading}
+          busy={p.loading || g.loading || form.busy}
           error={p.error ?? g.error}
+          message={form.saved ? 'Saved' : null}
           onRetry={() => {
             p.refresh();
             g.refresh();
@@ -107,6 +109,7 @@ export function ProfileGoalsScreen({
           user={p.data.user}
           openProfile={openProfile}
           goals={g.data}
+          onStatus={setForm}
           onSaved={() => {
             p.refresh();
             g.refresh();
@@ -129,8 +132,10 @@ function ProfileGoalsForm({
   user,
   openProfile,
   goals: stored,
+  onStatus,
   onSaved,
 }: {
+  onStatus: (status: { busy: boolean; saved: boolean }) => void;
   user: z.infer<typeof profile>;
   openProfile: () => void;
   goals: z.infer<typeof goals>;
@@ -168,6 +173,10 @@ function ProfileGoalsForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // Busy and Saved show in the screen header's fixed box, not as a row that pushes the buttons.
+  useEffect(() => {
+    onStatus({ busy, saved });
+  }, [onStatus, busy, saved]);
   const setProfile = (k: string, v: string) => {
     setSaved(false);
     draft.setValue({ ...f, profile: { ...f.profile, [k]: v } });
@@ -339,7 +348,6 @@ function ProfileGoalsForm({
           <BodyStatus
             label="Goals"
             error={error ?? draft.error}
-            message={saved ? 'Saved' : null}
             onRetry={error ? () => void save() : undefined}
           />
           <AppButton

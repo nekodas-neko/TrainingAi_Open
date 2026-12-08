@@ -30,7 +30,7 @@ test('the Goals screen uses them and says Saved after a save', async () => {
     'utf8',
   );
   assert.doesNotMatch(source, /replaceAll\('_', ' '\)/);
-  assert.match(source, /message=\{saved \? 'Saved' : null\}/);
+  assert.match(source, /message=\{form\.saved \? 'Saved' : null\}/);
 });
 
 test('the goal review words the activity change too', async () => {

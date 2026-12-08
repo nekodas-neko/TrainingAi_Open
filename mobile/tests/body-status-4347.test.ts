@@ -38,16 +38,30 @@ test('an error with no retry draws no button', async () => {
   assert.equal(document.querySelectorAll('button').length, 0);
 });
 
-test('busy shows the spinner; a message shows as text', async () => {
+test('busy shows the spinner; a message prop draws nothing (#4362: no row that comes and goes)', async () => {
   await mount({ busy: true });
   assert.ok(document.querySelector('progress[aria-label="Loading Goals"]'));
   await mount({ message: 'Saved' });
-  assert.equal(document.body.textContent, 'Saved');
+  assert.equal(html(), '');
+});
+
+test('Profile details and Goals keep Busy and Saved in the header, not in a body row', async () => {
+  for (const name of ['ProfileDetailsScreen', 'ProfileGoalsScreen']) {
+    const source = await readFile(
+      new URL(`../src/features/settings/screens/${name}.tsx`, import.meta.url),
+      'utf8',
+    );
+    const body = source.match(/<BodyStatus[^>]*>/gs) ?? [];
+    for (const tag of body) assert.doesNotMatch(tag, /busy=|message=/, name);
+    assert.doesNotMatch(source, /Edits saved on this phone/, name);
+    assert.match(source, /message=\{(form\.)?saved \? 'Saved' : null\}/, name);
+  }
 });
 
 test('the body sites use BodyStatus; only the Profile details header keeps the icon', async () => {
   const expected: Record<string, number> = {
     '../src/features/settings/screens/ProfileDetailsScreen.tsx': 1,
+    '../src/features/settings/screens/ProfileGoalsScreen.tsx': 1,
     '../src/features/settings/components/ProfileOverview.tsx': 0,
     '../src/features/devices/screens/SignedInDevicesScreen.tsx': 0,
     '../src/features/devices/screens/OuraScreen.tsx': 0,
