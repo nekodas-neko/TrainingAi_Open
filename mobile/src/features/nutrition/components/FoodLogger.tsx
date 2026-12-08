@@ -4,6 +4,7 @@ import { macroCalorieWarning, sumIngredients } from '@trainingai/shared/nutritio
 import { QUANTITY_MULTIPLIER_MAX, QUANTITY_MULTIPLIER_MIN } from '@trainingai/shared/nutrition/quantity-bounds';
 import { NutritionIngredientsSchema } from '@trainingai/shared/validators/nutrition-ingredient';
 import { foodLine } from '../data/display';
+import { logDayLabel, logFoodTitle } from '../data/log-food-copy';
 import { openingDraft } from '../data/opening-draft';
 import { randomUUID } from 'expo-crypto';
 import { useEffect, useRef, useState } from 'react';
@@ -511,8 +512,7 @@ export function FoodLogger({
     );
     onClose();
   }
-  const title =
-    d.step === 'capture' ? 'Log Food' : d.step === 'review' ? 'Review' : 'Assign to Meal';
+  const title = logFoodTitle(d.step);
   return (
     <>
       <Sheet
@@ -908,7 +908,7 @@ export function FoodLogger({
               ))}
             </Stack>
             <AppText variant="caption" tone="muted">
-              {date}
+              {logDayLabel(date, n.today)}
             </AppText>
             {date === n.today &&
               n.view.totals &&
