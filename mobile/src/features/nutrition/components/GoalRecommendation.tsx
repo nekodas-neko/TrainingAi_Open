@@ -1,4 +1,5 @@
 import { ACTIVITY_LEVELS } from '@trainingai/shared/types/user';
+import { activityLevelLabel } from '../../settings/data/goal-labels';
 import {
   goalShownForPeriod,
   recommendationGoalsPatch,
@@ -209,7 +210,7 @@ export function GoalRecommendation({
           ? [
               {
                 value: 'activity',
-                label: `Activity: ${rec.current.activityLevel ?? '—'} → ${rec.recommended.activityLevel}`,
+                label: `Activity: ${activityLevelLabel(rec.current.activityLevel)} → ${activityLevelLabel(rec.recommended.activityLevel)}`,
               },
             ]
           : []),

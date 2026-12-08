@@ -1,4 +1,5 @@
 import { ACTIVITY_LEVELS, FITNESS_GOALS } from '@trainingai/shared/types/user';
+import { ACTIVITY_LEVEL_LABELS, FITNESS_GOAL_LABELS } from '../data/goal-labels';
 import { goalBoundSchema, wholeCalorieTarget } from '@trainingai/shared/validation/goal-bounds';
 import { useState } from 'react';
 import { z } from 'zod';
@@ -13,6 +14,7 @@ import {
   Skeleton,
   Stack,
   StatusIndicator,
+  BodyStatus,
   SwitchRow,
   TabPanel,
   TextField,
@@ -165,10 +167,15 @@ function ProfileGoalsForm({
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const setProfile = (k: string, v: string) =>
+  const [saved, setSaved] = useState(false);
+  const setProfile = (k: string, v: string) => {
+    setSaved(false);
     draft.setValue({ ...f, profile: { ...f.profile, [k]: v } });
-  const setGoal = (k: string, v: string) =>
+  };
+  const setGoal = (k: string, v: string) => {
+    setSaved(false);
     draft.setValue({ ...f, goals: { ...f.goals, [k]: v } });
+  };
   async function save() {
     setBusy(true);
     try {
@@ -223,6 +230,7 @@ function ProfileGoalsForm({
       );
       await resources!.clearDraft('profile-goals');
       setError(null);
+      setSaved(true);
       onSaved();
     } catch (failure) {
       setError(
@@ -249,14 +257,13 @@ function ProfileGoalsForm({
         <Card>
           <Stack direction="row" justify="space-between">
             <AppText variant="heading">My goals</AppText>
-            <StatusIndicator label="Goals" busy={busy} error={error ?? draft.error} />
           </Stack>
           <Picker
             label="Fitness goal"
             value={f.profile.fitnessGoal}
             options={[
               { value: '', label: 'Not set' },
-              ...FITNESS_GOALS.map((v) => ({ value: v, label: v.replaceAll('_', ' ') })),
+              ...FITNESS_GOALS.map((v) => ({ value: v, label: FITNESS_GOAL_LABELS[v] })),
             ]}
             onChange={(value) => setProfile('fitnessGoal', value)}
           />
@@ -265,7 +272,7 @@ function ProfileGoalsForm({
             value={f.profile.activityLevel}
             options={[
               { value: '', label: 'Not set' },
-              ...ACTIVITY_LEVELS.map((v) => ({ value: v, label: v.replaceAll('_', ' ') })),
+              ...ACTIVITY_LEVELS.map((v) => ({ value: v, label: ACTIVITY_LEVEL_LABELS[v] })),
             ]}
             onChange={(value) => setProfile('activityLevel', value)}
           />
@@ -328,6 +335,12 @@ function ProfileGoalsForm({
             busy={busy}
             disabled={!draft.ready}
             onPress={() => void save()}
+          />
+          <BodyStatus
+            label="Goals"
+            error={error ?? draft.error}
+            message={saved ? 'Saved' : null}
+            onRetry={error ? () => void save() : undefined}
           />
           <AppButton
             title="Review my goals"
