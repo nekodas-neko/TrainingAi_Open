@@ -48,7 +48,6 @@ type GuidedClockProps = {
   protocol: ReturnType<typeof getProtocol> | null;
   walk: ReturnType<typeof walkPlan> | null;
   total: number;
-  tick: { current: { now: number } };
   action: ReturnType<typeof useWorkoutAction>;
   gps: ReturnType<typeof useRouteRecording>;
 };
@@ -60,13 +59,12 @@ type GuidedClockProps = {
  * ticks once a second and pauses in the background, which would move the second a block changes at
  * and the moment the end is noticed.
  */
-function GuidedClock({ session, guidance, protocol, walk, total, tick, action, gps }: GuidedClockProps) {
+function GuidedClock({ session, guidance, protocol, walk, total, action, gps }: GuidedClockProps) {
   const { theme } = useTheme();
   const activity = useActivities();
   const [now, setNow] = useState(Date.now);
   const finishing = useRef(false);
   const seconds = Math.floor(elapsedMs(session, now) / 1000);
-  tick.current = { now };
   useEffect(() => {
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 250);
@@ -218,14 +216,15 @@ export function GuidedActivityScreen({
   const recorded=parsedDay.success?parsedDay.data.activityLogs.find(row=>row.id===session?.id):undefined;
   const [exit, setExit] = useState<number | null>(null);
   const saving = useRef(false);
-  // The last tick of the clock child, which owns the 250 ms interval (#4341): what the exit sheet and
-  // the done screen read, the same moment the screen read before the clock moved out of it.
-  const tick = useRef({ now: Date.now() });
+  // The clock child owns the 250 ms interval (#4341), so this screen does not re-render as time
+  // passes: anything here that needs the elapsed time reads it when it is used, never from a value
+  // computed during an earlier render. (On the done screen `endMs` is set, so the read is steady.)
   const [exitSeconds, setExitSeconds] = useState(0);
-  const seconds = session ? Math.floor(elapsedMs(session, tick.current.now) / 1000) : 0;
+  const secondsNow = () => (session ? Math.floor(elapsedMs(session, Date.now()) / 1000) : 0);
   const openExit = () => {
-    setExitSeconds(seconds);
-    setExit(seconds);
+    const walked = secondsNow();
+    setExitSeconds(walked);
+    setExit(walked);
   };
   // The walk's distance as it saves: pace over the walk's elapsed time (`walk-summary.tsx`).
   // Only built on the done screen, where the session changes only in its saved and heart-rate fields, so recomputing on it is cheap; elsewhere it is null at once.
@@ -306,7 +305,17 @@ export function GuidedActivityScreen({
         body: health.body,
         hrProfile: hrProfile.data,
       }),
-    [health.today, dateOfBirth, sex, health.body, hrProfile.data],
+    // `health.body` is rebuilt on every render, so key on the three figures the profile reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      health.today,
+      dateOfBirth,
+      sex,
+      health.body?.today?.weightKg,
+      health.body?.latestWeightKg,
+      health.body?.latestWeightDate,
+      hrProfile.data?.restingHr,
+    ],
   );
   const previous = useMemo(
     () =>
@@ -318,6 +327,8 @@ export function GuidedActivityScreen({
   if (!session || !guidance) {
     return <PageLayout title="Activity" onBack={onBack} />;
   }
+  // Only the done screen and the walk's per-interval list show this; neither is under the clock.
+  const seconds = secondsNow();
   let result: ReturnType<typeof fitnessResult> | null = null;
   try {
     if (session.mode === 'done' && guidance.kind === 'test') {
@@ -405,7 +416,6 @@ export function GuidedActivityScreen({
           protocol={protocol}
           walk={walk}
           total={total}
-          tick={tick}
           action={action}
           gps={gps}
         />

@@ -12,11 +12,14 @@ export const Grid = box('div', 'Grid');
 export const Card = box('section', 'Card');
 export const AppText = box('span', 'AppText');
 export const StatusIndicator = box('i', 'StatusIndicator');
-export const Sheet = () => null;
+// A live sheet: its title and body show while it is open, as the real one's do.
+export const Sheet = ({ visible, title, children }: Props) =>
+  visible ? h('aside', { 'data-ui': 'Sheet', 'data-title': title as string }, children) : null;
 export const TextField = () => null;
 export const MetricTile = ({ label, value }: Props) =>
   h('div', { 'data-ui': 'MetricTile' }, `${label}: ${value}`);
-export const AppButton = ({ title }: Props) => h('button', { 'data-ui': 'AppButton' }, title as string);
+export const AppButton = ({ title, onPress }: Props) =>
+  h('button', { 'data-ui': 'AppButton', onClick: onPress as () => void }, title as string);
 export const TimerRing = ({ value, caption }: Props) =>
   h('div', { 'data-ui': 'TimerRing' }, `${String(value)} ${String(caption)}`);
 export const renders = { page: 0 };

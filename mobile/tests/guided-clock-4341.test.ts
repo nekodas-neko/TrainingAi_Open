@@ -126,6 +126,34 @@ test('one second of a walk renders the screen body at most once', async () => {
   assert.match(shown(), /0:01 elapsed/, 'and the clock still moved');
 });
 
+// What the exit sheet says is read when it is opened, not from the screen's last render: the clock
+// child ticks without re-rendering the screen, so a value computed at render would still be 0:00.
+const sheet = () => rootEl().querySelector('[data-ui=Sheet]');
+const sheetTitle = () => sheet()?.getAttribute('data-title');
+const longWalk = { ...walkConfig, sets: 10, fastSec: 60, slowSec: 60 };
+async function exitAfter(ms: number) {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: T0 });
+  sim.total = walkPlan(longWalk).totalSec;
+  setSession({ ...base, mode: 'active', startMs: T0, guidance: { kind: 'walk', config: longWalk, saved: false } });
+  await dom.act(async () => dom.root.render(dom.h(GuidedActivityScreen, { onBack() {}, onSaved() {} })));
+  await dom.act(async () => void mock.timers.tick(ms));
+  // Not `dom.click`: its wait uses the faked setTimeout.
+  const button = [...rootEl().querySelectorAll('button')].find((b) => b.textContent === 'Exit walk')!;
+  await dom.act(async () => void button.click());
+}
+test('exit sheet at 5:00 reads the time it is opened: "Exit this walk?", 5:00 and Save walk', async () => {
+  await exitAfter(300_000);
+  assert.equal(sheetTitle(), 'Exit this walk?');
+  assert.match(sheet()!.textContent!, /You have walked 5:00\. Save it to your history, or discard it\./);
+  assert.ok([...sheet()!.querySelectorAll('button')].some((b) => b.textContent === 'Save walk'));
+});
+test('exit sheet at 0:30 says it is too short, with no Save walk', async () => {
+  await exitAfter(30_000);
+  assert.equal(sheetTitle(), 'Discard this walk?');
+  assert.match(sheet()!.textContent!, /You have walked 0:30\. This is too short to record\./);
+  assert.ok(![...sheet()!.querySelectorAll('button')].some((b) => b.textContent === 'Save walk'));
+});
+
 afterEach(async () => {
   mock.timers.reset();
   await dom.act(async () => dom.root.render(null));
