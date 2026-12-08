@@ -81,7 +81,7 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
       return;
     }
     // clearDraft ran after this value was typed: the draft was discarded, so the value is stale.
-    if ((save.resources.draftClearCount(save.key) ?? 0) !== save.cleared) {
+    if (save.resources.draftClearCount(save.key) !== save.cleared) {
       return;
     }
     void save.resources.saveDraft(save.key, save.value).catch((failure) => {
@@ -101,7 +101,7 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
         key,
         scope: scopeKey,
         value,
-        cleared: cur.resources.draftClearCount(key) ?? 0,
+        cleared: cur.resources.draftClearCount(key),
       };
       if (timer.current !== null) {
         clearTimeout(timer.current);

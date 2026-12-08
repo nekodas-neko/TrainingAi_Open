@@ -11,7 +11,7 @@ import { AppState } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { useWorkoutResources } from '../workouts/data/WorkoutDataProvider';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
-import { useNutrition } from '../nutrition/data/NutritionProvider';
+import { useNutritionStore } from '../nutrition/data/NutritionProvider';
 import { useHome } from '../home/data/HomeProvider';
 import { CoachConversation, type CoachOpenRequest } from './data/CoachConversation';
 import { CoachActions } from './data/CoachActions';
@@ -37,7 +37,7 @@ const LaunchContext = createContext<Launch>({
 export function CoachProvider({ children }: PropsWithChildren) {
   const resources = useWorkoutResources(),
     workouts = useWorkoutContext(),
-    nutrition = useNutrition(),
+    nutritionStore = useNutritionStore(),
     home = useHome();
   const invalidateWorkouts = workouts.invalidate;
   const coach = useMemo(
@@ -58,18 +58,18 @@ export function CoachProvider({ children }: PropsWithChildren) {
                     deviceTimezone(),
                 );
                 invalidateWorkouts();
-                void nutrition.store?.refresh('targets', today, true);
+                void nutritionStore?.refresh('targets', today, true);
                 void home.store?.refresh('preferences', today, true);
               },
               (domain) =>
                 domain === 'nutrition_targets' &&
-                !!nutrition.store
+                !!nutritionStore
                   ?.getSnapshot()
                   .http.some((operation) => operation.kind === 'targets'),
             ),
           }
         : null,
-    [resources, invalidateWorkouts, nutrition.store, home.store],
+    [resources, invalidateWorkouts, nutritionStore, home.store],
   );
   useEffect(() => {
     if (!coach) return;
