@@ -11,6 +11,7 @@ import { usePipSourceRect } from '../pip/usePipSourceRect';
 import { activeElapsedMs, type WorkoutExercise, type WorkoutRecord } from '../logging/workout';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { RestRing } from './RestRing';
+import { restRingLabel } from '../logging/set-announcements';
 
 /** Whether the exercises are under way: the warm-up and the review have nothing to pause (#3255). */
 export function canPauseWorkout(workout: WorkoutRecord) {
@@ -285,11 +286,7 @@ export function RestCard({
       {startable ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={
-            ringOvertime
-              ? `${elapsed - total}s overtime, tap to start`
-              : `${total - elapsed} seconds remaining, tap to skip`
-          }
+          accessibilityLabel={restRingLabel(ringOvertime)}
           onPress={onStartSet}
         >
           {ring}
@@ -298,7 +295,7 @@ export function RestCard({
         ring
       )}
       {startable && (
-        <AppText variant="caption" tone="muted">
+        <AppText variant="caption" tone="muted" accessibilityLiveRegion="polite">
           {ringOvertime ? 'Rest complete · Tap to start' : 'Tap to start early'}
         </AppText>
       )}
