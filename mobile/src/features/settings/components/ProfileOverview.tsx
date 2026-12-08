@@ -19,7 +19,8 @@ import { performanceGroups } from '@trainingai/shared/profile/performance-overvi
 import { AppButton, AppText, Card, ListRow, Stack, BodyStatus } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { bodyOverviewSpec, metricValue } from '../../health/data/models';
-import { profileReadingGroups } from '../data/profile';
+import { METRIC_GROUPS, readingGroups } from '@trainingai/shared/profile/measured-overview';
+import { profileFigure } from '../data/profile';
 import { useHealthData } from '../../health/data/HealthDataProvider';
 import { useAppleImport } from '../../health/HealthProvider';
 import { rmrSpec, dexaSpec } from '../../health/data/clinical';
@@ -80,13 +81,15 @@ export function ProfileOverview({
     (history.data?.measuredOverview ?? history.data?.recent ?? []).map((x) => [x.date, x]),
   );
   for (const row of health.body?.recent ?? []) rows.set(row.date, row);
-  const groups = profileReadingGroups(
+  const groups = readingGroups(
     [...rows.values()]
       .filter((x) => x.date >= shiftDateStr(health.today, -366))
       .map((x) => ({
         ...x,
         bodyFatPct: displayBodyFat(x),
       })) as unknown as MetricRow[],
+    METRIC_GROUPS,
+    profileFigure,
   );
   const hrv = apple.completed?.hrv;
   if (hrv)

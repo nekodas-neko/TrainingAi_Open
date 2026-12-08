@@ -1,12 +1,6 @@
 import { z } from 'zod';
 import { plural } from '@trainingai/shared/format/plural';
-import {
-  METRIC_GROUPS,
-  latestReading,
-  type MetricGroup,
-  type MetricRow,
-  type ReadingGroup,
-} from '@trainingai/shared/profile/measured-overview';
+import type { MetricSpec } from '@trainingai/shared/profile/measured-overview';
 import { metricValue } from '../../health/data/models.ts';
 import { isCalendarDate } from '@trainingai/shared/date-utils';
 import { ACTIVITY_LEVELS, FITNESS_GOALS } from '@trainingai/shared/types/user';
@@ -227,21 +221,7 @@ export function bestStreakValue(days: number | null | undefined): string {
   return typeof days === 'number' && Number.isFinite(days) ? plural(days, 'day', 'days') : '—';
 }
 
-/** The profile's "what the app has recorded" groups, each figure set by `metricValue` like the
- *  Profile details rows, so one body-fat reading is "18 %" on both screens, not "18.0 %" on one. */
-export function profileReadingGroups(
-  rows: MetricRow[],
-  groups: MetricGroup[] = METRIC_GROUPS,
-): ReadingGroup[] {
-  return groups
-    .map((group) => ({
-      title: group.title,
-      readings: group.specs.flatMap((spec) => {
-        const reading = latestReading(rows, spec);
-        if (!reading) return [];
-        const raw = rows.find((row) => row.date === reading.asOf)?.[spec.field];
-        return [{ ...reading, value: metricValue(raw, spec.unit ?? '', spec.dp ?? 0) }];
-      }),
-    }))
-    .filter((group) => group.readings.length > 0);
-}
+/** How the phone sets a recorded figure: like the Profile details rows, so one body-fat reading is
+ *  "18 %" on both screens. The shared `readingGroups` takes it as its formatter. */
+export const profileFigure = (value: number, spec: MetricSpec): string =>
+  metricValue(value, spec.unit ?? '', spec.dp ?? 0);

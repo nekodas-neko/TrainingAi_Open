@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import {
   bestStreakValue,
   memberSinceLabel,
-  profileReadingGroups,
+  profileFigure,
 } from '../src/features/settings/data/profile.ts';
-import type { MetricRow } from '@trainingai/shared/profile/measured-overview';
+import { METRIC_GROUPS, readingGroups, type MetricRow } from '@trainingai/shared/profile/measured-overview';
 import { dexaCaption, rmrCaption } from '../src/features/health/data/clinical-lines.ts';
 
 // #4347 item 6. Figures and dates on the profile screens set one way each.
@@ -25,7 +25,7 @@ test('the overview sets a figure like the details row: 18 %, not 18.0 %', () => 
     { date: '2026-12-01', weightKg: 80, bodyFatPct: 18, restingHeartRate: 52.4, steps: 8123 },
     { date: '2026-12-03', weightKg: 79.46, bodyFatPct: 17.96 },
   ];
-  const [body, vitals, movement] = profileReadingGroups(rows);
+  const [body, vitals, movement] = readingGroups(rows, METRIC_GROUPS, profileFigure);
   assert.equal(body.readings.find((r) => r.label === 'Weight')?.value, '79.5 kg');
   assert.equal(body.readings.find((r) => r.label === 'Body fat')?.value, '18 %');
   assert.equal(body.readings.find((r) => r.label === 'Weight')?.asOf, '2026-12-03');
