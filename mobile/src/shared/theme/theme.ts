@@ -48,6 +48,8 @@ export type ThemeColors = {
   brandBorder: string;
   text: string;
   muted: string;
+  /** Muted text inside an accented card, where the wash lowers it below 4.5:1 in light. Dark: the muted colour. */
+  mutedOnAccent: string;
   border: string;
   danger: string;
   disabled: string;
@@ -148,6 +150,7 @@ export function createTheme(
     primary: mode === 'dark' ? '#e5e5e5' : '#171717',
     onPrimary: mode === 'dark' ? '#171717' : '#fafafa',
     muted: mode === 'dark' ? '#b2b8b3' : '#666666',
+    mutedOnAccent: mode === 'dark' ? '#b2b8b3' : '#525252',
     border: mode === 'dark' ? '#ffffff18' : '#e8e8e8',
     danger: statusColors[mode].danger,
     disabled: mode === 'dark' ? '#809084' : '#717a73',

@@ -266,3 +266,20 @@ test('Dark keeps what each off control always drew', () => {
     });
   }
 });
+
+// #4354: the muted grey was 3.6 to 4.4:1 on the strongest accent washes in Light.
+test('muted text inside an accented card reaches 4.5:1 on every accent wash in Light', () => {
+  for (const brand of brands) {
+    const light = createTheme('light', brand);
+    for (const accent of [...cardAccents, light.status.success]) {
+      const wash = accentWash(accent, light.colors);
+      const ratio = contrast(light.colors.mutedOnAccent, wash);
+      assert.ok(ratio >= 4.5, `${brand} ${accent} wash ${wash}: ${ratio.toFixed(2)}:1`);
+    }
+  }
+});
+
+test('Dark keeps the muted colour inside an accented card', () => {
+  const dark = createTheme('dark', 'green');
+  assert.equal(dark.colors.mutedOnAccent, dark.colors.muted);
+});
