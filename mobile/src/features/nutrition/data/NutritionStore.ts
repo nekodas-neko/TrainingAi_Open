@@ -1462,8 +1462,43 @@ export class NutritionStore {
     this.changed();
     return 'done';
   }
+  // #4341: the view is rebuilt from scratch (every food flattened, each queued change parsed), and
+  // roots ask for it on every render. It is a pure function of: `data`, `operations`, `http`,
+  // `loaded`, whether the store is `denied` (which swaps in the empty state), and the date. So the
+  // result is kept per date for as long as those identities hold; any publish that replaces one of
+  // them starts a fresh cache. Other fields (syncing, loading, errors, savedAt) are not inputs.
+  private viewCache: {
+    data: NutritionState['data'];
+    operations: NutritionState['operations'];
+    http: NutritionState['http'];
+    loaded: NutritionState['loaded'];
+    views: Map<string, ReturnType<typeof nutritionView>>;
+  } | null = null;
   view(date: string) {
-    return nutritionView(this.current.denied ? emptyNutrition : this.current, date);
+    const state = this.current.denied ? emptyNutrition : this.current;
+    let cache = this.viewCache;
+    if (
+      !cache ||
+      cache.data !== state.data ||
+      cache.operations !== state.operations ||
+      cache.http !== state.http ||
+      cache.loaded !== state.loaded
+    ) {
+      cache = {
+        data: state.data,
+        operations: state.operations,
+        http: state.http,
+        loaded: state.loaded,
+        views: new Map(),
+      };
+      this.viewCache = cache;
+    }
+    let view = cache.views.get(date);
+    if (!view) {
+      view = nutritionView(state, date);
+      cache.views.set(date, view);
+    }
+    return view;
   }
   async forgetPlanLink(id: string) {
     await this.write((state) => ({
@@ -1539,6 +1574,21 @@ export class NutritionStore {
 }
 function mergeIds<T extends { id: string }>(base: T[], updated: T[]) {
   return [...new Map([...base, ...updated].map((row) => [row.id, row])).values()];
+}
+const sortedMealTypes = new WeakMap<object, NutritionState['data']['mealTypes']>();
+/** The meal types in display order, the same array until the stored list itself changes. */
+export function sortedMealTypesOf(state: NutritionState) {
+  const types = (state.denied ? emptyNutrition : state).data.mealTypes;
+  let sorted = sortedMealTypes.get(types);
+  if (!sorted) {
+    sorted = types.slice().sort((a, b) => a.sortOrder - b.sortOrder);
+    sortedMealTypes.set(types, sorted);
+  }
+  return sorted;
+}
+/** What a screen sees with no store: the empty state's view (nothing logged, no targets). */
+export function emptyNutritionView() {
+  return nutritionView(emptyNutrition, '');
 }
 export function nutritionView(state: NutritionState, date: string) {
   let foods = [

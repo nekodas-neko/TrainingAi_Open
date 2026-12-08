@@ -12,7 +12,8 @@ import { homeScoreChips } from '../home/data/score-chips';
 import { useKeyedValue } from './keyed-value';
 import { trainingDaySpecs } from '../home/data/training-days';
 import { budgetEnergyModel, nutritionEnergyModel } from '../nutrition/data/energy-model';
-import { useNutrition } from '../nutrition/data/NutritionProvider';
+import { useNutritionSelector } from '../nutrition/data/NutritionProvider';
+import { emptyNutritionView } from '../nutrition/data/NutritionStore';
 import { recordedIntakeOf } from '../nutrition/data/recorded-intake';
 import { usePassiveResource } from '../workouts/data/WorkoutDataProvider';
 import { useWorkoutJournal } from '../workouts/logging/WorkoutJournalProvider';
@@ -78,6 +79,8 @@ function write(
   }
 }
 
+const noView = emptyNutritionView();
+
 /** The snapshot as JSON and its identity; a new object only when a model's output changes. */
 function useWidgetSnapshot(userId: string) {
   const health = useHealthData();
@@ -85,7 +88,11 @@ function useWidgetSnapshot(userId: string) {
   const home = useHomeState();
   const workout = useWorkoutContext();
   const journal = useWorkoutJournal();
-  const nutrition = useNutrition(today);
+  // #4341: only what the snapshot reads, each a stable reference until the store changes it, so a
+  // sync tick or a loading flag does not re-render the widget root.
+  const view = useNutritionSelector((_, store) => store?.view(today) ?? noView);
+  const nutritionData = useNutritionSelector((state) => state.data);
+  const nutritionOperations = useNutritionSelector((state) => state.operations);
   const specs = trainingDaySpecs(today);
   const calendar = usePassiveResource(specs.calendar);
   const lastCalendar = usePassiveResource(specs.lastCalendar);
@@ -136,13 +143,13 @@ function useWidgetSnapshot(userId: string) {
       today,
     ],
   );
-  const recordedIntake = recordedIntakeOf(nutrition, today, energyData?.balance).intake;
+  const recordedIntake = recordedIntakeOf({ view, operations: nutritionOperations }, today, energyData?.balance).intake;
   // The view is rebuilt on every read; the store's data and pending writes are what it comes from,
   // so the memos below take the intake inputs as they stood when one of those, the energy balance
   // or the day last changed.
   const intake = useKeyedValue(
-    { totals: nutrition.view.totals, targets: nutrition.view.targets, recordedIntake },
-    [nutrition.data, nutrition.operations, energyData, today],
+    { totals: view.totals, targets: view.targets, recordedIntake },
+    [nutritionData, nutritionOperations, energyData, today],
   );
   // "kcal left" is Home's nutrition card: the energy balance's budget alone, never the calorie
   // target (budgetEnergyModel). The macro targets are the Nutrition screen's own.
