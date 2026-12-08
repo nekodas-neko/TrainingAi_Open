@@ -144,6 +144,9 @@ export class HealthStore {
   private current = emptyHealthState;
   private listeners = new Set<() => void>();
   private writes: Promise<unknown> = Promise.resolve();
+  // Writes begun and not yet settled. An enqueue publishes only after its write, so while this is
+  // above zero a queue that looks empty may be about to fill (#4356).
+  private unsettled = 0;
   private generation = 0;
   private canceled = false;
   private revision = 0;
@@ -214,6 +217,7 @@ export class HealthStore {
   }
   private write(change: (state: HealthState) => Partial<HealthState>) {
     const generation = this.generation;
+    this.unsettled++;
     const result = this.writes.then(async () => {
       if (generation !== this.generation) {
         throw new Error('Account changed.');
@@ -231,6 +235,8 @@ export class HealthStore {
       if (generation === this.generation) {
         this.publish(next);
       }
+    }).finally(() => {
+      this.unsettled--;
     });
     this.writes = result.catch(() => undefined);
     return result;
@@ -535,7 +541,7 @@ export class HealthStore {
       setAside: null,
     }));
   }
-  sync() {
+  sync(): Promise<void> {
     if (this.flushing) {
       return this.flushing;
     }
@@ -550,7 +556,8 @@ export class HealthStore {
       !this.current.verdictResponses.length &&
       !this.current.readinessResponses.length
     ) {
-      return Promise.resolve();
+      // A write still in flight may be the change about to be queued: wait for it, then decide.
+      return this.unsettled ? this.writes.then(() => this.sync()) : Promise.resolve();
     }
     const generation = this.generation;
     this.publish({ syncing: true });

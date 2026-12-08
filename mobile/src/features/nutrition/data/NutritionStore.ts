@@ -438,6 +438,9 @@ export class NutritionStore {
   private current = emptyNutrition;
   private listeners = new Set<() => void>();
   private writes: Promise<unknown> = Promise.resolve();
+  // Writes begun and not yet settled. An enqueue publishes only after its write, so while this is
+  // above zero a queue that looks empty may be about to fill (#4356).
+  private unsettled = 0;
   private initializing: Promise<void> | null = null;
   private flushing: Promise<void> | null = null;
   private requests = new Map<string, Promise<boolean | undefined>>();
@@ -517,6 +520,7 @@ export class NutritionStore {
   }
   private write(change: (state: NutritionState) => Partial<NutritionState>) {
     const generation = this.generation;
+    this.unsettled++;
     const work = this.writes.then(async () => {
       if (this.canceled || generation !== this.generation) {
         throw new Error('Account changed.');
@@ -543,6 +547,8 @@ export class NutritionStore {
               : (patch.denied ?? this.current.denied),
         });
       }
+    }).finally(() => {
+      this.unsettled--;
     });
     this.writes = work.catch(() => {});
     return work;
@@ -1065,7 +1071,7 @@ export class NutritionStore {
       },
     ]);
   }
-  sync() {
+  sync(): Promise<void> {
     if (this.flushing) {
       return this.flushing;
     }
@@ -1079,7 +1085,8 @@ export class NutritionStore {
       !this.current.operations.some((op) => !deadLettered(op)) &&
       !this.current.http.some((op) => !deadLettered(op))
     ) {
-      return Promise.resolve();
+      // A write still in flight may be the change about to be queued: wait for it, then decide.
+      return this.unsettled ? this.writes.then(() => this.sync()) : Promise.resolve();
     }
     const generation = this.generation;
     this.publish({ syncing: true });
