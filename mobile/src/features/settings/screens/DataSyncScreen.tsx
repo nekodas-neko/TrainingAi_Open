@@ -115,6 +115,11 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
                 ? `${plural(actions.pending, 'change', 'changes')} waiting to upload`
                 : 'No changes waiting to upload'}
             </AppText>
+            {actions.strapRefused && (
+              <AppText variant="caption" tone="muted">
+                {actions.strapRefused}
+              </AppText>
+            )}
             <AppButton
               title="Sync now"
               busy={actions.busy}

@@ -26,6 +26,8 @@ import {
 import { liveBpmWaitingText, noStrapHint, strapLinkLabel } from '../src/features/devices/strap/labels.ts';
 import { StrapSession } from '../src/features/devices/strap/StrapSession.ts';
 import { ApiError } from '../src/features/account/api/client.ts';
+import { errorReporter } from '../src/core/reporting/index.ts';
+import { refusedSamplesNote } from '../src/features/settings/data/device-uploads.ts';
 import type {
   BleAdapter,
   BlePermission,
@@ -260,6 +262,85 @@ test('the outbox survives a restart, keeps to its own account and drops only una
   });
   await other.sync();
   assert.equal(other.pending(), 0);
+});
+
+test('a batch the server refuses for good is dropped and counted, a retryable one is not (#4350)', async () => {
+  const failures = [
+    new ApiError(400, undefined, undefined, undefined, true),
+    new ApiError(413, undefined, undefined, undefined, true),
+  ];
+  const outbox = new HrOutbox(memoryStorage(), {
+    origin: 'https://example.test',
+    userId: 'u1',
+    post: async () => {
+      if (failures.length) throw failures.shift()!;
+      return {};
+    },
+  });
+  await outbox.append(samples(UPLOAD_BATCH + 7));
+  await outbox.sync();
+  assert.equal(outbox.pending(), 0);
+  assert.equal(outbox.refusedSamples(), UPLOAD_BATCH + 7);
+  const retry = new HrOutbox(memoryStorage(), {
+    origin: 'https://example.test',
+    userId: 'u1',
+    post: async () => Promise.reject(new ApiError(429)),
+  });
+  await retry.append(samples(4));
+  await retry.sync();
+  assert.equal(retry.pending(), 4);
+  assert.equal(retry.refusedSamples(), 0);
+});
+
+test('a save that fails after a drop is reported, not swallowed (#4350)', async () => {
+  const reported: unknown[] = [];
+  const original = errorReporter.report.bind(errorReporter);
+  errorReporter.report = (error) => void reported.push(error);
+  try {
+    const storage = memoryStorage();
+    const outbox = new HrOutbox(storage, {
+      origin: 'https://example.test',
+      userId: 'u1',
+      post: async () => Promise.reject(new ApiError(400, undefined, undefined, undefined, true)),
+    });
+    await outbox.append(samples(3));
+    storage.set = async () => {
+      throw new Error('disk full');
+    };
+    await outbox.sync();
+    assert.equal(outbox.refusedSamples(), 3);
+    assert.equal(reported.length, 1);
+    assert.match(String(reported[0]), /disk full/);
+  } finally {
+    errorReporter.report = original;
+  }
+});
+
+test('the strap session publishes the refused count and Data & Sync words it', async () => {
+  const clock = fakeTimers();
+  const session = new StrapSession({
+    ble: fakeBle().adapter,
+    storage: memoryStorage(),
+    now: clock.now,
+    timers: clock.timers,
+  });
+  const outbox = new HrOutbox(memoryStorage(), {
+    origin: 'https://example.test',
+    userId: 'u1',
+    post: async () => Promise.reject(new ApiError(400, undefined, undefined, undefined, true)),
+  });
+  await outbox.append(samples(3));
+  session.setOutbox(outbox);
+  await settle();
+  assert.equal(session.getSnapshot().refused, 3);
+  session.setOutbox(null);
+  assert.equal(session.getSnapshot().refused, 0);
+  assert.equal(refusedSamplesNote(0), null);
+  assert.equal(
+    refusedSamplesNote(1),
+    "1 heart-rate sample from your strap couldn't be uploaded and was dropped.",
+  );
+  assert.match(refusedSamplesNote(3)!, /^3 heart-rate samples from your strap/);
 });
 
 test('a 400 that is not our JSON error (a proxy page) keeps the batch for retry', async () => {
