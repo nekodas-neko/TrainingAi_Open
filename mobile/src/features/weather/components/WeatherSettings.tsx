@@ -5,6 +5,7 @@ import {
   AppText,
   Card,
   ListRow,
+  Notice,
   SegmentedControl,
   Stack,
   SwitchRow,
@@ -14,6 +15,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWeather } from '../WeatherProvider';
 import { searchCities } from '../data/open-meteo';
 import { isWeatherDay, temperatureLabel, type WeatherPlace } from '../data/models';
+import { attemptWrite } from '../../../shared/attempt-write';
 import { failureNotice } from '../../../core/reporting/index.ts';
 import { formatTimeOfDay } from '@trainingai/shared/date-utils';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
@@ -27,6 +29,7 @@ export function WeatherSettings() {
   const [searching, setSearching] = useState(false);
   const [locating, setLocating] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [configureError, setConfigureError] = useState<string | null>(null);
   const searchId = useRef(0);
   const mounted = useRef(true);
   useEffect(() => {
@@ -35,6 +38,18 @@ export function WeatherSettings() {
       mounted.current = false;
     };
   }, []);
+  // A refused write leaves the stored setting as it was, so the switch and unit control read it back.
+  async function configure(patch: Parameters<typeof store.configure>[0]) {
+    const failed = await attemptWrite(
+      () => store.configure(patch),
+      'Could not save your weather settings.',
+    );
+    if (mounted.current) setConfigureError(failed);
+  }
+  async function retry() {
+    const failed = await attemptWrite(() => store.retry(), 'Could not refresh the weather.');
+    if (mounted.current) setConfigureError(failed);
+  }
   async function search() {
     if (query.trim().length < 2 || searching) return;
     const id = ++searchId.current;
@@ -71,8 +86,9 @@ export function WeatherSettings() {
       <SwitchRow
         label="Show weather on Home"
         value={settings.enabled}
-        onValueChange={(enabled) => void store.configure({ enabled })}
+        onValueChange={(enabled) => void configure({ enabled })}
       />
+      {configureError && <Notice title="Could not save" message={configureError} error />}
       {(settings.enabled || settings.backgroundEnabled) && (
         <>
           <AppText variant="caption" tone="muted">
@@ -83,7 +99,7 @@ export function WeatherSettings() {
           <SegmentedControl
             label="Temperature unit"
             value={settings.unit}
-            onChange={(unit) => void store.configure({ unit })}
+            onChange={(unit) => void configure({ unit })}
             options={[
               { value: 'celsius', label: 'Celsius' },
               { value: 'fahrenheit', label: 'Fahrenheit' },
@@ -147,7 +163,7 @@ export function WeatherSettings() {
                 setResults([]);
                 setQuery('');
                 setMessage(null);
-                void store.configure({ city: place, source: 'city', enabled: true });
+                void configure({ city: place, source: 'city', enabled: true });
               }}
             />
           ))}
@@ -171,7 +187,7 @@ export function WeatherSettings() {
             icon="refresh"
             busy={busy}
             disabled={!settings.city && settings.source !== 'device'}
-            onPress={() => void store.retry()}
+            onPress={() => void retry()}
           />
         </>
       )}
@@ -183,7 +199,7 @@ export function WeatherSettings() {
           <AppButton
             title="Retry saving weather settings"
             variant="ghost"
-            onPress={() => void store.retry()}
+            onPress={() => void retry()}
           />
         </>
       )}

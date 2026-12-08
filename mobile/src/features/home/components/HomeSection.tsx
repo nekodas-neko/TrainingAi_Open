@@ -23,6 +23,7 @@ import {
   sectionLabels,
   visibleSectionIndex,
 } from '../data/models';
+import { attemptWrite } from '../../../shared/attempt-write';
 import { failureNotice } from '../../../core/reporting/index.ts';
 import { SectionLongPressContext, type SectionLongPress } from '../../../shared/ui/sectionLongPress';
 const MENU_DELAY_MS = 350;
@@ -206,6 +207,7 @@ export function HiddenHomeSections() {
   const home = useHome();
   const hidden = home.preferences.homeHiddenSections ?? [];
   const restorable = restorableHiddenSections(home.preferences);
+  const [error, setError] = useState<string | null>(null);
   if (!restorable.length) {
     return null;
   }
@@ -220,12 +222,17 @@ export function HiddenHomeSections() {
           title={`Show ${sectionLabels[id] ?? id}`}
           variant="surface"
           onPress={() =>
-            void home.store?.savePreferences({
-              homeHiddenSections: hidden.filter((key) => key !== id),
-            })
+            void attemptWrite(
+              () =>
+                home.store?.savePreferences({
+                  homeHiddenSections: hidden.filter((key) => key !== id),
+                }),
+              'Could not show this section on this phone.',
+            ).then(setError)
           }
         />
       ))}
+      {error && <StatusIndicator label="Hidden sections" error={error} />}
     </Stack>
   );
 }
