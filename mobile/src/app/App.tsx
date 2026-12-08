@@ -17,7 +17,7 @@ import { useTheme } from '../shared/theme/ThemeProvider';
 import { useGeistFonts } from '../shared/theme/font-loading';
 import { PageLayout, Notice } from '../shared/ui';
 import { useHealthContext } from '../features/health/HealthProvider';
-import { useHealthData } from '../features/health/data/HealthDataProvider';
+import { useHealthClock } from '../features/health/data/HealthDataProvider';
 import { useHome } from '../features/home/data/HomeProvider';
 import type { Tab } from './navigation/tabs';
 import * as stack from './navigation/stack';
@@ -86,7 +86,7 @@ installErrorReporting();
 function AppShell() {
   const health = useHealthContext();
   const home = useHome();
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const { dataReader } = useAccountContext();
   const accountKey = JSON.stringify([dataReader?.origin, dataReader?.userId]);
   const { theme } = useTheme();

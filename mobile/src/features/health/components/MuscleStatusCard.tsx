@@ -18,7 +18,7 @@ import { injurySpec } from '../../workouts/data/models';
 import { InjuryEditor, type InjuryRecord } from '../../workouts/components/InjuryEditor';
 import { ResourceStatus } from '../../workouts/components/ResourceStatus';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { recoverySpec } from '../data/models';
 import { titleCaseWords } from '../data/body-view';
 import { TrainingSyncNotice } from '../../workouts/components/TrainingSyncNotice';
@@ -28,7 +28,7 @@ export function MuscleStatusCard() {
   const { theme } = useTheme();
   const injuries = useWorkoutResource(injurySpec);
   const recovery = useWorkoutResource(recoverySpec);
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const [editing, setEditing] = useState<InjuryRecord | 'new' | null>(null);
   const [remove, setRemove] = useState(false);
   const action = useWorkoutAction();

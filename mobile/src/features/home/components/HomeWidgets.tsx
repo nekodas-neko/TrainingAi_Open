@@ -29,7 +29,7 @@ import {
 } from '../../../shared/ui';
 import type { HealthDetail } from '../../health/screens/HealthDetailScreen';
 import { OuraStaleNote } from '../../devices/components/OuraStaleNote';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock, useHealthData } from '../../health/data/HealthDataProvider';
 import { sleepWokeEnd } from '../../health/data/body-view';
 import { useOuraHandoff, type OuraHandoffStatus } from '../../health/OuraHandoffProvider';
 import { hasLastNight } from '../../health/data/oura-handoff';
@@ -206,7 +206,7 @@ function ResourceWidget<T>({
   return render(state);
 }
 export function HomeWidget(props: WidgetProps) {
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   if (props.id === 'collectionWidget') return <CollectionWidget {...props} />;
   if (props.id === 'sleepWidget' || props.id === 'stepsWidget')
     return (

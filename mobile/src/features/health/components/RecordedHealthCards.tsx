@@ -19,14 +19,14 @@ import {
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { ResourceStatus } from '../../workouts/components/ResourceStatus';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { zoneSpec, sleepCorrelationSpec, hrProfileSpec, metricValue } from '../data/models';
 import { hrProfileTail, OBSERVED_MAX_LABEL } from '../data/hr-profile-line';
 import { HealthMetricCard } from './HealthMetricCard';
 
 export function TimeInZoneCard() {
   const { theme } = useTheme();
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const [window, setWindow] = useState<'day' | 'week' | 'month'>('week');
   const state = useWorkoutResource(
     zoneSpec(shiftDateStr(today, -(window === 'day' ? 0 : window === 'week' ? 6 : 29)), today),

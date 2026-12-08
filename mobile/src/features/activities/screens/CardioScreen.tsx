@@ -29,7 +29,7 @@ import {
   TouchSurface,
 } from '../../../shared/ui';
 import { useActivities, useMeasuredRunCompletion } from '../data/ActivityProvider';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import {
@@ -78,7 +78,7 @@ export function CardioScreen({
   openWalk: () => void;
   openBaselines: () => void;
 }) {
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const { theme } = useTheme();
   const week = useWorkoutResource(cardioWeekSpec(today)),
     running = useWorkoutResource(runningPlanSpec(today));

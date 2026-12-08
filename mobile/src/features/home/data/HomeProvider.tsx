@@ -13,7 +13,7 @@ import { useAccountContext } from '../../account/AccountProvider';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { HomeStore, emptyHome } from './HomeStore';
 import { homeWritePaths } from './models';
 import { onResume } from '../../../core/sync/resume';
@@ -75,7 +75,7 @@ export function HomeStoreProvider({
 export function useHome() {
   const home = useHomeState();
   const { store } = home;
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   useEffect(() => {
     void store?.refresh('preferences', today);
     void store?.refresh('mood', today);
@@ -85,7 +85,7 @@ export function useHome() {
 /** Home's saved state, kept current; unlike useHome it refreshes nothing. */
 export function useHomeState() {
   const store = useContext(Context);
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const state = useSyncExternalStore(
     store?.subscribe ?? noSubscribe,
     store?.getSnapshot ?? (() => emptyHome),

@@ -15,7 +15,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { alertPermission } from '../../../integrations/notifications/platform';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { ringBatterySpec } from '../../health/data/body-models';
 import {
   DEFAULT_RING_ALERT,
@@ -39,7 +39,7 @@ const dash = '—';
 // health is drain per day over time: a rising line means the ring holds charge for less time.
 export function RingBatteryCard() {
   const battery = useWorkoutResource(ringBatterySpec);
-  const { timezone } = useHealthData();
+  const { timezone } = useHealthClock();
   const { theme } = useTheme();
   const storage = useLocalStorage().device();
   const [alert, setAlert] = useState<RingAlertSettings>(DEFAULT_RING_ALERT);

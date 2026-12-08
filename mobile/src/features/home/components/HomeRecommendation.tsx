@@ -26,7 +26,7 @@ import { DeloadStrip } from './DeloadStrip';
 import { useHome } from '../data/HomeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { accentHeadingColor } from '../../../shared/theme/accent-heading';
 import type { SessionPreview } from '../../workouts/catalog';
@@ -53,7 +53,7 @@ export function HomeRecommendation({
 }) {
   const home = useHome();
   const { catalog, status, notice } = useWorkoutContext();
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const journal = useWorkoutJournal();
   const { theme } = useTheme();
   const [error, setError] = useState<string | null>(null);

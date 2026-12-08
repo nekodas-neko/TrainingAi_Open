@@ -9,7 +9,7 @@ import { energySpec, foodTimelineSpec, hrProfileSpec, metricValue } from '../dat
 import { signedKcal } from '../../nutrition/data/display';
 import { buildEnergyTimeline } from '@trainingai/shared/health/energy-timeline';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { HealthResourceHeader } from './HealthResourceHeader';
 type Energy = z.infer<ReturnType<typeof energySpec>['schema']>;
 export function EnergyDay({
@@ -21,7 +21,7 @@ export function EnergyDay({
   energy: Energy | null;
   hr: { minute: number; bpm: number }[];
 }) {
-  const { timezone } = useHealthData();
+  const { timezone } = useHealthClock();
   const { theme } = useTheme();
   const food = useWorkoutResource(foodTimelineSpec(date));
   const profile = useWorkoutResource(hrProfileSpec);
