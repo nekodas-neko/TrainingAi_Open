@@ -4,7 +4,8 @@
 // apps assume the same meals at the same macros. Pure: the caller resolves today, the user-local
 // hour and whether today is a training day, and does the write.
 
-import type { MealPlan, MealType } from '@trainingai/shared/types/nutrition'
+import type { MealPlan } from '@trainingai/shared/types/nutrition'
+import type { MealTypeWindow } from './meal-type-for-time'
 import { dueForEstimate, estimateSlotsFor } from './meal-estimate'
 import { variantForEstimates } from './plan-variant'
 
@@ -27,7 +28,7 @@ export interface PlanEstimateAnswer {
 export function planEstimateAnswers(input: {
   plan: MealPlan | null | undefined
   isTrainingDay: boolean | undefined
-  mealTypes: readonly MealType[]
+  mealTypes: readonly MealTypeWindow[]
   loggedMealTypeIds: ReadonlySet<string>
   answeredPlanMealIds: ReadonlySet<string>
   /** Hour in the user's timezone, fractional allowed. */

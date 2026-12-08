@@ -3,8 +3,7 @@
 // slots are owed an estimate and at what macros. No I/O, no clock, no timezone maths — the caller
 // resolves the user-local hour and passes it in, which is what makes the boundary testable.
 
-import type { MealType } from '@trainingai/shared/types/nutrition'
-import { planMealTypeId } from './meal-type-for-time'
+import { planMealTypeId, type MealTypeWindow } from './meal-type-for-time'
 
 export interface EstimateSlot {
   planMealId: string
@@ -49,11 +48,11 @@ export function slotCloseHour(typeEndHour: number | null | undefined, suggestedT
  */
 export function estimateSlotsFor(
   meals: readonly { id: string; mealTypeId: string | null; suggestedTime: string | null; targetCalories: number; targetProteinG: number; targetCarbsG: number; targetFatG: number }[],
-  mealTypes: readonly MealType[],
+  mealTypes: readonly MealTypeWindow[],
 ): EstimateSlot[] {
   const slots: EstimateSlot[] = []
   for (const m of meals) {
-    const mealTypeId = planMealTypeId(m, mealTypes as MealType[])
+    const mealTypeId = planMealTypeId(m, mealTypes)
     if (!mealTypeId) continue
     const type = mealTypes.find(t => t.id === mealTypeId)
     const closeHour = slotCloseHour(type?.timeEndHour, m.suggestedTime)
@@ -122,7 +121,7 @@ export interface CountedEstimateInput {
   answers: readonly { planMealId: string; answer: string; estCalories?: number | null }[]
   /** Every meal of the user's plan, across variants. */
   planMeals: readonly { id: string; mealTypeId: string | null; suggestedTime: string | null }[]
-  mealTypes: readonly MealType[]
+  mealTypes: readonly MealTypeWindow[]
   loggedMealTypeIds: ReadonlySet<string | null | undefined>
 }
 
@@ -137,7 +136,7 @@ export function countedEstimates(input: CountedEstimateInput): { planMealId: str
   for (const a of input.answers) {
     if (a.answer !== 'estimated' || a.estCalories == null || !(a.estCalories > 0)) continue
     const meal = mealById.get(a.planMealId)
-    const type = meal ? planMealTypeId(meal, input.mealTypes as MealType[]) : null
+    const type = meal ? planMealTypeId(meal, input.mealTypes) : null
     if (!type || input.loggedMealTypeIds.has(type)) continue
     out.push({ planMealId: a.planMealId, mealTypeId: type, kcal: a.estCalories })
   }

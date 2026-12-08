@@ -1,5 +1,4 @@
-import { planMealTypeId } from '@trainingai/shared/nutrition/meal-type-for-time';
-import type { MealType } from '@trainingai/shared/types/nutrition';
+import { planMealTypeId, type MealTypeWindow } from '@trainingai/shared/nutrition/meal-type-for-time';
 export function plannedMealRecorded(
   meal: {
     name: string;
@@ -8,7 +7,7 @@ export function plannedMealRecorded(
     ingredients: { name: string }[];
   },
   logs: { mealTypeId: string; mealGroupName?: string | null; foodItem: { name: string } }[],
-  types: MealType[],
+  types: readonly MealTypeWindow[],
 ) {
   const type = planMealTypeId(meal, types);
   const rows = type ? logs.filter((x) => x.mealTypeId === type) : logs;
