@@ -225,8 +225,8 @@ export function createTheme(
             track: colors.raised,
             dot: colors.border,
             segmentEdge: colors.border,
-            pillEdge: colors.brandSurface,
-            dayEdge: colors.raised,
+            pillEdge: 'transparent',
+            dayEdge: 'transparent',
             thumb: undefined,
           }
         : {

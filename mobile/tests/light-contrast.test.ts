@@ -260,8 +260,8 @@ test('Dark keeps what each off control always drew', () => {
       track: dark.colors.raised,
       dot: dark.colors.border,
       segmentEdge: dark.colors.border,
-      pillEdge: dark.colors.brandSurface,
-      dayEdge: dark.colors.raised,
+      pillEdge: 'transparent',
+      dayEdge: 'transparent',
       thumb: undefined,
     });
   }
