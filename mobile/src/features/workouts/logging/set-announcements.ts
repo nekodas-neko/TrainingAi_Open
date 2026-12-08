@@ -12,9 +12,13 @@ export function setNotLoggedAnnouncement(setNumber: number): string {
 }
 
 /**
- * The spoken name of the rest ring while it is the focused control. It carries no countdown: a
- * label that changes every second is re-read or ignored; the sighted ring shows the seconds.
+ * The spoken name of the rest ring while it is the focused control. It names the planned rest, which
+ * does not change per second; a countdown in the label would be re-read or ignored.
  */
-export function restRingLabel(overtime: boolean): string {
-  return overtime ? 'Rest complete, tap to start' : 'Resting, tap to skip';
+export function restRingLabel(overtime: boolean, plannedSeconds: number): string {
+  if (overtime) return 'Rest complete, tap to start';
+  const planned = Math.round(plannedSeconds);
+  return planned > 0
+    ? `Resting, ${planned} second rest, tap to skip`
+    : 'Resting, tap to skip';
 }

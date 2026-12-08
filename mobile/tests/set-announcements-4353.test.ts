@@ -22,7 +22,18 @@ test('a failed save does not say the set was logged', () => {
   assert.equal(said, 'Set 2 was not saved. Try again');
 });
 
-test('the rest ring label has no changing seconds', () => {
-  for (const overtime of [false, true]) assert.ok(!/\d/.test(restRingLabel(overtime)));
-  assert.equal(restRingLabel(true), 'Rest complete, tap to start');
+test('the rest ring label names the planned rest and never a countdown', () => {
+  assert.equal(restRingLabel(false, 90), 'Resting, 90 second rest, tap to skip');
+  assert.equal(restRingLabel(false, 1), 'Resting, 1 second rest, tap to skip');
+  assert.equal(restRingLabel(false, 89.6), 'Resting, 90 second rest, tap to skip');
+  // the planned length is fixed, so the label is the same on every second of the rest
+  assert.equal(restRingLabel(false, 90), restRingLabel(false, 90));
+});
+
+test('an overtime rest ring says the rest is complete', () => {
+  assert.equal(restRingLabel(true, 90), 'Rest complete, tap to start');
+});
+
+test('a rest with no planned length keeps the plain label', () => {
+  assert.equal(restRingLabel(false, 0), 'Resting, tap to skip');
 });

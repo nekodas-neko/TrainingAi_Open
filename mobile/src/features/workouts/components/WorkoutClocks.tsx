@@ -286,7 +286,7 @@ export function RestCard({
       {startable ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={restRingLabel(ringOvertime)}
+          accessibilityLabel={restRingLabel(ringOvertime, total)}
           onPress={onStartSet}
         >
           {ring}
