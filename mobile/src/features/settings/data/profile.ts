@@ -1,4 +1,13 @@
 import { z } from 'zod';
+import { plural } from '@trainingai/shared/format/plural';
+import {
+  METRIC_GROUPS,
+  latestReading,
+  type MetricGroup,
+  type MetricRow,
+  type ReadingGroup,
+} from '@trainingai/shared/profile/measured-overview';
+import { metricValue } from '../../health/data/models.ts';
 import { isCalendarDate } from '@trainingai/shared/date-utils';
 import { ACTIVITY_LEVELS, FITNESS_GOALS } from '@trainingai/shared/types/user';
 export const profileFields = z.object({
@@ -156,8 +165,8 @@ export function timezoneOptions(current: string) {
     .sort()
     .map((value) => ({ value, label: value.replaceAll('_', ' ') }));
 }
-/** "Mar 25" for the More tab's "Member since" tile, in the user's timezone: the current app's
- *  `formatInTimeZone(createdAt, tz, 'MMM yy')`, without pulling date-fns into the native app.
+/** "Mar 2025" for the More tab's "Member since" tile, in the user's timezone: the current app's
+ *  `formatInTimeZone(createdAt, tz, 'MMM yyyy')`, without pulling date-fns into the native app.
  *  `null` for a missing or unparseable timestamp, or a zone Intl rejects, so the tile shows "—". */
 export function memberSinceLabel(createdAt: unknown, timeZone: string): string | null {
   if (typeof createdAt !== 'string' && typeof createdAt !== 'number') return null;
@@ -167,7 +176,7 @@ export function memberSinceLabel(createdAt: unknown, timeZone: string): string |
   try {
     parts = new Intl.DateTimeFormat('en-US', {
       month: 'short',
-      year: '2-digit',
+      year: 'numeric',
       timeZone,
     }).formatToParts(at);
   } catch {
@@ -212,3 +221,27 @@ export const moreCopy = {
   year: { title: 'Your Year', action: 'View →' },
   actions: { report: 'Report an Issue', edit: 'Edit Profile', signOut: 'Sign Out' },
 } as const;
+
+/** The "Best streak" tile: days, with the unit, as a friend's profile writes it (#4347). */
+export function bestStreakValue(days: number | null | undefined): string {
+  return typeof days === 'number' && Number.isFinite(days) ? plural(days, 'day', 'days') : '—';
+}
+
+/** The profile's "what the app has recorded" groups, each figure set by `metricValue` like the
+ *  Profile details rows, so one body-fat reading is "18 %" on both screens, not "18.0 %" on one. */
+export function profileReadingGroups(
+  rows: MetricRow[],
+  groups: MetricGroup[] = METRIC_GROUPS,
+): ReadingGroup[] {
+  return groups
+    .map((group) => ({
+      title: group.title,
+      readings: group.specs.flatMap((spec) => {
+        const reading = latestReading(rows, spec);
+        if (!reading) return [];
+        const raw = rows.find((row) => row.date === reading.asOf)?.[spec.field];
+        return [{ ...reading, value: metricValue(raw, spec.unit ?? '', spec.dp ?? 0) }];
+      }),
+    }))
+    .filter((group) => group.readings.length > 0);
+}

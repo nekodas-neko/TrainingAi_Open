@@ -9,7 +9,6 @@ import {
   msToHHMMInTz,
 } from '@trainingai/shared/date-utils';
 import {
-  readingGroups,
   sleepAverages,
   circularMeanMinutes,
   clockFromMinutes,
@@ -19,7 +18,8 @@ import {
 import { performanceGroups } from '@trainingai/shared/profile/performance-overview';
 import { AppButton, AppText, Card, ListRow, Stack, BodyStatus } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
-import { bodyOverviewSpec } from '../../health/data/models';
+import { bodyOverviewSpec, metricValue } from '../../health/data/models';
+import { profileReadingGroups } from '../data/profile';
 import { useHealthData } from '../../health/data/HealthDataProvider';
 import { useAppleImport } from '../../health/HealthProvider';
 import { rmrSpec, dexaSpec } from '../../health/data/clinical';
@@ -80,7 +80,7 @@ export function ProfileOverview({
     (history.data?.measuredOverview ?? history.data?.recent ?? []).map((x) => [x.date, x]),
   );
   for (const row of health.body?.recent ?? []) rows.set(row.date, row);
-  const groups = readingGroups(
+  const groups = profileReadingGroups(
     [...rows.values()]
       .filter((x) => x.date >= shiftDateStr(health.today, -366))
       .map((x) => ({
@@ -95,7 +95,7 @@ export function ProfileOverview({
       readings: [
         {
           label: `HRV · ${hrv.method}`,
-          value: `${hrv.value.toFixed(1)} ms`,
+          value: metricValue(hrv.value, 'ms', 1),
           asOf: toAestDay(new Date(hrv.at), health.timezone),
         },
       ],
@@ -154,15 +154,15 @@ export function ProfileOverview({
             ['Bedtime', bedtime == null ? null : clockFromMinutes(bedtime)],
             [
               'Efficiency',
-              sleep.efficiency == null ? null : `${Math.round(sleep.efficiency)}%`,
+              sleep.efficiency == null ? null : metricValue(sleep.efficiency, '%'),
             ],
             [
               'Lowest heart rate overnight',
-              sleep.lowestHeartRate == null ? null : `${Math.round(sleep.lowestHeartRate)} bpm`,
+              sleep.lowestHeartRate == null ? null : metricValue(sleep.lowestHeartRate, 'bpm'),
             ],
             [
               'Breathing rate',
-              sleep.respiratoryRate == null ? null : `${sleep.respiratoryRate.toFixed(1)} /min`,
+              sleep.respiratoryRate == null ? null : metricValue(sleep.respiratoryRate, '/min', 1),
             ],
           ]
             .filter(([, value]) => value != null)
