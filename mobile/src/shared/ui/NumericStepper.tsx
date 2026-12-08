@@ -105,7 +105,8 @@ export function NumericStepper({
       />
       <Stack direction="row" gap="sm">
         <AppButton
-          title="−"
+          title=""
+          icon="minus"
           accessibilityLabel={`Decrease ${accessibilityLabel}`}
           variant="secondary"
           disabled={disabled || (value !== '' && number <= min)}
@@ -113,7 +114,8 @@ export function NumericStepper({
           style={{ flex: 1 }}
         />
         <AppButton
-          title="+"
+          title=""
+          icon="plus"
           accessibilityLabel={`Increase ${accessibilityLabel}`}
           variant="secondary"
           disabled={disabled || number >= max}
