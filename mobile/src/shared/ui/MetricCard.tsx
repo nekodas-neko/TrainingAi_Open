@@ -90,7 +90,7 @@ export function MetricCard({
             <AppText
               variant="caption"
               tone="muted"
-              style={{ textTransform: 'none', letterSpacing: 0, fontWeight: '400', opacity: 0.7 }}
+              style={{ textTransform: 'none', letterSpacing: 0, fontWeight: '400', opacity: theme.fade.noteOpacity }}
             >
               {'  '}
               {labelNote}

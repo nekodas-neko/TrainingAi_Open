@@ -283,3 +283,23 @@ test('Dark keeps the muted colour inside an accented card', () => {
   const dark = createTheme('dark', 'green');
   assert.equal(dark.colors.mutedOnAccent, dark.colors.muted);
 });
+
+// #4354: the Nutrition ring word was 7 px at 40% and the card label notes 12 px at 70%.
+test('Light has no fade on small text, and its colours read on every accent wash', () => {
+  for (const brand of brands) {
+    const light = createTheme('light', brand);
+    assert.deepEqual(
+      [light.fade.noteOpacity, light.fade.wordOpacity],
+      [1, 1],
+    );
+    for (const accent of cardAccents) {
+      const wash = accentWash(accent, light.colors);
+      assert.ok(contrast(light.fade.wordColor, wash) >= 4.5, `${brand} ring word on ${accent}`);
+    }
+  }
+});
+
+test('Dark keeps its fades', () => {
+  const dark = createTheme('dark', 'green');
+  assert.deepEqual(dark.fade, { noteOpacity: 0.7, wordOpacity: 0.4, wordColor: dark.colors.text });
+});

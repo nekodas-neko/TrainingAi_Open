@@ -306,7 +306,10 @@ function HomeWidgetBody({
               <AppText variant="ringValue" style={{ fontVariant: ['tabular-nums'] }}>
                 {remaining === null ? '…' : formatCount(Math.abs(Math.round(remaining)))}
               </AppText>
-              <AppText variant="ringWord" style={{ opacity: 0.4 }}>
+              <AppText
+                variant="ringWord"
+                style={{ color: theme.fade.wordColor, opacity: theme.fade.wordOpacity }}
+              >
                 {remaining !== null && remaining < 0 ? 'over' : 'left'}
               </AppText>
             </SegmentRing>

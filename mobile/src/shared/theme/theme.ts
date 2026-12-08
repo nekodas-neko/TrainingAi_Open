@@ -89,6 +89,8 @@ export type Theme = {
   status: typeof statusColors.dark;
   deload: typeof deloadStrengthColors.dark;
   coachFab: { background: string; foreground: string };
+  /** Quiet small text. Dark keeps its fades; light has none, so the text reads on its own colour (#4354). */
+  fade: { noteOpacity: number; wordOpacity: number; wordColor: string };
   /**
    * The part of a control that shows it is off or unselected. Dark keeps what each control always
    * drew; light uses one 3:1 grey (#4354).
@@ -213,6 +215,10 @@ export function createTheme(
       mode === 'dark'
         ? { background: colors.text, foreground: colors.background }
         : { background: colors.brand, foreground: colors.onBrand },
+    fade:
+      mode === 'dark'
+        ? { noteOpacity: 0.7, wordOpacity: 0.4, wordColor: colors.text }
+        : { noteOpacity: 1, wordOpacity: 1, wordColor: colors.mutedOnAccent },
     off:
       mode === 'dark'
         ? {
