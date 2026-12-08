@@ -33,3 +33,11 @@ test('the day screen tiles: an empty day says "No score" for scores and "No read
     ],
   );
 });
+
+// #4345 item 2: before the data exists, or after a failed load, no tile makes a statement.
+test('an unsettled day draws bare dashes, not "No score"', () => {
+  for (const tile of dayScoreRows(null, false)) assert.deepEqual({ text: tile.text, muted: tile.muted }, { text: '—', muted: true });
+});
+test('a settled empty day still says what is missing', () => {
+  assert.equal(dayScoreRows(null, true)[0]?.text, 'No score');
+});

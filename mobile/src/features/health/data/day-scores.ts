@@ -23,7 +23,12 @@ export function dayScoreRows(
       }
     | null
     | undefined,
+  /** False while the day is loading or its load failed: every tile is a bare dash, never a statement. */
+  settled = true,
 ): { label: 'Readiness' | 'HR' | 'Sleep' | 'Move'; text: string; muted: boolean }[] {
+  if (!settled) {
+    return (['Readiness', 'HR', 'Sleep', 'Move'] as const).map((label) => ({ label, text: '—', muted: true }));
+  }
   return [
     { label: 'Readiness' as const, ...dayScoreTile(data?.scores?.readiness, 'No score') },
     { label: 'HR' as const, ...dayScoreTile(data?.bodyMeta?.restingHeartRate, 'No reading') },
