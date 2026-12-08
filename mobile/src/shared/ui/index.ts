@@ -27,6 +27,7 @@ export { TextField } from './TextField';
 export { DateField } from './DateField';
 export { TimeField } from './TimeField';
 export { NumericStepper } from './NumericStepper';
+export { DecimalStepper } from './DecimalStepper';
 export { ChoiceScale } from './ChoiceScale';
 export { ConfirmationCard } from './ConfirmationCard';
 export { Section } from './Section';

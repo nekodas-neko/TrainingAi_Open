@@ -8,3 +8,15 @@ export function parseDecimalInput(raw: string): number | null {
   const n = Number(text.replace(',', '.'));
   return Number.isFinite(n) ? n : null;
 }
+
+// A box that edits a number but must show what was typed. `parsed` is what the text read as and
+// `before` the number the box held when the key was pressed. The text stands while the number is
+// what that keystroke produced (or, for unfinished text, unchanged or still unset); anything else
+// (a +/- press, a reset from outside) means the number should be shown instead.
+export type TypedText = { text: string; parsed: number | null; before: number };
+
+export function typedTextStands(typed: TypedText | null, value: number): boolean {
+  if (!typed) return false;
+  if (typed.parsed !== null) return Object.is(typed.parsed, value);
+  return Object.is(typed.before, value) || Number.isNaN(value);
+}

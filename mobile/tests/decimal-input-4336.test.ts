@@ -18,3 +18,15 @@ test('anything that is not a finished number is null', () => {
 test('exponent notation is refused: no field here takes a scientific number', () => {
   assert.equal(parseDecimalInput('1e3'), null);
 });
+
+import { typedTextStands } from '../src/shared/decimal-input';
+
+test('typed text stands while the number is what it produced, and never reads NaN', () => {
+  assert.equal(typedTextStands(null, 5), false);
+  // "1." has not produced a number yet: the old Number("1.") dropped the point.
+  assert.equal(typedTextStands({ text: '1.', parsed: null, before: 5 }, 5), true);
+  assert.equal(typedTextStands({ text: '', parsed: null, before: 5 }, NaN), true);
+  assert.equal(typedTextStands({ text: '1,5', parsed: 1.5, before: 5 }, 1.5), true);
+  // a +/- press moved the number: show it, not the old text
+  assert.equal(typedTextStands({ text: '1,5', parsed: 1.5, before: 5 }, 6.5), false);
+});
