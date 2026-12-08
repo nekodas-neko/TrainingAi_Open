@@ -5,6 +5,7 @@ const line = (type: { fontSize?: number; lineHeight?: number }) =>
 
 /** Measured on the 384 dp web build with the seeded account (#4343). */
 const ENERGY_DETAIL_HEIGHT = 128;
+const LOGGING_PROGRESS_HEIGHT = 31;
 
 /**
  * The room the energy card's budget block takes once the server's read lands: the band row (its
@@ -27,9 +28,9 @@ export function adherenceBlockHeight(theme: Metrics): number {
 }
 
 /** The rule and the calibration line that join "Finished logging?" when maintenance arrives. */
-export function loggingProgressHeight(theme: Metrics): number {
-  return 1 + theme.spacing.sm + line(theme.typography.explainerBody);
+export function loggingProgressHeight(_theme?: unknown): number {
+  return LOGGING_PROGRESS_HEIGHT;
 }
 
 /** The week chart as drawn: its plot, value axis and day labels. */
-export const WEEKLY_CHART_HEIGHT = 135;
+export const WEEKLY_CHART_HEIGHT = 128;

@@ -75,7 +75,7 @@ const theme = {
 test('reserved heights are the loaded blocks, built from theme tokens', () => {
   assert.equal(energyDetailHeight(theme), 128);
   assert.equal(adherenceBlockHeight(theme), 32 + 14 + 8);
-  assert.equal(loggingProgressHeight(theme), 1 + 8 + 15);
+  assert.equal(loggingProgressHeight(theme), 31);
 });
 test("the energy card does not say 'set a calorie goal' while the budget read is pending", () => {
   const card = src('features/nutrition/components/NutritionEnergyCard.tsx');

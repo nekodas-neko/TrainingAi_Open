@@ -25,6 +25,9 @@ import {
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { bandColor } from '../../../shared/theme/tokens';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
+import { resourceWaiting } from '../../workouts/data/resource-wait';
+import { WaitingBlock } from './WaitingBlock';
+import { reservedHeights } from '../data/reserved-heights';
 import { ResourceStatus } from '../../workouts/components/ResourceStatus';
 import { balanceProvenance, budgetLine } from '../../nutrition/data/budget-line';
 import { budgetEnergyModel } from '../../nutrition/data/energy-model';
@@ -73,6 +76,7 @@ export function EnergyBalanceCard() {
   return (
     <Card>
       <HealthResourceHeader title="Energy Balance" state={energy} refresh={energy.refresh} />
+      <WaitingBlock waiting={!balance && resourceWaiting(energy)} height={reservedHeights.energyBalance} />
       {balance ? (
         <>
           {remaining !== null && (

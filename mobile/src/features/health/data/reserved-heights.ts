@@ -23,7 +23,9 @@ export const reservedHeights = {
   /** Activities This Week: one session row. */
   activityRow: 35,
   /** Strength Trend: the chart, the figures and the page dots. */
-  strengthTrend: 207,
+  strengthTrend: 176,
   /** Estimated 1RM: the phase line and the three lift rows. */
   strengthWorking: 187,
+  /** Energy Balance: the kcal left, the bar, the tiles and the maintenance lines. */
+  energyBalance: 307,
 } as const;
