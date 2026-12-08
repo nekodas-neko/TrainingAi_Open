@@ -1,7 +1,7 @@
-import { deviceHealthName } from "../../../integrations/device-health/platform";
-import { useState } from "react";
-import { View } from "react-native";
-import { zoneStacksUnmeasured } from "@trainingai/shared/health/cardio-trends";
+import { deviceHealthName } from '../../../integrations/device-health/platform';
+import { useState } from 'react';
+import { View } from 'react-native';
+import { zoneStacksUnmeasured } from '@trainingai/shared/health/cardio-trends';
 import {
   AppText,
   Card,
@@ -11,25 +11,25 @@ import {
   StableContent,
   StackedBarChart,
   StatusIndicator,
-} from "../../../shared/ui";
-import { centredOverlayTop } from "../../../shared/ui/touchSlop";
-import { useTheme } from "../../../shared/theme/ThemeProvider";
-import { useWorkoutResource } from "../../workouts/data/WorkoutDataProvider";
-import { cardioTrendsSpec } from "../data/models";
-import { weeklyZoneBars, zoneLegend } from "../data/cardio-view";
-import { formatDateDisplay } from "@trainingai/shared/date-utils";
+} from '../../../shared/ui';
+import { centredOverlayTop } from '../../../shared/ui/touchSlop';
+import { useTheme } from '../../../shared/theme/ThemeProvider';
+import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
+import { cardioTrendsSpec } from '../data/models';
+import { weeklyZoneBars, zoneLegend } from '../data/cardio-view';
+import { formatDateDisplay } from '@trainingai/shared/date-utils';
 export function CardioTrends() {
   const state = useWorkoutResource(cardioTrendsSpec),
     data = state.data;
   const { theme } = useTheme();
-  const [view, setView] = useState("zones");
+  const [view, setView] = useState('zones');
   const efficiency = data?.efficiencyCurve ?? [];
   const paceValues = efficiency.map((p) => p.avgPaceSecPerKm);
   const maxPace = Math.max(1, ...paceValues),
     minPace = Math.min(...paceValues);
   const hrPoints = efficiency.map((p, i) => ({
     x: i,
-    label: formatDateDisplay(p.date, "short"),
+    label: formatDateDisplay(p.date, 'short'),
     value: p.avgHr,
   }));
   return (
@@ -43,7 +43,7 @@ export function CardioTrends() {
         {(state.refreshing || state.error) && (
           <View
             style={{
-              position: "absolute",
+              position: 'absolute',
               right: 0,
               top: centredOverlayTop(
                 theme.typography.eyebrow.lineHeight ?? theme.sizes.touchTarget,
@@ -65,9 +65,9 @@ export function CardioTrends() {
         value={view}
         onChange={setView}
         options={[
-          { value: "zones", label: "Zone minutes" },
-          { value: "efficiency", label: "Efficiency" },
-          { value: "cadence", label: "Cadence" },
+          { value: 'zones', label: 'Zone minutes' },
+          { value: 'efficiency', label: 'Efficiency' },
+          { value: 'cadence', label: 'Cadence' },
         ]}
       />
       {/* The current app's three views are each their own h-40 box, so one tab never keeps another's
@@ -80,7 +80,7 @@ export function CardioTrends() {
       >
         {!data ? (
           <AppText tone="muted">Could not load your trends.</AppText>
-        ) : view === "zones" ? (
+        ) : view === 'zones' ? (
           zoneStacksUnmeasured(
             data.weeklyZoneStacks.map((row) => ({
               ...row,
@@ -89,33 +89,27 @@ export function CardioTrends() {
             data.hasHrSource,
           ) ? (
             <AppText variant="caption" tone="muted">
-              No heart-rate data yet. Connect {deviceHealthName}, then record a
-              workout.
+              No heart-rate data yet. Connect {deviceHealthName}, then record a workout.
             </AppText>
           ) : data.weeklyZoneStacks.length ? (
             <>
-              <StackedBarChart
-                label="Weekly zone minutes"
-                unit="min"
-                gridlines
-                yAxis
-                compactAxisLabels
-                // zone-stack-chart.tsx is one h-40 box with its x ticks inside it.
-                height={
-                  theme.sizes.hrChartHeight -
-                  (theme.typography.axisTick.lineHeight ?? 0)
-                }
-                tickCount={4}
-                bars={weeklyZoneBars(data.weeklyZoneStacks, theme.hrZoneColors)}
-              />
-              <Legend items={zoneLegend(theme.hrZoneColors)} />
+            <StackedBarChart
+              label="Weekly zone minutes"
+              unit="min"
+              gridlines
+              yAxis
+              compactAxisLabels
+              // zone-stack-chart.tsx is one h-40 box with its x ticks inside it.
+              height={theme.sizes.hrChartHeight - (theme.typography.axisTick.lineHeight ?? 0)}
+              tickCount={4}
+              bars={weeklyZoneBars(data.weeklyZoneStacks, theme.hrZoneColors)}
+            />
+            <Legend items={zoneLegend(theme.hrZoneColors)} />
             </>
           ) : (
-            <AppText tone="muted">
-              Not enough history yet — keep logging zone minutes.
-            </AppText>
+            <AppText tone="muted">Not enough history yet — keep logging zone minutes.</AppText>
           )
-        ) : view === "efficiency" ? (
+        ) : view === 'efficiency' ? (
           efficiency.length ? (
             <>
               <LineChart
@@ -131,19 +125,16 @@ export function CardioTrends() {
                 color={theme.tones.heart.foreground}
                 series={[
                   {
-                    label: "Pace (sec/km, faster is higher)",
+                    label: 'Pace (sec/km, faster is higher)',
                     color: theme.colors.brand,
                     domain: [-maxPace, -minPace],
-                    points: efficiency.map((p, i) => ({
-                      x: i,
-                      value: -p.avgPaceSecPerKm,
-                    })),
+                    points: efficiency.map((p, i) => ({ x: i, value: -p.avgPaceSecPerKm })),
                   },
                 ]}
               />
               <AppText variant="micro" tone="muted">
-                Falling HR at a similar (or faster) pace over time means better
-                aerobic efficiency.
+                Falling HR at a similar (or faster) pace over time means better aerobic
+                efficiency.
               </AppText>
             </>
           ) : (
@@ -153,7 +144,7 @@ export function CardioTrends() {
           <LineChart
             label="Run cadence (spm)"
             points={data.cadenceTrend.map((row) => ({
-              label: formatDateDisplay(row.date, "short"),
+              label: formatDateDisplay(row.date, 'short'),
               value: row.cadenceSpm,
             }))}
             interactive
