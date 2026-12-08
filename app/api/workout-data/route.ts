@@ -84,15 +84,21 @@ async function handleWorkoutData(req: NextRequest) {
 
   const repo = await getRepository();
 
-  const [program, styles, library] = await Promise.all([
+  // The program-structure read (?tab=meta, or no tab) uses a library entry for its equipment alone;
+  // every other tab puts the whole entry (muscles, instructions, type) into the response, so it keeps
+  // the full read. Without this, each Workouts-tab open sent every exercise's instruction text for nothing.
+  const isMetaRead = !sessionParam || sessionParam === "meta";
+  const [program, styles, equipmentRows, library] = await Promise.all([
     repo.getActiveProgram(userId),
     repo.listProgressionStyles(userId),
-    repo.listExerciseLibrary(),
+    isMetaRead ? repo.listExerciseEquipment() : Promise.resolve([]),
+    isMetaRead ? Promise.resolve([]) : repo.listExerciseLibrary(),
   ]);
   if (!program) return NextResponse.json({ exercises: [], sessions: [] });
   const styleById = new Map(styles.map(s => [s.id, s.sets]));
   const styleByName = new Map(styles.map(s => [s.name, s.sets]));
   const libByName = new Map(library.map(e => [e.name.toLowerCase(), e]));
+  const equipmentByName = new Map(equipmentRows.map(e => [e.name.toLowerCase(), e.equipment]));
 
   // A poll is checking whether the regenerating prescription has landed, so it must NOT be
   // HTTP-cached: with max-age=30 the browser serves the first poll's `aiPrescriptionPending:true`
@@ -139,7 +145,7 @@ async function handleWorkoutData(req: NextRequest) {
       const min = estimateProgramSessionMin(
         sess.exercises.slice().sort((a, b) => a.position - b.position),
         styleById,
-        name => libByName.get(name.toLowerCase())?.equipment,
+        name => equipmentByName.get(name.toLowerCase()),
       )
       if (min !== null) estimatedMinBySession[sess.id] = min
     }
