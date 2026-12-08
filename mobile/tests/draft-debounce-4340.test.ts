@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { afterEach, mock, test } from 'node:test';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 
 // #4340: a draft is saved once after the typing pauses, and at once when the editor closes, its key
@@ -44,7 +44,14 @@ const mount = async (draftKey: string) => {
   await dom.act(async () => dom.root.render(dom.h(Probe, { draftKey })));
   await dom.act(async () => dom.wait(10));
 };
-const settle = () => dom.act(async () => dom.wait(DRAFT_SAVE_DELAY_MS + 60));
+// The mount's own load-save runs on real timers; once it has settled a test calls `fake()` so the
+// pause is stepped by `settle` with no real waiting. The harness's `wait` needs real timers, so
+// `real()` goes back before the next mount.
+const realSettle = () => dom.act(async () => dom.wait(DRAFT_SAVE_DELAY_MS + 60));
+const fake = () => mock.timers.enable({ apis: ['setTimeout'] });
+const real = () => mock.timers.reset();
+const settle = () => dom.act(async () => void mock.timers.tick(DRAFT_SAVE_DELAY_MS + 60));
+afterEach(real);
 const type = async (count: number, from = 1) => {
   for (let n = from; n < from + count; n++) {
     await dom.act(async () => result.setValue({ n }));
@@ -53,7 +60,8 @@ const type = async (count: number, from = 1) => {
 
 test('ten keystrokes are saved once, with the last value', async () => {
   await mount('a');
-  await settle(); // the load's own save
+  await realSettle();
+  fake(); // the load's own save
   saves.length = 0;
   await type(10);
   assert.equal(saves.length, 0, 'nothing is written while typing');
@@ -62,6 +70,7 @@ test('ten keystrokes are saved once, with the last value', async () => {
 });
 
 test('closing the editor mid-pause saves what was typed', async () => {
+  fake();
   saves.length = 0;
   await type(3, 20);
   assert.equal(saves.length, 0);
@@ -73,16 +82,19 @@ test('closing the editor mid-pause saves what was typed', async () => {
 
 test('a key change saves the old key first', async () => {
   await mount('b');
-  await settle();
+  await realSettle();
+  fake();
   saves.length = 0;
   await type(2, 40);
+  real(); // the harness's mount waits on a real timer
   await mount('c');
   assert.deepEqual(saves[0], { key: 'b', value: { n: 41 } });
 });
 
 test('the app leaving the foreground saves at once', async () => {
   await mount('d');
-  await settle();
+  await realSettle();
+  fake();
   saves.length = 0;
   await type(2, 60);
   assert.equal(saves.length, 0);
@@ -94,7 +106,8 @@ test('the app leaving the foreground saves at once', async () => {
 test('a failed save still shows the notice', async () => {
   Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
   await mount('e');
-  await settle();
+  await realSettle();
+  fake();
   failing = true;
   await type(1, 80);
   await settle();
@@ -108,7 +121,8 @@ const clear = (key: string) => clears.set(key, (clears.get(key) ?? 0) + 1);
 
 test('clear then unmount inside the pause leaves no draft', async () => {
   await mount('f');
-  await settle();
+  await realSettle();
+  fake();
   saves.length = 0;
   await type(2, 100);
   clear('f');
@@ -119,7 +133,8 @@ test('clear then unmount inside the pause leaves no draft', async () => {
 
 test('clear then the timer firing leaves no draft', async () => {
   await mount('g');
-  await settle();
+  await realSettle();
+  fake();
   saves.length = 0;
   await type(2, 110);
   clear('g');
@@ -129,7 +144,8 @@ test('clear then the timer firing leaves no draft', async () => {
 
 test('a change after the clear is a new draft and saves', async () => {
   await mount('h');
-  await settle();
+  await realSettle();
+  fake();
   saves.length = 0;
   await type(1, 120);
   clear('h');
@@ -140,7 +156,8 @@ test('a change after the clear is a new draft and saves', async () => {
 
 test('FoodLogger abandon(): ✕ within the pause, then reopen, is clean', async () => {
   await mount('food');
-  await settle();
+  await realSettle();
+  fake();
   saves.length = 0;
   await type(1, 140);
   clear('food'); // abandon() clears photoKey and loggerKey, then onClose() unmounts the sheet

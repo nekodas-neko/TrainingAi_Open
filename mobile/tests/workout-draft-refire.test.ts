@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 
 // The draft hook reads its resources, schema and initial value through a ref: the callers rebuild
@@ -24,6 +24,7 @@ const makeResources = () => ({
     calls.draft++;
     return null;
   },
+  draftClearCount: () => 0,
   saveDraft: async (_key: string, value: unknown) => {
     calls.saved.push(value);
   },
@@ -53,8 +54,13 @@ test('re-rendering with new resources, schema and initial objects does not reloa
 
 test('an edit is saved once, and a later re-render neither resets nor repeats it', async () => {
   const before = calls.saved.length;
-  await dom.act(async () => hookResult.setValue({ n: 5 }));
-  await dom.act(async () => dom.wait(DRAFT_SAVE_DELAY_MS + 50));
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    await dom.act(async () => hookResult.setValue({ n: 5 }));
+    await dom.act(async () => void mock.timers.tick(DRAFT_SAVE_DELAY_MS + 50));
+  } finally {
+    mock.timers.reset();
+  }
   assert.equal(calls.saved.length, before + 1);
   assert.deepEqual(calls.saved.at(-1), { n: 5 });
   await render();
