@@ -1,3 +1,4 @@
+import { tabPillLayout } from './segmentedTabsLayout';
 import { feedback } from '../../integrations/feedback/haptics';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Platform, Pressable, View } from 'react-native';
@@ -54,6 +55,7 @@ export function SegmentedControl<T extends string>({
     return () => offset.stopAnimation();
   }, [index, cellWidth, width, animated, reduced, offset, position]);
   if (appearance === 'tabs') {
+    const pills = tabPillLayout(options.length);
     return (
       <View accessibilityLabel={label} style={{ flexDirection: 'row', gap: theme.spacing.xs }}>
         {options.map((option) => {
@@ -70,7 +72,9 @@ export function SegmentedControl<T extends string>({
                 onChange(option.value);
               }}
               style={{
-                flex: 1,
+                ...(pills.shared
+                  ? { flex: 1 }
+                  : { minWidth: theme.sizes.touchTarget, paddingHorizontal: theme.spacing.md }),
                 minHeight: theme.sizes.touchTarget,
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -79,6 +83,7 @@ export function SegmentedControl<T extends string>({
               }}
             >
               <AppText
+                numberOfLines={pills.singleLine ? 1 : undefined}
                 variant={size === 'xs' ? 'caption' : 'subheading'}
                 style={{
                   fontWeight: '600',
