@@ -94,7 +94,7 @@ import { ActivityLogBody, deriveEndTime } from '@trainingai/shared/validation/ac
 import { averagePaceSecPerKm } from '@trainingai/shared/activity/route-summary'
 import { HEALTH_CONNECT_SOURCE } from '@trainingai/shared/health/health-connect-workouts'
 import { describeZodFailure } from './push-error-detail'
-import type { WorkoutRepository, HealthConnectActivityLogInput, HealthConnectActivityLogOutcome, UserGoals, EnsuredWorkoutSession, SessionLoad, YearReviewTotals, YearReviewTopExercise, UnitFixResult, SyncDelta, IncomingMutation, PushResult, OuraRawSampleInput, OuraRawSampleSummary, OuraRawSampleLatest, OuraRawSampleRow, FitnessTest, RunningPlan, PrescribedRun, PrescribedRunUpdate, AiCallLogInput, AiCallUsageSummary, ScaleRawSampleInput, ScalePendingSample, LastRealOneRm, BloodPanel, BloodPanelInput, BloodAnalyte, StrapStatusWrite, StrapStatusRow, OuraLinkStatsWrite, DetectionEventWrite } from '../repository'
+import type { WorkoutRepository, HealthConnectActivityLogInput, HealthConnectActivityLogOutcome, UserGoals, EnsuredWorkoutSession, SessionLoad, SessionVolume, YearReviewTotals, YearReviewTopExercise, UnitFixResult, SyncDelta, IncomingMutation, PushResult, OuraRawSampleInput, OuraRawSampleSummary, OuraRawSampleLatest, OuraRawSampleRow, FitnessTest, RunningPlan, PrescribedRun, PrescribedRunUpdate, AiCallLogInput, AiCallUsageSummary, ScaleRawSampleInput, ScalePendingSample, LastRealOneRm, BloodPanel, BloodPanelInput, BloodAnalyte, StrapStatusWrite, StrapStatusRow, OuraLinkStatsWrite, DetectionEventWrite } from '../repository'
 import { FitnessTestBody } from '@trainingai/shared/validation/fitness-test'
 import { PrescribedRunPatchBody } from '@trainingai/shared/validation/prescribed-run'
 import type {
@@ -1931,6 +1931,28 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       isEarlyDeload: r.isEarlyDeload,
       phaseType: (r.phaseType as ProgramPhaseType | null) ?? null,
       volume: Number(r.volume),
+    }))
+  }
+
+  async getSessionVolumesFrom(userId: string, from: Date): Promise<SessionVolume[]> {
+    const rows = await this.db
+      .select({
+        id: s.workoutSessions.id,
+        startedAt: s.workoutSessions.startedAt,
+        completedAt: s.workoutSessions.completedAt,
+        pausedSec: s.workoutSessions.pausedSec,
+        // Summed in logged order, from zero, as the route's `reduce` over the hydrated exercises did:
+        // doubles add in order, so the total is the same to the last bit.
+        volume: sql<number>`COALESCE(SUM(${s.exerciseLogs.volume} ORDER BY ${s.exerciseLogs.loggedAt} ASC, ${s.exerciseLogs.id} ASC), 0)`,
+      })
+      .from(s.workoutSessions)
+      .leftJoin(s.exerciseLogs, and(eq(s.exerciseLogs.workoutSessionId, s.workoutSessions.id), isNull(s.exerciseLogs.deletedAt)))
+      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), isNull(s.workoutSessions.deletedAt)))
+      .groupBy(s.workoutSessions.id)
+      .orderBy(asc(s.workoutSessions.startedAt))
+    return rows.map(r => ({
+      id: r.id, startedAt: r.startedAt, completedAt: r.completedAt ?? null,
+      pausedSec: r.pausedSec ?? null, volume: Number(r.volume),
     }))
   }
 

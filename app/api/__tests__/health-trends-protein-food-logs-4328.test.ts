@@ -22,7 +22,7 @@ vi.mock('@/lib/data', () => ({
       { date: d2, weightKg: 80 },
       { date: d3, proteinG: 80 },
     ],
-    getWorkoutSessionsFrom: async () => [],
+    getSessionVolumesFrom: async () => [],
     listActivityLogs: async () => [],
     listFoodLogsSummary: async () => [
       { date: d1, calories: 2000, proteinG: 160, carbsG: 200, fatG: 60 },

@@ -58,7 +58,8 @@ export async function GET() {
     repo.getOuraDaily(userId, from14dIso, todayIso),
     repo.getOuraDailyDerived(userId, from14dIso, todayIso),
     repo.listBodyMetrics(userId, from14dIso, todayIso),
-    repo.getWorkoutSessionsFrom(userId, from14dDate),
+    // #4338: each workout's total volume summed in SQL, not every exercise and set row hydrated.
+    repo.getSessionVolumesFrom(userId, from14dDate),
     // #3095: indoor (treadmill) steps join each day's count, as on the Steps history beside it.
     repo.listActivityLogs(userId, from14dIso, todayIso).catch(() => []),
     // #4328: logged food first, then body_metrics, as /api/body-metadata does (`dailyProteinG`). A
@@ -84,9 +85,8 @@ export async function GET() {
   const sessionsByDate = new Map<string, DaySession[]>()
   for (const ws of workoutSessions) {
     const day = toAestDay(ws.startedAt, tz)
-    const volumeKg = ws.exercises.reduce((sum, ex) => sum + (ex.volume ?? 0), 0)
     const list = sessionsByDate.get(day) ?? []
-    list.push({ startedAt: ws.startedAt, completedAt: ws.completedAt ?? null, volumeKg, pausedSec: ws.pausedSec })
+    list.push({ startedAt: ws.startedAt, completedAt: ws.completedAt, volumeKg: ws.volume, pausedSec: ws.pausedSec })
     sessionsByDate.set(day, list)
   }
 
