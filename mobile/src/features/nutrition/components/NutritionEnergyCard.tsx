@@ -14,6 +14,7 @@ import {
   MetricTile,
   ProgressBar,
   SegmentRing,
+  Skeleton,
   Stack,
   StableContent,
   StatusIndicator,
@@ -76,7 +77,9 @@ export function NutritionEnergyCard({ date, onGoals }: { date: string; onGoals: 
         <Stack gap="md" style={{ flex: 1, minWidth: 0 }}>
           <Stack gap="none">
             <Stack direction="row" align="center" gap="xs">
-              {remaining == null ? (
+              {remaining == null && waiting ? (
+                <Skeleton style={{ flex: 1, height: theme.typography.caption.lineHeight }} />
+              ) : remaining == null ? (
                 <AppText variant="caption" tone="muted" style={{ flex: 1 }}>
                   Set a calorie goal to see what’s left
                 </AppText>
