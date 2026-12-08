@@ -1054,10 +1054,10 @@ test('a failed read of the day is never counted against the change', async () =>
   assert.equal(store.getSnapshot().operations.length, 0);
 });
 
-// #3654. The server's pull cursor now overlaps: a drained page cursors ten minutes behind the pull's
-// start, and a page can re-send rows an earlier page already carried. A backdated dose's readback
-// must still find its row and finish, whichever page carries it and however often.
-test('a backdated dose is confirmed when the pull re-sends rows across pages', async () => {
+// #4339 (was #3654). A backdated dose's readback asks one owner-scoped route for that supplement's logs
+// on that day. It never downloads the sync delta, finds its row among other rows and duplicates, and
+// confirms a delete from the tombstone.
+function doseReadbackFixture(rows: Record<string, unknown>[]) {
   const f = fixture();
   f.supplements.push(
     supplementSchema.parse({
@@ -1073,31 +1073,51 @@ test('a backdated dose is confirmed when the pull re-sends rows across pages', a
       loggedToday: false,
     }),
   );
-  const yesterday = '2026-10-10';
-  const other = { supplementId: id(141), logDate: yesterday, source: 'manual', amount: 1, unit: 'g', doseText: null };
-  const ours = { supplementId: id(140), logDate: yesterday, source: 'manual', amount: 5, unit: 'g', doseText: null };
-  const pages = [
-    // A page cut short: the cursor is the page's last stamp, ahead of `since`.
-    { supplementLogs: [other], syncedAt: '2026-10-10T01:00:00.000Z', hasMore: true },
-    // The next page re-sends the row the first page carried, then ours, twice over.
-    { supplementLogs: [other, ours, ours], syncedAt: '2026-10-11T02:50:00.000Z', hasMore: false },
-  ];
-  const asked: string[] = [];
+  const asked: { path: string; query?: Record<string, string> }[] = [];
   const get = f.connection.get;
   f.connection.get = async (path: string, query?: Record<string, string>) => {
-    if (path.endsWith('/api/sync/pull')) {
-      asked.push(query?.since ?? '');
-      return pages[asked.length - 1] ?? { supplementLogs: [], syncedAt: '2026-10-11T02:50:00.000Z', hasMore: false };
+    asked.push({ path, query });
+    if (path === `/api/supplements/${id(140)}/log/range`) {
+      return { logs: rows };
     }
     return get(path, query);
   };
+  return { f, asked };
+}
+const readbackDay = '2026-10-10';
+const ourRow = (extra: Record<string, unknown> = {}) => ({
+  supplementId: id(140),
+  logDate: readbackDay,
+  source: 'manual',
+  amount: 5,
+  unit: 'g',
+  doseText: null,
+  deletedAt: null,
+  ...extra,
+});
+
+test('a backdated dose is confirmed by one read of that supplement and day, never the sync delta (#4339)', async () => {
+  const other = ourRow({ supplementId: id(141), amount: 1 });
+  const { f, asked } = doseReadbackFixture([other, ourRow(), ourRow()]);
   const store = await ready(f);
   await store.refresh('supplements', date);
-  await store.logSupplement(store.view(date).supplements[0], yesterday);
+  await store.logSupplement(store.view(date).supplements[0], readbackDay);
   await store.sync();
   assert.equal(store.getSnapshot().operations.length, 0, store.getSnapshot().error ?? '');
-  assert.equal(asked.length, 2);
-  assert.equal(asked[1], '2026-10-10T01:00:00.000Z');
+  assert.equal(asked.filter((x) => x.path.endsWith('/api/sync/pull')).length, 0);
+  const reads = asked.filter((x) => x.path.endsWith('/log/range'));
+  assert.equal(reads.length, 1);
+  assert.deepEqual(reads[0].query, { from: readbackDay, to: readbackDay });
+});
+
+test('a backdated dose whose row reads back with another amount is not confirmed (#4339)', async () => {
+  const { f, asked } = doseReadbackFixture([ourRow({ amount: 9 })]);
+  const store = await ready(f);
+  await store.refresh('supplements', date);
+  await store.logSupplement(store.view(date).supplements[0], readbackDay);
+  await syncTimes(store, 2);
+  assert.equal(store.getSnapshot().operations.length, 1);
+  assert.equal(asked.filter((x) => x.path.endsWith('/api/sync/pull')).length, 0);
 });
 
 // #3670 ②. `nutrition_targets.calories` is an integer: a decimal answered 500 and the queue re-sent

@@ -1426,6 +1426,7 @@ export interface WorkoutRepository {
   /** One supplement's live contributions on one local date, manual split from food-derived.
    *  Throws NotFoundError when the supplement is not the user's. */
   getSupplementDayLog(userId: string, supplementId: string, date: string): Promise<import('@trainingai/shared/types/supplement').SupplementDayLog>
+  listSupplementLogsInRange(userId: string, supplementId: string, from: string, to: string): Promise<import('@trainingai/shared/types/supplement').SupplementLogReadbackRow[]>
   /** RV-45: false when nothing matched. */
   unlogSupplement(supplementId: string, userId: string, date: string): Promise<boolean>
   /** TN-46: administered doses of VIAL-DOSED supplements in [from, to]. The dose is the log's own
