@@ -27,3 +27,4 @@ const anyValue: Record<string | symbol, unknown> = new Proxy(
   { get: (_t, key) => (key === Symbol.toPrimitive ? () => 8 : anyValue) },
 );
 export const useTheme = () => ({ theme: anyValue, textScale: 1 });
+export const AccessibilityInfo = { announceForAccessibility: () => {} };
