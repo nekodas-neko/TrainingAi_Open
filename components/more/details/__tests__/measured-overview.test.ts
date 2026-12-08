@@ -139,3 +139,24 @@ describe('sleepAverages — BF-133', () => {
     expect(sleepAverages([])).toBeNull()
   })
 })
+
+describe('readingGroups default figures — pinned before the formatter option (#4362)', () => {
+  it('sets every figure exactly as the web always has', () => {
+    const rows: MetricRow[] = [
+      { date: '2026-12-01', weightKg: 80, bodyFatPct: 18, restingHeartRate: 52.4, steps: 8123, bmrKcal: 1650.4 },
+      { date: '2026-12-03', weightKg: 79.46, bodyFatPct: 17.96 },
+    ]
+    const flat = readingGroups(rows).map(g => [g.title, g.readings.map(r => `${r.label}=${r.value}@${r.asOf}`)])
+    expect(flat).toEqual([
+      ['Body composition', ['Weight=79.5 kg@2026-12-03', 'Body fat=18.0 %@2026-12-03']],
+      ['Vitals', ['Resting heart rate=52 bpm@2026-12-01']],
+      ['Estimated from weight, height, age and sex', ['Resting rate=1,650 kcal@2026-12-01']],
+      ['Daily movement', ['Steps=8,123@2026-12-01']],
+    ])
+  })
+  it('uses a formatter passed in', () => {
+    const rows: MetricRow[] = [{ date: '2026-12-03', bodyFatPct: 17.96 }]
+    const [g] = readingGroups(rows, METRIC_GROUPS, (v, s) => `${Math.round(v)} ${s.unit}`)
+    expect(g.readings[0].value).toBe('18 %')
+  })
+})

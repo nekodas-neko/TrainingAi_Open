@@ -9,7 +9,7 @@ import {
   PageLayout,
   Sheet,
   Stack,
-  StatusIndicator,
+  BodyStatus,
   TabPanel,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -80,7 +80,7 @@ export function SignedInDevicesScreen({ onBack }: { onBack: () => void }) {
           </AppText>
           {!connection && <AppText tone="muted">Sign in to see your devices.</AppText>}
           {connection && (
-            <StatusIndicator
+            <BodyStatus
               label="Signed-in devices"
               busy={loading}
               error={loadError}

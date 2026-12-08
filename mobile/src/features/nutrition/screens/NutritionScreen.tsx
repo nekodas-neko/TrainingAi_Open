@@ -1,4 +1,5 @@
 import { formatWaterMl } from '@trainingai/shared/format/number';
+import { NutritionRecordsCard } from '../components/NutritionRecordsCard';
 import { randomUUID } from 'expo-crypto';
 import { useUndo } from '../../../shared/ui/undo/UndoProvider';
 import { useReducedMotion } from '../../../shared/ui/useReducedMotion';
@@ -308,6 +309,8 @@ export function NutritionScreen({
               <AppText>Sign in to load your nutrition records.</AppText>
               <AppButton title="Account settings" onPress={openSettings} />
             </>
+          ) : !n.ready && n.error ? (
+            <NutritionRecordsCard error={n.error} reopen={() => n.store?.initialize()} />
           ) : available ? (
             <ReadyContent
               key={date}

@@ -9,7 +9,7 @@ import {
   ListRow,
   Notice,
   Stack,
-  StatusIndicator,
+  BodyStatus,
 } from '../../../shared/ui';
 import { useStrap, useStrapHold } from '../strap/StrapProvider';
 import { strapBlocker, strapLinkLabel } from '../strap/labels';
@@ -88,7 +88,7 @@ export function ChestStrapCard() {
             />
           ))}
           {state.scanError && (
-            <StatusIndicator
+            <BodyStatus
               label="Scan"
               error={state.scanError}
               onRetry={() => void session.scan()}

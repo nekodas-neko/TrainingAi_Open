@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { OUTSIDE_SOURCES_NOTICE } from '@trainingai/shared/admin-wipe-copy';
+import { plural } from '@trainingai/shared/format/plural';
 
 /** The admin console's reads. `cache` is off: other people's emails and screenshots stay off the phone's disk. */
 const noDiskCache = () => false;
@@ -72,6 +73,12 @@ export function partitionUsers(users: readonly AdminUser[]) {
     deactivated: inactive.filter((u) => u.hasData !== false),
     active: users.filter((u) => u.isActive),
   };
+}
+
+/** The console's subtitle. Nothing until both lists have loaded: a count read before then was "0 users · 0 invites" (#4347). */
+export function adminSubtitle(users: number | undefined, invites: number | undefined): string | undefined {
+  if (users === undefined || invites === undefined) return undefined;
+  return `${plural(users, 'user', 'users')} · ${plural(invites, 'invite', 'invites')}`;
 }
 
 /** The Users tab's label: the pending-approval count the avatar badge uses, no number when none wait (#4333). */

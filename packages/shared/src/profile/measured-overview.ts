@@ -88,7 +88,15 @@ export const METRIC_GROUPS: MetricGroup[] = [
 ]
 
 
-export function latestReading(rows: MetricRow[], spec: MetricSpec): MetricReading | null {
+/** Sets one figure as text. The default is the web's: `dp` places, or a rounded whole number with
+ *  thousands separators, then the unit. A client that words figures differently passes its own. */
+export type ValueFormatter = (value: number, spec: MetricSpec) => string
+
+export function latestReading(
+  rows: MetricRow[],
+  spec: MetricSpec,
+  formatValue: ValueFormatter = format,
+): MetricReading | null {
   let best: { value: number; date: string } | null = null
   for (const row of rows) {
     const raw = row[spec.field]
@@ -98,18 +106,22 @@ export function latestReading(rows: MetricRow[], spec: MetricSpec): MetricReadin
   if (!best) return null
   return {
     label: spec.label,
-    value: format(best.value, spec),
+    value: formatValue(best.value, spec),
     asOf: best.date,
     note: spec.note,
   }
 }
 
 
-export function readingGroups(rows: MetricRow[], groups: MetricGroup[] = METRIC_GROUPS): ReadingGroup[] {
+export function readingGroups(
+  rows: MetricRow[],
+  groups: MetricGroup[] = METRIC_GROUPS,
+  formatValue: ValueFormatter = format,
+): ReadingGroup[] {
   return groups
     .map(g => ({
       title: g.title,
-      readings: g.specs.map(s => latestReading(rows, s)).filter((r): r is MetricReading => r !== null),
+      readings: g.specs.map(s => latestReading(rows, s, formatValue)).filter((r): r is MetricReading => r !== null),
     }))
     .filter(g => g.readings.length > 0)
 }
