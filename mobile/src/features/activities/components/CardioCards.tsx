@@ -122,11 +122,7 @@ export function ZoneQuotaCard({ data }: { data: CardioWeek }) {
             .map((row) => {
               const meta = HR_ZONE_META.find((zone) => zone.id === row.zoneId);
               return (
-                <Stack
-                  key={row.zoneId}
-                  gap="xxs"
-                  style={row.status === 'not-required' ? { opacity: 0.45 } : undefined}
-                >
+                <Stack key={row.zoneId} gap="xxs">
                   <Stack direction="row" justify="space-between">
                     <Stack direction="row" align="center" gap="xs">
                       <View
@@ -137,7 +133,7 @@ export function ZoneQuotaCard({ data }: { data: CardioWeek }) {
                           backgroundColor: zoneColor(row.zoneId, meta?.color),
                         }}
                       />
-                      <AppText variant="caption">
+                      <AppText variant="caption" tone={row.status === 'not-required' ? 'muted' : undefined}>
                         Z{row.zoneId} {meta?.name}
                       </AppText>
                     </Stack>
