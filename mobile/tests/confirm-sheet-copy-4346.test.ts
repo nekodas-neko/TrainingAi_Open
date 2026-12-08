@@ -22,3 +22,10 @@ test('the sheet does not ask the question a second time inside its card', () => 
 test('minimize has one spelling', () => {
   assert.doesNotMatch(screen, /Minimis/);
 });
+
+test('no message under a question title is itself a question', () => {
+  const card = screen.slice(screen.indexOf('<ConfirmationCard'), screen.indexOf('</>', screen.indexOf('<ConfirmationCard')));
+  const messages = [...card.matchAll(/(['`])((?:(?!\1).)*)\1/g)].map((m) => m[2]).filter((t) => /\s/.test(t));
+  assert.ok(messages.length >= 2);
+  for (const message of messages) assert.doesNotMatch(message, /\?\s*$|\?\s/, message);
+});

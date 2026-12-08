@@ -488,11 +488,11 @@ export function GuidedWorkoutScreen({
             <ConfirmationCard
               message={
                 confirmation === 'discard'
-                  ? 'Discard this unfinished workout? It cannot be resumed and will not upload.'
+                  ? 'This workout cannot be resumed once discarded, and it will not upload.'
                   : confirmation === 'skip'
                     ? skipExerciseMessage(exercise.name, skipGoesTo(workout))
                     : confirmation === 'finish'
-                    ? `${plural(count, 'set', 'sets')} recorded. Save these sets and finish?`
+                    ? `${plural(count, 'set', 'sets')} recorded. Your logged sets are saved and the workout ends.`
                     : 'Your recorded progress stays saved on this phone.'
               }
               confirmLabel={CONFIRMATION_COPY[confirmation].confirmLabel}
