@@ -1,4 +1,4 @@
-import { dayScoreRows } from '../data/day-scores';
+import { dayScoreRows, dayScoresSettled } from '../data/day-scores';
 import {
   TEMPERATURE_DEVIATION_LABEL,
   TEMPERATURE_DEVIATION_NOTE,
@@ -125,7 +125,7 @@ export function HealthDayScreen({
       </Stack>
       <View style={{ paddingHorizontal: theme.spacing.lg }}>
         <Grid columns={4}>
-          {dayScoreRows(data, !state.loading && !state.error && data != null).map((tile) => {
+          {dayScoreRows(data, dayScoresSettled(state)).map((tile) => {
             return (
             <Stack key={tile.label} align="center">
               {tile.muted ? (
