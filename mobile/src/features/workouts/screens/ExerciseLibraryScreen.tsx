@@ -1,5 +1,5 @@
 import { plural } from '@trainingai/shared/format/plural';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   AppText,
   Card,
@@ -26,6 +26,29 @@ export function ExerciseLibraryScreen({ onBack }: { onBack: () => void }) {
   const [equipment, setEquipment] = useState('all');
   const [muscle, setMuscle] = useState('all');
   const [selected, setSelected] = useState<LibraryExercise | null>(null);
+  const library = state.data?.exercises;
+  const equipmentOptions = useMemo(
+    () => [
+      { value: 'all', label: 'All' },
+      ...[...new Set(library?.flatMap((exercise) => exercise.equipment) ?? [])].map(
+        (value) => ({ value, label: value }),
+      ),
+    ],
+    [library],
+  );
+  const muscleOptions = useMemo(
+    () => [
+      { value: 'all', label: 'All' },
+      ...[
+        ...new Set(
+          library?.flatMap((exercise) => exercise.muscles.map((item) => item.muscle)) ?? [],
+        ),
+      ]
+        .sort()
+        .map((value) => ({ value, label: value })),
+    ],
+    [library],
+  );
   const exercises = (state.data?.exercises ?? []).filter(
     (exercise) =>
       !exercise.mergedInto &&
@@ -52,29 +75,13 @@ export function ExerciseLibraryScreen({ onBack }: { onBack: () => void }) {
         <Picker
           label="Equipment"
           value={equipment}
-          options={[
-            { value: 'all', label: 'All' },
-            ...[
-              ...new Set(state.data?.exercises.flatMap((exercise) => exercise.equipment) ?? []),
-            ].map((value) => ({ value, label: value })),
-          ]}
+          options={equipmentOptions}
           onChange={setEquipment}
         />
         <Picker
           label="Muscle"
           value={muscle}
-          options={[
-            { value: 'all', label: 'All' },
-            ...[
-              ...new Set(
-                state.data?.exercises.flatMap((exercise) =>
-                  exercise.muscles.map((item) => item.muscle),
-                ) ?? [],
-              ),
-            ]
-              .sort()
-              .map((value) => ({ value, label: value })),
-          ]}
+          options={muscleOptions}
           onChange={setMuscle}
         />
       </Stack>
