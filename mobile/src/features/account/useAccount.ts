@@ -26,7 +26,7 @@ export function useAccount() {
       reportError(new Error('Native sign-in module is missing from this install'));
       return {
         controller: null,
-        reason: 'Sign-in is not available on this install. Close and reopen the app, or update to the latest version.',
+        reason: 'Sign-in is not available on this install. Update TrainingAi to the latest version.',
       };
     }
     try {

@@ -48,3 +48,14 @@ test('the start-up screen reports the missing storage module instead of showing 
   const src = readFileSync(new URL('../src/app/providers/LocalStorageProvider.tsx', import.meta.url), 'utf8');
   assert.match(src, /reportError\(reason\)/);
 });
+
+// Review round 1: a module the install is missing cannot come back by reopening the app, so the two
+// messages for that case must not offer it. Only an update can help.
+test('a missing module is answered with "update", never "reopen"', () => {
+  const read = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
+  for (const path of ['app/providers/LocalStorageProvider.tsx', 'features/account/useAccount.ts']) {
+    const sentence = read(path).match(/'[^'\n]*not (?:be opened|available) on this install[^'\n]*'/)?.[0] ?? '';
+    assert.match(sentence, /Update TrainingAi to the latest version/, path);
+    assert.doesNotMatch(sentence, /open it again|reopen/i, path);
+  }
+});

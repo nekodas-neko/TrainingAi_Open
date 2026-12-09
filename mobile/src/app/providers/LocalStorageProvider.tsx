@@ -77,7 +77,7 @@ export function LocalStorageProvider({ children }: PropsWithChildren) {
               ? reason.message
               : reason instanceof Error &&
                   /Cannot find native module.*ExpoSQLite/.test(reason.message)
-                ? 'Your saved data could not be opened on this install. Close TrainingAi and open it again. Existing data has not been cleared.'
+                ? 'Your saved data could not be opened on this install. Update TrainingAi to the latest version. Existing data has not been cleared.'
                 : 'Your saved data could not be opened. Retry after unlocking your phone. Existing data has not been cleared.';
           setError(message);
         },
