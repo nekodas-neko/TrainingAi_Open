@@ -36,7 +36,7 @@ import {
   useWorkoutResources,
 } from '../../workouts/data/WorkoutDataProvider';
 import { programSpec } from '../../workouts/data/models';
-import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../../workouts/logging/WorkoutJournalProvider';
 import type { SessionPreview } from '../../workouts/catalog';
 import { useNutrition } from '../../nutrition/data/NutritionProvider';
 import { HomeRecommendation } from '../components/HomeRecommendation';
@@ -80,7 +80,7 @@ export function HomeScreen(navigation: HomeNavigation) {
   const apple = useAppleImport();
   const workout = useWorkoutContext();
   const { refreshIfStale } = workout;
-  const journal = useWorkoutJournal();
+  const journalController = useJournalSelector((_, controller) => controller);
   const activity = useActivities();
   const nutrition = useNutrition();
   const resources = useWorkoutResources();
@@ -118,7 +118,7 @@ export function HomeScreen(navigation: HomeNavigation) {
         nutrition.store?.refresh('targets', health.today, true),
         home.store?.sync(),
         nutrition.store?.sync(),
-        journal.controller?.sync(),
+        journalController?.sync(),
       ]);
     } finally {
       setManual(false);

@@ -33,6 +33,8 @@ const emptySubscribe = () => () => {};
 const Context = createContext<
   (JournalState & { controller: WorkoutJournalStore | null }) | null
 >(null);
+// The controller alone: it never changes while the account stays, so reading it re-renders nothing.
+const ControllerContext = createContext<WorkoutJournalStore | null>(null);
 
 export function WorkoutJournalProvider({ children }: PropsWithChildren) {
   const account = useAccountContext();
@@ -108,7 +110,27 @@ export function WorkoutJournalStateProvider({
       controller.cancel();
     };
   }, [controller]);
-  return <Context.Provider value={{ ...state, controller }}>{children}</Context.Provider>;
+  return (
+    <ControllerContext.Provider value={controller}>
+      <Context.Provider value={{ ...state, controller }}>{children}</Context.Provider>
+    </ControllerContext.Provider>
+  );
+}
+
+/**
+ * #4388. Subscribes to one slice of the journal, in the shape of `useNutritionSelector`: the
+ * component re-renders only when `select`'s result changes by identity, so `select` must return a
+ * stable reference for an unchanged input (a field of the state, or `journal-selectors.ts`). A
+ * publish of the busy or save status alone no longer re-renders a reader of the workouts.
+ */
+export function useJournalSelector<T>(
+  select: (state: JournalState, controller: WorkoutJournalStore | null) => T,
+): T {
+  const controller = useContext(ControllerContext);
+  const get = () => select(controller?.getSnapshot() ?? empty, controller);
+  return useSyncExternalStore(controller?.subscribe ?? emptySubscribe, get, () =>
+    select(empty, controller),
+  );
 }
 
 /**
