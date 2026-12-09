@@ -148,6 +148,7 @@ test('a lift opened over a conversation under way starts a fresh one and keeps t
     chat = new CoachConversation(f.resources, 'general', f.uuid);
   await chat.initialize();
   await chat.send('Earlier question');
+  chat.input('a note not sent yet'); // a fully saved conversation is not archived (#4405)
   await chat.prepare({ context: lift });
   assert.equal(chat.chat.messages.length, 0);
   assert.deepEqual(chat.getSnapshot().context, lift);

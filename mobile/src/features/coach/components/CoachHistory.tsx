@@ -11,6 +11,7 @@ import {
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useCoach } from '../CoachProvider';
 import { coachError, historySpec, when, type LocalThread } from '../data/models';
+import { hasUnsaved, listedLocalThreads, UNSAVED_LINE } from '../data/archive';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
 export function CoachHistory({
   onOpen,
@@ -31,9 +32,7 @@ export function CoachHistory({
   const [closed, setClosed] = useState<string[]>([]);
   const timezone =
     history.resources?.connection.timezone ?? deviceTimezone();
-  const local = localThreads.filter(
-    (thread) => !history.data?.threads.some((remote) => remote.id === thread.frame.threadId),
-  );
+  const local = listedLocalThreads(localThreads, history.data?.threads ?? []);
   async function undo(id: string) {
     if (guard.current || !coach) return;
     guard.current = true;
@@ -117,7 +116,11 @@ export function CoachHistory({
             <ListRow
               key={thread.id}
               title={thread.title}
-              subtitle={when(thread.updatedAt, timezone)}
+              subtitle={
+                hasUnsaved(thread)
+                  ? `${when(thread.updatedAt, timezone)} · ${UNSAVED_LINE}`
+                  : when(thread.updatedAt, timezone)
+              }
               onPress={!opening ? () => onOpen(thread.id) : undefined}
             />
           ))}

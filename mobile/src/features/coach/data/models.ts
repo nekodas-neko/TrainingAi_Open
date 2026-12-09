@@ -26,6 +26,9 @@ export const conversationSchema = z.object({
   // #3896 review: the button that started the exchange under way, sent with each of its requests
   // until the user types or taps another button.
   intent: CoachIntentSchema.nullable().optional().catch(null),
+  // #4405: whether the server holds every message here. Absent in frames an older build wrote; those
+  // count as saved once they have a thread.
+  synced: z.boolean().optional(),
 });
 export const archiveSchema = z
   .array(
@@ -34,6 +37,8 @@ export const archiveSchema = z
       updatedAt: z.string(),
       title: z.string(),
       frame: conversationSchema,
+      // #4405: set when the entry was kept because something in it is not on the server.
+      unsaved: z.boolean().optional(),
     }),
   )
   .max(20);
@@ -142,6 +147,8 @@ export class CoachApplyOutcomeError extends Error {
 }
 export function coachError(error: unknown, action = 'get a reply') {
   if (error instanceof CoachApplyOutcomeError) return error.message;
+  // The phone's own check of what it was about to send; nothing left the phone, so it is no network fault.
+  if (error instanceof z.ZodError) return 'Coach could not use this suggestion. Ask for a fresh one.';
   if ((error as { code?: string })?.code === 'pending_local_changes')
     return 'Finish uploading your saved changes before applying this suggestion.';
   const status = (error as { status?: number })?.status;

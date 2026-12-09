@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import type { z } from 'zod';
 import { AppButton, AppText, Card, DecimalStepper, Icon, Stack, SwitchRow } from '../../../shared/ui';
 import { GOAL_BOUNDS } from '@trainingai/shared/validation/goal-bounds';
+import { dialProblem } from '../data/dial';
 import { useCoach } from '../CoachProvider';
 import { acceptedPatch } from '../data/CoachActions';
 import { coachError, type previewSchema } from '../data/models';
@@ -167,6 +168,7 @@ export function ChangeCard({
     args.patch.changes.length === 1 &&
     DOMAIN_TIER[args.patch.domain] === 1 &&
     typeof change.to === 'number';
+  const problem = dial ? dialProblem(change.field, value) : null;
   async function apply() {
     if (!coach || guard.current || !live.current || !preview || preview.drift.length || preview.refusal) return;
     guard.current = true;
@@ -220,6 +222,11 @@ export function ChangeCard({
             Current: {patchValue(change.from, change.field)} · Proposed:{' '}
             {patchValue(value, change.field)}
           </AppText>
+          {problem && (
+            <AppText variant="caption" tone="danger" accessibilityLiveRegion="polite">
+              {problem}
+            </AppText>
+          )}
         </Stack>
       ) : (
         args.patch.changes.map((change) => (
@@ -286,7 +293,7 @@ export function ChangeCard({
               !!preview.drift.length ||
               !!preview.refusal ||
               !accepted.length ||
-              (dial && (value === change.from || !Number.isFinite(value)))
+              (dial && (value === change.from || !!problem))
             }
             onPress={() => {
               void apply();
