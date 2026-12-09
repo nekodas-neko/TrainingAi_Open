@@ -201,7 +201,10 @@ export class CoachConversation {
         context: saved?.context ?? this.current.context,
         intent: usableIntent(saved?.intent, saved?.context ?? this.current.context),
       });
-      this.saved = JSON.stringify(this.chat.messages);
+      // Messages the server never received stay unsaved across a restart, so opening another
+      // conversation keeps them (#4405).
+      const synced = saved?.synced ?? !!saved?.threadId;
+      this.saved = synced ? JSON.stringify(this.chat.messages) : '';
     } catch (failure) {
       this.update({
         localError: failureNotice(
@@ -231,6 +234,7 @@ export class CoachConversation {
       messages: this.chat.messages,
       context: this.current.context,
       intent: this.current.intent,
+      synced: this.messagesSaved(),
     };
     this.localWrites = this.localWrites
       .catch(() => {})
@@ -479,18 +483,22 @@ export class CoachConversation {
    */
   private async archiveCurrent(without?: string) {
     this.recordOpen();
+    const messages = this.chat.messages;
+    const unsaved = !!this.current.input.trim() || !this.messagesSaved();
     const frame = {
       stopped: this.current.stopped,
       localId: this.localId,
       input: this.current.input,
       threadId: this.current.threadId,
-      messages: this.chat.messages,
+      messages,
       context: this.current.context,
       intent: this.current.intent,
+      synced: !unsaved,
     };
     let archive = this.current.localThreads.filter((thread) => thread.id !== without);
-    if (frame.messages.length || frame.input.trim()) {
-      const title = frame.messages
+    // Only what would otherwise be lost is kept: unsent text, or messages the server lacks.
+    if (unsaved) {
+      const title = messages
         .filter((m) => m.role === 'user')
         .flatMap((m) => m.parts)
         .find((part) => part.type === 'text');
@@ -500,6 +508,7 @@ export class CoachConversation {
           title: title?.type === 'text' ? title.text.slice(0, 120) : 'Unsent draft',
           updatedAt: new Date().toISOString(),
           frame,
+          unsaved: true,
         },
         ...archive.filter((thread) => thread.id !== this.localId),
       ].slice(0, 20);
@@ -519,6 +528,11 @@ export class CoachConversation {
     if (this.disposed) return false;
     this.update({ localThreads: archive });
     return true;
+  }
+  /** Whether the server holds every message on screen (none on screen counts as held). */
+  private messagesSaved() {
+    const messages = this.chat.messages;
+    return !messages.length || JSON.stringify(messages) === this.saved;
   }
   async newConversation() {
     if (this.current.opening || this.busy) return false;

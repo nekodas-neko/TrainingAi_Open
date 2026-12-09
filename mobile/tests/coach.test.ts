@@ -4,6 +4,7 @@ import { createUIMessageStreamResponse, type UIMessageChunk } from 'ai';
 import { createApiClient, ApiError } from '../src/features/account/api/client.ts';
 import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
 import { CoachConversation } from '../src/features/coach/data/CoachConversation.ts';
+import { listedLocalThreads } from '../src/features/coach/data/archive.ts';
 import { CoachActions } from '../src/features/coach/data/CoachActions.ts';
 import { coachError, stripToolCitations } from '../src/features/coach/data/models.ts';
 import { CoachPatchSchema } from '../src/features/coach/data/patch.ts';
@@ -77,8 +78,8 @@ function fixture() {
     values,
     writes,
     requests,
-    fail: () => {
-      fail = true;
+    fail: (on = true) => {
+      fail = on;
     },
     created: () => created,
     uuid: () => id(++next),
@@ -695,4 +696,71 @@ test('a card with an open outcome is recorded before its conversation is archive
   assert.equal(kept.state, 'output-available');
   assert.equal(kept.output.status, 'applied');
   chat.dispose();
+});
+
+const serverThread = (n: number) => ({
+  messages: [
+    { role: 'user', parts: [{ type: 'text', text: `Server question ${n}` }] },
+    { role: 'assistant', parts: [{ type: 'text', text: `Server answer ${n}` }] },
+  ],
+});
+function serverReads(f: ReturnType<typeof fixture>) {
+  f.resources.connection.get = (async (path: string) =>
+    path === '/api/coach/threads' ? serverThread(1) : { threads: [], changes: [] }) as never;
+}
+test('opening a server thread keeps an unsaved turn and the draft where the history screen lists them (#4405 review)', async () => {
+  const f = fixture(),
+    chat = new CoachConversation(f.resources, 'general', f.uuid);
+  serverReads(f);
+  await chat.initialize();
+  await chat.send('First question');
+  await chat.saveHistory();
+  const thread = chat.getSnapshot().threadId!;
+  f.fail();
+  await chat.send('Second question');
+  chat.input('typing');
+  assert.equal(chat.getSnapshot().threadId, thread);
+  f.fail(false);
+  assert.equal(await chat.open(id(300)), true);
+  const entry = chat.getSnapshot().localThreads[0];
+  assert.equal(entry.frame.threadId, thread);
+  assert.equal(entry.frame.input, 'typing');
+  const listed = listedLocalThreads(chat.getSnapshot().localThreads, [{ id: thread }]);
+  assert.equal(listed.length, 1, 'the server has only the first turn, so the entry is listed');
+  assert.equal(await chat.open(entry.id), true);
+  assert.equal(chat.getSnapshot().input, 'typing');
+  assert.equal(chat.chat.messages.length, 3);
+  assert.equal((chat.chat.messages[2].parts[0] as { text: string }).text, 'Second question');
+  chat.dispose();
+});
+test('opening three server threads in a row with nothing unsaved leaves no local entries (#4405 review)', async () => {
+  const f = fixture(),
+    chat = new CoachConversation(f.resources, 'general', f.uuid);
+  serverReads(f);
+  await chat.initialize();
+  await chat.send('Saved question');
+  await chat.saveHistory();
+  for (const n of [301, 302, 303]) assert.equal(await chat.open(id(n)), true);
+  assert.equal(chat.getSnapshot().localThreads.length, 0);
+  assert.equal(await chat.newConversation(), true);
+  assert.equal(chat.getSnapshot().localThreads.length, 0, 'a saved conversation is not archived either');
+  chat.dispose();
+});
+test('a conversation reloaded after a failed save is still known to be unsaved (#4405 review)', async () => {
+  const f = fixture(),
+    chat = new CoachConversation(f.resources, 'general', f.uuid);
+  serverReads(f);
+  await chat.initialize();
+  await chat.send('First question');
+  await chat.saveHistory();
+  f.fail();
+  await chat.send('Second question');
+  await chat.checkpoint();
+  f.fail(false);
+  const reloaded = new CoachConversation(f.resources, 'general', f.uuid);
+  await reloaded.initialize();
+  await reloaded.open(id(304));
+  assert.equal(reloaded.getSnapshot().localThreads.length, 1);
+  chat.dispose();
+  reloaded.dispose();
 });

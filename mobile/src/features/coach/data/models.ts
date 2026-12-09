@@ -26,6 +26,9 @@ export const conversationSchema = z.object({
   // #3896 review: the button that started the exchange under way, sent with each of its requests
   // until the user types or taps another button.
   intent: CoachIntentSchema.nullable().optional().catch(null),
+  // #4405: whether the server holds every message here. Absent in frames an older build wrote; those
+  // count as saved once they have a thread.
+  synced: z.boolean().optional(),
 });
 export const archiveSchema = z
   .array(
@@ -34,6 +37,8 @@ export const archiveSchema = z
       updatedAt: z.string(),
       title: z.string(),
       frame: conversationSchema,
+      // #4405: set when the entry was kept because something in it is not on the server.
+      unsaved: z.boolean().optional(),
     }),
   )
   .max(20);
