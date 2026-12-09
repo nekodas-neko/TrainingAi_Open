@@ -52,7 +52,7 @@ export function WeeklyNutrition({
     : undefined;
   const adherence = useWorkoutResource(adherenceSpec);
   const [metric, setMetric] = useState<'calories' | 'proteinG' | 'carbsG' | 'fatG'>('calories');
-  const { days: loggedDays, calories: average } = loggedAverage(days ?? []);
+  const { days: loggedDays, average } = loggedAverage(days ?? [], metric);
   const target =
     metric === 'calories' && calorieTarget != null && calorieTarget > 0
       ? { value: calorieTarget, label: `Target: ${formatCount(calorieTarget)} kcal/day` }
@@ -115,7 +115,7 @@ export function WeeklyNutrition({
       <AppText variant="caption" tone="muted">
         {average == null
           ? 'No food logged this week yet.'
-          : `${target ? `Target: ${formatCount(calorieTarget!)} kcal/day · ` : ''}avg of ${plural(loggedDays, 'logged day', 'logged days')}: ${formatCount(average)} kcal`}
+          : `${target ? `Target: ${formatCount(calorieTarget!)} kcal/day · ` : ''}avg of ${plural(loggedDays, 'logged day', 'logged days')}: ${formatCount(average)} ${metric === 'calories' ? 'kcal' : 'g'}`}
       </AppText>
       {adherence.data && adherence.data.requiredMealTypeCount > 0 && (
         <Stack gap="xs">

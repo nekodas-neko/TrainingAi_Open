@@ -267,7 +267,7 @@ test('a food logged on the phone and not yet synced moves the card and today\'s 
   assert.equal(days[1].calories, 195);
   assert.equal(days[1].proteinG, 3);
   assert.deepEqual(days[0], week[0]);
-  assert.deepEqual(loggedAverage(days), { days: 2, calories: 998 });
+  assert.deepEqual(loggedAverage(days), { days: 2, average: 998 });
   store.cancel();
 });
 test('nutrition queues food before its log and survives reopening offline', async () => {
@@ -1290,4 +1290,16 @@ test('a chip press remounts the quantity box so it shows the chip value (#4336)'
   );
   assert.match(src, /<QuantityStepper\s+key=\{`\$\{unit\}:\$\{chipEpoch\}`\}/);
   assert.match(src, /setChipEpoch\(\(n\) => n \+ 1\);\s+update\(\{ quantity: String\(q\) \}\)/);
+});
+
+test('the 7-day caption average follows the chosen metric and skips unlogged days', () => {
+  const week = [
+    { date: '2026-10-10', calories: 1800, proteinG: 120, carbsG: 200, fatG: 61, logged: true },
+    { date: '2026-10-11', calories: 900, proteinG: 51, carbsG: 100, fatG: 30, logged: true },
+    { date: '2026-10-12', calories: 0, proteinG: 0, carbsG: 0, fatG: 0, logged: false },
+  ];
+  assert.deepEqual(loggedAverage(week), { days: 2, average: 1350 });
+  assert.deepEqual(loggedAverage(week, 'proteinG'), { days: 2, average: 86 });
+  assert.deepEqual(loggedAverage(week, 'carbsG'), { days: 2, average: 150 });
+  assert.deepEqual(loggedAverage(week, 'fatG'), { days: 2, average: 46 });
 });
