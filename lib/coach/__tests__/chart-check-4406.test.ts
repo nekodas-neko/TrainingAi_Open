@@ -213,3 +213,55 @@ describe('the writing-only step runs no tool', () => {
     expect(model.doStreamCalls.length).toBe(COACH_LOOP_STEPS)
   })
 })
+
+// ---- review round 1, items 2 and 3, and the small ones ----
+describe('numbers in the title and the series names', () => {
+  const titled = (title: string | undefined, label = 'Weight') => ({
+    ...chart([71.4, 70.9, 70.6]), ...(title ? { title } : {}), datasets: [{ label, data: [71.4, 70.9, 70.6] }],
+  })
+
+  it('refuses a number in the title that no result has, and names it', () => {
+    const v = checkChart(titled('Weight fell 4.2 kg in 2 weeks'), turn(weights))
+    expect(v.ok).toBe(false)
+    expect(!v.ok && v.message).toContain('4.2')
+  })
+
+  it('accepts a number in the title that is in the data, and a title or series name with no number', () => {
+    expect(checkChart(titled('Weight, now 70.6 kg'), turn(weights)).ok).toBe(true)
+    expect(checkChart(titled('Weight over time', 'Body weight'), turn(weights)).ok).toBe(true)
+    expect(checkChart(titled(undefined), turn(weights)).ok).toBe(true)
+  })
+
+  it('accepts a number that is written in the labels, and refuses one in a series name', () => {
+    const c = chart([71.4, 70.9, 70.6], ['Week 1', 'Week 2', 'Week 3'])
+    expect(checkChart({ ...c, title: 'Weeks 1 to 3' }, turn(weights)).ok).toBe(true)
+    expect(checkChart({ ...c, datasets: [{ label: 'Weight (7 day avg)', data: [71.4, 70.9, 70.6] }] }, turn(weights)).ok).toBe(false)
+  })
+})
+
+describe('the source line', () => {
+  it('credits each value to its first match, not to every tool that has the number', () => {
+    const records = result('getPersonalRecords', { records: [{ estimated1RM: 71.4 }] })
+    const v = checkChart(chart([71.4, 70.9, 70.6]), turn(weights, records))
+    expect(v.ok && v.output.source).toBe('From your recovery data, 26 Nov to 8 Dec')
+  })
+
+  it('prints no date range when the labels are dates the tools never returned', () => {
+    const v = checkChart(chart([71.4, 70.9, 70.6], ['2020-01-01', '2020-01-02', '2020-01-03']), turn(weights))
+    expect(v.ok && v.output.source).toBe('From your recovery data')
+  })
+
+  it('gives the program and swap tools plain words, not "your data"', () => {
+    const v = checkChart(chart([3, 4, 5]), turn(result('getProgramStructure', { days: [3, 4, 5] })))
+    expect(v.ok && v.output.source).toBe('From your program')
+    const w = checkChart(chart([3, 4, 5]), turn(result('findSwapCandidates', { n: [3, 4, 5] })))
+    expect(w.ok && w.output.source).toBe('From your exercise options')
+  })
+
+  it('reads °C only from a temperature key, not any key ending in C', () => {
+    const t = checkChart(chart([0.4, 0.5, 0.6]), turn(result('getRecoveryData', { a: [{ tempDeviationC: 0.4 }, { tempDeviationC: 0.5 }, { tempDeviationC: 0.6 }] })))
+    expect(t.ok && t.output.unit).toBe('°C')
+    const o = checkChart(chart([4, 5, 6]), turn(result('getRecoveryData', { a: [{ readinessC: 4 }, { readinessC: 5 }, { readinessC: 6 }] })))
+    expect(o.ok && o.output.unit).toBeUndefined()
+  })
+})

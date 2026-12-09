@@ -37,6 +37,8 @@ const SOURCE_WORDS: Record<string, string> = {
   getMealPlan: 'your meal plan',
   getExerciseContext: 'your exercise log',
   getGoalsAndInjuries: 'your goals',
+  getProgramStructure: 'your program',
+  findSwapCandidates: 'your exercise options',
 }
 
 /** Tools whose results are not data the person's numbers come from. */
@@ -50,7 +52,7 @@ const KEY_UNITS: Array<[RegExp, string]> = [
   [/Ms$/, 'ms'],
   [/Bpm$/, 'bpm'],
   [/Hours$/, 'h'],
-  [/C$/, '°C'],
+  [/[Tt]emp(erature)?(Deviation)?C$/, '°C'],
 ]
 
 function unitForKey(key: string | null): string | null {
@@ -78,23 +80,49 @@ function collectLeaves(node: unknown, tool: string, key: string | null, unit: st
   }
 }
 
-/** The numbers the read tools returned since the last user message. */
-export function numbersReadThisTurn(messages: ModelMessage[]): Leaf[] {
+/** The read tools' JSON results since the last user message, in the order they were read. */
+function readResultsThisTurn(messages: ModelMessage[]): Array<{ tool: string; value: unknown }> {
   let from = 0
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role === 'user') { from = i + 1; break }
   }
-  const out: Leaf[] = []
+  const out: Array<{ tool: string; value: unknown }> = []
   for (const message of messages.slice(from)) {
     if (message.role !== 'tool' || !Array.isArray(message.content)) continue
     for (const part of message.content) {
       if (part.type !== 'tool-result' || NOT_A_SOURCE.has(part.toolName)) continue
       const o = part.output as { type?: string; value?: unknown } | undefined
       // Only a JSON result carries numbers; an error or text result is not a source.
-      if (o?.type === 'json' || o?.type === 'content') collectLeaves(o.value, part.toolName, null, null, out)
+      if (o?.type === 'json' || o?.type === 'content') out.push({ tool: part.toolName, value: o.value })
     }
   }
   return out
+}
+
+/** The numbers the read tools returned since the last user message, in read order. */
+export function numbersReadThisTurn(messages: ModelMessage[]): Leaf[] {
+  const out: Leaf[] = []
+  for (const r of readResultsThisTurn(messages)) collectLeaves(r.value, r.tool, null, null, out)
+  return out
+}
+
+/** Calendar days (`2026-11-26`) that appear as text in the results of the given tools. */
+function datesReadFrom(messages: ModelMessage[], tools: Set<string>): Set<string> {
+  const found = new Set<string>()
+  const walk = (node: unknown): void => {
+    if (typeof node === 'string') {
+      const m = /^(\d{4})[-/](\d{2})[-/](\d{2})(?!\d)/.exec(node)
+      if (m) found.add(`${m[1]}-${m[2]}-${m[3]}`)
+    } else if (Array.isArray(node)) node.forEach(walk)
+    else if (node && typeof node === 'object') Object.values(node).forEach(walk)
+  }
+  for (const r of readResultsThisTurn(messages)) if (tools.has(r.tool)) walk(r.value)
+  return found
+}
+
+/** Numbers written in a piece of text: "Weight fell 4.2 kg in 2 weeks" has 4.2 and 2. */
+function numbersIn(text: string): number[] {
+  return (text.match(/\d+(?:\.\d+)?/g) ?? []).map(Number)
 }
 
 /** How many `renderChart` calls of this turn the check refused (their tool result is an error). */
@@ -153,15 +181,25 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
   const unitSets: Array<Set<string>> = []
   for (const dataset of chart.datasets) {
     for (const value of dataset.data) {
-      const matches = leaves.filter(l => sameAtPrecision(value, l.value))
-      if (matches.length === 0) {
+      // Credit the value to the first result that has it, in read order: a weight that is also a
+      // 1RM is not "from your personal records".
+      const match = leaves.find(l => sameAtPrecision(value, l.value))
+      if (!match) {
         if (!missing.includes(String(value))) missing.push(String(value))
         continue
       }
-      for (const m of matches) if (!tools.includes(m.tool)) tools.push(m.tool)
-      const mine = new Set(matches.map(m => m.unit).filter((u): u is string => u != null))
-      unitSets.push(mine)
+      if (!tools.includes(match.tool)) tools.push(match.tool)
+      unitSets.push(new Set(match.unit != null ? [match.unit] : []))
     }
+  }
+
+  // The title and the series names are model text under the same "checked" mark: a number in one is a
+  // claim, so it must be a charted-from-a-result number or one written in the labels.
+  const inLabels = chart.labels.flatMap(numbersIn)
+  const texts = [chart.title ?? '', ...chart.datasets.map(d => d.label)]
+  for (const n of texts.flatMap(numbersIn)) {
+    const ok = leaves.some(l => sameAtPrecision(n, l.value)) || inLabels.includes(n)
+    if (!ok && !missing.includes(String(n))) missing.push(String(n))
   }
 
   if (missing.length > 0) {
@@ -169,7 +207,7 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
     return {
       ok: false,
       message:
-        `These values are not in any result you read: ${shown}. A chart may only show numbers exactly as a read tool returned them this turn. ` +
+        `These values are not in any result you read: ${shown}. A chart may only show numbers exactly as a read tool returned them this turn, in its values, its title and its series names. ` +
         'Do not work out a sum, average or percentage yourself. Call the read tool for the data first and chart what it returns, or answer in words.',
     }
   }
@@ -177,7 +215,7 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
   // Name the tools the numbers came from. More than three reads as noise, so say "your data".
   const phrases = tools.map(t => SOURCE_WORDS[t] ?? 'your data').filter((p, i, all) => all.indexOf(p) === i)
   const from = phrases.length === 0 || phrases.length > 3 ? 'your data' : phrases.join(' and ')
-  const range = dateRange(chart.labels)
+  const range = dateRange(chart.labels, datesReadFrom(messages, new Set(tools)))
   // One unit only when every value could be read in it; mixed or unnamed sources show none.
   const common = unitSets.length === 0 ? [] : [...unitSets[0]].filter(u => unitSets.every(set => set.has(u)))
   const unit = common.length === 1 ? common[0] : undefined
@@ -187,9 +225,11 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
   }
 }
 
-/** "26 Nov to 8 Dec" when every label is a calendar day; nothing otherwise (a label is text, not a number). */
-function dateRange(labels: string[]): string | null {
-  if (!labels.every(l => /^\d{4}[-/]\d{2}[-/]\d{2}$/.test(l) && isCalendarDate(l))) return null
+/** "26 Nov to 8 Dec" when every label is a calendar day that also appears as a date in a credited result.
+ *  Labels are the model's text, nobody checked them, so a label the tools never returned prints no range. */
+function dateRange(labels: string[], readDates: Set<string>): string | null {
+  if (!labels.every(l => /^\d{4}[-/]\d{2}[-/]\d{2}$/.test(l) && isCalendarDate(l.replace(/\//g, '-')))) return null
+  if (!labels.every(l => readDates.has(l.replace(/\//g, '-')))) return null
   const sorted = labels.map(l => l.replace(/\//g, '-')).sort()
   const [first, last] = [sorted[0], sorted[sorted.length - 1]]
   return first === last ? formatDateDisplay(first) : `${formatDateDisplay(first)} to ${formatDateDisplay(last)}`
