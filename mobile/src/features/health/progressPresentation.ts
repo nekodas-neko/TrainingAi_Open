@@ -21,8 +21,17 @@ export const STRENGTH_BAR_MARKERS = [60, 70, 80] as const;
 
 /** The guides that carry a number. 60 / 70 / 80 sit 11 px apart, closer than a label is wide, so only the outer two are named; 70 still has its dashed guide. */
 export const STRENGTH_BAR_LABELLED_MARKERS = [60, 80] as const;
-/** The one line that explains the strength bars and their 60 and 80 marks (#4143). */
-export const STRENGTH_BAR_CAPTION = `Bar: today's lift as a share of your best. Marks at ${STRENGTH_BAR_LABELLED_MARKERS.join('% and ')}%.`;
+/**
+ * The one line that explains the strength bars and their 60 and 80 marks, by view (#4143, #4436).
+ * "Sets" fills the bar with the last working set over the best 1RM; "1RM" with the latest 1RM over
+ * the best, so neither caption says "today".
+ */
+export function strengthBarCaption(mode: 'working' | 'latest') {
+  const marks = `Marks at ${STRENGTH_BAR_LABELLED_MARKERS.join('% and ')}%.`;
+  return mode === 'working'
+    ? `Bar: your last working set as a share of your best 1RM. ${marks}`
+    : `Bar: your latest 1RM as a share of your best. ${marks}`;
+}
 
 // The two hexes strength-progress.ts hands back for a "near best" bar and for a steady one. They are
 // the dark values; the light theme draws them from its own tokens so they keep 3:1 on the card (#4436).

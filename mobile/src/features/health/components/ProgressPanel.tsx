@@ -31,7 +31,6 @@ import { HealthMetricCard } from './HealthMetricCard';
 import { RestPrescriptionSummary } from './RestPrescriptionSummary';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import {
-  STRENGTH_BAR_CAPTION,
   STRENGTH_BAR_LABELLED_MARKERS,
   STRENGTH_BAR_MARKERS,
   STRENGTH_BAR_WIDTH,
@@ -39,6 +38,7 @@ import {
   goalCountText,
   lastTrainedSession,
   strengthDelta,
+  strengthBarCaption,
   strengthBarColor,
   strengthFillPct,
   strengthGroups,
@@ -267,7 +267,7 @@ function StrengthWorkingCard() {
       )}
       {groups.length > 0 && (
         <AppText variant="micro" tone="muted">
-          {STRENGTH_BAR_CAPTION}
+          {strengthBarCaption(mode)}
         </AppText>
       )}
       {/* strength-progress-card.tsx: groups space-y-5 (xl), heading mb-3 (md), rows space-y-4 (lg). */}
