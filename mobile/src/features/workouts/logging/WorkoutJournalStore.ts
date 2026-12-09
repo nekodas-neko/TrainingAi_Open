@@ -162,12 +162,20 @@ export class WorkoutJournalStore {
   // differ while something is unsaved (or a write failed), so a sync writes only then (#4340).
   private changes = 0;
   private persisted = 0;
+  // Changes counted by a write that applies its update only when it runs. They are in `changes` but
+  // not yet in the data, so a write that snapshots the data cannot claim them (#4388).
+  private deferred = 0;
+  // The write an edit queued that has not started. A further edit joins it: it snapshots the data
+  // when it runs, so it carries every edit made before then (#4388).
+  private queuedEdit: { generation: number; issued: number; result: Promise<void> } | null =
+    null;
   private publish(patch: Partial<JournalState>) {
     this.current = { ...this.current, ...patch };
     this.listeners.forEach((listener) => listener());
   }
   cancel() {
     this.generation++;
+    this.queuedEdit = null;
     this.loading = null;
     this.syncing = null;
   }
@@ -220,22 +228,55 @@ export class WorkoutJournalStore {
     }
   }
   private write(update?: (data: WorkoutJournal) => WorkoutJournal): Promise<void> {
+    return this.enqueue(update).result;
+  }
+  /**
+   * Queues one write of the whole journal. `coalesce` is for an edit: while an earlier edit's write
+   * is queued and has not started, this one joins it instead of queuing another.
+   *
+   * What a write covers: one with an `update` fixes it when issued. Read at run time, an earlier
+   * queued write would claim a later change as saved, and if that later write failed nothing would
+   * retry it. One without an `update` snapshots the data as it runs, so it covers the changes that
+   * are in the data at that moment: `changes` less those a queued `update` has still to apply.
+   */
+  private enqueue(
+    update?: (data: WorkoutJournal) => WorkoutJournal,
+    coalesce = false,
+  ): { issued: number; result: Promise<void> } {
     const generation = this.generation;
+    const joined = this.queuedEdit;
+    if (coalesce && joined && joined.generation === generation) {
+      return joined;
+    }
     const issued = ++this.issued;
+    let covers: number | null = null;
     if (update) {
       this.changes++;
+      this.deferred++;
+      covers = this.changes;
     }
-    // What this write covers is fixed when it is issued. Read at run time, an earlier queued write
-    // would claim a later change as saved, and if that later write failed nothing would retry it.
-    const covers = this.changes;
     this.publish({ saveStatus: 'saving' });
+    const entry = { generation, issued, result: Promise.resolve() };
     const result = this.writes.then(async () => {
-      if (generation !== this.generation) {
-        return;
+      if (this.queuedEdit === entry) {
+        this.queuedEdit = null;
       }
-      const next = update ? update(this.current.data) : this.current.data;
-      await this.storage.set(key, JSON.stringify(next));
-      this.persisted = Math.max(this.persisted, covers);
+      let body: string;
+      let claim: number;
+      try {
+        if (generation !== this.generation) {
+          return;
+        }
+        const next = update ? update(this.current.data) : this.current.data;
+        body = JSON.stringify(next);
+        claim = covers ?? this.changes - this.deferred;
+      } finally {
+        if (update) {
+          this.deferred--;
+        }
+      }
+      await this.storage.set(key, body);
+      this.persisted = Math.max(this.persisted, claim);
       if (generation !== this.generation) {
         return;
       }
@@ -245,12 +286,16 @@ export class WorkoutJournalStore {
       });
     });
     this.writes = result.catch(() => undefined);
-    return result.catch((error) => {
+    entry.result = result.catch((error) => {
       if (generation === this.generation && issued === this.issued) {
         this.publish({ saveStatus: 'error' });
       }
       throw error;
     });
+    if (coalesce) {
+      this.queuedEdit = entry;
+    }
+    return entry;
   }
   retrySave = async () => {
     if (!this.current.ready) {
@@ -449,10 +494,9 @@ export class WorkoutJournalStore {
     }
     this.publish({ data, message: null });
     this.changes++;
-    const saving = this.write();
-    const issued = this.issued;
+    const { issued, result } = this.enqueue(undefined, true);
     try {
-      await saving;
+      await result;
       return generation === this.generation;
     } catch (failure) {
       if (generation === this.generation && issued === this.issued) {

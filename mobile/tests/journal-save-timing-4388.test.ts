@@ -12,6 +12,7 @@ const KEY = 'workout-journal.v1';
 function harness(values = new Map<string, string>()) {
   const control = {
     mode: 'ok' as 'ok' | 'hold' | 'fail',
+    failCall: 0,
     calls: 0,
     landed: 0,
     held: [] as (() => void)[],
@@ -20,7 +21,7 @@ function harness(values = new Map<string, string>()) {
     get: async (key: string) => values.get(key) ?? null,
     set: async (key: string, value: string) => {
       control.calls++;
-      if (control.mode === 'fail') {
+      if (control.mode === 'fail' || control.calls === control.failCall) {
         throw new Error('disk full');
       }
       if (control.mode === 'hold') {
@@ -182,4 +183,101 @@ test('after a sign-out mid-write nothing from the old account is written or publ
   assert.equal(notified, 0, 'no publish after the account left');
   assert.equal(t.store.getSnapshot(), publishedBefore);
   assert.equal(other.control.calls, 0, 'nothing reaches another account');
+});
+
+// ---- coalesced edits ----
+
+test('twenty weight-wheel edits then Log Set make at most two writes before the action’s own', async () => {
+  const t = await started();
+  const first = t.sets()[0].id;
+  const before = t.control.calls;
+  t.control.mode = 'hold';
+  const edits = Array.from({ length: 20 }, (_, i) =>
+    t.store.updateSet(t.id, exerciseId, first, 'weight', String(40 + i)),
+  );
+  await tick();
+  assert.equal(t.sets()[0].weight, '59', 'every detent shows at once');
+  t.control.mode = 'ok';
+  await t.release();
+  await Promise.all(edits);
+  const editWrites = t.control.calls - before;
+  assert.ok(editWrites <= 2, `edits made ${editWrites} writes`);
+  assert.equal(await t.store.recordSet(t.id, exerciseId, first), true);
+  assert.equal(t.control.calls - before, editWrites + 1, 'then the action’s own');
+  assert.deepEqual(t.storedSets(), t.sets(), 'what is stored is what is on screen');
+  assert.equal(t.store.getSnapshot().saveStatus, 'saved');
+});
+
+test('edits made while one write is in flight share one queued write', async () => {
+  const t = await started();
+  const first = t.sets()[0].id;
+  const before = t.control.calls;
+  t.control.mode = 'hold';
+  void t.store.updateSet(t.id, exerciseId, first, 'weight', '41');
+  await tick();
+  for (let i = 0; i < 9; i++) {
+    void t.store.updateSet(t.id, exerciseId, first, 'reps', String(i + 1));
+  }
+  await tick();
+  assert.equal(t.control.calls - before, 1, 'only the first write has started');
+  t.control.mode = 'ok';
+  await t.release();
+  await tick();
+  assert.equal(t.control.calls - before, 2);
+  assert.equal(t.storedSets()[0].reps, '9');
+  assert.equal(t.storedSets()[0].weight, '41');
+});
+
+test('a coalesced write that fails leaves every edit it stood for to retry', async () => {
+  const t = await started();
+  const first = t.sets()[0].id;
+  t.control.mode = 'fail';
+  const edits = [
+    t.store.updateSet(t.id, exerciseId, first, 'weight', '70'),
+    t.store.updateSet(t.id, exerciseId, first, 'reps', '5'),
+    t.store.updateSet(t.id, exerciseId, first, 'weight', '72'),
+  ];
+  assert.deepEqual(await Promise.all(edits), [false, false, false]);
+  assert.equal(t.store.getSnapshot().saveStatus, 'error');
+  assert.equal(t.sets()[0].weight, '72', 'still on screen');
+  assert.notEqual(t.storedSets()[0].weight, '72');
+  t.control.mode = 'ok';
+  await t.store.retrySave();
+  assert.equal(t.storedSets()[0].weight, '72');
+  assert.equal(t.storedSets()[0].reps, '5');
+  const calls = t.control.calls;
+  await t.store.sync();
+  assert.equal(t.control.calls, calls, 'persisted knows everything is saved');
+});
+
+test('a coalesced write never claims a change whose own write is still queued behind it', async () => {
+  const t = await started();
+  const first = t.sets()[0].id;
+  const inner = t.store as unknown as {
+    write: (update?: (data: never) => unknown) => Promise<void>;
+  };
+  t.control.mode = 'hold';
+  void t.store.updateSet(t.id, exerciseId, first, 'weight', '41');
+  await tick();
+  // Two edits queue one write behind the held one; a write with a deferred update queues after it.
+  void t.store.updateSet(t.id, exerciseId, first, 'weight', '42');
+  void t.store.updateSet(t.id, exerciseId, first, 'weight', '43');
+  const deferred = inner.write(((data: { preferences: object }) => ({
+    ...data,
+    preferences: { ...data.preferences },
+  })) as never);
+  const outcome = deferred.then(
+    () => 'saved',
+    () => 'failed',
+  );
+  // The held write and the coalesced one land; the deferred write is the third and fails.
+  t.control.mode = 'ok';
+  t.control.failCall = t.control.calls + 2;
+  await t.release();
+  await tick();
+  assert.equal(await outcome, 'failed');
+  assert.equal(t.storedSets()[0].weight, '43');
+  const calls = t.control.calls;
+  await t.store.sync();
+  assert.ok(t.control.calls > calls, 'the change whose write failed is still owed one');
 });
