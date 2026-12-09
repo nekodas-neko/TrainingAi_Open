@@ -12,7 +12,6 @@ import { trendSeries, trendSeriesInput, type TrendSeriesInput } from '../trend-s
 import { z } from 'zod'
 const trendSeriesInputSchema = () => z.toJSONSchema(trendSeriesInput())
 import { computeEnergyBalance, countedEstimatesFor, countedEstimatesForRange } from '@/lib/health/energy-balance-service'
-import { countedNutritionByDay } from '@/lib/health/counted-nutrition'
 
 const TZ = 'Australia/Brisbane'
 const ME = '00000000-0000-4000-8000-000000004445'
