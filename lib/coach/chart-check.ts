@@ -228,6 +228,69 @@ function matchSeries(chart: ChartArgs, sets: RowSet[]): SeriesVerdict {
   return { ok: false, valuesMatchedARow }
 }
 
+/**
+ * #4412 item 3. A bar or pie of a handful of single figures.
+ *
+ * A figure is one numeric field of one object in one result, reached by object keys, by the keys of a
+ * map of objects (`records` by lift name), or through an array of exactly one row; never through an array
+ * of several rows (that is a series, or it is refused). Its label must be one of:
+ *   - the field's plain name (`proteinG` is "protein"; see `plainFieldName`) or the key as the tool spelled it,
+ *   - a name carried by the object, by an object above it, or by the map key it sits under: a `name`,
+ *     `exerciseName`, `exercise` or `muscleName` field (the lift's name).
+ * Compared ignoring case and surrounding or repeated spaces, and nothing looser: "Bench" is not
+ * "Barbell Bench Press". The labels must be distinct, and the figures must be one key across subjects
+ * ("estimated1rm" of three lifts) or different fields of one object ("proteinG", "carbsG", "fatG" of `totals`).
+ */
+type Point = { tool: string; key: string; value: number; parent: object; subjects: string[]; unit: string | null }
+
+function pointsIn(node: unknown, tool: string, above: string[], out: Point[]): void {
+  if (Array.isArray(node)) {
+    if (node.length === 1) pointsIn(node[0], tool, above, out)
+    return
+  }
+  if (!isPlainObject(node)) return
+  const own = NAME_KEYS.map(k => node[k]).filter((v): v is string => typeof v === 'string' && v.trim() !== '').map(tidy)
+  const subjects = [...above, ...own]
+  const entries = Object.entries(node)
+  const unit = typeof node.unit === 'string' && /^kg\b/i.test(node.unit) ? 'kg' : null
+  for (const [k, v] of entries) {
+    if (typeof v === 'number' && Number.isFinite(v)) out.push({ tool, key: k, value: v, parent: node, subjects, unit })
+  }
+  const isMap = entries.length >= 1 && entries.every(([, v]) => isPlainObject(v))
+  for (const [k, v] of entries) pointsIn(v, tool, isMap ? [...subjects, tidy(k)] : subjects, out)
+}
+
+function pointsReadThisTurn(messages: ModelMessage[]): Point[] {
+  const out: Point[] = []
+  for (const r of readResultsThisTurn(messages)) pointsIn(r.value, r.tool, [], out)
+  return out
+}
+
+type ScalarVerdict = { ok: true; points: Point[][] } | { ok: false; valuesMatched: boolean }
+
+function matchScalars(chart: ChartArgs, points: Point[]): ScalarVerdict {
+  const labels = chart.labels.map(tidy)
+  if (new Set(labels).size !== labels.length) return { ok: false, valuesMatched: false }
+  let valuesMatched = false
+  const chosen: Point[][] = []
+  for (const dataset of chart.datasets) {
+    const candidates = dataset.data.map((value, i) => points.filter(p => {
+      if (!sameAtPrecision(value, p.value)) return false
+      valuesMatched = true
+      return p.subjects.includes(labels[i]) || tidy(plainFieldName(p.key)) === labels[i] || tidy(p.key) === labels[i]
+    }))
+    if (candidates.some(c => c.length === 0)) return { ok: false, valuesMatched }
+    const groups: Array<(p: Point) => boolean> = [
+      ...new Set(candidates.flat().map(p => p.key)),
+    ].map(key => (p: Point) => p.key === key)
+    for (const p of new Set(candidates.flat().map(c => c.parent))) groups.push(c => c.parent === p)
+    const fit = groups.map(g => candidates.map(c => c.find(g))).find(pick => pick.every(Boolean))
+    if (!fit) return { ok: false, valuesMatched }
+    chosen.push(fit as Point[])
+  }
+  return { ok: true, points: chosen }
+}
+
 /** Numbers written in a piece of text: "Weight fell 4.2 kg in 2 weeks" has 4.2 and 2. Used on labels,
  *  where any digit run counts as written. */
 function numbersIn(text: string): number[] {
@@ -352,15 +415,25 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
   // #4412. Present is not enough: the series must be one field of one result, under that result's labels.
   const verdict = matchSeries(chart, rowSetsReadThisTurn(messages))
   if (!verdict.ok) {
-    return {
-      ok: false,
-      message: verdict.valuesMatchedARow
-        ? 'The labels do not match the rows these values come from. Use each row\'s own date or name, in the same order as the values. ' +
-          'Chart what the tool returned as returned, or answer in words.'
-        : 'These values are not one field of one tool result, in the order the tool returned them. A chart must show a single field ' +
-          '(for example every `weightKg`) across consecutive rows of one result, with those rows\' dates or names as labels. ' +
-          'Do not mix fields, skip rows in the middle, reorder or work anything out yourself. Chart what a tool returned as returned, or answer in words.',
+    // A bar or pie of a handful of single figures (a lift's 1RM across lifts, one day's macros) is not a series.
+    const scalars = chart.chartType === 'line' ? null : matchScalars(chart, pointsReadThisTurn(messages))
+    if (scalars?.ok) {
+      const tools = [...new Set(scalars.points.flat().map(p => p.tool))]
+      const phrases = [...new Set(tools.map(t => SOURCE_WORDS[t] ?? 'your data'))]
+      const names = [...new Set(scalars.points.flat().map(p => plainFieldName(p.key)))]
+      const units = scalars.points.map(set => new Set(set.map(p => unitForKey(p.key) ?? p.unit)))
+      const first = [...units[0]]
+      const unit = units.every(u => u.size === 1) && first.length === 1 && first[0] && units.every(u => u.has(first[0]!)) ? first[0]! : undefined
+      return {
+        ok: true,
+        output: {
+          status: 'shown', checked: true,
+          source: `From ${phrases.length > 3 ? 'your data' : phrases.join(' and ')}: ${names.slice(0, 3).join(' and ')}`,
+          ...(unit ? { unit } : {}),
+        },
+      }
     }
+    return refusal(verdict.valuesMatchedARow || (scalars != null && !scalars.ok && scalars.valuesMatched))
   }
 
   const { matches } = verdict
@@ -381,6 +454,18 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
       source: `From ${SOURCE_WORDS[tool] ?? 'your data'}: ${fieldNames.slice(0, 3).join(' and ')}${range ? `, ${range}` : ''}`,
       ...(unit ? { unit } : {}),
     },
+  }
+}
+
+function refusal(labelsWrong: boolean): ChartVerdict {
+  return {
+    ok: false,
+    message: labelsWrong
+      ? 'The labels do not match the rows these values come from. Use each row\'s own date or name, in the same order as the values. ' +
+        'Chart what the tool returned as returned, or answer in words.'
+      : 'These values are not one field of one tool result, in the order the tool returned them. A chart must show a single field ' +
+        '(for example every `weightKg`) across consecutive rows of one result, with those rows\' dates or names as labels. ' +
+        'Do not mix fields, skip rows in the middle, reorder or work anything out yourself. Chart what a tool returned as returned, or answer in words.',
   }
 }
 

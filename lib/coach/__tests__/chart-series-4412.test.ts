@@ -143,8 +143,62 @@ describe('how loose the check is: invented values against a 30-day recovery-shap
   it('passes no invented whole-number series 0..100, and no invented one-decimal weight series', () => {
     const whole = Array.from({ length: 101 }, (_, n) => n).filter(n => passes([n, n, n])).length
     const weight = Array.from({ length: 301 }, (_, i) => 60 + i / 10).filter(w => passes([w, w, w])).length
-    console.log(`[4412 measurement] whole numbers passing: ${whole}/101; one-decimal weights passing: ${weight}/301`)
+    console.info(`[4412 measurement] whole numbers passing: ${whole}/101; one-decimal weights passing: ${weight}/301`)
     expect(whole).toBe(0)
     expect(weight).toBe(0)
+  })
+})
+
+describe('a bar or pie of single figures (item 3)', () => {
+  const bar = (labels: string[], data: number[], chartType: 'bar' | 'pie' = 'bar') =>
+    ({ kind: 'chart' as const, chartType, labels, datasets: [{ label: 'Figure', data }] })
+  const day1 = result('getNutritionDay', {
+    date: '2026-12-01', eatenKcal: 2100,
+    totals: { calories: 2100, proteinG: 150, carbsG: 210, fatG: 70 },
+    targets: { calories: 2300, proteinG: 160, carbsG: 250, fatG: 75 },
+  })
+  const records = result('getPersonalRecords', { records: {
+    'Test Press': { estimated1rm: 82.5, unit: 'kg' }, 'Test Row': { estimated1rm: 91, unit: 'kg' }, 'Test Curl': { estimated1rm: 40, unit: 'kg' },
+  } })
+  const oneLift = (name: string, oneRm: number) =>
+    result('getWorkoutsByExercise', { exerciseName: name, matches: [{ date: '2026-12-01', exercise: name, estimated1rm: oneRm, unit: 'kg' }] })
+
+  it('draws one day\'s protein, carbs and fat as a pie, labelled by the field\'s plain name', () => {
+    const v = checkChart(bar(['Protein', 'Carbs', 'Fat'], [150, 210, 70], 'pie'), turn(day1))
+    expect(v).toEqual({ ok: true, output: { status: 'shown', checked: true, source: 'From your food log: protein and carbs and fat' } })
+  })
+
+  it('draws three lifts\' estimated 1RM from the records map, labelled by lift name, with a unit', () => {
+    const v = checkChart(bar(['Test Press', 'Test Row', 'Test Curl'], [82.5, 91, 40]), turn(records))
+    expect(v.ok && v.output).toMatchObject({ source: 'From your personal records: estimated 1RM', unit: 'kg' })
+  })
+
+  it('draws three lifts from three reads of one row each', () => {
+    const v = checkChart(bar(['Alpha Lift', 'Beta Lift', 'Gamma Lift'], [60, 70, 80]),
+      turn(oneLift('Alpha Lift', 60), oneLift('Beta Lift', 70), oneLift('Gamma Lift', 80)))
+    expect(v.ok).toBe(true)
+  })
+
+  it('refuses a figure under another subject\'s name, and a name that is only part of the lift\'s', () => {
+    expect(checkChart(bar(['Test Row', 'Test Press', 'Test Curl'], [82.5, 91, 40]), turn(records)).ok).toBe(false)
+    expect(checkChart(bar(['Press', 'Row', 'Curl'], [82.5, 91, 40]), turn(records)).ok).toBe(false)
+  })
+
+  it('refuses a figure under the wrong field name, and a mix of the day\'s totals and its targets', () => {
+    expect(checkChart(bar(['Protein', 'Carbs', 'Fat'], [210, 150, 70], 'pie'), turn(day1)).ok).toBe(false)
+    expect(checkChart(bar(['Protein', 'Carbs', 'Fat'], [150, 250, 70], 'pie'), turn(day1)).ok).toBe(false)
+  })
+
+  it('refuses two figures under the same label, and a line chart of figures', () => {
+    expect(checkChart(bar(['Protein', 'Protein'], [150, 150]), turn(day1)).ok).toBe(false)
+    const line = { ...bar(['Protein', 'Carbs', 'Fat'], [150, 210, 70]), chartType: 'line' as const }
+    expect(checkChart(line, turn(day1)).ok).toBe(false)
+  })
+
+  it('refuses a figure from a result that has several rows (that is a series, not a figure)', () => {
+    const many = result('getWorkoutsByExercise', { exerciseName: 'Alpha Lift', matches: [
+      { date: '2026-11-01', exercise: 'Alpha Lift', estimated1rm: 50 }, { date: '2026-12-01', exercise: 'Alpha Lift', estimated1rm: 60 },
+    ] })
+    expect(checkChart(bar(['Alpha Lift', 'Beta Lift'], [50, 70]), turn(many, oneLift('Beta Lift', 70))).ok).toBe(false)
   })
 })
