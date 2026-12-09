@@ -31,7 +31,7 @@ const reply = (text: string) => {
 const refusal = () => new ApiError(409, undefined, undefined, '/api/coach', true, 'coach_thread_mismatch');
 const invalid = (path: string) => new ApiError(400, undefined, undefined, path, true, 'Invalid request body');
 
-function world(mode: 'new' | 'old') {
+function world(mode: 'new' | 'old', saveMs = 0) {
   const values = new Map<string, string>();
   const server = { rows: [] as Row[], revision: 0, threadId: id(77) };
   const turns: { shape: 'full' | 'delta'; bytes: number; model: Row[]; delta?: CoachDelta }[] = [];
@@ -64,6 +64,7 @@ function world(mode: 'new' | 'old') {
       return reply('Steady across the block.');
     },
     post: async (path: string, body: unknown) => {
+      if (saveMs) await new Promise((r) => setTimeout(r, saveMs)); // a save that takes real time
       const bytes = Buffer.byteLength(JSON.stringify(body));
       const b = body as { messages?: Row[]; threadId?: string | null } & Partial<CoachDelta>;
       if (b.base) {
@@ -255,5 +256,101 @@ test('a conversation opened from History is continued with a delta against what 
   await chat.send('Continuing');
   assert.equal(w.turns.at(-1)!.shape, 'delta');
   assert.deepEqual(w.turns.at(-1)!.model, chat.chat.messages.slice(0, -1).map(plain));
+  chat.dispose();
+});
+
+// #4408 review, item 1: the turn after an Apply. The Apply answers a card, which starts both a save and
+// a continuation; the continuation must wait for the save and then go as a delta.
+const withCard = async (w: ReturnType<typeof world>) => {
+  const chat = await warm(w, 20);
+  chat.chat.messages = [
+    ...chat.chat.messages,
+    {
+      id: 'card',
+      role: 'assistant',
+      parts: [{ type: 'tool-proposeChange', toolCallId: 'card-1', state: 'input-available', input: { note: 'Made-up change' } }],
+    } as UIMessage,
+  ];
+  await chat.saveHistory(true);
+  return chat;
+};
+const settle = async (chat: CoachConversation) => {
+  for (let i = 0; i < 100 && (chat.busy || i < 5); i++) await new Promise((r) => setTimeout(r, 5));
+  await chat.saveHistory();
+};
+test('the turn after an Apply is a delta: no messages in the body, and the outcome reaches the server', async () => {
+  const w = world('new', 40),
+    chat = await withCard(w);
+  w.turns.length = 0;
+  w.saves.length = 0;
+  chat.resolve('card-1', { status: 'applied', summary: 'Done.' } as never);
+  await settle(chat);
+  assert.equal(w.turns.length, 1);
+  assert.equal(w.turns[0].shape, 'delta');
+  assert.ok(w.turns[0].bytes < 3000, `body ${w.turns[0].bytes} B`);
+  console.info(`[4408 phone] turn after an Apply: ${w.turns[0].bytes} B`);
+  assert.deepEqual(
+    w.server.rows.map((m) => JSON.stringify(m.parts)).join(),
+    chat.chat.messages.map((m) => JSON.stringify(m.parts)).join(),
+  );
+  assert.ok(JSON.stringify(w.server.rows).includes('"applied"'));
+  chat.dispose();
+});
+test('an Apply whose continuation fails still saves the outcome', async () => {
+  const w = world('new', 40),
+    chat = await withCard(w);
+  const connection = w.resources.connection as { coachStream: (b: unknown) => Promise<Response> };
+  connection.coachStream = async () => {
+    throw new Error('network request failed');
+  };
+  chat.resolve('card-1', { status: 'applied', summary: 'Done.' } as never);
+  await settle(chat);
+  assert.ok(JSON.stringify(w.server.rows).includes('"applied"'));
+  chat.dispose();
+});
+test('an Apply on an older card starts no continuation and still saves the outcome', async () => {
+  const w = world('new', 40),
+    chat = await withCard(w);
+  chat.chat.messages = [
+    ...chat.chat.messages,
+    { id: 'later', role: 'user', parts: [{ type: 'text', text: 'Never mind' }] } as UIMessage,
+    { id: 'later-a', role: 'assistant', parts: [{ type: 'text', text: 'Ok.' }] } as UIMessage,
+  ];
+  w.turns.length = 0;
+  chat.resolve('card-1', { status: 'applied', summary: 'Done.' } as never);
+  await settle(chat);
+  assert.ok(JSON.stringify(w.server.rows).includes('"applied"'));
+  chat.dispose();
+});
+test('a message typed while a save is in flight goes as a delta once the save lands', async () => {
+  const w = world('new', 40),
+    chat = await warm(w, 6);
+  chat.chat.messages = [...chat.chat.messages.slice(0, -1), { ...chat.chat.messages.at(-1)!, parts: [{ type: 'text', text: 'Edited' }] } as UIMessage];
+  const saving = chat.saveHistory();
+  w.turns.length = 0;
+  await chat.send('While saving');
+  await saving;
+  assert.equal(w.turns[0].shape, 'delta');
+  chat.dispose();
+});
+test('an Apply while a reply is streaming starts no continuation and no save of its own', async () => {
+  const w = world('new', 10),
+    chat = await withCard(w);
+  const connection = w.resources.connection as { coachStream: (b: unknown, s?: AbortSignal) => Promise<Response> };
+  let release: () => void = () => {};
+  const open = new Promise<void>((r) => (release = r));
+  connection.coachStream = async () => {
+    await open;
+    return reply('Late.');
+  };
+  w.saves.length = 0;
+  const sending = chat.send('Another question');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(chat.busy, true);
+  chat.resolve('card-1', { status: 'applied', summary: 'Done.' } as never);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(w.saves.length, 0);
+  release();
+  await sending;
   chat.dispose();
 });

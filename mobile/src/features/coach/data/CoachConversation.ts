@@ -105,6 +105,8 @@ function deltaRefused(error: unknown) {
       (error.status === 400 && error.validation))
   );
 }
+/** The longest a turn waits for a save in flight before it is built (#4408). */
+const SAVE_WAIT_MS = 2000;
 export class CoachConversation {
   readonly chat: Chat<UIMessage>;
   private current: State = {
@@ -188,6 +190,7 @@ export class CoachConversation {
           };
           this.requestCleanup = cleanup;
           try {
+            await this.settleSaves();
             const held = this.deltaBase();
             if (held) {
               const { messages, ...rest } = body;
@@ -714,6 +717,21 @@ export class CoachConversation {
     const chip = this.current.pendingChip;
     if (chip) this.update({ pendingChip: null });
     return chip;
+  }
+  /**
+   * A turn built while a save is in flight would be cut against a copy that is about to change, so it
+   * waits for the save first, bounded: the Apply that starts a continuation also starts a save, and
+   * without the wait that continuation always went in full (#4408 review). A save that does not land
+   * in time is left behind and the turn goes in full, as before.
+   */
+  private async settleSaves() {
+    if (this.saving === 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      this.historyWrites.catch(() => {}),
+      new Promise((resolve) => (timer = setTimeout(resolve, SAVE_WAIT_MS))),
+    ]);
+    clearTimeout(timer);
   }
   /** What the server holds, as the phone knows it, if it is this conversation's thread. */
   private deltaBase(ownSave = false): ServerCopy | null {
