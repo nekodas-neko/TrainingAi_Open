@@ -55,6 +55,21 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
     typesPromise ??= repo.listExerciseNameTypes().then(lib => new Map(lib.map(e => [e.name, e.exerciseType])))
     return typesPromise
   }
+  // One energy balance per date for the whole turn (#4450): "how's my food today" calls the nutrition
+  // day and the energy balance together, and both read the same day's balance. A balance that failed
+  // is never kept for a later call that might succeed: a rejection drops it, and so does a result
+  // that answered a failed read with an empty one (`onReadFailure`), which is a worse copy, not the day.
+  const energyByDate = new Map<string, ReturnType<typeof computeEnergyBalance>>()
+  const energyFor = (date: string) => {
+    const hit = energyByDate.get(date)
+    if (hit) return hit
+    let degraded = false
+    const p = computeEnergyBalance(repo, userId, tz, date, () => { degraded = true })
+    energyByDate.set(date, p)
+    const forget = () => { if (energyByDate.get(date) === p) energyByDate.delete(date) }
+    p.then(() => { if (degraded) forget() }, forget)
+    return p
+  }
   /** The stored estimate rendered in the unit that means something for this exercise.
    *
    *  BF-164: `bodyweightRepMax`, not `repMaxFromOneRm`. Stored bodyweight estimates go through
@@ -219,7 +234,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         const [logs, targets, energy] = await Promise.all([
           repo.listFoodLogs(userId, d),
           repo.getNutritionTargets(userId),
-          (async () => computeEnergyBalance(repo, userId, tz, d))().catch(() => null),
+          (async () => energyFor(d))().catch(() => null),
         ])
         const budgetKcal = energy?.balance?.budgetKcal ?? null
         // The grams the Nutrition tab shows: re-fitted to that budget (BF-154) and grown by movement.
@@ -268,7 +283,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
       }),
       execute: async ({ date }) => {
         const d = date ?? todayIso
-        const r = await computeEnergyBalance(repo, userId, tz, d)
+        const r = await energyFor(d)
         if (r.balance == null) {
           return { date: d, available: false, missingProfileFields: r.missingProfileFields }
         }

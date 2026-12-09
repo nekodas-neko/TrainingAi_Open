@@ -139,6 +139,29 @@ describe.skipIf(!canRun)('Coach summing tools read totals, not sets (#4450)', ()
     vi.restoreAllMocks()
   })
 
+  // Item 4: the nutrition day and the energy balance of one date share one balance per turn.
+  it('reads the energy balance once for a nutrition day and an energy balance of the same date, and not again for a failed one', async () => {
+    const { repo, call, todayIso } = await run()
+    const reads = vi.spyOn(repo, 'getWorkoutSessionsFrom')
+    await Promise.all([call('getNutritionDay', { date: null }), call('getEnergyBalance', { date: null })])
+    expect(reads).toHaveBeenCalledTimes(1)
+    await call('getEnergyBalance', { date: todayIso })
+    expect(reads).toHaveBeenCalledTimes(1) // the same date, later in the turn
+    await call('getEnergyBalance', { date: '2020-01-01' })
+    expect(reads).toHaveBeenCalledTimes(2) // another date is its own read
+    reads.mockRestore()
+
+    // A read that failed (answered empty inside the balance) is not kept for the next call.
+    const flaky = await run()
+    const f = vi.spyOn(flaky.repo, 'getWorkoutSessionsFrom').mockRejectedValueOnce(new Error('boom'))
+    await flaky.call('getEnergyBalance', { date: null })
+    await flaky.call('getNutritionDay', { date: null })
+    expect(f).toHaveBeenCalledTimes(2)
+    await flaky.call('getEnergyBalance', { date: null }) // the second was whole, so it is kept
+    expect(f).toHaveBeenCalledTimes(2)
+    f.mockRestore()
+  })
+
   // Item 2: the Plateau report named its lifts from 180 days of hydrated workouts.
   it('names the lifts of the last 180 days in the order the hydrated read gave, and getPlateauReport needs no sessions', async () => {
     const { repo, call, todayIso } = await run()
