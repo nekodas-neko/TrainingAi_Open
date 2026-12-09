@@ -29,6 +29,8 @@ type Row = Record<string, unknown>
 
 const listInjuries = vi.fn(async (_u: string) => [] as Row[])
 const createInjury = vi.fn(async (_u: string, d: Row) => ({ id: 'inj-1', ...d }) as Row)
+// #4426: the route logs through the one call that applies the Coach's rule for an area already injured.
+const logActiveInjury = vi.fn(async (_u: string, d: Row) => ({ injury: { id: 'inj-1', resolvedDate: null, ...d } as Row, created: true }))
 const listFitnessTests = vi.fn(async (_u: string, _f: string, _t: string) => [] as Row[])
 const saveFitnessTest = vi.fn(async (_u: string, d: Row) => d as Row)
 const deleteFitnessTest = vi.fn(async (_u: string, _id: string) => undefined)
@@ -43,7 +45,7 @@ vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser 
 vi.mock('@/lib/data', () => {
   // Built inside the returned function: `vi.mock` is hoisted above the consts above.
   const repo = async () => ({
-    listInjuries, createInjury, listFitnessTests, saveFitnessTest, deleteFitnessTest,
+    listInjuries, createInjury, logActiveInjury, listFitnessTests, saveFitnessTest, deleteFitnessTest,
     listMeasuredRmr, saveMeasuredRmr, saveBloodPanel, listBloodPanels, deleteBloodPanel,
   })
   return { getRepository: repo, getRepositoryAsync: repo }
@@ -97,6 +99,7 @@ beforeEach(() => {
   freshUser()
   listInjuries.mockResolvedValue([])
   createInjury.mockImplementation(async (_u: string, d: Row) => ({ id: 'inj-1', ...d }))
+  logActiveInjury.mockImplementation(async (_u: string, d: Row) => ({ injury: { id: 'inj-1', resolvedDate: null, ...d }, created: true }))
   listFitnessTests.mockResolvedValue([])
   saveFitnessTest.mockImplementation(async (_u: string, d: Row) => d)
   listMeasuredRmr.mockResolvedValue([])
@@ -121,7 +124,7 @@ describe('/api/injuries', () => {
     ]) {
       expect((await injury({ muscleName: 'Hamstring', severity: 'mild', ...bad })).status).toBe(400)
     }
-    expect(createInjury).not.toHaveBeenCalled()
+    expect(logActiveInjury).not.toHaveBeenCalled()
   })
 
   it('refuses an oversized body', async () => {
@@ -131,7 +134,7 @@ describe('/api/injuries', () => {
   // The column is a DATE and `2026/08/09` is DateStyle-dependent, so it must not reach the driver.
   it('accepts either separator and stores dashes', async () => {
     await injury({ muscleName: 'Hamstring', severity: 'mild', startedDate: '2026/08/09' })
-    expect((createInjury.mock.calls[0][1] as Row).startedDate).toBe('2026-08-09')
+    expect((logActiveInjury.mock.calls[0][1] as Row).startedDate).toBe('2026-08-09')
   })
 
   // The zone is picked at run time rather than hardcoded, because a fixed one only disagrees with
@@ -143,13 +146,13 @@ describe('/api/injuries', () => {
 
     freshUser({ timezone: elsewhere })
     await injury({ muscleName: 'Calf', severity: 'moderate' })
-    expect((createInjury.mock.calls[0][1] as Row).startedDate).toBe(todayInTz(elsewhere!))
+    expect((logActiveInjury.mock.calls[0][1] as Row).startedDate).toBe(todayInTz(elsewhere!))
   })
 
   it('trims, nulls empty notes, and opens the injury unresolved', async () => {
     await injury({ muscleName: '  Hamstring  ', severity: 'severe', notes: '   ' })
-    expect(createInjury.mock.calls[0][1]).toMatchObject({
-      muscleName: 'Hamstring', severity: 'severe', notes: null, resolvedDate: null,
+    expect(logActiveInjury.mock.calls[0][1]).toMatchObject({
+      muscleName: '  Hamstring  ', severity: 'severe', notes: null,
     })
   })
 

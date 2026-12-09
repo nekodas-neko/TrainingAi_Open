@@ -95,6 +95,7 @@ import { ActivityLogBody, deriveEndTime } from '@trainingai/shared/validation/ac
 import { averagePaceSecPerKm } from '@trainingai/shared/activity/route-summary'
 import { HEALTH_CONNECT_SOURCE } from '@trainingai/shared/health/health-connect-workouts'
 import { describeZodFailure } from './push-error-detail'
+import { normalizeInjuryArea } from '@trainingai/shared/injury-area'
 import type { WorkoutRepository, HealthConnectActivityLogInput, HealthConnectActivityLogOutcome, UserGoals, EnsuredWorkoutSession, SessionLoad, SessionVolume, YearReviewTotals, YearReviewTopExercise, UnitFixResult, SyncDelta, IncomingMutation, PushResult, OuraRawSampleInput, OuraRawSampleSummary, OuraRawSampleLatest, OuraRawSampleRow, FitnessTest, RunningPlan, PrescribedRun, PrescribedRunUpdate, AiCallLogInput, AiCallUsageSummary, ScaleRawSampleInput, ScalePendingSample, LastRealOneRm, BloodPanel, BloodPanelInput, BloodAnalyte, StrapStatusWrite, StrapStatusRow, OuraLinkStatsWrite, DetectionEventWrite } from '../repository'
 import { FitnessTestBody } from '@trainingai/shared/validation/fitness-test'
 import { PrescribedRunPatchBody } from '@trainingai/shared/validation/prescribed-run'
@@ -6832,32 +6833,47 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         } else if (mut.domain === 'injuries') {
           const p = clean as Record<string, unknown>
           type InjSeverity = import('@trainingai/shared/types/injury').Injury['severity']
+          // #4426: an id the account does not own writes nothing and is refused for that mutation (counted in
+          // `errors`, never in `processed`), for a create, an update and a delete alike. A retry cannot make
+          // another person's id yours, so the client's bounded retries set it aside.
+          const notOwned = () => errors.push({ id: mut.id, domain: mut.domain, date: mut.date, error: 'injuries: unknown or non-owned injury' })
           if (p.deleted) {
-            await this.deleteInjury(String(p.id), userId)
+            // A delete re-sent after its confirmation was lost finds the tombstoned row and still matches.
+            if (!(await this.deleteInjury(String(p.id), userId))) { notOwned(); continue }
           } else if (p.resolvedDate !== undefined) {
             // Preserve the existing branch order: any payload carrying resolvedDate
             // is a resolve/unresolve patch (full upserts from the outbox never set it).
-            await this.updateInjury(String(p.id), userId, {
-              resolvedDate: p.resolvedDate ? String(p.resolvedDate) : null,
-            })
+            try {
+              await this.updateInjury(String(p.id), userId, {
+                resolvedDate: p.resolvedDate ? String(p.resolvedDate) : null,
+              })
+            } catch (err) {
+              if (err instanceof NotFoundError) { notOwned(); continue }
+              throw err
+            }
           } else {
             // Matches the web route's severity enum + muscleName presence check
             // (SYNC-P4) — without this, a corrupted local payload could cast an
             // arbitrary string straight into the `severity` column.
-            const muscleName = typeof p.muscleName === 'string' ? p.muscleName.trim() : ''
+            const muscleName = typeof p.muscleName === 'string' ? normalizeInjuryArea(p.muscleName) : ''
             const severity = String(p.severity)
             if (!muscleName || !['mild', 'moderate', 'severe'].includes(severity)) {
               errors.push({ id: mut.id, domain: mut.domain, date: mut.date, error: 'Invalid injuries payload' })
               continue
             }
-            await this.createInjury(userId, {
-              id:           String(p.id),
-              muscleName,
-              notes:        p.notes ? String(p.notes) : null,
-              severity:     severity as InjSeverity,
-              startedDate:  String(p.startedDate),
-              resolvedDate: null,
-            })
+            try {
+              await this.createInjury(userId, {
+                id:           String(p.id),
+                muscleName,
+                notes:        p.notes ? String(p.notes) : null,
+                severity:     severity as InjSeverity,
+                startedDate:  String(p.startedDate),
+                resolvedDate: null,
+              })
+            } catch (err) {
+              if (err instanceof NotFoundError) { notOwned(); continue }
+              throw err
+            }
           }
           processed++
         } else if (mut.domain === 'workout_log') {
@@ -8425,7 +8441,54 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       },
       setWhere: eq(s.injuries.userId, userId),
     }).returning()
+    // #4426: the conflict update is skipped when the id belongs to another account, and nothing comes back.
+    if (!r) throw new NotFoundError('Injury')
     return this.rowToInjury(r)
+  }
+
+  /**
+   * #4426: logging an injury by hand, with the Coach's rule for an area that already has an active injury.
+   * Under the same per-user, per-area lock the Coach's create takes, the active injury of this area (by the
+   * one area key, the most recently updated) is looked up. None: a new row is inserted. One: it is updated
+   * rather than stacked, writing the severity and, when the person gave a note, the note; its area, start
+   * date and id are kept. A repeat that changes nothing writes nothing and returns the row as it is.
+   */
+  async logActiveInjury(
+    userId: string,
+    data: { muscleName: string; severity: Injury['severity']; notes?: string | null; startedDate: string },
+  ): Promise<{ injury: Injury; created: boolean }> {
+    const { injuryAreaKeySql } = await import('@/lib/coach/domains/injury')
+    const { withBoundedLockWait } = await import('@/lib/coach/lock-wait')
+    const muscleName = normalizeInjuryArea(data.muscleName)
+    return this.db.transaction(async tx => {
+      const t = tx as unknown as import('@/lib/coach/domains/types').Db
+      await withBoundedLockWait(t, () => t.execute(sql`SELECT pg_advisory_xact_lock(hashtext('injuries:muscle'), hashtext(${userId}::text || ':' || ${injuryAreaKeySql(muscleName)}))`))
+      const [existing] = await tx.select().from(s.injuries)
+        .where(and(
+          eq(s.injuries.userId, userId),
+          sql`${injuryAreaKeySql(s.injuries.muscleName)} = ${injuryAreaKeySql(muscleName)}`,
+          isNull(s.injuries.resolvedDate),
+          isNull(s.injuries.deletedAt),
+        ))
+        .orderBy(desc(s.injuries.updatedAt), desc(s.injuries.id))
+        .limit(1)
+      if (!existing) {
+        const [r] = await tx.insert(s.injuries).values({
+          userId, muscleName, severity: data.severity, notes: data.notes ?? null,
+          startedDate: data.startedDate, resolvedDate: null,
+        }).returning()
+        return { injury: this.rowToInjury(r), created: true }
+      }
+      const set: Record<string, unknown> = {}
+      if (existing.severity !== data.severity) set.severity = data.severity
+      if (data.notes !== undefined && (data.notes ?? null) !== (existing.notes ?? null)) set.notes = data.notes
+      if (Object.keys(set).length === 0) return { injury: this.rowToInjury(existing), created: false }
+      const [r] = await tx.update(s.injuries).set({ ...set, updatedAt: new Date() })
+        .where(and(eq(s.injuries.id, existing.id), eq(s.injuries.userId, userId)))
+        .returning()
+      if (!r) throw new Error('injury update wrote no row')
+      return { injury: this.rowToInjury(r), created: false }
+    })
   }
 
   async updateInjury(id: string, userId: string, data: Partial<Omit<Injury, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>): Promise<Injury> {

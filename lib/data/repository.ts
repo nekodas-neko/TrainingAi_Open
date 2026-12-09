@@ -1411,6 +1411,8 @@ export interface WorkoutRepository {
   // ── Injuries ───────────────────────────────────────────────────────────────
   listInjuries(userId: string): Promise<import('@trainingai/shared/types/injury').Injury[]>
   createInjury(userId: string, data: Omit<import('@trainingai/shared/types/injury').Injury, 'id' | 'userId' | 'createdAt' | 'updatedAt'> & { id?: string }): Promise<import('@trainingai/shared/types/injury').Injury>
+  /** #4426: the Coach's rule for an area that already has an active injury; see the adapter. */
+  logActiveInjury(userId: string, data: { muscleName: string; severity: import('@trainingai/shared/types/injury').Injury['severity']; notes?: string | null; startedDate: string }): Promise<{ injury: import('@trainingai/shared/types/injury').Injury; created: boolean }>
   updateInjury(id: string, userId: string, data: Partial<Omit<import('@trainingai/shared/types/injury').Injury, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>): Promise<import('@trainingai/shared/types/injury').Injury>
   /** RV-45: false when nothing matched. */
   deleteInjury(id: string, userId: string): Promise<boolean>
