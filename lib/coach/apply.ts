@@ -175,6 +175,9 @@ async function applyInTransaction(
         acceptedIds: accepted.map(c => c.id),
         beforeState: result.beforeState,
         summary: result.summary,
+        // Stamped at the insert, under the lift lock, like every other domain's record (see above): `now()` is the
+        // start of the transaction, before the wait for the lock, and Undo orders history by this stamp.
+        appliedAt: sql`clock_timestamp()`,
       }).returning({ id: s.coachChanges.id })
       if (inserted.length !== 1) throw new Error('coach_changes insert wrote no row')
       return { ok: true as const, changeId: inserted[0].id, summary: result.summary }
