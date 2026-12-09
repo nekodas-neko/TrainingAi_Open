@@ -25,7 +25,13 @@ export type CoachOpenRequest = { context?: CoachContext; chip?: string };
 
 type State = {
   ready: boolean;
+  /**
+   * The unsent text. Typing updates it in place, without telling subscribers (the box being typed in
+   * holds its own copy), so a keystroke redraws nothing but that box. Anything else that sets it
+   * goes through `update` and bumps `inputRevision`, which tells the box to take this value.
+   */
   input: string;
+  inputRevision: number;
   threadId: string | null;
   localError: string | null;
   historyError: string | null;
@@ -84,6 +90,7 @@ export class CoachConversation {
   private current: State = {
     ready: false,
     input: '',
+    inputRevision: 0,
     threadId: null,
     localError: null,
     historyError: null,
@@ -187,7 +194,11 @@ export class CoachConversation {
   };
   private update(change: Partial<State>) {
     if (!this.disposed) {
-      this.current = { ...this.current, ...change };
+      this.current = {
+        ...this.current,
+        ...change,
+        ...('input' in change && { inputRevision: this.current.inputRevision + 1 }),
+      };
       this.listeners.forEach((listener) => listener());
     }
   }
@@ -230,8 +241,10 @@ export class CoachConversation {
       });
     }
   }
+  /** A keystroke: remembered at once, saved after a pause, and not announced to subscribers. */
   input(value: string) {
-    this.update({ input: value });
+    if (this.disposed) return;
+    this.current.input = value;
     if (this.inputTimer) clearTimeout(this.inputTimer);
     this.inputTimer = setTimeout(() => {
       this.inputTimer = null;

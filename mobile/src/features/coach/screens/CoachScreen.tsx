@@ -5,7 +5,6 @@ import {
   AppButton,
   AppText,
   Card,
-  ChatComposer,
   HoldButton,
   Icon,
   IconButton,
@@ -25,6 +24,7 @@ import type { ChangePreviewArgs, WidgetResult } from '../data/widgets';
 import type { z } from 'zod';
 import { CoachMessage } from '../components/CoachMessage';
 import { bubbleHandlers } from '../data/bubble-handlers';
+import { CoachComposer } from '../components/CoachComposer';
 import { CoachHistory } from '../components/CoachHistory';
 import { ChangeRows, Consequences } from '../components/CoachChanges';
 import type { Destination } from '../components/CoachWidget';
@@ -179,15 +179,12 @@ function Conversation({
       }
       footer={
         !history ? (
-          <ChatComposer
-            value={state.input}
-            onChange={(value) => conversation.input(value)}
+          <CoachComposer
+            conversation={conversation}
+            initial={state.input}
+            revision={state.inputRevision}
             disabled={!state.ready || state.opening}
             busy={busy}
-            onStop={() => conversation.stop()}
-            onSend={() => {
-              void conversation.send();
-            }}
           />
         ) : undefined
       }
