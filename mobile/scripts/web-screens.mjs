@@ -53,6 +53,10 @@
  *   { "scroll": 600 }            scroll the screen's content down by px (negative is up)
  *   { "wait": 1000 }             wait ms
  *   { "capture": "data-sync" }   save <name>.png and add it to the index
+ *   { "hold": "/api/energy|/api/weekly" }   park every GET to /api/... whose path matches the
+ *                                regex (all of them with no regex) until {"release": true}, so a
+ *                                waiting screen can be measured
+ *   { "release": true }          let every parked request through and stop parking new ones
  *   { "measure": "name", "texts": ["Upper"] }   save measure-<name>.json: the box of every
  *                                focusable surface (and its parent) and of each exact text
  *
@@ -716,6 +720,7 @@ async function main() {
       const steps = JSON.parse(fs.readFileSync(options.click, 'utf8'));
       if (!Array.isArray(steps)) throw new Error('The click script must be a JSON array of steps.');
       errors = [];
+      const holder = { held: [], stop: false, only: null, handler: null };
       for (const step of steps) {
         if (step.open) {
           const how = screens.get(step.open);
@@ -732,6 +737,30 @@ async function main() {
           // An icon-only control ("…") has no text: tap it by its accessible label.
           const target = page.getByLabel(step.tapLabel, { exact: step.exact !== false });
           await target.filter({ visible: true }).first().click({ timeout: 15_000 });
+          await settle(page, options.settle);
+        } else if (step.hold !== undefined) {
+          // Park GETs to /api/... (all, or those whose path matches the regex) so a screen can be
+          // measured while its server reads wait. A dev tool only; it never runs in the app.
+          holder.only = typeof step.hold === 'string' && step.hold ? new RegExp(step.hold) : null;
+          holder.stop = false;
+          if (!holder.handler) {
+            holder.handler = (route) => {
+              const url = new URL(route.request().url());
+              const parked =
+                !holder.stop &&
+                route.request().method() === 'GET' &&
+                url.pathname.startsWith('/api/') &&
+                (!holder.only || holder.only.test(url.pathname));
+              if (parked) holder.held.push(route);
+              else route.fallback();
+            };
+            await page.route('**/api/**', holder.handler);
+          }
+        } else if (step.release) {
+          holder.stop = true;
+          const parked = holder.held.splice(0);
+          await Promise.all(parked.map((route) => route.fallback().catch(() => undefined)));
+          console.log(`[web-screens] released ${parked.length} parked request(s)`);
           await settle(page, options.settle);
         } else if (step.fulfill) {
           // Answer one path from a file instead of the server, e.g. the Coach chat's stream, so a
