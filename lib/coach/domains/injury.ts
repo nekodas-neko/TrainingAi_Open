@@ -1,6 +1,7 @@
 import { and, desc, eq, isNull, sql } from 'drizzle-orm'
 import * as s from '@/lib/data/postgres/schema'
 import { normalizeMuscle } from '@trainingai/shared/muscles'
+import { INJURY_AREA_WHITESPACE, injuryAreaKey, normalizeInjuryArea } from '@trainingai/shared/injury-area'
 import type { Consequence, DomainHandler, Db, Drift, HandlerApplyResult, PreviewResult } from './types'
 import type { PatchChange } from '../patch'
 import { driftAgainst } from './types'
@@ -33,29 +34,9 @@ import { withBoundedLockWait, withDomainLock } from '../lock-wait'
  */
 const ASSUMED_SEVERITY = 'moderate'
 
-/**
- * What counts as whitespace in an injury's area: JavaScript's `\s`, written out once and used by the
- * JavaScript normal form and the SQL key alike. Postgres' own `\s` follows the database's locale and
- * leaves out the no-break spaces, so the two sides would disagree about a stored "Left\u00a0shoulder":
- * the apply would miss the row its preview had found and write a second injury.
- */
-const AREA_WHITESPACE = '[\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+'
-const AREA_WHITESPACE_JS = new RegExp(AREA_WHITESPACE, 'g')
-
-/**
- * One normal form for an injury's body area (#4420): surrounding whitespace trimmed, every run of inner
- * whitespace one space. It is how a new area is stored and how every area is matched, so "Left  shoulder"
- * and "Left shoulder" are one injury. Case is kept when storing (the person's own wording) and ignored when
- * matching. Rows already stored are not rewritten; the match normalises them as it reads.
- */
-export function normalizeInjuryArea(area: string): string {
-  return area.replace(AREA_WHITESPACE_JS, ' ').replace(/^ | $/g, '')
-}
-
-/** The key two spellings of one area share: normal form, lower case. */
-function areaKey(area: string): string {
-  return normalizeInjuryArea(area).toLowerCase()
-}
+// #4426: the whitespace set and the normal form live in `packages/shared/src/injury-area.ts`, where the phone
+// can import them too. `normalizeInjuryArea` is re-exported so existing importers keep working.
+export { normalizeInjuryArea }
 
 /**
  * The same key in SQL, for the stored column and for the proposed value alike, so a stored row and a
@@ -63,7 +44,7 @@ function areaKey(area: string): string {
  * The pattern travels as a query parameter, so Postgres' regex engine reads the same escapes JavaScript does.
  */
 export function injuryAreaKeySql(value: unknown) {
-  return sql`lower(btrim(regexp_replace((${value})::text, ${AREA_WHITESPACE}, ' ', 'g'), ' '))`
+  return sql`lower(btrim(regexp_replace((${value})::text, ${INJURY_AREA_WHITESPACE}, ' ', 'g'), ' '))`
 }
 
 /**
@@ -147,9 +128,9 @@ function storedFields(
   // #4425: the row was found through the SQL key of `to`, so `to` names this area whatever JavaScript's lower
   // case makes of it (a dotted capital I folds differently in Postgres). A `from` that is the same area as
   // either the row or `to`, by the JavaScript key, is that area too.
-  const toKey = typeof area?.to === 'string' ? areaKey(area.to) : null
+  const toKey = typeof area?.to === 'string' ? injuryAreaKey(area.to) : null
   const same = (v: unknown): v is string =>
-    typeof v === 'string' && (areaKey(v) === areaKey(row.muscleName) || (toKey !== null && areaKey(v) === toKey))
+    typeof v === 'string' && (injuryAreaKey(v) === injuryAreaKey(row.muscleName) || (toKey !== null && injuryAreaKey(v) === toKey))
   const muscleName = same(area?.from) ? area.from : typeof area?.to === 'string' ? area.to : row.muscleName
   return { muscleName, severity: row.severity, notes: row.notes }
 }

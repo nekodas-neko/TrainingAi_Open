@@ -14,6 +14,7 @@ import {
   Stack,
 } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
+import { muscleStatusAssignments } from './muscle-status-assignments';
 import { injurySpec } from '../../workouts/data/models';
 import { InjuryEditor, type InjuryRecord } from '../../workouts/components/InjuryEditor';
 import { ResourceStatus } from '../../workouts/components/ResourceStatus';
@@ -34,23 +35,7 @@ function MuscleStatusCardImpl() {
   const action = useWorkoutAction();
   const active = injuries.data?.filter((injury) => !injury.resolvedDate) ?? [];
   const resolved = injuries.data?.filter((injury) => injury.resolvedDate) ?? [];
-  const assignments = [
-    ...(recovery.data?.muscles ?? [])
-      .filter(
-        (row) =>
-          !active.some(
-            (injury) => injury.muscleName.toLowerCase() === row.muscle.toLowerCase(),
-          ),
-      )
-      .map((row) => ({
-        muscle: row.muscle,
-        role:
-          row.hoursAgo !== null && row.hoursAgo < 48
-            ? ('secondary' as const)
-            : ('main' as const),
-      })),
-    ...active.map((injury) => ({ muscle: injury.muscleName, role: 'injured' as const })),
-  ];
+  const assignments = muscleStatusAssignments(recovery.data?.muscles ?? [], active);
   async function change(deleted = false) {
     if (!editing || editing === 'new') {
       return;

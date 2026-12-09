@@ -6,6 +6,7 @@ import { PlusIcon } from "lucide-react";
 import { MuscleHeatmap, type MuscleActivation } from "@/components/muscle-heatmap";
 import { InjurySheet } from "./injury-sheet";
 import { cn } from "@trainingai/shared/utils";
+import { injuryAreaKey } from "@trainingai/shared/injury-area";
 import { differenceInDays } from "date-fns";
 import { todayInTz } from "@trainingai/shared/date-utils";
 import type { Injury } from "@trainingai/shared/types/injury";
@@ -35,12 +36,12 @@ export const InjuryCard = memo(function InjuryCard({ injuries, loading, onInjuri
   const active = injuries.filter(i => !i.resolvedDate)
   const resolved = injuries.filter(i => i.resolvedDate)
 
-  const injuredMuscleNames = new Set(active.map(i => i.muscleName.toLowerCase()))
+  const injuredMuscleNames = new Set(active.map(i => injuryAreaKey(i.muscleName)))
 
   // Build heatmap: recovery status (green=recovered, orange=still recovering), injuries override as red
   const heatmapAssignments: MuscleActivation[] = [
     ...recoveryMuscles
-      .filter(r => !injuredMuscleNames.has(r.muscle.toLowerCase()))
+      .filter(r => !injuredMuscleNames.has(injuryAreaKey(r.muscle)))
       .map(r => ({
         muscle: r.muscle,
         role: (r.hoursAgo != null && r.hoursAgo < 48 ? "secondary" : "main") as "main" | "secondary",
