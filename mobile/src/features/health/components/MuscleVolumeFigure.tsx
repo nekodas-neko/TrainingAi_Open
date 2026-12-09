@@ -60,7 +60,7 @@ export function MuscleVolumeFigure({
   return (
     <>
       <Legend centered items={legend} />
-      <MuscleMap assignments={assignments} />
+      <MuscleMap assignments={assignments} label="Muscles trained this week" />
       {/* weekly-muscle-sets-card.tsx: space-y-2 rows, each a text-xs label, mb-0.5, then an h-2 bar. */}
       <Stack gap="sm">
         {rows.map((row) => (
@@ -94,7 +94,8 @@ export function MuscleVolumeFigure({
                   <>
                     <View style={{ width: theme.sizes.weightSparkline }}>
                       <LineChart
-                        label={`${capitalize(row.muscle)} tonnage`}
+                        label={`${capitalize(row.muscle)} weekly tonnage, last 6 weeks`}
+                        unit="kg"
                         height={theme.sizes.trendSparkline}
                         showLabels={false}
                         stretch

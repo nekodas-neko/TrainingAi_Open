@@ -10,12 +10,15 @@ export function PageDots({
   onSelect,
   variant = 'vertical',
   position: suppliedPosition,
+  decorative = false,
 }: {
   labels: readonly string[];
   selectedIndex: number;
   onSelect: (index: number) => void;
   variant?: 'vertical' | 'horizontal';
   position?: Animated.AnimatedInterpolation<number>;
+  /** The surrounding arrows are the control: hide the 24 dp dots from TalkBack instead of offering small targets. */
+  decorative?: boolean;
 }) {
   const { theme } = useTheme();
   const reduced = useReducedMotion();
@@ -59,7 +62,11 @@ export function PageDots({
     return () => local.stopAnimation();
   }, [selectedIndex, local, reduced, suppliedPosition]);
   return (
-    <View style={{ flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap' }}>
+    <View
+      style={{ flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap' }}
+      accessibilityElementsHidden={decorative}
+      importantForAccessibility={decorative ? 'no-hide-descendants' : 'auto'}
+    >
       {labels.map((label, index) => {
         const influence = position.interpolate({
           inputRange: [index - 1, index, index + 1],

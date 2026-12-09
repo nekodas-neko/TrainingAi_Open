@@ -106,7 +106,7 @@ function MuscleStatusCardImpl() {
                 ]}
               />
             </Stack>
-            <MuscleMap assignments={assignments} />
+            <MuscleMap assignments={assignments} label="Muscle status" />
           </>
         )}
         {injuries.data && !active.length && (
