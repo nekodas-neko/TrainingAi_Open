@@ -46,7 +46,7 @@ export function coachStepOverride(
     : { experimental_context }
 }
 
-export const CHART_REFUSED_NOTE = 'Two charts were refused because their numbers were not in any tool result. Draw no more charts and call no tool: answer in words from the tool results above.'
+export const CHART_REFUSED_NOTE = 'Two charts were refused because they did not match the tool results of this reply. Draw no more charts and call no tool: answer in words from the tool results above.'
 
 /** Refused charts one reply may have; after this many `renderChart` is withheld and the model writes. */
 export const COACH_MAX_REFUSED_CHARTS = 2
