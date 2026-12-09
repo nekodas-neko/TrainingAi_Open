@@ -14,7 +14,7 @@ import { buildInjuryContext } from '@/lib/ai-chat/context'
 import { buildChatTools } from '@/lib/ai-chat/tools'
 import { buildWidgetTools } from '@/lib/coach/tools'
 import { coachScope, pickTools, withClientDomains } from '@/lib/coach/scopes'
-import { coachStepOverride, coachStopWhen, guardWritingStep } from '@/lib/coach/step-limit'
+import { coachStepOverride, coachStopWhen, guardWritingStep, coachUiStream } from '@/lib/coach/step-limit'
 import { refusedChartsThisTurn } from '@/lib/coach/chart-check'
 import { resolveDanglingWidgetCalls } from '@/lib/coach/dangling-widgets'
 import { errorLog } from '@trainingai/shared/logger'
@@ -398,7 +398,8 @@ export async function POST(req: Request) {
     // Issue 2890: the SDK masks a mid-stream error part, so a depleted balance would read as a generic
     // failure. `streamText` does not throw, so there is no 503 to answer: the provider is first called
     // after the response has opened.
-    return result.toUIMessageStreamResponse({ onError: aiStreamErrorText })
+    // #4406 round 2: a reply that stopped on a guard ends in a fixed sentence, never on the tool error.
+    return createUIMessageStreamResponse({ stream: coachUiStream(result, aiStreamErrorText) as never })
   } catch (error) {
     errorLog(error, 'API /coach')
     return aiPausedResponse(error) ?? NextResponse.json({ error: 'Coach failed' }, { status: 500 })

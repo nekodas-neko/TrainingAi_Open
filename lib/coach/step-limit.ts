@@ -85,12 +85,58 @@ export function guardWritingStep<T extends Record<string, unknown>>(tools: T): T
   return out as T
 }
 
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const GUARD_ERROR_RE = new RegExp(`^(${[CHART_LIMIT_ERROR, WRITING_STEP_ERROR].map(escapeRe).join('|')})`)
+
+/** True for the error one of the two guards throws. Built from the constants, so rewording a message
+ *  cannot quietly turn the stop off. */
+export function isGuardError(error: unknown): boolean {
+  return GUARD_ERROR_RE.test(String((error as Error | undefined)?.message ?? error))
+}
+
 /** Stops the loop at its step limit, or as soon as a step ran into a guard: the model called a tool it
  *  was told it could not, and another model call would only repeat it. */
 export function coachStopWhen({ steps }: { steps: Array<{ content?: Array<{ type: string; error?: unknown }> }> }): boolean {
   if (steps.length >= COACH_LOOP_STEPS) return true
   const last = steps[steps.length - 1]
-  return !!last?.content?.some(
-    c => c.type === 'tool-error' && /^(No more charts|This is the writing step)/.test(String((c.error as Error | undefined)?.message ?? c.error)),
+  return !!last?.content?.some(c => c.type === 'tool-error' && isGuardError(c.error))
+}
+
+/** The reply's last words when the loop stopped on a guard (#4406 round 2). The stream would otherwise
+ *  end on the step with the tool error, and an app that has not been updated yet counts that as a
+ *  finished tool call and sends the conversation again, with new call ids each time. A step with only
+ *  text has nothing to send for, on any version of the phone. No model call writes this. */
+export const GUARD_REPLY_TEXT = 'I could not draw that chart from your data. Ask me again and I will answer in words.'
+
+type UiChunk = { type: string; [k: string]: unknown }
+
+/** Wraps the UI message stream: if a guard error went by (`sawGuard()`), a fixed text-only step is
+ *  written just before the stream's `finish`, so the reply never ends on a server-answered tool step. */
+export function withGuardReply(stream: ReadableStream<UiChunk>, sawGuard: () => boolean): ReadableStream<UiChunk> {
+  return stream.pipeThrough(new TransformStream<UiChunk, UiChunk>({
+    transform(chunk, controller) {
+      if (chunk.type === 'finish' && sawGuard()) {
+        const id = `guard-reply-${Math.random().toString(36).slice(2)}`
+        controller.enqueue({ type: 'start-step' })
+        controller.enqueue({ type: 'text-start', id })
+        controller.enqueue({ type: 'text-delta', id, delta: GUARD_REPLY_TEXT })
+        controller.enqueue({ type: 'text-end', id })
+        controller.enqueue({ type: 'finish-step' })
+      }
+      controller.enqueue(chunk)
+    },
+  }))
+}
+
+/** The reply's UI message stream, with the closing sentence when the loop stopped on a guard. `onError`
+ *  makes the text of every other error, as `toUIMessageStream` takes it. */
+export function coachUiStream(
+  result: { toUIMessageStream: (o: { onError: (e: unknown) => string }) => ReadableStream<UiChunk> },
+  onError: (e: unknown) => string,
+): ReadableStream<UiChunk> {
+  let sawGuard = false
+  return withGuardReply(
+    result.toUIMessageStream({ onError: e => { if (isGuardError(e)) sawGuard = true; return onError(e) } }),
+    () => sawGuard,
   )
 }
