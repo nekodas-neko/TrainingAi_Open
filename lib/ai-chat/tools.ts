@@ -37,8 +37,8 @@ export function morningForCoach(row: DayCheckin) {
  */
 export const TREND_SERIES_DESCRIPTION =
   'Read this for any average, total, or per-week or per-month figure: it computes the series, so never work those numbers out yourself, and chart its rows. ' +
-  'One metric per call; no goals, targets or change between two dates. A total covers only the days with data (daysWithData says how many). ' +
-  'days with a week or month bucket widens to whole weeks or months. byMuscle: one chart holds one muscle.'
+  'One metric per call; no goals, targets or change between two dates. A total covers only the days with data (daysWithData says how many; byMuscle rows: 1 or 0). ' +
+  'byMuscle: one chart holds one muscle.'
 
 /** `trendMetrics`: the metrics the conversation's scope may read (all of them when omitted). */
 export function buildChatTools(repo: WorkoutRepository, userId: string, tz: string, todayIso: string, trendMetrics: readonly TrendMetric[] = TREND_METRICS) {

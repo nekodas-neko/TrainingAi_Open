@@ -8,7 +8,9 @@ import { dateStrMidnightInTz, shiftDateStr } from '@trainingai/shared/date-utils
 
 vi.mock('@/lib/data/postgres/client', () => ({ getDb: () => ({}), ensureSchema: async () => {} }))
 
-import { trendSeries, type TrendSeriesInput } from '../trend-series'
+import { trendSeries, trendSeriesInput, type TrendSeriesInput } from '../trend-series'
+import { z } from 'zod'
+const trendSeriesInputSchema = () => z.toJSONSchema(trendSeriesInput())
 import { computeEnergyBalance, countedEstimatesFor, countedEstimatesForRange } from '@/lib/health/energy-balance-service'
 import { countedNutritionByDay } from '@/lib/health/counted-nutrition'
 
@@ -160,4 +162,25 @@ describe('the weekly-summary route returns what it did before', () => {
       expect(json).toEqual(foodOnly)
     })
   }
+})
+
+describe('what the tool text says about days', () => {
+  it('says daysWithData is only 1 or 0 on by-muscle rows, which is what they hold', async () => {
+    const { TREND_SERIES_DESCRIPTION } = await import('../tools')
+    expect(TREND_SERIES_DESCRIPTION).toContain('byMuscle rows: 1 or 0')
+    // The tonnage query returns a week's total per muscle, not its days: chest on three days and back on one both read 1.
+    const repo = fake()
+    repo.getMuscleTonnageByWeek = async () => [
+      { muscle: 'Chest', weekStart: '2026-12-07', tonnageKg: 3000 }, { muscle: 'Back', weekStart: '2026-12-07', tonnageKg: 900 },
+    ]
+    const r = await run(repo, input({ metric: 'training_volume', bucket: 'week', byMuscle: true, fromDate: '2026-12-07' }))
+    if ('error' in r) throw new Error(r.error)
+    expect(r.rows.map(x => [x.muscleName, x.daysWithData])).toEqual([['Back', 1], ['Chest', 1]])
+  })
+
+  it('says a week or month bucket starts at its first Monday or the 1st and the last is cut at the range end', () => {
+    const schema = JSON.stringify(trendSeriesInputSchema())
+    expect(schema).toContain('start on their first Monday or 1st; the last is cut at the range end (partial)')
+    expect(schema).not.toContain('widens')
+  })
 })
