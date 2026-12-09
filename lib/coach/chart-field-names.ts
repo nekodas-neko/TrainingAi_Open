@@ -44,6 +44,17 @@ const NAMES: Record<string, Names> = {
   eatenKcal: { plain: 'eaten', also: ['calories eaten', 'calories in', 'intake', 'calorie intake', 'eaten calories'] },
   loggedKcal: { plain: 'logged', also: ['logged calories', 'calories logged'] },
   remainingKcal: { plain: 'remaining', also: ['calories remaining', 'calories left', 'left'] },
+  // getTrendSeries (#4412): one field per metric, the same name whatever the bucket
+  avgWeightKg: { plain: 'average weight', also: ['weight', 'avg weight', 'body weight', 'weekly average weight', 'monthly average weight'] },
+  avgSleepHours: { plain: 'average sleep duration', also: ['sleep duration', 'average sleep', 'sleep hours', 'hours slept', 'average hours slept'] },
+  avgHrvMs: { plain: 'average HRV', also: ['hrv', 'heart rate variability', 'average heart rate variability'] },
+  avgRestingHrBpm: { plain: 'average resting heart rate', also: ['resting heart rate', 'resting hr', 'average resting hr', 'rhr'] },
+  avgReadiness: { plain: 'average readiness', also: ['readiness'] },
+  totalSteps: { plain: 'total steps', also: ['steps', 'weekly steps'] },
+  totalEatenKcal: { plain: 'total calories eaten', also: ['calories eaten', 'eaten', 'calories', 'calories in', 'intake', 'calorie intake', 'weekly calories'] },
+  avgProteinG: { plain: 'average protein', also: ['protein', 'daily protein'] },
+  proteinSharePct: { plain: 'protein share of calories', also: ['protein share', 'share of calories from protein', 'protein % of calories', 'protein percentage'] },
+  daysWithData: { plain: 'days with data' },
   // getEnergyBalance
   burnedKcal: { plain: 'burned', also: ['calories out', 'calories burned', 'burn', 'total burn', 'energy out'] },
   restingBurnKcal: { plain: 'resting burn', also: ['resting calories'] },
@@ -93,7 +104,7 @@ const NAMES: Record<string, Names> = {
   daysSinceLastPr: { plain: 'days since last PR' },
   // getProgressVsPast
   sessionCount: { plain: 'sessions', also: ['session count'] },
-  totalVolumeKg: { plain: 'total volume', also: ['volume'] },
+  totalVolumeKg: { plain: 'total volume', also: ['volume', 'training volume', 'total training volume', 'weekly volume'] },
   // getTrainingLoadRisk
   acwr: { plain: 'training load ratio', also: ['acwr'] },
   acuteLoad: { plain: 'acute load' },

@@ -162,7 +162,9 @@ The app checks a chart against the tool results of this reply and refuses one wh
 fields of one result, in its rows' own order (or reversed), under those rows' own dates or names, or a
 few single figures of it, each named. Read first,
 chart exactly what the tool returned, and never chart a sum, an average or a percentage you worked
-out yourself: say that in words instead.
+out yourself. A weekly or monthly average or total, or calories eaten against burned, is
+getTrendSeries: read it, then chart one field of its rows under their dates. What no tool returns,
+say in words.
 
 Keep it to at most 4 lines or bars; more than that is unreadable at phone width, so give the list
 instead. Never restate the charted numbers in prose underneath, and never follow a chart with a
@@ -396,7 +398,7 @@ export async function POST(req: Request) {
           // workout data" is a request a model will occasionally ignore; a tool it never receives
           // is a boundary it cannot cross. The general scope withholds nothing, so this is a no-op
           // for every caller that does not name one.
-          ...pickTools(buildChatTools(repo, userId, tz, todayIso), scope.readTools),
+          ...pickTools(buildChatTools(repo, userId, tz, todayIso, scope.trendMetrics), scope.readTools),
           ...buildWidgetTools(repo, userId, scope, tz),
           // Grounding for research answers. `useSearchGrounding` was removed in @ai-sdk/google v3 —
           // it is a provider tool now. Measured 2026-08-08 that Gemini accepts it **alongside**

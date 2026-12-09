@@ -19,6 +19,7 @@ import { budgetProvenance } from '@trainingai/shared/nutrition/calorie-balance'
 import { answeredMorningScales } from '@trainingai/shared/health/self-report'
 import type { DayCheckin } from '@trainingai/shared/types/day-checkin'
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
+import { trendSeries, trendSeriesInput, TREND_METRICS, type TrendMetric } from './trend-series'
 import { ouraDaytimeHighStress, ouraResilienceLevels, ouraTemperatureDeviations } from '@/lib/oura/cloud/readiness-signals-map'
 
 /**
@@ -31,7 +32,15 @@ export function morningForCoach(row: DayCheckin) {
   return { ...rest, ...answeredMorningScales(row) }
 }
 
-export function buildChatTools(repo: WorkoutRepository, userId: string, tz: string, todayIso: string) {
+/**
+ * The tool's one-sentence brief, kept short because it is sent on every Coach call (#4412 item 2).
+ */
+export const TREND_SERIES_DESCRIPTION =
+  'Read this for any average, total or per-week or per-month figure (weekly weight, sleep, HRV, readiness, volume, steps, calories, protein share, calories eaten against burned): ' +
+  'it computes the series, so never work those numbers out yourself, and chart its rows. One metric per call; it cannot do goals, targets or a change between two dates.'
+
+/** `trendMetrics`: the metrics the conversation's scope may read (all of them when omitted). */
+export function buildChatTools(repo: WorkoutRepository, userId: string, tz: string, todayIso: string, trendMetrics: readonly TrendMetric[] = TREND_METRICS) {
   // User-local midnight, shared by every lookback window below — never Date.now(), which
   // straddles two AEST days depending on time of day (CLAUDE.md Date Arithmetic).
   const todayMid = todayMidnightUtc(tz)
@@ -89,6 +98,12 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         }
         return { exerciseName, matches: entries.slice(-30) }
       },
+    }),
+
+    getTrendSeries: tool({
+      description: TREND_SERIES_DESCRIPTION,
+      inputSchema: trendSeriesInput(trendMetrics),
+      execute: input => trendSeries(repo, userId, tz, todayIso, input),
     }),
 
     getRecoveryData: tool({

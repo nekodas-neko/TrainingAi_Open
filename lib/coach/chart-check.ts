@@ -50,8 +50,16 @@ const SOURCE_WORDS: Record<string, string> = {
   getExerciseContext: 'your exercise log',
   getGoalsAndInjuries: 'your goals',
   getProgramStructure: 'your program',
+  getTrendSeries: 'your figures',
   findSwapCandidates: 'your exercise options',
 }
+
+/** What a source line calls a row set: the tool's words, and for a trend series the bucket it is of ("your weekly figures"). */
+function sourceWords(set: RowSet): string {
+  if (set.tool === 'getTrendSeries' && set.bucket && Object.hasOwn(BUCKET_WORDS, set.bucket)) return `your ${BUCKET_WORDS[set.bucket]} figures`
+  return SOURCE_WORDS[set.tool] ?? 'your data'
+}
+const BUCKET_WORDS: Record<string, string> = { day: 'daily', week: 'weekly', month: 'monthly' }
 
 /** Tools whose results are not data the person's numbers come from. */
 const NOT_A_SOURCE = new Set<string>([...Object.keys(WIDGET_TOOL_NAMES), 'google_search'])
@@ -142,6 +150,8 @@ type RowSet = {
   /** The name of the object the row set hangs from (a day type, a band, a lift) and the key that name was under. */
   owner: string | null; ownerKey: string | null
   rows: Row[]
+  /** `getTrendSeries` only: the bucket its rows are of (`day`, `week`, `month`), as the result says. */
+  bucket?: string
 }
 
 const DATE_KEYS = ['date', 'day']
@@ -208,7 +218,12 @@ function rowSetsIn(node: unknown, tool: string, result: number, path: string, ke
 
 function rowSetsReadThisTurn(messages: ModelMessage[]): RowSet[] {
   const out: RowSet[] = []
-  readResultsThisTurn(messages).forEach((r, i) => rowSetsIn(r.value, r.tool, i, '', null, null, null, out))
+  readResultsThisTurn(messages).forEach((r, i) => {
+    const before = out.length
+    rowSetsIn(r.value, r.tool, i, '', null, null, null, out)
+    const bucket = r.tool === 'getTrendSeries' && isPlainObject(r.value) ? r.value.bucket : null
+    if (typeof bucket === 'string') for (const set of out.slice(before)) set.bucket = bucket
+  })
   return out
 }
 
@@ -300,7 +315,7 @@ function scan(set: RowSet, rows: Row[], classes: string[][], datas: number[][], 
   const n = labels.length
   const out: Scan = { runs: [], valuesMatched: false }
   const fit = (run: Row[]): By | null => {
-    if (run.every((r, i) => r.dp != null && labelNamesDay(parts[i], r.dp))) return 'date'
+    if (run.every((r, i) => r.dp != null && labelNamesDay(parts[i], r.dp, set.bucket === 'week'))) return 'date'
     if (run.every((r, i) => r.period != null && labelNamesMonth(labels[i], r.period.y, r.period.m))) return 'period'
     if (run.every((r, i) => r.name != null && (tidy(r.name) === tl[i] ||
       (r.nameKey === 'dayType' && tl[i] === `${tidy(r.name)} day`) || labelNamesWeekdayOf(labels[i], r.name)))) return 'name'
@@ -971,7 +986,7 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
     ok: true,
     output: {
       status: 'shown', checked: true,
-      source: `From ${SOURCE_WORDS[set.tool] ?? 'your data'}${detail ? `: ${detail}` : ''}`,
+      source: `From ${sourceWords(set)}${detail ? `: ${detail}` : ''}`,
       ...(unit ? { unit } : {}),
     },
   }
