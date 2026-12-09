@@ -178,7 +178,8 @@ test('90 days with photos: each photo is saved once, and a food log writes only 
   await store.logFoods([{ ...food(7, true), quantityMultiplier: 1 }], anchor, mealType.id);
   assert.deepEqual(
     recorded.writes.map((write) => write.keys),
-    [['nutrition-records.v3']],
+    // The log, then the mark that its first push is about to go out (#4429): both the core record.
+    [['nutrition-records.v3'], ['nutrition-records.v3']],
   );
   assert.ok(recorded.writes[0].bytes < 20_000, `one log wrote ${recorded.writes[0].bytes} bytes`);
   assert.ok(legacy > 1_500_000, 'the single record would have rewritten over 1.5 MB');
@@ -213,6 +214,8 @@ test('reopening reads back every log with its photo, and pending logs still over
   await restore90(first);
   server.state.offline = true;
   await first.logFoods([{ ...food(3, true), quantityMultiplier: 2 }], anchor, mealType.id);
+  // Let the first (offline) push attempt finish: it marks the log as sent before trying (#4429).
+  await first.sync();
   const before = first.getSnapshot();
 
   const reopened = make(scope, server.connection);
@@ -590,7 +593,8 @@ test('with 90 days of check-ins and a 300-food library, one food log writes a sm
   await store.logFoods([{ ...food(7, true), quantityMultiplier: 1 }], anchor, mealType.id);
   assert.deepEqual(
     recorded.writes.map((write) => write.keys),
-    [['nutrition-records.v3']],
+    // The log, then the mark that its first push is about to go out (#4429): both the core record.
+    [['nutrition-records.v3'], ['nutrition-records.v3']],
   );
   assert.ok(recorded.writes[0].bytes < 10_000, `one log wrote ${recorded.writes[0].bytes} bytes`);
 

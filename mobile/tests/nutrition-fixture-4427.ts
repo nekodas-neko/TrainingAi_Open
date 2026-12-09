@@ -73,6 +73,13 @@ export function setup() {
   const logs: ReturnType<typeof scaledLog>[] = [];
   const choices = new Map<string, unknown>();
   let pushes = 0;
+  let statusPosts = 0;
+  let lose = false;
+  const refuse = new Set<string>();
+  const sentIds: string[] = [];
+  const batchSizes: number[] = [];
+  // Held until released: the meal-status post.
+  let statusGate: Promise<void> | null = null;
   // Held until released: the food-log read `hold` names.
   let gate: Promise<void> | null = null;
   // Held until released: the upload of a queued change.
@@ -85,7 +92,7 @@ export function setup() {
       const key = readKey(path, query);
       reads.set(key, (reads.get(key) ?? 0) + 1);
       if (path.endsWith('food-logs')) {
-        const snapshot = logs.slice();
+        const snapshot = logs.filter((l) => !query?.date || l.date === query.date);
         if (gate) {
           await gate;
         }
@@ -116,6 +123,10 @@ export function setup() {
     },
     post: async (path: string, body: unknown) => {
       if (path.endsWith('meal-statuses')) {
+        if (statusGate) {
+          await statusGate;
+        }
+        statusPosts++;
         const choice = body as { date: string; mealTypeId: string };
         choices.set(`${choice.date}:${choice.mealTypeId}`, choice);
         return { success: true };
@@ -124,23 +135,44 @@ export function setup() {
         await pushGate;
       }
       pushes++;
-      const op = (
+      const errors: { id: string; domain: string; date: string; error: string }[] = [];
+      let processed = 0;
+      const batch = (
         body as {
-          mutations: { domain: string; date: string; payload: Record<string, unknown> }[];
+          mutations: { id: string; domain: string; date: string; payload: Record<string, unknown> }[];
         }
-      ).mutations[0];
-      if (op.domain === 'food_items') {
-        foods.push(foodSchema.parse(op.payload));
+      ).mutations;
+      batchSizes.push(batch.length);
+      for (const op of batch) {
+        sentIds.push(op.id);
+        if (refuse.has(String(op.payload.id))) {
+          errors.push({ id: op.id, domain: op.domain, date: op.date, error: 'refused' });
+          continue;
+        }
+        processed++;
+        if (op.domain === 'food_items' && !foods.some((x) => x.id === op.payload.id)) {
+          foods.push(foodSchema.parse(op.payload));
+        }
+        if (op.domain === 'food_logs') {
+          const at = logs.findIndex((x) => x.id === op.payload.id);
+          if (at >= 0) {
+            logs.splice(at, 1);
+          }
+          if (!op.payload.deleted) {
+            logs.push(
+              scaledLog(foods.find((x) => x.id === op.payload.foodItemId)!, {
+                ...op.payload,
+                date: op.date,
+              } as Parameters<typeof scaledLog>[1]),
+            );
+          }
+        }
       }
-      if (op.domain === 'food_logs') {
-        logs.push(
-          scaledLog(foods.find((x) => x.id === op.payload.foodItemId)!, {
-            ...op.payload,
-            date: op.date,
-          } as Parameters<typeof scaledLog>[1]),
-        );
+      if (lose) {
+        lose = false;
+        throw new Error('answer lost');
       }
-      return { processed: 1, errors: [] };
+      return { processed, errors };
     },
   };
   // The relay's timer is held by hand so a test decides when its window closes.
@@ -177,6 +209,13 @@ export function setup() {
     foods,
     timers,
     pushes: () => pushes,
+    statusPosts: () => statusPosts,
+    refuse,
+    sentIds,
+    batchSizes,
+    loseNextAnswer: () => void (lose = true),
+    holdStatus: (promise: Promise<void> | null) => void (statusGate = promise),
+    choices,
     holdPush: (promise: Promise<void> | null) => void (pushGate = promise),
     hold: (promise: Promise<void> | null) => void (gate = promise),
     holdWrites: (promise: Promise<void> | null) => void (writeGate = promise),

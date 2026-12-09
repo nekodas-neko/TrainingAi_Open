@@ -72,6 +72,7 @@ function fixture() {
     [];
   // #3638: a push the server refuses for good, and a log it takes but its day read never lists.
   const refused = new Set<string>();
+  let pushes = 0;
   const hidden = new Set<string>();
   const storage = {
     get: async (key: string) => disk.get(key) ?? null,
@@ -141,14 +142,16 @@ function fixture() {
         }
         return { date: mark.date, complete: mark.complete };
       }
-      const op = (body as { mutations: typeof sent }).mutations[0];
+      pushes++;
+      const errors: { id: string; domain: string; date: string; error: string }[] = [];
+      let processed = 0;
+      for (const op of (body as { mutations: typeof sent }).mutations) {
       sent.push(op);
       if (refused.has(String(op.payload.id))) {
-        return {
-          processed: 0,
-          errors: [{ id: op.id, domain: op.domain, date: op.date, error: 'FK ownership check failed' }],
-        };
+        errors.push({ id: op.id, domain: op.domain, date: op.date, error: 'FK ownership check failed' });
+        continue;
       }
+      processed++;
       if (!applied.has(op.id)) {
         applied.add(op.id);
         if (op.domain === 'supplement_logs') {
@@ -182,11 +185,12 @@ function fixture() {
           }
         }
       }
+      }
       if (lost) {
         lost = false;
         throw new Error('reply lost');
       }
-      return { processed: 1, errors: [] };
+      return { processed, errors };
     },
   };
   const make = () =>
@@ -222,6 +226,7 @@ function fixture() {
     },
     refused,
     hidden,
+    pushes: () => pushes,
   };
 }
 async function ready(f: ReturnType<typeof fixture>) {
@@ -980,7 +985,8 @@ test('a nutrition change the server refuses for good is set aside, and the next 
   f.online(true);
   await syncTimes(store, 3);
   assert.equal(store.failed().length, 0, 'held and retried before it is set aside');
-  assert.equal(f.logs.length, 0, 'the queue waits behind a change not yet set aside');
+  // #4429: both changes go in one push; the server refuses the first alone, so the second lands.
+  assert.equal(f.logs.length, 1, 'only the change the server refused waits');
   await syncTimes(store, 2);
   assert.deepEqual(
     store.failed().map((item) => [item.list, item.label, item.date, item.attempts]),

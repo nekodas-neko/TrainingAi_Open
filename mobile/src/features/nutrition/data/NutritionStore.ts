@@ -1,6 +1,6 @@
 import { shiftDateStr, toAestDay } from '@trainingai/shared/date-utils';
 import { RetryLater } from '../../../core/sync/HistoryDownload.ts';
-import { readPushAnswer } from '../../../core/sync/push-answer.ts';
+import { readBatchAnswer, readPushAnswer } from '../../../core/sync/push-answer.ts';
 import {
   ChangeRefused,
   countRefusal,
@@ -100,6 +100,11 @@ const operationSchema = MutationSchema.extend({
   // the payload: the server converts an edit against a merged-away food onto its keeper, and the
   // read-back then confirms it by grams instead of by quantity.
   sentServingG: z.number().positive().optional(),
+  // #4429. A food log this phone created that no push has carried yet. Cleared (and saved) before
+  // its first push is sent, so a delete queued after that always follows it; absent on a change
+  // saved by an earlier build, which may already have been sent. While it is set the server has
+  // never seen the log, so deleting it needs no request.
+  unseen: z.boolean().optional(),
   // #3638: the server's refusals of this change (or read-backs that did not show it). Set aside at
   // MAX_MUTATION_ATTEMPTS: the flush passes over it, and Sync health lists it with Retry / Discard.
   rejected: rejectionSchema.optional(),
@@ -442,6 +447,34 @@ class WrongAccountError extends Error {
 // retry (the next sync), never a spin.
 const READBACK_ATTEMPTS = 5;
 const FLUSH_PASSES = 3;
+// #4429. The most changes one push carries: the server's own limit (app/api/sync/push/route.ts).
+const PUSH_BATCH_LIMIT = 100;
+// The kinds of change one push can carry together. Each is an upsert by the id the phone minted, a
+// delete of a tombstone, or a food created once (`createFoodItem` keeps the row it already holds), so
+// a batch that is sent again after a lost answer ends where it ended the first time. The rest keep
+// their own request: a supplement dose on an earlier day is confirmed by a read of its own, a saved
+// meal and a check-in carry their own read-backs, and a plan answer that is not a delete is not
+// replayed with the same guarantee.
+function batchable(op: NutritionOperation) {
+  return (
+    op.domain === 'food_items' ||
+    op.domain === 'food_logs' ||
+    (op.domain === 'plan_meal_answers' && op.payload.deleted === true)
+  );
+}
+// The row a change is about. A batch carries at most one change per row, so a change to a row that
+// an earlier change in the queue left unsettled never overtakes it.
+function entityOf(op: NutritionOperation) {
+  return op.domain === 'plan_meal_answers'
+    ? `answer:${op.payload.planMealId}:${op.date}`
+    : `${op.domain}:${op.payload.id}`;
+}
+function withoutUnseen(op: NutritionOperation): NutritionOperation {
+  const { unseen: _unseen, ...rest } = op;
+  return rest;
+}
+// A push the server refused as a whole (not one change in it), so the guilty change is not known.
+class BatchRefused extends Error {}
 export class NutritionBusy extends RetryLater {
   constructor() {
     super('Nutrition changed during refresh.');
@@ -577,6 +610,7 @@ export class NutritionStore {
       date: string;
       payload: Record<string, unknown>;
       sentServingG?: number;
+      unseen?: boolean;
     }[],
     knownFoods: Food[] = [],
   ) {
@@ -589,42 +623,88 @@ export class NutritionStore {
     const recorded = operations.filter(
       (op) => op.domain === 'food_logs' && !op.payload.deleted,
     );
-    const statusWrites = [
-      ...new Map(recorded.map((op) => [`${op.date}:${op.payload.mealTypeId}`, op])).values(),
-    ].map((op) => ({
-      id: this.uuid(),
-      kind: 'meal-status' as const,
-      date: op.date,
-      payload: { date: op.date, mealTypeId: String(op.payload.mealTypeId), skipped: false },
-    }));
-    await this.write((state) => ({
-      data: {
-        ...state.data,
-        foods: mergeIds(
-          state.data.foods,
-          // #3652: an Undo restoring a log on a merged-away food must not put it back in the library.
-          knownFoods.filter(
-            (food) =>
-              !state.data.foods.some((existing) => existing.id === food.id) &&
-              !retiredFoodIdsOf(state.data).has(food.id),
-          ),
-        ),
-      },
-      operations: [...state.operations, ...operations],
-      http: [
-        ...state.http.filter(
-          (op) =>
-            !statusWrites.some(
-              (status) =>
-                op.kind === 'meal-status' &&
-                op.date === status.date &&
-                op.payload.mealTypeId === status.payload.mealTypeId,
+    await this.write((state) => {
+      // #4429. A delete of a log this phone created and has never pushed removes the log's queued
+      // changes and queues nothing: the server never saw it. A log with any push behind it, or one
+      // saved by an earlier build, keeps its changes and the delete follows them.
+      const dropped = new Set<string>();
+      const sent = operations.filter((op) => {
+        if (op.domain !== 'food_logs' || op.payload.deleted !== true) {
+          return true;
+        }
+        const id = op.payload.id;
+        const queued = state.operations.filter(
+          (x) => x.domain === 'food_logs' && x.payload.id === id && !x.payload.deleted,
+        );
+        if (queued.some((x) => x.unseen === true) && queued.every((x) => !x.acknowledged)) {
+          dropped.add(String(id));
+          return false;
+        }
+        return true;
+      });
+      // #4429. A logged food un-skips its meal only when the day's statuses, as the phone holds
+      // them, show that meal skipped (one still queued counts), or were never read. A copy that is
+      // loaded but stale (a skip made on another device since the last read) misses the skip: the
+      // meal reads "recorded" on the phone, which wins over a skip, until the next status read
+      // brings the skip back to light.
+      const statusWrites = [
+        ...new Map(recorded.map((op) => [`${op.date}:${op.payload.mealTypeId}`, op])).values(),
+      ]
+        .filter((op) => {
+          const meal = String(op.payload.mealTypeId);
+          const queuedSkip = state.http.some(
+            (x) =>
+              x.kind === 'meal-status' &&
+              x.date === op.date &&
+              x.payload.mealTypeId === meal &&
+              x.payload.skipped === true,
+          );
+          const read = state.loaded.includes('mealStatuses:' + op.date);
+          const skipRead = (state.data.mealStatuses[op.date] ?? []).some(
+            (choice) => choice.mealTypeId === meal && choice.skipped,
+          );
+          return queuedSkip || !read || skipRead;
+        })
+        .map((op) => ({
+          id: this.uuid(),
+          kind: 'meal-status' as const,
+          date: op.date,
+          payload: { date: op.date, mealTypeId: String(op.payload.mealTypeId), skipped: false },
+        }));
+      return {
+        data: {
+          ...state.data,
+          foods: mergeIds(
+            state.data.foods,
+            // #3652: an Undo restoring a log on a merged-away food must not put it back in the library.
+            knownFoods.filter(
+              (food) =>
+                !state.data.foods.some((existing) => existing.id === food.id) &&
+                !retiredFoodIdsOf(state.data).has(food.id),
             ),
-        ),
-        ...statusWrites,
-      ],
-      error: null,
-    }));
+          ),
+        },
+        operations: [
+          ...state.operations.filter(
+            (x) => !(x.domain === 'food_logs' && dropped.has(String(x.payload.id)) && !x.payload.deleted),
+          ),
+          ...sent,
+        ],
+        http: [
+          ...state.http.filter(
+            (op) =>
+              !statusWrites.some(
+                (status) =>
+                  op.kind === 'meal-status' &&
+                  op.date === status.date &&
+                  op.payload.mealTypeId === status.payload.mealTypeId,
+              ),
+          ),
+          ...statusWrites,
+        ],
+        error: null,
+      };
+    });
     // Not announced yet (#4427): the server does not hold it, so a re-read now would come back
     // without it. The local overlay already shows it; the confirmation announces it.
     this.revision++;
@@ -901,6 +981,7 @@ export class NutritionStore {
       domain: NutritionOperation['domain'];
       date: string;
       payload: Record<string, unknown>;
+      unseen?: boolean;
     }[] = [];
     const available = this.view(date).foods.slice();
     const knownFoods: Food[] = [];
@@ -945,6 +1026,7 @@ export class NutritionStore {
       changes.push({
         domain: 'food_logs',
         date,
+        unseen: true,
         payload: {
           id: this.uuid(),
           mealTypeId,
@@ -1220,15 +1302,44 @@ export class NutritionStore {
       generation === this.generation &&
       this.current.operations.some((op) => !deadLettered(op))
     ) {
-      const op = this.current.operations.find((op) => !deadLettered(op))!;
+      const live = this.current.operations.filter((op) => !deadLettered(op));
+      const head = live[0];
+      if (batchable(head)) {
+        // The day's run from the head of the queue: its order is the queue's, and it ends at the
+        // first change of another kind or day, at the push limit, or at a second change to a row.
+        const run: NutritionOperation[] = [];
+        const rows = new Set<string>();
+        let sending = 0;
+        for (const op of live) {
+          if (
+            !batchable(op) ||
+            op.date !== head.date ||
+            rows.has(entityOf(op)) ||
+            (!op.acknowledged && sending === PUSH_BATCH_LIMIT)
+          ) {
+            break;
+          }
+          rows.add(entityOf(op));
+          run.push(op);
+          sending += op.acknowledged ? 0 : 1;
+        }
+        try {
+          await this.uploadBatch(run, generation);
+          continue;
+        } catch (failure) {
+          if (!(failure instanceof BatchRefused)) {
+            throw failure;
+          }
+        }
+      }
       try {
-        await this.upload(op, generation);
+        await this.upload(head, generation);
       } catch (failure) {
         const refusal = refusalOf(failure);
         if (refusal === null || generation !== this.generation) {
           throw failure;
         }
-        if (!(await this.refuse('operations', op, refusal))) {
+        if (!(await this.refuse('operations', head, refusal))) {
           throw failure;
         }
       }
@@ -1315,10 +1426,188 @@ export class NutritionStore {
     }));
     this.changed();
   }
+  // #4429. One day's run of changes: sent in one push, then each kind read back once, then each
+  // change judged on its own. The server's answer says which changes it refused; those are counted
+  // against themselves alone (and set aside at the limit) while the rest are acknowledged, read
+  // back and removed. A push that is lost, times out or is answered 429/5xx counts against none and
+  // leaves every change queued: the next flush sends the same ids again.
+  private async uploadBatch(run: NutritionOperation[], generation: number) {
+    const unsent = run.filter((op) => !op.acknowledged);
+    const refusedNow = new Set<string>();
+    let pending: ChangeRefused | null = null;
+    let held: Error | null = null;
+    if (unsent.length) {
+      const fresh = new Set(unsent.filter((op) => op.unseen).map((op) => op.id));
+      if (fresh.size) {
+        // Saved before the request is sent: from here a delete of these logs follows them.
+        await this.write((state) => ({
+          operations: state.operations.map((x) =>
+            fresh.has(x.id) ? withoutUnseen(x) : x,
+          ),
+        }));
+        if (generation !== this.generation) {
+          return;
+        }
+      }
+      let answer: unknown;
+      try {
+        answer = await this.connection.post('/api/sync/push', {
+          mutations: unsent.map((op) => ({
+            id: op.id,
+            domain: op.domain,
+            date: op.date,
+            payload: op.payload,
+          })),
+        });
+      } catch (cause) {
+        // A refusal of the whole request names no change; send them one at a time so it lands on
+        // the one the server objects to.
+        if (unsent.length > 1 && refusalOf(cause) !== null) {
+          throw new BatchRefused();
+        }
+        throw cause;
+      }
+      const result = z
+        .object({ processed: z.number(), errors: z.array(z.unknown()) })
+        .parse(answer);
+      if (generation !== this.generation) {
+        return;
+      }
+      const verdicts = readBatchAnswer(unsent, result);
+      // A change held (the server could not write it) may be one that later changes in the batch
+      // depend on: a refusal after the first hold says nothing about its own change, so it counts
+      // for nothing and is sent again.
+      const firstHold = unsent.findIndex((op) => verdicts.get(op.id)?.kind === 'hold');
+      const accepted = new Set<string>();
+      const refusals: { op: NutritionOperation; error: string }[] = [];
+      unsent.forEach((op, index) => {
+        const verdict = verdicts.get(op.id)!;
+        if (verdict.kind === 'accepted') {
+          accepted.add(op.id);
+        } else if (verdict.kind === 'refused' && (firstHold === -1 || index < firstHold)) {
+          refusals.push({ op, error: verdict.error });
+        }
+      });
+      if (firstHold !== -1) {
+        const verdict = verdicts.get(unsent[firstHold].id)!;
+        held = new Error(verdict.kind === 'hold' ? verdict.error : 'Upload not confirmed.');
+      }
+      if (accepted.size) {
+        await this.write((state) => ({
+          operations: state.operations.map((x) =>
+            accepted.has(x.id) ? { ...x, acknowledged: true } : x,
+          ),
+        }));
+      }
+      for (const { op, error } of refusals) {
+        refusedNow.add(op.id);
+        if (!(await this.refuse('operations', op, error))) {
+          pending ??= new ChangeRefused(error);
+        }
+      }
+      for (const op of unsent) {
+        if (!accepted.has(op.id)) {
+          refusedNow.add(op.id);
+        }
+      }
+      if (held) {
+        throw held;
+      }
+    }
+    if (generation !== this.generation) {
+      return;
+    }
+    const members = run.filter((op) => !refusedNow.has(op.id));
+    const date = run[0].date;
+    const kindOf = (op: NutritionOperation) =>
+      op.domain === 'food_logs' ? 'logs' : op.domain === 'food_items' ? 'foods' : 'answers';
+    for (const kind of new Set(members.map(kindOf))) {
+      const refreshed = await this.readBack(kind, date, generation);
+      if (generation !== this.generation) {
+        return;
+      }
+      if (!refreshed || this.current.errors[this.refreshKey(kind, date)]) {
+        throw new Error('Readback failed.');
+      }
+    }
+    const confirmed: NutritionOperation[] = [];
+    const unconfirmed: { op: NutritionOperation; error: string }[] = [];
+    for (const op of members) {
+      try {
+        await this.confirmUploaded(op, generation);
+        if (generation !== this.generation) {
+          return;
+        }
+        confirmed.push(op);
+      } catch (failure) {
+        if (!(failure instanceof ChangeRefused)) {
+          throw failure;
+        }
+        unconfirmed.push({ op, error: failure.message });
+      }
+    }
+    if (confirmed.length) {
+      const gone = new Set(confirmed.map((op) => op.id));
+      await this.write((state) => ({
+        operations: state.operations.filter((x) => !gone.has(x.id)),
+      }));
+      this.changed({ library: confirmed.some((op) => op.domain === 'food_items') });
+    }
+    for (const { op, error } of unconfirmed) {
+      if (!(await this.refuse('operations', op, error))) {
+        pending ??= new ChangeRefused(error);
+      }
+    }
+    if (pending) {
+      throw pending;
+    }
+  }
+  // Whether the read-back of a pushed change shows it; ChangeRefused when it does not.
+  private async confirmUploaded(op: NutritionOperation, generation: number) {
+    if (
+      op.domain === 'food_items' &&
+      !this.current.data.foods.some((food) => food.id === op.payload.id)
+    ) {
+      const items = coreSpecs.foods.schema.parse(
+        await this.connection.get(coreSpecs.foods.path, { q: String(op.payload.name) }),
+      );
+      if (generation !== this.generation) {
+        return;
+      }
+      if (!items.some((food) => food.id === op.payload.id)) {
+        throw new ChangeRefused('Food-item readback not confirmed.');
+      }
+      await this.write((state) => ({
+        data: { ...state.data, foods: mergeIds(state.data.foods, items) },
+      }));
+    }
+    if (op.domain === 'food_logs') {
+      const found = (this.current.data.days[op.date] ?? []).find((x) => x.id === op.payload.id);
+      if (
+        op.payload.deleted
+          ? found
+          : !found ||
+            !logReadbackMatches(found, op.payload, op.sentServingG) ||
+            found.mealTypeId !== op.payload.mealTypeId
+      ) {
+        throw new ChangeRefused('Readback not confirmed.');
+      }
+    }
+    if (!confirmedOperation(this.current, op)) {
+      throw new ChangeRefused('Readback not confirmed.');
+    }
+  }
   // One queued change: pushed, then read back. A refusal or a read-back that came back without
   // the change throws ChangeRefused, which the flush counts; anything else throws as it is.
   private async upload(op: NutritionOperation, generation: number) {
     if (!op.acknowledged) {
+      if (op.unseen) {
+        await this.write((state) => ({
+          operations: state.operations.map((x) =>
+            x.id === op.id ? withoutUnseen(x) : x,
+          ),
+        }));
+      }
       const result = z
         .object({ processed: z.number(), errors: z.array(z.unknown()) })
         .parse(
