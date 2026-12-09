@@ -129,7 +129,7 @@ describe('/api/exercise-library?fields=muscles (#4389)', () => {
   })
 
   it('refuses any other fields value or extra key with a 400', async () => {
-    for (const q of ['?fields=instructions', '?fields=', '?fields=muscles&fields=x', '?fields=muscles&userId=u-2', '?x=1']) {
+    for (const q of ['?fields=instructions', '?fields=', '?fields=muscles&fields=x', '?fields=muscles&userId=u-2']) {
       expect((await libraryWith(q)).status).toBe(400)
     }
     expect(listExerciseMuscleMap).not.toHaveBeenCalled()
@@ -146,6 +146,16 @@ describe('/api/exercise-library?fields=muscles (#4389)', () => {
     listExerciseLibrary.mockResolvedValue([{ name: 'Bench Press', instructions: 'x' }])
     const res = await libraryWith('')
     expect(await res.json()).toEqual({ exercises: [{ name: 'Bench Press', instructions: 'x' }] })
+    expect(listExerciseMuscleMap).not.toHaveBeenCalled()
+  })
+
+  it('still answers the full library to a request with some other query, as it always did', async () => {
+    listExerciseLibrary.mockResolvedValue([{ name: 'Bench Press', instructions: 'x' }])
+    for (const q of ['?x=1', '?t=1765238400', '?userId=u-2']) {
+      const res = await libraryWith(q)
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ exercises: [{ name: 'Bench Press', instructions: 'x' }] })
+    }
     expect(listExerciseMuscleMap).not.toHaveBeenCalled()
   })
 })
