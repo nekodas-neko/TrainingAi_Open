@@ -33,6 +33,7 @@ import {
 import { failureNotice } from '../../../core/reporting/index.ts';
 import { withLoggedDeviceSteps } from '@trainingai/shared/health/activity-steps';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
+import { UndoRefused } from '../../../shared/ui/undo/UndoStore.ts';
 
 const operationSchema = MutationSchema.extend({
   id: z.uuid(),
@@ -262,12 +263,16 @@ export class HealthStore {
    * undo of an earlier one, so that if the server never takes the log, the undo is set aside with it.
    * Returns the id of the queued change.
    */
+  private setAsideIds = new Set<string>();
   async addWater(ml: number, date: string, id?: string, reverses?: string): Promise<string> {
     const delta = validWaterMlDeltaOrNull(ml);
     if (delta === null) {
       throw new Error('Enter an amount of up to 5,000 ml, not 0.');
     }
     if (id && this.current.operations.some((operation) => operation.id === id)) return id;
+    if (reverses && this.setAsideIds.has(reverses)) {
+      throw new UndoRefused('That log was not saved, so there is nothing to undo.');
+    }
     return this.enqueue('body_metrics', date, { waterMlDelta: delta }, undefined, id, reverses);
   }
   async saveNight(sleepStart: string, sleepEnd: string, timezone: string, id?: string) {
@@ -643,6 +648,7 @@ export class HealthStore {
                 const gone = state.operations.filter(
                   (op) => op.id === change.id || op.reverses === change.id,
                 );
+                this.setAsideIds.add(change.id);
                 return {
                   ...gone.reduce<Partial<HealthState>>(
                     (kept, op) => keepLocally({ ...state, ...kept }, op, today),

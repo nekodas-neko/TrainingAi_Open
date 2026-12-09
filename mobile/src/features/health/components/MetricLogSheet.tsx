@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { metricAmount } from '../data/metric-amount';
 import { ZodError } from 'zod';
 import { AppButton, AppText, Grid, Notice, Sheet, TextField } from '../../../shared/ui';
@@ -12,6 +12,9 @@ export const logLabels: Record<LogMetric, string> = {
   steps: 'Steps',
   waterMl: 'Water',
 };
+// Module-level so a sheet reopened during an earlier save cannot reuse its action key.
+let waterLogs = 0;
+
 export function MetricLogSheet({
   field,
   initial,
@@ -24,7 +27,6 @@ export function MetricLogSheet({
   const health = useHealthData();
   const [value, setValue] = useState(initial === null ? '' : String(initial));
   const undo = useUndo();
-  const logs = useRef(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const water = field === 'waterMl' ? waterEntry(value) : null;
@@ -55,17 +57,24 @@ export function MetricLogSheet({
         if (ml === null) {
           throw new Error('Enter an amount between 1 and 5,000 ml.');
         }
-        const action = waterLogAction(health.store, ml, health.today, ++logs.current);
+        const action = waterLogAction(health.store, ml, health.today, ++waterLogs);
         let applied = false;
+        let applyError: unknown = null;
         const done = await undo.perform({
           ...action,
           apply: async () => {
-            await action.apply();
+            try {
+              await action.apply();
+            } catch (failure) {
+              applyError = failure;
+              throw failure;
+            }
             applied = true;
           },
         });
         // False after a successful apply means the store was cancelled (signed out): nothing to report.
         if (!done && !applied) {
+          if (applyError) throw applyError;
           setError('Could not save on this phone. Try again.');
           return;
         }

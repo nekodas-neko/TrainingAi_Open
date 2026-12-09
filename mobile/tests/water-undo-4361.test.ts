@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { UndoStore } from '../src/shared/ui/undo/UndoStore.ts';
+import { UndoRefused, UndoStore } from '../src/shared/ui/undo/UndoStore.ts';
 import { waterLogAction } from '../src/features/health/data/water-entry.ts';
 import { validWaterMlDeltaOrNull } from '@trainingai/shared/validation/body-metrics';
 
@@ -86,4 +86,22 @@ test('the undo names the log it reverses', async () => {
 
 test('an amount that rounds to nothing is refused before anything is queued', () => {
   assert.throws(() => waterLogAction(fakeStore(), 0.2, date, 1), /Enter an amount/);
+});
+
+test('an undo refused in its own words keeps those words in the notice', async () => {
+  const undo = new UndoStore();
+  const action = waterLogAction(
+    {
+      addWater: async (ml: number) => {
+        if (ml < 0) throw new UndoRefused('That log was not saved, so there is nothing to undo.');
+        return 'op-1';
+      },
+    },
+    250,
+    date,
+    1,
+  );
+  await undo.perform(action);
+  assert.equal(await undo.undo(), false);
+  assert.equal(undo.getSnapshot()?.error, 'That log was not saved, so there is nothing to undo.');
 });

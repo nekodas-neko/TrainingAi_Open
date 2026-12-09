@@ -886,3 +886,22 @@ test('an older server refusing a negative water change is explained in plain wor
   assert.match(shown, /Update TrainingAi/);
   assert.doesNotMatch(shown, /implausible|waterMlDelta/);
 });
+
+test('an undo of a log the server set aside queues nothing and says the log was not saved', async () => {
+  const f = fixture();
+  const store = f.store();
+  await store.refresh();
+  f.setOnline(false);
+  const logged = await store.addWater(250, date);
+  await store.sync();
+  f.setOnline(true);
+  (f.connection as { post: unknown }).post = async (_path: string, body: unknown) =>
+    rejection((body as { mutations: { id: string }[] }).mutations[0], false);
+  for (let attempt = 0; attempt < 5; attempt++) await store.sync();
+  assert.equal(store.getSnapshot().operations.length, 0);
+  await assert.rejects(
+    () => store.addWater(-250, date, undefined, logged),
+    /not saved, so there is nothing to undo/,
+  );
+  assert.equal(store.getSnapshot().operations.length, 0);
+});
