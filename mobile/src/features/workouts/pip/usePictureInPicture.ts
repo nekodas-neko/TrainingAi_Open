@@ -145,9 +145,11 @@ export function runPipAction(
   else if (command.type === 'reps')
     controller.updateSet(workout.id, command.exerciseId, command.setId, 'reps', command.value);
   else if (command.type === 'record')
-    void controller.recordSet(workout.id, command.exerciseId, command.setId);
+    void controller.recordSet(workout.id, command.exerciseId, command.setId, {
+      writeFirst: true,
+    });
   else if (command.type === 'start')
-    void controller.startSet(workout.id, command.exerciseId, command.setId);
+    void controller.startSet(workout.id, command.exerciseId, command.setId, { writeFirst: true });
   else if (command.type === 'session') void controller.showSession(workout.id);
   else void controller.advanceExercise(workout.id);
 }

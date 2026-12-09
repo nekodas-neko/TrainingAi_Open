@@ -372,3 +372,13 @@ test('an edit whose write fails reports it even when a newer write queued behind
   assert.equal(t.store.getSnapshot().saveStatus, 'saved');
   assert.equal(t.storedSets()[0].reps, '9', 'the edit is on disk after retry');
 });
+
+test('a picture-in-picture record with a failing write never shows the set as logged', async () => {
+  const t = await started();
+  const first = t.sets()[0].id;
+  t.control.mode = 'fail';
+  assert.equal(await t.store.recordSet(t.id, exerciseId, first, { writeFirst: true }), false);
+  assert.equal(t.sets()[0].completedAt, null, 'not shown as logged');
+  assert.equal(await t.store.startSet(t.id, exerciseId, first, { writeFirst: true }), false);
+  assert.equal(t.sets()[0].startedAt ?? null, null, 'not shown as started');
+});

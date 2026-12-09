@@ -115,6 +115,9 @@ function replaceSet(
   };
 }
 
+/** `writeFirst`: from picture-in-picture, which has no save notice or Retry, so the set shows only once saved. */
+export type SetActionOptions = { writeFirst?: boolean };
+
 export class WorkoutJournalStore {
   private storage: ScopedStorage;
   private connection: AccountConnection;
@@ -740,7 +743,12 @@ export class WorkoutJournalStore {
     }
   };
 
-  startSet = (workoutId: string, exerciseId: string, setId: string) => {
+  startSet = (
+    workoutId: string,
+    exerciseId: string,
+    setId: string,
+    options: SetActionOptions = {},
+  ) => {
     const now = this.now();
     return this.action((data) =>
       replaceWorkout(data, workoutId, (workout) => {
@@ -759,10 +767,15 @@ export class WorkoutJournalStore {
           runningSet: { exerciseId, setId },
         };
       }),
-      { showFirst: true },
+      { showFirst: !options.writeFirst },
     );
   };
-  recordSet = (workoutId: string, exerciseId: string, setId: string) => {
+  recordSet = (
+    workoutId: string,
+    exerciseId: string,
+    setId: string,
+    options: SetActionOptions = {},
+  ) => {
     const now = this.now();
     return this.action((data) =>
       replaceWorkout(data, workoutId, (workout) => {
@@ -849,7 +862,7 @@ export class WorkoutJournalStore {
         // #3745: the rest card opens on "how did it feel?", starting on As expected.
         return summary ? askEffort(recorded, exerciseId) : recorded;
       }),
-      { showFirst: true },
+      { showFirst: !options.writeFirst },
     );
   };
   skipRest = (workoutId: string) => {
