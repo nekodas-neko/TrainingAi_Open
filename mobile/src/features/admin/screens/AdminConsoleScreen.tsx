@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { ScrollView } from 'react-native';
 import {
   AppButton,
   LoadingIndicator,
@@ -99,26 +98,25 @@ export function AdminConsoleScreen({ onBack }: { onBack: () => void }) {
     >
       <TabPanel>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <SegmentedControl<Tab>
-              label="Admin sections"
-              appearance="tabs"
-              size="xs"
-              value={tab}
-              onChange={setTab}
-              options={[
-                { label: usersTabLabel(users.data?.users ?? []), value: 'users' },
-                { label: 'Invites', value: 'invites' },
-                { label: `Feedback${feedbackCount > 0 ? ` (${feedbackCount})` : ''}`, value: 'feedback' },
-                { label: 'Errors', value: 'errors' },
-                { label: 'AI usage', value: 'ai' },
-                { label: 'Exercises', value: 'exercises' },
-                { label: 'Activities', value: 'activities' },
-                { label: 'Unit fix', value: 'units' },
-                { label: 'Data jobs', value: 'jobs' },
-              ]}
-            />
-          </ScrollView>
+          <SegmentedControl<Tab>
+            label="Admin sections"
+            appearance="tabs"
+            size="xs"
+            scrollGutter={theme.spacing.lg}
+            value={tab}
+            onChange={setTab}
+            options={[
+              { label: usersTabLabel(users.data?.users ?? []), value: 'users' },
+              { label: 'Invites', value: 'invites' },
+              { label: `Feedback${feedbackCount > 0 ? ` (${feedbackCount})` : ''}`, value: 'feedback' },
+              { label: 'Errors', value: 'errors' },
+              { label: 'AI usage', value: 'ai' },
+              { label: 'Exercises', value: 'exercises' },
+              { label: 'Activities', value: 'activities' },
+              { label: 'Unit fix', value: 'units' },
+              { label: 'Data jobs', value: 'jobs' },
+            ]}
+          />
           {tab === 'ai' ? (
             <AdminAiUsagePanel />
           ) : tab === 'jobs' ? (
