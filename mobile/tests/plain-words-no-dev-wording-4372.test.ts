@@ -16,7 +16,7 @@ function sourceFiles(dir: URL): URL[] {
   const files: URL[] = [];
   for (const name of readdirSync(dir)) {
     const child = new URL(name + (statSync(new URL(name, dir)).isDirectory() ? '/' : ''), dir);
-    if (name === '__tests__' || name === 'node_modules') continue;
+    if (name === '__tests__' || name === 'node_modules' || name === '__check_fixture__') continue;
     if (child.pathname.endsWith('/')) files.push(...sourceFiles(child));
     else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name)) files.push(child);
   }
