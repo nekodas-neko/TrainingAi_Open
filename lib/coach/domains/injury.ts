@@ -144,8 +144,13 @@ function storedFields(
   changes: { field: string; from?: unknown; to?: unknown }[],
 ): Record<string, unknown> {
   const area = changes.find(c => c.field === 'muscleName')
-  const same = (v: unknown): v is string => typeof v === 'string' && areaKey(v) === areaKey(row.muscleName)
-  const muscleName = same(area?.from) ? area.from : same(area?.to) ? area.to : row.muscleName
+  // #4425: the row was found through the SQL key of `to`, so `to` names this area whatever JavaScript's lower
+  // case makes of it (a dotted capital I folds differently in Postgres). A `from` that is the same area as
+  // either the row or `to`, by the JavaScript key, is that area too.
+  const toKey = typeof area?.to === 'string' ? areaKey(area.to) : null
+  const same = (v: unknown): v is string =>
+    typeof v === 'string' && (areaKey(v) === areaKey(row.muscleName) || (toKey !== null && areaKey(v) === toKey))
+  const muscleName = same(area?.from) ? area.from : typeof area?.to === 'string' ? area.to : row.muscleName
   return { muscleName, severity: row.severity, notes: row.notes }
 }
 
