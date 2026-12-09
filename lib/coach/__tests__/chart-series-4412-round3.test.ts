@@ -154,8 +154,10 @@ describe('3: a title or series name that names something else than what is chart
     expect(msg(v)).toMatch(/another field|different field|names/i)
   })
 
-  it('refuses readiness values titled for steps, and passes the right and the unrelated title', () => {
-    expect(checkChart(readiness('Readiness', 'Steps over two weeks'), turn(recovery)).ok).toBe(false)
+  // Round 4: a title is prose and is no longer held to field names (too many are ordinary words, and
+  // honest titles were refused). The series name and the source line carry the field.
+  it('does not hold a title to field names: the series name and the source line say what is charted', () => {
+    expect(source(checkChart(readiness('Readiness', 'Steps over two weeks'), turn(recovery)))).toMatch(/^From your recovery data: readiness/)
     expect(checkChart(readiness('Readiness', 'Readiness over two weeks'), turn(recovery)).ok).toBe(true)
     expect(checkChart(readiness('Readiness', 'Readiness and steps'), turn(recovery)).ok).toBe(true)
     expect(checkChart(readiness('Score', 'A good fortnight'), turn(recovery)).ok).toBe(true)

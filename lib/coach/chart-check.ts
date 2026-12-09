@@ -9,6 +9,7 @@ import {
 } from './chart-labels'
 import {
   dayTypeWords, fieldNames, hasWord, labelNamesField, namesWithDigits, parentWords, plainFieldName, stripUnit, unitForKey,
+  unitSpellings,
 } from './chart-field-names'
 
 /**
@@ -516,21 +517,19 @@ function differingSiblings(p: Point, all: Point[]): Point[] {
 
 /** The word the chart's own text gives a figure's parent: found in its label or its series name. A word
  *  that is part of the figure's own name (a food called "Target brand bar") is the name's, not a parent's. */
-function parentCheck(p: Point, all: Point[], evidence: string, title: string): ScalarFailure | null {
+function parentCheck(p: Point, all: Point[], evidence: string): ScalarFailure | null {
   const siblings = differingSiblings(p, all)
   if (siblings.length === 0) return null
   const names = [...p.subjects].sort((a, b) => b.length - a.length)
   const withoutNames = (text: string) => names.reduce((acc, n) => (n ? acc.split(n).join(' ') : acc), text)
   const bareEvidence = withoutNames(evidence)
-  const bareTitle = withoutNames(title)
   const mine = p.words
   const theirs = [...new Set(siblings.flatMap(q => q.words))].filter(w => !mine.includes(w))
   const wrong = theirs.find(w => hasWord(bareEvidence, w)) ?? null
   const right = mine.find(w => hasWord(evidence, w)) ?? null
-  const titleWrong = theirs.find(w => hasWord(bareTitle, w) && !mine.some(m => hasWord(title, m))) ?? null
   const field = plainFieldName(p.key, p.parentKey) ?? p.key
   if (mine.length > 0 && !right) return { kind: 'parent', field, words: [...new Set([...mine.slice(0, 1), ...siblings.flatMap(q => q.words.slice(0, 1))])], right: mine[0], wrong }
-  if (wrong || titleWrong) return { kind: 'parent', field, words: [], right: mine[0] ?? null, wrong: wrong ?? titleWrong }
+  if (wrong) return { kind: 'parent', field, words: [], right: mine[0] ?? null, wrong }
   return null
 }
 
@@ -555,16 +554,28 @@ function matchScalars(chart: ChartArgs, points: Point[]): ScalarVerdict {
     // Among the figures a label fits, the one whose object the chart's own words name.
     const choose = (c: Point[], g: (p: Point) => boolean, i: number) => {
       const fitting = c.filter(g)
-      return fitting.find(p => parentCheck(p, points, `${labels[i]} ${series}`, title) == null) ?? fitting[0]
+      return fitting.find(p => parentCheck(p, points, `${labels[i]} ${series}`) == null) ?? fitting[0]
     }
     const fit = groups.map(g => candidates.map((c, i) => choose(c, g, i))).find(pick => pick.every(Boolean))
     if (!fit) return { ok: false, failure: { kind: 'labels' } }
     const picked = fit as Point[]
     for (let i = 0; i < picked.length; i++) {
-      const failure = parentCheck(picked[i], points, `${labels[i]} ${series}`, title)
+      const failure = parentCheck(picked[i], points, `${labels[i]} ${series}`)
       if (failure) return { ok: false, failure }
     }
     chosen.push(picked)
+  }
+  // The title is held to the objects the whole chart draws from: "Protein vs target" over figures labelled
+  // Eaten and Target is true, and "This month" over last month's figures is not. A word inside a charted
+  // figure's own name (a food called "Target brand bar") is the name's.
+  const used = chosen.flat()
+  const usedWords = new Set(used.flatMap(p => p.words))
+  const usedNames = [...new Set(used.flatMap(p => p.subjects))].sort((a, b) => b.length - a.length)
+  const bareTitle = usedNames.reduce((acc, n) => (n ? acc.split(n).join(' ') : acc), title)
+  for (const p of used) {
+    if (p.words.some(w => hasWord(title, w))) continue
+    const wrong = [...new Set(differingSiblings(p, points).flatMap(q => q.words))].find(w => !usedWords.has(w) && hasWord(bareTitle, w))
+    if (wrong) return { ok: false, failure: { kind: 'parent', field: plainFieldName(p.key, p.parentKey) ?? p.key, words: [], right: p.words[0] ?? null, wrong } }
   }
   return { ok: true, points: chosen }
 }
@@ -665,23 +676,32 @@ function withoutFieldNames(text: string): string {
  * #4412 round 3. A title or a series name that names something else than what is charted.
  *
  * The source line tells the truth, but a title "Overhead press estimated 1RM" over bench rows makes the
- * page contradict itself. So a title or series name that names another SUBJECT (a row's name, a lift, a
- * food, a band, a day type as "rest day") or another FIELD (its plain name: "steps", "HRV") found in any
- * result read this turn, and does not name what is charted, is refused, and the refusal says which.
+ * page contradict itself. So a title or series name that names another SUBJECT (a lift, a food, a band, a
+ * day type as "rest day") and does not name what is charted is refused, and the refusal says which. A
+ * SERIES NAME that is another FIELD's name ("Steps" over readiness) is refused too.
+ *
+ * Round 4 narrowed both, because a turn reads several tools and titles are prose:
+ *   - Another subject counts only when it comes from the SAME TOOL as the charted rows. A session called
+ *     "Push" from the program does not contradict a chart of bench rows from the logged sets ("Push day
+ *     bench 1RM"), and an injured "shoulder" does not contradict a lift.
+ *   - A title is not held to field names at all: "Sessions", "Where your calories burn" and "Average volume
+ *     by weekday" are sentences, and half the field names are ordinary words.
+ *   - A series name that is only a unit of what is charted ("kcal", "Calories" over kcal figures), or an
+ *     ordinary word that happens to be a field's name ("Score"), names no other field.
+ *   - A title that uses any word of the charted subject's own name ("bench" for Barbell Bench Press) is
+ *     naming it.
  *
  * What cannot be checked is left alone: a name the results do not contain (a lift never read this turn) is
  * unknown, so a title naming it passes. A name is matched as a whole phrase, longest first, so "incline
  * bench press" is not also "bench press"; a lift written without its equipment ("Bench press" for
  * "Barbell Bench Press") is the same lift. Rows with no subject of their own (a weight, a readiness) have no
- * name for a title to contradict, so a subject is only checked on a chart of rows that have one. A series
- * name must BE a field's name (as before); a title may hold one. A handful of field names that are also
- * ordinary words ("score", "net") are left out of the title check.
+ * name for a title to contradict, so a subject is only checked on a chart of rows that have one.
  */
-type Charted = { fields: Array<{ key: string; parentKey: string | null }>; subjects: string[]; dayTypes: string[]; exempt: string[] }
+type Charted = { fields: Array<{ key: string; parentKey: string | null }>; subjects: string[]; dayTypes: string[]; exempt: string[]; tools: string[] }
 type NameUniverse = {
   fields: Array<{ key: string; parentKey: string | null }>
   /** phrase (lower-case) → the name as the result spells it (and the canonical name the phrase stands for) */
-  subjects: Array<{ phrase: string; canon: string; shown: string }>
+  subjects: Array<{ phrase: string; canon: string; shown: string; tools: Set<string> }>
 }
 
 const EQUIPMENT = /^(?:barbell|dumbbell|db|bb|cable|machine|smith|kettlebell|kb|ez[- ]bar|trap[- ]bar)\s+/
@@ -691,41 +711,46 @@ const subjectOK = (n: string) => n.length >= 4 && /[a-z]/.test(n)
 
 function nameUniverse(sets: RowSet[], points: Point[]): NameUniverse {
   const fields = new Map<string, { key: string; parentKey: string | null }>()
-  const subjects = new Map<string, { phrase: string; canon: string; shown: string }>()
+  const subjects = new Map<string, { phrase: string; canon: string; shown: string; tools: Set<string> }>()
+  const put = (phrase: string, canon: string, shown: string, tool: string) => {
+    const have = subjects.get(phrase)
+    if (have) have.tools.add(tool)
+    else subjects.set(phrase, { phrase, canon, shown, tools: new Set([tool]) })
+  }
   const addField = (key: string, parentKey: string | null) => { fields.set(`${parentKey ?? ''}.${key}`, { key, parentKey }) }
-  const addSubject = (shown: string | null, dayType = false) => {
+  const addSubject = (tool: string, shown: string | null, dayType = false) => {
     if (!shown) return
     const canon = tidy(shown)
     if (dayType) {
-      for (const phrase of [`${canon} day`]) subjects.set(phrase, { phrase, canon: `day:${canon}`, shown: `${shown} day` })
+      put(`${canon} day`, `day:${canon}`, `${shown} day`, tool)
       return
     }
     if (!subjectOK(canon)) return
-    subjects.set(canon, { phrase: canon, canon, shown })
+    put(canon, canon, shown, tool)
     const bare = canon.replace(EQUIPMENT, '')
-    if (bare !== canon && subjectOK(bare) && !subjects.has(bare)) subjects.set(bare, { phrase: bare, canon, shown })
+    if (bare !== canon && subjectOK(bare) && (!subjects.has(bare) || subjects.get(bare)?.canon === canon)) put(bare, canon, shown, tool)
   }
   for (const set of sets) {
     for (const f of numericFields(set)) addField(f, set.key)
-    if (set.owner && set.ownerKey && set.ownerKey !== 'name') addSubject(set.owner, set.ownerKey === 'dayType')
+    if (set.owner && set.ownerKey && set.ownerKey !== 'name') addSubject(set.tool, set.owner, set.ownerKey === 'dayType')
     for (const r of set.rows) {
-      if (r.name && r.nameKey !== 'key') addSubject(r.name, r.nameKey === 'dayType')
-      else if (r.name && r.nameKey === 'key' && !/^(?:current|past|morning|evening|totals|targets)$/.test(tidy(r.name))) addSubject(r.name)
-      if (r.subject) addSubject(r.subject)
+      if (r.name && r.nameKey !== 'key') addSubject(set.tool, r.name, r.nameKey === 'dayType')
+      else if (r.name && r.nameKey === 'key' && !/^(?:current|past|morning|evening|totals|targets)$/.test(tidy(r.name))) addSubject(set.tool, r.name)
+      if (r.subject) addSubject(set.tool, r.subject)
     }
   }
   for (const p of points) {
     addField(p.key, p.parentKey)
-    for (const sub of p.subjects) if (sub !== p.dayType) addSubject(sub)
+    for (const sub of p.subjects) if (sub !== p.dayType) addSubject(p.tool, sub)
   }
   return { fields: [...fields.values()], subjects: [...subjects.values()] }
 }
 
 /** The subjects a text names, longest phrase first, each phrase used up so a shorter one inside it is not also named. */
-function subjectsNamed(text: string, universe: NameUniverse): Array<{ canon: string; shown: string }> {
+function subjectsNamed(text: string, universe: NameUniverse, tools: string[]): Array<{ canon: string; shown: string }> {
   let rest = ` ${tidy(text)} `
   const out: Array<{ canon: string; shown: string }> = []
-  for (const s of [...universe.subjects].sort((a, b) => b.phrase.length - a.phrase.length)) {
+  for (const s of universe.subjects.filter(s => tools.some(tool => s.tools.has(tool))).sort((a, b) => b.phrase.length - a.phrase.length)) {
     const at = rest.indexOf(s.phrase)
     if (at < 0 || !hasWord(rest, s.phrase)) continue
     out.push({ canon: s.canon, shown: s.shown })
@@ -737,6 +762,11 @@ function subjectsNamed(text: string, universe: NameUniverse): Array<{ canon: str
 function namesFault(chart: ChartArgs, charted: Charted, universe: NameUniverse): string | null {
   const chartedNames = new Set(charted.fields.flatMap(f => [...fieldNames(f.key, f.parentKey).map(tidy), tidy(f.key)]))
   const chartedSubjects = new Set([...charted.subjects, ...charted.dayTypes.map(t => `day:${t}`)])
+  const chartedUnits = new Set(charted.fields.flatMap(f => unitSpellings(unitForKey(f.key))))
+  const chartedParentWords = new Set(charted.fields.flatMap(f => (f.parentKey ?? '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)))
+  const otherWords = new Set(universe.subjects
+    .filter(s => charted.tools.some(tool => s.tools.has(tool)) && !chartedSubjects.has(s.canon))
+    .flatMap(s => s.phrase.split(' ')))
   const chartedWords = [...new Set(charted.fields.map(f => plainFieldName(f.key, f.parentKey)).filter((n): n is string => n != null))]
   const chartedAbout = [...new Set([...charted.subjects, ...charted.dayTypes.map(t => `the ${t} day`)])]
   const describe = [...chartedAbout, ...chartedWords].slice(0, 4).join(', ') || 'what the tools returned'
@@ -748,17 +778,26 @@ function namesFault(chart: ChartArgs, charted: Charted, universe: NameUniverse):
     // A word the chart is allowed to use for the object a figure sits under ("Eaten", "Target") is not a field's name.
     const t = charted.exempt.reduce((acc, w) => (hasWord(acc, w) ? acc.split(w).join(' ') : acc), tidy(text)).trim()
     if (t === '') continue
-    const named = subjectsNamed(t, universe)
-    // Rows with no subject of their own (a weight, a readiness) have no name for a title to contradict.
-    const other = chartedSubjects.size > 0 ? named.find(n => !chartedSubjects.has(n.canon)) : undefined
-    if (other && !named.some(n => chartedSubjects.has(n.canon))) {
+    const named = subjectsNamed(t, universe, charted.tools)
+    // Rows with no subject of their own (a weight, a readiness) have no name for a title to contradict; a
+    // chart tied to no day type (a plan with one kind of day) has no day type for one to contradict.
+    const checkable = (n: { canon: string }) => (n.canon.startsWith('day:') ? charted.dayTypes.length > 0 : charted.subjects.length > 0)
+    const other = named.find(n => checkable(n) && !chartedSubjects.has(n.canon))
+    // A word of the charted subject's own name that no other subject shares is naming it: "bench" for
+    // Barbell Bench Press, but not "press" when Overhead Press was read too.
+    const namesCharted = named.some(n => chartedSubjects.has(n.canon))
+      || charted.subjects.some(sub => sub.split(' ').some(w => w.length >= 4 && !otherWords.has(w) && hasWord(t, w)))
+    if (other && !namesCharted) {
       return `The ${where} "${text}" names ${other.shown}, but these values are ${describe}. Name what is charted, or leave it out.`
     }
-    const namesField = (f: { key: string; parentKey: string | null }) => series
-      ? labelNamesField(t, f.key, f.parentKey, null)
-      : fieldNames(f.key, f.parentKey).some(n => !GENERIC_FIELD_WORDS.has(tidy(n)) && hasWord(t, tidy(n)))
-    const byCharted = charted.fields.some(f => namesField(f)) || [...chartedNames].some(n => !series && !GENERIC_FIELD_WORDS.has(n) && hasWord(t, n))
-    if (byCharted) continue
+    // A title is prose and is not held to field names; a series name is.
+    if (!series) continue
+    // Only a unit of what is charted ("kcal", "Calories"), or an ordinary word that is also a field's name.
+    if (GENERIC_FIELD_WORDS.has(t) || chartedUnits.has(t)) continue
+    // Or the words of the object the figures sit under: "Volume" for the figures of `avgVolumeByWeekday`.
+    if (t.split(' ').every(w => chartedParentWords.has(w))) continue
+    const namesField = (f: { key: string; parentKey: string | null }) => labelNamesField(t, f.key, f.parentKey, null)
+    if (charted.fields.some(f => namesField(f))) continue
     const otherField = universe.fields.find(f => !fieldNames(f.key, f.parentKey).some(n => chartedNames.has(tidy(n))) && namesField(f))
     if (otherField) {
       return `The ${where} "${text}" names ${plainFieldName(otherField.key, otherField.parentKey) ?? otherField.key}, but these values are ${describe}. Name what is charted, or leave it out.`
@@ -875,6 +914,7 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
       ...(match.by === 'name' ? match.rows.filter(r => r.nameKey === 'dayType' && r.name).map(r => tidy(r.name as string)) : []),
     ])],
     exempt: [],
+    tools: [set.tool],
   }
   const fault = namesFault(chart, charted, nameUniverse(sets, allPoints))
   if (fault) return { ok: false, message: fault }
@@ -908,6 +948,7 @@ function chartedFigures(used: Point[], all: Point[]): Charted {
     subjects: [...new Set(used.flatMap(p => p.subjects.filter(sub => sub !== p.dayType)))],
     dayTypes: [...new Set(used.map(p => p.dayType).filter((d): d is string => !!d))],
     exempt: [...new Set(all.flatMap(p => p.words))],
+    tools: [...new Set(used.map(p => p.tool))],
   }
 }
 

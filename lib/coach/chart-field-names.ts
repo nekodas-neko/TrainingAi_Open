@@ -190,6 +190,11 @@ const UNIT_WORDS: Record<string, string[]> = {
   '°C': ['degrees', 'degrees celsius'],
 }
 
+/** Every way a unit is written on its own: the symbol the tools use and its words ("kcal", "calories"). */
+export function unitSpellings(unit: string | null): string[] {
+  return unit ? [unit, ...(UNIT_WORDS[unit] ?? [])].map(u => u.toLowerCase()) : []
+}
+
 /** The spellings a unit may take after a name: "Protein (g)", "Squat kg", "Weight [kg]", "Protein (grams)". */
 export function stripUnit(label: string, unit: string | null): string {
   const t = tidy(label)
