@@ -66,6 +66,40 @@ export function injuryAreaKeySql(value: unknown) {
   return sql`lower(btrim(regexp_replace((${value})::text, ${AREA_WHITESPACE}, ' ', 'g'), ' '))`
 }
 
+/**
+ * #4420: take the per-user, per-area lock of an injury's row and read the row under it, for the resolve and
+ * the Undo alike (a create and an update take the same lock, so nothing of one injury interleaves). The caller
+ * already holds the injury's own domain lock; this is the second lock, always after it.
+ *
+ * The lock is keyed on the SQL key, computed where the lock is taken: Postgres and JavaScript lower-case a few
+ * letters differently, so a JavaScript key could call a renamed area "already held". If the area was edited
+ * between the unlocked read that named the lock and the locked one, the lock for the area the row has now is
+ * taken as well and the row read again; each wait is bounded, so a cycle ends as `busy`. When the area keeps
+ * changing under it, throws a lock timeout (55P03), which the caller answers `busy`. A row that is gone comes
+ * back as `row: undefined`, not an error.
+ */
+export async function lockInjuryArea(db: Db, userId: string, id: string) {
+  const readRow = async () => (await db
+    .select({
+      id: s.injuries.id, muscleName: s.injuries.muscleName, resolvedDate: s.injuries.resolvedDate,
+      areaKey: sql<string>`${injuryAreaKeySql(s.injuries.muscleName)}`,
+    })
+    .from(s.injuries)
+    .where(and(eq(s.injuries.id, id), eq(s.injuries.userId, userId)))
+    .limit(1))[0]
+  let row = await readRow()
+  const held = new Set<string>()
+  for (let i = 0; row && i < 3; i++) {
+    const key = row.areaKey
+    if (held.has(key)) break
+    held.add(key)
+    await withBoundedLockWait(db, () => db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('injuries:muscle'), hashtext(${userId}::text || ':' || ${key}::text))`))
+    row = await readRow()
+  }
+  if (row && !held.has(row.areaKey)) throw Object.assign(new Error('injury: the area changed while its lock was taken'), { code: '55P03' })
+  return { row, held }
+}
+
 async function activeInjury(db: Db, userId: string, muscleName: string) {
   const [row] = await db
     .select({
@@ -110,8 +144,13 @@ function storedFields(
   changes: { field: string; from?: unknown; to?: unknown }[],
 ): Record<string, unknown> {
   const area = changes.find(c => c.field === 'muscleName')
-  const same = (v: unknown): v is string => typeof v === 'string' && areaKey(v) === areaKey(row.muscleName)
-  const muscleName = same(area?.from) ? area.from : same(area?.to) ? area.to : row.muscleName
+  // #4425: the row was found through the SQL key of `to`, so `to` names this area whatever JavaScript's lower
+  // case makes of it (a dotted capital I folds differently in Postgres). A `from` that is the same area as
+  // either the row or `to`, by the JavaScript key, is that area too.
+  const toKey = typeof area?.to === 'string' ? areaKey(area.to) : null
+  const same = (v: unknown): v is string =>
+    typeof v === 'string' && (areaKey(v) === areaKey(row.muscleName) || (toKey !== null && areaKey(v) === toKey))
+  const muscleName = same(area?.from) ? area.from : typeof area?.to === 'string' ? area.to : row.muscleName
   return { muscleName, severity: row.severity, notes: row.notes }
 }
 
@@ -245,34 +284,12 @@ export const injuryHandler = (today: string): DomainHandler => ({
       // two taps at once do not both record the same "before" (the second records what the first wrote,
       // and the undo chain is then consistent). A sequential second apply behaves as it always did.
       return withDomainLock<HandlerApplyResult>(db, userId, `injury_resolve:${id}`, async t => {
-        const readRow = async () => (await t
-          .select({
-            id: s.injuries.id, muscleName: s.injuries.muscleName, resolvedDate: s.injuries.resolvedDate,
-            // The key the lock is taken on, computed where the lock is: Postgres and JavaScript lower-case a
-            // few letters differently, so a JavaScript key could call a renamed area "already held".
-            areaKey: sql<string>`${injuryAreaKeySql(s.injuries.muscleName)}`,
-          })
-          .from(s.injuries)
-          .where(and(eq(s.injuries.id, id), eq(s.injuries.userId, userId)))
-          .limit(1))[0]
-        // #4420: a create or an update of this injury holds the per-user, per-area lock (below), not this one,
-        // so a resolve and an update of one injury could interleave. The resolve takes the area lock too, after
-        // the domain lock (the order: this lock, then the area lock; the create and update take only the area
-        // lock, so no one waits for them the other way round), then reads the row under it. If the area was
-        // edited between the unlocked read that named the lock and the locked one, the lock for the area it
-        // has now is taken as well, and the row read again; each wait is bounded, so a cycle ends as `busy`.
-        let row = await readRow()
-        const held = new Set<string>()
-        for (let i = 0; row && i < 3; i++) {
-          const key = row.areaKey
-          if (held.has(key)) break
-          held.add(key)
-          await withBoundedLockWait(t, () => t.execute(sql`SELECT pg_advisory_xact_lock(hashtext('injuries:muscle'), hashtext(${userId}::text || ':' || ${key}::text))`))
-          row = await readRow()
-        }
+        // #4420: a create or an update of this injury holds the per-user, per-area lock, not this one, so a resolve
+        // and an update of one injury could interleave. The resolve takes the area lock too, after the domain lock
+        // (this lock, then the area lock; the create and update take only the area lock, so no one waits for them
+        // the other way round), and reads its row under it. The Undo takes it the same way (`lockInjuryArea`).
+        const { row } = await lockInjuryArea(t, userId, id)
         if (!row) return { ok: false, reason: 'not_found' }
-        // The area kept changing under us: nothing is written, and the caller answers `busy` (try again).
-        if (!held.has(row.areaKey)) throw Object.assign(new Error('injury resolve: the area changed while its lock was taken'), { code: '55P03' })
         // #4411: resolving an injury that is already recovered is a repeat of the same change, refused as out of
         // date like any other, so six taps at once leave one write and one history row.
         if (row.resolvedDate != null) {
@@ -297,7 +314,9 @@ export const injuryHandler = (today: string): DomainHandler => ({
     }
 
     if (!muscleChange) return { ok: false, reason: 'invalid', detail: 'No body area given' }
-    const muscleName = normalizeInjuryArea(muscleChange.to as string)
+    const muscleName = normalizeInjuryArea(String(muscleChange.to ?? ''))
+    // #4425: an area that is only whitespace normalises to "" and would be stored as an injury with no name.
+    if (muscleName === '') return { ok: false, reason: 'invalid', detail: 'The body area is empty' }
 
     // #4076: `injuries` has no unique key on the muscle, so "read, then insert if none" had nothing to
     // stop a double tap stacking two live rows for one muscle. The lock is per user and muscle, taken
@@ -358,6 +377,13 @@ export const injuryHandler = (today: string): DomainHandler => ({
     })
   },
 
+  // #4420: the Undo holds the injury's domain lock (taken by `undoCoachChange`); the update of an injury holds
+  // only the area lock. Taking the area lock here, before the drift check, makes an Undo and an update of the
+  // same injury land in one order. Domain lock first, then area lock: the resolve's order, so no new cycle.
+  async lockForUndo(db, userId, targetId) {
+    await lockInjuryArea(db, userId, targetId)
+  },
+
   async undo(db, userId, targetId, before) {
     // An injury Coach created is removed on undo; one it updated is put back as it was. A created
     // row is soft-deleted rather than hard-deleted, because `getSyncDelta` needs a tombstone for
@@ -366,7 +392,8 @@ export const injuryHandler = (today: string): DomainHandler => ({
       const removed = await db.update(s.injuries).set({ deletedAt: new Date(), updatedAt: new Date() })
         .where(and(eq(s.injuries.id, targetId), eq(s.injuries.userId, userId)))
         .returning({ id: s.injuries.id })
-      if (removed.length !== 1) throw new Error('injury undo wrote no row')
+      // A row that is gone (the account or the row was deleted since the record was read) is not found, not a 500.
+      if (removed.length !== 1) return { ok: false, reason: 'not_found' }
       return { ok: true }
     }
 
@@ -377,7 +404,7 @@ export const injuryHandler = (today: string): DomainHandler => ({
     const restored = await db.update(s.injuries).set(set)
       .where(and(eq(s.injuries.id, targetId), eq(s.injuries.userId, userId)))
       .returning({ id: s.injuries.id })
-    if (restored.length !== 1) throw new Error('injury undo wrote no row')
+    if (restored.length !== 1) return { ok: false, reason: 'not_found' }
     return { ok: true }
   },
 })

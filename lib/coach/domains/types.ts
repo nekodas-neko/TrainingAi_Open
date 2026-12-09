@@ -74,6 +74,11 @@ export interface DomainHandler {
     | { ok: true; summary: string; beforeState: Record<string, unknown>; targetId: string }
     | Exclude<ApplyOutcome, { ok: true }>
   >
+  /**
+   * Locks an undo needs beyond the domain lock `undoCoachChange` already holds, taken after it and before the
+   * drift check (#4420). Only for a handler whose apply is serialised on a second lock.
+   */
+  lockForUndo?(db: Db, userId: string, targetId: string): Promise<void>
   undo(
     db: Db,
     userId: string,
