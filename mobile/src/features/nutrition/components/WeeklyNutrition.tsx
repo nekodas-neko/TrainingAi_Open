@@ -18,6 +18,8 @@ import { energySpec } from '../../health/data/models';
 import { adherenceSpec, weeklySpec } from '../data/models';
 import { useNutrition } from '../data/NutritionProvider';
 import { useRecordedIntake } from '../data/useRecordedIntake';
+import { WEEKLY_CHART_HEIGHT, adherenceBlockHeight } from '../data/reserved-heights';
+import { resourceWaiting } from '../../workouts/data/resource-wait';
 import { loggedAverage, weekWithToday } from '../data/weekly-today';
 const percent = (value: number | null | undefined) =>
   value == null ? '—' : Math.round(value * 100) + '%';
@@ -108,7 +110,7 @@ export function WeeklyNutrition({
           }))}
         />
       ) : (
-        <Skeleton style={{ height: theme.sizes.chartHeight + theme.spacing.xxl }} />
+        <Skeleton style={{ height: WEEKLY_CHART_HEIGHT }} />
       )}
       <AppText variant="caption" tone="muted">
         {average == null
@@ -137,6 +139,9 @@ export function WeeklyNutrition({
             % of days every required meal ({adherence.data.requiredMealTypeCount}) was logged
           </AppText>
         </Stack>
+      )}
+      {!adherence.data && resourceWaiting(adherence) && (
+        <Skeleton style={{ height: adherenceBlockHeight(theme) }} />
       )}
       {adherence.error && (
         <StatusIndicator
