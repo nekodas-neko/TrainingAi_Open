@@ -2,7 +2,7 @@ import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { activityRowText } from '@trainingai/shared/format/activity-row';
 import { formatActivityTitle } from '@trainingai/shared/format/activity-title';
 import { plural } from '@trainingai/shared/format/plural';
-import { phaseLabel, lastTrainedLabel } from '@trainingai/shared/ai-periodization/status-labels';
+import { phaseLongLabel, lastTrainedLabel } from '@trainingai/shared/ai-periodization/status-labels';
 import { PATTERN_LABEL, movementBalance } from '@trainingai/shared/health/movement-balance';
 import {
   GENERIC_LEGEND,
@@ -100,7 +100,7 @@ export function periodizationRow(session: {
       : 'Baseline builds from your next logged session'
     : phase === 'baseline' && !state.baselineComplete
       ? 'Baseline needed'
-      : `${phaseLabel(phase)} · ${plural(state.sessionsInPhase ?? 0, 'session', 'sessions')}`;
+      : `${phaseLongLabel(phase)} · ${plural(state.sessionsInPhase ?? 0, 'session', 'sessions')}`;
   return {
     phase,
     label,
@@ -109,6 +109,15 @@ export function periodizationRow(session: {
     // The workouts know when the session was last trained whether or not a plan state exists.
     recency: lastTrainedLabel(session.lastTrainedDaysAgo),
   };
+}
+
+/** Under the AI Periodization title: what the rows are and what a baseline is, in plain words. */
+export const PERIODIZATION_CAPTION =
+  'Where each session is in your plan. A baseline is your starting strength, worked out from your logged sets.';
+
+/** The one-line question before "Use prior data" posts; the request it guards is unchanged. */
+export function applyPriorDataPrompt(sessionName: string) {
+  return `Finish the baseline for ${sessionName} from your earlier logs?`;
 }
 
 export const APPLY_PRIOR_DATA_PATH = '/api/ai-periodization/baseline/complete';

@@ -5,6 +5,7 @@ import { shiftDateStr, startOfWeekInTz, weekStartForDay } from '@trainingai/shar
 import {
   AppText,
   Card,
+  ConfirmationCard,
   Icon,
   LineChart,
   ListRow,
@@ -31,6 +32,8 @@ import {
   activityCountLabel,
   activityRow,
   applyPriorDataBody,
+  applyPriorDataPrompt,
+  PERIODIZATION_CAPTION,
   muscleVolumeCaption,
   movementRows,
   TREND_UNITS,
@@ -180,6 +183,8 @@ export function TrainingPanel({
   const resources = useWorkoutResources();
   const priorData = useWorkoutAction();
   const [applyingId, setApplyingId] = useState<string | null>(null);
+  // "Use prior data" marks a baseline done, so it asks first (#4436).
+  const [confirming, setConfirming] = useState<{ id: string; name: string } | null>(null);
   async function applyPriorData(sessionId: string) {
     setApplyingId(sessionId);
     await priorData.run(async () => {
@@ -234,6 +239,9 @@ export function TrainingPanel({
           refresh={overview.refresh}
           icon="coach"
         />
+        <AppText variant="caption" tone="muted">
+          {PERIODIZATION_CAPTION}
+        </AppText>
         <Stack gap="sm">
           {overview.data?.sessions.map((session) => {
             return (
@@ -244,13 +252,26 @@ export function TrainingPanel({
                 busy={applyingId === session.sessionId && priorData.busy}
                 disabled={priorData.busy}
                 onOpen={openPrograms}
-                onApplyPriorData={() => {
-                  void applyPriorData(session.sessionId);
-                }}
+                onApplyPriorData={() =>
+                  setConfirming({ id: session.sessionId, name: session.sessionName })
+                }
               />
             );
           })}
         </Stack>
+        {confirming && (
+          <ConfirmationCard
+            message={applyPriorDataPrompt(confirming.name)}
+            confirmLabel="Confirm"
+            cancelLabel="Cancel"
+            onCancel={() => setConfirming(null)}
+            onConfirm={() => {
+              const { id } = confirming;
+              setConfirming(null);
+              void applyPriorData(id);
+            }}
+          />
+        )}
         {priorData.error && (
           <AppText variant="caption" tone="danger">
             {priorData.error}

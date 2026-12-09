@@ -6,6 +6,8 @@ import {
   movementRows,
   muscleSetsLabel,
   activityCountLabel,
+  applyPriorDataPrompt,
+  PERIODIZATION_CAPTION,
   periodizationRow,
   TREND_UNITS,
   trendSeries,
@@ -62,7 +64,7 @@ test('a periodization row counts its sessions and says Yesterday', () => {
   const state = { phase: 'accumulation', sessionsInPhase: 1, baselineComplete: true };
   assert.deepEqual(periodizationRow({ state, lastTrainedDaysAgo: 1 }), {
     phase: 'accumulation',
-    label: 'Accum. · 1 session',
+    label: 'Accumulation · 1 session',
     needsBaseline: false,
     recency: 'Yesterday',
   });
@@ -201,4 +203,20 @@ test('the training trend cards say what they measure, and the spoken label carri
 test('the Activities This Week count says activity, not session (#4436)', () => {
   assert.equal(activityCountLabel(1), '1 activity');
   assert.equal(activityCountLabel(2), '2 activities');
+});
+
+test('AI Periodization says what a baseline is, writes phases out and asks before using prior data (#4436)', () => {
+  assert.match(PERIODIZATION_CAPTION, /baseline is your starting strength/);
+  assert.doesNotMatch(PERIODIZATION_CAPTION, /—/);
+  assert.equal(applyPriorDataPrompt('Upper A'), 'Finish the baseline for Upper A from your earlier logs?');
+  const phases = ['accumulation', 'intensification', 'realisation', 'deload'];
+  const labels = phases.map(
+    (phase) => periodizationRow({ state: { phase, sessionsInPhase: 2, baselineComplete: true }, lastTrainedDaysAgo: 1 }).label,
+  );
+  assert.deepEqual(labels, [
+    'Accumulation · 2 sessions',
+    'Intensification · 2 sessions',
+    'Realisation · 2 sessions',
+    'Deload · 2 sessions',
+  ]);
 });

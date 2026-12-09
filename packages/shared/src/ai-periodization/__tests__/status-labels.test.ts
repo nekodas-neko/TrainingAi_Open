@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PHASE_LABELS, lastTrainedLabel } from '../status-labels'
+import { PHASE_LABELS, PHASE_LONG_LABELS, lastTrainedLabel, phaseLongLabel } from '../status-labels'
 
 describe('lastTrainedLabel', () => {
   it('says Yesterday, never "1 days ago"', () => {
@@ -13,5 +13,15 @@ describe('lastTrainedLabel', () => {
     expect(Object.keys(PHASE_LABELS).sort()).toEqual(
       ['accumulation', 'baseline', 'deload', 'intensification', 'realisation'],
     )
+  })
+})
+
+describe('phaseLongLabel', () => {
+  it('writes every phase out and leaves the short labels alone', () => {
+    expect(Object.keys(PHASE_LONG_LABELS).sort()).toEqual(Object.keys(PHASE_LABELS).sort())
+    expect(phaseLongLabel('accumulation')).toBe('Accumulation')
+    expect(phaseLongLabel('intensification')).toBe('Intensification')
+    expect(phaseLongLabel('something-older')).toBe('something-older')
+    expect(PHASE_LABELS.accumulation).toBe('Accum.')
   })
 })
