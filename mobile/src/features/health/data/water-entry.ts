@@ -33,20 +33,31 @@ export function waterTileCaption(totalMl: number | null | undefined): string {
 
 /**
  * A water log that can be taken back (#4361). Applying queues `+ml`; undoing queues `-ml` through the
- * same store method, so there is one write path and the correction syncs like the log did. Each
- * action closes over its own amount, so with two quick logs each undo reverses only the amount it
- * was made for; the notice only ever offers the latest one.
+ * same store method, so there is one write path and the correction syncs like the log did. The amount
+ * is made whole once, here, and both directions use that number: rounding `-250.5` and `250.5`
+ * separately would log 251 and take off 250. Each action closes over its own amount, so with two quick
+ * logs each undo reverses only the amount it was made for; the notice only ever offers the latest one.
+ * The undo carries the id of the log it reverses, so a log the server never takes drags it aside too.
  */
 export function waterLogAction(
-  store: { addWater: (ml: number, date: string) => Promise<void> },
+  store: { addWater: (ml: number, date: string, id?: string, reverses?: string) => Promise<string> },
   ml: number,
   date: string,
   sequence: number,
 ): UndoAction {
+  const whole = validWaterMlDeltaOrNull(ml);
+  if (whole === null || whole < 1) {
+    throw new Error(`Enter an amount between 1 and ${formatCount(WATER_ML_DELTA_MAX)} ml.`);
+  }
+  let logged: string | undefined;
   return {
     key: `water-log:${date}:${sequence}`,
-    label: `Logged ${formatWaterMl(ml)} of water`,
-    apply: () => store.addWater(ml, date),
-    revert: () => store.addWater(-ml, date),
+    label: `Logged ${formatWaterMl(whole)} of water`,
+    apply: async () => {
+      logged = await store.addWater(whole, date);
+    },
+    revert: async () => {
+      await store.addWater(-whole, date, undefined, logged);
+    },
   };
 }

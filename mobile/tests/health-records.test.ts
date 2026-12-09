@@ -794,7 +794,95 @@ test('a queued water correction is accepted, and never shows the day below zero'
     overlayBody(store.getSnapshot().body, store.getSnapshot().operations, date)!.today!.waterMl;
   assert.equal(shown(), 750);
   await store.addWater(-900, date);
-  assert.equal(shown(), 0);
+  assert.equal(shown(), null);
   await assert.rejects(() => store.addWater(0, date));
   await assert.rejects(() => store.addWater(-5001, date));
+});
+
+const waterOp = (n: number, delta: number) => ({
+  id: id(900 + n),
+  domain: 'body_metrics' as const,
+  date,
+  payload: { waterMlDelta: delta },
+  acknowledged: false,
+  attempted: false,
+});
+const emptyDay = () =>
+  bodySpec(date).schema.parse({
+    today: { date },
+    recent: [{ date }],
+    latestWeightKg: null,
+    latestWeightDate: null,
+  });
+
+test('undoing the only log leaves the day not logged, not 0', () => {
+  const shown = (ops: ReturnType<typeof waterOp>[]) =>
+    overlayBody(emptyDay(), ops, date)!.today!.waterMl;
+  assert.equal(shown([waterOp(1, 750)]), 750);
+  assert.equal(shown([waterOp(1, 750), waterOp(2, -750)]), null);
+  // A correction larger than what is there also lands on nothing, and a lone one changes nothing.
+  assert.equal(shown([waterOp(1, 300), waterOp(2, -750)]), null);
+  assert.equal(shown([waterOp(1, -250)]), null);
+});
+
+test('an undo that leaves some water keeps it', () => {
+  const ops = [waterOp(1, 750), waterOp(2, 250), waterOp(3, -250)];
+  assert.equal(overlayBody(emptyDay(), ops, date)!.today!.waterMl, 750);
+});
+
+test('a log the server never takes sets its queued undo aside too (#4371)', async () => {
+  const f = fixture();
+  const store = f.store();
+  await store.refresh();
+  f.setOnline(false);
+  const logged = await store.addWater(250, date);
+  await store.addWater(-250, date, undefined, logged);
+  f.setOnline(true);
+  const sent: number[] = [];
+  (f.connection as { post: unknown }).post = async (_path: string, body: unknown) => {
+    const m = (body as { mutations: { id: string; payload: { waterMlDelta: number } }[] })
+      .mutations[0];
+    sent.push(m.payload.waterMlDelta);
+    return rejection(m, false);
+  };
+  for (let attempt = 0; attempt < 8 && store.getSnapshot().operations.length; attempt++) {
+    await store.sync();
+  }
+  // Only the log was ever sent; both are gone and the day reads as it did.
+  assert.ok(sent.length >= 2);
+  assert.ok(sent.every((delta) => delta === 250));
+  assert.equal(store.getSnapshot().operations.length, 0);
+  assert.match(store.getSnapshot().setAside ?? '', /kept on this phone only/);
+  assert.equal(
+    overlayBody(store.getSnapshot().body, store.getSnapshot().operations, date)!.today!.waterMl,
+    1000,
+  );
+});
+
+test('an older server refusing a negative water change is explained in plain words', async () => {
+  const f = fixture();
+  const store = f.store();
+  await store.refresh();
+  f.setOnline(false);
+  await store.addWater(-250, date);
+  f.setOnline(true);
+  (f.connection as { post: unknown }).post = async (_path: string, body: unknown) => {
+    const m = (body as { mutations: { id: string }[] }).mutations[0];
+    return {
+      processed: 0,
+      errors: [
+        {
+          id: m.id,
+          domain: 'body_metrics',
+          date,
+          error: 'body_metrics: implausible waterMlDelta -250',
+          retryable: false,
+        },
+      ],
+    };
+  };
+  await store.sync();
+  const shown = store.getSnapshot().error ?? '';
+  assert.match(shown, /Update TrainingAi/);
+  assert.doesNotMatch(shown, /implausible|waterMlDelta/);
 });

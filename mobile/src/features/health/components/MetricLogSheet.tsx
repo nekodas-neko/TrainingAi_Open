@@ -50,10 +50,22 @@ export function MetricLogSheet({
       }
       if (field === 'waterMl') {
         // #4361: a logged amount offers the app's usual Undo, which queues the opposite amount.
-        const done = await undo.perform(
-          waterLogAction(health.store, amount, health.today, ++logs.current),
-        );
-        if (!done) {
+        // The whole number the sheet showed as valid, so the log and its undo use the same one.
+        const ml = waterEntry(entered).ml;
+        if (ml === null) {
+          throw new Error('Enter an amount between 1 and 5,000 ml.');
+        }
+        const action = waterLogAction(health.store, ml, health.today, ++logs.current);
+        let applied = false;
+        const done = await undo.perform({
+          ...action,
+          apply: async () => {
+            await action.apply();
+            applied = true;
+          },
+        });
+        // False after a successful apply means the store was cancelled (signed out): nothing to report.
+        if (!done && !applied) {
           setError('Could not save on this phone. Try again.');
           return;
         }
