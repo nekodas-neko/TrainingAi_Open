@@ -8,7 +8,6 @@ import { logDayLabel, logFoodTitle } from '../data/log-food-copy';
 import { openingDraft } from '../data/opening-draft';
 import { randomUUID } from 'expo-crypto';
 import { useEffect, useRef, useState } from 'react';
-import { Linking } from 'react-native';
 import { z } from 'zod';
 import { pickNutritionImage } from '../../../integrations/nutrition/photo';
 import { PhotoPreparationError } from '../../../integrations/nutrition/image-encoding';
@@ -73,6 +72,7 @@ import { photoDraftSchema } from '../data/photo-draft';
 import { refineEstimate } from '../data/portion-refine';
 import { librarySearch, librarySearchSpec, recentFoods, savedFoodForBarcode } from '../data/food-library';
 import { MacroLine, NutritionFieldsForm, foodFields, macroKeys } from './NutritionElements';
+import { OpenSettingsButton } from './OpenSettingsButton';
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 const draftSchema = z.object({
   step: z.enum(['capture', 'review', 'assign']),
@@ -610,13 +610,7 @@ export function FoodLogger({
       >
         {d.step === 'capture' ? (
           <>
-            {failure?.settings && (
-              <AppButton
-                title="Open settings"
-                variant="secondary"
-                onPress={() => void Linking.openSettings()}
-              />
-            )}
+            {failure?.settings && <OpenSettingsButton />}
             <SegmentedControl
               label="Food library"
               value={d.tab}

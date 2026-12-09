@@ -30,6 +30,7 @@ import { ingredientAmountLabel } from '../data/quantities';
 import { QuantityStepper } from './QuantityStepper';
 import { recipeDuplicate, recipeTotals, scanRecipe } from '../data/recipes';
 import { IngredientPicker } from './IngredientPicker';
+import { OpenSettingsButton } from './OpenSettingsButton';
 import { MealLabelSheet } from './MealLabelSheet';
 import { SavedMealList } from './SavedMealList';
 import { MacroLine } from './NutritionElements';
@@ -80,6 +81,7 @@ export function RecipesSheet({
   const [bulk, setBulk] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cameraOff, setCameraOff] = useState(false);
   const [bucket, setBucket] = useState(n.view.mealTypes[0]?.id ?? '');
   const [portions, setPortions] = useState('1');
   const [seed, setSeed] = useState(initial);
@@ -201,10 +203,12 @@ export function RecipesSheet({
     }
     setBusy(true);
     setError(null);
+    setCameraOff(false);
     let image: Awaited<ReturnType<typeof pickNutritionImage>>;
     try {
       image = await pickNutritionImage(camera);
     } catch (cause) {
+      setCameraOff(cause instanceof CameraDeniedError);
       setError(
         cause instanceof PhotoPreparationError || cause instanceof CameraDeniedError
           ? cause.message
@@ -410,6 +414,7 @@ export function RecipesSheet({
                 />
               </Stack>
             </Disclosure>
+            {cameraOff && <OpenSettingsButton />}
             {error?.includes('already exists') && (
               <AppButton title="Save a copy" onPress={() => void save(true)} />
             )}
