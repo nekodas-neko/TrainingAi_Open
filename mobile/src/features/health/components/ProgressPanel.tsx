@@ -42,6 +42,7 @@ import {
   strengthDelta,
   strengthFillPct,
   strengthGroups,
+  trendEmptyLine,
   type GoalKey,
 } from '../progressPresentation';
 
@@ -92,7 +93,7 @@ function TrendsCard() {
           <>
             <AppText variant="heading">Not enough data yet</AppText>
             <AppText variant="caption" tone="muted">
-              Keep logging to unlock this trend
+              {trendEmptyLine(data.insight)}
             </AppText>
           </>
         )}
