@@ -142,6 +142,8 @@ export class CoachApplyOutcomeError extends Error {
 }
 export function coachError(error: unknown, action = 'get a reply') {
   if (error instanceof CoachApplyOutcomeError) return error.message;
+  // The phone's own check of what it was about to send; nothing left the phone, so it is no network fault.
+  if (error instanceof z.ZodError) return 'Coach could not use this suggestion. Ask for a fresh one.';
   if ((error as { code?: string })?.code === 'pending_local_changes')
     return 'Finish uploading your saved changes before applying this suggestion.';
   const status = (error as { status?: number })?.status;
