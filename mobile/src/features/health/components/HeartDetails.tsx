@@ -18,7 +18,7 @@ import type { IconName } from '../../../shared/ui/Icon';
 import { ContributorDetails } from './ContributorCard';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { hrProfileSpec, readinessSpec, metricValue } from '../data/models';
-import { weekdayAxis } from '../data/body-view';
+import { dateAxis } from '../data/body-view';
 import { trendCardTitle } from '../data/heart-view';
 import { HealthMetricCard } from './HealthMetricCard';
 import { useReadableCueColor } from './RangeBar';
@@ -258,7 +258,7 @@ export function HeartTrendCard({
         // trend-sparkline.tsx: an 88 px plot with at most four y labels.
         height: 88,
         tickCount: 4,
-        axisLabels: weekdayAxis(shown.map((day) => day.date)),
+        axisLabels: dateAxis(shown.map((day) => day.date)),
         smooth: true,
       }}
       // The change sits at the top right of the title row, as the current app's does.

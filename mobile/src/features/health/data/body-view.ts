@@ -1,5 +1,5 @@
 import { formatWaterMl } from '@trainingai/shared/format/number';
-import { formatDateDisplay, formatTimeOfDay, shiftDateStr } from '@trainingai/shared/date-utils';
+import { formatDateDisplay, formatTimeOfDay, shiftDateStr, weekStartForDay } from '@trainingai/shared/date-utils';
 import { formatHoursMinutes } from '@trainingai/shared/format/units';
 import { actualSleepWindow, wokeTime } from '@trainingai/shared/health/actual-sleep-window';
 import { evaluateWeightRateVsGoalBand } from '@trainingai/shared/health/long-term-goal-progress';
@@ -234,12 +234,20 @@ export const TREND_CHANGE_FORMAT = {
   wornHours: { decimals: 1, unit: 'h' },
 } as const;
 
-/** One axis label per date, oldest first: the weekday on every `step`th day counting back from the newest, '' elsewhere. LineChart centres each non-blank label under its own point. The current app labels all 14 days of a fortnight, so up to 14 is every day. */
-export function weekdayAxis(dates: readonly string[], max = 14): string[] {
-  const step = Math.ceil(dates.length / max);
-  return dates.map((date, i) =>
-    (dates.length - 1 - i) % step === 0 ? formatDateDisplay(date, 'weekday') : '',
-  );
+/**
+ * One axis label per date, oldest first, for a fortnight chart: a date ("6 Oct") on the first point
+ * and on each Monday, blank elsewhere. Nine-pixel weekday names for all 14 days touched and
+ * repeated (#4416). A Monday within two points of the label before it is left blank, so no two
+ * labels collide. LineChart centres each non-blank label under its own point.
+ */
+export function dateAxis(dates: readonly string[]): string[] {
+  let last = -3;
+  return dates.map((date, i) => {
+    const wanted = i === 0 || weekStartForDay(date) === date;
+    if (!wanted || i - last < 3) return '';
+    last = i;
+    return formatDateDisplay(date, 'short');
+  });
 }
 
 /**

@@ -36,7 +36,7 @@ import { energySpec, goalsSpec, trendsSpec } from '../data/models';
 import { ouraStatsSpec, ringBatterySpec } from '../data/body-models';
 import { readingAge, ringBatteryTone, ringBatteryWord } from '../../devices/data/ring-battery';
 import { useRingAlertLevel } from '../../devices/useRingAlertLevel';
-import { TREND_CHANGE_FORMAT, todayNonWearSec, waterGoalText, weekdayAxis, wornSeconds } from '../data/body-view';
+import { TREND_CHANGE_FORMAT, todayNonWearSec, waterGoalText, dateAxis, wornSeconds } from '../data/body-view';
 import type { HealthDetail } from '../screens/HealthDetailScreen';
 import { HealthMetricCard } from './HealthMetricCard';
 import { HealthResourceHeader } from './HealthResourceHeader';
@@ -257,7 +257,7 @@ function ActivityTrendChartsImpl() {
                 fill: true,
                 dots: 'isolated',
                 color: def.color,
-                axisLabels: weekdayAxis(shown.map((day) => day.date)),
+                axisLabels: dateAxis(shown.map((day) => day.date)),
                 smooth: true,
                 target: def.goal ? { value: def.goal, label: 'Goal' } : undefined,
               }}
@@ -383,7 +383,7 @@ function RingCardsImpl({ openDetail }: { openDetail: (detail: HealthDetail) => v
               yAxis
               fill
               dots="isolated"
-              axisLabels={weekdayAxis(shown.map((day) => day.date))}
+              axisLabels={dateAxis(shown.map((day) => day.date))}
               smooth
             />
             {change && (
