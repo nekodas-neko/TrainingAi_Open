@@ -149,7 +149,7 @@ function Bubble({ user = false, children }: { user?: boolean; children: string }
           {children}
         </AppText>
       ) : (
-        <MarkdownText>{children}</MarkdownText>
+        <MarkdownText selectable>{children}</MarkdownText>
       )}
     </View>
   );

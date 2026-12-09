@@ -69,7 +69,15 @@ function Inlines({
   );
 }
 
-function BlockView({ block, bodyVariant }: { block: Block; bodyVariant: BodyVariant }) {
+function BlockView({
+  block,
+  bodyVariant,
+  selectable,
+}: {
+  block: Block;
+  bodyVariant: BodyVariant;
+  selectable?: boolean;
+}) {
   const { theme } = useTheme();
   if (block.type === 'table')
     return (
@@ -85,7 +93,7 @@ function BlockView({ block, bodyVariant }: { block: Block; bodyVariant: BodyVari
           >
             {row.map((cell, c) => (
               <View key={c} style={{ flex: 1, minWidth: 0, padding: theme.spacing.xs }}>
-                <AppText variant={bodyVariant}>
+                <AppText variant={bodyVariant} selectable={selectable}>
                   <Inlines nodes={cell} bodyVariant={bodyVariant} marks={r === 0 ? { bold: true } : {}} />
                 </AppText>
               </View>
@@ -98,13 +106,13 @@ function BlockView({ block, bodyVariant }: { block: Block; bodyVariant: BodyVari
     return (
       <View style={{ flexDirection: 'row', gap: theme.spacing.xs }}>
         <AppText variant={bodyVariant}>{block.type === 'bullet' ? '•' : block.marker}</AppText>
-        <AppText variant={bodyVariant} style={{ flex: 1, minWidth: 0 }}>
+        <AppText variant={bodyVariant} selectable={selectable} style={{ flex: 1, minWidth: 0 }}>
           <Inlines nodes={block.children} bodyVariant={bodyVariant} />
         </AppText>
       </View>
     );
   return (
-    <AppText variant={block.type === 'heading' ? 'label' : bodyVariant}>
+    <AppText variant={block.type === 'heading' ? 'label' : bodyVariant} selectable={selectable}>
       <Inlines nodes={block.children} bodyVariant={bodyVariant} />
     </AppText>
   );
@@ -113,14 +121,17 @@ function BlockView({ block, bodyVariant }: { block: Block; bodyVariant: BodyVari
 export function MarkdownText({
   children,
   bodyVariant = 'body',
+  selectable,
 }: {
   children: string;
   bodyVariant?: BodyVariant;
+  /** Lets the person select and copy the text; off unless asked, so other callers are unchanged. */
+  selectable?: boolean;
 }) {
   return (
     <Stack>
       {parseMarkdown(children).map((block, i) => (
-        <BlockView key={i} block={block} bodyVariant={bodyVariant} />
+        <BlockView key={i} block={block} bodyVariant={bodyVariant} selectable={selectable} />
       ))}
     </Stack>
   );

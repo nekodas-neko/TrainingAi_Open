@@ -20,6 +20,7 @@ export const IconButton = shown('IconButton');
 export const LoadingIndicator = shown('LoadingIndicator');
 export const Icon = shown('Icon');
 export const Sheet = ({ children }: Props) => h('div', { 'data-ui': 'Sheet' }, children);
+export const Linking = { openURL: async () => {} };
 export const AccessibilityInfo = { announceForAccessibility: () => {} };
 const anyValue: Record<string | symbol, unknown> = new Proxy(
   {},
