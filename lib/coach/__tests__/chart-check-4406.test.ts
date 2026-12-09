@@ -174,7 +174,8 @@ async function runLoop(model: MockLanguageModelV3, executed: string[]) {
   })
   const r = streamText({
     model, tools, messages: [{ role: 'user', content: 'show my weight' }], stopWhen: coachStopWhen,
-    prepareStep: ({ stepNumber, messages }) => coachStepOverride(stepNumber, 'sys', refusedChartsThisTurn(messages)),
+    prepareStep: (({ stepNumber, messages }: { stepNumber: number; messages: ModelMessage[] }) =>
+      coachStepOverride(stepNumber, 'sys', refusedChartsThisTurn(messages))) as never,
   })
   const parts: Array<{ type: string; [k: string]: unknown }> = []
   for await (const p of r.fullStream) parts.push(p as never)
