@@ -2,7 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useSyncExternalStore,
   type PropsWithChildren,
@@ -71,7 +71,9 @@ export function WorkoutCatalogProvider({
     controller?.getSnapshot ?? snapshotEmpty,
     controller?.getSnapshot ?? snapshotEmpty,
   );
-  useEffect(() => {
+  // A layout effect, so the saved-copy read the start-up gate waits for queues before every store
+  // whose passive effect would otherwise go first (#4390).
+  useLayoutEffect(() => {
     if (!controller) {
       return;
     }
