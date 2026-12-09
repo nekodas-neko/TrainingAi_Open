@@ -6,7 +6,7 @@ import { HomeHeader } from '../components/HomeHeader';
 import { HomeEnergy } from '../components/HomeEnergy';
 import { UnusualDayCard } from '../components/UnusualDayCard';
 import { WeeklyCheckin } from '../components/WeeklyCheckin';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { getScheduledSessionsPerWeek } from '@trainingai/shared/schedule-utils';
 import type { Program } from '@trainingai/shared/types/program';
@@ -63,12 +63,15 @@ export type HomeNavigation = {
   openSession: (id: string, fullOverride?: boolean) => void;
   openWorkout: (id: string) => void;
   openMore: () => void;
+  openAccount: () => void;
   openAdmin: () => void;
   openPrograms: () => void;
   openStats: () => void;
   openCollection: () => void;
   openExplanation: (id: string) => void;
 };
+
+const noSessions: string[] = [];
 
 export function HomeScreen(navigation: HomeNavigation) {
   const { theme } = useTheme();
@@ -121,10 +124,13 @@ export function HomeScreen(navigation: HomeNavigation) {
       setManual(false);
     }
   }
-  function openReadiness(session?: SessionPreview) {
+  const openReadiness = useCallback((session?: SessionPreview) => {
     setSelectedSession(session);
     setModal('readiness');
-  }
+  }, []);
+  // The same function every render, so the section components that take it can skip a render.
+  const { openNutrition } = navigation;
+  const openNutritionToday = useCallback(() => openNutrition(), [openNutrition]);
   const program = programs.data?.programs.find((p) => p.id === workout.catalog?.program?.id);
   const schedule = program?.schedule ?? null;
   const target = program ? getScheduledSessionsPerWeek(program as Program) : null;
@@ -182,10 +188,10 @@ export function HomeScreen(navigation: HomeNavigation) {
             title="Connect your account"
             message="Sign in to see your training, health and nutrition together."
           />
-          <AppButton title="Account settings" onPress={navigation.openMore} />
+          <AppButton title="Sign in" onPress={navigation.openAccount} />
         </View>
       ) : (
-        <TabPanel refreshing={manual} onRefresh={() => void refresh()}>
+        <TabPanel refreshing={manual} onRefresh={() => void refresh()} trackScroll={editing}>
           <Stack
             style={{
               paddingHorizontal: theme.spacing.lg,
@@ -273,7 +279,7 @@ export function HomeScreen(navigation: HomeNavigation) {
                   {key === 'recommendation' ? (
                     <HomeRecommendation
                       key={key}
-                      trained={days[health.today] ?? []}
+                      trained={days[health.today] ?? noSessions}
                       onReadiness={openReadiness}
                       onStart={navigation.openSession}
                       onResume={navigation.openWorkout}
@@ -305,7 +311,7 @@ export function HomeScreen(navigation: HomeNavigation) {
                     <HomeMetricTiles
                       key={key}
                       openBody={navigation.openHealthBody}
-                      openNutrition={() => navigation.openNutrition()}
+                      openNutrition={openNutritionToday}
                       log={setMetric}
                     />
                   ) : (

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { daysBetweenDateStrs, formatDateDisplay } from '@trainingai/shared/date-utils';
 import {
   AppButton,
@@ -18,7 +18,7 @@ import { injurySpec } from '../../workouts/data/models';
 import { InjuryEditor, type InjuryRecord } from '../../workouts/components/InjuryEditor';
 import { ResourceStatus } from '../../workouts/components/ResourceStatus';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { recoverySpec } from '../data/models';
 import { titleCaseWords } from '../data/body-view';
 import { TrainingSyncNotice } from '../../workouts/components/TrainingSyncNotice';
@@ -27,11 +27,11 @@ import { WaitingBlock } from './WaitingBlock';
 import { reservedHeights } from '../data/reserved-heights';
 import { resourceWaiting } from '../../workouts/data/resource-wait';
 
-export function MuscleStatusCard() {
+function MuscleStatusCardImpl() {
   const { theme } = useTheme();
   const injuries = useWorkoutResource(injurySpec);
   const recovery = useWorkoutResource(recoverySpec);
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const [editing, setEditing] = useState<InjuryRecord | 'new' | null>(null);
   const [remove, setRemove] = useState(false);
   const action = useWorkoutAction();
@@ -188,3 +188,4 @@ export function MuscleStatusCard() {
     </>
   );
 }
+export const MuscleStatusCard = memo(MuscleStatusCardImpl);

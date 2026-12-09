@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useUndo } from '../../../shared/ui/undo/UndoProvider';
 import { connectivity } from '../../../core/sync/Connectivity';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useHome } from '../data/HomeProvider';
@@ -44,7 +44,7 @@ const emptyAnswers: CheckinAnswers = {
 };
 
 export function WeeklyCheckin() {
-  const health = useHealthData();
+  const health = useHealthClock();
   const home = useHome();
   const undo = useUndo();
   const workout = useWorkoutContext();

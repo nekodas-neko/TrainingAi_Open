@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { formatCount, waterParts } from '@trainingai/shared/format/number';
 import { balanceProvenance, budgetLine } from '../../nutrition/data/budget-line';
@@ -29,7 +30,7 @@ import {
 } from '../../../shared/ui';
 import type { HealthDetail } from '../../health/screens/HealthDetailScreen';
 import { OuraStaleNote } from '../../devices/components/OuraStaleNote';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock, useHealthData } from '../../health/data/HealthDataProvider';
 import { sleepWokeEnd } from '../../health/data/body-view';
 import { useOuraHandoff, type OuraHandoffStatus } from '../../health/OuraHandoffProvider';
 import { hasLastNight } from '../../health/data/oura-handoff';
@@ -69,7 +70,7 @@ function recordedMacro(
   return (hasLogs ? logged : null) ?? fallback ?? null;
 }
 
-export function HomeMetricTiles({
+function HomeMetricTilesImpl({
   openBody,
   openNutrition,
   log,
@@ -206,7 +207,7 @@ function ResourceWidget<T>({
   return render(state);
 }
 export function HomeWidget(props: WidgetProps) {
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   if (props.id === 'collectionWidget') return <CollectionWidget {...props} />;
   if (props.id === 'sleepWidget' || props.id === 'stepsWidget')
     return (
@@ -834,3 +835,4 @@ function HomeSleepFeedback({ onCorrect }: { onCorrect: () => void }) {
     </Stack>
   );
 }
+export const HomeMetricTiles = memo(HomeMetricTilesImpl);

@@ -18,7 +18,7 @@ import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { weeklySpec } from '../../workouts/data/models';
 import { WeeklyTrainingCard } from '../../progress/WeeklyTrainingCard';
 import { ResourceStatus } from '../../workouts/components/ResourceStatus';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import {
   activityHistorySpec,
   movementSpec,
@@ -49,7 +49,7 @@ import { WaitingBlock } from './WaitingBlock';
 import { reservedHeights } from '../data/reserved-heights';
 
 function MovementCard() {
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const state = useWorkoutResource(movementSpec(shiftDateStr(today, -59), today));
   const { theme } = useTheme();
   const balance = movementRows(state.data?.muscles ?? []);
@@ -172,7 +172,7 @@ export function TrainingPanel({
   openDay: (date: string) => void;
   openWeek: (week: string) => void;
 }) {
-  const { today, timezone } = useHealthData();
+  const { today, timezone } = useHealthClock();
   const { theme } = useTheme();
   const weekly = useWorkoutResource(weeklySpec);
   const muscles = useWorkoutResource(muscleSetsSpec);

@@ -31,7 +31,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { useActivities, useMeasuredRunCompletion } from '../data/ActivityProvider';
 import { cardioWeekSpec, runningPlanSpec } from '../data/models';
 import { cardioPlanMode } from '../data/cardio-plan-view';
@@ -93,7 +93,7 @@ export function RunningScreen({
   openPlanChoice?: () => void;
   startInSetup?: boolean;
 }) {
-  const { today } = useHealthData(),
+  const { today } = useHealthClock(),
     { theme } = useTheme();
   const state = useWorkoutResource(runningPlanSpec(today)),
     week = useWorkoutResource(cardioWeekSpec(today));

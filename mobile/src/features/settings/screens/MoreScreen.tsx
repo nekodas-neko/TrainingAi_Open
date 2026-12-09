@@ -139,7 +139,7 @@ export function MoreScreen({
       <TabPanel>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {tab === 'friends' ? (
-            <FriendsPanel openProfile={openFriendProfile} />
+            <FriendsPanel openProfile={openFriendProfile} openAccount={openAccount} />
           ) : (
             <>
               <Stack

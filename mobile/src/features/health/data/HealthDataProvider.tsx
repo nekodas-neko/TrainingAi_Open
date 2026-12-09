@@ -107,13 +107,26 @@ export function HealthStoreProvider({
   const context = useMemo(() => ({ store, timezone, today }), [store, timezone, today]);
   return <Context.Provider value={context}>{children}</Context.Provider>;
 }
-export function useHealthData() {
-  const apple = useAppleSleep();
+function useClockContext() {
   const context = useContext(Context);
   if (!context) {
     throw new Error('Health records provider is missing.');
   }
-  const { store, timezone, today } = context;
+  return context;
+}
+
+/**
+ * The store, the timezone and today's date, and nothing else: no store subscription and no
+ * overlays, so a store publish does not re-render the caller. `today` comes from the provider's
+ * context, so it still rolls over at midnight and on resume. Use it where only the date or the
+ * timezone is read; anything else needs `useHealthData`.
+ */
+export function useHealthClock() {
+  return useClockContext();
+}
+export function useHealthData() {
+  const apple = useAppleSleep();
+  const { store, timezone, today } = useClockContext();
   const state = useSyncExternalStore(
     store?.subscribe ?? noSubscribe,
     store?.getSnapshot ?? (() => emptyHealthState),

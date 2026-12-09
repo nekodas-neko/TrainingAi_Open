@@ -27,7 +27,7 @@ import {
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { activityZoneModel } from '../data/activity-zones';
 import { activityHrPoints } from '../data/hr-trace';
 import { activityHistorySpec, hrProfileSpec, metricValue } from '../data/models';
@@ -59,7 +59,7 @@ export function ActivityDetails({ log: original }: { log: HealthActivity }) {
     original.date.replace(/\//g, '-'),
   );
   const log = entries.find((row) => row.id === original.id) ?? original;
-  const { timezone } = useHealthData();
+  const { timezone } = useHealthClock();
   const [editing, setEditing] = useState(false);
   const activity = useActivities();
   const { theme } = useTheme();

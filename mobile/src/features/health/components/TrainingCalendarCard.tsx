@@ -8,13 +8,13 @@ import { useLocalOnlyWorkouts } from '../../workouts/data/useWorkoutView';
 import { ResourceStatus } from '../../workouts/components/ResourceStatus';
 import { useSessionColors } from '../../workouts/useSessionColors';
 import { useActivities } from '../../activities/data/ActivityProvider';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { calendarMarks } from '../data/training-view';
 
 // The training calendar: a dot per session in the session's colour (two dots on a two-session day),
 // a cyan dot for a logged activity, and a legend that names them.
 export function TrainingCalendarCard({ openDay }: { openDay: (date: string) => void }) {
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const { theme } = useTheme();
   const { sessions, color } = useSessionColors();
   const [month, setMonth] = useState(today.slice(0, 7));

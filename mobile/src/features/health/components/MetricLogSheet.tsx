@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { metricAmount } from '../data/metric-amount';
 import { ZodError } from 'zod';
-import { AppButton, Grid, Notice, Sheet, TextField } from '../../../shared/ui';
+import { AppButton, AppText, Grid, Notice, Sheet, TextField } from '../../../shared/ui';
 import { useHealthData } from '../data/HealthDataProvider';
-import { waterEntry } from '../data/water-entry';
+import { waterEntry, waterTodayLine } from '../data/water-entry';
 export type LogMetric = 'weightKg' | 'bodyFat' | 'steps' | 'waterMl';
 export const logLabels: Record<LogMetric, string> = {
   weightKg: 'Body Weight',
@@ -71,7 +71,7 @@ export function MetricLogSheet({
   return (
     <Sheet visible title={`Log ${logLabels[field]}`} onClose={onClose}>
       {field === 'waterMl' && (
-        <Notice title="Add water" message="This amount is added to today’s total." />
+        <AppText tone="muted">{waterTodayLine(health.body?.today?.waterMl)}</AppText>
       )}
       {field === 'waterMl' && (
         <Grid columns={3}>

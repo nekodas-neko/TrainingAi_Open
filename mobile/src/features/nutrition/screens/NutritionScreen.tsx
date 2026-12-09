@@ -1,4 +1,4 @@
-import { formatWaterMl } from '@trainingai/shared/format/number';
+import { waterTileCaption } from '../../health/data/water-entry';
 import { NutritionRecordsCard } from '../components/NutritionRecordsCard';
 import { randomUUID } from 'expo-crypto';
 import { useUndo } from '../../../shared/ui/undo/UndoProvider';
@@ -71,13 +71,13 @@ import {
 } from '../data/models';
 export function NutritionScreen({
   openCoach,
-  openSettings,
+  openAccount,
   reviewRequest = 0,
   dateRequest,
   estimateRequest,
 }: {
   openCoach?: () => void;
-  openSettings: () => void;
+  openAccount: () => void;
   reviewRequest?: number;
   dateRequest?: { date: string; count: number };
   /** A reminder's action on an estimated meal (#2123); shown on its own day. */
@@ -306,7 +306,7 @@ export function NutritionScreen({
           {!n.connected || n.denied ? (
             <>
               <AppText>Sign in to load your nutrition records.</AppText>
-              <AppButton title="Account settings" onPress={openSettings} />
+              <AppButton title="Sign in" onPress={openAccount} />
             </>
           ) : !n.ready && n.error ? (
             <NutritionRecordsCard error={n.error} reopen={() => n.store?.initialize()} />
@@ -347,9 +347,7 @@ export function NutritionScreen({
                       layout="row"
                       title="Water"
                       icon="water"
-                      caption={
-                        formatWaterMl(health.body?.today?.waterMl)
-                      }
+                      caption={waterTileCaption(health.body?.today?.waterMl)}
                       onPress={() => setModal('water')}
                     />
                   </Grid>

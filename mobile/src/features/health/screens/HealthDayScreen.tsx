@@ -30,7 +30,7 @@ import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { HistoryDay } from '../../workouts/screens/WorkoutHistoryScreen';
 import { useLocalOnlyWorkouts } from '../../workouts/data/useWorkoutView';
 import { hrTracePoints } from '../data/hr-trace';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import {
   energySpec,
   foodTimelineSpec,
@@ -60,7 +60,7 @@ export function HealthDayScreen({
     Sleep: theme.tones.sleep.foreground,
     Move: theme.tones.nutrition.foreground,
   };
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const [date, setDate] = useState(initialDate);
   const state = useWorkoutResource(healthDaySpec(date));
   const parsed = healthDaySchema.safeParse(state.data);
@@ -175,7 +175,7 @@ export function DayReadThrough({
   date: string;
   readOnly?: boolean;
 }) {
-  const { today, timezone } = useHealthData();
+  const { today, timezone } = useHealthClock();
   const state = useWorkoutResource(healthDaySpec(date));
   const energy = useWorkoutResource(energySpec(date));
   const parsed = healthDaySchema.safeParse(state.data);

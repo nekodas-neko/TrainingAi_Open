@@ -32,6 +32,7 @@ import {
   SwitchRow,
   TextField,
   TimeField,
+  SheetFooter,
 } from '../../../shared/ui';
 import { MacroComparison, MacroLine } from '../../nutrition/components/NutritionElements';
 import { useNutrition } from '../../nutrition/data/NutritionProvider';
@@ -393,12 +394,12 @@ export function MealPlansSheet({
         }
         footer={
           setup ? (
-            <Stack direction="row">
-              <AppButton
-                title="Previous"
-                variant="secondary"
-                onPress={() => set({ step: Math.max(0, f.step - 1) })}
-              />
+            <SheetFooter
+              back={{
+                title: 'Previous',
+                onPress: () => set({ step: Math.max(0, f.step - 1) }),
+              }}
+            >
               <AppButton
                 title={f.step === 6 ? (f.draft ? 'Save plan' : 'Generate plan') : 'Next'}
                 busy={busy}
@@ -415,7 +416,7 @@ export function MealPlansSheet({
                   }
                 }}
               />
-            </Stack>
+            </SheetFooter>
           ) : undefined
         }
       >
