@@ -83,9 +83,16 @@ function homeView(state: HomeState, store: HomeStore | null, today: string) {
   };
 }
 export type HomeView = ReturnType<typeof homeView>;
+function plain(value: object) {
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+/** Field by field for plain objects and arrays; anything else (a Map, a Set, a Date) by identity. */
 function shallowEqual(a: unknown, b: unknown) {
   if (Object.is(a, b)) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (!Array.isArray(a) && !(plain(a) && plain(b))) return false;
   const x = a as Record<string, unknown>;
   const y = b as Record<string, unknown>;
   const keys = Object.keys(x);
@@ -94,22 +101,29 @@ function shallowEqual(a: unknown, b: unknown) {
 /**
  * The store's state, narrowed: a component re-renders only when what `select` returns changes
  * (compared field by field), so a loading publish does not reach one that shows only preferences.
+ * Only the built view is cached; `select` runs on every read, so a selector that changes with a
+ * prop returns its new value even when the store has not published. A selector must return a
+ * stable value or a plain object or array: a fresh Map or Set each call never compares equal.
  */
 function useHomeSelected<T>(select: (home: HomeView) => T): T {
   const store = useContext(Context);
   const { today } = useHealthClock();
-  const latest = useRef(select);
-  latest.current = select;
-  const cache = useRef<{ state: HomeState; store: unknown; today: string; result: T } | null>(
+  const view = useRef<{ state: HomeState; store: unknown; today: string; home: HomeView } | null>(
     null,
   );
+  const previous = useRef<{ result: T } | null>(null);
   const read = () => {
     const state = store?.getSnapshot() ?? emptyHome;
-    const hit = cache.current;
-    if (hit && hit.state === state && hit.store === store && hit.today === today) return hit.result;
-    const result = latest.current(homeView(state, store ?? null, today));
-    const kept = hit && shallowEqual(hit.result, result) ? hit.result : result;
-    cache.current = { state, store, today, result: kept };
+    let built = view.current;
+    if (!built || built.state !== state || built.store !== store || built.today !== today) {
+      built = { state, store, today, home: homeView(state, store ?? null, today) };
+      view.current = built;
+    }
+    const result = select(built.home);
+    const kept = previous.current && shallowEqual(previous.current.result, result)
+      ? previous.current.result
+      : result;
+    previous.current = { result: kept };
     return kept;
   };
   return useSyncExternalStore(store?.subscribe ?? noSubscribe, read, read);
