@@ -62,11 +62,26 @@ export function lastTrainedSession(
 export type GoalKey = 'Steps' | 'Calories' | 'Water' | 'Sleep' | 'Workouts';
 
 
-/** "3,200 / 8,000", "This week: 3 / 4", with a tick once the goal is met. */
-export function goalCountText(value: number, goal: number, weekly: boolean): string {
+/** The unit each goal's figures are counted in, one table beside the row model. */
+export const GOAL_UNITS: Record<GoalKey, string> = {
+  Steps: 'steps',
+  Calories: 'kcal',
+  Water: 'mL',
+  Sleep: 'h',
+  Workouts: 'sessions',
+};
+
+/**
+ * "3,200 / 8,000 steps", with a tick once the goal is met. A goal with nothing recorded reads
+ * "Not recorded" against its target: never 0, and never a tick.
+ */
+export function goalCountText(key: GoalKey, value: number | null, goal: number): string {
+  const unit = key === 'Workouts' && goal === 1 ? 'session' : GOAL_UNITS[key];
+  const target = `${formatCount(goal, { decimals: 1 })} ${unit}`;
+  if (value == null) return `Not recorded · goal ${target}`;
   // The raw values, as the current app's GoalProgressBar does: 7.96 of 8 prints "8 / 8" without a tick.
   const done = goal > 0 && value >= goal;
-  return `${weekly ? 'This week: ' : ''}${formatCount(value, { decimals: 1 })} / ${formatCount(goal, { decimals: 1 })}${done ? ' ✓' : ''}`;
+  return `${formatCount(value, { decimals: 1 })} / ${target}${done ? ' ✓' : ''}`;
 }
 
 /** The colour of a strength-trend gain: up green, down red, flat amber, from the status tokens. */
