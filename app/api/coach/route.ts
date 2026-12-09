@@ -23,6 +23,9 @@ import { CoachContextSchema } from '@trainingai/shared/coach/context'
 import { getDb, ensureSchema } from '@/lib/data/postgres/client'
 import { resolveCoachContext } from '@/lib/coach/context'
 import { CoachIntentSchema, intentAllowed } from '@trainingai/shared/coach/chips'
+import { CoachDeltaSchema, COACH_TURN_MAX_MESSAGES, THREAD_MISMATCH } from '@trainingai/shared/coach/delta'
+import { resolveTurnMessages } from '@/lib/coach/turn-messages'
+import { sortKeys } from '@/lib/coach/threads'
 import { intentBlock } from '@/lib/coach/intents'
 import { whyThisWeightFor } from '@/lib/coach/about'
 
@@ -39,8 +42,16 @@ import { whyThisWeightFor } from '@/lib/coach/about'
  */
 const MAX_BODY_BYTES = 8 * 1024 * 1024
 
+const NO_STORE = { 'Cache-Control': 'private, no-store' }
+
 const BodySchema = z.object({
-  messages: z.array(z.unknown()).min(1).max(60),
+  messages: z.array(z.unknown()).min(1).max(60).optional(),
+  /**
+   * #4408: the same conversation as a delta against the saved thread (what the server does not hold
+   * yet). Exactly one of `messages` and `turn` is sent: a server that does not know `turn` rejects the
+   * body for lack of `messages`, and the phone sends the full history instead.
+   */
+  turn: CoachDeltaSchema.optional(),
   /**
    * Which named scope this conversation runs in (LA-47) — the Nutrition tab opens Coach in
    * `nutrition`, everything else in `general`.
@@ -71,6 +82,8 @@ const BodySchema = z.object({
    * it fits the checked context and what the client renders (`intentAllowed`).
    */
   intent: CoachIntentSchema.optional(),
+}).refine(body => (body.messages === undefined) !== (body.turn === undefined), {
+  message: 'send exactly one of messages and turn',
 })
 
 // RV-173: the guards belong here for the same reason they belong on every other prose route —
@@ -272,11 +285,28 @@ export async function POST(req: Request) {
     const read = await readJsonLimited(req, MAX_BODY_BYTES)
     if (!read.ok) {
       return read.reason === 'too_large'
-        ? NextResponse.json({ error: 'Request too large' }, { status: 413 })
-        : NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
+        ? NextResponse.json({ error: 'Request too large' }, { status: 413, headers: NO_STORE })
+        : NextResponse.json({ error: 'Invalid request body' }, { status: 400, headers: NO_STORE })
     }
     const parsed = BodySchema.safeParse(read.body)
-    if (!parsed.success) return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
+    if (!parsed.success) return NextResponse.json({ error: 'Invalid request body' }, { status: 400, headers: NO_STORE })
+
+    // #4408: a turn that carries a delta is laid over the saved thread first, verifying the thread is
+    // this user's, so every line below reads the whole conversation as it always has.
+    let turnMessages = parsed.data.messages as unknown[] | undefined
+    if (parsed.data.turn) {
+      await ensureSchema()
+      const resolved = await resolveTurnMessages(getDb(), userId, parsed.data.turn)
+      if (!resolved.ok) {
+        return resolved.reason === 'too_long'
+          ? NextResponse.json({ error: 'Invalid request body' }, { status: 400, headers: NO_STORE })
+          : NextResponse.json({ error: THREAD_MISMATCH }, { status: 409, headers: NO_STORE })
+      }
+      turnMessages = resolved.messages
+    }
+    if (!turnMessages?.length || turnMessages.length > COACH_TURN_MAX_MESSAGES) {
+      return NextResponse.json({ error: 'Invalid request body' }, { status: 400, headers: NO_STORE })
+    }
 
     const scope = withClientDomains(coachScope(parsed.data.scope), parsed.data.patchDomains)
     const tz = session.user?.timezone ?? DEFAULT_TZ
@@ -304,7 +334,7 @@ export async function POST(req: Request) {
       liftPreference: scope.patchDomains.includes('lift_preference'),
       training: scope.readTools === null,
     })) {
-      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
+      return NextResponse.json({ error: 'Invalid request body' }, { status: 400, headers: NO_STORE })
     }
 
     let contextBlock = ''
@@ -328,7 +358,7 @@ export async function POST(req: Request) {
     // list reopened and answered) can still carry it: that request is a continuation for the model,
     // and answering it with the "why" text again would swallow the person's pick. There the stale
     // intent is dropped instead.
-    const buttonTurn = (parsed.data.messages.at(-1) as { role?: unknown } | undefined)?.role === 'user'
+    const buttonTurn = (turnMessages.at(-1) as { role?: unknown } | undefined)?.role === 'user'
     if (intent === 'lift_why_weight' && buttonTurn && parsed.data.context?.sessionExerciseId) {
       const text = await whyThisWeightFor(getDb(), repo, userId, parsed.data.context.sessionExerciseId, tz, todayIso)
       if (text === null) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -336,8 +366,11 @@ export async function POST(req: Request) {
     }
     const modelIntent = intent === 'lift_why_weight' ? undefined : intent
 
+    // One key order for every message the model sees: a message sent in full has the phone's key order
+    // and the same message read back from the saved thread has jsonb's, and a reorder anywhere in the
+    // prefix defeats the provider's cache for everything after it (#4408 review).
     const modelMessages = await convertToModelMessages(
-      resolveDanglingWidgetCalls(parsed.data.messages as UIMessage[]),
+      resolveDanglingWidgetCalls(sortKeys(turnMessages) as UIMessage[]),
     )
 
     // The context block joins the same system prompt as everything else, so the prose guards in

@@ -263,6 +263,18 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     expect((await pool.query(`SELECT deleted_at FROM injuries WHERE id = $1`, [injuries[0].id])).rows[0].deleted_at, 'the person\'s own injury stays').toBeNull()
   })
 
+  // #4420: an area typed with other whitespace around it is the same area (the match was spaces-only before).
+  it('pain: an active injury stored with a tab after the area is the same area, so the offer is accepted as logged', async () => {
+    await pool.query(`INSERT INTO injuries (user_id, muscle_name, severity, started_date) VALUES ($1,E'Chest\\t','moderate',$2)`, [A, APPLIES])
+    const { state } = await fullSave()
+    const before = (await coachChanges()).length
+    const accepted = await engine.resolveOffer(ctxFor(A), state.checkin!.id, { kind: 'pain' }, 'accept')
+    const injuries = (await pool.query(`SELECT id FROM injuries WHERE user_id = $1`, [A])).rows
+    expect(injuries).toHaveLength(1)
+    expect(accepted.checkin!.offers.find(o => o.kind === 'pain')).toMatchObject({ status: 'accepted', injuryId: injuries[0].id })
+    expect((await coachChanges()).length, 'no history row').toBe(before)
+  })
+
   it('pain: with two active injuries for the muscle, the offer settles against the most recently updated one', async () => {
     await pool.query(`INSERT INTO injuries (user_id, muscle_name, severity, started_date, updated_at) VALUES ($1,'Chest','mild',$2, now() - interval '3 days')`, [A, APPLIES])
     const newer = (await pool.query(`INSERT INTO injuries (user_id, muscle_name, severity, started_date, updated_at) VALUES ($1,'chest','moderate',$2, now()) RETURNING id`, [A, APPLIES])).rows[0].id as string
