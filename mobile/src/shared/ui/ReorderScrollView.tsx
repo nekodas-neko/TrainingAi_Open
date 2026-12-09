@@ -27,6 +27,9 @@ export function ReorderScrollView({
   onScroll,
   onLayout,
   onContentSizeChange,
+  onScrollBeginDrag,
+  onScrollEndDrag,
+  onMomentumScrollEnd,
   scrollEnabled = true,
   scrollRef,
   trackScroll = false,
@@ -130,9 +133,18 @@ export function ReorderScrollView({
         }
         // Resting offsets arrive without a per-frame handler, so a rearrange that starts after
         // a scroll (even one the handler was off for) begins from where the list stopped.
-        onScrollBeginDrag={rest}
-        onScrollEndDrag={rest}
-        onMomentumScrollEnd={rest}
+        onScrollBeginDrag={(event) => {
+          rest(event);
+          onScrollBeginDrag?.(event);
+        }}
+        onScrollEndDrag={(event) => {
+          rest(event);
+          onScrollEndDrag?.(event);
+        }}
+        onMomentumScrollEnd={(event) => {
+          rest(event);
+          onMomentumScrollEnd?.(event);
+        }}
       >
         {children}
       </ScrollView>

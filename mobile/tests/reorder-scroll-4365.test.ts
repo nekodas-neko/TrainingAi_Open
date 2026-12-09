@@ -72,6 +72,26 @@ test('with tracking on, per-frame offsets are followed and passed on', async () 
   assert.ok(seen.scrolls[0] > 1200);
 });
 
+test('a caller\'s own drag and momentum handlers still fire, and the offset is still kept', async () => {
+  const calls: string[] = [];
+  await mount({
+    onScrollBeginDrag: () => calls.push('begin'),
+    onScrollEndDrag: () => calls.push('end'),
+    onMomentumScrollEnd: () => calls.push('momentum'),
+  });
+  await size();
+  await dom.act(async () => seen.props.onScrollBeginDrag(event(10)));
+  await dom.act(async () => seen.props.onScrollEndDrag(event(20)));
+  await dom.act(async () => seen.props.onMomentumScrollEnd(event(700)));
+  assert.deepEqual(calls, ['begin', 'end', 'momentum']);
+  await mount({ trackScroll: true });
+  seen.scrolls.length = 0;
+  await dom.act(async () => control.begin(590, () => {}));
+  await dom.act(async () => dom.wait(80));
+  await dom.act(async () => control.end());
+  assert.ok(seen.scrolls[0] > 700);
+});
+
 after(async () => {
   await dom.act(async () => dom.root.render(null));
 });
