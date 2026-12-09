@@ -41,7 +41,7 @@ test('a denied camera throws a typed error that says what to do', () => {
 test('the Log Food sheet offers Open settings for it', () => {
   const src = readFileSync(new URL('../src/features/nutrition/components/FoodLogger.tsx', import.meta.url), 'utf8');
   assert.match(src, /instanceof CameraDeniedError/);
-  assert.match(src, /title="Open settings"/);
+  assert.match(src, /<OpenSettingsButton \/>/); // the button is a shared component (#4372)
 });
 
 test('no nutrition message mentions a development build', () => {
