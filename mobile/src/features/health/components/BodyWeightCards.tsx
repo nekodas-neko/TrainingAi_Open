@@ -12,8 +12,10 @@ import { bodyCardColors } from '../../../shared/theme/tokens';
 import { displayFat, metricValue, type BodyRow } from '../data/models';
 import {
   WEIGHT_PACE_WINDOW_DAYS,
+  goalPairText,
   readingCount,
   signedRate,
+  weightCaption,
   weightPaceLine,
   weightWindow,
 } from '../data/body-view';
@@ -82,7 +84,7 @@ export function BodyWeightCard({
       unit="kg"
       decimals={1}
       accent={bodyCardColors.weight}
-      caption={weightDate && weightDate !== today ? `Last logged ${formatDateDisplay(weightDate, 'short')}` : `Last ${drawn.days} days`}
+      caption={weightCaption(drawn.days, weightDate, today)}
       onLog={onLog}
       onOpen={onOpen}
       points={points}
@@ -156,7 +158,7 @@ export function WeightTrendCard({
           <Stack direction="row" justify="space-between">
             <AppText variant="caption">Weight</AppText>
             <AppText variant="label">
-              {weight} → {targetWeightKg} kg
+              {goalPairText(weight, targetWeightKg, 'kg')}
             </AppText>
           </Stack>
           <ProgressBar value={goalProgressPct(baselineWeightKg, weight, targetWeightKg) / 100} />
@@ -167,7 +169,7 @@ export function WeightTrendCard({
           <Stack direction="row" justify="space-between">
             <AppText variant="caption">Body Fat</AppText>
             <AppText variant="label">
-              {fat}% → {targetBfPct}%
+              {goalPairText(fat, targetBfPct, '%')}
             </AppText>
           </Stack>
           <ProgressBar
