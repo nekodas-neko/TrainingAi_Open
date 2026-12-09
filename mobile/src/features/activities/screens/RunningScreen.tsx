@@ -85,11 +85,13 @@ const paths = ['/api/running-plan', '/api/cardio-week'];
 export function RunningScreen({
   onBack,
   openActivity,
+  openAccount,
   openPlanChoice,
   startInSetup = false,
 }: {
   onBack: () => void;
   openActivity: () => void;
+  openAccount: () => void;
   openPlanChoice?: () => void;
   startInSetup?: boolean;
 }) {
@@ -179,7 +181,12 @@ export function RunningScreen({
     >
       <StableContent minHeight={320} loading={!data && state.loading}>
         {!state.connected ? (
-          <StateCard title="Connect your account" message="Sign in to set up a running plan." />
+          <StateCard
+            title="Connect your account"
+            message="Sign in to set up a running plan."
+            action="Sign in"
+            onAction={openAccount}
+          />
         ) : !data ? (
           <StateCard
             title="Running plan unavailable"

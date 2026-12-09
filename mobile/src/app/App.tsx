@@ -27,6 +27,7 @@ import { usePreviewControls } from '../integrations/web-preview/controls';
 import { RetainedView } from '../shared/ui/RetainedView';
 import { ScrollToTop } from '../shared/ui/ScrollToTop';
 import { useAndroidBack } from '../shared/ui/useAndroidBack';
+import { OpenAccountProvider } from '../features/account/OpenAccount';
 import { AccountProvider, useAccountContext } from '../features/account/AccountProvider';
 import { HomeScreen } from '../features/home/screens/HomeScreen';
 import { HealthScreen, type HealthPanel } from '../features/health/screens/HealthScreen';
@@ -239,6 +240,7 @@ function AppShell() {
             key={accountKey}
             onBack={back}
             openActivity={openActivity}
+            openAccount={() => open({ screen: 'more-account' })}
             openPlanChoice={() => open({ screen: 'cardio-plan' })}
             startInSetup={'setup' in entry && entry.setup === true}
           />
@@ -352,12 +354,17 @@ function AppShell() {
         return <ExerciseLibraryScreen onBack={back} />;
       case 'profile-goals':
         return (
-          <ProfileGoalsScreen onBack={back} openProfile={() => open({ screen: 'profile-details' })} />
+          <ProfileGoalsScreen
+            onBack={back}
+            openProfile={() => open({ screen: 'profile-details' })}
+            openAccount={() => open({ screen: 'more-account' })}
+          />
         );
       case 'profile-details':
         return (
           <ProfileDetailsScreen
             onBack={back}
+            openAccount={() => open({ screen: 'more-account' })}
             openClinical={() => open({ screen: 'clinical' })}
             openBaselines={() => open({ screen: 'fitness-baselines' })}
             openHealthBody={() => {
@@ -539,7 +546,9 @@ function AppShell() {
       {nav.stack.map((entry) =>
         entry.screen === 'coach' ? null : (
           <RetainedView key={`${entry.key}:${accountKey}`} active={entry === current}>
-            {screenFor(entry)}
+            <OpenAccountProvider open={() => open({ screen: 'more-account' })}>
+              {screenFor(entry)}
+            </OpenAccountProvider>
           </RetainedView>
         ),
       )}
