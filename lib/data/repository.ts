@@ -204,6 +204,8 @@ export interface SessionVolume {
   completedAt: Date | null
   pausedSec: number | null
   volume: number
+  /** Exercise logs not removed: a workout with none is an abandoned start, which the Coach's tools leave out. */
+  exerciseCount: number
 }
 
 export interface YearReviewTotals {

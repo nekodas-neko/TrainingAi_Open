@@ -1953,6 +1953,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         // Summed in logged order, from zero, as the route's `reduce` over the hydrated exercises did:
         // doubles add in order, so the total is the same to the last bit.
         volume: sql<number>`COALESCE(SUM(${s.exerciseLogs.volume} ORDER BY ${s.exerciseLogs.loggedAt} ASC, ${s.exerciseLogs.id} ASC), 0)`,
+        exerciseCount: sql<number>`COUNT(${s.exerciseLogs.id})`,
       })
       .from(s.workoutSessions)
       .leftJoin(s.exerciseLogs, and(eq(s.exerciseLogs.workoutSessionId, s.workoutSessions.id), isNull(s.exerciseLogs.deletedAt)))
@@ -1961,7 +1962,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .orderBy(asc(s.workoutSessions.startedAt))
     return rows.map(r => ({
       id: r.id, startedAt: r.startedAt, completedAt: r.completedAt ?? null,
-      pausedSec: r.pausedSec ?? null, volume: Number(r.volume),
+      pausedSec: r.pausedSec ?? null, volume: Number(r.volume), exerciseCount: Number(r.exerciseCount),
     }))
   }
 

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { formatInTimeZone } from 'date-fns-tz'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { pearsonCorrelation, averageByDayOfWeek, type TrendClassification } from './analytics'
-import { summarizePeriod } from './period-comparison'
+import { summarizeVolumes } from './period-comparison'
 import { computeVolumeAcwr, trainingLoadBand, acwrBandByKey } from '@trainingai/shared/ai-periodization/acwr'
 import { projectRm, isRmPlateau } from '@trainingai/shared/health/strength-projection'
 import { aggregateExerciseHrTrend, summarizeHrByExercise } from '@trainingai/shared/workout/exercise-hr-trend'
@@ -444,12 +444,13 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
       inputSchema: z.object({}),
       execute: async () => {
         const from90d = daysAgo(90)
-        const sessions = await repo.getWorkoutSessionsFrom(userId, from90d)
+        // One SQL total per workout (#4450): the tool never needed the exercise and set rows.
+        const sessions = await repo.getSessionVolumesFrom(userId, from90d)
         const entries = sessions
-          .filter(ws => ws.exercises.length > 0)
+          .filter(ws => ws.exerciseCount > 0)
           .map(ws => ({
             date: formatInTimeZone(ws.startedAt, tz, 'yyyy-MM-dd'),
-            value: ws.exercises.reduce((s, ex) => s + (ex.volume ?? 0), 0),
+            value: ws.volume,
           }))
         return { avgVolumeByWeekday: averageByDayOfWeek(entries) }
       },
@@ -504,11 +505,11 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         const currentEnd = todayMid
         const currentStart = daysAgo(windowDays)
         const pastStart = daysAgo(windowDays * 2)
-        const sessions = await repo.getWorkoutSessionsFrom(userId, pastStart)
+        const sessions = await repo.getSessionVolumesFrom(userId, pastStart)
         return {
           period,
-          current: summarizePeriod(sessions, currentStart, currentEnd),
-          past: summarizePeriod(sessions, pastStart, currentStart),
+          current: summarizeVolumes(sessions, currentStart, currentEnd),
+          past: summarizeVolumes(sessions, pastStart, currentStart),
         }
       },
     }),
@@ -572,14 +573,12 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         const from10y = daysAgo(10 * 365)
         const jan1ThisYear = dateStrMidnightInTz(`${todayIso.slice(0, 4)}-01-01`, tz)
         const [sessions, records, prsThisYear] = await Promise.all([
-          repo.getWorkoutSessionsFrom(userId, from10y),
+          repo.getSessionVolumesFrom(userId, from10y),
           repo.listPersonalRecords(userId),
           repo.listRecentPersonalRecords(userId, jan1ThisYear, new Date()),
         ])
-        const trained = sessions.filter(ws => ws.exercises.length > 0)
-        const totalVolumeKg = Math.round(
-          trained.reduce((s, ws) => s + ws.exercises.reduce((e, ex) => e + (ex.volume ?? 0), 0), 0),
-        )
+        const trained = sessions.filter(ws => ws.exerciseCount > 0)
+        const totalVolumeKg = Math.round(trained.reduce((s, ws) => s + ws.volume, 0))
         return {
           totalWorkouts: trained.length,
           totalVolumeKg,
