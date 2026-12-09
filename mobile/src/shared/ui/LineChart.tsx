@@ -53,7 +53,7 @@ import type { Tone } from '../theme/theme';
 //              responsive Sparkline (Strength Trend); no side inset, so the line meets both edges
 // Weekday labels: pass `axisLabels` with one label per point and '' for the ones to skip; each
 // non-blank label is centred under its own point. Any other length is spread across the row.
-const AXIS_LABEL_WIDTH = 40;
+const AXIS_LABEL_WIDTH = 48;
 export function LineChart({
   points,
   label,
