@@ -5,7 +5,7 @@ import { healthAlert } from '../../integrations/notifications/platform';
 import { useAccountContext } from '../account/AccountProvider';
 import { usePlatformIntegrations } from '../platform/PlatformProvider';
 import { useWorkoutResource } from '../workouts/data/WorkoutDataProvider';
-import { useHealthData } from './data/HealthDataProvider';
+import { useHealthClock } from './data/HealthDataProvider';
 import { runHealthAlerts } from './data/health-alerts';
 import { batterySpec, readinessSpec } from './data/models';
 
@@ -18,7 +18,7 @@ import { batterySpec, readinessSpec } from './data/models';
 export function HealthAlerts() {
   const reader = useAccountContext().dataReader;
   const connected = reader !== null;
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const readiness = useWorkoutResource(readinessSpec(today), connected);
   const battery = useWorkoutResource(batterySpec(today), connected);
   const { state, permission } = usePlatformIntegrations();

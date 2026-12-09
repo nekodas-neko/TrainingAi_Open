@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { formatCount } from '@trainingai/shared/format/number';
 import { plural } from '@trainingai/shared/format/plural';
 import { View } from 'react-native';
@@ -13,7 +14,7 @@ import { blockTrendView, type BlockTrendView } from '../data/block-trend-view';
 import { loadSpec, metricValue, readinessSpec, type BodyRow } from '../data/models';
 import { hrvBaselineDeviationPct } from '@trainingai/shared/health/hrv-baseline';
 import { acwrZoneLabel, hrvBaselineBand, latestReading, type Cue } from '../data/body-view';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { HealthMetricCard } from './HealthMetricCard';
 import { RangeBar, useCueColor } from './RangeBar';
 import { TrainingStressLine } from './TrainingStressLine';
@@ -35,7 +36,7 @@ export function HeartTiles({
   onDetails: () => void;
 }) {
   const { theme } = useTheme();
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const defs = [
     {
       field: 'restingHeartRate',
@@ -128,8 +129,8 @@ export function HeartTiles({
 }
 
 /** HRV, 7 days against the 28-day baseline: green and HIGH above baseline, amber then red below it. */
-export function HrvBaselineCard() {
-  const { today } = useHealthData();
+function HrvBaselineCardImpl() {
+  const { today } = useHealthClock();
   const { theme } = useTheme();
   const cueColor = useCueColor();
   const readiness = useWorkoutResource(readinessSpec(today));
@@ -289,7 +290,7 @@ function BlockTrend({ view, loaded }: { view: BlockTrendView; loaded: boolean })
  * monotony and strain, the stress line and the explainer. Acute and chronic load are not shown,
  * as in the current app.
  */
-export function TrainingLoadCard() {
+function TrainingLoadCardImpl() {
   const { theme } = useTheme();
   const load = useWorkoutResource(loadSpec);
   const interpretation = load.data?.interpretation;
@@ -365,3 +366,5 @@ export function TrainingLoadCard() {
     </Card>
   );
 }
+export const HrvBaselineCard = memo(HrvBaselineCardImpl);
+export const TrainingLoadCard = memo(TrainingLoadCardImpl);

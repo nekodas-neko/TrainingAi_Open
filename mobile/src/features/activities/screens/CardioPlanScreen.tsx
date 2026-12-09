@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { AppButton, AppText, Card, Icon, PageLayout, Stack, TouchSurface } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
 import { cardioWeekSpec, runningPlanSpec } from '../data/models';
@@ -24,7 +24,7 @@ export function CardioPlanScreen({
   onBack: () => void;
   openRunningGoals: () => void;
 }) {
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const { theme } = useTheme();
   const state = useWorkoutResource(runningPlanSpec(today));
   const action = useWorkoutAction();

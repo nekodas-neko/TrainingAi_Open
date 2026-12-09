@@ -27,10 +27,21 @@ for (const path of screens) {
   });
 }
 
-test('the app wires each one to the Account screen', () => {
+test('the navigation object\'s openAccount opens the Account screen', () => {
   const app = read('app/App.tsx');
-  const opens = app.match(/openAccount=\{\(\) => open\(\{ screen: 'more-account' \}\)\}/g) ?? [];
-  // Home, Health, Workout, Nutrition, workout log, session, cardio, and More's own.
-  assert.ok(opens.length >= 8, `found ${opens.length}`);
-  assert.doesNotMatch(app, /openSettings=\{openSettings\}[\s\S]{0,40}openWorkout=\{openWorkout\}/);
+  assert.match(
+    app,
+    /useStableCallbacks\(\{[\s\S]*?openAccount: \(\) => open\(\{ screen: 'more-account' \}\),/,
+  );
+});
+
+test('every signed-out site receives an openAccount that opens Account', () => {
+  const app = read('app/App.tsx');
+  const direct = app.match(/openAccount=\{\(\) => open\(\{ screen: 'more-account' \}\)\}/g) ?? [];
+  const viaNavigation = app.match(/openAccount=\{navigation\.openAccount\}/g) ?? [];
+  // Session, workout log and cardio are pushed screens; Home, Health, Workout, Nutrition and More
+  // are the retained tabs and take it from the stable navigation object.
+  assert.ok(direct.length >= 3, `direct ${direct.length}`);
+  assert.ok(viaNavigation.length >= 5, `via navigation ${viaNavigation.length}`);
+  assert.doesNotMatch(app, /openSettings=\{navigation\.openSettings\}[\s\S]{0,40}openWorkout=/);
 });

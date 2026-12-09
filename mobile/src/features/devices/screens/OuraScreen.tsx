@@ -17,7 +17,7 @@ import {
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useAccountContext } from '../../account/AccountProvider';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { ouraFeedStatus } from '@trainingai/shared/health/oura-freshness';
 import { authPlatform } from '../../../integrations/auth/platform';
 import {
@@ -96,7 +96,7 @@ export function OuraScreen({
 }) {
   const { theme } = useTheme();
   const account = useAccountContext();
-  const health = useHealthData();
+  const health = useHealthClock();
   const connection = account.dataReader;
   const client = authPlatform.client;
   const [status, setStatus] = useState<OuraStatus | null>(null);

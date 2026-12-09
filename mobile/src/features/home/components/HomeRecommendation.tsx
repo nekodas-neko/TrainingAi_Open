@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { slopTo } from '../../../shared/ui/touchSlop';
@@ -26,7 +26,7 @@ import { DeloadStrip } from './DeloadStrip';
 import { useHome } from '../data/HomeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { accentHeadingColor } from '../../../shared/theme/accent-heading';
 import type { SessionPreview } from '../../workouts/catalog';
@@ -36,7 +36,7 @@ import { SessionGlyph } from '../../workouts/components/SessionGlyph';
 import { failureNotice } from '../../../core/reporting/index.ts';
 import { ChangeTodayButton } from './ChangeTodayButton';
 
-export function HomeRecommendation({
+function HomeRecommendationImpl({
   trained,
   onReadiness,
   onStart,
@@ -53,7 +53,7 @@ export function HomeRecommendation({
 }) {
   const home = useHome();
   const { catalog, status, notice } = useWorkoutContext();
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const journal = useWorkoutJournal();
   const { theme } = useTheme();
   const [error, setError] = useState<string | null>(null);
@@ -394,3 +394,4 @@ export function HomeRecommendation({
     </Card>,
   );
 }
+export const HomeRecommendation = memo(HomeRecommendationImpl);

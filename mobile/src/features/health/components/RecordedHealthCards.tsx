@@ -1,6 +1,6 @@
 import { View } from 'react-native';
 import { HealthResourceHeader } from './HealthResourceHeader';
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { formatDateDisplay, shiftDateStr } from '@trainingai/shared/date-utils';
 import { computeHrZones } from '@trainingai/shared/health/hr-zones';
 import { maxHrSourceNote } from '@trainingai/shared/health/hr-source-copy';
@@ -19,14 +19,14 @@ import {
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { ResourceStatus } from '../../workouts/components/ResourceStatus';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { zoneSpec, sleepCorrelationSpec, hrProfileSpec, metricValue } from '../data/models';
 import { hrProfileTail, OBSERVED_MAX_LABEL } from '../data/hr-profile-line';
 import { HealthMetricCard } from './HealthMetricCard';
 
-export function TimeInZoneCard() {
+function TimeInZoneCardImpl() {
   const { theme } = useTheme();
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const [window, setWindow] = useState<'day' | 'week' | 'month'>('week');
   const state = useWorkoutResource(
     zoneSpec(shiftDateStr(today, -(window === 'day' ? 0 : window === 'week' ? 6 : 29)), today),
@@ -116,7 +116,7 @@ export function TimeInZoneCard() {
     </Card>
   );
 }
-export function SleepPerformanceCard() {
+function SleepPerformanceCardImpl() {
   const state = useWorkoutResource(sleepCorrelationSpec);
   if (state.data && !state.data.hasSufficientData) {
     return null;
@@ -240,3 +240,5 @@ export function ObservedHeartCard() {
     </Card>
   );
 }
+export const TimeInZoneCard = memo(TimeInZoneCardImpl);
+export const SleepPerformanceCard = memo(SleepPerformanceCardImpl);

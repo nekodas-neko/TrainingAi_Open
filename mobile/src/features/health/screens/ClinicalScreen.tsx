@@ -13,7 +13,7 @@ import {
 import { WorkoutLayout } from '../../workouts/components/WorkoutLayout';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { clinicalFields, type ClinicalField } from '../data/clinical-fields';
 import {
   clinicalDraftSchema,
@@ -36,7 +36,7 @@ function ClinicalForm({
   kind: 'rmr' | 'dexa';
   onSaved: (record: Rmr | Dexa) => void;
 }) {
-  const { today, timezone } = useHealthData();
+  const { today, timezone } = useHealthClock();
   const date = kind === 'rmr' ? 'measuredOn' : 'scannedOn';
   const draft = useWorkoutDraft(`clinical:${kind}`, clinicalDraftSchema, { [date]: today });
   const required = draft.value[kind === 'rmr' ? 'rmrKcal' : 'pctFat'] ?? '';
