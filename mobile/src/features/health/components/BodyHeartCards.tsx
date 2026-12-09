@@ -13,7 +13,14 @@ import { ResourceStatus } from '../../workouts/components/ResourceStatus';
 import { blockTrendView, type BlockTrendView } from '../data/block-trend-view';
 import { loadSpec, metricValue, readinessSpec, type BodyRow } from '../data/models';
 import { hrvBaselineDeviationPct } from '@trainingai/shared/health/hrv-baseline';
-import { acwrZoneLabel, hrvBaselineBand, latestReading, type Cue } from '../data/body-view';
+import {
+  acwrZoneLabel,
+  HEART_READING,
+  heartReadingText,
+  hrvBaselineBand,
+  latestReading,
+  type Cue,
+} from '../data/body-view';
 import { useHealthClock } from '../data/HealthDataProvider';
 import { HealthMetricCard } from './HealthMetricCard';
 import { RangeBar, useCueColor } from './RangeBar';
@@ -41,29 +48,26 @@ export function HeartTiles({
     {
       field: 'restingHeartRate',
       title: 'Resting HR',
-      unit: 'bpm',
+      unit: HEART_READING.restingHeartRate.unit,
       note: undefined,
       accent: theme.anatomy.injured,
       optimal: 'low',
-      format: (v: number) => `${Math.round(v)}`,
     },
     {
       field: 'hrvMs',
       title: 'HRV',
-      unit: 'ms',
+      unit: HEART_READING.hrvMs.unit,
       note: 'rMSSD · overnight',
       accent: theme.anatomy.secondary,
       optimal: 'high',
-      format: (v: number) => `${Math.round(v)}`,
     },
     {
       field: 'spo2Pct',
       title: 'SpO₂',
-      unit: '%',
+      unit: HEART_READING.spo2Pct.unit,
       note: 'O₂',
       accent: theme.tones.recovery.foreground,
       optimal: 'high',
-      format: (v: number) => v.toFixed(1),
     },
   ] as const satisfies readonly {
     field: Field;
@@ -72,7 +76,6 @@ export function HeartTiles({
     note: string | undefined;
     accent: string;
     optimal: 'low' | 'high';
-    format: (v: number) => string;
   }[];
   const bars = defs.flatMap((def) => {
     const reading = latestReading(rows, def.field, today);
@@ -90,7 +93,7 @@ export function HeartTiles({
               compact
               title={def.title}
               value={reading?.value ?? null}
-              decimals={def.field === 'spo2Pct' ? 1 : 0}
+              decimals={HEART_READING[def.field].decimals}
               unit={def.unit}
               accent={def.accent}
               caption={
@@ -116,9 +119,8 @@ export function HeartTiles({
               min={stats.min}
               max={stats.max}
               avg={stats.avg}
-              accent={def.accent}
               optimal={def.optimal}
-              format={def.format}
+              format={(v) => heartReadingText(def.field, v)}
             />
           ))}
         </Card>

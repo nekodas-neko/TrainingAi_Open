@@ -198,6 +198,19 @@ export function acwrZoneLabel(interpretation: string | undefined): string | null
   }
 }
 
+/** Unit and decimals of each heart reading, so a tile and its "vs your recent days" bar print it the same way. */
+export const HEART_READING = {
+  restingHeartRate: { unit: 'bpm', decimals: 0 },
+  hrvMs: { unit: 'ms', decimals: 0 },
+  spo2Pct: { unit: '%', decimals: 1 },
+} as const;
+
+/** "58 bpm", "65 ms", "97.0 %": a heart reading with its unit. */
+export function heartReadingText(field: keyof typeof HEART_READING, value: number): string {
+  const { unit, decimals } = HEART_READING[field];
+  return metricValue(value, unit, decimals);
+}
+
 /** The newest non-null reading of a field, with the date only when it is not today's. */
 export function latestReading(
   rows: readonly BodyRow[],

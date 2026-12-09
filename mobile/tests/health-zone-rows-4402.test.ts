@@ -24,3 +24,11 @@ test('zone rows keep their words, minutes and share of the total', () => {
   assert.equal(rows[1].fraction, 0.4);
   assert.equal(timeInZoneRows(zones, [0, 0, 0, 0, 0], colors)[0].fraction, 0);
 });
+
+test('a heart reading is printed with its unit, SpO2 the way its tile prints it', async () => {
+  const { heartReadingText, HEART_READING } = await import('../src/features/health/data/body-view.ts');
+  assert.equal(heartReadingText('restingHeartRate', 58.2), '58 bpm');
+  assert.equal(heartReadingText('hrvMs', 65.4), '65 ms');
+  assert.equal(heartReadingText('spo2Pct', 97.04), '97 %');
+  assert.equal(HEART_READING.spo2Pct.decimals, 1);
+});
