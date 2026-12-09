@@ -14,7 +14,7 @@ import {
   sleepWokeEnd,
   titleCaseWords,
   waterGoalText,
-  weekdayAxis,
+  dateAxis,
   todayNonWearSec,
   weightPaceLine,
   wornSeconds,
@@ -134,21 +134,31 @@ test('a heart tile shows the newest reading and a date only when it is not today
   assert.equal(latestReading(rows, 'spo2Pct', '2026-10-17'), null);
 });
 
-test('the weekday axis labels every day of a fortnight, as the current app does, ending on the newest day', () => {
+test('a fortnight axis dates the first point and each Monday, repeats nothing and never crowds (#4416)', () => {
+  // 4 October 2026 is a Sunday, so the Monday is the 5th, one point after the first.
   const dates = Array.from({ length: 14 }, (_, i) => `2026-10-${String(4 + i).padStart(2, '0')}`);
-  const axis = weekdayAxis(dates);
+  const axis = dateAxis(dates);
   assert.equal(axis.length, dates.length);
-  assert.equal(axis.filter((label) => label !== '').length, 14);
-  // 17 October 2026 is a Saturday.
-  assert.match(axis.at(-1)!, /Sat/);
-  dates.forEach((date, i) => assert.equal(axis[i], formatDateDisplay(date, 'weekday')));
-  // A caller that asks for fewer gets every second day from the newest back, blank between.
-  const thinned = weekdayAxis(dates, 7);
-  assert.equal(thinned.filter((label) => label !== '').length, 7);
-  dates.forEach((date, i) => {
-    assert.equal(thinned[i], (13 - i) % 2 === 0 ? formatDateDisplay(date, 'weekday') : '');
-  });
-  assert.deepEqual(weekdayAxis([]), []);
+  const shown = axis.filter((label) => label !== '');
+  assert.ok(shown.length <= 8);
+  assert.equal(new Set(shown).size, shown.length);
+  assert.equal(axis[0], formatDateDisplay('2026-10-04', 'short'));
+  // The Monday right after the first point would touch it, so it stays blank; the next one is dated.
+  assert.equal(axis[1], '');
+  assert.equal(axis[8], formatDateDisplay('2026-10-12', 'short'));
+  // No two labels sit closer than three points.
+  const at = axis.flatMap((label, i) => (label ? [i] : []));
+  at.slice(1).forEach((i, k) => assert.ok(i - at[k] >= 3));
+});
+
+test('a fortnight that starts on a Monday dates that Monday once, then the next', () => {
+  const dates = Array.from({ length: 14 }, (_, i) => `2026-10-${String(5 + i).padStart(2, '0')}`);
+  const axis = dateAxis(dates);
+  assert.deepEqual(
+    axis.flatMap((label, i) => (label ? [i] : [])),
+    [0, 7],
+  );
+  assert.deepEqual(dateAxis([]), []);
 });
 
 test('time worn is the elapsed day less non-wear time and never negative', () => {

@@ -22,18 +22,20 @@ import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { ResourceStatus } from '../../workouts/components/ResourceStatus';
 import { useHealthClock } from '../data/HealthDataProvider';
 import { zoneSpec, sleepCorrelationSpec, hrProfileSpec, metricValue } from '../data/models';
+import { isWithheld } from '../progressPresentation';
 import { hrProfileTail, OBSERVED_MAX_LABEL } from '../data/hr-profile-line';
 import { zoneLegend } from '../../activities/data/cardio-view';
-import { timeInZoneRows } from '../data/zone-rows';
+import { timeInZoneRows, zoneCoverageNote, zoneWindowDays } from '../data/zone-rows';
 import { HealthMetricCard } from './HealthMetricCard';
 
 function TimeInZoneCardImpl() {
   const { theme } = useTheme();
   const { today } = useHealthClock();
   const [window, setWindow] = useState<'day' | 'week' | 'month'>('week');
-  const state = useWorkoutResource(
-    zoneSpec(shiftDateStr(today, -(window === 'day' ? 0 : window === 'week' ? 6 : 29)), today),
-  );
+  const length = window === 'day' ? 1 : window === 'week' ? 7 : 30;
+  const state = useWorkoutResource(zoneSpec(shiftDateStr(today, 1 - length), today));
+  // Every day of the window gets a position; the server returns only days with heart rate.
+  const days = zoneWindowDays(today, length, state.data?.days ?? []);
   const zones = state.data ? computeHrZones(state.data.profile) : [];
   const sums = [0, 0, 0, 0, 0];
   for (const day of state.data?.days ?? []) {
@@ -79,7 +81,7 @@ function TimeInZoneCardImpl() {
             readable
             gridlines
             yAxis
-            bars={state.data.days.map((day, index) => ({
+            bars={days.map((day, index) => ({
               // Weekday names read at a glance; a month of bars would collide, so every
               // seventh bar carries its date and the rest stay blank.
               label:
@@ -98,6 +100,11 @@ function TimeInZoneCardImpl() {
         )}
         {state.data && state.data.hasHrSource !== false && (
           <Legend items={zoneLegend(theme.hrZoneColors)} />
+        )}
+        {state.data && state.data.hasHrSource !== false && zoneCoverageNote(days) && (
+          <AppText variant="caption" tone="muted">
+            {zoneCoverageNote(days)}
+          </AppText>
         )}
         {state.data?.hasHrSource === false ? (
           <AppText variant="caption" tone="muted">
@@ -123,16 +130,23 @@ function TimeInZoneCardImpl() {
 }
 function SleepPerformanceCardImpl() {
   const state = useWorkoutResource(sleepCorrelationSpec);
+  const withheld = isWithheld(state.data);
   if (state.data && !state.data.hasSufficientData) {
     return null;
   }
   return (
     <HealthMetricCard
       title="Sleep vs Performance"
-      points={state.data?.buckets.map((bucket) => ({
-        label: `${bucket.label} (n=${bucket.count})`,
-        value: bucket.avgPctChange,
-      }))}
+      caption={state.data && !withheld ? '% change against your own baseline' : undefined}
+      points={
+        withheld
+          ? undefined
+          : state.data?.buckets.map((bucket) => ({
+              label: `${bucket.label} (n=${bucket.count})`,
+              value: bucket.avgPctChange,
+            }))
+      }
+      chart={{ readable: true, gridlines: true, yAxis: true }}
       status={
         <ResourceStatus
           inline

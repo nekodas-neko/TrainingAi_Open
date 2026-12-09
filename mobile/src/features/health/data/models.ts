@@ -497,6 +497,9 @@ export const correlationSpec = (view: string) => ({
     .object({
       insight: z.string(),
       hasSufficientData: z.boolean(),
+      // Set when the server chose not to stand behind a finding. Any non-empty value means the
+      // phone shows the sentence and draws no chart; the reasons stay on the server.
+      withheld: z.string().nullish(),
       buckets: z.array(z.object({ label: z.string(), avg: n, count: z.number().finite() })),
       // Session effort is a bar per session (effort x minutes), not buckets.
       series: z
@@ -577,6 +580,7 @@ export const sleepCorrelationSpec = {
   schema: z.object({
     insight: z.string(),
     hasSufficientData: z.boolean(),
+    withheld: z.string().nullish(),
     buckets: z.array(
       z.object({ label: z.string(), avgPctChange: z.number(), count: z.number() }),
     ),
