@@ -358,10 +358,8 @@ test('a failed finish write preserves the resumable workout and never uploads it
   await controller.initialize();
   await controller.sync();
   assert.equal(await controller.finish(id), false);
-  // #4388: the finish stays on screen with the save error; disk and upload still see nothing.
-  assert.equal(controller.getSnapshot().data.workouts[0].status, 'completed');
-  assert.equal(controller.getSnapshot().saveStatus, 'error');
-  await controller.sync();
+  assert.equal(controller.getSnapshot().data.workouts[0].status, 'active');
+  assert.equal(controller.getSnapshot().data.workouts[0].pending.length, 0);
   assert.equal(f.requests.length, 0);
   assert.equal(
     readJournal(await f.scope.get('workout-journal.v1'), f.connection).workouts[0].status,
@@ -777,9 +775,7 @@ test('a failed navigation save keeps the durable warm-up and exercise step uncha
   await controller.initialize();
   await controller.sync();
   assert.equal(await controller.beginExercises(id), false);
-  // #4388: the step shows at once and stays, with the error; the disk copy is unchanged.
-  assert.equal(workoutFlow(controller.getSnapshot().data.workouts[0]).stage, 'exercise');
-  assert.equal(controller.getSnapshot().saveStatus, 'error');
+  assert.equal(workoutFlow(controller.getSnapshot().data.workouts[0]).stage, 'warmup');
   assert.equal(
     readJournal(await f.scope.get('workout-journal.v1'), f.connection).workouts[0]
       .warmupEndedAt,

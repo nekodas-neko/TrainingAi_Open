@@ -120,11 +120,12 @@ test('a failed finish is never uploaded until it is on disk', async () => {
   assert.equal(await t.store.recordSet(t.id, exerciseId, first), true);
   t.control.mode = 'fail';
   assert.equal(await t.store.finish(t.id), false);
-  assert.equal(t.store.getSnapshot().data.workouts[0].status, 'completed', 'on screen');
+  assert.equal(t.store.getSnapshot().data.workouts[0].status, 'active', 'still on the workout');
   assert.equal(t.stored().workouts[0].status, 'active', 'not on disk');
   await t.store.sync();
   assert.equal(t.f.requests.length, 0, 'nothing sent while it is unsaved');
   t.control.mode = 'ok';
+  assert.equal(await t.store.finish(t.id), true);
   await t.store.sync();
   assert.equal(t.stored().workouts[0].status !== 'active', true);
   assert.ok(t.f.requests.length > 0, 'sent once saved');
@@ -310,4 +311,64 @@ test('a successful edit publishes twice and never shows saved before the write l
   assert.equal(seen.length, 2, seen.join(' '));
   assert.equal(seen[0], `saving/${weight}`);
   assert.equal(seen[1], 'saved/61');
+});
+
+// Round 1 review: ending a workout is written first, so a failed write leaves the person on it.
+test('a failed finish leaves the workout on screen and on disk, with the error and a Retry that works', async () => {
+  const t = await started();
+  const first = t.sets()[0].id;
+  assert.equal(await t.store.recordSet(t.id, exerciseId, first), true);
+  t.control.mode = 'fail';
+  assert.equal(await t.store.finish(t.id), false);
+  const shown = t.store.getSnapshot();
+  assert.equal(shown.data.workouts[0].status, 'active', 'screen has not moved');
+  assert.equal(shown.data.workouts[0].pending.length, 0, 'nothing queued for upload');
+  assert.equal(t.stored().workouts[0].status, 'active', 'disk still active');
+  assert.equal(shown.saveStatus, 'error');
+  assert.ok(shown.message, 'the message is shown');
+  assert.equal(shown.busy, false);
+  t.control.mode = 'ok';
+  await t.store.retrySave();
+  assert.equal(t.store.getSnapshot().saveStatus, 'saved', 'Retry is reachable and lands');
+  assert.equal(t.store.getSnapshot().message, null);
+  assert.equal(t.stored().workouts[0].status, 'active', 'retry does not finish it');
+  assert.equal(await t.store.finish(t.id), true, 'the person can finish again');
+  assert.equal(t.stored().workouts[0].status, 'completed');
+});
+
+test('a failed discard keeps the workout, shows the error, and does not come back after a restart', async () => {
+  const t = await started();
+  t.control.mode = 'fail';
+  assert.equal(await t.store.discard(t.id), false);
+  const shown = t.store.getSnapshot();
+  assert.equal(shown.data.workouts[0].status, 'active', 'still on the workout');
+  assert.equal(t.stored().workouts[0].status, 'active');
+  assert.equal(shown.saveStatus, 'error');
+  assert.ok(shown.message, 'the message is shown');
+  assert.equal(shown.busy, false);
+  t.control.mode = 'ok';
+  await t.store.retrySave();
+  assert.equal(t.store.getSnapshot().saveStatus, 'saved');
+  assert.equal(await t.store.discard(t.id), true);
+  assert.equal(t.stored().workouts[0].status, 'discarded');
+});
+
+test('an edit whose write fails reports it even when a newer write queued behind it fails too', async () => {
+  const t = await started();
+  const sets = t.sets();
+  for (const set of sets) {
+    assert.equal(await t.store.recordSet(t.id, exerciseId, set.id), true);
+  }
+  t.control.mode = 'fail';
+  const edit = t.store.updateSet(t.id, exerciseId, sets[0].id, 'reps', '9');
+  const newer = t.store.showEffort(t.id, [exerciseId]);
+  assert.equal(await edit, false);
+  await newer;
+  const shown = t.store.getSnapshot();
+  assert.equal(shown.saveStatus, 'error');
+  assert.ok(shown.message, 'a failure message is shown');
+  t.control.mode = 'ok';
+  await t.store.retrySave();
+  assert.equal(t.store.getSnapshot().saveStatus, 'saved');
+  assert.equal(t.storedSets()[0].reps, '9', 'the edit is on disk after retry');
 });

@@ -273,11 +273,14 @@ export class WorkoutJournalStore {
       }
       let body: string;
       let claim: number;
+      let base: WorkoutJournal = this.current.data;
+      let next: WorkoutJournal = base;
       try {
         if (generation !== this.generation) {
           return;
         }
-        const next = update ? update(this.current.data) : this.current.data;
+        base = this.current.data;
+        next = update ? update(base) : base;
         body = JSON.stringify(next);
         claim = covers ?? this.changes - this.deferred;
       } finally {
@@ -291,7 +294,11 @@ export class WorkoutJournalStore {
         return;
       }
       const patch: Partial<JournalState> = {
-        ...(update ? { data: update(this.current.data) } : {}),
+        // The update ran once, on `base`. Only if something else published meanwhile is it applied
+        // again, to the data now on screen, so that change is not dropped from the screen.
+        ...(update
+          ? { data: this.current.data === base ? next : update(this.current.data) }
+          : {}),
         ...settled,
         ...(issued === this.issued ? { saveStatus: 'saved' as const } : {}),
       };
@@ -612,12 +619,23 @@ export class WorkoutJournalStore {
     const workout = this.current.data.workouts.find((x) => x.id === workoutId);
     if (!this.current.ready || !workout || workout.status !== 'active') return Promise.resolve();
     if (showEffort(workout, exerciseIds) === workout) return Promise.resolve();
+    const generation = this.generation;
     return this.write((data) => ({
       ...data,
       workouts: data.workouts.map((x) =>
         x.id === workoutId && x.status === 'active' ? showEffort(x, exerciseIds) : x,
       ),
-    })).catch(() => undefined);
+    })).catch((failure) => {
+      // Report it: this write may be the newer one that an earlier edit's failure was left to (#4388).
+      if (this.generation === generation) {
+        this.publish({
+          message: failureNotice(
+            'Your latest entries could not be saved. Keep the app open and retry saving.',
+            failure,
+          ),
+        });
+      }
+    });
   };
 
   resolveSuggestion = (
@@ -643,18 +661,50 @@ export class WorkoutJournalStore {
     );
 
   /**
-   * Shows the change at once, then writes it (#4388). `busy` stays up until the write has settled, so
-   * a second tap is refused for the whole action. If the write fails the change stays on screen with
-   * the error and `retrySave`; `changes` already counts it, so nothing is called saved until a write
-   * that includes it succeeds, and `flush` will not upload it before then.
+   * Two groups (#4388). Written first, as before: an action that ends a workout or leaves its screen
+   * (`finish`, `finishStale`, `discard`, deleting history) and every action outside the set being
+   * done. A failed write leaves the person where they were, with the message and Retry, and nothing
+   * has moved or been announced. Shown first (`showFirst`): `recordSet`, `startSet`, where a failed
+   * write leaves the change on a screen that has `WorkoutSaveNotice` and Retry in front of the person.
+   * `busy` lasts until the write settles in both, so the next tap is accepted no sooner than before.
+   * If a shown-first write fails the change stays on screen with the error and `retrySave`; `changes`
+   * already counts it, so nothing is called saved until a write that includes it succeeds, and
+   * `flush` will not upload it before then.
    */
   private action = async (
     update: (data: WorkoutJournal) => WorkoutJournal,
+    { showFirst = false }: { showFirst?: boolean } = {},
   ): Promise<boolean> => {
     if (!this.current.ready || this.current.busy) {
       return false;
     }
     const generation = this.generation;
+    if (!showFirst) {
+      this.publish({ busy: true, message: null });
+      let writing = false;
+      try {
+        update(this.current.data);
+        writing = true;
+        await this.write(update);
+        return generation === this.generation;
+      } catch (error) {
+        if (generation === this.generation) {
+          this.publish({
+            message:
+              writing && this.current.saveStatus === 'error'
+                ? 'Could not save this action on the phone. Your earlier progress is preserved; retry.'
+                : error instanceof Error
+                  ? error.message
+                  : 'Could not save this action.',
+          });
+        }
+        return false;
+      } finally {
+        if (generation === this.generation) {
+          this.publish({ busy: false });
+        }
+      }
+    }
     let data: WorkoutJournal;
     try {
       data = update(this.current.data);
@@ -709,6 +759,7 @@ export class WorkoutJournalStore {
           runningSet: { exerciseId, setId },
         };
       }),
+      { showFirst: true },
     );
   };
   recordSet = (workoutId: string, exerciseId: string, setId: string) => {
@@ -798,6 +849,7 @@ export class WorkoutJournalStore {
         // #3745: the rest card opens on "how did it feel?", starting on As expected.
         return summary ? askEffort(recorded, exerciseId) : recorded;
       }),
+      { showFirst: true },
     );
   };
   skipRest = (workoutId: string) => {
