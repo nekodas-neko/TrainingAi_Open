@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { slopTo } from '../../../shared/ui/touchSlop';
@@ -36,7 +36,7 @@ import { SessionGlyph } from '../../workouts/components/SessionGlyph';
 import { failureNotice } from '../../../core/reporting/index.ts';
 import { ChangeTodayButton } from './ChangeTodayButton';
 
-export function HomeRecommendation({
+function HomeRecommendationImpl({
   trained,
   onReadiness,
   onStart,
@@ -394,3 +394,4 @@ export function HomeRecommendation({
     </Card>,
   );
 }
+export const HomeRecommendation = memo(HomeRecommendationImpl);

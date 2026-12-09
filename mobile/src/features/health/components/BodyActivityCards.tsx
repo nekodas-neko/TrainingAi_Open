@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { formatWaterMl } from '@trainingai/shared/format/number';
 import { formatCount } from '@trainingai/shared/format/number';
 import {
@@ -47,7 +48,7 @@ const signed = (value: number) => `${value >= 0 ? '+' : ''}${formatCount(value)}
  * Energy Balance: kcal left today and the "Well under so far" style verdict, the budget bar, the
  * Eaten, Burned and Net tiles, the maintenance estimate and an explanation behind a toggle.
  */
-export function EnergyBalanceCard() {
+function EnergyBalanceCardImpl() {
   const { theme } = useTheme();
   const { today } = useHealthClock();
   const energy = useWorkoutResource(energySpec(today));
@@ -196,7 +197,7 @@ export function WaterCard({
  * The 14-day Protein, Steps and Water charts: weekday labels, value axis, gridlines, a goal line
  * where there is a goal, and the "vs last week" change.
  */
-export function ActivityTrendCharts() {
+function ActivityTrendChartsImpl() {
   const { today } = useHealthClock();
   const { theme } = useTheme();
   const cueColor = useCueColor();
@@ -290,7 +291,7 @@ export function ActivityTrendCharts() {
  * The Ring group: battery and time worn, the wear-time chart with its change since last week, and
  * the two contributors links. Shown only once the ring has produced data, as in the current app.
  */
-export function RingCards({ openDetail }: { openDetail: (detail: HealthDetail) => void }) {
+function RingCardsImpl({ openDetail }: { openDetail: (detail: HealthDetail) => void }) {
   const { today, timezone } = useHealthClock();
   const { theme } = useTheme();
   const cueColor = useCueColor();
@@ -409,3 +410,6 @@ export function RingCards({ openDetail }: { openDetail: (detail: HealthDetail) =
     </>
   );
 }
+export const EnergyBalanceCard = memo(EnergyBalanceCardImpl);
+export const ActivityTrendCharts = memo(ActivityTrendChartsImpl);
+export const RingCards = memo(RingCardsImpl);

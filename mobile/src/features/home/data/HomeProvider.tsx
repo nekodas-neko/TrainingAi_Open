@@ -3,6 +3,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useSyncExternalStore,
   type PropsWithChildren,
 } from 'react';
@@ -14,8 +15,8 @@ import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { useHealthClock } from '../../health/data/HealthDataProvider';
-import { HomeStore, emptyHome } from './HomeStore';
-import { homeWritePaths } from './models';
+import { HomeStore, emptyHome, type HomeState } from './HomeStore';
+import { homeWritePaths, type HomePreferences } from './models';
 import { onResume } from '../../../core/sync/resume';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
 
@@ -72,9 +73,53 @@ export function HomeStoreProvider({
   }, [store]);
   return <Context.Provider value={store}>{children}</Context.Provider>;
 }
-export function useHome() {
-  const home = useHomeState();
-  const { store } = home;
+const noPreferences: HomePreferences = {};
+function homeView(state: HomeState, store: HomeStore | null, today: string) {
+  return {
+    ...state,
+    store,
+    mood: state.denied ? undefined : state.moods[today],
+    preferences: state.denied ? noPreferences : state.preferences,
+  };
+}
+export type HomeView = ReturnType<typeof homeView>;
+function shallowEqual(a: unknown, b: unknown) {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
+  const x = a as Record<string, unknown>;
+  const y = b as Record<string, unknown>;
+  const keys = Object.keys(x);
+  return keys.length === Object.keys(y).length && keys.every((key) => Object.is(x[key], y[key]));
+}
+/**
+ * The store's state, narrowed: a component re-renders only when what `select` returns changes
+ * (compared field by field), so a loading publish does not reach one that shows only preferences.
+ */
+function useHomeSelected<T>(select: (home: HomeView) => T): T {
+  const store = useContext(Context);
+  const { today } = useHealthClock();
+  const latest = useRef(select);
+  latest.current = select;
+  const cache = useRef<{ state: HomeState; store: unknown; today: string; result: T } | null>(
+    null,
+  );
+  const read = () => {
+    const state = store?.getSnapshot() ?? emptyHome;
+    const hit = cache.current;
+    if (hit && hit.state === state && hit.store === store && hit.today === today) return hit.result;
+    const result = latest.current(homeView(state, store ?? null, today));
+    const kept = hit && shallowEqual(hit.result, result) ? hit.result : result;
+    cache.current = { state, store, today, result: kept };
+    return kept;
+  };
+  return useSyncExternalStore(store?.subscribe ?? noSubscribe, read, read);
+}
+const wholeHome = (home: HomeView) => home;
+export function useHome(): HomeView;
+export function useHome<T>(select: (home: HomeView) => T): T;
+export function useHome<T>(select?: (home: HomeView) => T) {
+  const home = useHomeSelected(select ?? (wholeHome as unknown as (home: HomeView) => T));
+  const store = useContext(Context);
   const { today } = useHealthClock();
   useEffect(() => {
     void store?.refresh('preferences', today);
@@ -84,17 +129,5 @@ export function useHome() {
 }
 /** Home's saved state, kept current; unlike useHome it refreshes nothing. */
 export function useHomeState() {
-  const store = useContext(Context);
-  const { today } = useHealthClock();
-  const state = useSyncExternalStore(
-    store?.subscribe ?? noSubscribe,
-    store?.getSnapshot ?? (() => emptyHome),
-    () => emptyHome,
-  );
-  return {
-    ...state,
-    store,
-    mood: state.denied ? undefined : state.moods[today],
-    preferences: state.denied ? {} : state.preferences,
-  };
+  return useHomeSelected(wholeHome);
 }

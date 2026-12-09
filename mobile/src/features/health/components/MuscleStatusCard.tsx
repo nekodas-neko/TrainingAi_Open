@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { daysBetweenDateStrs, formatDateDisplay } from '@trainingai/shared/date-utils';
 import {
   AppButton,
@@ -24,7 +24,7 @@ import { titleCaseWords } from '../data/body-view';
 import { TrainingSyncNotice } from '../../workouts/components/TrainingSyncNotice';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 
-export function MuscleStatusCard() {
+function MuscleStatusCardImpl() {
   const { theme } = useTheme();
   const injuries = useWorkoutResource(injurySpec);
   const recovery = useWorkoutResource(recoverySpec);
@@ -181,3 +181,4 @@ export function MuscleStatusCard() {
     </>
   );
 }
+export const MuscleStatusCard = memo(MuscleStatusCardImpl);

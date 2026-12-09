@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { formatCount, waterParts } from '@trainingai/shared/format/number';
 import { balanceProvenance, budgetLine } from '../../nutrition/data/budget-line';
@@ -69,7 +70,7 @@ function recordedMacro(
   return (hasLogs ? logged : null) ?? fallback ?? null;
 }
 
-export function HomeMetricTiles({
+function HomeMetricTilesImpl({
   openBody,
   openNutrition,
   log,
@@ -834,3 +835,4 @@ function HomeSleepFeedback({ onCorrect }: { onCorrect: () => void }) {
     </Stack>
   );
 }
+export const HomeMetricTiles = memo(HomeMetricTilesImpl);

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { formatHoursMinutes } from '@trainingai/shared/format/units';
 import { currentSleepScore, pickSleepCardNight } from '@trainingai/shared/health/sleep-card-night';
 import { sleepCoverageNote } from '@trainingai/shared/health/sleep-coverage-note';
@@ -16,7 +17,7 @@ import { bodyCardColors } from '../../../shared/theme/tokens';
  * Health > Body > Sleep: duration and bed-to-wake range, the score badge, the stage chips and the
  * efficiency, onset, overnight HRV, lowest heart rate and breathing chips, as the current app's card.
  */
-export function BodySleepCard({ openDetail }: { openDetail: (detail: HealthDetail) => void }) {
+function BodySleepCardImpl({ openDetail }: { openDetail: (detail: HealthDetail) => void }) {
   const cueColor = useCueColor();
   const health = useHealthData();
   const readiness = useWorkoutResource(readinessSpec(health.today));
@@ -88,3 +89,4 @@ export function BodySleepCard({ openDetail }: { openDetail: (detail: HealthDetai
     </HealthMetricCard>
   );
 }
+export const BodySleepCard = memo(BodySleepCardImpl);

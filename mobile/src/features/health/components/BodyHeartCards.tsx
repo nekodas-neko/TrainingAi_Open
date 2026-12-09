@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { formatCount } from '@trainingai/shared/format/number';
 import { plural } from '@trainingai/shared/format/plural';
 import { View } from 'react-native';
@@ -128,7 +129,7 @@ export function HeartTiles({
 }
 
 /** HRV, 7 days against the 28-day baseline: green and HIGH above baseline, amber then red below it. */
-export function HrvBaselineCard() {
+function HrvBaselineCardImpl() {
   const { today } = useHealthClock();
   const { theme } = useTheme();
   const cueColor = useCueColor();
@@ -289,7 +290,7 @@ function BlockTrend({ view, loaded }: { view: BlockTrendView; loaded: boolean })
  * monotony and strain, the stress line and the explainer. Acute and chronic load are not shown,
  * as in the current app.
  */
-export function TrainingLoadCard() {
+function TrainingLoadCardImpl() {
   const { theme } = useTheme();
   const load = useWorkoutResource(loadSpec);
   const interpretation = load.data?.interpretation;
@@ -365,3 +366,5 @@ export function TrainingLoadCard() {
     </Card>
   );
 }
+export const HrvBaselineCard = memo(HrvBaselineCardImpl);
+export const TrainingLoadCard = memo(TrainingLoadCardImpl);
