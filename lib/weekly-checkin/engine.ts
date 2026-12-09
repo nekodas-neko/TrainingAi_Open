@@ -748,20 +748,35 @@ export async function resolveOffer(
       if (decision === 'accept') {
         const muscle = offer.muscleName ?? painChoices[0]
         if (!muscle || !painChoices.includes(muscle)) throw new CheckinRefusal(400, 'muscle', 'Pick one of the muscles that lift trains')
-        const marker = changeMarker(row.id, 'pain')
-        const patch = coachPatch('injury', null, [
-          { id: marker, field: 'muscleName', from: null, to: muscle },
-          ...(offer.severity ? [{ id: `${marker}:severity`, field: 'severity' as const, from: null, to: offer.severity }] : []),
-        ])
-        const res = await applyCoachPatch(tx, ctx.userId, patch, patch.changes.map(c => c.id), today, ctx.tz)
-        if (!res.ok) throw res.reason === 'busy' ? CHECKIN_BUSY() : new CheckinRefusal(409, 'refused', res.reason === 'invalid' ? res.detail : 'Could not log the injury')
-        // The injury the Coach writer logged or updated, checked to be this user's before it is stored.
-        const [owned] = await tx.select({ id: s.injuries.id }).from(s.injuries)
-          .innerJoin(s.coachChanges, eq(s.coachChanges.targetId, s.injuries.id))
-          .where(and(eq(s.coachChanges.id, res.changeId), eq(s.coachChanges.userId, ctx.userId), eq(s.injuries.userId, ctx.userId)))
+        // The person already has an active injury for this muscle: when it holds what the offer would write the
+        // offer is accepted as logged, with no write and no history row (a second write would be refused as a
+        // repeat). When it differs, the offer updates it through the Coach writer, as it always did.
+        const [logged] = await tx.select({ id: s.injuries.id, severity: s.injuries.severity }).from(s.injuries)
+          .where(and(
+            eq(s.injuries.userId, ctx.userId),
+            sql`lower(btrim(${s.injuries.muscleName})) = lower(btrim(${muscle}))`,
+            isNull(s.injuries.resolvedDate),
+            isNull(s.injuries.deletedAt),
+          ))
           .limit(1)
-        if (!owned) throw new Error('weekly check-in: the logged injury is not the user\'s')
-        injuryId = owned.id
+        if (logged && (!offer.severity || offer.severity === logged.severity)) {
+          injuryId = logged.id
+        } else {
+          const marker = changeMarker(row.id, 'pain')
+          const patch = coachPatch('injury', null, [
+            { id: marker, field: 'muscleName', from: null, to: muscle },
+            ...(offer.severity ? [{ id: `${marker}:severity`, field: 'severity' as const, from: null, to: offer.severity }] : []),
+          ])
+          const res = await applyCoachPatch(tx, ctx.userId, patch, patch.changes.map(c => c.id), today, ctx.tz)
+          if (!res.ok) throw res.reason === 'busy' ? CHECKIN_BUSY() : new CheckinRefusal(409, 'refused', res.reason === 'invalid' ? res.detail : 'Could not log the injury')
+          // The injury the Coach writer logged or updated, checked to be this user's before it is stored.
+          const [owned] = await tx.select({ id: s.injuries.id }).from(s.injuries)
+            .innerJoin(s.coachChanges, eq(s.coachChanges.targetId, s.injuries.id))
+            .where(and(eq(s.coachChanges.id, res.changeId), eq(s.coachChanges.userId, ctx.userId), eq(s.injuries.userId, ctx.userId)))
+            .limit(1)
+          if (!owned) throw new Error('weekly check-in: the logged injury is not the user\'s')
+          injuryId = owned.id
+        }
       }
       const res = await tx.update(s.weeklyCheckins)
         .set({ painOfferStatus: decision === 'accept' ? 'accepted' : 'declined', painInjuryId: injuryId, updatedAt: new Date() })
