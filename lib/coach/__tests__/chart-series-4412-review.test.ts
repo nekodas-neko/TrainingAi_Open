@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest'
 import type { ModelMessage, ToolResultPart } from 'ai'
 import { checkChart } from '../chart-check'
 import { readLabel, labelNamesDay, dateParts } from '../chart-labels'
+import { shiftDateStr } from '@trainingai/shared/date-utils'
 
 const result = (toolName: string, value: unknown) => ({
   type: 'tool-result' as const, toolCallId: `c-${toolName}`, toolName,
@@ -375,7 +376,7 @@ describe('D12: every field the tools return has a plain name, or prints none', (
 describe('D13: constant fields at 365 rows', () => {
   // Every field the same constant: every run of every field fits by value, so every label is compared.
   const rows = Array.from({ length: 365 }, (_, i) => ({
-    date: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10), hrvMs: 50, restingHrBpm: 50, spo2Pct: 50,
+    date: shiftDateStr('2026-01-01', i), hrvMs: 50, restingHrBpm: 50, spo2Pct: 50,
   }))
   const read = result('getRecoveryData', { bodyMetrics: rows })
   const say = (d: string, o: Intl.DateTimeFormatOptions) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-AU', { ...o, timeZone: 'UTC' })

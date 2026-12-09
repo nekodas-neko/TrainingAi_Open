@@ -7,7 +7,7 @@ import {
   ACCEPTED_DATE_FORMS, type DateParts, type LabelParts,
 } from './chart-labels'
 import {
-  fieldNames, hasWord, labelNamesField, namesWithDigits, parentWords, plainFieldName, stripUnit, unitForKey,
+  hasWord, labelNamesField, namesWithDigits, parentWords, plainFieldName, stripUnit, unitForKey,
 } from './chart-field-names'
 
 /**
@@ -329,7 +329,7 @@ function matchSeries(chart: ChartArgs, sets: RowSet[]): SeriesVerdict {
       }
     }
     // Each series is a stretch of this array's rows by itself, but not the same stretch: different empty days.
-    if (!valuesMatched && before === valuesMatched && chart.datasets.length > 1 && chart.datasets.every((d, i) =>
+    if (!valuesMatched && before === valuesMatched && chart.datasets.length > 1 && chart.datasets.every(d =>
       numericFields(set).some(f => groups.some(g => scan(set, g, [f], [d.data], labels, parts, tl, seen, true).valuesMatched)))) gaps = true
   }
 
