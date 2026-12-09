@@ -80,7 +80,7 @@ test('a periodization row counts its sessions and says Yesterday', () => {
   );
   assert.deepEqual(periodizationRow({ state: null, lastTrainedDaysAgo: 2 }), {
     phase: 'baseline',
-    label: 'Baseline builds from your next logged session',
+    label: 'Baseline builds from next session',
     needsBaseline: false,
     recency: '2d ago',
   });

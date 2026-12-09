@@ -108,7 +108,7 @@ export function periodizationRow(session: {
   const label = !state
     ? session.lastTrainedDaysAgo === null
       ? 'Not started yet'
-      : 'Baseline builds from your next logged session'
+      : 'Baseline builds from next session'
     : phase === 'baseline' && !state.baselineComplete
       ? 'Baseline needed'
       : `${phaseLongLabel(phase)} · ${plural(state.sessionsInPhase ?? 0, 'session', 'sessions')}`;
