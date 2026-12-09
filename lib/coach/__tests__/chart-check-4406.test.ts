@@ -312,3 +312,41 @@ describe('titles and series names that carry an ordinary number', () => {
     expect(!v.ok && v.message).toMatch(/\b2\b/)
   })
 })
+
+// ---- review round 3: a number with its unit glued on is still a claim ----
+describe('a number glued to its unit, a sign, a decimal and a series place', () => {
+  // Labels with no digits in them, so nothing passes by matching a date.
+  const week = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+  const values = week.map((_, i) => 71 + i / 10)
+  const read = result('getRecoveryData', { bodyMetrics: values.map(weightKg => ({ weightKg })) })
+  const mk = (title: string, series: string[] = ['Weight']) => ({
+    kind: 'chart' as const, chartType: 'line' as const, labels: week, title,
+    datasets: series.map(label => ({ label, data: values })),
+  })
+
+  it.each([
+    'Weight fell 5kg', 'Lost 12kg', 'Weight dropped 9kg', '2kg down', 'Down 2kg', '−2kg', '-2kg',
+    'Gained 3lb', 'Down 12lbs', 'Lost 2kg in 3wk', 'In 2wks', 'Weight fell 4.2kg', 'Up 80%',
+    '7.0 days', '-7 days', '−7 this week', 'Lost 1,500 g',
+  ])('refuses the title "%s"', title => {
+    expect(checkChart(mk(title), turn(read)).ok).toBe(false)
+  })
+
+  it('names the whole number it refused, not a piece of it', () => {
+    const v = checkChart(mk('Weight fell 4.2kg'), turn(read))
+    expect(!v.ok && v.message).toMatch(/4\.2/)
+  })
+
+  it.each([
+    'Last 7 days', 'Weight, now 71.6kg', 'Estimated 1RM', 'VO2 max', 'Q4 progress', '5x5 squat', '5×5 squat', 'W49',
+  ])('passes the title "%s"', title => {
+    expect(checkChart(mk(title), turn(read)).ok).toBe(true)
+  })
+
+  it('lets a series carry only its own place', () => {
+    expect(checkChart(mk('Weight', ['Set 1', 'Set 2']), turn(read)).ok).toBe(true)
+    expect(checkChart(mk('Weight', ['Set 2', 'Set 1']), turn(read)).ok).toBe(false)
+    expect(checkChart(mk('Weight', ['Set 2']), turn(read)).ok).toBe(false)
+    expect(checkChart(mk('Weight', ['Day 5', 'Top 3']), turn(read)).ok).toBe(false)
+  })
+})

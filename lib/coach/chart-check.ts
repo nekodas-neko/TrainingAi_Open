@@ -129,12 +129,28 @@ function numbersIn(text: string): number[] {
 const MONTH = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?'
 const DATE_WITH_MONTH = new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s+${MONTH}(?:,?\\s+\\d{4})?|\\b${MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?|\\b${MONTH}\\s+\\d{4}`, 'gi')
 
-/** The numbers in a title or series name that read as a claim: standalone ones. Digits inside a word
- *  or a token (`1RM`, `VO2`, `Q4`, `W49`, `5x5`, `5×5`) are names, and a date written with a month
- *  name ("26 Nov to 8 Dec") or as `2026-12-08` is a date, not a measurement. */
-function standaloneNumbersIn(text: string): number[] {
-  const bare = text.replace(/\d{4}[-/]\d{2}[-/]\d{2}/g, ' ').replace(DATE_WITH_MONTH, ' ')
-  return (bare.match(/(?<![\p{L}\p{N}.×])\d+(?:\.\d+)?(?![\p{L}\p{N}×])/gu) ?? []).map(Number)
+/** A number written in a title or series name: its value, and how it was written. */
+type Written = { value: number; whole: boolean; signed: boolean; text: string }
+
+/** The numbers in a title or series name that read as a claim. A date written with a month name
+ *  ("26 Nov to 8 Dec") or as `2026-12-08` is a date. A name is not a measurement: `5x5` and `5×5`,
+ *  `1RM`, and letters ending in digits (`VO2`, `Q4`, `W49`, `m2`). Everything else is a claim, and that
+ *  includes a number with its unit glued on ("5kg", "2wk", "12lbs", "80%"): "Weight fell 5kg" says the
+ *  same thing as "Weight fell 5 kg". A sign counts only when it is not the hyphen of a range ("10-14"). */
+function standaloneNumbersIn(text: string): Written[] {
+  const bare = text
+    .replace(/\d{4}[-/]\d{2}[-/]\d{2}/g, ' ')
+    .replace(DATE_WITH_MONTH, ' ')
+    .replace(/\d+[x×]\d+/giu, ' ')
+    .replace(/(?<![\p{L}\p{N}.])\d+RM(?![\p{L}\p{N}])/gu, ' ')
+    .replace(/\p{L}+\d+(?![\p{L}\p{N}.])/gu, ' ')
+  const found: Written[] = []
+  for (const m of bare.matchAll(/(?<![\p{N}.,])([-−+])?((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)/gu)) {
+    const digits = m[2].replace(/,/g, '')
+    const negative = m[1] === '-' || m[1] === '−'
+    found.push({ value: (negative ? -1 : 1) * Number(digits), whole: !digits.includes('.'), signed: m[1] !== undefined, text: m[0] })
+  }
+  return found
 }
 
 /** How many `renderChart` calls of this turn the check refused (their tool result is an error). */
@@ -211,12 +227,17 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
   // ("Set 1"), which counts a position, not a measurement.
   const inLabels = chart.labels.flatMap(numbersIn)
   const counts = [chart.labels.length, ...chart.datasets.map(d => d.data.length)]
-  const claim = (n: number, positions: number) =>
-    leaves.some(l => sameAtPrecision(n, l.value)) || inLabels.includes(n) || counts.includes(n) || (Number.isInteger(n) && n >= 1 && n <= positions)
-  const checks: Array<[string, number]> = [[chart.title ?? '', 0], ...chart.datasets.map((d): [string, number] => [d.label, chart.datasets.length])]
-  for (const [text, positions] of checks) {
+  // A number in a title or series name passes as a value a tool returned, a number written in the
+  // labels, the count of labels or of a series' values, or a series' own place ("Set 2" on the second).
+  // A count or a place is a bare whole number: "14.0" and "-14" claim a measurement, so they are not.
+  const claim = (n: Written, place: number | null) =>
+    leaves.some(l => sameAtPrecision(n.value, l.value)) ||
+    (!n.signed && inLabels.includes(n.value)) ||
+    (n.whole && !n.signed && (counts.includes(n.value) || n.value === place))
+  const checks: Array<[string, number | null]> = [[chart.title ?? '', null], ...chart.datasets.map((d, i): [string, number] => [d.label, i + 1])]
+  for (const [text, place] of checks) {
     for (const n of standaloneNumbersIn(text)) {
-      if (!claim(n, positions) && !missing.includes(String(n))) missing.push(String(n))
+      if (!claim(n, place) && !missing.includes(n.text)) missing.push(n.text)
     }
   }
 
