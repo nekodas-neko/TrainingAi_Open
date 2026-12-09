@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { auth } from '@/auth'
 import { getDb, ensureSchema } from '@/lib/data/postgres/client'
 import { rateLimit } from '@/lib/rate-limit'
-import { listThreads, listAppliedChanges, saveThread, loadThread } from '@/lib/coach/threads'
+import { listThreads, listAppliedChanges, saveThreadState, saveThreadDelta, loadThreadState } from '@/lib/coach/threads'
+import { CoachDeltaSchema, THREAD_MISMATCH } from '@trainingai/shared/coach/delta'
 import { errorLog } from '@trainingai/shared/logger'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 
@@ -19,6 +20,11 @@ const SaveSchema = z.object({
     .max(120),
 }).strict()
 
+// #4408: the full copy above, or a delta against the copy the phone knows the server holds. A body
+// naming `base` is a delta; an older server knows neither and rejects it, and the phone saves in full.
+const NO_STORE = { 'Cache-Control': 'private, no-store' }
+const BodySchema = z.union([SaveSchema, CoachDeltaSchema])
+
 /** History: applied changes (nearly free — the rows already exist) plus recent conversations. */
 export async function GET(req: Request) {
   const session = await auth()
@@ -31,9 +37,9 @@ export async function GET(req: Request) {
     const threadId = new URL(req.url).searchParams.get('threadId')
 
     if (threadId) {
-      const messages = await loadThread(db, userId, threadId)
-      if (!messages) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-      return NextResponse.json({ messages }, { headers: { 'Cache-Control': 'private, no-store' } })
+      const thread = await loadThreadState(db, userId, threadId)
+      if (!thread) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+      return NextResponse.json(thread, { headers: NO_STORE })
     }
 
     const [threads, changes] = await Promise.all([
@@ -62,13 +68,19 @@ export async function POST(req: Request) {
       ? NextResponse.json({ error: 'Request too large' }, { status: 413 })
       : NextResponse.json({ error: 'Invalid body' }, { status: 400 })
   }
-  const parsed = SaveSchema.safeParse(read.body)
+  const parsed = BodySchema.safeParse(read.body)
   if (!parsed.success) return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
 
   try {
     await ensureSchema()
-    const id = await saveThread(getDb(), userId, parsed.data.threadId, parsed.data.messages)
-    return NextResponse.json({ threadId: id })
+    const body = parsed.data
+    if ('base' in body) {
+      const saved = await saveThreadDelta(getDb(), userId, body)
+      if (!saved) return NextResponse.json({ error: THREAD_MISMATCH }, { status: 409, headers: NO_STORE })
+      return NextResponse.json({ threadId: saved.id, revision: saved.revision }, { headers: NO_STORE })
+    }
+    const saved = await saveThreadState(getDb(), userId, body.threadId, body.messages)
+    return NextResponse.json({ threadId: saved.id, revision: saved.revision }, { headers: NO_STORE })
   } catch (error) {
     errorLog(error, 'API /coach/threads POST')
     return NextResponse.json({ error: 'Could not save' }, { status: 500 })
