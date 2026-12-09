@@ -421,6 +421,7 @@ test('a workout or a day-log edit expires the collection with the achievements, 
   const { open, state } = await setup(t);
   const resources = open('one');
   await resources.load(collectionSpec);
+  resources.watch(collectionSpec);
   await resources.load(achievementsSpec as never).catch(() => {});
   const before = reads(state);
   for (let minute = 1; minute <= 4; minute++) {
@@ -461,6 +462,7 @@ test('logging food, or choosing a rest day, re-reads the collection at once', as
   const { open, state } = await setup(t);
   const resources = open('one');
   await resources.load(collectionSpec);
+  resources.watch(collectionSpec);
   const before = reads(state);
   resources.invalidate(nutritionPaths);
   await resources.refreshVisible();

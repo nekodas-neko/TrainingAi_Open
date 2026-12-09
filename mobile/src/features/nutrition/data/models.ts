@@ -346,6 +346,17 @@ export const nutritionPaths = [
   '/api/supplements',
   '/api/next-session',
 ];
+/**
+ * #4427. What a logged food leaves alone: the answer to a food search (`food-search`, a
+ * `food-items?q=` library search) does not change when a log is added. A change to the library
+ * itself invalidates these too, so a `keep` is passed only for a log.
+ */
+export function isFoodSearch(spec: { path: string; query?: Record<string, string> }) {
+  return (
+    spec.path.startsWith('/api/nutrition/food-search') ||
+    (spec.path === '/api/nutrition/food-items' && Object.keys(spec.query ?? {}).length > 0)
+  );
+}
 export function totals(
   rows: readonly Pick<Food, 'calories' | 'proteinG' | 'carbsG' | 'fatG'>[],
 ) {
