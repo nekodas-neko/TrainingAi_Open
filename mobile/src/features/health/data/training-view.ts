@@ -63,6 +63,17 @@ export function muscleVolumeCaption(muscles: readonly { target: number | null }[
 }
 
 /**
+ * The line under the Muscle Volume title when the week's targets follow a training phase other than
+ * accumulation (a deload week's target is lower; the route says so in `phase.dominant`). Null
+ * otherwise. A sentence only: no number changes (#4436).
+ */
+export function muscleVolumePhaseLine(phase: { dominant?: string | null } | null | undefined) {
+  const dominant = phase?.dominant;
+  if (!dominant || dominant === 'accumulation') return null;
+  return `Targets this week follow your ${phaseLongLabel(dominant)} phase.`;
+}
+
+/**
  * The key above the body map, one square per band in the same colours the bars and the map use
  * (`palette` is that one tone-to-colour mapping), then "Not trained" as an outlined square in the
  * untrained grey. Each square carries its words, so colour is never the only cue.

@@ -35,6 +35,7 @@ import {
   applyPriorDataPrompt,
   PERIODIZATION_CAPTION,
   muscleVolumeCaption,
+  muscleVolumePhaseLine,
   movementRows,
   TREND_UNITS,
   trendSeries,
@@ -290,6 +291,11 @@ export function TrainingPanel({
           refresh={muscles.refresh}
           caption={muscles.data?.muscles.length ? muscleVolumeCaption(muscles.data.muscles) : undefined}
         />
+        {!!muscles.data?.muscles.length && muscleVolumePhaseLine(muscles.data.phase) && (
+          <AppText variant="caption" tone="muted">
+            {muscleVolumePhaseLine(muscles.data.phase)}
+          </AppText>
+        )}
         {!!muscles.data?.muscles.length && <MuscleVolumeFigure muscles={muscles.data.muscles} />}
         {muscles.data && !muscles.data.muscles.length && (
           <AppText variant="caption" tone="muted">

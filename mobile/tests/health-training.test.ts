@@ -7,6 +7,7 @@ import {
   muscleSetsLabel,
   activityCountLabel,
   applyPriorDataPrompt,
+  muscleVolumePhaseLine,
   PERIODIZATION_CAPTION,
   periodizationRow,
   TREND_UNITS,
@@ -219,4 +220,15 @@ test('AI Periodization says what a baseline is, writes phases out and asks befor
     'Realisation · 2 sessions',
     'Deload · 2 sessions',
   ]);
+});
+
+test('the Muscle Volume card names a phase that moves its target, and stays quiet otherwise (#4436)', () => {
+  assert.equal(muscleVolumePhaseLine({ dominant: 'deload' }), 'Targets this week follow your Deload phase.');
+  assert.equal(
+    muscleVolumePhaseLine({ dominant: 'intensification' }),
+    'Targets this week follow your Intensification phase.',
+  );
+  assert.equal(muscleVolumePhaseLine({ dominant: 'accumulation' }), null);
+  assert.equal(muscleVolumePhaseLine({ dominant: null }), null);
+  assert.equal(muscleVolumePhaseLine(undefined), null);
 });
