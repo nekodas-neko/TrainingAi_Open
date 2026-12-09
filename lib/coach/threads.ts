@@ -46,13 +46,26 @@ const nextUpdatedAt = (previous: Date | null) =>
 const sameMessage = (a: StoredMessage, b: StoredMessage) =>
   a.role === b.role && stableStringify(a.parts) === stableStringify(b.parts)
 
-/** `JSON.stringify` with object keys in sorted order: Postgres `jsonb` does not keep their order. */
-function stableStringify(value: unknown): string {
-  return JSON.stringify(value, (_key, v) =>
-    v && typeof v === 'object' && !Array.isArray(v)
-      ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([x], [y]) => (x < y ? -1 : 1)))
-      : v)
+/**
+ * The same value with every object's keys in sorted order, at any depth. Postgres `jsonb` does not keep
+ * the order a client wrote (it keeps length, then bytes), so a message read back is not byte-for-byte
+ * the one saved. The model input is put in this one order (`/api/coach`), so a message reads the same
+ * the turn it arrives and every turn after, and the provider's prefix cache is not broken by a reorder.
+ */
+export function sortKeys<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(sortKeys) as T
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
+        .map(([k, v]) => [k, sortKeys(v)]),
+    ) as T
+  }
+  return value
 }
+
+/** Rows compare by their sorted-key JSON, so the order jsonb stores keys in never reads as a change. */
+const stableStringify = (value: unknown): string => JSON.stringify(sortKeys(value))
 
 /**
  * Make a thread's stored messages the client's full copy (#4408): rows already equal are left alone,
@@ -187,7 +200,17 @@ export async function saveThreadDelta(db: Db, userId: string, delta: CoachDelta)
     await insertRows(tx, delta.threadId, userId, delta.base.count, append)
 
     const updatedAt = nextUpdatedAt(locked.updatedAt)
-    const title = locked.title ? '' : (stripNulChars(firstUserText(append).slice(0, 120)) as string)
+    // The title is the first user message's text, as a full save sets it: when that message is among
+    // the changed ones (or the thread has none yet) it is read again from the rows as they now stand.
+    let title = ''
+    if (!locked.title || changed.length > 0) {
+      const users = await tx
+        .select({ role: s.coachMessages.role, parts: s.coachMessages.parts })
+        .from(s.coachMessages)
+        .where(and(eq(s.coachMessages.threadId, delta.threadId), eq(s.coachMessages.userId, userId), eq(s.coachMessages.role, 'user')))
+        .orderBy(asc(s.coachMessages.position))
+      title = stripNulChars(firstUserText(users.map(r => ({ role: r.role, parts: (r.parts as unknown[]) ?? [] }))).slice(0, 120)) as string
+    }
     const [touched] = await tx.update(s.coachThreads)
       .set({ updatedAt, ...(title ? { title } : {}) })
       .where(and(eq(s.coachThreads.id, delta.threadId), eq(s.coachThreads.userId, userId)))
@@ -248,7 +271,7 @@ export const threadRevision = (updatedAt: Date) => updatedAt.toISOString()
 /**
  * The thread's messages and revision, only if the thread is this user's (#4408). `null` for a thread
  * that is someone else's, gone, or never existed: the three read alike, so an id says nothing about
- * whose it is. The revision is read before and after the rows and must agree: a save lands its rows
+ * whose it is. Throws `ThreadBusyError` when saves kept landing between the reads (three attempts). The revision is read before and after the rows and must agree: a save lands its rows
  * and its new `updatedAt` together, so a pair that agrees is one consistent copy.
  */
 export async function loadThreadState(db: Db, userId: string, threadId: string): Promise<ThreadState | null> {
@@ -277,7 +300,14 @@ export async function loadThreadState(db: Db, userId: string, threadId: string):
     }
     // A save landed between the reads: read again.
   }
-  return null
+  throw new ThreadBusyError()
+}
+
+/** Saves landed back to back for every read: the thread exists, so this is "try again", not "not found". */
+export class ThreadBusyError extends Error {
+  constructor() {
+    super('coach thread is being saved')
+  }
 }
 
 /** Applied changes, newest first. The half of history that costs nothing — the rows already exist

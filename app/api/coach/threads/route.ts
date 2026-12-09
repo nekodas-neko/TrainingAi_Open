@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { auth } from '@/auth'
 import { getDb, ensureSchema } from '@/lib/data/postgres/client'
 import { rateLimit } from '@/lib/rate-limit'
-import { listThreads, listAppliedChanges, saveThreadState, saveThreadDelta, loadThreadState } from '@/lib/coach/threads'
+import { listThreads, listAppliedChanges, saveThreadState, saveThreadDelta, loadThreadState, ThreadBusyError } from '@/lib/coach/threads'
 import { CoachDeltaSchema, THREAD_MISMATCH } from '@trainingai/shared/coach/delta'
 import { errorLog } from '@trainingai/shared/logger'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
@@ -37,7 +37,20 @@ export async function GET(req: Request) {
     const threadId = new URL(req.url).searchParams.get('threadId')
 
     if (threadId) {
-      const thread = await loadThreadState(db, userId, threadId)
+      if (!z.uuid().safeParse(threadId).success) {
+        return NextResponse.json({ error: 'Invalid thread id' }, { status: 400, headers: NO_STORE })
+      }
+      let thread
+      try {
+        thread = await loadThreadState(db, userId, threadId)
+      } catch (error) {
+        // Saves kept landing between the reads. The thread exists, so this is not "not found": the
+        // phone is told to try again, and the person reads its usual "could not load, try again".
+        if (error instanceof ThreadBusyError) {
+          return NextResponse.json({ error: 'Busy, try again' }, { status: 503, headers: { ...NO_STORE, 'Retry-After': '1' } })
+        }
+        throw error
+      }
       if (!thread) return NextResponse.json({ error: 'Not found' }, { status: 404 })
       return NextResponse.json(thread, { headers: NO_STORE })
     }
@@ -65,11 +78,11 @@ export async function POST(req: Request) {
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {
     return read.reason === 'too_large'
-      ? NextResponse.json({ error: 'Request too large' }, { status: 413 })
-      : NextResponse.json({ error: 'Invalid body' }, { status: 400 })
+      ? NextResponse.json({ error: 'Request too large' }, { status: 413, headers: NO_STORE })
+      : NextResponse.json({ error: 'Invalid body' }, { status: 400, headers: NO_STORE })
   }
   const parsed = BodySchema.safeParse(read.body)
-  if (!parsed.success) return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
+  if (!parsed.success) return NextResponse.json({ error: 'Invalid request body' }, { status: 400, headers: NO_STORE })
 
   try {
     await ensureSchema()

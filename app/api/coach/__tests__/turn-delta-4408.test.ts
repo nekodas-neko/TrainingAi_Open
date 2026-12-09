@@ -130,7 +130,9 @@ describe.skipIf(!canRun)('/api/coach incremental turn (#4408)', () => {
     const id = await save(ME, null, long)
     const from = await copyOf(ME, id, long)
     const three = [NEXT_QUESTION, { ...NEXT_QUESTION, id: 'x2' }, { ...NEXT_QUESTION, id: 'x3' }]
-    expect((await post(deltaBody([...long, ...three], from))).status).toBe(400)
+    const tooLong = await post(deltaBody([...long, ...three], from))
+    expect(tooLong.status).toBe(400)
+    expect(tooLong.headers.get('cache-control')).toBe('private, no-store')
     expect((await post(deltaBody([...long, three[0]], from))).status).toBe(200)
     expect((await post(fullBody([...long, ...three]))).status).toBe(400)
   })
@@ -175,5 +177,53 @@ describe.skipIf(!canRun)('/api/coach incremental turn (#4408)', () => {
     expect((await post({ turn: { ...bad.turn, extra: 1 } })).status).toBe(400)
     expect((await post({ turn: { ...bad.turn, append: [] } })).status).toBe(400)
     expect((await post({ turn: { ...bad.turn, changed: [{ index: 99, message: { role: 'user', parts: [] } }] } })).status).toBe(400)
+  })
+  it('puts every message in one key order: each call\'s messages are a byte-identical prefix of the next call\'s', async () => {
+    // 20 turns on a fresh thread. Turn 1 and turns 7 (after an Apply), 12 (a mismatch the phone then
+    // resends in full) and 16 (a restart with no revision) go in full; the rest go as deltas.
+    const { getDb } = await import('@/lib/data/postgres/client')
+    const { saveThreadState, loadThreadState } = await import('@/lib/coach/threads')
+    const all = recordedConversation(20)
+    const FULL = new Set([1, 7, 16])
+    let id: string | null = null
+    let copy: ServerCopy | null = null
+    let previous: string[] | null = null
+    let calls = 0
+    for (let turn = 1; turn <= 20; turn++) {
+      const upto = turn === 20 ? [...all.slice(0, 39), NEXT_QUESTION] : all.slice(0, turn * 2 - 1)
+      let body: unknown
+      if (FULL.has(turn) || !copy) body = fullBody(upto)
+      else if (turn === 12) {
+        const refused = await post(deltaBody(upto, { ...copy, revision: '2020-01-01T00:00:00.000Z' }))
+        expect(refused.status).toBe(409)
+        body = fullBody(upto)
+      } else body = deltaBody(upto, copy)
+      const input = await modelInput(body)
+      calls++
+      const now = input.messages.map(m => JSON.stringify(m))
+      if (previous) expect(now.slice(0, previous.length)).toEqual(previous)
+      previous = now
+      const saved = await saveThreadState(getDb(), ME, id, all.slice(0, turn * 2).map(plain))
+      id = saved.id
+      const state = (await loadThreadState(getDb(), ME, id))!
+      copy = { threadId: id, revision: state.revision, fingerprints: all.slice(0, turn * 2).map(m => messageFingerprint(m)) }
+    }
+    console.info(`[4408] ${calls} model calls, each a byte-identical prefix of the next`)
+    expect(calls).toBe(20)
+  })
+
+  it('sorts keys without changing the meaning, and the fingerprint, stored rows and mismatch check do not move', async () => {
+    const { sortKeys } = await import('@/lib/coach/threads')
+    const messages = [...saved, NEXT_QUESTION]
+    const full = await modelInput(fullBody(messages))
+    // Same input as `main` sends once keys are sorted: the model is handed the same content.
+    const delta = await modelInput(deltaBody(messages))
+    expect(canonical(full.messages)).toEqual(canonical(delta.messages))
+    // And now byte for byte: jsonb's key order no longer reaches the model.
+    expect(JSON.stringify(delta.messages)).toBe(JSON.stringify(full.messages))
+    expect(sortKeys({ b: [{ z: 1, a: 2 }], a: null })).toEqual({ a: null, b: [{ a: 2, z: 1 }] })
+    expect(Object.keys(sortKeys({ b: 1, a: 2 }))).toEqual(['a', 'b'])
+    // The fingerprint is the phone's own key order and is untouched.
+    expect(messageFingerprint({ role: 'user', parts: [{ z: 1, a: 2 }] })).toBe('{"role":"user","parts":[{"z":1,"a":2}]}')
   })
 })

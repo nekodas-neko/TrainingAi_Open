@@ -75,6 +75,27 @@ describe.skipIf(!canRun)('/api/coach/threads save and read (#4408)', () => {
     expect((await (await get(threadId)).json()).messages).toEqual(talk(4))
   })
 
+  it('refreshes the title when a delta changes the first message', async () => {
+    const { getDb } = await import('@/lib/data/postgres/client')
+    const title = async (id: string) =>
+      (await getDb().execute(sql`SELECT title FROM coach_threads WHERE id = ${id}`)).rows[0].title
+    const { threadId, revision } = await (await post({ threadId: null, messages: talk(4) })).json()
+    expect(await title(threadId)).toBe('Made-up line 0')
+    const next = talk(4).map((m, i) => (i === 0 ? msg('user', 'Reworded opener') : m))
+    const delta = buildDelta(next, { threadId, revision, fingerprints: talk(4).map(messageFingerprint) })
+    expect((await post(delta)).status).toBe(200)
+    expect(await title(threadId)).toBe('Reworded opener')
+  })
+
+  it('answers 400, not 500, for a thread id that is not a uuid, and every 400 is no-store', async () => {
+    const bad = await get('not-a-uuid')
+    expect(bad.status).toBe(400)
+    expect(bad.headers.get('cache-control')).toBe('private, no-store')
+    const body = await post({ threadId: 'x' })
+    expect(body.status).toBe(400)
+    expect(body.headers.get('cache-control')).toBe('private, no-store')
+  })
+
   it('rejects a delta with a stray field, and a body that is neither shape', async () => {
     const { threadId, revision } = await (await post({ threadId: null, messages: talk(2) })).json()
     const delta = buildDelta([...talk(2), msg('user', 'x')], { threadId, revision, fingerprints: talk(2).map(messageFingerprint) })

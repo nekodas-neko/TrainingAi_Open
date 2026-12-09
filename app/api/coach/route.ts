@@ -25,6 +25,7 @@ import { resolveCoachContext } from '@/lib/coach/context'
 import { CoachIntentSchema, intentAllowed } from '@trainingai/shared/coach/chips'
 import { CoachDeltaSchema, COACH_TURN_MAX_MESSAGES, THREAD_MISMATCH } from '@trainingai/shared/coach/delta'
 import { resolveTurnMessages } from '@/lib/coach/turn-messages'
+import { sortKeys } from '@/lib/coach/threads'
 import { intentBlock } from '@/lib/coach/intents'
 import { whyThisWeightFor } from '@/lib/coach/about'
 
@@ -40,6 +41,8 @@ import { whyThisWeightFor } from '@/lib/coach/about'
  * tight. Do not lower it without re-measuring; a rejected body here loses a live conversation.
  */
 const MAX_BODY_BYTES = 8 * 1024 * 1024
+
+const NO_STORE = { 'Cache-Control': 'private, no-store' }
 
 const BodySchema = z.object({
   messages: z.array(z.unknown()).min(1).max(60).optional(),
@@ -79,7 +82,9 @@ const BodySchema = z.object({
    * it fits the checked context and what the client renders (`intentAllowed`).
    */
   intent: CoachIntentSchema.optional(),
-}).refine(body => (body.messages === undefined) !== (body.turn === undefined))
+}).refine(body => (body.messages === undefined) !== (body.turn === undefined), {
+  message: 'send exactly one of messages and turn',
+})
 
 // RV-173: the guards belong here for the same reason they belong on every other prose route —
 // this one streams free text ABOUT the owner's own numbers. Q-292's failures (Fahrenheit, a score
@@ -280,11 +285,11 @@ export async function POST(req: Request) {
     const read = await readJsonLimited(req, MAX_BODY_BYTES)
     if (!read.ok) {
       return read.reason === 'too_large'
-        ? NextResponse.json({ error: 'Request too large' }, { status: 413 })
-        : NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
+        ? NextResponse.json({ error: 'Request too large' }, { status: 413, headers: NO_STORE })
+        : NextResponse.json({ error: 'Invalid request body' }, { status: 400, headers: NO_STORE })
     }
     const parsed = BodySchema.safeParse(read.body)
-    if (!parsed.success) return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
+    if (!parsed.success) return NextResponse.json({ error: 'Invalid request body' }, { status: 400, headers: NO_STORE })
 
     // #4408: a turn that carries a delta is laid over the saved thread first, verifying the thread is
     // this user's, so every line below reads the whole conversation as it always has.
@@ -294,13 +299,13 @@ export async function POST(req: Request) {
       const resolved = await resolveTurnMessages(getDb(), userId, parsed.data.turn)
       if (!resolved.ok) {
         return resolved.reason === 'too_long'
-          ? NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
-          : NextResponse.json({ error: THREAD_MISMATCH }, { status: 409, headers: { 'Cache-Control': 'private, no-store' } })
+          ? NextResponse.json({ error: 'Invalid request body' }, { status: 400, headers: NO_STORE })
+          : NextResponse.json({ error: THREAD_MISMATCH }, { status: 409, headers: NO_STORE })
       }
       turnMessages = resolved.messages
     }
     if (!turnMessages?.length || turnMessages.length > COACH_TURN_MAX_MESSAGES) {
-      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
+      return NextResponse.json({ error: 'Invalid request body' }, { status: 400, headers: NO_STORE })
     }
 
     const scope = withClientDomains(coachScope(parsed.data.scope), parsed.data.patchDomains)
@@ -329,7 +334,7 @@ export async function POST(req: Request) {
       liftPreference: scope.patchDomains.includes('lift_preference'),
       training: scope.readTools === null,
     })) {
-      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
+      return NextResponse.json({ error: 'Invalid request body' }, { status: 400, headers: NO_STORE })
     }
 
     let contextBlock = ''
@@ -361,8 +366,11 @@ export async function POST(req: Request) {
     }
     const modelIntent = intent === 'lift_why_weight' ? undefined : intent
 
+    // One key order for every message the model sees: a message sent in full has the phone's key order
+    // and the same message read back from the saved thread has jsonb's, and a reorder anywhere in the
+    // prefix defeats the provider's cache for everything after it (#4408 review).
     const modelMessages = await convertToModelMessages(
-      resolveDanglingWidgetCalls(turnMessages as UIMessage[]),
+      resolveDanglingWidgetCalls(sortKeys(turnMessages) as UIMessage[]),
     )
 
     // The context block joins the same system prompt as everything else, so the prose guards in
