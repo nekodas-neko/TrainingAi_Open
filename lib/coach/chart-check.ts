@@ -1,0 +1,176 @@
+import type { ModelMessage } from 'ai'
+import type { ChartArgs, ChartOutput } from '@trainingai/shared/coach/widgets'
+import { WIDGET_TOOL_NAMES } from '@trainingai/shared/coach/widgets'
+import { formatDateDisplay, isCalendarDate } from '@trainingai/shared/date-utils'
+
+/**
+ * #4406. A chart shows only numbers a tool returned in the same turn.
+ *
+ * The model writes a chart's `labels` and `data` itself, and a mis-copied or invented point looked as
+ * measured as the charts the app draws. `renderChart` now runs this against the tool results the SDK
+ * hands `execute` (`options.messages`: the conversation so far plus every step of this call, see
+ * `stepInputMessages` in `ai/dist/index.js`). A value with no source is refused as a tool error the
+ * model reads, so it either reads first or answers in words.
+ *
+ * "Same turn" is everything after the last user message: the question that started this reply, and
+ * the read results that came in answering it. A number read in an earlier turn is not sourced here;
+ * the model reads it again.
+ */
+
+/** The reading tools' names for plain-words source lines. A tool not listed reads as "your data". */
+const SOURCE_WORDS: Record<string, string> = {
+  getWorkoutsByExercise: 'your logged sets',
+  getRecoveryData: 'your recovery data',
+  getPersonalRecords: 'your personal records',
+  getNutritionDay: 'your food log',
+  getEnergyBalance: 'your energy balance',
+  getDayCheckins: 'your check-ins',
+  getReadinessExplanation: 'your readiness',
+  getRecoveryVsPerformance: 'your recovery and training',
+  getDayOfWeekTrends: 'your training by weekday',
+  getPlateauReport: 'your strength trends',
+  getProgressVsPast: 'your training history',
+  getTrainingLoadRisk: 'your training load',
+  getWorkoutHrTrends: 'your workout heart rate',
+  getHrRecoveryProfile: 'your heart-rate recovery',
+  getMilestones: 'your totals',
+  getMealPlan: 'your meal plan',
+  getExerciseContext: 'your exercise log',
+  getGoalsAndInjuries: 'your goals',
+}
+
+/** Tools whose results are not data the person's numbers come from. */
+const NOT_A_SOURCE = new Set<string>([...Object.keys(WIDGET_TOOL_NAMES), 'google_search'])
+
+/** A field's unit from how the tool named it (`weightKg`, `hrvMs`, `restingHrBpm`). */
+const KEY_UNITS: Array<[RegExp, string]> = [
+  [/Kg$/, 'kg'],
+  [/Kcal$/, 'kcal'],
+  [/Pct$/, '%'],
+  [/Ms$/, 'ms'],
+  [/Bpm$/, 'bpm'],
+  [/Hours$/, 'h'],
+  [/C$/, '°C'],
+]
+
+function unitForKey(key: string | null): string | null {
+  if (!key) return null
+  for (const [re, unit] of KEY_UNITS) if (re.test(key)) return unit
+  return null
+}
+
+type Leaf = { value: number; tool: string; unit: string | null }
+
+function collectLeaves(node: unknown, tool: string, key: string | null, unit: string | null, out: Leaf[]): void {
+  if (typeof node === 'number') {
+    if (Number.isFinite(node)) out.push({ value: node, tool, unit: unitForKey(key) ?? unit })
+    return
+  }
+  if (Array.isArray(node)) {
+    for (const item of node) collectLeaves(item, tool, key, unit, out)
+    return
+  }
+  if (node && typeof node === 'object') {
+    const obj = node as Record<string, unknown>
+    // A tool that says "unit: 'kg'" beside its numbers (getWorkoutsByExercise) names the unit of that row.
+    const own = typeof obj.unit === 'string' && /^kg\b/i.test(obj.unit) ? 'kg' : unit
+    for (const [k, v] of Object.entries(obj)) collectLeaves(v, tool, k, own, out)
+  }
+}
+
+/** The numbers the read tools returned since the last user message. */
+export function numbersReadThisTurn(messages: ModelMessage[]): Leaf[] {
+  let from = 0
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === 'user') { from = i + 1; break }
+  }
+  const out: Leaf[] = []
+  for (const message of messages.slice(from)) {
+    if (message.role !== 'tool' || !Array.isArray(message.content)) continue
+    for (const part of message.content) {
+      if (part.type !== 'tool-result' || NOT_A_SOURCE.has(part.toolName)) continue
+      const o = part.output as { type?: string; value?: unknown } | undefined
+      // Only a JSON result carries numbers; an error or text result is not a source.
+      if (o?.type === 'json' || o?.type === 'content') collectLeaves(o.value, part.toolName, null, null, out)
+    }
+  }
+  return out
+}
+
+/** Decimals a charted number was written with: 82.4 is one, 82 is none. */
+function decimalsOf(n: number): number {
+  const s = String(n)
+  if (/e/i.test(s)) return 12
+  const dot = s.indexOf('.')
+  return dot < 0 ? 0 : s.length - dot - 1
+}
+
+/** 82.4 matches 82.43 (rounded to the chart's own precision); 82 does not match 83.4. */
+function sameAtPrecision(charted: number, source: number): boolean {
+  const half = 0.5 * 10 ** -decimalsOf(charted)
+  return Math.abs(source - charted) <= half + 1e-9
+}
+
+export type ChartVerdict =
+  | { ok: true; output: ChartOutput }
+  | { ok: false; message: string }
+
+const SHOWN_LIMIT = 8
+
+/** Runs the check. `ok: false` carries the plain-words refusal the model reads. */
+export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVerdict {
+  const short = chart.datasets.filter(d => d.data.length !== chart.labels.length)
+  if (short.length > 0) {
+    return {
+      ok: false,
+      message:
+        `This chart has ${chart.labels.length} labels but ${short.map(d => `"${d.label}" has ${d.data.length} values`).join(' and ')}. ` +
+        'Every series needs exactly one value per label. Fix the lists and call it again, or answer in words.',
+    }
+  }
+
+  const leaves = numbersReadThisTurn(messages)
+  const missing: string[] = []
+  const tools: string[] = []
+  let units: Set<string> | null = null
+  for (const dataset of chart.datasets) {
+    for (const value of dataset.data) {
+      const matches = leaves.filter(l => sameAtPrecision(value, l.value))
+      if (matches.length === 0) {
+        if (!missing.includes(String(value))) missing.push(String(value))
+        continue
+      }
+      for (const m of matches) if (!tools.includes(m.tool)) tools.push(m.tool)
+      const mine = new Set(matches.map(m => m.unit).filter((u): u is string => u != null))
+      units = units == null ? mine : new Set([...units].filter(u => mine.has(u)))
+    }
+  }
+
+  if (missing.length > 0) {
+    const shown = missing.slice(0, SHOWN_LIMIT).join(', ') + (missing.length > SHOWN_LIMIT ? `, and ${missing.length - SHOWN_LIMIT} more` : '')
+    return {
+      ok: false,
+      message:
+        `These values are not in any result you read: ${shown}. A chart may only show numbers exactly as a read tool returned them this turn. ` +
+        'Do not work out a sum, average or percentage yourself. Call the read tool for the data first and chart what it returns, or answer in words.',
+    }
+  }
+
+  // Name the tools the numbers came from. More than three reads as noise, so say "your data".
+  const phrases = tools.map(t => SOURCE_WORDS[t] ?? 'your data').filter((p, i, all) => all.indexOf(p) === i)
+  const from = phrases.length === 0 || phrases.length > 3 ? 'your data' : phrases.join(' and ')
+  const range = dateRange(chart.labels)
+  const unit = units && units.size === 1 ? [...units][0] : undefined
+  return {
+    ok: true,
+    output: { status: 'shown', checked: true, source: `From ${from}${range ? `, ${range}` : ''}`, ...(unit ? { unit } : {}) },
+  }
+}
+
+/** "26 Nov to 8 Dec" when every label is a calendar day; nothing otherwise (a label is text, not a number). */
+function dateRange(labels: string[]): string | null {
+  if (!labels.every(l => /^\d{4}-\d{2}-\d{2}$/.test(l) && isCalendarDate(l))) return null
+  const sorted = [...labels].sort()
+  const [first, last] = [sorted[0], sorted[sorted.length - 1]]
+  return first === last ? formatDateDisplay(first) : `${formatDateDisplay(first)} to ${formatDateDisplay(last)}`
+}

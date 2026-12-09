@@ -58,4 +58,18 @@ describe('the Coach answers on its last step (#2792)', () => {
     expect(last.system).toMatch(/Answer the user now/)
     expect(Object.keys(args.tools)).toContain('renderChart')
   })
+
+  // #4406: a chart is checked and answered on the server now, so a chart (or a refused one) on the
+  // last step needs one more step in which the model can only write.
+  it('gives a chart on the last step one writing-only step after it', async () => {
+    const { COACH_MAX_STEPS, COACH_LOOP_STEPS } = await import('@/lib/coach/step-limit')
+    const args = await post()
+    expect(COACH_LOOP_STEPS).toBe(COACH_MAX_STEPS + 1)
+    const writing = args.prepareStep({ stepNumber: COACH_MAX_STEPS })!
+    expect(writing.activeTools).toEqual([])
+    expect(writing.system).toMatch(/Write your answer now, in words/)
+    const stop = args.stopWhen as (o: { steps: unknown[] }) => boolean
+    expect(stop({ steps: new Array(COACH_MAX_STEPS) })).toBe(false)
+    expect(stop({ steps: new Array(COACH_LOOP_STEPS) })).toBe(true)
+  })
 })

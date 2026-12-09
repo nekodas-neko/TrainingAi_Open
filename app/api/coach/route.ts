@@ -14,7 +14,7 @@ import { buildInjuryContext } from '@/lib/ai-chat/context'
 import { buildChatTools } from '@/lib/ai-chat/tools'
 import { buildWidgetTools } from '@/lib/coach/tools'
 import { coachScope, pickTools, withClientDomains } from '@/lib/coach/scopes'
-import { COACH_MAX_STEPS, coachStepOverride } from '@/lib/coach/step-limit'
+import { COACH_LOOP_STEPS, coachStepOverride } from '@/lib/coach/step-limit'
 import { resolveDanglingWidgetCalls } from '@/lib/coach/dangling-widgets'
 import { errorLog } from '@trainingai/shared/logger'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
@@ -143,6 +143,10 @@ renderChart draws one. A chart is not a question — it shows and nothing answer
 widgets above you may write a sentence after it, and you may call it in the same turn as one other
 widget. Reach for it whenever the user asks to *see* something: "show my weight over time", "on a
 chart", "graph my volume".
+
+The app checks a chart's numbers against the tool results of this reply and refuses one with a
+number it cannot find. Read first, chart exactly what the tool returned, and never chart a sum, an
+average or a percentage you worked out yourself: say that in words instead.
 
 Keep it to at most 4 lines or bars; more than that is unreadable at phone width, so give the list
 instead. Never restate the charted numbers in prose underneath, and never follow a chart with a
@@ -375,7 +379,7 @@ export async function POST(req: Request) {
         // entry before trying either again.
         // The read-only tools may chain; a widget tool ends the turn by suspending, so this bounds
         // data gathering rather than widget rendering.
-        stopWhen: stepCountIs(COACH_MAX_STEPS),
+        stopWhen: stepCountIs(COACH_LOOP_STEPS),
         // #2792: the last step answers. A question that chains read tools used to spend all six steps
         // reading and end with no answer at all — "Which of my sessions has the most volume?" and a
         // bench-vs-squat comparison did so in 5 of 6 runs on 2026-10-11. On the final step only the
