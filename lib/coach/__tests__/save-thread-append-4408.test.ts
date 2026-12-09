@@ -8,8 +8,9 @@ const canRun = !!process.env.DATABASE_URL
 const ME = '00000000-0000-4000-8000-000000440821'
 const OTHER = '00000000-0000-4000-8000-000000440822'
 
-const msg = (role: string, text: string) => ({ role, parts: [{ type: 'text', text }] })
-const talk = (n: number) => Array.from({ length: n }, (_, i) => msg(i % 2 ? 'assistant' : 'user', `Made-up line ${i}`))
+type Msg = { role: string; parts: unknown[] }
+const msg = (role: string, text: string): Msg => ({ role, parts: [{ type: 'text', text }] })
+const talk = (n: number): Msg[] => Array.from({ length: n }, (_, i) => msg(i % 2 ? 'assistant' : 'user', `Made-up line ${i}`))
 
 describe.skipIf(!canRun)('saving a Coach thread (#4408)', () => {
   const lib = async () => ({
@@ -21,7 +22,7 @@ describe.skipIf(!canRun)('saving a Coach thread (#4408)', () => {
     const rows = await db.execute(sql`SELECT position, id FROM coach_messages WHERE thread_id = ${threadId} ORDER BY position`)
     return rows.rows as { position: number; id: string }[]
   }
-  const copy = async (userId: string, threadId: string, messages: ReturnType<typeof talk>) => {
+  const copy = async (userId: string, threadId: string, messages: Msg[]) => {
     const { db, loadThreadState } = await lib()
     return { threadId, revision: (await loadThreadState(db, userId, threadId))!.revision, fingerprints: messages.map(messageFingerprint) }
   }
@@ -64,15 +65,15 @@ describe.skipIf(!canRun)('saving a Coach thread (#4408)', () => {
     expect(await loadThread(db, ME, id)).toEqual(edited.slice(0, 3))
   })
 
-  it('a different key order inside a part is not a change', async () => {
+  it('a different key order inside a part is not a change: the row is not written', async () => {
     const { db, saveThread } = await lib()
     const a = { role: 'assistant', parts: [{ type: 'tool-x', output: { b: 1, a: 2 } }] }
     const id = await saveThread(db, ME, null, [msg('user', 'q'), a])
-    const rev = (await copy(ME, id, [msg('user', 'q'), a])).revision
+    const versions = async () =>
+      (await db.execute(sql`SELECT xmin::text AS v FROM coach_messages WHERE thread_id = ${id} ORDER BY position`)).rows
+    const before = await versions()
     await saveThread(db, ME, id, [msg('user', 'q'), { role: 'assistant', parts: [{ output: { a: 2, b: 1 }, type: 'tool-x' }] }])
-    const { loadThreadState } = await lib()
-    // The revision still moves on every save; the row was not rewritten (its id and createdAt stand).
-    expect((await loadThreadState(db, ME, id))!.revision).not.toBe(rev)
+    expect(await versions()).toEqual(before)
   })
 
   it('the revision moves forward on every save, even two in one millisecond', async () => {
