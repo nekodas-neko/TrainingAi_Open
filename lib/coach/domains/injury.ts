@@ -235,12 +235,29 @@ export const injuryHandler = (today: string): DomainHandler => ({
       // two taps at once do not both record the same "before" (the second records what the first wrote,
       // and the undo chain is then consistent). A sequential second apply behaves as it always did.
       return withDomainLock<HandlerApplyResult>(db, userId, `injury_resolve:${id}`, async t => {
-        const [row] = await t
+        const readRow = async () => (await t
           .select({ id: s.injuries.id, muscleName: s.injuries.muscleName, resolvedDate: s.injuries.resolvedDate })
           .from(s.injuries)
           .where(and(eq(s.injuries.id, id), eq(s.injuries.userId, userId)))
-          .limit(1)
+          .limit(1))[0]
+        // #4420: a create or an update of this injury holds the per-user, per-area lock (below), not this one,
+        // so a resolve and an update of one injury could interleave. The resolve takes the area lock too, after
+        // the domain lock (the order: this lock, then the area lock; the create and update take only the area
+        // lock, so no one waits for them the other way round), then reads the row under it. If the area was
+        // edited between the unlocked read that named the lock and the locked one, the lock for the area it
+        // has now is taken as well, and the row read again; each wait is bounded, so a cycle ends as `busy`.
+        let row = await readRow()
+        const held = new Set<string>()
+        for (let i = 0; row && i < 3; i++) {
+          const key = areaKey(row.muscleName)
+          if (held.has(key)) break
+          held.add(key)
+          await withBoundedLockWait(t, () => t.execute(sql`SELECT pg_advisory_xact_lock(hashtext('injuries:muscle'), hashtext(${userId}::text || ':' || ${injuryAreaKeySql(row!.muscleName)}))`))
+          row = await readRow()
+        }
         if (!row) return { ok: false, reason: 'not_found' }
+        // The area kept changing under us: nothing is written, and the caller answers `busy` (try again).
+        if (!held.has(areaKey(row.muscleName))) throw Object.assign(new Error('injury resolve: the area changed while its lock was taken'), { code: '55P03' })
         // #4411: resolving an injury that is already recovered is a repeat of the same change, refused as out of
         // date like any other, so six taps at once leave one write and one history row.
         if (row.resolvedDate != null) {
