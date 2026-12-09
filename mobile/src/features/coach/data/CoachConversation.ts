@@ -251,6 +251,32 @@ export class CoachConversation {
       });
     return this.localWrites;
   }
+  /** What each card with an open outcome would have the Coach told if a message came next (#4404). */
+  private openCards = new Map<string, WidgetResult>();
+  noteOpen(toolCallId: string, result: WidgetResult | null) {
+    if (result) this.openCards.set(toolCallId, result);
+    else this.openCards.delete(toolCallId);
+  }
+  /**
+   * A typed message overtakes every unanswered card, and the server would record each as cancelled.
+   * A card whose Apply may have written says so instead (#4404). Nothing is sent from here.
+   */
+  private recordOpen() {
+    if (!this.openCards.size) return;
+    const open = this.openCards;
+    this.openCards = new Map();
+    this.chat.messages = this.chat.messages.map((message) => ({
+      ...message,
+      parts: message.parts.map((part) =>
+        'toolCallId' in part &&
+        open.has(part.toolCallId) &&
+        'state' in part &&
+        part.state === 'input-available'
+          ? { ...part, state: 'output-available', output: open.get(part.toolCallId) }
+          : part,
+      ),
+    })) as UIMessage[];
+  }
   async send(text = this.current.input, intent?: CoachIntent | null) {
     if (
       !this.current.ready ||
@@ -263,6 +289,7 @@ export class CoachConversation {
     )
       return;
     if (this.chat.messages.length >= 60) return;
+    this.recordOpen();
     // A button sets its intent for the exchange it starts; a typed message clears it. The transport's
     // `body` reads it at send time, so the tool-result turns that follow carry it too.
     this.update({ input: '', stopped: false, interrupted: null, intent: intent ?? null });
@@ -312,6 +339,7 @@ export class CoachConversation {
   }
   resolve(toolCallId: string, result: WidgetResult) {
     if (this.disposed) return;
+    this.openCards.delete(toolCallId);
     if (result.status === 'applied') {
       this.chat.messages = this.chat.messages.map((message) => ({
         ...message,

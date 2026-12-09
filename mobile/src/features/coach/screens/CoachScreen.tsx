@@ -29,6 +29,7 @@ import type { CoachConversation } from '../data/CoachConversation';
 import {
   applyUnavailable,
   cardOutcome,
+  recordedAtOnce,
   uncertainResult,
   type CardOutcome,
 } from '../data/changeOutcome';
@@ -250,6 +251,7 @@ function Conversation({
                   message={message}
                   live={i === lastAssistant && !busy}
                   onResult={(id, result) => conversation.resolve(id, result)}
+                  onOpen={(id, result) => conversation.noteOpen(id, result)}
                   onReopen={(id) => conversation.reopen(id)}
                   onReview={(id, args) => setReview({ id, args })}
                   onNavigate={(destination) => {
@@ -382,7 +384,7 @@ function ReviewChange({
       const verdict = coachError(cause, 'apply this change');
       setOutcome(next);
       setError(verdict);
-      if (next === 'partial') {
+      if (recordedAtOnce(next)) {
         const recorded = uncertainResult(next, verdict);
         if (recorded) onUncertain(recorded);
       }

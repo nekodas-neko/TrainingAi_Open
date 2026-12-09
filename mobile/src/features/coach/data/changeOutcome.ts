@@ -1,4 +1,5 @@
 import { CoachApplyOutcomeError } from './models.ts';
+import type { CoachPatch } from './patch.ts';
 import type { WidgetResult } from './widgets.ts';
 
 /**
@@ -25,7 +26,37 @@ export const applyUnavailable = (outcome: CardOutcome) =>
  */
 export function uncertainResult(outcome: CardOutcome, verdict: string | null): WidgetResult | null {
   if (!outcome || !verdict) return null;
-  return { status: 'stale', detail: verdict };
+  // The card's own "Check again" sentence points at a button that is gone once this is recorded.
+  return { status: 'stale', detail: outcome === 'unknown' ? UNKNOWN_RECORDED_TEXT : verdict };
+}
+export const UNKNOWN_RECORDED_TEXT =
+  'We could not tell whether this change was applied. Check your goals, program or injury list before doing anything else, or ask Coach for a fresh suggestion.';
+/** Partial and maybe-applied end the card at once: Apply is unavailable from there anyway. */
+export const recordedAtOnce = (outcome: CardOutcome) =>
+  outcome === 'partial' || outcome === 'undetermined';
+
+/** What one tap of Apply sent: the rows and value, kept only while an outcome is open. */
+export type Sent = { patch: CoachPatch; ids: string[] };
+/**
+ * One tap. Captures what is sent, runs the write, and releases the capture unless an outcome is open.
+ * A tap that wrote nothing (`null`: another write was in flight) opened no outcome, so the next tap
+ * reads the card as it is shown, never the rows or value of the tap that did nothing.
+ */
+export async function tapApply<R>(
+  slot: { current: Sent | null },
+  outcome: CardOutcome,
+  build: () => Sent,
+  run: (sent: Sent) => Promise<R | null>,
+): Promise<R | null> {
+  if (!slot.current) slot.current = build();
+  try {
+    const result = await run(slot.current);
+    if (!result && outcome === null) slot.current = null;
+    return result;
+  } catch (cause) {
+    if (!cardOutcome(cause)) slot.current = null;
+    throw cause;
+  }
 }
 /** Cancel on a card whose outcome is not settled does not claim "cancelled". */
 export const cancelResult = (outcome: CardOutcome, verdict: string | null): WidgetResult =>

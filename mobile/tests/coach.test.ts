@@ -582,3 +582,52 @@ test('an applied card is never dropped by any shape that holds an answered appli
     chat.dispose();
   }
 });
+
+// #4404 review round 2, item 2: a typed message after a card whose Apply may have written.
+const openCard = (n = 1) => ({
+  type: 'tool-renderChangePreview',
+  toolCallId: `card${n}`,
+  state: 'input-available',
+  input: { kind: 'change_preview', title: `Goal ${n}` },
+});
+async function typedAfter(sentence: string | null) {
+  const f = fixture(),
+    chat = new CoachConversation(f.resources, 'general', f.uuid);
+  await chat.initialize();
+  chat.chat.messages = [
+    { id: id(200), role: 'user', parts: [textPart('Raise my steps goal')] },
+    { id: id(201), role: 'assistant', parts: [openCard()] },
+  ] as never;
+  if (sentence) chat.noteOpen('card1', { status: 'stale', detail: sentence });
+  f.resources.connection.coachStream = async (body) => {
+    f.requests.push(body as Record<string, unknown>);
+    return stepResponse('Noted.');
+  };
+  await chat.send('What happened?');
+  const sent = f.requests[0].messages as { id: string; parts: { output?: unknown }[] }[];
+  chat.dispose();
+  return sent.find((m) => m.id === id(201))!.parts[0].output;
+}
+test('a message typed after a card whose outcome is open carries stale and its sentence, not cancelled', async () => {
+  const out = await typedAfter('This change may have been applied. Check your goals.');
+  assert.deepEqual(out, { status: 'stale', detail: 'This change may have been applied. Check your goals.' });
+});
+test('a card that was never opened with a doubt is still answered as cancelled', async () => {
+  const f = fixture(),
+    chat = new CoachConversation(f.resources, 'general', f.uuid);
+  await chat.initialize();
+  chat.chat.messages = [
+    { id: id(200), role: 'user', parts: [textPart('Hi')] },
+    { id: id(201), role: 'assistant', parts: [openCard()] },
+  ] as never;
+  chat.noteOpen('card1', { status: 'stale', detail: 'x' });
+  chat.noteOpen('card1', null); // outcome settled again
+  f.resources.connection.coachStream = async (body) => {
+    f.requests.push(body as Record<string, unknown>);
+    return stepResponse('Ok.');
+  };
+  await chat.send('Never mind');
+  const sent = f.requests[0].messages as { id: string; parts: { state: string; output?: unknown }[] }[];
+  assert.equal(sent.find((m) => m.id === id(201))!.parts[0].output, undefined);
+  chat.dispose();
+});

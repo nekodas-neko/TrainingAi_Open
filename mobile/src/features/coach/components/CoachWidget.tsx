@@ -10,11 +10,13 @@ export type Destination = 'program_builder' | 'log_activity' | 'profile' | 'nutr
 export function CoachWidget({
   input,
   onResult,
+  onOpen,
   onReview,
   onNavigate,
 }: {
   input: unknown;
   onResult?: (result: WidgetResult) => void;
+  onOpen?: (result: WidgetResult | null) => void;
   onReview: (args: ChangePreviewArgs) => void;
   onNavigate: (destination: Destination) => void;
 }) {
@@ -59,5 +61,5 @@ export function CoachWidget({
         )}
       </Card>
     );
-  return <ChangeCard args={args} onResult={onResult} />;
+  return <ChangeCard args={args} onResult={onResult} onOpen={onOpen} />;
 }

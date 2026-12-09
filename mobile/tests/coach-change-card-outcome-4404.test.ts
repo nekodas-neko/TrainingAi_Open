@@ -5,8 +5,11 @@ import {
   cancelResult,
   cardFrozen,
   cardOutcome,
+  recordedAtOnce,
   showRetryPreview,
+  tapApply,
   uncertainResult,
+  type Sent,
 } from '../src/features/coach/data/changeOutcome.ts';
 import { CoachApplyOutcomeError } from '../src/features/coach/data/models.ts';
 import { ApiError } from '../src/features/account/api/client.ts';
@@ -47,4 +50,52 @@ test('Retry preview shows whenever there is no preview for the rows now on, even
   assert.equal(showRetryPreview(false, true), true);
   assert.equal(showRetryPreview(true, true), false);
   assert.equal(showRetryPreview(false, false), false);
+});
+
+// Review round 2, item 1: a tap that did nothing must not leave its rows or value captured.
+const patchOf = (to: number) =>
+  ({ domain: 'user_goals', targetId: null, changes: [{ id: 'cal', field: 'calorieGoal', from: 2200, to }] }) as never;
+test('a tap that wrote nothing releases the capture, so the next tap sends the card as shown', async () => {
+  const slot: { current: Sent | null } = { current: null };
+  const sentValues: unknown[] = [];
+  let inFlight = true; // an Undo or another card's Apply holds the write lock
+  const run = async (s: Sent) => {
+    if (inFlight) return null;
+    sentValues.push((s.patch.changes[0] as { to: number }).to);
+    return { summary: 'ok' };
+  };
+  assert.equal(await tapApply(slot, null, () => ({ patch: patchOf(2400), ids: ['cal'] }), run), null);
+  assert.equal(slot.current, null);
+  inFlight = false;
+  // The person moved the dial from 2400 to 2300 meanwhile.
+  await tapApply(slot, null, () => ({ patch: patchOf(2300), ids: ['cal'] }), run);
+  assert.deepEqual(sentValues, [2300]);
+});
+test('a capture stays while an outcome is open, and goes when the failure was a refusal', async () => {
+  const slot: { current: Sent | null } = { current: null };
+  const build = () => ({ patch: patchOf(2400), ids: ['cal'] });
+  await assert.rejects(() => tapApply(slot, null, build, async () => { throw err('unknown'); }));
+  assert.ok(slot.current);
+  // "Check again" that did nothing (write lock held) keeps the question that was asked.
+  assert.equal(await tapApply(slot, 'unknown', () => ({ patch: patchOf(1), ids: [] }), async () => null), null);
+  assert.equal((slot.current!.patch.changes[0] as { to: number }).to, 2400);
+  await assert.rejects(() => tapApply(slot, 'unknown', build, async () => { throw new ApiError(409); }));
+  assert.equal(slot.current, null);
+});
+// Review round 2, item 2.
+test('a maybe-applied change is recorded at once, like a partial one', () => {
+  assert.equal(recordedAtOnce('undetermined'), true);
+  assert.equal(recordedAtOnce('partial'), true);
+  assert.equal(recordedAtOnce('unknown'), false);
+  assert.equal(recordedAtOnce(null), false);
+  assert.deepEqual(uncertainResult('undetermined', 'May have been applied.'), {
+    status: 'stale',
+    detail: 'May have been applied.',
+  });
+});
+test('a "could not tell" card is recorded without pointing at a button that is gone', () => {
+  const r = uncertainResult('unknown', 'Check again before applying it.') as { status: string; detail: string };
+  assert.equal(r.status, 'stale');
+  assert.doesNotMatch(r.detail, /Check again/);
+  assert.match(r.detail, /ask Coach for a fresh suggestion/i);
 });

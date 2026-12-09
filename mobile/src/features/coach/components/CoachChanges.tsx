@@ -13,7 +13,9 @@ import {
   cancelResult,
   cardFrozen,
   cardOutcome,
+  recordedAtOnce,
   showRetryPreview,
+  tapApply,
   uncertainResult,
   type CardOutcome,
 } from '../data/changeOutcome';
@@ -88,9 +90,12 @@ export function Consequences({ data }: { data: z.infer<typeof previewSchema> | n
 export function ChangeCard({
   args,
   onResult,
+  onOpen,
 }: {
   args: Extract<Widget, { kind: 'number_dial' | 'change_preview' }>;
   onResult?: (result: WidgetResult) => void;
+  /** Tells the conversation what to record if a message is typed while this card's outcome is open. */
+  onOpen?: (result: WidgetResult | null) => void;
 }) {
   const coach = useCoach();
   const [accepted, setAccepted] = useState(args.patch.changes.map((c) => c.id));
@@ -111,6 +116,11 @@ export function ChangeCard({
   live.current = !!onResult;
   frozen.current = cardFrozen(outcome);
   const unsure = outcome === 'unknown';
+  const onOpenRef = useRef(onOpen);
+  onOpenRef.current = onOpen;
+  useEffect(() => {
+    onOpenRef.current?.(unsure ? uncertainResult(outcome, error) : null);
+  }, [unsure, outcome, error]);
   // The consequences are measured for the rows left switched on, the rows Apply would write (#4404).
   const acceptedKey = args.patch.changes
     .filter((c) => accepted.includes(c.id))
@@ -163,27 +173,27 @@ export function ChangeCard({
     setBusy(true);
     setError(null);
     try {
-      if (!sent.current) {
-        const patch = dial
-          ? ({ ...args.patch, changes: [{ ...change, to: value }] } as CoachPatch)
-          : // The range the card showed, never the relative word (#3896).
-            withResolvedChanges(args.patch, preview.resolved);
-        sent.current = { patch, ids: dial ? [change.id] : accepted };
-      }
-      const { patch, ids } = sent.current;
-      const result = unsure
-        ? await coach.actions.check(patch, ids)
-        : await coach.actions.apply(patch, ids);
+      const result = await tapApply(
+        sent,
+        outcome,
+        () => ({
+          patch: dial
+            ? ({ ...args.patch, changes: [{ ...change, to: value }] } as CoachPatch)
+            : // The range the card showed, never the relative word (#3896).
+              withResolvedChanges(args.patch, preview.resolved),
+          ids: dial ? [change.id] : accepted,
+        }),
+        ({ patch, ids }) =>
+          unsure ? coach.actions.check(patch, ids) : coach.actions.apply(patch, ids),
+      );
       if (result) onResult?.({ status: 'applied', summary: result.summary });
     } catch (cause) {
       const next = cardOutcome(cause);
       const verdict = coachError(cause, 'apply this change');
-      // Nothing was written (a refusal or a failed write): the card is open for a new attempt.
-      if (!next) sent.current = null;
       setOutcome(next);
       setError(verdict);
-      // Part of it is written: tell the Coach what happened, never "cancelled" or "applied".
-      if (next === 'partial') {
+      // Part of it is written, or it may be: tell the Coach what happened, never "cancelled" or "applied".
+      if (recordedAtOnce(next)) {
         const recorded = uncertainResult(next, verdict);
         if (recorded) onResult?.(recorded);
       }
