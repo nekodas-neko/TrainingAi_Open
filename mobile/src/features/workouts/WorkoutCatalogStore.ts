@@ -1,4 +1,4 @@
-import { isAuthRefusal } from '../account/api/client.ts';
+import { ApiError, isAuthRefusal } from '../account/api/client.ts';
 import type { AccountReader } from '../account/session.ts';
 import type { ScopedStorage } from '../../core/storage/LocalStorage.ts';
 import { RefreshPolicy } from '../../core/sync/RefreshPolicy.ts';
@@ -149,6 +149,27 @@ export class WorkoutCatalogStore {
     });
     return this.refreshing;
   }
+  /**
+   * The catalogue keeps only name and muscles, so it asks for just those. A server that predates
+   * `?fields=muscles` answers 400 or 404, or a body this cannot read: then it reads the full library,
+   * which is what every refresh did before, so the order the app and server update in does not matter.
+   */
+  private async readMuscleLibrary() {
+    let body: unknown;
+    try {
+      body = await this.reader.get('/api/exercise-library', { fields: 'muscles' });
+    } catch (error) {
+      if (!(error instanceof ApiError) || (error.status !== 400 && error.status !== 404)) {
+        throw error;
+      }
+      return readExerciseMuscles(await this.reader.get('/api/exercise-library'));
+    }
+    try {
+      return readExerciseMuscles(body);
+    } catch {
+      return readExerciseMuscles(await this.reader.get('/api/exercise-library'));
+    }
+  }
   private async fetch(generation: number, revision: number) {
     try {
       // `all` starts with the other two so the tab opens in one round, not two in series.
@@ -182,7 +203,7 @@ export class WorkoutCatalogStore {
       }
       if (hasProgram) {
         const [library, recovery] = await Promise.allSettled([
-          this.reader.get('/api/exercise-library').then(readExerciseMuscles),
+          this.readMuscleLibrary(),
           this.reader.get('/api/muscle-recovery').then(readRecovery),
         ]);
         if (library.status === 'fulfilled') {
