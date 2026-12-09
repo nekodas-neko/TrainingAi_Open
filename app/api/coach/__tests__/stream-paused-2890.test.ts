@@ -22,7 +22,7 @@ describe('Coach stream error part (issue 2890)', () => {
 
   it('the route wires it into the stream response', async () => {
     const { readFileSync } = await import('node:fs')
-    expect(readFileSync('app/api/coach/route.ts', 'utf8')).toMatch(/toUIMessageStreamResponse\(\{ onError: aiStreamErrorText \}\)/)
+    expect(readFileSync('app/api/coach/route.ts', 'utf8')).toMatch(/coachUiStream\(result, aiStreamErrorText\)/)
   })
 })
 
