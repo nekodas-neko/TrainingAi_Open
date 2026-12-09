@@ -33,7 +33,10 @@ describe('renderExerciseLines and the stored preference (#4448)', () => {
     expect(text).toContain('repRange "8-12", restSec 90, nextLoadStep "heavier", setsDelta null')
   })
   it('says there is none, so the model does not go looking', () => {
-    expect(renderExerciseLines({ ...base, preference: null }).join('\n')).toContain('Stored preference: none')
+    const text = renderExerciseLines({ ...base, preference: null }).join('\n')
+    expect(text).toContain('Stored preference: none')
+    // The four fields are still named, each null, so `from` is read off the same words in every case.
+    expect(text).toContain('repRange null, restSec null, nextLoadStep null, setsDelta null')
   })
 })
 

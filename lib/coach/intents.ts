@@ -82,6 +82,13 @@ const TEXT: Record<CoachIntent, string> = {
  * exchange the button started (the tool-result turns too), until the user types or taps another
  * button, so the block is worded for a later turn as well as the first.
  */
+/**
+ * The buttons whose instruction reads the lift's stored preference from the context block (the
+ * `from` of the change they propose). Only these turns need the block to carry it (#4448).
+ */
+const READS_PREFERENCE: ReadonlySet<CoachIntent> = new Set(['lift_too_heavy', 'lift_too_light', 'lift_more_reps'])
+export const intentReadsPreference = (intent: CoachIntent | undefined): boolean => !!intent && READS_PREFERENCE.has(intent)
+
 export function intentBlock(intent: CoachIntent): string {
   return [
     '## The button the user tapped',

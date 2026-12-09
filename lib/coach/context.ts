@@ -290,9 +290,10 @@ function describeLog(log: LoggedExercise, withName: boolean): string {
 }
 
 function renderPreferenceLine(pref: ExerciseContext['preference']): string {
-  if (!pref) return '- Stored preference: none (every field below is null, so a lift_preference change\'s `from` is null).'
   const f = (v: string | number | null) => (v === null ? 'null' : JSON.stringify(v))
-  return `- Stored preference (the \`from\` of a lift_preference change): repRange ${f(pref.repRange)}, restSec ${f(pref.restSec)}, nextLoadStep ${f(pref.nextLoadStep)}, setsDelta ${f(pref.setsDelta)}.`
+  // The same four fields whether or not a row is stored, so `from` is always read off the same words.
+  const p = pref ?? { repRange: null, restSec: null, nextLoadStep: null, setsDelta: null }
+  return `- Stored preference${pref ? '' : ': none'} (the \`from\` of a lift_preference change): repRange ${f(p.repRange)}, restSec ${f(p.restSec)}, nextLoadStep ${f(p.nextLoadStep)}, setsDelta ${f(p.setsDelta)}.`
 }
 
 export function renderExerciseLines(ex: ExerciseContext): string[] {

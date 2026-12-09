@@ -110,11 +110,24 @@ describe('a lift button\'s turn (#4448)', () => {
     expect(h.reads).toBe(0)
   })
 
-  it('asks the context for the preference only when lift cards are offered', async () => {
-    await post({ context: { origin: 'exercise', sessionExerciseId: EX }, patchDomains: ['lift_preference'], intent: 'lift_more_reps' })
-    expect(resolveCoachContext.mock.calls[0][5]).toEqual({ training: true, preference: true })
+  it('asks the context for the preference only on a lift button\'s turn with lift cards offered', async () => {
+    for (const intent of ['lift_too_heavy', 'lift_too_light', 'lift_more_reps']) {
+      resolveCoachContext.mockClear()
+      await post({ context: { origin: 'exercise', sessionExerciseId: EX }, patchDomains: ['lift_preference'], intent })
+      expect(resolveCoachContext.mock.calls[0][5], intent).toEqual({ training: true, preference: true })
+    }
     resolveCoachContext.mockClear()
     await post({ context: { origin: 'exercise', sessionExerciseId: EX } })
     expect(resolveCoachContext.mock.calls[0][5]).toEqual({ training: true })
+  })
+
+  // A free question opened from a lift, and the "Why this weight?" button, are not told to read the
+  // preference, so they do not pay for its read and their prompt is as it was.
+  it('leaves a free question and the other lift buttons as they were', async () => {
+    for (const intent of [undefined, 'lift_why_weight']) {
+      resolveCoachContext.mockClear()
+      await post({ context: { origin: 'exercise', sessionExerciseId: EX }, patchDomains: ['lift_preference'], ...(intent ? { intent } : {}) })
+      expect(resolveCoachContext.mock.calls[0][5], String(intent)).toEqual({ training: true })
+    }
   })
 })

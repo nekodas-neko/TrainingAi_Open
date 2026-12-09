@@ -26,7 +26,7 @@ import { CoachIntentSchema, intentAllowed } from '@trainingai/shared/coach/chips
 import { CoachDeltaSchema, COACH_TURN_MAX_MESSAGES, THREAD_MISMATCH } from '@trainingai/shared/coach/delta'
 import { resolveTurnMessages } from '@/lib/coach/turn-messages'
 import { sortKeys } from '@/lib/coach/threads'
-import { intentBlock } from '@/lib/coach/intents'
+import { intentBlock, intentReadsPreference } from '@/lib/coach/intents'
 import { whyThisWeightFor } from '@/lib/coach/about'
 
 /**
@@ -349,8 +349,10 @@ export async function POST(req: Request) {
         // The nutrition scope withholds training reads, so it gets no training block either.
         {
           training: scope.readTools === null,
-          // The lift's stored preference is the `from` of a lift-card change, so the block carries it for a client that renders the card.
-          ...(scope.patchDomains.includes('lift_preference') && { preference: true }),
+          // The lift's stored preference is the `from` of a lift-card change. Only a lift button's turn
+          // is told to read it from the block, so only that turn pays for the read; every other turn's
+          // prompt is as it was.
+          ...(scope.patchDomains.includes('lift_preference') && intentReadsPreference(intent) && { preference: true }),
         },
       )
       if (!resolved.ok) return NextResponse.json({ error: 'Not found' }, { status: 404 })
