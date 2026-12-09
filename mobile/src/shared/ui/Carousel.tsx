@@ -44,35 +44,6 @@ export function Carousel<T extends { id: string }>({
       items.findIndex((item) => item.id === selectedId),
     ),
   );
-  // A neighbouring panel is active only while a swipe or a programmatic move is under way; at
-  // rest only the selected one is, so a store publish does not re-render panels nobody sees.
-  const [moving, setMoving] = useState(false);
-  const movingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const approached = useRef('');
-  function startMoving() {
-    if (movingTimer.current) clearTimeout(movingTimer.current);
-    movingTimer.current = null;
-    setMoving(true);
-  }
-  function stopMoving() {
-    if (movingTimer.current) clearTimeout(movingTimer.current);
-    movingTimer.current = null;
-    setMoving(false);
-  }
-  // A move that never reports an end (the page was already there) must not leave neighbours active.
-  function moveEndsSoon() {
-    startMoving();
-    movingTimer.current = setTimeout(stopMoving, 700);
-  }
-  function approach(first: number, last: number) {
-    const key = `${first}:${last}`;
-    if (key === approached.current) return;
-    approached.current = key;
-    for (const at of new Set([first, last])) {
-      const item = items[Math.max(0, Math.min(items.length - 1, at))];
-      if (item) onApproach?.(item.id);
-    }
-  }
   const scroller = useRef<ScrollView>(null);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -80,7 +51,6 @@ export function Carousel<T extends { id: string }>({
       if (settle.current) {
         clearTimeout(settle.current);
       }
-      if (movingTimer.current) clearTimeout(movingTimer.current);
     },
     [],
   );
@@ -108,26 +78,20 @@ export function Carousel<T extends { id: string }>({
       (target.current !== index && Math.abs(currentOffset.current - destination) > 1)
     ) {
       target.current = index;
-      if (!resize && !reduced) moveEndsSoon();
       scroller.current?.scrollTo({ x: destination, animated: !resize && !reduced });
     }
     previousWidth.current = width;
-    // moveEndsSoon only sets state and a timer; it does not need to re-run this.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [width, index, reduced, motion.offset]);
   useEffect(() => {
     motion.request.current = (nextIndex) => {
       if (!width) return;
       target.current = nextIndex;
-      if (!reduced) moveEndsSoon();
-      approach(Math.min(index, nextIndex), Math.max(index, nextIndex));
       scroller.current?.scrollTo({ x: nextIndex * width, animated: !reduced });
     };
     return () => {
       motion.request.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [motion.request, width, reduced, index]);
+  }, [motion.request, width, reduced]);
   const scroll = Animated.event([{ nativeEvent: { contentOffset: { x: motion.offset } } }], {
     useNativeDriver: Platform.OS !== 'web',
     listener: (event: { nativeEvent: { contentOffset: { x: number } } }) => {
@@ -136,7 +100,10 @@ export function Carousel<T extends { id: string }>({
       const position = x / width;
       const nextIndex = Math.max(0, Math.min(items.length - 1, Math.round(position)));
       if (lazy) setScrollIndex((previous) => (previous === nextIndex ? previous : nextIndex));
-      approach(Math.floor(position), Math.ceil(position));
+      const approaching = items[Math.max(0, Math.min(items.length - 1, Math.ceil(position)))];
+      const departing = items[Math.max(0, Math.min(items.length - 1, Math.floor(position)))];
+      if (approaching) onApproach?.(approaching.id);
+      if (departing) onApproach?.(departing.id);
       if (Platform.OS === 'web') {
         if (settle.current) clearTimeout(settle.current);
         settle.current = setTimeout(() => {
@@ -168,24 +135,16 @@ export function Carousel<T extends { id: string }>({
             scrollEventThrottle={16}
             onScrollBeginDrag={() => {
               target.current = null;
-              startMoving();
-              approach(index - 1, index + 1);
             }}
             onScroll={scroll}
             onMomentumScrollEnd={(event) => {
               const nextIndex = Math.round(event.nativeEvent.contentOffset.x / width);
               target.current = nextIndex;
               commit(nextIndex);
-              approached.current = '';
-              stopMoving();
             }}
             onScrollEndDrag={(event) => {
               const exact = event.nativeEvent.contentOffset.x / width;
-              if (Math.abs(exact - Math.round(exact)) < 0.01) {
-                commit(Math.round(exact));
-                approached.current = '';
-                stopMoving();
-              }
+              if (Math.abs(exact - Math.round(exact)) < 0.01) commit(Math.round(exact));
             }}
           >
             {items.map((item, position) => (
@@ -201,11 +160,9 @@ export function Carousel<T extends { id: string }>({
                 {lazy ? (
                   <RetainedView
                     active={
-                      position === index ||
-                      (moving &&
-                        (Math.abs(position - index) <= 1 || Math.abs(position - scrollIndex) <= 1))
+                      Math.abs(position - index) <= 1 ||
+                      (scrollIndex !== null && Math.abs(position - scrollIndex) <= 1)
                     }
-                    preload={Math.abs(position - index) <= 1}
                   >
                     {renderItem(item)}
                   </RetainedView>
