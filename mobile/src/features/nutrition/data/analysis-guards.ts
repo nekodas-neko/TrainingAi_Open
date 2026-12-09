@@ -14,3 +14,25 @@ export async function scanIfOpen<T>(opts: {
   const result = await opts.scan();
   return opts.abandoned() ? null : result;
 }
+
+/**
+ * Writes the analysed food's draft and drops the photo draft, then checks the sheet again. If it
+ * was closed during those writes, both drafts are discarded (only where no later write has taken
+ * the key since, see `claimDraft`) and false is returned so the caller shows nothing.
+ */
+export async function saveAnalysedDraft(opts: {
+  saveLogger: () => Promise<void>;
+  clearPhoto: () => Promise<void>;
+  discardLogger: () => Promise<void>;
+  discardPhoto: () => Promise<void>;
+  loggerLatest: () => boolean;
+  photoLatest: () => boolean;
+  abandoned: () => boolean;
+}): Promise<boolean> {
+  await opts.saveLogger();
+  await opts.clearPhoto();
+  if (!opts.abandoned()) return true;
+  if (opts.loggerLatest()) await opts.discardLogger();
+  if (opts.photoLatest()) await opts.discardPhoto();
+  return false;
+}

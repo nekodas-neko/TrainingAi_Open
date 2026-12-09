@@ -69,8 +69,8 @@ import {
   type ScanBasis,
 } from '../data/scan-response';
 import { photoDraftSchema } from '../data/photo-draft';
-import { scanIfOpen } from '../data/analysis-guards';
-import { saveCapturedPhoto } from '../data/photo-capture';
+import { saveAnalysedDraft, scanIfOpen } from '../data/analysis-guards';
+import { claimDraft, saveCapturedPhoto } from '../data/photo-capture';
 import { refineEstimate } from '../data/portion-refine';
 import { settleBarcodeLookup } from '../data/barcode-lookup';
 import { librarySearch, phoneThenServerRecent, resolveBarcode } from '../data/food-library';
@@ -366,8 +366,17 @@ export function FoodLogger({
         next = review(scans[0], thumbnail);
       }
       savingResult = true;
-      await resources.saveDraft(loggerKey, next);
-      await resources.clearDraft(photoKey);
+      const kept = await saveAnalysedDraft({
+        saveLogger: () => resources.saveDraft(loggerKey, next),
+        clearPhoto: () => resources.clearDraft(photoKey),
+        discardLogger: () => resources.clearDraft(loggerKey),
+        discardPhoto: () => resources.clearDraft(photoKey),
+        loggerLatest: claimDraft(loggerKey),
+        photoLatest: claimDraft(photoKey),
+        abandoned: () => abandoned.current,
+      });
+      // Closed while it was saving: both drafts are gone and the next opening starts clean (#4458).
+      if (!kept) return;
       capturedPhoto.current = null;
       capturedResult.current = null;
     } catch (error) {
