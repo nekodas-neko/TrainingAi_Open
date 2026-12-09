@@ -681,15 +681,17 @@ function withoutFieldNames(text: string): string {
  * SERIES NAME that is another FIELD's name ("Steps" over readiness) is refused too.
  *
  * Round 4 narrowed both, because a turn reads several tools and titles are prose:
- *   - Another subject counts only when it comes from the SAME TOOL as the charted rows. A session called
- *     "Push" from the program does not contradict a chart of bench rows from the logged sets ("Push day
- *     bench 1RM"), and an injured "shoulder" does not contradict a lift.
+ *   - Another subject counts only when it comes from the SAME TOOL as the charted rows, or when both are
+ *     LIFTS (several tools return lifts: the logged sets, the records, the plateau report, the program's
+ *     exercises). A session called "Push" from the program does not contradict a chart of bench rows from
+ *     the logged sets ("Push day bench 1RM"), and an injured "shoulder" does not contradict a lift; a title
+ *     "Overhead press 1RM" over bench rows does, wherever overhead press was read.
  *   - A title is not held to field names at all: "Sessions", "Where your calories burn" and "Average volume
  *     by weekday" are sentences, and half the field names are ordinary words.
  *   - A series name that is only a unit of what is charted ("kcal", "Calories" over kcal figures), or an
  *     ordinary word that happens to be a field's name ("Score"), names no other field.
- *   - A title that uses any word of the charted subject's own name ("bench" for Barbell Bench Press) is
- *     naming it.
+ *   - A title that uses a word only the charted subject has ("bench" for Barbell Bench Press) is naming
+ *     it. Words every name may hold ("with", "from") do not count.
  *
  * What cannot be checked is left alone: a name the results do not contain (a lift never read this turn) is
  * unknown, so a title naming it passes. A name is matched as a whole phrase, longest first, so "incline
@@ -708,6 +710,38 @@ const EQUIPMENT = /^(?:barbell|dumbbell|db|bb|cable|machine|smith|kettlebell|kb|
 /** Words that are a field's name and also ordinary words: a title holding one is not naming that field. */
 const GENERIC_FIELD_WORDS = new Set(['score', 'net', 'left', 'position', 'factor', 'min', 'max', 'n', 'count', 'deficit', 'budget', 'duration', 'efficiency'])
 const subjectOK = (n: string) => n.length >= 4 && /[a-z]/.test(n)
+
+/** Words a food's or a lift's name may hold that say nothing about which one it is. */
+const NAME_FILLER = new Set(['with', 'from', 'your', 'each', 'that', 'this', 'over', 'plain', 'plus', 'into', 'style', 'some', 'more', 'less', 'than', 'half', 'only', 'homemade'])
+
+/**
+ * Every lift a result of this turn names, whichever tool returned it: the `exercise` or `exerciseName` of
+ * a row, the `name` of a row of an `exercises` list (the program), the keys of a `records` map.
+ */
+function liftNamesIn(node: unknown, key: string | null, out: Set<string>): void {
+  if (Array.isArray(node)) {
+    for (const el of node) {
+      if (key === 'exercises' && isPlainObject(el) && typeof el.name === 'string' && el.name.trim() !== '') out.add(tidy(el.name))
+      liftNamesIn(el, key, out)
+    }
+    return
+  }
+  if (!isPlainObject(node)) return
+  for (const k of ['exercise', 'exerciseName']) {
+    const v = node[k]
+    if (typeof v === 'string' && v.trim() !== '') out.add(tidy(v))
+  }
+  for (const [k, v] of Object.entries(node)) {
+    if (k === 'records' && isPlainObject(v)) for (const name of Object.keys(v)) out.add(tidy(name))
+    liftNamesIn(v, k, out)
+  }
+}
+
+function liftNamesReadThisTurn(messages: ModelMessage[]): Set<string> {
+  const out = new Set<string>()
+  for (const r of readResultsThisTurn(messages)) liftNamesIn(r.value, null, out)
+  return out
+}
 
 function nameUniverse(sets: RowSet[], points: Point[]): NameUniverse {
   const fields = new Map<string, { key: string; parentKey: string | null }>()
@@ -747,10 +781,10 @@ function nameUniverse(sets: RowSet[], points: Point[]): NameUniverse {
 }
 
 /** The subjects a text names, longest phrase first, each phrase used up so a shorter one inside it is not also named. */
-function subjectsNamed(text: string, universe: NameUniverse, tools: string[]): Array<{ canon: string; shown: string }> {
+function subjectsNamed(text: string, comparable: NameUniverse['subjects']): Array<{ canon: string; shown: string }> {
   let rest = ` ${tidy(text)} `
   const out: Array<{ canon: string; shown: string }> = []
-  for (const s of universe.subjects.filter(s => tools.some(tool => s.tools.has(tool))).sort((a, b) => b.phrase.length - a.phrase.length)) {
+  for (const s of [...comparable].sort((a, b) => b.phrase.length - a.phrase.length)) {
     const at = rest.indexOf(s.phrase)
     if (at < 0 || !hasWord(rest, s.phrase)) continue
     out.push({ canon: s.canon, shown: s.shown })
@@ -759,14 +793,16 @@ function subjectsNamed(text: string, universe: NameUniverse, tools: string[]): A
   return out
 }
 
-function namesFault(chart: ChartArgs, charted: Charted, universe: NameUniverse): string | null {
+function namesFault(chart: ChartArgs, charted: Charted, universe: NameUniverse, lifts: Set<string>): string | null {
   const chartedNames = new Set(charted.fields.flatMap(f => [...fieldNames(f.key, f.parentKey).map(tidy), tidy(f.key)]))
   const chartedSubjects = new Set([...charted.subjects, ...charted.dayTypes.map(t => `day:${t}`)])
   const chartedUnits = new Set(charted.fields.flatMap(f => unitSpellings(unitForKey(f.key))))
   const chartedParentWords = new Set(charted.fields.flatMap(f => (f.parentKey ?? '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)))
-  const otherWords = new Set(universe.subjects
-    .filter(s => charted.tools.some(tool => s.tools.has(tool)) && !chartedSubjects.has(s.canon))
-    .flatMap(s => s.phrase.split(' ')))
+  // What the charted subject can be compared with: subjects of the same tool, and, for a chart of a lift,
+  // every lift read this turn.
+  const chartsALift = charted.subjects.some(sub => lifts.has(sub))
+  const comparable = universe.subjects.filter(s => charted.tools.some(tool => s.tools.has(tool)) || (chartsALift && lifts.has(s.canon)))
+  const otherWords = new Set(comparable.filter(s => !chartedSubjects.has(s.canon)).flatMap(s => s.phrase.split(' ')))
   const chartedWords = [...new Set(charted.fields.map(f => plainFieldName(f.key, f.parentKey)).filter((n): n is string => n != null))]
   const chartedAbout = [...new Set([...charted.subjects, ...charted.dayTypes.map(t => `the ${t} day`)])]
   const describe = [...chartedAbout, ...chartedWords].slice(0, 4).join(', ') || 'what the tools returned'
@@ -778,7 +814,7 @@ function namesFault(chart: ChartArgs, charted: Charted, universe: NameUniverse):
     // A word the chart is allowed to use for the object a figure sits under ("Eaten", "Target") is not a field's name.
     const t = charted.exempt.reduce((acc, w) => (hasWord(acc, w) ? acc.split(w).join(' ') : acc), tidy(text)).trim()
     if (t === '') continue
-    const named = subjectsNamed(t, universe, charted.tools)
+    const named = subjectsNamed(t, comparable)
     // Rows with no subject of their own (a weight, a readiness) have no name for a title to contradict; a
     // chart tied to no day type (a plan with one kind of day) has no day type for one to contradict.
     const checkable = (n: { canon: string }) => (n.canon.startsWith('day:') ? charted.dayTypes.length > 0 : charted.subjects.length > 0)
@@ -786,7 +822,7 @@ function namesFault(chart: ChartArgs, charted: Charted, universe: NameUniverse):
     // A word of the charted subject's own name that no other subject shares is naming it: "bench" for
     // Barbell Bench Press, but not "press" when Overhead Press was read too.
     const namesCharted = named.some(n => chartedSubjects.has(n.canon))
-      || charted.subjects.some(sub => sub.split(' ').some(w => w.length >= 4 && !otherWords.has(w) && hasWord(t, w)))
+      || charted.subjects.some(sub => sub.split(' ').some(w => w.length >= 4 && !NAME_FILLER.has(w) && !otherWords.has(w) && hasWord(t, w)))
     if (other && !namesCharted) {
       return `The ${where} "${text}" names ${other.shown}, but these values are ${describe}. Name what is charted, or leave it out.`
     }
@@ -893,7 +929,7 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
     const points = chart.chartType === 'line' ? [] : allPoints
     const scalars = chart.chartType === 'line' ? null : matchScalars(chart, points)
     if (scalars?.ok) {
-      const fault = namesFault(chart, chartedFigures(scalars.points.flat(), points), nameUniverse(sets, allPoints))
+      const fault = namesFault(chart, chartedFigures(scalars.points.flat(), points), nameUniverse(sets, allPoints), liftNamesReadThisTurn(messages))
       return fault ? { ok: false, message: fault } : scalarOutput(scalars.points, points)
     }
     if (scalars && !scalars.ok && scalars.failure.kind === 'parent') return { ok: false, message: parentRefusal(scalars.failure) }
@@ -916,7 +952,7 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
     exempt: [],
     tools: [set.tool],
   }
-  const fault = namesFault(chart, charted, nameUniverse(sets, allPoints))
+  const fault = namesFault(chart, charted, nameUniverse(sets, allPoints), liftNamesReadThisTurn(messages))
   if (fault) return { ok: false, message: fault }
   const names = [...new Set(match.fields.map(f => plainFieldName(f, set.key)).filter((n): n is string => n != null))]
   // Whose rows these are: a lift, a food's day, or the day type or band they sit under ("training day").

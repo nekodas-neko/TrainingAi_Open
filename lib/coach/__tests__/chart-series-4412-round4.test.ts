@@ -110,7 +110,7 @@ describe('a name from another tool does not contradict the chart', () => {
   it('still refuses bench rows titled for the other lift of the same read, with the program read too', () => {
     const v = checkChart(chart('line', benchDates, [['Estimated 1RM', e1rms]], 'Overhead press estimated 1RM'), turn(benchAndPress, program))
     expect(v.ok).toBe(false)
-    expect(verdict(v)).toMatch(/Overhead Press/)
+    expect(verdict(v)).toMatch(/overhead press/i)
   })
 
   it('a word both lifts share does not name the charted one, a word only it has does', () => {
@@ -118,6 +118,58 @@ describe('a name from another tool does not contradict the chart', () => {
     expect(titled('Overhead press').ok).toBe(false)
     expect(titled('Bench 1RM').ok).toBe(true)
     expect(titled('Bench press, not overhead press').ok).toBe(true)
+  })
+})
+
+describe('a lift is a lift, whichever tool returned it', () => {
+  const records = result('getPersonalRecords', {
+    records: { 'Overhead Press': { estimated1rm: 65, unit: 'kg' }, 'Back Squat': { estimated1rm: 140, unit: 'kg' }, 'Deadlift': { estimated1rm: 180, unit: 'kg' } },
+  })
+  const plateau = result('getPlateauReport', { exercises: [{ exerciseName: 'Overhead Press', sessionsAnalyzed: 8, daysSinceLastPr: 40 }] })
+  const benchTitled = (title: string, ...also: ReturnType<typeof result>[]) =>
+    checkChart(chart('line', benchDates, [['Estimated 1RM', e1rms]], title), turn(bench, ...also))
+
+  it.each([['the records', records], ['the plateau report', plateau], ['the program', program]] as const)(
+    'refuses bench rows titled "Overhead press 1RM" when overhead press was read only in %s', (_from, other) => {
+      const v = benchTitled('Overhead press 1RM', other)
+      expect(v.ok).toBe(false)
+      expect(verdict(v)).toMatch(/overhead press/i)
+    })
+
+  it('refuses bench rows titled or named for a lift from the records', () => {
+    expect(benchTitled('Back squat 1RM', records).ok).toBe(false)
+    expect(checkChart(chart('line', benchDates, [['Deadlift', e1rms]]), turn(bench, records)).ok).toBe(false)
+  })
+
+  it('still passes the bench titles, with the records and the program read', () => {
+    expect(verdict(benchTitled('Bench press estimated 1RM', records, program))).toMatch(/^PASS/)
+    expect(verdict(benchTitled('Push day bench 1RM', records, program))).toMatch(/^PASS/)
+    expect(verdict(benchTitled('Strength over five weeks', records, program))).toMatch(/^PASS/)
+  })
+
+  it('refuses the records of two lifts titled for a third that was read in the logged sets', () => {
+    const v = checkChart(chart('bar', ['Back Squat', 'Deadlift'], [['Estimated 1RM', [140, 180]]], 'Bench press 1RM'), turn(records, bench))
+    expect(v.ok).toBe(false)
+  })
+})
+
+describe('a word any name may hold does not name the charted food', () => {
+  const day = result('getNutritionDay', {
+    date: '2026-12-08', eatenKcal: 1500,
+    items: [
+      { name: 'Rice with chicken', calories: 700, proteinG: 55 }, { name: 'Oats', calories: 450, proteinG: 15 },
+      { name: 'Greek yoghurt', calories: 350, proteinG: 30 },
+    ],
+  })
+  const two = (title: string) => checkChart(chart('bar', ['Rice with chicken', 'Oats'], [['Calories', [700, 450]]], title), turn(day))
+
+  it('refuses a title that names a third food and shares only "with" with a charted one', () => {
+    expect(two('Greek yoghurt with berries').ok).toBe(false)
+  })
+
+  it('passes a title that names a charted food, or none', () => {
+    expect(verdict(two('Rice with chicken and oats'))).toMatch(/^PASS/)
+    expect(verdict(two('Calories by food'))).toMatch(/^PASS/)
   })
 })
 
