@@ -289,6 +289,12 @@ function describeLog(log: LoggedExercise, withName: boolean): string {
   return `${head}: ${planned}${did}${rest}`
 }
 
+function renderPreferenceLine(pref: ExerciseContext['preference']): string {
+  if (!pref) return '- Stored preference: none (every field below is null, so a lift_preference change\'s `from` is null).'
+  const f = (v: string | number | null) => (v === null ? 'null' : JSON.stringify(v))
+  return `- Stored preference (the \`from\` of a lift_preference change): repRange ${f(pref.repRange)}, restSec ${f(pref.restSec)}, nextLoadStep ${f(pref.nextLoadStep)}, setsDelta ${f(pref.setsDelta)}.`
+}
+
 export function renderExerciseLines(ex: ExerciseContext): string[] {
   const lines = [
     `- Exercise: ${quoted(ex.exerciseName)} (session exercise id ${ex.sessionExerciseId}), role ${ex.role}, in session ${quoted(ex.sessionName)} (session id ${ex.sessionId}).`,
@@ -297,6 +303,9 @@ export function renderExerciseLines(ex: ExerciseContext): string[] {
     const p = ex.storedPlan
     lines.push(`- Stored plan${p.drivesLoad ? ' for next time' : ' (not driving the next workout)'}: ${p.sets} × ${p.reps} @ ${p.pct}%${p.weightKg != null ? ` (${kg(p.weightKg)})` : ''}, ${p.restSec} s rest${p.deloaded ? ', deloaded' : ''}.`)
   }
+  // Only when the caller asked for the preference (a client that renders lift cards): the same fields
+  // and units getExerciseContext returns, so a lift_preference change's `from` is read from here.
+  if (ex.preference !== undefined) lines.push(renderPreferenceLine(ex.preference))
   for (const log of ex.recentLogs) lines.push(`- Logged ${describeLog(log, false)}.`)
   if (ex.recentLogs.length === 0) lines.push('- Not logged yet.')
   for (const n of ex.notes) lines.push(`- ${n}`)
@@ -324,7 +333,7 @@ export async function resolveCoachContext(
   userId: string,
   ctx: CoachContext | undefined,
   tz: string,
-  opts: { training: boolean },
+  opts: { training: boolean; /** Print the lift's stored preference (lift cards offered to this client). */ preference?: boolean },
 ): Promise<ResolvedContext> {
   if (!ctx) return { ok: true, block: '' }
 
@@ -343,7 +352,7 @@ export async function resolveCoachContext(
 
   const lines: string[] = []
   if (ctx.origin === 'exercise' && exercise) {
-    const ex = await readExerciseContext(db, repo, userId, exercise.id, tz)
+    const ex = await readExerciseContext(db, repo, userId, exercise.id, tz, undefined, { preference: opts.preference === true })
     if (!ex) return { ok: false }
     lines.push('The user opened you from one exercise.', ...renderExerciseLines(ex))
   } else if (ctx.origin === 'session' && session) {

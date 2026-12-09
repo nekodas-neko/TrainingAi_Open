@@ -347,7 +347,11 @@ export async function POST(req: Request) {
       const resolved = await resolveCoachContext(
         getDb(), repo, userId, parsed.data.context, tz,
         // The nutrition scope withholds training reads, so it gets no training block either.
-        { training: scope.readTools === null },
+        {
+          training: scope.readTools === null,
+          // The lift's stored preference is the `from` of a lift-card change, so the block carries it for a client that renders the card.
+          ...(scope.patchDomains.includes('lift_preference') && { preference: true }),
+        },
       )
       if (!resolved.ok) return NextResponse.json({ error: 'Not found' }, { status: 404 })
       contextBlock = resolved.block
