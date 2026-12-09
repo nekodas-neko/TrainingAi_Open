@@ -14,18 +14,24 @@
  */
 
 import { capitalize } from '@trainingai/shared/format/capitalize'
+import { MONTH_NAMES, WEEKDAY_NAMES } from '@trainingai/shared/date-utils'
 
 export const tidy = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase()
 
-const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
-const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+// The names are `date-utils`' (one definition); this reader compares them lower-cased.
+const WEEKDAYS = WEEKDAY_NAMES.map(n => n.toLowerCase())
+const MONTHS = MONTH_NAMES.map(n => n.toLowerCase())
 
-/** `Sun`..`Sat` (index 0..6) by its spelling: short (3 letters, "tues" and "thurs" too) or long. */
+/** Spellings of a weekday beyond its full name and first three letters. */
+const WEEKDAY_ALIASES: Record<string, number> = { tues: 2, weds: 3, wednes: 3, thur: 4, thurs: 4 }
+
+/** `Sun`..`Sat` (index 0..6) by its spelling: short (3 letters, "tues", "weds" and "thurs" too) or long. */
 function weekdayIndex(word: string): number {
   const w = word.replace(/\.$/, '')
+  if (Object.hasOwn(WEEKDAY_ALIASES, w)) return WEEKDAY_ALIASES[w]
   for (let i = 0; i < 7; i++) {
     const full = WEEKDAYS[i]
-    if (w === full || w === full.slice(0, 3) || (w.length >= 3 && w.length < full.length && full.startsWith(w) && (w === 'tues' || w === 'thur' || w === 'thurs' || w === 'wednes'))) return i
+    if (w === full || w === full.slice(0, 3)) return i
   }
   return -1
 }

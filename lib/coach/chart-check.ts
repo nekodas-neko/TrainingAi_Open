@@ -8,7 +8,7 @@ import {
   ACCEPTED_DATE_FORMS, type DateParts, type LabelParts,
 } from './chart-labels'
 import {
-  hasWord, labelNamesField, namesWithDigits, parentWords, plainFieldName, stripUnit, unitForKey,
+  dayTypeWords, fieldNames, hasWord, labelNamesField, namesWithDigits, parentWords, plainFieldName, stripUnit, unitForKey,
 } from './chart-field-names'
 
 /**
@@ -133,7 +133,15 @@ type Row = {
   fields: Record<string, number | null>
   unit: string | null
 }
-type RowSet = { tool: string; path: string; key: string | null; owner: string | null; rows: Row[] }
+type RowSet = {
+  tool: string
+  /** Which of this turn's read results it is in, so two results are told apart. */
+  result: number
+  path: string; key: string | null
+  /** The name of the object the row set hangs from (a day type, a band, a lift) and the key that name was under. */
+  owner: string | null; ownerKey: string | null
+  rows: Row[]
+}
 
 const DATE_KEYS = ['date', 'day']
 const SUBJECT_KEYS = ['name', 'exerciseName', 'exercise', 'muscleName']
@@ -178,43 +186,74 @@ function isMapOfObjects(entries: Array<[string, unknown]>): boolean {
 /** Every row set in a result, found by walking it. A nested array (a row's own list of sets) is its own
  *  row set only when its elements are objects; an array of numbers is never rows. `owner` is the name of the
  *  object a row set hangs from (a band, a lift), kept so two sets with the same dates stay apart. */
-function rowSetsIn(node: unknown, tool: string, path: string, key: string | null, owner: string | null, out: RowSet[]): void {
+function rowSetsIn(node: unknown, tool: string, result: number, path: string, key: string | null, owner: string | null, ownerKey: string | null, out: RowSet[]): void {
   if (Array.isArray(node)) {
     if (node.length >= 2 && node.every(isPlainObject)) {
-      out.push({ tool, path, key, owner, rows: node.map(o => rowOf(o as Record<string, unknown>, null)) })
+      out.push({ tool, result, path, key, owner, ownerKey, rows: node.map(o => rowOf(o as Record<string, unknown>, null)) })
     }
-    node.forEach((item, i) => rowSetsIn(item, tool, `${path}[${i}]`, key, owner, out))
+    node.forEach((item, i) => rowSetsIn(item, tool, result, `${path}[${i}]`, key, owner, ownerKey, out))
     return
   }
   if (!isPlainObject(node)) return
   const entries = Object.entries(node)
-  const here = firstString(node, [...NAME_KEYS, 'label'])?.value ?? owner
+  const named = firstString(node, NAME_KEYS)
+  const here = named?.value ?? owner
+  const hereKey = named ? named.key : ownerKey
   if (isMapOfObjects(entries)) {
-    out.push({ tool, path, key, owner: here, rows: entries.filter(([, v]) => isPlainObject(v)).map(([k, v]) => rowOf(v as Record<string, unknown>, k)) })
+    out.push({ tool, result, path, key, owner: here, ownerKey: hereKey, rows: entries.filter(([, v]) => isPlainObject(v)).map(([k, v]) => rowOf(v as Record<string, unknown>, k)) })
   }
-  for (const [k, v] of entries) rowSetsIn(v, tool, path ? `${path}.${k}` : k, k, here, out)
+  for (const [k, v] of entries) rowSetsIn(v, tool, result, path ? `${path}.${k}` : k, k, here, hereKey, out)
 }
 
 function rowSetsReadThisTurn(messages: ModelMessage[]): RowSet[] {
   const out: RowSet[] = []
-  for (const r of readResultsThisTurn(messages)) rowSetsIn(r.value, r.tool, '', null, null, out)
+  readResultsThisTurn(messages).forEach((r, i) => rowSetsIn(r.value, r.tool, i, '', null, null, null, out))
   return out
 }
 
-/** A stretch of rows a series may be, and how its labels were read. */
+/** A stretch of rows a series may be, and how its labels were read. `classes` holds, for each series, the
+ *  fields whose columns are identical (a field and its twin: the same values on every row); the series is
+ *  any of them, and `fields` is the one it is named for. */
 type By = 'date' | 'period' | 'name'
-type Candidate = { set: RowSet; fields: string[]; rows: Row[]; by: By; signature: string }
+type Candidate = { set: RowSet; fields: string[]; classes: string[][]; rows: Row[]; by: By; signature: string }
 
 type SeriesFailure =
   | { kind: 'values' }
   | { kind: 'labels' }
   | { kind: 'gaps' }
-  | { kind: 'ambiguous' }
+  | { kind: 'ambiguous'; owners?: string[] }
   | { kind: 'subjects'; names: string[] }
+  | { kind: 'apart'; names: string[] }
+  | { kind: 'too-many' }
   | { kind: 'series-name'; series: string; other: string }
 type SeriesVerdict = { ok: true; match: Candidate } | { ok: false; failure: SeriesFailure }
 
-const numericFields = (set: RowSet) => [...new Set(set.rows.flatMap(r => Object.entries(r.fields).filter(([, v]) => typeof v === 'number').map(([k]) => k)))]
+const numericCache = new WeakMap<RowSet, string[]>()
+const numericFields = (set: RowSet): string[] => {
+  let hit = numericCache.get(set)
+  if (!hit) {
+    hit = [...new Set(set.rows.flatMap(r => Object.entries(r.fields).filter(([, v]) => typeof v === 'number').map(([k]) => k)))]
+    numericCache.set(set, hit)
+  }
+  return hit
+}
+
+/** The numeric fields of a row set, grouped by identical column: fields that hold the same value on every
+ *  row (and are empty on the same rows) cannot be told apart by their values, so they are tried once. */
+const classCache = new WeakMap<RowSet, string[][]>()
+function fieldClasses(set: RowSet): string[][] {
+  let hit = classCache.get(set)
+  if (!hit) {
+    const byColumn = new Map<string, string[]>()
+    for (const f of numericFields(set)) {
+      const column = set.rows.map(r => r.fields[f] ?? '').join('|')
+      byColumn.set(column, [...(byColumn.get(column) ?? []), f])
+    }
+    hit = [...byColumn.values()]
+    classCache.set(set, hit)
+  }
+  return hit
+}
 
 /** Cheap test before any run is looked for: the data is in the field's column, in order, either way round. */
 function inColumn(rows: Row[], field: string, data: number[]): boolean {
@@ -227,11 +266,14 @@ function inColumn(rows: Row[], field: string, data: number[]): boolean {
   return false
 }
 
-/** One field for each dataset: the combinations of the candidates (a few at most). */
-function assignments(perDataset: string[][]): string[][] {
-  let out: string[][] = [[]]
-  for (const options of perDataset) out = out.flatMap(a => options.map(f => [...a, f]))
-  return out.slice(0, 400)
+/** More ways of reading the series as fields than this, and the check says so rather than guess. */
+const MAX_ASSIGNMENTS = 5000
+
+/** One class of identical fields for each dataset: the combinations of the candidates. */
+function assignments(perDataset: string[][][]): string[][][] {
+  let out: string[][][] = [[]]
+  for (const options of perDataset) out = out.flatMap(a => options.map(c => [...a, c]))
+  return out
 }
 
 /** Rows with a date AND a name of more than one name are the rows of several subjects: a date-labelled
@@ -249,9 +291,10 @@ function subjectGroups(set: RowSet): Row[][] {
 
 type Scan = { runs: Candidate[]; valuesMatched: boolean }
 
-/** Every stretch of `rows` whose values are the datasets' data (one field each) and whose labels fit.
+/** Every stretch of `rows` whose values are the datasets' data (one class of fields each) and whose labels fit.
  *  `seen` holds the signatures of the stretches found so far; with two there is nothing more to learn. */
-function scan(set: RowSet, rows: Row[], fields: string[], datas: number[][], labels: string[], parts: LabelParts[], tl: string[], seen: Set<string>, valuesOnly = false): Scan {
+function scan(set: RowSet, rows: Row[], classes: string[][], datas: number[][], labels: string[], parts: LabelParts[], tl: string[], seen: Set<string>, valuesOnly = false): Scan {
+  const fields = classes.map(c => c[0])
   const joint = rows.filter(r => fields.every(f => typeof r.fields[f] === 'number'))
   const n = labels.length
   const out: Scan = { runs: [], valuesMatched: false }
@@ -284,7 +327,7 @@ function scan(set: RowSet, rows: Row[], fields: string[], datas: number[][], lab
       const by = fit(run)
       if (by) {
         const signature = signatureOf(set, run, by)
-        out.runs.push({ set, fields, rows: run, by, signature })
+        out.runs.push({ set, fields, classes, rows: run, by, signature })
         seen.add(signature)
         if (seen.size > 1) return out
       }
@@ -295,6 +338,8 @@ function scan(set: RowSet, rows: Row[], fields: string[], datas: number[][], lab
 
 const rowKey = (r: Row, by: By) => (by === 'date' ? r.date : by === 'period' ? `${r.period?.y}-${r.period?.m}` : r.name) ?? ''
 const signatureOf = (set: RowSet, run: Row[], by: By) => `${by}|${set.owner ?? ''}|${run.map(r => `${tidy(r.subject ?? '')}@${rowKey(r, by)}`).join(',')}`
+
+const plainLength = (c: Candidate, fields: string[]) => fields.map(f => plainFieldName(f, c.set.key) ?? '').join().length
 
 /** Each dataset must be one field of one row set, and all datasets the same rows. */
 function matchSeries(chart: ChartArgs, sets: RowSet[]): SeriesVerdict {
@@ -307,53 +352,86 @@ function matchSeries(chart: ChartArgs, sets: RowSet[]): SeriesVerdict {
   let valuesMatched = false
   let mixed: string[] | null = null
   let gaps = false
+  let apart: string[] | null = null
+  let tooMany = false
   const seen = new Set<string>()
 
   for (const set of sets) {
-    const perDataset = chart.datasets.map(d => numericFields(set).filter(f => inColumn(set.rows, f, d.data)))
+    const classes = fieldClasses(set)
+    const perDataset = chart.datasets.map(d => classes.filter(c => inColumn(set.rows, c[0], d.data)))
     if (perDataset.some(c => c.length === 0)) continue
+    if (perDataset.reduce((n, c) => n * c.length, 1) > MAX_ASSIGNMENTS) { tooMany = true; continue }
     const groups = subjectGroups(set)
     const before: boolean = valuesMatched
-    for (const fields of assignments(perDataset)) {
+    for (const picked of assignments(perDataset)) {
       if (seen.size > 1) break
       for (const group of groups) {
-        const r = scan(set, group, fields, datas, labels, parts, tl, seen)
+        const r = scan(set, group, picked, datas, labels, parts, tl, seen)
         valuesMatched ||= r.valuesMatched
         // Name labels run over the rows as the result has them, never within one subject's share of them.
         found.push(...r.runs.filter(c => groups.length === 1 || c.by !== 'name'))
       }
       if (groups.length > 1) {
-        const whole = scan(set, set.rows, fields, datas, labels, parts, tl, seen)
+        const whole = scan(set, set.rows, picked, datas, labels, parts, tl, seen)
         valuesMatched ||= whole.valuesMatched
         found.push(...whole.runs.filter(c => c.by === 'name'))
         if (whole.runs.some(c => c.by !== 'name')) mixed = [...new Set(set.rows.map(r => r.subject).filter((n): n is string => !!n))]
       }
     }
-    // Each series is a stretch of this array's rows by itself, but not the same stretch: different empty days.
-    if (!valuesMatched && before === valuesMatched && chart.datasets.length > 1 && chart.datasets.every(d =>
-      numericFields(set).some(f => groups.some(g => scan(set, g, [f], [d.data], labels, parts, tl, seen, true).valuesMatched)))) gaps = true
+    // Each series is a stretch of this array's rows by itself, but not the same stretch: different empty days,
+    // or (when the array holds the rows of several subjects) the rows of different subjects.
+    if (!valuesMatched && before === valuesMatched && chart.datasets.length > 1) {
+      const fitting = chart.datasets.map(d => groups.flatMap((g, gi) =>
+        classes.some(c => scan(set, g, [c], [d.data], labels, parts, tl, seen, true).valuesMatched) ? [gi] : []))
+      if (fitting.every(f => f.length > 0)) {
+        const together = fitting[0].some(gi => fitting.every(f => f.includes(gi)))
+        if (groups.length > 1 && !together) apart = [...new Set(fitting.flat().map(gi => groups[gi][0].subject).filter((n): n is string => !!n))]
+        else gaps = true
+      }
+    }
   }
 
   if (found.length === 0) {
     if (mixed) return { ok: false, failure: { kind: 'subjects', names: mixed } }
+    if (apart) return { ok: false, failure: { kind: 'apart', names: apart } }
     if (gaps) return { ok: false, failure: { kind: 'gaps' } }
+    if (tooMany) return { ok: false, failure: { kind: 'too-many' } }
     return { ok: false, failure: { kind: valuesMatched ? 'labels' : 'values' } }
   }
 
   // The labels must fit exactly one stretch of rows. The same rows found in two arrays are one stretch.
-  if (new Set(found.map(c => c.signature)).size > 1) return { ok: false, failure: { kind: 'ambiguous' } }
+  // Equal values under two day types (the same meals on a training day and a rest day) are told apart by
+  // the day type the title or a series name says.
+  let pool = found
+  if (new Set(pool.map(c => c.signature)).size > 1) {
+    const said = [chart.title ?? '', ...chart.datasets.map(d => d.label)].map(tidy)
+    const named = pool.filter(c => c.set.ownerKey === 'dayType' && c.set.owner != null &&
+      dayTypeWords(c.set.owner).some(w => said.some(t => hasWord(t, w))))
+    if (named.length > 0 && new Set(named.map(c => c.signature)).size === 1) pool = named
+    else {
+      const owners = pool.every(c => c.set.ownerKey === 'dayType' && c.set.owner != null) ? [...new Set(pool.map(c => c.set.owner as string))] : undefined
+      return { ok: false, failure: { kind: 'ambiguous', owners } }
+    }
+  }
 
-  // Equal values in two arrays (`overnightHrvMs` and `hrvMs`): the series name picks, else the plainer name.
-  const nameOf = (c: Candidate) => c.fields.map(f => plainFieldName(f, c.set.key) ?? '')
-  const score = (c: Candidate) => chart.datasets.reduce((n, d, i) => n + (labelNamesField(d.label, c.fields[i], c.set.key, null) ? 1 : 0), 0)
-  const best = [...found].sort((a, b) => score(b) - score(a) || nameOf(a).join().length - nameOf(b).join().length)[0]
+  // Equal values in two arrays (`overnightHrvMs` and `hrvMs`), or in two fields of one (a constant): the series
+  // name picks the field, else the plainer name.
+  const resolved = pool.map(c => {
+    const fields = c.classes.map((cls, i) =>
+      cls.find(f => labelNamesField(chart.datasets[i].label, f, c.set.key, null)) ??
+      [...cls].sort((a, b) => (plainFieldName(a, c.set.key) ?? '').length - (plainFieldName(b, c.set.key) ?? '').length)[0])
+    const score = fields.reduce((n, f, i) => n + (labelNamesField(chart.datasets[i].label, f, c.set.key, null) ? 1 : 0), 0)
+    return { c: { ...c, fields }, score }
+  })
+  const best = resolved.sort((a, b) => b.score - a.score || plainLength(a.c, a.c.fields) - plainLength(b.c, b.c.fields))[0].c
 
-  // A series named for another field of the same rows is a wrong name, not a label.
+  // A series named for another field of the same rows is a wrong name, not a label. A field with the same
+  // values on every row (its class) is not another field: either name is true.
   const others = numericFields(best.set)
   for (let i = 0; i < chart.datasets.length; i++) {
     const series = chart.datasets[i].label
-    if (labelNamesField(series, best.fields[i], best.set.key, null)) continue
-    const other = others.find(g => g !== best.fields[i] && labelNamesField(series, g, best.set.key, null))
+    if (best.classes[i].some(f => labelNamesField(series, f, best.set.key, null))) continue
+    const other = others.find(g => !best.classes[i].includes(g) && labelNamesField(series, g, best.set.key, null))
     if (other) return { ok: false, failure: { kind: 'series-name', series, other: plainFieldName(other, best.set.key) ?? other } }
   }
   return { ok: true, match: best }
@@ -380,11 +458,23 @@ function matchSeries(chart: ChartArgs, sets: RowSet[]): SeriesVerdict {
 type Point = {
   tool: string; result: number; key: string; value: number; parent: object; parentKey: string | null
   subjects: string[]; unit: string | null; fromMap: boolean
+  /** The words for the object this figure sits under ("eaten", "this month", "training day"), or none. */
+  words: string[]
+  /** The day type of a row of a result told apart by it (the meal plan's variants), lower-cased. */
+  dayType: string | null
 }
 
-function pointsIn(node: unknown, tool: string, result: number, above: string[], parentKey: string | null, fromMap: boolean, out: Point[]): void {
+type PointContext = { period: string | null; rowWords: string[] | null; dayType: string | null }
+
+function pointsIn(node: unknown, tool: string, result: number, above: string[], parentKey: string | null, fromMap: boolean, ctx: PointContext, out: Point[]): void {
   if (Array.isArray(node)) {
-    if (node.length === 1) pointsIn(node[0], tool, result, above, parentKey, fromMap, out)
+    if (node.length === 1) pointsIn(node[0], tool, result, above, parentKey, fromMap, ctx, out)
+    // A few rows told apart by their day type (training day, rest day): each one is a figure's object, named by it.
+    else if (node.length > 1 && node.every(el => isPlainObject(el) && typeof el.dayType === 'string')) {
+      for (const el of node as Array<Record<string, unknown>>) {
+        pointsIn(el, tool, result, above, parentKey, false, { ...ctx, rowWords: dayTypeWords(el.dayType as string), dayType: tidy(el.dayType as string) }, out)
+      }
+    }
     return
   }
   if (!isPlainObject(node)) return
@@ -392,36 +482,54 @@ function pointsIn(node: unknown, tool: string, result: number, above: string[], 
   const subjects = [...above, ...own]
   const entries = Object.entries(node)
   const unit = typeof node.unit === 'string' && /^kg\b/i.test(node.unit) ? 'kg' : null
+  // The period a result names itself ("month"): the words for `current` and `past` follow it.
+  const period = typeof node.period === 'string' && /^[a-z]+$/i.test(node.period) ? node.period.toLowerCase() : ctx.period
+  const words = ctx.rowWords && ctx.rowWords.length > 0 ? ctx.rowWords : parentWords(parentKey, period)
   for (const [k, v] of entries) {
-    if (typeof v === 'number' && Number.isFinite(v)) out.push({ tool, result, key: k, value: v, parent: node, parentKey, subjects, unit, fromMap })
+    if (typeof v === 'number' && Number.isFinite(v)) out.push({ tool, result, key: k, value: v, parent: node, parentKey, subjects, unit, fromMap, words, dayType: ctx.dayType })
   }
   const isMap = isMapOfObjects(entries)
   for (const [k, v] of entries) {
-    pointsIn(v, tool, result, isMap && isPlainObject(v) ? [...subjects, tidy(k)] : subjects, k, isMap && isPlainObject(v), out)
+    // The key of a map of objects is the row's name (a lift), unless it is a word for the object itself
+    // (`current` and `past`, `morning` and `evening`): then it is a parent, and the figure says which.
+    const keyed = isMap && isPlainObject(v) && parentWords(k).length === 0
+    pointsIn(v, tool, result, keyed ? [...subjects, tidy(k)] : subjects, k, keyed, { period, rowWords: null, dayType: null }, out)
   }
 }
 
 function pointsReadThisTurn(messages: ModelMessage[]): Point[] {
   const out: Point[] = []
-  readResultsThisTurn(messages).forEach((r, i) => pointsIn(r.value, r.tool, i, [], null, false, out))
+  readResultsThisTurn(messages).forEach((r, i) => pointsIn(r.value, r.tool, i, [], null, false, { period: null, rowWords: null, dayType: null }, out))
   return out
 }
 
 type ScalarFailure = { kind: 'labels' | 'values' } | { kind: 'parent'; field: string; words: string[]; right: string | null; wrong: string | null }
 type ScalarVerdict = { ok: true; points: Point[][] } | { ok: false; failure: ScalarFailure }
 
-/** The word the chart's own text gives a figure's parent: found in its label or its series name. */
-function parentCheck(p: Point, all: Point[], evidence: string, title: string): ScalarFailure | null {
-  if (p.fromMap) return null
+/** The figures of the same field under another object of the result, when they are not all the same
+ *  number as this one: only then is the object's word needed (equal under both, either word is true). */
+function differingSiblings(p: Point, all: Point[]): Point[] {
+  if (p.fromMap) return []
   const siblings = all.filter(q => q.result === p.result && q.key === p.key && q.parent !== p.parent && !q.fromMap)
+  return siblings.every(q => q.value === p.value) ? [] : siblings
+}
+
+/** The word the chart's own text gives a figure's parent: found in its label or its series name. A word
+ *  that is part of the figure's own name (a food called "Target brand bar") is the name's, not a parent's. */
+function parentCheck(p: Point, all: Point[], evidence: string, title: string): ScalarFailure | null {
+  const siblings = differingSiblings(p, all)
   if (siblings.length === 0) return null
-  const mine = parentWords(p.parentKey)
-  const theirs = [...new Set(siblings.flatMap(q => parentWords(q.parentKey)))].filter(w => !mine.includes(w))
-  const wrong = theirs.find(w => hasWord(evidence, w)) ?? null
+  const names = [...p.subjects].sort((a, b) => b.length - a.length)
+  const withoutNames = (text: string) => names.reduce((acc, n) => (n ? acc.split(n).join(' ') : acc), text)
+  const bareEvidence = withoutNames(evidence)
+  const bareTitle = withoutNames(title)
+  const mine = p.words
+  const theirs = [...new Set(siblings.flatMap(q => q.words))].filter(w => !mine.includes(w))
+  const wrong = theirs.find(w => hasWord(bareEvidence, w)) ?? null
   const right = mine.find(w => hasWord(evidence, w)) ?? null
-  const titleWrong = theirs.find(w => hasWord(title, w) && !mine.some(m => hasWord(title, m))) ?? null
+  const titleWrong = theirs.find(w => hasWord(bareTitle, w) && !mine.some(m => hasWord(title, m))) ?? null
   const field = plainFieldName(p.key, p.parentKey) ?? p.key
-  if (mine.length > 0 && !right) return { kind: 'parent', field, words: [...new Set([...mine.slice(0, 1), ...siblings.flatMap(q => parentWords(q.parentKey).slice(0, 1))])], right: mine[0], wrong }
+  if (mine.length > 0 && !right) return { kind: 'parent', field, words: [...new Set([...mine.slice(0, 1), ...siblings.flatMap(q => q.words.slice(0, 1))])], right: mine[0], wrong }
   if (wrong || titleWrong) return { kind: 'parent', field, words: [], right: mine[0] ?? null, wrong: wrong ?? titleWrong }
   return null
 }
@@ -444,7 +552,12 @@ function matchScalars(chart: ChartArgs, points: Point[]): ScalarVerdict {
       ...new Set(candidates.flat().map(p => p.key)),
     ].map(key => (p: Point) => p.key === key)
     for (const p of new Set(candidates.flat().map(c => c.parent))) groups.push(c => c.parent === p)
-    const fit = groups.map(g => candidates.map(c => c.find(g))).find(pick => pick.every(Boolean))
+    // Among the figures a label fits, the one whose object the chart's own words name.
+    const choose = (c: Point[], g: (p: Point) => boolean, i: number) => {
+      const fitting = c.filter(g)
+      return fitting.find(p => parentCheck(p, points, `${labels[i]} ${series}`, title) == null) ?? fitting[0]
+    }
+    const fit = groups.map(g => candidates.map((c, i) => choose(c, g, i))).find(pick => pick.every(Boolean))
     if (!fit) return { ok: false, failure: { kind: 'labels' } }
     const picked = fit as Point[]
     for (let i = 0; i < picked.length; i++) {
@@ -463,7 +576,7 @@ function labelFitsPoint(label: string, series: string, p: Point): boolean {
   const bare = stripUnit(label, unit)
   if (p.subjects.includes(bare)) return true
   if (labelNamesField(bare, p.key, p.parentKey, unit) || labelNamesWeekdayOf(bare, p.key)) return true
-  for (const word of parentWords(p.parentKey)) {
+  for (const word of p.words) {
     if (!hasWord(bare, word)) continue
     const rest = bare.replace(new RegExp(`(^|[^a-z0-9])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`), ' ').replace(/[()]/g, ' ').trim().replace(/\s+/g, ' ')
     if (rest === '') return labelNamesField(series.replace(new RegExp(`(^|[^a-z0-9])${word}($|[^a-z0-9])`), ' ').trim(), p.key, p.parentKey, unit) ||
@@ -548,6 +661,113 @@ function withoutFieldNames(text: string): string {
 }
 
 
+/**
+ * #4412 round 3. A title or a series name that names something else than what is charted.
+ *
+ * The source line tells the truth, but a title "Overhead press estimated 1RM" over bench rows makes the
+ * page contradict itself. So a title or series name that names another SUBJECT (a row's name, a lift, a
+ * food, a band, a day type as "rest day") or another FIELD (its plain name: "steps", "HRV") found in any
+ * result read this turn, and does not name what is charted, is refused, and the refusal says which.
+ *
+ * What cannot be checked is left alone: a name the results do not contain (a lift never read this turn) is
+ * unknown, so a title naming it passes. A name is matched as a whole phrase, longest first, so "incline
+ * bench press" is not also "bench press"; a lift written without its equipment ("Bench press" for
+ * "Barbell Bench Press") is the same lift. Rows with no subject of their own (a weight, a readiness) have no
+ * name for a title to contradict, so a subject is only checked on a chart of rows that have one. A series
+ * name must BE a field's name (as before); a title may hold one. A handful of field names that are also
+ * ordinary words ("score", "net") are left out of the title check.
+ */
+type Charted = { fields: Array<{ key: string; parentKey: string | null }>; subjects: string[]; dayTypes: string[]; exempt: string[] }
+type NameUniverse = {
+  fields: Array<{ key: string; parentKey: string | null }>
+  /** phrase (lower-case) → the name as the result spells it (and the canonical name the phrase stands for) */
+  subjects: Array<{ phrase: string; canon: string; shown: string }>
+}
+
+const EQUIPMENT = /^(?:barbell|dumbbell|db|bb|cable|machine|smith|kettlebell|kb|ez[- ]bar|trap[- ]bar)\s+/
+/** Words that are a field's name and also ordinary words: a title holding one is not naming that field. */
+const GENERIC_FIELD_WORDS = new Set(['score', 'net', 'left', 'position', 'factor', 'min', 'max', 'n', 'count', 'deficit', 'budget', 'duration', 'efficiency'])
+const subjectOK = (n: string) => n.length >= 4 && /[a-z]/.test(n)
+
+function nameUniverse(sets: RowSet[], points: Point[]): NameUniverse {
+  const fields = new Map<string, { key: string; parentKey: string | null }>()
+  const subjects = new Map<string, { phrase: string; canon: string; shown: string }>()
+  const addField = (key: string, parentKey: string | null) => { fields.set(`${parentKey ?? ''}.${key}`, { key, parentKey }) }
+  const addSubject = (shown: string | null, dayType = false) => {
+    if (!shown) return
+    const canon = tidy(shown)
+    if (dayType) {
+      for (const phrase of [`${canon} day`]) subjects.set(phrase, { phrase, canon: `day:${canon}`, shown: `${shown} day` })
+      return
+    }
+    if (!subjectOK(canon)) return
+    subjects.set(canon, { phrase: canon, canon, shown })
+    const bare = canon.replace(EQUIPMENT, '')
+    if (bare !== canon && subjectOK(bare) && !subjects.has(bare)) subjects.set(bare, { phrase: bare, canon, shown })
+  }
+  for (const set of sets) {
+    for (const f of numericFields(set)) addField(f, set.key)
+    if (set.owner && set.ownerKey && set.ownerKey !== 'name') addSubject(set.owner, set.ownerKey === 'dayType')
+    for (const r of set.rows) {
+      if (r.name && r.nameKey !== 'key') addSubject(r.name, r.nameKey === 'dayType')
+      else if (r.name && r.nameKey === 'key' && !/^(?:current|past|morning|evening|totals|targets)$/.test(tidy(r.name))) addSubject(r.name)
+      if (r.subject) addSubject(r.subject)
+    }
+  }
+  for (const p of points) {
+    addField(p.key, p.parentKey)
+    for (const sub of p.subjects) if (sub !== p.dayType) addSubject(sub)
+  }
+  return { fields: [...fields.values()], subjects: [...subjects.values()] }
+}
+
+/** The subjects a text names, longest phrase first, each phrase used up so a shorter one inside it is not also named. */
+function subjectsNamed(text: string, universe: NameUniverse): Array<{ canon: string; shown: string }> {
+  let rest = ` ${tidy(text)} `
+  const out: Array<{ canon: string; shown: string }> = []
+  for (const s of [...universe.subjects].sort((a, b) => b.phrase.length - a.phrase.length)) {
+    const at = rest.indexOf(s.phrase)
+    if (at < 0 || !hasWord(rest, s.phrase)) continue
+    out.push({ canon: s.canon, shown: s.shown })
+    rest = rest.split(s.phrase).join(' ')
+  }
+  return out
+}
+
+function namesFault(chart: ChartArgs, charted: Charted, universe: NameUniverse): string | null {
+  const chartedNames = new Set(charted.fields.flatMap(f => [...fieldNames(f.key, f.parentKey).map(tidy), tidy(f.key)]))
+  const chartedSubjects = new Set([...charted.subjects, ...charted.dayTypes.map(t => `day:${t}`)])
+  const chartedWords = [...new Set(charted.fields.map(f => plainFieldName(f.key, f.parentKey)).filter((n): n is string => n != null))]
+  const chartedAbout = [...new Set([...charted.subjects, ...charted.dayTypes.map(t => `the ${t} day`)])]
+  const describe = [...chartedAbout, ...chartedWords].slice(0, 4).join(', ') || 'what the tools returned'
+  const texts: Array<{ where: string; text: string; series: boolean }> = [
+    ...(chart.title ? [{ where: 'title', text: chart.title, series: false }] : []),
+    ...chart.datasets.map(d => ({ where: 'series name', text: d.label, series: true })),
+  ]
+  for (const { where, text, series } of texts) {
+    // A word the chart is allowed to use for the object a figure sits under ("Eaten", "Target") is not a field's name.
+    const t = charted.exempt.reduce((acc, w) => (hasWord(acc, w) ? acc.split(w).join(' ') : acc), tidy(text)).trim()
+    if (t === '') continue
+    const named = subjectsNamed(t, universe)
+    // Rows with no subject of their own (a weight, a readiness) have no name for a title to contradict.
+    const other = chartedSubjects.size > 0 ? named.find(n => !chartedSubjects.has(n.canon)) : undefined
+    if (other && !named.some(n => chartedSubjects.has(n.canon))) {
+      return `The ${where} "${text}" names ${other.shown}, but these values are ${describe}. Name what is charted, or leave it out.`
+    }
+    const namesField = (f: { key: string; parentKey: string | null }) => series
+      ? labelNamesField(t, f.key, f.parentKey, null)
+      : fieldNames(f.key, f.parentKey).some(n => !GENERIC_FIELD_WORDS.has(tidy(n)) && hasWord(t, tidy(n)))
+    const byCharted = charted.fields.some(f => namesField(f)) || [...chartedNames].some(n => !series && !GENERIC_FIELD_WORDS.has(n) && hasWord(t, n))
+    if (byCharted) continue
+    const otherField = universe.fields.find(f => !fieldNames(f.key, f.parentKey).some(n => chartedNames.has(tidy(n))) && namesField(f))
+    if (otherField) {
+      return `The ${where} "${text}" names ${plainFieldName(otherField.key, otherField.parentKey) ?? otherField.key}, but these values are ${describe}. Name what is charted, or leave it out.`
+    }
+  }
+  return null
+}
+
+
 export type ChartVerdict =
   | { ok: true; output: ChartOutput }
   | { ok: false; message: string }
@@ -626,12 +846,17 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
   }
 
   // #4412. Present is not enough: the series must be one field of one result, under that result's labels.
-  const verdict = matchSeries(chart, rowSetsReadThisTurn(messages))
+  const sets = rowSetsReadThisTurn(messages)
+  const allPoints = pointsReadThisTurn(messages)
+  const verdict = matchSeries(chart, sets)
   if (!verdict.ok) {
     // A bar or pie of a handful of single figures (a lift's 1RM across lifts, one day's macros) is not a series.
-    const points = chart.chartType === 'line' ? [] : pointsReadThisTurn(messages)
+    const points = chart.chartType === 'line' ? [] : allPoints
     const scalars = chart.chartType === 'line' ? null : matchScalars(chart, points)
-    if (scalars?.ok) return scalarOutput(scalars.points, points)
+    if (scalars?.ok) {
+      const fault = namesFault(chart, chartedFigures(scalars.points.flat(), points), nameUniverse(sets, allPoints))
+      return fault ? { ok: false, message: fault } : scalarOutput(scalars.points, points)
+    }
     if (scalars && !scalars.ok && scalars.failure.kind === 'parent') return { ok: false, message: parentRefusal(scalars.failure) }
     const seriesValuesMatched = verdict.failure.kind !== 'values'
     if (!seriesValuesMatched && scalars && !scalars.ok && scalars.failure.kind === 'labels') return { ok: false, message: FIGURE_LABELS }
@@ -640,10 +865,27 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
 
   const { match } = verdict
   const set = match.set
+  const charted: Charted = {
+    fields: match.classes.flat().map(key => ({ key, parentKey: set.key })),
+    subjects: match.by === 'name'
+      ? match.rows.filter(r => r.name && r.nameKey !== 'dayType').map(r => tidy(r.name as string))
+      : [...new Set(match.rows.map(r => r.subject).filter((n): n is string => !!n).map(tidy))],
+    dayTypes: [...new Set([
+      ...(set.ownerKey === 'dayType' && set.owner ? [tidy(set.owner)] : []),
+      ...(match.by === 'name' ? match.rows.filter(r => r.nameKey === 'dayType' && r.name).map(r => tidy(r.name as string)) : []),
+    ])],
+    exempt: [],
+  }
+  const fault = namesFault(chart, charted, nameUniverse(sets, allPoints))
+  if (fault) return { ok: false, message: fault }
   const names = [...new Set(match.fields.map(f => plainFieldName(f, set.key)).filter((n): n is string => n != null))]
-  const subject = match.rows[0].subject ?? set.owner
-  const label = [subject && match.by !== 'name' ? subject : null, names.join(' and ') || null].filter(Boolean).join(' ')
-  const range = rangeOf(match)
+  // Whose rows these are: a lift, a food's day, or the day type or band they sit under ("training day").
+  const ownerText = set.owner ? (set.ownerKey === 'dayType' ? dayTypeWords(set.owner)[0] ?? null : set.owner) : null
+  const subject = match.by === 'name'
+    ? (set.ownerKey === 'dayType' || set.ownerKey === 'label' ? ownerText : null)
+    : match.rows[0].subject ?? ownerText
+  const label = [subject, names.join(' and ') || null].filter(Boolean).join(' ')
+  const range = rangeOf(match, sets)
   // One unit only when every series reads in it; mixed or unnamed sources show none.
   const units = match.fields.map(f => new Set([unitForKey(f) ?? match.rows[0]?.unit].filter((u): u is string => !!u)))
   const common = [...units[0]].filter(u => units.every(s => s.has(u)))
@@ -659,13 +901,23 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
   }
 }
 
+/** What a figure chart charts, for the title and series names to be held to. */
+function chartedFigures(used: Point[], all: Point[]): Charted {
+  return {
+    fields: used.map(p => ({ key: p.key, parentKey: p.parentKey })),
+    subjects: [...new Set(used.flatMap(p => p.subjects.filter(sub => sub !== p.dayType)))],
+    dayTypes: [...new Set(used.map(p => p.dayType).filter((d): d is string => !!d))],
+    exempt: [...new Set(all.flatMap(p => p.words))],
+  }
+}
+
 function scalarOutput(chosen: Point[][], all: Point[]): ChartVerdict {
   const used = chosen.flat()
   const phrases = [...new Set([...new Set(used.map(p => p.tool))].map(t => SOURCE_WORDS[t] ?? 'your data'))]
   const names = [...new Set(used.map(p => plainFieldName(p.key, p.parentKey)).filter((n): n is string => n != null))]
   // The word of the object a figure is from, printed when the same field is under another object too.
-  const shared = (p: Point) => !p.fromMap && all.some(q => q.result === p.result && q.key === p.key && q.parent !== p.parent && !q.fromMap)
-  const words = [...new Set(used.filter(p => shared(p) && parentWords(p.parentKey).length > 0).map(p => parentWords(p.parentKey)[0]))]
+  const shared = (p: Point) => differingSiblings(p, all).length > 0
+  const words = [...new Set(used.filter(p => shared(p) && p.words.length > 0).map(p => p.words[0]))]
   const units = chosen.map(set => new Set(set.map(p => unitForKey(p.key) ?? p.unit)))
   const first = [...units[0]]
   const unit = units.every(u => u.size === 1) && first.length === 1 && first[0] && units.every(u => u.has(first[0]!)) ? first[0]! : undefined
@@ -681,7 +933,7 @@ function scalarOutput(chosen: Point[][], all: Point[]): ChartVerdict {
 }
 
 /** The dates, or months, of the matched rows, from the rows themselves and never from the labels. */
-function rangeOf(match: Candidate): string | null {
+function rangeOf(match: Candidate, sets: RowSet[]): string | null {
   const rows = match.rows
   if (match.by === 'name') return null
   if (match.by === 'period') {
@@ -694,7 +946,10 @@ function rangeOf(match: Candidate): string | null {
   const [first, last] = [dates[0], dates[dates.length - 1]]
   // A range that crosses a new year, or is a year or more long, says which years.
   const days = (Date.parse(`${last}T00:00:00Z`) - Date.parse(`${first}T00:00:00Z`)) / 86_400_000
-  const years = first.slice(0, 4) !== last.slice(0, 4) || days >= 365
+  // So does a range inside one year when the same result holds the same days of another year.
+  const sameDays = (d: string) => d.slice(5) >= first.slice(5) && d.slice(5) <= last.slice(5)
+  const years = first.slice(0, 4) !== last.slice(0, 4) || days >= 365 ||
+    sets.some(s => s.result === match.set.result && s.rows.some(r => r.date != null && r.date.slice(0, 4) !== first.slice(0, 4) && sameDays(r.date)))
   const show = (d: string) => `${formatDateDisplay(d)}${years ? ` ${d.slice(0, 4)}` : ''}`
   return first === last ? formatDateDisplay(first) : `${show(first)} to ${show(last)}`
 }
@@ -708,7 +963,13 @@ function seriesRefusal(f: SeriesFailure): string {
     case 'gaps':
       return 'These two series have different empty days: chart the days where both have a value, or one at a time.'
     case 'ambiguous':
-      return 'These labels fit more than one stretch of the rows. Label every point with its date (for example 2026-12-01 or 1 Dec), so only one stretch fits.'
+      return f.owners
+        ? `These values are the same under more than one day type (${f.owners.slice(0, 4).join(', ')}). Say which one in the title or a series name (for example "${capitalize(f.owners[0])} day").`
+        : 'These labels fit more than one stretch of the rows. Label every point with its date (for example 2026-12-01 or 1 Dec), so only one stretch fits.'
+    case 'apart':
+      return `These series are for different ${f.names.length > 2 ? 'subjects' : 'exercises'} (${f.names.slice(0, 4).join(', ')}), each on its own rows. Chart one at a time, with its own dates.`
+    case 'too-many':
+      return 'Each of these series could be one of too many fields of one result to tell which is which. Chart one or two series at a time.'
     case 'subjects':
       return `These rows are for more than one ${f.names.length > 2 ? 'subject' : 'exercise'} (${f.names.slice(0, 4).join(', ')}). Chart the rows of one of them, with none skipped, and label with its dates.`
     case 'series-name':

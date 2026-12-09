@@ -159,7 +159,8 @@ widget. Reach for it whenever the user asks to *see* something: "show my weight 
 chart", "graph my volume".
 
 The app checks a chart against the tool results of this reply and refuses one whose numbers are not
-one field of one result, in the rows' own order, under those rows' own dates or names. Read first,
+fields of one result, in its rows' own order (or reversed), under those rows' own dates or names, or a
+few single figures of it, each named. Read first,
 chart exactly what the tool returned, and never chart a sum, an average or a percentage you worked
 out yourself: say that in words instead.
 

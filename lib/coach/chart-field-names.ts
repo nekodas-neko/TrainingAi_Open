@@ -127,8 +127,20 @@ const NAMES: Record<string, Names> = {
   totalWorkouts: { plain: 'workouts', also: ['total workouts'] },
   prCount: { plain: 'personal records', also: ['prs'] },
   prsThisYear: { plain: 'personal records this year', also: ['prs this year'] },
-  // getProgramStructure, getDayCheckins
+  // getProgramStructure
   position: { plain: 'position' },
+  // getDayCheckins (the 1-5 scales; 1 is best). Morning and evening hold the same fields.
+  physicalTiredness: { plain: 'physical tiredness', also: ['tiredness', 'physical fatigue'] },
+  mentalDrain: { plain: 'mental drain' },
+  barelyMoved: { plain: 'barely moved', also: ['movement'] },
+  hydration: { plain: 'hydration' },
+  lateHeavyMeal: { plain: 'late heavy meal', also: ['late meal'] },
+  perceivedRecovery: { plain: 'perceived recovery', also: ['recovery feel'] },
+  sleepQualityFeel: { plain: 'sleep quality feel', also: ['sleep quality'] },
+  // getHrRecoveryProfile's bySource counts; getGoalsAndInjuries
+  set_rest: { plain: 'set rests', also: ['rests between sets'] },
+  stepsGoal: { plain: 'steps goal', also: ['step goal', 'daily steps goal'] },
+  waterGoalMl: { plain: 'water goal', also: ['daily water goal'] },
 }
 
 const lc = (s: string) => tidy(s)
@@ -159,6 +171,7 @@ const KEY_UNITS: Array<[RegExp, string]> = [
   [/Bpm$/, 'bpm'],
   [/Hours$/, 'h'],
   [/Minutes$/, 'min'],
+  [/Ml$/, 'ml'],
   [/(?<=[a-z])G$/, 'g'],
   [/[Tt]emp(erature)?(Deviation)?C$/, '°C'],
 ]
@@ -169,18 +182,29 @@ export function unitForKey(key: string | null): string | null {
   return null
 }
 
-/** The spellings a unit may take after a name: "Protein (g)", "Squat kg", "Weight [kg]". */
+/** A unit written out in words, after the symbol the tools use: "Protein (grams)", "Weight in kilograms". */
+const UNIT_WORDS: Record<string, string[]> = {
+  g: ['grams', 'gram'], kg: ['kilograms', 'kilogram', 'kilos', 'kilo'], kcal: ['calories', 'kilocalories'],
+  ms: ['milliseconds', 'millisecond'], bpm: ['beats per minute'], h: ['hours', 'hour', 'hrs', 'hr'],
+  min: ['minutes', 'minute', 'mins'], '%': ['percent'], ml: ['millilitres', 'milliliters', 'millilitre', 'milliliter'],
+  '°C': ['degrees', 'degrees celsius'],
+}
+
+/** The spellings a unit may take after a name: "Protein (g)", "Squat kg", "Weight [kg]", "Protein (grams)". */
 export function stripUnit(label: string, unit: string | null): string {
   const t = tidy(label)
   if (!unit) return t
-  const u = unit.toLowerCase().replace(/[.*+?^${}()|[\]\\%°]/g, m => `\\${m}`)
-  return t.replace(new RegExp(`\\s*[(\\[]\\s*${u}\\s*[)\\]]$|\\s+${u}$`), '').trim()
+  const escape = (x: string) => x.toLowerCase().replace(/[.*+?^${}()|[\]\\%°]/g, m => `\\${m}`)
+  const u = [unit, ...(UNIT_WORDS[unit] ?? [])].map(escape).join('|')
+  return t.replace(new RegExp(`\\s*[(\\[]\\s*(?:${u})\\s*[)\\]]$|\\s+(?:${u})$`), '').trim()
 }
 
 /** Does a label (with an optional trailing unit) name this field: its plain name, a synonym, or the key as spelled? */
 export function labelNamesField(label: string, key: string, parentKey: string | null, unit: string | null): boolean {
+  const raw = lc(label)
   const t = stripUnit(label, unit ?? unitForKey(key))
-  return fieldNames(key, parentKey).some(n => lc(n) === t) || lc(key) === t
+  const names = fieldNames(key, parentKey)
+  return names.some(n => lc(n) === t || lc(n) === raw) || lc(key) === t || lc(key) === raw
 }
 
 /**
@@ -194,10 +218,32 @@ const PARENT_WORDS: Record<string, string[]> = {
   current: ['current', 'now', 'this period'],
   past: ['past', 'previous', 'before', 'last period'],
   budgetBreakdown: ['budget', 'budget breakdown'],
+  morning: ['morning'],
+  evening: ['evening'],
 }
 
-export function parentWords(parentKey: string | null): string[] {
-  return parentKey && Object.hasOwn(PARENT_WORDS, parentKey) ? PARENT_WORDS[parentKey] : []
+/** The words for the period a result names itself (`period: 'month'`): "this month", "last month". */
+const PERIOD_WORDS: Record<string, (period: string) => string[]> = {
+  current: p => [`this ${p}`, `current ${p}`],
+  past: p => [`last ${p}`, `previous ${p}`, `past ${p}`],
+}
+
+/**
+ * The words for the object a figure sits under. `period` is the period the result names (`getProgressVsPast`
+ * returns `period: 'month'`): "this month" and "last month" are the words for `current` and `past` only when
+ * the result is of months, and "this week" only when it is of weeks.
+ */
+export function parentWords(parentKey: string | null, period: string | null = null): string[] {
+  if (!parentKey || !Object.hasOwn(PARENT_WORDS, parentKey)) return []
+  const base = PARENT_WORDS[parentKey]
+  const more = period && /^[a-z]+$/.test(period) && Object.hasOwn(PERIOD_WORDS, parentKey) ? PERIOD_WORDS[parentKey](period) : []
+  return [...base, ...more]
+}
+
+/** The words for a row of a result that is told apart by its day type (`variants[]` of the meal plan). */
+export function dayTypeWords(dayType: string): string[] {
+  const t = lc(dayType)
+  return t === 'all' || t === '' ? [] : [`${t} day`, t]
 }
 
 /** Does `text` contain `word` as a whole word or phrase? */
