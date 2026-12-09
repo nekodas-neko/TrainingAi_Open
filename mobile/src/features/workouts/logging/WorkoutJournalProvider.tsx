@@ -1,7 +1,7 @@
 import {
   createContext,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useCallback,
   useSyncExternalStore,
@@ -89,7 +89,9 @@ export function WorkoutJournalStateProvider({
     controller?.getSnapshot ?? emptySnapshot,
     controller?.getSnapshot ?? emptySnapshot,
   );
-  useEffect(() => {
+  // A layout effect, so the saved-copy read the start-up gate waits for queues before every store
+  // whose passive effect would otherwise go first (#4390).
+  useLayoutEffect(() => {
     if (!controller) {
       return;
     }
