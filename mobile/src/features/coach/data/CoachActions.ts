@@ -18,6 +18,11 @@ import {
 import { FIELD_LABEL } from './patch.ts';
 import { ApiError } from '../../account/api/client.ts';
 
+/** The patch cut to the rows left switched on: what Apply would write, so what to measure (#4404). */
+export function acceptedPatch(patch: CoachPatch, acceptedChangeIds: string[]): CoachPatch {
+  return { ...patch, changes: patch.changes.filter((c) => acceptedChangeIds.includes(c.id)) } as CoachPatch;
+}
+
 /** What the card says for an Apply the server may or may not have written (#4404). */
 export const APPLIED_BY_CHECK = 'Change applied';
 const UNKNOWN_TEXT =

@@ -142,3 +142,26 @@ test('a refused apply (409, 400, 429) is not checked: nothing was written', asyn
     assert.deepEqual(s.calls, ['/api/coach/apply']);
   }
 });
+
+// #4404 item 3. The card measures the rows left on; the preview route and its request shape are unchanged.
+import { acceptedPatch } from '../src/features/coach/data/CoachActions.ts';
+test('the consequences are measured for the accepted rows only', async () => {
+  const bodies: unknown[] = [];
+  const resources = {
+    connection: {
+      post: async (_path: string, body: unknown) => {
+        bodies.push(body);
+        return { consequences: [], drift: [], target: null };
+      },
+    },
+    changes: { pendingFor: () => [] },
+  };
+  const actions = new CoachActions(resources as never, () => {});
+  await actions.preview(patch);
+  await actions.preview(acceptedPatch(patch, ['steps']));
+  const sent = (n: number) => (bodies[n] as { changes: { id: string }[] }).changes.map((c) => c.id);
+  assert.deepEqual(sent(0), ['steps', 'water']);
+  assert.deepEqual(sent(1), ['steps']);
+  assert.equal((bodies[1] as { domain: string }).domain, 'user_goals');
+  assert.deepEqual(acceptedPatch(patch, ['steps', 'water']), patch);
+});

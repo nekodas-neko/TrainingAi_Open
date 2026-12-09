@@ -6,6 +6,7 @@ import type { z } from 'zod';
 import { AppButton, AppText, Card, DecimalStepper, Icon, Stack, SwitchRow } from '../../../shared/ui';
 import { GOAL_BOUNDS } from '@trainingai/shared/validation/goal-bounds';
 import { useCoach } from '../CoachProvider';
+import { acceptedPatch } from '../data/CoachActions';
 import { CoachApplyOutcomeError, coachError, type previewSchema } from '../data/models';
 import {
   DOMAIN_TIER,
@@ -85,7 +86,9 @@ export function ChangeCard({
   const coach = useCoach();
   const [accepted, setAccepted] = useState(args.patch.changes.map((c) => c.id));
   const [value, setValue] = useState(Number(args.patch.changes[0].to));
-  const [preview, setPreview] = useState<z.infer<typeof previewSchema> | null>(null);
+  const [previewRaw, setPreview] = useState<{ key: string; data: z.infer<typeof previewSchema> } | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
     [retry, setRetry] = useState(0),
@@ -95,16 +98,24 @@ export function ChangeCard({
   const guard = useRef(false),
     live = useRef(!!onResult);
   live.current = !!onResult;
+  // The consequences are measured for the rows left switched on, the rows Apply would write (#4404).
+  const acceptedKey = args.patch.changes
+    .filter((c) => accepted.includes(c.id))
+    .map((c) => c.id)
+    .join(',');
+  // A preview for another set of rows is not shown and cannot be applied from.
+  const preview = previewRaw?.key === acceptedKey ? previewRaw.data : null;
   // The preview runs for an interactive card only; a new callback identity must not repeat it.
   const interactive = !!onResult;
   useEffect(() => {
-    if (!coach || !interactive) return;
+    if (!coach || !interactive || !acceptedKey) return;
     let current = true;
+    const kept = acceptedKey.split(',');
     void coach.actions
-      .preview(args.patch)
+      .preview(acceptedPatch(args.patch, kept))
       .then((data) => {
         if (current) {
-          setPreview(data);
+          setPreview({ key: acceptedKey, data });
           setError(null);
         }
       })
@@ -117,7 +128,7 @@ export function ChangeCard({
     return () => {
       current = false;
     };
-  }, [coach, args.patch, interactive, retry]);
+  }, [coach, args.patch, interactive, retry, acceptedKey]);
   const change = args.patch.changes[0],
     step =
       change.field === 'stepsGoal'
@@ -206,7 +217,7 @@ export function ChangeCard({
           {error}
         </AppText>
       )}
-      {!preview && onResult && (
+      {!previewRaw && onResult && (
         <AppButton
           title={error ? 'Retry preview' : 'Checking suggestion…'}
           variant="ghost"
