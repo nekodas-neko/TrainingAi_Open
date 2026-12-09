@@ -254,7 +254,15 @@ export class CoachConversation {
     if (!this.current.ready || this.busy || this.disposed || this.inBackground || !this.visible)
       return;
     this.update({ stopped: false });
-    const result = this.chat.regenerate();
+    // Regenerating cuts the conversation back to before the last assistant message. When that
+    // message holds an answered tool call (an applied change), that would delete the card of a change
+    // already written, so continue from it instead. Nothing is applied by either path (#4404).
+    const last = this.chat.messages.at(-1);
+    const tools = last?.role === 'assistant' ? last.parts.filter((p) => p.type.startsWith('tool-')) : [];
+    const answered =
+      tools.length > 0 &&
+      tools.every((p) => 'state' in p && (p.state === 'output-available' || p.state === 'output-error'));
+    const result = answered ? this.chat.sendMessage() : this.chat.regenerate();
     this.checkpoint();
     await result;
   }

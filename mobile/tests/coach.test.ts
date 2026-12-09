@@ -365,3 +365,71 @@ test('only provider tool citations are removed; ordinary brackets and Markdown l
     'Read [the study](https://example.com) [training notes]',
   );
 });
+// #4404 item 1. Made-up names and numbers; the stream and the model are stubbed.
+function appliedConversation() {
+  return [
+    { id: id(200), role: 'user', parts: [{ type: 'text', text: 'Raise my steps goal' }] },
+    {
+      id: id(201),
+      role: 'assistant',
+      parts: [
+        { type: 'text', text: 'Here is a change.' },
+        {
+          type: 'tool-renderChangePreview',
+          toolCallId: 'card',
+          state: 'output-available',
+          input: { kind: 'change_preview', title: 'Steps goal' },
+          output: { status: 'applied', summary: 'Steps goal updated' },
+        },
+      ],
+    },
+  ] as never;
+}
+test('retry after a failed follow-up keeps the applied card and continues from it', async () => {
+  const f = fixture(),
+    chat = new CoachConversation(f.resources, 'general', f.uuid);
+  await chat.initialize();
+  chat.chat.messages = appliedConversation();
+  // The follow-up is a new step, as the real model's is.
+  f.resources.connection.coachStream = async (body) => {
+    f.requests.push(body as Record<string, unknown>);
+    const chunks: UIMessageChunk[] = [
+      { type: 'start', messageId: id(20) },
+      { type: 'start-step' },
+      { type: 'text-start', id: 't' },
+      { type: 'text-delta', id: 't', delta: 'Done.' },
+      { type: 'text-end', id: 't' },
+      { type: 'finish-step' },
+      { type: 'finish', finishReason: 'stop' },
+    ];
+    return createUIMessageStreamResponse({
+      stream: new ReadableStream({
+        start(c) {
+          chunks.forEach((x) => c.enqueue(x));
+          c.close();
+        },
+      }),
+    });
+  };
+  await chat.retry();
+  assert.equal(f.requests.length, 1);
+  const sent = f.requests[0].messages as { id: string; role: string }[];
+  assert.deepEqual(sent.map((m) => m.id), [id(200), id(201)]);
+  const assistant = chat.chat.messages.find((m) => m.id === id(201))!;
+  assert.ok(assistant.parts.some((p) => p.type === 'tool-renderChangePreview'));
+  assert.equal(f.writes.filter((w) => w.path === '/api/coach/apply').length, 0);
+  chat.dispose();
+});
+test('retry of a reply that is only partial text still regenerates it', async () => {
+  const f = fixture(),
+    chat = new CoachConversation(f.resources, 'general', f.uuid);
+  await chat.initialize();
+  chat.chat.messages = [
+    { id: id(200), role: 'user', parts: [{ type: 'text', text: 'Hello' }] },
+    { id: id(201), role: 'assistant', parts: [{ type: 'text', text: 'Half an ans' }] },
+  ] as never;
+  await chat.retry();
+  const sent = f.requests[0].messages as { id: string }[];
+  assert.deepEqual(sent.map((m) => m.id), [id(200)]);
+  chat.dispose();
+});
