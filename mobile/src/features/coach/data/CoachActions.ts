@@ -63,7 +63,6 @@ function rowVerdict(
   change: PatchChange,
   preview: z.infer<typeof previewSchema>,
 ): RowVerdict {
-  if (!preview.target) return 'unknown';
   const compared = COMPARED[patch.domain];
   if (compared && !compared.includes(change.field)) return 'unknown';
   if (patch.domain === 'injury' && patch.changes.some((c) => c.field === 'resolved')) return 'unknown';

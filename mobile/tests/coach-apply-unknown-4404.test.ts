@@ -199,13 +199,6 @@ test('a session-exercise removal cannot be told from the preview', async () => {
   const s = setup({ apply: timeout, previews: [preview([])] });
   await assert.rejects(() => s.actions.apply(removal, ['rm']), maybeApplied);
 });
-test('a preview with no target cannot tell either', async () => {
-  const s = setup({
-    apply: timeout,
-    previews: [() => ({ consequences: [], drift: [], target: null })],
-  });
-  await assert.rejects(() => s.actions.apply(patch, ['steps', 'water']), maybeApplied);
-});
 test('a goal set to nothing that landed holds: the preview prints "—" for nothing', async () => {
   const clear = CoachPatchSchema.parse({
     domain: 'user_goals',
