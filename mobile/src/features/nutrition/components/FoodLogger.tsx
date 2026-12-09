@@ -70,6 +70,7 @@ import {
 } from '../data/scan-response';
 import { photoDraftSchema } from '../data/photo-draft';
 import { refineEstimate } from '../data/portion-refine';
+import { settleBarcodeLookup } from '../data/barcode-lookup';
 import { librarySearch, phoneThenServerRecent, resolveBarcode } from '../data/food-library';
 import { MacroLine, NutritionFieldsForm, foodFields, macroKeys } from './NutritionElements';
 import { OpenSettingsButton } from './OpenSettingsButton';
@@ -198,6 +199,13 @@ export function FoodLogger({
   const capturedResult = useRef<{ image: string; scans: Scan[] } | null>(null);
   // Set once the sheet is closed, so an analysis still running cannot write the draft back.
   const abandoned = useRef(false);
+  // A parent that unmounts the sheet without ✕ or a log abandons it too (#4446).
+  useEffect(() => {
+    abandoned.current = false;
+    return () => {
+      abandoned.current = true;
+    };
+  }, []);
   const [photoRetry, setPhotoRetry] = useState(false);
   const [photoLoadedScope, setPhotoLoadedScope] = useState<string | null>(null);
   const photoReady = photoLoadedScope === photoScope && !!resources;
@@ -404,27 +412,27 @@ export function FoodLogger({
     }
     setBusy(true);
     setError(null);
-    try {
+    // #4446: an answer that arrives after the sheet is closed changes nothing.
+    await settleBarcodeLookup({
       // #3651 / #4432: a saved food, on the phone or in the library, beats the database; both are
       // asked together.
-      const found = await resolveBarcode(
-        resources.connection,
-        n.view.foods,
-        code,
-        retired,
-        setCaptureStage,
-      );
-      if ('saved' in found) {
+      resolve: () =>
+        resolveBarcode(
+          resources.connection,
+          n.view.foods,
+          code,
+          retired,
+          setCaptureStage,
+        ),
+      abandoned: () => abandoned.current,
+      onSaved: pick,
+      onScan: (scan) => review(scan),
+      onError: (cause) => setError(barcodeError(cause)),
+      settled: () => {
         setBusy(false);
-        pick(found.saved);
-        return;
-      }
-      review(found.scan);
-    } catch (cause) {
-      setError(barcodeError(cause));
-    } finally {
-      setBusy(false);
-    }
+        setCaptureStage(null);
+      },
+    });
   }
   async function photo(camera: boolean) {
     if (!draft.ready || !photoReady || busy) {
