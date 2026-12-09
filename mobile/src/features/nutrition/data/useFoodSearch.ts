@@ -5,10 +5,12 @@ import { librarySearchSpec } from './food-library';
 import { scanSchema } from './models';
 
 // The server answers 12 food searches a minute and each can reach two upstream databases, so a
-// term is sent only once typing has paused, and only at this length. The on-phone filter of saved
-// foods reads the live text and is not held back by either.
+// term is sent only once typing has paused. The pause is what saves the searches; the length stays
+// at two, because a two-character term can be a whole name ("Öl", "牛奶") and the phone holds only
+// part of the saved library. The on-phone filter of saved foods reads the live text and is not
+// held back by either.
 export const SEARCH_PAUSE_MS = 600;
-export const SERVER_SEARCH_MIN_CHARS = 3;
+export const SERVER_SEARCH_MIN_CHARS = 2;
 
 export const foodSearchSpec = (q: string, region: string) => ({
   path: '/api/nutrition/food-search',
@@ -40,7 +42,7 @@ function useHeld<T>(data: T | null, drop: boolean): T | null {
 
 /**
  * The server half of a food search as someone types: saved foods the phone does not hold, and the
- * food database. A read starts only for a settled term of three or more characters that the box
+ * food database. A read starts only for a settled term of two or more characters that the box
  * still holds, so a superseded term never costs a request (the connection takes no abort signal).
  * The previous term's rows stay until the new term's arrive; a failed read shows its error with no
  * rows, and clearing the box clears them.
@@ -48,16 +50,19 @@ function useHeld<T>(data: T | null, drop: boolean): T | null {
 export function useFoodSearch(query: string, enabled: boolean, region: string) {
   const term = useSearchTerm(query).trim();
   const show = enabled && query.trim().length >= SERVER_SEARCH_MIN_CHARS;
-  const reading = show && term.length >= SERVER_SEARCH_MIN_CHARS;
+  // Until the pause ends, `term` is an older text. Its rows and its error are not this box's: only
+  // what was already on screen is held, so a cleared box does not get the old term's rows back.
+  const reading = show && term === query.trim();
   const savedRead = useWorkoutResource(librarySearchSpec(term), reading);
   const databaseRead = useWorkoutResource(foodSearchSpec(term, region), reading);
-  const saved = useHeld(savedRead.data, !show);
-  const database = useHeld(databaseRead.data, !show || !!databaseRead.error);
+  const failed = reading && !!databaseRead.error;
+  const saved = useHeld(reading ? savedRead.data : null, !show);
+  const database = useHeld(reading ? databaseRead.data : null, !show || failed);
   return {
     saved,
     database,
     busy: reading && databaseRead.loading,
-    error: show ? databaseRead.error : null,
+    error: failed ? databaseRead.error : null,
     retry: databaseRead.refresh,
   };
 }

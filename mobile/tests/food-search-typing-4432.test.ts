@@ -5,7 +5,7 @@ import type { AccountConnection } from '../src/features/account/session.ts';
 import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
 
 // #4432: while someone types in Log Food or the recipe ingredient picker, the server is asked only
-// once the typing pauses, at three or more characters, and the previous term's rows stay until the
+// once the typing pauses, at two or more characters, and the previous term's rows stay until the
 // new term's arrive. The real hook runs under react-dom in jsdom against a real WorkoutResources.
 const provider = here('../../src/features/workouts/data/WorkoutDataProvider.tsx');
 const stubs = here('./food-search-stubs.ts');
@@ -126,11 +126,52 @@ test('clearing the box clears the rows at once', async () => {
   assert.equal(latest.error, null);
 });
 
-test('two characters make no request, however long the pause', async () => {
-  const before = searches().length;
-  await type('oa');
+test('one character makes no request, however long the pause', async () => {
+  const before = calls.length;
+  await type('o');
   await pass(SEARCH_PAUSE_MS * 3);
-  assert.equal(searches().length, before);
+  assert.equal(calls.length, before);
+});
+
+// A two-character term can be a whole name, and the phone holds only part of the saved library.
+for (const word of ['Öl', '牛奶']) {
+  test(`a two-character term is searched once it settles: ${word}`, async () => {
+    const before = calls.length;
+    await type(word);
+    await pass(SEARCH_PAUSE_MS + 1);
+    assert.deepEqual(
+      calls.slice(before).map((c) => `${c.path} ${c.q}`).sort(),
+      [`/api/nutrition/food-items ${word}`, `/api/nutrition/food-search ${word}`],
+    );
+    await answer(word, ['Found']);
+    assert.deepEqual(names(), ['Found']);
+  });
+}
+
+test('a cleared box does not get the old rows back when typing starts again', async () => {
+  await type('chick');
+  await pass(SEARCH_PAUSE_MS + 1);
+  assert.deepEqual(names(), ['Chicken thigh']);
+  await type('');
+  await pass(100);
+  await type('to');
+  assert.deepEqual(names(), [], 'before the pause ends');
+  await pass(SEARCH_PAUSE_MS - 1);
+  assert.deepEqual(names(), [], 'still nothing just before the pause ends');
+  await pass(2);
+  assert.deepEqual(names(), [], 'the new term is in flight');
+  await answer('to', ['Tofu']);
+  assert.deepEqual(names(), ['Tofu']);
+});
+
+test('the last term\'s error is not shown under a new one', async () => {
+  await type('rice');
+  await pass(SEARCH_PAUSE_MS + 1);
+  assert.ok(latest.error, 'the failed read is remembered for its own term');
+  await type('rice p');
+  assert.equal(latest.error, null);
+  assert.deepEqual(names(), []);
+  await type('');
 });
 
 test('typing faster than the pause makes at most one request', async () => {
@@ -149,7 +190,7 @@ test('a term the box no longer holds when its pause ends is never sent', async (
   const before = searches().length;
   await type('pasta');
   await pass(200);
-  await type('pa');
+  await type('p');
   await pass(SEARCH_PAUSE_MS * 2);
   assert.equal(searches().length, before);
 });
