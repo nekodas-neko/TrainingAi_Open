@@ -6,7 +6,7 @@ import type { z } from 'zod';
 import { AppButton, AppText, Card, DecimalStepper, Icon, Stack, SwitchRow } from '../../../shared/ui';
 import { GOAL_BOUNDS } from '@trainingai/shared/validation/goal-bounds';
 import { useCoach } from '../CoachProvider';
-import { coachError, type previewSchema } from '../data/models';
+import { CoachApplyOutcomeError, coachError, type previewSchema } from '../data/models';
 import {
   DOMAIN_TIER,
   DURATION_LABEL,
@@ -88,7 +88,10 @@ export function ChangeCard({
   const [preview, setPreview] = useState<z.infer<typeof previewSchema> | null>(null);
   const [error, setError] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
-    [retry, setRetry] = useState(0);
+    [retry, setRetry] = useState(0),
+    // #4404: the last Apply may have been written; the button checks before it would ever write again.
+    [unsure, setUnsure] = useState(false),
+    [partial, setPartial] = useState(false);
   const guard = useRef(false),
     live = useRef(!!onResult);
   live.current = !!onResult;
@@ -139,9 +142,15 @@ export function ChangeCard({
         ? ({ ...args.patch, changes: [{ ...change, to: value }] } as CoachPatch)
         : // The range the card showed, never the relative word (#3896).
           withResolvedChanges(args.patch, preview.resolved);
-      const result = await coach.actions.apply(patch, dial ? [change.id] : accepted);
+      const ids = dial ? [change.id] : accepted;
+      const result = unsure
+        ? await coach.actions.check(patch, ids)
+        : await coach.actions.apply(patch, ids);
       if (result) onResult?.({ status: 'applied', summary: result.summary });
     } catch (cause) {
+      const outcome = cause instanceof CoachApplyOutcomeError ? cause.outcome : null;
+      setUnsure(outcome === 'unknown');
+      setPartial(outcome === 'partial');
       setError(coachError(cause, 'apply this change'));
     } finally {
       guard.current = false;
@@ -216,7 +225,9 @@ export function ChangeCard({
           />
           <AppButton
             title={
-              dial
+              unsure
+                ? 'Check again'
+                : dial
                 ? 'Set'
                 : accepted.length === args.patch.changes.length
                   ? 'Apply'
@@ -226,6 +237,7 @@ export function ChangeCard({
             style={{ flex: 1.5 }}
             disabled={
               !preview ||
+              partial ||
               !!preview.drift.length ||
               !!preview.refusal ||
               !accepted.length ||

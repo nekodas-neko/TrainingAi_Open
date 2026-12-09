@@ -15,7 +15,7 @@ import {
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useCoach } from '../CoachProvider';
 import { coachAnnouncement, type CoachSpoken } from '../data/announcements';
-import { coachError, stripToolCitations, type CoachScope, type previewSchema } from '../data/models';
+import { CoachApplyOutcomeError, coachError, stripToolCitations, type CoachScope, type previewSchema } from '../data/models';
 import type { ChangePreviewArgs } from '../data/widgets';
 import type { z } from 'zod';
 import { CoachMessage } from '../components/CoachMessage';
@@ -316,7 +316,9 @@ function ReviewChange({
     [preview, setPreview] = useState<z.infer<typeof previewSchema> | null>(null),
     [error, setError] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
-    [retry, setRetry] = useState(0);
+    [retry, setRetry] = useState(0),
+    [unsure, setUnsure] = useState(false),
+    [partial, setPartial] = useState(false);
   const guard = useRef(false);
   useEffect(() => {
     let current = true;
@@ -339,16 +341,19 @@ function ReviewChange({
     };
   }, [coach, args.patch, retry]);
   async function apply() {
-    if (guard.current || !coach || !preview || preview.drift.length) return;
+    if (guard.current || !coach || !preview || preview.drift.length || partial) return;
     guard.current = true;
     setBusy(true);
     try {
-      const result = await coach.actions.apply(
-        args.patch,
-        args.patch.changes.map((c) => c.id),
-      );
+      const ids = args.patch.changes.map((c) => c.id);
+      const result = unsure
+        ? await coach.actions.check(args.patch, ids)
+        : await coach.actions.apply(args.patch, ids);
       if (result) onApplied(result.summary);
     } catch (cause) {
+      const outcome = cause instanceof CoachApplyOutcomeError ? cause.outcome : null;
+      setUnsure(outcome === 'unknown');
+      setPartial(outcome === 'partial');
       setError(coachError(cause, 'apply this change'));
     } finally {
       guard.current = false;
@@ -373,8 +378,8 @@ function ReviewChange({
             />
             <View style={{ flex: 1.6 }}>
               <HoldButton
-                title={busy ? 'Applying…' : 'Hold to apply'}
-                disabled={busy || !preview || !!preview.drift.length}
+                title={busy ? (unsure ? 'Checking…' : 'Applying…') : unsure ? 'Hold to check again' : 'Hold to apply'}
+                disabled={busy || !preview || partial || !!preview.drift.length}
                 onConfirm={() => {
                   void apply();
                 }}
