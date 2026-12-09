@@ -3,6 +3,7 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { todayInTz, DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { InjuryCreateSchema } from '@trainingai/shared/validation/injury'
+import { isLockWaitTimeout } from '@/lib/api/route-errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 
 // One injury with its notes.
@@ -43,22 +44,24 @@ export async function POST(req: NextRequest) {
   // matched by the one key (`packages/shared/src/injury-area.ts`: trimmed, inner whitespace collapsed, case
   // ignored) under the same per-user, per-area lock, and stored in its normal form.
   //   - No active injury of that area: a new row is created, answered 201.
-  //   - One exists: it is updated, never stacked. The severity is written; the note is written when the
-  //     request carries one (an absent `notes` leaves the stored note), and the stored area, start date and
+  //   - One exists: it is updated, never stacked. The severity is written; the note is written only when the
+  //     request carries a real one (absent, null, empty and whitespace-only all leave the stored note), and the stored area, start date and
   //     id are kept. Answered 200 with that row. A repeat that changes nothing writes nothing.
   // The response body is the injury row either way, as before.
   try {
     const { injury, created } = await repo.logActiveInjury(session.user.id, {
       muscleName,
       severity,
-      // An absent `notes` stays undefined, so an existing injury keeps its note.
-      notes: notes === undefined ? undefined : notes?.trim() || null,
+      // A note that was not given is not a note: absent, null and empty or whitespace-only (the web sheet
+      // always sends `notes: ... || null`) all leave an existing injury's note alone. The severity sent is
+      // still written, because the person chose it.
+      notes: notes?.trim() || undefined,
       startedDate: date,
     })
     return NextResponse.json(injury, { status: created ? 201 : 200 })
   } catch (err) {
     // The per-area lock waits a bounded time; a holder that outlasts it is a retry, not a fault.
-    if ((err as { code?: string } | null)?.code === '55P03') {
+    if (isLockWaitTimeout(err)) {
       return NextResponse.json({ error: 'Busy, try again', busy: true }, { status: 503 })
     }
     throw err

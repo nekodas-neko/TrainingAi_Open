@@ -56,6 +56,13 @@ describe.skipIf(!canRun)('one rule for an injury area, against Postgres (#4426)'
       expect(second.injury.startedDate).toBe('2026-11-01')
     })
 
+    it.each([[null], [''], ['   ']])('a note of %j leaves the stored note alone, and the severity sent is written', async (blank) => {
+      const first = await repo.logActiveInjury(A, { muscleName: 'Neck', severity: 'mild', notes: 'kept', startedDate: '2026-11-01' })
+      const again = await repo.logActiveInjury(A, { muscleName: 'neck', severity: 'severe', notes: blank, startedDate: '2026-11-02' })
+      expect(again.injury.id).toBe(first.injury.id)
+      expect((await rows(A))[0]).toMatchObject({ severity: 'severe', notes: 'kept' })
+    })
+
     it('writes a note the request carries, and nothing for an identical repeat', async () => {
       const first = await repo.logActiveInjury(A, { muscleName: 'Calf', severity: 'mild', startedDate: '2026-11-01' })
       const noted = await repo.logActiveInjury(A, { muscleName: 'calf', severity: 'mild', notes: 'tight', startedDate: '2026-11-01' })
@@ -122,6 +129,31 @@ describe.skipIf(!canRun)('one rule for an injury area, against Postgres (#4426)'
     it('a delete is refused and not counted', async () => {
       refused(await push(A, { id: theirs, deleted: true }))
       await untouched()
+    })
+
+    it('a delete of an id that exists under no account is done: counted, nothing written', async () => {
+      const res = await push(A, { id: randomUUID(), deleted: true })
+      expect(res).toMatchObject({ processed: 1, errors: [] })
+      await untouched()
+      expect(await rows(A)).toHaveLength(0)
+    })
+
+    it('a resolve of an id that exists nowhere stays refused', async () => {
+      refused(await push(A, { id: randomUUID(), resolvedDate: '2026-11-02' }))
+    })
+
+    it('a batch mixing them: the other account\'s id is refused, the missing id\'s delete and an own create count', async () => {
+      const mine = randomUUID()
+      const res = await repo.pushMutations(A, [
+        { id: 'm1', domain: 'injuries', date: '2026-11-01', payload: { id: theirs, deleted: true } },
+        { id: 'm2', domain: 'injuries', date: '2026-11-01', payload: { id: randomUUID(), deleted: true } },
+        { id: 'm3', domain: 'injuries', date: '2026-11-01', payload: { id: mine, muscleName: 'Rib', severity: 'mild', startedDate: '2026-11-01' } },
+        { id: 'm4', domain: 'injuries', date: '2026-11-01', payload: { id: randomUUID(), resolvedDate: '2026-11-02' } },
+      ] as never)
+      expect(res.processed).toBe(2)
+      expect(res.errors.map(e => e.id).sort()).toEqual(['m1', 'm4'])
+      await untouched()
+      expect(await rows(A)).toHaveLength(1)
     })
 
     it('an own id still creates, updates and deletes, each counted once', async () => {

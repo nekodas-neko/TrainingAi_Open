@@ -59,6 +59,16 @@ export function injuryAreaKeySql(value: unknown) {
  * changing under it, throws a lock timeout (55P03), which the caller answers `busy`. A row that is gone comes
  * back as `row: undefined`, not an error.
  */
+/**
+ * #4426: THE per-user, per-area advisory lock of an injury, written once. The Coach's create, update, resolve
+ * and Undo and `POST /api/injuries` (`logActiveInjury`) all take it through here, so a hand-logged injury and
+ * a Coach-logged one for one area queue behind each other. `areaKey` is the SQL form of the key
+ * (`injuryAreaKeySql(...)`, or a key read from a row). Bounded by `withBoundedLockWait`: a wait past it throws 55P03.
+ */
+export async function lockInjuryAreaKey(db: Db, userId: string, areaKey: unknown): Promise<void> {
+  await withBoundedLockWait(db, () => db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('injuries:muscle'), hashtext(${userId}::text || ':' || ${areaKey}::text))`))
+}
+
 export async function lockInjuryArea(db: Db, userId: string, id: string) {
   const readRow = async () => (await db
     .select({
@@ -74,7 +84,7 @@ export async function lockInjuryArea(db: Db, userId: string, id: string) {
     const key = row.areaKey
     if (held.has(key)) break
     held.add(key)
-    await withBoundedLockWait(db, () => db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('injuries:muscle'), hashtext(${userId}::text || ':' || ${key}::text))`))
+    await lockInjuryAreaKey(db, userId, key)
     row = await readRow()
   }
   if (row && !held.has(row.areaKey)) throw Object.assign(new Error('injury: the area changed while its lock was taken'), { code: '55P03' })
@@ -306,7 +316,7 @@ export const injuryHandler = (today: string): DomainHandler => ({
     // the lock lasts to the outer commit.)
     return db.transaction(async tx => {
       const t = tx as unknown as Db
-      await withBoundedLockWait(t, () => t.execute(sql`SELECT pg_advisory_xact_lock(hashtext('injuries:muscle'), hashtext(${userId}::text || ':' || ${injuryAreaKeySql(muscleName)}))`))
+      await lockInjuryAreaKey(t, userId, injuryAreaKeySql(muscleName))
       const existing = await activeInjury(t, userId, muscleName)
       if (existing) {
         // #4411: a repeat is refused, an update is not. A change that names no stored area (`from` null) for an

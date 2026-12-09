@@ -37,16 +37,16 @@ describe('POST /api/injuries', () => {
     expect(logActiveInjury.mock.calls[0][1]).toMatchObject({ muscleName: ' upper  BACK ', severity: 'severe', notes: undefined })
   })
 
-  it('passes a blank note as null and an absent one as undefined', async () => {
+  it('a note that was not given (absent, null, empty, whitespace) is passed as no note; a real one is trimmed', async () => {
     logActiveInjury.mockResolvedValue({ injury: row, created: true })
-    await post({ muscleName: 'Calf', severity: 'mild', notes: '  ' })
-    await post({ muscleName: 'Calf', severity: 'mild' })
-    expect(logActiveInjury.mock.calls[0][1].notes).toBeNull()
-    expect(logActiveInjury.mock.calls[1][1].notes).toBeUndefined()
+    for (const notes of [undefined, null, '', '  ']) await post({ muscleName: 'Calf', severity: 'mild', ...(notes === undefined ? {} : { notes }) })
+    await post({ muscleName: 'Calf', severity: 'mild', notes: ' tight ' })
+    for (let i = 0; i < 4; i++) expect(logActiveInjury.mock.calls[i][1].notes).toBeUndefined()
+    expect(logActiveInjury.mock.calls[4][1].notes).toBe('tight')
   })
 
-  it('answers a lock timeout as busy, not as a fault', async () => {
-    logActiveInjury.mockRejectedValue(Object.assign(new Error('lock'), { code: '55P03' }))
+  it('answers a lock timeout as busy, with the driver error wrapped as it is in production', async () => {
+    logActiveInjury.mockRejectedValue(Object.assign(new Error('Failed query'), { cause: Object.assign(new Error('lock'), { code: '55P03' }) }))
     const res = await post({ muscleName: 'Calf', severity: 'mild' })
     expect(res.status).toBe(503)
     expect(await res.json()).toMatchObject({ busy: true })

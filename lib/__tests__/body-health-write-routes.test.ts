@@ -149,10 +149,10 @@ describe('/api/injuries', () => {
     expect((logActiveInjury.mock.calls[0][1] as Row).startedDate).toBe(todayInTz(elsewhere!))
   })
 
-  it('trims, nulls empty notes, and opens the injury unresolved', async () => {
+  it('trims, treats an empty note as no note (#4426), and opens the injury unresolved', async () => {
     await injury({ muscleName: '  Hamstring  ', severity: 'severe', notes: '   ' })
     expect(logActiveInjury.mock.calls[0][1]).toMatchObject({
-      muscleName: '  Hamstring  ', severity: 'severe', notes: null,
+      muscleName: '  Hamstring  ', severity: 'severe', notes: undefined,
     })
   })
 

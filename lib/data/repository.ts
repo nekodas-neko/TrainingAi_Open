@@ -1416,6 +1416,8 @@ export interface WorkoutRepository {
   updateInjury(id: string, userId: string, data: Partial<Omit<import('@trainingai/shared/types/injury').Injury, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>): Promise<import('@trainingai/shared/types/injury').Injury>
   /** RV-45: false when nothing matched. */
   deleteInjury(id: string, userId: string): Promise<boolean>
+  /** #4426: whether an injury with this id exists under an account other than `userId` (a sync push's refusal). */
+  injuryOwnedByAnotherAccount(id: string, userId: string): Promise<boolean>
 
   // ── Supplements ────────────────────────────────────────────────────────────
   listSupplements(userId: string, date: string): Promise<import('@trainingai/shared/types/supplement').SupplementWithStatus[]>

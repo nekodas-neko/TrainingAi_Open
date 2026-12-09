@@ -6839,7 +6839,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           const notOwned = () => errors.push({ id: mut.id, domain: mut.domain, date: mut.date, error: 'injuries: unknown or non-owned injury' })
           if (p.deleted) {
             // A delete re-sent after its confirmation was lost finds the tombstoned row and still matches.
-            if (!(await this.deleteInjury(String(p.id), userId))) { notOwned(); continue }
+            // An id that exists under no account is already gone: counted as processed, nothing written (as on
+            // `main`). Only an id another account owns is refused.
+            if (!(await this.deleteInjury(String(p.id), userId)) && (await this.injuryOwnedByAnotherAccount(String(p.id), userId))) { notOwned(); continue }
           } else if (p.resolvedDate !== undefined) {
             // Preserve the existing branch order: any payload carrying resolvedDate
             // is a resolve/unresolve patch (full upserts from the outbox never set it).
@@ -8457,12 +8459,13 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     userId: string,
     data: { muscleName: string; severity: Injury['severity']; notes?: string | null; startedDate: string },
   ): Promise<{ injury: Injury; created: boolean }> {
-    const { injuryAreaKeySql } = await import('@/lib/coach/domains/injury')
-    const { withBoundedLockWait } = await import('@/lib/coach/lock-wait')
+    const { injuryAreaKeySql, lockInjuryAreaKey } = await import('@/lib/coach/domains/injury')
     const muscleName = normalizeInjuryArea(data.muscleName)
+    // A note that was not given (undefined, null, empty or whitespace-only) is not a note: it leaves a stored one alone.
+    const note = typeof data.notes === 'string' && data.notes.trim() !== '' ? data.notes.trim() : undefined
     return this.db.transaction(async tx => {
       const t = tx as unknown as import('@/lib/coach/domains/types').Db
-      await withBoundedLockWait(t, () => t.execute(sql`SELECT pg_advisory_xact_lock(hashtext('injuries:muscle'), hashtext(${userId}::text || ':' || ${injuryAreaKeySql(muscleName)}))`))
+      await lockInjuryAreaKey(t, userId, injuryAreaKeySql(muscleName))
       const [existing] = await tx.select().from(s.injuries)
         .where(and(
           eq(s.injuries.userId, userId),
@@ -8474,14 +8477,14 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         .limit(1)
       if (!existing) {
         const [r] = await tx.insert(s.injuries).values({
-          userId, muscleName, severity: data.severity, notes: data.notes ?? null,
+          userId, muscleName, severity: data.severity, notes: note ?? null,
           startedDate: data.startedDate, resolvedDate: null,
         }).returning()
         return { injury: this.rowToInjury(r), created: true }
       }
       const set: Record<string, unknown> = {}
       if (existing.severity !== data.severity) set.severity = data.severity
-      if (data.notes !== undefined && (data.notes ?? null) !== (existing.notes ?? null)) set.notes = data.notes
+      if (note !== undefined && note !== (existing.notes ?? null)) set.notes = note
       if (Object.keys(set).length === 0) return { injury: this.rowToInjury(existing), created: false }
       const [r] = await tx.update(s.injuries).set({ ...set, updatedAt: new Date() })
         .where(and(eq(s.injuries.id, existing.id), eq(s.injuries.userId, userId)))
@@ -8515,6 +8518,12 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .set({ deletedAt: new Date(), updatedAt: new Date() })
       .where(and(eq(s.injuries.id, id), eq(s.injuries.userId, userId)))
       .returning({ id: s.injuries.id })
+    return rows.length > 0
+  }
+
+  async injuryOwnedByAnotherAccount(id: string, userId: string): Promise<boolean> {
+    const rows = await this.db.select({ id: s.injuries.id }).from(s.injuries)
+      .where(and(eq(s.injuries.id, id), ne(s.injuries.userId, userId))).limit(1)
     return rows.length > 0
   }
 
