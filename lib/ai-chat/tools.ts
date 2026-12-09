@@ -181,7 +181,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         const [records, types] = await Promise.all([repo.listPersonalRecords(userId), exerciseTypes()])
         return {
           records: Object.fromEntries(
-            Object.entries(records).map(([name, oneRm]) => [name, oneRmFields(oneRm as number, types.get(name))]),
+            [...records].map(([name, oneRm]) => [name, oneRmFields(oneRm, types.get(name))]),
           ),
         }
       },
