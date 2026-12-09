@@ -13,6 +13,8 @@
  * days (1 December or 12 January).
  */
 
+import { capitalize } from '@trainingai/shared/format/capitalize'
+
 export const tidy = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase()
 
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
@@ -120,7 +122,7 @@ export function labelNamesWeekdayOf(label: string, name: string): boolean {
   return a >= 0 && a === weekdayIndex(tidy(name))
 }
 
-const MONTH_SHORT = MONTHS.map(m => m[0].toUpperCase() + m.slice(1, 3))
+const MONTH_SHORT = MONTHS.map(m => capitalize(m.slice(0, 3)))
 
 /** "Nov 2026" for the source line of a month-keyed series. */
 export function monthYear(period: string): string {

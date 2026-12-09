@@ -1,5 +1,6 @@
 import type { ModelMessage } from 'ai'
 import type { ChartArgs, ChartOutput } from '@trainingai/shared/coach/widgets'
+import { capitalize } from '@trainingai/shared/format/capitalize'
 import { WIDGET_TOOL_NAMES } from '@trainingai/shared/coach/widgets'
 import { formatDateDisplay, isCalendarDate } from '@trainingai/shared/date-utils'
 import {
@@ -723,5 +724,5 @@ function seriesRefusal(f: SeriesFailure): string {
 function parentRefusal(f: Extract<ScalarFailure, { kind: 'parent' }>): string {
   const right = f.right ? ` These values are the ${f.right} figures.` : ''
   if (f.wrong) return `"${f.wrong}" is the wrong word for these ${f.field} values.${right} Say which each value is from in its label or series name, with the right word.`
-  return `${f.field[0].toUpperCase()}${f.field.slice(1)} is in more than one part of the result (${f.words.join(' and ')}). Say which each value is from in its label or series name.${right}`
+  return `${capitalize(f.field)} is in more than one part of the result (${f.words.join(' and ')}). Say which each value is from in its label or series name.${right}`
 }
