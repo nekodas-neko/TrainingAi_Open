@@ -155,6 +155,7 @@ DECLARE
   total      numeric;
   reps       int[] := ARRAY[8, 8, 7, 6];
   n          int;
+  sess       uuid;
 BEGIN
   SELECT id INTO uid FROM users WHERE email = 'test@local.dev';
   IF uid IS NULL THEN
@@ -181,8 +182,17 @@ BEGIN
         AND (started_at AT TIME ZONE tz)::date = day
     );
     started := LEAST(((day + interval '12 hours') AT TIME ZONE tz), now() - interval '2 hours');
-    INSERT INTO workout_sessions (user_id, session_name, started_at, completed_at)
-    VALUES (uid, plan.name, started, started + interval '55 minutes')
+    -- Linked to the active program's session of the same name, as seed.sql's history is: "last
+    -- trained" counts only linked workouts, so an unlinked one shows on the calendar and not there.
+    SELECT ps.id INTO sess
+    FROM program_sessions ps
+    JOIN programs p ON p.id = ps.program_id
+    WHERE p.user_id = uid AND p.is_active AND p.deleted_at IS NULL AND ps.deleted_at IS NULL
+      AND ps.name = plan.name
+    ORDER BY ps.position
+    LIMIT 1;
+    INSERT INTO workout_sessions (user_id, session_id, session_name, started_at, completed_at)
+    VALUES (uid, sess, plan.name, started, started + interval '55 minutes')
     RETURNING id INTO ws;
     n := 0;
     FOR ex IN SELECT * FROM jsonb_array_elements(plan.ex) LOOP
@@ -203,6 +213,15 @@ BEGIN
       END LOOP;
     END LOOP;
   END LOOP;
+
+  -- A database seeded before the link was added: join its unlinked workouts up the same way.
+  UPDATE workout_sessions w
+  SET session_id = ps.id
+  FROM program_sessions ps
+  JOIN programs p ON p.id = ps.program_id
+  WHERE w.user_id = uid AND w.session_id IS NULL AND w.deleted_at IS NULL
+    AND p.user_id = uid AND p.is_active AND p.deleted_at IS NULL AND ps.deleted_at IS NULL
+    AND ps.name = w.session_name;
 
   -- ── A personal record in the current week ─────────────────────────────────────────────────────
   IF NOT EXISTS (SELECT 1 FROM personal_records WHERE user_id = uid AND exercise_name = 'Overhead Press') THEN
