@@ -41,14 +41,26 @@ function outcomeUnknown(failure: unknown) {
 }
 
 /**
- * The preview's drift is the stored value measured against the proposal's `from`, field by field, and
- * not every domain compares every field: the injury preview skips `muscleName` and `resolved` (and
- * returns no drift at all for a resolve), the session-exercise preview skips `removed` and its row has
- * no new-exercise fields. No drift entry for such a row says nothing about it (#4404).
+ * Fields only a server from #4415 on compares: an injury's area and recovered flag, a removed
+ * exercise. An older server is silent about them, so "no drift entry" there says nothing; a newer one
+ * is silent when the stored value is still `from`, and its resolve never reports the area. Silence
+ * looks the same in all three cases, so each of these rows is read only from its own entry (#4414);
+ * with no entry of its own, "cannot tell".
  */
-const COMPARED: Partial<Record<CoachPatch['domain'], readonly string[]>> = {
-  session_exercise: ['exerciseName', 'styleId', 'position'],
-  injury: ['severity', 'notes'],
+const NEWLY_COMPARED: Partial<Record<CoachPatch['domain'], readonly string[]>> = {
+  injury: ['muscleName', 'resolved'],
+  session_exercise: ['removed'],
+};
+/**
+ * A new lift's muscles and equipment are advisory (#4414). The server compares those lists exactly, in
+ * order, against the library entry, so an entry edited after the swap landed reads "not holding" for a
+ * swap that did land. They therefore never decide the verdict: the swap itself (`exerciseName`) does,
+ * and the library entry is written before the swap, so a landed swap means the entry exists. That cannot
+ * give a false "not applied". If only
+ * advisory rows are accepted, nothing decides and the answer is "cannot tell".
+ */
+const ADVISORY: Partial<Record<CoachPatch['domain'], readonly string[]>> = {
+  session_exercise: ['newExerciseMuscles', 'newExerciseEquipment'],
 };
 type RowVerdict = 'holds' | 'not' | 'unknown';
 /** A value as the server compares it: nothing is nothing, and a whole-number field is the rounded value. */
@@ -58,17 +70,19 @@ function sameAsServer(field: string, value: unknown) {
     ? String(Math.round(Number(value)))
     : String(value);
 }
+const isNewlyCompared = (patch: CoachPatch, field: string) => !!NEWLY_COMPARED[patch.domain]?.includes(field);
 function rowVerdict(
   patch: CoachPatch,
   change: PatchChange,
   preview: z.infer<typeof previewSchema>,
 ): RowVerdict {
-  const compared = COMPARED[patch.domain];
-  if (compared && !compared.includes(change.field)) return 'unknown';
-  if (patch.domain === 'injury' && patch.changes.some((c) => c.field === 'resolved')) return 'unknown';
   const want = sameAsServer(change.field, change.to);
   const entry = preview.drift.find((d) => d.changeId === change.id);
   if (entry) return sameAsServer(change.field, entry.actual) === want ? 'holds' : 'not';
+  // For these fields only the field's own entry is an answer. An entry for a sibling proves nothing:
+  // a resolve reports `resolved` and never the area it was named by, so "no area entry" beside it is
+  // silence, not "the area did not change".
+  if (isNewlyCompared(patch, change.field)) return 'unknown';
   // No entry: the stored value equals `from`, which says "not applied" unless `from` is the proposal.
   return sameAsServer(change.field, change.from) === want ? 'unknown' : 'not';
 }
@@ -164,14 +178,16 @@ export class CoachActions {
       throw new CoachApplyOutcomeError('unknown', UNKNOWN_TEXT);
     }
     const accepted = patch.changes.filter((c) => acceptedChangeIds.includes(c.id));
-    const verdicts = accepted.map((c) => ({ c, v: rowVerdict(patch, c, preview) }));
+    const decisive = accepted.filter((c) => !ADVISORY[patch.domain]?.includes(c.field));
+    const verdicts = decisive.map((c) => ({ c, v: rowVerdict(patch, c, preview) }));
+    if (!verdicts.length) verdicts.push({ c: accepted[0], v: 'unknown' });
     // One row that cannot be told makes the whole answer "not known": never "not applied" about it.
     if (verdicts.some(({ v }) => v === 'unknown')) {
       this.changed();
       throw new CoachApplyOutcomeError('undetermined', MAYBE_APPLIED_TEXT);
     }
     const held = verdicts.filter(({ v }) => v === 'holds').map(({ c }) => c);
-    if (held.length === accepted.length) {
+    if (held.length === verdicts.length) {
       this.changed();
       return { changeId: null, summary: APPLIED_BY_CHECK };
     }
