@@ -9,6 +9,7 @@ import {
   conversationSchema,
   emptyConversation,
   historySpec,
+  inputSchema,
   type CoachScope,
   type LocalThread,
 } from './models.ts';
@@ -110,6 +111,8 @@ export class CoachConversation {
   private epoch = 0;
   private disposed = false;
   private key: string;
+  private inputKey: string;
+  private inputAt = 0;
   private saved = '';
   private inputTimer: ReturnType<typeof setTimeout> | null = null;
   private requestCleanup: (() => void) | null = null;
@@ -125,6 +128,7 @@ export class CoachConversation {
     private uuid: () => string,
   ) {
     this.key = `coach-conversation.v1:${scope}`;
+    this.inputKey = `${this.key}:input`;
     this.localId = uuid();
     this.chat = new Chat({
       generateId: uuid,
@@ -192,8 +196,13 @@ export class CoachConversation {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   };
+  /** A time that never repeats or goes back, to tell which of two saved copies of the text is newer. */
+  private stamp() {
+    this.inputAt = Math.max(Date.now(), this.inputAt + 1);
+  }
   private update(change: Partial<State>) {
     if (!this.disposed) {
+      if ('input' in change) this.stamp();
       this.current = {
         ...this.current,
         ...change,
@@ -213,17 +222,22 @@ export class CoachConversation {
   }
   private async load() {
     try {
-      const [saved, archived] = await Promise.all([
+      const [saved, archived, typed] = await Promise.all([
         this.resources.draft(this.key, conversationSchema),
         this.resources.draft(`${this.key}:archive`, archiveSchema),
+        // A bad copy of the text alone must not cost the conversation.
+        this.resources.draft(this.inputKey, inputSchema).catch(() => null),
       ]);
       if (this.disposed) return;
+      const newer = !!typed && typed.at > (saved?.inputAt ?? 0);
+      const input = newer ? typed.value : (saved?.input ?? '');
+      this.inputAt = Math.max(this.inputAt, saved?.inputAt ?? 0, typed?.at ?? 0);
       this.chat.messages = saved?.messages ?? [];
       this.localId = saved?.localId ?? this.localId;
       this.update({ localThreads: archived ?? [], stopped: saved?.stopped ?? false });
       this.update({
         ready: true,
-        input: saved?.input ?? '',
+        input,
         threadId: saved?.threadId ?? null,
         context: saved?.context ?? this.current.context,
         intent: usableIntent(saved?.intent, saved?.context ?? this.current.context),
@@ -245,32 +259,27 @@ export class CoachConversation {
   input(value: string) {
     if (this.disposed) return;
     this.current.input = value;
+    this.stamp();
     if (this.inputTimer) clearTimeout(this.inputTimer);
     this.inputTimer = setTimeout(() => {
       this.inputTimer = null;
-      this.checkpoint();
+      void this.checkpointInput();
     }, 350);
   }
-  checkpoint() {
+  /** A typing pause: only the unsent text is written, under its own key. */
+  checkpointInput() {
     if (!this.current.ready || this.disposed) return;
-    const epoch = this.epoch;
-    const frame = {
-      ...emptyConversation,
-      localId: this.localId,
-      stopped: this.current.stopped || this.busy,
-      input: this.current.input,
-      threadId: this.current.threadId,
-      messages: this.chat.messages,
-      context: this.current.context,
-      intent: this.current.intent,
-      synced: this.messagesSaved(),
-    };
+    const epoch = this.epoch,
+      value = { value: this.current.input, at: this.inputAt };
+    return this.write(epoch, this.inputKey, value);
+  }
+  private write(epoch: number, key: string, frame: unknown) {
     this.localWrites = this.localWrites
       .catch(() => {})
       .then(async () => {
         if (this.disposed || epoch !== this.epoch) return;
         try {
-          await this.resources.saveDraft(this.key, frame);
+          await this.resources.saveDraft(key, frame);
           this.update({ localError: null });
         } catch (failure) {
           this.update({
@@ -283,6 +292,23 @@ export class CoachConversation {
         }
       });
     return this.localWrites;
+  }
+  checkpoint() {
+    if (!this.current.ready || this.disposed) return;
+    const epoch = this.epoch;
+    const frame = {
+      ...emptyConversation,
+      localId: this.localId,
+      stopped: this.current.stopped || this.busy,
+      input: this.current.input,
+      inputAt: this.inputAt,
+      threadId: this.current.threadId,
+      messages: this.chat.messages,
+      context: this.current.context,
+      intent: this.current.intent,
+      synced: this.messagesSaved(),
+    };
+    return this.write(epoch, this.key, frame);
   }
   /** What each card with an open outcome would have the Coach told if a message came next (#4404). */
   private openCards = new Map<string, WidgetResult>();
