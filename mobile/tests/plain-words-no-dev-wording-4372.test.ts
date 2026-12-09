@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import test from 'node:test';
+
+const { stripComments } = createRequire(import.meta.url)('../../scripts/lib/strip-comments.js') as {
+  stripComments: (text: string) => string;
+};
 
 // #4372: a person never reads developer wording (development build, Metro, bundler, native module).
 // Developer detail goes to the error report, not the screen.
@@ -20,7 +25,7 @@ function sourceFiles(dir: URL): URL[] {
 
 /** Quoted strings and template text only: comments and regex literals are not read by a person. */
 function stringLiterals(text: string): string[] {
-  const withoutComments = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/.*$/gm, '$1');
+  const withoutComments = stripComments(text);
   const found: string[] = [];
   for (const match of withoutComments.matchAll(/'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)) {
     found.push(match[1] ?? match[2] ?? match[3] ?? '');
