@@ -4549,21 +4549,29 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   }
 
   /**
-   * The one statement that applies a signed water delta to a day's row. The new total is
-   * `GREATEST(0, LEAST(WATER_ML_MAX, old + delta))` computed inside the UPDATE, so two concurrent
-   * deltas cannot race through a read-then-write and a correction can never take the day below zero
-   * (a -750 on an empty day is 0, not -750). A day that does not exist yet starts from the clamped
-   * delta itself. Note the floor makes a correction that overshoots lossy: -500 on 200 ml then +300
-   * is 300, while +300 then -500 is 0. Two devices' deltas that stay inside [0, max] sum in any order.
+   * The one statement that applies a signed water delta to a day's row (never a read then a write, so
+   * two concurrent deltas cannot race). The new total is `GREATEST(0, LEAST(WATER_ML_MAX, old + delta))`,
+   * and a total of 0 is stored as NULL: readers treat a non-null `water_ml` as "logged" (readiness
+   * scores hydration at 0 rather than dropping the part), so an undone log must leave the day as it was
+   * before the log. A negative delta only ever UPDATEs, so a correction on a day with no row creates no
+   * row. The cap also bounds the frozen web route, whose own 5,000 ml per call is unchanged. Note the
+   * floor makes a correction that overshoots lossy: -500 on 200 ml then +300 is 300, while +300 then
+   * -500 is nothing. Two devices' deltas that stay inside [0, max] sum in any order.
    */
   private async applyWaterDelta(
-    db: Pick<typeof this.db, 'insert'>, userId: string, date: string, ml: number,
+    db: Pick<typeof this.db, 'insert' | 'update'>, userId: string, date: string, ml: number,
   ): Promise<void> {
+    if (ml < 0) {
+      await db.update(s.bodyMetrics)
+        .set({ waterMl: sql`NULLIF(GREATEST(0, LEAST(${WATER_ML_MAX}, COALESCE(${s.bodyMetrics.waterMl}, 0) + ${ml})), 0)` })
+        .where(and(eq(s.bodyMetrics.userId, userId), eq(s.bodyMetrics.date, date)))
+      return
+    }
     await db.insert(s.bodyMetrics)
-      .values({ userId, date, waterMl: Math.max(0, Math.min(WATER_ML_MAX, ml)) })
+      .values({ userId, date, waterMl: Math.min(WATER_ML_MAX, ml) || null })
       .onConflictDoUpdate({
         target: [s.bodyMetrics.userId, s.bodyMetrics.date],
-        set: { waterMl: sql`GREATEST(0, LEAST(${WATER_ML_MAX}, COALESCE(${s.bodyMetrics.waterMl}, 0) + ${ml}))` },
+        set: { waterMl: sql`NULLIF(GREATEST(0, LEAST(${WATER_ML_MAX}, COALESCE(${s.bodyMetrics.waterMl}, 0) + ${ml})), 0)` },
       })
   }
 

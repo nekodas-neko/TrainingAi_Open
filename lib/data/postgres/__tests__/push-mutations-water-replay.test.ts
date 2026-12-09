@@ -110,21 +110,34 @@ describe.skipIf(!canRun)('water quick-add replay (Q-481)', () => {
 
   // Undo: a negative delta of the same shape. Nothing here may take the day below zero or subtract twice.
   describe('signed corrections (undo)', () => {
-    it('+750 then -750 gives 0', async () => {
+    // A day's water is never stored as 0: readers treat a non-null value as "logged", so 0 would score
+    // hydration at 0 where a day with nothing logged drops the part.
+    it('+750 then -750 leaves the day not logged (NULL), not 0', async () => {
       await push('undo-a', 750)
       await push('undo-b', -750)
-      expect(await water()).toBe(0)
+      expect(await water()).toBeNull()
     })
 
-    it('-750 on an empty day gives 0, not -750', async () => {
+    it('-750 on an empty day creates no row at all', async () => {
       expect(await push('undo-empty', -750)).toEqual({ processed: 1, errors: [] })
-      expect(await water()).toBe(0)
+      const rows = await pool.query('SELECT 1 FROM body_metrics WHERE user_id = $1 AND date = $2', [TEST_USER_ID, DATE])
+      expect(rows.rowCount).toBe(0)
     })
 
-    it('never drops a day below zero when the correction is larger than the total', async () => {
-      await push('undo-small', 200)
-      await push('undo-big', -500)
-      expect(await water()).toBe(0)
+    it('+300 then -750 gives NULL: a correction larger than the total never goes below zero', async () => {
+      await push('undo-small', 300)
+      await push('undo-big', -750)
+      expect(await water()).toBeNull()
+    })
+
+    it('an undo to nothing leaves the row\'s other columns untouched', async () => {
+      await pool.query('INSERT INTO body_metrics (user_id, date, weight_kg, steps) VALUES ($1, $2, 81.5, 4321)', [TEST_USER_ID, DATE])
+      await push('keep-a', 400)
+      await push('keep-b', -400)
+      const r = await pool.query('SELECT water_ml, weight_kg, steps FROM body_metrics WHERE user_id = $1 AND date = $2', [TEST_USER_ID, DATE])
+      expect(r.rows[0].water_ml).toBeNull()
+      expect(Number(r.rows[0].weight_kg)).toBe(81.5)
+      expect(r.rows[0].steps).toBe(4321)
     })
 
     it('-750 pushed twice with one mutation id subtracts once', async () => {
