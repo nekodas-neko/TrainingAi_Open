@@ -32,6 +32,8 @@ type State = {
   opening: boolean;
   localThreads: LocalThread[];
   stopped: boolean;
+  /** Why the reply stopped, when it was the person leaving Coach or the app rather than pressing Stop. */
+  interrupted: 'left' | null;
   /** What this conversation was opened about; sent with every request, persisted with it. */
   context: CoachContext | null;
   /** A button an entry point asked to tap once the Coach's buttons have loaded. */
@@ -58,6 +60,7 @@ export class CoachConversation {
     opening: false,
     localThreads: [],
     stopped: false,
+    interrupted: null,
     context: null,
     pendingChip: null,
     intent: null,
@@ -245,7 +248,7 @@ export class CoachConversation {
     if (this.chat.messages.length >= 60) return;
     // A button sets its intent for the exchange it starts; a typed message clears it. The transport's
     // `body` reads it at send time, so the tool-result turns that follow carry it too.
-    this.update({ input: '', stopped: false, intent: intent ?? null });
+    this.update({ input: '', stopped: false, interrupted: null, intent: intent ?? null });
     const result = this.chat.sendMessage({ text: text.trim() });
     this.checkpoint();
     await result;
@@ -253,7 +256,7 @@ export class CoachConversation {
   async retry() {
     if (!this.current.ready || this.busy || this.disposed || this.inBackground || !this.visible)
       return;
-    this.update({ stopped: false });
+    this.update({ stopped: false, interrupted: null });
     // Regenerating cuts the conversation back to before the last assistant message. When that
     // message holds an answered tool call (an applied change), that would delete the card of a change
     // already written, so continue from it instead. Nothing is applied by either path (#4404).
@@ -274,11 +277,16 @@ export class CoachConversation {
   }
   leave() {
     this.visible = false;
-    this.stop();
+    this.stopBecauseLeft();
   }
   background(value: boolean) {
     this.inBackground = value;
-    if (value) this.stop();
+    if (value) this.stopBecauseLeft();
+  }
+  /** Leaving cancels a reply under way; remember that, so the card can say why (#4404). */
+  private stopBecauseLeft() {
+    if (this.busy) this.update({ interrupted: 'left' });
+    this.stop();
   }
   resolve(toolCallId: string, result: WidgetResult) {
     if (this.disposed) return;

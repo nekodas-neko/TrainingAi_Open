@@ -433,3 +433,55 @@ test('retry of a reply that is only partial text still regenerates it', async ()
   assert.deepEqual(sent.map((m) => m.id), [id(200)]);
   chat.dispose();
 });
+// #4404 item 4: a reply cut off by leaving says so; pressing Stop does not.
+function hangingStream(f: ReturnType<typeof fixture>) {
+  f.resources.connection.coachStream = async (_body, signal) =>
+    createUIMessageStreamResponse({
+      stream: new ReadableStream({
+        start(controller) {
+          controller.enqueue({ type: 'start', messageId: id(45) });
+          controller.enqueue({ type: 'text-start', id: 'text' });
+          controller.enqueue({ type: 'text-delta', id: 'text', delta: 'Partial' });
+          signal?.addEventListener('abort', () => controller.error(new DOMException('x', 'AbortError')), {
+            once: true,
+          });
+        },
+      }),
+    });
+}
+for (const [how, cut] of [
+  ['leaving the screen', (c: CoachConversation) => c.leave()],
+  ['sending the app to the background', (c: CoachConversation) => c.background(true)],
+] as const) {
+  test(`a reply cut off by ${how} is marked as interrupted, and a retry clears it`, async () => {
+    const f = fixture(),
+      chat = new CoachConversation(f.resources, 'general', f.uuid);
+    hangingStream(f);
+    await chat.initialize();
+    const sending = chat.send('Explain this');
+    await new Promise((resolve) => setImmediate(resolve));
+    cut(chat);
+    await sending;
+    assert.equal(chat.getSnapshot().stopped, true);
+    assert.equal(chat.getSnapshot().interrupted, 'left');
+    chat.enter();
+    chat.background(false);
+    f.resources.connection.coachStream = async () => response();
+    await chat.retry();
+    assert.equal(chat.getSnapshot().interrupted, null);
+    chat.dispose();
+  });
+}
+test('pressing Stop is not marked as interrupted by leaving', async () => {
+  const f = fixture(),
+    chat = new CoachConversation(f.resources, 'general', f.uuid);
+  hangingStream(f);
+  await chat.initialize();
+  const sending = chat.send('Explain this');
+  await new Promise((resolve) => setImmediate(resolve));
+  chat.stop();
+  await sending;
+  assert.equal(chat.getSnapshot().stopped, true);
+  assert.equal(chat.getSnapshot().interrupted, null);
+  chat.dispose();
+});

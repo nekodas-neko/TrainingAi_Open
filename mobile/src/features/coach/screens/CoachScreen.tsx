@@ -15,7 +15,11 @@ import {
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useCoach } from '../CoachProvider';
 import { coachAnnouncement, type CoachSpoken } from '../data/announcements';
-import { CoachApplyOutcomeError, coachError, stripToolCitations, type CoachScope, type previewSchema } from '../data/models';
+import {
+  CoachApplyOutcomeError,
+  COACH_INTERRUPTED_TEXT,
+  COACH_STOPPED_TEXT,
+  coachError, stripToolCitations, type CoachScope, type previewSchema } from '../data/models';
 import type { ChangePreviewArgs } from '../data/widgets';
 import type { z } from 'zod';
 import { CoachMessage } from '../components/CoachMessage';
@@ -32,7 +36,6 @@ import {
   useDropGoneContext,
   usePendingChip,
 } from '../components/CoachStart';
-const STOPPED_TEXT = 'This reply was stopped. Retry to get the rest of the answer.';
 export function CoachScreen({
   scope,
   onBack,
@@ -86,7 +89,9 @@ function Conversation({
   const errorText = chat.error
     ? coachError(chat.error)
     : state.stopped
-      ? STOPPED_TEXT
+      ? state.interrupted
+        ? COACH_INTERRUPTED_TEXT
+        : COACH_STOPPED_TEXT
       : null;
   // Say a finished reply and a new error aloud; the first render stays quiet.
   const spoken = useRef<CoachSpoken | undefined>(undefined);
@@ -119,7 +124,7 @@ function Conversation({
     },
   );
   function leave() {
-    conversation.stop();
+    conversation.leave();
     onBack();
   }
   if (review)
