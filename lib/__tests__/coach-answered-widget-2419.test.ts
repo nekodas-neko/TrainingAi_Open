@@ -35,6 +35,14 @@ describe('the Coach prompt never introduces a widget the user has already answer
     expect(voice()).toMatch(/straight after the user answered another one/i)
   })
 
+  it('says what a "stale" result means beside "applied" and "cancelled" (#4411)', () => {
+    // No model is called: the text is read from the source.
+    expect(voice()).toContain(
+      'when it returns "cancelled", say nothing was changed and stop; when it returns "stale", the change may be partly or wholly in effect, so read the current values before proposing again.',
+    )
+    expect(voice().match(/"stale"/g)).toHaveLength(1)
+  })
+
   it('treats an answered widget as decided: confirm "applied" or "cancelled", never describe the proposal', () => {
     expect(voice()).toMatch(/came back answered is a decision already made/i)
     expect(voice()).toMatch(/"applied", confirm what changed in one short sentence/i)
