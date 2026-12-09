@@ -52,6 +52,31 @@ async function activeInjury(db: Db, userId: string, muscleName: string) {
   return row ?? null
 }
 
+/** One owner-scoped injury row by id, resolved or not (a recovered injury is still the one asked about). */
+async function injuryRow(db: Db, userId: string, id: string) {
+  const [row] = await db
+    .select({ id: s.injuries.id, resolvedDate: s.injuries.resolvedDate })
+    .from(s.injuries)
+    .where(and(eq(s.injuries.id, id), eq(s.injuries.userId, userId), isNull(s.injuries.deletedAt)))
+    .limit(1)
+  return row ?? null
+}
+
+/**
+ * The stored injury as the patch's fields name it (#4411), so the preview and the apply of a create
+ * measure every field against the same row. The body area is matched without regard to case, as
+ * `activeInjury` finds the row: a proposal that names it as the person wrote it is not out of date
+ * because the row was typed differently.
+ */
+function storedFields(
+  row: { muscleName: string; severity: string; notes: string | null },
+  changes: { field: string; from?: unknown }[],
+): Record<string, unknown> {
+  const named = changes.find(c => c.field === 'muscleName')?.from
+  const sameArea = typeof named === 'string' && named.toLowerCase() === row.muscleName.toLowerCase()
+  return { muscleName: sameArea ? named : row.muscleName, severity: row.severity, notes: row.notes }
+}
+
 /**
  * Muscle groups on a program row are unsided and often plural ("shoulders"); an injury is written
  * the way a person says it ("left shoulder"). Strip the side and match on the singular stem, or
@@ -103,9 +128,12 @@ export const injuryHandler = (today: string): DomainHandler => ({
     const consequences: Consequence[] = []
     if (resolving) {
       consequences.push({ kind: 'good', text: 'Your program stops working around it from your next session' })
+      // #4411: whether the injury is recovered is compared like every other field, so a lost answer to
+      // the apply can be settled. Owner-scoped: another person's id reads as no row, so no drift.
+      const row = patch.targetId ? await injuryRow(db, userId, patch.targetId) : null
       return {
         consequences,
-        drift: [],
+        drift: row ? driftAgainst([resolving], { resolved: row.resolvedDate != null }) : [],
         target: { id: existing?.id ?? patch.targetId, label: muscle ? `${muscle} injury` : 'injury' },
       }
     }
@@ -139,7 +167,7 @@ export const injuryHandler = (today: string): DomainHandler => ({
 
     return {
       consequences,
-      drift: existing ? driftAgainst(patch.changes, existing as unknown as Record<string, unknown>, c => c.field === 'muscleName' || c.field === 'resolved') : [],
+      drift: existing ? driftAgainst(patch.changes, storedFields(existing, patch.changes), c => c.field === 'resolved') : [],
       target: { id: existing?.id ?? null, label: muscle ? `${muscle} injury` : 'injury' },
     }
   },
