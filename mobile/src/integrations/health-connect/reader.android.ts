@@ -12,7 +12,7 @@ export function healthConnectAvailable() {
 }
 async function sdk() {
   if (!healthConnectAvailable()) {
-    reportError(new Error('HealthConnect native module is missing from this install'));
+    reportError(new Error('HealthConnect is missing from this install'));
     throw new Error('Health Connect is not available on this install. Update the app to the latest version.');
   }
   const health = await import('react-native-health-connect');

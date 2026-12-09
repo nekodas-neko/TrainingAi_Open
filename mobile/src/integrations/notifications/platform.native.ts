@@ -21,7 +21,7 @@ const MEAL_ESTIMATE_CATEGORY = 'meal-estimate';
 let initialized: Promise<typeof import('expo-notifications')> | null = null;
 async function sdk() {
   if (!alertsAvailable()) {
-    reportError(new Error('ExpoNotificationScheduler native module is missing from this install'));
+    reportError(new Error('ExpoNotificationScheduler is missing from this install'));
     throw new Error('Alerts are not available on this install. Update the app to the latest version.');
   }
   return (initialized ??= (async () => {

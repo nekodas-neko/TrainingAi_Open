@@ -4,7 +4,7 @@ import { reportError } from '../../core/reporting/index';
 export async function weatherLocation(requestPermission = false): Promise<WeatherPlace | null> {
   if (!requireOptionalNativeModule('ExpoLocation')) {
     if (requestPermission) {
-      reportError(new Error('ExpoLocation native module is missing from this install'));
+      reportError(new Error('ExpoLocation is missing from this install'));
       throw new Error('Current location is not available on this install. Choose a city instead.');
     }
     return null;

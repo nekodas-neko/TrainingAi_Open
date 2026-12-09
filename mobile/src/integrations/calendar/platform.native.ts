@@ -6,7 +6,7 @@ import { reportError } from '../../core/reporting/index';
 const calendarAvailable = () => !!requireOptionalNativeModule('ExpoCalendar');
 async function sdk() {
   if (!calendarAvailable()) {
-    reportError(new Error('ExpoCalendar native module is missing from this install'));
+    reportError(new Error('ExpoCalendar is missing from this install'));
     throw new Error('Calendars are not available on this install. Update the app to the latest version.');
   }
   return import('expo-calendar/legacy');
