@@ -27,6 +27,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { scaleAlpha } from '../../../shared/theme/alpha';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
+import { pressLock } from '../data/press-guards';
 import { deleteSupplement } from '../data/supplement-delete';
 import { useNutrition } from '../data/NutritionProvider';
 import { SupplementCreateSchema, type Supplement } from '../data/models';
@@ -364,7 +365,10 @@ function SupplementManager({ date, onClose }: { date: string; onClose: () => voi
       setBusy(false);
     }
   }
-  async function save() {
+  // #4431. One save per press: a second tap before the first resolves would enqueue a new id.
+  const saveLock = useRef(pressLock()).current;
+  const save = () => saveLock(saveNow);
+  async function saveNow() {
     if (busy) {
       return;
     }
