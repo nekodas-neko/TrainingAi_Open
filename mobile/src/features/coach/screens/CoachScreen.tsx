@@ -14,6 +14,7 @@ import {
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useCoach } from '../CoachProvider';
+import { EMPTY_STATE_LINE } from '../data/emptyState';
 import { replyIsEmpty, COACH_EMPTY_TEXT } from '../data/emptyReply';
 import { coachAnnouncement, type CoachSpoken } from '../data/announcements';
 import {
@@ -233,8 +234,7 @@ function Conversation({
                   tone="muted"
                   style={{ textAlign: 'center', maxWidth: 265 }}
                 >
-                  I can look at your data, explain something, or change your program — nothing
-                  changes without you confirming it.
+                  {EMPTY_STATE_LINE[scope]}
                 </AppText>
                 <CoachChips
                   chips={chips}
