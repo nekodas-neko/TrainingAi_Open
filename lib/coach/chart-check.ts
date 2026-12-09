@@ -139,6 +139,8 @@ type Row = {
   nameKey: string | null
   /** The thing the row is about, when the row carries a name beside its date: the lift, the muscle. */
   subject: string | null
+  /** Which key the subject came from (`exerciseName`, `muscleName`), so a refusal can say "muscles". */
+  subjectKey: string | null
   fields: Record<string, number | null>
   unit: string | null
 }
@@ -182,7 +184,7 @@ function rowOf(obj: Record<string, unknown>, mapKey: string | null): Row {
     date, dp: date ? dateParts(date) : null,
     period: periodRaw ? { y: Number(periodRaw[1]), m: Number(periodRaw[2]) } : null,
     name: named?.value ?? mapKey, nameKey: named?.key ?? (mapKey != null ? 'key' : null),
-    subject: subject?.value ?? null,
+    subject: subject?.value ?? null, subjectKey: subject?.key ?? null,
     fields,
     unit: typeof obj.unit === 'string' && /^kg\b/i.test(obj.unit) ? 'kg' : null,
   }
@@ -238,8 +240,8 @@ type SeriesFailure =
   | { kind: 'labels' }
   | { kind: 'gaps' }
   | { kind: 'ambiguous'; owners?: string[] }
-  | { kind: 'subjects'; names: string[] }
-  | { kind: 'apart'; names: string[] }
+  | { kind: 'subjects'; names: string[]; muscles?: boolean }
+  | { kind: 'apart'; names: string[]; muscles?: boolean }
   | { kind: 'too-many' }
   | { kind: 'series-name'; series: string; other: string }
 type SeriesVerdict = { ok: true; match: Candidate } | { ok: false; failure: SeriesFailure }
@@ -370,6 +372,7 @@ function matchSeries(chart: ChartArgs, sets: RowSet[]): SeriesVerdict {
   let gaps = false
   let apart: string[] | null = null
   let tooMany = false
+  let muscles = false
   const seen = new Set<string>()
 
   for (const set of sets) {
@@ -391,7 +394,7 @@ function matchSeries(chart: ChartArgs, sets: RowSet[]): SeriesVerdict {
         const whole = scan(set, set.rows, picked, datas, labels, parts, tl, seen)
         valuesMatched ||= whole.valuesMatched
         found.push(...whole.runs.filter(c => c.by === 'name'))
-        if (whole.runs.some(c => c.by !== 'name')) mixed = [...new Set(set.rows.map(r => r.subject).filter((n): n is string => !!n))]
+        if (whole.runs.some(c => c.by !== 'name')) { mixed = [...new Set(set.rows.map(r => r.subject).filter((n): n is string => !!n))]; muscles = set.rows.some(r => r.subjectKey === 'muscleName') }
       }
     }
     // Each series is a stretch of this array's rows by itself, but not the same stretch: different empty days,
@@ -401,15 +404,15 @@ function matchSeries(chart: ChartArgs, sets: RowSet[]): SeriesVerdict {
         classes.some(c => scan(set, g, [c], [d.data], labels, parts, tl, seen, true).valuesMatched) ? [gi] : []))
       if (fitting.every(f => f.length > 0)) {
         const together = fitting[0].some(gi => fitting.every(f => f.includes(gi)))
-        if (groups.length > 1 && !together) apart = [...new Set(fitting.flat().map(gi => groups[gi][0].subject).filter((n): n is string => !!n))]
+        if (groups.length > 1 && !together) { apart = [...new Set(fitting.flat().map(gi => groups[gi][0].subject).filter((n): n is string => !!n))]; muscles = set.rows.some(r => r.subjectKey === 'muscleName') }
         else gaps = true
       }
     }
   }
 
   if (found.length === 0) {
-    if (mixed) return { ok: false, failure: { kind: 'subjects', names: mixed } }
-    if (apart) return { ok: false, failure: { kind: 'apart', names: apart } }
+    if (mixed) return { ok: false, failure: { kind: 'subjects', names: mixed, muscles } }
+    if (apart) return { ok: false, failure: { kind: 'apart', names: apart, muscles } }
     if (gaps) return { ok: false, failure: { kind: 'gaps' } }
     if (tooMany) return { ok: false, failure: { kind: 'too-many' } }
     return { ok: false, failure: { kind: valuesMatched ? 'labels' : 'values' } }
@@ -808,6 +811,29 @@ function subjectsNamed(text: string, comparable: NameUniverse['subjects']): Arra
   return out
 }
 
+/** The period a piece of text says its figures are of: "weekly", "per day", "by month". */
+const PERIOD_PHRASES: Record<'day' | 'week' | 'month', RegExp> = {
+  day: /\b(?:daily|per day|each day|every day|by day|day by day)\b/,
+  week: /\b(?:weekly|per week|each week|every week|by week|week by week|week on week)\b/,
+  month: /\b(?:monthly|per month|each month|every month|by month|month by month)\b/,
+}
+
+/** A title or series name that says daily, weekly or monthly over a trend series of another bucket. */
+function periodFault(chart: ChartArgs, bucket: string): string | null {
+  if (!Object.hasOwn(PERIOD_PHRASES, bucket)) return null
+  const texts: Array<{ where: string; text: string }> = [
+    ...(chart.title ? [{ where: 'title', text: chart.title }] : []),
+    ...chart.datasets.map(d => ({ where: 'series name', text: d.label })),
+  ]
+  for (const { where, text } of texts) {
+    const said = (Object.keys(PERIOD_PHRASES) as Array<keyof typeof PERIOD_PHRASES>).filter(p => PERIOD_PHRASES[p].test(tidy(text)))
+    if (said.length > 0 && !said.includes(bucket as keyof typeof PERIOD_PHRASES)) {
+      return `The ${where} "${text}" says ${BUCKET_WORDS[said[0]]}, but these rows are ${BUCKET_WORDS[bucket]} (one per ${bucket}). Say ${BUCKET_WORDS[bucket]} or leave the period out.`
+    }
+  }
+  return null
+}
+
 function namesFault(chart: ChartArgs, charted: Charted, universe: NameUniverse, lifts: Set<string>): string | null {
   const chartedNames = new Set(charted.fields.flatMap(f => [...fieldNames(f.key, f.parentKey).map(tidy), tidy(f.key)]))
   const chartedSubjects = new Set([...charted.subjects, ...charted.dayTypes.map(t => `day:${t}`)])
@@ -969,6 +995,8 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
   }
   const fault = namesFault(chart, charted, nameUniverse(sets, allPoints), liftNamesReadThisTurn(messages))
   if (fault) return { ok: false, message: fault }
+  const wrongPeriod = set.tool === 'getTrendSeries' && set.bucket ? periodFault(chart, set.bucket) : null
+  if (wrongPeriod) return { ok: false, message: wrongPeriod }
   const names = [...new Set(match.fields.map(f => plainFieldName(f, set.key)).filter((n): n is string => n != null))]
   // Whose rows these are: a lift, a food's day, or the day type or band they sit under ("training day").
   const ownerText = set.owner ? (set.ownerKey === 'dayType' ? dayTypeWords(set.owner)[0] ?? null : set.owner) : null
@@ -1059,11 +1087,11 @@ function seriesRefusal(f: SeriesFailure): string {
         ? `These values are the same under more than one day type (${f.owners.slice(0, 4).join(', ')}). Say which one in the title or a series name (for example "${capitalize(f.owners[0])} day").`
         : 'These labels fit more than one stretch of the rows. Label every point with its date (for example 2026-12-01 or 1 Dec), so only one stretch fits.'
     case 'apart':
-      return `These series are for different ${f.names.length > 2 ? 'subjects' : 'exercises'} (${f.names.slice(0, 4).join(', ')}), each on its own rows. Chart one at a time, with its own dates.`
+      return `These series are for different ${f.muscles ? 'muscles' : f.names.length > 2 ? 'subjects' : 'exercises'} (${f.names.slice(0, 4).join(', ')}), each on its own rows. Chart one at a time, with its own dates.`
     case 'too-many':
       return 'Each of these series could be one of too many fields of one result to tell which is which. Chart one or two series at a time.'
     case 'subjects':
-      return `These rows are for more than one ${f.names.length > 2 ? 'subject' : 'exercise'} (${f.names.slice(0, 4).join(', ')}). Chart the rows of one of them, with none skipped, and label with its dates.`
+      return `These rows are for more than one ${f.muscles ? 'muscle' : f.names.length > 2 ? 'subject' : 'exercise'} (${f.names.slice(0, 4).join(', ')}). Chart the rows of one of them, with none skipped, and label with its dates.`
     case 'series-name':
       return `The series "${f.series}" holds ${f.other === f.series ? 'another field' : 'values of another field than ' + f.other}. Name each series for the field its values are from.`
     case 'labels':

@@ -104,7 +104,7 @@ const NAMES: Record<string, Names> = {
   daysSinceLastPr: { plain: 'days since last PR' },
   // getProgressVsPast
   sessionCount: { plain: 'sessions', also: ['session count'] },
-  totalVolumeKg: { plain: 'total volume', also: ['volume', 'training volume', 'total training volume', 'weekly volume'] },
+  totalVolumeKg: { plain: 'total volume', also: ['volume', 'training volume', 'total training volume'] },
   // getTrainingLoadRisk
   acwr: { plain: 'training load ratio', also: ['acwr'] },
   acuteLoad: { plain: 'acute load' },

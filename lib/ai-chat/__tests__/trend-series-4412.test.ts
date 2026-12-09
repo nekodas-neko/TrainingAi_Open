@@ -5,7 +5,7 @@ import type { WorkoutRepository } from '@/lib/data/repository'
 import { dateStrMidnightInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { READINESS_MODEL_VERSION } from '@trainingai/shared/health/readiness-composite'
 import { sleepAverages } from '@trainingai/shared/profile/measured-overview'
-import { KCAL_PER_G } from '@trainingai/shared/nutrition/atwater'
+import { macroShares } from '@trainingai/shared/nutrition/macro-energy'
 
 vi.mock('@/lib/data/postgres/client', () => ({ getDb: () => ({}), ensureSchema: async () => {} }))
 // The balance every screen shows is its own function with its own suite; here it answers per day.
@@ -232,14 +232,15 @@ describe('food', () => {
     expect(out.rows[0].totalEatenKcal).toBe(2000 + 2010 + 2020 + 2040 + 2050 + 2060)
   })
 
-  it('protein share of calories is protein\'s kcal over the day\'s kcal, averaged over the days logged', async () => {
+  it('protein share is the app\'s own macro split (macroShares), averaged over the days logged', async () => {
     const day = ok(await read({ [ME]: person }, input({ metric: 'protein_share', bucket: 'day', fromDate: '2026-11-30', toDate: '2026-12-01' })))
     expect(day.rows.map(r => r.proteinSharePct)).toEqual([
-      Number(((150 * KCAL_PER_G.protein) / 2000 * 100).toFixed(1)), Number(((151 * KCAL_PER_G.protein) / 2010 * 100).toFixed(1)),
+      Number((macroShares({ proteinG: 150, carbsG: 200, fatG: 60 }).protein * 100).toFixed(1)),
+      Number((macroShares({ proteinG: 151, carbsG: 200, fatG: 60 }).protein * 100).toFixed(1)),
     ])
     expect(day.unit).toBe('%')
     const week = ok(await read({ [ME]: person }, input({ metric: 'protein_share', bucket: 'week', fromDate: '2026-11-30' })))
-    const shares = person.food.filter(f => f.date <= '2026-12-06').map(f => (f.proteinG * 4) / f.calories * 100)
+    const shares = person.food.filter(f => f.date <= '2026-12-06').map(f => macroShares(f).protein * 100)
     expect(week.rows[0].proteinSharePct).toBe(Number((shares.reduce((a, b) => a + b, 0) / shares.length).toFixed(1)))
   })
 
@@ -334,8 +335,8 @@ describe('how many reads a call makes (the worst case, 180 days)', () => {
     expect(await reads('training_volume', 'week')).toBe(1)
     expect(await reads('training_volume', 'week', { byMuscle: true, days: 84 })).toBe(1)
     expect(await reads('calories_eaten', 'week')).toBe(3)
-    expect(await reads('protein_share', 'week')).toBe(3)
-    expect(await reads('protein', 'week')).toBe(4)
+    expect(await reads('protein_share', 'week')).toBe(4)
+    expect(await reads('protein', 'week')).toBe(5)
   })
   it('burned and in-against-out make one energy balance per day, 14 at most', async () => {
     ok(await read({ [ME]: empty() }, input({ metric: 'eaten_vs_burned', bucket: 'day', days: 14 })))

@@ -229,7 +229,11 @@ export async function computeEnergyBalance(
   userId: string,
   tz: string,
   date: string,
+  /** Called with the read's name when one of the reads below fails and is answered with its empty value. Optional; the result is the same either way. */
+  onReadFailure?: (read: string) => void,
 ): Promise<EnergyBalanceResult> {
+  // A failed read still costs only its own part of the balance; the caller that cares (the Coach's trend series) learns of it here.
+  const soft = <T>(read: string, empty: T) => (): T => { onReadFailure?.(read); return empty }
   // MAX_WINDOW_DAYS of COMPLETED days ending yesterday — `date` is excluded from the calibration
   // (see windowDays below), so the window starts one day further back than the span it covers.
   const windowStart = shiftDateStr(date, -MAX_WINDOW_DAYS)
@@ -240,19 +244,19 @@ export async function computeEnergyBalance(
   // The whole window is fetched, not just the requested day: a calibrated maintenance needs the
   // window's average movement to separate resting burn from habitual movement (see below).
   const [metrics, foodSummary, activityLogs, workouts, targets, userGoals, profile, dayCheckins, bodyFatCalibration, measuredRmr] = await Promise.all([
-    repo.listBodyMetrics(userId, metricsStart, date).catch(() => []),
-    repo.listFoodLogsSummary(userId, windowStart, date).catch(() => []),
-    repo.listActivityLogs(userId, windowStart, date).catch(() => []),
-    repo.getWorkoutSessionsFrom(userId, dateStrMidnightInTz(windowStart, tz)).catch(() => []),
-    repo.getNutritionTargets(userId).catch(() => null),
-    repo.getUserGoals(userId).catch(() => null),
-    repo.getUserById(userId).catch(() => null),
+    repo.listBodyMetrics(userId, metricsStart, date).catch(soft('body metrics', [])),
+    repo.listFoodLogsSummary(userId, windowStart, date).catch(soft('food', [])),
+    repo.listActivityLogs(userId, windowStart, date).catch(soft('activity', [])),
+    repo.getWorkoutSessionsFrom(userId, dateStrMidnightInTz(windowStart, tz)).catch(soft('workouts', [])),
+    repo.getNutritionTargets(userId).catch(soft('targets', null)),
+    repo.getUserGoals(userId).catch(soft('goals', null)),
+    repo.getUserById(userId).catch(soft('profile', null)),
     // Q-387: which days the user marked "I have finished logging". Only those may enter the
     // maintenance mean — a day abandoned after lunch is indistinguishable from a completed light
     // one, and counting it dragged the estimate 86 kcal lower per partial day.
-    repo.listDayCheckins(userId, windowStart, date, 'evening').catch(() => []),
-    repo.getBodyFatCalibration(userId).catch(() => null),
-    repo.getLatestMeasuredRmr(userId).catch(() => null),
+    repo.listDayCheckins(userId, windowStart, date, 'evening').catch(soft('check-ins', [])),
+    repo.getBodyFatCalibration(userId).catch(soft('body fat', null)),
+    repo.getLatestMeasuredRmr(userId).catch(soft('resting rate', null)),
   ])
   // #2184. Read beside the window, never into it: the caveat names a dose change, and nothing the
   // estimator computes sees this. Wrapped so a repository without the method (a test double) or a
@@ -265,7 +269,7 @@ export async function computeEnergyBalance(
   // usable HR are absent from the map and fall back to the MET estimate inside `computeActiveEnergy`.
   const avgBpmBySession = await repo
     .getAvgBpmBySession(userId, workouts.filter(w => w.completedAt != null).map(w => w.id))
-    .catch(() => new Map<string, number>())
+    .catch(soft('heart rate', new Map<string, number>()))
 
   const intakeByDate = new Map(foodSummary.map(r => [r.date, r.calories]))
   const { complete: loggingCompleteByDate, zeroIntake } = await foodLoggingCoverage(repo, userId, windowStart, date,

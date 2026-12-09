@@ -28,7 +28,8 @@ import { nightsWithDuration } from '@trainingai/shared/health/partial-night'
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
 import { liveReadinessByDayOnCurrentScale } from '@trainingai/shared/health/live-readiness'
 import { dailyProteinG } from '@trainingai/shared/health/daily-protein'
-import { KCAL_PER_G } from '@trainingai/shared/nutrition/atwater'
+import { macroKcal, macroShares } from '@trainingai/shared/nutrition/macro-energy'
+import { errorLog } from '@trainingai/shared/logger'
 import { computeEnergyBalance } from '@/lib/health/energy-balance-service'
 import { countedNutritionByDay } from '@/lib/health/counted-nutrition'
 
@@ -84,9 +85,9 @@ const METRICS: Record<TrendMetric, MetricSpec> = {
 
 export const trendSeriesInput = (metrics: readonly TrendMetric[] = TREND_METRICS) => z.object({
   metric: z.enum(metrics as [TrendMetric, ...TrendMetric[]]),
-  bucket: z.enum(TREND_BUCKETS).describe('"day" one row per day; "week" one row per Monday-to-Sunday week; "month" one row per calendar month'),
+  bucket: z.enum(TREND_BUCKETS).describe('Monday-to-Sunday weeks, calendar months'),
   days: z.number().int().min(1).max(MAX_TREND_DAYS).nullable()
-    .describe(`How many days back from today, ${MAX_TREND_DAYS} at most; null = 28 for day, 84 for week, 180 for month. Ignored when both dates are given`),
+    .describe(`Days back from today, ${MAX_TREND_DAYS} at most; widens to whole weeks or months for those buckets. null = 28 for day, 84 week, 180 month; 14 (also the most) for calories_burned and eaten_vs_burned. Ignored with both dates`),
   fromDate: z.string().nullable().describe('YYYY-MM-DD, with fromDate and toDate instead of days; null otherwise'),
   toDate: z.string().nullable().describe('YYYY-MM-DD; null = today'),
   byMuscle: z.boolean().nullable().describe('training_volume by week only: one row per muscle group per week; null = whole body'),
@@ -132,7 +133,7 @@ const isDay = (s: string | null | undefined): s is string => !!s && normalizeDat
 
 /** The days a call covers, or the sentence saying why it cannot. */
 export function resolveWindow(
-  input: Pick<TrendSeriesInput, 'bucket' | 'days' | 'fromDate' | 'toDate'>, todayIso: string, maxDays: number,
+  input: Pick<TrendSeriesInput, 'bucket' | 'days' | 'fromDate' | 'toDate'>, todayIso: string, maxDays: number, defaultDays: number = DEFAULT_DAYS[input.bucket],
 ): { from: string; to: string } | { error: string } {
   let from: string, to: string
   if (input.fromDate != null) {
@@ -143,7 +144,7 @@ export function resolveWindow(
   } else {
     if (input.toDate != null) return { error: 'toDate needs fromDate; use days for a range back from today.' }
     to = todayIso
-    from = shiftDateStr(todayIso, -((input.days ?? DEFAULT_DAYS[input.bucket]) - 1))
+    from = shiftDateStr(todayIso, -((input.days ?? defaultDays) - 1))
   }
   if (to < from) return { error: 'fromDate is after toDate.' }
   if (to > todayIso) return { error: 'The range cannot end after today.' }
@@ -159,18 +160,20 @@ interface Ctx { repo: WorkoutRepository; userId: string; tz: string; todayIso: s
 async function dayValues(metric: TrendMetric, c: Ctx): Promise<Record<string, DayValues>> {
   const { repo, userId, tz, from, to } = c
   const one = (field: string, m: Map<string, number>) => ({ [field]: m })
-  const numeric = <T extends { date: string }>(rows: T[], pick: (r: T) => number | null | undefined): DayValues =>
-    new Map(rows.flatMap(r => { const v = pick(r); return typeof v === 'number' && Number.isFinite(v) ? [[r.date, v] as const] : [] }))
+  const numeric = <T extends { date: string }>(rows: T[], pick: (r: T) => number | null | undefined, floor = Number.NEGATIVE_INFINITY): DayValues =>
+    new Map(rows.flatMap(r => { const v = pick(r); return typeof v === 'number' && Number.isFinite(v) && v > floor ? [[r.date, v] as const] : [] }))
+  // A weight, HRV or resting heart rate of 0 is no reading (`latest-weight.ts` ignores it too), so it is not averaged in.
+  const reading = <T extends { date: string }>(rows: T[], pick: (r: T) => number | null | undefined) => numeric(rows, pick, 0)
   switch (metric) {
     case 'weight':
-      return one('avgWeightKg', numeric(await repo.listBodyMetrics(userId, from, to), r => r.weightKg))
+      return one('avgWeightKg', reading(await repo.listBodyMetrics(userId, from, to), r => r.weightKg))
     case 'hrv':
-      return one('avgHrvMs', numeric(await repo.listBodyMetrics(userId, from, to), r => r.hrvMs))
+      return one('avgHrvMs', reading(await repo.listBodyMetrics(userId, from, to), r => r.hrvMs))
     case 'resting_hr':
-      return one('avgRestingHrBpm', numeric(await repo.listBodyMetrics(userId, from, to), r => r.restingHeartRate))
+      return one('avgRestingHrBpm', reading(await repo.listBodyMetrics(userId, from, to), r => r.restingHeartRate))
     case 'steps': {
       const [metrics, activities] = await Promise.all([
-        repo.listBodyMetrics(userId, from, to), repo.listActivityLogs(userId, from, to).catch(() => []),
+        repo.listBodyMetrics(userId, from, to), repo.listActivityLogs(userId, from, to),
       ])
       return one('totalSteps', dayStepCountsByDate(metrics, activities))
     }
@@ -186,15 +189,18 @@ async function dayValues(metric: TrendMetric, c: Ctx): Promise<Record<string, Da
       return one('totalEatenKcal', new Map([...days].map(([d, v]) => [d, v.calories])))
     }
     case 'protein': {
-      const [days, metrics] = await Promise.all([countedNutritionByDay(repo, userId, from, to), repo.listBodyMetrics(userId, from, to)])
+      const [days, logged, metrics] = await Promise.all([
+        countedNutritionByDay(repo, userId, from, to), loggedFoodDates(repo, userId, from, to), repo.listBodyMetrics(userId, from, to),
+      ])
       const imported = new Map(metrics.map(m => [m.date, m.proteinG]))
       const dates = new Set([...days.keys(), ...imported.keys()])
-      return one('avgProteinG', numeric([...dates].map(date => ({ date })), r => dailyProteinG(days.get(r.date)?.proteinG, imported.get(r.date))))
+      // A day whose food is only a calorie estimate has no protein figure: the estimate carries no macros, so it is no 0 g.
+      return one('avgProteinG', numeric([...dates].map(date => ({ date })), r => dailyProteinG(logged.has(r.date) ? days.get(r.date)?.proteinG : undefined, imported.get(r.date))))
     }
     case 'protein_share': {
-      const days = await countedNutritionByDay(repo, userId, from, to)
-      // Protein's calories over the day's counted calories; a day with no calories has no share.
-      return one('proteinSharePct', numeric([...days.values()], d => d.calories > 0 ? (d.proteinG * KCAL_PER_G.protein / d.calories) * 100 : null))
+      const [days, logged] = await Promise.all([countedNutritionByDay(repo, userId, from, to), loggedFoodDates(repo, userId, from, to)])
+      // The app's own split (`macroShares`, the Energy card's): protein's share of the calories the macros account for.
+      return one('proteinSharePct', numeric([...days.values()].filter(d => logged.has(d.date)), d => macroKcal(d).total > 0 ? macroShares(d).protein * 100 : null))
     }
     case 'calories_burned':
     case 'eaten_vs_burned': {
@@ -202,14 +208,17 @@ async function dayValues(metric: TrendMetric, c: Ctx): Promise<Record<string, Da
       const days: string[] = []
       for (let d = from; d <= to; d = shiftDateStr(d, 1)) days.push(d)
       const eaten: DayValues = new Map(), burned: DayValues = new Map()
+      const failedReads = new Set<string>()
       for (let i = 0; i < days.length; i += 4) {
         await Promise.all(days.slice(i, i + 4).map(async day => {
-          const { balance } = await computeEnergyBalance(repo, userId, tz, day)
+          const { balance } = await computeEnergyBalance(repo, userId, tz, day, read => { failedReads.add(read) })
           if (!balance) return
           eaten.set(day, Math.round(balance.intakeKcal))
           burned.set(day, Math.round(balance.expenditureKcal))
         }))
       }
+      // `computeEnergyBalance` answers a failed read with an empty one; here that is an error, not "nothing logged".
+      if (failedReads.size > 0) throw new Error(`energy balance read failed: ${[...failedReads].join(', ')}`)
       return metric === 'calories_burned' ? { burnedKcal: burned } : { eatenKcal: eaten, burnedKcal: burned }
     }
     default:
@@ -217,9 +226,15 @@ async function dayValues(metric: TrendMetric, c: Ctx): Promise<Record<string, Da
   }
 }
 
-function rowFor(start: string, bucket: TrendBucket, todayIso: string): TrendRow {
+/** A bucket is partial while it is still running (it reaches today) and when the range ends before its last day. */
+function rowFor(start: string, bucket: TrendBucket, todayIso: string, to: string): TrendRow {
   const end = shiftDateStr(nextBucketStart(start, bucket), -1)
-  return { date: start, ...(bucket === 'month' ? { period: start.slice(0, 7) } : {}), partial: end >= todayIso, daysWithData: 0 }
+  return { date: start, ...(bucket === 'month' ? { period: start.slice(0, 7) } : {}), partial: end >= todayIso || to < end, daysWithData: 0 }
+}
+
+/** The days with food logged in the app (not only a counted estimate). */
+async function loggedFoodDates(repo: WorkoutRepository, userId: string, from: string, to: string): Promise<Set<string>> {
+  return new Set((await repo.listFoodLogsSummary(userId, from, to)).map(r => r.date))
 }
 
 /** Mean or sum of a field's day values per bucket; a bucket with none is null. `daysWithData` is the most days any field had. */
@@ -227,7 +242,7 @@ export function bucketDayValues(
   values: Record<string, DayValues>, readings: Reading[], bucket: TrendBucket, from: string, to: string, todayIso: string,
 ): TrendRow[] {
   return bucketStarts(from, to, bucket).map(start => {
-    const row = rowFor(start, bucket, todayIso)
+    const row = rowFor(start, bucket, todayIso, to)
     const end = shiftDateStr(nextBucketStart(start, bucket), -1)
     for (const r of readings) {
       const inBucket: number[] = []
@@ -247,9 +262,10 @@ async function volumeRows(c: Ctx, bucket: TrendBucket): Promise<TrendRow[]> {
   const sessions = await repo.getWorkoutSessionsFrom(userId, dateStrMidnightInTz(starts[0], tz))
   return starts.map(start => {
     const next = nextBucketStart(start, bucket)
-    const lo = dateStrMidnightInTz(start, tz), hi = dateStrMidnightInTz(next, tz)
+    // Never past the range's last day, as every other metric treats it.
+    const lo = dateStrMidnightInTz(start, tz), hi = dateStrMidnightInTz(next <= shiftDateStr(to, 1) ? next : shiftDateStr(to, 1), tz)
     const inBucket = sessions.filter(s => s.startedAt >= lo && s.startedAt < hi && s.exercises.length > 0)
-    const row = rowFor(start, bucket, todayIso)
+    const row = rowFor(start, bucket, todayIso, to)
     row.daysWithData = new Set(inBucket.map(s => formatInTimeZone(s.startedAt, tz, 'yyyy-MM-dd'))).size
     row.totalVolumeKg = inBucket.length ? summarizePeriod(sessions, lo, hi).totalVolumeKg : null
     return row
@@ -270,7 +286,7 @@ async function muscleVolumeRows(c: Ctx): Promise<TrendRow[]> {
   const muscles = [...totals.keys()].sort()
   return starts.flatMap(start => muscles.map(muscleName => {
     const v = totals.get(muscleName)?.get(start)
-    const row = rowFor(start, 'week', todayIso)
+    const row = rowFor(start, 'week', todayIso, to)
     row.muscleName = muscleName
     // The query returns a week's tonnage per muscle, not the days it was trained on.
     row.daysWithData = v == null ? 0 : 1
@@ -279,8 +295,20 @@ async function muscleVolumeRows(c: Ctx): Promise<TrendRow[]> {
   }))
 }
 
-/** The metric's series for the signed-in person. Never throws on bad input: it answers `{ error }`. */
+/** The metric's series for the signed-in person. Never throws: bad input and a failed read both answer `{ error }`. */
 export async function trendSeries(
+  repo: WorkoutRepository, userId: string, tz: string, todayIso: string, input: TrendSeriesInput,
+): Promise<TrendSeriesResult> {
+  // A failed read is an error the model can say in words, never an exception: the SDK would hand it the SQL and the person's id.
+  try {
+    return await readSeries(repo, userId, tz, todayIso, input)
+  } catch (err) {
+    errorLog('[trend-series] read failed', err)
+    return { error: 'Could not read that series just now.' }
+  }
+}
+
+async function readSeries(
   repo: WorkoutRepository, userId: string, tz: string, todayIso: string, input: TrendSeriesInput,
 ): Promise<TrendSeriesResult> {
   const spec = METRICS[input.metric]
@@ -294,7 +322,7 @@ export async function trendSeries(
   if ((input.fromDate != null && !isDay(input.fromDate)) || (input.toDate != null && !isDay(input.toDate))) {
     return { error: 'fromDate and toDate must be real days, YYYY-MM-DD.' }
   }
-  const win = resolveWindow(input, todayIso, input.byMuscle ? MAX_MUSCLE_DAYS : spec.maxDays ?? MAX_TREND_DAYS)
+  const win = resolveWindow(input, todayIso, input.byMuscle ? MAX_MUSCLE_DAYS : spec.maxDays ?? MAX_TREND_DAYS, spec.maxDays ?? DEFAULT_DAYS[input.bucket])
   if ('error' in win) return win
   // The first bucket is whole: the range starts at its first day, which is at most a week (a month) earlier than asked.
   const ctx: Ctx = { repo, userId, tz, todayIso, from: bucketStart(win.from, input.bucket), to: win.to }
