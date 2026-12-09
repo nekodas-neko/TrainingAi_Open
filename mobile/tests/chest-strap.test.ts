@@ -1098,3 +1098,63 @@ test('the strap publishes how many samples wait to upload, for Data & Sync to co
   session.setOutbox(null);
   assert.equal(session.getSnapshot().queued, 0);
 });
+
+// #4373: the dropped-sample line is the signed-in account's own, and it goes away after a clean upload.
+const refusing = () => Promise.reject(new ApiError(400, undefined, undefined, undefined, true));
+
+test('switching account publishes the new outbox\'s own dropped count at once (#4373)', async () => {
+  const clock = fakeTimers();
+  const session = new StrapSession({
+    ble: fakeBle().adapter,
+    storage: memoryStorage(),
+    now: clock.now,
+    timers: clock.timers,
+  });
+  const a = new HrOutbox(memoryStorage(), { origin: 'https://example.test', userId: 'a', post: refusing });
+  await a.append(samples(3));
+  session.setOutbox(a);
+  await settle();
+  assert.equal(session.getSnapshot().refused, 3);
+  const b = new HrOutbox(memoryStorage(), {
+    origin: 'https://example.test',
+    userId: 'b',
+    post: () => new Promise(() => {}),
+  });
+  await b.append(samples(2));
+  session.setOutbox(b);
+  assert.equal(session.getSnapshot().refused, 0);
+  assert.equal(session.getSnapshot().queued, 2);
+});
+
+test('a clean upload after a drop clears the dropped count (#4373)', async () => {
+  let fail = true;
+  const outbox = new HrOutbox(memoryStorage(), {
+    origin: 'https://example.test',
+    userId: 'u1',
+    post: async () => (fail ? refusing() : { ok: true }),
+  });
+  await outbox.append(samples(3));
+  await outbox.sync();
+  assert.equal(outbox.refusedSamples(), 3);
+  await outbox.sync(); // nothing to send: the line stays until something uploads
+  assert.equal(outbox.refusedSamples(), 3);
+  fail = false;
+  await outbox.append(samples(2));
+  await outbox.sync();
+  assert.equal(outbox.refusedSamples(), 0);
+});
+
+test('a pass that drops again, or stops on a retryable failure, keeps the count (#4373)', async () => {
+  let mode: 'refuse' | 'retry' = 'refuse';
+  const outbox = new HrOutbox(memoryStorage(), {
+    origin: 'https://example.test',
+    userId: 'u1',
+    post: async () => (mode === 'refuse' ? refusing() : Promise.reject(new ApiError(429))),
+  });
+  await outbox.append(samples(3));
+  await outbox.sync();
+  mode = 'retry';
+  await outbox.append(samples(2));
+  await outbox.sync();
+  assert.equal(outbox.refusedSamples(), 3);
+});

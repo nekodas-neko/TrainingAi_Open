@@ -247,6 +247,8 @@ export class StrapSession {
       if (queued !== this.current.queued || refused !== this.current.refused)
         this.publish({ queued, refused });
     };
+    // At once, so a new account never shows the previous account's count while its upload runs.
+    update();
     void (after ?? Promise.resolve()).then(update, update);
   }
 
