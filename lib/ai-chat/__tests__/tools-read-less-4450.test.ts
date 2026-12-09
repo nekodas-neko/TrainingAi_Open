@@ -3,7 +3,11 @@
 // the expected JSON here is computed by the code these tools ran before (the hydrated sessions and
 // the same reducers), over one made-up person with deleted, unfinished, pounds, bodyweight, empty
 // and long-ago workouts, and compared byte for byte.
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
+
+// A spy left behind by a failed assertion must not reach the next test: restore after every test,
+// not only on the lines that follow the expects.
+afterEach(() => { vi.restoreAllMocks() })
 import { formatInTimeZone } from 'date-fns-tz'
 
 const canRun = !!process.env.DATABASE_URL

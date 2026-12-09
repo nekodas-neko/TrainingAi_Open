@@ -80,4 +80,37 @@ describe('/api/coach starts its first reads together (#4450)', () => {
     expect(res.status).toBe(409)
     expect(unhandled).toEqual([])
   })
+
+  // The preference read on a lift button's turn also clears expired one-shots (a write), so it must
+  // not start for a request the route then refuses.
+  const liftTurn = { turn, context, patchDomains: ['lift_preference'], intent: 'lift_too_heavy' }
+
+  it('a refused lift-button turn never starts the context read that writes', async () => {
+    state.threadResult = { ok: false, reason: 'mismatch' }
+    state.contextResult = { ok: true, block: '' }
+    const pending = post(liftTurn)
+    await tick()
+    expect(state.log).toEqual(expect.arrayContaining(['thread:start', 'injuries:start']))
+    expect(state.log).not.toContain('context:start')
+    state.release.thread()
+    const res = await pending
+    await tick()
+    expect(res.status).toBe(409)
+    expect(state.log).not.toContain('context:start')
+  })
+
+  it('an accepted lift-button turn reads the context once the thread is in', async () => {
+    state.threadResult = { ok: true, messages: [{ id: 'm', role: 'user', parts: [{ type: 'text', text: 'hi' }] }] }
+    state.contextResult = { ok: true, block: '' }
+    const pending = post(liftTurn)
+    await tick()
+    expect(state.log).not.toContain('context:start')
+    state.release.thread()
+    await tick()
+    expect(state.log.indexOf('context:start')).toBeGreaterThan(state.log.indexOf('thread:end'))
+    state.release.context()
+    const res = await pending
+    expect(res.status).toBe(200)
+    expect(state.log.filter(l => l === 'context:start')).toHaveLength(1)
+  })
 })

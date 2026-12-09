@@ -318,22 +318,24 @@ export async function POST(req: Request) {
       : null
     const injuryRead = (async () => repo.listInjuries(userId))()
     const contextInput = parsed.data.context
-    const contextRead = contextInput && !intentRefused
+    // The lift's stored preference is the `from` of a lift-card change. Only a lift button's turn
+    // is told to read it from the block, so only that turn pays for the read; every other turn's
+    // prompt is as it was.
+    const readsPreference = scope.patchDomains.includes('lift_preference') && intentReadsPreference(intent)
+    const startContext = () => contextInput && !intentRefused
       ? (async () => {
           await ensureSchema()
           return resolveCoachContext(
             getDb(), repo, userId, contextInput, tz,
             // The nutrition scope withholds training reads, so it gets no training block either.
-            {
-              training: scope.readTools === null,
-              // The lift's stored preference is the `from` of a lift-card change. Only a lift button's turn
-              // is told to read it from the block, so only that turn pays for the read; every other turn's
-              // prompt is as it was.
-              ...(scope.patchDomains.includes('lift_preference') && intentReadsPreference(intent) && { preference: true }),
-            },
+            { training: scope.readTools === null, ...(readsPreference && { preference: true }) },
           )
         })()
       : null
+    // Reading the preference also clears the person's expired one-shots, which is a write. A request
+    // the route goes on to refuse must have written nothing, so that one context read waits until
+    // the thread has been accepted; every other context read starts now.
+    let contextRead = readsPreference ? null : startContext()
     for (const read of [threadRead, injuryRead, contextRead]) read?.catch(() => {})
 
     // #4408: a turn that carries a delta is laid over the saved thread first, verifying the thread is
@@ -371,6 +373,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Invalid request body' }, { status: 400, headers: NO_STORE })
     }
 
+    if (readsPreference) contextRead = startContext()
     let contextBlock = ''
     if (contextRead) {
       const resolved = await contextRead
