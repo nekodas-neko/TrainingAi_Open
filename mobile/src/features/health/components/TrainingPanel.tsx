@@ -1,5 +1,6 @@
 import { HealthResourceHeader } from './HealthResourceHeader';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
+import { View } from 'react-native';
 import { shiftDateStr, startOfWeekInTz, weekStartForDay } from '@trainingai/shared/date-utils';
 import {
   AppText,
@@ -16,7 +17,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { weeklySpec } from '../../workouts/data/models';
 import { WeeklyTrainingCard } from '../../progress/WeeklyTrainingCard';
-import { ResourceStatus } from '../../workouts/components/ResourceStatus';
+import type { ResourceState } from '../../workouts/data/WorkoutResources';
 import { useHealthClock } from '../data/HealthDataProvider';
 import {
   activityHistorySpec,
@@ -34,6 +35,7 @@ import {
   movementRows,
   TREND_UNITS,
   trendSeries,
+  trendTitleCaption,
   weekActivities,
 } from '../data/training-view';
 import { useReadableCueColor } from './RangeBar';
@@ -88,6 +90,11 @@ function MovementCard() {
   );
 }
 
+// The same state with nothing to report, so a second card on one request draws no second status.
+function settledState(state: ResourceState): ResourceState {
+  return { ...state, loading: false, refreshing: false, error: null };
+}
+
 // Duration and density over the last 14 days. The value axis, weekday names and the "N days
 // missing" note are on, so a gap reads as a gap and the line reads against round values; only a
 // reading with no neighbour gets a dot, as in the current app.
@@ -96,55 +103,45 @@ function TrendChartCard({
   units,
   series,
   color,
-  status,
+  state,
+  refresh,
 }: {
   title: string;
   units: { caption: string; spoken: string };
   series: NonNullable<ReturnType<typeof trendSeries>>;
   color: string;
-  status?: ReactNode;
+  state: ResourceState;
+  refresh: () => void;
 }) {
   const { theme } = useTheme();
   const cueColor = useReadableCueColor();
   const { change } = series;
-  // trend-sparkline.tsx: "Title — 14 days" with the missing-days note beside it and the change
-  // since last week at the right, all on one row.
+  // The title is the same header every card on the panel uses; the time frame and the missing-days
+  // note ride in its caption, and the change since last week sits before the refresh status.
   return (
     <Card>
-      <Stack direction="row" justify="space-between" align="center" gap="sm">
-        <AppText
-          variant="eyebrow"
-          tone="muted"
-          accessibilityRole="header"
-          style={{ flex: 1, letterSpacing: 0.5 }}
-        >
-          {title} — 14 days
-          {series.missing ? (
+      <HealthResourceHeader
+        title={title}
+        caption={trendTitleCaption(series.missing)}
+        state={state}
+        refresh={refresh}
+        trailing={
+          change ? (
             <AppText
-              variant="eyebrow"
-              tone="muted"
-              style={{ textTransform: 'none', letterSpacing: 0, fontWeight: '400', opacity: theme.fade.noteOpacity }}
+              variant="micro"
+              tone={change.direction === 'same' ? 'muted' : undefined}
+              style={[
+                { marginLeft: theme.spacing.sm },
+                change.direction === 'same'
+                  ? null
+                  : { color: cueColor(change.direction === 'up' ? 'good' : 'bad') },
+              ]}
             >
-              {'  '}
-              {series.missing}
+              {change.text}
             </AppText>
-          ) : null}
-        </AppText>
-        {change && (
-          <AppText
-            variant="micro"
-            tone={change.direction === 'same' ? 'muted' : undefined}
-            style={
-              change.direction === 'same'
-                ? undefined
-                : { color: cueColor(change.direction === 'up' ? 'good' : 'bad') }
-            }
-          >
-            {change.text}
-          </AppText>
-        )}
-        {status}
-      </Stack>
+          ) : undefined
+        }
+      />
       <AppText variant="caption" tone="muted">
         {units.caption}
       </AppText>
@@ -209,9 +206,6 @@ export function TrainingPanel({
   const duration = trendSeries(trends.data?.trends, (day) => day.sessionDurationMin);
   const density = trendSeries(trends.data?.trends, (day) => day.workoutDensity);
   const phaseColors: Record<string, string> = theme.training.phases;
-  const trendStatus = (
-    <ResourceStatus inline whenActive label="Workout trends" state={trends} refresh={trends.refresh} />
-  );
   return (
     <>
       <TrainingCalendarCard openDay={openDay} />
@@ -227,9 +221,7 @@ export function TrainingPanel({
         <WeeklyTrainingCard
           readable
           data={weekly.data}
-          status={
-            <ResourceStatus inline whenActive label="Training load" state={weekly} refresh={weekly.refresh} />
-          }
+          header={<HealthResourceHeader title="Training Load" state={weekly} refresh={weekly.refresh} />}
         />
       )}
       {!weekly.data && (
@@ -286,37 +278,14 @@ export function TrainingPanel({
       </Card>
       <MovementCard />
       <Card padded={false}>
-        <Stack
-          direction="row"
-          justify="space-between"
-          align="center"
-          style={{
-            paddingHorizontal: theme.spacing.lg,
-            paddingVertical: theme.spacing.md,
-            borderBottomWidth: 1,
-            borderColor: theme.colors.border,
-          }}
-        >
-          <AppText
-            variant="cardTitle"
-            accessibilityRole="header"
-            style={{ flex: 1, color: theme.colors.brandText }}
-          >
-            Activities This Week
-          </AppText>
-          {thisWeek.length > 0 && (
-            <AppText variant="micro" tone="muted" style={{ fontWeight: '400' }}>
-              {activityCountLabel(thisWeek.length)}
-            </AppText>
-          )}
-          <ResourceStatus
-            inline
-            whenActive
-            label="Activities This Week"
+        <View style={{ paddingHorizontal: theme.spacing.lg, paddingVertical: theme.spacing.md }}>
+          <HealthResourceHeader
+            title="Activities This Week"
+            caption={thisWeek.length > 0 ? activityCountLabel(thisWeek.length) : undefined}
             state={activity}
             refresh={activity.refresh}
           />
-        </Stack>
+        </View>
         {thisWeek.map((log, index) => {
           const row = activityRow(log);
           const icon = activityTypes.data?.activityTypes.find(
@@ -368,7 +337,8 @@ export function TrainingPanel({
           units={TREND_UNITS.duration}
           series={duration}
           color={theme.colors.brand}
-          status={trendStatus}
+          state={trends}
+          refresh={trends.refresh}
         />
       )}
       {density && (
@@ -377,7 +347,9 @@ export function TrainingPanel({
           units={TREND_UNITS.density}
           series={density}
           color={theme.scores.activity}
-          status={duration ? undefined : trendStatus}
+          // Both charts read one request: only the first carries its refresh status.
+          state={duration ? settledState(trends) : trends}
+          refresh={trends.refresh}
         />
       )}
       {!duration && !density && (

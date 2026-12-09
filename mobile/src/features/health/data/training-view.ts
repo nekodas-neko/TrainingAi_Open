@@ -163,6 +163,11 @@ export function trendSeries<T extends { date: string }>(
   };
 }
 
+/** The caption beside a 14-day trend's title: the time frame, then the missing-days note when there is one. */
+export function trendTitleCaption(missing: string | null | undefined) {
+  return missing ? `14 days · ${missing}` : '14 days';
+}
+
 type CalendarDays = Record<string, readonly string[]>;
 
 // The month's training calendar: for each date the names it holds (for a screen reader) and a dot
