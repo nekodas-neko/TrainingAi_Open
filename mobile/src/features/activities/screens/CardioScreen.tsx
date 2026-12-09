@@ -46,7 +46,7 @@ import {
   type StartStep,
   type TreadmillKind,
 } from '../data/cardio-start';
-import { ANY_ACTIVITY_COUNTS, floorLine, showWeekList } from '../data/cardio-week-view';
+import { floorLine, showWeekList } from '../data/cardio-week-view';
 import { InProgressSheet } from '../components/InProgressSheet';
 import {
   BaselinesRow,
@@ -354,9 +354,6 @@ export function CardioScreen({
                     </Stack>
                     <AppText variant="caption" tone="muted">
                       {criterionLine(target ?? null)}
-                    </AppText>
-                    <AppText variant="caption" tone="muted">
-                      {ANY_ACTIVITY_COUNTS}
                     </AppText>
                     {floorLine(plan.heartHealth?.floorBpm) && (
                       <AppText variant="micro" tone="muted">
