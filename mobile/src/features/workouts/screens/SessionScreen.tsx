@@ -29,13 +29,13 @@ import { useWeightUnits } from '../logging/WorkoutJournalProvider';
 
 export function SessionScreen({
   sessionId,
-  openSettings,
+  openAccount,
   openWorkout,
   closeSession,
   initialFullOverride = false,
 }: {
   sessionId: string | null;
-  openSettings: () => void;
+  openAccount: () => void;
   openWorkout: (id: string) => void;
   closeSession: () => void;
   initialFullOverride?: boolean;
@@ -152,8 +152,8 @@ export function SessionScreen({
         <StateCard
           title="Connect your account"
           message="Sign in to load this session."
-          action="Account & settings"
-          onAction={openSettings}
+          action="Sign in"
+          onAction={openAccount}
         />
       ) : !session ? (
         <StateCard

@@ -35,7 +35,7 @@ export function HealthScreen({
   openPlanProgress,
   openDevices,
   openPrograms,
-  openSettings,
+  openAccount,
   panel,
   onPanelChange,
   openDay,
@@ -46,7 +46,7 @@ export function HealthScreen({
   openPlanProgress: () => void;
   openDevices: () => void;
   openPrograms: () => void;
-  openSettings: () => void;
+  openAccount: () => void;
   panel?: HealthPanel;
   onPanelChange?: (panel: HealthPanel) => void;
   openDay: (date: string) => void;
@@ -125,7 +125,7 @@ export function HealthScreen({
             title="Connect your account"
             message={health.error ?? 'Sign in to load your health records.'}
           />
-          <AppButton title="Account settings" onPress={openSettings} />
+          <AppButton title="Sign in" onPress={openAccount} />
         </View>
       ) : (
         <Carousel

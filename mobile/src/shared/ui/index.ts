@@ -3,6 +3,7 @@ export { HoldButton } from './HoldButton';
 export { ChatComposer } from './ChatComposer';
 export { GroupedBarChart } from './GroupedBarChart';
 export { AppButton } from './AppButton';
+export { SheetFooter } from './SheetFooter';
 export { Avatar } from './Avatar';
 export { AttentionDot } from './AttentionDot';
 export { Badge } from './Badge';

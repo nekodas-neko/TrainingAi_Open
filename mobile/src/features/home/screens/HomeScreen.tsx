@@ -63,6 +63,7 @@ export type HomeNavigation = {
   openSession: (id: string, fullOverride?: boolean) => void;
   openWorkout: (id: string) => void;
   openMore: () => void;
+  openAccount: () => void;
   openAdmin: () => void;
   openPrograms: () => void;
   openStats: () => void;
@@ -187,7 +188,7 @@ export function HomeScreen(navigation: HomeNavigation) {
             title="Connect your account"
             message="Sign in to see your training, health and nutrition together."
           />
-          <AppButton title="Account settings" onPress={navigation.openMore} />
+          <AppButton title="Sign in" onPress={navigation.openAccount} />
         </View>
       ) : (
         <TabPanel refreshing={manual} onRefresh={() => void refresh()} trackScroll={editing}>

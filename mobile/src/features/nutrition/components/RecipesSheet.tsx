@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Image } from 'react-native';
 import { z } from 'zod';
 import { PhotoPreparationError } from '../../../integrations/nutrition/image-encoding';
+import { CameraDeniedError } from '../../../integrations/nutrition/camera-permission';
 import { pickNutritionImage, pickNutritionThumbnail } from '../../../integrations/nutrition/photo';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import {
@@ -205,9 +206,9 @@ export function RecipesSheet({
       image = await pickNutritionImage(camera);
     } catch (cause) {
       setError(
-        cause instanceof PhotoPreparationError
+        cause instanceof PhotoPreparationError || cause instanceof CameraDeniedError
           ? cause.message
-          : 'Could not prepare the photo. Check camera/photo permission and the latest development build, then try again.',
+          : 'Could not prepare the photo. Try again.',
       );
       setBusy(false);
       return;
@@ -237,7 +238,7 @@ export function RecipesSheet({
         draft.setValue({ ...d, imageDataUri: image.thumbnail });
       }
     } catch {
-      setError('Photo selection needs the latest development build and permission.');
+      setError('Could not choose that photo. Try again.');
     }
   }
   return (

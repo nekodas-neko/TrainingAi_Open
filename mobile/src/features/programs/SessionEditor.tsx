@@ -241,6 +241,7 @@ export function SessionEditor({
                 inline
                 hideLabel
                 label="Time limit (minutes)"
+                unit="min"
                 value={limitInput}
                 min={20}
                 max={180}

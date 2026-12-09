@@ -4,12 +4,15 @@ import { macroCalorieWarning, sumIngredients } from '@trainingai/shared/nutritio
 import { QUANTITY_MULTIPLIER_MAX, QUANTITY_MULTIPLIER_MIN } from '@trainingai/shared/nutrition/quantity-bounds';
 import { NutritionIngredientsSchema } from '@trainingai/shared/validators/nutrition-ingredient';
 import { foodLine } from '../data/display';
+import { logDayLabel, logFoodTitle } from '../data/log-food-copy';
 import { openingDraft } from '../data/opening-draft';
 import { randomUUID } from 'expo-crypto';
 import { useEffect, useRef, useState } from 'react';
+import { Linking } from 'react-native';
 import { z } from 'zod';
 import { pickNutritionImage } from '../../../integrations/nutrition/photo';
 import { PhotoPreparationError } from '../../../integrations/nutrition/image-encoding';
+import { CameraDeniedError, PHOTO_FAILED } from '../../../integrations/nutrition/camera-permission';
 import {
   AppButton,
   AppText,
@@ -27,6 +30,7 @@ import {
   StatusIndicator,
   TextField,
   Thumbnail,
+  SheetFooter,
 } from '../../../shared/ui';
 import { energySpec } from '../../health/data/models';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -168,10 +172,10 @@ export function FoodLogger({
   const [photoRetry, setPhotoRetry] = useState(false);
   const [photoLoadedScope, setPhotoLoadedScope] = useState<string | null>(null);
   const photoReady = photoLoadedScope === photoScope && !!resources;
-  const [failure, setFailure] = useState<{ message: string; retryPhoto: boolean } | null>(null);
+  const [failure, setFailure] = useState<{ message: string; retryPhoto: boolean; settings?: boolean } | null>(null);
   const error = failure?.message ?? null;
-  function setError(message: string | null, retryPhoto = false) {
-    setFailure(message ? { message, retryPhoto } : null);
+  function setError(message: string | null, retryPhoto = false, settings = false) {
+    setFailure(message ? { message, retryPhoto, settings } : null);
   }
   const [query, setQuery] = useState('');
   // The My Foods filter lives here, not in the list, so hiding this screen with the sheet open keeps it.
@@ -411,11 +415,11 @@ export function FoodLogger({
         await analyse({ image: image.base64, mimeType: image.mimeType }, image.thumbnail, true);
       }
     } catch (error) {
-      setError(
-        error instanceof PhotoPreparationError
-          ? error.message
-          : 'Could not prepare or save the photo. Check camera/photo permission and the latest development build, then try again.',
-      );
+      if (error instanceof CameraDeniedError) {
+        setError(error.message, false, true);
+      } else {
+        setError(error instanceof PhotoPreparationError ? error.message : PHOTO_FAILED);
+      }
     } finally {
       setBusy(false);
       setCaptureStage(null);
@@ -510,8 +514,7 @@ export function FoodLogger({
     );
     onClose();
   }
-  const title =
-    d.step === 'capture' ? 'Log Food' : d.step === 'review' ? 'Review' : 'Assign to Meal';
+  const title = logFoodTitle(d.step);
   return (
     <>
       <Sheet
@@ -550,11 +553,10 @@ export function FoodLogger({
         }
         footer={
           d.step !== 'capture' ? (
-            <Stack direction="row">
-              <AppButton
-                title="Previous"
-                variant="secondary"
-                onPress={() =>
+            <SheetFooter
+              back={{
+                title: 'Previous',
+                onPress: () =>
                   update({
                     step:
                       d.step === 'assign' && d.itemId
@@ -562,9 +564,9 @@ export function FoodLogger({
                         : d.step === 'assign'
                           ? 'review'
                           : 'capture',
-                  })
-                }
-              />
+                  }),
+              }}
+            >
               <AppButton
                 title={d.step === 'review' ? 'Next' : 'Log Food'}
                 busy={busy}
@@ -602,12 +604,19 @@ export function FoodLogger({
                   }
                 }}
               />
-            </Stack>
+            </SheetFooter>
           ) : undefined
         }
       >
         {d.step === 'capture' ? (
           <>
+            {failure?.settings && (
+              <AppButton
+                title="Open settings"
+                variant="secondary"
+                onPress={() => void Linking.openSettings()}
+              />
+            )}
             <SegmentedControl
               label="Food library"
               value={d.tab}
@@ -908,7 +917,7 @@ export function FoodLogger({
               ))}
             </Stack>
             <AppText variant="caption" tone="muted">
-              {date}
+              {logDayLabel(date, n.today)}
             </AppText>
             {date === n.today &&
               n.view.totals &&
@@ -1007,7 +1016,7 @@ function NativeBarcodeScanner({
   ) : (
     <AppText tone="muted">
       {failed
-        ? 'Camera scanning needs the latest development build. You can enter the barcode below.'
+        ? 'Camera scanning is not available on this phone. You can enter the barcode below.'
         : 'Opening camera…'}
     </AppText>
   );
