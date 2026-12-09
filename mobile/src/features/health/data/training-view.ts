@@ -5,11 +5,12 @@ import { plural } from '@trainingai/shared/format/plural';
 import { phaseLabel, lastTrainedLabel } from '@trainingai/shared/ai-periodization/status-labels';
 import { PATTERN_LABEL, movementBalance } from '@trainingai/shared/health/movement-balance';
 import {
+  GENERIC_LEGEND,
   GENERIC_TARGET,
   MAX_TARGET,
-  VOLUME_BARS_KEY_NOTE,
   VOLUME_TARGET_LEGEND,
   VOLUME_UNTRAINED_LABEL,
+  type VolumeTone,
 } from '@trainingai/shared/health/volume-band';
 import { weekOverWeekChange } from '@trainingai/shared/health/trend-delta';
 import { seriesShape, trimLeadingGaps } from '@trainingai/shared/health/series-gaps';
@@ -57,22 +58,23 @@ export function muscleVolumeCaption(muscles: readonly { target: number | null }[
 }
 
 /**
- * The key above the body map, as muscle-heatmap.tsx prints it: the three bands (or a note that the
- * bars carry their own), then "Not trained" as an outlined square in the untrained grey.
+ * The key above the body map, one square per band in the same colours the bars and the map use
+ * (`palette` is that one tone-to-colour mapping), then "Not trained" as an outlined square in the
+ * untrained grey. Each square carries its words, so colour is never the only cue.
  */
 export function muscleLegendItems(
   hasTargets: boolean,
-  colors: { bad: string; warn: string; good: string; untrained: string },
-): { label: string; color?: string; shape: 'square' | 'text'; outlined?: boolean }[] {
+  palette: Record<VolumeTone, string>,
+  untrained: string,
+): { label: string; color: string; shape: 'square'; outlined?: boolean }[] {
+  const bands = hasTargets ? VOLUME_TARGET_LEGEND : GENERIC_LEGEND;
   return [
-    ...(hasTargets
-      ? VOLUME_TARGET_LEGEND.map((band) => ({
-          label: band.label,
-          color: colors[band.tone as 'bad' | 'warn' | 'good'],
-          shape: 'square' as const,
-        }))
-      : [{ label: VOLUME_BARS_KEY_NOTE, shape: 'text' as const }]),
-    { label: VOLUME_UNTRAINED_LABEL, color: colors.untrained, shape: 'square', outlined: true },
+    ...bands.map((band) => ({
+      label: band.label,
+      color: palette[band.tone],
+      shape: 'square' as const,
+    })),
+    { label: VOLUME_UNTRAINED_LABEL, color: untrained, shape: 'square', outlined: true },
   ];
 }
 
