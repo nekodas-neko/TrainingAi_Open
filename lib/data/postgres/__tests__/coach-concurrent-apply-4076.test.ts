@@ -343,28 +343,13 @@ describe.skipIf(!canRun)('concurrent Coach applies on a missing row (#4076)', ()
       expect(reportServerError).toHaveBeenCalledTimes(1)
     })
 
-    it('not transactional (nutrition targets): NOT reported as "nothing was changed" — it throws, and the route answers 500 and reports it', async () => {
+    it('every other domain (nutrition targets) too since #4411: the write and its record are one transaction, so it is busy, rolled back, reported once', async () => {
       await pool.query(`DELETE FROM nutrition_targets WHERE user_id = $1`, [USER])
       await pool.query(`INSERT INTO nutrition_targets (user_id, calories, protein_g, carbs_g, fat_g) VALUES ($1, 2000, 150, 200, 60)`, [USER])
       const patch = { domain: 'nutrition_targets', targetId: null, changes: [{ id: 'n', field: 'calories', from: 2000, to: 2200 }] }
-      // The apply itself: no `busy` refusal. The error surfaces with its code.
-      await expect(apply.applyCoachPatch(db, USER, patch as never, ['n'], '2026-11-22', TZ)).rejects.toMatchObject({ cause: { code: '57014' } })
-      // The write did commit and there is no history row: which is exactly why it must not say nothing changed.
-      expect((await pool.query(`SELECT calories FROM nutrition_targets WHERE user_id = $1`, [USER])).rows[0].calories).toBe(2200)
+      expect(await apply.applyCoachPatch(db, USER, patch as never, ['n'], '2026-11-22', TZ)).toEqual({ ok: false, reason: 'busy' })
+      expect((await pool.query(`SELECT calories FROM nutrition_targets WHERE user_id = $1`, [USER])).rows[0].calories).toBe(2000)
       expect(await historyCount()).toBe(0)
-
-      await pool.query(`UPDATE nutrition_targets SET calories = 2000 WHERE user_id = $1`, [USER])
-      const { POST } = await import('@/app/api/coach/apply/route')
-      reportServerError.mockClear()
-      const res = await POST(new Request('http://localhost/api/coach/apply', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ patch, acceptedChangeIds: ['n'] }),
-      }))
-      expect(res.status).toBe(500)
-      const body = await res.json()
-      expect(body).toEqual({ error: 'Apply failed' })
-      expect(JSON.stringify(body)).not.toMatch(/nothing was changed/i)
-      expect(body.busy).toBeUndefined()
       expect(reportServerError).toHaveBeenCalledTimes(1)
     })
   })
