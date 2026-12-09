@@ -1,4 +1,5 @@
 import { CHOICE_SOURCES, WIDGET_TOOL_NAMES, type ChoiceSource, type WidgetToolName } from './widgets'
+import { TREND_METRICS, NUTRITION_TREND_METRICS, type TrendMetric } from '@/lib/ai-chat/trend-series'
 import { COACH_PATCH_DOMAINS, GATED_PATCH_DOMAINS, type CoachPatchDomain } from './patch'
 
 /**
@@ -21,6 +22,8 @@ import { COACH_PATCH_DOMAINS, GATED_PATCH_DOMAINS, type CoachPatchDomain } from 
 export interface CoachScope {
   /** Read tools (`lib/ai-chat/tools.ts`) this scope may call. `null` means every one of them. */
   readTools: readonly string[] | null
+  /** Metrics `getTrendSeries` may read. Narrowing the enum makes an out-of-scope metric a schema error, as for `choiceSources`. */
+  trendMetrics: readonly TrendMetric[]
   /** Widget tools this scope may render. */
   widgetTools: readonly WidgetToolName[]
   /** Sources `renderChoiceList` may name. Narrowing the enum makes an out-of-scope source a
@@ -44,6 +47,8 @@ const NUTRITION_READ_TOOLS = [
   'getMealPlan',
   'getDayCheckins',
   'getMilestones',
+  // Weekly nutrition series: the other nutrition tools are one date per call.
+  'getTrendSeries',
 ] as const
 
 /**
@@ -58,6 +63,7 @@ const NUTRITION_READ_TOOLS = [
 export const COACH_SCOPES = {
   general: {
     readTools: null,
+    trendMetrics: TREND_METRICS,
     widgetTools: Object.keys(WIDGET_TOOL_NAMES) as WidgetToolName[],
     choiceSources: CHOICE_SOURCES,
     patchDomains: COACH_PATCH_DOMAINS.filter(d => !GATED_PATCH_DOMAINS.includes(d)),
@@ -66,6 +72,9 @@ export const COACH_SCOPES = {
   },
   nutrition: {
     readTools: NUTRITION_READ_TOOLS,
+    // Food only: the weight, sleep and training series belong to the general conversation, which the
+    // nutrition one already hands off to.
+    trendMetrics: NUTRITION_TREND_METRICS,
     widgetTools: ['renderChoiceList', 'proposeChange', 'handOff', 'askForNumber', 'renderChart', 'showMealPlan'],
     choiceSources: ['grocery_stores', 'proteins', 'carbs', 'fats', 'vegetables', 'dietary_restrictions'],
     patchDomains: ['nutrition_targets', 'user_goals'],

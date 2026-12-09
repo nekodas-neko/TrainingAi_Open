@@ -49,7 +49,7 @@ function monthIndex(word: string): number {
 /** What a label names. `kind: 'none'` is a label that reads as no date at all. */
 export type LabelParts =
   | { kind: 'iso'; y: number; m: number; d: number }
-  | { kind: 'words'; weekday: number | null; day: number | null; month: number | null; year: number | null }
+  | { kind: 'words'; weekday: number | null; day: number | null; month: number | null; year: number | null; weekOf?: true }
   | { kind: 'none' }
 
 const NONE: LabelParts = { kind: 'none' }
@@ -60,6 +60,12 @@ export function readLabel(label: string): LabelParts {
   const iso = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(text)
   if (iso) return { kind: 'iso', y: Number(iso[1]), m: Number(iso[2]), d: Number(iso[3]) }
   if (text === '' || !/[a-z]/.test(text)) return NONE
+  // "Week of 3 Nov" and "w/c 3 Nov" name a week by its first day; only a week row accepts them (`labelNamesDay`).
+  const weekPrefix = /^(?:week of|w\/c) /.exec(text)
+  if (weekPrefix) {
+    const inner = readLabel(text.slice(weekPrefix[0].length))
+    return inner.kind === 'words' && inner.day !== null && inner.weekday === null ? { ...inner, weekOf: true } : NONE
+  }
   let weekday: number | null = null
   let day: number | null = null
   let month: number | null = null
@@ -97,9 +103,10 @@ export function dateParts(iso: string): DateParts | null {
 }
 
 /** Does a label name this row's day? Every part the label states must be the row's. */
-export function labelNamesDay(label: LabelParts, row: DateParts): boolean {
+export function labelNamesDay(label: LabelParts, row: DateParts, weekRow = false): boolean {
   if (label.kind === 'iso') return label.y === row.y && label.m === row.m && label.d === row.d
   if (label.kind !== 'words') return false
+  if (label.weekOf && !weekRow) return false
   if (label.weekday !== null && label.weekday !== row.weekday) return false
   if (label.day === null && label.month === null) return label.weekday !== null && label.year === null
   if (label.day !== row.d || label.month !== row.m - 1) return false

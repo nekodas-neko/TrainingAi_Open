@@ -1,0 +1,151 @@
+{
+  "general": {
+    "description": "Read this for any average, total, or per-week or per-month figure: it computes the series, so never work those numbers out yourself, and chart its rows. One metric per call; no goals, targets or change between two dates. A total covers only the days with data (daysWithData says how many). days with a week or month bucket widens to whole weeks or months. byMuscle: one chart holds one muscle.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "metric": {
+          "type": "string",
+          "enum": [
+            "weight",
+            "sleep_duration",
+            "hrv",
+            "resting_hr",
+            "readiness",
+            "training_volume",
+            "steps",
+            "calories_eaten",
+            "calories_burned",
+            "eaten_vs_burned",
+            "protein",
+            "protein_share"
+          ]
+        },
+        "bucket": {
+          "type": "string",
+          "enum": [
+            "day",
+            "week",
+            "month"
+          ],
+          "description": "Monday-to-Sunday weeks, calendar months"
+        },
+        "days": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 180
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Days back from today, 180 at most; widens to whole weeks or months for those buckets. null = 28 for day, 84 week, 180 month; 14 (also the most) for calories_burned and eaten_vs_burned. Ignored with both dates"
+        },
+        "fromDate": {
+          "description": "YYYY-MM-DD, with fromDate and toDate instead of days; null otherwise",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "toDate": {
+          "description": "YYYY-MM-DD; null = today",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "byMuscle": {
+          "description": "training_volume by week only: one row per muscle group per week; null = whole body",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "metric",
+        "bucket",
+        "days",
+        "fromDate",
+        "toDate",
+        "byMuscle"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "nutrition": {
+    "description": "Read this for any average, total, or per-week or per-month figure: it computes the series, so never work those numbers out yourself, and chart its rows. One metric per call; no goals, targets or change between two dates. A total covers only the days with data (daysWithData says how many). days with a week or month bucket widens to whole weeks or months. byMuscle: one chart holds one muscle.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "metric": {
+          "type": "string",
+          "enum": [
+            "calories_eaten",
+            "calories_burned",
+            "eaten_vs_burned",
+            "protein",
+            "protein_share"
+          ]
+        },
+        "bucket": {
+          "type": "string",
+          "enum": [
+            "day",
+            "week",
+            "month"
+          ],
+          "description": "Monday-to-Sunday weeks, calendar months"
+        },
+        "days": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 180
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Days back from today, 180 at most; widens to whole weeks or months for those buckets. null = 28 for day, 84 week, 180 month; 14 (also the most) for calories_burned and eaten_vs_burned. Ignored with both dates"
+        },
+        "fromDate": {
+          "description": "YYYY-MM-DD, with fromDate and toDate instead of days; null otherwise",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "toDate": {
+          "description": "YYYY-MM-DD; null = today",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "byMuscle": {
+          "description": "training_volume by week only: one row per muscle group per week; null = whole body",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "metric",
+        "bucket",
+        "days",
+        "fromDate",
+        "toDate",
+        "byMuscle"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
