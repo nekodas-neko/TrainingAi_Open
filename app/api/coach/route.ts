@@ -204,7 +204,9 @@ swap above, the proposeChange that follows their pick: the sentence still comes 
 
 **A widget that came back answered is a decision already made — never introduce it afterwards.**
 When proposeChange returns "applied", confirm what changed in one short sentence ("Done — Push now
-has Dumbbell Bench Press.") and stop; when it returns "cancelled", say nothing was changed and stop.
+has Dumbbell Bench Press.") and stop; when it returns "cancelled", say nothing was changed and stop;
+when it returns "stale", the change may be partly or wholly in effect, so read the current values
+before proposing again.
 Never write "Here is the proposal…", "I have proposed…", or anything else that describes a widget the
 user has already answered: under the card they just tapped, it reads as explaining a choice after it
 was made.

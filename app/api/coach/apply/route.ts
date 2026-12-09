@@ -85,7 +85,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ changeId: result.changeId, summary: result.summary })
   } catch (error) {
     errorLog(error, 'API /coach/apply')
-    // A timeout after a non-transactional write lands here with the outcome unknown; it must be seen.
+    // A failure here rolled the whole apply back (the write and its record are one transaction, #4411), but the
+    // answer may not have reached the phone, which then asks the preview. It must be seen.
     reportServerError(error, { userId, url: '/api/coach/apply' })
     return NextResponse.json({ error: 'Apply failed' }, { status: 500 })
   }

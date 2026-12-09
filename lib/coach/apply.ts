@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
 import * as s from '@/lib/data/postgres/schema'
 import { fieldsMatchDomain, type CoachPatch, type CoachPatchDomain } from './patch'
 import { driftAgainst } from './domains/types'
@@ -11,9 +11,9 @@ import { programPhaseHandler } from './domains/program-phase'
 import { earlyDeloadHandler } from './domains/early-deload'
 import { liftPreferenceHandler, StaleLiftPreference, type LiftPreferenceSource } from './domains/lift-preference'
 import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
-import { isLockWaitTimeout, isBoundedLockTimeout } from '@/lib/api/route-errors'
+import { isLockWaitTimeout } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
-import { withDomainLock } from './lock-wait'
+import { withBoundedLockWait, withDomainLock } from './lock-wait'
 
 export type { ApplyOutcome } from './domains/types'
 
@@ -78,16 +78,13 @@ export async function applyCoachPatch(
     if (handler.transactional) return await applyInTransaction(db, userId, patch, accepted, handler)
     return await applyOutsideTransaction(db, userId, patch, accepted, handler)
   } catch (err) {
-    // #4080: gave up waiting for a lock. Whether "nothing was changed" is true depends on what wrapped
-    // the apply. A transactional handler (lift preference) runs wholly inside one transaction, or a
-    // savepoint in a caller's, so a lock timeout (55P03) or a statement timeout (57014) anywhere in it
-    // rolls everything back. The others run through `applyOutsideTransaction`: their write can commit
-    // on the pool before the `coach_changes` insert or a later statement hits 57014, so a 57014 there
-    // leaves the outcome unknown and must stay an error. Only 55P03 is a refusal for them: it can only
-    // come from `withBoundedLockWait`, which runs before any write. A caller that holds its own
+    // #4080: gave up waiting for a lock. Every domain's apply is now one transaction with its `coach_changes`
+    // record (#4411; the lift preference always was), or a savepoint in a caller's, so a lock timeout (55P03),
+    // a statement timeout (57014) or a deadlock (40P01) anywhere in it rolls everything back: "nothing was
+    // changed" holds for all of them, and the same request can be sent again. A caller that holds its own
     // transaction (the weekly check-in) gets the refusal and fails as a whole.
     // Reported, so a lock that stays held shows up: 57014 is also any slow statement.
-    if (handler.transactional ? isLockWaitTimeout(err) : isBoundedLockTimeout(err)) {
+    if (isLockWaitTimeout(err)) {
       reportServerError(err, { userId, url: '/api/coach/apply' })
       return { ok: false, reason: 'busy' }
     }
@@ -95,26 +92,59 @@ export async function applyCoachPatch(
   }
 }
 
+/**
+ * #4411: the domain's write and its `coach_changes` record in ONE transaction. They used to commit apart:
+ * the handler's own transaction (`withDomainLock`) committed the change, and a failure of the record's
+ * insert after that left the change in effect with no history row, so no Undo and a gap in History.
+ *
+ * The handler gets the transaction as its `db`, so its own `withDomainLock` is a savepoint in this one and
+ * its lock lasts to the commit, covering the record too. A refusal after the handler has written rolls back
+ * what it wrote. A handler that is not `transactional` keeps its own undo path (`undoCoachChange` takes the
+ * same domain lock); that flag is not what this is.
+ */
 async function applyOutsideTransaction(
   db: Db, userId: string, patch: CoachPatch, accepted: CoachPatch['changes'], handler: DomainHandler,
 ): Promise<ApplyOutcome> {
-  const result = await handler.apply(db, userId, patch, accepted)
-  if (!result.ok) return result
-
-  const [inserted] = await db
-    .insert(s.coachChanges)
-    .values({
-      userId,
-      domain: patch.domain,
-      targetId: result.targetId,
-      patch,
-      acceptedIds: accepted.map(c => c.id),
-      beforeState: result.beforeState,
-      summary: result.summary,
+  try {
+    return await db.transaction(async tx => {
+      const t = tx as unknown as Db
+      // The record names the user (a foreign key: a key-share lock on the `users` row), and it is now written
+      // while the domain's own rows are held. An account deletion holds the `users` row and then wants the
+      // person's programs, so holding a program and then wanting the user row would be one side of a cycle with
+      // it (#4162). The user row comes first, as in the ladder in docs/lift-write-lock-order.md. An account that
+      // is gone has nothing to apply to.
+      let accountThere = false
+      await withBoundedLockWait(t, async () => {
+        const { rows } = await t.execute(sql`SELECT id FROM users WHERE id = ${userId} FOR KEY SHARE`)
+        accountThere = rows.length > 0
+      })
+      if (!accountThere) return { ok: false as const, reason: 'not_found' as const }
+      const result = await handler.apply(t, userId, patch, accepted)
+      if (!result.ok) throw new Refused(result)
+      const inserted = await t
+        .insert(s.coachChanges)
+        .values({
+          userId,
+          domain: patch.domain,
+          targetId: result.targetId,
+          patch,
+          acceptedIds: accepted.map(c => c.id),
+          beforeState: result.beforeState,
+          summary: result.summary,
+          // The column's default is `now()`, which is the moment this TRANSACTION began, before the wait for the
+          // domain lock. Taps that start in one order and take the lock in another would then be recorded in the
+          // wrong order, and Undo (newest first, by this stamp) would unwind them out of sequence and leave the
+          // change in place. The clock at the insert is taken under the lock, so it follows the order of the writes.
+          appliedAt: sql`clock_timestamp()`,
+        })
+        .returning({ id: s.coachChanges.id })
+      if (inserted.length !== 1) throw new Error('coach_changes insert wrote no row')
+      return { ok: true as const, changeId: inserted[0].id, summary: result.summary }
     })
-    .returning({ id: s.coachChanges.id })
-
-  return { ok: true, changeId: inserted.id, summary: result.summary }
+  } catch (err) {
+    if (err instanceof Refused) return err.outcome
+    throw err
+  }
 }
 
 /** A refusal from inside a transaction: nothing the handler wrote survives it. */
@@ -145,6 +175,9 @@ async function applyInTransaction(
         acceptedIds: accepted.map(c => c.id),
         beforeState: result.beforeState,
         summary: result.summary,
+        // Stamped at the insert, under the lift lock, like every other domain's record (see above): `now()` is the
+        // start of the transaction, before the wait for the lock, and Undo orders history by this stamp.
+        appliedAt: sql`clock_timestamp()`,
       }).returning({ id: s.coachChanges.id })
       if (inserted.length !== 1) throw new Error('coach_changes insert wrote no row')
       return { ok: true as const, changeId: inserted[0].id, summary: result.summary }
