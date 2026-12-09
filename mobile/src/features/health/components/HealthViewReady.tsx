@@ -168,6 +168,7 @@ export function HealthViewReady({
   return (
     <Stack
       gap="lg"
+      testID="first-paint-placeholder"
       accessibilityLabel={`Loading ${view} view`}
       accessibilityState={{ busy: true }}
     >

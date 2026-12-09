@@ -40,6 +40,8 @@
  *   --height N        viewport height in px (default 832). A taller one shows more of a long screen.
  *   --scale N         device scale factor (default 1; 2 for screenshots a person will read)
  *   --settle MS       extra wait after each screen opens (default 1500)
+ *   --wait SECONDS    how long to wait for a screen to leave its spinner or first-paint
+ *                     placeholder before capturing it as "Still loading" (default 45)
  *   --light           light theme instead of dark
  *   --no-build        reuse the export in mobile/.web-preview-dist
  *   --no-seed         skip the preview data
@@ -72,6 +74,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEFAULT_WAIT_MS, installLoadingProbe, waitFromSeconds } from './web-screens-loading.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const mobileDir = path.resolve(here, '..');
@@ -99,6 +102,7 @@ function parseArgs(argv) {
     height: 832,
     scale: 1,
     settle: 1500,
+    wait: DEFAULT_WAIT_MS,
     dark: true,
     build: true,
     seed: true,
@@ -121,6 +125,7 @@ function parseArgs(argv) {
     else if (arg === '--height') options.height = Number(value());
     else if (arg === '--scale') options.scale = Number(value());
     else if (arg === '--settle') options.settle = Number(value());
+    else if (arg === '--wait') options.wait = waitFromSeconds(value());
     else if (arg === '--light') options.dark = false;
     else if (arg === '--no-build') options.build = false;
     else if (arg === '--no-seed') options.seed = false;
@@ -526,41 +531,33 @@ async function openScreen(page, how) {
 }
 /**
  * Waits for the network to go quiet and the screen's own spinners (react-native-web renders an
- * ActivityIndicator as role="progressbar") to go, up to 20 s, then `ms` more for layout.
+ * ActivityIndicator as role="progressbar") to go, up to `waitMs` (--wait), then `ms` more for layout.
  * A screen that is still loading after that is captured as it is; its index row says so.
  */
-async function settle(page, ms) {
+async function settle(page, ms, waitMs = DEFAULT_WAIT_MS) {
+  const started = Date.now();
+  const notLoading = (timeout) =>
+    page
+      .waitForFunction(() => !window.__webScreensSpinning(), null, { timeout, polling: 250 })
+      .then(() => true, () => false);
   await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
-  await page
-    .waitForFunction(
-      () =>
-        !window.__webScreensSpinning(),
-      null,
-      { timeout: 20_000, polling: 250 },
-    )
-    .catch(() => undefined);
+  await notLoading(waitMs);
+  // A placeholder can paint just after the screen opens, so a clean first check proves little:
+  // pause for layout, then look again and keep waiting if the screen went back to loading.
   await page.waitForTimeout(ms);
+  while (!(await notLoading(100)) && Date.now() - started < waitMs) {
+    await notLoading(Math.max(250, waitMs - (Date.now() - started)));
+    await page.waitForTimeout(ms);
+  }
+  lastSettleMs = Date.now() - started - ms;
 }
+/** How long the last settle() waited for the network and the screen to stop loading, in ms. */
+let lastSettleMs = 0;
 async function stillLoading(page) {
   return page.evaluate(() => window.__webScreensSpinning());
 }
-/**
- * A visible spinner on the screen in front: react-native-web's ActivityIndicator is the one
- * progressbar with aria-valuemax and no aria-valuenow (a plain bar such as More's XP bar has
- * neither), and one inside a screen kept alive behind the front one (aria-hidden) does not count.
- */
-function spinningProbe() {
-  window.__webScreensSpinning = () =>
-    [...document.querySelectorAll('[role="progressbar"][aria-valuemax]:not([aria-valuenow])')].some((el) => {
-      const box = el.getBoundingClientRect();
-      return (
-        box.width > 0 &&
-        box.height > 0 &&
-        el.offsetParent !== null &&
-        !el.closest('[aria-hidden="true"]')
-      );
-    });
-}
+// What counts as loading (spinner or first-paint placeholder): web-screens-loading.mjs.
+const spinningProbe = installLoadingProbe;
 /** The element that scrolls the open screen: the largest visible scrollable one. */
 async function scrollBy(page, px) {
   await page.evaluate((delta) => {
@@ -677,7 +674,7 @@ async function main() {
     page.on('pageerror', (error) => errors.push(`pageerror: ${String(error.message).slice(0, 500)}`));
     await page.goto(proxyOrigin, { waitUntil: 'domcontentloaded' });
     await signIn(page, options.verbose);
-    await settle(page, options.settle);
+    await settle(page, options.settle, options.wait);
     await closeMorningCheckIn(page);
 
     if (options.serve) {
@@ -698,8 +695,10 @@ async function main() {
       await page.screenshot({ path: path.join(options.out, file) });
       const where = await page.evaluate(() => window.__trainingaiPreview?.where() ?? null);
       const loading = await stillLoading(page);
-      index.push({ screen: name, file, where, stillLoading: loading, consoleErrors: errors, ...extra });
-      console.log(`[web-screens] ${name}: ${errors.length ? `${errors.length} console error(s)` : 'ok'}`);
+      index.push({ screen: name, file, where, stillLoading: loading, waitedMs: lastSettleMs, consoleErrors: errors, ...extra });
+      console.log(
+        `[web-screens] ${name}: ${errors.length ? `${errors.length} console error(s)` : 'ok'}, waited ${(lastSettleMs / 1000).toFixed(1)} s${loading ? ', STILL LOADING' : ''}`,
+      );
       errors = [];
     };
     for (const name of wanted) {
@@ -713,7 +712,7 @@ async function main() {
       // From the tab root each time, so one screen's state never leaks into the next.
       await page.evaluate(() => window.__trainingaiPreview.selectTab('Home'));
       await openScreen(page, how);
-      await settle(page, options.settle);
+      await settle(page, options.settle, options.wait);
       await capture(name);
     }
     if (options.click) {
@@ -721,23 +720,25 @@ async function main() {
       if (!Array.isArray(steps)) throw new Error('The click script must be a JSON array of steps.');
       errors = [];
       const holder = { held: [], stop: false, only: null, handler: null };
+      // While reads are parked on purpose the screen cannot leave its placeholder, so do not wait for it.
+      const waitFor = () => (holder.handler && !holder.stop ? Math.min(options.wait, 2_000) : options.wait);
       for (const step of steps) {
         if (step.open) {
           const how = screens.get(step.open);
           if (!how || how.kind === 'missing') throw new Error(`Cannot open ${step.open}`);
           await page.evaluate(() => window.__trainingaiPreview.selectTab('Home'));
           await openScreen(page, how);
-          await settle(page, options.settle);
+          await settle(page, options.settle, waitFor());
         } else if (step.tap) {
           const target = page.getByText(step.tap, { exact: step.exact !== false });
           const visible = target.filter({ visible: true }).nth(step.index ?? 0);
           await visible.click({ timeout: 15_000 });
-          await settle(page, options.settle);
+          await settle(page, options.settle, waitFor());
         } else if (step.tapLabel) {
           // An icon-only control ("…") has no text: tap it by its accessible label.
           const target = page.getByLabel(step.tapLabel, { exact: step.exact !== false });
           await target.filter({ visible: true }).first().click({ timeout: 15_000 });
-          await settle(page, options.settle);
+          await settle(page, options.settle, waitFor());
         } else if (step.hold !== undefined) {
           // Park GETs to /api/... (all, or those whose path matches the regex) so a screen can be
           // measured while its server reads wait. A dev tool only; it never runs in the app.
@@ -761,7 +762,7 @@ async function main() {
           const parked = holder.held.splice(0);
           await Promise.all(parked.map((route) => route.fallback().catch(() => undefined)));
           console.log(`[web-screens] released ${parked.length} parked request(s)`);
-          await settle(page, options.settle);
+          await settle(page, options.settle, options.wait);
         } else if (step.fulfill) {
           // Answer one path from a file instead of the server, e.g. the Coach chat's stream, so a
           // flow after a model reply can be captured with no model call. Every later request to it.
