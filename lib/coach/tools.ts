@@ -162,7 +162,7 @@ export function buildWidgetTools(
             : null,
           activeInjuries: injuries
             .filter(i => !i.resolvedDate)
-            .map(i => ({ id: i.id, muscleName: i.muscleName, severity: i.severity, since: i.startedDate })),
+            .map(i => ({ id: i.id, muscleName: i.muscleName, severity: i.severity, notes: i.notes ?? null, since: i.startedDate })),
         }
       },
     }),
@@ -362,7 +362,8 @@ export function buildWidgetTools(
         '  Never use it to "fix" the budget: that follows their goal, weight and movement.',
         '· "injury" — fields "muscleName", "severity" ("mild"/"moderate"/"severe"), "notes",',
         '  "resolved". `targetId` is null when logging a new one, and the injury id from',
-        '  getGoalsAndInjuries when marking one recovered.',
+        '  getGoalsAndInjuries when marking one recovered. To change an injury already logged, give its',
+        '  stored area, severity and notes from getGoalsAndInjuries as `from`.',
         '· "early_deload" — one field, "deloadNow". `targetId` is null. `to` true starts a deload',
         '  week today, false cancels one already running; `from` is `deloadRunning` from',
         '  getGoalsAndInjuries. You do NOT choose the date — the app stamps today in the user\'s own',
