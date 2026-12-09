@@ -90,6 +90,20 @@ export function lastTrainedSession(
 
 export type GoalKey = 'Steps' | 'Calories' | 'Water' | 'Sleep' | 'Workouts';
 
+export const GOAL_COUNT = 5;
+
+/**
+ * What a goal row is called. "Calories" here is food eaten (the intake the body-metadata route
+ * returns), while the Body tab uses the word for energy burned, so the row says which (#4436).
+ */
+export function goalRowLabel(key: GoalKey): string {
+  return key === 'Calories' ? 'Calories eaten' : key;
+}
+
+/** The muted line under the goals when some are not set; null when all five show. */
+export function goalsHint(shown: number): string | null {
+  return shown < GOAL_COUNT ? 'Goals you have not set are hidden. Set them in More, under My goals.' : null;
+}
 
 /** The unit each goal's figures are counted in, one table beside the row model. */
 export const GOAL_UNITS: Record<GoalKey, string> = {

@@ -36,6 +36,8 @@ import {
   STRENGTH_BAR_WIDTH,
   STRENGTH_MARKER_LABEL_WIDTH,
   goalCountText,
+  goalRowLabel,
+  goalsHint,
   lastTrainedSession,
   strengthDelta,
   strengthBarCaption,
@@ -350,7 +352,7 @@ function GoalsCard() {
       label: 'Calories' as GoalKey,
       // Not recorded only once the source has answered, so a loading row never flashes it.
       ready: !!health.body,
-      icon: 'flame' as const,
+      icon: 'nutrition' as const,
       value: weekly ? health.body?.weekToDate?.calories : health.body?.today?.calories,
       goal:
         energy.data?.balance?.budgetKcal != null
@@ -422,7 +424,7 @@ function GoalsCard() {
         <Stack key={row.label} gap="xs">
           <Stack direction="row" align="center" gap="sm">
             <Icon name={row.icon} size={14} color={theme.progress.goals[row.label]} />
-            <AppText variant="label">{row.label}</AppText>
+            <AppText variant="label">{goalRowLabel(row.label)}</AppText>
           </Stack>
           <ProgressBar value={row.value != null ? row.value / row.goal! : 0} color={theme.progress.goals[row.label]} />
           <AppText variant="micro" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
@@ -430,6 +432,11 @@ function GoalsCard() {
           </AppText>
         </Stack>
       ))}
+      {rows.every((row) => row.ready) && goalsHint(visible.length) && (
+        <AppText variant="micro" tone="muted">
+          {goalsHint(visible.length)}
+        </AppText>
+      )}
       {!visible.length &&
         goals.data &&
         progress.data &&
