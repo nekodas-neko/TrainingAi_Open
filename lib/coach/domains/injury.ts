@@ -33,6 +33,39 @@ import { withBoundedLockWait, withDomainLock } from '../lock-wait'
  */
 const ASSUMED_SEVERITY = 'moderate'
 
+/**
+ * What counts as whitespace in an injury's area: JavaScript's `\s`, written out once and used by the
+ * JavaScript normal form and the SQL key alike. Postgres' own `\s` follows the database's locale and
+ * leaves out the no-break spaces, so the two sides would disagree about a stored "Left\u00a0shoulder":
+ * the apply would miss the row its preview had found and write a second injury.
+ */
+const AREA_WHITESPACE = '[\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+'
+const AREA_WHITESPACE_JS = new RegExp(AREA_WHITESPACE, 'g')
+
+/**
+ * One normal form for an injury's body area (#4420): surrounding whitespace trimmed, every run of inner
+ * whitespace one space. It is how a new area is stored and how every area is matched, so "Left  shoulder"
+ * and "Left shoulder" are one injury. Case is kept when storing (the person's own wording) and ignored when
+ * matching. Rows already stored are not rewritten; the match normalises them as it reads.
+ */
+export function normalizeInjuryArea(area: string): string {
+  return area.replace(AREA_WHITESPACE_JS, ' ').replace(/^ | $/g, '')
+}
+
+/** The key two spellings of one area share: normal form, lower case. */
+function areaKey(area: string): string {
+  return normalizeInjuryArea(area).toLowerCase()
+}
+
+/**
+ * The same key in SQL, for the stored column and for the proposed value alike, so a stored row and a
+ * proposal are always compared by one rule. Collapse first (any whitespace becomes one space), then trim.
+ * The pattern travels as a query parameter, so Postgres' regex engine reads the same escapes JavaScript does.
+ */
+export function injuryAreaKeySql(value: unknown) {
+  return sql`lower(btrim(regexp_replace((${value})::text, ${AREA_WHITESPACE}, ' ', 'g'), ' '))`
+}
+
 async function activeInjury(db: Db, userId: string, muscleName: string) {
   const [row] = await db
     .select({
@@ -45,7 +78,7 @@ async function activeInjury(db: Db, userId: string, muscleName: string) {
     .from(s.injuries)
     .where(and(
       eq(s.injuries.userId, userId),
-      sql`lower(btrim(${s.injuries.muscleName})) = lower(btrim(${muscleName}))`,
+      sql`${injuryAreaKeySql(s.injuries.muscleName)} = ${injuryAreaKeySql(muscleName)}`,
       isNull(s.injuries.resolvedDate),
       isNull(s.injuries.deletedAt),
     ))
@@ -63,11 +96,6 @@ async function injuryRow(db: Db, userId: string, id: string) {
     .where(and(eq(s.injuries.id, id), eq(s.injuries.userId, userId), isNull(s.injuries.deletedAt)))
     .limit(1)
   return row ?? null
-}
-
-/** The area as the lock and the match see it: case and surrounding spaces do not make a different injury. */
-function areaKey(area: string): string {
-  return area.trim().toLowerCase()
 }
 
 /**
@@ -217,12 +245,34 @@ export const injuryHandler = (today: string): DomainHandler => ({
       // two taps at once do not both record the same "before" (the second records what the first wrote,
       // and the undo chain is then consistent). A sequential second apply behaves as it always did.
       return withDomainLock<HandlerApplyResult>(db, userId, `injury_resolve:${id}`, async t => {
-        const [row] = await t
-          .select({ id: s.injuries.id, muscleName: s.injuries.muscleName, resolvedDate: s.injuries.resolvedDate })
+        const readRow = async () => (await t
+          .select({
+            id: s.injuries.id, muscleName: s.injuries.muscleName, resolvedDate: s.injuries.resolvedDate,
+            // The key the lock is taken on, computed where the lock is: Postgres and JavaScript lower-case a
+            // few letters differently, so a JavaScript key could call a renamed area "already held".
+            areaKey: sql<string>`${injuryAreaKeySql(s.injuries.muscleName)}`,
+          })
           .from(s.injuries)
           .where(and(eq(s.injuries.id, id), eq(s.injuries.userId, userId)))
-          .limit(1)
+          .limit(1))[0]
+        // #4420: a create or an update of this injury holds the per-user, per-area lock (below), not this one,
+        // so a resolve and an update of one injury could interleave. The resolve takes the area lock too, after
+        // the domain lock (the order: this lock, then the area lock; the create and update take only the area
+        // lock, so no one waits for them the other way round), then reads the row under it. If the area was
+        // edited between the unlocked read that named the lock and the locked one, the lock for the area it
+        // has now is taken as well, and the row read again; each wait is bounded, so a cycle ends as `busy`.
+        let row = await readRow()
+        const held = new Set<string>()
+        for (let i = 0; row && i < 3; i++) {
+          const key = row.areaKey
+          if (held.has(key)) break
+          held.add(key)
+          await withBoundedLockWait(t, () => t.execute(sql`SELECT pg_advisory_xact_lock(hashtext('injuries:muscle'), hashtext(${userId}::text || ':' || ${key}::text))`))
+          row = await readRow()
+        }
         if (!row) return { ok: false, reason: 'not_found' }
+        // The area kept changing under us: nothing is written, and the caller answers `busy` (try again).
+        if (!held.has(row.areaKey)) throw Object.assign(new Error('injury resolve: the area changed while its lock was taken'), { code: '55P03' })
         // #4411: resolving an injury that is already recovered is a repeat of the same change, refused as out of
         // date like any other, so six taps at once leave one write and one history row.
         if (row.resolvedDate != null) {
@@ -247,7 +297,7 @@ export const injuryHandler = (today: string): DomainHandler => ({
     }
 
     if (!muscleChange) return { ok: false, reason: 'invalid', detail: 'No body area given' }
-    const muscleName = muscleChange.to as string
+    const muscleName = normalizeInjuryArea(muscleChange.to as string)
 
     // #4076: `injuries` has no unique key on the muscle, so "read, then insert if none" had nothing to
     // stop a double tap stacking two live rows for one muscle. The lock is per user and muscle, taken
@@ -256,7 +306,7 @@ export const injuryHandler = (today: string): DomainHandler => ({
     // the lock lasts to the outer commit.)
     return db.transaction(async tx => {
       const t = tx as unknown as Db
-      await withBoundedLockWait(t, () => t.execute(sql`SELECT pg_advisory_xact_lock(hashtext('injuries:muscle'), hashtext(${`${userId}:${areaKey(muscleName)}`}))`))
+      await withBoundedLockWait(t, () => t.execute(sql`SELECT pg_advisory_xact_lock(hashtext('injuries:muscle'), hashtext(${userId}::text || ':' || ${injuryAreaKeySql(muscleName)}))`))
       const existing = await activeInjury(t, userId, muscleName)
       if (existing) {
         // #4411: a repeat is refused, an update is not. A change that names no stored area (`from` null) for an
@@ -276,7 +326,13 @@ export const injuryHandler = (today: string): DomainHandler => ({
         return {
           ok: true,
           summary: `Updated ${muscleName} injury (${severity ?? existing.severity})`,
-          beforeState: { severity: existing.severity, notes: existing.notes, existed: true },
+          // Only the fields this change wrote (#4420). Undo restores what is recorded here, so a field the
+          // change did not touch, and the person has since edited, is not put back to an older value.
+          beforeState: {
+            ...(severity ? { severity: existing.severity } : {}),
+            ...(notes !== undefined ? { notes: existing.notes } : {}),
+            existed: true,
+          },
           targetId: existing.id,
         }
       }
