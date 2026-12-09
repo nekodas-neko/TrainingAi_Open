@@ -265,3 +265,50 @@ describe('the source line', () => {
     expect(o.ok && o.output.unit).toBeUndefined()
   })
 })
+
+// ---- review round 2, item 2: an ordinary title is not a claim ----
+describe('titles and series names that carry an ordinary number', () => {
+  const days = Array.from({ length: 14 }, (_, i) => `2026-11-${String(25 + i > 30 ? 25 + i - 30 : 25 + i).padStart(2, '0')}`)
+  const fourteen = result('getRecoveryData', {
+    bodyMetrics: days.map((d, i) => ({ date: d, weightKg: 71 + i / 10 })),
+  })
+  const values = days.map((_, i) => 71 + i / 10)
+  const sevenDays = days.slice(0, 7)
+  const sevenValues = values.slice(0, 7)
+  const threeValues = values.slice(0, 3)
+  const mk = (title: string, seriesLabel = 'Weight', labels = sevenDays, data = sevenValues) => ({
+    kind: 'chart' as const, chartType: 'line' as const, labels, title, datasets: [{ label: seriesLabel, data }],
+  })
+
+  it.each([
+    ['Last 7 days', 'the number of labels', mk('Last 7 days')],
+    ['Week 49', 'a number written in a label', mk('Week 49', 'Weight', ['Week 49', 'Week 50', 'Week 51'], threeValues)],
+    ['Top 3 lifts', 'the number of labels', mk('Top 3 lifts', 'Weight', ['Squat', 'Bench', 'Deadlift'], threeValues)],
+    ['5×5 squat', 'a token, not a number', mk('5×5 squat')],
+    ['5x5 squat', 'a token, not a number', mk('5x5 squat')],
+    ['26 Nov to 8 Dec', 'a date written with a month', mk('26 Nov to 8 Dec')],
+    ['Estimated 1RM', 'digits inside a word', mk('Estimated 1RM')],
+    ['Q4 progress', 'digits inside a word', mk('Q4 progress')],
+    ['VO2 max (series)', 'digits inside a word', mk('Weight', 'VO2 max')],
+    ['Set 1 (series)', 'a series position', mk('Weight', 'Set 1')],
+    ['Weight 14 days', 'the length of a series', mk('Weight over 14 days', 'Weight', days, values)],
+    ['Weight, now 71.6 kg', 'a result number', mk('Weight, now 71.6 kg')],
+  ])('passes "%s" (%s)', (_title, _why, chartArgs) => {
+    expect(checkChart(chartArgs, turn(fourteen)).ok).toBe(true)
+  })
+
+  it.each([
+    ['Weight fell 4.2 kg in 2 weeks', mk('Weight fell 4.2 kg in 2 weeks')],
+    ['80% of goal', mk('80% of goal')],
+    ['Weight (9 day avg) (series)', mk('Weight', 'Weight (9 day avg)')],
+  ])('still refuses "%s"', (_title, chartArgs) => {
+    const v = checkChart(chartArgs, turn(fourteen))
+    expect(v.ok).toBe(false)
+  })
+
+  it('names the numbers it refused', () => {
+    const v = checkChart(mk('Weight fell 4.2 kg in 2 weeks'), turn(fourteen))
+    expect(!v.ok && v.message).toMatch(/4\.2/)
+    expect(!v.ok && v.message).toMatch(/\b2\b/)
+  })
+})

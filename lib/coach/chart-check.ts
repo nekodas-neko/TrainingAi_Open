@@ -120,9 +120,21 @@ function datesReadFrom(messages: ModelMessage[], tools: Set<string>): Set<string
   return found
 }
 
-/** Numbers written in a piece of text: "Weight fell 4.2 kg in 2 weeks" has 4.2 and 2. */
+/** Numbers written in a piece of text: "Weight fell 4.2 kg in 2 weeks" has 4.2 and 2. Used on labels,
+ *  where any digit run counts as written. */
 function numbersIn(text: string): number[] {
   return (text.match(/\d+(?:\.\d+)?/g) ?? []).map(Number)
+}
+
+const MONTH = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?'
+const DATE_WITH_MONTH = new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s+${MONTH}(?:,?\\s+\\d{4})?|\\b${MONTH}\\s+\\d{1,2}(?:st|nd|rd|th)?(?:,?\\s+\\d{4})?|\\b${MONTH}\\s+\\d{4}`, 'gi')
+
+/** The numbers in a title or series name that read as a claim: standalone ones. Digits inside a word
+ *  or a token (`1RM`, `VO2`, `Q4`, `W49`, `5x5`, `5×5`) are names, and a date written with a month
+ *  name ("26 Nov to 8 Dec") or as `2026-12-08` is a date, not a measurement. */
+function standaloneNumbersIn(text: string): number[] {
+  const bare = text.replace(/\d{4}[-/]\d{2}[-/]\d{2}/g, ' ').replace(DATE_WITH_MONTH, ' ')
+  return (bare.match(/(?<![\p{L}\p{N}.×])\d+(?:\.\d+)?(?![\p{L}\p{N}×])/gu) ?? []).map(Number)
 }
 
 /** How many `renderChart` calls of this turn the check refused (their tool result is an error). */
@@ -193,13 +205,19 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
     }
   }
 
-  // The title and the series names are model text under the same "checked" mark: a number in one is a
-  // claim, so it must be a charted-from-a-result number or one written in the labels.
+  // The title and the series names are model text under the same "checked" mark: a standalone number in
+  // one is a claim. It passes when it is a result number, written in the labels, the number of labels
+  // or the length of a series ("Last 7 days", "Top 3 lifts"); a series name may also number its series
+  // ("Set 1"), which counts a position, not a measurement.
   const inLabels = chart.labels.flatMap(numbersIn)
-  const texts = [chart.title ?? '', ...chart.datasets.map(d => d.label)]
-  for (const n of texts.flatMap(numbersIn)) {
-    const ok = leaves.some(l => sameAtPrecision(n, l.value)) || inLabels.includes(n)
-    if (!ok && !missing.includes(String(n))) missing.push(String(n))
+  const counts = [chart.labels.length, ...chart.datasets.map(d => d.data.length)]
+  const claim = (n: number, positions: number) =>
+    leaves.some(l => sameAtPrecision(n, l.value)) || inLabels.includes(n) || counts.includes(n) || (Number.isInteger(n) && n >= 1 && n <= positions)
+  const checks: Array<[string, number]> = [[chart.title ?? '', 0], ...chart.datasets.map((d): [string, number] => [d.label, chart.datasets.length])]
+  for (const [text, positions] of checks) {
+    for (const n of standaloneNumbersIn(text)) {
+      if (!claim(n, positions) && !missing.includes(String(n))) missing.push(String(n))
+    }
   }
 
   if (missing.length > 0) {
