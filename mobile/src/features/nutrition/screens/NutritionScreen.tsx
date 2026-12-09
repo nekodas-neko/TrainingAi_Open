@@ -315,7 +315,7 @@ export function NutritionScreen({
               key={date}
               ready={contentReady}
               placeholder={
-                <Stack>
+                <Stack testID="first-paint-placeholder">
                   {[0, 1, 2].map((i) => (
                     <Card key={i}>
                       <Skeleton
@@ -504,7 +504,7 @@ export function NutritionScreen({
               />
             </ReadyContent>
           ) : (
-            <Stack>
+            <Stack testID="first-paint-placeholder">
               {[0, 1, 2].map((index) => (
                 <Card key={index}>
                   <Skeleton style={{ height: index === 0 ? 200 : 100 }} />
