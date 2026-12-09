@@ -303,7 +303,7 @@ export async function trendSeries(
   try {
     return await readSeries(repo, userId, tz, todayIso, input)
   } catch (err) {
-    errorLog('[trend-series] read failed', err)
+    errorLog(err, '[trend-series] read failed')
     return { error: 'Could not read that series just now.' }
   }
 }

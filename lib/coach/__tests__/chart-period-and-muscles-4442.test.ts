@@ -44,8 +44,50 @@ describe('a period word must match the trend result\'s bucket', () => {
   it('catches the other ways of saying a period', () => {
     const w = trend('week', 'avgWeightKg')
     const t = (title: string) => checkChart(chart(labelsOf(w), [['Average weight', dataOf(w, 'avgWeightKg')]], title), turn('getTrendSeries', w)).ok
-    for (const bad of ['Weight per day', 'Weight by month', 'Daily weight', 'Weight each month', 'Month by month weight']) expect(t(bad), bad).toBe(false)
-    for (const good of ['Weight per week', 'Weight by week', 'Weekly weight', 'Average daily weight, by week', 'Weight over the last month']) expect(t(good), good).toBe(true)
+    for (const bad of ['Weight by month', 'Weight each month', 'Month by month weight', 'Month-by-month weight', 'Weight per-month']) expect(t(bad), bad).toBe(false)
+    for (const good of ['Weight per week', 'Weight by week', 'Weekly weight', 'Week-by-week weight', 'Average daily weight, by week', 'Weight over the last month']) expect(t(good), good).toBe(true)
+  })
+
+  // A week's or month's mean of daily readings is still a per-day figure, so a day word is true of it.
+  it('takes a day word over a week or month of a mean, in the name and in the title', () => {
+    for (const bucket of ['week', 'month'] as Bucket[]) {
+      for (const [field, names] of [
+        ['avgWeightKg', ['Average daily weight', 'Daily weight', 'Weight per day']],
+        ['avgSleepHours', ['Average daily sleep', 'Average sleep per day']],
+        ['avgProteinG', ['Average daily protein', 'Daily protein', 'Protein (g per day)', 'Average protein per day']],
+      ] as Array<[string, string[]]>) {
+        const v = trend(bucket, field)
+        for (const name of names) {
+          expect(checkChart(chart(labelsOf(v), [[name, dataOf(v, field)]]), turn('getTrendSeries', v)).ok, `${bucket} ${name}`).toBe(true)
+          expect(checkChart(chart(labelsOf(v), [[fieldNames(field)[0], dataOf(v, field)]], name), turn('getTrendSeries', v)).ok, `${bucket} title ${name}`).toBe(true)
+        }
+        // The other period is still a fault for a mean.
+        const other = bucket === 'week' ? 'Monthly' : 'Weekly'
+        expect(checkChart(chart(labelsOf(v), [[`${other} ${fieldNames(field)[0]}`, dataOf(v, field)]]), turn('getTrendSeries', v)).ok, `${bucket} ${other}`).toBe(false)
+      }
+    }
+  })
+
+  it('a total is not a per-day figure: a day word over its week or month rows is refused, hyphenated or not', () => {
+    for (const bucket of ['week', 'month'] as Bucket[]) {
+      for (const [field, base] of [['totalSteps', 41000.3], ['totalEatenKcal', 15200.3], ['totalVolumeKg', 21000.3]] as Array<[string, number]>) {
+        const v = trend(bucket, field, base)
+        const plain = fieldNames(field)[0]
+        for (const name of [`Average daily ${plain}`, `${plain} per day`, `Day-by-day ${plain}`, `${plain} per-day`]) {
+          expect(checkChart(chart(labelsOf(v), [[name, dataOf(v, field)]]), turn('getTrendSeries', v)).ok, `${bucket} ${name}`).toBe(false)
+          expect(checkChart(chart(labelsOf(v), [[plain, dataOf(v, field)]], name), turn('getTrendSeries', v)).ok, `${bucket} title ${name}`).toBe(false)
+        }
+      }
+    }
+  })
+
+  it('a title over a mean and a total together is held to the total\'s rule', () => {
+    const weights = [71.3, 72.6, 73.9, 75.2]
+    const rows = rowsFor('week', 'totalSteps', 41000.3).map((r, i) => ({ ...r, avgWeightKg: weights[i] }))
+    const v = { metric: 'x', unit: 'u', bucket: 'week', rows }
+    const both = (title: string) => checkChart(chart(rows.map(r => r.date), [['Average weight', weights], ['Steps', dataOf({ ...v, bucket: 'week' as Bucket }, 'totalSteps')]], title), turn('getTrendSeries', v)).ok
+    expect(both('Weight and steps by week')).toBe(true)
+    expect(both('Weight and steps per day')).toBe(false)
   })
 
   // Every name a field can be called, with and without the period word of every bucket the metric allows.
@@ -73,7 +115,9 @@ describe('a period word must match the trend result\'s bucket', () => {
             right++
             if (!run(text)) { refusedRight++; throw new Error(`refused a correct chart: ${field} ${bucket} "${text}"`) }
           }
-          for (const other of buckets.length === 1 ? [] : (['day', 'week', 'month'] as Bucket[]).filter(b => b !== bucket)) {
+          // A day word over a week or month of a mean is true (tested above), so it is not a wrong period here.
+          const mean = /^avg[A-Z]/.test(field)
+          for (const other of buckets.length === 1 ? [] : (['day', 'week', 'month'] as Bucket[]).filter(b => b !== bucket && !(mean && b === 'day'))) {
             if (!said) { if (run(`${WORD[other]} ${name}`)) wrongPassed++ }
             else if (said === WORD[other] && run(name)) wrongPassed++
           }

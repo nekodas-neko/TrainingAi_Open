@@ -818,15 +818,26 @@ const PERIOD_PHRASES: Record<'day' | 'week' | 'month', RegExp> = {
   month: /\b(?:monthly|per month|each month|every month|by month|month by month)\b/,
 }
 
-/** A title or series name that says daily, weekly or monthly over a trend series of another bucket. */
-function periodFault(chart: ChartArgs, bucket: string): string | null {
+/** A field that is a mean of daily readings (`avgWeightKg`): its week or month row is still a per-day figure. */
+const isDailyMean = (key: string) => /^avg[A-Z]/.test(key)
+
+/**
+ * A title or series name that says daily, weekly or monthly over a trend series of another bucket.
+ * `means[i]` says series `i` is a mean of daily readings: "average daily weight" and "protein per
+ * day" are true of its week and month rows, so a day word is no fault there. A total's is.
+ */
+function periodFault(chart: ChartArgs, bucket: string, means: boolean[]): string | null {
   if (!Object.hasOwn(PERIOD_PHRASES, bucket)) return null
-  const texts: Array<{ where: string; text: string }> = [
-    ...(chart.title ? [{ where: 'title', text: chart.title }] : []),
-    ...chart.datasets.map(d => ({ where: 'series name', text: d.label })),
+  const texts: Array<{ where: string; text: string; mean: boolean }> = [
+    ...(chart.title ? [{ where: 'title', text: chart.title, mean: means.length > 0 && means.every(Boolean) }] : []),
+    ...chart.datasets.map((d, i) => ({ where: 'series name', text: d.label, mean: means[i] === true })),
   ]
-  for (const { where, text } of texts) {
-    const said = (Object.keys(PERIOD_PHRASES) as Array<keyof typeof PERIOD_PHRASES>).filter(p => PERIOD_PHRASES[p].test(tidy(text)))
+  for (const { where, text, mean } of texts) {
+    // "Day-by-day" and "per-week" say the same as their spaced forms.
+    const plain = tidy(text).replace(/-/g, ' ')
+    const said = (Object.keys(PERIOD_PHRASES) as Array<keyof typeof PERIOD_PHRASES>)
+      .filter(p => PERIOD_PHRASES[p].test(plain))
+      .filter(p => !(mean && p === 'day'))
     if (said.length > 0 && !said.includes(bucket as keyof typeof PERIOD_PHRASES)) {
       return `The ${where} "${text}" says ${BUCKET_WORDS[said[0]]}, but these rows are ${BUCKET_WORDS[bucket]} (one per ${bucket}). Say ${BUCKET_WORDS[bucket]} or leave the period out.`
     }
@@ -995,7 +1006,9 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
   }
   const fault = namesFault(chart, charted, nameUniverse(sets, allPoints), liftNamesReadThisTurn(messages))
   if (fault) return { ok: false, message: fault }
-  const wrongPeriod = set.tool === 'getTrendSeries' && set.bucket ? periodFault(chart, set.bucket) : null
+  const wrongPeriod = set.tool === 'getTrendSeries' && set.bucket
+    ? periodFault(chart, set.bucket, match.classes.map(cls => cls.length > 0 && cls.every(isDailyMean)))
+    : null
   if (wrongPeriod) return { ok: false, message: wrongPeriod }
   const names = [...new Set(match.fields.map(f => plainFieldName(f, set.key)).filter((n): n is string => n != null))]
   // Whose rows these are: a lift, a food's day, or the day type or band they sit under ("training day").

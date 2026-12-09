@@ -129,6 +129,21 @@ describe('nothing thrown reaches the model', () => {
     expect(out).toEqual(reply)
     expect(JSON.stringify(out)).not.toMatch(/select|params|0000-4000/i)
   })
+  it('the log keeps the reason, and an error that cannot be serialised still does not escape', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      expect(await run({ metricsFail: sql }, input({ metric: 'weight', bucket: 'day' }))).toEqual(reply)
+      const line = logged.mock.calls.map(c => String(c[0])).join(' ')
+      expect(line).toContain('Failed query')
+      expect(line).toContain('body_metrics')
+      expect(line).toContain('[trend-series] read failed')
+      const circular: Record<string, unknown> = { message: 'driver failed' }
+      circular.self = circular
+      expect(await run({ metricsFail: circular as unknown as Error }, input({ metric: 'weight', bucket: 'day' }))).toEqual(reply)
+    } finally {
+      logged.mockRestore()
+    }
+  })
   it('a bad timezone on a direct call is the same plain error', async () => {
     const out = await trendSeries(fake({ sleep: [{ id: 's1', userId: ME, date: '2026-12-08', sleepStart: new Date('2026-12-07T13:00:00Z'), sleepEnd: new Date('2026-12-07T21:00:00Z'), durationHours: 8, efficiency: 90, createdAt: new Date('2026-12-07T21:00:00Z') }] }), ME, 'Not/AZone', TODAY, input({ metric: 'sleep_duration', bucket: 'week' }))
     expect(out).toEqual(reply)
