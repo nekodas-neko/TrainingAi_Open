@@ -7,7 +7,6 @@ import { AppText, Card, Disclosure, FeatureRow, Grid } from '../../../shared/ui'
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { bodyCardColors } from '../../../shared/theme/tokens';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
-import { resourceWaiting } from '../../workouts/data/resource-wait';
 import { useHealthData } from '../data/HealthDataProvider';
 import { goalsSpec, latestMetric, profileSpec, progressSpec } from '../data/models';
 import { HealthMetricCard } from './HealthMetricCard';
@@ -68,14 +67,12 @@ export function BodyPanel({
   const rawInitial = log && log !== 'waterMl' ? (logSeedReading(log, today) as number | null) : null;
   const targetWeightKg = goals.data?.targetWeightKg ?? null;
   const targetBfPct = goals.data?.targetBfPct ?? null;
-  const goalsPending = resourceWaiting(goals) || resourceWaiting(progress);
   return (
     <>
       <MuscleStatusCard />
       <PlanProgressEntry onOpen={openPlanProgress} />
       <GroupTitle>Body</GroupTitle>
       <BodyWeightCard
-        goalsPending={goalsPending}
         rows={rows}
         weightSeries={health.body?.weightTrend}
         today={health.today}
@@ -88,7 +85,6 @@ export function BodyPanel({
         onOpen={() => setMetric('weightKg')}
       />
       <WeightTrendCard
-        goalsPending={goalsPending}
         rows={rows}
         weightSeries={health.body?.weightTrend}
         today={health.today}

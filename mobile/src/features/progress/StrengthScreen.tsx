@@ -14,7 +14,6 @@ import {
   PageDots,
   Sheet,
   Stack,
-  Skeleton,
 } from '../../shared/ui';
 import { useTheme } from '../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
@@ -25,8 +24,6 @@ import { ExerciseHistory } from '../workouts/components/ExerciseHistory';
 import { oneRmTextIn } from '../workouts/logging/preferences';
 import { useWeightUnitsByName } from '../workouts/logging/WorkoutJournalProvider';
 import { gainColor } from '../health/progressPresentation';
-import { reservedHeights } from '../health/data/reserved-heights';
-import { resourceWaiting } from '../workouts/data/resource-wait';
 
 // Drawn inside the Progress panel (trend) and the profile overview (records); it has no screen of
 // its own.
@@ -198,15 +195,11 @@ export function StrengthScreen({ section }: { section: 'trend' | 'records' }) {
                   refresh={strength.refresh}
                 />
               </Stack>
-              {resourceWaiting(strength) ? (
-                <Skeleton accessibilityLabel="Loading" style={{ height: reservedHeights.strengthTrend }} />
-              ) : (
-                <AppText variant="caption" tone="muted">
-                  {strength.data
-                    ? 'Log a workout to see how your strength changes.'
-                    : 'Your strength history is unavailable.'}
-                </AppText>
-              )}
+              <AppText variant="caption" tone="muted">
+                {strength.data
+                  ? 'Log a workout to see how your strength changes.'
+                  : 'Your strength history is unavailable.'}
+              </AppText>
             </Card>
           )}
         </>

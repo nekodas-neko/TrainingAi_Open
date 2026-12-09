@@ -33,7 +33,6 @@ export const LineChart = (props: NonNullable<typeof state.chart>) => {
   return null;
 };
 export const PageDots = () => null;
-export const Skeleton = () => null;
 export const Sheet = () => null;
 export const useTheme = () => ({
   theme: new Proxy({}, { get: (_t, key) => (key === Symbol.toPrimitive ? () => 8 : proxy) }),

@@ -44,9 +44,6 @@ import { activityIcon, activityTypesSpec } from '../../activities/data/models';
 import { useActivityLogs } from '../../activities/data/ActivityProvider';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
-import { resourceWaiting } from '../../workouts/data/resource-wait';
-import { WaitingBlock } from './WaitingBlock';
-import { reservedHeights } from '../data/reserved-heights';
 
 function MovementCard() {
   const { today } = useHealthClock();
@@ -60,7 +57,6 @@ function MovementCard() {
         Last 60 days · weighted sets
       </AppText>
 
-      <WaitingBlock waiting={resourceWaiting(state)} height={reservedHeights.movementRows} />
       {state.data && balance.total === 0 && (
         <AppText variant="caption" tone="muted">
           No sets logged in the last 60 days
@@ -229,13 +225,7 @@ export function TrainingPanel({
           }
         />
       )}
-      {!weekly.data && resourceWaiting(weekly) && (
-        <Card>
-          <HealthResourceHeader title="Training Load" state={weekly} refresh={weekly.refresh} />
-          <WaitingBlock waiting height={reservedHeights.trainingLoad} />
-        </Card>
-      )}
-      {!weekly.data && !resourceWaiting(weekly) && (
+      {!weekly.data && (
         <HealthResourceHeader title="Training Load" state={weekly} refresh={weekly.refresh} />
       )}
       <Card>
@@ -246,7 +236,6 @@ export function TrainingPanel({
           icon="coach"
         />
         <Stack gap="sm">
-          <WaitingBlock waiting={resourceWaiting(overview)} height={reservedHeights.periodizationRows} />
           {overview.data?.sessions.map((session) => {
             return (
               <PeriodizationRow
@@ -281,7 +270,6 @@ export function TrainingPanel({
           refresh={muscles.refresh}
           caption={muscles.data?.muscles.length ? muscleVolumeCaption(muscles.data.muscles) : undefined}
         />
-        <WaitingBlock waiting={resourceWaiting(muscles)} height={reservedHeights.muscleVolume} />
         {!!muscles.data?.muscles.length && <MuscleVolumeFigure muscles={muscles.data.muscles} />}
         {muscles.data && !muscles.data.muscles.length && (
           <AppText variant="caption" tone="muted">
@@ -322,7 +310,6 @@ export function TrainingPanel({
             refresh={activity.refresh}
           />
         </Stack>
-        <WaitingBlock waiting={resourceWaiting(activity)} height={reservedHeights.activityRow} />
         {thisWeek.map((log, index) => {
           const row = activityRow(log);
           const icon = activityTypes.data?.activityTypes.find(
