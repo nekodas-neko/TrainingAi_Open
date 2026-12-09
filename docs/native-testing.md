@@ -159,7 +159,9 @@ node mobile/scripts/web-screens.mjs --click steps.json               # tap, then
   server the Health views wait for up to twelve reads whose routes compile on first request, so
   the wait is long: up to 45 s per screen, set with `--wait SECONDS`. A screen still loading when
   the limit passes is captured as it is, and `index.md` and `index.json` mark it "Still loading",
-  so nobody reads a skeleton as a result. While a click script has reads parked with `hold`, the
+  so nobody reads a skeleton as a result. The run prints, and `index.json` records as `waitedMs`,
+  how long each screen waited. A placeholder can paint just after a screen opens, so the wait looks
+  again after the settle pause and carries on if the screen went back to loading. While a click script has reads parked with `hold`, the
   wait is cut to 2 s, since the screen cannot leave its placeholder.
 - A full run of 36 screens took 2½ to 4 minutes here, building and starting the server included.
   Never commit the screenshots.

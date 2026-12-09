@@ -535,17 +535,24 @@ async function openScreen(page, how) {
  * A screen that is still loading after that is captured as it is; its index row says so.
  */
 async function settle(page, ms, waitMs = DEFAULT_WAIT_MS) {
+  const started = Date.now();
+  const notLoading = (timeout) =>
+    page
+      .waitForFunction(() => !window.__webScreensSpinning(), null, { timeout, polling: 250 })
+      .then(() => true, () => false);
   await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
-  await page
-    .waitForFunction(
-      () =>
-        !window.__webScreensSpinning(),
-      null,
-      { timeout: waitMs, polling: 250 },
-    )
-    .catch(() => undefined);
+  await notLoading(waitMs);
+  // A placeholder can paint just after the screen opens, so a clean first check proves little:
+  // pause for layout, then look again and keep waiting if the screen went back to loading.
   await page.waitForTimeout(ms);
+  while (!(await notLoading(100)) && Date.now() - started < waitMs) {
+    await notLoading(Math.max(250, waitMs - (Date.now() - started)));
+    await page.waitForTimeout(ms);
+  }
+  lastSettleMs = Date.now() - started - ms;
 }
+/** How long the last settle() waited for the network and the screen to stop loading, in ms. */
+let lastSettleMs = 0;
 async function stillLoading(page) {
   return page.evaluate(() => window.__webScreensSpinning());
 }
@@ -688,8 +695,10 @@ async function main() {
       await page.screenshot({ path: path.join(options.out, file) });
       const where = await page.evaluate(() => window.__trainingaiPreview?.where() ?? null);
       const loading = await stillLoading(page);
-      index.push({ screen: name, file, where, stillLoading: loading, consoleErrors: errors, ...extra });
-      console.log(`[web-screens] ${name}: ${errors.length ? `${errors.length} console error(s)` : 'ok'}`);
+      index.push({ screen: name, file, where, stillLoading: loading, waitedMs: lastSettleMs, consoleErrors: errors, ...extra });
+      console.log(
+        `[web-screens] ${name}: ${errors.length ? `${errors.length} console error(s)` : 'ok'}, waited ${(lastSettleMs / 1000).toFixed(1)} s${loading ? ', STILL LOADING' : ''}`,
+      );
       errors = [];
     };
     for (const name of wanted) {
