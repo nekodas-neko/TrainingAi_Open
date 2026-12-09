@@ -25,8 +25,8 @@ test('steps and water say what the number counts', () => {
     '▼ 500 steps vs last week',
   );
   assert.equal(
-    weekOverWeekChange([...week(2000), 1999 - 1000], TREND_CHANGE_FORMAT.waterMl)?.text,
-    '▼ 1001 ml vs last week',
+    weekOverWeekChange([...week(2), 1.4], TREND_CHANGE_FORMAT.waterMl)?.text,
+    '▼ 0.6 L vs last week',
   );
 });
 

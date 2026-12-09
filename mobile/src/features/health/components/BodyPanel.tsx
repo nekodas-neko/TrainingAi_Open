@@ -171,6 +171,7 @@ export function BodyPanel({
           compact
           title="Steps"
           value={today?.steps ?? null}
+          unit="steps"
           tone="activity"
           onOpen={() => setMetric('steps')}
           onLog={() => setLog('steps')}
@@ -183,6 +184,7 @@ export function BodyPanel({
           unit="km"
           decimals={1}
           tone="activity"
+          onOpen={() => setMetric('steps')}
           caption="Today"
         />
       </Grid>

@@ -230,9 +230,13 @@ export function latestReading(
 export const TREND_CHANGE_FORMAT = {
   proteinPerKg: { decimals: 1, unit: 'g/kg' },
   steps: { decimals: 0, unit: 'steps' },
-  waterMl: { decimals: 0, unit: 'ml' },
+  // Water is charted in litres, the unit its tile uses from 1 L up (#4416).
+  waterMl: { decimals: 1, unit: 'L' },
   wornHours: { decimals: 1, unit: 'h' },
 } as const;
+
+/** A day's water in litres, the one unit the Water tile and its chart share. */
+export const mlToLitres = (ml: number | null): number | null => (ml === null ? null : ml / 1000);
 
 /**
  * One axis label per date, oldest first, for a fortnight chart: a date ("6 Oct") on the first point

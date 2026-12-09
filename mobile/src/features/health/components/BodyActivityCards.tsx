@@ -36,7 +36,7 @@ import { energySpec, goalsSpec, trendsSpec } from '../data/models';
 import { ouraStatsSpec, ringBatterySpec } from '../data/body-models';
 import { readingAge, ringBatteryTone, ringBatteryWord } from '../../devices/data/ring-battery';
 import { useRingAlertLevel } from '../../devices/useRingAlertLevel';
-import { TREND_CHANGE_FORMAT, todayNonWearSec, waterGoalText, dateAxis, wornSeconds } from '../data/body-view';
+import { TREND_CHANGE_FORMAT, mlToLitres, todayNonWearSec, waterGoalText, dateAxis, wornSeconds } from '../data/body-view';
 import type { HealthDetail } from '../screens/HealthDetailScreen';
 import { HealthMetricCard } from './HealthMetricCard';
 import { HealthResourceHeader } from './HealthResourceHeader';
@@ -225,9 +225,9 @@ function ActivityTrendChartsImpl() {
     {
       key: 'waterMl',
       title: 'Water',
-      caption: 'ml',
+      caption: 'L',
       color: theme.tones.recovery.foreground,
-      goal: goals.data?.waterGoalMl ?? null,
+      goal: mlToLitres(goals.data?.waterGoalMl ?? null),
     },
   ] as const;
   return (
@@ -235,8 +235,11 @@ function ActivityTrendChartsImpl() {
       {defs
         .filter((def) => trends.some((day) => day[def.key] !== null))
         .map((def) => {
-          const shown = trimLeadingGaps(trends, (day) => day[def.key]) ?? [];
-          const change = weekOverWeekChange(trends.map((day) => day[def.key]), {
+          // Water is charted in litres so the tile and the chart share one unit.
+          const read = (day: (typeof trends)[number]) =>
+            def.key === 'waterMl' ? mlToLitres(day.waterMl) : day[def.key];
+          const shown = trimLeadingGaps(trends, read) ?? [];
+          const change = weekOverWeekChange(trends.map(read), {
             partialLastDay: true,
             ...TREND_CHANGE_FORMAT[def.key],
           });
@@ -247,7 +250,7 @@ function ActivityTrendChartsImpl() {
               caption={`${def.caption ? `${def.caption} · ` : ''}last 14 days`}
               points={shown.map((day, index) => ({
                 label: day.date,
-                value: day[def.key],
+                value: read(day),
                 x: index,
               }))}
               chart={{

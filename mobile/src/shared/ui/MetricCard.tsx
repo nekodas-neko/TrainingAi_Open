@@ -12,6 +12,7 @@ import { Icon, type IconName } from './Icon';
 import { IconButton } from './IconButton';
 import { Stack } from './Stack';
 import { PRESSED_OPACITY } from './pressFeedback';
+import { metricCardValue } from './metric-card-value';
 
 export function MetricCard({
   label,
@@ -51,6 +52,7 @@ export function MetricCard({
   const [menu, setMenu] = useState(false);
   const [compact, setCompact] = useState(false);
   const canAct = !!onOpen || !!onLog;
+  const shown = metricCardValue(value, unit);
   function more() {
     feedback('impact');
     setMenu(true);
@@ -136,7 +138,11 @@ export function MetricCard({
           accessibilityRole={canAct ? 'button' : undefined}
           accessibilityValue={{
             text:
-              value === null ? 'Unavailable' : [value, unit, caption].filter(Boolean).join(' '),
+              value === null
+                ? 'Unavailable'
+                : [value === undefined ? undefined : shown.text, shown.unit, caption]
+                    .filter(Boolean)
+                    .join(' '),
           }}
           accessibilityLabel={
             onOpen ? (openLabel ?? `View ${label} history`) : onLog ? `Log ${label}` : undefined
@@ -173,11 +179,11 @@ export function MetricCard({
                   textAlign: centered ? 'center' : 'left',
                 }}
               >
-                {value ?? '—'}
+                {shown.text}
               </AppText>
-              {!!unit && (
+              {!!shown.unit && (
                 <AppText variant={dense ? 'micro' : 'caption'} tone="muted">
-                  {unit}
+                  {shown.unit}
                 </AppText>
               )}
             </Stack>
