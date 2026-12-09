@@ -1,11 +1,12 @@
 import { requireOptionalNativeModule } from 'expo';
 import type { WeatherPlace } from '../../features/weather/data/models';
+import { reportError } from '../../core/reporting/index';
 export async function weatherLocation(requestPermission = false): Promise<WeatherPlace | null> {
   if (!requireOptionalNativeModule('ExpoLocation')) {
-    if (requestPermission)
-      throw new Error(
-        'Install the latest development build to use current location, or choose a city.',
-      );
+    if (requestPermission) {
+      reportError(new Error('ExpoLocation native module is missing from this install'));
+      throw new Error('Current location is not available on this install. Choose a city instead.');
+    }
     return null;
   }
   const location = await import('expo-location');

@@ -6,12 +6,15 @@ import {
   type HealthConnectRecord,
 } from '@trainingai/shared/validation/health-connect-import';
 import { normalizeHealthConnectRecord } from './records';
+import { reportError } from '../../core/reporting/index';
 export function healthConnectAvailable() {
   return !isRunningInExpoGo() && !!TurboModuleRegistry.get('HealthConnect');
 }
 async function sdk() {
-  if (!healthConnectAvailable())
-    throw new Error('Install the Android development build with Health Connect support.');
+  if (!healthConnectAvailable()) {
+    reportError(new Error('HealthConnect native module is missing from this install'));
+    throw new Error('Health Connect is not available on this install. Update the app to the latest version.');
+  }
   const health = await import('react-native-health-connect');
   const status = await health.getSdkStatus();
   if (status === health.SdkAvailabilityStatus.SDK_UNAVAILABLE) {

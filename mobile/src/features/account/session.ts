@@ -568,7 +568,7 @@ export class AccountSession {
       this.publish(
         'signedOut',
         failureNotice(
-          'Could not read secure sign-in storage. Try again on an unlocked phone with the latest development build.',
+          'Could not read secure sign-in storage. Unlock your phone and try again; if it keeps happening, close and reopen the app.',
           failure,
         ),
       );

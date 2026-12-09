@@ -7,6 +7,7 @@ import {
   nativeAuthAvailable,
   nativeAppleAuthAvailable,
 } from '../../integrations/auth/platform';
+import { reportError } from '../../core/reporting/index';
 
 export function useAccount() {
   const [setup] = useState(() => {
@@ -22,9 +23,10 @@ export function useAccount() {
       return { controller: null, reason: 'Account sign-in is available in the native app.' };
     }
     if (!nativeAuthAvailable()) {
+      reportError(new Error('Native sign-in module is missing from this install'));
       return {
         controller: null,
-        reason: 'Install a native development build to enable sign-in.',
+        reason: 'Sign-in is not available on this install. Close and reopen the app, or update to the latest version.',
       };
     }
     try {

@@ -2,10 +2,13 @@ import { requireOptionalNativeModule } from 'expo';
 import type {
   CalendarService,
 } from '../../features/platform/data/CalendarStore';
+import { reportError } from '../../core/reporting/index';
 const calendarAvailable = () => !!requireOptionalNativeModule('ExpoCalendar');
 async function sdk() {
-  if (!calendarAvailable())
-    throw new Error('Install the latest development build to use calendars.');
+  if (!calendarAvailable()) {
+    reportError(new Error('ExpoCalendar native module is missing from this install'));
+    throw new Error('Calendars are not available on this install. Update the app to the latest version.');
+  }
   return import('expo-calendar/legacy');
 }
 export async function calendars(request = false) {

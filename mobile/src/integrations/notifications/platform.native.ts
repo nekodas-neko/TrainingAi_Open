@@ -13,14 +13,17 @@ import {
   type Alert,
 } from '../../features/platform/data/models';
 import { removeOldAppChannels } from './old-app-channels';
+import { reportError } from '../../core/reporting/index';
 function alertsAvailable() {
   return !!requireOptionalNativeModule('ExpoNotificationScheduler');
 }
 const MEAL_ESTIMATE_CATEGORY = 'meal-estimate';
 let initialized: Promise<typeof import('expo-notifications')> | null = null;
 async function sdk() {
-  if (!alertsAvailable())
-    throw new Error('Install the latest development build to enable notifications.');
+  if (!alertsAvailable()) {
+    reportError(new Error('ExpoNotificationScheduler native module is missing from this install'));
+    throw new Error('Alerts are not available on this install. Update the app to the latest version.');
+  }
   return (initialized ??= (async () => {
     const notifications = await import('expo-notifications');
     if (Platform.OS === 'android') {
