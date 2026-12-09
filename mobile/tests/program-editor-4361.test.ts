@@ -14,6 +14,9 @@ test('each schedule mode has its own plain line', () => {
   const lines = (['auto', 'rotation', 'weekly', 'ai'] as const).map((mode) => scheduleModeLine(mode, 4));
   assert.equal(new Set(lines).size, 4);
   assert.match(scheduleModeLine('rotation', 4), /4 sessions in a row/);
+  // Review round 1: the stepper's minimum is 1, which used to read "Train 1 sessions in a row".
+  assert.equal(scheduleModeLine('rotation', 1), 'Train one session, then take a rest day, and repeat.');
+  assert.match(scheduleModeLine('rotation', 2), /Train 2 sessions in a row/);
   assert.ok(lines.every((line) => !/[—]/.test(line)));
 });
 

@@ -6,7 +6,13 @@ export function mealTypeSubtitle(mealType: {
   timeEndHour: number;
   required: boolean;
 }): string {
-  const hours = `${formatTime12h(`${mealType.timeStartHour}:00`)} – ${formatTime12h(`${mealType.timeEndHour}:00`)}`;
+  // Hour 24 is the end of the day: written as "midnight", since 24:00 formats as 12:00 am and a
+  // meal from 0 to 24 would read "12:00 am – 12:00 am". A meal that spans the whole day says so.
+  const clock = (hour: number) => (hour === 24 ? 'midnight' : formatTime12h(`${hour}:00`));
+  const hours =
+    mealType.timeStartHour === 0 && mealType.timeEndHour === 24
+      ? 'All day'
+      : `${clock(mealType.timeStartHour)} – ${clock(mealType.timeEndHour)}`;
   return mealType.required ? hours : `${hours} · Optional`;
 }
 

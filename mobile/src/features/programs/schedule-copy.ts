@@ -6,7 +6,9 @@ export function scheduleModeLine(mode: ScheduleMode, restAfter?: number): string
     case 'auto':
       return 'Sessions come up in order, with a rest day after you finish them all.';
     case 'rotation':
-      return `Train ${restAfter ?? 3} sessions in a row, then take a rest day, and repeat.`;
+      return restAfter === 1
+        ? 'Train one session, then take a rest day, and repeat.'
+        : `Train ${restAfter ?? 3} sessions in a row, then take a rest day, and repeat.`;
     case 'weekly':
       return 'You train on the days you tick, and the other days are rest days.';
     case 'ai':
