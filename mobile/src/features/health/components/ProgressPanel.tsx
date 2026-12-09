@@ -30,7 +30,6 @@ import { TREND_VIEW_NOTE } from '@trainingai/shared/health/trend-view-notes';
 import { HealthMetricCard } from './HealthMetricCard';
 import { RestPrescriptionSummary } from './RestPrescriptionSummary';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { bandColor } from '../../../shared/theme/tokens';
 import {
   STRENGTH_BAR_CAPTION,
   STRENGTH_BAR_LABELLED_MARKERS,
@@ -40,6 +39,7 @@ import {
   goalCountText,
   lastTrainedSession,
   strengthDelta,
+  strengthBarColor,
   strengthFillPct,
   strengthGroups,
   isWithheld,
@@ -298,7 +298,7 @@ function StrengthWorkingCard() {
                     </AppText>
                   ) : null}
                 </Stack>
-                <StrengthBar pct={metric.pct} color={bandColor(metric.color, theme.status)} />
+                <StrengthBar pct={metric.pct} color={strengthBarColor(metric.color, theme)} />
                 <View style={{ width: theme.sizes.touchTarget + theme.spacing.lg, alignItems: 'flex-end' }}>
                   {/* strength-progress-card.tsx: text-xs font-bold leading-tight over a text-[9px] font-semibold delta. */}
                   <AppText variant="strengthRowValue" style={{ fontVariant: ['tabular-nums'] }}>

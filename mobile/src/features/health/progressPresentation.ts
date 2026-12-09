@@ -1,3 +1,4 @@
+import { bandColor, type statusColors } from '../../shared/theme/tokens';
 import { formatCount } from '@trainingai/shared/format/number';
 import { gainTone, type GainTone } from '@trainingai/shared/health/strength-progress';
 import {
@@ -22,6 +23,25 @@ export const STRENGTH_BAR_MARKERS = [60, 70, 80] as const;
 export const STRENGTH_BAR_LABELLED_MARKERS = [60, 80] as const;
 /** The one line that explains the strength bars and their 60 and 80 marks (#4143). */
 export const STRENGTH_BAR_CAPTION = `Bar: today's lift as a share of your best. Marks at ${STRENGTH_BAR_LABELLED_MARKERS.join('% and ')}%.`;
+
+// The two hexes strength-progress.ts hands back for a "near best" bar and for a steady one. They are
+// the dark values; the light theme draws them from its own tokens so they keep 3:1 on the card (#4436).
+const SHARED_GOLD = '#fbbf24';
+const SHARED_PURPLE = '#bf5fff';
+
+/**
+ * The colour a strength bar is drawn in: the shared band colour mapped to the theme in use. Gold (a
+ * lift at 99.5% or more) takes the theme's gold, purple (no change) its Progress accent, and green,
+ * amber and red their status colours. Dark gives the same values as before.
+ */
+export function strengthBarColor(
+  color: string,
+  theme: { progress: { strength: string; goals: { Workouts: string } }; status: typeof statusColors.dark },
+): string {
+  if (color === SHARED_GOLD) return theme.progress.goals.Workouts;
+  if (color === SHARED_PURPLE) return theme.progress.strength;
+  return bandColor(color, theme.status);
+}
 
 /** Fills below this still show a sliver, so a low lift never reads as an empty bar. */
 export const STRENGTH_BAR_MIN_PCT = 4;
