@@ -1,8 +1,9 @@
+import { memo } from 'react';
 import { Linking, View } from 'react-native';
 import { AppText } from './AppText';
 import { Stack } from './Stack';
 import { useTheme } from '../theme/ThemeProvider';
-import { firstBlockLabel, parseMarkdown, type Block, type Inline } from './markdown-model';
+import { firstBlockLabel, parseMarkdownCached, type Block, type Inline } from './markdown-model';
 
 type BodyVariant = 'body' | 'bodyRelaxed';
 type Marks = { bold?: boolean; italic?: boolean };
@@ -134,7 +135,7 @@ function BlockView({
   );
 }
 
-export function MarkdownText({
+export const MarkdownText = memo(function MarkdownText({
   children,
   bodyVariant = 'body',
   selectable,
@@ -149,7 +150,7 @@ export function MarkdownText({
 }) {
   return (
     <Stack>
-      {parseMarkdown(children).map((block, i) => (
+      {parseMarkdownCached(children).map((block, i) => (
         <BlockView
           key={i}
           block={block}
@@ -160,4 +161,4 @@ export function MarkdownText({
       ))}
     </Stack>
   );
-}
+});

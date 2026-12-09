@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AccessibilityInfo, ScrollView, View } from 'react-native';
 import { useChat } from '@ai-sdk/react';
 import {
   AppButton,
   AppText,
   Card,
-  ChatComposer,
   HoldButton,
   Icon,
   IconButton,
@@ -24,6 +23,8 @@ import {
 import type { ChangePreviewArgs, WidgetResult } from '../data/widgets';
 import type { z } from 'zod';
 import { CoachMessage } from '../components/CoachMessage';
+import { bubbleHandlers } from '../data/bubble-handlers';
+import { CoachComposer } from '../components/CoachComposer';
 import { CoachHistory } from '../components/CoachHistory';
 import { ChangeRows, Consequences } from '../components/CoachChanges';
 import type { Destination } from '../components/CoachWidget';
@@ -89,6 +90,17 @@ function Conversation({
   const scroll = useRef<ScrollView>(null),
     nearBottom = useRef(true);
   const busy = chat.status === 'submitted' || chat.status === 'streaming';
+  const navigateRef = useRef(onNavigate);
+  navigateRef.current = onNavigate;
+  const handlers = useMemo(
+    () =>
+      bubbleHandlers(
+        conversation,
+        (id, args) => setReview({ id, args }),
+        () => navigateRef.current,
+      ),
+    [conversation],
+  );
   useEffect(() => {
     conversation.enter();
     return () => conversation.leave();
@@ -167,15 +179,12 @@ function Conversation({
       }
       footer={
         !history ? (
-          <ChatComposer
-            value={state.input}
-            onChange={(value) => conversation.input(value)}
+          <CoachComposer
+            conversation={conversation}
+            initial={state.input}
+            revision={state.inputRevision}
             disabled={!state.ready || state.opening}
             busy={busy}
-            onStop={() => conversation.stop()}
-            onSend={() => {
-              void conversation.send();
-            }}
           />
         ) : undefined
       }
@@ -254,14 +263,7 @@ function Conversation({
                   key={message.id}
                   message={message}
                   live={i === lastAssistant && !busy}
-                  onResult={(id, result) => conversation.resolve(id, result)}
-                  onOpen={(id, result) => conversation.noteOpen(id, result)}
-                  onReopen={(id) => conversation.reopen(id)}
-                  onReview={(id, args) => setReview({ id, args })}
-                  onNavigate={(destination) => {
-                    conversation.stop();
-                    onNavigate(destination);
-                  }}
+                  {...handlers}
                 />
               ))}
             </Stack>

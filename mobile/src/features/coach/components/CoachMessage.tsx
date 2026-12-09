@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Linking, View } from 'react-native';
 import type { UIMessage } from 'ai';
 import { AppButton, AppText, Card, Icon, MarkdownText, Stack } from '../../../shared/ui';
@@ -22,7 +23,7 @@ type Part = {
   url?: string;
   title?: string;
 };
-export function CoachMessage({
+function CoachMessageView({
   message,
   live,
   onResult,
@@ -143,6 +144,8 @@ export function CoachMessage({
     </Stack>
   );
 }
+/** A bubble is redrawn only when its message, whether it is live, or one of its handlers changed. */
+export const CoachMessage = memo(CoachMessageView);
 function Bubble({ user = false, children }: { user?: boolean; children: string }) {
   const { theme } = useTheme();
   if (!children.trim()) return null;

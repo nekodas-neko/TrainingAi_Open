@@ -100,6 +100,28 @@ export function parseMarkdown(source: string): Block[] {
 const plainText = (nodes: Inline[]): string =>
   nodes.map((n) => ('text' in n ? n.text : plainText(n.children))).join('');
 
+// A drawn bubble is parsed once per text, not once per redraw. Streaming fills this with one entry
+// per update, so it is small and drops the oldest first.
+const PARSED_LIMIT = 100;
+const parsed = new Map<string, Block[]>();
+let parses = 0;
+/** How many texts `parseMarkdownCached` has actually parsed (the rest were answered from memory). */
+export const markdownParseCount = () => parses;
+/** `parseMarkdown`, remembered by text. The blocks are shared between callers: do not change them. */
+export function parseMarkdownCached(source: string): Block[] {
+  const hit = parsed.get(source);
+  if (hit) {
+    parsed.delete(source);
+    parsed.set(source, hit);
+    return hit;
+  }
+  parses++;
+  const blocks = parseMarkdown(source);
+  parsed.set(source, blocks);
+  if (parsed.size > PARSED_LIMIT) parsed.delete(parsed.keys().next().value as string);
+  return blocks;
+}
+
 /**
  * What a screen reader says for a speaker's first block: who spoke, then the words without markdown
  * marks (#4405). Only the first block of a reply carries it; every block stays its own element, so

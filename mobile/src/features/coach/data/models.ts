@@ -29,7 +29,13 @@ export const conversationSchema = z.object({
   // #4405: whether the server holds every message here. Absent in frames an older build wrote; those
   // count as saved once they have a thread.
   synced: z.boolean().optional(),
+  // #4407: when `input` was last changed. The unsent text also has its own key (`inputSchema`), written
+  // on a typing pause without the messages; whichever of the two is newer wins on reading. Absent in
+  // frames written before this: those count as oldest.
+  inputAt: z.number().optional(),
 });
+/** The unsent text on its own, saved after a typing pause so the messages are not rewritten with it. */
+export const inputSchema = z.object({ value: z.string().max(12000), at: z.number() });
 export const archiveSchema = z
   .array(
     z.object({
