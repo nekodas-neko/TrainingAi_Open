@@ -814,6 +814,13 @@ export class NutritionStore {
         return true;
       } catch (cause) {
         this.failures.set(key, cause);
+        // #4428: the day moved on under this read while it waited to be written. That is the same
+        // overtaken read the check above drops without a word, caught one step later: nothing
+        // failed, so no error is shown and the view is not marked as failing. Whoever asked reads
+        // again (`readBack`, the next refresh).
+        if (cause instanceof NutritionBusy) {
+          return;
+        }
         if (generation === this.generation) {
           policy.failed();
           if (kind === 'mealStatuses' && cause instanceof ApiError && cause.status === 404) {

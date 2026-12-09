@@ -100,3 +100,41 @@ test('a real failed read still shows the banner', async () => {
   assert.match(t.store.getSnapshot().error ?? '', /Saved on this phone/);
   t.store.cancel();
 });
+
+test('a confirmation read that lands while the second food is being saved shows no error at any moment', async () => {
+  const t = setup();
+  await t.open();
+  const seen: string[] = [];
+  t.store.subscribe(() => {
+    const state = t.store.getSnapshot();
+    seen.push(...Object.keys(state.errors), ...(state.error ? [state.error] : []));
+  });
+  let releaseRead = () => {};
+  t.hold(new Promise<void>((resolve) => (releaseRead = resolve)));
+  const before = t.count('/api/nutrition/food-logs', { date });
+  await t.store.logFoods([entry], date, mealType.id);
+  await until(() => t.pushes() === 1 && t.count('/api/nutrition/food-logs', { date }) > before);
+  // B's save is still being written to the phone when A's confirmation read comes back: the read
+  // is written behind B's save and finds the day has moved on under it.
+  let releaseWrites = () => {};
+  t.holdWrites(new Promise<void>((resolve) => (releaseWrites = resolve)));
+  const second = t.store.logFoods([{ ...entry, quantityMultiplier: 2 }], date, mealType.id);
+  for (let i = 0; i < 5; i++) {
+    await tick();
+  }
+  releaseRead();
+  t.hold(null);
+  for (let i = 0; i < 5; i++) {
+    await tick();
+  }
+  releaseWrites();
+  t.holdWrites(null);
+  await second;
+  await t.store.sync();
+  const state = t.store.getSnapshot();
+  assert.deepEqual(seen, [], 'an overtaken read is not an error the person is shown');
+  assert.equal(t.pushes(), 2);
+  assert.equal(state.operations.length, 0);
+  assert.equal(t.logs.length, 2);
+  t.store.cancel();
+});

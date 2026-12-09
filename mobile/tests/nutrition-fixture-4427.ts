@@ -56,9 +56,16 @@ const readKey = (path: string, query?: Record<string, string>) =>
 
 export function setup() {
   const disk = new Map<string, string>();
+  // Held until released: every write to the phone's storage.
+  let writeGate: Promise<void> | null = null;
   const storage = {
     get: async (key: string) => disk.get(key) ?? null,
-    set: async (key: string, value: string) => void disk.set(key, value),
+    set: async (key: string, value: string) => {
+      if (writeGate) {
+        await writeGate;
+      }
+      disk.set(key, value);
+    },
     remove: async (key: string) => void disk.delete(key),
   };
   const reads = new Map<string, number>();
@@ -172,6 +179,7 @@ export function setup() {
     pushes: () => pushes,
     holdPush: (promise: Promise<void> | null) => void (pushGate = promise),
     hold: (promise: Promise<void> | null) => void (gate = promise),
+    holdWrites: (promise: Promise<void> | null) => void (writeGate = promise),
     settle: async () => {
       // Close the relay's window until nothing more was folded into it.
       while (timers.run) {
