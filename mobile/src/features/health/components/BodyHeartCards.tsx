@@ -10,7 +10,11 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { bandColor } from '../../../shared/theme/tokens';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { ResourceStatus } from '../../workouts/components/ResourceStatus';
-import { blockTrendView, type BlockTrendView } from '../data/block-trend-view';
+import {
+  blockTrendView,
+  withoutRepeatedEmptyReason,
+  type BlockTrendView,
+} from '../data/block-trend-view';
 import { loadSpec, metricValue, readinessSpec, type BodyRow } from '../data/models';
 import { hrvBaselineDeviationPct } from '@trainingai/shared/health/hrv-baseline';
 import {
@@ -343,7 +347,13 @@ function TrainingLoadCardImpl() {
           )}
         </Stack>
       )}
-      <BlockTrend view={blockTrendView(load.data?.blockTrend)} loaded={!!load.data} />
+      <BlockTrend
+        view={withoutRepeatedEmptyReason(
+          blockTrendView(load.data?.blockTrend),
+          insufficient && !baselining && !!load.data,
+        )}
+        loaded={!!load.data}
+      />
       <Disclosure title="Details">
         {baselining && (
           <AppText variant="caption" tone="muted">
