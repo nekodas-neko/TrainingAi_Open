@@ -66,7 +66,7 @@ export type GoalKey = 'Steps' | 'Calories' | 'Water' | 'Sleep' | 'Workouts';
 export const GOAL_UNITS: Record<GoalKey, string> = {
   Steps: 'steps',
   Calories: 'kcal',
-  Water: 'mL',
+  Water: 'ml',
   Sleep: 'h',
   Workouts: 'sessions',
 };

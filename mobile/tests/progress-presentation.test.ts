@@ -94,7 +94,7 @@ test('goal counts group digits, carry their unit and tick when met', () => {
   assert.equal(goalCountText('Steps', 3200, 8000), '3,200 / 8,000 steps');
   assert.equal(goalCountText('Steps', 8000, 8000), '8,000 / 8,000 steps ✓');
   assert.equal(goalCountText('Calories', 1075, 2316), '1,075 / 2,316 kcal');
-  assert.equal(goalCountText('Water', 1200, 2500), '1,200 / 2,500 mL');
+  assert.equal(goalCountText('Water', 1200, 2500), '1,200 / 2,500 ml');
   assert.equal(goalCountText('Sleep', 6.5, 8), '6.5 / 8 h');
   assert.equal(goalCountText('Workouts', 1, 1), '1 / 1 session ✓');
   assert.equal(goalCountText('Workouts', 2, 4), '2 / 4 sessions');
