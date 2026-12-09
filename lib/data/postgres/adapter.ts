@@ -1814,6 +1814,19 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           .map(r => [r.id, r.exerciseType] as const)
       : [])
 
+    // Grouped once, in the query's own order, so each workout and each exercise takes its rows
+    // without a scan of every row (#4450). A filter keeps relative order, and so does a push.
+    const logsBySession = new Map<string, typeof elRows>()
+    for (const e of elRows) {
+      const list = logsBySession.get(e.workoutSessionId)
+      if (list) list.push(e); else logsBySession.set(e.workoutSessionId, [e])
+    }
+    const setsByLog = new Map<string, typeof setRows>()
+    for (const ss of setRows) {
+      const list = setsByLog.get(ss.exerciseLogId)
+      if (list) list.push(ss); else setsByLog.set(ss.exerciseLogId, [ss])
+    }
+
     return wsRows.map(ws => ({
       id: ws.id, userId: ws.userId, sessionId: ws.programSessionId ?? undefined,
       sessionName: ws.sessionName, startedAt: ws.startedAt,
@@ -1825,8 +1838,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       intensityMode: (ws.intensityMode as 'full' | 'deload' | null) ?? null,
       sessionRpe: ws.sessionRpe ?? null,
       pausedSec: ws.pausedSec ?? null,
-      exercises: elRows
-        .filter(e => e.workoutSessionId === ws.id)
+      exercises: (logsBySession.get(ws.id) ?? [])
         .map<ExerciseLog>(e => ({
           id: e.id, workoutSessionId: e.workoutSessionId,
           exerciseName: e.exerciseName, styleId: e.styleId ?? undefined,
@@ -1837,8 +1849,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           interExerciseRestSec: e.interExerciseRestSec ?? undefined,
           prepTimeSec: e.prepTimeSec ?? undefined,
           exerciseType: (e.exerciseId && typeById.get(e.exerciseId)) ?? null,
-          sets: setRows
-            .filter(ss => ss.exerciseLogId === e.id)
+          sets: (setsByLog.get(e.id) ?? [])
             .map<SetLog>(ss => ({
               id: ss.id, exerciseLogId: ss.exerciseLogId, setNumber: ss.setNumber,
               weightKg: ss.weightKg, reps: ss.reps,

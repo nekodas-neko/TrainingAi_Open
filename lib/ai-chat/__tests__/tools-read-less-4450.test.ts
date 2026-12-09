@@ -152,3 +152,54 @@ describe.skipIf(!canRun)('Coach summing tools read totals, not sets (#4450)', ()
     hydrate.mockRestore()
   })
 })
+
+// Item 3 pins the output of the shared hydrate: the Map grouping must give each workout and each
+// exercise exactly the rows, in exactly the order, the two filters gave. Callers: getDayLog,
+// getWorkoutSessionsFrom and getWorkoutSessionDetail. (A pin of unchanged output: it cannot fail on
+// `main`; the speed-up was measured with a micro-benchmark, not asserted.)
+describe.skipIf(!canRun)('buildWorkoutSessions groups rows without changing them (#4450)', () => {
+  const U = '00000000-0000-4000-8000-000000044501'
+  const id = (k: number, n: number) => `00000000-0000-4000-80${k}0-0000000${String(n).padStart(5, '0')}`
+  let pool: import('pg').Pool
+  beforeAll(async () => {
+    const { getPool } = await import('@/lib/data/postgres/client')
+    pool = getPool()
+    await pool.query(`INSERT INTO users (id, email, password_hash, timezone) VALUES ($1, $2, 'x', 'Australia/Brisbane') ON CONFLICT (id) DO NOTHING`, [U, `hydrate-${U}@example.com`])
+    await pool.query(`DELETE FROM workout_sessions WHERE user_id = $1`, [U])
+    const base = Date.now() - 20 * 86_400_000
+    for (let w = 0; w < 4; w++) {
+      await pool.query(`INSERT INTO workout_sessions (id, user_id, session_name, started_at) VALUES ($1, $2, 'Pull', $3)`, [id(1, w), U, new Date(base + w * 3_600_000)])
+    }
+    // Logs of different workouts interleave in time; sets are inserted out of order.
+    let n = 0
+    for (let i = 0; i < 3; i++) for (let w = 0; w < 4; w++) {
+      const el = id(2, ++n)
+      await pool.query(`INSERT INTO exercise_logs (id, workout_session_id, exercise_name, logged_at, volume) VALUES ($1, $2, $3, $4, 100)`,
+        [el, id(1, w), `Lift ${i}`, new Date(base + (i * 4 + w) * 60_000)])
+      for (const sn of [3, 1, 2]) {
+        await pool.query(`INSERT INTO set_logs (id, exercise_log_id, set_number, weight_kg, reps) VALUES ($1, $2, $3, 50, 5)`, [id(3, n * 10 + sn), el, sn])
+      }
+    }
+  })
+  afterAll(async () => {
+    if (!canRun) return
+    await pool.query(`DELETE FROM workout_sessions WHERE user_id = $1`, [U])
+    await pool.query(`DELETE FROM users WHERE id = $1`, [U])
+  })
+
+  it('gives each workout its own exercises in logged order and each exercise its sets in set order', async () => {
+    const repo = await (await import('@/lib/data')).getRepositoryAsync()
+    const got = await repo.getWorkoutSessionsFrom(U, new Date(Date.now() - 30 * 86_400_000))
+    expect(got.map(w => w.id)).toEqual([0, 1, 2, 3].map(w => id(1, w)))
+    for (const [w, ws] of got.entries()) {
+      expect(ws.exercises.map(e => e.exerciseName)).toEqual(['Lift 0', 'Lift 1', 'Lift 2'])
+      expect(ws.exercises.every(e => e.workoutSessionId === ws.id)).toBe(true)
+      expect(ws.exercises.map(e => e.id)).toEqual([0, 1, 2].map(i => id(2, i * 4 + w + 1)))
+      for (const e of ws.exercises) {
+        expect(e.sets.map(x => x.setNumber)).toEqual([1, 2, 3])
+        expect(e.sets.every(x => x.exerciseLogId === e.id)).toBe(true)
+      }
+    }
+    expect((await repo.getWorkoutSessionDetail(U, id(1, 2)))?.exercises).toEqual(got[2].exercises)
+  })
+})
