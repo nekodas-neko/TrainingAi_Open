@@ -582,6 +582,12 @@ export class WorkoutJournalStore {
       }),
     );
 
+  /**
+   * Shows the change at once, then writes it (#4388). `busy` stays up until the write has settled, so
+   * a second tap is refused for the whole action. If the write fails the change stays on screen with
+   * the error and `retrySave`; `changes` already counts it, so nothing is called saved until a write
+   * that includes it succeeds, and `flush` will not upload it before then.
+   */
   private action = async (
     update: (data: WorkoutJournal) => WorkoutJournal,
   ): Promise<boolean> => {
@@ -589,18 +595,25 @@ export class WorkoutJournalStore {
       return false;
     }
     const generation = this.generation;
-    this.publish({ busy: true, message: null });
-    let writing = false;
+    let data: WorkoutJournal;
     try {
-      update(this.current.data);
-      writing = true;
-      await this.write(update);
+      data = update(this.current.data);
+    } catch (error) {
+      this.publish({
+        message: error instanceof Error ? error.message : 'Could not save this action.',
+      });
+      return false;
+    }
+    this.changes++;
+    this.publish({ data, busy: true, message: null });
+    try {
+      await this.write();
       return generation === this.generation;
     } catch (error) {
       if (generation === this.generation) {
         this.publish({
           message:
-            writing && this.current.saveStatus === 'error'
+            this.current.saveStatus === 'error'
               ? 'Could not save this action on the phone. Your earlier progress is preserved; retry.'
               : error instanceof Error
                 ? error.message
@@ -1147,12 +1160,16 @@ export class WorkoutJournalStore {
   };
   private async flush(generation: number) {
     try {
-      if (this.changes !== this.persisted) {
-        await this.write();
-      } else {
-        // The write that used to open every flush also made it wait for the ones already queued.
+      // Nothing is sent that is only on screen: an action shows its change before its write has
+      // landed, and a write that failed leaves it so (#4388). Before each upload, wait for the
+      // queued writes and save anything still unsaved.
+      const saved = async () => {
         await this.writes;
-      }
+        if (generation === this.generation && this.changes !== this.persisted) {
+          await this.write();
+        }
+      };
+      await saved();
       while (generation === this.generation && !this.current.busy) {
         // A write set aside (#3638) is passed over, so the workouts behind it still upload. One
         // short of that holds the queue, and the next sync tries it again.
@@ -1164,6 +1181,10 @@ export class WorkoutJournalStore {
           return;
         }
         const pending = workout.pending.find((item) => !deadLettered(item))!;
+        if (this.changes !== this.persisted) {
+          await saved();
+          continue;
+        }
         try {
           await pushMutation(this.connection, mutationFor(workout, pending));
           if (generation !== this.generation) {
