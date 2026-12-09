@@ -437,6 +437,11 @@ class WrongAccountError extends Error {
   }
 }
 
+// How many times one confirmation read is repeated when a newer change overtakes it, and how many
+// passes one flush makes over a queue that keeps being added to (#4428). Both end in a deferred
+// retry (the next sync), never a spin.
+const READBACK_ATTEMPTS = 5;
+const FLUSH_PASSES = 3;
 export class NutritionBusy extends RetryLater {
   constructor() {
     super('Nutrition changed during refresh.');
@@ -625,6 +630,54 @@ export class NutritionStore {
     this.revision++;
     void this.sync();
   }
+  // The key one read of `kind` is tracked under: the dated kinds carry the day.
+  private refreshKey(
+    kind: Collection | 'logs' | 'checkin' | 'answers' | 'mealStatuses',
+    date: string,
+  ) {
+    if (kind === 'supplements') {
+      date = toAestDay(
+        new Date(this.now()),
+        this.connection.timezone ?? deviceTimezone(),
+      );
+    }
+    return (
+      kind +
+      (kind === 'logs' ||
+      kind === 'checkin' ||
+      kind === 'answers' ||
+      kind === 'supplements' ||
+      kind === 'mealStatuses'
+        ? ':' + date
+        : '')
+    );
+  }
+  /**
+   * #4428. A confirmation read. `refresh` drops a read that a newer change on this phone overtook
+   * and returns nothing, which is not a failure: read again once the pending writes have landed,
+   * as `download` does, and only a real failure comes back false. Past the bound it throws
+   * `NutritionBusy`, which the flush leaves for its next pass instead of showing as an error.
+   */
+  private async readBack(
+    kind: Collection | 'logs' | 'checkin' | 'answers' | 'mealStatuses',
+    date: string,
+    generation: number,
+  ): Promise<boolean | undefined> {
+    const key = this.refreshKey(kind, date);
+    for (let attempt = 0; attempt < READBACK_ATTEMPTS; attempt++) {
+      this.failures.delete(key);
+      const refreshed = await this.refresh(kind, date, true);
+      if (refreshed || this.canceled || generation !== this.generation || !this.current.ready) {
+        return refreshed;
+      }
+      const cause = this.failures.get(key);
+      if (cause !== undefined && !(cause instanceof NutritionBusy)) {
+        return false;
+      }
+      await this.writes;
+    }
+    throw new NutritionBusy();
+  }
   refresh(
     kind: Collection | 'logs' | 'checkin' | 'answers' | 'mealStatuses',
     date: string,
@@ -636,15 +689,7 @@ export class NutritionStore {
         this.connection.timezone ?? deviceTimezone(),
       );
     }
-    const key =
-      kind +
-      (kind === 'logs' ||
-      kind === 'checkin' ||
-      kind === 'answers' ||
-      kind === 'supplements' ||
-      kind === 'mealStatuses'
-        ? ':' + date
-        : '');
+    const key = this.refreshKey(kind, date);
     const active = this.requests.get(key);
     if (active) {
       return manual ? active.then(() => this.refresh(kind, date, true)) : active;
@@ -1106,48 +1151,28 @@ export class NutritionStore {
     const generation = this.generation;
     this.publish({ syncing: true });
     this.flushing = (async () => {
+      const deferredStatuses = new Set<string>();
       try {
-        await this.writes;
-        // A change set aside (#3638) is passed over, so one refusal never holds the queue for good.
-        // A refusal short of that holds the queue (its order matters: a food before its log) and
-        // the next sync tries it again.
-        while (
-          generation === this.generation &&
-          this.current.operations.some((op) => !deadLettered(op))
-        ) {
-          const op = this.current.operations.find((op) => !deadLettered(op))!;
+        // #4428. A change queued while this flush ran (its own `sync` joined this one) is uploaded
+        // by another pass, not left for the 60-second timer. Bounded: a store written to without
+        // pause ends here, and the next sync carries on.
+        for (let pass = 0; pass < FLUSH_PASSES; pass++) {
           try {
-            await this.upload(op, generation);
-          } catch (failure) {
-            const refusal = refusalOf(failure);
-            if (refusal === null || generation !== this.generation) {
-              throw failure;
+            await this.flushPass(generation, deferredStatuses);
+          } catch (cause) {
+            // A confirmation read that kept being overtaken is not a failure: the change is queued
+            // and the next pass reads again.
+            if (cause instanceof NutritionBusy) {
+              continue;
             }
-            if (!(await this.refuse('operations', op, refusal))) {
-              throw failure;
-            }
+            throw cause;
+          }
+          this.publish({ error: null });
+          await this.writes;
+          if (generation !== this.generation || !this.hasWaiting(deferredStatuses)) {
+            break;
           }
         }
-        const deferredStatuses = new Set<string>();
-        const waiting = (op: NutritionState['http'][number]) =>
-          !deferredStatuses.has(op.id) && !deadLettered(op);
-        while (generation === this.generation && this.current.http.some(waiting)) {
-          const op = this.current.http.find(waiting)!;
-          try {
-            if ((await this.request(op, generation)) === 'deferred') {
-              deferredStatuses.add(op.id);
-            }
-          } catch (failure) {
-            const refusal = refusalOf(failure);
-            if (refusal === null || generation !== this.generation) {
-              throw failure;
-            }
-            if (!(await this.refuse('http', op, refusal))) {
-              throw failure;
-            }
-          }
-        }
-        this.publish({ error: null });
       } catch (cause) {
         if (generation === this.generation) {
           const denied = isAuthRefusal(cause);
@@ -1170,6 +1195,55 @@ export class NutritionStore {
       }
     });
     return this.flushing;
+  }
+  // Queued changes this flush has not set aside, passed over or deferred.
+  private hasWaiting(deferredStatuses: Set<string>) {
+    return (
+      this.current.operations.some((op) => !deadLettered(op)) ||
+      this.current.http.some((op) => !deferredStatuses.has(op.id) && !deadLettered(op))
+    );
+  }
+  // One pass over the queues: every change uploaded and read back, in order.
+  private async flushPass(generation: number, deferredStatuses: Set<string>) {
+    await this.writes;
+    // A change set aside (#3638) is passed over, so one refusal never holds the queue for good.
+    // A refusal short of that holds the queue (its order matters: a food before its log) and
+    // the next sync tries it again.
+    while (
+      generation === this.generation &&
+      this.current.operations.some((op) => !deadLettered(op))
+    ) {
+      const op = this.current.operations.find((op) => !deadLettered(op))!;
+      try {
+        await this.upload(op, generation);
+      } catch (failure) {
+        const refusal = refusalOf(failure);
+        if (refusal === null || generation !== this.generation) {
+          throw failure;
+        }
+        if (!(await this.refuse('operations', op, refusal))) {
+          throw failure;
+        }
+      }
+    }
+    const waiting = (op: NutritionState['http'][number]) =>
+      !deferredStatuses.has(op.id) && !deadLettered(op);
+    while (generation === this.generation && this.current.http.some(waiting)) {
+      const op = this.current.http.find(waiting)!;
+      try {
+        if ((await this.request(op, generation)) === 'deferred') {
+          deferredStatuses.add(op.id);
+        }
+      } catch (failure) {
+        const refusal = refusalOf(failure);
+        if (refusal === null || generation !== this.generation) {
+          throw failure;
+        }
+        if (!(await this.refuse('http', op, refusal))) {
+          throw failure;
+        }
+      }
+    }
   }
   // Counts one refusal against a queued change (an unchanged copy, in case it was edited
   // meanwhile). True once it is set aside, when the queue carries on past it.
@@ -1293,7 +1367,7 @@ export class NutritionStore {
               : op.domain === 'plan_meal_answers'
                 ? 'answers'
                 : 'supplements';
-    const refreshed = await this.refresh(kind, op.date, true);
+    const refreshed = await this.readBack(kind, op.date, generation);
     if (generation !== this.generation) {
       return;
     }
@@ -1391,7 +1465,7 @@ export class NutritionStore {
       return 'done';
     }
     if (op.kind === 'targets') {
-      const refreshed = await this.refresh('targets', op.date, true);
+      const refreshed = await this.readBack('targets', op.date, generation);
       if (!refreshed || this.current.errors.targets) {
         throw new Error('Readback failed.');
       }
@@ -1401,7 +1475,7 @@ export class NutritionStore {
     }
     if (op.kind === 'complete') {
       // Preserve queued completion requests from earlier app versions.
-      const refreshed = await this.refresh('checkin', op.date, true);
+      const refreshed = await this.readBack('checkin', op.date, generation);
       const checkin = this.current.data.checkins[op.date] as {
         foodLoggingCompletedAt?: unknown;
       } | null;
@@ -1413,7 +1487,7 @@ export class NutritionStore {
       }
     }
     if (op.kind === 'meal-status') {
-      const refreshed = await this.refresh('mealStatuses', op.date, true);
+      const refreshed = await this.readBack('mealStatuses', op.date, generation);
       const row = this.current.data.mealStatuses[op.date]?.find(
         (choice) => choice.mealTypeId === op.payload.mealTypeId,
       );
