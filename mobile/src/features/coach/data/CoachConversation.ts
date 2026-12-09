@@ -48,6 +48,23 @@ type State = {
   /** The lift this conversation was opened about no longer reads (a 404 from about): it was dropped. */
   contextGone: boolean;
 };
+const isAnswered = (part: UIMessage['parts'][number]) =>
+  'state' in part && (part.state === 'output-available' || part.state === 'output-error');
+/**
+ * The last assistant message cut back to its last answered tool step: the part itself and everything
+ * before it, as long as no tool call before it is still open. Null when it has no answered tool step.
+ */
+export function answeredPrefix(message: UIMessage | undefined): UIMessage | null {
+  if (message?.role !== 'assistant') return null;
+  let end = -1;
+  for (let i = 0; i < message.parts.length; i++) {
+    const part = message.parts[i];
+    if (!part.type.startsWith('tool-')) continue;
+    if (!isAnswered(part)) break;
+    end = i;
+  }
+  return end < 0 ? null : { ...message, parts: message.parts.slice(0, end + 1) };
+}
 export class CoachConversation {
   readonly chat: Chat<UIMessage>;
   private current: State = {
@@ -258,14 +275,19 @@ export class CoachConversation {
       return;
     this.update({ stopped: false, interrupted: null });
     // Regenerating cuts the conversation back to before the last assistant message. When that
-    // message holds an answered tool call (an applied change), that would delete the card of a change
-    // already written, so continue from it instead. Nothing is applied by either path (#4404).
-    const last = this.chat.messages.at(-1);
-    const tools = last?.role === 'assistant' ? last.parts.filter((p) => p.type.startsWith('tool-')) : [];
-    const answered =
-      tools.length > 0 &&
-      tools.every((p) => 'state' in p && (p.state === 'output-available' || p.state === 'output-error'));
-    const result = answered ? this.chat.sendMessage() : this.chat.regenerate();
+    // message holds an answered tool step (an applied or dismissed change), that would delete the
+    // card of a change already written. So continue from the last answered step instead, dropping
+    // only what came after it (an unanswered proposal, text cut off mid-sentence). Nothing is
+    // applied by either path (#4404).
+    const kept = answeredPrefix(this.chat.messages.at(-1));
+    if (kept) {
+      this.chat.messages = [...this.chat.messages.slice(0, -1), kept];
+      const result = this.chat.sendMessage();
+      this.checkpoint();
+      await result;
+      return;
+    }
+    const result = this.chat.regenerate();
     this.checkpoint();
     await result;
   }

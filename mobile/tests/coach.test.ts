@@ -485,3 +485,100 @@ test('pressing Stop is not marked as interrupted by leaving', async () => {
   assert.equal(chat.getSnapshot().interrupted, null);
   chat.dispose();
 });
+function stepResponse(text: string) {
+  const chunks: UIMessageChunk[] = [
+    { type: 'start', messageId: id(20) },
+    { type: 'start-step' },
+    { type: 'text-start', id: 't' },
+    { type: 'text-delta', id: 't', delta: text },
+    { type: 'text-end', id: 't' },
+    { type: 'finish-step' },
+    { type: 'finish', finishReason: 'stop' },
+  ];
+  return createUIMessageStreamResponse({
+    stream: new ReadableStream({
+      start(c) {
+        chunks.forEach((x) => c.enqueue(x));
+        c.close();
+      },
+    }),
+  });
+}
+// #4404 round 1, items 2 and 3: Retry judges from the last answered tool step. The seven shapes of
+// a last assistant message; the stream is stubbed and no model is called.
+const toolPart = (state: string, output?: unknown, n = 1) => ({
+  type: 'tool-renderChangePreview',
+  toolCallId: `card${n}`,
+  state,
+  input: { kind: 'change_preview', title: `Goal ${n}` },
+  ...(output ? { output } : {}),
+});
+const APPLIED = { status: 'applied', summary: 'Steps goal updated' };
+const textPart = (text: string) => ({ type: 'text', text });
+const SHAPES: { name: string; parts: unknown[]; sent: 'regenerate' | number }[] = [
+  { name: 'text only', parts: [textPart('Half an ans')], sent: 'regenerate' },
+  { name: 'text and an answered tool', parts: [textPart('Here.'), toolPart('output-available', APPLIED)], sent: 2 },
+  { name: 'an unanswered tool', parts: [textPart('Here.'), toolPart('input-available')], sent: 'regenerate' },
+  {
+    name: 'an applied change, then a second proposal cut off',
+    parts: [toolPart('output-available', APPLIED), { type: 'step-start' }, toolPart('input-available', undefined, 2)],
+    sent: 1,
+  },
+  { name: 'a dismissed change', parts: [toolPart('output-available', { status: 'cancelled' })], sent: 1 },
+  { name: 'an errored tool', parts: [toolPart('output-error')], sent: 1 },
+  {
+    name: 'an applied change, then text cut mid-sentence',
+    parts: [textPart('Here.'), toolPart('output-available', APPLIED), { type: 'step-start' }, textPart('Great, I')],
+    sent: 2,
+  },
+];
+for (const shape of SHAPES) {
+  test(`retry with ${shape.name}`, async () => {
+    const f = fixture(),
+      chat = new CoachConversation(f.resources, 'general', f.uuid);
+    await chat.initialize();
+    chat.chat.messages = [
+      { id: id(200), role: 'user', parts: [{ type: 'text', text: 'Raise my steps goal' }] },
+      { id: id(201), role: 'assistant', parts: shape.parts },
+    ] as never;
+    f.resources.connection.coachStream = async (body) => {
+      f.requests.push(body as Record<string, unknown>);
+      return stepResponse('Done now.');
+    };
+    await chat.retry();
+    assert.equal(f.requests.length, 1);
+    const sent = f.requests[0].messages as { id: string; parts: { type: string }[] }[];
+    if (shape.sent === 'regenerate') {
+      assert.deepEqual(sent.map((m) => m.id), [id(200)]);
+    } else {
+      assert.deepEqual(sent.map((m) => m.id), [id(200), id(201)]);
+      // Nothing after the last answered step goes back to the model: no open call, no cut sentence.
+      assert.equal(sent[1].parts.length, shape.sent);
+      assert.ok(sent[1].parts.every((p) => p.type !== 'step-start' || p !== sent[1].parts.at(-1)));
+      const tools = sent[1].parts.filter((p) => p.type.startsWith('tool-')) as { state?: string }[];
+      assert.ok(tools.every((p) => p.state === 'output-available' || p.state === 'output-error'));
+      // The answered card is still in the conversation the person sees.
+      const kept = chat.chat.messages.find((m) => m.id === id(201))!;
+      assert.ok(kept.parts.some((p) => p.type === 'tool-renderChangePreview' && 'output' in p || p.type === 'tool-renderChangePreview'));
+      assert.ok(!kept.parts.some((p) => 'text' in p && (p as { text: string }).text === 'Great, I'));
+    }
+    assert.equal(f.writes.filter((w) => w.path === '/api/coach/apply').length, 0);
+    chat.dispose();
+  });
+}
+test('an applied card is never dropped by any shape that holds an answered applied step', async () => {
+  for (const shape of SHAPES.filter((s) => JSON.stringify(s.parts).includes('"applied"'))) {
+    const f = fixture(),
+      chat = new CoachConversation(f.resources, 'general', f.uuid);
+    await chat.initialize();
+    chat.chat.messages = [
+      { id: id(200), role: 'user', parts: [textPart('Hi')] },
+      { id: id(201), role: 'assistant', parts: shape.parts },
+    ] as never;
+    f.resources.connection.coachStream = async () => stepResponse('Done now.');
+    await chat.retry();
+    const out = chat.chat.messages.flatMap((m) => m.parts) as { output?: { status?: string } }[];
+    assert.ok(out.some((p) => p.output?.status === 'applied'), shape.name);
+    chat.dispose();
+  }
+});
