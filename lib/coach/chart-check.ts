@@ -132,7 +132,7 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
   const leaves = numbersReadThisTurn(messages)
   const missing: string[] = []
   const tools: string[] = []
-  let units: Set<string> | null = null
+  const unitSets: Array<Set<string>> = []
   for (const dataset of chart.datasets) {
     for (const value of dataset.data) {
       const matches = leaves.filter(l => sameAtPrecision(value, l.value))
@@ -142,7 +142,7 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
       }
       for (const m of matches) if (!tools.includes(m.tool)) tools.push(m.tool)
       const mine = new Set(matches.map(m => m.unit).filter((u): u is string => u != null))
-      units = units == null ? mine : new Set([...units].filter(u => mine.has(u)))
+      unitSets.push(mine)
     }
   }
 
@@ -160,7 +160,9 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
   const phrases = tools.map(t => SOURCE_WORDS[t] ?? 'your data').filter((p, i, all) => all.indexOf(p) === i)
   const from = phrases.length === 0 || phrases.length > 3 ? 'your data' : phrases.join(' and ')
   const range = dateRange(chart.labels)
-  const unit = units && units.size === 1 ? [...units][0] : undefined
+  // One unit only when every value could be read in it; mixed or unnamed sources show none.
+  const common = unitSets.length === 0 ? [] : [...unitSets[0]].filter(u => unitSets.every(set => set.has(u)))
+  const unit = common.length === 1 ? common[0] : undefined
   return {
     ok: true,
     output: { status: 'shown', checked: true, source: `From ${from}${range ? `, ${range}` : ''}`, ...(unit ? { unit } : {}) },
@@ -169,8 +171,8 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
 
 /** "26 Nov to 8 Dec" when every label is a calendar day; nothing otherwise (a label is text, not a number). */
 function dateRange(labels: string[]): string | null {
-  if (!labels.every(l => /^\d{4}-\d{2}-\d{2}$/.test(l) && isCalendarDate(l))) return null
-  const sorted = [...labels].sort()
+  if (!labels.every(l => /^\d{4}[-/]\d{2}[-/]\d{2}$/.test(l) && isCalendarDate(l))) return null
+  const sorted = labels.map(l => l.replace(/\//g, '-')).sort()
   const [first, last] = [sorted[0], sorted[sorted.length - 1]]
   return first === last ? formatDateDisplay(first) : `${formatDateDisplay(first)} to ${formatDateDisplay(last)}`
 }

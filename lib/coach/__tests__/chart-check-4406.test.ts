@@ -1,7 +1,7 @@
 // #4406. A Coach chart shows only numbers a tool returned in the same turn.
 // The model is a stub here (MockLanguageModelV3): zero real model calls, no key read.
 import { describe, it, expect, vi } from 'vitest'
-import { streamText, stepCountIs, tool, type ModelMessage } from 'ai'
+import { streamText, stepCountIs, tool, type ModelMessage, type ToolResultPart } from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
 import { z } from 'zod'
 
@@ -12,7 +12,8 @@ import { buildWidgetTools } from '../tools'
 import type { WorkoutRepository } from '@/lib/data/repository'
 
 const result = (toolName: string, value: unknown) => ({
-  type: 'tool-result' as const, toolCallId: `c-${toolName}`, toolName, output: { type: 'json' as const, value },
+  type: 'tool-result' as const, toolCallId: `c-${toolName}`, toolName,
+  output: { type: 'json', value } as ToolResultPart['output'],
 })
 const turn = (...results: ReturnType<typeof result>[]): ModelMessage[] => [
   { role: 'user', content: 'show my weight' },
@@ -21,13 +22,14 @@ const turn = (...results: ReturnType<typeof result>[]): ModelMessage[] => [
 const chart = (data: number[], labels = ['2026-11-26', '2026-12-03', '2026-12-08'], extra = {}) => ({
   kind: 'chart' as const, chartType: 'line' as const, labels, datasets: [{ label: 'Weight', data, ...extra }],
 })
-const weights = result('getRecoveryData', {
+const weightsRead = {
   bodyMetrics: [
     { date: '2026-11-26', weightKg: 71.43 },
     { date: '2026-12-03', weightKg: 70.9 },
     { date: '2026-12-08', weightKg: 70.62 },
   ],
-})
+}
+const weights = result('getRecoveryData', weightsRead)
 
 describe('checkChart', () => {
   it('draws a chart whose values are all in a result of the turn, at the chart\'s own precision', () => {
@@ -122,7 +124,7 @@ function stubModel(calls: Array<{ toolName: string; input: unknown } | { text: s
 
 async function run(model: MockLanguageModelV3) {
   const tools = {
-    getWeights: tool({ description: 'weights', inputSchema: z.object({}), execute: async () => weights.output.value }),
+    getWeights: tool({ description: 'weights', inputSchema: z.object({}), execute: async () => weightsRead }),
     ...buildWidgetTools({} as unknown as WorkoutRepository, 'u1'),
   }
   const r = streamText({ model, tools, messages: [{ role: 'user', content: 'show my weight' }], stopWhen: stepCountIs(5) })
@@ -151,5 +153,12 @@ describe('renderChart in the SDK loop (stubbed model)', () => {
     ]))
     const shown = parts.find(p => p.type === 'tool-result' && p.toolName === 'renderChart')
     expect(shown?.output).toMatchObject({ status: 'shown', checked: true, unit: 'kg' })
+  })
+})
+
+describe('date labels', () => {
+  it('reads a range from slash dates as well as dash dates', () => {
+    const v = checkChart(chart([71.4, 70.9, 70.6], ['2026/11/26', '2026/12/03', '2026/12/08']), turn(weights))
+    expect(v.ok && v.output.source).toBe('From your recovery data, 26 Nov to 8 Dec')
   })
 })

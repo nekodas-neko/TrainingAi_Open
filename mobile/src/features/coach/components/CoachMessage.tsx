@@ -10,6 +10,7 @@ import {
 } from '../data/widgets';
 import { stripToolCitations } from '../data/models';
 import { CoachWidget, type Destination } from './CoachWidget';
+import { ChartPart } from './CoachChartPart';
 type Part = {
   type: string;
   text?: string;
@@ -71,7 +72,17 @@ export function CoachMessage({
         }
         if (!p.toolCallId || !p.type.startsWith('tool-') || !isWidgetToolName(p.type.slice(5)))
           return null;
-        if (p.type !== 'tool-renderChart' && p.state === 'output-available' && p.output) {
+        if (p.type === 'tool-renderChart')
+          return (
+            <ChartPart
+              key={p.toolCallId}
+              part={p}
+              live={live}
+              onResult={(result) => onResult(p.toolCallId!, result)}
+              onNavigate={onNavigate}
+            />
+          );
+        if (p.state === 'output-available' && p.output) {
           const parsed = WidgetResultSchema.safeParse(p.output);
           if (!parsed.success)
             return (
