@@ -107,4 +107,63 @@ describe.skipIf(!canRun)('water quick-add replay (Q-481)', () => {
     const rows = await pool.query('SELECT 1 FROM applied_mutations WHERE user_id = $1 AND mutation_id = $2', [TEST_USER_ID, 'water-bad'])
     expect(rows.rowCount).toBe(0)
   })
+
+  // Undo: a negative delta of the same shape. Nothing here may take the day below zero or subtract twice.
+  describe('signed corrections (undo)', () => {
+    it('+750 then -750 gives 0', async () => {
+      await push('undo-a', 750)
+      await push('undo-b', -750)
+      expect(await water()).toBe(0)
+    })
+
+    it('-750 on an empty day gives 0, not -750', async () => {
+      expect(await push('undo-empty', -750)).toEqual({ processed: 1, errors: [] })
+      expect(await water()).toBe(0)
+    })
+
+    it('never drops a day below zero when the correction is larger than the total', async () => {
+      await push('undo-small', 200)
+      await push('undo-big', -500)
+      expect(await water()).toBe(0)
+    })
+
+    it('-750 pushed twice with one mutation id subtracts once', async () => {
+      await push('undo-base', 1500)
+      expect(await push('undo-once', -750)).toEqual({ processed: 1, errors: [] })
+      expect(await push('undo-once', -750)).toEqual({ processed: 1, errors: [] })
+      expect(await water()).toBe(750)
+    })
+
+    it('two devices\' deltas give the same total in either order', async () => {
+      await push('dev-base', 1000)
+      await push('dev-a', -250)
+      await push('dev-b', 400)
+      const first = await water()
+      await pool.query('DELETE FROM body_metrics WHERE user_id = $1', [TEST_USER_ID])
+      await pool.query('DELETE FROM applied_mutations WHERE user_id = $1', [TEST_USER_ID])
+      await push('dev-base', 1000)
+      await push('dev-b', 400)
+      await push('dev-a', -250)
+      expect(await water()).toBe(first)
+      expect(first).toBe(1150)
+    })
+
+    it('stays at or under the daily cap', async () => {
+      await push('cap-a', 5000)
+      await push('cap-b', 5000)
+      await push('cap-c', 5000)
+      await push('cap-d', 5000)
+      await push('cap-e', 5000)
+      expect(await water()).toBe(20_000)
+    })
+
+    it('still refuses zero and an out-of-range correction, without claiming the id', async () => {
+      for (const [id, d] of [['z', 0], ['big-neg', -5001], ['nan', Number.NaN]] as const) {
+        const r = await push(`bad-${id}`, d)
+        expect(r.processed).toBe(0)
+        expect(r.errors).toHaveLength(1)
+      }
+      expect(await water()).toBeNull()
+    })
+  })
 })

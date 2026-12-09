@@ -77,6 +77,7 @@ import {
   validSpo2PctOrNull,
   validWaterMlOrNull,
   validWaterMlDeltaOrNull,
+  WATER_ML_MAX,
 } from '@trainingai/shared/validation/body-metrics'
 import { sleepImplausibleReason, oneRmImplausible, MAX_PLAUSIBLE_ONE_RM_KG } from '@trainingai/shared/validation/plausibility'
 import { preferDeviceNights } from '@trainingai/shared/health/sleep-night'
@@ -4544,11 +4545,25 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   }
 
   async incrementWaterLog(userId: string, date: string, ml: number): Promise<void> {
-    await this.db.insert(s.bodyMetrics)
-      .values({ userId, date, waterMl: ml })
+    await this.applyWaterDelta(this.db, userId, date, ml)
+  }
+
+  /**
+   * The one statement that applies a signed water delta to a day's row. The new total is
+   * `GREATEST(0, LEAST(WATER_ML_MAX, old + delta))` computed inside the UPDATE, so two concurrent
+   * deltas cannot race through a read-then-write and a correction can never take the day below zero
+   * (a -750 on an empty day is 0, not -750). A day that does not exist yet starts from the clamped
+   * delta itself. Note the floor makes a correction that overshoots lossy: -500 on 200 ml then +300
+   * is 300, while +300 then -500 is 0. Two devices' deltas that stay inside [0, max] sum in any order.
+   */
+  private async applyWaterDelta(
+    db: Pick<typeof this.db, 'insert'>, userId: string, date: string, ml: number,
+  ): Promise<void> {
+    await db.insert(s.bodyMetrics)
+      .values({ userId, date, waterMl: Math.max(0, Math.min(WATER_ML_MAX, ml)) })
       .onConflictDoUpdate({
         target: [s.bodyMetrics.userId, s.bodyMetrics.date],
-        set: { waterMl: sql`COALESCE(${s.bodyMetrics.waterMl}, 0) + ${ml}` },
+        set: { waterMl: sql`GREATEST(0, LEAST(${WATER_ML_MAX}, COALESCE(${s.bodyMetrics.waterMl}, 0) + ${ml}))` },
       })
   }
 
@@ -4593,12 +4608,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         .returning({ mutationId: s.appliedMutations.mutationId })
       if (claimed.length === 0) return false
 
-      await tx.insert(s.bodyMetrics)
-        .values({ userId, date, waterMl: ml })
-        .onConflictDoUpdate({
-          target: [s.bodyMetrics.userId, s.bodyMetrics.date],
-          set: { waterMl: sql`COALESCE(${s.bodyMetrics.waterMl}, 0) + ${ml}` },
-        })
+      await this.applyWaterDelta(tx, userId, date, ml)
       return true
     })
   }
@@ -6347,8 +6357,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           // function the web route uses, so concurrent adds sum instead of
           // last-writer-wins clobbering each other (SYNC-P7).
           if (typeof p.waterMlDelta === 'number') {
-            // Bounded and sign-checked to match the web route (0 < ml <= 5000). Unvalidated, a
-            // -1e9 delta drove the day's hydration to minus a billion via the raw SQL add.
+            // Signed, whole, non-zero and within +-5000 (an undo is a negative delta). Unvalidated, a
+            // -1e9 delta drove the day's hydration to minus a billion via the raw SQL add; the SQL
+            // now also floors the day at 0 and caps it at WATER_ML_MAX.
             const delta = validWaterMlDeltaOrNull(p.waterMlDelta)
             if (delta == null) throw new Error(`body_metrics: implausible waterMlDelta ${p.waterMlDelta}`)
             // Q-481: the one non-idempotent branch of the nineteen, so it is the one that dedupes on
