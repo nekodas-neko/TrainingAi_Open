@@ -6,6 +6,26 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.539.0",
+    date: "2026-12-10",
+    changes: [
+      "TrainingAi Preview: logging food is quicker and cheaper. A logged food uploads in one request (a saved meal of eight went from 18 round trips to 2), only the screens you are looking at are re-read, and a second food logged straight after the first no longer shows a false offline banner. This needs the new Preview build.",
+      "TrainingAi Preview: Log Food is safer and faster to use. A second tap can no longer log a food twice, the Recent list comes from the phone so it is there at breakfast and offline, a barcode you have not saved is looked up in two places at once, and search results stay on screen while you keep typing. This needs the new Preview build.",
+      "TrainingAi Preview: water logged from the water sheet can be undone. This needs the new Preview build and this server release.",
+      "TrainingAi Preview: workouts respond sooner. A logged set shows at once, the weight wheel and the workout screens no longer build what they do not show, the start-up reads your workout first, and the exercise catalogue downloads only what it needs. This needs the new Preview build.",
+      "TrainingAi Preview: Home, Health and Nutrition do less work. They no longer redraw for changes they do not show, and the Nutrition day draws the phone's own data at once while the server's cards fill in place. This needs the new Preview build.",
+      "TrainingAi Preview: the Health tabs explain themselves. The body map has a colour key, empty charts say why they are empty, units and captions on the lower Health and Nutrition cards are correct, the end of the Body panel says only what the data supports, the two top muscle-volume bands are different colours in the dark theme, and the Training and Progress panels show a trained session as trained. This needs the new Preview build.",
+      "TrainingAi Preview: TalkBack reads more. Pickers speak their value, charts no longer read out every point, and errors, saved sets and Coach replies are announced. This needs the new Preview build.",
+      "TrainingAi Preview: clearer words when something goes wrong. Sign-in and storage problems are said plainly, signed-out cards offer Sign in, and small faults in the flows behind a tap and on first run are fixed. This needs the new Preview build.",
+      "TrainingAi Preview: the Coach behaves better in a conversation. Retry keeps a change you already applied, an Apply that landed but lost its answer is recognised, opening a past chat no longer loses the current one, a reply can be copied, an empty reply says so, and typing no longer redraws the whole conversation. This needs the new Preview build.",
+      "Both apps: a chart the Coach draws shows only figures the server can trace to what the Coach actually read. A chart is one field of one result under that result's own dates, the line under it says where the numbers came from, and a chart that fails the check is not drawn.",
+      "Both apps: the Coach can read averages and totals by day, week or month, such as average weight per week, training volume per week, steps, and calories eaten against burned, so it no longer has to work those out itself. The figures match the app's own screens.",
+      "Both apps: the Coach's change card compares every field before you confirm, a repeated injury is refused instead of recorded twice, undoing an injury change keeps a note it did not touch, and two injury changes made at the same moment can no longer overwrite each other.",
+      "Both apps: an injury's body area is matched the same way everywhere. An area saved with a stray space or capital now filters exercises as it should, in the program builders, the swap lists and the weekly check-in, and saving an injury for an area that already has one updates it instead of adding a second.",
+      "Behind the scenes: a Coach turn uploads only the messages the server does not have, and a lift's Too heavy, Too light and More reps buttons take one step instead of two. Nothing else you see changes.",
+    ],
+  },
+  {
     version: "1.538.0",
     date: "2026-12-09",
     changes: [
