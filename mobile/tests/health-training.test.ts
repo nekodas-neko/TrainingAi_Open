@@ -76,10 +76,13 @@ test('a periodization row counts its sessions and says Yesterday', () => {
   );
   assert.deepEqual(periodizationRow({ state: null, lastTrainedDaysAgo: 2 }), {
     phase: 'baseline',
-    label: 'No data',
+    label: 'Baseline builds from your next logged session',
     needsBaseline: false,
-    recency: null,
+    recency: '2d ago',
   });
+  // #4436: a session trained yesterday still says so when it has no plan state yet.
+  assert.equal(periodizationRow({ state: null, lastTrainedDaysAgo: 1 }).recency, 'Yesterday');
+  assert.equal(periodizationRow({ state: null, lastTrainedDaysAgo: null }).label, 'Not started yet');
 });
 
 test('movement balance rounds counts to whole sets and scales bars to the biggest row', () => {

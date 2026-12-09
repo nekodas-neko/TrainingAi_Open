@@ -90,7 +90,9 @@ export function periodizationRow(session: {
   const state = session.state;
   const phase = state?.phase ?? state?.currentPhase ?? 'baseline';
   const label = !state
-    ? 'No data'
+    ? session.lastTrainedDaysAgo === null
+      ? 'Not started yet'
+      : 'Baseline builds from your next logged session'
     : phase === 'baseline' && !state.baselineComplete
       ? 'Baseline needed'
       : `${phaseLabel(phase)} · ${plural(state.sessionsInPhase ?? 0, 'session', 'sessions')}`;
@@ -99,7 +101,8 @@ export function periodizationRow(session: {
     label,
     // The web card offers "Use prior data" on exactly this state.
     needsBaseline: !!state && phase === 'baseline' && !state.baselineComplete,
-    recency: state ? lastTrainedLabel(session.lastTrainedDaysAgo) : null,
+    // The workouts know when the session was last trained whether or not a plan state exists.
+    recency: lastTrainedLabel(session.lastTrainedDaysAgo),
   };
 }
 
