@@ -68,6 +68,40 @@ describe.skipIf(!canRun)('a resolve and an update of one injury are serialised (
     }
   })
 
+  // JavaScript lower-cases a dotted capital I to "i" plus a combining dot; Postgres may not. A resolve that
+  // tracked the locks it holds by the JavaScript key took the renamed area for one it already held.
+  it('a resolve takes the lock of the area its injury was renamed to, even when JavaScript calls the two the same', async () => {
+    const before = '\u0130', after = 'i\u0307'
+    const key = async (area: string) => (await pool.query(`SELECT lower($1::text) AS k`, [area])).rows[0].k as string
+    if (await key(before) === await key(after)) return // this database lower-cases as JavaScript does: one lock, nothing to tell apart
+    const { lockWait } = await import('@/lib/coach/lock-wait')
+    const was = lockWait.ms
+    lockWait.ms = 1500
+    const hold = async (area: string) => {
+      const c = await pool.connect()
+      await c.query('BEGIN')
+      await c.query(`SELECT pg_advisory_xact_lock(hashtext('injuries:muscle'), hashtext($1::text || ':' || lower($2::text)))`, [U, area])
+      return c
+    }
+    await pool.query(`UPDATE injuries SET muscle_name = $2 WHERE id = $1`, [injury, before])
+    const first = await hold(before)
+    let second: import('pg').PoolClient | undefined
+    try {
+      const pending = resolve()
+      await new Promise(r => setTimeout(r, 300))
+      await pool.query(`UPDATE injuries SET muscle_name = $2 WHERE id = $1`, [injury, after])
+      second = await hold(after)
+      await first.query('ROLLBACK')
+      expect(await pending).toMatchObject({ ok: false, reason: 'busy' })
+      expect((await pool.query(`SELECT resolved_date FROM injuries WHERE id = $1`, [injury])).rows[0].resolved_date).toBeNull()
+    } finally {
+      await first.query('ROLLBACK').catch(() => {})
+      first.release()
+      if (second) { await second.query('ROLLBACK').catch(() => {}); second.release() }
+      lockWait.ms = was
+    }
+  })
+
   it(`a resolve and an update fired together ${ROUNDS} times land in one order, with history that matches the rows`, async () => {
     for (let i = 0; i < ROUNDS; i++) {
       await pool.query(`DELETE FROM coach_changes WHERE user_id = $1`, [U])
