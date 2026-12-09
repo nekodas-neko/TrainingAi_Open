@@ -209,13 +209,19 @@ export const injuryHandler = (today: string): DomainHandler => ({
     // #4076: `injuries` has no unique key on the muscle, so "read, then insert if none" had nothing to
     // stop a double tap stacking two live rows for one muscle. The lock is per user and muscle, taken
     // before the read and held to the end of this transaction, so the second apply waits and then
-    // finds the first's row and updates it. (Nested in a caller's transaction this is a savepoint and
+    // finds the first's row (and, for a repeat of the same proposal, is refused below). (Nested in a caller's transaction this is a savepoint and
     // the lock lasts to the outer commit.)
     return db.transaction(async tx => {
       const t = tx as unknown as Db
       await withBoundedLockWait(t, () => t.execute(sql`SELECT pg_advisory_xact_lock(hashtext('injuries:muscle'), hashtext(${`${userId}:${muscleName}`}))`))
       const existing = await activeInjury(t, userId, muscleName)
       if (existing) {
+        // #4411: the same drift rule every other domain applies. A proposal to log an injury names no area
+        // as its `from`, so one for an area that is already logged and unresolved is a repeat, or out of date:
+        // refused, not written over the row the first apply made and recorded a second time. Updating a
+        // logged injury is a proposal that names the stored area (and values) as its `from`.
+        const drift = driftAgainst(accepted, storedFields(existing, accepted), c => c.field === 'resolved')
+        if (drift.length > 0) return { ok: false, reason: 'stale', drift }
         // Already logged and unresolved — update rather than stacking a duplicate, which would make
         // `activeInjuredMusclesInSession` count the same problem twice.
         await t.update(s.injuries)

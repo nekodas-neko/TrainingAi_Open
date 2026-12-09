@@ -445,7 +445,7 @@ describe.skipIf(!canRun)('concurrent Coach applies on a missing row (#4076)', ()
     })
   })
 
-  it('injury: six applies at once for one muscle leave one live row, not six', async () => {
+  it('injury: six applies at once for one muscle leave one live row and one landed change, not six', async () => {
     const log = (i: number) => apply.applyCoachPatch(db, USER, {
       domain: 'injury', targetId: null,
       changes: [{ id: `m${i}`, field: 'muscleName', from: null, to: 'left shoulder' }, { id: `s${i}`, field: 'severity', from: null, to: 'mild' }],
@@ -453,7 +453,9 @@ describe.skipIf(!canRun)('concurrent Coach applies on a missing row (#4076)', ()
     for (let round = 0; round < 8; round++) {
       await pool.query(`DELETE FROM injuries WHERE user_id = $1`, [USER])
       const results = await Promise.all([0, 1, 2, 3, 4, 5].map(log))
-      expect(results.every(r => r.ok)).toBe(true)
+      // #4411: the first lands; the others find the row it made and are refused as out of date.
+      expect(results.filter(r => r.ok)).toHaveLength(1)
+      expect(results.filter(r => !r.ok).every(r => !r.ok && r.reason === 'stale')).toBe(true)
       expect((await pool.query(`SELECT count(*)::int AS n FROM injuries WHERE user_id = $1 AND deleted_at IS NULL AND resolved_date IS NULL`, [USER])).rows[0].n).toBe(1)
     }
   })
