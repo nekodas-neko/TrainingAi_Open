@@ -39,7 +39,8 @@ import {
   useWorkoutResources,
 } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
-import { useNutrition } from '../data/NutritionProvider';
+import { useNutrition, useNutritionSelector } from '../data/NutritionProvider';
+import { clearDraftsInBackground, logOnceThenClose, pressLock, takeStaleDraft } from '../data/press-guards';
 import { foodValidationMessage, normaliseFood } from '../data/food-values';
 import { countedIntakeKcal, readEstimateRows } from '@trainingai/shared/nutrition/counted-intake';
 import {
@@ -162,6 +163,30 @@ export function FoodLogger({
     const next = openingDraft(latest.value, { mealTypeId, tab: initialTab });
     if (next) latest.setValue(next);
   }, [draft.ready, mealTypeId, initialTab]);
+  // #4431. A draft whose delete failed after its food was logged is dropped on the next open,
+  // not offered as an unsaved food.
+  useEffect(() => {
+    if (!draft.ready) return;
+    const loggedBefore = takeStaleDraft(loggerKey);
+    const photoBefore = takeStaleDraft(photoKey);
+    if (loggedBefore) {
+      draft.setValue({
+        ...initial,
+        mealTypeId: mealTypeId ?? latestDraft.current.value.mealTypeId,
+        tab: initialTab ?? (library ? 'meals' : 'recent'),
+      });
+    }
+    if ((loggedBefore || photoBefore) && resources) {
+      void clearDraftsInBackground(
+        [loggedBefore ? loggerKey : null, photoBefore ? photoKey : null].filter(
+          (key): key is string => key !== null,
+        ),
+        (key) => resources.clearDraft(key),
+        reportError,
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft.ready, loggerKey, photoKey]);
   const update = (patch: Partial<typeof d>) => draft.setValue({ ...d, ...patch });
   const [busy, setBusy] = useState(false);
   const [captureStage, setCaptureStage] = useState<string | null>(null);
@@ -183,9 +208,13 @@ export function FoodLogger({
   const term = useSearchTerm(query);
   const [unit, setUnit] = useState<QtyUnit>('serving');
   const [chipEpoch, setChipEpoch] = useState(0);
+  // #4430. The Recent tab reads this phone's own logs, queued ones included. The server's list is
+  // asked only when the phone holds no food log yet (a fresh install before the history download).
+  const phoneRecent = useNutritionSelector((_state, store) => store?.recentFoods() ?? []);
+  const phoneHoldsLogs = useNutritionSelector((_state, store) => store?.holdsFoodLogs() ?? false);
   const recent = useWorkoutResource(
     { path: '/api/nutrition/recent-for-meal', ttl: 300000, schema: z.array(foodSchema) },
-    d.tab === 'recent',
+    d.tab === 'recent' && !phoneHoldsLogs,
   );
   const [barcode, setBarcode] = useState('');
   const [scanner, setScanner] = useState(false);
@@ -463,6 +492,8 @@ export function FoodLogger({
       valid.id,
     );
   }
+  const logOnce = useRef(logOnceThenClose()).current;
+  const saveRecipeLock = useRef(pressLock()).current;
   async function save() {
     if (!n.store || busy) {
       return;
@@ -486,11 +517,25 @@ export function FoodLogger({
                 quantityMultiplier: Number(d.quantity),
               },
             ];
-      await n.store.logFoods(entries, date, d.mealTypeId, { name: food.name });
-      feedback('success');
-      await resources?.clearDraft(photoKey);
-      await resources?.clearDraft(loggerKey);
-      onClose();
+      // #4431. Closed as soon as the log write resolves: the entry is saved, so nothing after it
+      // may leave a live Log Food button on screen. The drafts are cleared behind the close.
+      await logOnce(
+        async () => {
+          await n.store!.logFoods(entries, date, d.mealTypeId, { name: food.name });
+        },
+        () => {
+          feedback('success');
+          abandoned.current = true;
+          if (resources) {
+            void clearDraftsInBackground(
+              [photoKey, loggerKey],
+              (key) => resources.clearDraft(key),
+              reportError,
+            );
+          }
+          onClose();
+        },
+      );
     } catch (cause) {
       setError(
         cause instanceof z.ZodError
@@ -705,10 +750,13 @@ export function FoodLogger({
                   onChangeText={setQuery}
                 />
                 {(d.tab === 'recent'
-                  ? recentFoods(
-                      recent.data ?? n.view.logs.map((log) => log.foodItem),
-                      n.view.foods,
-                      retired,
+                  ? (phoneHoldsLogs
+                      ? phoneRecent
+                      : recentFoods(
+                          recent.data ?? n.view.logs.map((log) => log.foodItem),
+                          n.view.foods,
+                          retired,
+                        )
                     )
                       .filter((food) => food.name.toLowerCase().includes(query.toLowerCase()))
                       .slice(0, 50)
@@ -767,7 +815,8 @@ export function FoodLogger({
               <AppButton
                 title="Save shared recipe to My Foods"
                 variant="surface"
-                onPress={async () => {
+                onPress={() =>
+                  void saveRecipeLock(async () => {
                   try {
                     const items = ingredientItems(d.ingredients, d.recipeServings, randomUUID);
                     await n.store!.saveMeal(
@@ -789,7 +838,8 @@ export function FoodLogger({
                   } catch (failure) {
                     setError(failureNotice('Could not save this recipe.', failure));
                   }
-                }}
+                  })
+                }
               />
             )}
             <NutritionFieldsForm

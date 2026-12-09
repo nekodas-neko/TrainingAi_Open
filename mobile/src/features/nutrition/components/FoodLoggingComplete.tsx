@@ -1,6 +1,6 @@
 import { formatTimeOfDay } from '@trainingai/shared/date-utils';
 import { calibrationProgress, markedDayNote } from '@trainingai/shared/nutrition/calibration-progress';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { AppButton, AppText, Card, Icon, Skeleton, Stack } from '../../../shared/ui';
@@ -46,7 +46,11 @@ export function FoodLoggingComplete({
       ? formatTimeOfDay(completedAt, n.timezone)
       : null;
   const progress = calibrationProgress(daysLogged, calibrated, undefined, gapMessage);
+  // #4431: a ref, because two taps in one frame both see `busy` as false.
+  const setting = useRef(false);
   async function set(next: boolean) {
+    if (setting.current) return;
+    setting.current = true;
     setBusy(true);
     try {
       await n.store?.queueHttp('complete', date, { date, complete: next });
@@ -57,6 +61,7 @@ export function FoodLoggingComplete({
         failureNotice(next ? 'Could not mark the day complete.' : 'Could not undo.', failure),
       );
     } finally {
+      setting.current = false;
       setBusy(false);
     }
   }

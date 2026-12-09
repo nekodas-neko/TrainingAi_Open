@@ -33,6 +33,7 @@ import { RefreshPolicy } from '../../../core/sync/RefreshPolicy.ts';
 import { ApiError, isAuthRefusal } from '../../account/api/client.ts';
 import type { AccountConnection } from '../../account/session.ts';
 import { normaliseFood, type FoodEntry } from './food-values.ts';
+import { recentFoods as liveRecentFoods } from './food-library.ts';
 import {
   RETIRED_FOODS_PATH,
   keeperFor,
@@ -1522,6 +1523,48 @@ export class NutritionStore {
     }
     return view;
   }
+  private recentCache: {
+    data: NutritionState['data'];
+    operations: NutritionState['operations'];
+    denied: boolean;
+    limit: number;
+    list: Food[];
+  } | null = null;
+  /**
+   * #4430. The Recent tab's foods from this phone: the days it holds plus the food logs still
+   * queued for upload, newest logged first, each live food once, up to `limit`. No request. The
+   * list is kept for an unchanged state, so a subscriber's selector gets the same array back.
+   */
+  recentFoods(limit = RECENT_FOODS_LIMIT): Food[] {
+    const state = this.current.denied ? emptyNutrition : this.current;
+    const cache = this.recentCache;
+    if (
+      cache &&
+      cache.data === state.data &&
+      cache.operations === state.operations &&
+      cache.denied === !!this.current.denied &&
+      cache.limit === limit
+    ) {
+      return cache.list;
+    }
+    const list = recentFoodsOf(state, limit);
+    this.recentCache = {
+      data: state.data,
+      operations: state.operations,
+      denied: !!this.current.denied,
+      limit,
+      list,
+    };
+    return list;
+  }
+  /** Whether this phone holds any food log, saved or queued: false on a fresh install. */
+  holdsFoodLogs(): boolean {
+    const state = this.current.denied ? emptyNutrition : this.current;
+    return (
+      Object.values(state.data.days).some((logs) => logs.length > 0) ||
+      state.operations.some((op) => op.domain === 'food_logs' && !op.payload.deleted)
+    );
+  }
   async forgetPlanLink(id: string) {
     await this.write((state) => ({
       data: {
@@ -1593,6 +1636,51 @@ export class NutritionStore {
       return null;
     }
   }
+}
+/** The Recent tab's length: the server's list was 12; the phone holds enough for 50. */
+export const RECENT_FOODS_LIMIT = 50;
+/**
+ * #4430. What `GET /api/nutrition/recent-for-meal` returns with no meal type, computed from the
+ * phone: logs newest `loggedAt` first, each food once, a merged-away food as its keeper. The
+ * route reads only the last 100 logs; this reads every kept day, so a food eaten last week is
+ * found. A queued log is counted, a queued delete drops its log.
+ */
+export function recentFoodsOf(state: NutritionState, limit = RECENT_FOODS_LIMIT): Food[] {
+  let library = [
+    ...state.data.meals.flatMap((meal) => meal.items.map((item) => item.foodItem)),
+    ...Object.values(state.data.days)
+      .flat()
+      .map((log) => log.foodItem),
+    ...state.data.foods,
+  ];
+  for (const op of state.operations) {
+    if (op.domain === 'food_items') library = mergeIds(library, [foodSchema.parse(op.payload)]);
+  }
+  const byId = new Map(library.map((food) => [food.id, food]));
+  const rows = new Map<string, { at: number; food: Food }>();
+  const at = (value: unknown) => Date.parse(String(value)) || 0;
+  for (const log of Object.values(state.data.days).flat()) {
+    rows.set(log.id, { at: at(log.loggedAt), food: log.foodItem });
+  }
+  for (const op of state.operations) {
+    if (op.domain !== 'food_logs') continue;
+    const id = String(op.payload.id);
+    if (op.payload.deleted) {
+      rows.delete(id);
+      continue;
+    }
+    const body = logBody.safeParse(op.payload);
+    const food = body.success ? byId.get(body.data.foodItemId) : undefined;
+    if (body.success && food) rows.set(id, { at: at(body.data.loggedAt), food });
+  }
+  const newest = [...rows.values()]
+    .map((row, index) => ({ ...row, index }))
+    .sort((a, b) => b.at - a.at || b.index - a.index);
+  return liveRecentFoods(
+    newest.map((row) => row.food),
+    library,
+    retiredFoodIdsOf(state.data),
+  ).slice(0, limit);
 }
 /** Dates whose view `NutritionStore.view` keeps for one unchanged state. */
 const VIEW_CACHE_DATES = 8;

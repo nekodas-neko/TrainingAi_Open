@@ -60,6 +60,7 @@ import { WeeklyNutrition } from '../components/WeeklyNutrition';
 import { resourceWaiting } from '../../workouts/data/resource-wait';
 import { nutritionDayReady } from '../data/day-gate';
 import { useNutrition } from '../data/NutritionProvider';
+import { pressLock } from '../data/press-guards';
 import {
   type FoodLog,
   type MealPlan,
@@ -180,13 +181,18 @@ export function NutritionScreen({
     ) ??
     n.view.mealTypes[0]?.id ??
     '';
-  async function change(fn: () => Promise<unknown>) {
-    try {
-      await fn();
-      setActionError(null);
-    } catch (cause) {
-      setActionError(saveErrorMessage(cause, 'Could not save this change.', { food: true }));
-    }
+  // #4431. Every write behind these buttons goes through one lock, so a second press while the
+  // first is in flight does nothing. Duplicate would otherwise log the food once per press.
+  const changing = useRef(pressLock()).current;
+  function change(fn: () => Promise<unknown>) {
+    return changing(async () => {
+      try {
+        await fn();
+        setActionError(null);
+      } catch (cause) {
+        setActionError(saveErrorMessage(cause, 'Could not save this change.', { food: true }));
+      }
+    });
   }
   function openFood(log: FoodLog) {
     setEdit(log);
