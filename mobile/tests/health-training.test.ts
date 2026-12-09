@@ -6,11 +6,13 @@ import {
   movementRows,
   muscleSetsLabel,
   periodizationRow,
+  TREND_UNITS,
   trendSeries,
   weekActivities,
 } from '../src/features/health/data/training-view.ts';
 import { overlayCalories } from '../src/features/activities/data/models.ts';
 import { correlationSpec } from '../src/features/health/data/models.ts';
+import { lineChartSpokenLabel } from '../src/shared/ui/chart-spoken.ts';
 import { monthGrid } from '../src/shared/ui/monthGrid.ts';
 
 const walk = {
@@ -179,4 +181,15 @@ test('the Rest discipline trend keeps the per-set rest pairs for the plan-vs-act
     restSets: [{ plannedRestSec: 90, restTimeSec: 65 }],
   });
   assert.deepEqual(parsed.restSets, [{ plannedRestSec: 90, restTimeSec: 65 }]);
+});
+
+test('the training trend cards say what they measure, and the spoken label carries it', () => {
+  assert.equal(TREND_UNITS.duration.caption, 'Minutes per session');
+  assert.equal(TREND_UNITS.density.caption, 'Kg lifted per active minute');
+  const spoken = lineChartSpokenLabel(
+    'Workout Density',
+    [{ label: '2026-10-12', value: 41.6 }],
+    TREND_UNITS.density.spoken,
+  );
+  assert.equal(spoken, 'Workout Density: 12 Oct: 41.6 kg per active minute');
 });

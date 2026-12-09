@@ -25,6 +25,7 @@ export function CoachMessage({
   message,
   live,
   onResult,
+  onOpen,
   onReopen,
   onReview,
   onNavigate,
@@ -32,6 +33,7 @@ export function CoachMessage({
   message: UIMessage;
   live: boolean;
   onResult: (id: string, result: WidgetResult) => void;
+  onOpen: (id: string, result: WidgetResult | null) => void;
   onReopen: (id: string) => void;
   onReview: (id: string, args: ChangePreviewArgs) => void;
   onNavigate: (destination: Destination) => void;
@@ -131,6 +133,7 @@ export function CoachMessage({
                 ? (result) => onResult(p.toolCallId!, result)
                 : undefined
             }
+            onOpen={(result) => onOpen(p.toolCallId!, result)}
             onReview={(args) => onReview(p.toolCallId!, args)}
             onNavigate={onNavigate}
           />

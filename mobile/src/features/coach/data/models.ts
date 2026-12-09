@@ -121,9 +121,27 @@ export const coachPaths = [
   '/api/calendar',
   '/api/goal-recommendations',
 ];
+export const COACH_STOPPED_TEXT = 'This reply was stopped. Retry to get the rest of the answer.';
+export const COACH_INTERRUPTED_TEXT =
+  'This reply was interrupted because you left Coach. Retry to get the answer. Your earlier messages and any change you applied stay.';
 export const COACH_BUSY_TEXT =
   'Coach is busy saving another change. Nothing was changed. Try again in a moment.';
+/**
+ * An Apply that ended without a clean answer, settled by asking the server what it holds (#4404).
+ * `unknown`: the check itself failed; `partial`: some accepted rows hold and some do not;
+ * `not_applied`: the check found nothing written; `undetermined`: the server's preview cannot tell
+ * for at least one accepted row, so the change may have been applied. The message is the sentence the card shows.
+ */
+export class CoachApplyOutcomeError extends Error {
+  constructor(
+    readonly outcome: 'unknown' | 'partial' | 'not_applied' | 'undetermined',
+    message: string,
+  ) {
+    super(message);
+  }
+}
 export function coachError(error: unknown, action = 'get a reply') {
+  if (error instanceof CoachApplyOutcomeError) return error.message;
   if ((error as { code?: string })?.code === 'pending_local_changes')
     return 'Finish uploading your saved changes before applying this suggestion.';
   const status = (error as { status?: number })?.status;

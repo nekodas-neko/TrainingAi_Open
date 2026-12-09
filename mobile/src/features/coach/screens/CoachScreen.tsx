@@ -15,14 +15,24 @@ import {
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useCoach } from '../CoachProvider';
 import { coachAnnouncement, type CoachSpoken } from '../data/announcements';
-import { coachError, stripToolCitations, type CoachScope, type previewSchema } from '../data/models';
-import type { ChangePreviewArgs } from '../data/widgets';
+import {
+  COACH_INTERRUPTED_TEXT,
+  COACH_STOPPED_TEXT,
+  coachError, stripToolCitations, type CoachScope, type previewSchema } from '../data/models';
+import type { ChangePreviewArgs, WidgetResult } from '../data/widgets';
 import type { z } from 'zod';
 import { CoachMessage } from '../components/CoachMessage';
 import { CoachHistory } from '../components/CoachHistory';
 import { ChangeRows, Consequences } from '../components/CoachChanges';
 import type { Destination } from '../components/CoachWidget';
 import type { CoachConversation } from '../data/CoachConversation';
+import {
+  applyUnavailable,
+  cardOutcome,
+  recordedAtOnce,
+  uncertainResult,
+  type CardOutcome,
+} from '../data/changeOutcome';
 import { failureNotice } from '../../../core/reporting/index.ts';
 import {
   CoachAboutLine,
@@ -32,7 +42,6 @@ import {
   useDropGoneContext,
   usePendingChip,
 } from '../components/CoachStart';
-const STOPPED_TEXT = 'This reply was stopped. Retry to get the rest of the answer.';
 export function CoachScreen({
   scope,
   onBack,
@@ -86,7 +95,9 @@ function Conversation({
   const errorText = chat.error
     ? coachError(chat.error)
     : state.stopped
-      ? STOPPED_TEXT
+      ? state.interrupted
+        ? COACH_INTERRUPTED_TEXT
+        : COACH_STOPPED_TEXT
       : null;
   // Say a finished reply and a new error aloud; the first render stays quiet.
   const spoken = useRef<CoachSpoken | undefined>(undefined);
@@ -119,7 +130,7 @@ function Conversation({
     },
   );
   function leave() {
-    conversation.stop();
+    conversation.leave();
     onBack();
   }
   if (review)
@@ -127,6 +138,10 @@ function Conversation({
       <ReviewChange
         args={review.args}
         onBack={() => setReview(null)}
+        onUncertain={(result) => {
+          conversation.resolve(review.id, result);
+          setReview(null);
+        }}
         onApplied={(summary) => {
           conversation.resolve(review.id, { status: 'applied', summary });
           setReview(null);
@@ -236,6 +251,7 @@ function Conversation({
                   message={message}
                   live={i === lastAssistant && !busy}
                   onResult={(id, result) => conversation.resolve(id, result)}
+                  onOpen={(id, result) => conversation.noteOpen(id, result)}
                   onReopen={(id) => conversation.reopen(id)}
                   onReview={(id, args) => setReview({ id, args })}
                   onNavigate={(destination) => {
@@ -307,17 +323,31 @@ function ReviewChange({
   args,
   onBack,
   onApplied,
+  onUncertain,
 }: {
   args: ChangePreviewArgs;
   onBack: () => void;
   onApplied: (summary: string) => void;
+  /** Leaving with a change that may be, or partly is, written: told to the Coach as it is (#4404). */
+  onUncertain: (result: WidgetResult) => void;
 }) {
   const coach = useCoach(),
     [preview, setPreview] = useState<z.infer<typeof previewSchema> | null>(null),
     [error, setError] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
-    [retry, setRetry] = useState(0);
-  const guard = useRef(false);
+    [retry, setRetry] = useState(0),
+    [outcome, setOutcome] = useState<CardOutcome>(null);
+  const guard = useRef(false),
+    settled = useRef(false);
+  settled.current = outcome !== null;
+  const unsure = outcome === 'unknown';
+  const partial = applyUnavailable(outcome);
+  // Leaving a card whose outcome is not settled never says "cancelled".
+  function close() {
+    const result = uncertainResult(outcome, error);
+    if (result) onUncertain(result);
+    else onBack();
+  }
   useEffect(() => {
     let current = true;
     void coach?.actions
@@ -325,7 +355,8 @@ function ReviewChange({
       .then((p) => {
         if (current) {
           setPreview(p);
-          setError(null);
+          // A verdict stays until the next tap.
+          if (!settled.current) setError(null);
         }
       })
       .catch((failure) => {
@@ -339,17 +370,24 @@ function ReviewChange({
     };
   }, [coach, args.patch, retry]);
   async function apply() {
-    if (guard.current || !coach || !preview || preview.drift.length) return;
+    if (guard.current || !coach || !preview || preview.drift.length || partial) return;
     guard.current = true;
     setBusy(true);
     try {
-      const result = await coach.actions.apply(
-        args.patch,
-        args.patch.changes.map((c) => c.id),
-      );
+      const ids = args.patch.changes.map((c) => c.id);
+      const result = unsure
+        ? await coach.actions.check(args.patch, ids)
+        : await coach.actions.apply(args.patch, ids);
       if (result) onApplied(result.summary);
     } catch (cause) {
-      setError(coachError(cause, 'apply this change'));
+      const next = cardOutcome(cause);
+      const verdict = coachError(cause, 'apply this change');
+      setOutcome(next);
+      setError(verdict);
+      if (recordedAtOnce(next)) {
+        const recorded = uncertainResult(next, verdict);
+        if (recorded) onUncertain(recorded);
+      }
     } finally {
       guard.current = false;
       setBusy(false);
@@ -359,7 +397,7 @@ function ReviewChange({
     <PageLayout
       title="Review change"
       subtitle="This affects your whole block"
-      onBack={!busy ? onBack : undefined}
+      onBack={!busy ? close : undefined}
       scroll
       footer={
         <Stack>
@@ -369,12 +407,12 @@ function ReviewChange({
               variant="surface"
               disabled={busy}
               style={{ flex: 1 }}
-              onPress={onBack}
+              onPress={close}
             />
             <View style={{ flex: 1.6 }}>
               <HoldButton
-                title={busy ? 'Applying…' : 'Hold to apply'}
-                disabled={busy || !preview || !!preview.drift.length}
+                title={busy ? (unsure ? 'Checking…' : 'Applying…') : unsure ? 'Hold to check again' : 'Hold to apply'}
+                disabled={busy || !preview || partial || !!preview.drift.length}
                 onConfirm={() => {
                   void apply();
                 }}

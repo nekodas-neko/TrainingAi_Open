@@ -337,12 +337,16 @@ function GoalsCard() {
   const rows = [
     {
       label: 'Steps' as GoalKey,
+      // Not recorded only once the source has answered, so a loading row never flashes it.
+      ready: !!health.body,
       icon: 'legs' as const,
       value: weekly ? health.body?.weekToDate?.steps : health.body?.today?.steps,
       goal: goals.data?.stepsGoal != null ? goals.data.stepsGoal * factor : null,
     },
     {
       label: 'Calories' as GoalKey,
+      // Not recorded only once the source has answered, so a loading row never flashes it.
+      ready: !!health.body,
       icon: 'flame' as const,
       value: weekly ? health.body?.weekToDate?.calories : health.body?.today?.calories,
       goal:
@@ -352,18 +356,24 @@ function GoalsCard() {
     },
     {
       label: 'Water' as GoalKey,
+      // Not recorded only once the source has answered, so a loading row never flashes it.
+      ready: !!health.body,
       icon: 'water' as const,
       value: weekly ? health.body?.weekToDate?.waterMl : health.body?.today?.waterMl,
       goal: goals.data?.waterGoalMl != null ? goals.data.waterGoalMl * factor : null,
     },
     {
       label: 'Sleep' as GoalKey,
+      // Not recorded only once the source has answered, so a loading row never flashes it.
+      ready: !!progress.data,
       icon: 'moon' as const,
       value: weekly ? progress.data?.sleep.thisWeekHours : progress.data?.sleep.lastNightHours,
       goal: goals.data?.sleepGoalHours != null ? goals.data.sleepGoalHours * factor : null,
     },
     {
       label: 'Workouts' as GoalKey,
+      // Not recorded only once the source has answered, so a loading row never flashes it.
+      ready: !!progress.data,
       icon: 'workout' as const,
       value: progress.data
         ? weekly
@@ -375,7 +385,7 @@ function GoalsCard() {
       goal: progress.data ? (weekly ? progress.data.workouts.scheduledThisWeek : 1) : null,
     },
   ];
-  const visible = rows.filter((row) => row.value != null && row.goal != null && row.goal > 0);
+  const visible = rows.filter((row) => row.ready && row.goal != null && row.goal > 0);
   return (
     <Card accent={theme.progress.goals.Steps}>
       <HealthResourceHeader
@@ -411,9 +421,9 @@ function GoalsCard() {
             <Icon name={row.icon} size={14} color={theme.progress.goals[row.label]} />
             <AppText variant="label">{row.label}</AppText>
           </Stack>
-          <ProgressBar value={row.value! / row.goal!} color={theme.progress.goals[row.label]} />
+          <ProgressBar value={row.value != null ? row.value / row.goal! : 0} color={theme.progress.goals[row.label]} />
           <AppText variant="micro" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
-            {goalCountText(row.value!, row.goal!, weekly)}
+            {goalCountText(row.label, row.value ?? null, row.goal!)}
           </AppText>
         </Stack>
       ))}
@@ -425,7 +435,7 @@ function GoalsCard() {
         !goals.error &&
         !progress.error && (
           <AppText variant="caption" tone="muted">
-            No configured goals with recorded data {weekly ? 'this week' : 'today'}.
+            No goals configured.
           </AppText>
         )}
     </Card>

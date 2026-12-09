@@ -9,6 +9,7 @@ import {
   AppText,
   Card,
   Grid,
+  Legend,
   MetricTile,
   ProgressBar,
   SegmentedControl,
@@ -22,6 +23,8 @@ import { ResourceStatus } from '../../workouts/components/ResourceStatus';
 import { useHealthClock } from '../data/HealthDataProvider';
 import { zoneSpec, sleepCorrelationSpec, hrProfileSpec, metricValue } from '../data/models';
 import { hrProfileTail, OBSERVED_MAX_LABEL } from '../data/hr-profile-line';
+import { zoneLegend } from '../../activities/data/cardio-view';
+import { timeInZoneRows } from '../data/zone-rows';
 import { HealthMetricCard } from './HealthMetricCard';
 
 function TimeInZoneCardImpl() {
@@ -38,7 +41,7 @@ function TimeInZoneCardImpl() {
       sums[index] += seconds;
     });
   }
-  const total = sums.reduce((sum, value) => sum + value, 0);
+  const rows = timeInZoneRows(zones, sums, theme.hrZoneColors);
   return (
     <Card>
       <HealthResourceHeader
@@ -93,22 +96,24 @@ function TimeInZoneCardImpl() {
             }))}
           />
         )}
+        {state.data && state.data.hasHrSource !== false && (
+          <Legend items={zoneLegend(theme.hrZoneColors)} />
+        )}
         {state.data?.hasHrSource === false ? (
           <AppText variant="caption" tone="muted">
             No heart-rate source recorded for this profile.
           </AppText>
         ) : (
           state.data &&
-          zones.map((zone, index) => (
-            <Stack key={zone.id}>
+          rows.map((row) => (
+            <Stack key={row.id}>
               <Stack direction="row" justify="space-between">
                 <AppText variant="caption">
-                  {zone.name} · {zone.minBpm}–
-                  {Number.isFinite(zone.maxBpm) ? Math.round(zone.maxBpm) : 'max'} bpm
+                  {row.name} · {row.range}
                 </AppText>
-                <AppText variant="caption">{metricValue(sums[index] / 60, 'min')}</AppText>
+                <AppText variant="caption">{metricValue(row.minutes, 'min')}</AppText>
               </Stack>
-              <ProgressBar value={total ? sums[index] / total : 0} />
+              <ProgressBar value={row.fraction} color={row.color} />
             </Stack>
           ))
         )}

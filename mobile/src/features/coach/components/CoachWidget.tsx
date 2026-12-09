@@ -11,6 +11,7 @@ export function CoachWidget({
   input,
   caption,
   onResult,
+  onOpen,
   onReview,
   onNavigate,
 }: {
@@ -18,6 +19,7 @@ export function CoachWidget({
   /** A chart's source line (#4406). */
   caption?: string;
   onResult?: (result: WidgetResult) => void;
+  onOpen?: (result: WidgetResult | null) => void;
   onReview: (args: ChangePreviewArgs) => void;
   onNavigate: (destination: Destination) => void;
 }) {
@@ -62,5 +64,5 @@ export function CoachWidget({
         )}
       </Card>
     );
-  return <ChangeCard args={args} onResult={onResult} />;
+  return <ChangeCard args={args} onResult={onResult} onOpen={onOpen} />;
 }
