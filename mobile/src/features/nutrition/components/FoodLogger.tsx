@@ -69,6 +69,7 @@ import {
   type ScanBasis,
 } from '../data/scan-response';
 import { photoDraftSchema } from '../data/photo-draft';
+import { saveCapturedPhoto } from '../data/photo-capture';
 import { refineEstimate } from '../data/portion-refine';
 import { settleBarcodeLookup } from '../data/barcode-lookup';
 import { librarySearch, phoneThenServerRecent, resolveBarcode } from '../data/food-library';
@@ -446,14 +447,22 @@ export function FoodLogger({
       const image = await pickNutritionImage(camera, () => setCaptureStage('Preparing photo…'));
       if (image) {
         setCaptureStage('Saving photo…');
-        await resources!.saveDraft(photoKey, photoDraftSchema.parse(image));
+        // #4457: a close during the save removes the photo again and stops here.
+        const kept = await saveCapturedPhoto({
+          save: () => resources!.saveDraft(photoKey, photoDraftSchema.parse(image)),
+          discard: () => resources!.clearDraft(photoKey),
+          abandoned: () => abandoned.current,
+        });
+        if (!kept) return;
         capturedPhoto.current = image;
         capturedResult.current = null;
         update({ imageDataUri: image.thumbnail });
         await analyse({ image: image.base64, mimeType: image.mimeType }, image.thumbnail, true);
       }
     } catch (error) {
-      if (error instanceof CameraDeniedError) {
+      if (abandoned.current) {
+        reportError(error);
+      } else if (error instanceof CameraDeniedError) {
         setError(error.message, false, true);
       } else {
         setError(error instanceof PhotoPreparationError ? error.message : PHOTO_FAILED);
