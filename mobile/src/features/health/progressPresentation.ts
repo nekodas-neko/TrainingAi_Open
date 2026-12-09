@@ -101,3 +101,8 @@ export function trendEmptyLine(insight: string | null | undefined) {
   const sentence = insight?.trim();
   return sentence ? sentence : TREND_EMPTY_FALLBACK;
 }
+
+/** True when the server withheld a correlation: its sentence is shown and its chart is not drawn. */
+export function isWithheld(data: { withheld?: string | null } | null | undefined) {
+  return !!data?.withheld;
+}

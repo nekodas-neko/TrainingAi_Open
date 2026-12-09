@@ -22,6 +22,7 @@ import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { ResourceStatus } from '../../workouts/components/ResourceStatus';
 import { useHealthClock } from '../data/HealthDataProvider';
 import { zoneSpec, sleepCorrelationSpec, hrProfileSpec, metricValue } from '../data/models';
+import { isWithheld } from '../progressPresentation';
 import { hrProfileTail, OBSERVED_MAX_LABEL } from '../data/hr-profile-line';
 import { zoneLegend } from '../../activities/data/cardio-view';
 import { timeInZoneRows } from '../data/zone-rows';
@@ -123,16 +124,23 @@ function TimeInZoneCardImpl() {
 }
 function SleepPerformanceCardImpl() {
   const state = useWorkoutResource(sleepCorrelationSpec);
+  const withheld = isWithheld(state.data);
   if (state.data && !state.data.hasSufficientData) {
     return null;
   }
   return (
     <HealthMetricCard
       title="Sleep vs Performance"
-      points={state.data?.buckets.map((bucket) => ({
-        label: `${bucket.label} (n=${bucket.count})`,
-        value: bucket.avgPctChange,
-      }))}
+      caption={state.data && !withheld ? '% change against your own baseline' : undefined}
+      points={
+        withheld
+          ? undefined
+          : state.data?.buckets.map((bucket) => ({
+              label: `${bucket.label} (n=${bucket.count})`,
+              value: bucket.avgPctChange,
+            }))
+      }
+      chart={{ readable: true, gridlines: true, yAxis: true }}
       status={
         <ResourceStatus
           inline
