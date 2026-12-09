@@ -81,6 +81,7 @@ import { goalRange } from '@trainingai/shared/ai-periodization/goal-ranges'
 import { checkinHoldBar, preferredRepBand } from '@trainingai/shared/ai-periodization/lift-preference'
 import { loadLiftPreferences } from '@trainingai/shared/ai-periodization/lift-preference-read'
 import { injurySafeAlternatives } from '@trainingai/shared/workout/injury-substitution'
+import { activeInjuredMuscles } from '@trainingai/shared/workout/injury-context'
 import { listExercisePreferences } from '@/lib/data/postgres/slices/exercise-preferences'
 
 type Db = ReturnType<typeof getDb>
@@ -236,7 +237,7 @@ async function swapAlternatives(ctx: EngineCtx, lift: LiftId): Promise<SwapAlter
   ])
   return injurySafeAlternatives(
     { name: lift.exerciseName, mainMuscles },
-    injuries.filter(i => !i.resolvedDate).map(i => i.muscleName),
+    activeInjuredMuscles(injuries),
     library,
     SWAP_ALTERNATIVES_LIMIT,
   ).map(e => ({ exerciseId: e.id, name: e.name, equipment: e.equipment, mainMuscles: e.muscles.filter(m => m.role === 'main').map(m => m.muscle) }))

@@ -6,7 +6,7 @@ import { PlusIcon } from "lucide-react";
 import { MuscleHeatmap, type MuscleActivation } from "@/components/muscle-heatmap";
 import { InjurySheet } from "./injury-sheet";
 import { cn } from "@trainingai/shared/utils";
-import { injuryAreaKey } from "@trainingai/shared/injury-area";
+import { injuryAreaKey, normalizeInjuryArea } from "@trainingai/shared/injury-area";
 import { differenceInDays } from "date-fns";
 import { todayInTz } from "@trainingai/shared/date-utils";
 import type { Injury } from "@trainingai/shared/types/injury";
@@ -46,7 +46,7 @@ export const InjuryCard = memo(function InjuryCard({ injuries, loading, onInjuri
         muscle: r.muscle,
         role: (r.hoursAgo != null && r.hoursAgo < 48 ? "secondary" : "main") as "main" | "secondary",
       })),
-    ...active.map(i => ({ muscle: i.muscleName, role: "injured" as const })),
+    ...active.map(i => ({ muscle: normalizeInjuryArea(i.muscleName), role: "injured" as const })),
   ]
 
   function handleSaved(saved: Injury) {

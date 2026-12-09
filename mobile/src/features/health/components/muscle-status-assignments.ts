@@ -1,4 +1,4 @@
-import { injuryAreaKey } from '@trainingai/shared/injury-area';
+import { injuryAreaKey, normalizeInjuryArea } from '@trainingai/shared/injury-area';
 
 /**
  * The muscle map's colours: each recovery muscle recovered or recovering, and each active injury
@@ -18,6 +18,6 @@ export function muscleStatusAssignments(
         muscle: row.muscle,
         role: row.hoursAgo !== null && row.hoursAgo < 48 ? ('secondary' as const) : ('main' as const),
       })),
-    ...active.map((injury) => ({ muscle: injury.muscleName, role: 'injured' as const })),
+    ...active.map((injury) => ({ muscle: normalizeInjuryArea(injury.muscleName), role: 'injured' as const })),
   ];
 }

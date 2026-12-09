@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { normalizeInjuryArea } from '@trainingai/shared/injury-area';
+import { normalizeMuscle } from '@trainingai/shared/muscles';
 import { muscleStatusAssignments } from '../src/features/health/components/muscle-status-assignments.ts';
 import { here, loadDom } from './fixtures/dom-harness.ts';
 
@@ -15,9 +17,19 @@ test('the muscle map paints an injury over its muscle whatever the spaces and ca
     const out = muscleStatusAssignments(recovery, [{ muscleName: stored }]);
     assert.deepEqual(
       out.map((a) => `${a.muscle}:${a.role}`),
-      ['chest:main', `${stored}:injured`],
+      ['chest:main', `${normalizeInjuryArea(stored)}:injured`],
       stored,
     );
+  }
+});
+
+// The map looks a name up as `normalizeMuscle(name)` (trim, lower case, no collapse) in a table whose key is
+// "upper back", so what is handed to it must come out as exactly that key (fix round, #4447).
+test('the injured assignment still reaches the map\'s "upper back" entry for inner whitespace', () => {
+  for (const stored of ['upper  back', 'upper\u00a0back', ' UPPER \t BACK ']) {
+    const injured = muscleStatusAssignments(recovery, [{ muscleName: stored }]).find((a) => a.role === 'injured');
+    assert.ok(injured, stored);
+    assert.equal(normalizeMuscle(injured.muscle), 'upper back', JSON.stringify(stored));
   }
 });
 
