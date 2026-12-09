@@ -48,7 +48,6 @@ export function RangeBar({
   max,
   avg,
   format = (v) => `${Math.round(v)}`,
-  accent,
   optimal,
 }: {
   label: string;
@@ -57,7 +56,6 @@ export function RangeBar({
   max: number | null;
   avg?: number | null;
   format?: (v: number) => string;
-  accent: string;
   optimal?: RangeOptimal;
 }) {
   const { theme } = useTheme();
@@ -78,7 +76,7 @@ export function RangeBar({
         <AppText variant="caption" tone="muted">
           {label}
         </AppText>
-        <AppText variant="label" style={{ color: accent, fontVariant: ['tabular-nums'] }}>
+        <AppText variant="label" style={{ color: theme.colors.text, fontVariant: ['tabular-nums'] }}>
           {format(value)}
         </AppText>
       </Stack>
@@ -123,7 +121,9 @@ export function RangeBar({
             width: marker,
             height: marker,
             borderRadius: theme.radii.pill,
-            backgroundColor: accent,
+            // The text colour, not a zone colour: it reads on every zone in both themes and
+            // says where the reading sits without passing a verdict of its own.
+            backgroundColor: theme.colors.text,
             borderWidth: 2,
             borderColor: theme.colors.background,
           }}

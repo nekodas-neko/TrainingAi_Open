@@ -127,6 +127,14 @@ export function movementRows(muscles: { muscle: string; sets: number }[]) {
   };
 }
 
+// What each training trend measures, in plain words: the caption under its title, and the unit a
+// screen reader says after each reading. Density is kg lifted per active minute
+// (packages/shared/src/health/workout-density.ts).
+export const TREND_UNITS = {
+  duration: { caption: 'Minutes per session', spoken: 'minutes' },
+  density: { caption: 'Kg lifted per active minute', spoken: 'kg per active minute' },
+} as const;
+
 // A 14-day trend as a chart wants it: leading empty days trimmed, a three-letter weekday per day,
 // and the "3 days missing" note when some of the days drawn have no reading.
 export function trendSeries<T extends { date: string }>(

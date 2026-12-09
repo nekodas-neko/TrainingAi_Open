@@ -32,6 +32,7 @@ import {
   applyPriorDataBody,
   muscleVolumeCaption,
   movementRows,
+  TREND_UNITS,
   trendSeries,
   weekActivities,
 } from '../data/training-view';
@@ -92,11 +93,13 @@ function MovementCard() {
 // reading with no neighbour gets a dot, as in the current app.
 function TrendChartCard({
   title,
+  units,
   series,
   color,
   status,
 }: {
   title: string;
+  units: { caption: string; spoken: string };
   series: NonNullable<ReturnType<typeof trendSeries>>;
   color: string;
   status?: ReactNode;
@@ -142,8 +145,12 @@ function TrendChartCard({
         )}
         {status}
       </Stack>
+      <AppText variant="caption" tone="muted">
+        {units.caption}
+      </AppText>
       <LineChart
         label={title}
+        unit={units.spoken}
         points={series.points}
         axisLabels={series.axisLabels}
         color={color}
@@ -358,6 +365,7 @@ export function TrainingPanel({
       {duration && (
         <TrendChartCard
           title="Session Duration"
+          units={TREND_UNITS.duration}
           series={duration}
           color={theme.colors.brand}
           status={trendStatus}
@@ -366,6 +374,7 @@ export function TrainingPanel({
       {density && (
         <TrendChartCard
           title="Workout Density"
+          units={TREND_UNITS.density}
           series={density}
           color={theme.scores.activity}
           status={duration ? undefined : trendStatus}
