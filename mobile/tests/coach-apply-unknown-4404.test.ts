@@ -37,7 +37,7 @@ function setup(opts: {
       post: async (path: string) => {
         calls.push(path);
         if (path === '/api/coach/apply') return opts.apply();
-        return (previews.shift() ?? (() => ({ consequences: [], drift: [], target: null })))();
+        return (previews.shift() ?? (() => ({ consequences: [], drift: [], target })))();
       },
     },
     changes: { pendingFor: () => [] },
@@ -49,7 +49,8 @@ function setup(opts: {
   const actions = new CoachActions(resources as never, () => changed++);
   return { actions, calls, invalidated, counts: () => ({ refreshed, changed }) };
 }
-const preview = (rows: unknown[]) => () => ({ consequences: [], drift: rows, target: null });
+const target = { id: null, label: 'your goals' };
+const preview = (rows: unknown[]) => () => ({ consequences: [], drift: rows, target });
 const timeout = () => {
   throw new Error('network request timed out');
 };
@@ -143,6 +144,95 @@ test('a refused apply (409, 400, 429) is not checked: nothing was written', asyn
   }
 });
 
+// Round 1, item 1: a row has three answers (holds, does not hold, cannot tell).
+const injury = CoachPatchSchema.parse({
+  domain: 'injury',
+  targetId: null,
+  changes: [
+    { id: 'area', field: 'muscleName', from: null, to: 'Shoulder' },
+    { id: 'sev', field: 'severity', from: null, to: 'mild' },
+  ],
+});
+const maybeApplied = (e: unknown) => (e as CoachApplyOutcomeError).outcome === 'undetermined';
+test('an injury create that landed is not reported as part-applied: the area cannot be told, so the answer is "not known"', async () => {
+  const s = setup({
+    apply: timeout,
+    previews: [preview([{ changeId: 'sev', field: 'severity', expected: '—', actual: 'mild' }])],
+  });
+  await assert.rejects(() => s.actions.apply(injury, ['area', 'sev']), maybeApplied);
+  const text = coachError(new CoachApplyOutcomeError('undetermined', 'x'));
+  assert.equal(text, 'x');
+  assert.equal(applies(s.calls), 1);
+});
+test('the not-known sentence never says "not applied" or "not changed"', async () => {
+  const s = setup({ apply: timeout, previews: [preview([])] });
+  await assert.rejects(
+    () => s.actions.apply(injury, ['area', 'sev']),
+    (error) => {
+      assert.ok(maybeApplied(error));
+      const text = (error as Error).message;
+      assert.match(text, /may have been applied/);
+      assert.match(text, /goals, program or injury list/);
+      assert.doesNotMatch(text, /not applied|not changed|did not/i);
+      return true;
+    },
+  );
+});
+test('a resolve gives no drift at all, so it cannot be told either', async () => {
+  const resolve = CoachPatchSchema.parse({
+    domain: 'injury',
+    targetId: null,
+    changes: [
+      { id: 'area', field: 'muscleName', from: 'Shoulder', to: 'Shoulder' },
+      { id: 'res', field: 'resolved', from: false, to: true },
+    ],
+  });
+  const s = setup({ apply: timeout, previews: [preview([])] });
+  await assert.rejects(() => s.actions.apply(resolve, ['area', 'res']), maybeApplied);
+});
+test('a session-exercise removal cannot be told from the preview', async () => {
+  const removal = CoachPatchSchema.parse({
+    domain: 'session_exercise',
+    targetId: '3f1b8c52-7a9e-4d44-9b0a-1c2d3e4f5a6b',
+    changes: [{ id: 'rm', field: 'removed', from: false, to: true }],
+  });
+  const s = setup({ apply: timeout, previews: [preview([])] });
+  await assert.rejects(() => s.actions.apply(removal, ['rm']), maybeApplied);
+});
+test('a preview with no target cannot tell either', async () => {
+  const s = setup({
+    apply: timeout,
+    previews: [() => ({ consequences: [], drift: [], target: null })],
+  });
+  await assert.rejects(() => s.actions.apply(patch, ['steps', 'water']), maybeApplied);
+});
+test('a goal set to nothing that landed holds: the preview prints "—" for nothing', async () => {
+  const clear = CoachPatchSchema.parse({
+    domain: 'user_goals',
+    targetId: null,
+    changes: [{ id: 'cal', field: 'calorieGoal', from: 2400, to: null }],
+  });
+  const s = setup({
+    apply: timeout,
+    previews: [preview([{ changeId: 'cal', field: 'calorieGoal', expected: '2400', actual: '—' }])],
+  });
+  assert.equal((await s.actions.apply(clear, ['cal']))?.summary, APPLIED_BY_CHECK);
+});
+test('a whole-number goal compares as the rounded value, not as text', async () => {
+  const s = setup({
+    apply: timeout,
+    previews: [preview([{ ...STEPS_LANDED, actual: '9000.0' }])],
+  });
+  assert.equal((await s.actions.apply(patch, ['steps']))?.summary, APPLIED_BY_CHECK);
+});
+test('a check that finds the stored value unchanged is still "not applied" for a compared field', async () => {
+  const s = setup({ apply: timeout, previews: [preview([])] });
+  await assert.rejects(() => s.actions.check(patch, ['steps']), (e) => (e as CoachApplyOutcomeError).outcome === 'not_applied');
+});
+test('an applied-by-check summary says there is no Undo', () => {
+  assert.match(APPLIED_BY_CHECK, /no Undo/);
+});
+
 // #4404 item 3. The card measures the rows left on; the preview route and its request shape are unchanged.
 import { acceptedPatch } from '../src/features/coach/data/CoachActions.ts';
 test('the consequences are measured for the accepted rows only', async () => {
@@ -151,7 +241,7 @@ test('the consequences are measured for the accepted rows only', async () => {
     connection: {
       post: async (_path: string, body: unknown) => {
         bodies.push(body);
-        return { consequences: [], drift: [], target: null };
+        return { consequences: [], drift: [], target };
       },
     },
     changes: { pendingFor: () => [] },

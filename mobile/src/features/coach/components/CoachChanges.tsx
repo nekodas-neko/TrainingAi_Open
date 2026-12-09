@@ -7,7 +7,16 @@ import { AppButton, AppText, Card, DecimalStepper, Icon, Stack, SwitchRow } from
 import { GOAL_BOUNDS } from '@trainingai/shared/validation/goal-bounds';
 import { useCoach } from '../CoachProvider';
 import { acceptedPatch } from '../data/CoachActions';
-import { CoachApplyOutcomeError, coachError, type previewSchema } from '../data/models';
+import { coachError, type previewSchema } from '../data/models';
+import {
+  applyUnavailable,
+  cancelResult,
+  cardFrozen,
+  cardOutcome,
+  showRetryPreview,
+  uncertainResult,
+  type CardOutcome,
+} from '../data/changeOutcome';
 import {
   DOMAIN_TIER,
   DURATION_LABEL,
@@ -93,11 +102,15 @@ export function ChangeCard({
     [busy, setBusy] = useState(false),
     [retry, setRetry] = useState(0),
     // #4404: the last Apply may have been written; the button checks before it would ever write again.
-    [unsure, setUnsure] = useState(false),
-    [partial, setPartial] = useState(false);
+    [outcome, setOutcome] = useState<CardOutcome>(null);
   const guard = useRef(false),
-    live = useRef(!!onResult);
+    live = useRef(!!onResult),
+    // What was sent, so a check measures that question and never an edited one (#4404).
+    sent = useRef<{ patch: CoachPatch; ids: string[] } | null>(null),
+    frozen = useRef(false);
   live.current = !!onResult;
+  frozen.current = cardFrozen(outcome);
+  const unsure = outcome === 'unknown';
   // The consequences are measured for the rows left switched on, the rows Apply would write (#4404).
   const acceptedKey = args.patch.changes
     .filter((c) => accepted.includes(c.id))
@@ -116,7 +129,8 @@ export function ChangeCard({
       .then((data) => {
         if (current) {
           setPreview({ key: acceptedKey, data });
-          setError(null);
+          // A verdict stays until the next tap; a preview must not wipe it.
+          if (!frozen.current) setError(null);
         }
       })
       .catch((failure) => {
@@ -149,20 +163,30 @@ export function ChangeCard({
     setBusy(true);
     setError(null);
     try {
-      const patch = dial
-        ? ({ ...args.patch, changes: [{ ...change, to: value }] } as CoachPatch)
-        : // The range the card showed, never the relative word (#3896).
-          withResolvedChanges(args.patch, preview.resolved);
-      const ids = dial ? [change.id] : accepted;
+      if (!sent.current) {
+        const patch = dial
+          ? ({ ...args.patch, changes: [{ ...change, to: value }] } as CoachPatch)
+          : // The range the card showed, never the relative word (#3896).
+            withResolvedChanges(args.patch, preview.resolved);
+        sent.current = { patch, ids: dial ? [change.id] : accepted };
+      }
+      const { patch, ids } = sent.current;
       const result = unsure
         ? await coach.actions.check(patch, ids)
         : await coach.actions.apply(patch, ids);
       if (result) onResult?.({ status: 'applied', summary: result.summary });
     } catch (cause) {
-      const outcome = cause instanceof CoachApplyOutcomeError ? cause.outcome : null;
-      setUnsure(outcome === 'unknown');
-      setPartial(outcome === 'partial');
-      setError(coachError(cause, 'apply this change'));
+      const next = cardOutcome(cause);
+      const verdict = coachError(cause, 'apply this change');
+      // Nothing was written (a refusal or a failed write): the card is open for a new attempt.
+      if (!next) sent.current = null;
+      setOutcome(next);
+      setError(verdict);
+      // Part of it is written: tell the Coach what happened, never "cancelled" or "applied".
+      if (next === 'partial') {
+        const recorded = uncertainResult(next, verdict);
+        if (recorded) onResult?.(recorded);
+      }
     } finally {
       guard.current = false;
       setBusy(false);
@@ -180,7 +204,7 @@ export function ChangeCard({
             step={step}
             min={0}
             max={GOAL_BOUNDS[change.field as keyof typeof GOAL_BOUNDS]?.max ?? 0}
-            disabled={!onResult || busy}
+            disabled={!onResult || busy || cardFrozen(outcome)}
           />
           <AppText variant="caption" tone="muted">
             Current: {patchValue(change.from, change.field)} · Proposed:{' '}
@@ -193,7 +217,7 @@ export function ChangeCard({
             <SwitchRow
               label={FIELD_LABEL[change.field]}
               value={accepted.includes(change.id)}
-              disabled={!onResult || busy || !!preview?.drift.length}
+              disabled={!onResult || busy || cardFrozen(outcome) || !!preview?.drift.length}
               onValueChange={(yes) =>
                 setAccepted((ids) =>
                   yes ? [...ids, change.id] : ids.filter((id) => id !== change.id),
@@ -217,7 +241,7 @@ export function ChangeCard({
           {error}
         </AppText>
       )}
-      {!previewRaw && onResult && (
+      {showRetryPreview(!!preview, !!onResult) && (
         <AppButton
           title={error ? 'Retry preview' : 'Checking suggestion…'}
           variant="ghost"
@@ -232,7 +256,7 @@ export function ChangeCard({
             variant="surface"
             disabled={busy}
             style={{ flex: 1 }}
-            onPress={() => onResult({ status: 'cancelled' })}
+            onPress={() => onResult(cancelResult(outcome, error))}
           />
           <AppButton
             title={
@@ -248,7 +272,7 @@ export function ChangeCard({
             style={{ flex: 1.5 }}
             disabled={
               !preview ||
-              partial ||
+              applyUnavailable(outcome) ||
               !!preview.drift.length ||
               !!preview.refusal ||
               !accepted.length ||

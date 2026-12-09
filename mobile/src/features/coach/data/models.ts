@@ -129,11 +129,12 @@ export const COACH_BUSY_TEXT =
 /**
  * An Apply that ended without a clean answer, settled by asking the server what it holds (#4404).
  * `unknown`: the check itself failed; `partial`: some accepted rows hold and some do not;
- * `not_applied`: the check found nothing written. The message is the sentence the card shows.
+ * `not_applied`: the check found nothing written; `undetermined`: the server's preview cannot tell
+ * for at least one accepted row, so the change may have been applied. The message is the sentence the card shows.
  */
 export class CoachApplyOutcomeError extends Error {
   constructor(
-    readonly outcome: 'unknown' | 'partial' | 'not_applied',
+    readonly outcome: 'unknown' | 'partial' | 'not_applied' | 'undetermined',
     message: string,
   ) {
     super(message);

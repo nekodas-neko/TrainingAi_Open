@@ -4,7 +4,9 @@ import {
   CoachPatchSchema,
   fieldsMatchDomain,
   hasUniqueChangeIds,
+  FIELD_LABEL,
   REP_RANGE_REQUESTS,
+  WHOLE_GOAL_FIELDS,
   type CoachPatch,
   type PatchChange,
 } from './patch.ts';
@@ -15,7 +17,6 @@ import {
   historySpec,
   previewSchema,
 } from './models.ts';
-import { FIELD_LABEL } from './patch.ts';
 import { ApiError } from '../../account/api/client.ts';
 
 /** The patch cut to the rows left switched on: what Apply would write, so what to measure (#4404). */
@@ -24,9 +25,12 @@ export function acceptedPatch(patch: CoachPatch, acceptedChangeIds: string[]): C
 }
 
 /** What the card says for an Apply the server may or may not have written (#4404). */
-export const APPLIED_BY_CHECK = 'Change applied';
+export const APPLIED_BY_CHECK =
+  'Change applied. We confirmed it by checking, so there is no Undo for it here.';
 const UNKNOWN_TEXT =
   'We could not tell whether this change was applied. Check again before applying it.';
+const MAYBE_APPLIED_TEXT =
+  'This change may have been applied, but we cannot confirm it from here. Check your goals, program or injury list before doing anything else, or ask Coach for a fresh suggestion.';
 const NOT_APPLIED_TEXT = 'This change was not applied. Tap Apply to try again.';
 
 /** The server may have written even though no clean answer came back: no response, a 5xx, a
@@ -34,6 +38,40 @@ const NOT_APPLIED_TEXT = 'This change was not applied. Tap Apply to try again.';
 function outcomeUnknown(failure: unknown) {
   if (!(failure instanceof ApiError)) return true;
   return failure.status === 0 || failure.status === 408 || failure.status >= 500;
+}
+
+/**
+ * The preview's drift is the stored value measured against the proposal's `from`, field by field, and
+ * not every domain compares every field: the injury preview skips `muscleName` and `resolved` (and
+ * returns no drift at all for a resolve), the session-exercise preview skips `removed` and its row has
+ * no new-exercise fields. No drift entry for such a row says nothing about it (#4404).
+ */
+const COMPARED: Partial<Record<CoachPatch['domain'], readonly string[]>> = {
+  session_exercise: ['exerciseName', 'styleId', 'position'],
+  injury: ['severity', 'notes'],
+};
+type RowVerdict = 'holds' | 'not' | 'unknown';
+/** A value as the server compares it: nothing is nothing, and a whole-number field is the rounded value. */
+function sameAsServer(field: string, value: unknown) {
+  if (value === null || value === undefined || value === '' || value === '—') return '';
+  return WHOLE_GOAL_FIELDS.has(field) && Number.isFinite(Number(value))
+    ? String(Math.round(Number(value)))
+    : String(value);
+}
+function rowVerdict(
+  patch: CoachPatch,
+  change: PatchChange,
+  preview: z.infer<typeof previewSchema>,
+): RowVerdict {
+  if (!preview.target) return 'unknown';
+  const compared = COMPARED[patch.domain];
+  if (compared && !compared.includes(change.field)) return 'unknown';
+  if (patch.domain === 'injury' && patch.changes.some((c) => c.field === 'resolved')) return 'unknown';
+  const want = sameAsServer(change.field, change.to);
+  const entry = preview.drift.find((d) => d.changeId === change.id);
+  if (entry) return sameAsServer(change.field, entry.actual) === want ? 'holds' : 'not';
+  // No entry: the stored value equals `from`, which says "not applied" unless `from` is the proposal.
+  return sameAsServer(change.field, change.from) === want ? 'unknown' : 'not';
 }
 
 export class CoachActions {
@@ -127,9 +165,13 @@ export class CoachActions {
       throw new CoachApplyOutcomeError('unknown', UNKNOWN_TEXT);
     }
     const accepted = patch.changes.filter((c) => acceptedChangeIds.includes(c.id));
-    const holds = (c: PatchChange) =>
-      preview.drift.some((d) => d.changeId === c.id && d.actual === String(c.to));
-    const held = accepted.filter(holds);
+    const verdicts = accepted.map((c) => ({ c, v: rowVerdict(patch, c, preview) }));
+    // One row that cannot be told makes the whole answer "not known": never "not applied" about it.
+    if (verdicts.some(({ v }) => v === 'unknown')) {
+      this.changed();
+      throw new CoachApplyOutcomeError('undetermined', MAYBE_APPLIED_TEXT);
+    }
+    const held = verdicts.filter(({ v }) => v === 'holds').map(({ c }) => c);
     if (held.length === accepted.length) {
       this.changed();
       return { changeId: null, summary: APPLIED_BY_CHECK };
@@ -143,7 +185,7 @@ export class CoachActions {
     throw new CoachApplyOutcomeError(
       'partial',
       `Only part of this change went through. Changed: ${names(held)}. Not changed: ${names(
-        accepted.filter((c) => !holds(c)),
+        verdicts.filter(({ v }) => v !== 'holds').map(({ c }) => c),
       )}. Ask Coach for a fresh suggestion.`,
     );
   }
