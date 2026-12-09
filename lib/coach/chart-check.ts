@@ -120,13 +120,12 @@ type RowSet = { tool: string; path: string; rows: Row[] }
 
 const DATE_KEYS = ['date', 'day']
 const NAME_KEYS = ['name', 'exerciseName', 'exercise', 'muscleName']
-const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
 function rowOf(obj: Record<string, unknown>, mapKey: string | null): Row {
   const dateRaw = DATE_KEYS.map(k => obj[k]).find((v): v is string => typeof v === 'string')
-  const date = dateRaw && ISO_DAY.test(dateRaw) && isCalendarDate(dateRaw) ? dateRaw : null
+  const date = dateRaw && isCalendarDate(dateRaw) ? dateRaw.replace(/\//g, '-') : null
   const nameRaw = NAME_KEYS.map(k => obj[k]).find((v): v is string => typeof v === 'string' && v.trim() !== '')
   const fields: Record<string, number | null> = {}
   for (const [k, v] of Object.entries(obj)) {
