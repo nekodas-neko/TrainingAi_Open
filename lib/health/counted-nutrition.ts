@@ -14,12 +14,14 @@ export interface CountedNutritionDay { date: string; calories: number; proteinG:
  */
 export async function countedNutritionByDay(
   repo: WorkoutRepository, userId: string, from: string, to: string,
+  /** Told when the estimate reads fail (the days then count no estimate). The weekly summary passes none and is unchanged. */
+  onReadFailure?: (read: string) => void,
 ): Promise<Map<string, CountedNutritionDay>> {
   const summary = await repo.listFoodLogsSummary(userId, from, to)
   const byDate = new Map(summary.map(r => [r.date, r]))
   const dates: string[] = []
   for (let d = from; d <= to; d = shiftDateStr(d, 1)) dates.push(d)
-  const estimatesByDate = await countedEstimatesForRange(repo, userId, dates)
+  const estimatesByDate = await countedEstimatesForRange(repo, userId, dates, undefined, onReadFailure)
   const out = new Map<string, CountedNutritionDay>()
   for (const date of dates) {
     const row = byDate.get(date)

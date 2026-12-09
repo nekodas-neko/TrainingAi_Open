@@ -87,7 +87,7 @@ export const trendSeriesInput = (metrics: readonly TrendMetric[] = TREND_METRICS
   metric: z.enum(metrics as [TrendMetric, ...TrendMetric[]]),
   bucket: z.enum(TREND_BUCKETS).describe('Monday-to-Sunday weeks, calendar months'),
   days: z.number().int().min(1).max(MAX_TREND_DAYS).nullable()
-    .describe(`Days back from today, ${MAX_TREND_DAYS} at most; widens to whole weeks or months for those buckets. null = 28 for day, 84 week, 180 month; 14 (also the most) for calories_burned and eaten_vs_burned. Ignored with both dates`),
+    .describe(`Days back from today, ${MAX_TREND_DAYS} at most; a week or month bucket starts at the Monday or 1st on or before the range start; the last is cut at the range end (partial). null = 28 for day, 84 week, 180 month; 14 (also the most) for calories_burned and eaten_vs_burned. Ignored with both dates`),
   fromDate: z.string().nullable().describe('YYYY-MM-DD, with fromDate and toDate instead of days; null otherwise'),
   toDate: z.string().nullable().describe('YYYY-MM-DD; null = today'),
   byMuscle: z.boolean().nullable().describe('training_volume by week only: one row per muscle group per week; null = whole body'),
@@ -185,7 +185,10 @@ async function dayValues(metric: TrendMetric, c: Ctx): Promise<Record<string, Da
     case 'readiness':
       return one('avgReadiness', new Map(liveReadinessByDayOnCurrentScale(await repo.getOuraDailyDerived(userId, from, to))))
     case 'calories_eaten': {
-      const days = await countedNutritionByDay(repo, userId, from, to)
+      const failedReads = new Set<string>()
+      const days = await countedNutritionByDay(repo, userId, from, to, read => { failedReads.add(read) })
+      // A failed estimate read leaves a day that holds only an estimate reading 0 or short: an error, not a figure.
+      if (failedReads.size > 0) throw new Error(`calories eaten read failed: ${[...failedReads].join(', ')}`)
       return one('totalEatenKcal', new Map([...days].map(([d, v]) => [d, v.calories])))
     }
     case 'protein': {
@@ -288,7 +291,7 @@ async function muscleVolumeRows(c: Ctx): Promise<TrendRow[]> {
     const v = totals.get(muscleName)?.get(start)
     const row = rowFor(start, 'week', todayIso, to)
     row.muscleName = muscleName
-    // The query returns a week's tonnage per muscle, not the days it was trained on.
+    // The query returns a week's tonnage per muscle, not the days it was trained on, so this is 1 or 0: the tool text says so.
     row.daysWithData = v == null ? 0 : 1
     row.totalVolumeKg = v == null ? null : Math.round(v)
     return row
