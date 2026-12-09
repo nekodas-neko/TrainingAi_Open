@@ -31,7 +31,7 @@ describe.skipIf(!canRun)('an injury create is refused on repeat (#4411)', () => 
     await pool.query(`INSERT INTO users (id, email, password_hash, timezone) VALUES ($1,$2,'x',$3)`, [U, `q4411-injury-${U}@example.com`, TZ])
   })
 
-  const create = (extra: Record<string, unknown>[] = [], area = 'left shoulder') => ({
+  const create = (extra: { id: string; field: string; from: unknown; to: unknown }[] = [], area = 'left shoulder') => ({
     domain: 'injury' as const, targetId: null,
     changes: [{ id: 'm', field: 'muscleName', from: null, to: area }, ...extra],
   })
