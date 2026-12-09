@@ -19,7 +19,7 @@ import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useHomeState } from '../../home/data/HomeProvider';
 import { foodRegionChoice, foodRegionPatch } from './account-preferences';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
-import { nutritionPaths } from './models';
+import { nutritionChangeRelay } from './nutrition-changes';
 import {
   NutritionStore,
   emptyNutrition,
@@ -43,6 +43,7 @@ export function NutritionProvider({ children }: PropsWithChildren) {
   const resources = useWorkoutResources();
   const timezone = dataReader?.timezone ?? deviceTimezone();
   const [today, setToday] = useState(() => todayInTz(timezone));
+  const relay = useMemo(() => nutritionChangeRelay(resources), [resources]);
   const store = useMemo(
     () =>
       dataReader
@@ -50,14 +51,24 @@ export function NutritionProvider({ children }: PropsWithChildren) {
             storage.account(dataReader.origin, dataReader.userId),
             dataReader,
             randomUUID,
-            () => {
-              resources?.invalidate(nutritionPaths);
-              void resources?.refreshVisible();
-            },
+            relay.notify,
           )
         : null,
-    [dataReader, storage, resources],
+    [dataReader, storage, relay],
   );
+  // The last change always fires: the app going to the background, or the account closing, runs a
+  // pending one now instead of waiting out the delay.
+  useEffect(() => {
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') {
+        relay.flush();
+      }
+    });
+    return () => {
+      listener.remove();
+      relay.flush();
+    };
+  }, [relay]);
   useEffect(() => {
     const update = () => setToday(todayInTz(timezone));
     update();

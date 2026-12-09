@@ -86,6 +86,11 @@ export function useTrainingSync() {
 /** What is already loaded for `spec`, kept current; it never loads or requests anything itself. */
 export function usePassiveResource<T>(spec: ResourceSpec<T>) {
   const resources = useWorkoutResources();
+  const key = resourceKey(spec);
+  const specRef = useRef(spec);
+  specRef.current = spec;
+  // A passive reader still shows the view, so it counts as one for `refreshVisible` (#4427).
+  useEffect(() => resources?.watch(specRef.current), [resources, key]);
   return useSyncExternalStore(
     resources?.subscribe ?? noSubscribe,
     () => resources?.state(spec) ?? emptyResource<T>(),

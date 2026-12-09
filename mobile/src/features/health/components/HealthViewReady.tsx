@@ -133,9 +133,13 @@ export function HealthViewReady({
     if (opened) {
       return;
     }
+    // Reading them for the first paint counts as watching them, so a change while the placeholder
+    // shows still refreshes them (#4427).
+    const releases = specs.map((spec) => resources?.watch(spec));
     for (const spec of specs) {
       void resources?.load(spec);
     }
+    return () => releases.forEach((release) => release?.());
   }, [resources, specs, opened]);
   const settled = useSyncExternalStore(
     resources?.subscribe ?? noSubscribe,
