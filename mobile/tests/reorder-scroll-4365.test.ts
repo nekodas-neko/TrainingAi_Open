@@ -92,6 +92,23 @@ test('a caller\'s own drag and momentum handlers still fire, and the offset is s
   assert.ok(seen.scrolls[0] > 700);
 });
 
+test('rearrange starts from the real offset when the tracked one is stale', async () => {
+  await mount({});
+  await size();
+  await dom.act(async () => seen.props.onMomentumScrollEnd(event(500)));
+  seen.real = 1500; // a fling ended without the handler seeing it
+  await mount({ trackScroll: true });
+  seen.scrolls.length = 0;
+  const moved: number[] = [];
+  await dom.act(async () => control.begin(590, (d: number) => moved.push(d)));
+  await dom.act(async () => dom.wait(80));
+  await dom.act(async () => control.end());
+  seen.real = null;
+  assert.ok(seen.scrolls.length > 0);
+  assert.ok(seen.scrolls[0] > 1500, `first auto-scroll ${seen.scrolls[0]} starts from 1500, not 500`);
+  assert.ok(moved[0] > 0 && moved[0] < 100, `delta ${moved[0]} is relative to the real offset`);
+});
+
 after(async () => {
   await dom.act(async () => dom.root.render(null));
 });
