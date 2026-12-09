@@ -3,8 +3,12 @@
 // A question that chains read tools used to spend all six steps reading and end with no answer at
 // all (measured on pnpm dev, 2026-10-11: "Which of my sessions has the most volume?" ended on a read
 // tool in 3 of 3 runs). The last step now answers: only the chart stays available — a chart is an
-// answer, and the client's "shown" result brings the model back to write after it — and the system
+// answer, and the server answers it in the same request, then the extra writing step follows — and the system
 // prompt is told to answer from what it has read. After: 8 of 8 runs ended in a chart or prose.
+//
+// #4406: a chart is checked on the server and answered in the same request, so nothing waits for the
+// phone's "shown" any more. The loop gets one more step that only writes, and a model that keeps
+// charting numbers the check refuses is cut off after two refusals.
 
 /** Steps one reply may take. The read-only tools chain; a widget ends the turn by suspending. */
 export const COACH_MAX_STEPS = 6
@@ -22,10 +26,71 @@ export const WORDS_ONLY_NOTE = 'Write your answer now, in words, from the tool r
  *  then failed as an unknown tool. */
 export const FINAL_STEP_NOTE = 'You have used all your data lookups for this reply. Answer the user now from the tool results above: in prose, or with one renderChart if a chart answers it. Call no other tool.'
 
-/** The `prepareStep` override for step `stepNumber` (0-based): none before the last step. */
-export function coachStepOverride(stepNumber: number, system: string): { activeTools: ['renderChart'] | []; system: string } | undefined {
-  if (stepNumber >= COACH_MAX_STEPS) return { activeTools: [], system: `${system}\n\n${WORDS_ONLY_NOTE}` }
+/** The `prepareStep` override for step `stepNumber` (0-based): none before the last step, except that the
+ *  step number always goes to the tools. `refusedCharts` is how many charts this reply has had refused. */
+export function coachStepOverride(
+  stepNumber: number,
+  system: string,
+  refusedCharts = 0,
+): { activeTools?: string[]; toolChoice?: 'none'; system?: string; experimental_context: CoachStepContext } {
+  const experimental_context = { step: stepNumber }
+  if (stepNumber >= COACH_MAX_STEPS) {
+    return { activeTools: [], toolChoice: 'none', system: `${system}\n\n${WORDS_ONLY_NOTE}`, experimental_context }
+  }
+  if (refusedCharts >= COACH_MAX_REFUSED_CHARTS) {
+    // Two charts were refused: no third. The model answers in words from what it has read.
+    return { activeTools: [], toolChoice: 'none', system: `${system}\n\n${CHART_REFUSED_NOTE}`, experimental_context }
+  }
   return stepNumber === COACH_MAX_STEPS - 1
-    ? { activeTools: ['renderChart'], system: `${system}\n\n${FINAL_STEP_NOTE}` }
-    : undefined
+    ? { activeTools: ['renderChart'], system: `${system}\n\n${FINAL_STEP_NOTE}`, experimental_context }
+    : { experimental_context }
+}
+
+export const CHART_REFUSED_NOTE = 'Two charts were refused because their numbers were not in any tool result. Draw no more charts and call no tool: answer in words from the tool results above.'
+
+/** Refused charts one reply may have; after this many `renderChart` is withheld and the model writes. */
+export const COACH_MAX_REFUSED_CHARTS = 2
+
+/** Starts of the errors the guards throw. `coachStopWhen` ends the loop on them. */
+export const CHART_LIMIT_ERROR = 'No more charts in this reply.'
+export const WRITING_STEP_ERROR = 'This is the writing step: no tool runs now.'
+
+/** The step the loop is on, handed to every tool's `execute` as `experimental_context` by `prepareStep`. */
+export type CoachStepContext = { step: number }
+
+/** True when `execute` runs on a step that may only write. */
+export function isWritingOnlyStep(context: unknown): boolean {
+  const step = (context as Partial<CoachStepContext> | null | undefined)?.step
+  return typeof step === 'number' && step >= COACH_MAX_STEPS
+}
+
+type Exec = (input: unknown, options: { experimental_context?: unknown }) => unknown
+
+/** Every tool refuses without running on the writing-only step. The SDK resolves a call the model makes
+ *  anyway against the full tool set, so withholding the tools from the model is not enough. */
+export function guardWritingStep<T extends Record<string, unknown>>(tools: T): T {
+  const out: Record<string, unknown> = {}
+  for (const [name, t] of Object.entries(tools)) {
+    const original = (t as { execute?: Exec }).execute
+    out[name] = typeof original === 'function'
+      ? {
+          ...(t as object),
+          execute: (input: unknown, options: { experimental_context?: unknown }) => {
+            if (isWritingOnlyStep(options?.experimental_context)) throw new Error(WRITING_STEP_ERROR)
+            return original.call(t, input, options)
+          },
+        }
+      : t
+  }
+  return out as T
+}
+
+/** Stops the loop at its step limit, or as soon as a step ran into a guard: the model called a tool it
+ *  was told it could not, and another model call would only repeat it. */
+export function coachStopWhen({ steps }: { steps: Array<{ content?: Array<{ type: string; error?: unknown }> }> }): boolean {
+  if (steps.length >= COACH_LOOP_STEPS) return true
+  const last = steps[steps.length - 1]
+  return !!last?.content?.some(
+    c => c.type === 'tool-error' && /^(No more charts|This is the writing step)/.test(String((c.error as Error | undefined)?.message ?? c.error)),
+  )
 }

@@ -41,3 +41,29 @@ test('a chart the server refused, or one still streaming its input, is never dra
   assert.deepEqual(chartView({ state: 'output-error' }, true, true), { mode: 'hidden' });
   assert.deepEqual(chartView({ state: 'input-streaming' }, true, true), { mode: 'hidden' });
 });
+
+// Review round 1, item 1: the phone sends again only for a result it supplied.
+import { autoSendDue } from '../src/features/coach/data/auto-send.ts';
+
+const assistant = (parts: unknown[]) => [{ id: 'a', role: 'assistant', parts }] as never;
+const chartPart = (state: string, id = 'c1') => ({ type: 'tool-renderChart', toolCallId: id, state, input: {}, ...(state === 'output-error' ? { errorText: 'refused' } : { output: { status: 'shown' } }) });
+
+test('no automatic send after a chart the server refused (output-error last step)', () => {
+  const messages = assistant([{ type: 'step-start' }, chartPart('output-error')]);
+  assert.equal(autoSendDue(messages, new Set()), false);
+  assert.equal(autoSendDue(messages, new Set(['c1'])), false);
+});
+
+test('no automatic send after a tool the server ran and answered', () => {
+  assert.equal(autoSendDue(assistant([{ type: 'step-start' }, chartPart('output-available')]), new Set()), false);
+});
+
+test('an automatic send follows a result the phone supplied', () => {
+  const messages = assistant([{ type: 'step-start' }, chartPart('output-available', 'w1')]);
+  assert.equal(autoSendDue(messages, new Set(['w1'])), true);
+});
+
+test('no automatic send when the reply ended in words', () => {
+  const messages = assistant([{ type: 'step-start' }, chartPart('output-available', 'w1'), { type: 'step-start' }, { type: 'text', text: 'Done.' }]);
+  assert.equal(autoSendDue(messages, new Set(['w1'])), false);
+});

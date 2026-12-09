@@ -1,4 +1,4 @@
-import { convertToModelMessages, createUIMessageStream, createUIMessageStreamResponse, stepCountIs, type UIMessage } from 'ai'
+import { convertToModelMessages, createUIMessageStream, createUIMessageStreamResponse, type UIMessage } from 'ai'
 import { randomUUID } from 'node:crypto'
 import { google } from '@ai-sdk/google'
 import { NextResponse } from 'next/server'
@@ -14,7 +14,8 @@ import { buildInjuryContext } from '@/lib/ai-chat/context'
 import { buildChatTools } from '@/lib/ai-chat/tools'
 import { buildWidgetTools } from '@/lib/coach/tools'
 import { coachScope, pickTools, withClientDomains } from '@/lib/coach/scopes'
-import { COACH_LOOP_STEPS, coachStepOverride } from '@/lib/coach/step-limit'
+import { coachStepOverride, coachStopWhen, guardWritingStep } from '@/lib/coach/step-limit'
+import { refusedChartsThisTurn } from '@/lib/coach/chart-check'
 import { resolveDanglingWidgetCalls } from '@/lib/coach/dangling-widgets'
 import { errorLog } from '@trainingai/shared/logger'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
@@ -353,7 +354,7 @@ export async function POST(req: Request) {
       {
         system,
         messages: modelMessages,
-        tools: {
+        tools: guardWritingStep({
           // Scoped by WITHHOLDING, never by instructing (LA-47): a prompt saying "do not read
           // workout data" is a request a model will occasionally ignore; a tool it never receives
           // is a boundary it cannot cross. The general scope withholds nothing, so this is a no-op
@@ -365,7 +366,7 @@ export async function POST(req: Request) {
           // function declarations and still returns sources (3 and 7 on two probe prompts), which
           // was the open risk: historically the two could not be combined.
           google_search: google.tools.googleSearch({}),
-        },
+        }),
         // **The thinking level is what made Coach fast** (Q-170) — set to 'minimal' on the `coach` entry
         // of `AI_SECTIONS` (lib/ai/instrument.ts), no longer here. Latency here is almost entirely output-token
         // generation — measured at ~1.8 s fixed overhead plus ~270 tokens/sec — and a picker turn
@@ -379,12 +380,12 @@ export async function POST(req: Request) {
         // entry before trying either again.
         // The read-only tools may chain; a widget tool ends the turn by suspending, so this bounds
         // data gathering rather than widget rendering.
-        stopWhen: stepCountIs(COACH_LOOP_STEPS),
+        stopWhen: coachStopWhen,
         // #2792: the last step answers. A question that chains read tools used to spend all six steps
         // reading and end with no answer at all — "Which of my sessions has the most volume?" and a
         // bench-vs-squat comparison did so in 5 of 6 runs on 2026-10-11. On the final step only the
         // chart stays available and the model is told to answer from what it has read.
-        prepareStep: ({ stepNumber }) => coachStepOverride(stepNumber, system),
+        prepareStep: ({ stepNumber, messages }) => coachStepOverride(stepNumber, system, refusedChartsThisTurn(messages)),
         // A mid-stream failure is delivered to the client as an error *part*, not an HTTP error,
         // and the SDK masks its text. Without this the server records nothing and the only symptom
         // is a chat that stops — log it here so a failure is diagnosable.

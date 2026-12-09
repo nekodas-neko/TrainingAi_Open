@@ -10,7 +10,8 @@ import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { earlyDeloadApplies } from '@trainingai/shared/phase-engine'
 import { getDb, ensureSchema } from '@/lib/data/postgres/client'
 import { ExerciseContextSchema, readExerciseContext } from './context'
-import { checkChart } from './chart-check'
+import { checkChart, refusedChartsThisTurn } from './chart-check'
+import { CHART_LIMIT_ERROR, COACH_MAX_REFUSED_CHARTS } from './step-limit'
 
 /**
  * The widget tools, plus the one read tool they cannot work without.
@@ -300,6 +301,10 @@ export function buildWidgetTools(
       // #4406: runs here, not on the phone. `messages` is the conversation plus every step of this
       // reply so far, so the read results the chart must come from are in it.
       async execute(chart, { messages }) {
+        // Two refusals end the charts of this reply: the model is told to answer in words, and a call it
+        // makes anyway is refused here without running the check again.
+        if (refusedChartsThisTurn(messages) >= COACH_MAX_REFUSED_CHARTS)
+          throw new Error(`${CHART_LIMIT_ERROR} Two charts were refused. Answer in words from the tool results.`)
         const verdict = checkChart(chart, messages)
         if (!verdict.ok) throw new Error(verdict.message)
         return verdict.output

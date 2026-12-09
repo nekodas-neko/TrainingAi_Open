@@ -97,6 +97,24 @@ export function numbersReadThisTurn(messages: ModelMessage[]): Leaf[] {
   return out
 }
 
+/** How many `renderChart` calls of this turn the check refused (their tool result is an error). */
+export function refusedChartsThisTurn(messages: ModelMessage[]): number {
+  let from = 0
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === 'user') { from = i + 1; break }
+  }
+  let n = 0
+  for (const message of messages.slice(from)) {
+    if (message.role !== 'tool' || !Array.isArray(message.content)) continue
+    for (const part of message.content) {
+      if (part.type !== 'tool-result' || part.toolName !== 'renderChart') continue
+      const type = (part.output as { type?: string } | undefined)?.type
+      if (type === 'error-text' || type === 'error-json') n++
+    }
+  }
+  return n
+}
+
 /** Decimals a charted number was written with: 82.4 is one, 82 is none. */
 function decimalsOf(n: number): number {
   const s = String(n)

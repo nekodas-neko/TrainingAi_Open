@@ -162,3 +162,54 @@ describe('date labels', () => {
     expect(v.ok && v.output.source).toBe('From your recovery data, 26 Nov to 8 Dec')
   })
 })
+
+// ---- review round 1, item 1: a refused chart cannot loop, and no tool runs on the writing-only step ----
+import { COACH_LOOP_STEPS, COACH_MAX_STEPS, coachStepOverride, coachStopWhen, guardWritingStep } from '../step-limit'
+import { refusedChartsThisTurn } from '../chart-check'
+
+async function runLoop(model: MockLanguageModelV3, executed: string[]) {
+  const tools = guardWritingStep({
+    getWeights: tool({ description: 'weights', inputSchema: z.object({}), execute: async () => { executed.push('getWeights'); return weightsRead } }),
+    ...buildWidgetTools({} as unknown as WorkoutRepository, 'u1'),
+  })
+  const r = streamText({
+    model, tools, messages: [{ role: 'user', content: 'show my weight' }], stopWhen: coachStopWhen,
+    prepareStep: ({ stepNumber, messages }) => coachStepOverride(stepNumber, 'sys', refusedChartsThisTurn(messages)),
+  })
+  const parts: Array<{ type: string; [k: string]: unknown }> = []
+  for await (const p of r.fullStream) parts.push(p as never)
+  return parts
+}
+
+describe('a model that keeps charting bad values (stubbed)', () => {
+  it('gets two refusals, then no third chart check and a clean stop', async () => {
+    const model = stubModel([{ toolName: 'renderChart', input: chart([1.1, 2.2, 3.3]) }])
+    const parts = await runLoop(model, [])
+    const errors = parts.filter(p => p.type === 'tool-error').map(p => String((p.error as Error).message))
+    expect(errors.filter(m => m.includes('These values are not in any result you read'))).toHaveLength(2)
+    expect(errors.filter(m => m.startsWith('No more charts'))).toHaveLength(1)
+    expect(model.doStreamCalls.length).toBe(3) // far fewer than the 7 it made before
+    expect(parts.some(p => p.type === 'tool-result' && p.toolName === 'renderChart')).toBe(false)
+  })
+
+  it('withholds the chart and forces words after the second refusal', () => {
+    const refusal = { type: 'tool-result' as const, toolCallId: 'x', toolName: 'renderChart', output: { type: 'error-text', value: 'no' } as ToolResultPart['output'] }
+    const msgs: ModelMessage[] = [{ role: 'user', content: 'q' }, { role: 'tool', content: [refusal, { ...refusal, toolCallId: 'y' }] }]
+    expect(refusedChartsThisTurn(msgs)).toBe(2)
+    expect(coachStepOverride(2, 'sys', 2)).toMatchObject({ activeTools: [], toolChoice: 'none' })
+    expect(coachStepOverride(2, 'sys', 1)).toEqual({ experimental_context: { step: 2 } })
+  })
+})
+
+describe('the writing-only step runs no tool', () => {
+  it('refuses a read the model calls on step 7 without executing it', async () => {
+    const executed: string[] = []
+    const reads = Array.from({ length: COACH_MAX_STEPS }, () => ({ toolName: 'getWeights', input: {} }))
+    const model = stubModel([...reads, { toolName: 'getWeights', input: {} }, { text: 'never reached' }])
+    const parts = await runLoop(model, executed)
+    expect(executed).toHaveLength(COACH_MAX_STEPS) // steps 1-6 ran; the seventh did not
+    const last = parts.filter(p => p.type === 'tool-error').at(-1)
+    expect(String((last!.error as Error).message)).toMatch(/^This is the writing step/)
+    expect(model.doStreamCalls.length).toBe(COACH_LOOP_STEPS)
+  })
+})
