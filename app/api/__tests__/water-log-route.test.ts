@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const incrementWaterLog = vi.fn(async () => undefined)
+const incrementWaterLog = vi.fn(async (_user: string, _date: string, _ml: number) => undefined)
 vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { id: 'user-1', timezone: 'Australia/Brisbane' } })) }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 vi.mock('@/lib/data', () => ({ getRepository: async () => ({ incrementWaterLog }) }))
