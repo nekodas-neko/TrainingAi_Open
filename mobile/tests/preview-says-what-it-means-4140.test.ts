@@ -58,7 +58,7 @@ test('no private day-month table is left in the week view', () => {
 });
 
 const DATE_SITES: [string, RegExp][] = [
-  ['health/components/BodyWeightCards.tsx', /formatDateDisplay\(weightDate/],
+  ['health/data/body-view.ts', /formatDateDisplay\(lastLogged/],
   ['workouts/components/SessionExerciseList.tsx', /formatDateDisplay\(exercise\.lastDate/],
   ['workouts/components/PreviousSession.tsx', /Source: \{formatDateDisplay\(/],
   ['workouts/screens/GuidedWorkoutScreen.tsx', /formatDateDisplay\(exercise\.lastDate/],
