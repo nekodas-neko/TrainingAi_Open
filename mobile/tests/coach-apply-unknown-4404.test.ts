@@ -248,3 +248,130 @@ test('the consequences are measured for the accepted rows only', async () => {
   assert.equal((bodies[1] as { domain: string }).domain, 'user_goals');
   assert.deepEqual(acceptedPatch(patch, ['steps', 'water']), patch);
 });
+
+// #4414: the preview now answers for an injury's area and recovered flag and for a removal. Made-up values.
+const lostInjury = CoachPatchSchema.parse({
+  domain: 'injury',
+  targetId: null,
+  changes: [
+    { id: 'area', field: 'muscleName', from: null, to: 'Wrist' },
+    { id: 'sev', field: 'severity', from: null, to: 'mild' },
+  ],
+});
+const entry = (id: string, field: string, expected: string, actual: string) => ({ changeId: id, field, expected, actual });
+const outcomeOf = (e: unknown) => (e as CoachApplyOutcomeError).outcome;
+test('#4414 an injury create that landed settles as applied from the area and severity entries', async () => {
+  const s = setup({
+    apply: timeout,
+    previews: [preview([entry('area', 'muscleName', '—', 'Wrist'), entry('sev', 'severity', '—', 'mild')])],
+  });
+  assert.equal((await s.actions.apply(lostInjury, ['area', 'sev']))?.summary, APPLIED_BY_CHECK);
+  assert.equal(applies(s.calls), 1);
+});
+test('#4414 an area the server reports with another value is not held, so a landed severity reads partial', async () => {
+  const s = setup({
+    apply: timeout,
+    previews: [preview([entry('area', 'muscleName', 'Wrist', 'Ankle'), entry('sev', 'severity', '—', 'mild')])],
+  });
+  await assert.rejects(() => s.actions.apply(lostInjury, ['area', 'sev']), (e) => outcomeOf(e) === 'partial');
+});
+const recover = CoachPatchSchema.parse({
+  domain: 'injury',
+  targetId: '3f1b8c52-7a9e-4d44-9b0a-1c2d3e4f5a6b',
+  changes: [{ id: 'res', field: 'resolved', from: false, to: true }],
+});
+test('#4414 a recovered flag that landed settles as applied', async () => {
+  const s = setup({ apply: timeout, previews: [preview([entry('res', 'resolved', 'false', 'true')])] });
+  assert.equal((await s.actions.apply(recover, ['res']))?.summary, APPLIED_BY_CHECK);
+});
+test('#4414 a recovered flag with no entry could be an older server: still "may have been applied", never "not applied"', async () => {
+  const s = setup({ apply: timeout, previews: [preview([])] });
+  await assert.rejects(() => s.actions.apply(recover, ['res']), maybeApplied);
+});
+const removal4414 = CoachPatchSchema.parse({
+  domain: 'session_exercise',
+  targetId: '3f1b8c52-7a9e-4d44-9b0a-1c2d3e4f5a6b',
+  changes: [{ id: 'rm', field: 'removed', from: false, to: true }],
+});
+test('#4414 a landed removal settles as applied', async () => {
+  const s = setup({ apply: timeout, previews: [preview([entry('rm', 'removed', 'false', 'true')])] });
+  assert.equal((await s.actions.apply(removal4414, ['rm']))?.summary, APPLIED_BY_CHECK);
+});
+test('#4414 a removal whose tombstone is gone answers 404: the outcome stays unknown, never "not applied"', async () => {
+  const s = setup({
+    apply: timeout,
+    previews: [
+      () => {
+        throw new ApiError(404);
+      },
+    ],
+  });
+  await assert.rejects(() => s.actions.apply(removal4414, ['rm']), (e) => outcomeOf(e) === 'unknown');
+});
+test('#4414 once the server has answered for one of these fields, a sibling with no entry is not held', async () => {
+  const both = CoachPatchSchema.parse({
+    domain: 'injury',
+    targetId: null,
+    changes: [
+      { id: 'area', field: 'muscleName', from: null, to: 'Wrist' },
+      { id: 'sev', field: 'severity', from: null, to: 'mild' },
+      { id: 'note', field: 'notes', from: null, to: 'a note' },
+    ],
+  });
+  const s = setup({
+    apply: timeout,
+    previews: [preview([entry('area', 'muscleName', '—', 'Wrist'), entry('sev', 'severity', '—', 'mild')])],
+  });
+  await assert.rejects(
+    () => s.actions.apply(both, ['area', 'sev', 'note']),
+    (e) => outcomeOf(e) === 'partial' && /Not changed: .*Notes?/i.test((e as Error).message),
+  );
+});
+
+test('#4414 a recovery named by its area: the area has no entry of its own, so the answer is not certain', async () => {
+  // The server's resolve reports `resolved` and never the area. Silence about the area is not "not changed".
+  const named = CoachPatchSchema.parse({
+    domain: 'injury',
+    targetId: '7c2a4d10-5b6e-4f7a-8b9c-0d1e2f3a4b5c',
+    changes: [
+      { id: 'area', field: 'muscleName', from: null, to: 'Left shoulder' },
+      { id: 'done', field: 'resolved', from: false, to: true },
+    ],
+  });
+  const landed = setup({ apply: timeout, previews: [preview([entry('done', 'resolved', 'false', 'true')])] });
+  await assert.rejects(() => landed.actions.apply(named, ['area', 'done']), (e) => outcomeOf(e) === 'undetermined');
+  // Recovered elsewhere, and only the area row accepted here: never "not applied, tap Apply again".
+  const elsewhere = setup({ apply: timeout, previews: [preview([entry('done', 'resolved', 'false', 'true')])] });
+  await assert.rejects(() => elsewhere.actions.apply(named, ['area']), (e) => outcomeOf(e) === 'undetermined');
+});
+
+const newLift = CoachPatchSchema.parse({
+  domain: 'session_exercise',
+  targetId: '3f1b8c52-7a9e-4d44-9b0a-1c2d3e4f5a6b',
+  changes: [
+    { id: 'name', field: 'exerciseName', from: 'Plank', to: 'Sled drag' },
+    { id: 'mus', field: 'newExerciseMuscles', from: null, to: 'Quads, Glutes' },
+    { id: 'eq', field: 'newExerciseEquipment', from: null, to: 'Sled' },
+  ],
+});
+test('#4414 a landed swap is applied even when the library entry was edited since (muscles and equipment are advisory)', async () => {
+  const s = setup({
+    apply: timeout,
+    previews: [
+      preview([
+        entry('name', 'exerciseName', 'Plank', 'Sled drag'),
+        entry('mus', 'newExerciseMuscles', '—', 'Quads'),
+        entry('eq', 'newExerciseEquipment', '—', 'Sled, Rope'),
+      ]),
+    ],
+  });
+  assert.equal((await s.actions.apply(newLift, ['name', 'mus', 'eq']))?.summary, APPLIED_BY_CHECK);
+});
+test('#4414 a swap that did not land reads not applied whatever the advisory rows say', async () => {
+  const s = setup({ apply: timeout, previews: [preview([entry('mus', 'newExerciseMuscles', '—', 'Quads')])] });
+  await assert.rejects(() => s.actions.apply(newLift, ['name', 'mus', 'eq']), /timed out/);
+});
+test('#4414 only advisory rows accepted: nothing decides, so "may have been applied"', async () => {
+  const s = setup({ apply: timeout, previews: [preview([entry('mus', 'newExerciseMuscles', '—', 'Quads, Glutes')])] });
+  await assert.rejects(() => s.actions.apply(newLift, ['mus', 'eq']), maybeApplied);
+});
