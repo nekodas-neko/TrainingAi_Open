@@ -66,6 +66,19 @@ export function answeredPrefix(message: UIMessage | undefined): UIMessage | null
   }
   return end < 0 ? null : { ...message, parts: message.parts.slice(0, end + 1) };
 }
+/**
+ * `change` applied to every part; a message none of it touched stays the very same object, so the
+ * bubble drawing it is not redrawn for a change to another message.
+ */
+export function changeParts(
+  messages: UIMessage[],
+  change: (part: UIMessage['parts'][number]) => UIMessage['parts'][number],
+): UIMessage[] {
+  return messages.map((message) => {
+    const parts = message.parts.map(change);
+    return parts.some((part, i) => part !== message.parts[i]) ? { ...message, parts } : message;
+  }) as UIMessage[];
+}
 export class CoachConversation {
   readonly chat: Chat<UIMessage>;
   private current: State = {
@@ -272,17 +285,14 @@ export class CoachConversation {
     if (!this.openCards.size) return;
     const open = this.openCards;
     this.openCards = new Map();
-    this.chat.messages = this.chat.messages.map((message) => ({
-      ...message,
-      parts: message.parts.map((part) =>
-        'toolCallId' in part &&
-        open.has(part.toolCallId) &&
-        'state' in part &&
-        part.state === 'input-available'
-          ? { ...part, state: 'output-available', output: open.get(part.toolCallId) }
-          : part,
-      ),
-    })) as UIMessage[];
+    this.chat.messages = changeParts(this.chat.messages, (part) =>
+      'toolCallId' in part &&
+      open.has(part.toolCallId) &&
+      'state' in part &&
+      part.state === 'input-available'
+        ? ({ ...part, state: 'output-available', output: open.get(part.toolCallId) } as unknown as typeof part)
+        : part,
+    );
   }
   async send(text = this.current.input, intent?: CoachIntent | null) {
     if (
@@ -348,14 +358,11 @@ export class CoachConversation {
     if (this.disposed) return;
     this.openCards.delete(toolCallId);
     if (result.status === 'applied') {
-      this.chat.messages = this.chat.messages.map((message) => ({
-        ...message,
-        parts: message.parts.map((part) =>
-          'toolCallId' in part && part.toolCallId === toolCallId
-            ? { ...part, state: 'output-available', output: result }
-            : part,
-        ),
-      })) as UIMessage[];
+      this.chat.messages = changeParts(this.chat.messages, (part) =>
+        'toolCallId' in part && part.toolCallId === toolCallId
+          ? ({ ...part, state: 'output-available', output: result } as unknown as typeof part)
+          : part,
+      );
       this.checkpoint();
       const latest = this.chat.messages.at(-1);
       const part = latest?.parts.find(
