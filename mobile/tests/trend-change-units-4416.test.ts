@@ -38,3 +38,21 @@ test('the cards pass the format to every native caller', () => {
   assert.match(src, /\.\.\.TREND_CHANGE_FORMAT\[def\.key\]/);
   assert.match(src, /\.\.\.TREND_CHANGE_FORMAT\.wornHours/);
 });
+
+test('a change of one step says "1 step"; two say "2 steps"', () => {
+  assert.equal(
+    weekOverWeekChange([...week(9000), 9001], TREND_CHANGE_FORMAT.steps)?.text,
+    '▲ 1 step vs last week',
+  );
+  assert.equal(
+    weekOverWeekChange([...week(9000), 9002], TREND_CHANGE_FORMAT.steps)?.text,
+    '▲ 2 steps vs last week',
+  );
+});
+
+test('protein that rounds up to 1 g/kg still shows its decimal', () => {
+  assert.equal(
+    weekOverWeekChange([...week(1.5), 0.54], TREND_CHANGE_FORMAT.proteinPerKg)?.text,
+    '▼ 1.0 g/kg vs last week',
+  );
+});

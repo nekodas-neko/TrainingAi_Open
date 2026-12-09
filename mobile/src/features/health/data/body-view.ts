@@ -229,7 +229,7 @@ export function latestReading(
  */
 export const TREND_CHANGE_FORMAT = {
   proteinPerKg: { decimals: 1, unit: 'g/kg' },
-  steps: { decimals: 0, unit: 'steps' },
+  steps: { decimals: 0, unit: 'steps', unitSingular: 'step' },
   // Water is charted in litres, the unit its tile uses from 1 L up (#4416).
   waterMl: { decimals: 1, unit: 'L' },
   wornHours: { decimals: 1, unit: 'h' },

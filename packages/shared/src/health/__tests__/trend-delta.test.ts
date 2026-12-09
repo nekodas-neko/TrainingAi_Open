@@ -66,4 +66,13 @@ describe('weekOverWeekChange precision and unit (#4416)', () => {
   it('a change that rounds to zero at the asked precision is still "same"', () => {
     expect(weekOverWeekChange([...week(1.5), 1.54], { decimals: 1, unit: 'g/kg' })?.direction).toBe('same')
   })
+  it('a change that rounds up to 1 keeps its decimal', () => {
+    expect(weekOverWeekChange([...week(1.5), 0.54], { decimals: 1, unit: 'g/kg' })?.text).toBe('▼ 1.0 g/kg vs last week')
+    expect(weekOverWeekChange([...week(1.5), 0.54])?.text).toBe('▼ 1 vs last week')
+  })
+  it('a change of exactly 1 uses the singular unit when one is given', () => {
+    expect(weekOverWeekChange([...week(9000), 9001], { unit: 'steps', unitSingular: 'step' })?.text).toBe('▲ 1 step vs last week')
+    expect(weekOverWeekChange([...week(9000), 9002], { unit: 'steps', unitSingular: 'step' })?.text).toBe('▲ 2 steps vs last week')
+    expect(weekOverWeekChange([...week(9000), 9001], { unit: 'steps' })?.text).toBe('▲ 1 steps vs last week')
+  })
 })

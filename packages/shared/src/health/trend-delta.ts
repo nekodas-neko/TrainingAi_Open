@@ -17,13 +17,13 @@ export interface TrendDelta {
  * every morning. It is left out and yesterday, the last whole day, is compared with the first
  * seven days (the week before the last seven). Overnight values (HRV, resting HR) leave it off.
  *
- * `decimals` (default 0, whole numbers) and `unit` (default none) are for a metric whose whole-number
+ * `decimals` (default 0, whole numbers), `unit` (default none) and `unitSingular` (the unit for a change of exactly 1) are for a metric whose whole-number
  * change hides the signal (protein per kg, hours worn) or reads as a bare number (steps, ml). The
  * defaults give the original text exactly; only the native callers pass them.
  */
 export function weekOverWeekChange(
   all: readonly (number | null | undefined)[],
-  opts: { partialLastDay?: boolean; decimals?: number; unit?: string } = {},
+  opts: { partialLastDay?: boolean; decimals?: number; unit?: string; unitSingular?: string } = {},
 ): TrendDelta | null {
   const values = opts.partialLastDay ? all.slice(0, -1) : all
   const today = values[values.length - 1]
@@ -34,10 +34,14 @@ export function weekOverWeekChange(
   const diff = Math.round((today - weekAvg) * factor) / factor
   if (diff === 0) return { direction: 'same', amount: 0, text: '— same as last week' }
   const up = diff > 0
+  const amount = Math.abs(diff)
+  // With a decimal asked for, 0.96 rounds to 1 and must still read "1.0", not "1".
+  const size = opts.decimals ? amount.toFixed(opts.decimals) : String(amount)
+  const unit = amount === 1 && opts.unitSingular ? opts.unitSingular : opts.unit
   return {
     direction: up ? 'up' : 'down',
-    amount: Math.abs(diff),
-    text: `${up ? '▲' : '▼'} ${Math.abs(diff)}${opts.unit ? ` ${opts.unit}` : ''} vs last week`,
+    amount,
+    text: `${up ? '▲' : '▼'} ${size}${unit ? ` ${unit}` : ''} vs last week`,
   }
 }
 
