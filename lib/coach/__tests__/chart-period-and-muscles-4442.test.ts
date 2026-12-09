@@ -20,7 +20,7 @@ const rowsFor = (bucket: Bucket, field: string, base: number) => Array.from({ le
 })
 const trend = (bucket: Bucket, field: string, base = 71.3) => ({ metric: 'x', unit: 'u', bucket, rows: rowsFor(bucket, field, base) })
 const labelsOf = (v: ReturnType<typeof trend>) => v.rows.map(r => r.date)
-const dataOf = (v: ReturnType<typeof trend>, field: string) => v.rows.map(r => r[field] as number)
+const dataOf = (v: ReturnType<typeof trend>, field: string) => v.rows.map(r => (r as Record<string, unknown>)[field] as number)
 
 describe('a period word must match the trend result\'s bucket', () => {
   it('refuses the four wrong-period names the review found, and accepts the right one', () => {
