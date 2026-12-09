@@ -61,7 +61,6 @@ import {
   barcodeError,
   foodScanError,
   ingredientEntries,
-  lookupBarcodeScan,
   photoRetryAllowed,
   readFoodScan,
   savedSource,
@@ -71,7 +70,7 @@ import {
 } from '../data/scan-response';
 import { photoDraftSchema } from '../data/photo-draft';
 import { refineEstimate } from '../data/portion-refine';
-import { librarySearch, phoneThenServerRecent, savedFoodForBarcode } from '../data/food-library';
+import { librarySearch, phoneThenServerRecent, resolveBarcode } from '../data/food-library';
 import { MacroLine, NutritionFieldsForm, foodFields, macroKeys } from './NutritionElements';
 import { OpenSettingsButton } from './OpenSettingsButton';
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
@@ -406,14 +405,21 @@ export function FoodLogger({
     setBusy(true);
     setError(null);
     try {
-      // #3651: a food already saved, on the phone or anywhere in the library, before the database.
-      const saved = await savedFoodForBarcode(resources.connection, n.view.foods, code, retired);
-      if (saved) {
+      // #3651 / #4432: a saved food, on the phone or in the library, beats the database; both are
+      // asked together.
+      const found = await resolveBarcode(
+        resources.connection,
+        n.view.foods,
+        code,
+        retired,
+        setCaptureStage,
+      );
+      if ('saved' in found) {
         setBusy(false);
-        pick(saved);
+        pick(found.saved);
         return;
       }
-      review(await lookupBarcodeScan(resources.connection, code));
+      review(found.scan);
     } catch (cause) {
       setError(barcodeError(cause));
     } finally {
