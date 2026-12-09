@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { goalBoundSchema } from '@trainingai/shared/validation/goal-bounds';
 /** #4310: the patch goal fields whose column is an integer and whose bound allows a decimal for the forms. */
-const WHOLE_GOAL_FIELDS = new Set(['calories', 'waterGoalMl', 'stepsGoal', 'calorieGoal']);
+export const WHOLE_GOAL_FIELDS = new Set(['calories', 'waterGoalMl', 'stepsGoal', 'calorieGoal']);
 function wholeInPatch(field: string, n: ReturnType<typeof goalBoundSchema>) {
   return WHOLE_GOAL_FIELDS.has(field) ? n.int() : n;
 }
