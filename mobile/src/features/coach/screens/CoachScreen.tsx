@@ -14,6 +14,7 @@ import {
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useCoach } from '../CoachProvider';
+import { replyIsEmpty, COACH_EMPTY_TEXT } from '../data/emptyReply';
 import { coachAnnouncement, type CoachSpoken } from '../data/announcements';
 import {
   COACH_INTERRUPTED_TEXT,
@@ -92,13 +93,16 @@ function Conversation({
     return () => conversation.leave();
   }, [conversation]);
   const lastAssistant = chat.messages.findLastIndex((m) => m.role === 'assistant');
+  const empty = replyIsEmpty(chat.messages, busy);
   const errorText = chat.error
     ? coachError(chat.error)
     : state.stopped
       ? state.interrupted
         ? COACH_INTERRUPTED_TEXT
         : COACH_STOPPED_TEXT
-      : null;
+      : empty
+        ? COACH_EMPTY_TEXT
+        : null;
   // Say a finished reply and a new error aloud; the first render stays quiet.
   const spoken = useRef<CoachSpoken | undefined>(undefined);
   const replyText =
@@ -275,7 +279,7 @@ function Conversation({
                 />
               </Card>
             )}
-            {(chat.error || state.stopped) && (
+            {(chat.error || state.stopped || empty) && (
               <Card tone="heart" accessibilityRole="alert">
                 <AppText>{errorText}</AppText>
                 <AppButton
