@@ -39,8 +39,9 @@ const undoCoachChange = vi.fn(async (..._a: unknown[]) => ({ ok: true, summary: 
 const previewPatch = vi.fn(async (..._a: unknown[]) => ({ target: { id: 't-1' }, consequences: [] }) as Row)
 const listThreads = vi.fn(async (..._a: unknown[]) => [] as Row[])
 const listAppliedChanges = vi.fn(async (..._a: unknown[]) => [] as Row[])
-const saveThread = vi.fn(async (..._a: unknown[]) => 'thread-1')
-const loadThread = vi.fn(async (..._a: unknown[]) => null as Row[] | null)
+const saveThread = vi.fn(async (..._a: unknown[]) => ({ id: 'thread-1', revision: 'rev-1' }))
+const saveThreadDelta = vi.fn(async (..._a: unknown[]) => null as { id: string; revision: string } | null)
+const loadThread = vi.fn(async (..._a: unknown[]) => null as { messages: Row[]; revision: string } | null)
 
 /** What the undo route's two inline queries return, in order: the change row, then the
  *  trained-since row. `undefined` is "no row", which is what the route branches on. */
@@ -72,8 +73,9 @@ vi.mock('@/lib/coach/consequences', () => ({ previewPatch: (...a: unknown[]) => 
 vi.mock('@/lib/coach/threads', () => ({
   listThreads: (...a: unknown[]) => listThreads(...a),
   listAppliedChanges: (...a: unknown[]) => listAppliedChanges(...a),
-  saveThread: (...a: unknown[]) => saveThread(...a),
-  loadThread: (...a: unknown[]) => loadThread(...a),
+  saveThreadState: (...a: unknown[]) => saveThread(...a),
+  saveThreadDelta: (...a: unknown[]) => saveThreadDelta(...a),
+  loadThreadState: (...a: unknown[]) => loadThread(...a),
 }))
 
 import { POST as postApply } from '@/app/api/coach/apply/route'
@@ -124,7 +126,7 @@ beforeEach(() => {
   listThreads.mockResolvedValue([])
   listAppliedChanges.mockResolvedValue([])
   loadThread.mockResolvedValue(null)
-  saveThread.mockResolvedValue('thread-1')
+  saveThread.mockResolvedValue({ id: 'thread-1', revision: 'rev-1' })
 })
 
 describe('/api/coach/preview', () => {
@@ -382,16 +384,16 @@ describe('/api/coach/threads', () => {
   })
 
   it('loads one thread\'s messages when asked for it by id', async () => {
-    loadThread.mockResolvedValue([{ role: 'user', parts: [] }])
+    loadThread.mockResolvedValue({ messages: [{ role: 'user', parts: [] }], revision: 'rev-1' })
     const res = await threads(`?threadId=${CHANGE}`)
-    expect(await res.json()).toEqual({ messages: [{ role: 'user', parts: [] }] })
+    expect(await res.json()).toEqual({ messages: [{ role: 'user', parts: [] }], revision: 'rev-1' })
     expect(listThreads).not.toHaveBeenCalled()
   })
 
   // An empty thread is a real save — it is how a conversation that was cleared is persisted.
   it('saves a thread and answers with the id it was stored under', async () => {
     const res = await saveThreadReq({ threadId: null, messages: [{ role: 'user', parts: [{ text: 'hi' }] }] })
-    expect(await res.json()).toEqual({ threadId: 'thread-1' })
+    expect(await res.json()).toEqual({ threadId: 'thread-1', revision: 'rev-1' })
     expect(saveThread).toHaveBeenCalledWith(expect.anything(), sessionUser!.id, null, [{ role: 'user', parts: [{ text: 'hi' }] }])
   })
 

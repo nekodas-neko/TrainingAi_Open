@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { auth } from '@/auth'
 import { getDb, ensureSchema } from '@/lib/data/postgres/client'
 import { rateLimit } from '@/lib/rate-limit'
-import { listThreads, listAppliedChanges, saveThread, loadThread } from '@/lib/coach/threads'
+import { listThreads, listAppliedChanges, saveThreadState, saveThreadDelta, loadThreadState, ThreadBusyError } from '@/lib/coach/threads'
+import { CoachDeltaSchema, THREAD_MISMATCH } from '@trainingai/shared/coach/delta'
 import { errorLog } from '@trainingai/shared/logger'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 
@@ -19,6 +20,11 @@ const SaveSchema = z.object({
     .max(120),
 }).strict()
 
+// #4408: the full copy above, or a delta against the copy the phone knows the server holds. A body
+// naming `base` is a delta; an older server knows neither and rejects it, and the phone saves in full.
+const NO_STORE = { 'Cache-Control': 'private, no-store' }
+const BodySchema = z.union([SaveSchema, CoachDeltaSchema])
+
 /** History: applied changes (nearly free — the rows already exist) plus recent conversations. */
 export async function GET(req: Request) {
   const session = await auth()
@@ -31,9 +37,22 @@ export async function GET(req: Request) {
     const threadId = new URL(req.url).searchParams.get('threadId')
 
     if (threadId) {
-      const messages = await loadThread(db, userId, threadId)
-      if (!messages) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-      return NextResponse.json({ messages }, { headers: { 'Cache-Control': 'private, no-store' } })
+      if (!z.uuid().safeParse(threadId).success) {
+        return NextResponse.json({ error: 'Invalid thread id' }, { status: 400, headers: NO_STORE })
+      }
+      let thread
+      try {
+        thread = await loadThreadState(db, userId, threadId)
+      } catch (error) {
+        // Saves kept landing between the reads. The thread exists, so this is not "not found": the
+        // phone is told to try again, and the person reads its usual "could not load, try again".
+        if (error instanceof ThreadBusyError) {
+          return NextResponse.json({ error: 'Busy, try again' }, { status: 503, headers: { ...NO_STORE, 'Retry-After': '1' } })
+        }
+        throw error
+      }
+      if (!thread) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+      return NextResponse.json(thread, { headers: NO_STORE })
     }
 
     const [threads, changes] = await Promise.all([
@@ -59,16 +78,22 @@ export async function POST(req: Request) {
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {
     return read.reason === 'too_large'
-      ? NextResponse.json({ error: 'Request too large' }, { status: 413 })
-      : NextResponse.json({ error: 'Invalid body' }, { status: 400 })
+      ? NextResponse.json({ error: 'Request too large' }, { status: 413, headers: NO_STORE })
+      : NextResponse.json({ error: 'Invalid body' }, { status: 400, headers: NO_STORE })
   }
-  const parsed = SaveSchema.safeParse(read.body)
-  if (!parsed.success) return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
+  const parsed = BodySchema.safeParse(read.body)
+  if (!parsed.success) return NextResponse.json({ error: 'Invalid request body' }, { status: 400, headers: NO_STORE })
 
   try {
     await ensureSchema()
-    const id = await saveThread(getDb(), userId, parsed.data.threadId, parsed.data.messages)
-    return NextResponse.json({ threadId: id })
+    const body = parsed.data
+    if ('base' in body) {
+      const saved = await saveThreadDelta(getDb(), userId, body)
+      if (!saved) return NextResponse.json({ error: THREAD_MISMATCH }, { status: 409, headers: NO_STORE })
+      return NextResponse.json({ threadId: saved.id, revision: saved.revision }, { headers: NO_STORE })
+    }
+    const saved = await saveThreadState(getDb(), userId, body.threadId, body.messages)
+    return NextResponse.json({ threadId: saved.id, revision: saved.revision }, { headers: NO_STORE })
   } catch (error) {
     errorLog(error, 'API /coach/threads POST')
     return NextResponse.json({ error: 'Could not save' }, { status: 500 })

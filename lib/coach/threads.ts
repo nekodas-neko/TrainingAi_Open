@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, inArray, lt, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm'
+import type { CoachDelta } from '@trainingai/shared/coach/delta'
 import type { getDb } from '@/lib/data/postgres/client'
 import * as s from '@/lib/data/postgres/schema'
 
@@ -21,11 +22,8 @@ export interface ThreadSummary {
 }
 
 /**
- * Replace a thread's messages with the current client state.
- *
- * Whole-thread replace rather than append: `useChat` owns the message array, a turn can rewrite
- * earlier parts as tool results arrive, and reconciling that incrementally would be a second
- * source of truth for something the client already knows. Threads are short, so the write is small.
+ * Save a thread's messages from the client's full copy (the web app, and an app that has no revision
+ * to cut a delta against). Returns the thread id.
  */
 export async function saveThread(
   db: Db,
@@ -33,27 +31,89 @@ export async function saveThread(
   threadId: string | null,
   messages: StoredMessage[],
 ): Promise<string> {
+  return (await saveThreadState(db, userId, threadId, messages)).id
+}
+
+export interface SavedThread {
+  id: string
+  revision: string
+}
+
+/** The next `updatedAt`: now, but always later than the last one, so a revision never repeats. */
+const nextUpdatedAt = (previous: Date | null) =>
+  new Date(Math.max(Date.now(), previous ? previous.getTime() + 1 : 0))
+
+const sameMessage = (a: StoredMessage, b: StoredMessage) =>
+  a.role === b.role && stableStringify(a.parts) === stableStringify(b.parts)
+
+/**
+ * The same value with every object's keys in sorted order, at any depth. Postgres `jsonb` does not keep
+ * the order a client wrote (it keeps length, then bytes), so a message read back is not byte-for-byte
+ * the one saved. The model input is put in this one order (`/api/coach`), so a message reads the same
+ * the turn it arrives and every turn after, and the provider's prefix cache is not broken by a reorder.
+ */
+export function sortKeys<T>(value: T): T {
+  if (Array.isArray(value)) return value.map(sortKeys) as T
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
+        .map(([k, v]) => [k, sortKeys(v)]),
+    ) as T
+  }
+  return value
+}
+
+/** Rows compare by their sorted-key JSON, so the order jsonb stores keys in never reads as a change. */
+const stableStringify = (value: unknown): string => JSON.stringify(sortKeys(value))
+
+/**
+ * Make a thread's stored messages the client's full copy (#4408): rows already equal are left alone,
+ * rows that differ are updated in place, rows past the stored end are appended, and rows past the
+ * client's end (a Retry cut the conversation short) are removed. The thread is never emptied and
+ * re-filled.
+ *
+ * `useChat` owns the message array and a turn can rewrite earlier parts as tool results arrive, so
+ * the client's copy is the truth for what the thread says; this only avoids rewriting what has not
+ * moved.
+ */
+export async function saveThreadState(
+  db: Db,
+  userId: string,
+  threadId: string | null,
+  messages: StoredMessage[],
+): Promise<SavedThread> {
   const title = stripNulChars(firstUserText(messages).slice(0, 120)) as string
 
-  // #4309: one transaction. A failed insert used to leave the delete committed, and the whole
-  // conversation gone; now it rolls back and the old messages stay.
+  // #4309: one transaction. A failed write rolls back and the old messages stay.
   const clean = messages.map(m => ({ ...m, parts: stripNulChars(m.parts) as unknown[] }))
-  const id = await db.transaction(async tx => {
+  const saved = await db.transaction(async tx => {
     let id = threadId
+    let existing: StoredMessage[] = []
+    let updatedAt: Date | null = null
     if (id) {
       // Row lock first (and the ownership check with it): two overlapping saves of one thread queue
       // here instead of interleaving into the (thread_id, position) unique index. A client-supplied
       // id must not reach another user's thread.
       const [locked] = await tx
-        .select({ id: s.coachThreads.id })
+        .select({ id: s.coachThreads.id, updatedAt: s.coachThreads.updatedAt })
         .from(s.coachThreads)
         .where(and(eq(s.coachThreads.id, id), eq(s.coachThreads.userId, userId)))
         .for('update')
       if (!locked) id = null   // not ours (or gone) — fall through and create a new one
       else {
-        await tx.update(s.coachThreads)
-          .set({ updatedAt: new Date(), ...(title ? { title } : {}) })
+        updatedAt = nextUpdatedAt(locked.updatedAt)
+        const [touched] = await tx.update(s.coachThreads)
+          .set({ updatedAt, ...(title ? { title } : {}) })
           .where(and(eq(s.coachThreads.id, id), eq(s.coachThreads.userId, userId)))
+          .returning({ id: s.coachThreads.id })
+        if (!touched) throw new Error('coach thread vanished during save')
+        existing = (await tx
+          .select({ role: s.coachMessages.role, parts: s.coachMessages.parts })
+          .from(s.coachMessages)
+          .where(and(eq(s.coachMessages.threadId, id), eq(s.coachMessages.userId, userId)))
+          .orderBy(asc(s.coachMessages.position)))
+          .map(r => ({ role: r.role, parts: (r.parts as unknown[]) ?? [] }))
       }
     }
 
@@ -61,28 +121,109 @@ export async function saveThread(
       const [created] = await tx
         .insert(s.coachThreads)
         .values({ userId, title })
-        .returning({ id: s.coachThreads.id })
+        .returning({ id: s.coachThreads.id, updatedAt: s.coachThreads.updatedAt })
       id = created.id
+      updatedAt = created.updatedAt
     }
 
-    await tx.delete(s.coachMessages).where(eq(s.coachMessages.threadId, id))
-    if (clean.length > 0) {
-      await tx.insert(s.coachMessages).values(
-        clean.map((m, position) => ({
-          threadId: id!,
-          userId,
-          role: m.role,
-          parts: m.parts,
-          position,
-        })),
-      )
+    for (const [position, message] of clean.entries()) {
+      if (position < existing.length) {
+        if (sameMessage(existing[position], message)) continue
+        await updateRow(tx, id, userId, position, message)
+      }
     }
-    return id
+    await removeRowsFrom(tx, id, userId, clean.length)
+    await insertRows(tx, id, userId, existing.length, clean.slice(existing.length))
+    return { id, revision: threadRevision(updatedAt!) }
   })
 
   await pruneOldThreads(db, userId)
-  return id
+  return saved
 }
+
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
+
+/** Rewrite one stored message in place, and fail the save if that did not hit exactly one row. */
+async function updateRow(tx: Tx, threadId: string, userId: string, position: number, message: StoredMessage) {
+  const hit = await tx.update(s.coachMessages)
+    .set({ role: message.role, parts: message.parts })
+    .where(and(
+      eq(s.coachMessages.threadId, threadId),
+      eq(s.coachMessages.userId, userId),
+      eq(s.coachMessages.position, position),
+    ))
+    .returning({ id: s.coachMessages.id })
+  if (hit.length !== 1) throw new Error(`coach message ${position} is not in the thread`)
+}
+
+async function removeRowsFrom(tx: Tx, threadId: string, userId: string, position: number) {
+  await tx.delete(s.coachMessages).where(and(
+    eq(s.coachMessages.threadId, threadId),
+    eq(s.coachMessages.userId, userId),
+    gte(s.coachMessages.position, position),
+  ))
+}
+
+async function insertRows(tx: Tx, threadId: string, userId: string, from: number, rows: StoredMessage[]) {
+  if (rows.length === 0) return
+  const inserted = await tx.insert(s.coachMessages).values(
+    rows.map((m, i) => ({ threadId, userId, role: m.role, parts: m.parts, position: from + i })),
+  ).returning({ id: s.coachMessages.id })
+  if (inserted.length !== rows.length) throw new Error('coach messages were not all saved')
+}
+
+/**
+ * Save a delta (#4408): the changed rows are updated in place and the new ones appended, against the
+ * copy the phone says it holds. Returns `null` when the stored thread is not that copy (not this
+ * user's, gone, a different revision or message count): nothing is written, and the phone sends the
+ * full history.
+ */
+export async function saveThreadDelta(db: Db, userId: string, delta: CoachDelta): Promise<SavedThread | null> {
+  const saved = await db.transaction(async tx => {
+    const [locked] = await tx
+      .select({ id: s.coachThreads.id, title: s.coachThreads.title, updatedAt: s.coachThreads.updatedAt })
+      .from(s.coachThreads)
+      .where(and(eq(s.coachThreads.id, delta.threadId), eq(s.coachThreads.userId, userId)))
+      .for('update')
+    if (!locked || threadRevision(locked.updatedAt) !== delta.base.revision) return null
+
+    const [{ n }] = await tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(s.coachMessages)
+      .where(and(eq(s.coachMessages.threadId, delta.threadId), eq(s.coachMessages.userId, userId)))
+    if (Number(n) !== delta.base.count) return null
+
+    const changed = delta.changed.map(c => ({ index: c.index, message: cleanMessage(c.message) }))
+    const append = delta.append.map(cleanMessage)
+    for (const { index, message } of changed) await updateRow(tx, delta.threadId, userId, index, message)
+    await removeRowsFrom(tx, delta.threadId, userId, delta.length)
+    await insertRows(tx, delta.threadId, userId, delta.base.count, append)
+
+    const updatedAt = nextUpdatedAt(locked.updatedAt)
+    // The title is the first user message's text, as a full save sets it: when that message is among
+    // the changed ones (or the thread has none yet) it is read again from the rows as they now stand.
+    let title = ''
+    if (!locked.title || changed.length > 0) {
+      const users = await tx
+        .select({ role: s.coachMessages.role, parts: s.coachMessages.parts })
+        .from(s.coachMessages)
+        .where(and(eq(s.coachMessages.threadId, delta.threadId), eq(s.coachMessages.userId, userId), eq(s.coachMessages.role, 'user')))
+        .orderBy(asc(s.coachMessages.position))
+      title = stripNulChars(firstUserText(users.map(r => ({ role: r.role, parts: (r.parts as unknown[]) ?? [] }))).slice(0, 120)) as string
+    }
+    const [touched] = await tx.update(s.coachThreads)
+      .set({ updatedAt, ...(title ? { title } : {}) })
+      .where(and(eq(s.coachThreads.id, delta.threadId), eq(s.coachThreads.userId, userId)))
+      .returning({ id: s.coachThreads.id })
+    if (!touched) throw new Error('coach thread vanished during save')
+    return { id: delta.threadId, revision: threadRevision(updatedAt) }
+  })
+
+  if (saved) await pruneOldThreads(db, userId)
+  return saved
+}
+
+const cleanMessage = (m: StoredMessage): StoredMessage => ({ role: m.role, parts: stripNulChars(m.parts) as unknown[] })
 
 /** Runs on every save. Without a cron layer this is the only moment retention can be enforced. */
 async function pruneOldThreads(db: Db, userId: string): Promise<void> {
@@ -115,19 +256,58 @@ export async function listThreads(db: Db, userId: string, limit = 20): Promise<T
 }
 
 export async function loadThread(db: Db, userId: string, threadId: string): Promise<StoredMessage[] | null> {
-  const [thread] = await db
-    .select({ id: s.coachThreads.id })
+  return (await loadThreadState(db, userId, threadId))?.messages ?? null
+}
+
+/** A saved thread and the revision it is at. The revision changes on every save (`updatedAt`, which a
+ *  save moves forward by at least a millisecond), so a phone can say which copy it built a delta on. */
+export interface ThreadState {
+  messages: StoredMessage[]
+  revision: string
+}
+
+export const threadRevision = (updatedAt: Date) => updatedAt.toISOString()
+
+/**
+ * The thread's messages and revision, only if the thread is this user's (#4408). `null` for a thread
+ * that is someone else's, gone, or never existed: the three read alike, so an id says nothing about
+ * whose it is. Throws `ThreadBusyError` when saves kept landing between the reads (three attempts). The revision is read before and after the rows and must agree: a save lands its rows
+ * and its new `updatedAt` together, so a pair that agrees is one consistent copy.
+ */
+export async function loadThreadState(db: Db, userId: string, threadId: string): Promise<ThreadState | null> {
+  const owned = () => db
+    .select({ updatedAt: s.coachThreads.updatedAt })
     .from(s.coachThreads)
     .where(and(eq(s.coachThreads.id, threadId), eq(s.coachThreads.userId, userId)))
     .limit(1)
-  if (!thread) return null
 
-  const rows = await db
-    .select({ role: s.coachMessages.role, parts: s.coachMessages.parts })
-    .from(s.coachMessages)
-    .where(eq(s.coachMessages.threadId, threadId))
-    .orderBy(asc(s.coachMessages.position))
-  return rows.map(r => ({ role: r.role, parts: (r.parts as unknown[]) ?? [] }))
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const [before] = await owned()
+    if (!before) return null
+
+    const rows = await db
+      .select({ role: s.coachMessages.role, parts: s.coachMessages.parts })
+      .from(s.coachMessages)
+      .where(and(eq(s.coachMessages.threadId, threadId), eq(s.coachMessages.userId, userId)))
+      .orderBy(asc(s.coachMessages.position))
+
+    const [after] = await owned()
+    if (after && after.updatedAt.getTime() === before.updatedAt.getTime()) {
+      return {
+        messages: rows.map(r => ({ role: r.role, parts: (r.parts as unknown[]) ?? [] })),
+        revision: threadRevision(before.updatedAt),
+      }
+    }
+    // A save landed between the reads: read again.
+  }
+  throw new ThreadBusyError()
+}
+
+/** Saves landed back to back for every read: the thread exists, so this is "try again", not "not found". */
+export class ThreadBusyError extends Error {
+  constructor() {
+    super('coach thread is being saved')
+  }
 }
 
 /** Applied changes, newest first. The half of history that costs nothing — the rows already exist
