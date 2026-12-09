@@ -45,7 +45,7 @@ describe('checkChart', () => {
 
   it('compares at the precision the chart gives: 82.4 matches 82.43, 82 does not match 83.4', () => {
     const one = (n: number, src: number) =>
-      checkChart(chart([n, n, n]), turn(result('getRecoveryData', { bodyMetrics: [{ weightKg: src }] }))).ok
+      checkChart(chart([n, n, n]), turn(result('getRecoveryData', { bodyMetrics: weightsRead.bodyMetrics.map(m => ({ date: m.date, weightKg: src })) }))).ok
     expect(one(82.4, 82.43)).toBe(true)
     expect(one(82, 83.4)).toBe(false)
   })
@@ -77,14 +77,14 @@ describe('checkChart', () => {
     const v = checkChart(chart([71.4, 70.9, 70.6]), turn(weights))
     expect(v).toEqual({
       ok: true,
-      output: { status: 'shown', checked: true, source: 'From your recovery data, 26 Nov to 8 Dec', unit: 'kg' },
+      output: { status: 'shown', checked: true, source: 'From your recovery data: weight, 26 Nov to 8 Dec', unit: 'kg' },
     })
   })
 
   it('leaves the range off when labels are not dates, and the unit off when the source has none', () => {
-    const steps = result('getRecoveryData', { bodyMetrics: [{ steps: 5120 }, { steps: 6033 }] })
+    const steps = result('getRecoveryData', { bodyMetrics: [{ name: 'Mon', steps: 5120 }, { name: 'Tue', steps: 6033 }] })
     const v = checkChart(chart([5120, 6033], ['Mon', 'Tue']), turn(steps))
-    expect(v).toEqual({ ok: true, output: { status: 'shown', checked: true, source: 'From your recovery data' } })
+    expect(v).toEqual({ ok: true, output: { status: 'shown', checked: true, source: 'From your recovery data: steps' } })
   })
 })
 
@@ -159,7 +159,7 @@ describe('renderChart in the SDK loop (stubbed model)', () => {
 describe('date labels', () => {
   it('reads a range from slash dates as well as dash dates', () => {
     const v = checkChart(chart([71.4, 70.9, 70.6], ['2026/11/26', '2026/12/03', '2026/12/08']), turn(weights))
-    expect(v.ok && v.output.source).toBe('From your recovery data, 26 Nov to 8 Dec')
+    expect(v.ok && v.output.source).toBe('From your recovery data: weight, 26 Nov to 8 Dec')
   })
 })
 
@@ -234,34 +234,36 @@ describe('numbers in the title and the series names', () => {
 
   it('accepts a number that is written in the labels, and refuses one in a series name', () => {
     const c = chart([71.4, 70.9, 70.6], ['Week 1', 'Week 2', 'Week 3'])
-    expect(checkChart({ ...c, title: 'Weeks 1 to 3' }, turn(weights)).ok).toBe(true)
-    expect(checkChart({ ...c, datasets: [{ label: 'Weight (7 day avg)', data: [71.4, 70.9, 70.6] }] }, turn(weights)).ok).toBe(false)
+    const weeks = result('getRecoveryData', { bodyMetrics: ['Week 1', 'Week 2', 'Week 3'].map((name, i) => ({ name, weightKg: [71.43, 70.9, 70.62][i] })) })
+    expect(checkChart({ ...c, title: 'Weeks 1 to 3' }, turn(weeks)).ok).toBe(true)
+    expect(checkChart({ ...c, datasets: [{ label: 'Weight (7 day avg)', data: [71.4, 70.9, 70.6] }] }, turn(weeks)).ok).toBe(false)
   })
 })
 
 describe('the source line', () => {
   it('credits each value to its first match, not to every tool that has the number', () => {
     const records = result('getPersonalRecords', { records: [{ estimated1RM: 71.4 }] })
-    const v = checkChart(chart([71.4, 70.9, 70.6]), turn(weights, records))
-    expect(v.ok && v.output.source).toBe('From your recovery data, 26 Nov to 8 Dec')
+    const v = checkChart(chart([71.4, 70.9, 70.6]), turn(records, weights))
+    expect(v.ok && v.output.source).toBe('From your recovery data: weight, 26 Nov to 8 Dec')
   })
 
-  it('prints no date range when the labels are dates the tools never returned', () => {
+  it('refuses dates the rows do not have, so no range is ever printed from the labels', () => {
     const v = checkChart(chart([71.4, 70.9, 70.6], ['2020-01-01', '2020-01-02', '2020-01-03']), turn(weights))
-    expect(v.ok && v.output.source).toBe('From your recovery data')
+    expect(v.ok).toBe(false)
   })
 
   it('gives the program and swap tools plain words, not "your data"', () => {
-    const v = checkChart(chart([3, 4, 5]), turn(result('getProgramStructure', { days: [3, 4, 5] })))
-    expect(v.ok && v.output.source).toBe('From your program')
-    const w = checkChart(chart([3, 4, 5]), turn(result('findSwapCandidates', { n: [3, 4, 5] })))
-    expect(w.ok && w.output.source).toBe('From your exercise options')
+    const rows = [3, 4, 5].map((n, i) => ({ name: ['A', 'B', 'C'][i], n }))
+    const v = checkChart(chart([3, 4, 5], ['A', 'B', 'C']), turn(result('getProgramStructure', { sessions: rows })))
+    expect(v.ok && v.output.source).toBe('From your program: n')
+    const w = checkChart(chart([3, 4, 5], ['A', 'B', 'C']), turn(result('findSwapCandidates', { candidates: rows })))
+    expect(w.ok && w.output.source).toBe('From your exercise options: n')
   })
 
   it('reads °C only from a temperature key, not any key ending in C', () => {
-    const t = checkChart(chart([0.4, 0.5, 0.6]), turn(result('getRecoveryData', { a: [{ tempDeviationC: 0.4 }, { tempDeviationC: 0.5 }, { tempDeviationC: 0.6 }] })))
+    const t = checkChart(chart([0.4, 0.5, 0.6]), turn(result('getRecoveryData', { a: [{ date: '2026-11-26', tempDeviationC: 0.4 }, { date: '2026-12-03', tempDeviationC: 0.5 }, { date: '2026-12-08', tempDeviationC: 0.6 }] })))
     expect(t.ok && t.output.unit).toBe('°C')
-    const o = checkChart(chart([4, 5, 6]), turn(result('getRecoveryData', { a: [{ readinessC: 4 }, { readinessC: 5 }, { readinessC: 6 }] })))
+    const o = checkChart(chart([4, 5, 6]), turn(result('getRecoveryData', { a: [{ date: '2026-11-26', readinessC: 4 }, { date: '2026-12-03', readinessC: 5 }, { date: '2026-12-08', readinessC: 6 }] })))
     expect(o.ok && o.output.unit).toBeUndefined()
   })
 })
@@ -276,6 +278,10 @@ describe('titles and series names that carry an ordinary number', () => {
   const sevenDays = days.slice(0, 7)
   const sevenValues = values.slice(0, 7)
   const threeValues = values.slice(0, 3)
+  // Rows read by name, for the charts whose labels are names and not dates.
+  const named = result('getRecoveryData', {
+    lifts: ['Week 49', 'Week 50', 'Week 51', 'Squat', 'Bench', 'Deadlift'].map((name, i) => ({ name, weightKg: values[i % 3] })),
+  })
   const mk = (title: string, seriesLabel = 'Weight', labels = sevenDays, data = sevenValues) => ({
     kind: 'chart' as const, chartType: 'line' as const, labels, title, datasets: [{ label: seriesLabel, data }],
   })
@@ -294,7 +300,7 @@ describe('titles and series names that carry an ordinary number', () => {
     ['Weight 14 days', 'the length of a series', mk('Weight over 14 days', 'Weight', days, values)],
     ['Weight, now 71.6 kg', 'a result number', mk('Weight, now 71.6 kg')],
   ])('passes "%s" (%s)', (_title, _why, chartArgs) => {
-    expect(checkChart(chartArgs, turn(fourteen)).ok).toBe(true)
+    expect(checkChart(chartArgs, turn(fourteen, named)).ok).toBe(true)
   })
 
   it.each([
@@ -318,7 +324,7 @@ describe('a number glued to its unit, a sign, a decimal and a series place', () 
   // Labels with no digits in them, so nothing passes by matching a date.
   const week = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
   const values = week.map((_, i) => 71 + i / 10)
-  const read = result('getRecoveryData', { bodyMetrics: values.map(weightKg => ({ weightKg })) })
+  const read = result('getRecoveryData', { bodyMetrics: values.map((weightKg, i) => ({ name: week[i], weightKg })) })
   const mk = (title: string, series: string[] = ['Weight']) => ({
     kind: 'chart' as const, chartType: 'line' as const, labels: week, title,
     datasets: series.map(label => ({ label, data: values })),
