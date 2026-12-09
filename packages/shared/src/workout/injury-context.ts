@@ -18,6 +18,7 @@
 import { daysBetweenDateStrs } from '../date-utils'
 import type { Injury } from '../types/injury'
 import { userTextBlock } from '../ai/untrusted-text'
+import { injuryAreaKey } from '../injury-area'
 
 /** Unresolved injuries, newest first. `resolvedDate` is the only "is it over" signal — an injury
  *  has no expiry and does not lapse on its own. */
@@ -27,9 +28,10 @@ export function activeInjuries(injuries: Injury[]): Injury[] {
     .sort((a, b) => b.startedDate.localeCompare(a.startedDate))
 }
 
-/** The muscle names to keep out of a candidate list, de-duplicated and lowercased. */
+/** The muscle names to keep out of a candidate list: each by the one injury-area key (#4426: trimmed, inner
+ *  whitespace collapsed, lower case), de-duplicated. */
 export function activeInjuredMuscles(injuries: Injury[]): string[] {
-  return [...new Set(activeInjuries(injuries).map(i => i.muscleName.toLowerCase()))]
+  return [...new Set(activeInjuries(injuries).map(i => injuryAreaKey(i.muscleName)))]
 }
 
 /**

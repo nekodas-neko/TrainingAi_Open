@@ -12,6 +12,7 @@ import { loadNightTemperature } from '@/lib/health/night-temperature'
 import { liveReadinessReadingForDay } from '@trainingai/shared/health/live-readiness'
 import { sleepDurationTrend, sleepScoreTrend } from '@trainingai/shared/health/sleep-trend'
 import { moodMuscleMatches, normalizeMuscle } from '@trainingai/shared/muscles'
+import { normalizeInjuryArea } from '@trainingai/shared/injury-area'
 import { sessionsRemainingThisWeek } from '@trainingai/shared/schedule-utils'
 import { volumeLandmarks, weeklyVolumeTarget, trainedWeekPhases } from '@trainingai/shared/ai-periodization/volume-targets'
 import { isRmPlateau } from '@trainingai/shared/health/strength-projection'
@@ -542,7 +543,7 @@ export async function aggregateSignals(
   const activeInjuredMusclesInSession = [...new Set(
     injuries
       .filter(i => !i.resolvedDate)
-      .map(i => i.muscleName)
+      .map(i => normalizeInjuryArea(i.muscleName))
       .filter(muscle => sessionMuscleGroups.some(mg => moodMuscleMatches(mg, muscle)))
   )]
 

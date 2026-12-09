@@ -310,6 +310,16 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     expect((await pool.query(`SELECT exercise_name FROM session_exercises WHERE id = $1`, [ids['a:bp']])).rows[0].exercise_name).toBe(BP)
   })
 
+  // #4426 fix round: the swap offer reads the injured areas by the one key, so an area stored with stray
+  // whitespace or another case still keeps its muscle's alternatives out.
+  it.each([['a trailing space', 'chest '], ['a leading space', ' Chest'], ['two trailing spaces', 'chest  '], ['a trailing tab', 'chest\t']])(
+    'swap: no chest alternative is offered for an injury stored with %s', async (_n, area) => {
+      await pool.query(`INSERT INTO injuries (user_id, muscle_name, severity, started_date) VALUES ($1,$2,'mild',$3)`, [A, area, APPLIES])
+      const { state } = await fullSave()
+      const offer = state.checkin!.offers.find(o => o.kind === 'swap')
+      expect(offer?.kind === 'swap' && offer.alternatives.map(a => a.name)).not.toContain(ALT)
+    })
+
   it('undo of the days off and of the shorter session', async () => {
     const { state } = await fullSave()
     await engine.undoCheckinEffect(ctxFor(A), state.checkin!.id, { kind: 'days_off' })

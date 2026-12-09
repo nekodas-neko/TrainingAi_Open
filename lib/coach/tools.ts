@@ -6,7 +6,7 @@ import { CoachPatchSchema, patchChangeSchemaFor } from './patch'
 import { COACH_SCOPES, pickTools, type CoachScope } from './scopes'
 import { ownTargetFromGoals } from '@trainingai/shared/nutrition/calorie-budget'
 import { injurySafeAlternatives } from '@trainingai/shared/workout/injury-substitution'
-import { activeInjuries } from '@trainingai/shared/workout/injury-context'
+import { activeInjuries, activeInjuredMuscles } from '@trainingai/shared/workout/injury-context'
 import { USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
 
 /** Most injuries the lookup lists: the same cap as the always-on injury context (`lib/ai-chat/context.ts`). */
@@ -211,7 +211,7 @@ export function buildWidgetTools(
         const mainMuscles = entry
           ? entry.muscles.filter(m => m.role === 'main').map(m => m.muscle)
           : current.muscleGroups
-        const injured = injuries.filter(i => !i.resolvedDate).map(i => i.muscleName)
+        const injured = activeInjuredMuscles(injuries)
 
         const matches = injurySafeAlternatives(
           { name: current.exerciseName, mainMuscles },

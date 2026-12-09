@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withRouteErrors, invalidUuidResponse } from '@/lib/api/route-errors'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
+import { normalizeInjuryArea } from '@trainingai/shared/injury-area'
 import { InjuryPatchSchema } from '@trainingai/shared/validation/injury'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 
@@ -29,9 +30,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   return withRouteErrors(async () => {
     // The schema accepts both separators (localDateString emits slashes); the DATE columns must get
     // dashes, since `2026/08/09` is DateStyle-dependent at the driver.
-    const { startedDate, resolvedDate, ...rest } = parsed.data
+    const { startedDate, resolvedDate, muscleName, ...rest } = parsed.data
     const injury = await repo.updateInjury(id, session.user!.id!, {
       ...rest,
+      // #4426: an area is stored in its one normal form, as the Coach and the sync push store it.
+      ...(muscleName !== undefined ? { muscleName: normalizeInjuryArea(muscleName) } : {}),
       ...(startedDate !== undefined ? { startedDate: startedDate.replace(/\//g, '-') } : {}),
       ...(resolvedDate !== undefined ? { resolvedDate: resolvedDate?.replace(/\//g, '-') ?? null } : {}),
     })
