@@ -11,9 +11,9 @@ test('a decimal on a whole-number dial has a reason', () => {
     assert.match(dialProblem(field, 1500.5) ?? '', /whole number/);
 });
 test('a value outside the server bound has a reason, read from the shared table', () => {
-  assert.match(dialProblem('calories', 99999) ?? '', /0 to 20,000/);
-  assert.match(dialProblem('stepsGoal', 200001) ?? '', /0 to 200,000/);
-  assert.match(dialProblem('waterGoalMl', -1) ?? '', /0 to 20,000/);
+  assert.match(dialProblem('calories', 99999) ?? '', /0 to 20,000 kcal/);
+  assert.match(dialProblem('stepsGoal', 200001) ?? '', /0 to 200,000 steps/);
+  assert.match(dialProblem('waterGoalMl', -1) ?? '', /0 to 20,000 ml/);
 });
 test('an empty or half-typed box has a reason, and in-range whole numbers have none', () => {
   assert.match(dialProblem('calories', NaN) ?? '', /Enter a whole number/);
@@ -38,4 +38,9 @@ test('a validation error never reads as a connection problem', () => {
   assert.doesNotMatch(coachError(failure, 'apply this change'), /connection/i);
   assert.match(coachError(new Error('network request timed out'), 'apply'), /connection/i);
   assert.equal(coachError(new CoachApplyOutcomeError('unknown', 'Own text')), 'Own text');
+});
+test('a box the app cannot read says how to type a number, and an in-range value does not', () => {
+  // "1,500" is refused by the parser as ambiguous, so the dial sees NaN.
+  assert.match(dialProblem('stepsGoal', NaN) ?? '', /steps\. Type the number without commas or spaces\./);
+  assert.doesNotMatch(dialProblem('calories', 99999) ?? '', /commas/);
 });
