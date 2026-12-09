@@ -69,6 +69,7 @@ import {
   type ScanBasis,
 } from '../data/scan-response';
 import { photoDraftSchema } from '../data/photo-draft';
+import { scanIfOpen } from '../data/analysis-guards';
 import { saveCapturedPhoto } from '../data/photo-capture';
 import { refineEstimate } from '../data/portion-refine';
 import { settleBarcodeLookup } from '../data/barcode-lookup';
@@ -334,15 +335,19 @@ export function FoodLogger({
         typeof input.image === 'string' && capturedResult.current?.image === input.image
           ? capturedResult.current.scans
           : null;
-      const scans =
-        cached ??
-        readFoodScan(
-          await resources.connection.post('/api/nutrition/scan', {
-            ...input,
-            region: n.region,
-          }),
-        );
-      if (abandoned.current) return;
+      // A closed sheet makes no model call, and a close during it drops the answer (#4458).
+      const scans = await scanIfOpen({
+        scan: async () =>
+          cached ??
+          readFoodScan(
+            await resources.connection.post('/api/nutrition/scan', {
+              ...input,
+              region: n.region,
+            }),
+          ),
+        abandoned: () => abandoned.current,
+      });
+      if (!scans) return;
       if (typeof input.image === 'string') {
         capturedResult.current = { image: input.image, scans };
       }
