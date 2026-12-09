@@ -11,6 +11,8 @@ import { compactToggleLayout } from '../src/shared/ui/compactToggleLayout.ts';
 import { calendarTitleStacked } from '../src/shared/ui/monthGrid.ts';
 import { sizes, spacing } from '../src/shared/theme/tokens.ts';
 
+const palette = { bad: 'r', warn: 'a', good: 'g', none: 'n', brand: 'b' };
+
 // Behaviour of the pure helpers behind the parity round for #2934, #2900, #2901 and #2902. What a
 // component draws needs a device, so the phone re-check on each issue covers that.
 
@@ -20,8 +22,7 @@ test('the muscle volume card names its scale at the right of the title (#2900)',
 });
 
 test('the muscle key names the three bands, then Not trained as an outlined square (#2900)', () => {
-  const colors = { bad: 'r', warn: 'a', good: 'g', untrained: 'u' };
-  assert.deepEqual(muscleLegendItems(true, colors), [
+  assert.deepEqual(muscleLegendItems(true, palette, 'u'), [
     { label: 'Under 60%', color: 'r', shape: 'square' },
     { label: '60–99%', color: 'a', shape: 'square' },
     { label: 'At target', color: 'g', shape: 'square' },
@@ -29,14 +30,14 @@ test('the muscle key names the three bands, then Not trained as an outlined squa
   ]);
 });
 
-test('without targets the key points at the bars instead of naming bands (#2900)', () => {
-  const items = muscleLegendItems(false, { bad: 'r', warn: 'a', good: 'g', untrained: 'u' });
-  assert.deepEqual(
-    items.map((item) => item.label),
-    ['Colours match the bars below', 'Not trained'],
-  );
-  assert.equal(items[0].shape, 'text');
-  assert.equal(items[0].color, undefined);
+test('without targets the key names every generic band, then Not trained (#4393)', () => {
+  assert.deepEqual(muscleLegendItems(false, palette, 'u'), [
+    { label: '15+ sets', color: 'b', shape: 'square' },
+    { label: '10–14 sets', color: 'g', shape: 'square' },
+    { label: '6–9 sets', color: 'a', shape: 'square' },
+    { label: 'Under 6', color: 'r', shape: 'square' },
+    { label: 'Not trained', color: 'u', shape: 'square', outlined: true },
+  ]);
 });
 
 test('a title-row toggle keeps a full touch target in every cell (#2901)', () => {

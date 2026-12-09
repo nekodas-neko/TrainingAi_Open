@@ -49,6 +49,7 @@ export function WeeklyTrainingCard({
         label="This week's training load"
         readable={readable}
         yAxis={readable}
+        axisUnit={readable ? 'kg' : undefined}
         bars={data.days.map((day) => ({
           label: day.label,
           value: day.volume > 0 ? day.volume : day.deloadVolume,

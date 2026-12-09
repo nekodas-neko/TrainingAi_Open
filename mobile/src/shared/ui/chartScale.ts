@@ -44,6 +44,13 @@ export function tickLabels(ticks: readonly number[]): string[] {
   );
 }
 
+/** The unit set after the top label only ("4,000 kg", "2,000", "0"), so the axis names it once. */
+export function withAxisUnit(texts: readonly string[], unit?: string): string[] {
+  if (!unit || texts.length === 0) return [...texts];
+  const topAt = texts.length - 1;
+  return texts.map((text, at) => (at === topAt ? `${text} ${unit}` : text));
+}
+
 /** Width of the y-axis label column: the longest label at `charWidth` px a character (7 at 12 px type), floored at 32. */
 export function yAxisWidth(texts: readonly string[], fontScale = 1, charWidth = 7): number {
   const longest = Math.max(0, ...texts.map((t) => t.length));

@@ -3,6 +3,7 @@ import { Card } from './Card';
 import { AppText } from './AppText';
 import type { Tone } from '../theme/theme';
 import { useTheme } from '../theme/ThemeProvider';
+import { insetFill } from '../theme/inset-fill';
 import { Icon, type IconName } from './Icon';
 import { metricSpokenLabel } from './metric-spoken';
 
@@ -68,7 +69,7 @@ export function MetricTile({
           padding: theme.spacing.sm,
           borderRadius: theme.radii.small,
           // bg-background/40
-          backgroundColor: `${theme.colors.background}66`,
+          backgroundColor: insetFill(theme, '66'),
         }}
       >
         <AppText

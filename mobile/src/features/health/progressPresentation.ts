@@ -78,3 +78,11 @@ export function gainColor(
   if (tone === null) return null;
   return { up: status.success, down: status.danger, flat: status.warning }[tone];
 }
+
+export const TREND_EMPTY_FALLBACK = 'Keep logging to unlock this trend';
+
+/** The line under "Not enough data yet": the server's own sentence when it sent one. */
+export function trendEmptyLine(insight: string | null | undefined) {
+  const sentence = insight?.trim();
+  return sentence ? sentence : TREND_EMPTY_FALLBACK;
+}

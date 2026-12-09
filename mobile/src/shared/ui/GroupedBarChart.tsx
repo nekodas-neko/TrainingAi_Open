@@ -89,12 +89,19 @@ export function GroupedBarChart({
               />
             )}
             <View style={{ flex: 1, height: theme.sizes.weekVolumeChart }}>
-              {svg}
               {boxWidth > 1 && (
                 <ChartGuides
+                  part="grid"
                   height={theme.sizes.weekVolumeChart}
                   gridYs={gridlines || yAxis ? ticks.map(toY) : []}
-                  target={target ? { y: toY(target.value), label: target.label } : undefined}
+                />
+              )}
+              {svg}
+              {boxWidth > 1 && target && (
+                <ChartGuides
+                  part="target"
+                  height={theme.sizes.weekVolumeChart}
+                  target={{ y: toY(target.value), label: target.label }}
                 />
               )}
             </View>

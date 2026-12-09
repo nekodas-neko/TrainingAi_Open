@@ -5,7 +5,7 @@ import { actualSleepWindow, wokeTime } from '@trainingai/shared/health/actual-sl
 import { evaluateWeightRateVsGoalBand } from '@trainingai/shared/health/long-term-goal-progress';
 import { hrvBaselineBand as sharedHrvBand } from '@trainingai/shared/health/hrv-baseline';
 import type { Tone } from '../../../shared/theme/theme';
-import type { BodyRow, SleepRow } from './models';
+import { metricValue, type BodyRow, type SleepRow } from './models';
 
 // Pure view logic for the Health Body panel, kept out of the components so it can be tested without
 // React Native. Domain maths (ranges, BMI, goal gaps, sleep window, week-on-week change) lives in
@@ -249,4 +249,18 @@ export function waterGoalText(goalMl: number | null | undefined): string | null 
 /** The muscle-status row's title and severity: capitalised words, as the current app's capitalize class shows them. */
 export function titleCaseWords(text: string): string {
   return text.replace(/\b\p{L}/gu, (c) => c.toUpperCase());
+}
+
+/** "82.0 → 79.5 kg": both ends of a goal line to one decimal, as the figure above prints them. */
+export function goalPairText(from: number, to: number, unit: string): string {
+  const one = (value: number) => metricValue(value, '', 1);
+  return unit === '%' ? `${one(from)}% → ${one(to)}%` : `${one(from)} → ${one(to)} ${unit}`;
+}
+
+/** The weight card's caption: the chart's window, plus the last weigh-in when it was not today. */
+export function weightCaption(days: number, lastLogged: string | null | undefined, today: string): string {
+  const window = `Last ${days} days`;
+  return lastLogged && lastLogged !== today
+    ? `${window} · last logged ${formatDateDisplay(lastLogged, 'short')}`
+    : window;
 }
