@@ -305,7 +305,7 @@ export function buildWidgetTools(
         'a number it cannot find, with the numbers listed. A sum, average or percentage you worked out',
         'yourself is such a number: read a tool that returns it, or say it in words. A chart must be one field',
         "of one result (for example every `weightKg`) labelled with those rows' dates or names, or a few single",
-        'figures labelled by their field or subject name.',
+        'figures labelled by their field or subject name. A day with no value is skipped in every series, and its label too.',
       ].join(' '),
       inputSchema: ChartSchema,
       // #4406: runs here, not on the phone. `messages` is the conversation plus every step of this

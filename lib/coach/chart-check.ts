@@ -11,13 +11,16 @@ import {
 } from './chart-field-names'
 
 /**
- * #4406. A chart shows only numbers a tool returned in the same turn.
+ * #4406, #4412. A chart shows only what the tools returned this turn, as they returned it.
  *
- * The model writes a chart's `labels` and `data` itself, and a mis-copied or invented point looked as
- * measured as the charts the app draws. `renderChart` now runs this against the tool results the SDK
+ * The model writes a chart's `labels` and `data` itself, and a mis-copied, reordered or invented point
+ * looked as measured as the charts the app draws. `renderChart` runs this against the tool results the SDK
  * hands `execute` (`options.messages`: the conversation so far plus every step of this call, see
- * `stepInputMessages` in `ai/dist/index.js`). A value with no source is refused as a tool error the
- * model reads, so it either reads first or answers in words.
+ * `stepInputMessages` in `ai/dist/index.js`). A chart passes when every number is in a result of this turn
+ * and its series are one field of one result, in a stretch of rows under their own dates, months or names
+ * (or its figures are single named fields of one result). Anything else is refused as a tool error the model
+ * reads, so it either reads first, fixes the labels, or answers in words. Labels are read by
+ * `chart-labels.ts`, field names by `chart-field-names.ts`.
  *
  * "Same turn" is everything after the last user message: the question that started this reply, and
  * the read results that came in answering it. A number read in an earlier turn is not sourced here;
@@ -76,8 +79,12 @@ function readResultsThisTurn(messages: ModelMessage[]): Array<{ tool: string; va
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role === 'user') { from = i + 1; break }
   }
+  return readResultsIn(messages.slice(from))
+}
+
+function readResultsIn(messages: ModelMessage[]): Array<{ tool: string; value: unknown }> {
   const out: Array<{ tool: string; value: unknown }> = []
-  for (const message of messages.slice(from)) {
+  for (const message of messages) {
     if (message.role !== 'tool' || !Array.isArray(message.content)) continue
     for (const part of message.content) {
       if (part.type !== 'tool-result' || NOT_A_SOURCE.has(part.toolName)) continue
@@ -241,8 +248,9 @@ function subjectGroups(set: RowSet): Row[][] {
 
 type Scan = { runs: Candidate[]; valuesMatched: boolean }
 
-/** Every stretch of `rows` whose values are the datasets' data (one field each) and whose labels fit. */
-function scan(set: RowSet, rows: Row[], fields: string[], datas: number[][], labels: string[], parts: LabelParts[], tl: string[]): Scan {
+/** Every stretch of `rows` whose values are the datasets' data (one field each) and whose labels fit.
+ *  `seen` holds the signatures of the stretches found so far; with two there is nothing more to learn. */
+function scan(set: RowSet, rows: Row[], fields: string[], datas: number[][], labels: string[], parts: LabelParts[], tl: string[], seen: Set<string>, valuesOnly = false): Scan {
   const joint = rows.filter(r => fields.every(f => typeof r.fields[f] === 'number'))
   const n = labels.length
   const out: Scan = { runs: [], valuesMatched: false }
@@ -253,19 +261,32 @@ function scan(set: RowSet, rows: Row[], fields: string[], datas: number[][], lab
       (r.nameKey === 'dayType' && tl[i] === `${tidy(r.name)} day`) || labelNamesWeekdayOf(labels[i], r.name)))) return 'name'
     return null
   }
-  for (const dir of [joint, [...joint].reverse()]) {
+  // Each chart value is compared at its own precision; work that out once, not per row.
+  const tol = datas.map(d => d.map(v => 0.5 * 10 ** -decimalsOf(v) + 1e-9))
+  for (const reversed of [false, true]) {
+    const dir = reversed ? [...joint].reverse() : joint
+    const cols = fields.map(f => dir.map(r => r.fields[f] as number))
     for (let s = 0; s + n <= dir.length; s++) {
       let same = true
-      for (let i = 0; same && i < n; i++) {
-        for (let j = 0; j < fields.length; j++) {
-          if (!sameAtPrecision(datas[j][i], dir[s + i].fields[fields[j]] as number)) { same = false; break }
+      for (let j = 0; same && j < cols.length; j++) {
+        const col = cols[j]
+        const data = datas[j]
+        const t = tol[j]
+        for (let i = 0; i < n; i++) {
+          if (Math.abs(col[s + i] - data[i]) > t[i]) { same = false; break }
         }
       }
       if (!same) continue
       out.valuesMatched = true
+      if (valuesOnly) continue
       const run = dir.slice(s, s + n)
       const by = fit(run)
-      if (by) out.runs.push({ set, fields, rows: run, by, signature: signatureOf(set, run, by) })
+      if (by) {
+        const signature = signatureOf(set, run, by)
+        out.runs.push({ set, fields, rows: run, by, signature })
+        seen.add(signature)
+        if (seen.size > 1) return out
+      }
     }
   }
   return out
@@ -284,32 +305,36 @@ function matchSeries(chart: ChartArgs, sets: RowSet[]): SeriesVerdict {
   const found: Candidate[] = []
   let valuesMatched = false
   let mixed: string[] | null = null
+  let gaps = false
+  const seen = new Set<string>()
 
   for (const set of sets) {
     const perDataset = chart.datasets.map(d => numericFields(set).filter(f => inColumn(set.rows, f, d.data)))
     if (perDataset.some(c => c.length === 0)) continue
     const groups = subjectGroups(set)
+    const before: boolean = valuesMatched
     for (const fields of assignments(perDataset)) {
+      if (seen.size > 1) break
       for (const group of groups) {
-        const r = scan(set, group, fields, datas, labels, parts, tl)
+        const r = scan(set, group, fields, datas, labels, parts, tl, seen)
         valuesMatched ||= r.valuesMatched
         // Name labels run over the rows as the result has them, never within one subject's share of them.
         found.push(...r.runs.filter(c => groups.length === 1 || c.by !== 'name'))
       }
       if (groups.length > 1) {
-        const whole = scan(set, set.rows, fields, datas, labels, parts, tl)
+        const whole = scan(set, set.rows, fields, datas, labels, parts, tl, seen)
         valuesMatched ||= whole.valuesMatched
         found.push(...whole.runs.filter(c => c.by === 'name'))
         if (whole.runs.some(c => c.by !== 'name')) mixed = [...new Set(set.rows.map(r => r.subject).filter((n): n is string => !!n))]
       }
     }
+    // Each series is a stretch of this array's rows by itself, but not the same stretch: different empty days.
+    if (!valuesMatched && before === valuesMatched && chart.datasets.length > 1 && chart.datasets.every((d, i) =>
+      numericFields(set).some(f => groups.some(g => scan(set, g, [f], [d.data], labels, parts, tl, seen, true).valuesMatched)))) gaps = true
   }
 
   if (found.length === 0) {
     if (mixed) return { ok: false, failure: { kind: 'subjects', names: mixed } }
-    // Two or more series that each fit alone, but not together: they have different empty days.
-    const gaps = chart.datasets.length > 1 && chart.datasets.every((_, i) => sets.some(set => numericFields(set).some(f =>
-      subjectGroups(set).some(g => scan(set, g, [f], [datas[i]], labels, parts, tl).runs.length > 0))))
     if (gaps) return { ok: false, failure: { kind: 'gaps' } }
     return { ok: false, failure: { kind: valuesMatched ? 'labels' : 'values' } }
   }
@@ -436,7 +461,7 @@ function labelFitsPoint(label: string, series: string, p: Point): boolean {
   const unit = unitForKey(p.key) ?? p.unit
   const bare = stripUnit(label, unit)
   if (p.subjects.includes(bare)) return true
-  if (labelNamesField(bare, p.key, p.parentKey, unit)) return true
+  if (labelNamesField(bare, p.key, p.parentKey, unit) || labelNamesWeekdayOf(bare, p.key)) return true
   for (const word of parentWords(p.parentKey)) {
     if (!hasWord(bare, word)) continue
     const rest = bare.replace(new RegExp(`(^|[^a-z0-9])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`), ' ').replace(/[()]/g, ' ').trim().replace(/\s+/g, ' ')
@@ -530,11 +555,13 @@ const SHOWN_LIMIT = 8
 
 /** The numbers the read tools returned in turns before the last user message. */
 function numbersReadEarlier(messages: ModelMessage[]): Leaf[] {
-  let from = 0
+  let to = 0
   for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role === 'user') { from = i; break }
+    if (messages[i].role === 'user') { to = i; break }
   }
-  return numbersReadThisTurn(messages.slice(0, from).concat({ role: 'user', content: '' }))
+  const out: Leaf[] = []
+  for (const r of readResultsIn(messages.slice(0, to))) collectLeaves(r.value, r.tool, null, null, out)
+  return out
 }
 
 /** Runs the check. `ok: false` carries the plain-words refusal the model reads. */

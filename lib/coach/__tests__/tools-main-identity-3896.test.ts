@@ -3,7 +3,7 @@
 // The expected value is `fixtures-main-tools-3896.json`, dumped from `origin/main` (7b28b7204) by
 // running its own `buildWidgetTools` — it is not generated from this branch's code, except that the
 // `renderChart` description gained one sentence in #4406 (the server now checks a chart's numbers)
-// and one in #4412 (a chart is one field of one result).
+// and two in #4412 (a chart is one field of one result; a day with no value is skipped in every series).
 // Mocks only.
 import { describe, it, expect, vi } from 'vitest'
 import { z } from 'zod'
