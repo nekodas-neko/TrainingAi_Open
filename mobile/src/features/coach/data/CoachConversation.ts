@@ -403,6 +403,7 @@ export class CoachConversation {
     this.update({ opening: true, openError: null });
     const archived = this.current.localThreads.find((thread) => thread.id === id);
     if (archived) {
+      if (!(await this.archiveCurrent(id))) return false;
       this.localId = archived.id;
       this.chat.messages = archived.frame.messages;
       this.chat.clearError();
@@ -438,6 +439,7 @@ export class CoachConversation {
       await this.resources.load(spec, true);
       const state = this.resources.state(spec);
       if (!state.data || epoch !== this.epoch || this.disposed) throw new Error();
+      if (!(await this.archiveCurrent())) return false;
       this.chat.messages = state.data.messages.map((message) => ({
         ...message,
         id: this.uuid(),
@@ -469,9 +471,14 @@ export class CoachConversation {
       this.update({ opening: false });
     }
   }
-  async newConversation() {
-    if (this.current.opening || this.busy) return false;
-    this.update({ opening: true });
+  /**
+   * Keeps the conversation on screen in the local list before it is replaced, unless it is empty.
+   * Cards still waiting on the person are recorded first, so their outcome is archived with it
+   * (#4404). `without` drops one entry from the list, the archive being opened. On a failed save the
+   * conversation is left as it was and `opening` is cleared.
+   */
+  private async archiveCurrent(without?: string) {
+    this.recordOpen();
     const frame = {
       stopped: this.current.stopped,
       localId: this.localId,
@@ -481,36 +488,42 @@ export class CoachConversation {
       context: this.current.context,
       intent: this.current.intent,
     };
+    let archive = this.current.localThreads.filter((thread) => thread.id !== without);
     if (frame.messages.length || frame.input.trim()) {
       const title = frame.messages
         .filter((m) => m.role === 'user')
         .flatMap((m) => m.parts)
         .find((part) => part.type === 'text');
-      const archive = [
+      archive = [
         {
           id: this.localId,
           title: title?.type === 'text' ? title.text.slice(0, 120) : 'Unsent draft',
           updatedAt: new Date().toISOString(),
           frame,
         },
-        ...this.current.localThreads.filter((thread) => thread.id !== this.localId),
+        ...archive.filter((thread) => thread.id !== this.localId),
       ].slice(0, 20);
-      try {
-        await this.resources.saveDraft(`${this.key}:archive`, archive);
-      } catch (failure) {
-        this.update({
-          opening: false,
-          localError:
-            failureNotice(
-              'Could not keep this conversation on the phone. Retry before starting a new one.',
-              failure,
-            ),
-        });
-        return false;
-      }
-      if (this.disposed) return false;
-      this.update({ localThreads: archive });
+    } else if (archive.length === this.current.localThreads.length) return true;
+    try {
+      await this.resources.saveDraft(`${this.key}:archive`, archive);
+    } catch (failure) {
+      this.update({
+        opening: false,
+        localError: failureNotice(
+          'Could not keep this conversation on the phone. Retry before starting a new one.',
+          failure,
+        ),
+      });
+      return false;
     }
+    if (this.disposed) return false;
+    this.update({ localThreads: archive });
+    return true;
+  }
+  async newConversation() {
+    if (this.current.opening || this.busy) return false;
+    this.update({ opening: true });
+    if (!(await this.archiveCurrent())) return false;
     this.localId = this.uuid();
     this.epoch++;
     this.chat.messages = [];

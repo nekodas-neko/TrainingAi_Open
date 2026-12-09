@@ -631,3 +631,68 @@ test('a card that was never opened with a doubt is still answered as cancelled',
   assert.equal(sent.find((m) => m.id === id(201))!.parts[0].output, undefined);
   chat.dispose();
 });
+test('opening a past conversation keeps the current one and unsent text, and unlists the opened one (#4405)', async () => {
+  const f = fixture(),
+    chat = new CoachConversation(f.resources, 'general', f.uuid);
+  await chat.initialize();
+  f.fail();
+  await chat.send('First question');
+  await chat.newConversation();
+  const first = chat.getSnapshot().localThreads[0];
+  await chat.send('Second question');
+  chat.input('half-typed note');
+  assert.equal(await chat.open(first.id), true);
+  const list = chat.getSnapshot().localThreads;
+  assert.equal(list.length, 1, 'the opened entry leaves the list, the left one joins it');
+  assert.equal(list[0].title, 'Second question');
+  assert.equal(list[0].frame.input, 'half-typed note');
+  assert.equal(list[0].frame.messages.length, 1);
+  assert.equal((chat.chat.messages[0].parts[0] as { text: string }).text, 'First question');
+  assert.equal(f.writes.length, 0);
+  chat.dispose();
+});
+test('opening one while the current is empty adds nothing to the list (#4405)', async () => {
+  const f = fixture(),
+    chat = new CoachConversation(f.resources, 'general', f.uuid);
+  await chat.initialize();
+  f.fail();
+  await chat.send('Only question');
+  await chat.newConversation();
+  const first = chat.getSnapshot().localThreads[0];
+  await chat.open(first.id);
+  assert.equal(chat.getSnapshot().localThreads.length, 0);
+  chat.dispose();
+});
+test('a card with an open outcome is recorded before its conversation is archived by opening another (#4405)', async () => {
+  const f = fixture(),
+    chat = new CoachConversation(f.resources, 'general', f.uuid);
+  await chat.initialize();
+  f.fail();
+  await chat.send('First question');
+  await chat.newConversation();
+  const first = chat.getSnapshot().localThreads[0];
+  chat.chat.messages = [
+    { id: id(70), role: 'user', parts: [{ type: 'text', text: 'Change my goals' }] },
+    {
+      id: id(71),
+      role: 'assistant',
+      parts: [
+        {
+          type: 'tool-propose_patch',
+          toolCallId: 'card-1',
+          state: 'input-available',
+          input: {},
+        },
+      ],
+    },
+  ] as never;
+  chat.noteOpen('card-1', { status: 'applied', summary: 'Steps goal updated' } as never);
+  await chat.open(first.id);
+  const kept = chat.getSnapshot().localThreads[0].frame.messages[1].parts[0] as {
+    state: string;
+    output: { status: string };
+  };
+  assert.equal(kept.state, 'output-available');
+  assert.equal(kept.output.status, 'applied');
+  chat.dispose();
+});
