@@ -58,9 +58,12 @@ export function setup() {
   const disk = new Map<string, string>();
   // Held until released: every write to the phone's storage.
   let writeGate: Promise<void> | null = null;
+  // Called as each write to the phone's storage begins, so a test can act in the middle of one.
+  let writeHook: (() => void) | null = null;
   const storage = {
     get: async (key: string) => disk.get(key) ?? null,
     set: async (key: string, value: string) => {
+      writeHook?.();
       if (writeGate) {
         await writeGate;
       }
@@ -219,6 +222,7 @@ export function setup() {
     holdPush: (promise: Promise<void> | null) => void (pushGate = promise),
     hold: (promise: Promise<void> | null) => void (gate = promise),
     holdWrites: (promise: Promise<void> | null) => void (writeGate = promise),
+    onWrite: (hook: (() => void) | null) => void (writeHook = hook),
     settle: async () => {
       // Close the relay's window until nothing more was folded into it.
       while (timers.run) {

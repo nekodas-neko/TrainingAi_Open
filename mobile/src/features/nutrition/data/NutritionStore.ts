@@ -1299,13 +1299,16 @@ export class NutritionStore {
     // A change set aside (#3638) is passed over, so one refusal never holds the queue for good.
     // A refusal short of that holds the queue (its order matters: a food before its log) and
     // the next sync tries it again.
+    // Once the server has refused a batch as a whole, the rest of this pass goes one change at a
+    // time: trying the batch again before every single push doubles the requests for nothing.
+    let singly = false;
     while (
       generation === this.generation &&
       this.current.operations.some((op) => !deadLettered(op))
     ) {
       const live = this.current.operations.filter((op) => !deadLettered(op));
       const head = live[0];
-      if (batchable(head)) {
+      if (batchable(head) && !singly) {
         // The day's run from the head of the queue: its order is the queue's, and it ends at the
         // first change of another kind or day, at the push limit, or at a second change to a row.
         const run: NutritionOperation[] = [];
@@ -1331,6 +1334,7 @@ export class NutritionStore {
           if (!(failure instanceof BatchRefused)) {
             throw failure;
           }
+          singly = true;
         }
       }
       try {
@@ -1433,23 +1437,31 @@ export class NutritionStore {
   // back and removed. A push that is lost, times out or is answered 429/5xx counts against none and
   // leaves every change queued: the next flush sends the same ids again.
   private async uploadBatch(run: NutritionOperation[], generation: number) {
-    const unsent = run.filter((op) => !op.acknowledged);
+    let unsent = run.filter((op) => !op.acknowledged);
     const refusedNow = new Set<string>();
     let pending: ChangeRefused | null = null;
     let held: Error | null = null;
-    if (unsent.length) {
-      const fresh = new Set(unsent.filter((op) => op.unseen).map((op) => op.id));
-      if (fresh.size) {
-        // Saved before the request is sent: from here a delete of these logs follows them.
-        await this.write((state) => ({
-          operations: state.operations.map((x) =>
-            fresh.has(x.id) ? withoutUnseen(x) : x,
-          ),
-        }));
-        if (generation !== this.generation) {
-          return;
-        }
+    const fresh = new Set(unsent.filter((op) => op.unseen).map((op) => op.id));
+    if (fresh.size) {
+      // Saved before the request is sent: from here a delete of these logs follows them.
+      await this.write((state) => ({
+        operations: state.operations.map((x) => (fresh.has(x.id) ? withoutUnseen(x) : x)),
+      }));
+      if (generation !== this.generation) {
+        return;
       }
+      // A delete that was already waiting its turn to be written ran ahead of that write, found
+      // its log still unseen and dropped the create with nothing queued behind it. `run` was read
+      // before either write, so what the queue no longer holds must not be sent: the server
+      // would keep a log the person deleted.
+      const queued = new Set(this.current.operations.map((x) => x.id));
+      unsent = unsent.filter((op) => queued.has(op.id));
+      run = run.filter((op) => queued.has(op.id));
+      if (!run.length) {
+        return;
+      }
+    }
+    if (unsent.length) {
       let answer: unknown;
       try {
         answer = await this.connection.post('/api/sync/push', {
@@ -1608,6 +1620,10 @@ export class NutritionStore {
             x.id === op.id ? withoutUnseen(x) : x,
           ),
         }));
+        // Dropped by a delete that was written ahead of that write (see `uploadBatch`): not sent.
+        if (!this.current.operations.some((x) => x.id === op.id)) {
+          return;
+        }
       }
       const result = z
         .object({ processed: z.number(), errors: z.array(z.unknown()) })

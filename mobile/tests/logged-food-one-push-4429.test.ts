@@ -248,3 +248,41 @@ test('a second food logged while a meal-status post is in flight uploads with no
   assert.equal(t.store.getSnapshot().error, null);
   t.store.cancel();
 });
+
+// Review of #4440: the flush read what to send before the write that clears `unseen`. A delete
+// already waiting to be written ran ahead of that write, dropped the create as never sent, and
+// the flush then sent the create anyway: the server kept a log the person had deleted.
+for (const nth of [1, 2, 3, 4, 5, 6]) {
+  test(`a delete tapped during storage write ${nth} after a batch is acknowledged never leaves the log on the server`, async () => {
+    const t = setup();
+    await t.open();
+    let release = () => {};
+    t.holdPush(new Promise<void>((resolve) => (release = resolve)));
+    await t.store.logFoods([entry(1)], date, mealType.id); // in flight, held
+    await until(() => t.store.getSnapshot().syncing);
+    await t.store.logFoods([entry(2)], date, mealType.id); // queued behind it, never sent
+    const second = t.store.getSnapshot().operations[1];
+    const doomed = t.store.view(date).logs.filter((l) => l.id === second.payload.id);
+    assert.equal(doomed.length, 1);
+    let writes = 0;
+    let removal: Promise<void> | null = null;
+    t.onWrite(() => {
+      if (++writes === nth && !removal) {
+        removal = t.store.removeLogs(doomed);
+      }
+    });
+    release();
+    t.holdPush(null);
+    await t.store.sync();
+    t.onWrite(null);
+    // A flush that finished in fewer writes than `nth`: the delete is an ordinary later one.
+    removal ??= t.store.removeLogs(doomed);
+    await removal;
+    await t.store.sync();
+    assert.equal(t.logs.length, 1, 'the server holds only the food that was kept');
+    assert.ok(!t.logs.some((log) => log.id === second.payload.id));
+    assert.equal(t.store.view(date).logs.length, 1, 'and so does the day on the phone');
+    assert.equal(t.store.getSnapshot().operations.length, 0);
+    t.store.cancel();
+  });
+}
