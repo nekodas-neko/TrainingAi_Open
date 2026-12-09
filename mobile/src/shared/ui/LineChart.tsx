@@ -33,7 +33,7 @@ import {
   niceTicks,
   boundedTicks,
   smoothPath,
-  DENSE_AXIS_POINTS,
+  isDenseAxis,
   FADE_FILL_OPACITY,
   tickLabels,
   type ChartTarget,
@@ -82,6 +82,7 @@ export function LineChart({
   dots = 'all',
   gaps = 'break',
   compactAxisLabels = false,
+  denseAxis: denseProp = false,
   tickCount,
   dotRadius = 3,
   niceBounds = false,
@@ -132,6 +133,8 @@ export function LineChart({
   /** 'break' (default) leaves a gap where a day has no reading; 'connect' draws the line across it. */
   gaps?: GapMode;
   compactAxisLabels?: boolean;
+  /** Take the dense axis style (9 px ticks, at most four y ticks) although few labels are drawn: a dated fortnight. */
+  denseAxis?: boolean;
   /** About how many gridlines / y labels to aim for on a fixed domain; 3 unless a chart asks for more. */
   tickCount?: number;
   /** Radius of a reading's dot in viewBox units; the newest reading of a connected line is larger. */
@@ -158,8 +161,7 @@ export function LineChart({
   // Three-letter weekdays do not fit 14 columns at the readable size, so the x axis can drop to 10 px.
   // A label on every day of a fortnight does not fit at 12 px either, so a dense axis takes the
   // current app's 9 px ticks whether or not the caller asked.
-  const denseAxis =
-    (axisLabels?.filter((text) => text !== '').length ?? 0) >= DENSE_AXIS_POINTS;
+  const denseAxis = isDenseAxis(axisLabels, denseProp);
   const axisVariant = compactAxisLabels || denseAxis ? 'axisTick' : labelVariant;
   const plotHeight = height ?? theme.sizes.chartHeight;
   const target = drawableTarget(targetProp);

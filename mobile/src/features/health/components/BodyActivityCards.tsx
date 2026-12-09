@@ -173,10 +173,13 @@ function EnergyBalanceCardImpl() {
 export function WaterCard({
   waterMl,
   goalMl,
+  answered,
   onOpen,
   onLog,
 }: {
   waterMl: number | null;
+  /** The body read has answered, so no water logged says "Not recorded" rather than a dash. */
+  answered?: boolean;
   goalMl: number | null;
   onOpen: () => void;
   onLog: () => void;
@@ -186,6 +189,7 @@ export function WaterCard({
     <HealthMetricCard
       title="Water"
       valueText={formatWaterMl(waterMl)}
+      answered={answered}
       tone="recovery"
       caption={waterGoalText(goal) ?? 'Today'}
       onOpen={onOpen}
@@ -261,6 +265,7 @@ function ActivityTrendChartsImpl() {
                 dots: 'isolated',
                 color: def.color,
                 axisLabels: dateAxis(shown.map((day) => day.date)),
+                denseAxis: true,
                 smooth: true,
                 target: def.goal ? { value: def.goal, label: 'Goal' } : undefined,
               }}
@@ -387,6 +392,7 @@ function RingCardsImpl({ openDetail }: { openDetail: (detail: HealthDetail) => v
               fill
               dots="isolated"
               axisLabels={dateAxis(shown.map((day) => day.date))}
+              denseAxis
               smooth
             />
             {change && (

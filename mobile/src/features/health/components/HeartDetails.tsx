@@ -259,6 +259,7 @@ export function HeartTrendCard({
         height: 88,
         tickCount: 4,
         axisLabels: dateAxis(shown.map((day) => day.date)),
+        denseAxis: true,
         smooth: true,
       }}
       // The change sits at the top right of the title row, as the current app's does.

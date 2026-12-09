@@ -9,23 +9,23 @@ import { metricCardValue, NOT_RECORDED } from '../src/shared/ui/metric-card-valu
 // #4416 item 5: no "— km", Steps says steps, Distance opens, water is one unit.
 
 test('an empty reading says "Not recorded" with no unit after it', () => {
-  assert.deepEqual(metricCardValue(metricValue(null, '', 1), 'km'), {
+  assert.deepEqual(metricCardValue(metricValue(null, '', 1), 'km', true), {
     text: NOT_RECORDED,
     unit: undefined,
     empty: true,
   });
-  assert.equal(metricCardValue(null, 'steps').unit, undefined);
-  assert.equal(metricCardValue(formatWaterMl(null), 'ml').text, 'Not recorded');
+  assert.equal(metricCardValue(null, 'steps', true).unit, undefined);
+  assert.equal(metricCardValue(formatWaterMl(null), 'ml', true).text, 'Not recorded');
   assert.equal(NOT_RECORDED, 'Not recorded');
 });
 
 test('a real reading keeps its text and unit', () => {
-  assert.deepEqual(metricCardValue(metricValue(3.4, '', 1), 'km'), {
+  assert.deepEqual(metricCardValue(metricValue(3.4, '', 1), 'km', true), {
     text: '3.4',
     unit: 'km',
     empty: false,
   });
-  assert.equal(metricCardValue('0', 'steps').empty, false);
+  assert.equal(metricCardValue('0', 'steps', true).empty, false);
 });
 
 test('water is litres on the chart, as the tile prints from 1 L', () => {
@@ -50,4 +50,49 @@ test('the Water chart caption says L, not ml', () => {
     'utf8',
   );
   assert.match(src, /key: 'waterMl',[\s\S]*?caption: 'L'/);
+});
+
+test('until the read has answered, an empty value keeps the dash and its unit, as on main', () => {
+  assert.deepEqual(metricCardValue(metricValue(null, '', 1), 'km'), {
+    text: '—',
+    unit: 'km',
+    empty: false,
+  });
+  assert.deepEqual(metricCardValue(null, 'steps'), { text: '—', unit: 'steps', empty: false });
+  assert.deepEqual(metricCardValue(undefined, undefined, false).text, '—');
+  assert.equal(metricCardValue('1,200', 'steps').text, '1,200');
+});
+
+test('only the Body Steps, Distance and Water tiles say the read has answered', () => {
+  const read = (file: string) =>
+    readFileSync(new URL(`../src/features/health/components/${file}`, import.meta.url), 'utf8');
+  const panel = read('BodyPanel.tsx');
+  const tile = (title: string) => {
+    const from = panel.indexOf(`title="${title}"`);
+    return panel.slice(from, panel.indexOf('/>', from));
+  };
+  assert.match(tile('Steps'), /answered=\{health\.body !== null\}/);
+  assert.match(tile('Distance'), /answered=\{health\.body !== null\}/);
+  assert.match(panel.slice(panel.indexOf('<WaterCard')), /answered=\{health\.body !== null\}/);
+  assert.match(read('BodyActivityCards.tsx'), /answered=\{answered\}/);
+  // Home widgets and the other cards stay on the dash.
+  assert.doesNotMatch(read('../../home/components/HomeWidgets.tsx'), /answered=/);
+  assert.match(
+    readFileSync(new URL('../src/shared/ui/MetricCard.tsx', import.meta.url), 'utf8'),
+    /answered = false/,
+  );
+});
+
+test('Distance opens the Steps history and its label says so', () => {
+  const panel = readFileSync(
+    new URL('../src/features/health/components/BodyPanel.tsx', import.meta.url),
+    'utf8',
+  );
+  const distance = panel.slice(panel.indexOf('title="Distance"'));
+  assert.match(distance.slice(0, distance.indexOf('/>')), /openLabel="View Steps history"/);
+  const card = readFileSync(
+    new URL('../src/features/health/components/HealthMetricCard.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(card, /openLabel=\{openLabel\}/);
 });

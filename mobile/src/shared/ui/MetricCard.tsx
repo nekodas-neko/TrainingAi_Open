@@ -27,6 +27,7 @@ export function MetricCard({
   centered = false,
   onOpen,
   openLabel,
+  answered = false,
   onLog,
   status,
   children,
@@ -44,6 +45,8 @@ export function MetricCard({
   centered?: boolean;
   onOpen?: () => void;
   openLabel?: string;
+  /** The caller's read has answered: an empty value then says "Not recorded". Off, it stays the dash, which claims nothing while a read is in flight. */
+  answered?: boolean;
   onLog?: () => void;
   status?: ReactNode;
   children?: ReactNode;
@@ -52,7 +55,7 @@ export function MetricCard({
   const [menu, setMenu] = useState(false);
   const [compact, setCompact] = useState(false);
   const canAct = !!onOpen || !!onLog;
-  const shown = metricCardValue(value, unit);
+  const shown = metricCardValue(value, unit, answered);
   function more() {
     feedback('impact');
     setMenu(true);
