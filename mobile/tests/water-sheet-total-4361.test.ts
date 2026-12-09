@@ -17,3 +17,10 @@ test('the sheet reads the same body total as the tile and no longer repeats its 
   assert.match(sheet, /waterTodayLine\(health\.body\?\.today\?\.waterMl\)/);
   assert.doesNotMatch(sheet, /title="Add water"/);
 });
+
+test('the sheet keeps a failed apply’s own message and numbers its saves at module level', () => {
+  const sheet = readFileSync(new URL('../src/features/health/components/MetricLogSheet.tsx', import.meta.url), 'utf8');
+  assert.match(sheet, /if \(applyError\) throw applyError/);
+  assert.match(sheet, /^let waterLogs = 0;/m);
+  assert.doesNotMatch(sheet, /useRef/);
+});

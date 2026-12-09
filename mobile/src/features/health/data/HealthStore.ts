@@ -33,12 +33,15 @@ import {
 import { failureNotice } from '../../../core/reporting/index.ts';
 import { withLoggedDeviceSteps } from '@trainingai/shared/health/activity-steps';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
+import { UndoRefused } from '../../../shared/ui/undo/UndoStore.ts';
 
 const operationSchema = MutationSchema.extend({
   id: z.uuid(),
   domain: z.enum(['body_metrics', 'manual_sleep', 'manual_bedtime', 'partial_night', 'day_checkins']),
   acknowledged: z.boolean().default(false),
   attempted: z.boolean().default(true),
+  /** On this phone only, never sent: the id of the water log this change takes back (an undo). */
+  reverses: z.uuid().optional(),
   /** Server refusals of this push so far; set aside once they reach MAX_MUTATION_ATTEMPTS. */
   attempts: z.number().int().positive().optional(),
 }).superRefine((operation, context) => {
@@ -251,16 +254,26 @@ export class HealthStore {
     );
   }
   /**
+   * A signed change to the day's water: a log is positive, an undo the same amount negative. The
+   * server floors the day at 0 and the overlay below does the same, so a correction queued on an
+   * empty or smaller day never shows a negative total.
+   *
    * `id` is for a log that may be applied twice (a home-screen widget tap read again after a
-   * crash): a change already holding that id is not added again.
+   * crash): a change already holding that id is not added again. `reverses` marks this change as the
+   * undo of an earlier one, so that if the server never takes the log, the undo is set aside with it.
+   * Returns the id of the queued change.
    */
-  async addWater(ml: number, date: string, id?: string) {
+  private setAsideIds = new Set<string>();
+  async addWater(ml: number, date: string, id?: string, reverses?: string): Promise<string> {
     const delta = validWaterMlDeltaOrNull(ml);
     if (delta === null) {
-      throw new Error('Enter an amount greater than 0 and up to 5,000 ml.');
+      throw new Error('Enter an amount of up to 5,000 ml, not 0.');
     }
-    if (id && this.current.operations.some((operation) => operation.id === id)) return;
-    await this.enqueue('body_metrics', date, { waterMlDelta: delta }, undefined, id);
+    if (id && this.current.operations.some((operation) => operation.id === id)) return id;
+    if (reverses && this.setAsideIds.has(reverses)) {
+      throw new UndoRefused('That log was not saved, so there is nothing to undo.');
+    }
+    return this.enqueue('body_metrics', date, { waterMlDelta: delta }, undefined, id, reverses);
   }
   async saveNight(sleepStart: string, sleepEnd: string, timezone: string, id?: string) {
     const input = { id: id ?? this.uuid(), sleepStart, sleepEnd };
@@ -381,7 +394,8 @@ export class HealthStore {
     payload: Record<string, unknown>,
     response?: 'acknowledged' | 'corrected',
     id?: string,
-  ) {
+    reverses?: string,
+  ): Promise<string> {
     if (this.canceled || !this.current.ready || this.current.denied) {
       throw new Error('Check your account before logging health records.');
     }
@@ -391,6 +405,7 @@ export class HealthStore {
       date,
       payload,
       attempted: false,
+      ...(reverses ? { reverses } : {}),
     });
     this.revision++;
     await this.write((state) => ({
@@ -407,6 +422,7 @@ export class HealthStore {
     }));
     this.invalidate();
     void this.sync();
+    return change.id;
   }
   // `quiet` forces the read without showing the refreshing spinner, for background polling.
   refresh(manual = false, { quiet = false }: { quiet?: boolean } = {}) {
@@ -606,7 +622,14 @@ export class HealthStore {
                     op.id === change.id ? { ...op, attempts: verdict.attempts } : op,
                   ),
                 }));
-                throw new Error(verdict.error);
+                throw new Error(
+                  // An older server refuses a negative water delta in its own terms: say what to do.
+                  typeof change.payload.waterMlDelta === 'number' &&
+                    change.payload.waterMlDelta < 0 &&
+                    /waterMlDelta/.test(verdict.error)
+                    ? 'Could not undo. Update TrainingAi and try again.'
+                    : verdict.error,
+                );
               }
               // Refused MAX_MUTATION_ATTEMPTS times: drop it so the queue behind it flows, and keep
               // the value on this phone until the next refresh of its domain replaces it.
@@ -619,11 +642,22 @@ export class HealthStore {
                 new Date(this.now()),
                 this.connection.timezone ?? deviceTimezone(),
               );
-              await this.write((state) => ({
-                ...keepLocally(state, change, today),
-                operations: state.operations.filter((op) => op.id !== change.id),
-                setAside: notice,
-              }));
+              // An undo queued behind a log the server never took goes with it: sent alone it would
+              // take that amount off water that was never added. Both stay on this phone, net zero.
+              await this.write((state) => {
+                const gone = state.operations.filter(
+                  (op) => op.id === change.id || op.reverses === change.id,
+                );
+                this.setAsideIds.add(change.id);
+                return {
+                  ...gone.reduce<Partial<HealthState>>(
+                    (kept, op) => keepLocally({ ...state, ...kept }, op, today),
+                    {},
+                  ),
+                  operations: state.operations.filter((op) => !gone.includes(op)),
+                  setAside: notice,
+                };
+              });
               continue;
             }
             this.revision++;
@@ -765,8 +799,15 @@ export function overlayBody(
     const index = result.recent.findIndex((row) => row.date === op.date);
     const row = bodySchema.parse(index >= 0 ? result.recent[index] : { date: op.date });
     const previousSteps = row.steps;
+    let waterChange = 0;
     if (typeof op.payload.waterMlDelta === 'number') {
-      row.waterMl = base ? (row.waterMl ?? 0) + op.payload.waterMlDelta : null;
+      // Floored at 0 like the server's own statement, so a queued correction larger than the day's
+      // total cannot show a negative amount while it waits to sync.
+      // A day's water is never 0: an undo back to nothing reads "not logged", as the server stores it.
+      const before = row.waterMl ?? 0;
+      const total = Math.max(0, before + op.payload.waterMlDelta);
+      row.waterMl = base && total > 0 ? total : null;
+      waterChange = base ? total - before : 0;
     } else if (typeof op.payload.bodyFatPct === 'number') {
       row.bodyFat = op.payload.bodyFatPct;
       row.bodyFatCorrected = null;
@@ -781,7 +822,7 @@ export function overlayBody(
     if (result.weekToDate && op.date >= weekStartForDay(today) && op.date <= today) {
       result.weekToDate = { ...result.weekToDate };
       if (typeof op.payload.waterMlDelta === 'number' && result.weekToDate.waterMl !== null) {
-        result.weekToDate.waterMl += op.payload.waterMlDelta;
+        result.weekToDate.waterMl = Math.max(0, result.weekToDate.waterMl + waterChange);
       }
       if (typeof op.payload.steps === 'number' && result.weekToDate.steps !== null) {
         result.weekToDate.steps += (row.steps ?? 0) - (previousSteps ?? 0);
