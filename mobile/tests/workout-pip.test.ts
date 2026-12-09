@@ -273,8 +273,8 @@ test('a window button reaches the journal', async () => {
   runPipAction(recorded(1), controller, 'repsUp');
   assert.deepEqual(calls, [
     ['updateSet', ids.workout, ids.bench, ids.set(2), 'reps', '7'],
-    ['recordSet', ids.workout, ids.bench, ids.set(2)],
-    ['startSet', ids.workout, ids.bench, ids.set(2)],
+    ['recordSet', ids.workout, ids.bench, ids.set(2), { writeFirst: true }],
+    ['startSet', ids.workout, ids.bench, ids.set(2), { writeFirst: true }],
     ['advanceExercise', ids.workout],
   ]);
 });

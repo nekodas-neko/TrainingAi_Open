@@ -16,7 +16,8 @@ import { useNutritionSelector } from '../nutrition/data/NutritionProvider';
 import { emptyNutritionView } from '../nutrition/data/NutritionStore';
 import { recordedIntakeOf } from '../nutrition/data/recorded-intake';
 import { usePassiveResource } from '../workouts/data/WorkoutDataProvider';
-import { useWorkoutJournal } from '../workouts/logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../workouts/logging/WorkoutJournalProvider';
+import { selectWorkouts } from '../workouts/logging/journal-selectors';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
 import { collectionSpec } from '../collection/data/models';
 import { useAccountContext } from '../account/AccountProvider';
@@ -87,7 +88,7 @@ function useWidgetSnapshot(userId: string) {
   const today = health.today;
   const home = useHomeState();
   const workout = useWorkoutContext();
-  const journal = useWorkoutJournal();
+  const journalWorkouts = useJournalSelector(selectWorkouts);
   // #4341: only what the snapshot reads, each a stable reference until the store changes it, so a
   // sync tick or a loading flag does not re-render the widget root.
   const view = useNutritionSelector((_, store) => store?.view(today) ?? noView);
@@ -122,9 +123,9 @@ function useWidgetSnapshot(userId: string) {
         trained:
           trainingDays(
             [streak.data?.trainedDays, lastCalendar.data?.trainedDays, calendar.data?.trainedDays],
-            journal.data.workouts,
+            journalWorkouts,
           )[today] ?? [],
-        active: journal.data.workouts.find((value) => value.status === 'active'),
+        active: journalWorkouts.find((value) => value.status === 'active'),
         restChoice: home.restDays[today],
         mood: home.mood,
         moodFailed: !!home.errors[`mood:${today}`],
@@ -136,7 +137,7 @@ function useWidgetSnapshot(userId: string) {
       streak.data,
       lastCalendar.data,
       calendar.data,
-      journal.data.workouts,
+      journalWorkouts,
       home.restDays,
       home.mood,
       home.errors,

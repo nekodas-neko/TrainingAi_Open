@@ -25,7 +25,8 @@ import {
 import { DeloadStrip } from './DeloadStrip';
 import { useHome } from '../data/HomeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../../workouts/logging/WorkoutJournalProvider';
+import { selectActiveWorkout } from '../../workouts/logging/journal-selectors';
 import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { accentHeadingColor } from '../../../shared/theme/accent-heading';
@@ -54,7 +55,7 @@ function HomeRecommendationImpl({
   const home = useHome();
   const { catalog, status, notice } = useWorkoutContext();
   const { today } = useHealthClock();
-  const journal = useWorkoutJournal();
+  const activeWorkout = useJournalSelector(selectActiveWorkout);
   const { theme } = useTheme();
   const [error, setError] = useState<string | null>(null);
   const [whyOpen, setWhyOpen] = useState(false);
@@ -64,7 +65,7 @@ function HomeRecommendationImpl({
     catalog,
     catalogLoading: status === 'loading',
     trained,
-    active: journal.data.workouts.find((workout) => workout.status === 'active'),
+    active: activeWorkout ?? undefined,
     restChoice: home.restDays[today],
     mood: home.mood,
     moodFailed: !!home.errors[`mood:${today}`],

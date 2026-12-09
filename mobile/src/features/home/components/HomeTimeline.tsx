@@ -15,7 +15,8 @@ import {
 } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useHealthData } from '../../health/data/HealthDataProvider';
-import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../../workouts/logging/WorkoutJournalProvider';
+import { selectWorkouts } from '../../workouts/logging/journal-selectors';
 import { useNutrition } from '../../nutrition/data/NutritionProvider';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { scaleAlpha } from '../../../shared/theme/alpha';
@@ -48,7 +49,7 @@ export function HomeTimeline({
   openSleep: (date: string) => void;
 }) {
   const health = useHealthData();
-  const journal = useWorkoutJournal();
+  const journalWorkouts = useJournalSelector(selectWorkouts);
   const n = useNutrition();
   const activity = useActivities();
   const { theme } = useTheme();
@@ -65,7 +66,7 @@ export function HomeTimeline({
   });
   let events = localTimeline(
     state.data?.events ?? [],
-    journal.data.workouts,
+    journalWorkouts,
     health.sleep,
     today,
     health.timezone,

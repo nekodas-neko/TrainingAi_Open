@@ -115,6 +115,9 @@ function replaceSet(
   };
 }
 
+/** `writeFirst`: from picture-in-picture, which has no save notice or Retry, so the set shows only once saved. */
+export type SetActionOptions = { writeFirst?: boolean };
+
 export class WorkoutJournalStore {
   private storage: ScopedStorage;
   private connection: AccountConnection;
@@ -162,12 +165,20 @@ export class WorkoutJournalStore {
   // differ while something is unsaved (or a write failed), so a sync writes only then (#4340).
   private changes = 0;
   private persisted = 0;
+  // Changes counted by a write that applies its update only when it runs. They are in `changes` but
+  // not yet in the data, so a write that snapshots the data cannot claim them (#4388).
+  private deferred = 0;
+  // The write an edit queued that has not started. A further edit joins it: it snapshots the data
+  // when it runs, so it carries every edit made before then (#4388).
+  private queuedEdit: { generation: number; issued: number; result: Promise<void> } | null =
+    null;
   private publish(patch: Partial<JournalState>) {
     this.current = { ...this.current, ...patch };
     this.listeners.forEach((listener) => listener());
   }
   cancel() {
     this.generation++;
+    this.queuedEdit = null;
     this.loading = null;
     this.syncing = null;
   }
@@ -220,37 +231,95 @@ export class WorkoutJournalStore {
     }
   }
   private write(update?: (data: WorkoutJournal) => WorkoutJournal): Promise<void> {
+    return this.enqueue(update).result;
+  }
+  /**
+   * Queues one write of the whole journal. `coalesce` is for an edit: while an earlier edit's write
+   * is queued and has not started, this one joins it instead of queuing another.
+   *
+   * What a write covers: one with an `update` fixes it when issued. Read at run time, an earlier
+   * queued write would claim a later change as saved, and if that later write failed nothing would
+   * retry it. One without an `update` snapshots the data as it runs, so it covers the changes that
+   * are in the data at that moment: `changes` less those a queued `update` has still to apply.
+   */
+  private enqueue(
+    update?: (data: WorkoutJournal) => WorkoutJournal,
+    options: {
+      coalesce?: boolean;
+      /** Published with the `saving` status, as one publish (#4388). */
+      now?: Partial<JournalState>;
+      /** Published with the `saved` status when the write lands. */
+      settled?: Partial<JournalState>;
+    } = {},
+  ): { issued: number; result: Promise<void> } {
+    const { coalesce = false, now, settled } = options;
     const generation = this.generation;
+    const joined = this.queuedEdit;
+    if (coalesce && joined && joined.generation === generation) {
+      if (now) {
+        this.publish(now);
+      }
+      return joined;
+    }
     const issued = ++this.issued;
+    let covers: number | null = null;
     if (update) {
       this.changes++;
+      this.deferred++;
+      covers = this.changes;
     }
-    // What this write covers is fixed when it is issued. Read at run time, an earlier queued write
-    // would claim a later change as saved, and if that later write failed nothing would retry it.
-    const covers = this.changes;
-    this.publish({ saveStatus: 'saving' });
+    this.publish({ ...now, saveStatus: 'saving' });
+    const entry = { generation, issued, result: Promise.resolve() };
     const result = this.writes.then(async () => {
+      if (this.queuedEdit === entry) {
+        this.queuedEdit = null;
+      }
+      let body: string;
+      let claim: number;
+      let base: WorkoutJournal = this.current.data;
+      let next: WorkoutJournal = base;
+      try {
+        if (generation !== this.generation) {
+          return;
+        }
+        base = this.current.data;
+        next = update ? update(base) : base;
+        body = JSON.stringify(next);
+        claim = covers ?? this.changes - this.deferred;
+      } finally {
+        if (update) {
+          this.deferred--;
+        }
+      }
+      await this.storage.set(key, body);
+      this.persisted = Math.max(this.persisted, claim);
       if (generation !== this.generation) {
         return;
       }
-      const next = update ? update(this.current.data) : this.current.data;
-      await this.storage.set(key, JSON.stringify(next));
-      this.persisted = Math.max(this.persisted, covers);
-      if (generation !== this.generation) {
-        return;
-      }
-      this.publish({
-        ...(update ? { data: update(this.current.data) } : {}),
+      const patch: Partial<JournalState> = {
+        // The update ran once, on `base`. Only if something else published meanwhile is it applied
+        // again, to the data now on screen, so that change is not dropped from the screen.
+        ...(update
+          ? { data: this.current.data === base ? next : update(this.current.data) }
+          : {}),
+        ...settled,
         ...(issued === this.issued ? { saveStatus: 'saved' as const } : {}),
-      });
+      };
+      if (Object.keys(patch).length > 0) {
+        this.publish(patch);
+      }
     });
     this.writes = result.catch(() => undefined);
-    return result.catch((error) => {
+    entry.result = result.catch((error) => {
       if (generation === this.generation && issued === this.issued) {
         this.publish({ saveStatus: 'error' });
       }
       throw error;
     });
+    if (coalesce) {
+      this.queuedEdit = entry;
+    }
+    return entry;
   }
   retrySave = async () => {
     if (!this.current.ready) {
@@ -447,12 +516,13 @@ export class WorkoutJournalStore {
       });
       return false;
     }
-    this.publish({ data, message: null });
     this.changes++;
-    const saving = this.write();
-    const issued = this.issued;
+    const { issued, result } = this.enqueue(undefined, {
+      coalesce: true,
+      now: { data, message: null },
+    });
     try {
-      await saving;
+      await result;
       return generation === this.generation;
     } catch (failure) {
       if (generation === this.generation && issued === this.issued) {
@@ -552,12 +622,23 @@ export class WorkoutJournalStore {
     const workout = this.current.data.workouts.find((x) => x.id === workoutId);
     if (!this.current.ready || !workout || workout.status !== 'active') return Promise.resolve();
     if (showEffort(workout, exerciseIds) === workout) return Promise.resolve();
+    const generation = this.generation;
     return this.write((data) => ({
       ...data,
       workouts: data.workouts.map((x) =>
         x.id === workoutId && x.status === 'active' ? showEffort(x, exerciseIds) : x,
       ),
-    })).catch(() => undefined);
+    })).catch((failure) => {
+      // Report it: this write may be the newer one that an earlier edit's failure was left to (#4388).
+      if (this.generation === generation) {
+        this.publish({
+          message: failureNotice(
+            'Your latest entries could not be saved. Keep the app open and retry saving.',
+            failure,
+          ),
+        });
+      }
+    });
   };
 
   resolveSuggestion = (
@@ -582,25 +663,72 @@ export class WorkoutJournalStore {
       }),
     );
 
+  /**
+   * Two groups (#4388). Written first, as before: an action that ends a workout or leaves its screen
+   * (`finish`, `finishStale`, `discard`, deleting history) and every action outside the set being
+   * done. A failed write leaves the person where they were, with the message and Retry, and nothing
+   * has moved or been announced. Shown first (`showFirst`): `recordSet`, `startSet`, where a failed
+   * write leaves the change on a screen that has `WorkoutSaveNotice` and Retry in front of the person.
+   * `busy` lasts until the write settles in both, so the next tap is accepted no sooner than before.
+   * If a shown-first write fails the change stays on screen with the error and `retrySave`; `changes`
+   * already counts it, so nothing is called saved until a write that includes it succeeds, and
+   * `flush` will not upload it before then.
+   */
   private action = async (
     update: (data: WorkoutJournal) => WorkoutJournal,
+    { showFirst = false }: { showFirst?: boolean } = {},
   ): Promise<boolean> => {
     if (!this.current.ready || this.current.busy) {
       return false;
     }
     const generation = this.generation;
-    this.publish({ busy: true, message: null });
-    let writing = false;
+    if (!showFirst) {
+      this.publish({ busy: true, message: null });
+      let writing = false;
+      try {
+        update(this.current.data);
+        writing = true;
+        await this.write(update);
+        return generation === this.generation;
+      } catch (error) {
+        if (generation === this.generation) {
+          this.publish({
+            message:
+              writing && this.current.saveStatus === 'error'
+                ? 'Could not save this action on the phone. Your earlier progress is preserved; retry.'
+                : error instanceof Error
+                  ? error.message
+                  : 'Could not save this action.',
+          });
+        }
+        return false;
+      } finally {
+        if (generation === this.generation) {
+          this.publish({ busy: false });
+        }
+      }
+    }
+    let data: WorkoutJournal;
     try {
-      update(this.current.data);
-      writing = true;
-      await this.write(update);
+      data = update(this.current.data);
+    } catch (error) {
+      this.publish({
+        message: error instanceof Error ? error.message : 'Could not save this action.',
+      });
+      return false;
+    }
+    this.changes++;
+    try {
+      await this.enqueue(undefined, {
+        now: { data, busy: true, message: null },
+        settled: { busy: false },
+      }).result;
       return generation === this.generation;
     } catch (error) {
       if (generation === this.generation) {
         this.publish({
           message:
-            writing && this.current.saveStatus === 'error'
+            this.current.saveStatus === 'error'
               ? 'Could not save this action on the phone. Your earlier progress is preserved; retry.'
               : error instanceof Error
                 ? error.message
@@ -609,13 +737,18 @@ export class WorkoutJournalStore {
       }
       return false;
     } finally {
-      if (generation === this.generation) {
+      if (generation === this.generation && this.current.busy) {
         this.publish({ busy: false });
       }
     }
   };
 
-  startSet = (workoutId: string, exerciseId: string, setId: string) => {
+  startSet = (
+    workoutId: string,
+    exerciseId: string,
+    setId: string,
+    options: SetActionOptions = {},
+  ) => {
     const now = this.now();
     return this.action((data) =>
       replaceWorkout(data, workoutId, (workout) => {
@@ -634,9 +767,15 @@ export class WorkoutJournalStore {
           runningSet: { exerciseId, setId },
         };
       }),
+      { showFirst: !options.writeFirst },
     );
   };
-  recordSet = (workoutId: string, exerciseId: string, setId: string) => {
+  recordSet = (
+    workoutId: string,
+    exerciseId: string,
+    setId: string,
+    options: SetActionOptions = {},
+  ) => {
     const now = this.now();
     return this.action((data) =>
       replaceWorkout(data, workoutId, (workout) => {
@@ -723,6 +862,7 @@ export class WorkoutJournalStore {
         // #3745: the rest card opens on "how did it feel?", starting on As expected.
         return summary ? askEffort(recorded, exerciseId) : recorded;
       }),
+      { showFirst: !options.writeFirst },
     );
   };
   skipRest = (workoutId: string) => {
@@ -1147,12 +1287,16 @@ export class WorkoutJournalStore {
   };
   private async flush(generation: number) {
     try {
-      if (this.changes !== this.persisted) {
-        await this.write();
-      } else {
-        // The write that used to open every flush also made it wait for the ones already queued.
+      // Nothing is sent that is only on screen: an action shows its change before its write has
+      // landed, and a write that failed leaves it so (#4388). Before each upload, wait for the
+      // queued writes and save anything still unsaved.
+      const saved = async () => {
         await this.writes;
-      }
+        if (generation === this.generation && this.changes !== this.persisted) {
+          await this.write();
+        }
+      };
+      await saved();
       while (generation === this.generation && !this.current.busy) {
         // A write set aside (#3638) is passed over, so the workouts behind it still upload. One
         // short of that holds the queue, and the next sync tries it again.
@@ -1164,6 +1308,10 @@ export class WorkoutJournalStore {
           return;
         }
         const pending = workout.pending.find((item) => !deadLettered(item))!;
+        if (this.changes !== this.persisted) {
+          await saved();
+          continue;
+        }
         try {
           await pushMutation(this.connection, mutationFor(workout, pending));
           if (generation !== this.generation) {
