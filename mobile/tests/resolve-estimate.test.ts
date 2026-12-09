@@ -86,7 +86,8 @@ function fixture() {
     post: async (path: string, body: unknown) => {
       if (!online) throw new Error('offline');
       if (path.endsWith('meal-statuses')) return { success: true };
-      const op = (body as { mutations: typeof sent }).mutations[0];
+      const batch = (body as { mutations: typeof sent }).mutations;
+      for (const op of batch) {
       sent.push(op);
       if (op.domain === 'food_items') foods.push(foodSchema.parse(op.payload));
       if (op.domain === 'food_logs')
@@ -102,7 +103,8 @@ function fixture() {
         if (!op.payload.deleted)
           answers.push({ id: id(901), planMealId: op.payload.planMealId, logDate: date, answer: 'no' });
       }
-      return { processed: 1, errors: [] };
+      }
+      return { processed: batch.length, errors: [] };
     },
   };
   const storage = {
