@@ -17,6 +17,13 @@ import { WidgetResultSchema, type WidgetResult } from './widgets.ts';
 import { CoachTransport } from './CoachTransport.ts';
 import { RENDERED_PATCH_DOMAINS } from './patch.ts';
 import { failureNotice } from '../../../core/reporting/index.ts';
+import { ApiError } from '../../account/api/client.ts';
+import {
+  buildDelta,
+  messageFingerprint,
+  THREAD_MISMATCH,
+  type ServerCopy,
+} from '@trainingai/shared/coach/delta';
 import type { CoachContext } from '@trainingai/shared/coach/context';
 import { INTENT_NEEDS, type CoachIntent } from '@trainingai/shared/coach/chips';
 
@@ -86,6 +93,18 @@ export function changeParts(
     return parts.some((part, i) => part !== message.parts[i]) ? { ...message, parts } : message;
   }) as UIMessage[];
 }
+/**
+ * A refusal of a delta (#4408): the server's copy is not the one it was cut against (409), or the server
+ * is an older one that does not know the field (a 400 in its own shape). Either way the full history is
+ * what to send.
+ */
+function deltaRefused(error: unknown) {
+  return (
+    error instanceof ApiError &&
+    ((error.status === 409 && error.serverMessage === THREAD_MISMATCH) ||
+      (error.status === 400 && error.validation))
+  );
+}
 export class CoachConversation {
   readonly chat: Chat<UIMessage>;
   private current: State = {
@@ -122,6 +141,15 @@ export class CoachConversation {
   private localId: string;
   private visible = true;
   private inBackground = false;
+  /**
+   * What the phone knows the server holds of this thread (#4408): its revision and a fingerprint of
+   * every message, as of the last save, open or restart that proved it. Null when unknown, and then
+   * every turn and save sends the full history, as before. A server that sends no revision (an older
+   * one) leaves it null for good, which is how the phone learns which server it is talking to.
+   */
+  private server: ServerCopy | null = null;
+  /** History saves under way: a turn sent meanwhile is cut against a copy about to change, so it goes in full. */
+  private saving = 0;
   constructor(
     readonly resources: WorkoutResources,
     scope: CoachScope,
@@ -160,6 +188,20 @@ export class CoachConversation {
           };
           this.requestCleanup = cleanup;
           try {
+            const held = this.deltaBase();
+            if (held) {
+              const { messages, ...rest } = body;
+              try {
+                return await resources.connection.coachStream(
+                  { ...rest, turn: buildDelta(messages, held) },
+                  controller.signal,
+                );
+              } catch (error) {
+                if (!deltaRefused(error)) throw error;
+                // The server's copy is not what the phone thought: ask once more with everything.
+                this.server = null;
+              }
+            }
             return await resources.connection.coachStream(body, controller.signal);
           } catch (error) {
             cleanup();
@@ -246,6 +288,12 @@ export class CoachConversation {
       // conversation keeps them (#4405).
       const synced = saved?.synced ?? !!saved?.threadId;
       this.saved = synced ? JSON.stringify(this.chat.messages) : '';
+      // The saved frame names the revision the server last gave out. When every message here was
+      // saved, that is a copy a delta can be cut against.
+      this.server =
+        synced && saved?.threadId && saved.revision
+          ? this.serverCopy(saved.threadId, saved.revision, this.chat.messages)
+          : null;
     } catch (failure) {
       this.update({
         localError: failureNotice(
@@ -307,6 +355,7 @@ export class CoachConversation {
       context: this.current.context,
       intent: this.current.intent,
       synced: this.messagesSaved(),
+      ...(this.server && { revision: this.server.revision }),
     };
     return this.write(epoch, this.key, frame);
   }
@@ -463,6 +512,7 @@ export class CoachConversation {
       this.chat.messages = archived.frame.messages;
       this.chat.clearError();
       this.saved = '';
+      this.server = null;
       this.update({
         threadId: archived.frame.threadId,
         input: archived.frame.input,
@@ -488,6 +538,8 @@ export class CoachConversation {
               parts: z.array(z.object({ type: z.string() }).passthrough()),
             }),
           ),
+          // #4408: absent from an older server.
+          revision: z.string().max(40).optional(),
         }),
         ttl: 300000,
       };
@@ -501,6 +553,9 @@ export class CoachConversation {
       })) as UIMessage[];
       this.localId = this.uuid();
       this.saved = JSON.stringify(this.chat.messages);
+      this.server = state.data.revision
+        ? this.serverCopy(id, state.data.revision, this.chat.messages)
+        : null;
       this.chat.clearError();
       this.update({
         threadId: id,
@@ -594,6 +649,7 @@ export class CoachConversation {
     this.chat.messages = [];
     this.chat.clearError();
     this.saved = '';
+    this.server = null;
     this.update({
       threadId: null,
       input: '',
@@ -659,26 +715,60 @@ export class CoachConversation {
     if (chip) this.update({ pendingChip: null });
     return chip;
   }
+  /** What the server holds, as the phone knows it, if it is this conversation's thread. */
+  private deltaBase(ownSave = false): ServerCopy | null {
+    const held = this.server;
+    if (!held || held.threadId !== this.current.threadId) return null;
+    return ownSave || this.saving === 0 ? held : null;
+  }
+  private serverCopy(
+    threadId: string,
+    revision: string,
+    messages: readonly { role: string; parts: unknown[] }[],
+  ): ServerCopy {
+    return { threadId, revision, fingerprints: messages.map(messageFingerprint) };
+  }
+  /** A delta when the phone knows what the server holds, else (or when it refuses) everything. */
+  private async saveBody(messages: UIMessage[]) {
+    const reply = z.object({ threadId: z.uuid(), revision: z.string().max(40).optional() });
+    const held = this.deltaBase(true);
+    if (held) {
+      try {
+        return reply.parse(
+          await this.resources.connection.post('/api/coach/threads', buildDelta(messages, held)),
+        );
+      } catch (failure) {
+        if (!deltaRefused(failure)) throw failure;
+        this.server = null;
+      }
+    }
+    return reply.parse(
+      await this.resources.connection.post('/api/coach/threads', {
+        threadId: this.current.threadId,
+        messages: messages.map(({ role, parts }) => ({ role, parts })),
+      }),
+    );
+  }
   saveHistory(force = false) {
     const epoch = this.epoch,
       messages = this.chat.messages,
       fingerprint = JSON.stringify(messages);
     if (!messages.length || this.disposed || (!force && fingerprint === this.saved))
       return this.historyWrites;
+    this.saving++;
     this.historyWrites = this.historyWrites
       .catch(() => {})
       .then(async () => {
         if (epoch !== this.epoch || this.disposed || (!force && fingerprint === this.saved))
           return;
         try {
-          const response = z.object({ threadId: z.uuid() }).parse(
-            await this.resources.connection.post('/api/coach/threads', {
-              threadId: this.current.threadId,
-              messages: messages.map(({ role, parts }) => ({ role, parts })),
-            }),
-          );
+          const response = await this.saveBody(messages);
           if (epoch !== this.epoch || this.disposed) return;
           this.saved = fingerprint;
+          // An older server sends no revision: nothing to cut a delta against, so the next turn is full.
+          this.server = response.revision
+            ? this.serverCopy(response.threadId, response.revision, messages)
+            : null;
           this.update({ threadId: response.threadId, historyError: null });
           this.checkpoint();
           this.resources.invalidate([historySpec.path]);
@@ -688,6 +778,9 @@ export class CoachConversation {
             historyError: failureNotice(coachError(null, 'save conversation history'), failure),
           });
         }
+      })
+      .finally(() => {
+        this.saving--;
       });
     return this.historyWrites;
   }
