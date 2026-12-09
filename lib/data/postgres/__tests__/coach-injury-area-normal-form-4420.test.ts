@@ -87,4 +87,24 @@ describe.skipIf(!canRun)('one normal form for an injury area (#4420)', () => {
     expect(repeat.drift).toContainEqual(expect.objectContaining({ field: 'muscleName', actual: 'Left  shoulder' }))
     expect(await run(patch('Left  shoulder', sev('mild')))).toMatchObject({ ok: false, reason: 'stale' })
   })
+
+  // Postgres' `\s` and JavaScript's `\s` disagree about these three, so each side must use the one written-out set.
+  it.each([['no-break space', '\u00a0'], ['narrow no-break space', '\u202f'], ['zero-width no-break space', '\ufeff']])(
+    'a stored area holding a %s is the same injury to the preview and to the apply',
+    async (_name, ch) => {
+      await pool.query(`INSERT INTO injuries (user_id, muscle_name, severity, started_date) VALUES ($1,$2,'mild','2026-11-01')`, [U, `Left${ch}Shoulder`])
+      for (const proposed of [`Left${ch}Shoulder`, 'Left Shoulder', `left ${ch} shoulder${ch}`]) {
+        const out = await preview.previewPatch(db, U, patch(proposed, sev('severe')) as never, TODAY, TZ)
+        expect(out.target?.id).toBeTruthy()
+      }
+      expect(await run(patch(`Left${ch}Shoulder`, sev('severe')))).toMatchObject({ ok: true })
+      expect(await run(patch('Left Shoulder', sev('moderate')))).toMatchObject({ ok: true })
+      expect(await rows()).toEqual([{ muscle_name: `Left${ch}Shoulder`, severity: 'moderate' }])
+    },
+  )
+
+  it('a new area typed with no-break spaces is stored with ordinary single spaces', async () => {
+    expect(await run(patch('\u00a0Left\u00a0\u202fshoulder\ufeff'))).toMatchObject({ ok: true })
+    expect(await rows()).toEqual([{ muscle_name: 'Left shoulder', severity: 'moderate' }])
+  })
 })

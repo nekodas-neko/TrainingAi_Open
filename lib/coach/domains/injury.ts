@@ -34,13 +34,22 @@ import { withBoundedLockWait, withDomainLock } from '../lock-wait'
 const ASSUMED_SEVERITY = 'moderate'
 
 /**
+ * What counts as whitespace in an injury's area: JavaScript's `\s`, written out once and used by the
+ * JavaScript normal form and the SQL key alike. Postgres' own `\s` follows the database's locale and
+ * leaves out the no-break spaces, so the two sides would disagree about a stored "Left\u00a0shoulder":
+ * the apply would miss the row its preview had found and write a second injury.
+ */
+const AREA_WHITESPACE = '[\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]+'
+const AREA_WHITESPACE_JS = new RegExp(AREA_WHITESPACE, 'g')
+
+/**
  * One normal form for an injury's body area (#4420): surrounding whitespace trimmed, every run of inner
  * whitespace one space. It is how a new area is stored and how every area is matched, so "Left  shoulder"
  * and "Left shoulder" are one injury. Case is kept when storing (the person's own wording) and ignored when
  * matching. Rows already stored are not rewritten; the match normalises them as it reads.
  */
 export function normalizeInjuryArea(area: string): string {
-  return area.replace(/\s+/g, ' ').trim()
+  return area.replace(AREA_WHITESPACE_JS, ' ').replace(/^ | $/g, '')
 }
 
 /** The key two spellings of one area share: normal form, lower case. */
@@ -51,9 +60,10 @@ function areaKey(area: string): string {
 /**
  * The same key in SQL, for the stored column and for the proposed value alike, so a stored row and a
  * proposal are always compared by one rule. Collapse first (any whitespace becomes one space), then trim.
+ * The pattern travels as a query parameter, so Postgres' regex engine reads the same escapes JavaScript does.
  */
 export function injuryAreaKeySql(value: unknown) {
-  return sql`lower(btrim(regexp_replace((${value})::text, '\\s+', ' ', 'g')))`
+  return sql`lower(btrim(regexp_replace((${value})::text, ${AREA_WHITESPACE}, ' ', 'g'), ' '))`
 }
 
 async function activeInjury(db: Db, userId: string, muscleName: string) {
