@@ -170,7 +170,8 @@ export function MetricCard({
               wrap={!dense}
             >
               <AppText
-                variant={dense ? (compact ? 'heading' : 'hero') : 'title'}
+                variant={shown.empty ? 'label' : dense ? (compact ? 'heading' : 'hero') : 'title'}
+                tone={shown.empty ? 'muted' : undefined}
                 numberOfLines={1}
                 adjustsFontSizeToFit
                 style={{
