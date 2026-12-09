@@ -131,6 +131,11 @@ async function applyOutsideTransaction(
           acceptedIds: accepted.map(c => c.id),
           beforeState: result.beforeState,
           summary: result.summary,
+          // The column's default is `now()`, which is the moment this TRANSACTION began, before the wait for the
+          // domain lock. Taps that start in one order and take the lock in another would then be recorded in the
+          // wrong order, and Undo (newest first, by this stamp) would unwind them out of sequence and leave the
+          // change in place. The clock at the insert is taken under the lock, so it follows the order of the writes.
+          appliedAt: sql`clock_timestamp()`,
         })
         .returning({ id: s.coachChanges.id })
       if (inserted.length !== 1) throw new Error('coach_changes insert wrote no row')

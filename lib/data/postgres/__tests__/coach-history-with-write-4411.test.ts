@@ -139,6 +139,26 @@ describe.skipIf(!canRun)('a Coach change and its history row land together (#441
     }
   })
 
+  it('the history row is stamped when the change is written, not when its transaction began, so Undo order follows write order', async () => {
+    const holder = await pool.connect()
+    try {
+      await holder.query('BEGIN')
+      await holder.query(`SELECT pg_advisory_xact_lock(hashtext('coach_apply:user_goals'), hashtext($1))`, [U])
+      // The apply starts its transaction now and waits behind the lock.
+      const applying = apply.applyCoachPatch(db, U, cases[3].patch() as never, ['a'], TODAY, TZ)
+      await new Promise(r => setTimeout(r, 400))
+      const released = (await holder.query(`SELECT clock_timestamp() AS t`)).rows[0].t as Date
+      await holder.query('COMMIT')
+      expect(await applying).toMatchObject({ ok: true })
+      const stamped = (await one(`SELECT applied_at AS t FROM coach_changes WHERE user_id = $1`)).t as Date
+      // Stamped at its transaction's start it would predate the release by the whole wait.
+      expect(stamped.getTime()).toBeGreaterThanOrEqual(released.getTime())
+    } finally {
+      await holder.query('ROLLBACK').catch(() => undefined)
+      holder.release()
+    }
+  })
+
   it('a lock that cannot be had in time is still refused as busy, with nothing written', async () => {
     const { lockWait } = await import('@/lib/coach/lock-wait')
     const was = lockWait.ms
