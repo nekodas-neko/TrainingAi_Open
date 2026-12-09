@@ -251,13 +251,17 @@ export class HealthStore {
     );
   }
   /**
+   * A signed change to the day's water: a log is positive, an undo the same amount negative. The
+   * server floors the day at 0 and the overlay below does the same, so a correction queued on an
+   * empty or smaller day never shows a negative total.
+   *
    * `id` is for a log that may be applied twice (a home-screen widget tap read again after a
    * crash): a change already holding that id is not added again.
    */
   async addWater(ml: number, date: string, id?: string) {
     const delta = validWaterMlDeltaOrNull(ml);
     if (delta === null) {
-      throw new Error('Enter an amount greater than 0 and up to 5,000 ml.');
+      throw new Error('Enter a whole amount of up to 5,000 ml, more or less (not 0).');
     }
     if (id && this.current.operations.some((operation) => operation.id === id)) return;
     await this.enqueue('body_metrics', date, { waterMlDelta: delta }, undefined, id);
@@ -765,8 +769,13 @@ export function overlayBody(
     const index = result.recent.findIndex((row) => row.date === op.date);
     const row = bodySchema.parse(index >= 0 ? result.recent[index] : { date: op.date });
     const previousSteps = row.steps;
+    let waterChange = 0;
     if (typeof op.payload.waterMlDelta === 'number') {
-      row.waterMl = base ? (row.waterMl ?? 0) + op.payload.waterMlDelta : null;
+      // Floored at 0 like the server's own statement, so a queued correction larger than the day's
+      // total cannot show a negative amount while it waits to sync.
+      const before = row.waterMl ?? 0;
+      row.waterMl = base ? Math.max(0, before + op.payload.waterMlDelta) : null;
+      waterChange = base ? row.waterMl! - before : 0;
     } else if (typeof op.payload.bodyFatPct === 'number') {
       row.bodyFat = op.payload.bodyFatPct;
       row.bodyFatCorrected = null;
@@ -781,7 +790,7 @@ export function overlayBody(
     if (result.weekToDate && op.date >= weekStartForDay(today) && op.date <= today) {
       result.weekToDate = { ...result.weekToDate };
       if (typeof op.payload.waterMlDelta === 'number' && result.weekToDate.waterMl !== null) {
-        result.weekToDate.waterMl += op.payload.waterMlDelta;
+        result.weekToDate.waterMl = Math.max(0, result.weekToDate.waterMl + waterChange);
       }
       if (typeof op.payload.steps === 'number' && result.weekToDate.steps !== null) {
         result.weekToDate.steps += (row.steps ?? 0) - (previousSteps ?? 0);

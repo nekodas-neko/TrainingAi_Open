@@ -783,3 +783,18 @@ test('a saved Health set-aside notice opens as a ready store with no live error,
   assert.equal(reopened.getSnapshot().setAside, null);
   assert.equal(reopened.getSnapshot().error, live.error);
 });
+test('a queued water correction is accepted, and never shows the day below zero', async () => {
+  const f = fixture();
+  const store = f.store();
+  await store.refresh();
+  // The fixture's day holds 1000 ml. Undo a 250 log, then a correction larger than what is left.
+  await store.addWater(-250, date);
+  assert.equal(store.getSnapshot().operations[0].payload.waterMlDelta, -250);
+  const shown = () =>
+    overlayBody(store.getSnapshot().body, store.getSnapshot().operations, date)!.today!.waterMl;
+  assert.equal(shown(), 750);
+  await store.addWater(-900, date);
+  assert.equal(shown(), 0);
+  await assert.rejects(() => store.addWater(0, date));
+  await assert.rejects(() => store.addWater(-5001, date));
+});
