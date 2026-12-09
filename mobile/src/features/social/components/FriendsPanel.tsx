@@ -34,7 +34,13 @@ import { feedIconName, leaderIconName } from '../data/feed-icons';
 function relative(iso: string) {
   return timeAgo(iso) ?? 'Date unavailable';
 }
-export function FriendsPanel({ openProfile }: { openProfile: (id: string) => void }) {
+export function FriendsPanel({
+  openProfile,
+  openAccount,
+}: {
+  openProfile: (id: string) => void;
+  openAccount: () => void;
+}) {
   const { theme } = useTheme();
   const [view, setView] = useState('feed'),
     [manage, setManage] = useState(false),
@@ -91,6 +97,8 @@ export function FriendsPanel({ openProfile }: { openProfile: (id: string) => voi
         <StateCard
           title="Connect your account"
           message="Sign in to add friends and share your progress."
+          action="Sign in"
+          onAction={openAccount}
         />
       ) : (
         <>

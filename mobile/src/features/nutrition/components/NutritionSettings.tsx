@@ -1,4 +1,5 @@
 import { numberFromTyped } from '../../../shared/decimal-input';
+import { mealTypeSubtitle, movedMealIds } from '../data/meal-type-rows';
 import { targetsPayload } from '../data/targets-payload.ts';
 import {
   caloriesFromMacros,
@@ -135,7 +136,7 @@ export function NutritionSettings({ onClose }: { onClose: () => void }) {
                 divider={false}
                 title={mt.name}
                 leading={<Icon name={mealTypeIconName(mt.emoji)} tone="brand" />}
-                subtitle={`${mt.timeStartHour}:00–${mt.timeEndHour}:00 · ${mt.required ? 'Required' : 'Optional'}`}
+                subtitle={mealTypeSubtitle(mt)}
                 onPress={() => {
                   setError(null);
                   setSeed({
@@ -155,18 +156,33 @@ export function NutritionSettings({ onClose }: { onClose: () => void }) {
                   variant="ghost"
                   disabled={busy || index === 0}
                   onPress={() =>
-                    void action(() => {
-                      const ids = n.view.mealTypes.map((x) => x.id);
-                      [ids[index - 1], ids[index]] = [ids[index], ids[index - 1]];
-                      return resources!.write(
+                    void action(() =>
+                      resources!.write(
                         'PATCH',
                         '/api/nutrition/meal-types',
-                        { orderedIds: ids },
+                        { orderedIds: movedMealIds(n.view.mealTypes.map((x) => x.id), index, 'up') },
                         ['/api/nutrition/meal-types'],
-                      );
-                    })
+                      ),
+                    )
                   }
                 />
+                {index < n.view.mealTypes.length - 1 && (
+                <AppButton
+                  title="Move down"
+                  variant="ghost"
+                  disabled={busy}
+                  onPress={() =>
+                    void action(() =>
+                      resources!.write(
+                        'PATCH',
+                        '/api/nutrition/meal-types',
+                        { orderedIds: movedMealIds(n.view.mealTypes.map((x) => x.id), index, 'down') },
+                        ['/api/nutrition/meal-types'],
+                      ),
+                    )
+                  }
+                />
+                )}
                 <AppButton
                   title="Delete"
                   variant="danger"

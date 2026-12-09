@@ -16,6 +16,7 @@ import {
   Stack,
   StatusIndicator,
   TextField,
+  SheetFooter,
 } from '../../../shared/ui';
 import { HealthViewReady } from '../../health/components/HealthViewReady';
 import { useHealthData } from '../../health/data/HealthDataProvider';
@@ -247,16 +248,14 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
           />
         }
         footer={
-          <Stack direction="row">
-            {position > 0 && (
-              <AppButton
-                title="Previous"
-                variant="secondary"
-                onPress={() => setIndex((i) => Math.max(0, i - 1))}
-              />
-            )}
+          <SheetFooter
+            back={
+              position > 0
+                ? { title: 'Previous', onPress: () => setIndex((i) => Math.max(0, i - 1)) }
+                : undefined
+            }
+          >
             <AppButton
-              style={{ flex: 1 }}
               title={position === steps.length - 1 ? 'Save' : 'Next'}
               disabled={!draft.ready}
               busy={busy}
@@ -268,7 +267,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
                 }
               }}
             />
-          </Stack>
+          </SheetFooter>
         }
       >
         {step === 'day' ? (

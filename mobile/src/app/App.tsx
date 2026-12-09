@@ -265,7 +265,7 @@ function AppShell() {
             openWalk={() => open({ screen: 'guided-walk' })}
             openBaselines={() => open({ screen: 'fitness-baselines' })}
             openActivity={openActivity}
-            openSettings={openSettings}
+            openAccount={() => open({ screen: 'more-account' })}
           />
         );
       case 'activity-recording':
@@ -308,7 +308,7 @@ function AppShell() {
             openCoach={() => openCoach()}
             openPlanProgress={() => openPlanProgress(true)}
             workoutId={entry.workoutId}
-            openSettings={openSettings}
+            openAccount={() => open({ screen: 'more-account' })}
             closeWorkout={back}
             minimizeWorkout={() => selectTab('Home')}
           />
@@ -326,7 +326,7 @@ function AppShell() {
           <SessionScreen
             sessionId={entry.sessionId}
             initialFullOverride={entry.fullOverride}
-            openSettings={openSettings}
+            openAccount={() => open({ screen: 'more-account' })}
             // The workout takes the session's place: closing it returns to where the session
             // was opened from, not to a session that has already been started.
             openWorkout={(id) =>
@@ -453,6 +453,7 @@ function AppShell() {
             openSession={openSession}
             openWorkout={openWorkout}
             openMore={() => selectTab('More')}
+            openAccount={() => open({ screen: 'more-account' })}
             openAdmin={() => open({ screen: 'more-admin' })}
             openPrograms={openPrograms}
             openExplanation={(id) => open({ screen: 'session-explain', sessionId: id })}
@@ -474,7 +475,7 @@ function AppShell() {
             openPlanProgress={() => openPlanProgress(false)}
             openDevices={() => open({ screen: 'more-devices' })}
             openPrograms={openPrograms}
-            openSettings={openSettings}
+            openAccount={() => open({ screen: 'more-account' })}
             openDay={openDay}
             openWeek={openWeek}
           />
@@ -483,7 +484,7 @@ function AppShell() {
       <RetainedView key={`workout:${accountKey}`} active={!current && tab === 'Workout'}>
         <WorkoutScreen
           openCardio={() => open({ screen: 'cardio' })}
-          openSettings={openSettings}
+          openAccount={() => open({ screen: 'more-account' })}
           openWorkout={openWorkout}
           openSession={openSession}
           openPrograms={openPrograms}
@@ -493,7 +494,7 @@ function AppShell() {
         <ScrollToTop.Provider value={scrollTop.Nutrition ?? 0}>
           <NutritionScreen
             openCoach={() => openCoach('nutrition')}
-            openSettings={openSettings}
+            openAccount={() => open({ screen: 'more-account' })}
             dateRequest={
               nutritionDateRequest.scope === accountKey ? nutritionDateRequest : undefined
             }
