@@ -385,7 +385,8 @@ export const injuryHandler = (today: string): DomainHandler => ({
       const removed = await db.update(s.injuries).set({ deletedAt: new Date(), updatedAt: new Date() })
         .where(and(eq(s.injuries.id, targetId), eq(s.injuries.userId, userId)))
         .returning({ id: s.injuries.id })
-      if (removed.length !== 1) throw new Error('injury undo wrote no row')
+      // A row that is gone (the account or the row was deleted since the record was read) is not found, not a 500.
+      if (removed.length !== 1) return { ok: false, reason: 'not_found' }
       return { ok: true }
     }
 
@@ -396,7 +397,7 @@ export const injuryHandler = (today: string): DomainHandler => ({
     const restored = await db.update(s.injuries).set(set)
       .where(and(eq(s.injuries.id, targetId), eq(s.injuries.userId, userId)))
       .returning({ id: s.injuries.id })
-    if (restored.length !== 1) throw new Error('injury undo wrote no row')
+    if (restored.length !== 1) return { ok: false, reason: 'not_found' }
     return { ok: true }
   },
 })
