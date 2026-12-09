@@ -19,27 +19,27 @@ const TEXT: Record<CoachIntent, string> = {
   // code's; the model only says what it is proposing.
   lift_too_heavy: [
     `The user tapped "Too heavy" for ${LIFT}.`,
-    'Call getExerciseContext for it first.',
+    'Its stored preference is in that section: use it, and read nothing else first.',
     'Then, in one short sentence, say you will make it one step lighter next time. Do not describe the',
     'last log and do not name any number, weight, rep or rest: the card shows them.',
     `Then call proposeChange in the "lift_preference" domain with ${TARGET} and one change: field`,
-    '"nextLoadStep", `to` "lighter", `from` the preference\'s nextLoadStep (null when it has none).',
+    '"nextLoadStep", `to` "lighter", `from` the nextLoadStep in that section (null when it says none).',
     'Do not ask a question first.',
   ].join('\n'),
   lift_too_light: [
     `The user tapped "Too light" for ${LIFT}.`,
-    'Call getExerciseContext for it first.',
+    'Its stored preference is in that section: use it, and read nothing else first.',
     'Then, in one short sentence, say you will make it one step heavier next time. Do not describe the',
     'last log and do not name any number, weight, rep or rest: the card shows them.',
     `Then call proposeChange in the "lift_preference" domain with ${TARGET} and one change: field`,
-    '"nextLoadStep", `to` "heavier", `from` the preference\'s nextLoadStep (null when it has none).',
+    '"nextLoadStep", `to` "heavier", `from` the nextLoadStep in that section (null when it says none).',
     'Do not ask a question first.',
   ].join('\n'),
   lift_more_reps: [
     `The user tapped "More reps, less weight" for ${LIFT}.`,
-    'Call getExerciseContext for it first.',
+    'Its stored preference is in that section: use it, and read nothing else first.',
     `Then call proposeChange in the "lift_preference" domain with ${TARGET} and one change: field`,
-    '"repRange", `to` "more_reps", `from` the preference\'s repRange (null when it has none). The app',
+    '"repRange", `to` "more_reps", `from` the repRange in that section (null when it says none). The app',
     'works the range and the weight out and shows them on the card. Do not ask a question first.',
   ].join('\n'),
   lift_swap: [
@@ -82,6 +82,13 @@ const TEXT: Record<CoachIntent, string> = {
  * exchange the button started (the tool-result turns too), until the user types or taps another
  * button, so the block is worded for a later turn as well as the first.
  */
+/**
+ * The buttons whose instruction reads the lift's stored preference from the context block (the
+ * `from` of the change they propose). Only these turns need the block to carry it (#4448).
+ */
+const READS_PREFERENCE: ReadonlySet<CoachIntent> = new Set(['lift_too_heavy', 'lift_too_light', 'lift_more_reps'])
+export const intentReadsPreference = (intent: CoachIntent | undefined): boolean => !!intent && READS_PREFERENCE.has(intent)
+
 export function intentBlock(intent: CoachIntent): string {
   return [
     '## The button the user tapped',
