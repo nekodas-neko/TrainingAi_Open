@@ -156,3 +156,32 @@ test('the program builder, chat and exercise generator pass the open check to wr
     }
   }
 });
+
+// The helper tests above use their own flag. These pin that each sheet hands the helper ITS flag,
+// and that the flag is the one its unmount sets: a sheet that passed `() => false` would send
+// after a close with every other test green.
+test('the recipe and meal plan sheets pass their own closed flag, set when they unmount', async () => {
+  for (const file of [
+    'features/nutrition/components/RecipesSheet.tsx',
+    'features/meal-plans/components/MealPlansSheet.tsx',
+  ]) {
+    const text = await readFile(new URL(`../src/${file}`, import.meta.url), 'utf8');
+    const guard = text.indexOf('scanIfOpen(');
+    assert.ok(guard !== -1, `${file}: no scanIfOpen call`);
+    const call = text.slice(guard, guard + 1400);
+    assert.match(call, /abandoned: \(\) => abandoned\.current,/, `${file}: the guard is not given the sheet's flag`);
+    assert.match(
+      text,
+      /const abandoned = useRef\(false\);\s+useEffect\(\(\) => \{\s+abandoned\.current = false;\s+return \(\) => \{\s+abandoned\.current = true;\s+\};\s+\}, \[\]\);/,
+      `${file}: the flag is not set on unmount`,
+    );
+  }
+});
+
+// A program the builder was asked for is kept when its answer arrives after the screen closed:
+// only a request not yet sent is dropped.
+test('the program builder still saves a generated program that arrives after the close', async () => {
+  const text = await readFile(new URL('../src/features/programs/AIProgramBuilder.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(text, /if \(!alive\.current\) return;/);
+  assert.equal(text.split("await draft.resources.saveDraft('ai-program-builder', next);").length - 1, 2);
+});

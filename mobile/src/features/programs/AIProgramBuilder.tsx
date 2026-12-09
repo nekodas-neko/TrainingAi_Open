@@ -89,8 +89,9 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
   const library = useWorkoutResource(librarySpec);
   const injuries = useWorkoutResource(injurySpec);
   const action = useWorkoutAction();
-  // Set once the screen is closed: a request still queued then is not sent, and an answer that
-  // arrives later is not written (#4463).
+  // Set once the screen is closed: a request still queued then is not sent (#4463). An answer to a
+  // request that was sent is still saved to the draft, as before: the program was asked for and
+  // paid for, and is there when the builder is opened again.
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -148,7 +149,6 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
           weeklyDays: sortedWeekDays(inputs.weeklyDays),
         }, [], undefined, () => alive.current),
       );
-      if (!alive.current) return;
       const next = {
         ...value,
         generated: result.program,
@@ -187,7 +187,6 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
           timePerSessionMinutes: inputs.timePerSessionMinutes,
         }, [], undefined, () => alive.current),
       );
-      if (!alive.current) return;
       const next = {
         ...value,
         generated: result.program,
