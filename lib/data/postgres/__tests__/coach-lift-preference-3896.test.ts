@@ -264,6 +264,25 @@ describe.skipIf(!canRun)('Coach lift_preference domain (#3896 step 5)', () => {
     })
   })
 
+  it('the history row is stamped when the change is written, under the lift lock, not when its transaction began (#4411)', async () => {
+    const holder = await pool.connect()
+    try {
+      await holder.query('BEGIN')
+      await holder.query(`SELECT pg_advisory_xact_lock(hashtext('lift_writes:user'), hashtext($1))`, [A])
+      const applying = doApply([resolvedMore]) as Promise<{ ok: boolean; changeId?: string }>
+      await new Promise(r => setTimeout(r, 400))
+      const released = (await holder.query(`SELECT clock_timestamp() AS t`)).rows[0].t as Date
+      await holder.query('COMMIT')
+      const done = await applying
+      expect(done.ok).toBe(true)
+      const stamped = (await pool.query(`SELECT applied_at AS t FROM coach_changes WHERE id = $1`, [done.changeId])).rows[0].t as Date
+      expect(stamped.getTime()).toBeGreaterThanOrEqual(released.getTime())
+    } finally {
+      await holder.query('ROLLBACK').catch(() => undefined)
+      holder.release()
+    }
+  })
+
   describe('undo restores exactly the previous state', () => {
     const undo = (changeId: string, user = A) => apply.undoCoachChange(db, user, changeId)
 

@@ -27,6 +27,8 @@ export interface TargetRow {
   phaseMode: 'manual' | 'automatic' | 'ai_dynamic'
   /** The program's Accessory phase has a primary style, which an accessory uses over its own. */
   accessoryPhaseStyled: boolean
+  /** Set once a Coach removal landed. Only a read that asked for removed rows (`includeRemoved`) can return it set. */
+  deletedAt: Date | null
 }
 
 /** Under `ai_dynamic` the stored AI plan replaces the exercise's style whenever it drives the bar,
@@ -116,7 +118,7 @@ async function makeRoomAt(db: Db, sessionId: string, at: number): Promise<void> 
 
 /** Ownership by join: `session_exercises` has no `user_id`, and the id comes from the client.
  *  Also the Coach context's check (`lib/coach/context.ts`), so the two cannot disagree on what is yours. */
-export async function loadTarget(db: Db, userId: string, id: string): Promise<TargetRow | null> {
+export async function loadTarget(db: Db, userId: string, id: string, opts: { includeRemoved?: boolean } = {}): Promise<TargetRow | null> {
   const [row] = await db
     .select({
       id: s.sessionExercises.id,
@@ -128,6 +130,7 @@ export async function loadTarget(db: Db, userId: string, id: string): Promise<Ta
       muscleGroups: s.sessionExercises.muscleGroups,
       exerciseRole: s.sessionExercises.exerciseRole,
       sessionName: s.programSessions.name,
+      deletedAt: s.sessionExercises.deletedAt,
       programId: s.programs.id,
       phaseMode: s.programs.phaseMode,
       accessoryPhaseStyled: sql<boolean>`EXISTS (SELECT 1 FROM program_phases pp
@@ -140,7 +143,8 @@ export async function loadTarget(db: Db, userId: string, id: string): Promise<Ta
       eq(s.sessionExercises.id, id),
       eq(s.programs.userId, userId),
       isNull(s.programs.deletedAt),
-      isNull(s.sessionExercises.deletedAt),
+      // #4411: a removal is a tombstone on this row; only the preview of a removal asks for it.
+      ...(opts.includeRemoved ? [] : [isNull(s.sessionExercises.deletedAt)]),
       isNull(s.programSessions.deletedAt),
     ))
     .limit(1)
@@ -178,6 +182,35 @@ async function muscleDelta(
   }
 }
 
+/**
+ * The row as the patch's fields name it. `removed` is false for a live row. The swap's `newExerciseMuscles`
+ * and `newExerciseEquipment` describe a library entry the swap may have created; once the slot holds the
+ * swapped-to lift, the library's entry for it is what they are compared with (#4411). A proposal that is
+ * the same list as the library's, in any spacing, reads as the proposal itself.
+ */
+async function withCreatedLift(db: Db, patch: { changes: PatchChange[] }, row: TargetRow): Promise<Record<string, unknown>> {
+  const base: Record<string, unknown> = { ...row, removed: false }
+  const swap = patch.changes.find(c => c.field === 'exerciseName')
+  const wantsMuscles = patch.changes.find(c => c.field === 'newExerciseMuscles')
+  const wantsEquipment = patch.changes.find(c => c.field === 'newExerciseEquipment')
+  if (!swap || row.exerciseName !== swap.to || (!wantsMuscles && !wantsEquipment)) return base
+  const [entry] = await db
+    .select({ muscles: s.exerciseLibrary.muscles, equipment: s.exerciseLibrary.equipment })
+    .from(s.exerciseLibrary)
+    .where(eq(s.exerciseLibrary.name, swap.to as string))
+    .limit(1)
+  if (!entry) return base
+  const sameList = (stored: string[], proposed: string) => {
+    const want = splitList(proposed)
+    return stored.length === want.length && stored.every((v, i) => v === want[i])
+  }
+  const storedMuscles = ((entry.muscles as { muscle: string }[] | null) ?? []).map(m => m.muscle)
+  const storedEquipment = entry.equipment ?? []
+  if (wantsMuscles) base.newExerciseMuscles = sameList(storedMuscles, wantsMuscles.to as string) ? wantsMuscles.to : storedMuscles.join(', ')
+  if (wantsEquipment) base.newExerciseEquipment = sameList(storedEquipment, wantsEquipment.to as string) ? wantsEquipment.to : storedEquipment.join(', ')
+  return base
+}
+
 function formatList(items: string[]): string {
   if (items.length === 1) return items[0]
   if (items.length === 2) return `${items[0]} and ${items[1]}`
@@ -187,11 +220,12 @@ function formatList(items: string[]): string {
 /** `"Hamstrings, Lower back"` → main-role assignments. Split on commas only; a muscle name can
  *  contain a space ("Lower back") and splitting on those would shred it into two bogus groups. */
 function parseMuscleList(raw: string): { muscle: string; role: 'main' }[] {
-  return raw
-    .split(',')
-    .map(m => m.trim())
-    .filter(Boolean)
-    .map(muscle => ({ muscle, role: 'main' as const }))
+  return splitList(raw).map(muscle => ({ muscle, role: 'main' as const }))
+}
+
+/** A comma-separated list the model wrote, as its trimmed, non-empty items. */
+function splitList(raw: string): string[] {
+  return raw.split(',').map(v => v.trim()).filter(Boolean)
 }
 
 /**
@@ -228,7 +262,7 @@ async function createMissingExercise(
 
   const equipmentChange = accepted.find(c => c.field === 'newExerciseEquipment')
   const equipment = equipmentChange
-    ? (equipmentChange.to as string).split(',').map(e => e.trim()).filter(Boolean)
+    ? splitList(equipmentChange.to as string)
     : []
 
   // #4076: the caller read the library, found no `name`, and inserts here. A second apply landing in
@@ -265,10 +299,23 @@ export const sessionExerciseHandler: DomainHandler = {
 
   async preview(db, userId, patch): Promise<PreviewResult> {
     if (!patch.targetId) return { consequences: [], drift: [], target: null }
-    const row = await loadTarget(db, userId, patch.targetId)
-    if (!row) return { consequences: [], drift: [], target: null }
+    // #4411: a removal's row is a tombstone afterwards, so "does this removal hold?" has to find it. Only a
+    // patch that carries a removal asks for removed rows; any other change to a removed row is still "not found".
+    const removing = patch.changes.some(c => c.field === 'removed')
+    const found = await loadTarget(db, userId, patch.targetId, { includeRemoved: removing })
+    if (!found) return { consequences: [], drift: [], target: null }
+    if (found.deletedAt) {
+      return {
+        consequences: [],
+        drift: driftAgainst(patch.changes, { ...found, removed: true } as unknown as Record<string, unknown>),
+        target: { id: found.id, label: `${found.exerciseName} in ${found.sessionName}` },
+      }
+    }
+    const row = found
 
-    const drift = driftAgainst(patch.changes, row as unknown as Record<string, unknown>, c => c.field === 'removed')
+    // #4411: `removed` is compared too (a live row reads `false`); what a swap to a lift the library lacked
+    // created is read back from the library, since the slot's own row does not carry it.
+    const drift = driftAgainst(patch.changes, await withCreatedLift(db, patch, row))
 
     const consequences: Consequence[] = []
     const swap = patch.changes.find(c => c.field === 'exerciseName')
@@ -291,7 +338,7 @@ export const sessionExerciseHandler: DomainHandler = {
     // muscle recovery and volume ACWR.
     const newMuscles = patch.changes.find(c => c.field === 'newExerciseMuscles')
     const proposedMuscles = newMuscles
-      ? (newMuscles.to as string).split(',').map(m => m.trim()).filter(Boolean)
+      ? splitList(newMuscles.to as string)
       : undefined
     const moveChange = patch.changes.find(c => c.field === 'position')
     if (moveChange && positionOutOfRange(moveChange.to, await livePositions(db, row.sessionId))) {

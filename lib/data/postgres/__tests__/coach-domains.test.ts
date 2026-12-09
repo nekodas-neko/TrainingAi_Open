@@ -185,11 +185,12 @@ describe.skipIf(!canRun)('AI Coach — phase 3 write domains', () => {
       domain: 'injury',
       targetId: null,
       changes: [
-        { id: 'j1', field: 'muscleName', from: null, to: 'Left Shoulder' },  // different case
-        { id: 'j2', field: 'severity', from: null, to: 'severe' },
+        // #4411: an update names what is stored as its `from` (the area as the person wrote it, any case).
+        { id: 'j1', field: 'muscleName', from: 'Left Shoulder', to: 'left shoulder' },
+        { id: 'j2', field: 'severity', from: 'moderate', to: 'severe' },
       ],
     }
-    await applyCoachPatch(db, OWNER, worse, ['j1', 'j2'])
+    expect(await applyCoachPatch(db, OWNER, worse, ['j1', 'j2'])).toMatchObject({ ok: true })
 
     const { rows } = await pool.query(`SELECT severity FROM injuries WHERE user_id = $1 AND deleted_at IS NULL`, [OWNER])
     expect(rows).toHaveLength(1)

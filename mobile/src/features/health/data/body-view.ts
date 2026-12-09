@@ -1,5 +1,5 @@
 import { formatWaterMl } from '@trainingai/shared/format/number';
-import { formatDateDisplay, formatTimeOfDay, shiftDateStr } from '@trainingai/shared/date-utils';
+import { formatDateDisplay, formatTimeOfDay, shiftDateStr, weekStartForDay } from '@trainingai/shared/date-utils';
 import { formatHoursMinutes } from '@trainingai/shared/format/units';
 import { actualSleepWindow, wokeTime } from '@trainingai/shared/health/actual-sleep-window';
 import { evaluateWeightRateVsGoalBand } from '@trainingai/shared/health/long-term-goal-progress';
@@ -223,12 +223,35 @@ export function latestReading(
     : null;
 }
 
-/** One axis label per date, oldest first: the weekday on every `step`th day counting back from the newest, '' elsewhere. LineChart centres each non-blank label under its own point. The current app labels all 14 days of a fortnight, so up to 14 is every day. */
-export function weekdayAxis(dates: readonly string[], max = 14): string[] {
-  const step = Math.ceil(dates.length / max);
-  return dates.map((date, i) =>
-    (dates.length - 1 - i) % step === 0 ? formatDateDisplay(date, 'weekday') : '',
-  );
+/**
+ * Precision and unit of each metric's "vs last week" line. Protein per kg (about 1 to 2.5) and
+ * hours worn need a decimal or a 0.4 drop reads "same as last week"; every line names its unit.
+ */
+export const TREND_CHANGE_FORMAT = {
+  proteinPerKg: { decimals: 1, unit: 'g/kg' },
+  steps: { decimals: 0, unit: 'steps', unitSingular: 'step' },
+  // Water is charted in litres, the unit its tile uses from 1 L up (#4416).
+  waterMl: { decimals: 1, unit: 'L' },
+  wornHours: { decimals: 1, unit: 'h' },
+} as const;
+
+/** A day's water in litres, the one unit the Water tile and its chart share. */
+export const mlToLitres = (ml: number | null): number | null => (ml === null ? null : ml / 1000);
+
+/**
+ * One axis label per date, oldest first, for a fortnight chart: a date ("6 Oct") on the first point
+ * and on each Monday, blank elsewhere. Nine-pixel weekday names for all 14 days touched and
+ * repeated (#4416). A Monday within two points of the label before it is left blank, so no two
+ * labels collide. LineChart centres each non-blank label under its own point.
+ */
+export function dateAxis(dates: readonly string[]): string[] {
+  let last = -3;
+  return dates.map((date, i) => {
+    const wanted = i === 0 || weekStartForDay(date) === date;
+    if (!wanted || i - last < 3) return '';
+    last = i;
+    return formatDateDisplay(date, 'short');
+  });
 }
 
 /**

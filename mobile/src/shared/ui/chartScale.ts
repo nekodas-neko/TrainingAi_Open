@@ -128,6 +128,15 @@ export function isPointAlignedAxis(labelCount: number, pointCount: number, label
 export const DENSE_AXIS_POINTS = 10;
 
 /**
+ * Whether an x axis takes the dense style (9 px ticks, the web chart's y ticks). Ten or more labels
+ * make it dense; a dated fortnight axis has two or three, so its chart says so itself (`dense`) and
+ * keeps the type size and ticks it had when it carried a label on every day (#4416).
+ */
+export function isDenseAxis(labels: readonly string[] | undefined, dense = false): boolean {
+  return dense || (labels?.filter((text) => text !== '').length ?? 0) >= DENSE_AXIS_POINTS;
+}
+
+/**
  * An SVG path through `points` as chart.js draws a line with `tension`: a cubic through every point
  * whose control points lean along the line between its neighbours, scaled by how far each neighbour
  * is. The first and last point have one control point each, so the curve starts and ends on them.

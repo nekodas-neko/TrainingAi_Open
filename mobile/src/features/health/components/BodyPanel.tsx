@@ -171,6 +171,8 @@ export function BodyPanel({
           compact
           title="Steps"
           value={today?.steps ?? null}
+          answered={health.body !== null}
+          unit="steps"
           tone="activity"
           onOpen={() => setMetric('steps')}
           onLog={() => setLog('steps')}
@@ -180,14 +182,18 @@ export function BodyPanel({
           compact
           title="Distance"
           value={today?.distanceKm ?? null}
+          answered={health.body !== null}
           unit="km"
           decimals={1}
           tone="activity"
+          onOpen={() => setMetric('steps')}
+          openLabel="View Steps history"
           caption="Today"
         />
       </Grid>
       <WaterCard
         waterMl={today?.waterMl ?? null}
+        answered={health.body !== null}
         goalMl={goals.data?.waterGoalMl ?? null}
         onOpen={() => setMetric('waterMl')}
         onLog={() => setLog('waterMl')}

@@ -42,6 +42,7 @@ import {
   strengthDelta,
   strengthFillPct,
   strengthGroups,
+  isWithheld,
   trendEmptyLine,
   type GoalKey,
 } from '../progressPresentation';
@@ -64,7 +65,8 @@ function TrendsCard() {
   const data = state.data;
   const label = views.find((option) => option.value === view)?.label ?? 'Trend';
   const series = data?.series ?? [];
-  const sufficient = data !== null && (data.hasSufficientData || series.length > 0);
+  const withheld = isWithheld(data);
+  const sufficient = data !== null && !withheld && (data.hasSufficientData || series.length > 0);
   const framed = data === null || sufficient;
   return (
     <Card accent={theme.progress.trends}>
@@ -91,7 +93,7 @@ function TrendsCard() {
       >
         {data && !sufficient && (
           <>
-            <AppText variant="heading">Not enough data yet</AppText>
+            {!withheld && <AppText variant="heading">Not enough data yet</AppText>}
             <AppText variant="caption" tone="muted">
               {trendEmptyLine(data.insight)}
             </AppText>
@@ -114,6 +116,7 @@ function TrendsCard() {
             ) : (
               <HealthMetricCard
                 title={label}
+                chart={{ readable: true, gridlines: true, yAxis: true }}
                 points={data.buckets.map((bucket) => ({
                   label: `${bucket.label} (n=${bucket.count})`,
                   value: bucket.avg,

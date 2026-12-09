@@ -36,7 +36,7 @@ import { energySpec, goalsSpec, trendsSpec } from '../data/models';
 import { ouraStatsSpec, ringBatterySpec } from '../data/body-models';
 import { readingAge, ringBatteryTone, ringBatteryWord } from '../../devices/data/ring-battery';
 import { useRingAlertLevel } from '../../devices/useRingAlertLevel';
-import { todayNonWearSec, waterGoalText, weekdayAxis, wornSeconds } from '../data/body-view';
+import { TREND_CHANGE_FORMAT, mlToLitres, todayNonWearSec, waterGoalText, dateAxis, wornSeconds } from '../data/body-view';
 import type { HealthDetail } from '../screens/HealthDetailScreen';
 import { HealthMetricCard } from './HealthMetricCard';
 import { HealthResourceHeader } from './HealthResourceHeader';
@@ -107,11 +107,13 @@ function EnergyBalanceCardImpl() {
             <MetricTile
               compact
               label="Eaten"
+              unit="kcal"
               value={intake.intake === null ? null : formatCount(intake.intake)}
             />
             <MetricTile
               compact
               label="Burned"
+              unit="kcal"
               value={
                 balance.expenditureKcal == null
                   ? null
@@ -121,6 +123,7 @@ function EnergyBalanceCardImpl() {
             <MetricTile
               compact
               label="Net"
+              unit="kcal"
               value={intake.net === null ? null : signed(intake.net)}
             />
           </Grid>
@@ -170,10 +173,13 @@ function EnergyBalanceCardImpl() {
 export function WaterCard({
   waterMl,
   goalMl,
+  answered,
   onOpen,
   onLog,
 }: {
   waterMl: number | null;
+  /** The body read has answered, so no water logged says "Not recorded" rather than a dash. */
+  answered?: boolean;
   goalMl: number | null;
   onOpen: () => void;
   onLog: () => void;
@@ -183,6 +189,7 @@ export function WaterCard({
     <HealthMetricCard
       title="Water"
       valueText={formatWaterMl(waterMl)}
+      answered={answered}
       tone="recovery"
       caption={waterGoalText(goal) ?? 'Today'}
       onOpen={onOpen}
@@ -222,9 +229,9 @@ function ActivityTrendChartsImpl() {
     {
       key: 'waterMl',
       title: 'Water',
-      caption: 'ml',
+      caption: 'L',
       color: theme.tones.recovery.foreground,
-      goal: goals.data?.waterGoalMl ?? null,
+      goal: mlToLitres(goals.data?.waterGoalMl ?? null),
     },
   ] as const;
   return (
@@ -232,9 +239,13 @@ function ActivityTrendChartsImpl() {
       {defs
         .filter((def) => trends.some((day) => day[def.key] !== null))
         .map((def) => {
-          const shown = trimLeadingGaps(trends, (day) => day[def.key]) ?? [];
-          const change = weekOverWeekChange(trends.map((day) => day[def.key]), {
+          // Water is charted in litres so the tile and the chart share one unit.
+          const read = (day: (typeof trends)[number]) =>
+            def.key === 'waterMl' ? mlToLitres(day.waterMl) : day[def.key];
+          const shown = trimLeadingGaps(trends, read) ?? [];
+          const change = weekOverWeekChange(trends.map(read), {
             partialLastDay: true,
+            ...TREND_CHANGE_FORMAT[def.key],
           });
           return (
             <HealthMetricCard
@@ -243,7 +254,7 @@ function ActivityTrendChartsImpl() {
               caption={`${def.caption ? `${def.caption} · ` : ''}last 14 days`}
               points={shown.map((day, index) => ({
                 label: day.date,
-                value: day[def.key],
+                value: read(day),
                 x: index,
               }))}
               chart={{
@@ -253,7 +264,8 @@ function ActivityTrendChartsImpl() {
                 fill: true,
                 dots: 'isolated',
                 color: def.color,
-                axisLabels: weekdayAxis(shown.map((day) => day.date)),
+                axisLabels: dateAxis(shown.map((day) => day.date)),
+                denseAxis: true,
                 smooth: true,
                 target: def.goal ? { value: def.goal, label: 'Goal' } : undefined,
               }}
@@ -319,6 +331,7 @@ function RingCardsImpl({ openDetail }: { openDetail: (detail: HealthDetail) => v
   const shown = trimLeadingGaps(days, (day) => day.wornHours) ?? [];
   const change = weekOverWeekChange(days.map((day) => day.wornHours), {
     partialLastDay: true,
+    ...TREND_CHANGE_FORMAT.wornHours,
   });
   return (
     <>
@@ -378,7 +391,8 @@ function RingCardsImpl({ openDetail }: { openDetail: (detail: HealthDetail) => v
               yAxis
               fill
               dots="isolated"
-              axisLabels={weekdayAxis(shown.map((day) => day.date))}
+              axisLabels={dateAxis(shown.map((day) => day.date))}
+              denseAxis
               smooth
             />
             {change && (
