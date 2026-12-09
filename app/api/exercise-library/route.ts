@@ -9,12 +9,12 @@ import { rateLimit } from '@/lib/rate-limit'
 // value is accepted, and the full response without the query is unchanged.
 const QuerySchema = z.object({ fields: z.literal('muscles').optional() }).strict()
 
-export async function GET(req?: Request) {
+export async function GET(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const params = req ? new URL(req.url).searchParams : new URLSearchParams()
+  const params = new URL(req.url).searchParams
   const query = QuerySchema.safeParse(Object.fromEntries(params))
   if (!query.success) return NextResponse.json({ error: 'Invalid query' }, { status: 400 })
 

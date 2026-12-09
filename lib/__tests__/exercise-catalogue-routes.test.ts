@@ -43,6 +43,8 @@ import { GET as getLibrary } from '@/app/api/exercise-library/route'
 import { GET as getActivityTypes } from '@/app/api/activity-types/route'
 import { POST as postGenerate } from '@/app/api/exercises/generate/route'
 
+const libraryWith = (query: string) => getLibrary(new Request(`http://localhost/api/exercise-library${query}`))
+
 const generate = (body: unknown) =>
   postGenerate(Object.assign(new Request('http://localhost/api/exercises/generate', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -70,7 +72,7 @@ beforeEach(() => {
 describe('the two catalogue lists', () => {
   it('refuse an anonymous caller, even though the catalogue is not user-scoped', async () => {
     sessionUser = null
-    expect((await getLibrary()).status).toBe(401)
+    expect((await libraryWith('')).status).toBe(401)
     expect((await getActivityTypes()).status).toBe(401)
     expect(listExerciseLibrary).not.toHaveBeenCalled()
     expect(listActivityTypes).not.toHaveBeenCalled()
@@ -79,7 +81,7 @@ describe('the two catalogue lists', () => {
   // Shared catalogues: taking a userId would imply a per-user list that does not exist, and the
   // repository signature says so by not having one.
   it('read the shared catalogue without a user', async () => {
-    await getLibrary()
+    await libraryWith('')
     await getActivityTypes()
     expect(listExerciseLibrary).toHaveBeenCalledWith()
     expect(listActivityTypes).toHaveBeenCalledWith()
@@ -89,7 +91,7 @@ describe('the two catalogue lists', () => {
     listExerciseLibrary.mockResolvedValue([{ name: 'Bench Press' }])
     listActivityTypes.mockResolvedValue([{ name: 'Run' }])
 
-    const lib = await getLibrary()
+    const lib = await libraryWith('')
     expect(await lib.json()).toEqual({ exercises: [{ name: 'Bench Press' }] })
     expect(lib.headers.get('Cache-Control')).toBe('private, no-store')
 
@@ -98,8 +100,6 @@ describe('the two catalogue lists', () => {
     expect(types.headers.get('Cache-Control')).toBe('private, no-store')
   })
 })
-
-const libraryWith = (query: string) => getLibrary(new Request(`http://localhost/api/exercise-library${query}`))
 
 describe('/api/exercise-library?fields=muscles (#4389)', () => {
   const rows = [
