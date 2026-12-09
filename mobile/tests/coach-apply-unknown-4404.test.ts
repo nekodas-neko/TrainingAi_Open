@@ -328,6 +328,23 @@ test('#4414 once the server has answered for one of these fields, a sibling with
   );
 });
 
+test('#4414 a recovery named by its area: the area has no entry of its own, so the answer is not certain', async () => {
+  // The server's resolve reports `resolved` and never the area. Silence about the area is not "not changed".
+  const named = CoachPatchSchema.parse({
+    domain: 'injury',
+    targetId: '7c2a4d10-5b6e-4f7a-8b9c-0d1e2f3a4b5c',
+    changes: [
+      { id: 'area', field: 'muscleName', from: null, to: 'Left shoulder' },
+      { id: 'done', field: 'resolved', from: false, to: true },
+    ],
+  });
+  const landed = setup({ apply: timeout, previews: [preview([entry('done', 'resolved', 'false', 'true')])] });
+  await assert.rejects(() => landed.actions.apply(named, ['area', 'done']), (e) => outcomeOf(e) === 'undetermined');
+  // Recovered elsewhere, and only the area row accepted here: never "not applied, tap Apply again".
+  const elsewhere = setup({ apply: timeout, previews: [preview([entry('done', 'resolved', 'false', 'true')])] });
+  await assert.rejects(() => elsewhere.actions.apply(named, ['area']), (e) => outcomeOf(e) === 'undetermined');
+});
+
 const newLift = CoachPatchSchema.parse({
   domain: 'session_exercise',
   targetId: '3f1b8c52-7a9e-4d44-9b0a-1c2d3e4f5a6b',

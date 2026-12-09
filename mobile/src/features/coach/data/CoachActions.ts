@@ -43,9 +43,9 @@ function outcomeUnknown(failure: unknown) {
 /**
  * Fields only a server from #4415 on compares: an injury's area and recovered flag, a removed
  * exercise. An older server is silent about them, so "no drift entry" there says nothing; a newer one
- * is silent when the stored value is still `from`. The two look the same, so these rows are read only
- * when the preview shows the server answers for them: an entry for one of these fields on this patch
- * (#4414). Without that, "cannot tell".
+ * is silent when the stored value is still `from`, and its resolve never reports the area. Silence
+ * looks the same in all three cases, so each of these rows is read only from its own entry (#4414);
+ * with no entry of its own, "cannot tell".
  */
 const NEWLY_COMPARED: Partial<Record<CoachPatch['domain'], readonly string[]>> = {
   injury: ['muscleName', 'resolved'],
@@ -71,11 +71,6 @@ function sameAsServer(field: string, value: unknown) {
     : String(value);
 }
 const isNewlyCompared = (patch: CoachPatch, field: string) => !!NEWLY_COMPARED[patch.domain]?.includes(field);
-function serverAnswersForNewFields(patch: CoachPatch, preview: z.infer<typeof previewSchema>) {
-  return preview.drift.some((d) =>
-    patch.changes.some((c) => c.id === d.changeId && isNewlyCompared(patch, c.field)),
-  );
-}
 function rowVerdict(
   patch: CoachPatch,
   change: PatchChange,
@@ -84,7 +79,10 @@ function rowVerdict(
   const want = sameAsServer(change.field, change.to);
   const entry = preview.drift.find((d) => d.changeId === change.id);
   if (entry) return sameAsServer(change.field, entry.actual) === want ? 'holds' : 'not';
-  if (isNewlyCompared(patch, change.field) && !serverAnswersForNewFields(patch, preview)) return 'unknown';
+  // For these fields only the field's own entry is an answer. An entry for a sibling proves nothing:
+  // a resolve reports `resolved` and never the area it was named by, so "no area entry" beside it is
+  // silence, not "the area did not change".
+  if (isNewlyCompared(patch, change.field)) return 'unknown';
   // No entry: the stored value equals `from`, which says "not applied" unless `from` is the proposal.
   return sameAsServer(change.field, change.from) === want ? 'unknown' : 'not';
 }
