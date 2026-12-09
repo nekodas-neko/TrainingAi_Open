@@ -139,4 +139,16 @@ describe.skipIf(!canRun)('Coach summing tools read totals, not sets (#4450)', ()
     vi.restoreAllMocks()
   })
 
+  // Item 2: the Plateau report named its lifts from 180 days of hydrated workouts.
+  it('names the lifts of the last 180 days in the order the hydrated read gave, and getPlateauReport needs no sessions', async () => {
+    const { repo, call, todayIso } = await run()
+    const { shiftDateStr, dateStrMidnightInTz } = await import('@trainingai/shared/date-utils')
+    const from = dateStrMidnightInTz(shiftDateStr(todayIso, -180), TZ)
+    const old = [...new Set((await repo.getWorkoutSessionsFrom(USER, from)).flatMap(ws => ws.exercises.map(el => el.exerciseName)))]
+    expect(old.length).toBeGreaterThan(1)
+    expect(await repo.listExerciseNamesFrom(USER, from)).toEqual(old)
+    const hydrate = vi.spyOn(repo, 'getWorkoutSessionsFrom').mockRejectedValue(new Error('hydrated read'))
+    await expect(call('getPlateauReport', {})).resolves.toEqual({ exercises: [] })
+    hydrate.mockRestore()
+  })
 })

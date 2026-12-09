@@ -5296,6 +5296,25 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return rows.map(r => r.name)
   }
 
+  async listExerciseNamesFrom(userId: string, from: Date): Promise<string[]> {
+    // The first row of each name in session order, then the names in that order: what flattening
+    // the hydrated sessions and taking a Set gave, from three narrow columns.
+    const rows = await this.db
+      .selectDistinctOn([s.exerciseLogs.exerciseName], {
+        name: s.exerciseLogs.exerciseName,
+        startedAt: s.workoutSessions.startedAt,
+        loggedAt: s.exerciseLogs.loggedAt,
+      })
+      .from(s.exerciseLogs)
+      .innerJoin(s.workoutSessions, eq(s.workoutSessions.id, s.exerciseLogs.workoutSessionId))
+      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from),
+        isNull(s.exerciseLogs.deletedAt), isNull(s.workoutSessions.deletedAt)))
+      .orderBy(s.exerciseLogs.exerciseName, asc(s.workoutSessions.startedAt), asc(s.exerciseLogs.loggedAt))
+    return rows
+      .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime() || a.loggedAt.getTime() - b.loggedAt.getTime())
+      .map(r => r.name)
+  }
+
   async previewLbsToKgFix(userId: string, exerciseNames: string[], beforeDate: string, tz = DEFAULT_TZ): Promise<UnitFixResult> {
     if (exerciseNames.length === 0) return { logs: [], exercises: [] }
     const [y, m, d] = beforeDate.split('-').map(Number)

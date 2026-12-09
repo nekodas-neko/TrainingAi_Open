@@ -462,14 +462,13 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
       execute: async () => {
         const from180d = daysAgo(180)
         const from10y = daysAgo(10 * 365)
-        const [sessions, recentPrs] = await Promise.all([
-          repo.getWorkoutSessionsFrom(userId, from180d),
+        const [names, recentPrs] = await Promise.all([
+          repo.listExerciseNamesFrom(userId, from180d),
           repo.listRecentPersonalRecords(userId, from10y, new Date()),
         ])
-        // The sessions only name the lifts. The points come from the SAME repository series the
+        // The names only name the lifts (one narrow read, #4450). The points come from the SAME repository series the
         // Strength trend card and the engine read (baseline sessions and deloads left out, one
         // point per local day), over a 180-day window, so the verdicts cannot differ (issue 2648).
-        const names = [...new Set(sessions.flatMap(ws => ws.exercises.map(el => el.exerciseName)))]
         const history = await repo.getExercise1rmHistory(userId, names, tz, 180)
         // First-seen order, as before, so equal days-since-PR keep their order.
         const byExercise = new Map(names.filter(n => history[n]).map(n => [n, history[n]] as const))

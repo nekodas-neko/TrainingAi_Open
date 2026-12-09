@@ -1008,6 +1008,9 @@ export interface WorkoutRepository {
   // ── Data Tools ─────────────────────────────────────────────────────────────
   // Distinct exercise names the user has ever logged a set for.
   listLoggedExerciseNames(userId: string): Promise<string[]>
+  // Distinct exercise names logged in workouts started at or after `from`, in the order the lifts
+  // first appear (workout start, then logged order): `getWorkoutSessionsFrom`'s names without its rows (#4450).
+  listExerciseNamesFrom(userId: string, from: Date): Promise<string[]>
   // Converts set weights mistakenly logged as lbs-but-labelled-kg back to true kg,
   // for every exercise_log strictly before `beforeDate` (in `tz`). Recalculates
   // estimated1rm/target80/volume/intensity per affected log and the per-exercise
