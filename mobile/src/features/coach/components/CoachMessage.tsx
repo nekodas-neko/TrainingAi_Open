@@ -9,6 +9,7 @@ import {
   type WidgetResult,
 } from '../data/widgets';
 import { stripToolCitations } from '../data/models';
+import { bubbleLabel } from '../data/speaker';
 import { CoachWidget, type Destination } from './CoachWidget';
 type Part = {
   type: string;
@@ -134,8 +135,11 @@ export function CoachMessage({
 function Bubble({ user = false, children }: { user?: boolean; children: string }) {
   const { theme } = useTheme();
   if (!children.trim()) return null;
+  const { label, whole } = bubbleLabel(user, children);
   return (
     <View
+      accessible={whole}
+      accessibilityLabel={whole ? label : undefined}
       style={{
         alignSelf: user ? 'flex-end' : 'flex-start',
         maxWidth: user ? '86%' : '92%',
