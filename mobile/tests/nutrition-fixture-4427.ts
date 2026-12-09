@@ -136,7 +136,7 @@ export function setup() {
       return { processed: 1, errors: [] };
     },
   };
-  // The relay's timer is held by hand so a test decides when the trailing debounce elapses.
+  // The relay's timer is held by hand so a test decides when its window closes.
   const timers = { handle: 0, run: null as null | (() => void) };
   const resources = new WorkoutResources(storage, connection as never, now);
   let settling: Promise<unknown> = Promise.resolve();
@@ -145,7 +145,7 @@ export function setup() {
       invalidate: (paths, keep) => resources.invalidate(paths, keep),
       refreshVisible: () => (settling = resources.refreshVisible()),
     },
-    400,
+    1000,
     {
       set: (run) => {
         timers.run = run;
@@ -173,7 +173,13 @@ export function setup() {
     holdPush: (promise: Promise<void> | null) => void (pushGate = promise),
     hold: (promise: Promise<void> | null) => void (gate = promise),
     settle: async () => {
-      timers.run?.();
+      // Close the relay's window until nothing more was folded into it.
+      while (timers.run) {
+        const close = timers.run;
+        timers.run = null;
+        close();
+        await settling;
+      }
       await settling;
     },
     async open() {

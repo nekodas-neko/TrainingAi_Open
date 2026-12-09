@@ -44,12 +44,14 @@ async function loggedFoodReads(past: number, terms: number) {
   return result;
 }
 
-test('one logged food reads today once and leaves old days and old searches alone', async () => {
+test('one logged food reads today at most twice and leaves old days and old searches alone', async () => {
   const r = await loggedFoodReads(1, 1);
   assert.equal(r.past, 0);
   assert.equal(r.search, 0);
   assert.equal(r.library, 0);
-  assert.equal(r.today, 1);
+  // Once when the server confirms the food, and once more for whatever else that flush confirmed
+  // (today, the meal's status), folded into one.
+  assert.ok(r.today >= 1 && r.today <= 2, `today was read ${r.today} times`);
 });
 
 test('reads per logged food do not grow with the views held', async () => {
@@ -150,21 +152,59 @@ test('a new saved food still refreshes a mounted food list, and a logged food do
   release();
 });
 
-test('the last change always fires, and a pending one runs when the app goes to the background', async () => {
+test('the first change is passed on at once, later ones fold, and a folded one runs when the app goes to the background', async () => {
   const t = setup();
   await t.open();
   const spec = energy(date);
   await t.resources.load(spec);
   const release = t.resources.watch(spec);
+  const todayReads = () => t.count('/api/nutrition/energy-balance', { date });
   t.reads.clear();
   t.relay.notify();
+  await t.resources.refreshVisible();
+  assert.equal(todayReads(), 1, 'the first change does not wait for the window');
   t.relay.notify();
   t.relay.notify();
-  assert.equal(t.count('/api/nutrition/energy-balance', { date }), 0);
+  await t.resources.refreshVisible();
+  assert.equal(todayReads(), 1, 'changes inside the window wait for it to close');
   t.relay.flush();
   await t.resources.refreshVisible();
-  assert.equal(t.count('/api/nutrition/energy-balance', { date }), 1);
+  assert.equal(todayReads(), 2, 'leaving the app runs the folded change now');
+  assert.equal(t.timers.run, null);
   t.relay.flush();
+  await t.resources.refreshVisible();
+  assert.equal(todayReads(), 2, 'with nothing folded, a second flush does nothing');
+  release();
+});
+
+test('a steady stream of changes is passed on once per window, never held back until it stops', async () => {
+  const t = setup();
+  await t.open();
+  const spec = energy(date);
+  await t.resources.load(spec);
+  const release = t.resources.watch(spec);
+  const todayReads = () => t.count('/api/nutrition/energy-balance', { date });
+  const closeWindow = async () => {
+    const close = t.timers.run;
+    t.timers.run = null;
+    close?.();
+    await t.resources.refreshVisible();
+  };
+  t.reads.clear();
+  // A queue draining after a reconnect: three confirmations inside every window, ten windows long.
+  for (let window = 0; window < 10; window++) {
+    t.relay.notify();
+    t.relay.notify();
+    t.relay.notify();
+    await t.resources.refreshVisible();
+    assert.equal(todayReads(), window + 1, `window ${window}: one read so far per window`);
+    await closeWindow();
+  }
+  // The stream stops: the last window's folded changes were announced when it closed, and the
+  // window that opened behind them closes with nothing to say.
+  assert.equal(todayReads(), 11);
+  await closeWindow();
+  assert.equal(todayReads(), 11);
   assert.equal(t.timers.run, null);
   release();
 });
