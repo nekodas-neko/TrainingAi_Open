@@ -454,6 +454,7 @@ export function FoodLogger({
         setCaptureStage('Saving photo…');
         // #4457: a close during the save removes the photo again and stops here.
         const kept = await saveCapturedPhoto({
+          key: photoKey,
           save: () => resources!.saveDraft(photoKey, photoDraftSchema.parse(image)),
           discard: () => resources!.clearDraft(photoKey),
           abandoned: () => abandoned.current,
