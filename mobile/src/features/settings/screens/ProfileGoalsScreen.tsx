@@ -71,9 +71,11 @@ const goalsBody = z.object({
 export function ProfileGoalsScreen({
   onBack,
   openProfile,
+  openAccount,
 }: {
   onBack: () => void;
   openProfile: () => void;
+  openAccount: () => void;
 }) {
   const n = useNutrition();
   const p = useWorkoutResource({
@@ -102,7 +104,10 @@ export function ProfileGoalsScreen({
       }
     >
       {!p.connected ? (
-        <AppText>Sign in from Account & settings to edit your profile and goals.</AppText>
+        <>
+          <AppText>Sign in to edit your profile and goals.</AppText>
+          <AppButton title="Sign in" onPress={openAccount} />
+        </>
       ) : p.data && g.data ? (
         <ProfileGoalsForm
           key={n.store?.connection.userId}

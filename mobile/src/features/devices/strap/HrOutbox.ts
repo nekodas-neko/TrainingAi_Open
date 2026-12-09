@@ -79,8 +79,9 @@ export class HrOutbox {
   }
 
   /**
-   * Samples the server refused for good (a 400 or 413) and this outbox dropped, since it was opened.
-   * Data & Sync shows the count beside the other things that could not be saved (#4350).
+   * Samples the server refused for good (a 400 or 413) and this outbox dropped. Data & Sync shows
+   * the count beside the other things that could not be saved (#4350). It goes back to zero after
+   * the next clean upload: a pass that sent something, dropped nothing, and emptied the queue (#4373).
    */
   refusedSamples() {
     return this.refused;
@@ -106,6 +107,8 @@ export class HrOutbox {
   private async upload() {
     await this.load();
     let sent = false;
+    let dropped = false;
+    let stopped = false;
     while (this.samples.length) {
       const batch = this.samples.slice(0, UPLOAD_BATCH);
       try {
@@ -115,15 +118,19 @@ export class HrOutbox {
         // A 400 or 413 would fail the same way forever; dropping it keeps the queue moving. The
         // route already filters implausible values per sample, so this is a malformed batch. It is
         // counted, so Data & Sync can say the strap lost some samples rather than staying silent.
-        if (!(isValidationRejection(error) || (error instanceof ApiError && error.status === 413)))
+        if (!(isValidationRejection(error) || (error instanceof ApiError && error.status === 413))) {
+          stopped = true;
           break;
+        }
         this.refused += batch.length;
+        dropped = true;
       }
       // By identity: an append during the upload may have trimmed the head already.
       const done = new Set(batch);
       this.samples = this.samples.filter((x) => !done.has(x));
       await this.save().catch((failure) => reportError(failure, { apiPath: '/api/hr-ingest' }));
     }
+    if (sent && !dropped && !stopped) this.refused = 0;
     if (sent) this.onUploaded();
   }
 }

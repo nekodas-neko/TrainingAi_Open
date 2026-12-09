@@ -40,11 +40,13 @@ const schema = z.object({
 });
 export function ProfileDetailsScreen({
   onBack,
+  openAccount,
   openClinical,
   openBaselines,
   openHealthBody,
 }: {
   onBack: () => void;
+  openAccount: () => void;
   openClinical: () => void;
   openBaselines: () => void;
   openHealthBody: () => void;
@@ -67,7 +69,10 @@ export function ProfileDetailsScreen({
       }
     >
       {!state.connected ? (
-        <AppText>Sign in from Account & settings to view and edit your profile.</AppText>
+        <>
+          <AppText>Sign in to view and edit your profile.</AppText>
+          <AppButton title="Sign in" onPress={openAccount} />
+        </>
       ) : state.data ? (
         <ProfileDetailsForm
           key={`${state.resources?.connection.origin}:${state.resources?.connection.userId}`}
