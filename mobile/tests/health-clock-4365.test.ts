@@ -100,6 +100,7 @@ test('no caller that reads only the date or the timezone subscribes to the store
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
+      if (entry.name === '__check_fixture__' || entry.name === 'node_modules') continue;
       if (entry.isDirectory()) walk(path);
       else if (/\.tsx?$/.test(entry.name) && dateOnly.test(readFileSync(path, 'utf8')))
         offenders.push(path.slice(root.length));
