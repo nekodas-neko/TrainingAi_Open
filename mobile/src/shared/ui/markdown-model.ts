@@ -96,3 +96,16 @@ export function parseMarkdown(source: string): Block[] {
   }
   return blocks;
 }
+
+const plainText = (nodes: Inline[]): string =>
+  nodes.map((n) => ('text' in n ? n.text : plainText(n.children))).join('');
+
+/**
+ * What a screen reader says for a speaker's first block: who spoke, then the words without markdown
+ * marks (#4405). Only the first block of a reply carries it; every block stays its own element, so
+ * a person can still swipe paragraph by paragraph and reach a link in any of them.
+ */
+export function firstBlockLabel(speaker: string, block: Block): string {
+  const words = block.type === 'table' ? plainText(block.header[0] ?? []) : plainText(block.children);
+  return `${speaker}: ${words}`;
+}

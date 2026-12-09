@@ -9,6 +9,7 @@ import {
   type WidgetResult,
 } from '../data/widgets';
 import { stripToolCitations } from '../data/models';
+import { userLabel } from '../data/speaker';
 import { CoachWidget, type Destination } from './CoachWidget';
 type Part = {
   type: string;
@@ -136,6 +137,8 @@ function Bubble({ user = false, children }: { user?: boolean; children: string }
   if (!children.trim()) return null;
   return (
     <View
+      accessible={user}
+      accessibilityLabel={user ? userLabel(children) : undefined}
       style={{
         alignSelf: user ? 'flex-end' : 'flex-start',
         maxWidth: user ? '86%' : '92%',
@@ -149,7 +152,9 @@ function Bubble({ user = false, children }: { user?: boolean; children: string }
           {children}
         </AppText>
       ) : (
-        <MarkdownText>{children}</MarkdownText>
+        <MarkdownText selectable speaker="Coach">
+          {children}
+        </MarkdownText>
       )}
     </View>
   );

@@ -201,7 +201,10 @@ export class CoachConversation {
         context: saved?.context ?? this.current.context,
         intent: usableIntent(saved?.intent, saved?.context ?? this.current.context),
       });
-      this.saved = JSON.stringify(this.chat.messages);
+      // Messages the server never received stay unsaved across a restart, so opening another
+      // conversation keeps them (#4405).
+      const synced = saved?.synced ?? !!saved?.threadId;
+      this.saved = synced ? JSON.stringify(this.chat.messages) : '';
     } catch (failure) {
       this.update({
         localError: failureNotice(
@@ -231,6 +234,7 @@ export class CoachConversation {
       messages: this.chat.messages,
       context: this.current.context,
       intent: this.current.intent,
+      synced: this.messagesSaved(),
     };
     this.localWrites = this.localWrites
       .catch(() => {})
@@ -403,6 +407,7 @@ export class CoachConversation {
     this.update({ opening: true, openError: null });
     const archived = this.current.localThreads.find((thread) => thread.id === id);
     if (archived) {
+      if (!(await this.archiveCurrent(id))) return false;
       this.localId = archived.id;
       this.chat.messages = archived.frame.messages;
       this.chat.clearError();
@@ -438,6 +443,7 @@ export class CoachConversation {
       await this.resources.load(spec, true);
       const state = this.resources.state(spec);
       if (!state.data || epoch !== this.epoch || this.disposed) throw new Error();
+      if (!(await this.archiveCurrent())) return false;
       this.chat.messages = state.data.messages.map((message) => ({
         ...message,
         id: this.uuid(),
@@ -469,48 +475,69 @@ export class CoachConversation {
       this.update({ opening: false });
     }
   }
-  async newConversation() {
-    if (this.current.opening || this.busy) return false;
-    this.update({ opening: true });
+  /**
+   * Keeps the conversation on screen in the local list before it is replaced, unless it is empty.
+   * Cards still waiting on the person are recorded first, so their outcome is archived with it
+   * (#4404). `without` drops one entry from the list, the archive being opened. On a failed save the
+   * conversation is left as it was and `opening` is cleared.
+   */
+  private async archiveCurrent(without?: string) {
+    this.recordOpen();
+    const messages = this.chat.messages;
+    const unsaved = !!this.current.input.trim() || !this.messagesSaved();
     const frame = {
       stopped: this.current.stopped,
       localId: this.localId,
       input: this.current.input,
       threadId: this.current.threadId,
-      messages: this.chat.messages,
+      messages,
       context: this.current.context,
       intent: this.current.intent,
+      synced: !unsaved,
     };
-    if (frame.messages.length || frame.input.trim()) {
-      const title = frame.messages
+    let archive = this.current.localThreads.filter((thread) => thread.id !== without);
+    // Only what would otherwise be lost is kept: unsent text, or messages the server lacks.
+    if (unsaved) {
+      const title = messages
         .filter((m) => m.role === 'user')
         .flatMap((m) => m.parts)
         .find((part) => part.type === 'text');
-      const archive = [
+      archive = [
         {
           id: this.localId,
           title: title?.type === 'text' ? title.text.slice(0, 120) : 'Unsent draft',
           updatedAt: new Date().toISOString(),
           frame,
+          unsaved: true,
         },
-        ...this.current.localThreads.filter((thread) => thread.id !== this.localId),
+        ...archive.filter((thread) => thread.id !== this.localId),
       ].slice(0, 20);
-      try {
-        await this.resources.saveDraft(`${this.key}:archive`, archive);
-      } catch (failure) {
-        this.update({
-          opening: false,
-          localError:
-            failureNotice(
-              'Could not keep this conversation on the phone. Retry before starting a new one.',
-              failure,
-            ),
-        });
-        return false;
-      }
-      if (this.disposed) return false;
-      this.update({ localThreads: archive });
+    } else if (archive.length === this.current.localThreads.length) return true;
+    try {
+      await this.resources.saveDraft(`${this.key}:archive`, archive);
+    } catch (failure) {
+      this.update({
+        opening: false,
+        localError: failureNotice(
+          'Could not keep this conversation on the phone. Retry before starting a new one.',
+          failure,
+        ),
+      });
+      return false;
     }
+    if (this.disposed) return false;
+    this.update({ localThreads: archive });
+    return true;
+  }
+  /** Whether the server holds every message on screen (none on screen counts as held). */
+  private messagesSaved() {
+    const messages = this.chat.messages;
+    return !messages.length || JSON.stringify(messages) === this.saved;
+  }
+  async newConversation() {
+    if (this.current.opening || this.busy) return false;
+    this.update({ opening: true });
+    if (!(await this.archiveCurrent())) return false;
     this.localId = this.uuid();
     this.epoch++;
     this.chat.messages = [];

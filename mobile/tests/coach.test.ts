@@ -4,6 +4,7 @@ import { createUIMessageStreamResponse, type UIMessageChunk } from 'ai';
 import { createApiClient, ApiError } from '../src/features/account/api/client.ts';
 import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
 import { CoachConversation } from '../src/features/coach/data/CoachConversation.ts';
+import { listedLocalThreads } from '../src/features/coach/data/archive.ts';
 import { CoachActions } from '../src/features/coach/data/CoachActions.ts';
 import { coachError, stripToolCitations } from '../src/features/coach/data/models.ts';
 import { CoachPatchSchema } from '../src/features/coach/data/patch.ts';
@@ -77,8 +78,8 @@ function fixture() {
     values,
     writes,
     requests,
-    fail: () => {
-      fail = true;
+    fail: (on = true) => {
+      fail = on;
     },
     created: () => created,
     uuid: () => id(++next),
@@ -630,4 +631,136 @@ test('a card that was never opened with a doubt is still answered as cancelled',
   const sent = f.requests[0].messages as { id: string; parts: { state: string; output?: unknown }[] }[];
   assert.equal(sent.find((m) => m.id === id(201))!.parts[0].output, undefined);
   chat.dispose();
+});
+test('opening a past conversation keeps the current one and unsent text, and unlists the opened one (#4405)', async () => {
+  const f = fixture(),
+    chat = new CoachConversation(f.resources, 'general', f.uuid);
+  await chat.initialize();
+  f.fail();
+  await chat.send('First question');
+  await chat.newConversation();
+  const first = chat.getSnapshot().localThreads[0];
+  await chat.send('Second question');
+  chat.input('half-typed note');
+  assert.equal(await chat.open(first.id), true);
+  const list = chat.getSnapshot().localThreads;
+  assert.equal(list.length, 1, 'the opened entry leaves the list, the left one joins it');
+  assert.equal(list[0].title, 'Second question');
+  assert.equal(list[0].frame.input, 'half-typed note');
+  assert.equal(list[0].frame.messages.length, 1);
+  assert.equal((chat.chat.messages[0].parts[0] as { text: string }).text, 'First question');
+  assert.equal(f.writes.length, 0);
+  chat.dispose();
+});
+test('opening one while the current is empty adds nothing to the list (#4405)', async () => {
+  const f = fixture(),
+    chat = new CoachConversation(f.resources, 'general', f.uuid);
+  await chat.initialize();
+  f.fail();
+  await chat.send('Only question');
+  await chat.newConversation();
+  const first = chat.getSnapshot().localThreads[0];
+  await chat.open(first.id);
+  assert.equal(chat.getSnapshot().localThreads.length, 0);
+  chat.dispose();
+});
+test('a card with an open outcome is recorded before its conversation is archived by opening another (#4405)', async () => {
+  const f = fixture(),
+    chat = new CoachConversation(f.resources, 'general', f.uuid);
+  await chat.initialize();
+  f.fail();
+  await chat.send('First question');
+  await chat.newConversation();
+  const first = chat.getSnapshot().localThreads[0];
+  chat.chat.messages = [
+    { id: id(70), role: 'user', parts: [{ type: 'text', text: 'Change my goals' }] },
+    {
+      id: id(71),
+      role: 'assistant',
+      parts: [
+        {
+          type: 'tool-propose_patch',
+          toolCallId: 'card-1',
+          state: 'input-available',
+          input: {},
+        },
+      ],
+    },
+  ] as never;
+  chat.noteOpen('card-1', { status: 'applied', summary: 'Steps goal updated' } as never);
+  await chat.open(first.id);
+  const kept = chat.getSnapshot().localThreads[0].frame.messages[1].parts[0] as {
+    state: string;
+    output: { status: string };
+  };
+  assert.equal(kept.state, 'output-available');
+  assert.equal(kept.output.status, 'applied');
+  chat.dispose();
+});
+
+const serverThread = (n: number) => ({
+  messages: [
+    { role: 'user', parts: [{ type: 'text', text: `Server question ${n}` }] },
+    { role: 'assistant', parts: [{ type: 'text', text: `Server answer ${n}` }] },
+  ],
+});
+function serverReads(f: ReturnType<typeof fixture>) {
+  f.resources.connection.get = (async (path: string) =>
+    path === '/api/coach/threads' ? serverThread(1) : { threads: [], changes: [] }) as never;
+}
+test('opening a server thread keeps an unsaved turn and the draft where the history screen lists them (#4405 review)', async () => {
+  const f = fixture(),
+    chat = new CoachConversation(f.resources, 'general', f.uuid);
+  serverReads(f);
+  await chat.initialize();
+  await chat.send('First question');
+  await chat.saveHistory();
+  const thread = chat.getSnapshot().threadId!;
+  f.fail();
+  await chat.send('Second question');
+  chat.input('typing');
+  assert.equal(chat.getSnapshot().threadId, thread);
+  f.fail(false);
+  assert.equal(await chat.open(id(300)), true);
+  const entry = chat.getSnapshot().localThreads[0];
+  assert.equal(entry.frame.threadId, thread);
+  assert.equal(entry.frame.input, 'typing');
+  const listed = listedLocalThreads(chat.getSnapshot().localThreads, [{ id: thread }]);
+  assert.equal(listed.length, 1, 'the server has only the first turn, so the entry is listed');
+  assert.equal(await chat.open(entry.id), true);
+  assert.equal(chat.getSnapshot().input, 'typing');
+  assert.equal(chat.chat.messages.length, 3);
+  assert.equal((chat.chat.messages[2].parts[0] as { text: string }).text, 'Second question');
+  chat.dispose();
+});
+test('opening three server threads in a row with nothing unsaved leaves no local entries (#4405 review)', async () => {
+  const f = fixture(),
+    chat = new CoachConversation(f.resources, 'general', f.uuid);
+  serverReads(f);
+  await chat.initialize();
+  await chat.send('Saved question');
+  await chat.saveHistory();
+  for (const n of [301, 302, 303]) assert.equal(await chat.open(id(n)), true);
+  assert.equal(chat.getSnapshot().localThreads.length, 0);
+  assert.equal(await chat.newConversation(), true);
+  assert.equal(chat.getSnapshot().localThreads.length, 0, 'a saved conversation is not archived either');
+  chat.dispose();
+});
+test('a conversation reloaded after a failed save is still known to be unsaved (#4405 review)', async () => {
+  const f = fixture(),
+    chat = new CoachConversation(f.resources, 'general', f.uuid);
+  serverReads(f);
+  await chat.initialize();
+  await chat.send('First question');
+  await chat.saveHistory();
+  f.fail();
+  await chat.send('Second question');
+  await chat.checkpoint();
+  f.fail(false);
+  const reloaded = new CoachConversation(f.resources, 'general', f.uuid);
+  await reloaded.initialize();
+  await reloaded.open(id(304));
+  assert.equal(reloaded.getSnapshot().localThreads.length, 1);
+  chat.dispose();
+  reloaded.dispose();
 });
