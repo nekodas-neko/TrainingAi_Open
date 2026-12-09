@@ -159,10 +159,12 @@ export function sharedEstimateReads(
 /**
  * The day's counted plan-meal estimates (#2122 step 8′(3)), one row per meal. Exported for the other
  * server route that reports the day's intake (`/api/body-metadata`), so it adds the same estimates
- * rather than its own reading of them (#2863). A failed read is no estimate, never an error.
+ * rather than its own reading of them (#2863). A failed read is no estimate, never an error; a caller
+ * that needs to tell the two apart (the Coach's trend series) passes `onReadFailure` and is told.
  */
 export async function countedEstimatesFor(
   repo: WorkoutRepository, userId: string, date: string, shared?: SharedEstimateReads,
+  onReadFailure?: (read: string) => void,
 ): Promise<CountedEstimateRow[]> {
   try {
     // The two per-day reads are independent, so a day with no estimate costs one round trip, not two.
@@ -171,6 +173,7 @@ export async function countedEstimatesFor(
     ])
     return await estimatesForDay(repo, userId, date, tracking, answers, shared)
   } catch {
+    onReadFailure?.('meal estimates')
     return []
   }
 }
@@ -179,10 +182,12 @@ export async function countedEstimatesFor(
  * `countedEstimatesFor` for the days `from`..`to` at once: the answers and the tracking rows are one
  * range read each, so a Sunday costs the same two reads as a Monday. Only a day that holds an
  * "estimated" answer reads further (the plan and meal types once, through `shared`; that day's logs).
- * A failed read is no estimate for the days it covered, as in the single-day version.
+ * A failed read is no estimate for the days it covered, as in the single-day version, and is reported
+ * through `onReadFailure` when the caller passes one.
  */
 export async function countedEstimatesForRange(
   repo: WorkoutRepository, userId: string, dates: readonly string[], shared?: SharedEstimateReads,
+  onReadFailure?: (read: string) => void,
 ): Promise<Map<string, CountedEstimateRow[]>> {
   const out = new Map<string, CountedEstimateRow[]>(dates.map(d => [d, []]))
   if (dates.length === 0) return out
@@ -196,9 +201,9 @@ export async function countedEstimatesForRange(
       if (!dayAnswers.some(a => a.answer === 'estimated')) return
       try {
         out.set(d, await estimatesForDay(repo, userId, d, tracking.filter(t => t.date === d), dayAnswers, shared))
-      } catch { /* this day counts no estimate */ }
+      } catch { onReadFailure?.('meal estimates') /* this day counts no estimate */ }
     }))
-  } catch { /* no estimates for the window */ }
+  } catch { onReadFailure?.('meal estimates') /* no estimates for the window */ }
   return out
 }
 
@@ -307,7 +312,7 @@ export async function computeEnergyBalance(
   }
 
   const loggedIntakeKcal = Math.round(intakeByDate.get(date) ?? 0)
-  const estimatedMeals = await countedEstimatesFor(repo, userId, date)
+  const estimatedMeals = await countedEstimatesFor(repo, userId, date, undefined, onReadFailure)
   const estimatedKcal = countedEstimateTotal(estimatedMeals)
   const intakeKcal = countedIntakeKcal({ loggedKcal: loggedIntakeKcal, estimates: estimatedMeals })
   // The RECOMMENDATION's offset (`target.recommendedKcal`, the TDEE nudge). Unchanged by #2071: it is

@@ -185,7 +185,10 @@ async function dayValues(metric: TrendMetric, c: Ctx): Promise<Record<string, Da
     case 'readiness':
       return one('avgReadiness', new Map(liveReadinessByDayOnCurrentScale(await repo.getOuraDailyDerived(userId, from, to))))
     case 'calories_eaten': {
-      const days = await countedNutritionByDay(repo, userId, from, to)
+      const failedReads = new Set<string>()
+      const days = await countedNutritionByDay(repo, userId, from, to, read => { failedReads.add(read) })
+      // A failed estimate read leaves a day that holds only an estimate reading 0 or short: an error, not a figure.
+      if (failedReads.size > 0) throw new Error(`calories eaten read failed: ${[...failedReads].join(', ')}`)
       return one('totalEatenKcal', new Map([...days].map(([d, v]) => [d, v.calories])))
     }
     case 'protein': {
