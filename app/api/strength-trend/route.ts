@@ -32,7 +32,9 @@ export async function GET() {
   const [program, library] = await Promise.all([repo.getActiveProgram(userId), repo.listExerciseNameTypes()])
   const exerciseTypeByName = new Map(library.map(e => [e.name, e.exerciseType]))
 
-  // Collect exercises from the active program (up to 12, deduped by name)
+  // Every exercise of the active program, deduped by name, in program order. The 1RM history below
+  // is one query for the whole list, so a longer program costs more rows, not more queries (#4436):
+  // a 30-exercise program is still three reads (program, catalogue, history).
   const programExercises: string[] = []
   if (program) {
     for (const sess of program.sessions) {
@@ -40,9 +42,7 @@ export async function GET() {
         if (!programExercises.includes(ex.exerciseName)) {
           programExercises.push(ex.exerciseName)
         }
-        if (programExercises.length >= 12) break
       }
-      if (programExercises.length >= 12) break
     }
   }
 
