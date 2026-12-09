@@ -261,7 +261,7 @@ export class HealthStore {
   async addWater(ml: number, date: string, id?: string) {
     const delta = validWaterMlDeltaOrNull(ml);
     if (delta === null) {
-      throw new Error('Enter a whole amount of up to 5,000 ml, more or less (not 0).');
+      throw new Error('Enter an amount of up to 5,000 ml, not 0.');
     }
     if (id && this.current.operations.some((operation) => operation.id === id)) return;
     await this.enqueue('body_metrics', date, { waterMlDelta: delta }, undefined, id);

@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { metricAmount } from '../data/metric-amount';
 import { ZodError } from 'zod';
 import { AppButton, AppText, Grid, Notice, Sheet, TextField } from '../../../shared/ui';
 import { useHealthData } from '../data/HealthDataProvider';
-import { waterEntry, waterTodayLine } from '../data/water-entry';
+import { waterEntry, waterLogAction, waterTodayLine } from '../data/water-entry';
+import { useUndo } from '../../../shared/ui/undo/UndoProvider';
 export type LogMetric = 'weightKg' | 'bodyFat' | 'steps' | 'waterMl';
 export const logLabels: Record<LogMetric, string> = {
   weightKg: 'Body Weight',
@@ -22,6 +23,8 @@ export function MetricLogSheet({
 }) {
   const health = useHealthData();
   const [value, setValue] = useState(initial === null ? '' : String(initial));
+  const undo = useUndo();
+  const logs = useRef(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const water = field === 'waterMl' ? waterEntry(value) : null;
@@ -46,7 +49,14 @@ export function MetricLogSheet({
         throw new Error('Sign in to save health records.');
       }
       if (field === 'waterMl') {
-        await health.store.addWater(amount, health.today);
+        // #4361: a logged amount offers the app's usual Undo, which queues the opposite amount.
+        const done = await undo.perform(
+          waterLogAction(health.store, amount, health.today, ++logs.current),
+        );
+        if (!done) {
+          setError('Could not save on this phone. Try again.');
+          return;
+        }
       } else {
         await health.store.logMetric(field, amount, health.today);
       }

@@ -1,3 +1,4 @@
+import type { UndoAction } from '../../../shared/ui/undo/UndoStore';
 import { parseDecimalInput } from '../../../shared/decimal-input';
 import { formatCount, formatWaterMl } from '@trainingai/shared/format/number';
 import {
@@ -28,4 +29,24 @@ export function waterTodayLine(totalMl: number | null | undefined): string {
 /** The Water tile's caption: the total, or "Not logged" rather than a dash that reads as a minus (#4361). */
 export function waterTileCaption(totalMl: number | null | undefined): string {
   return totalMl ? formatWaterMl(totalMl) : 'Not logged';
+}
+
+/**
+ * A water log that can be taken back (#4361). Applying queues `+ml`; undoing queues `-ml` through the
+ * same store method, so there is one write path and the correction syncs like the log did. Each
+ * action closes over its own amount, so with two quick logs each undo reverses only the amount it
+ * was made for; the notice only ever offers the latest one.
+ */
+export function waterLogAction(
+  store: { addWater: (ml: number, date: string) => Promise<void> },
+  ml: number,
+  date: string,
+  sequence: number,
+): UndoAction {
+  return {
+    key: `water-log:${date}:${sequence}`,
+    label: `Logged ${formatWaterMl(ml)} of water`,
+    apply: () => store.addWater(ml, date),
+    revert: () => store.addWater(-ml, date),
+  };
 }
