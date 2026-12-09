@@ -36,6 +36,7 @@ import {
 } from '../../../shared/ui';
 import { MacroComparison, MacroLine } from '../../nutrition/components/NutritionElements';
 import { useNutrition } from '../../nutrition/data/NutritionProvider';
+import { scanIfOpen } from '../../nutrition/data/analysis-guards';
 import { confirmedCreate, UnconfirmedCreate } from '../../nutrition/data/confirmed-create';
 import { libraryMealForSlot, usedSavedMealIds } from '@trainingai/shared/nutrition/library-swap';
 import {
@@ -154,6 +155,14 @@ export function MealPlansSheet({
   const set = (patch: Partial<typeof f>) => form.setValue({ ...f, ...patch });
   const setRef = useRef(set);
   setRef.current = set;
+  // Set once the sheet is closed: a plan being prepared then starts no model call (#4463).
+  const abandoned = useRef(false);
+  useEffect(() => {
+    abandoned.current = false;
+    return () => {
+      abandoned.current = true;
+    };
+  }, []);
   useEffect(() => {
     if (form.ready && !f.restrictionsLoaded && dietary.data) {
       setRef.current({
@@ -233,27 +242,34 @@ export function MealPlansSheet({
       if (n.store.getSnapshot().http.some((op) => op.kind === 'restrictions')) {
         throw new Error('Restrictions not confirmed.');
       }
-      const draft = draftPlanSchema.parse(
-        await resources.connection.post('/api/nutrition/meal-plans/generate', {
-          mealCount: Number(f.mealCount),
-          stores: f.stores,
-          excludedFoods: f.excludedFoods,
-          trainingTime: f.trainingTime || null,
-          splitTrainingRest: f.splitDays,
-          useLibrary: f.useLibrary,
-          keepSavedMealIds: f.keepSavedMealIds,
-          keepMeals: f.typedMeals
-            .filter((m) => m.keep)
-            .map((m) => ({ name: m.text, ingredients: m.ingredients })),
-          usualMeals: [
-            ...f.typedMeals.map((m) => m.text),
-            ...f.usualMeals
-              .split('\n')
-              .map((x) => x.trim())
-              .filter(Boolean),
-          ],
-        }),
-      );
+      // Saving the restrictions and syncing come first and can outlast the sheet: a closed one
+      // asks the model for nothing, and a plan that arrives after the close is dropped.
+      const draft = await scanIfOpen({
+        scan: async () =>
+          draftPlanSchema.parse(
+            await resources.connection.post('/api/nutrition/meal-plans/generate', {
+              mealCount: Number(f.mealCount),
+              stores: f.stores,
+              excludedFoods: f.excludedFoods,
+              trainingTime: f.trainingTime || null,
+              splitTrainingRest: f.splitDays,
+              useLibrary: f.useLibrary,
+              keepSavedMealIds: f.keepSavedMealIds,
+              keepMeals: f.typedMeals
+                .filter((m) => m.keep)
+                .map((m) => ({ name: m.text, ingredients: m.ingredients })),
+              usualMeals: [
+                ...f.typedMeals.map((m) => m.text),
+                ...f.usualMeals
+                  .split('\n')
+                  .map((x) => x.trim())
+                  .filter(Boolean),
+              ],
+            }),
+          ),
+        abandoned: () => abandoned.current,
+      });
+      if (!draft) return;
       set({
         draft,
         step: 6,

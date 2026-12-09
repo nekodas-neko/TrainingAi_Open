@@ -1,5 +1,6 @@
 import { randomUUID } from 'expo-crypto';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { scanIfOpen } from '../data/analysis-guards';
 import { clearDraftsInBackground, pressLock } from '../data/press-guards';
 import { Image } from 'react-native';
 import { z } from 'zod';
@@ -95,6 +96,14 @@ export function RecipesSheet({
   const { theme } = useTheme();
   const draft = useWorkoutDraft(`recipe-editor:${editor ?? 'closed'}`, editorSchema, seed);
   const d = draft.value;
+  // Set once the sheet is closed: a photo still being picked then starts no model call (#4463).
+  const abandoned = useRef(false);
+  useEffect(() => {
+    abandoned.current = false;
+    return () => {
+      abandoned.current = true;
+    };
+  }, []);
   function edit(meal?: SavedMeal, duplicate = false) {
     setCopy(duplicate);
     setSeed(
@@ -233,12 +242,18 @@ export function RecipesSheet({
       return;
     }
     try {
-      const raw = await resources.connection.post('/api/nutrition/scan', {
-        image: image.base64,
-        mimeType: image.mimeType,
-        imageKind: 'recipe',
-        region: n.region,
+      // The picker and the photo preparation can outlast the sheet: a closed one makes no call.
+      const raw = await scanIfOpen({
+        scan: () =>
+          resources.connection.post('/api/nutrition/scan', {
+            image: image.base64,
+            mimeType: image.mimeType,
+            imageKind: 'recipe',
+            region: n.region,
+          }),
+        abandoned: () => abandoned.current,
       });
+      if (raw === null) return;
       applyImport(readRecipeScan(raw), image.thumbnail);
     } catch (cause) {
       setError(recipePhotoError(cause));

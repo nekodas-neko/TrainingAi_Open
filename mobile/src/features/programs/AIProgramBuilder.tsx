@@ -1,5 +1,5 @@
 import { capitalize } from '@trainingai/shared/format/capitalize';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { randomUUID } from 'expo-crypto';
 import { z } from 'zod';
 import { GeneratedProgramSchema } from '@trainingai/shared/validation/generated-program';
@@ -89,6 +89,15 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
   const library = useWorkoutResource(librarySpec);
   const injuries = useWorkoutResource(injurySpec);
   const action = useWorkoutAction();
+  // Set once the screen is closed: a request still queued then is not sent, and an answer that
+  // arrives later is not written (#4463).
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   const [message, setMessage] = useState('');
   const draft = useWorkoutDraft<z.infer<typeof schema>>('ai-program-builder', schema, {
     inputs: {
@@ -137,8 +146,9 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
         await draft.resources.write('POST', '/api/generate-program', {
           ...inputs,
           weeklyDays: sortedWeekDays(inputs.weeklyDays),
-        }),
+        }, [], undefined, () => alive.current),
       );
+      if (!alive.current) return;
       const next = {
         ...value,
         generated: result.program,
@@ -175,8 +185,9 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
           equipment: inputs.equipment,
           goal: inputs.goal,
           timePerSessionMinutes: inputs.timePerSessionMinutes,
-        }),
+        }, [], undefined, () => alive.current),
       );
+      if (!alive.current) return;
       const next = {
         ...value,
         generated: result.program,

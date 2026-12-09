@@ -57,6 +57,13 @@ export function resourceKey(spec: Pick<ResourceSpec<unknown>, 'path' | 'query' |
   ]);
 }
 
+/** A queued write was dropped before it was sent because the screen that asked for it had closed. */
+export class WriteNotSent extends Error {
+  constructor() {
+    super('The screen was closed before this was sent.');
+    this.name = 'WriteNotSent';
+  }
+}
 export class WorkoutResources {
   private entries = new Map<string, Entry>();
   // Mounted readers per entry key (#4427). `refreshVisible` re-reads only what one is watching; the
@@ -653,11 +660,17 @@ export class WorkoutResources {
     body: unknown,
     invalidate: string[] = [],
     query?: Record<string, string>,
+    // A write waits its turn behind earlier ones; a model call whose screen was closed while it
+    // waited is not sent (#4463). Rejects with `WriteNotSent`, which a closed screen ignores.
+    sendIf?: () => boolean,
   ) {
     const generation = this.generation;
     const result = this.writes.then(async () => {
       if (generation !== this.generation) {
         throw new Error('The account changed.');
+      }
+      if (sendIf && !sendIf()) {
+        throw new WriteNotSent();
       }
       const operation =
         method === 'POST'
