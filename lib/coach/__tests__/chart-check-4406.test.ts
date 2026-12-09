@@ -253,11 +253,12 @@ describe('the source line', () => {
   })
 
   it('gives the program and swap tools plain words, not "your data"', () => {
-    const rows = [3, 4, 5].map((n, i) => ({ name: ['A', 'B', 'C'][i], n }))
+    // `position` is the one numeric field `getProgramStructure` returns (#4412: a field with no plain name prints none).
+    const rows = [3, 4, 5].map((position, i) => ({ name: ['A', 'B', 'C'][i], position }))
     const v = checkChart(chart([3, 4, 5], ['A', 'B', 'C']), turn(result('getProgramStructure', { sessions: rows })))
-    expect(v.ok && v.output.source).toBe('From your program: n')
+    expect(v.ok && v.output.source).toBe('From your program: position')
     const w = checkChart(chart([3, 4, 5], ['A', 'B', 'C']), turn(result('findSwapCandidates', { candidates: rows })))
-    expect(w.ok && w.output.source).toBe('From your exercise options: n')
+    expect(w.ok && w.output.source).toBe('From your exercise options: position')
   })
 
   it('reads °C only from a temperature key, not any key ending in C', () => {

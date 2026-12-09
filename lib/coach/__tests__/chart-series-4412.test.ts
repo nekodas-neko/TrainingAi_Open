@@ -164,8 +164,9 @@ describe('a bar or pie of single figures (item 3)', () => {
     result('getWorkoutsByExercise', { exerciseName: name, matches: [{ date: '2026-12-01', exercise: name, estimated1rm: oneRm, unit: 'kg' }] })
 
   it('draws one day\'s protein, carbs and fat as a pie, labelled by the field\'s plain name', () => {
-    const v = checkChart(bar(['Protein', 'Carbs', 'Fat'], [150, 210, 70], 'pie'), turn(day1))
-    expect(v).toEqual({ ok: true, output: { status: 'shown', checked: true, source: 'From your food log: protein and carbs and fat' } })
+    // Protein is also a target in this result, so the series name carries the word of the object it is from (#4412 item 2).
+    const v = checkChart({ ...bar(['Protein', 'Carbs', 'Fat'], [150, 210, 70], 'pie'), datasets: [{ label: 'Eaten', data: [150, 210, 70] }] }, turn(day1))
+    expect(v).toEqual({ ok: true, output: { status: 'shown', checked: true, source: 'From your food log: protein and carbs and fat (eaten)', unit: 'g' } })
   })
 
   it('draws three lifts\' estimated 1RM from the records map, labelled by lift name, with a unit', () => {
