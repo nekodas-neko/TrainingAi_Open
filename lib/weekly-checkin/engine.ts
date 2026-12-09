@@ -62,6 +62,7 @@ import {
 } from '@/lib/data/postgres/slices/weekly-checkin'
 import { applyCoachPatch, undoCoachChange } from '@/lib/coach/apply'
 import { lockLiftWrites } from '@/lib/coach/lock-wait'
+import { injuryAreaKeySql } from '@/lib/coach/domains/injury'
 import { boundedReadWrite } from '@/lib/data/postgres/slices/periodization'
 import { isBoundedLockTimeout, isDeadlock } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
@@ -754,7 +755,7 @@ export async function resolveOffer(
         const [logged] = await tx.select({ id: s.injuries.id, severity: s.injuries.severity }).from(s.injuries)
           .where(and(
             eq(s.injuries.userId, ctx.userId),
-            sql`lower(btrim(${s.injuries.muscleName})) = lower(btrim(${muscle}))`,
+            sql`${injuryAreaKeySql(s.injuries.muscleName)} = ${injuryAreaKeySql(muscle)}`,
             isNull(s.injuries.resolvedDate),
             isNull(s.injuries.deletedAt),
           ))

@@ -33,6 +33,29 @@ import { withBoundedLockWait, withDomainLock } from '../lock-wait'
  */
 const ASSUMED_SEVERITY = 'moderate'
 
+/**
+ * One normal form for an injury's body area (#4420): surrounding whitespace trimmed, every run of inner
+ * whitespace one space. It is how a new area is stored and how every area is matched, so "Left  shoulder"
+ * and "Left shoulder" are one injury. Case is kept when storing (the person's own wording) and ignored when
+ * matching. Rows already stored are not rewritten; the match normalises them as it reads.
+ */
+export function normalizeInjuryArea(area: string): string {
+  return area.replace(/\s+/g, ' ').trim()
+}
+
+/** The key two spellings of one area share: normal form, lower case. */
+function areaKey(area: string): string {
+  return normalizeInjuryArea(area).toLowerCase()
+}
+
+/**
+ * The same key in SQL, for the stored column and for the proposed value alike, so a stored row and a
+ * proposal are always compared by one rule. Collapse first (any whitespace becomes one space), then trim.
+ */
+export function injuryAreaKeySql(value: unknown) {
+  return sql`lower(btrim(regexp_replace((${value})::text, '\\s+', ' ', 'g')))`
+}
+
 async function activeInjury(db: Db, userId: string, muscleName: string) {
   const [row] = await db
     .select({
@@ -45,7 +68,7 @@ async function activeInjury(db: Db, userId: string, muscleName: string) {
     .from(s.injuries)
     .where(and(
       eq(s.injuries.userId, userId),
-      sql`lower(btrim(${s.injuries.muscleName})) = lower(btrim(${muscleName}))`,
+      sql`${injuryAreaKeySql(s.injuries.muscleName)} = ${injuryAreaKeySql(muscleName)}`,
       isNull(s.injuries.resolvedDate),
       isNull(s.injuries.deletedAt),
     ))
@@ -63,11 +86,6 @@ async function injuryRow(db: Db, userId: string, id: string) {
     .where(and(eq(s.injuries.id, id), eq(s.injuries.userId, userId), isNull(s.injuries.deletedAt)))
     .limit(1)
   return row ?? null
-}
-
-/** The area as the lock and the match see it: case and surrounding spaces do not make a different injury. */
-function areaKey(area: string): string {
-  return area.trim().toLowerCase()
 }
 
 /**
@@ -247,7 +265,7 @@ export const injuryHandler = (today: string): DomainHandler => ({
     }
 
     if (!muscleChange) return { ok: false, reason: 'invalid', detail: 'No body area given' }
-    const muscleName = muscleChange.to as string
+    const muscleName = normalizeInjuryArea(muscleChange.to as string)
 
     // #4076: `injuries` has no unique key on the muscle, so "read, then insert if none" had nothing to
     // stop a double tap stacking two live rows for one muscle. The lock is per user and muscle, taken
@@ -256,7 +274,7 @@ export const injuryHandler = (today: string): DomainHandler => ({
     // the lock lasts to the outer commit.)
     return db.transaction(async tx => {
       const t = tx as unknown as Db
-      await withBoundedLockWait(t, () => t.execute(sql`SELECT pg_advisory_xact_lock(hashtext('injuries:muscle'), hashtext(${`${userId}:${areaKey(muscleName)}`}))`))
+      await withBoundedLockWait(t, () => t.execute(sql`SELECT pg_advisory_xact_lock(hashtext('injuries:muscle'), hashtext(${userId}::text || ':' || ${injuryAreaKeySql(muscleName)}))`))
       const existing = await activeInjury(t, userId, muscleName)
       if (existing) {
         // #4411: a repeat is refused, an update is not. A change that names no stored area (`from` null) for an
