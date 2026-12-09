@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { metricAmount } from '../data/metric-amount';
 import { ZodError } from 'zod';
 import { AppButton, AppText, Grid, Notice, Sheet, TextField } from '../../../shared/ui';
@@ -14,6 +14,8 @@ export const logLabels: Record<LogMetric, string> = {
 };
 // Module-level so a sheet reopened during an earlier save cannot reuse its action key.
 let waterLogs = 0;
+// #4431: module level like `waterLogs`, because two taps in one frame both see `busy` as false.
+let saving = false;
 
 export function MetricLogSheet({
   field,
@@ -38,13 +40,11 @@ export function MetricLogSheet({
         : field === 'waterMl'
           ? 'ml'
           : 'steps';
-  // #4431: a ref, because two taps in one frame both see `busy` as false.
-  const saving = useRef(false);
   async function save(preset?: number) {
-    if (busy || saving.current) {
+    if (busy || saving) {
       return;
     }
-    saving.current = true;
+    saving = true;
     setError(null);
     setBusy(true);
     try {
@@ -99,7 +99,7 @@ export function MetricLogSheet({
             : 'Could not save on this phone. Try again.',
       );
     } finally {
-      saving.current = false;
+      saving = false;
       setBusy(false);
     }
   }
