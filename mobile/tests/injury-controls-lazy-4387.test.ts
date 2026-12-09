@@ -142,3 +142,26 @@ test('alternatives are computed once for the same data, not on every render', as
   await show();
   assert.equal(mock.substitutionCalls, 1);
 });
+
+test('the first frame of an unloaded library is the loading state, never "unavailable"', async () => {
+  // With nothing saved, the read has not published loading: true when the sheet first draws.
+  reset({ injuries: { data: [injury('triceps')], error: null }, library: { data: null, error: null, loading: false } });
+  await show();
+  await open();
+  assert.match(page(), /Loading…/);
+  assert.doesNotMatch(page(), /unavailable/);
+  assert.equal(button('Skip exercise'), undefined);
+});
+
+test('a library that failed to load still lets an injured person skip the exercise', async () => {
+  reset({
+    injuries: { data: [injury('triceps')], error: null },
+    library: { data: null, error: 'Could not load the exercise library.', loading: false },
+  });
+  await show();
+  await open();
+  assert.match(page(), /unavailable/);
+  assert.match(page(), /Swaps cannot be listed without the exercise library/);
+  assert.doesNotMatch(page(), /No alternative avoids/);
+  assert.ok(button('Skip exercise'), 'the skip is offered when no swap can be');
+});

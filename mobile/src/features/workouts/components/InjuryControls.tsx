@@ -99,6 +99,14 @@ export function InjuryControls({
       setOpen(false);
     });
   }
+  // The library failed, or there is no account to read it with: no swap can be listed.
+  const libraryUnavailable =
+    library.data === null && (!!library.error || library.connected === false);
+  // The skip runs once the sheet has closed (onDismiss), so the screen changes under no open sheet.
+  const skip = () => {
+    pendingSkip.current = true;
+    setOpen(false);
+  };
   if (injuries.error && injuries.data === null) {
     return <Notice title="Injury warnings unavailable" message={injuries.error} />;
   }
@@ -136,7 +144,23 @@ export function InjuryControls({
       >
         {action.error && <Notice title="Swap not saved" message={action.error} />}
         {library.data === null ? (
-          <ResourceStatus state={library} refresh={library.refresh} />
+          <>
+            {/* Opened with nothing saved, the read has not published "loading" yet on the first
+                frame: until it fails, an unloaded library is loading, never "unavailable". */}
+            <ResourceStatus
+              state={libraryUnavailable ? library : { ...library, loading: true }}
+              refresh={library.refresh}
+            />
+            {libraryUnavailable && (
+              <>
+                <AppText tone="muted">
+                  Swaps cannot be listed without the exercise library. You can still skip this
+                  exercise today.
+                </AppText>
+                <AppButton title="Skip exercise" onPress={skip} />
+              </>
+            )}
+          </>
         ) : library.error ? (
           <Notice title="Exercise library" message={library.error} />
         ) : null}
@@ -161,13 +185,7 @@ export function InjuryControls({
               No alternative avoids the recorded injured muscles. Consider skipping this
               exercise today.
             </AppText>
-            <AppButton
-              title="Skip exercise"
-              onPress={() => {
-                pendingSkip.current = true;
-                setOpen(false);
-              }}
-            />
+            <AppButton title="Skip exercise" onPress={skip} />
           </>
         )}
       </Sheet>
