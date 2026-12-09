@@ -631,3 +631,40 @@ test('a card that was never opened with a doubt is still answered as cancelled',
   assert.equal(sent.find((m) => m.id === id(201))!.parts[0].output, undefined);
   chat.dispose();
 });
+test('applying a card that sits beside a refused chart sends one follow-up request', async () => {
+  const f = fixture();
+  const chunks: UIMessageChunk[] = [
+    { type: 'start', messageId: id(60) },
+    { type: 'start-step' },
+    { type: 'tool-input-available', toolName: 'renderChart', toolCallId: 'chart1', input: { kind: 'chart' } },
+    { type: 'tool-output-error', toolCallId: 'chart1', errorText: 'An error occurred.' },
+    { type: 'tool-input-available', toolName: 'renderChangePreview', toolCallId: 'card1', input: { kind: 'change_preview', title: 'Goal' } },
+    { type: 'finish-step' },
+    { type: 'finish', finishReason: 'tool-calls' },
+  ];
+  let calls = 0;
+  f.resources.connection.coachStream = async (body) => {
+    f.requests.push(body as Record<string, unknown>);
+    if (calls++ === 0)
+      return createUIMessageStreamResponse({
+        stream: new ReadableStream({
+          start(c) {
+            chunks.forEach((x) => c.enqueue(x));
+            c.close();
+          },
+        }),
+      });
+    return response('Nice, your goal is set.');
+  };
+  const chat = new CoachConversation(f.resources, 'general', f.uuid);
+  await chat.initialize();
+  await chat.send('Raise my steps goal and chart it');
+  assert.equal(f.requests.length, 1);
+  chat.resolve('card1', { status: 'applied', summary: 'Steps goal updated' });
+  for (let attempt = 0; attempt < 40; attempt++) {
+    await new Promise((resolve) => setImmediate(resolve));
+    if (f.requests.length > 1 && !chat.busy) break;
+  }
+  assert.equal(f.requests.length, 2);
+  chat.dispose();
+});

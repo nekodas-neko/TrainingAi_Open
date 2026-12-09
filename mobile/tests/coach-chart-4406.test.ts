@@ -51,7 +51,10 @@ const chartPart = (state: string, id = 'c1') => ({ type: 'tool-renderChart', too
 test('no automatic send after a chart the server refused (output-error last step)', () => {
   const messages = assistant([{ type: 'step-start' }, chartPart('output-error')]);
   assert.equal(autoSendDue(messages, new Set()), false);
-  assert.equal(autoSendDue(messages, new Set(['c1'])), false);
+  // A refused chart beside a card the person answered still sends: the answer is what the Coach reacts to.
+  const beside = assistant([{ type: 'step-start' }, chartPart('output-error'), { ...chartPart('output-available', 'w1'), type: 'tool-renderChangePreview' }]);
+  assert.equal(autoSendDue(beside, new Set(['w1'])), true);
+  assert.equal(autoSendDue(beside, new Set()), false);
 });
 
 test('no automatic send after a tool the server ran and answered', () => {

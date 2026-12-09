@@ -15,6 +15,5 @@ export function autoSendDue(messages: UIMessage[], answeredHere: ReadonlySet<str
   const tools = last.parts
     .slice(stepStart + 1)
     .filter((part) => part.type.startsWith('tool-') || part.type === 'dynamic-tool');
-  if (tools.some((part) => 'state' in part && part.state === 'output-error')) return false;
   return tools.some((part) => 'toolCallId' in part && answeredHere.has(part.toolCallId));
 }
