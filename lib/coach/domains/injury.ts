@@ -276,7 +276,13 @@ export const injuryHandler = (today: string): DomainHandler => ({
         return {
           ok: true,
           summary: `Updated ${muscleName} injury (${severity ?? existing.severity})`,
-          beforeState: { severity: existing.severity, notes: existing.notes, existed: true },
+          // Only the fields this change wrote (#4420). Undo restores what is recorded here, so a field the
+          // change did not touch, and the person has since edited, is not put back to an older value.
+          beforeState: {
+            ...(severity ? { severity: existing.severity } : {}),
+            ...(notes !== undefined ? { notes: existing.notes } : {}),
+            existed: true,
+          },
           targetId: existing.id,
         }
       }
