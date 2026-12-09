@@ -254,7 +254,8 @@ test('a pounds lift reads in lb on the Strength screen, chart and records too (#
   assert.match(trend, /Peak: 44\.1 lb/);
   assert.match(trend, /90d low: 30\.3 lb/);
   assert.doesNotMatch(trend, /\bkg\b/);
-  assert.match(String(state.chart?.label), /\(lb\)$/);
+  assert.match(String(state.chart?.label), /^Squat, /);
+  assert.equal(state.chart?.unit, 'lb');
   assert.ok(Math.abs((state.chart?.points?.[1].value ?? 0) - 44.09) < 0.05);
   const records = words(createElement(StrengthScreen, { section: 'records' }));
   assert.match(records, /Squat \| 44\.1 lb/);
@@ -273,6 +274,7 @@ test('a kg lift on the Strength screen is unchanged (#4226)', () => {
   assert.match(trend, /20 kg/);
   assert.doesNotMatch(trend, /\blb\b/);
   assert.doesNotMatch(String(state.chart?.label), /lb/);
+  assert.equal(state.chart?.unit, 'kg');
   assert.equal(state.chart?.points?.[1].value, 20);
 });
 

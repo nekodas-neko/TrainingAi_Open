@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { View } from 'react-native';
-import { displayOneRmSeries, oneRmLabel } from '@trainingai/shared/1rm';
+import { displayOneRmSeries } from '@trainingai/shared/1rm';
 import { kgToLbs } from '@trainingai/shared/workout/units';
 import { toAestDay } from '@trainingai/shared/date-utils';
 import { isRmPlateau, projectRm } from '@trainingai/shared/health/strength-projection';
@@ -21,6 +21,7 @@ import { ResourceStatus } from '../workouts/components/ResourceStatus';
 import { useWorkoutResource } from '../workouts/data/WorkoutDataProvider';
 import { recordsSpec, strengthSpec, librarySpec } from '../workouts/data/models';
 import { ExerciseHistory } from '../workouts/components/ExerciseHistory';
+import { strengthChartAccessibility } from './strength-view';
 import { oneRmTextIn } from '../workouts/logging/preferences';
 import { useWeightUnitsByName } from '../workouts/logging/WorkoutJournalProvider';
 import { gainColor } from '../health/progressPresentation';
@@ -48,11 +49,9 @@ export function StrengthScreen({ section }: { section: 'trend' | 'records' }) {
         exercise.exerciseType,
       ).map((value) => (pounds ? kgToLbs(value) : value))
     : [];
-  const chartLabel = exercise
-    ? pounds
-      ? `${oneRmLabel(exercise.exerciseType)} (lb)`
-      : oneRmLabel(exercise.exerciseType)
-    : '';
+  const chart = exercise
+    ? strengthChartAccessibility(exercise.name, exercise.exerciseType, pounds ? 'lb' : 'kg')
+    : null;
   const projection =
     exercise && exercise.history.length >= 4
       ? projectRm(
@@ -144,7 +143,8 @@ export function StrengthScreen({ section }: { section: 'trend' | 'records' }) {
                   card, no gridlines and no dots. */}
               <View>
                 <LineChart
-                  label={chartLabel}
+                  label={chart?.label ?? ''}
+                  unit={chart?.unit}
                   height={theme.sizes.sparkline}
                   showLabels={false}
                   fill
@@ -178,6 +178,7 @@ export function StrengthScreen({ section }: { section: 'trend' | 'records' }) {
                   selectedIndex={currentIndex}
                   onSelect={setIndex}
                   variant="horizontal"
+                  decorative
                 />
               )}
             </Card>
