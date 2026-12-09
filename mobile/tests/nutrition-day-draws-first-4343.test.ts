@@ -6,6 +6,7 @@ import {
   adherenceBlockHeight,
   energyDetailHeight,
   loggingProgressHeight,
+  WEEKLY_CHART_HEIGHT,
 } from '../src/features/nutrition/data/reserved-heights.ts';
 import { resourceWaiting, resourceWaitingFor } from '../src/features/workouts/data/resource-wait.ts';
 
@@ -74,8 +75,11 @@ const theme = {
 } as never;
 test('reserved heights are the loaded blocks, built from theme tokens', () => {
   assert.equal(energyDetailHeight(theme), 128);
-  assert.equal(adherenceBlockHeight(theme), 32 + 14 + 8);
+  // Two rows as tall as the label figure (20), the 14 px footnote and two 4 px gaps.
+  assert.equal(adherenceBlockHeight(theme), 20 * 2 + 14 + 8);
   assert.equal(loggingProgressHeight(theme), 31);
+  // The loaded chart measured 112.2 px; the 7-day card must stay within 2 px of its loaded height.
+  assert.ok(Math.abs(WEEKLY_CHART_HEIGHT - 112.2) <= 2);
 });
 test("the energy card does not say 'set a calorie goal' while the budget read is pending", () => {
   const card = src('features/nutrition/components/NutritionEnergyCard.tsx');

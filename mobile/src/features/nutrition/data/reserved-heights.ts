@@ -18,10 +18,15 @@ export function energyDetailHeight(_theme?: unknown): number {
 
 type Metrics = Pick<Theme, 'spacing' | 'typography'>;
 
-/** The adherence rows under the week chart: two label rows and the footnote. */
+/**
+ * The adherence rows under the week chart: two rows and the footnote. Each row holds a caption
+ * and a figure in the `label` style, so it is as tall as the taller of the two; counting it as
+ * the caption alone left the waiting card 7.8 px short of the loaded one.
+ */
 export function adherenceBlockHeight(theme: Metrics): number {
+  const row = Math.max(line(theme.typography.caption), line(theme.typography.label));
   return (
-    line(theme.typography.caption) * 2 +
+    row * 2 +
     line(theme.typography.micro) +
     theme.spacing.xs * 2
   );
@@ -32,5 +37,9 @@ export function loggingProgressHeight(_theme?: unknown): number {
   return LOGGING_PROGRESS_HEIGHT;
 }
 
-/** The week chart as drawn: its plot, value axis and day labels. */
-export const WEEKLY_CHART_HEIGHT = 128;
+/**
+ * The week chart as drawn: its plot, value axis and day labels. Measured on the 384 dp web build
+ * by holding the reads and releasing them: the chart is 112.2 px, and the first guess of 128
+ * left the waiting card 16 px tall (#4343).
+ */
+export const WEEKLY_CHART_HEIGHT = 112;
