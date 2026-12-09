@@ -36,7 +36,7 @@ import { energySpec, goalsSpec, trendsSpec } from '../data/models';
 import { ouraStatsSpec, ringBatterySpec } from '../data/body-models';
 import { readingAge, ringBatteryTone, ringBatteryWord } from '../../devices/data/ring-battery';
 import { useRingAlertLevel } from '../../devices/useRingAlertLevel';
-import { todayNonWearSec, waterGoalText, weekdayAxis, wornSeconds } from '../data/body-view';
+import { TREND_CHANGE_FORMAT, todayNonWearSec, waterGoalText, weekdayAxis, wornSeconds } from '../data/body-view';
 import type { HealthDetail } from '../screens/HealthDetailScreen';
 import { HealthMetricCard } from './HealthMetricCard';
 import { HealthResourceHeader } from './HealthResourceHeader';
@@ -235,6 +235,7 @@ function ActivityTrendChartsImpl() {
           const shown = trimLeadingGaps(trends, (day) => day[def.key]) ?? [];
           const change = weekOverWeekChange(trends.map((day) => day[def.key]), {
             partialLastDay: true,
+            ...TREND_CHANGE_FORMAT[def.key],
           });
           return (
             <HealthMetricCard
@@ -319,6 +320,7 @@ function RingCardsImpl({ openDetail }: { openDetail: (detail: HealthDetail) => v
   const shown = trimLeadingGaps(days, (day) => day.wornHours) ?? [];
   const change = weekOverWeekChange(days.map((day) => day.wornHours), {
     partialLastDay: true,
+    ...TREND_CHANGE_FORMAT.wornHours,
   });
   return (
     <>

@@ -223,6 +223,17 @@ export function latestReading(
     : null;
 }
 
+/**
+ * Precision and unit of each metric's "vs last week" line. Protein per kg (about 1 to 2.5) and
+ * hours worn need a decimal or a 0.4 drop reads "same as last week"; every line names its unit.
+ */
+export const TREND_CHANGE_FORMAT = {
+  proteinPerKg: { decimals: 1, unit: 'g/kg' },
+  steps: { decimals: 0, unit: 'steps' },
+  waterMl: { decimals: 0, unit: 'ml' },
+  wornHours: { decimals: 1, unit: 'h' },
+} as const;
+
 /** One axis label per date, oldest first: the weekday on every `step`th day counting back from the newest, '' elsewhere. LineChart centres each non-blank label under its own point. The current app labels all 14 days of a fortnight, so up to 14 is every day. */
 export function weekdayAxis(dates: readonly string[], max = 14): string[] {
   const step = Math.ceil(dates.length / max);

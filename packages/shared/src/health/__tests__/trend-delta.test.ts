@@ -47,3 +47,23 @@ describe('trendCue (#4328)', () => {
     expect([trendCue('up', true), trendCue('down', true), trendCue('same', true)]).toEqual(['bad', 'good', 'same'])
   })
 })
+
+describe('weekOverWeekChange precision and unit (#4416)', () => {
+  const week = (v: number) => Array<number>(7).fill(v)
+  it('without options the output is exactly what it was', () => {
+    expect(weekOverWeekChange([...week(1.5), 1.1])).toEqual({ direction: 'same', amount: 0, text: '— same as last week' })
+    expect(weekOverWeekChange([...week(1.5), 0.9])).toEqual({ direction: 'down', amount: 1, text: '▼ 1 vs last week' })
+    expect(weekOverWeekChange([...week(9000), 8500])).toEqual({ direction: 'down', amount: 500, text: '▼ 500 vs last week' })
+  })
+  it('a 0.4 g/kg drop is not "same as last week" at one decimal', () => {
+    expect(weekOverWeekChange([...week(1.5), 1.1], { decimals: 1, unit: 'g/kg' })).toEqual({
+      direction: 'down', amount: 0.4, text: '▼ 0.4 g/kg vs last week',
+    })
+  })
+  it('a unit alone keeps whole numbers', () => {
+    expect(weekOverWeekChange([...week(9000), 8500], { unit: 'ml' })?.text).toBe('▼ 500 ml vs last week')
+  })
+  it('a change that rounds to zero at the asked precision is still "same"', () => {
+    expect(weekOverWeekChange([...week(1.5), 1.54], { decimals: 1, unit: 'g/kg' })?.direction).toBe('same')
+  })
+})
