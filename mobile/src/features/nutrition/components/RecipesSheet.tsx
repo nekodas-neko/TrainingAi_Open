@@ -1,5 +1,6 @@
 import { randomUUID } from 'expo-crypto';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { clearDraftsInBackground, pressLock } from '../data/press-guards';
 import { Image } from 'react-native';
 import { z } from 'zod';
 import { PhotoPreparationError } from '../../../integrations/nutrition/image-encoding';
@@ -36,7 +37,7 @@ import { SavedMealList } from './SavedMealList';
 import { MacroLine } from './NutritionElements';
 import { aiFailureText } from '../../account/api/client';
 import { readRecipeScan, recipePhotoError } from '../data/scan-response';
-import { failureNotice } from '../../../core/reporting/index.ts';
+import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { keeperItems } from '../data/retired-foods';
 import { saveErrorMessage } from '../data/food-values';
 const editorSchema = z.object({
@@ -119,7 +120,10 @@ export function RecipesSheet({
     return food ? [{ ...item, food }] : [];
   });
   const aggregate = recipeTotals(d.items, known);
-  async function save(force = false) {
+  // #4431. One write per press: a second tap before the first resolves does nothing.
+  const lock = useRef(pressLock()).current;
+  const save = (force = false) => lock(() => saveNow(force), 'editor');
+  async function saveNow(force = false) {
     if (!n.store || busy) {
       return;
     }
@@ -149,8 +153,15 @@ export function RecipesSheet({
         date,
         d.items.flatMap((i) => (i.food ? [{ ...i.food, quantityMultiplier: 1 }] : [])),
       );
-      await resources?.clearDraft(`recipe-editor:${editor}`);
+      // The meal is saved: close first, clear the draft behind it (#4431).
       setEditor(null);
+      if (resources) {
+        void clearDraftsInBackground(
+          [`recipe-editor:${editor}`],
+          (key) => resources.clearDraft(key),
+          reportError,
+        );
+      }
     } catch (cause) {
       setError(saveErrorMessage(cause, 'Could not save this meal.', { food: true }));
     } finally {
@@ -465,7 +476,8 @@ export function RecipesSheet({
           title="Save selected recipes"
           busy={busy}
           disabled={!choices.length}
-          onPress={async () => {
+          onPress={() =>
+            void lock(async () => {
             setBusy(true);
             try {
               let skipped = 0;
@@ -512,7 +524,8 @@ export function RecipesSheet({
             } finally {
               setBusy(false);
             }
-          }}
+            }, 'scan')
+          }
         />
       </Sheet>
       <Sheet
@@ -552,17 +565,19 @@ export function RecipesSheet({
               title="Log meal"
               disabled={!bucket}
               busy={busy}
-              onPress={async () => {
-                setBusy(true);
-                try {
-                  await onLog(selected, bucket, Number(portions));
-                  setSelected(null);
-                } catch (failure) {
-                  setError(failureNotice('Could not log this meal.', failure));
-                } finally {
-                  setBusy(false);
-                }
-              }}
+              onPress={() =>
+                void lock(async () => {
+                  setBusy(true);
+                  try {
+                    await onLog(selected, bucket, Number(portions));
+                    setSelected(null);
+                  } catch (failure) {
+                    setError(failureNotice('Could not log this meal.', failure));
+                  } finally {
+                    setBusy(false);
+                  }
+                }, 'log')
+              }
             />
             {selected.items.map((item) => (
               <ListRow

@@ -194,10 +194,13 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
       }
     })();
   }, [resources, date, n.today]);
+  // #4431: a ref, because two taps in one frame both see `busy` as false.
+  const saving = useRef(false);
   async function save() {
-    if (!n.store || busy) {
+    if (!n.store || busy || saving.current) {
       return;
     }
+    saving.current = true;
     setBusy(true);
     try {
       await n.store.enqueue([
@@ -217,6 +220,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
     } catch (failure) {
       setError(failureNotice('Could not save the review. Your draft is still here.', failure));
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }

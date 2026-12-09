@@ -14,6 +14,8 @@ export const logLabels: Record<LogMetric, string> = {
 };
 // Module-level so a sheet reopened during an earlier save cannot reuse its action key.
 let waterLogs = 0;
+// #4431: module level like `waterLogs`, because two taps in one frame both see `busy` as false.
+let saving = false;
 
 export function MetricLogSheet({
   field,
@@ -39,9 +41,10 @@ export function MetricLogSheet({
           ? 'ml'
           : 'steps';
   async function save(preset?: number) {
-    if (busy) {
+    if (busy || saving) {
       return;
     }
+    saving = true;
     setError(null);
     setBusy(true);
     try {
@@ -96,6 +99,7 @@ export function MetricLogSheet({
             : 'Could not save on this phone. Try again.',
       );
     } finally {
+      saving = false;
       setBusy(false);
     }
   }

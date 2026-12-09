@@ -1,5 +1,5 @@
 import { trendRows, TREND_TIME_DOMAIN } from '@trainingai/shared/nutrition/day-trends';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { z } from 'zod';
 import {
   AppButton,
@@ -79,10 +79,13 @@ export function MealBackfill({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // #4431: a ref, because two taps in one frame both see `busy` as null: one scan and one log each.
+  const logging = useRef(false);
   async function log(id: string) {
-    if (!resources || busy) {
+    if (!resources || busy || logging.current) {
       return;
     }
+    logging.current = true;
     setBusy(id);
     try {
       const scan = scanSchema.parse(
@@ -115,6 +118,7 @@ export function MealBackfill({
         aiFailureText(cause, 'Could not identify or save the food. Your description is preserved.'),
       );
     } finally {
+      logging.current = false;
       setBusy(null);
     }
   }

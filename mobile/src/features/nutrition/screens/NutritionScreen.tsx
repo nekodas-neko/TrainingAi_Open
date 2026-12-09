@@ -60,6 +60,7 @@ import { WeeklyNutrition } from '../components/WeeklyNutrition';
 import { resourceWaiting } from '../../workouts/data/resource-wait';
 import { nutritionDayReady } from '../data/day-gate';
 import { useNutrition } from '../data/NutritionProvider';
+import { pressLock } from '../data/press-guards';
 import {
   type FoodLog,
   type MealPlan,
@@ -69,6 +70,8 @@ import {
   totals,
   weeklySpec,
 } from '../data/models';
+/** The lock key for a meal group's logs: the group id, else the first log. */
+const groupKey = (logs: readonly FoodLog[]) => logs[0].mealGroupId ?? logs[0].id;
 export function NutritionScreen({
   openCoach,
   openAccount,
@@ -180,13 +183,19 @@ export function NutritionScreen({
     ) ??
     n.view.mealTypes[0]?.id ??
     '';
-  async function change(fn: () => Promise<unknown>) {
-    try {
-      await fn();
-      setActionError(null);
-    } catch (cause) {
-      setActionError(saveErrorMessage(cause, 'Could not save this change.', { food: true }));
-    }
+  // #4431. Every write behind these buttons is locked by what it acts on (a log id, a meal): a
+  // second press on the same thing while the first is in flight does nothing, so Duplicate cannot
+  // log twice. A press on a different thing still runs.
+  const changing = useRef(pressLock()).current;
+  function change(key: string, fn: () => Promise<unknown>) {
+    return changing(async () => {
+      try {
+        await fn();
+        setActionError(null);
+      } catch (cause) {
+        setActionError(saveErrorMessage(cause, 'Could not save this change.', { food: true }));
+      }
+    }, key);
   }
   function openFood(log: FoodLog) {
     setEdit(log);
@@ -423,7 +432,7 @@ export function NutritionScreen({
                         setLogger(mt.id);
                       }}
                       onSkip={(skipped) =>
-                        change(() => n.store!.setMealSkipped(mt.id, date, skipped))
+                        change(`meal:${mt.id}`, () => n.store!.setMealSkipped(mt.id, date, skipped))
                       }
                     />
                     <Stack
@@ -585,7 +594,7 @@ export function NutritionScreen({
                 onPress={() => {
                   const edited = editedServings(quantity);
                   if (edited.quantity === null) return setQuantityError(edited.error);
-                  void change(async () => {
+                  void change(`log:${edit.id}`, async () => {
                     await n.store!.editLog(edit, edited.quantity, bucket);
                     setEdit(null);
                   });
@@ -597,7 +606,7 @@ export function NutritionScreen({
                 onPress={() => {
                   const edited = editedServings(quantity);
                   if (edited.quantity === null) return setQuantityError(edited.error);
-                  void change(async () => {
+                  void change(`log:${edit.id}`, async () => {
                     await n.store!.logFoods(
                       [{ ...edit.foodItem, quantityMultiplier: edited.quantity }],
                       date,
@@ -644,7 +653,7 @@ export function NutritionScreen({
             <AppButton
               title="Save meal portion"
               onPress={() =>
-                void change(async () => {
+                void change(`group:${groupKey(groupEdit)}`, async () => {
                   await n.store!.editGroup(groupEdit, Number(groupScale), bucket);
                   setGroupEdit(null);
                 })
@@ -654,7 +663,7 @@ export function NutritionScreen({
               title="Duplicate meal"
               variant="secondary"
               onPress={() =>
-                void change(async () => {
+                void change(`group:${groupKey(groupEdit)}`, async () => {
                   await n.store!.logFoods(
                     groupEdit.map((log) => ({
                       ...log.foodItem,
@@ -695,7 +704,7 @@ export function NutritionScreen({
                     title: 'Duplicate',
                     icon: 'plus',
                     run: () =>
-                      void change(async () => {
+                      void change(`log:${foodActions.id}`, async () => {
                         await n.store!.logFoods(
                           [
                             {
