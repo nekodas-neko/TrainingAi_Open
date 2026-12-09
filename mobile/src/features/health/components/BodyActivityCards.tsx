@@ -107,11 +107,13 @@ function EnergyBalanceCardImpl() {
             <MetricTile
               compact
               label="Eaten"
+              unit="kcal"
               value={intake.intake === null ? null : formatCount(intake.intake)}
             />
             <MetricTile
               compact
               label="Burned"
+              unit="kcal"
               value={
                 balance.expenditureKcal == null
                   ? null
@@ -121,6 +123,7 @@ function EnergyBalanceCardImpl() {
             <MetricTile
               compact
               label="Net"
+              unit="kcal"
               value={intake.net === null ? null : signed(intake.net)}
             />
           </Grid>
