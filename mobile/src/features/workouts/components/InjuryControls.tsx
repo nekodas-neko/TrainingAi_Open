@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { activeInjuredMuscles } from '@trainingai/shared/workout/injury-context';
 import { injurySafeAlternatives } from '@trainingai/shared/workout/injury-substitution';
 import { normalizeMuscle } from '@trainingai/shared/muscles';
@@ -13,6 +13,7 @@ import {
 import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
 import type { WorkoutExercise, WorkoutRecord } from '../logging/workout';
 import { useWorkoutAction } from '../data/useWorkoutAction';
+import { ResourceStatus } from './ResourceStatus';
 
 export function InjuryControls({
   workout,
@@ -26,30 +27,34 @@ export function InjuryControls({
   onSkip: () => void;
 }) {
   const injuries = useWorkoutResource(injurySpec);
-  const library = useWorkoutResource(librarySpec);
   const journal = useWorkoutJournal();
   const action = useWorkoutAction();
   const [open, setOpen] = useState(false);
+  // The library is only needed to list swaps, so it loads once the swap sheet opens.
+  const library = useWorkoutResource(librarySpec, open);
   const pendingSkip = useRef(false);
-  const injured = new Set(activeInjuredMuscles(injuries.data ?? []).map(normalizeMuscle));
-  const muscles = [
-    ...new Set(
+  const injured = useMemo(
+    () => new Set(activeInjuredMuscles(injuries.data ?? []).map(normalizeMuscle)),
+    [injuries.data],
+  );
+  const mainMuscles = exercise.mainMuscles.length ? exercise.mainMuscles : exercise.muscles;
+  const muscles = useMemo(
+    () =>
       [
-        ...(exercise.mainMuscles.length ? exercise.mainMuscles : exercise.muscles),
-        ...exercise.secondaryMuscles,
-      ].map(normalizeMuscle),
-    ),
-  ].filter((muscle) => injured.has(muscle));
-  const alternatives = injurySafeAlternatives(
-    {
-      name: exercise.name,
-      mainMuscles: (exercise.mainMuscles.length
-        ? exercise.mainMuscles
-        : exercise.muscles
-      ).map(normalizeMuscle),
-    },
-    [...injured],
-    library.data?.exercises ?? [],
+        ...new Set([...mainMuscles, ...exercise.secondaryMuscles].map(normalizeMuscle)),
+      ].filter((muscle) => injured.has(muscle)),
+    [mainMuscles, exercise.secondaryMuscles, injured],
+  );
+  const alternatives = useMemo(
+    () =>
+      muscles.length
+        ? injurySafeAlternatives(
+            { name: exercise.name, mainMuscles: mainMuscles.map(normalizeMuscle) },
+            [...injured],
+            library.data?.exercises ?? [],
+          )
+        : [],
+    [muscles, exercise.name, mainMuscles, injured, library.data],
   );
   async function swap(alternative: LibraryExercise) {
     await action.run(async () => {
@@ -130,8 +135,12 @@ export function InjuryControls({
         }}
       >
         {action.error && <Notice title="Swap not saved" message={action.error} />}
-        {library.error && <Notice title="Exercise library" message={library.error} />}
-        {alternatives.length ? (
+        {library.data === null ? (
+          <ResourceStatus state={library} refresh={library.refresh} />
+        ) : library.error ? (
+          <Notice title="Exercise library" message={library.error} />
+        ) : null}
+        {library.data === null ? null : alternatives.length ? (
           alternatives.map((alternative) => (
             <ListRow
               key={alternative.id}
