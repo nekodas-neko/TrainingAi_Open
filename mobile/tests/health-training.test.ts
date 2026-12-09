@@ -5,6 +5,7 @@ import {
   calendarMarks,
   movementRows,
   muscleSetsLabel,
+  activityCountLabel,
   periodizationRow,
   TREND_UNITS,
   trendSeries,
@@ -195,4 +196,9 @@ test('the training trend cards say what they measure, and the spoken label carri
     TREND_UNITS.density.spoken,
   );
   assert.equal(spoken, 'Workout Density: 12 Oct: 41.6 kg per active minute');
+});
+
+test('the Activities This Week count says activity, not session (#4436)', () => {
+  assert.equal(activityCountLabel(1), '1 activity');
+  assert.equal(activityCountLabel(2), '2 activities');
 });

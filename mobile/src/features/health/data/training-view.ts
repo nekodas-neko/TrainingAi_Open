@@ -34,6 +34,11 @@ export function weekActivities<T extends { date: string }>(logs: readonly T[], w
   return logs.filter((log) => log.date.replace(/\//g, '-') >= weekStart);
 }
 
+/** The count beside "Activities This Week": "1 activity", never "session", which is the gym's word. */
+export function activityCountLabel(count: number) {
+  return plural(count, 'activity', 'activities');
+}
+
 // The figures come from the shared formatter the current app's history card uses.
 export function activityRow(log: ActivityRowInput) {
   return {

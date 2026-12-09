@@ -1,7 +1,6 @@
 import { HealthResourceHeader } from './HealthResourceHeader';
 import { useState, type ReactNode } from 'react';
 import { shiftDateStr, startOfWeekInTz, weekStartForDay } from '@trainingai/shared/date-utils';
-import { plural } from '@trainingai/shared/format/plural';
 import {
   AppText,
   Card,
@@ -28,6 +27,7 @@ import {
 } from '../data/models';
 import {
   APPLY_PRIOR_DATA_PATH,
+  activityCountLabel,
   activityRow,
   applyPriorDataBody,
   muscleVolumeCaption,
@@ -306,7 +306,7 @@ export function TrainingPanel({
           </AppText>
           {thisWeek.length > 0 && (
             <AppText variant="micro" tone="muted" style={{ fontWeight: '400' }}>
-              {plural(thisWeek.length, 'session', 'sessions')}
+              {activityCountLabel(thisWeek.length)}
             </AppText>
           )}
           <ResourceStatus
