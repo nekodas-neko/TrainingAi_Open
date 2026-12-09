@@ -176,12 +176,11 @@ export function BarChart({
         />
       )}
       <View style={{ flex: 1 }}>
+        <ChartGuides part="grid" height={plotHeight} gridYs={gridlines || yAxis ? ticks.map(toY) : []} />
         {row}
-        <ChartGuides
-          height={plotHeight}
-          gridYs={gridlines || yAxis ? ticks.map(toY) : []}
-          target={target ? { y: toY(target.value), label: target.label } : undefined}
-        />
+        {target && (
+          <ChartGuides part="target" height={plotHeight} target={{ y: toY(target.value), label: target.label }} />
+        )}
       </View>
     </View>
   );
