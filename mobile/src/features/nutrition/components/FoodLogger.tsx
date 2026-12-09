@@ -55,7 +55,7 @@ import { numberFromTyped } from '../../../shared/decimal-input';
 import { type QtyUnit } from '../data/quantities';
 import { QuantityStepper } from './QuantityStepper';
 import { ingredientItems, sharedMealIngredients } from '../data/recipes';
-import { useSearchTerm } from './IngredientPicker';
+import { useFoodSearch } from '../data/useFoodSearch';
 import { SavedMealList } from './SavedMealList';
 import {
   barcodeError,
@@ -71,7 +71,7 @@ import {
 } from '../data/scan-response';
 import { photoDraftSchema } from '../data/photo-draft';
 import { refineEstimate } from '../data/portion-refine';
-import { librarySearch, librarySearchSpec, phoneThenServerRecent, savedFoodForBarcode } from '../data/food-library';
+import { librarySearch, phoneThenServerRecent, savedFoodForBarcode } from '../data/food-library';
 import { MacroLine, NutritionFieldsForm, foodFields, macroKeys } from './NutritionElements';
 import { OpenSettingsButton } from './OpenSettingsButton';
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
@@ -210,7 +210,6 @@ export function FoodLogger({
   const [query, setQuery] = useState('');
   // The My Foods filter lives here, not in the list, so hiding this screen with the sheet open keeps it.
   const [mealQuery, setMealQuery] = useState('');
-  const term = useSearchTerm(query);
   const [unit, setUnit] = useState<QtyUnit>('serving');
   const [chipEpoch, setChipEpoch] = useState(0);
   // #4430. The Recent tab reads this phone's own logs, queued ones included. The server's list is
@@ -262,19 +261,7 @@ export function FoodLogger({
   // #3651 / #3652. The phone keeps part of the library; the rest is searched on the server, and
   // a food the look-alike merge retired is never offered.
   const retired = new Set(n.view.retiredFoodIds);
-  const savedSearch = useWorkoutResource(
-    librarySearchSpec(term.trim()),
-    term.trim().length >= 2 && d.tab === 'search',
-  );
-  const database = useWorkoutResource(
-    {
-      path: '/api/nutrition/food-search',
-      query: { q: term.trim(), region: n.region },
-      ttl: 3600000,
-      schema: z.object({ results: z.array(scanSchema), unavailable: z.boolean().optional() }),
-    },
-    term.trim().length >= 2 && d.tab === 'search',
-  );
+  const search = useFoodSearch(query, d.tab === 'search', n.region);
   function pick(food: Food) {
     if (!draft.ready || busy) {
       return;
@@ -772,7 +759,7 @@ export function FoodLogger({
                     )
                       .filter((food) => food.name.toLowerCase().includes(query.toLowerCase()))
                       .slice(0, 50)
-                  : librarySearch(n.view.foods, savedSearch.data, query, retired)
+                  : librarySearch(n.view.foods, search.saved, query, retired)
                 ).map((food) => (
                     <ListRow
                       key={food.id}
@@ -787,16 +774,16 @@ export function FoodLogger({
                   <>
                     <StatusIndicator
                       label="Food search"
-                      busy={database.loading && query.length >= 2}
-                      error={database.error}
-                      onRetry={database.refresh}
+                      busy={search.busy}
+                      error={search.error}
+                      onRetry={search.retry}
                     />
-                    {database.data?.unavailable && (
+                    {search.database?.unavailable && (
                       <AppText tone="muted">
                         The food database is temporarily unavailable.
                       </AppText>
                     )}
-                    {database.data?.results.map((scan, index) => (
+                    {search.database?.results.map((scan, index) => (
                       <ListRow
                         key={scan.barcode ?? index}
                         title={scan.name}
