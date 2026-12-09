@@ -463,7 +463,9 @@ export class NutritionStore {
     private storage: ScopedStorage,
     readonly connection: AccountConnection,
     private uuid: () => string,
-    private changed = () => {},
+    // Told when the server holds a change (or one was dropped). `library` marks a change to the
+    // food library itself, which food searches must see; a logged food leaves them alone.
+    private changed: (change?: { library?: boolean }) => void = () => {},
     private now = Date.now,
   ) {
     this.persistence = new NutritionPersistence(storage, () => this.oldestKept());
@@ -618,8 +620,9 @@ export class NutritionStore {
       ],
       error: null,
     }));
+    // Not announced yet (#4427): the server does not hold it, so a re-read now would come back
+    // without it. The local overlay already shows it; the confirmation announces it.
     this.revision++;
-    this.changed();
     void this.sync();
   }
   refresh(
@@ -936,8 +939,9 @@ export class NutritionStore {
       ],
       error: null,
     }));
+    // Not announced yet (#4427): the server does not hold it, so a re-read now would come back
+    // without it. The local overlay already shows it; the confirmation announces it.
     this.revision++;
-    this.changed();
     void this.sync();
   }
   async setMealSkipped(mealTypeId: string, date: string, skipped: boolean) {
@@ -1336,7 +1340,7 @@ export class NutritionStore {
     await this.write((state) => ({
       operations: state.operations.filter((x) => x.id !== op.id),
     }));
-    this.changed();
+    this.changed({ library: op.domain === 'food_items' });
   }
   // One queued request, then its read-back. 'deferred' leaves it for a later sync this flush.
   private async request(

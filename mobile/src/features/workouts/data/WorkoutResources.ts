@@ -59,6 +59,10 @@ export function resourceKey(spec: Pick<ResourceSpec<unknown>, 'path' | 'query' |
 
 export class WorkoutResources {
   private entries = new Map<string, Entry>();
+  // Mounted readers per entry key (#4427). `refreshVisible` re-reads only what one is watching; the
+  // rest stay expired and load when a reader next mounts. Kept apart from `entries` so watching a
+  // view never creates an entry, and so never makes a load happen that would not have.
+  private readers = new Map<string, number>();
   private listeners = new Set<() => void>();
   private invalidationListeners = new Set<(paths: string[]) => void>();
   private generation = 0;
@@ -477,7 +481,38 @@ export class WorkoutResources {
     });
     await this.storage.remove(`workout-resource.v1:${resourceKey(spec)}`);
   }
-  invalidate(paths: string[]) {
+  /**
+   * Registers a mounted reader of `spec` until the returned function is called. A hook that shows
+   * an entry calls this from its effect, so `refreshVisible` knows the view is on screen.
+   */
+  watch<T>(spec: Pick<ResourceSpec<T>, 'path' | 'query' | 'partition'>): () => void {
+    const key = resourceKey(spec);
+    const generation = this.generation;
+    this.readers.set(key, (this.readers.get(key) ?? 0) + 1);
+    let released = false;
+    return () => {
+      // `cancel` forgot every count; a reader of a closed account has nothing left to lower.
+      if (released || generation !== this.generation) {
+        return;
+      }
+      released = true;
+      const left = (this.readers.get(key) ?? 1) - 1;
+      if (left > 0) {
+        this.readers.set(key, left);
+      } else {
+        this.readers.delete(key);
+      }
+    };
+  }
+  /**
+   * Expires every entry under `paths`, at any query or date, except those `keep` names. A caller
+   * whose change cannot alter an entry (a logged food and a food search) passes `keep`, so that
+   * entry is neither expired nor re-read.
+   */
+  invalidate(
+    paths: string[],
+    keep?: (spec: Pick<ResourceSpec<unknown>, 'path' | 'query'>) => boolean,
+  ) {
     if (!paths.length) {
       return;
     }
@@ -494,7 +529,7 @@ export class WorkoutResources {
       })
       .catch(() => undefined);
     for (const entry of this.entries.values()) {
-      if (paths.some((path) => entry.spec.path.startsWith(path))) {
+      if (paths.some((path) => entry.spec.path.startsWith(path)) && !keep?.(entry.spec)) {
         entry.revision++;
         entry.policy.invalidate();
       }
@@ -564,11 +599,17 @@ export class WorkoutResources {
       });
     }
   }
-  refreshVisible(manual = false) {
+  // Only the views a mounted reader is watching. One that was expired while unmounted keeps its
+  // saved data and loads when a reader next mounts (the refresh policy sees it expired).
+  // `includeUnmounted` is for a person asking for the whole account to be read again (Restore).
+  refreshVisible(manual = false, includeUnmounted = false) {
     return Promise.all(
-      [...this.entries.values()]
-        .filter((entry) => !entry.localOnly)
-        .map((entry) => this.load(entry.spec, manual)),
+      [...this.entries.entries()]
+        .filter(
+          ([key, entry]) =>
+            !entry.localOnly && (includeUnmounted || (this.readers.get(key) ?? 0) > 0),
+        )
+        .map(([, entry]) => this.load(entry.spec, manual)),
     );
   }
   /**
@@ -690,6 +731,7 @@ export class WorkoutResources {
     this.invalidationListeners.clear();
     this.generation++;
     this.entries.clear();
+    this.readers.clear();
     this.mediaRequests.clear();
     this.epoch = null;
     this.changes.cancel();
