@@ -68,8 +68,6 @@ describe.skipIf(!canRun)('double apply on a read-then-write domain (#4082)', () 
     value: () => Promise<unknown>
     wrote: unknown
     start: unknown
-    /** Every apply lands (each reads what the one before wrote) rather than one winning and the rest being stale. */
-    chained?: boolean
   }[] = [
     {
       domain: 'nutrition_targets',
@@ -107,13 +105,12 @@ describe.skipIf(!canRun)('double apply on a read-then-write domain (#4082)', () 
       wrote: 3, start: 0,
     },
     {
-      // No `from` for "recovered": a sequential second tap has always written again, so each of the taps lands,
-      // and the lock is what makes each record the state the one before left (not the same start twice).
+      // #4411: resolving an injury that is already recovered is a repeat, so one tap lands and the rest are refused.
       domain: 'injury',
       changes: () => [{ id: 'c', field: 'resolved', from: false, to: true }],
       target: () => ids.injury,
       value: async () => (await pool.query(`SELECT resolved_date::text AS d FROM injuries WHERE id = $1`, [ids.injury])).rows[0].d,
-      wrote: TODAY, start: null, chained: true,
+      wrote: TODAY, start: null,
     },
   ]
 
@@ -121,23 +118,14 @@ describe.skipIf(!canRun)('double apply on a read-then-write domain (#4082)', () 
     it(`${PARALLEL} applies at once: ${'one lands and the rest are refused as stale'}, one history row, and undo restores the start`, async () => {
       const results = await Promise.all(Array.from({ length: PARALLEL }, () => run(c.domain, c.target(), c.changes())))
       const ok = results.filter(r => r.ok)
-      if (c.chained) {
-        expect(ok).toHaveLength(PARALLEL)
-        const rows = await history(c.domain)
-        expect(rows).toHaveLength(PARALLEL)
-        // Exactly one tap saw the injury unresolved; the rest saw what the one before wrote.
-        expect(rows.filter(r => r.before_state.resolvedDate == null)).toHaveLength(1)
-      } else {
-        expect(ok).toHaveLength(1)
-        expect(results.filter(r => !r.ok)).toEqual(Array.from({ length: PARALLEL - 1 }, () => expect.objectContaining({ ok: false, reason: 'stale' })))
-        const rows = await history(c.domain)
-        expect(rows).toHaveLength(1)
-        expect(rows[0].undone_at).toBeNull()
-      }
+      expect(ok).toHaveLength(1)
+      expect(results.filter(r => !r.ok)).toEqual(Array.from({ length: PARALLEL - 1 }, () => expect.objectContaining({ ok: false, reason: 'stale' })))
+      const rows = await history(c.domain)
+      expect(rows).toHaveLength(1)
+      expect(rows[0].undone_at).toBeNull()
       expect(await c.value()).toBe(c.wrote)
 
       // Undo in reverse order, newest first, back to the state before the first tap.
-      const rows = await history(c.domain)
       for (const row of [...rows].reverse()) expect(await apply.undoCoachChange(db, U, row.id)).toMatchObject({ ok: true })
       // `undefined` for a row that did not exist before the first apply: undo leaves it with the column empty.
       expect(await c.value() ?? undefined).toBe(c.start === null ? undefined : c.start)
@@ -175,7 +163,7 @@ describe.skipIf(!canRun)('double apply on a read-then-write domain (#4082)', () 
     expect(await history('nutrition_targets')).toHaveLength(0)
   })
 
-  it('injury marked recovered, behind a writer that holds the lock: it records the state that writer left, not the one before it', async () => {
+  it('injury marked recovered, behind a writer that holds the lock and recovers it: refused as a repeat, no history row (#4411)', async () => {
     const other = await pool.connect()
     try {
       await other.query('BEGIN')
@@ -192,13 +180,12 @@ describe.skipIf(!canRun)('double apply on a read-then-write domain (#4082)', () 
         await new Promise(r => setTimeout(r, 10))
       }
       await other.query('COMMIT')
-      expect(await second).toMatchObject({ ok: true })
+      expect(await second).toMatchObject({ ok: false, reason: 'stale', drift: [{ field: 'resolved', actual: 'true' }] })
     } finally {
       await other.query('ROLLBACK').catch(() => undefined)
       other.release()
     }
-    const rows = await history('injury')
-    expect(rows).toHaveLength(1)
-    expect(rows[0].before_state).toEqual({ resolvedDate: '2026-11-01' })
+    expect(await history('injury')).toHaveLength(0)
+    expect((await pool.query(`SELECT resolved_date::text AS d FROM injuries WHERE id = $1`, [ids.injury])).rows[0].d).toBe('2026-11-01')
   })
 })

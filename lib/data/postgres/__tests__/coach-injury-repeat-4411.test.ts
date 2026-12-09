@@ -1,7 +1,9 @@
 /**
  * #4411: a second Apply of the same injury-create proposal updated the row the first one made and
- * recorded the change twice. It is now refused as out of date, by the rule every other domain uses
- * (the stored value is not the proposal's `from`), with one injury row and one history row.
+ * recorded the change twice. An exact repeat (the stored injury already holds what the change would
+ * write) is now refused as out of date, with one injury row and one history row; a change that differs
+ * from what is stored still updates it, as it always did, and one that names its `from` is checked
+ * against the stored values. Resolving an injury that is already recovered is a repeat too.
  *
  * Runs only against a real Postgres (DATABASE_URL). Made-up names only; no model is called.
  */
@@ -50,14 +52,33 @@ describe.skipIf(!canRun)('an injury create is refused on repeat (#4411)', () => 
     expect(await history()).toHaveLength(1)
   })
 
-  it('a repeat that carries severity and a note is refused too, and the first values stand', async () => {
-    const withValues = (severity: string, note: string) => create([
-      { id: 's', field: 'severity', from: null, to: severity }, { id: 'n', field: 'notes', from: null, to: note },
-    ])
+  const withValues = (severity: string, note: string, area = 'left shoulder') => create([
+    { id: 's', field: 'severity', from: null, to: severity }, { id: 'n', field: 'notes', from: null, to: note },
+  ], area)
+
+  it('an exact repeat that carries severity and a note is refused too, and the first values stand', async () => {
     expect(await run(withValues('mild', 'Pinches overhead'))).toMatchObject({ ok: true })
-    expect(await run(withValues('severe', 'Different note'))).toMatchObject({ ok: false, reason: 'stale' })
+    expect(await run(withValues('mild', 'Pinches overhead', ' LEFT shoulder '))).toMatchObject({ ok: false, reason: 'stale' })
     expect(await rows()).toEqual([{ severity: 'mild', notes: 'Pinches overhead' }])
     expect(await history()).toHaveLength(1)
+  })
+
+  it('a change with `from` null that differs from what is stored updates it, as on main', async () => {
+    expect(await run(withValues('mild', 'Pinches overhead'))).toMatchObject({ ok: true })
+    expect(await run(create([{ id: 's', field: 'severity', from: null, to: 'severe' }]))).toMatchObject({ ok: true })
+    expect(await rows()).toEqual([{ severity: 'severe', notes: 'Pinches overhead' }])
+    expect(await run(create([{ id: 'n', field: 'notes', from: null, to: 'Worse at night' }]))).toMatchObject({ ok: true })
+    expect(await rows()).toEqual([{ severity: 'severe', notes: 'Worse at night' }])
+    expect(await history()).toHaveLength(3)
+  })
+
+  it('a change that names a `from` that is not what is stored is refused', async () => {
+    expect(await run(create([{ id: 's', field: 'severity', from: null, to: 'mild' }]))).toMatchObject({ ok: true })
+    const wrong = { domain: 'injury' as const, targetId: null, changes: [
+      { id: 'm', field: 'muscleName', from: null, to: 'left shoulder' }, { id: 's', field: 'severity', from: 'severe', to: 'moderate' },
+    ] }
+    expect(await run(wrong as never)).toMatchObject({ ok: false, reason: 'stale', drift: [{ field: 'severity', expected: 'severe', actual: 'mild' }] })
+    expect(await rows()).toEqual([{ severity: 'mild', notes: null }])
   })
 
   it('the route answers a repeat with the same 409 a stale goal change gets', async () => {
@@ -87,6 +108,32 @@ describe.skipIf(!canRun)('an injury create is refused on repeat (#4411)', () => 
     expect(await run(update as never)).toMatchObject({ ok: true })
     expect(await rows()).toEqual([{ severity: 'severe', notes: null }])
     expect(await history()).toHaveLength(2)
+  })
+
+  it('resolving an injury that is already recovered is a repeat: refused, one history row for the resolve', async () => {
+    expect(await run(create())).toMatchObject({ ok: true })
+    const id = (await pool.query(`SELECT id FROM injuries WHERE user_id = $1`, [U])).rows[0].id as string
+    const resolve = () => run({ domain: 'injury' as const, targetId: id, changes: [{ id: 'r', field: 'resolved', from: false, to: true }] } as never)
+    expect(await resolve()).toMatchObject({ ok: true })
+    expect(await resolve()).toMatchObject({ ok: false, reason: 'stale', drift: [{ changeId: 'r', field: 'resolved', actual: 'true' }] })
+    expect(await history()).toHaveLength(2)
+  })
+
+  it('six resolves at once: one lands, five are refused, one history row for the resolve', async () => {
+    expect(await run(create())).toMatchObject({ ok: true })
+    const id = (await pool.query(`SELECT id FROM injuries WHERE user_id = $1`, [U])).rows[0].id as string
+    const results = await Promise.all(Array.from({ length: 6 }, () =>
+      run({ domain: 'injury' as const, targetId: id, changes: [{ id: 'r', field: 'resolved', from: false, to: true }] } as never)))
+    expect(results.filter(r => r.ok)).toHaveLength(1)
+    expect(results.filter(r => !r.ok).every(r => !r.ok && r.reason === 'stale')).toBe(true)
+    expect(await history()).toHaveLength(2)
+  })
+
+  it('"Knee", "knee" and "KNEE " at once leave one injury row and one history row', async () => {
+    const results = await Promise.all(['Knee', 'knee', 'KNEE '].map(area => run(create([], area))))
+    expect(results.filter(r => r.ok)).toHaveLength(1)
+    expect(await rows()).toHaveLength(1)
+    expect(await history()).toHaveLength(1)
   })
 
   it('six creates at once for one area: one lands, five are refused, one injury and one history row', async () => {

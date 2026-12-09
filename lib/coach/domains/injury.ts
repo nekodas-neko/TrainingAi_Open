@@ -44,7 +44,7 @@ async function activeInjury(db: Db, userId: string, muscleName: string) {
     .from(s.injuries)
     .where(and(
       eq(s.injuries.userId, userId),
-      sql`lower(${s.injuries.muscleName}) = lower(${muscleName})`,
+      sql`lower(btrim(${s.injuries.muscleName})) = lower(btrim(${muscleName}))`,
       isNull(s.injuries.resolvedDate),
       isNull(s.injuries.deletedAt),
     ))
@@ -62,6 +62,11 @@ async function injuryRow(db: Db, userId: string, id: string) {
   return row ?? null
 }
 
+/** The area as the lock and the match see it: case and surrounding spaces do not make a different injury. */
+function areaKey(area: string): string {
+  return area.trim().toLowerCase()
+}
+
 /**
  * The stored injury as the patch's fields name it (#4411), so the preview and the apply of a create
  * measure every field against the same row. The body area is matched without regard to case, as
@@ -73,7 +78,7 @@ function storedFields(
   changes: { field: string; from?: unknown }[],
 ): Record<string, unknown> {
   const named = changes.find(c => c.field === 'muscleName')?.from
-  const sameArea = typeof named === 'string' && named.toLowerCase() === row.muscleName.toLowerCase()
+  const sameArea = typeof named === 'string' && areaKey(named) === areaKey(row.muscleName)
   return { muscleName: sameArea ? named : row.muscleName, severity: row.severity, notes: row.notes }
 }
 
@@ -191,9 +196,20 @@ export const injuryHandler = (today: string): DomainHandler => ({
           .where(and(eq(s.injuries.id, id), eq(s.injuries.userId, userId)))
           .limit(1)
         if (!row) return { ok: false, reason: 'not_found' }
+        // #4411: resolving an injury that is already recovered is a repeat of the same change, refused as out of
+        // date like any other, so six taps at once leave one write and one history row.
+        if (row.resolvedDate != null) {
+          return {
+            ok: false,
+            reason: 'stale',
+            drift: [{ changeId: resolving.id, field: 'resolved', expected: String(resolving.from ?? '—'), actual: 'true' }],
+          }
+        }
 
-        await t.update(s.injuries).set({ resolvedDate: today, updatedAt: new Date() })
+        const marked = await t.update(s.injuries).set({ resolvedDate: today, updatedAt: new Date() })
           .where(and(eq(s.injuries.id, id), eq(s.injuries.userId, userId)))
+          .returning({ id: s.injuries.id })
+        if (marked.length !== 1) throw new Error('injury resolve wrote no row')
         return {
           ok: true,
           summary: `Marked ${row.muscleName} recovered`,
@@ -213,20 +229,30 @@ export const injuryHandler = (today: string): DomainHandler => ({
     // the lock lasts to the outer commit.)
     return db.transaction(async tx => {
       const t = tx as unknown as Db
-      await withBoundedLockWait(t, () => t.execute(sql`SELECT pg_advisory_xact_lock(hashtext('injuries:muscle'), hashtext(${`${userId}:${muscleName}`}))`))
+      await withBoundedLockWait(t, () => t.execute(sql`SELECT pg_advisory_xact_lock(hashtext('injuries:muscle'), hashtext(${`${userId}:${areaKey(muscleName)}`}))`))
       const existing = await activeInjury(t, userId, muscleName)
       if (existing) {
-        // #4411: the same drift rule every other domain applies. A proposal to log an injury names no area
-        // as its `from`, so one for an area that is already logged and unresolved is a repeat, or out of date:
-        // refused, not written over the row the first apply made and recorded a second time. Updating a
-        // logged injury is a proposal that names the stored area (and values) as its `from`.
-        const drift = driftAgainst(accepted, storedFields(existing, accepted), c => c.field === 'resolved')
-        if (drift.length > 0) return { ok: false, reason: 'stale', drift }
+        // #4411: a repeat is refused, an update is not. A change that names no stored area (`from` null) for an
+        // area that is already logged and unresolved is a repeat of the same proposal only when the stored injury
+        // already holds everything it would write; then it is out of date, as a stale goal change is, and nothing
+        // is written a second time. Otherwise it updates the logged injury, as it always did. A change that does
+        // name its `from` values gets the ordinary check against what is stored.
+        const stored = storedFields(existing, accepted)
+        const given = accepted.filter(c => c.field !== 'resolved' && c.from != null)
+        const drifted = driftAgainst(given, stored)
+        if (drifted.length > 0) return { ok: false, reason: 'stale', drift: drifted }
+        const noteChange = accepted.find(c => c.field === 'notes')
+        const repeat = muscleChange.from == null
+          && (severity === undefined || severity === existing.severity)
+          && (noteChange === undefined || (noteChange.to ?? null) === (existing.notes ?? null))
+        if (repeat) return { ok: false, reason: 'stale', drift: driftAgainst(accepted, stored, c => c.field === 'resolved') }
         // Already logged and unresolved — update rather than stacking a duplicate, which would make
         // `activeInjuredMusclesInSession` count the same problem twice.
-        await t.update(s.injuries)
+        const updated = await t.update(s.injuries)
           .set({ ...(severity ? { severity } : {}), ...(notes !== undefined ? { notes } : {}), updatedAt: new Date() })
           .where(and(eq(s.injuries.id, existing.id), eq(s.injuries.userId, userId)))
+          .returning({ id: s.injuries.id })
+        if (updated.length !== 1) throw new Error('injury update wrote no row')
         return {
           ok: true,
           summary: `Updated ${muscleName} injury (${severity ?? existing.severity})`,
@@ -245,6 +271,7 @@ export const injuryHandler = (today: string): DomainHandler => ({
           startedDate: today,
         })
         .returning({ id: s.injuries.id })
+      if (created === undefined) throw new Error('injury insert wrote no row')
 
       return {
         ok: true,
@@ -260,8 +287,10 @@ export const injuryHandler = (today: string): DomainHandler => ({
     // row is soft-deleted rather than hard-deleted, because `getSyncDelta` needs a tombstone for
     // the delete to reach other devices.
     if (before.existed === false) {
-      await db.update(s.injuries).set({ deletedAt: new Date(), updatedAt: new Date() })
+      const removed = await db.update(s.injuries).set({ deletedAt: new Date(), updatedAt: new Date() })
         .where(and(eq(s.injuries.id, targetId), eq(s.injuries.userId, userId)))
+        .returning({ id: s.injuries.id })
+      if (removed.length !== 1) throw new Error('injury undo wrote no row')
       return { ok: true }
     }
 
@@ -269,8 +298,10 @@ export const injuryHandler = (today: string): DomainHandler => ({
     if ('severity' in before) set.severity = before.severity
     if ('notes' in before) set.notes = before.notes
     if ('resolvedDate' in before) set.resolvedDate = before.resolvedDate
-    await db.update(s.injuries).set(set)
+    const restored = await db.update(s.injuries).set(set)
       .where(and(eq(s.injuries.id, targetId), eq(s.injuries.userId, userId)))
+      .returning({ id: s.injuries.id })
+    if (restored.length !== 1) throw new Error('injury undo wrote no row')
     return { ok: true }
   },
 })
