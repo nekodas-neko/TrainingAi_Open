@@ -202,3 +202,13 @@ describe('a bar or pie of single figures (item 3)', () => {
     expect(checkChart(bar(['Alpha Lift', 'Beta Lift'], [50, 70]), turn(many, oneLift('Beta Lift', 70))).ok).toBe(false)
   })
 })
+
+describe('what the model is told', () => {
+  it('has one sentence in the renderChart description saying a chart is one field of one result', async () => {
+    const { vi } = await import('vitest')
+    vi.doMock('@/lib/data/postgres/client', () => ({ getDb: () => ({}), ensureSchema: async () => {} }))
+    const { buildWidgetTools } = await import('../tools')
+    const tools = buildWidgetTools({} as never, '00000000-0000-4000-8000-000000000001') as Record<string, { description?: string }>
+    expect(tools.renderChart.description).toContain('one field of one result')
+  })
+})
