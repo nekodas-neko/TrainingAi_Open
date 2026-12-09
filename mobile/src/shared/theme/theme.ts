@@ -206,7 +206,7 @@ export function createTheme(
     icons: { ...icons, ...overrides.icons },
     anatomy: {
       ...anatomyColors[mode],
-      high: mode === 'dark' ? colors.brand : statusColors.light.info,
+      high: statusColors[mode].info,
       ...overrides.anatomy,
     },
     status: statusColors[mode],

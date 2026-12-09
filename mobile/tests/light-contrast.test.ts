@@ -71,6 +71,19 @@ test('the light muscle map has no near-black parts and the 15+ colour differs fr
   assert.notEqual(theme.anatomy.high, theme.anatomy.main);
 });
 
+// #4399: in dark the 15+ band was the brand green, which read as the 10-14 green; the caption says Blue.
+test('the 15+ muscle volume band is the info blue and differs from the 10-14 band in both themes', () => {
+  for (const mode of ['light', 'dark'] as const) {
+    for (const brand of brands) {
+      const theme = createTheme(mode, brand);
+      assert.equal(theme.anatomy.high, theme.status.info);
+      assert.notEqual(theme.anatomy.high, theme.anatomy.main);
+    }
+  }
+  const dark = createTheme('dark', 'green');
+  assert.ok(contrast(dark.anatomy.high, dark.colors.surface) >= 4.5, 'blue vanishes on the dark card');
+});
+
 test('light progress tracks, gridlines and the coach button are visible and not black', () => {
   for (const brand of brands) {
     const theme = createTheme('light', brand);
@@ -98,7 +111,7 @@ test('dark theme colour tokens are unchanged', () => {
     untrained: '#3f3f3f',
     head: '#bebebe',
     outline: 'rgba(128,128,128,0.3)',
-    high: theme.colors.brand,
+    high: '#60a5fa',
   });
   assert.deepEqual(theme.weatherColors, {
     uvLow: '#22c55e',
@@ -116,7 +129,7 @@ test('dark theme colour tokens are unchanged', () => {
   for (const brand of brands) {
     const dark = createTheme('dark', brand);
     assert.equal(dark.colors.track, palettes[brand].dark.brandSurface);
-    assert.equal(dark.anatomy.high, palettes[brand].dark.brand);
+    assert.equal(dark.anatomy.high, dark.status.info);
   }
 });
 
