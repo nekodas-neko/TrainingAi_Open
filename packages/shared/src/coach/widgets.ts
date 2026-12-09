@@ -74,6 +74,19 @@ export const ChartSchema = z.object({
     .max(4),
 });
 export type ChartArgs = z.infer<typeof ChartSchema>;
+/**
+ * #4406. What the server returns for a chart whose numbers it traced to a tool result of the same
+ * turn. `checked` is the server's mark: the phone draws a chart with a source line only when it is
+ * there. `status: 'shown'` stays so a phone that predates the mark still reads the result as the
+ * old self-answer. A chart that fails the check is a tool error and never reaches this shape.
+ */
+export const ChartOutputSchema = z.object({
+  status: z.literal('shown'),
+  checked: z.literal(true),
+  source: z.string().min(1).max(120),
+  unit: z.string().min(1).max(12).optional(),
+});
+export type ChartOutput = z.infer<typeof ChartOutputSchema>;
 export const PlanCardSchema = z.object({
   kind: z.literal('plan_card'),
   title: z.string().min(1).max(60),

@@ -17,7 +17,7 @@ const model = vi.hoisted(() => ({ calls: 0 }))
 vi.mock('@/lib/ai/instrument', () => ({
   loggedStreamText: () => {
     model.calls++
-    return { toUIMessageStreamResponse: () => new Response('model') }
+    return { toUIMessageStream: () => new ReadableStream({ start: c => { c.enqueue({ type: 'text-delta', id: 't', delta: 'model' }); c.close() } }) }
   },
 }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))

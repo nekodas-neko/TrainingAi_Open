@@ -10,18 +10,21 @@ import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { earlyDeloadApplies } from '@trainingai/shared/phase-engine'
 import { getDb, ensureSchema } from '@/lib/data/postgres/client'
 import { ExerciseContextSchema, readExerciseContext } from './context'
+import { checkChart, refusedChartsThisTurn } from './chart-check'
+import { CHART_LIMIT_ERROR, COACH_MAX_REFUSED_CHARTS } from './step-limit'
 
 /**
  * The widget tools, plus the one read tool they cannot work without.
  *
- * Neither widget tool has an `execute`. That is the whole mechanism: a tool without `execute` is a
+ * Except `renderChart` (#4406), no widget tool has an `execute`. That is the whole mechanism: a tool without `execute` is a
  * **client-side tool** — the SDK validates the model's arguments against the schema (retrying the
  * model on a mismatch), streams the call to the client, and suspends the conversation until the
  * client supplies a result via `addToolResult`. Typed payload out, the user's answer back in.
  *
- * Do not give either of them an `execute` to "make it work server-side". An `execute` would feed
- * the result back to the model and the turn would continue without ever pausing for the user,
- * which is the opposite of a widget.
+ * Do not give a widget that asks the user something an `execute` to "make it work server-side". An
+ * `execute` would feed the result back to the model and the turn would continue without ever
+ * pausing for the user, which is the opposite of a widget. `renderChart` asks nothing, so it is the
+ * one that runs on the server: it checks the model's numbers before the phone draws them.
  */
 /**
  * The scope's narrowed schemas (LA-47).
@@ -289,8 +292,23 @@ export function buildWidgetTools(
         'one short sentence naming what the picture shows. Do NOT also list the same numbers in',
         'text, and do NOT follow it with a choice list of the same items unless the user actually',
         'has to pick one of them.',
+        '',
+        'The app checks every value against the tool results of this reply and refuses a chart with',
+        'a number it cannot find, with the numbers listed. A sum, average or percentage you worked out',
+        'yourself is such a number: read a tool that returns it, or say it in words.',
       ].join(' '),
       inputSchema: ChartSchema,
+      // #4406: runs here, not on the phone. `messages` is the conversation plus every step of this
+      // reply so far, so the read results the chart must come from are in it.
+      async execute(chart, { messages }) {
+        // Two refusals end the charts of this reply: the model is told to answer in words, and a call it
+        // makes anyway is refused here without running the check again.
+        if (refusedChartsThisTurn(messages) >= COACH_MAX_REFUSED_CHARTS)
+          throw new Error(`${CHART_LIMIT_ERROR} Two charts were refused. Answer in words from the tool results.`)
+        const verdict = checkChart(chart, messages)
+        if (!verdict.ok) throw new Error(verdict.message)
+        return verdict.output
+      },
     }),
 
     showMealPlan: tool({

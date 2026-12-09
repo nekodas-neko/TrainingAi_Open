@@ -18,7 +18,7 @@ vi.mock('@ai-sdk/google', () => ({ google: { tools: { googleSearch: () => ({}) }
 vi.mock('@/lib/ai/instrument', () => ({
   loggedStreamText: (_meta: unknown, args: { tools: Record<string, unknown>; system: string }) => {
     captured = args as never
-    return { toUIMessageStreamResponse: () => new Response('ok') }
+    return { toUIMessageStream: () => new ReadableStream({ start: c => c.close() }) }
   },
 }))
 vi.mock('ai', async (orig) => ({

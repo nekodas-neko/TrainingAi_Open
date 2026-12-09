@@ -1,5 +1,6 @@
 import { Chat } from '@ai-sdk/react';
-import { lastAssistantMessageIsCompleteWithToolCalls, type UIMessage } from 'ai';
+import type { UIMessage } from 'ai';
+import { autoSendDue } from './auto-send.ts';
 import { z } from 'zod';
 import type { WorkoutResources } from '../../workouts/data/WorkoutResources.ts';
 import {
@@ -93,6 +94,8 @@ export class CoachConversation {
   private inputTimer: ReturnType<typeof setTimeout> | null = null;
   private requestCleanup: (() => void) | null = null;
   private continued = new Set<string>();
+  /** Tool calls the phone answered itself; only these may make it send again on its own. */
+  private answeredHere = new Set<string>();
   private localId: string;
   private visible = true;
   private inBackground = false;
@@ -142,7 +145,7 @@ export class CoachConversation {
       }),
       sendAutomaticallyWhen: (state) => {
         if (!this.visible || this.inBackground || this.disposed) return false;
-        if (!lastAssistantMessageIsCompleteWithToolCalls(state) || state.messages.length >= 60)
+        if (!autoSendDue(state.messages, this.answeredHere) || state.messages.length >= 60)
           return false;
         const signature = JSON.stringify(
           state.messages.at(-1)?.parts.filter((part) => part.type.startsWith('tool-')),
@@ -359,6 +362,7 @@ export class CoachConversation {
         (part) => 'toolCallId' in part && part.toolCallId === toolCallId,
       );
       if (!this.busy && part?.type.startsWith('tool-')) {
+        this.answeredHere.add(toolCallId);
         void this.chat.addToolResult({ tool: part.type.slice(5), toolCallId, output: result });
       }
       if (!this.busy) void this.saveHistory();
@@ -376,6 +380,7 @@ export class CoachConversation {
       !part.type.startsWith('tool-')
     )
       return;
+    this.answeredHere.add(toolCallId);
     void this.chat.addToolResult({
       tool: part.type.slice(5),
       toolCallId,
