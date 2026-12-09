@@ -166,7 +166,7 @@ describe('the weekly-summary route returns what it did before', () => {
 describe('what the tool text says about days', () => {
   it('says daysWithData is only 1 or 0 on by-muscle rows, which is what they hold', async () => {
     const { TREND_SERIES_DESCRIPTION } = await import('../tools')
-    expect(TREND_SERIES_DESCRIPTION).toContain('byMuscle rows: 1 or 0')
+    expect(TREND_SERIES_DESCRIPTION).toContain('on byMuscle rows 1 = had volume that week')
     // The tonnage query returns a week's total per muscle, not its days: chest on three days and back on one both read 1.
     const repo = fake()
     repo.getMuscleTonnageByWeek = async () => [
@@ -177,9 +177,9 @@ describe('what the tool text says about days', () => {
     expect(r.rows.map(x => [x.muscleName, x.daysWithData])).toEqual([['Back', 1], ['Chest', 1]])
   })
 
-  it('says a week or month bucket starts at its first Monday or the 1st and the last is cut at the range end', () => {
+  it('says a week or month bucket starts at the Monday or 1st on or before the range start and the last is cut at the range end', () => {
     const schema = JSON.stringify(trendSeriesInputSchema())
-    expect(schema).toContain('start on their first Monday or 1st; the last is cut at the range end (partial)')
+    expect(schema).toContain('starts at the Monday or 1st on or before the range start; the last is cut at the range end (partial)')
     expect(schema).not.toContain('widens')
   })
 })
