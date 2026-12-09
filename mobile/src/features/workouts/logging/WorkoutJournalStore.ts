@@ -241,11 +241,21 @@ export class WorkoutJournalStore {
    */
   private enqueue(
     update?: (data: WorkoutJournal) => WorkoutJournal,
-    coalesce = false,
+    options: {
+      coalesce?: boolean;
+      /** Published with the `saving` status, as one publish (#4388). */
+      now?: Partial<JournalState>;
+      /** Published with the `saved` status when the write lands. */
+      settled?: Partial<JournalState>;
+    } = {},
   ): { issued: number; result: Promise<void> } {
+    const { coalesce = false, now, settled } = options;
     const generation = this.generation;
     const joined = this.queuedEdit;
     if (coalesce && joined && joined.generation === generation) {
+      if (now) {
+        this.publish(now);
+      }
       return joined;
     }
     const issued = ++this.issued;
@@ -255,7 +265,7 @@ export class WorkoutJournalStore {
       this.deferred++;
       covers = this.changes;
     }
-    this.publish({ saveStatus: 'saving' });
+    this.publish({ ...now, saveStatus: 'saving' });
     const entry = { generation, issued, result: Promise.resolve() };
     const result = this.writes.then(async () => {
       if (this.queuedEdit === entry) {
@@ -280,10 +290,14 @@ export class WorkoutJournalStore {
       if (generation !== this.generation) {
         return;
       }
-      this.publish({
+      const patch: Partial<JournalState> = {
         ...(update ? { data: update(this.current.data) } : {}),
+        ...settled,
         ...(issued === this.issued ? { saveStatus: 'saved' as const } : {}),
-      });
+      };
+      if (Object.keys(patch).length > 0) {
+        this.publish(patch);
+      }
     });
     this.writes = result.catch(() => undefined);
     entry.result = result.catch((error) => {
@@ -492,9 +506,11 @@ export class WorkoutJournalStore {
       });
       return false;
     }
-    this.publish({ data, message: null });
     this.changes++;
-    const { issued, result } = this.enqueue(undefined, true);
+    const { issued, result } = this.enqueue(undefined, {
+      coalesce: true,
+      now: { data, message: null },
+    });
     try {
       await result;
       return generation === this.generation;
@@ -649,9 +665,11 @@ export class WorkoutJournalStore {
       return false;
     }
     this.changes++;
-    this.publish({ data, busy: true, message: null });
     try {
-      await this.write();
+      await this.enqueue(undefined, {
+        now: { data, busy: true, message: null },
+        settled: { busy: false },
+      }).result;
       return generation === this.generation;
     } catch (error) {
       if (generation === this.generation) {
@@ -666,7 +684,7 @@ export class WorkoutJournalStore {
       }
       return false;
     } finally {
-      if (generation === this.generation) {
+      if (generation === this.generation && this.current.busy) {
         this.publish({ busy: false });
       }
     }

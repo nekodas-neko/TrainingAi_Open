@@ -281,3 +281,33 @@ test('a coalesced write never claims a change whose own write is still queued be
   await t.store.sync();
   assert.ok(t.control.calls > calls, 'the change whose write failed is still owed one');
 });
+
+// ---- fewer publishes ----
+
+test('a successful Log Set publishes twice: the set, then the settled save', async () => {
+  const t = await started();
+  const first = t.sets()[0].id;
+  const seen: string[] = [];
+  t.store.subscribe(() => {
+    const s = t.store.getSnapshot();
+    seen.push(`${s.busy ? 'busy' : 'idle'}/${s.saveStatus}/x`);
+  });
+  assert.equal(await t.store.recordSet(t.id, exerciseId, first), true);
+  assert.deepEqual(seen.length, 2, seen.join(' '));
+  assert.equal(t.store.getSnapshot().busy, false);
+  assert.equal(t.store.getSnapshot().saveStatus, 'saved');
+});
+
+test('a successful edit publishes twice and never shows saved before the write landed', async () => {
+  const t = await started();
+  const first = t.sets()[0].id;
+  const seen: string[] = [];
+  t.store.subscribe(() => {
+    seen.push(`${t.store.getSnapshot().saveStatus}/${t.storedSets()[0].weight}`);
+  });
+  const weight = t.sets()[0].weight;
+  assert.equal(await t.store.updateSet(t.id, exerciseId, first, 'weight', '61'), true);
+  assert.equal(seen.length, 2, seen.join(' '));
+  assert.equal(seen[0], `saving/${weight}`);
+  assert.equal(seen[1], 'saved/61');
+});
