@@ -39,3 +39,9 @@ test('a muscle tonnage sparkline reads its unit', () => {
   const figure = read('features/health/components/MuscleVolumeFigure.tsx');
   assert.match(figure, /weekly tonnage, last 6 weeks[\s\S]*?unit="kg"/);
 });
+
+test('with the dots hidden, each arrow says which exercise of how many is showing', () => {
+  const screen = read('features/progress/StrengthScreen.tsx');
+  assert.match(screen, /label=\{`Previous exercise, showing \$\{currentIndex \+ 1\} of \$\{exercises\.length\}`\}/);
+  assert.match(screen, /label=\{`Next exercise, showing \$\{currentIndex \+ 1\} of \$\{exercises\.length\}`\}/);
+});

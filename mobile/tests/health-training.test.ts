@@ -223,12 +223,23 @@ test('AI Periodization says what a baseline is, writes phases out and asks befor
 });
 
 test('the Muscle Volume card names a phase that moves its target, and stays quiet otherwise (#4436)', () => {
-  assert.equal(muscleVolumePhaseLine({ dominant: 'deload' }), 'Targets this week follow your Deload phase.');
   assert.equal(
-    muscleVolumePhaseLine({ dominant: 'intensification' }),
-    'Targets this week follow your Intensification phase.',
+    muscleVolumePhaseLine({ scale: 0.5, dominant: 'deload' }),
+    'Targets are lower this week for your Deload sessions.',
   );
-  assert.equal(muscleVolumePhaseLine({ dominant: 'accumulation' }), null);
-  assert.equal(muscleVolumePhaseLine({ dominant: null }), null);
+  assert.equal(
+    muscleVolumePhaseLine({ scale: 0.8, dominant: 'intensification' }),
+    'Targets are lower this week for your Intensification sessions.',
+  );
+  // Three accumulation sessions and two deload ones: scaled, though accumulation is the most common.
+  assert.equal(
+    muscleVolumePhaseLine({ scale: 0.8, dominant: 'accumulation' }),
+    'Targets are lower this week: some sessions are in a lighter phase.',
+  );
+  // A baseline week is named by the route and scales nothing.
+  assert.equal(muscleVolumePhaseLine({ scale: 1, dominant: 'baseline' }), null);
+  assert.equal(muscleVolumePhaseLine({ scale: 1, dominant: 'accumulation' }), null);
+  assert.equal(muscleVolumePhaseLine({ dominant: 'deload' }), null);
+  assert.equal(muscleVolumePhaseLine({ scale: 1, dominant: null }), null);
   assert.equal(muscleVolumePhaseLine(undefined), null);
 });

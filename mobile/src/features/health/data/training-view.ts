@@ -67,11 +67,20 @@ export function muscleVolumeCaption(muscles: readonly { target: number | null }[
  * accumulation (a deload week's target is lower; the route says so in `phase.dominant`). Null
  * otherwise. A sentence only: no number changes (#4436).
  */
-export function muscleVolumePhaseLine(phase: { dominant?: string | null } | null | undefined) {
+export function muscleVolumePhaseLine(
+  phase: { scale?: number | null; dominant?: string | null } | null | undefined,
+) {
+  // Only when the targets really were scaled: a baseline week is named by the route but scales
+  // nothing, and a week of mixed phases is scaled without its most common phase being the cause.
+  const scale = phase?.scale;
+  if (typeof scale !== 'number' || scale >= 0.995) return null;
   const dominant = phase?.dominant;
-  if (!dominant || dominant === 'accumulation') return null;
-  return `Targets this week follow your ${phaseLongLabel(dominant)} phase.`;
+  return dominant && LOWER_VOLUME_PHASES.has(dominant)
+    ? `Targets are lower this week for your ${phaseLongLabel(dominant)} sessions.`
+    : 'Targets are lower this week: some sessions are in a lighter phase.';
 }
+/** The phases whose sessions carry fewer sets than the plan's usual week. */
+const LOWER_VOLUME_PHASES = new Set(['intensification', 'realisation', 'deload']);
 
 /**
  * The key above the body map, one square per band in the same colours the bars and the map use

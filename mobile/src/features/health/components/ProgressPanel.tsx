@@ -398,6 +398,9 @@ function GoalsCard() {
     },
   ];
   const visible = rows.filter((row) => row.ready && row.goal != null && row.goal > 0);
+  const hint = rows.every((row) => row.ready)
+    ? goalsHint(rows.filter((row) => !visible.includes(row)).map((row) => row.label))
+    : null;
   return (
     <Card accent={theme.progress.goals.Steps}>
       <HealthResourceHeader
@@ -439,9 +442,9 @@ function GoalsCard() {
           </AppText>
         </Stack>
       ))}
-      {rows.every((row) => row.ready) && goalsHint(visible.length) && (
+      {hint && (
         <AppText variant="micro" tone="muted">
-          {goalsHint(visible.length)}
+          {hint}
         </AppText>
       )}
       {!visible.length &&

@@ -91,7 +91,8 @@ export function lastTrainedSession(
 
 export type GoalKey = 'Steps' | 'Calories' | 'Water' | 'Sleep' | 'Workouts';
 
-export const GOAL_COUNT = 5;
+/** The goals a person sets themselves, under More. Calories and Workouts come from the plan. */
+const SETTABLE_GOALS: readonly GoalKey[] = ['Steps', 'Water', 'Sleep'];
 
 /**
  * What a goal row is called. "Calories" here is food eaten (the intake the body-metadata route
@@ -101,9 +102,16 @@ export function goalRowLabel(key: GoalKey): string {
   return key === 'Calories' ? 'Calories eaten' : key;
 }
 
-/** The muted line under the goals when some are not set; null when all five show. */
-export function goalsHint(shown: number): string | null {
-  return shown < GOAL_COUNT ? 'Goals you have not set are hidden. Set them in More, under My goals.' : null;
+/**
+ * The muted line under the goals when one the person can set is missing, naming it and where it is
+ * set; null when there is nothing for them to do (a week with no scheduled workouts is not theirs
+ * to set here).
+ */
+export function goalsHint(missing: readonly GoalKey[]): string | null {
+  const names = SETTABLE_GOALS.filter((key) => missing.includes(key)).map((key) => key.toLowerCase());
+  if (!names.length) return null;
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  return `Your ${list} ${names.length === 1 ? 'goal shows' : 'goals show'} here once set. Set ${names.length === 1 ? 'it' : 'them'} in More, under Goals.`;
 }
 
 /** The unit each goal's figures are counted in, one table beside the row model. */

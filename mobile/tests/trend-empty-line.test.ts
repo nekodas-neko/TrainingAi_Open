@@ -34,3 +34,16 @@ test('every Trends view says what it compares, once, under the chips', async () 
   }
   assert.equal((panel.match(/\{TREND_VIEW_DESCRIPTION\[view\]\}/g) ?? []).length, 1);
 });
+
+test('each view line says what the route really compares (#4436 review)', async () => {
+  const { TREND_VIEW_DESCRIPTION } = await import('@trainingai/shared/health/trend-view-notes');
+  // Fuelling is the day's balance against the person's own usual balance, not against zero.
+  assert.match(TREND_VIEW_DESCRIPTION['energy-balance'], /than usual/);
+  // Meal timing is the gap between the last meal and bed, against sleep efficiency.
+  assert.match(TREND_VIEW_DESCRIPTION['meal-timing'], /before bed/);
+  assert.match(TREND_VIEW_DESCRIPTION['meal-timing'], /efficiently/);
+  // Every view names both things it compares, except session effort, which is one thing over time.
+  for (const [view, line] of Object.entries(TREND_VIEW_DESCRIPTION)) {
+    if (view !== 'session-rpe') assert.match(line, /, against /, view);
+  }
+});

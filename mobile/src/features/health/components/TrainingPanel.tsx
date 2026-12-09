@@ -180,6 +180,7 @@ export function TrainingPanel({
   const { theme } = useTheme();
   const weekly = useWorkoutResource(weeklySpec);
   const muscles = useWorkoutResource(muscleSetsSpec);
+  const phaseLine = muscleVolumePhaseLine(muscles.data?.phase);
   const overview = useWorkoutResource(overviewSpec);
   const resources = useWorkoutResources();
   const priorData = useWorkoutAction();
@@ -291,9 +292,9 @@ export function TrainingPanel({
           refresh={muscles.refresh}
           caption={muscles.data?.muscles.length ? muscleVolumeCaption(muscles.data.muscles) : undefined}
         />
-        {!!muscles.data?.muscles.length && muscleVolumePhaseLine(muscles.data.phase) && (
+        {!!muscles.data?.muscles.length && phaseLine && (
           <AppText variant="caption" tone="muted">
-            {muscleVolumePhaseLine(muscles.data.phase)}
+            {phaseLine}
           </AppText>
         )}
         {!!muscles.data?.muscles.length && <MuscleVolumeFigure muscles={muscles.data.muscles} />}

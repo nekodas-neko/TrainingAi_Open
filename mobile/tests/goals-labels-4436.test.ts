@@ -15,7 +15,20 @@ test('the calories goal says it is food eaten', () => {
   assert.doesNotMatch(panel, /icon: 'flame'/);
 });
 
-test('fewer than five goals shows one line saying where to set them', () => {
-  assert.equal(goalsHint(5), null);
-  for (const shown of [0, 1, 4]) assert.match(goalsHint(shown) ?? '', /More, under My goals/);
+test('a goal the person can set and has not is named, with where to set it', () => {
+  assert.equal(goalsHint([]), null);
+  assert.equal(goalsHint(['Water']), 'Your water goal shows here once set. Set it in More, under Goals.');
+  assert.equal(
+    goalsHint(['Steps', 'Water', 'Sleep']),
+    'Your steps, water and sleep goals show here once set. Set them in More, under Goals.',
+  );
+  assert.equal(
+    goalsHint(['Sleep', 'Workouts']),
+    'Your sleep goal shows here once set. Set it in More, under Goals.',
+  );
+});
+
+test('a week with no scheduled workouts, or no calorie budget, is not something to set here', () => {
+  assert.equal(goalsHint(['Workouts']), null);
+  assert.equal(goalsHint(['Calories', 'Workouts']), null);
 });

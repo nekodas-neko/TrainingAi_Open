@@ -17,11 +17,11 @@ export const TREND_VIEW_NOTE: Readonly<Record<string, string>> = {
 export const TREND_VIEW_DESCRIPTION: Readonly<Record<string, string>> = {
   'subjective-recovery': 'How recovered you said you felt, against your readiness the night before.',
   'session-rpe': 'How hard each session felt, as effort load over time.',
-  'rest-adherence': 'How closely you kept to the rest times your plan asked for.',
+  'rest-adherence': 'How closely you kept to the rest times your plan asked for, against how strong your lifts were.',
   'recovery-vs-strength': 'Your overnight HRV, against how strong your lifts were that day.',
   'hrv-volume': 'Your overnight HRV, against the training volume you did that day.',
   'bedtime-sleep': 'What time you went to bed, against how long you slept.',
-  'meal-timing': 'When you ate, against how well you slept that night.',
-  'energy-balance': 'Whether you ate more or less than you burned, against how strong your lifts were.',
+  'meal-timing': 'How long before bed you last ate, against how efficiently you slept.',
+  'energy-balance': 'How much more or less you ate than usual, against how strong your lifts were.',
   'soreness-volume': 'How much you trained each muscle, against how sore it was the next morning.',
 }

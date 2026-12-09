@@ -91,7 +91,7 @@ export function StrengthScreen({ section }: { section: 'trend' | 'records' }) {
               <Stack direction="row" align="center" justify="space-between">
                 <IconButton
                   icon="back"
-                  label="Previous exercise"
+                  label={`Previous exercise, showing ${currentIndex + 1} of ${exercises.length}`}
                   onPress={currentIndex > 0 ? () => setIndex(currentIndex - 1) : undefined}
                 />
                 <Stack align="center" style={{ flex: 1, minWidth: 0 }}>
@@ -131,7 +131,7 @@ export function StrengthScreen({ section }: { section: 'trend' | 'records' }) {
                 </Stack>
                 <IconButton
                   icon="forward"
-                  label="Next exercise"
+                  label={`Next exercise, showing ${currentIndex + 1} of ${exercises.length}`}
                   onPress={
                     currentIndex < exercises.length - 1
                       ? () => setIndex(currentIndex + 1)
