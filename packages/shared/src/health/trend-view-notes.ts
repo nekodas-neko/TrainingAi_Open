@@ -8,3 +8,20 @@
 export const TREND_VIEW_NOTE: Readonly<Record<string, string>> = {
   'meal-timing': "Meal times are when you said you ate, within each meal's usual window.",
 }
+
+/**
+ * What each Trends view compares, in one plain line shown under the view chips in every state, so a
+ * view with no data yet still says what it would show (#4436). Keys are the view ids the
+ * health-trends route takes.
+ */
+export const TREND_VIEW_DESCRIPTION: Readonly<Record<string, string>> = {
+  'subjective-recovery': 'How recovered you said you felt, against your readiness the night before.',
+  'session-rpe': 'How hard each session felt, as effort load over time.',
+  'rest-adherence': 'How closely you kept to the rest times your plan asked for.',
+  'recovery-vs-strength': 'Your overnight HRV, against how strong your lifts were that day.',
+  'hrv-volume': 'Your overnight HRV, against the training volume you did that day.',
+  'bedtime-sleep': 'What time you went to bed, against how long you slept.',
+  'meal-timing': 'When you ate, against how well you slept that night.',
+  'energy-balance': 'Whether you ate more or less than you burned, against how strong your lifts were.',
+  'soreness-volume': 'How much you trained each muscle, against how sore it was the next morning.',
+}

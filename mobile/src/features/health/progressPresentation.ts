@@ -1,4 +1,5 @@
 import { bandColor, type statusColors } from '../../shared/theme/tokens';
+import { GENERIC_INSUFFICIENT_INSIGHT } from '@trainingai/shared/health/correlation';
 import { formatCount } from '@trainingai/shared/format/number';
 import { gainTone, type GainTone } from '@trainingai/shared/health/strength-progress';
 import {
@@ -139,9 +140,13 @@ export function gainColor(
 
 export const TREND_EMPTY_FALLBACK = 'Keep logging to unlock this trend';
 
-/** The line under "Not enough data yet": the server's own sentence when it sent one. */
-export function trendEmptyLine(insight: string | null | undefined) {
+/**
+ * The line under "Not enough data yet": the server's own sentence when it sent one. The server's
+ * generic "Not enough paired data yet." only repeats the heading, so it draws no line (#4436).
+ */
+export function trendEmptyLine(insight: string | null | undefined): string | null {
   const sentence = insight?.trim();
+  if (sentence === GENERIC_INSUFFICIENT_INSIGHT) return null;
   return sentence ? sentence : TREND_EMPTY_FALLBACK;
 }
 

@@ -26,7 +26,7 @@ import {
   weightsSpec,
 } from '../data/models';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
-import { TREND_VIEW_NOTE } from '@trainingai/shared/health/trend-view-notes';
+import { TREND_VIEW_DESCRIPTION, TREND_VIEW_NOTE } from '@trainingai/shared/health/trend-view-notes';
 import { HealthMetricCard } from './HealthMetricCard';
 import { RestPrescriptionSummary } from './RestPrescriptionSummary';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -82,6 +82,11 @@ function TrendsCard() {
         value={view}
         onChange={(next) => next && setView(next)}
       />
+      {TREND_VIEW_DESCRIPTION[view] && (
+        <AppText variant="caption" tone="muted">
+          {TREND_VIEW_DESCRIPTION[view]}
+        </AppText>
+      )}
       {/* The frame is sized for a chart only while there is one (or while it is still unknown);
           "Not enough data yet" takes its own height. Keyed so a view's earlier height is not kept. */}
       <StableContent
@@ -96,9 +101,11 @@ function TrendsCard() {
         {data && !sufficient && (
           <>
             {!withheld && <AppText variant="heading">Not enough data yet</AppText>}
-            <AppText variant="caption" tone="muted">
-              {trendEmptyLine(data.insight)}
-            </AppText>
+            {trendEmptyLine(data.insight) && (
+              <AppText variant="caption" tone="muted">
+                {trendEmptyLine(data.insight)}
+              </AppText>
+            )}
           </>
         )}
         {data && sufficient && (
