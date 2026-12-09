@@ -122,7 +122,7 @@ export function RecipesSheet({
   const aggregate = recipeTotals(d.items, known);
   // #4431. One write per press: a second tap before the first resolves does nothing.
   const lock = useRef(pressLock()).current;
-  const save = (force = false) => lock(() => saveNow(force));
+  const save = (force = false) => lock(() => saveNow(force), 'editor');
   async function saveNow(force = false) {
     if (!n.store || busy) {
       return;
@@ -476,7 +476,8 @@ export function RecipesSheet({
           title="Save selected recipes"
           busy={busy}
           disabled={!choices.length}
-          onPress={async () => {
+          onPress={() =>
+            void lock(async () => {
             setBusy(true);
             try {
               let skipped = 0;
@@ -523,7 +524,8 @@ export function RecipesSheet({
             } finally {
               setBusy(false);
             }
-          }}
+            }, 'scan')
+          }
         />
       </Sheet>
       <Sheet
@@ -574,7 +576,7 @@ export function RecipesSheet({
                   } finally {
                     setBusy(false);
                   }
-                })
+                }, 'log')
               }
             />
             {selected.items.map((item) => (

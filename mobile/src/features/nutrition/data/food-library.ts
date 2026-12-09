@@ -56,6 +56,19 @@ export function recentFoods(
 }
 
 /**
+ * The Recent tab while the phone holds fewer foods than the server's cap: the phone's foods first
+ * (queued ones included), then the server's that are not already listed, each food once.
+ */
+export function phoneThenServerRecent(
+  phone: readonly Food[],
+  server: readonly Food[],
+  library: readonly Food[],
+  retired: ReadonlySet<string>,
+): Food[] {
+  return recentFoods([...phone, ...server], library, retired);
+}
+
+/**
  * The saved food a scanned barcode is, before Open Food Facts is asked: the phone's live copy, else
  * the server's live library (`?barcode=`), so an old food is found rather than saved again. Null
  * when neither has it, and when the server cannot be asked, so the scan carries on to the food

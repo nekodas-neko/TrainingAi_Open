@@ -28,6 +28,20 @@ test('Duplicate pressed twice before the first resolves runs one write', async (
   assert.equal(writes.length, 2, 'released once settled, so a later press works');
 });
 
+test('a different thing goes through while another is pending; the same thing stays blocked', async () => {
+  const lock = pressLock();
+  const writes: string[] = [];
+  const g = gate();
+  const press = (key: string) => lock(async () => { writes.push(key); await g.wait; }, key);
+  const save = press('log:a');
+  const skip = press('meal:b');
+  const dupA = press('log:a');
+  const dupA2 = press('log:a');
+  g.open();
+  await Promise.all([save, skip, dupA, dupA2]);
+  assert.deepEqual(writes, ['log:a', 'meal:b'], 'Skip on another meal runs; a second press on the same entry does not');
+});
+
 test('a failed write releases the lock', async () => {
   const lock = pressLock();
   await assert.rejects(lock(async () => { throw new Error('x'); }));
@@ -41,7 +55,7 @@ test('Log Food with a draft delete that throws closes once and logs once, even a
   const reported: unknown[] = [];
   const after = () => {
     closed++;
-    void clearDraftsInBackground(['photo-a', 'logger-a'], async () => { throw new Error('disk'); }, (c) => reported.push(c));
+    void clearDraftsInBackground(['photo-a', 'logger-a'], async () => { throw new Error('disk'); }, (c) => reported.push(c), 'acct-1');
   };
   const log = async () => { logs.push('set'); };
   assert.equal(await run(log, after), true);
@@ -50,9 +64,19 @@ test('Log Food with a draft delete that throws closes once and logs once, even a
   assert.deepEqual(logs, ['set']);
   assert.equal(closed, 1);
   assert.equal(reported.length, 2, 'both failures reported');
-  assert.equal(takeStaleDraft('logger-a'), true, 'the next open drops it');
-  assert.equal(takeStaleDraft('logger-a'), false);
-  takeStaleDraft('photo-a');
+  assert.equal(takeStaleDraft('acct-2', 'logger-a'), false, 'another account never consumes it');
+  assert.equal(takeStaleDraft('acct-1', 'logger-a'), true, 'the next open drops it');
+  assert.equal(takeStaleDraft('acct-1', 'logger-a'), false);
+  takeStaleDraft('acct-1', 'photo-a');
+});
+
+test('a clean-up that throws after the log still counts as logged and closes once', async () => {
+  const run = logOnceThenClose();
+  const reported: unknown[] = [];
+  const after = () => { throw new Error('haptics'); };
+  assert.equal(await run(async () => {}, after, (c) => reported.push(c)), true);
+  assert.equal(reported.length, 1);
+  assert.equal(await run(async () => {}, after), false, 'the button is spent, not stuck on "could not save"');
 });
 
 test('a failed log keeps the sheet open and can be retried', async () => {
@@ -68,6 +92,8 @@ test('the screens use the guards', async () => {
   const { readFileSync } = await import('node:fs');
   const read = (p: string) => readFileSync(new URL(`../src/features/nutrition/${p}`, import.meta.url), 'utf8');
   assert.match(read('screens/NutritionScreen.tsx'), /changing\(async/);
+  assert.match(read('components/RecipesSheet.tsx'), /'scan'\)/);
+  assert.match(read('components/SupplementsSection.tsx'), /saveLock\(saveNow\)/);
   assert.match(read('components/FoodLogger.tsx'), /logOnce\(/);
   assert.doesNotMatch(read('components/FoodLogger.tsx'), /await resources\?\.clearDraft\(photoKey\)/);
   assert.match(read('components/RecipesSheet.tsx'), /void lock\(async/);

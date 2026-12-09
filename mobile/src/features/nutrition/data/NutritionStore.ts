@@ -1642,13 +1642,14 @@ export class NutritionStore {
     };
     return list;
   }
-  /** Whether this phone holds any food log, saved or queued: false on a fresh install. */
-  holdsFoodLogs(): boolean {
-    const state = this.current.denied ? emptyNutrition : this.current;
-    return (
-      Object.values(state.data.days).some((logs) => logs.length > 0) ||
-      state.operations.some((op) => op.domain === 'food_logs' && !op.payload.deleted)
-    );
+  /**
+   * Whether the phone's own Recent list is as long as the server's cap, so the server read can be
+   * left off. Decided from the list itself, through the same overlay `recentFoodsOf` uses: a food
+   * logged and then deleted offline counts for nothing, a retired food with no keeper counts for
+   * nothing. Below the cap the tab keeps the server read on and shows the phone's foods first.
+   */
+  phoneRecentIsComplete(): boolean {
+    return this.recentFoods().length >= SERVER_RECENT_FOODS;
   }
   async forgetPlanLink(id: string) {
     await this.write((state) => ({
@@ -1724,6 +1725,8 @@ export class NutritionStore {
 }
 /** The Recent tab's length: the server's list was 12; the phone holds enough for 50. */
 export const RECENT_FOODS_LIMIT = 50;
+/** The most foods `GET /api/nutrition/recent-for-meal` returns. */
+export const SERVER_RECENT_FOODS = 12;
 /**
  * #4430. What `GET /api/nutrition/recent-for-meal` returns with no meal type, computed from the
  * phone: logs newest `loggedAt` first, each food once, a merged-away food as its keeper. The
@@ -1758,9 +1761,12 @@ export function recentFoodsOf(state: NutritionState, limit = RECENT_FOODS_LIMIT)
     const food = body.success ? byId.get(body.data.foodItemId) : undefined;
     if (body.success && food) rows.set(id, { at: at(body.data.loggedAt), food });
   }
+  // A row carries the food as it was when its day was read; the phone's current copy wins.
   const newest = [...rows.values()]
-    .map((row, index) => ({ ...row, index }))
+    .map((row, index) => ({ at: row.at, food: byId.get(row.food.id) ?? row.food, index }))
     .sort((a, b) => b.at - a.at || b.index - a.index);
+  // A retired food with no live keeper on the phone is dropped from the list on purpose: it can
+  // no longer be logged, and the server's list leaves it out too.
   return liveRecentFoods(
     newest.map((row) => row.food),
     library,

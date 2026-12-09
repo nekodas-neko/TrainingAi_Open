@@ -71,7 +71,7 @@ import {
 } from '../data/scan-response';
 import { photoDraftSchema } from '../data/photo-draft';
 import { refineEstimate } from '../data/portion-refine';
-import { librarySearch, librarySearchSpec, recentFoods, savedFoodForBarcode } from '../data/food-library';
+import { librarySearch, librarySearchSpec, phoneThenServerRecent, savedFoodForBarcode } from '../data/food-library';
 import { MacroLine, NutritionFieldsForm, foodFields, macroKeys } from './NutritionElements';
 import { OpenSettingsButton } from './OpenSettingsButton';
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
@@ -123,6 +123,7 @@ const initial: z.infer<typeof draftSchema> = {
   scanSource: null,
   scanBasis: null,
 };
+const NO_FOODS: Food[] = [];
 export function FoodLogger({
   date,
   mealTypeId,
@@ -144,6 +145,9 @@ export function FoodLogger({
   const resources = useWorkoutResources();
   const loggerKey = `food-logger:${date}:${library ? 'library' : 'log'}`;
   const photoKey = `food-photo:${date}:${library ? 'library' : 'log'}`;
+  const account = resources
+    ? JSON.stringify([resources.connection.origin, resources.connection.userId])
+    : '';
   const photoScope = resources
     ? JSON.stringify([resources.connection.origin, resources.connection.userId, photoKey])
     : '';
@@ -167,8 +171,8 @@ export function FoodLogger({
   // not offered as an unsaved food.
   useEffect(() => {
     if (!draft.ready) return;
-    const loggedBefore = takeStaleDraft(loggerKey);
-    const photoBefore = takeStaleDraft(photoKey);
+    const loggedBefore = takeStaleDraft(account, loggerKey);
+    const photoBefore = takeStaleDraft(account, photoKey);
     if (loggedBefore) {
       draft.setValue({
         ...initial,
@@ -183,10 +187,11 @@ export function FoodLogger({
         ),
         (key) => resources.clearDraft(key),
         reportError,
+        account,
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft.ready, loggerKey, photoKey]);
+  }, [draft.ready, loggerKey, photoKey, account]);
   const update = (patch: Partial<typeof d>) => draft.setValue({ ...d, ...patch });
   const [busy, setBusy] = useState(false);
   const [captureStage, setCaptureStage] = useState<string | null>(null);
@@ -209,9 +214,12 @@ export function FoodLogger({
   const [unit, setUnit] = useState<QtyUnit>('serving');
   const [chipEpoch, setChipEpoch] = useState(0);
   // #4430. The Recent tab reads this phone's own logs, queued ones included. The server's list is
-  // asked only when the phone holds no food log yet (a fresh install before the history download).
-  const phoneRecent = useNutritionSelector((_state, store) => store?.recentFoods() ?? []);
-  const phoneHoldsLogs = useNutritionSelector((_state, store) => store?.holdsFoodLogs() ?? false);
+  // asked until the phone holds as many distinct foods as the server's cap; below that the phone's
+  // foods lead and the server's follow.
+  const phoneRecent = useNutritionSelector((_state, store) => store?.recentFoods() ?? NO_FOODS);
+  const phoneHoldsLogs = useNutritionSelector(
+    (_state, store) => store?.phoneRecentIsComplete() ?? false,
+  );
   const recent = useWorkoutResource(
     { path: '/api/nutrition/recent-for-meal', ttl: 300000, schema: z.array(foodSchema) },
     d.tab === 'recent' && !phoneHoldsLogs,
@@ -524,17 +532,20 @@ export function FoodLogger({
           await n.store!.logFoods(entries, date, d.mealTypeId, { name: food.name });
         },
         () => {
-          feedback('success');
+          // Close first: nothing after it may leave a live button over a saved food.
           abandoned.current = true;
+          onClose();
+          feedback('success');
           if (resources) {
             void clearDraftsInBackground(
               [photoKey, loggerKey],
               (key) => resources.clearDraft(key),
               reportError,
+              account,
             );
           }
-          onClose();
         },
+        reportError,
       );
     } catch (cause) {
       setError(
@@ -752,7 +763,8 @@ export function FoodLogger({
                 {(d.tab === 'recent'
                   ? (phoneHoldsLogs
                       ? phoneRecent
-                      : recentFoods(
+                      : phoneThenServerRecent(
+                          phoneRecent,
                           recent.data ?? n.view.logs.map((log) => log.foodItem),
                           n.view.foods,
                           retired,
