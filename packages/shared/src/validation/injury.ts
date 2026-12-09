@@ -11,7 +11,8 @@ import { isCalendarDate } from '../date-utils'
 // *the reference* for Zod-whitelisting a body, and it is a good one. The rule was written about edit
 // paths after an edit-path bug, and the create path beside it was never revisited.
 const FIELDS = {
-  muscleName:   z.string().min(1).max(100),
+  // #4425: not empty after trimming. `min(1)` alone let "   " through, and the route then stored "".
+  muscleName:   z.string().min(1).max(100).refine(v => v.trim().length > 0, 'An area is required'),
   notes:        z.string().max(1000).nullable(),
   severity:     z.enum(['mild', 'moderate', 'severe']),
   // Both separators, deliberately. The client's `localDateString()` emits **YYYY/MM/DD with

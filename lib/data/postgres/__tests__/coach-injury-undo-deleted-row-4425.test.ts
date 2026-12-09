@@ -51,4 +51,15 @@ describe.skipIf(!canRun)('an Undo of an injury change whose row is gone is not f
     // Nothing of the Undo was recorded: the change is still in History as applied.
     expect((await pool.query(`SELECT undone_at FROM coach_changes WHERE id = $1`, [updated.changeId])).rows[0].undone_at).toBeNull()
   })
+
+  // #4425 item 3, here for the fixtures: the Coach apply refuses an area that is empty after normalising.
+  it('the Coach apply refuses an area that is only whitespace, and writes nothing', async () => {
+    for (const area of ['   ', '\u00a0\t ']) {
+      const changes = [{ id: 'm', field: 'muscleName', from: null, to: area }]
+      const res = await apply.applyCoachPatch(db, U, { domain: 'injury', targetId: null, changes } as never, ['m'], TODAY, TZ)
+      expect(res).toMatchObject({ ok: false, reason: 'invalid' })
+    }
+    expect((await pool.query(`SELECT 1 FROM injuries WHERE user_id = $1`, [U])).rows).toHaveLength(0)
+    expect((await pool.query(`SELECT 1 FROM coach_changes WHERE user_id = $1`, [U])).rows).toHaveLength(0)
+  })
 })

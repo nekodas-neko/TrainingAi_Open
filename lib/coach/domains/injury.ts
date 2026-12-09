@@ -309,7 +309,9 @@ export const injuryHandler = (today: string): DomainHandler => ({
     }
 
     if (!muscleChange) return { ok: false, reason: 'invalid', detail: 'No body area given' }
-    const muscleName = normalizeInjuryArea(muscleChange.to as string)
+    const muscleName = normalizeInjuryArea(String(muscleChange.to ?? ''))
+    // #4425: an area that is only whitespace normalises to "" and would be stored as an injury with no name.
+    if (muscleName === '') return { ok: false, reason: 'invalid', detail: 'The body area is empty' }
 
     // #4076: `injuries` has no unique key on the muscle, so "read, then insert if none" had nothing to
     // stop a double tap stacking two live rows for one muscle. The lock is per user and muscle, taken
