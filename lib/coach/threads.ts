@@ -115,19 +115,51 @@ export async function listThreads(db: Db, userId: string, limit = 20): Promise<T
 }
 
 export async function loadThread(db: Db, userId: string, threadId: string): Promise<StoredMessage[] | null> {
-  const [thread] = await db
-    .select({ id: s.coachThreads.id })
+  return (await loadThreadState(db, userId, threadId))?.messages ?? null
+}
+
+/** A saved thread and the revision it is at. The revision changes on every save (`updatedAt`, which a
+ *  save moves forward by at least a millisecond), so a phone can say which copy it built a delta on. */
+export interface ThreadState {
+  messages: StoredMessage[]
+  revision: string
+}
+
+export const threadRevision = (updatedAt: Date) => updatedAt.toISOString()
+
+/**
+ * The thread's messages and revision, only if the thread is this user's (#4408). `null` for a thread
+ * that is someone else's, gone, or never existed: the three read alike, so an id says nothing about
+ * whose it is. The revision is read before and after the rows and must agree: a save lands its rows
+ * and its new `updatedAt` together, so a pair that agrees is one consistent copy.
+ */
+export async function loadThreadState(db: Db, userId: string, threadId: string): Promise<ThreadState | null> {
+  const owned = () => db
+    .select({ updatedAt: s.coachThreads.updatedAt })
     .from(s.coachThreads)
     .where(and(eq(s.coachThreads.id, threadId), eq(s.coachThreads.userId, userId)))
     .limit(1)
-  if (!thread) return null
 
-  const rows = await db
-    .select({ role: s.coachMessages.role, parts: s.coachMessages.parts })
-    .from(s.coachMessages)
-    .where(eq(s.coachMessages.threadId, threadId))
-    .orderBy(asc(s.coachMessages.position))
-  return rows.map(r => ({ role: r.role, parts: (r.parts as unknown[]) ?? [] }))
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const [before] = await owned()
+    if (!before) return null
+
+    const rows = await db
+      .select({ role: s.coachMessages.role, parts: s.coachMessages.parts })
+      .from(s.coachMessages)
+      .where(and(eq(s.coachMessages.threadId, threadId), eq(s.coachMessages.userId, userId)))
+      .orderBy(asc(s.coachMessages.position))
+
+    const [after] = await owned()
+    if (after && after.updatedAt.getTime() === before.updatedAt.getTime()) {
+      return {
+        messages: rows.map(r => ({ role: r.role, parts: (r.parts as unknown[]) ?? [] })),
+        revision: threadRevision(before.updatedAt),
+      }
+    }
+    // A save landed between the reads: read again.
+  }
+  return null
 }
 
 /** Applied changes, newest first. The half of history that costs nothing — the rows already exist

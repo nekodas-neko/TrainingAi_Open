@@ -23,6 +23,8 @@ import { CoachContextSchema } from '@trainingai/shared/coach/context'
 import { getDb, ensureSchema } from '@/lib/data/postgres/client'
 import { resolveCoachContext } from '@/lib/coach/context'
 import { CoachIntentSchema, intentAllowed } from '@trainingai/shared/coach/chips'
+import { CoachDeltaSchema, COACH_TURN_MAX_MESSAGES, THREAD_MISMATCH } from '@trainingai/shared/coach/delta'
+import { resolveTurnMessages } from '@/lib/coach/turn-messages'
 import { intentBlock } from '@/lib/coach/intents'
 import { whyThisWeightFor } from '@/lib/coach/about'
 
@@ -40,7 +42,13 @@ import { whyThisWeightFor } from '@/lib/coach/about'
 const MAX_BODY_BYTES = 8 * 1024 * 1024
 
 const BodySchema = z.object({
-  messages: z.array(z.unknown()).min(1).max(60),
+  messages: z.array(z.unknown()).min(1).max(60).optional(),
+  /**
+   * #4408: the same conversation as a delta against the saved thread (what the server does not hold
+   * yet). Exactly one of `messages` and `turn` is sent: a server that does not know `turn` rejects the
+   * body for lack of `messages`, and the phone sends the full history instead.
+   */
+  turn: CoachDeltaSchema.optional(),
   /**
    * Which named scope this conversation runs in (LA-47) — the Nutrition tab opens Coach in
    * `nutrition`, everything else in `general`.
@@ -71,7 +79,7 @@ const BodySchema = z.object({
    * it fits the checked context and what the client renders (`intentAllowed`).
    */
   intent: CoachIntentSchema.optional(),
-})
+}).refine(body => (body.messages === undefined) !== (body.turn === undefined))
 
 // RV-173: the guards belong here for the same reason they belong on every other prose route —
 // this one streams free text ABOUT the owner's own numbers. Q-292's failures (Fahrenheit, a score
@@ -276,6 +284,23 @@ export async function POST(req: Request) {
     const parsed = BodySchema.safeParse(read.body)
     if (!parsed.success) return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
 
+    // #4408: a turn that carries a delta is laid over the saved thread first, verifying the thread is
+    // this user's, so every line below reads the whole conversation as it always has.
+    let turnMessages = parsed.data.messages as unknown[] | undefined
+    if (parsed.data.turn) {
+      await ensureSchema()
+      const resolved = await resolveTurnMessages(getDb(), userId, parsed.data.turn)
+      if (!resolved.ok) {
+        return resolved.reason === 'too_long'
+          ? NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
+          : NextResponse.json({ error: THREAD_MISMATCH }, { status: 409, headers: { 'Cache-Control': 'private, no-store' } })
+      }
+      turnMessages = resolved.messages
+    }
+    if (!turnMessages?.length || turnMessages.length > COACH_TURN_MAX_MESSAGES) {
+      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 })
+    }
+
     const scope = withClientDomains(coachScope(parsed.data.scope), parsed.data.patchDomains)
     const tz = session.user?.timezone ?? DEFAULT_TZ
     const todayIso = todayInTz(tz)
@@ -326,7 +351,7 @@ export async function POST(req: Request) {
     // list reopened and answered) can still carry it: that request is a continuation for the model,
     // and answering it with the "why" text again would swallow the person's pick. There the stale
     // intent is dropped instead.
-    const buttonTurn = (parsed.data.messages.at(-1) as { role?: unknown } | undefined)?.role === 'user'
+    const buttonTurn = (turnMessages.at(-1) as { role?: unknown } | undefined)?.role === 'user'
     if (intent === 'lift_why_weight' && buttonTurn && parsed.data.context?.sessionExerciseId) {
       const text = await whyThisWeightFor(getDb(), repo, userId, parsed.data.context.sessionExerciseId, tz, todayIso)
       if (text === null) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -335,7 +360,7 @@ export async function POST(req: Request) {
     const modelIntent = intent === 'lift_why_weight' ? undefined : intent
 
     const modelMessages = await convertToModelMessages(
-      resolveDanglingWidgetCalls(parsed.data.messages as UIMessage[]),
+      resolveDanglingWidgetCalls(turnMessages as UIMessage[]),
     )
 
     // The context block joins the same system prompt as everything else, so the prose guards in
