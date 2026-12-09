@@ -1,7 +1,8 @@
-import { and, eq, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, isNull, sql } from 'drizzle-orm'
 import * as s from '@/lib/data/postgres/schema'
 import { normalizeMuscle } from '@trainingai/shared/muscles'
-import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult } from './types'
+import type { Consequence, DomainHandler, Db, Drift, HandlerApplyResult, PreviewResult } from './types'
+import type { PatchChange } from '../patch'
 import { driftAgainst } from './types'
 import { withBoundedLockWait, withDomainLock } from '../lock-wait'
 
@@ -48,6 +49,8 @@ async function activeInjury(db: Db, userId: string, muscleName: string) {
       isNull(s.injuries.resolvedDate),
       isNull(s.injuries.deletedAt),
     ))
+    // Two active rows for one area can exist; the most recently updated one is the one looked up, every time.
+    .orderBy(desc(s.injuries.updatedAt), desc(s.injuries.id))
     .limit(1)
   return row ?? null
 }
@@ -69,17 +72,41 @@ function areaKey(area: string): string {
 
 /**
  * The stored injury as the patch's fields name it (#4411), so the preview and the apply of a create
- * measure every field against the same row. The body area is matched without regard to case, as
- * `activeInjury` finds the row: a proposal that names it as the person wrote it is not out of date
- * because the row was typed differently.
+ * measure every field against the same row. The row was found by the proposed area without regard to
+ * case and surrounding spaces, so the area is reported as the change names it: its `from` when that
+ * is the same area, otherwise the proposed `to`. A reader that compares `actual` with `to` then reads
+ * the area as holding, and a differently typed row is not out of date for that alone.
  */
 function storedFields(
   row: { muscleName: string; severity: string; notes: string | null },
-  changes: { field: string; from?: unknown }[],
+  changes: { field: string; from?: unknown; to?: unknown }[],
 ): Record<string, unknown> {
-  const named = changes.find(c => c.field === 'muscleName')?.from
-  const sameArea = typeof named === 'string' && areaKey(named) === areaKey(row.muscleName)
-  return { muscleName: sameArea ? named : row.muscleName, severity: row.severity, notes: row.notes }
+  const area = changes.find(c => c.field === 'muscleName')
+  const same = (v: unknown): v is string => typeof v === 'string' && areaKey(v) === areaKey(row.muscleName)
+  const muscleName = same(area?.from) ? area.from : same(area?.to) ? area.to : row.muscleName
+  return { muscleName, severity: row.severity, notes: row.notes }
+}
+
+/**
+ * The one rule for a proposal against an active injury, used by the preview and by the apply so they
+ * cannot disagree. A change that names its `from` is checked against what is stored; one that names
+ * no stored area is a repeat, and only then out of date, when the stored injury already holds
+ * everything it would write. Anything else is an update and reports nothing.
+ */
+function injuryDrift(
+  existing: { muscleName: string; severity: string; notes: string | null },
+  changes: PatchChange[],
+): Drift[] {
+  const stored = storedFields(existing, changes)
+  const drifted = driftAgainst(changes.filter(c => c.field !== 'resolved' && c.from != null), stored)
+  if (drifted.length > 0) return drifted
+  const area = changes.find(c => c.field === 'muscleName')
+  const severity = changes.find(c => c.field === 'severity')?.to as string | undefined
+  const note = changes.find(c => c.field === 'notes')
+  const repeat = area != null && area.from == null
+    && (severity === undefined || severity === existing.severity)
+    && (note === undefined || (note.to ?? null) === (existing.notes ?? null))
+  return repeat ? driftAgainst(changes, stored, c => c.field === 'resolved') : []
 }
 
 /**
@@ -172,7 +199,7 @@ export const injuryHandler = (today: string): DomainHandler => ({
 
     return {
       consequences,
-      drift: existing ? driftAgainst(patch.changes, storedFields(existing, patch.changes), c => c.field === 'resolved') : [],
+      drift: existing ? injuryDrift(existing, patch.changes) : [],
       target: { id: existing?.id ?? null, label: muscle ? `${muscle} injury` : 'injury' },
     }
   },
@@ -237,15 +264,8 @@ export const injuryHandler = (today: string): DomainHandler => ({
         // already holds everything it would write; then it is out of date, as a stale goal change is, and nothing
         // is written a second time. Otherwise it updates the logged injury, as it always did. A change that does
         // name its `from` values gets the ordinary check against what is stored.
-        const stored = storedFields(existing, accepted)
-        const given = accepted.filter(c => c.field !== 'resolved' && c.from != null)
-        const drifted = driftAgainst(given, stored)
-        if (drifted.length > 0) return { ok: false, reason: 'stale', drift: drifted }
-        const noteChange = accepted.find(c => c.field === 'notes')
-        const repeat = muscleChange.from == null
-          && (severity === undefined || severity === existing.severity)
-          && (noteChange === undefined || (noteChange.to ?? null) === (existing.notes ?? null))
-        if (repeat) return { ok: false, reason: 'stale', drift: driftAgainst(accepted, stored, c => c.field === 'resolved') }
+        const drift = injuryDrift(existing, accepted)
+        if (drift.length > 0) return { ok: false, reason: 'stale', drift }
         // Already logged and unresolved — update rather than stacking a duplicate, which would make
         // `activeInjuredMusclesInSession` count the same problem twice.
         const updated = await t.update(s.injuries)

@@ -263,6 +263,14 @@ describe.skipIf(!canRun)('weekly check-in engine (#3890 step 2)', () => {
     expect((await pool.query(`SELECT deleted_at FROM injuries WHERE id = $1`, [injuries[0].id])).rows[0].deleted_at, 'the person\'s own injury stays').toBeNull()
   })
 
+  it('pain: with two active injuries for the muscle, the offer settles against the most recently updated one', async () => {
+    await pool.query(`INSERT INTO injuries (user_id, muscle_name, severity, started_date, updated_at) VALUES ($1,'Chest','mild',$2, now() - interval '3 days')`, [A, APPLIES])
+    const newer = (await pool.query(`INSERT INTO injuries (user_id, muscle_name, severity, started_date, updated_at) VALUES ($1,'chest','moderate',$2, now()) RETURNING id`, [A, APPLIES])).rows[0].id as string
+    const { state } = await fullSave()
+    const accepted = await engine.resolveOffer(ctxFor(A), state.checkin!.id, { kind: 'pain' }, 'accept')
+    expect(accepted.checkin!.offers.find(o => o.kind === 'pain')).toMatchObject({ status: 'accepted', injuryId: newer })
+  })
+
   it('pain: an active injury that differs from the offer is updated through the Coach writer, as before', async () => {
     await pool.query(`INSERT INTO injuries (user_id, muscle_name, severity, started_date) VALUES ($1,'chest','mild',$2)`, [A, APPLIES])
     const { state } = await fullSave()

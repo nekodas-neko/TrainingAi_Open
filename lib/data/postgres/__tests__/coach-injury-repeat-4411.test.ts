@@ -129,6 +129,38 @@ describe.skipIf(!canRun)('an injury create is refused on repeat (#4411)', () => 
     expect(await history()).toHaveLength(2)
   })
 
+  // Review round 2: the preview and the apply use one predicate for the injury area.
+  const previewOf = (patch: ReturnType<typeof create>) => apply.handlerFor('injury', TODAY, TZ).preview(db, U, patch as never)
+  const seed = (area: string, severity: string, updated = 'now()') => pool.query(
+    `INSERT INTO injuries (user_id, muscle_name, severity, started_date, updated_at) VALUES ($1,$2,$3,$4,${updated}) RETURNING id`, [U, area, severity, TODAY])
+
+  it('a stored "Left Shoulder / mild" and an update with the area `from` null: no drift in the preview, and the apply is ok', async () => {
+    await seed('Left Shoulder', 'mild')
+    const patch = create([{ id: 's', field: 'severity', from: 'mild', to: 'severe' }], 'left shoulder')
+    expect((await previewOf(patch)).drift).toEqual([])
+    expect(await run(patch)).toMatchObject({ ok: true })
+    expect(await rows()).toEqual([{ severity: 'severe', notes: null }])
+  })
+
+  it('an exact repeat is reported by the preview with the proposed area as `actual` (holds), and the apply refuses it', async () => {
+    await seed('Left Shoulder', 'mild')
+    const patch = create([{ id: 's', field: 'severity', from: null, to: 'mild' }], ' left SHOULDER ')
+    expect((await previewOf(patch)).drift).toEqual([
+      { changeId: 'm', field: 'muscleName', expected: '—', actual: ' left SHOULDER ' },
+      { changeId: 's', field: 'severity', expected: '—', actual: 'mild' },
+    ])
+    expect(await run(patch)).toMatchObject({ ok: false, reason: 'stale' })
+  })
+
+  it('two active injuries for one area: the most recently updated one is the one looked up, every time', async () => {
+    await seed('knee', 'mild', `now() - interval '2 days'`)
+    const newer = (await seed('Knee', 'moderate', `now() - interval '1 day'`)).rows[0].id as string
+    const patch = create([{ id: 's', field: 'severity', from: null, to: 'severe' }], 'knee')
+    expect((await previewOf(patch)).target?.id).toBe(newer)
+    expect(await run(patch)).toMatchObject({ ok: true })
+    expect((await pool.query(`SELECT severity FROM injuries WHERE id = $1`, [newer])).rows[0].severity).toBe('severe')
+  })
+
   it('"Knee", "knee" and "KNEE " at once leave one injury row and one history row', async () => {
     const results = await Promise.all(['Knee', 'knee', 'KNEE '].map(area => run(create([], area))))
     expect(results.filter(r => r.ok)).toHaveLength(1)

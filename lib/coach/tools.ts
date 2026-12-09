@@ -6,6 +6,11 @@ import { CoachPatchSchema, patchChangeSchemaFor } from './patch'
 import { COACH_SCOPES, pickTools, type CoachScope } from './scopes'
 import { ownTargetFromGoals } from '@trainingai/shared/nutrition/calorie-budget'
 import { injurySafeAlternatives } from '@trainingai/shared/workout/injury-substitution'
+import { activeInjuries } from '@trainingai/shared/workout/injury-context'
+import { USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
+
+/** Most injuries the lookup lists: the same cap as the always-on injury context (`lib/ai-chat/context.ts`). */
+const MAX_TOOL_INJURIES = 8
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { earlyDeloadApplies } from '@trainingai/shared/phase-engine'
 import { getDb, ensureSchema } from '@/lib/data/postgres/client'
@@ -160,9 +165,12 @@ export function buildWidgetTools(
           macroTargets: targets
             ? { calories: targets.calories ?? null, proteinG: targets.proteinG ?? null, carbsG: targets.carbsG ?? null, fatG: targets.fatG ?? null }
             : null,
-          activeInjuries: injuries
-            .filter(i => !i.resolvedDate)
+          // At most eight, as the always-on injury context lists them. The note stays whole: the model
+          // has to give the stored note as `from`. It is the person's own text, so it is marked as such.
+          activeInjuries: activeInjuries(injuries)
+            .slice(0, MAX_TOOL_INJURIES)
             .map(i => ({ id: i.id, muscleName: i.muscleName, severity: i.severity, notes: i.notes ?? null, since: i.startedDate })),
+          activeInjuriesNote: USER_TEXT_NOTE,
         }
       },
     }),

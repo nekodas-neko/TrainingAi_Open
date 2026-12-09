@@ -758,6 +758,8 @@ export async function resolveOffer(
             isNull(s.injuries.resolvedDate),
             isNull(s.injuries.deletedAt),
           ))
+          // The same row the Coach writer finds when two are active: the most recently updated one.
+          .orderBy(desc(s.injuries.updatedAt), desc(s.injuries.id))
           .limit(1)
         if (logged && (!offer.severity || offer.severity === logged.severity)) {
           injuryId = logged.id
