@@ -259,10 +259,9 @@ export async function POST(req: Request) {
       modelIntent ? intentBlock(modelIntent) : '',
     ].filter(Boolean).join('\n\n')
 
-    const aiMeta = { section: 'coach', userId } as const
-    const logReadFailure = streamReadFailureLogger(aiMeta)
+    const logReadFailure = streamReadFailureLogger({ section: 'coach', userId })
     const result = loggedStreamText(
-      aiMeta,
+      { section: 'coach', userId },
       {
         system,
         messages: modelMessages,
