@@ -144,6 +144,9 @@ export const streamCutInToolCall = (name = 'lookup'): GeminiReply => ({
   cutStream: true,
 })
 
+/** The connection is accepted and nothing is ever answered (an abort is honoured). The 30 s deadline is what ends it. */
+export const hang = (): GeminiReply => ({ hang: true })
+
 // ── The fake itself ───────────────────────────────────────────────────────────
 
 class FakeGemini {

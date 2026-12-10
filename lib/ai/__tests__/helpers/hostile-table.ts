@@ -22,7 +22,7 @@ const realSetInterval = globalThis.setInterval
 const realClearInterval = globalThis.clearInterval
 import { AI_SECTIONS, type AiSection } from '@/lib/ai/instrument'
 import { AI_PAUSED_SIGNAL_PREFIX } from '@/lib/ai/provider-paused'
-import { gemini, emptyCandidates, noContent, safetyStop, promptBlocked, truncatedJson, wrongTypes, notJson, rateLimited, billing429, serverError, streamCutInToolCall, type GeminiReply } from './fake-gemini'
+import { gemini, emptyCandidates, noContent, safetyStop, promptBlocked, truncatedJson, wrongTypes, notJson, rateLimited, billing429, serverError, streamCutInToolCall, hang, type GeminiReply } from './fake-gemini'
 
 export type ReplyKind =
   | 'empty-candidates' | 'no-content' | 'safety-stop' | 'prompt-blocked' | 'truncated-json' | 'wrong-types' | 'not-json'
@@ -85,13 +85,26 @@ export interface HostileRoute {
   /** Reply kinds that cannot reach this route, with why (a non-streaming route has no stream to cut). */
   notApplicable?: Partial<Record<ReplyKind, string>>
   /**
-   * Stream routes only. A defect this table found and did not fix here: the pair is run with `it.fails`
-   * (it passes while the defect stands and goes red when it is fixed, so the entry must then be removed).
-   * The value names the issue that holds it.
+   * Stream routes only. A defect this table found and did not fix here. The pair's checks run and must
+   * fail with the message in `fails` (the specific symptom, such as `expected 3 to be 1` requests), so
+   * the row cannot pass because of some other breakage. When the defect is fixed the checks pass, the
+   * row goes red, and the entry is removed. `issue` is the issue that holds the defect.
    */
-  knownDefects?: Partial<Record<ReplyKind, string>>
+  knownDefects?: Partial<Record<ReplyKind, { issue: string; fails: RegExp }>>
   /** Per-kind override of the request count, with the reason stated beside it in the route's file. */
   requests?: Partial<Record<ReplyKind, number>>
+}
+
+/**
+ * Run `run` with `setTimeout` faked and moved on by a second every real millisecond, so a wait passes at
+ * once: the SDK's own retry backoff (2 s, then 4 s, or the reply's `retry-after`) and the 30 s deadline
+ * of a call that is never answered. The request count and the answer are what they would have been. Only
+ * these two timers are faked, and the guards in this file use the real ones captured above.
+ */
+async function withFastTimers(run: () => Promise<void>): Promise<void> {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const pump = realSetInterval(() => vi.advanceTimersByTime(1000), 1)
+  try { await run() } finally { realClearInterval(pump); vi.useRealTimers() }
 }
 
 /** How many requests may reach Gemini for this reply, by the retry rules above. */
@@ -163,6 +176,20 @@ export function runHostileTable(route: HostileRoute): void {
       if (skip) { it.skip(`${kind} — not applicable: ${skip}`, () => {}); continue }
       it(`${kind}: answers JSON, bounded requests, logs ok = false, saves nothing`, () => runHostileRow(route, kind), timeout)
     }
+
+    it('a call Google never answers ends at the deadline: answers JSON, one request, logs ok = false, saves nothing', () => withFastTimers(async () => {
+      expect(route.saved()).toEqual([])
+      gemini.script(hang())
+      const res = await route.call()
+      expect(res.status).toBeGreaterThanOrEqual(400)
+      expect(typeof ((await res.json()) as { error?: unknown }).error).toBe('string')
+      // The deadline error is not an `APICallError`, so it is not retried.
+      expect(gemini.requests.length).toBe(1)
+      await vi.waitFor(() => expect(route.logged().length).toBeGreaterThan(0))
+      expect(route.logged().every(l => l.ok === false && l.section === route.section)).toBe(true)
+      expect(route.saved()).toEqual([])
+      expect(failureReports(route)).toBe(1)
+    }), timeout)
   })
 }
 
@@ -192,6 +219,18 @@ function runDegradingTable(route: HostileRoute, degrades: NonNullable<HostileRou
         expect(failureReports(route), `reports for ${kind}`).toBe(1)
       }, timeout)
     }
+
+    it('a step Google never answers ends at the deadline: the route still answers, the step logs ok = false, one request for it', () => withFastTimers(async () => {
+      gemini.script(...(degrades.first ? [degrades.first] : []), hang())
+      const res = await route.call()
+      expect(res.status).toBe(200)
+      await degrades.check(await res.json())
+      expect(gemini.requests.length).toBe((degrades.first ? 1 : 0) + 1)
+      await vi.waitFor(() => expect(route.logged().filter(l => l.section === route.section).length).toBeGreaterThan(0))
+      expect(route.logged().filter(l => l.section === route.section).every(l => l.ok === false)).toBe(true)
+      if (degrades.savedCheck) degrades.savedCheck(); else expect(route.saved()).toEqual([])
+      expect(failureReports(route)).toBe(1)
+    }), timeout)
   })
 }
 
@@ -214,14 +253,6 @@ function runStreamTable(route: HostileRoute): void {
     res.text(),
     new Promise<string>((_, reject) => realSetTimeout(() => reject(new Error('the response body never ended')), 10_000)),
   ])
-  // The SDK waits 2 s, then 4 s (or the reply's `retry-after`) between its own retries. `setTimeout` is
-  // faked and moved on by a second every real millisecond, so the waits pass at once and the request
-  // count and the answer are what they would have been. Only these two timers are faked.
-  const withFastBackoff = async (run: () => Promise<void>) => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    const pump = realSetInterval(() => vi.advanceTimersByTime(1000), 1)
-    try { await run() } finally { realClearInterval(pump); vi.useRealTimers() }
-  }
   describe(`hostile Gemini replies: ${route.section}${route.label ? ` (${route.label})` : ''}`, () => {
     it('a good reply passes through the real SDK and the route streams it', async () => {
       gemini.script(...route.good.script)
@@ -234,8 +265,7 @@ function runStreamTable(route: HostileRoute): void {
     for (const kind of Object.keys(HOSTILE_REPLIES) as ReplyKind[]) {
       if (textKinds.includes(kind)) { it.skip(`${kind} — not applicable: the Coach has no schema; the text is shown as the model wrote it`, () => {}); continue }
       const defect = route.knownDefects?.[kind]
-      const run = defect ? it.fails : it
-      run(`${kind}${defect ? ` (known defect, ${defect})` : ''}: stream ends, ${errorKinds.includes(kind) ? 'carries an error part, ' : ''}logs ok = false, bounded requests`, () => withFastBackoff(async () => {
+      const check = async () => {
         gemini.script(HOSTILE_REPLIES[kind]())
         expect(route.saved()).toEqual([])
         const res = await route.call()
@@ -250,6 +280,12 @@ function runStreamTable(route: HostileRoute): void {
         // A failure the SDK raised is reported once. A reply with no answer is not an error event (it is
         // a finish reason), and is recorded as `ok = false` in `ai_call_log` only.
         expect(failureReports(route), `reports for ${kind}`).toBe(errorKinds.includes(kind) ? 1 : 0)
+      }
+      const name = `${kind}${defect ? ` (known defect, ${defect.issue})` : ''}: stream ends, ${errorKinds.includes(kind) ? 'carries an error part, ' : ''}logs ok = false, bounded requests`
+      it(name, () => withFastTimers(async () => {
+        // A known defect must still fail, and with its own symptom; any other failure is a new break.
+        if (defect) await expect(check()).rejects.toThrow(defect.fails)
+        else await check()
       }), timeout)
     }
   })
