@@ -9,6 +9,9 @@ vi.mock('@/auth', () => ({
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 
 let failing = new Set<string>()
+// Fail only the nth call (1-based) of a method, for a method the route calls twice.
+let failNth: { method: string; n: number } | null = null
+const calls = new Map<string, number>()
 const today = '2026-12-10'
 const rows: Record<string, unknown> = {
   listBodyMetrics: [{ date: today, steps: 4000, restingHr: 55 }],
@@ -20,13 +23,15 @@ const rows: Record<string, unknown> = {
 vi.mock('@/lib/data', () => ({
   getRepository: async () => new Proxy({}, {
     get: (_t, method: string) => method === 'then' ? undefined : async () => {
-      if (failing.has(method)) throw new Error(`${method} is down`)
+      const nth = (calls.get(method) ?? 0) + 1
+      calls.set(method, nth)
+      if (failing.has(method) || (failNth?.method === method && failNth.n === nth)) throw new Error(`${method} is down`)
       return method in rows ? rows[method] : (method.startsWith('getObserved') ? { avg: null, max: null, isReliable: false } : method === 'getActiveRunningPlan' ? null : [])
     },
   }),
 }))
 
-beforeEach(() => { failing = new Set(); vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-10T02:00:00Z') }) })
+beforeEach(() => { failing = new Set(); failNth = null; calls.clear(); vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-10T02:00:00Z') }) })
 
 const week = async () => {
   const { GET } = await import('../route')
@@ -67,6 +72,20 @@ describe('cardio-week degraded (#4547)', () => {
       expect(body.week).toEqual(healthy.week)
       expect(body.guideline).toEqual(healthy.guideline)
       expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+    })
+  }
+
+  // The route reads the observed heart rate twice (this week and the one before): each loss is named alone.
+  // (call 1 is the profile's own read inside `resolveHrProfile`; calls 2 and 3 are the route's.)
+  for (const n of [2, 3]) {
+    it(`names "heart rate" when only the route's ${n === 2 ? 'first' : 'second'} observed heart-rate read fails`, async () => {
+      const healthy = (await week()).body
+      calls.clear()
+      failNth = { method: 'getObservedHrProfile', n }
+      const { res, body } = await week()
+      expect(res.status).toBe(200)
+      expect(body.degraded).toEqual(['heart rate'])
+      expect(body.steps).toEqual(healthy.steps)
     })
   }
 

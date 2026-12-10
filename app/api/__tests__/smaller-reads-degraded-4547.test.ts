@@ -129,6 +129,25 @@ describe('day-log (#4547)', () => {
   }
 })
 
+describe('day-log body metrics and live activity score (#4547)', () => {
+  const on = async (date: string) => json(await (await import('@/app/api/day-log/route')).GET(new NextRequest(`http://localhost/api/day-log?date=${date}`)))
+  it('names "body metrics" when the day\'s body-metrics read fails, and keeps the rest', async () => {
+    const healthy = (await on('2026-12-09')).body
+    failing = new Set(['listBodyMetrics'])
+    const { res, body } = await on('2026-12-09')
+    expect(res.status).toBe(200)
+    expect(body.degraded).toEqual(['body metrics'])
+    expect(Object.keys(body).filter(k => k !== 'degraded').sort()).toEqual(Object.keys(healthy).sort())
+  })
+  it('names "activity score" when today\'s live score cannot be worked out, and nothing else', async () => {
+    expect('degraded' in (await on('2026-12-10')).body).toBe(false)
+    failing = new Set(['getActiveProgram']) // an unguarded read inside the live score
+    const { res, body } = await on('2026-12-10')
+    expect(res.status).toBe(200)
+    expect(body.degraded).toEqual(['activity score'])
+  })
+})
+
 describe('weekly-digest (#4547)', () => {
   const call = async () => (await import('@/app/api/weekly-digest/route')).GET()
   it('healthy: no degraded key; lost wear and switch-day reads are named', async () => {
