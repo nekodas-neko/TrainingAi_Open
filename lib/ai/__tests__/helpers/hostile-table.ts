@@ -16,6 +16,10 @@
 //   - a billing 429 is never retried;
 //   - anything else (a reply the SDK cannot read at all) is not retried.
 import { expect, it, describe, vi } from 'vitest'
+// Captured at import, before any test fakes the clock: the guards below must keep real time.
+const realSetTimeout = globalThis.setTimeout
+const realSetInterval = globalThis.setInterval
+const realClearInterval = globalThis.clearInterval
 import { AI_SECTIONS, type AiSection } from '@/lib/ai/instrument'
 import { gemini, emptyCandidates, noContent, safetyStop, promptBlocked, truncatedJson, wrongTypes, notJson, rateLimited, billing429, serverError, streamCutInToolCall, type GeminiReply } from './fake-gemini'
 
@@ -194,8 +198,16 @@ function runStreamTable(route: HostileRoute): void {
   const textKinds: ReplyKind[] = ['truncated-json', 'wrong-types', 'not-json']
   const readBody = async (res: Response) => Promise.race([
     res.text(),
-    new Promise<string>((_, reject) => setTimeout(() => reject(new Error('the response body never ended')), 10_000)),
+    new Promise<string>((_, reject) => realSetTimeout(() => reject(new Error('the response body never ended')), 10_000)),
   ])
+  // The SDK waits 2 s, then 4 s (or the reply's `retry-after`) between its own retries. `setTimeout` is
+  // faked and moved on by a second every real millisecond, so the waits pass at once and the request
+  // count and the answer are what they would have been. Only these two timers are faked.
+  const withFastBackoff = async (run: () => Promise<void>) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const pump = realSetInterval(() => vi.advanceTimersByTime(1000), 1)
+    try { await run() } finally { realClearInterval(pump); vi.useRealTimers() }
+  }
   describe(`hostile Gemini replies: ${route.section}${route.label ? ` (${route.label})` : ''}`, () => {
     it('a good reply passes through the real SDK and the route streams it', async () => {
       gemini.script(...route.good.script)
@@ -209,7 +221,7 @@ function runStreamTable(route: HostileRoute): void {
       if (textKinds.includes(kind)) { it.skip(`${kind} — not applicable: the Coach has no schema; the text is shown as the model wrote it`, () => {}); continue }
       const defect = route.knownDefects?.[kind]
       const run = defect ? it.fails : it
-      run(`${kind}${defect ? ` (known defect, ${defect})` : ''}: stream ends, ${errorKinds.includes(kind) ? 'carries an error part, ' : ''}logs ok = false, bounded requests`, async () => {
+      run(`${kind}${defect ? ` (known defect, ${defect})` : ''}: stream ends, ${errorKinds.includes(kind) ? 'carries an error part, ' : ''}logs ok = false, bounded requests`, () => withFastBackoff(async () => {
         gemini.script(HOSTILE_REPLIES[kind]())
         expect(route.saved()).toEqual([])
         const res = await route.call()
@@ -221,7 +233,7 @@ function runStreamTable(route: HostileRoute): void {
         await vi.waitFor(() => expect(route.logged().length).toBeGreaterThan(0))
         expect(route.logged().every(l => l.ok === false && l.section === route.section)).toBe(true)
         expect(route.saved()).toEqual([])
-      }, timeout)
+      }), timeout)
     }
   })
 }

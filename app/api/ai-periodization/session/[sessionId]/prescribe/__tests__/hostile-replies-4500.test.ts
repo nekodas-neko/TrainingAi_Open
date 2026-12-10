@@ -13,6 +13,7 @@ import { SCENARIOS, SESSION_ID, fakeRepo } from '@trainingai/shared/ai-periodiza
 // A fresh user per test: a generation is deduplicated per (user, session) for a short while.
 const mocks = vi.hoisted(() => ({ signals: null as unknown, user: 'u-4500', n: 0 }))
 vi.mock('@ai-sdk/google', async () => (await import('@/lib/ai/__tests__/helpers/fake-gemini')).fakeGoogleModule())
+vi.mock('@/lib/ai/retry', async importOriginal => (await import('@/lib/ai/__tests__/helpers/instant-backoff')).withInstantBackoff(await importOriginal()))
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: mocks.user, timezone: 'Australia/Brisbane' } }) }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
