@@ -1,5 +1,6 @@
 import type { ModelMessage } from 'ai'
 import type { ChartArgs, ChartOutput } from '@trainingai/shared/coach/widgets'
+import { CHART_CHECK_NAME_MAX } from '@trainingai/shared/coach/widgets'
 import { capitalize } from '@trainingai/shared/format/capitalize'
 import { WIDGET_TOOL_NAMES } from '@trainingai/shared/coach/widgets'
 import { formatDateDisplay, isCalendarDate } from '@trainingai/shared/date-utils'
@@ -832,13 +833,26 @@ function subjectMentions(text: string, comparable: NameUniverse['subjects']): Me
 const METRIC_FILLER = new Set(['total', 'volume', 'sets', 'reps', 'weight', 'load', 'tonnage', 'strength', 'training', 'work', 'weekly', 'daily', 'monthly', 'average', 'avg', 'estimated', 'est', '1rm', 'e1rm', 'max', 'kg', 'lb', 'lbs', 'ratio'])
 const DETERMINER = new Set(['the', 'a', 'an', 'my', 'your'])
 /** Words that put two names side by side as two things shown. */
-const JOINER = /^(?:and|or|and or|vs|v|versus|against|plus|alongside|compared (?:to|with)|next to|as well as|and also)$/
+const JOINER = /^(?:and|or|and or|vs|v|versus|against|plus|plus (?:bit of|little|little bit of|some)|and separately|alongside|compared (?:to|with)|next to|as well as|and also)$/
 /** Words that do so only when the second name stands alone: "Chest with back", not "Chest volume with back pain". */
 const LOOSE_JOINER = /^(?:with|then|and then|followed by|to|x|more than|less than|relative to)$/
+/**
+ * Words of order or measure. Between two names they join only when the second name is bare: nothing after
+ * it, not even a metric word. "Chest after back" names two muscles; "Chest volume after back sets" and
+ * "Chest volume after core work" say when the chest volume was measured (#4507).
+ */
+const BARE_JOINER = /^(?:by|before|after|over)$/
 const JOINER_AHEAD = /^(?:and|or|vs|v|versus|against|plus|alongside|compared|next to|as well as)(?![a-z0-9])/
 const JOINER_BEHIND = /(?<![a-z0-9])(?:and|or|vs|v|versus|against|plus|alongside|with|to|than)$/
 /** What follows a name and takes it back out: "Chest and back (back excluded)", "Chest, back day skipped". */
 const TAKEN_OUT = /^(?:[\s,(]*(?:days?|work|training|volume|sets|sessions?)\b)*[\s,(]*(?:excluded|omitted|removed|skipped|moved|dropped|swapped|missed|off|not (?:included|counted|shown)|left out|ruled out|set aside)\b/
+/**
+ * Between two names of one taken-out list: a bare comma, or a joining word or sign (", and", " or", " vs", " & ", "/"),
+ * with metric words before the joiner ("back volume and arms volume excluded"). Not a semicolon, a full stop,
+ * a comma that follows a metric word, or any other word: those end the list.
+ */
+const LIST_GAP = new RegExp(`^(?:\\s*,\\s*|(?:\\s+(?:${[...METRIC_FILLER].join('|')}))*(?:\\s*,)?\\s*(?:\\s(?:and|or|vs|versus|v)\\s+|[&+/]\\s*))$`)
+const HYPHEN_COMPOUND = /^-(?:off|to-back)(?![a-z0-9])/
 const GAP_WORD = /[a-z0-9]+(?:'[a-z0-9]+)*/g
 /** How far from a name the words around it are read. A title is a line, not a page. */
 const NEAR = 80
@@ -850,7 +864,7 @@ const NEAR = 80
  * second name stands alone; null when other words come between ("Chest volume is back up", "Bench press,
  * not overhead press", "Chest (excl. back)", "Chest volume, the back half of the block").
  */
-function joinBetween(gap: string, filler: Set<string>): 'strong' | 'weak' | null {
+function joinBetween(gap: string, filler: Set<string>): 'strong' | 'weak' | 'bare' | null {
   if (gap.length > NEAR) return null
   const words = (gap.match(GAP_WORD) ?? []).filter(w => !METRIC_FILLER.has(w) && !filler.has(w))
   const said = words.filter(w => !DETERMINER.has(w))
@@ -860,7 +874,7 @@ function joinBetween(gap: string, filler: Set<string>): 'strong' | 'weak' | null
     return words.length === 0 ? 'weak' : null
   }
   const phrase = said.join(' ')
-  return JOINER.test(phrase) ? 'strong' : LOOSE_JOINER.test(phrase) ? 'weak' : null
+  return JOINER.test(phrase) ? 'strong' : LOOSE_JOINER.test(phrase) ? 'weak' : BARE_JOINER.test(phrase) ? 'bare' : null
 }
 
 /**
@@ -868,8 +882,9 @@ function joinBetween(gap: string, filler: Set<string>): 'strong' | 'weak' | null
  * joining word or the next name, with only metric words between? "Chest, back" and "Chest - back volume"
  * do; "Chest: back on track", "Chest core lifts" and "Coming back, chest volume" do not.
  */
-function standsAlone(text: string, b: { start: number; end: number }, side: 'after' | 'before', neighbour: { start: number; end: number } | undefined, filler: Set<string>): boolean {
-  const isFiller = (w: string) => METRIC_FILLER.has(w) || filler.has(w)
+function standsAlone(text: string, b: { start: number; end: number }, side: 'after' | 'before', neighbour: { start: number; end: number } | undefined, filler: Set<string>, bare = false): boolean {
+  // `bare`: not even a metric word or a joining word may sit beside the name ("after arms and shoulders day").
+  const isFiller = (w: string) => !bare && (METRIC_FILLER.has(w) || filler.has(w))
   if (side === 'after') {
     let at = b.end
     for (;;) {
@@ -883,7 +898,7 @@ function standsAlone(text: string, b: { start: number; end: number }, side: 'aft
     // A hyphen set off by spaces separates ("Chest - back - quads"); one attached to the name is part of
     // a word ("back-to-back", "back-off").
     const dash = raw !== rest && /^-(?:\s|$)/.test(rest)
-    return rest === '' || /^[^a-z0-9'-]/.test(rest) || dash || JOINER_AHEAD.test(rest) || neighbour?.start === here
+    return rest === '' || /^[^a-z0-9'-]/.test(rest) || dash || (!bare && JOINER_AHEAD.test(rest)) || neighbour?.start === here
   }
   let at = b.start
   for (;;) {
@@ -895,7 +910,7 @@ function standsAlone(text: string, b: { start: number; end: number }, side: 'aft
   const rest = raw.trimEnd()
   const here = Math.max(0, at - NEAR) + rest.length
   const dash = raw !== rest && /(?:^|\s)-$/.test(rest)
-  return rest === '' || /[^a-z0-9'-]$/.test(rest) || dash || JOINER_BEHIND.test(rest) || neighbour?.end === here
+  return rest === '' || /[^a-z0-9'-]$/.test(rest) || dash || (!bare && JOINER_BEHIND.test(rest)) || neighbour?.end === here
 }
 
 /**
@@ -907,31 +922,43 @@ function claimedBeside(text: string, anchors: Array<{ start: number; end: number
   // each way, repeated until nothing changes, follows every chain in time linear in the names.
   const items = [...anchors.map(a => ({ ...a, other: null as Mention | null, held: true, out: false, listed: false })), ...others.map(o => ({ start: o.start, end: o.end, other: o as Mention | null, held: false, out: false, listed: false }))]
     .sort((x, y) => x.start - y.start)
-  const gap = (i: number) => joinBetween(text.slice(items[i].end, Math.max(items[i].end, items[i + 1].start)), filler)
+  // One list needs a bare comma, "and" / "or" or a sign between its names, with at most a metric word after
+  // a name that is followed by "and"/"or" ("back volume and arms volume excluded"). A semicolon, a full
+  // stop or a comma after a metric word ends the list: "Chest, back; quads excluded" takes out only quads.
+  const inList = (between: string) => LIST_GAP.test(between)
+  // The words that take a name out ("excluded") are not between it and the next name.
+  const gapStart = (i: number) => items[i].end + (items[i].out ? (text.slice(items[i].end, items[i].end + NEAR).match(TAKEN_OUT)?.[0].length ?? 0) : 0)
+  const gap = (i: number) => joinBetween(text.slice(Math.min(gapStart(i), items[i + 1].start), items[i + 1].start), filler)
   // Taken out by what follows it, or one of a list that is: "back and arms excluded" takes out both.
   for (let i = items.length - 1; i >= 0; i--) {
     const x = items[i]
     if (!x.other) continue
     x.out = TAKEN_OUT.test(text.slice(x.end, x.end + NEAR))
     const next = items[i + 1]
-    x.listed = x.out || (next?.other != null && next.listed && next.start >= x.end && gap(i) !== null)
+    x.listed = x.out || (next?.other != null && next.listed && next.start >= x.end && inList(text.slice(x.end, Math.max(x.end, next.start))))
   }
   const claims = (i: number, from: number): boolean => {
     const b = items[i], a = items[from]
-    if (!a || !a.held || b.held || !b.other || b.out) return false
+    if (!a || !a.held || b.held || !b.other) return false
     if (a.end > b.start && b.end > a.start) return false
+    // "back-off" and "back-to-back" are one word each, not the back. Only for the back: "quads-off" is not a word.
+    if (b.other.canon === 'back' && (HYPHEN_COMPOUND.test(text.slice(b.end, b.end + 8)) || /(?<![a-z0-9])to-$/.test(text.slice(Math.max(0, b.start - 3), b.start)))) return false
     const before = a.end <= b.start
     const how = before ? gap(from) : gap(i)
+    // A name that is taken out is not claimed, but it does not end the chain: "Chest, quads excluded, back"
+    // still puts back beside chest.
+    if (b.out) return how !== null
     if (how === 'strong') return true
-    if (how !== 'weak' || b.listed) return false
-    return before ? standsAlone(text, b, 'after', items[i + 1], filler) : standsAlone(text, b, 'before', items[i - 1], filler)
+    if (how === null || b.listed) return false
+    const bare = how === 'bare'
+    return before ? standsAlone(text, b, 'after', items[i + 1], filler, bare) : standsAlone(text, b, 'before', items[i - 1], filler, bare)
   }
   for (let grew = true; grew;) {
     grew = false
     for (let i = 1; i < items.length; i++) if (claims(i, i - 1)) { items[i].held = true; grew = true }
     for (let i = items.length - 2; i >= 0; i--) if (claims(i, i + 1)) { items[i].held = true; grew = true }
   }
-  return items.filter(x => x.held && x.other).map(x => x.other as Mention)
+  return items.filter(x => x.held && !x.out && x.other).map(x => x.other as Mention)
 }
 
 /** The period a piece of text says its figures are of: "weekly", "per day", "by month". */
@@ -1004,10 +1031,21 @@ function namesFault(chart: ChartArgs, charted: Charted, universe: NameUniverse, 
     // Barbell Bench Press, but not "press" when Overhead Press was read too.
     const ownWords = [...new Set(charted.subjects.flatMap(sub => sub.split(' ')).filter(w => w.length >= 4 && !NAME_FILLER.has(w) && !otherWords.has(w)))]
     const whole = mentions.filter(n => chartedSubjects.has(n.canon))
+    // Whole mentions never overlap (each phrase is used up as it is read), so sorted by start the one that
+    // could hold a word is the last one starting at or before it: a binary search, not a scan of every one.
+    const wholeSorted = [...whole].sort((x, y) => x.start - y.start)
+    const insideWhole = (w: { start: number; end: number }) => {
+      let lo = 0, hi = wholeSorted.length - 1, at = -1
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1
+        if (wholeSorted[mid].start <= w.start) { at = mid; lo = mid + 1 } else hi = mid - 1
+      }
+      return at >= 0 && w.end <= wholeSorted[at].end
+    }
     const anchors = [
       ...whole,
       ...ownWords.flatMap(w => [...t.matchAll(wholeWord(w))].map(m => ({ start: m.index, end: m.index + w.length })))
-        .filter(w => !whole.some(n => n.start <= w.start && w.end <= n.end)),
+        .filter(w => !insideWhole(w)),
     ]
     // A name that names nothing charted and names another subject is that subject's name. One that names
     // the charted subject too is refused only for a subject it puts beside it: "Chest and back volume" and
@@ -1054,6 +1092,16 @@ function numbersReadEarlier(messages: ModelMessage[]): Leaf[] {
 
 /** Runs the check. `ok: false` carries the plain-words refusal the model reads. */
 export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVerdict {
+  // The tool's schema caps a title at 60 and a series name at 40, but the checker is safe whoever calls
+  // it: a name past CHART_CHECK_NAME_MAX is refused before any matching reads it, so the cost of a check
+  // never depends on how long the model wrote.
+  if (chart.title !== undefined && chart.title.length > CHART_CHECK_NAME_MAX) {
+    return { ok: false, message: `The chart title is ${chart.title.length} characters long; a title is one short line. Shorten it to a few words and call again.` }
+  }
+  const long = chart.datasets.find(d => d.label.length > CHART_CHECK_NAME_MAX)
+  if (long) {
+    return { ok: false, message: `The series name starting "${Array.from(long.label).slice(0, 20).join('')}" is ${long.label.length} characters long; a series name is a few words. Shorten it and call again.` }
+  }
   const short = chart.datasets.filter(d => d.data.length !== chart.labels.length)
   if (short.length > 0) {
     return {
