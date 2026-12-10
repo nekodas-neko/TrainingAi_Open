@@ -49,8 +49,25 @@ export async function PUT(req: Request) {
   // A pin is what friends see, so only earned trophies may be shown. `computeAchievements` is the
   // one implementation of unlock state, the same one the profile route and the title route ask.
   if (pins.length > 0) {
-    const { achievements } = await computeAchievements(session.user.id, session.user.timezone ?? DEFAULT_TZ)
+    const { achievements, degraded, unsure } = await computeAchievements(session.user.id, session.user.timezone ?? DEFAULT_TZ)
     const unlocked = new Set(achievements.filter(a => a.unlocked).map(a => a.id))
+    // A verdict built on a read that failed can be wrong either way. Only the verdicts that read
+    // could have changed are in doubt (#4553 review). A pin in doubt that is already saved was
+    // judged on an earlier, healthy read and stays, so taking another pin off still works; a new
+    // pin in doubt is refused, nothing is written, and the phone can try again.
+    if (degraded) {
+      const doubted = pins.filter(id => (unsure ?? pins).includes(id))
+      if (doubted.length > 0) {
+        const saved = new Set((await (await getRepositoryAsync()).getTrophyPins(session.user.id)) ?? [])
+        if (doubted.some(id => !saved.has(id))) {
+          return NextResponse.json({ error: 'Could not check your trophies, try again' },
+            { status: 503, headers: { 'Retry-After': '5', ...NO_STORE } })
+        }
+        // Only what was already stored is kept, and only for this request; friends are shown a pin
+        // only while it is unlocked (`shownTrophyIds`), whatever is stored.
+        for (const id of doubted) unlocked.add(id)
+      }
+    }
     if (!pins.every(id => unlocked.has(id))) {
       return NextResponse.json({ error: 'Trophy not unlocked' }, { status: 403 })
     }
