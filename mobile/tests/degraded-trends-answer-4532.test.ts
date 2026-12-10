@@ -42,6 +42,8 @@ async function resourcesFor(t: { after: (f: () => void) => void }, replies: () =
 }
 
 const spec = () => correlationSpec('energy-balance') as never;
+/** Longer than the view stays fresh, shorter than a good copy is held: a load here makes a real read. */
+const PAST_FRESH = 16 * 60_000;
 
 test('the view keeps the mark the server put on an answer', () => {
   const parsed = correlationSpec('energy-balance').schema.parse(answer(4, ['check-ins']));
@@ -50,15 +52,17 @@ test('the view keeps the mark the server put on an answer', () => {
   assert.equal(correlationSpec('energy-balance').degraded(correlationSpec('energy-balance').schema.parse(answer(4))), false);
 });
 
-test('a marked answer never replaces the good copy held, and survives a restart', async (t) => {
+test('a marked answer that is read never replaces the good copy held, on screen or saved', async (t) => {
   let next: unknown = answer(12);
   const f = await resourcesFor(t, () => next);
   const resources = f.open();
   await resources.load(spec());
   assert.equal(countOf(resources.state(spec()).data), 12);
-  f.advance(6 * 60_000);
+  // Past the view's own freshness (15 minutes), so this load really reads, and inside the hold.
+  f.advance(PAST_FRESH);
   next = answer(3, ['logging completeness']);
   await resources.load(spec());
+  assert.equal(f.reads(), 2, 'the marked answer was read');
   assert.equal(countOf(resources.state(spec()).data), 12);
   assert.equal(resources.state(spec()).error, null);
   const restarted = f.open();
@@ -74,14 +78,17 @@ test('after half an hour the newer marked answer shows, and a good one starts a 
   f.advance(HELD_COPY_MS + 60_000);
   next = answer(3, ['meal estimates']);
   await resources.load(spec());
+  assert.equal(f.reads(), 2);
   assert.equal(countOf(resources.state(spec()).data), 3);
   f.advance(31_000);
   next = answer(14);
   await resources.load(spec());
+  assert.equal(f.reads(), 3, 'a marked answer is read again soon');
   assert.equal(countOf(resources.state(spec()).data), 14);
-  f.advance(6 * 60_000);
+  f.advance(PAST_FRESH);
   next = answer(1, ['check-ins']);
   await resources.load(spec());
+  assert.equal(f.reads(), 4, 'the marked answer was read');
   assert.equal(countOf(resources.state(spec()).data), 14);
 });
 
