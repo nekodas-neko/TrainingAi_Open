@@ -1,10 +1,10 @@
 import { createHash } from 'crypto'
-import { generateText, generateObject, streamText } from 'ai'
+import { generateText, generateObject, streamText, wrapLanguageModel } from 'ai'
 import { google } from '@ai-sdk/google'
 import { withAiRetry, isRetryableAiError, isRetryableObjectError } from './retry'
 import { isPersonLeaving } from './person-left'
 import { AI_CALL_BUDGET_MS, runWithDeadline } from './deadline'
-import { assertDevAiBudget, recordDevAiCall } from './dev-call-budget'
+import { assertDevAiBudget, devAiBudgetActive, recordDevAiCall } from './dev-call-budget'
 import { noteAiBillingError } from './provider-paused'
 
 // ── Call settings — one table, keyed by section ────────────────────────────────
@@ -338,22 +338,28 @@ type StreamTextParams = Parameters<typeof streamText>[0]
 // The table owns these three, so a caller cannot pass them.
 type StreamCallerParams = Omit<StreamTextParams, 'model' | 'maxRetries' | 'providerOptions'>
 export function loggedStreamText(meta: AiCallMeta, callerParams: StreamCallerParams): ReturnType<typeof streamText> {
-  const params = { ...callerParams, ...aiCallSettings(meta.section) } as StreamTextParams
-  // #2816. One Coach turn is up to COACH_MAX_STEPS model requests, each counted as its step
-  // finishes, so a turn started just under the limit can overshoot it by a few. Accepted: the
-  // alternative is refusing a turn halfway through its tool calls.
+  const settings = aiCallSettings(meta.section)
+  // #4502. Counted where the request leaves, on the model object, so a request the SDK sends again
+  // itself (`retries` in AI_SECTIONS) is counted too: counting finished steps missed every retry,
+  // and a step that failed. Off production only, the same two signals as the budget; in production
+  // the model is handed to the SDK untouched.
+  const model = devAiBudgetActive()
+    ? wrapLanguageModel({
+        model: settings.model,
+        middleware: { specificationVersion: 'v3', wrapStream: async ({ doStream }) => { recordDevAiCall(); return doStream() } },
+      })
+    : settings.model
+  const params = { ...callerParams, ...settings, model } as StreamTextParams
+  // #2816. One Coach turn is up to COACH_LOOP_STEPS model requests, each counted as it is sent, so a
+  // turn started just under the limit can overshoot it by a few. Accepted: the alternative is
+  // refusing a turn halfway through its tool calls.
   assertDevAiBudget()
   const started = Date.now()
   const callerOnFinish = params.onFinish
   const callerOnError = params.onError
   const callerOnAbort = params.onAbort
-  const callerOnStepFinish = params.onStepFinish
   const merged = {
     ...params,
-    onStepFinish(ev: Parameters<NonNullable<StreamTextParams['onStepFinish']>>[0]) {
-      recordDevAiCall()
-      return callerOnStepFinish?.(ev)
-    },
     onFinish(ev: Parameters<NonNullable<StreamTextParams['onFinish']>>[0]) {
       logAiCall(meta, { usage: ev.totalUsage ?? ev.usage, modelId: responseModelId(ev), latencyMs: Date.now() - started, ok: true })
       return callerOnFinish?.(ev)
