@@ -36,9 +36,15 @@ export async function PATCH(req: Request) {
   // unlock state (the profile route and /api/achievements both read it), so this asks it rather than
   // re-deriving a second answer that could disagree.
   if (typeof titleId === 'string') {
-    const { achievements } = await computeAchievements(
+    const { achievements, degraded } = await computeAchievements(
       session.user.id, session.user.timezone ?? DEFAULT_TZ,
     )
+    // A verdict built on a read that failed can be wrong either way: refuse, write nothing, and let
+    // the phone retry, rather than answer "not unlocked" for a trophy that was earned.
+    if (degraded) {
+      return NextResponse.json({ error: 'Could not check your trophies, try again' },
+        { status: 503, headers: { 'Retry-After': '5', 'Cache-Control': 'private, no-store' } })
+    }
     const requirement = TITLES[titleId].unlockedBy
     if (!achievements.some(a => a.id === requirement && a.unlocked)) {
       return NextResponse.json({ error: 'Title not unlocked' }, { status: 403 })

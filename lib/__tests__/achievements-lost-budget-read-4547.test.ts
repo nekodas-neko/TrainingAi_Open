@@ -1,0 +1,116 @@
+// #4547 finding 8. A failed read inside the calorie-day budgets used to answer an empty map with no
+// word of it, so the calorie-goal trophies were judged on the typed target and the two routes that
+// save on the strength of those verdicts could answer 403 for a trophy the person has. The lost read
+// is now named, and the writers answer a retryable 503 and write nothing. Mocks only; made-up ids.
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+const repo: Record<string, ReturnType<typeof vi.fn>> = {}
+vi.mock('@/lib/data', () => ({ getRepository: async () => repo, getRepositoryAsync: async () => repo }))
+vi.mock('@/lib/data/postgres/client', () => ({ getDb: () => ({}) }))
+vi.mock('@/lib/health/oura-budget-activities', () => ({
+  budgetMovement: vi.fn(async () => ({ logs: [], oura: [] })),
+}))
+
+import { pastDayCalorieBudgets } from '@/lib/achievements'
+
+const U = '00000000-0000-4000-8000-000000454701'
+const DAYS = ['2026-12-01', '2026-12-02']
+
+const healthy = () => {
+  repo.getUserById = vi.fn(async () => ({ heightCm: 180, dateOfBirth: '1990-01-01', sex: 'male', fitnessGoal: 'maintain' }))
+  repo.getUserGoals = vi.fn(async () => null)
+  repo.listBudgetBodyMetrics = vi.fn(async () => [])
+  repo.getBodyFatCalibration = vi.fn(async () => null)
+  repo.listMeasuredRmr = vi.fn(async () => [])
+  repo.getBudgetWorkoutsFrom = vi.fn(async () => [])
+  repo.listActivityLogs = vi.fn(async () => [])
+  repo.getAvgBpmBySession = vi.fn(async () => new Map())
+}
+
+describe('pastDayCalorieBudgets names a lost read', () => {
+  beforeEach(healthy)
+
+  it('reports nothing when every read answers, even with no weigh-ins or no days', async () => {
+    const lost: string[] = []
+    await pastDayCalorieBudgets(U, 'Australia/Brisbane', DAYS, r => lost.push(r))
+    await pastDayCalorieBudgets(U, 'Australia/Brisbane', [], r => lost.push(r))
+    expect(lost).toEqual([])
+  })
+
+  it.each([
+    ['getUserById', 'calorie budgets'],
+    ['getUserGoals', 'calorie budgets'],
+    ['listBudgetBodyMetrics', 'calorie budgets'],
+    ['getBudgetWorkoutsFrom', 'calorie budgets'],
+    ['listActivityLogs', 'calorie budgets'],
+    ['getBodyFatCalibration', 'body-fat calibration'],
+    ['listMeasuredRmr', 'measured RMR'],
+  ])('%s failing once is reported as %s', async (name, expected) => {
+    repo[name] = vi.fn(async () => { throw new Error('boom') })
+    const lost: string[] = []
+    await pastDayCalorieBudgets(U, 'Australia/Brisbane', DAYS, r => lost.push(r))
+    expect(lost).toEqual([expected])
+  })
+
+  it('reports a lost heart-rate read', async () => {
+    repo.getBudgetWorkoutsFrom = vi.fn(async () => [{ id: 's1', completedAt: new Date() }])
+    repo.getAvgBpmBySession = vi.fn(async () => { throw new Error('boom') })
+    const lost: string[] = []
+    await pastDayCalorieBudgets(U, 'Australia/Brisbane', DAYS, r => lost.push(r))
+    expect(lost).toEqual(['workout heart rates'])
+  })
+})
+
+describe('writer routes refuse on a partial verdict', () => {
+  const computeAchievements = vi.fn()
+  const updateEquippedTitle = vi.fn(async () => undefined)
+  const updateTrophyPins = vi.fn(async () => true)
+
+  beforeEach(() => {
+    vi.resetModules()
+    vi.clearAllMocks()
+    vi.doMock('@/auth', () => ({ auth: async () => ({ user: { id: U, timezone: 'Australia/Brisbane' } }) }))
+    vi.doMock('@/lib/achievements', () => ({ computeAchievements }))
+    vi.doMock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
+    vi.doMock('@/lib/data', () => {
+      const r = async () => ({ updateEquippedTitle, updateTrophyPins })
+      return { getRepository: r, getRepositoryAsync: r }
+    })
+  })
+
+  const partial = { achievements: [], degraded: ['calorie budgets'] }
+
+  it('equipped-title answers 503 with Retry-After and writes nothing', async () => {
+    computeAchievements.mockResolvedValue(partial)
+    const { TITLES } = await import('@trainingai/shared/types/friends')
+    const { PATCH } = await import('@/app/api/user/equipped-title/route')
+    const res = await PATCH(new Request('http://x/api/user/equipped-title', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ titleId: Object.keys(TITLES)[0] }),
+    }) as never)
+    expect(res.status).toBe(503)
+    expect(res.headers.get('Retry-After')).toBeTruthy()
+    expect(updateEquippedTitle).not.toHaveBeenCalled()
+  })
+
+  it('trophy-pins answers 503 with Retry-After and writes nothing', async () => {
+    computeAchievements.mockResolvedValue(partial)
+    const { PUT } = await import('@/app/api/user/trophy-pins/route')
+    const res = await PUT(new Request('http://x/api/user/trophy-pins', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pins: ['a'] }),
+    }) as never)
+    expect(res.status).toBe(503)
+    expect(res.headers.get('Retry-After')).toBeTruthy()
+    expect(updateTrophyPins).not.toHaveBeenCalled()
+  })
+
+  it('trophy-pins still saves on a healthy verdict', async () => {
+    computeAchievements.mockResolvedValue({ achievements: [{ id: 'a', unlocked: true }] })
+    const { PUT } = await import('@/app/api/user/trophy-pins/route')
+    const res = await PUT(new Request('http://x/api/user/trophy-pins', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pins: ['a'] }),
+    }) as never)
+    expect(res.status).toBe(200)
+    expect(updateTrophyPins).toHaveBeenCalled()
+  })
+})

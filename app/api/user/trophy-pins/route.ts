@@ -49,7 +49,12 @@ export async function PUT(req: Request) {
   // A pin is what friends see, so only earned trophies may be shown. `computeAchievements` is the
   // one implementation of unlock state, the same one the profile route and the title route ask.
   if (pins.length > 0) {
-    const { achievements } = await computeAchievements(session.user.id, session.user.timezone ?? DEFAULT_TZ)
+    const { achievements, degraded } = await computeAchievements(session.user.id, session.user.timezone ?? DEFAULT_TZ)
+    // A verdict built on a read that failed can be wrong either way: refuse and write nothing.
+    if (degraded) {
+      return NextResponse.json({ error: 'Could not check your trophies, try again' },
+        { status: 503, headers: { 'Retry-After': '5', ...NO_STORE } })
+    }
     const unlocked = new Set(achievements.filter(a => a.unlocked).map(a => a.id))
     if (!pins.every(id => unlocked.has(id))) {
       return NextResponse.json({ error: 'Trophy not unlocked' }, { status: 403 })
