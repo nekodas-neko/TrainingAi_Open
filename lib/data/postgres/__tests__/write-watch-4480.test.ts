@@ -49,7 +49,7 @@ describe('watchClientWrites', () => {
 
   it('reports the write in a failed statement too, and does not swallow its error', async () => {
     const seen: string[] = []
-    const client = { query: vi.fn(() => Promise.reject(new Error('boom'))) }
+    const client = { query: vi.fn((..._args: unknown[]) => Promise.reject(new Error('boom'))) }
     watchClientWrites(client, isWrite, () => seen.push('write'))
     await expect(client.query('delete from food_logs')).rejects.toThrow('boom')
     expect(seen).toEqual(['write'])

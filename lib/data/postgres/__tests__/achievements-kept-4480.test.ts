@@ -151,7 +151,7 @@ describe.skipIf(!canRun)('achievements kept until a write (#4480 step 2)', () =>
       expect(unlockedNow).toContain('first_session')
       expect(after.xp).toBeGreaterThan(before.xp)
       expect(after).toEqual(await ach.computeAchievementsUncached(U, TZ))
-      await afterWrite(() => repo.deleteWorkoutSession?.(U, ws.id) ?? pool.query(`UPDATE workout_sessions SET deleted_at = now() WHERE id = $1`, [ws.id]))
+      await afterWrite(() => pool.query(`UPDATE workout_sessions SET deleted_at = now() WHERE id = $1`, [ws.id]))
     })
   })
 
