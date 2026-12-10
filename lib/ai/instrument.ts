@@ -1,7 +1,7 @@
 import { createHash } from 'crypto'
 import { generateText, generateObject, streamText, wrapLanguageModel } from 'ai'
 import { google } from '@ai-sdk/google'
-import { withAiRetry, isRetryableAiError, isRetryableObjectError } from './retry'
+import { withAiRetry, isRetryableAiError, isRetryableObjectError, refuseSdkRetryOnBilling } from './retry'
 import { isPersonLeaving } from './person-left'
 import { AI_CALL_BUDGET_MS, runWithDeadline } from './deadline'
 import { assertDevAiBudget, devAiBudgetActive, recordDevAiCall } from './dev-call-budget'
@@ -342,14 +342,20 @@ export function loggedStreamText(meta: AiCallMeta, callerParams: StreamCallerPar
   const settings = aiCallSettings(meta.section)
   // #4502. Counted where the request leaves, on the model object, so a request the SDK sends again
   // itself (`retries` in AI_SECTIONS) is counted too: counting finished steps missed every retry,
-  // and a step that failed. Off production only, the same two signals as the budget; in production
-  // the model is handed to the SDK untouched.
-  const model = devAiBudgetActive()
-    ? wrapLanguageModel({
-        model: settings.model,
-        middleware: { specificationVersion: 'v3', wrapStream: async ({ doStream }) => { recordDevAiCall(); return doStream() } },
-      })
-    : settings.model
+  // and a step that failed. Off production only, the same two signals as the budget.
+  // #4508. Every call, production included, has a billing refusal marked as not retryable before the
+  // SDK's own retry reads it, so a depleted balance is asked once, not `retries + 1` times.
+  const countRequests = devAiBudgetActive()
+  const model = wrapLanguageModel({
+    model: settings.model,
+    middleware: {
+      specificationVersion: 'v3',
+      wrapStream: async ({ doStream }) => {
+        if (countRequests) recordDevAiCall()
+        try { return await doStream() } catch (err) { throw refuseSdkRetryOnBilling(err) }
+      },
+    },
+  })
   const params = { ...callerParams, ...settings, model } as StreamTextParams
   // #2816. One Coach turn is up to COACH_LOOP_STEPS model requests, each counted as it is sent, so a
   // turn started just under the limit can overshoot it by a few. Accepted: the alternative is

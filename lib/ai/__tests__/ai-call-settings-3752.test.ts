@@ -9,10 +9,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const streamTextMock = vi.fn((params: unknown) => ({ params }))
-vi.mock('ai', () => ({
+const wrapped: Array<{ model: unknown; middleware: { wrapStream: (o: { doStream: () => Promise<unknown> }) => Promise<unknown> } }> = []
+vi.mock('ai', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
   generateText: vi.fn(),
   generateObject: vi.fn(),
   streamText: (params: unknown) => streamTextMock(params),
+  // #4508: every streamed call's model goes through this; the stub hands the model back unchanged.
+  wrapLanguageModel: (a: (typeof wrapped)[number]) => { wrapped.push(a); return a.model },
 }))
 vi.mock('@ai-sdk/google', () => ({
   google: (id: string) => ({ modelId: id }),
@@ -117,5 +121,20 @@ describe('the wrapper applies the table', () => {
     expect(sent.maxRetries).toBe(2)
     expect(sent.providerOptions).toEqual({ google: { thinkingConfig: { thinkingLevel: 'minimal' } } })
     expect(sent.system).toBe('s')
+  })
+
+  it('#4508: the wrapper around a streamed call marks a billing refusal as not retryable, and nothing else', async () => {
+    const { APICallError } = await import('ai')
+    const refuse = (statusCode: number, responseBody: string) => new APICallError({ message: 'm', url: 'https://example.test', requestBodyValues: {}, statusCode, responseBody })
+    loggedStreamText({ section: 'coach' }, { system: 's' } as never)
+    const { middleware } = wrapped[wrapped.length - 1]
+    const through = async (e: unknown) => middleware.wrapStream({ doStream: async () => { throw e } }).catch(x => x) as Promise<InstanceType<typeof APICallError>>
+    const billing = refuse(429, 'Your prepaid credits are depleted.')
+    expect(billing.isRetryable).toBe(true)
+    const out = await through(billing)
+    expect(out.isRetryable).toBe(false)
+    expect([out.statusCode, out.responseBody, out.message]).toEqual([429, billing.responseBody, 'm'])
+    expect((await through(refuse(429, 'Resource has been exhausted'))).isRetryable).toBe(true)
+    expect((await through(refuse(500, 'internal'))).isRetryable).toBe(true)
   })
 })
