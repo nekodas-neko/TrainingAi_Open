@@ -14,6 +14,7 @@ import { metricsInDateRange } from '@trainingai/shared/health/metrics-in-date-ra
 import { correctBodyFatPct } from '@trainingai/shared/health/body-fat-calibration'
 import { dayStepCount } from '@trainingai/shared/health/activity-steps'
 import { lostReads } from '@/lib/degraded-reads';
+import { readSwitchDay, SWITCH_DAY_READ } from '@trainingai/shared/health/switch-day-read';
 import { sessionActiveMin } from '@trainingai/shared/workout/active-duration'
 
 export interface DayExercise {
@@ -258,7 +259,7 @@ export async function GET(req: NextRequest) {
   // started whichever side of the switch the day is on, and is simply not used before it.
   const dateIso = date.replace(/\//g, '-');
   const tempWindowRead = repo.getOuraDailySummary(userId, shiftDateStr(dateIso, -27), dateIso);
-  const switchDayRead = repo.getOuraCloudSwitchDay(userId).catch(() => null);
+  const switchDayRead = readSwitchDay(repo, userId);
   const cloudDayRead = repo.getOuraDaily(userId, dateIso, dateIso);
   tempWindowRead.catch(() => {});
   cloudDayRead.catch(() => {});
@@ -318,7 +319,7 @@ export async function GET(req: NextRequest) {
   // the trace below instead of fetching it a second time.
   const hrRead = repo.getHrForWindow(userId, dayMid, nextMid);
   const liveRead = isToday && sharedActivityLogs && sharedBodyMetrics
-    ? loadActivityDay(repo, userId, tz, pgDate, { hrRows: hrRead, activityLogs: sharedActivityLogs, bodyMetrics: sharedBodyMetrics }).then(d => d.result?.score ?? null).catch(e => {
+    ? loadActivityDay(repo, userId, tz, pgDate, { hrRows: hrRead, activityLogs: sharedActivityLogs, bodyMetrics: sharedBodyMetrics, onDegraded: name => reads.lost(name) }).then(d => d.result?.score ?? null).catch(e => {
         // A failed live score falls back to the stored value, but must leave an error_events row.
         reportServerError(e, { userId, url: '/api/day-log' })
         reads.lost('activity score')
@@ -435,7 +436,10 @@ export async function GET(req: NextRequest) {
   // exactly these two consumers.
   // (`dateIso` and the three reads are started above, with the first batch.) A failed switch-day
   // lookup reads as no switch, so the ring's value stands, as before the switch existed.
-  const [tempWindow, switchDay] = await Promise.all([tempWindowRead, switchDayRead]);
+  const [tempWindow, switchDayResult] = await Promise.all([tempWindowRead, switchDayRead]);
+  // #4548: a lookup that failed still reads as no switch, and is named in the answer.
+  if (!switchDayResult.ok) reads.lost(SWITCH_DAY_READ);
+  const switchDay = switchDayResult.day;
   const daySummary = tempWindow.find(r => r.date === dateIso) ?? null;
   const tempTrusted = isTemperatureBaselineCentred(tempWindow.map(r => r.tempDevC));
   let bodyTemp: DayBodyTemp | null =
