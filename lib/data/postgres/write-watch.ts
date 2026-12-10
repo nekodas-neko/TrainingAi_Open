@@ -29,7 +29,10 @@ const COMMIT = /^\s*(?:commit|end)\b/i
 const ROLLBACK = /^\s*rollback\b(?!\s+to\b)/i
 
 export function watchClientWrites(client: WatchableClient, isWatchedWrite: (sqlText: string) => boolean, onWrite: () => void): void {
-  const original = client.query
+  // A pg client has `query` on its prototype. Looked up on each call rather than captured, so a test
+  // that spies on `pg.Client.prototype.query` after this client connected still sees every statement.
+  const own = Object.prototype.hasOwnProperty.call(client, 'query') ? client.query : null
+  const original = { apply: (self: unknown, a: unknown[]) => (own ?? (Object.getPrototypeOf(client) as WatchableClient).query).apply(self, a) }
   let inTx = false
   let dirty = false
   client.query = function watchedQuery(...args: unknown[]) {
