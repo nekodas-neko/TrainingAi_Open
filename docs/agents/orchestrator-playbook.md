@@ -290,8 +290,8 @@ steps.
      `202612101635_ai_call_log_outcome` (#4474), and it also catches a failure the previous release's
      code logged during the deploy, which leaves `outcome` at its default. Count the calls the person
      left too (#4466; `ok = true`, usually with no token counts): from the release that carries that
-     migration they are `outcome = 'stopped'` under their own section, plus any row whose section
-     still ends `-stopped` (written by the previous release during the deploy or after a rollback);
+     migration they are rows with `outcome = 'stopped'` OR a section ending `-stopped` (the second
+     form is written by the previous release during the deploy or after a rollback), as one count;
      before it, only the `-stopped` form exists and the `outcome` column does not. A jump in them with
      the Coach is a sign people are giving up on a reply, which an outage can cause. The admin
      AI-usage screen shows the stopped count beside the totals;
