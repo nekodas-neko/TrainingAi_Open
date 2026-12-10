@@ -93,10 +93,10 @@ describe('#4509: a connection that dies in the middle of the reply', () => {
 })
 
 describe('withReadFailure: a dead connection and a person who left are different', () => {
-  const dying = () => {
+  const dying = (death: () => unknown = () => new TypeError('terminated')) => {
     let sent = false
     return new ReadableStream<{ type: string }>({
-      pull(c) { if (!sent) { sent = true; c.enqueue({ type: 'start' }) } else c.error(new TypeError('terminated')) },
+      pull(c) { if (!sent) { sent = true; c.enqueue({ type: 'start' }) } else c.error(death()) },
     })
   }
   const drain = async (s: ReadableStream<unknown>) => {
@@ -112,12 +112,33 @@ describe('withReadFailure: a dead connection and a person who left are different
     expect(onFailure).toHaveBeenCalledTimes(1)
   })
 
-  it('a failed read after the request was aborted (the person left) is not logged and fails as before', async () => {
+  it('a read that fails with the abort itself (the person left) is not logged and fails as before', async () => {
+    for (const leave of ['reason', 'AbortError', 'ResponseAborted'] as const) {
+      const onFailure = vi.fn(() => 'An error occurred.')
+      const gone = new AbortController()
+      const s = withReadFailure(dying(() => {
+        if (leave === 'reason') return gone.signal.reason
+        return Object.assign(new Error('gone'), { name: leave })
+      }), { signal: gone.signal, onFailure })
+      gone.abort()
+      await expect(drain(s), leave).rejects.toBeDefined()
+      expect(onFailure, leave).not.toHaveBeenCalled()
+    }
+  })
+
+  it('a connection that dies as the person leaves is still a failure: logged once, not hidden by the leave', async () => {
     const onFailure = vi.fn(() => 'An error occurred.')
     const gone = new AbortController()
     const s = withReadFailure(dying(), { signal: gone.signal, onFailure })
     gone.abort()
-    await expect(drain(s)).rejects.toThrow('terminated')
-    expect(onFailure).not.toHaveBeenCalled()
+    expect(await drain(s)).toEqual([{ type: 'start' }, { type: 'error', errorText: 'An error occurred.' }])
+    expect(onFailure).toHaveBeenCalledTimes(1)
+  })
+
+  it('an abort error with the request still open is a failure, not a leave', async () => {
+    const onFailure = vi.fn(() => 'An error occurred.')
+    const s = withReadFailure(dying(() => Object.assign(new Error('gone'), { name: 'AbortError' })), { signal: new AbortController().signal, onFailure })
+    expect(await drain(s)).toEqual([{ type: 'start' }, { type: 'error', errorText: 'An error occurred.' }])
+    expect(onFailure).toHaveBeenCalledTimes(1)
   })
 })

@@ -10,6 +10,8 @@
 // phone's "shown" any more. The loop gets one more step that only writes, and a model that keeps
 // charting numbers the check refuses is cut off after two refusals.
 
+import { isPersonLeaving } from '@/lib/ai/person-left'
+
 /** Steps one reply may take. The read-only tools chain; a widget ends the turn by suspending. */
 export const COACH_MAX_STEPS = 6
 
@@ -147,7 +149,9 @@ export function withReadFailure(
       } catch (err) {
         // The reader being cancelled (the person left, Next.js cancels the body) is not a dead connection.
         if (cancelled) return
-        if (opts.signal?.aborted) { controller.error(err); return }
+        // Only the abort itself is the person leaving. A connection that dies as they leave is still a
+        // failure (the same rule as `isPersonLeaving` everywhere else), or it would leave no row at all.
+        if (isPersonLeaving(err, opts.signal)) { controller.error(err); return }
         controller.enqueue({ type: 'error', errorText: opts.onFailure(err) })
         controller.close()
         return
