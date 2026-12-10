@@ -1814,6 +1814,19 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           .map(r => [r.id, r.exerciseType] as const)
       : [])
 
+    // Grouped once, in the query's own order, so each workout and each exercise takes its rows
+    // without a scan of every row (#4450). A filter keeps relative order, and so does a push.
+    const logsBySession = new Map<string, typeof elRows>()
+    for (const e of elRows) {
+      const list = logsBySession.get(e.workoutSessionId)
+      if (list) list.push(e); else logsBySession.set(e.workoutSessionId, [e])
+    }
+    const setsByLog = new Map<string, typeof setRows>()
+    for (const ss of setRows) {
+      const list = setsByLog.get(ss.exerciseLogId)
+      if (list) list.push(ss); else setsByLog.set(ss.exerciseLogId, [ss])
+    }
+
     return wsRows.map(ws => ({
       id: ws.id, userId: ws.userId, sessionId: ws.programSessionId ?? undefined,
       sessionName: ws.sessionName, startedAt: ws.startedAt,
@@ -1825,8 +1838,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       intensityMode: (ws.intensityMode as 'full' | 'deload' | null) ?? null,
       sessionRpe: ws.sessionRpe ?? null,
       pausedSec: ws.pausedSec ?? null,
-      exercises: elRows
-        .filter(e => e.workoutSessionId === ws.id)
+      exercises: (logsBySession.get(ws.id) ?? [])
         .map<ExerciseLog>(e => ({
           id: e.id, workoutSessionId: e.workoutSessionId,
           exerciseName: e.exerciseName, styleId: e.styleId ?? undefined,
@@ -1837,8 +1849,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           interExerciseRestSec: e.interExerciseRestSec ?? undefined,
           prepTimeSec: e.prepTimeSec ?? undefined,
           exerciseType: (e.exerciseId && typeById.get(e.exerciseId)) ?? null,
-          sets: setRows
-            .filter(ss => ss.exerciseLogId === e.id)
+          sets: (setsByLog.get(e.id) ?? [])
             .map<SetLog>(ss => ({
               id: ss.id, exerciseLogId: ss.exerciseLogId, setNumber: ss.setNumber,
               weightKg: ss.weightKg, reps: ss.reps,
@@ -1953,6 +1964,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         // Summed in logged order, from zero, as the route's `reduce` over the hydrated exercises did:
         // doubles add in order, so the total is the same to the last bit.
         volume: sql<number>`COALESCE(SUM(${s.exerciseLogs.volume} ORDER BY ${s.exerciseLogs.loggedAt} ASC, ${s.exerciseLogs.id} ASC), 0)`,
+        exerciseCount: sql<number>`COUNT(${s.exerciseLogs.id})`,
       })
       .from(s.workoutSessions)
       .leftJoin(s.exerciseLogs, and(eq(s.exerciseLogs.workoutSessionId, s.workoutSessions.id), isNull(s.exerciseLogs.deletedAt)))
@@ -1961,7 +1973,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .orderBy(asc(s.workoutSessions.startedAt))
     return rows.map(r => ({
       id: r.id, startedAt: r.startedAt, completedAt: r.completedAt ?? null,
-      pausedSec: r.pausedSec ?? null, volume: Number(r.volume),
+      pausedSec: r.pausedSec ?? null, volume: Number(r.volume), exerciseCount: Number(r.exerciseCount),
     }))
   }
 
@@ -5293,6 +5305,25 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .where(and(eq(s.workoutSessions.userId, userId), isNull(s.exerciseLogs.deletedAt), isNull(s.workoutSessions.deletedAt)))
       .orderBy(asc(s.exerciseLogs.exerciseName))
     return rows.map(r => r.name)
+  }
+
+  async listExerciseNamesFrom(userId: string, from: Date): Promise<string[]> {
+    // The first row of each name in session order, then the names in that order: what flattening
+    // the hydrated sessions and taking a Set gave, from three narrow columns.
+    const rows = await this.db
+      .selectDistinctOn([s.exerciseLogs.exerciseName], {
+        name: s.exerciseLogs.exerciseName,
+        startedAt: s.workoutSessions.startedAt,
+        loggedAt: s.exerciseLogs.loggedAt,
+      })
+      .from(s.exerciseLogs)
+      .innerJoin(s.workoutSessions, eq(s.workoutSessions.id, s.exerciseLogs.workoutSessionId))
+      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from),
+        isNull(s.exerciseLogs.deletedAt), isNull(s.workoutSessions.deletedAt)))
+      .orderBy(s.exerciseLogs.exerciseName, asc(s.workoutSessions.startedAt), asc(s.exerciseLogs.loggedAt))
+    return rows
+      .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime() || a.loggedAt.getTime() - b.loggedAt.getTime())
+      .map(r => r.name)
   }
 
   async previewLbsToKgFix(userId: string, exerciseNames: string[], beforeDate: string, tz = DEFAULT_TZ): Promise<UnitFixResult> {

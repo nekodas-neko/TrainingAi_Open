@@ -271,36 +271,27 @@ export const threadRevision = (updatedAt: Date) => updatedAt.toISOString()
 /**
  * The thread's messages and revision, only if the thread is this user's (#4408). `null` for a thread
  * that is someone else's, gone, or never existed: the three read alike, so an id says nothing about
- * whose it is. Throws `ThreadBusyError` when saves kept landing between the reads (three attempts). The revision is read before and after the rows and must agree: a save lands its rows
- * and its new `updatedAt` together, so a pair that agrees is one consistent copy.
+ * whose it is. The revision and the rows are read in one statement (#4450): a save lands its rows
+ * and its new `updatedAt` together, so what one statement sees is one consistent copy.
+ * `ThreadBusyError` is no longer thrown from here (the callers still handle it).
  */
 export async function loadThreadState(db: Db, userId: string, threadId: string): Promise<ThreadState | null> {
-  const owned = () => db
-    .select({ updatedAt: s.coachThreads.updatedAt })
+  // #4450: one statement. The thread's `updatedAt` and its messages come out of one snapshot, and a
+  // save lands its rows and its new `updatedAt` in one transaction, so the pair is always one
+  // consistent copy: nothing to compare before and after, and no three-attempt loop. The owner filter
+  // is on the thread, so a thread that is someone else's, gone or never there returns no row at all.
+  const rows = await db
+    .select({ updatedAt: s.coachThreads.updatedAt, role: s.coachMessages.role, parts: s.coachMessages.parts })
     .from(s.coachThreads)
+    .leftJoin(s.coachMessages, and(eq(s.coachMessages.threadId, s.coachThreads.id), eq(s.coachMessages.userId, userId)))
     .where(and(eq(s.coachThreads.id, threadId), eq(s.coachThreads.userId, userId)))
-    .limit(1)
-
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const [before] = await owned()
-    if (!before) return null
-
-    const rows = await db
-      .select({ role: s.coachMessages.role, parts: s.coachMessages.parts })
-      .from(s.coachMessages)
-      .where(and(eq(s.coachMessages.threadId, threadId), eq(s.coachMessages.userId, userId)))
-      .orderBy(asc(s.coachMessages.position))
-
-    const [after] = await owned()
-    if (after && after.updatedAt.getTime() === before.updatedAt.getTime()) {
-      return {
-        messages: rows.map(r => ({ role: r.role, parts: (r.parts as unknown[]) ?? [] })),
-        revision: threadRevision(before.updatedAt),
-      }
-    }
-    // A save landed between the reads: read again.
+    .orderBy(asc(s.coachMessages.position))
+  if (rows.length === 0) return null
+  return {
+    // A thread with no messages comes back as one row with the message columns null.
+    messages: rows.filter(r => r.role != null).map(r => ({ role: r.role!, parts: (r.parts as unknown[]) ?? [] })),
+    revision: threadRevision(rows[0].updatedAt),
   }
-  throw new ThreadBusyError()
 }
 
 /** Saves landed back to back for every read: the thread exists, so this is "try again", not "not found". */

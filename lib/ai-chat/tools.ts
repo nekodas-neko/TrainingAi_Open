@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { formatInTimeZone } from 'date-fns-tz'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { pearsonCorrelation, averageByDayOfWeek, type TrendClassification } from './analytics'
-import { summarizePeriod } from './period-comparison'
+import { summarizeVolumes } from './period-comparison'
 import { computeVolumeAcwr, trainingLoadBand, acwrBandByKey } from '@trainingai/shared/ai-periodization/acwr'
 import { projectRm, isRmPlateau } from '@trainingai/shared/health/strength-projection'
 import { aggregateExerciseHrTrend, summarizeHrByExercise } from '@trainingai/shared/workout/exercise-hr-trend'
@@ -54,6 +54,21 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
   const exerciseTypes = () => {
     typesPromise ??= repo.listExerciseNameTypes().then(lib => new Map(lib.map(e => [e.name, e.exerciseType])))
     return typesPromise
+  }
+  // One energy balance per date for the whole turn (#4450): "how's my food today" calls the nutrition
+  // day and the energy balance together, and both read the same day's balance. A balance that failed
+  // is never kept for a later call that might succeed: a rejection drops it, and so does a result
+  // that answered a failed read with an empty one (`onReadFailure`), which is a worse copy, not the day.
+  const energyByDate = new Map<string, ReturnType<typeof computeEnergyBalance>>()
+  const energyFor = (date: string) => {
+    const hit = energyByDate.get(date)
+    if (hit) return hit
+    let degraded = false
+    const p = computeEnergyBalance(repo, userId, tz, date, () => { degraded = true })
+    energyByDate.set(date, p)
+    const forget = () => { if (energyByDate.get(date) === p) energyByDate.delete(date) }
+    p.then(() => { if (degraded) forget() }, forget)
+    return p
   }
   /** The stored estimate rendered in the unit that means something for this exercise.
    *
@@ -219,7 +234,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         const [logs, targets, energy] = await Promise.all([
           repo.listFoodLogs(userId, d),
           repo.getNutritionTargets(userId),
-          (async () => computeEnergyBalance(repo, userId, tz, d))().catch(() => null),
+          (async () => energyFor(d))().catch(() => null),
         ])
         const budgetKcal = energy?.balance?.budgetKcal ?? null
         // The grams the Nutrition tab shows: re-fitted to that budget (BF-154) and grown by movement.
@@ -268,7 +283,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
       }),
       execute: async ({ date }) => {
         const d = date ?? todayIso
-        const r = await computeEnergyBalance(repo, userId, tz, d)
+        const r = await energyFor(d)
         if (r.balance == null) {
           return { date: d, available: false, missingProfileFields: r.missingProfileFields }
         }
@@ -444,12 +459,13 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
       inputSchema: z.object({}),
       execute: async () => {
         const from90d = daysAgo(90)
-        const sessions = await repo.getWorkoutSessionsFrom(userId, from90d)
+        // One SQL total per workout (#4450): the tool never needed the exercise and set rows.
+        const sessions = await repo.getSessionVolumesFrom(userId, from90d)
         const entries = sessions
-          .filter(ws => ws.exercises.length > 0)
+          .filter(ws => ws.exerciseCount > 0)
           .map(ws => ({
             date: formatInTimeZone(ws.startedAt, tz, 'yyyy-MM-dd'),
-            value: ws.exercises.reduce((s, ex) => s + (ex.volume ?? 0), 0),
+            value: ws.volume,
           }))
         return { avgVolumeByWeekday: averageByDayOfWeek(entries) }
       },
@@ -461,14 +477,13 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
       execute: async () => {
         const from180d = daysAgo(180)
         const from10y = daysAgo(10 * 365)
-        const [sessions, recentPrs] = await Promise.all([
-          repo.getWorkoutSessionsFrom(userId, from180d),
+        const [names, recentPrs] = await Promise.all([
+          repo.listExerciseNamesFrom(userId, from180d),
           repo.listRecentPersonalRecords(userId, from10y, new Date()),
         ])
-        // The sessions only name the lifts. The points come from the SAME repository series the
+        // The names only name the lifts (one narrow read, #4450). The points come from the SAME repository series the
         // Strength trend card and the engine read (baseline sessions and deloads left out, one
         // point per local day), over a 180-day window, so the verdicts cannot differ (issue 2648).
-        const names = [...new Set(sessions.flatMap(ws => ws.exercises.map(el => el.exerciseName)))]
         const history = await repo.getExercise1rmHistory(userId, names, tz, 180)
         // First-seen order, as before, so equal days-since-PR keep their order.
         const byExercise = new Map(names.filter(n => history[n]).map(n => [n, history[n]] as const))
@@ -504,11 +519,11 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         const currentEnd = todayMid
         const currentStart = daysAgo(windowDays)
         const pastStart = daysAgo(windowDays * 2)
-        const sessions = await repo.getWorkoutSessionsFrom(userId, pastStart)
+        const sessions = await repo.getSessionVolumesFrom(userId, pastStart)
         return {
           period,
-          current: summarizePeriod(sessions, currentStart, currentEnd),
-          past: summarizePeriod(sessions, pastStart, currentStart),
+          current: summarizeVolumes(sessions, currentStart, currentEnd),
+          past: summarizeVolumes(sessions, pastStart, currentStart),
         }
       },
     }),
@@ -572,14 +587,12 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         const from10y = daysAgo(10 * 365)
         const jan1ThisYear = dateStrMidnightInTz(`${todayIso.slice(0, 4)}-01-01`, tz)
         const [sessions, records, prsThisYear] = await Promise.all([
-          repo.getWorkoutSessionsFrom(userId, from10y),
+          repo.getSessionVolumesFrom(userId, from10y),
           repo.listPersonalRecords(userId),
           repo.listRecentPersonalRecords(userId, jan1ThisYear, new Date()),
         ])
-        const trained = sessions.filter(ws => ws.exercises.length > 0)
-        const totalVolumeKg = Math.round(
-          trained.reduce((s, ws) => s + ws.exercises.reduce((e, ex) => e + (ex.volume ?? 0), 0), 0),
-        )
+        const trained = sessions.filter(ws => ws.exerciseCount > 0)
+        const totalVolumeKg = Math.round(trained.reduce((s, ws) => s + ws.volume, 0))
         return {
           totalWorkouts: trained.length,
           totalVolumeKg,
