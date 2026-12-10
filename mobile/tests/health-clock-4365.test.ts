@@ -38,6 +38,7 @@ const store = {
   initialize: async () => {},
   sync: async () => {},
   refresh: async () => {},
+  retryMarked: async () => {},
   cancel: () => {},
 };
 const publish = () => {

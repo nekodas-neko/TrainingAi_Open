@@ -90,6 +90,8 @@ export function HealthStoreProvider({
     const retry = setInterval(() => {
       if (AppState.currentState === 'active') {
         void store?.sync();
+        // A marked body answer is read again through the backoff (#4528); a good one costs nothing.
+        void store?.retryMarked();
       }
     }, 60_000);
     return () => {

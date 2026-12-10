@@ -35,6 +35,7 @@ import { withLoggedDeviceSteps } from '@trainingai/shared/health/activity-steps'
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
 import { UndoRefused } from '../../../shared/ui/undo/UndoStore.ts';
 import { HELD_COPY_MS } from '../../workouts/data/WorkoutResources.ts';
+import { holdFigures } from './held-body.ts';
 
 const operationSchema = MutationSchema.extend({
   id: z.uuid(),
@@ -82,6 +83,8 @@ const operationSchema = MutationSchema.extend({
   }
 });
 const isPartial = (body: BodyData | null) => (body?.degraded?.length ?? 0) > 0;
+/** What a read came to: answered (`good`), answered with a mark (`marked`), or not answered. */
+type ReadResult = 'good' | 'marked' | 'failed';
 export type HealthOperation = z.infer<typeof operationSchema>;
 const verdictResponseSchema = z.object({
   date: z.string(),
@@ -99,6 +102,10 @@ const savedSchema = z.object({
   sleep: z.array(sleepSchema).nullable(),
   bodyAt: z.number(),
   sleepAt: z.number(),
+  /** The last good body answer, kept while `body` is a marked one that took figures from it (#4528). */
+  // A held copy that cannot be read is dropped, never a reason the saved records fail to open.
+  held: bodySpec('').schema.nullable().default(null).catch(null),
+  heldAt: z.number().default(0).catch(0),
   stale: z.boolean().default(false),
   operations: z.array(operationSchema),
   checkins: z.record(z.string(), checkinSchema.nullable()).default({}),
@@ -113,6 +120,8 @@ export type HealthState = {
   operations: HealthOperation[];
   bodyAt: number;
   sleepAt: number;
+  held: BodyData | null;
+  heldAt: number;
   syncing: boolean;
   refreshing: boolean;
   error: string | null;
@@ -133,6 +142,8 @@ export const emptyHealthState: HealthState = {
   operations: [],
   bodyAt: 0,
   sleepAt: 0,
+  held: null,
+  heldAt: 0,
   syncing: false,
   refreshing: false,
   error: null,
@@ -448,10 +459,10 @@ export class HealthStore {
       }
       this.publish({ refreshing: manual && !quiet });
       const revision = this.revision;
-      const results = await Promise.all([this.read('body_metrics'), this.read('manual_sleep')]);
-      // A marked body answer is shown (or set aside for the good copy), but it is not a success: it is
-      // read again through the backoff instead of standing for the view's whole lifetime.
-      if (results.every(Boolean) && revision === this.revision && !this.bodyMarked) {
+      const [body, sleep] = await Promise.all([this.read('body_metrics'), this.read('manual_sleep')]);
+      // A marked body answer is shown (its missing figures held), but it is not a success: it is read
+      // again through the backoff instead of standing for the view's whole lifetime.
+      if (body === 'good' && sleep !== 'failed' && revision === this.revision) {
         try {
           await this.write(() => (revision === this.revision ? { stale: false } : {}));
           if (revision === this.revision) {
@@ -483,56 +494,54 @@ export class HealthStore {
   }
   /** The notice on screen came from a failed body read (not a failed save, which a later read does not undo). */
   private bodyReadFailed = false;
-  /** When a change that may move the body figures last landed (a write elsewhere invalidated them). */
-  private changedAt = 0;
   /**
-   * The last body answer carried the server's mark (held or shown). The read itself succeeded: an upload
-   * waiting on it is confirmed. What it is not is fresh, so the refresh goes through the backoff.
+   * The last good body answer, if it can still stand in for a marked one: the body figures held, or
+   * the copy a marked answer took its figures from. Only from the same local day and under
+   * HELD_COPY_MS old; a clock set back gives a negative age, which is not held.
    */
-  private bodyMarked = false;
-  /**
-   * Whether a marked answer must give way to the body figures held. They live in `current.body`, saved
-   * with `health-records.v1`, and their age is `bodyAt`: when the server answered, kept across restarts.
-   * Held only while the copy is itself unmarked, from the same local day, and under HELD_COPY_MS old; a
-   * clock set back gives a negative age, which is not held. A change made since that copy was answered
-   * (a food logged, a sync) outranks it: that answer carries the change, the held copy cannot.
-   */
-  private holdsGoodCopy(data: BodyData) {
-    const held = this.current.body;
-    if (!isPartial(data) || !held || isPartial(held) || !this.current.bodyAt) return false;
-    const age = this.now() - this.current.bodyAt;
-    if (age < 0 || age > HELD_COPY_MS || this.changedAt > this.current.bodyAt) return false;
+  private goodCopy(): { data: BodyData; at: number } | null {
+    const { body, bodyAt, held, heldAt } = this.current;
+    const good = body && !isPartial(body) ? { data: body, at: bodyAt } : held ? { data: held, at: heldAt } : null;
+    if (!good || !good.at) return null;
+    const age = this.now() - good.at;
+    if (age < 0 || age > HELD_COPY_MS) return null;
     const tz = this.connection.timezone ?? deviceTimezone();
-    return toAestDay(new Date(this.current.bodyAt), tz) === toAestDay(new Date(this.now()), tz);
+    return toAestDay(new Date(good.at), tz) === toAestDay(new Date(this.now()), tz) ? good : null;
   }
-  private async read(domain: HealthOperation['domain']) {
+  /**
+   * What a body answer writes. A good answer replaces everything. A marked one (#4517) takes the
+   * figures behind its named reads from the good copy held and the rest from itself, so a food just
+   * logged shows while a failed workouts read cannot lower the burn (#4528). `covered` are the
+   * person's own changes this answer carries; the held copy is not an answer to them, so they are laid
+   * over it first and what it holds already includes them. Nothing held (none, another day, over
+   * half an hour old): the marked answer shows as it is.
+   */
+  private bodyPatch(data: BodyData, covered: HealthOperation[]): Partial<HealthState> {
+    const answered = { bodyAt: this.now(), bodyError: null };
+    const good = isPartial(data) ? this.goodCopy() : null;
+    if (!good) return { body: data, ...answered, held: null, heldAt: 0 };
+    const today = toAestDay(new Date(this.now()), this.connection.timezone ?? deviceTimezone());
+    const laid = overlayBody(good.data, covered, today) ?? good.data;
+    // Kept marked: it is read again through the backoff, and again on opening.
+    return { body: holdFigures(data, laid), ...answered, held: laid, heldAt: good.at };
+  }
+  private async read(domain: HealthOperation['domain']): Promise<ReadResult> {
     const generation = this.generation;
     const revision = this.revision;
-    const covered = this.current.operations
-      .filter(
-        (op) =>
-          op.domain !== 'day_checkins' &&
-          (op.domain === 'body_metrics') === (domain === 'body_metrics') &&
-          op.acknowledged,
-      )
-      .map((op) => op.id);
+    const coveredOps = this.current.operations.filter(
+      (op) =>
+        op.domain !== 'day_checkins' &&
+        (op.domain === 'body_metrics') === (domain === 'body_metrics') &&
+        op.acknowledged,
+    );
+    const covered = coveredOps.map((op) => op.id);
     try {
       const data =
         domain === 'body_metrics'
           ? bodySpec('').schema.parse(await this.connection.get('/api/body-metadata'))
           : sleepSpec('').schema.parse(await this.connection.get('/api/sleep-sessions'));
       if (generation !== this.generation || revision !== this.revision) {
-        return false;
-      }
-      if (domain === 'body_metrics') this.bodyMarked = isPartial(data as BodyData);
-      // #4517. The server answered, but with a part of itself missing: the good copy of this day stays
-      // shown and saved, and the read is retried through the backoff. Not while a change of the
-      // person's own waits on this answer (`covered`): the answer carries that change and the held copy
-      // cannot, and the upload behind it must be confirmed or it blocks every change queued after it.
-      if (domain === 'body_metrics' && covered.length === 0 && this.holdsGoodCopy(data as BodyData)) {
-        if (this.bodyReadFailed) this.publish({ bodyError: null });
-        this.bodyReadFailed = false;
-        return true;
+        return 'failed';
       }
       this.bodyReadFailed = false;
       if (
@@ -545,21 +554,23 @@ export class HealthStore {
             !op.acknowledged,
         )
       ) {
-        return false;
+        return 'failed';
       }
       await this.write((state) =>
         revision !== this.revision
           ? {}
           : {
               ...(domain === 'body_metrics'
-                ? { body: data as BodyData, bodyAt: this.now(), bodyError: null }
+                ? this.bodyPatch(data as BodyData, coveredOps)
                 : { sleep: data as SleepRow[], sleepAt: this.now(), sleepError: null }),
               operations: state.operations.filter((op) => !covered.includes(op.id)),
             },
       );
-      // True means the server answered and the answer is in place, marked or not: that is what an
-      // upload's readback waits for. Whether it is fresh is `bodyMarked`, read by `refresh`.
-      return revision === this.revision;
+      if (revision !== this.revision) return 'failed';
+      // The server answered and its answer is in place, marked or not: that is what an upload's
+      // readback waits for. Whether it is fresh is the caller's to ask of this result, not a field
+      // another read in flight could overwrite.
+      return domain === 'body_metrics' && isPartial(data as BodyData) ? 'marked' : 'good';
     } catch (error) {
       if (generation === this.generation) {
         if (domain === 'body_metrics') this.bodyReadFailed = true;
@@ -572,8 +583,16 @@ export class HealthStore {
             : { sleepError: failureNotice('Could not refresh sleep records.', error) },
         );
       }
-      return false;
+      return 'failed';
     }
+  }
+  /**
+   * A marked body answer is read again without the person doing anything: the app's 60-second timer
+   * calls this, and the refresh behind it keeps to the backoff (30 s, doubling, to five minutes).
+   * A good answer, or none, makes it a no-op.
+   */
+  retryMarked() {
+    return isPartial(this.current.body) ? this.refresh(false, { quiet: true }) : Promise.resolve();
   }
   async invalidateRecords() {
     await this.initialize();
@@ -581,7 +600,6 @@ export class HealthStore {
       return;
     }
     this.revision++;
-    this.changedAt = this.now();
     this.policy.invalidate();
     try {
       await this.write(() => ({ stale: true }));
@@ -713,11 +731,16 @@ export class HealthStore {
               ),
             }));
           }
-          if (
-            !(change.domain === 'day_checkins'
-              ? await this.readCheckin(change.date)
-              : await this.read(change.domain))
-          ) {
+          let confirmed: boolean;
+          if (change.domain === 'day_checkins') {
+            confirmed = await this.readCheckin(change.date);
+          } else {
+            const readback = await this.read(change.domain);
+            confirmed = readback !== 'failed';
+            // A marked answer confirms the upload; it still goes back through the backoff.
+            if (readback === 'marked') this.policy.failed();
+          }
+          if (!confirmed) {
             throw new Error('Readback not confirmed.');
           }
           // A weight, steps or water entry feeds no program or recovery figure.
