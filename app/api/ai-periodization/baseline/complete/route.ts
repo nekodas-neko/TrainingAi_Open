@@ -6,6 +6,7 @@ import type { Baseline1rmEntry } from '@trainingai/shared/types/ai-periodization
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { isBusyError } from '@trainingai/shared/errors'
 import { logError } from '@/lib/observability/log-error'
+import { errorLog } from '@trainingai/shared/logger'
 
 // A baseline completion marker.
 const MAX_BODY_BYTES = 8 * 1024
@@ -50,11 +51,27 @@ export async function POST(req: NextRequest) {
   // periodization signals look baseline up by session-exercise id, not name). If none of
   // the session's exercises have a PR there's nothing to seed — tell the caller to run a
   // real AMRAP baseline instead of silently completing with an empty, unusable anchor.
-  const [prMap, program, estimates] = await Promise.all([
-    repo.listPersonalRecords(userId),
-    repo.getActiveProgram(userId),
-    repo.getExerciseEstimates(userId).catch(() => []),
-  ])
+  // A read that fails here must stop the request before anything is written (#4546). The typed
+  // starting estimates used to fall back to an empty list, so a baseline was stored without every
+  // lift whose start weight was an estimate, and the second call answered 409 so it could never be
+  // corrected. Nothing has been written yet at this point, so the retry stores the full baseline.
+  // An empty result (no PRs, no estimates) is not a failure and still takes the paths below.
+  let prMap: Awaited<ReturnType<typeof repo.listPersonalRecords>>
+  let program: Awaited<ReturnType<typeof repo.getActiveProgram>>
+  let estimates: Awaited<ReturnType<typeof repo.getExerciseEstimates>>
+  try {
+    ;[prMap, program, estimates] = await Promise.all([
+      repo.listPersonalRecords(userId),
+      repo.getActiveProgram(userId),
+      repo.getExerciseEstimates(userId),
+    ])
+  } catch (err) {
+    errorLog(err instanceof Error ? err : new Error(String(err)), 'API /ai-periodization/baseline/complete', { stage: 'baseline reads' })
+    return NextResponse.json(
+      { error: 'Could not finish your baseline right now. Try again in a moment.' },
+      { status: 503, headers: { 'Cache-Control': 'private, no-store' } },
+    )
+  }
   // Q-5: `personal_records` is log-derived, so a brand-new user has none — the starting 1RMs
   // they typed in the builder now live in `exercise_estimates`. Without this the skip-baseline
   // flow became unreachable for exactly the users it exists for. Tagged so the prescription

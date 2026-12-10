@@ -36,7 +36,17 @@ export interface AchievementsResult {
   nextLevelXp: number
   lifetimeStats: { sessions: number; totalVolumeKg: number; bestStreak: number; totalSets: number; totalDistanceKm: number }
   achievements: AchievementResult[]
+  /** The reads a verdict depended on that failed, sorted. Present only then. */
+  degraded?: string[]
+  /** The achievements whose verdict those reads could have changed, sorted. Present only with
+   *  `degraded`; a caller that would save something on the strength of one of these verdicts must
+   *  refuse instead. Every other verdict in the same answer is as good as on a healthy read. */
+  unsure?: string[]
 }
+
+/** The achievements judged against each day's calorie budget (`pastDayCalorieBudgets`): the two
+ *  built from `calorieGoalStreaks` below. A lost budget read leaves only these in doubt. */
+const BUDGET_JUDGED = ['calorie_goal_30', 'calorie_goal_7']
 
 /**
  * `Promise.all` over an object, so each result keeps the name of the query that produced it. The
@@ -53,9 +63,13 @@ async function allNamed<T extends Record<string, Promise<unknown>>>(queries: T):
 /**
  * #2690. The budget each food-logged day would have shown (`calorieBudgetsByDay`), read once for the
  * whole span. Any failed read costs the budgets, never the achievements: an empty map sends every day
- * back to the typed-target judgement below.
+ * back to the typed-target judgement below. `onDegraded` hears the name of each read that failed (a
+ * person with no food days, targets or budget rows is not a lost read), so a caller that would act
+ * on the verdicts can tell a lost budget from no budget.
  */
-export async function pastDayCalorieBudgets(userId: string, tz: string, days: string[]): Promise<Map<string, number | null>> {
+export async function pastDayCalorieBudgets(
+  userId: string, tz: string, days: string[], onDegraded?: (read: string) => void,
+): Promise<Map<string, number | null>> {
   if (days.length === 0) return new Map()
   try {
     const repo = await getRepository()
@@ -66,17 +80,17 @@ export async function pastDayCalorieBudgets(userId: string, tz: string, days: st
       repo.getUserById(userId),
       repo.getUserGoals(userId),
       repo.listBudgetBodyMetrics(userId, budgetMetricsStart(first), last),
-      repo.getBodyFatCalibration(userId).catch(() => null),
-      repo.listMeasuredRmr(userId).catch(() => []),
+      repo.getBodyFatCalibration(userId).catch(() => { onDegraded?.('body-fat calibration'); return null }),
+      repo.listMeasuredRmr(userId).catch(() => { onDegraded?.('measured RMR'); return [] }),
       repo.getBudgetWorkoutsFrom(userId, dateStrMidnightInTz(first, tz)),
       repo.listActivityLogs(userId, first, last),
     ])
     // #3087: Oura's own workouts the app did not log count too.
     // #3044: a Health Connect copy of an in-app workout is not paid twice.
-    const movement = await budgetMovement(repo, userId, first, last, tz, { activityLogs: activities, sessions: workouts })
+    const movement = await budgetMovement(repo, userId, first, last, tz, { activityLogs: activities, sessions: workouts }, () => onDegraded?.('budget activities'))
     const avgBpmBySession = await repo
       .getAvgBpmBySession(userId, workouts.filter(w => w.completedAt != null).map(w => w.id))
-      .catch(() => new Map<string, number>())
+      .catch(() => { onDegraded?.('workout heart rates'); return new Map<string, number>() })
     return calorieBudgetsByDay({
       days: sorted, tz, metrics, bodyFatCalibration: calibration,
       measuredRmrs: rmrs,
@@ -90,6 +104,7 @@ export async function pastDayCalorieBudgets(userId: string, tz: string, days: st
       activities: [...movement.logs, ...movement.oura],
     })
   } catch {
+    onDegraded?.('calorie budgets')
     return new Map()
   }
 }
@@ -283,7 +298,8 @@ export async function computeAchievements(userId: string, tz: string): Promise<A
   // Home showed it — not the old typed goal. A day with no budget (no weigh-in in its window, or an
   // incomplete profile) keeps the behaviour from before: the typed target when there is one, and
   // otherwise it is not a hit.
-  const budgetByDay = await pastDayCalorieBudgets(userId, tz, calorieDays.map(d => String(d.day)))
+  const lost = new Set<string>()
+  const budgetByDay = await pastDayCalorieBudgets(userId, tz, calorieDays.map(d => String(d.day)), read => { lost.add(read) })
   const calorieGoalDates = calorieDays
     .filter(d => {
       const target = budgetByDay.get(String(d.day)) ?? (calorieTarget > 0 ? calorieTarget : null)
@@ -401,5 +417,6 @@ export async function computeAchievements(userId: string, tz: string): Promise<A
       totalDistanceKm,
     },
     achievements,
+    ...(lost.size > 0 ? { degraded: [...lost].sort(), unsure: [...BUDGET_JUDGED].sort() } : {}),
   }
 }
