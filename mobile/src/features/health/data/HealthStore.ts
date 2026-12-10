@@ -449,7 +449,9 @@ export class HealthStore {
       this.publish({ refreshing: manual && !quiet });
       const revision = this.revision;
       const results = await Promise.all([this.read('body_metrics'), this.read('manual_sleep')]);
-      if (results.every(Boolean) && revision === this.revision) {
+      // A marked body answer is shown (or set aside for the good copy), but it is not a success: it is
+      // read again through the backoff instead of standing for the view's whole lifetime.
+      if (results.every(Boolean) && revision === this.revision && !this.bodyMarked) {
         try {
           await this.write(() => (revision === this.revision ? { stale: false } : {}));
           if (revision === this.revision) {
@@ -484,6 +486,11 @@ export class HealthStore {
   /** When a change that may move the body figures last landed (a write elsewhere invalidated them). */
   private changedAt = 0;
   /**
+   * The last body answer carried the server's mark (held or shown). The read itself succeeded: an upload
+   * waiting on it is confirmed. What it is not is fresh, so the refresh goes through the backoff.
+   */
+  private bodyMarked = false;
+  /**
    * Whether a marked answer must give way to the body figures held. They live in `current.body`, saved
    * with `health-records.v1`, and their age is `bodyAt`: when the server answered, kept across restarts.
    * Held only while the copy is itself unmarked, from the same local day, and under HELD_COPY_MS old; a
@@ -517,13 +524,15 @@ export class HealthStore {
       if (generation !== this.generation || revision !== this.revision) {
         return false;
       }
-      if (domain === 'body_metrics' && this.holdsGoodCopy(data as BodyData)) {
-        // #4517. The server answered, but with a part of itself missing: the good copy of this day
-        // stays shown and saved, and the read is retried through the backoff. Acknowledged changes
-        // stay queued: they are laid over the held copy, which predates them.
+      if (domain === 'body_metrics') this.bodyMarked = isPartial(data as BodyData);
+      // #4517. The server answered, but with a part of itself missing: the good copy of this day stays
+      // shown and saved, and the read is retried through the backoff. Not while a change of the
+      // person's own waits on this answer (`covered`): the answer carries that change and the held copy
+      // cannot, and the upload behind it must be confirmed or it blocks every change queued after it.
+      if (domain === 'body_metrics' && covered.length === 0 && this.holdsGoodCopy(data as BodyData)) {
         if (this.bodyReadFailed) this.publish({ bodyError: null });
         this.bodyReadFailed = false;
-        return false;
+        return true;
       }
       this.bodyReadFailed = false;
       if (
@@ -548,9 +557,9 @@ export class HealthStore {
               operations: state.operations.filter((op) => !covered.includes(op.id)),
             },
       );
-      // A marked answer with no good copy to keep is shown and saved, but it is not a success: it is
-      // read again through the backoff instead of standing for the view's whole lifetime.
-      return revision === this.revision && !(domain === 'body_metrics' && isPartial(data as BodyData));
+      // True means the server answered and the answer is in place, marked or not: that is what an
+      // upload's readback waits for. Whether it is fresh is `bodyMarked`, read by `refresh`.
+      return revision === this.revision;
     } catch (error) {
       if (generation === this.generation) {
         if (domain === 'body_metrics') this.bodyReadFailed = true;

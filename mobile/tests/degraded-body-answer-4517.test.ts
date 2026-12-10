@@ -181,6 +181,7 @@ function health(replies: () => unknown, start = noon) {
   let clock = start;
   let reads = 0;
   let n = 1;
+  const posts: unknown[] = [];
   const connection = {
     origin: 'https://example.com',
     userId: 'one',
@@ -192,11 +193,16 @@ function health(replies: () => unknown, start = noon) {
       }
       return [];
     },
-    post: async () => ({ processed: 1, errors: [] }),
+    post: async (_path: string, body: unknown) => {
+      if (offline.posts) throw new Error('offline');
+      posts.push(body);
+      return { processed: 1, errors: [] };
+    },
   };
+  const offline = { posts: false };
   const open = () =>
     new HealthStore(storage, connection, () => `10000000-0000-4000-8000-${String(n++).padStart(12, '0')}`, () => {}, () => clock);
-  return { open, advance: (ms: number) => (clock += ms), reads: () => reads };
+  return { open, advance: (ms: number) => (clock += ms), reads: () => reads, posts: () => posts.length, offline };
 }
 const bodyOf = (s: HealthStore) => s.getSnapshot().body;
 
@@ -266,24 +272,60 @@ test('HealthStore: with no good copy the marked answer is shown, saved, and read
   assert.equal(h.reads(), reads, 'a good saved copy is trusted');
 });
 
-test('a weigh-in or water just logged shows at once over the held copy, and stays laid over it', async () => {
+test('a weigh-in that has not uploaded yet stays laid over the held copy when a marked answer arrives', async () => {
   let next: unknown = answer(D1, 6000);
   const h = health(() => next);
   const store = h.open();
   await store.refresh();
   next = answer(D1, 2500, ['activity']);
+  h.offline.posts = true; // reads still work; the upload does not go through
   await store.logMetric('weightKg', 79.4, D1);
-  await store.addWater(250, D1);
+  await store.sync().catch(() => undefined);
   const shown = () => overlayBody(bodyOf(store), store.getSnapshot().operations, D1)!;
   assert.equal(shown().today!.weightKg, 79.4);
-  assert.equal(shown().today!.waterMl, 250);
-  await store.sync();
-  h.advance(31_000);
+  assert.equal(h.posts(), 0);
+  // Nothing of the person's own is waiting on this answer, so it is set aside for the good copy.
+  h.advance(6 * 60_000);
   await store.refresh(true);
-  // Marked answer set aside; the acknowledged changes are not dropped with it.
   assert.equal(stepsOf(bodyOf(store)), 6000);
   assert.equal(shown().today!.weightKg, 79.4);
-  assert.equal(shown().today!.waterMl, 250);
+});
+
+// The first review's defect: the readback after an upload took "marked" for "not confirmed", so the
+// weigh-in looked unsent and the water entry queued behind it was never posted while the mark lasted.
+test('uploads are confirmed while the route answers marked: nothing is left queued and no notice shows', async () => {
+  // The server here keeps what is posted to it, as the real one does.
+  let weightKg = 80;
+  let waterMl = 0;
+  let marked = false;
+  const h = health(() => ({
+    ...answer(D1, marked ? 2500 : 6000, marked ? ['activity'] : undefined),
+    today: { ...row(D1, marked ? 2500 : 6000, weightKg), waterMl },
+    latestWeightKg: weightKg,
+  }));
+  const store = h.open();
+  await store.refresh();
+  marked = true;
+  await store.logMetric('weightKg', 79.4, D1);
+  await store.addWater(250, D1);
+  weightKg = 79.4; // what the two posts below will have written by the time each is read back
+  waterMl = 250;
+  await store.sync();
+  const state = store.getSnapshot();
+  assert.equal(h.posts(), 2, 'both changes were posted');
+  assert.deepEqual(state.operations, [], 'and both left the queue');
+  assert.equal(state.error ?? null, null);
+  assert.equal(state.bodyError ?? null, null);
+  const shown = overlayBody(bodyOf(store), state.operations, D1)!;
+  assert.equal(shown.today!.weightKg, 79.4, 'the weigh-in is on screen once, from the answer that carries it');
+  assert.equal(shown.today!.waterMl, 250);
+  // The answer that carried the person's own changes was let through, mark and all, and is read again soon.
+  assert.deepEqual(bodyOf(store)?.degraded, ['activity']);
+  marked = false;
+  h.advance(6 * 60_000);
+  await store.refresh();
+  assert.equal(bodyOf(store)?.degraded, undefined);
+  assert.equal(stepsOf(bodyOf(store)), 6000);
 });
 
 test('a change made since the held copy (a food logged) lets the marked answer through, so it shows', async () => {
