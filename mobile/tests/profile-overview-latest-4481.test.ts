@@ -139,6 +139,9 @@ test('opened on three different days, one saved copy of the view remains', async
   // Other saved views, and a copy of the year-of-rows shape this one replaced.
   const unrelated = 'workout-resource.v1:["/api/body-metadata",[],"2026-12-08"]';
   values.set(unrelated, '{}');
+  // A neighbouring view of the same path that someone does read: the vial sheet's trend.
+  const trend = 'workout-resource.v1:["/api/body-metadata",[["days","30"]],"2026-12-08"]';
+  values.set(trend, '{}');
   values.set('workout-resource.v1:["/api/body-metadata",[["overview","1"]],"2026-12-07"]', '{}');
   values.set('workout-resource.v1:["/api/body-metadata",[["overview","latest"]],"2026-12-08"]', '{}');
   let now = Date.parse('2026-12-08T10:00:00Z');
@@ -146,10 +149,13 @@ test('opened on three different days, one saved copy of the view remains', async
   for (const today of ['2026-12-09', '2026-12-10', '2026-12-11']) {
     now += 86_400_000;
     await resources.load(bodyOverviewSpec(today) as never);
+    await resources.sweepsSettled();
   }
   const mine = [...values.keys()].filter((k) => k.includes('"overview"'));
   assert.deepEqual(mine, ['workout-resource.v1:["/api/body-metadata",[["overview","latest"]],"2026-12-11"]']);
-  assert.ok(values.has(unrelated), 'the plain body view is another view and stays');
+  // #4490: no screen reads the plain body view any more, so its leftover copy goes once.
+  assert.ok(!values.has(unrelated));
+  assert.ok(values.has(trend), 'the overview sweep is no wider than the overview: the trend copy stays');
 });
 
 test('a saved copy that does not parse is no saved copy', async () => {

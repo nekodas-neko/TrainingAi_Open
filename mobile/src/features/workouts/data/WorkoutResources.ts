@@ -8,6 +8,7 @@ import { overlayHistory, type HistoryOperation } from './HistoryOutbox.ts';
 import { TrainingStore } from './TrainingStore.ts';
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { withRewardState } from '../../rewards/data/dependencies.ts';
+import { pathPrefix, retiredCopies, RETIRED_PATHS, staleCopies } from './SavedViewRetention.ts';
 
 export type ResourceSpec<T> = {
   path: string;
@@ -329,6 +330,7 @@ export class WorkoutResources {
         return;
       }
       let error: string | null = null;
+      let savedCopy = false;
       try {
         if (!entry.cache || entry.cache(data)) {
           await this.storage.set(
@@ -341,10 +343,8 @@ export class WorkoutResources {
               data,
             }),
           );
-          // Only once the new copy is saved: a view that chose not to save must keep the copy it has.
-          if (entry.spec.sweep) {
-            await this.sweepSaved(entry.spec.sweep, resourceKey(entry.spec)).catch(reportError);
-          }
+          // Only a saved copy sweeps: a view that chose not to save must keep the copy it has.
+          savedCopy = true;
         }
       } catch (failure) {
         error = failureNotice('Loaded, but could not save this view for offline use.', failure);
@@ -367,6 +367,8 @@ export class WorkoutResources {
         saved: this.changes.pendingFor(entry.spec.path).length > 0,
         error,
       });
+      // After the screen has its data, never before: old copies go quietly.
+      if (savedCopy) this.sweepAfterSave(entry.spec);
     } catch (error) {
       if (generation !== this.generation) {
         return;
@@ -429,6 +431,72 @@ export class WorkoutResources {
         data,
       }),
     );
+  }
+  private sweeps = new Set<Promise<void>>();
+  private retired = false;
+  // The saved views already swept this session, by key (which holds the date). A view refreshes every
+  // few minutes and listing saved keys scans the whole store, so each view is swept once per date.
+  private swept = new Set<string>();
+  /** Resolves when the sweeps started so far are done. A sweep never blocks a read; tests wait on this. */
+  async sweepsSettled() {
+    while (this.sweeps.size) await Promise.all([...this.sweeps]);
+  }
+  private sweepAfterSave(spec: Entry['spec']) {
+    const run: Promise<void> = this.sweepOldCopies(spec)
+      .catch(reportError)
+      .finally(() => this.sweeps.delete(run));
+    this.sweeps.add(run);
+  }
+  // One copy that cannot be removed does not stop the rest; the first failure is thrown at the end.
+  private async removeSaved(entryKeys: string[]) {
+    let failure: unknown;
+    let failed = false;
+    for (const entryKey of entryKeys) {
+      try {
+        await this.storage.remove(`workout-resource.v1:${entryKey}`);
+        if (!this.readers.has(entryKey)) this.entries.delete(entryKey);
+      } catch (error) {
+        if (!failed) failure = error;
+        failed = true;
+      }
+    }
+    if (failed) throw failure;
+  }
+  private async savedEntryKeys(path: string) {
+    const prefix = 'workout-resource.v1:';
+    return (await this.storage.keys!(`${prefix}${pathPrefix(path)}`)).map((key) =>
+      key.slice(prefix.length),
+    );
+  }
+  // Each step is its own try, so one failing leaves the rest to run and the new copy untouched.
+  private async sweepOldCopies(spec: Entry['spec']) {
+    if (!this.storage.keys) return;
+    const own = resourceKey(spec);
+    if (!this.swept.has(own)) {
+      // Marked first so two refreshes of one view do not both list the store; unmarked if a step fails,
+      // so the next saved copy tries again.
+      this.swept.add(own);
+      const retry = (error: unknown) => {
+        this.swept.delete(own);
+        reportError(error);
+      };
+      if (spec.sweep) {
+        await this.sweepSaved(spec.sweep, own).catch(retry);
+      }
+      await this.savedEntryKeys(spec.path)
+        .then((keys) => this.removeSaved(staleCopies(spec, keys)))
+        .catch(retry);
+    }
+    if (this.retired) return;
+    this.retired = true;
+    for (const path of RETIRED_PATHS) {
+      await this.savedEntryKeys(path)
+        // A copy this session has loaded is a view someone reads: never retired.
+        .then((keys) =>
+          this.removeSaved(retiredCopies(path, keys).filter((key) => !this.entries.has(key))),
+        )
+        .catch(reportError);
+    }
   }
   // Removes every saved copy of the given views except `keep`: the same view under another date,
   // or an older shape of it under another query. A copy that cannot be listed stays.
