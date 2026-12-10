@@ -189,6 +189,7 @@ function runDegradingTable(route: HostileRoute, degrades: NonNullable<HostileRou
         await vi.waitFor(() => expect(route.logged().filter(l => l.section === route.section).length).toBeGreaterThan(0))
         expect(route.logged().filter(l => l.section === route.section).every(l => l.ok === false)).toBe(true)
         if (degrades.savedCheck) degrades.savedCheck(); else expect(route.saved()).toEqual([])
+        expect(failureReports(route), `reports for ${kind}`).toBe(1)
       }, timeout)
     }
   })
@@ -246,6 +247,9 @@ function runStreamTable(route: HostileRoute): void {
         await vi.waitFor(() => expect(route.logged().length).toBeGreaterThan(0))
         expect(route.logged().every(l => l.ok === false && l.section === route.section)).toBe(true)
         expect(route.saved()).toEqual([])
+        // A failure the SDK raised is reported once. A reply with no answer is not an error event (it is
+        // a finish reason), and is recorded as `ok = false` in `ai_call_log` only.
+        expect(failureReports(route), `reports for ${kind}`).toBe(errorKinds.includes(kind) ? 1 : 0)
       }), timeout)
     }
   })
