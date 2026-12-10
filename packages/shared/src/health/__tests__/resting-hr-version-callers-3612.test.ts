@@ -2,7 +2,7 @@
 // version), read from the same window's sleep, as Body Battery's has since #3601. With one version per
 // source (production today) each gives exactly what it gave before; a second version splits the mean
 // at the change. Synthetic values and generic source names only; dates are counted back from today.
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 
 const captured = vi.hoisted(() => ({ restingHr: [] as (number | null)[] }))
 vi.mock('../activity-day', async (orig) => {
@@ -22,10 +22,14 @@ import { resolveHrProfile } from '../hr-profile'
 import { EMPTY_OBSERVED_HR } from '../observed-hr'
 import { loadActivityDay } from '../activity-day-load'
 import { resolveSnapshot } from '../../running/assemble-plan-context'
-import { todayInTz, shiftDateStr } from '../../date-utils'
+import { todayInTz, shiftDateStr, dateStrMidnightInTz } from '../../date-utils'
 
 const TZ = 'Australia/Brisbane'
 const today = todayInTz(TZ)
+// #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
+// (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
+beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(dateStrMidnightInTz(today, TZ).getTime() + 12 * 3_600_000) }) })
+afterAll(() => { vi.useRealTimers() })
 const daysAgo = (n: number) => shiftDateStr(today, -n)
 
 /** 42 nights from `source_a`: 52 bpm up to 15 nights ago, 58 for the newest 15. Today's 28-day

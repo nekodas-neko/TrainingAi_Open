@@ -1,7 +1,7 @@
 // #3216, option A (owner, 21 Oct): the running plan and the cardio week build HR zones from the
 // 28-day resting-HR mean, the value `resolveHrProfile` counts zone minutes with. Before, both read
 // the OLDEST reading in their window; the first cut of this fix read the newest single night.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { meanRestingHr, restingHrWindow, RESTING_HR_WINDOW_DAYS } from '../resting-hr-mean'
@@ -9,13 +9,17 @@ import { resolveHrProfile } from '../hr-profile'
 import { EMPTY_OBSERVED_HR } from '../observed-hr'
 import { DEFAULT_RESTING_HR } from '../hr-zones'
 import { resolveSnapshot } from '../../running/assemble-plan-context'
-import { todayInTz, shiftDateStr } from '../../date-utils'
+import { todayInTz, shiftDateStr, dateStrMidnightInTz } from '../../date-utils'
 
 const TZ = 'Australia/Brisbane'
 const row = (date: string, restingHeartRate: number | null) => ({ date, restingHeartRate })
 
 // Days back from today, so no fixture pins one side of a rolling window.
 const today = todayInTz(TZ)
+// #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
+// (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
+beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(dateStrMidnightInTz(today, TZ).getTime() + 12 * 3_600_000) }) })
+afterAll(() => { vi.useRealTimers() })
 const daysAgo = (n: number) => shiftDateStr(today, -n)
 
 // date DESC, as `listBodyMetrics` returns it. Mean 55; newest 52, oldest 58.

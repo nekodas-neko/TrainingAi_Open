@@ -3,8 +3,8 @@
 // adapter's read → `restTrendsFromRows` → `decideDailyRest` → `restSignals` on the response.
 //
 // Runs only against a real local dev Postgres — skips cleanly in CI.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { todayInTz, shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
@@ -14,6 +14,10 @@ describe.skipIf(!canRun)('getNextSession — rest trends from body_metrics rows 
   let pool: import('pg').Pool
   let repo: import('@/lib/data/repository').WorkoutRepository
   const today = todayInTz(TZ)
+  // #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
+  // (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
+  beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(dateStrMidnightInTz(today, TZ).getTime() + 12 * 3_600_000) }) })
+  afterAll(() => { vi.useRealTimers() })
 
   beforeAll(async () => {
     const { getPool } = await import('@/lib/data/postgres/client')

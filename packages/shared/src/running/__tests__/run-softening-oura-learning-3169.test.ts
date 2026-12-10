@@ -1,11 +1,15 @@
 // #3169 (owner, 26 Oct): a run is softened while readiness is still learning, read from the stored
 // composite's own contributors, so an Oura Cloud day (no ring summary) is judged on its own normals.
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { assembleInputs } from '../assemble-plan-context'
-import { todayInTz } from '../../date-utils'
+import { todayInTz, dateStrMidnightInTz } from '../../date-utils'
 
 const TZ = 'Australia/Brisbane'
 const today = todayInTz(TZ)
+// #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
+// (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
+beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(dateStrMidnightInTz(today, TZ).getTime() + 12 * 3_600_000) }) })
+afterAll(() => { vi.useRealTimers() })
 const awaiting = { gap: 'awaiting_baseline' }
 const scored = { gap: null }
 const contributors = (gap: object) => ({ restingHeartRate: gap, hrvBalance: gap, temperature: gap, sleepBalance: gap })

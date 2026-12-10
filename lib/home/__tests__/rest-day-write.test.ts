@@ -11,7 +11,19 @@
  * the optimistic echo that keeps the card showing rest until the next fetch, and if it stopped
  * being written the card would flicker back to a training prompt on the very next render.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
+
+// #4534. The zones below are picked from the clock when this file loads, and the tests read the clock
+// again. A run that crossed a midnight in between (Brisbane's, UTC+14's or UTC-12's) picked for one
+// day and asserted on another. The clock is held at Brisbane midday of the day the file loads, before
+// anything reads it: only `Date` is faked, timers keep running. Brisbane keeps UTC+10 all year.
+vi.hoisted(() => {
+  const DAY = 86_400_000
+  const BRISBANE = 10 * 3_600_000
+  const localDay = Math.floor((Date.now() + BRISBANE) / DAY)
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(localDay * DAY + 12 * 3_600_000 - BRISBANE) })
+})
+afterAll(() => { vi.useRealTimers() })
 
 const { getLocalStoreMock, pushMutationsMock, invalidateRestDayChoiceMock } = vi.hoisted(() => ({
   getLocalStoreMock: vi.fn(() => null as unknown),
