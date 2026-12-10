@@ -16,7 +16,8 @@ vi.mock('@/auth', () => ({
   auth: vi.fn(async () => ({ user: { id: USER_ID, timezone: 'Australia/Brisbane' } })),
 }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
-vi.mock('@/lib/health/energy-balance-service', () => ({
+vi.mock('@/lib/health/energy-balance-service', async orig => ({
+  ...(await orig<typeof import('@/lib/health/energy-balance-service')>()),
   computeEnergyBalance: async () => ({ balance: { budgetKcal: 2400 } }),
 }))
 vi.mock('@/lib/data', () => ({

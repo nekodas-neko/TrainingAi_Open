@@ -157,6 +157,13 @@ export function sharedEstimateReads(
 }
 
 /**
+ * The read names (as `onReadFailure` gives them) that the day's intake is built from: logged food and
+ * the counted plan-meal estimates. A caller that only needs "eaten" can keep `intakeKcal` when some
+ * other read failed, and must not when one of these did (#4516, the daily digest).
+ */
+export const INTAKE_READS: readonly string[] = ['food', 'meal estimates']
+
+/**
  * The day's counted plan-meal estimates (#2122 step 8′(3)), one row per meal. Exported for the other
  * server route that reports the day's intake (`/api/body-metadata`), so it adds the same estimates
  * rather than its own reading of them (#2863). A failed read is no estimate, never an error; a caller
