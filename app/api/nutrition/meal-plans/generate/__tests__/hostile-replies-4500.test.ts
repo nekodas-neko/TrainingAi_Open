@@ -1,13 +1,14 @@
 // #4500 — a bad reply from Google itself, through the real SDK, retry and instrument wrapper, for a
 // whole-day meal-plan draft. Only the HTTP `fetch` is fake (lib/ai/__tests__/helpers/fake-gemini.ts).
-import { expect, vi, beforeEach } from 'vitest'
-import { gemini, text } from '@/lib/ai/__tests__/helpers/fake-gemini'
+import { expect, it, vi, beforeEach } from 'vitest'
+import { gemini, text, billing429 } from '@/lib/ai/__tests__/helpers/fake-gemini'
 import { runHostileTable } from '@/lib/ai/__tests__/helpers/hostile-table'
 
 vi.mock('@ai-sdk/google', async () => (await import('@/lib/ai/__tests__/helpers/fake-gemini')).fakeGoogleModule())
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'u-4500', timezone: 'Australia/Brisbane' } }) }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
-vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
+const reportServerError = vi.fn()
+vi.mock('@/lib/observability', () => ({ reportServerError: (...a: unknown[]) => reportServerError(...a) }))
 vi.mock('@/lib/health/energy-balance-service', () => ({
   computeEnergyBalance: async () => ({
     target: { recommendedKcal: 2000 },
@@ -33,7 +34,7 @@ vi.mock('@/lib/data', () => ({
 
 import { POST } from '@/app/api/nutrition/meal-plans/generate/route'
 
-beforeEach(() => { gemini.reset(); insertAiCallLog.mockClear(); repoWrites.mockClear() })
+beforeEach(() => { reportServerError.mockClear(); gemini.reset(); insertAiCallLog.mockClear(); repoWrites.mockClear() })
 
 const meal = (name: string) => ({
   name, notes: 'Quick.',
@@ -58,4 +59,12 @@ runHostileTable({
     script: [text({ planName: 'Test plan', restDayAdjustment: '', meals: [meal('Meal A'), meal('Meal B'), meal('Meal C')] })],
     check: (_res, b) => expect(b).toMatchObject({ planName: expect.any(String), variants: [{ meals: [{ name: 'Meal A' }, { name: 'Meal B' }, { name: 'Meal C' }] }] }),
   },
+})
+
+// A billing refusal is not retried, so `retry.ts` never reports it (issue 2815): the route's own catch has to.
+it('a failed call is reported to error_events by the route', async () => {
+  gemini.script(billing429())
+  const res = await POST(new Request('http://localhost/api/nutrition/meal-plans/generate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mealCount: 3 }) }) as never)
+  expect(res.status).toBe(503)
+  expect(reportServerError).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ url: '/api/nutrition/meal-plans/generate' }))
 })
