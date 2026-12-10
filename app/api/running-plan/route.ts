@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { DEFAULT_TZ, todayInTz, normalizeDateParamIso, startOfWeekInTz } from '@trainingai/shared/date-utils'
 import { heartHealthDays, type HeartHealthDay } from '@/lib/health/heart-health-service'
 import { heartHealthFloorBpm } from '@trainingai/shared/running/heart-health'
-import { resolveHrProfile } from '@trainingai/shared/health/hr-profile'
+import { resolveHrProfile, maxHrIsUnread } from '@trainingai/shared/health/hr-profile'
 import { prescribeNextRun, OVERRIDE_RATIONALE_PREFIX } from '@trainingai/shared/running/prescription'
 import { defaultFrameworkForGoal, CARDIO_GOALS, cardioPlanKind, WALKING_FRAMEWORK_KEY } from '@trainingai/shared/running/cardio-goals'
 import { settleWalkingPlanMarked } from '@/lib/health/walking-plan-service'
@@ -48,7 +48,11 @@ async function weekHeartHealth(repo: Awaited<ReturnType<typeof getRepository>>, 
   // #4546: a read that fails here still paints the card without it, but the answer is marked degraded
   // so the phone does not keep an empty week as the day's.
   const profile = await resolveHrProfile(repo, userId, tz).catch(err => { onDegraded('heart rate profile', err); return null })
-  const days = await heartHealthDays(repo, userId, tz, startOfWeekInTz(tz), todayInTz(tz), profile ?? undefined).catch(err => { onDegraded('heart health days', err); return [] })
+  // The profile guards its own reads and names the ones it lost; each only changes what is marked here.
+  if (profile && (maxHrIsUnread(profile) || profile.sleepUnread || profile.restingHrSource === 'unavailable')) {
+    onDegraded('heart rate profile', new Error('a read the heart rate profile depends on was lost'))
+  }
+  const days = await heartHealthDays(repo, userId, tz, startOfWeekInTz(tz), todayInTz(tz), profile ?? undefined, onDegraded).catch(err => { onDegraded('heart health days', err); return [] })
   return { days, floorBpm: profile ? heartHealthFloorBpm(profile) : null }
 }
 

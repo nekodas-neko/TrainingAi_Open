@@ -126,6 +126,41 @@ describe.skipIf(!canRun)('today\'s run with a lost snapshot read (#4546)', () =>
     expect(await runs(T)).toEqual([])
   })
 
+  it('the heart-health card\'s own profile read lost: the answer is marked, nothing stored changes', async () => {
+    await clearRuns(T)
+    await get()
+    const before = await runs(T)
+    // The snapshot and the plan inputs read the sleep first, the card's profile third: let two through.
+    failRead(plan, 'listSleepSessions', 1, 2)
+    const lost = await get()
+    expect(plan.hits).toBe(1)
+    expect(lost.body.degraded).toBe(true)
+    expect(JSON.stringify(lost.body)).not.toMatch(/heart rate profile|sleep/i)
+    expect(await runs(T)).toEqual(before)
+    const next = await get()
+    expect('degraded' in next.body).toBe(false)
+  })
+
+  it('a heart-rate read lost for a logged activity: the card is marked, the stored day is untouched', async () => {
+    await clearRuns(T)
+    await pool.query(`DELETE FROM activity_logs WHERE user_id = $1`, [T])
+    await pool.query(
+      `INSERT INTO activity_logs (user_id, date, activity_type, title, start_time, end_time, duration_min) VALUES ($1,$2,'walk','Walk','07:00:00','07:30:00',30)`,
+      [T, today])
+    try {
+      await get()
+      const before = await runs(T)
+      failRead(plan, 'getHrForWindow')
+      const lost = await get()
+      expect(plan.hits).toBe(1)
+      expect(lost.body.degraded).toBe(true)
+      expect(await runs(T)).toEqual(before)
+      expect('degraded' in (await get()).body).toBe(false)
+    } finally {
+      await pool.query(`DELETE FROM activity_logs WHERE user_id = $1`, [T])
+    }
+  })
+
   it('an account with no fitness tests at all is not a failed read: stored, no mark, no log', async () => {
     authUser.id = E
     await clearRuns(E)
