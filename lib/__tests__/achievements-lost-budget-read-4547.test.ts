@@ -65,6 +65,7 @@ describe('writer routes refuse on a partial verdict', () => {
   const computeAchievements = vi.fn()
   const updateEquippedTitle = vi.fn(async () => undefined)
   const updateTrophyPins = vi.fn(async () => true)
+  const getTrophyPins = vi.fn(async (): Promise<string[] | null> => null)
 
   beforeEach(() => {
     vi.resetModules()
@@ -73,12 +74,66 @@ describe('writer routes refuse on a partial verdict', () => {
     vi.doMock('@/lib/achievements', () => ({ computeAchievements }))
     vi.doMock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
     vi.doMock('@/lib/data', () => {
-      const r = async () => ({ updateEquippedTitle, updateTrophyPins })
+      const r = async () => ({ updateEquippedTitle, updateTrophyPins, getTrophyPins })
       return { getRepository: r, getRepositoryAsync: r }
     })
   })
 
   const partial = { achievements: [], degraded: ['calorie budgets'] }
+  // What the real function answers on a lost budget read: the lifting verdicts stand, the two
+  // calorie ones are in doubt (and here read as locked, the wrong way round for this person).
+  const doubtful = {
+    achievements: [{ id: 'first_session', unlocked: true }, { id: 'sessions_10', unlocked: true }, { id: 'calorie_goal_30', unlocked: false }],
+    degraded: ['calorie budgets'], unsure: ['calorie_goal_30', 'calorie_goal_7'],
+  }
+  const put = async (pins: string[]) => (await import('@/app/api/user/trophy-pins/route')).PUT(new Request('http://x/api/user/trophy-pins', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pins }),
+  }) as never)
+  const patch = async (titleId: string) => (await import('@/app/api/user/equipped-title/route')).PATCH(new Request('http://x/api/user/equipped-title', {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ titleId }),
+  }) as never)
+
+  it('a title whose trophy the lost read cannot touch is still equipped; one it can is refused', async () => {
+    const { TITLES } = await import('@trainingai/shared/types/friends')
+    const free = 'century_club'
+    const requirement = TITLES[free].unlockedBy
+    expect(doubtful.unsure).not.toContain(requirement)
+    computeAchievements.mockResolvedValue({ ...doubtful, achievements: [{ id: requirement, unlocked: true }] })
+    expect((await patch(free)).status).toBe(200)
+    expect(updateEquippedTitle).toHaveBeenCalledWith(U, free)
+
+    updateEquippedTitle.mockClear()
+    const res = await patch('macro_master')
+    expect(TITLES.macro_master.unlockedBy).toBe('calorie_goal_30')
+    expect(res.status).toBe(503)
+    expect(updateEquippedTitle).not.toHaveBeenCalled()
+  })
+
+  it('a new pin the lost read cannot touch is saved; a new calorie pin is refused', async () => {
+    computeAchievements.mockResolvedValue(doubtful)
+    expect((await put(['first_session'])).status).toBe(200)
+    expect(updateTrophyPins).toHaveBeenCalledWith(U, ['first_session'])
+
+    updateTrophyPins.mockClear()
+    const res = await put(['first_session', 'calorie_goal_30'])
+    expect(res.status).toBe(503)
+    expect(res.headers.get('Retry-After')).toBeTruthy()
+    expect(updateTrophyPins).not.toHaveBeenCalled()
+  })
+
+  it('taking a pin off works while a calorie pin already saved stays, though its verdict is in doubt', async () => {
+    computeAchievements.mockResolvedValue(doubtful)
+    getTrophyPins.mockResolvedValue(['calorie_goal_30', 'first_session', 'sessions_10'])
+    const res = await put(['calorie_goal_30', 'first_session'])
+    expect(res.status).toBe(200)
+    expect(updateTrophyPins).toHaveBeenCalledWith(U, ['calorie_goal_30', 'first_session'])
+  })
+
+  it('a locked trophy is still a 403 while a read is lost, in doubt or not', async () => {
+    computeAchievements.mockResolvedValue({ ...doubtful, achievements: [{ id: 'first_session', unlocked: false }] })
+    expect((await put(['first_session'])).status).toBe(403)
+    expect(updateTrophyPins).not.toHaveBeenCalled()
+  })
 
   it('equipped-title answers 503 with Retry-After and writes nothing', async () => {
     computeAchievements.mockResolvedValue(partial)

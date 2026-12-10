@@ -36,10 +36,17 @@ export interface AchievementsResult {
   nextLevelXp: number
   lifetimeStats: { sessions: number; totalVolumeKg: number; bestStreak: number; totalSets: number; totalDistanceKm: number }
   achievements: AchievementResult[]
-  /** The reads a verdict depended on that failed, sorted. Present only then; a caller that would
-   *  save something on the strength of these verdicts must refuse instead. */
+  /** The reads a verdict depended on that failed, sorted. Present only then. */
   degraded?: string[]
+  /** The achievements whose verdict those reads could have changed, sorted. Present only with
+   *  `degraded`; a caller that would save something on the strength of one of these verdicts must
+   *  refuse instead. Every other verdict in the same answer is as good as on a healthy read. */
+  unsure?: string[]
 }
+
+/** The achievements judged against each day's calorie budget (`pastDayCalorieBudgets`): the two
+ *  built from `calorieGoalStreaks` below. A lost budget read leaves only these in doubt. */
+const BUDGET_JUDGED = ['calorie_goal_30', 'calorie_goal_7']
 
 /**
  * `Promise.all` over an object, so each result keeps the name of the query that produced it. The
@@ -410,6 +417,6 @@ export async function computeAchievements(userId: string, tz: string): Promise<A
       totalDistanceKm,
     },
     achievements,
-    ...(lost.size > 0 ? { degraded: [...lost].sort() } : {}),
+    ...(lost.size > 0 ? { degraded: [...lost].sort(), unsure: [...BUDGET_JUDGED].sort() } : {}),
   }
 }
