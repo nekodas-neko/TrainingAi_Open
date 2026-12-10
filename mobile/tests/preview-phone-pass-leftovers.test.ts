@@ -69,6 +69,9 @@ test('closing Log Food clears its draft, so the next one starts clean as in the 
   assert.match(analyse, /'\/api\/nutrition\/scan'/);
   assert.match(analyse, /abandoned: \(\) => abandoned\.current/);
   assert.match(analyse, /loggerLatest: claimDraft\(loggerKey, account\)/);
+  // The account is named by the one shared function, as the draft hook names it: spelled another
+  // way here, the hook's save and this sheet's discard would be counted apart.
+  assert.match(text, /const account = draftAccount\(resources\?\.connection\);/);
   assert.equal(text.split("'/api/nutrition/scan'").length - 1, 1);
   const guards = await source('features/nutrition/data/analysis-guards.ts');
   const run = guards.slice(guards.indexOf('export async function analyseFood'));
