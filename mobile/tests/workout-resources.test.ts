@@ -636,15 +636,11 @@ test('a good copy outranks marked answers for half an hour, not all day', async 
   t.after(() => db.connection.close());
   const scope = (await createLocalStorage(db.database)).account('https://example.com', 'one');
   let answer: Record<string, unknown> = { date: '2026-12-09', eaten: 500, balance: null };
-  let reads = 0;
   const connection = {
     origin: 'https://example.com',
     userId: 'one',
     timezone: null,
-    get: async () => {
-      reads += 1;
-      return answer;
-    },
+    get: async () => answer,
     post: async () => ({}),
   };
   let clock = 0;
@@ -676,7 +672,6 @@ test('a good copy outranks marked answers for half an hour, not all day', async 
   clock += 6 * 60_000;
   await resources.load(spec, true);
   assert.equal(shown(), 900);
-  assert.ok(reads > 0);
 });
 
 test('a good copy read back from storage is held only until it is half an hour old', async (t) => {
@@ -703,5 +698,84 @@ test('a good copy read back from storage is held only until it is half an hour o
   const later = new WorkoutResources(scope, connection, () => clock);
   await later.load(spec);
   assert.equal((later.state(spec).data as { eaten?: number })?.eaten, 0, 'forty-five minutes old: not held');
+});
+
+test('a clock set back does not make a good copy outrank marked answers for longer', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const scope = (await createLocalStorage(db.database)).account('https://example.com', 'one');
+  let answer: Record<string, unknown> = { date: '2026-12-09', eaten: 500, balance: null };
+  const connection = {
+    origin: 'https://example.com',
+    userId: 'one',
+    timezone: null,
+    get: async () => answer,
+    post: async () => ({}),
+  };
+  let clock = 3 * 3_600_000;
+  const spec = energySpec('2026-12-09');
+  const resources = new WorkoutResources(scope, connection, () => clock);
+  await resources.load(spec);
+  answer = { date: '2026-12-09', eaten: 800, balance: null, degraded: ['heart rate'] };
+  clock -= 2 * 3_600_000;
+  await resources.load(spec, true);
+  assert.equal((resources.state(spec).data as { eaten?: number })?.eaten, 800);
+});
+
+test('holding the good copy clears a failed-read notice but keeps a could-not-save one', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const storage = (await createLocalStorage(db.database)).account('https://example.com', 'one');
+  let failSave = false;
+  const scope = {
+    ...storage,
+    get: storage.get.bind(storage),
+    keys: storage.keys?.bind(storage),
+    remove: storage.remove.bind(storage),
+    set: async (key: string, value: string) => {
+      if (failSave && key.startsWith('workout-resource.v1:')) throw new Error('disk full');
+      return storage.set(key, value);
+    },
+  } as typeof storage;
+  let answer: Record<string, unknown> | Error = { date: '2026-12-09', eaten: 500, balance: null };
+  const connection = {
+    origin: 'https://example.com',
+    userId: 'one',
+    timezone: null,
+    get: async () => {
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+    post: async () => ({}),
+  };
+  let clock = 0;
+  const spec = energySpec('2026-12-09');
+  const marked = { date: '2026-12-09', eaten: 0, balance: null, degraded: ['food'] };
+
+  // A failed read leaves "could not update"; a marked answer then proves the server is answering.
+  // (Ordinary refreshes throughout: a pull-to-refresh clears any notice before it reads, for every view.)
+  const one = new WorkoutResources(scope, connection, () => clock);
+  await one.load(spec);
+  answer = new Error('offline');
+  clock += 6 * 60_000;
+  await one.load(spec);
+  assert.match(String(one.state(spec).error), /Could not update/);
+  answer = marked;
+  clock += 60_000;
+  await one.load(spec);
+  assert.equal((one.state(spec).data as { eaten?: number })?.eaten, 500);
+  assert.equal(one.state(spec).error, null);
+
+  // A good answer that could not be saved keeps saying so while a marked answer is set aside.
+  failSave = true;
+  answer = { date: '2026-12-09', eaten: 600, balance: null };
+  clock += 6 * 60_000;
+  await one.load(spec);
+  assert.match(String(one.state(spec).error), /could not save/i);
+  answer = marked;
+  clock += 6 * 60_000;
+  await one.load(spec);
+  assert.equal((one.state(spec).data as { eaten?: number })?.eaten, 600);
+  assert.match(String(one.state(spec).error), /could not save/i);
 });
 

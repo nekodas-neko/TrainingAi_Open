@@ -64,6 +64,8 @@ type Entry = {
   rereading: boolean;
   /** When the good copy now shown was answered by the server; null when what is shown is not one. */
   goodAt: number | null;
+  /** The notice on screen came from a failed read (not from a failed save, which a later read does not undo). */
+  readFailed: boolean;
   state: ResourceState;
   policy: RefreshPolicy;
   request: Promise<void> | null;
@@ -187,6 +189,7 @@ export class WorkoutResources {
         degraded: spec.degraded ? (data) => spec.degraded!(spec.schema.parse(data)) : undefined,
         rereading: false,
         goodAt: null,
+        readFailed: false,
         state: empty,
         policy: new RefreshPolicy(this.now, spec.ttl ?? 300_000),
         request: null,
@@ -366,14 +369,21 @@ export class WorkoutResources {
         entry.state.data !== null &&
         !entry.degraded(entry.state.data) &&
         entry.goodAt !== null &&
+        // A clock set back gives a negative age: that copy is not held, or it would be for however far
+        // the clock moved.
+        this.now() - entry.goodAt >= 0 &&
         this.now() - entry.goodAt <= HELD_COPY_MS
       ) {
         entry.policy.failed();
         entry.rereading = true;
-        // The server answered, so an earlier "could not update" notice no longer holds.
-        this.publish(entry, { ...entry.state, loading: false, refreshing: false, error: null });
+        // The server answered, so a "could not update" notice from an earlier failed read no longer
+        // holds. A "could not save" notice stays: this branch saves nothing, so it is still true.
+        const error = entry.readFailed ? null : entry.state.error;
+        entry.readFailed = false;
+        this.publish(entry, { ...entry.state, loading: false, refreshing: false, error });
         return;
       }
+      entry.readFailed = false;
       // With no good copy to keep, the lesser answer is shown and saved, as before, but it is not a
       // success: it is read again through the same backoff instead of standing for five minutes.
       const partial = entry.degraded?.(data) ?? false;
@@ -405,11 +415,12 @@ export class WorkoutResources {
         if (partial) entry.policy.failed();
         else entry.policy.succeeded();
       }
-      if (entry.degraded) entry.goodAt = partial ? null : this.now();
       await this.changes.mergeRemote(entry.spec.path, data, trainingRevision);
       if (generation !== this.generation || revision !== entry.revision) {
         return;
       }
+      // Only once this answer is the one shown.
+      if (entry.degraded) entry.goodAt = partial ? null : this.now();
       entry.denied = false;
       this.publish(entry, {
         data: entry.spec.schema.parse(this.changes.data(entry.spec.path) ?? data),
@@ -429,6 +440,7 @@ export class WorkoutResources {
         entry.denied = true;
       }
       entry.policy.failed();
+      entry.readFailed = true;
       this.publish(entry, {
         ...entry.state,
         data: denied ? null : entry.state.data,
