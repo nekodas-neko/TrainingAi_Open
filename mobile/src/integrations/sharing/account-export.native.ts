@@ -3,8 +3,8 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import type { AccountConnection } from '../../features/account/session';
 import {
-  EXPORT_PREFIX,
-  clearOldExports,
+  clearFinishedExports,
+  isExportFile,
   shareAccountExport as run,
   type ExportPorts,
 } from './account-export-core';
@@ -14,7 +14,7 @@ const ports: ExportPorts = {
   listOldExports: () =>
     new Directory(Paths.cache)
       .list()
-      .filter((entry): entry is File => entry instanceof File && entry.name.startsWith(EXPORT_PREFIX)),
+      .filter((entry): entry is File => entry instanceof File && isExportFile(entry.name)),
   isSharingAvailable: () => Sharing.isAvailableAsync(),
   share: (uri) =>
     Sharing.shareAsync(uri, {
@@ -27,9 +27,9 @@ const ports: ExportPorts = {
 export function shareAccountExport(connection: AccountConnection) {
   return run(connection, ports);
 }
-/** Clears an export a past run left in the cache; safe to call at launch. */
+/** Clears finished exports left in the cache; called at launch and when the account changes. */
 export function clearAccountExports() {
   try {
-    clearOldExports(ports);
+    clearFinishedExports(ports);
   } catch {}
 }

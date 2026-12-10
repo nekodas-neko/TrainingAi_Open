@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
-import { createApiClient } from '../src/features/account/api/client';
+import { EXPORT_TOTAL_LIMIT_MS, createApiClient } from '../src/features/account/api/client';
 import {
   EXPORT_PREFIX,
+  clearFinishedExports,
+  isExportFile,
   shareAccountExport,
   type ExportFile,
   type ExportPorts,
@@ -159,4 +161,59 @@ test('a failed, cut-short or unshareable export leaves no file (#4483)', async (
 
 test('old export files from earlier runs are found by their prefix', () => {
   assert.equal(EXPORT_PREFIX, 'trainingai-export-');
+});
+
+test('an export that trickles for ever is cut at the total limit (#4483)', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const stream = liveBody();
+    const api = createApiClient('https://example.com', async () => 'token', async () => stream.response());
+    const done = api.streamExport(async () => {});
+    const outcome = assert.rejects(done, /timed out/);
+    await flush();
+    // A chunk every 100 s is never 120 s of silence, so only the total limit can end it.
+    const steps = Math.ceil(EXPORT_TOTAL_LIMIT_MS / 100_000);
+    for (let i = 0; i < steps; i++) {
+      mock.timers.tick(100_000);
+      stream.push(line);
+      await flush();
+    }
+    await outcome;
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('a second export while one is running joins it; the clean-up leaves the file being written alone (#4483)', async () => {
+  const f = fakePorts();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let streams = 0;
+  const slow = {
+    streamExport: async (write: (b: Uint8Array) => Promise<void>) => {
+      streams++;
+      await write(line);
+      await held;
+      await write(trailer);
+    },
+  } as unknown as AccountConnection;
+  const first = shareAccountExport(slow, f.ports);
+  await flush();
+  // The person left the screen and tapped Export again; the app also changed account state.
+  const second = shareAccountExport(slow, f.ports);
+  clearFinishedExports(f.ports);
+  assert.equal([...f.files.values()].filter((e) => !e.deleted).length, 1, 'the file in flight is still there');
+  release();
+  await Promise.all([first, second]);
+  assert.equal(streams, 1, 'one download, not two');
+  assert.equal(f.files.size, 1);
+  // Once nothing is running, the clean-up removes the finished file.
+  clearFinishedExports(f.ports);
+  assert.equal([...f.files.values()].filter((e) => !e.deleted).length, 0);
+});
+
+test('only export files match: the prefix and the extension', () => {
+  assert.equal(isExportFile(`${EXPORT_PREFIX}1760000000000.ndjson`), true);
+  assert.equal(isExportFile(`${EXPORT_PREFIX}label-1234.png`), false);
+  assert.equal(isExportFile('trainingai-draft.ndjson'), false);
 });

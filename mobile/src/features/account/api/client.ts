@@ -181,6 +181,9 @@ export { REFRESH_TOKEN_RE };
  * `renew` is asked for a new access token after a 401 on the token it is given. The request is
  * sent again once with what it returns; null, the same token or a second 401 ends it.
  */
+/** The longest an export may run in all, however steadily it is arriving (#4483). */
+export const EXPORT_TOTAL_LIMIT_MS = 30 * 60_000;
+
 export function createApiClient(
   baseUrl: string,
   getToken: () => Promise<string | null>,
@@ -258,6 +261,9 @@ export function createApiClient(
     // #4483: the export is a long download, so its limit is silence, not total time. Each chunk that
     // arrives starts the wait again; every other request keeps its one fixed timer.
     const idle = path === '/api/export';
+    // Silence is the export's limit, but not its only one: a stream that trickles for ever is cut
+    // after half an hour, far beyond any real export.
+    const cap = idle ? setTimeout(fire, EXPORT_TOTAL_LIMIT_MS) : undefined;
     const touch = () => {
       if (!idle || over) return;
       clearTimeout(timeout);
@@ -364,6 +370,7 @@ export function createApiClient(
     } finally {
       over = true;
       clearTimeout(timeout);
+      clearTimeout(cap);
     }
   }
   return {

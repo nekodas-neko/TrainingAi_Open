@@ -29,6 +29,7 @@ import { RetainedView } from '../shared/ui/RetainedView';
 import { ScrollToTop } from '../shared/ui/ScrollToTop';
 import { useAndroidBack } from '../shared/ui/useAndroidBack';
 import { OpenAccountProvider } from '../features/account/OpenAccount';
+import { clearAccountExports } from '../integrations/sharing/account-export';
 import { AccountProvider, useAccountContext } from '../features/account/AccountProvider';
 import { HomeScreen } from '../features/home/screens/HomeScreen';
 import { HealthScreen, type HealthPanel } from '../features/health/screens/HealthScreen';
@@ -620,6 +621,19 @@ function ErrorReportConnection() {
   }, [dataReader]);
   return null;
 }
+/**
+ * A finished data export stays in the cache until the app it was shared with has read it (#4483).
+ * It is cleared at the next launch and whenever the signed-in account changes, so one person's
+ * export is never left on the phone for the next.
+ */
+function ExportFileCleanup() {
+  const { dataReader } = useAccountContext();
+  const who = dataReader?.userId ?? null;
+  useEffect(() => {
+    clearAccountExports();
+  }, [who]);
+  return null;
+}
 function NativeInteractions() {
   const { dataReader } = useAccountContext();
   const scope = JSON.stringify([dataReader?.origin, dataReader?.userId]);
@@ -638,6 +652,7 @@ export default function App() {
       <AccountProvider>
         <ErrorReportConnection />
         <WorkoutStatusAccountGuard />
+        <ExportFileCleanup />
         <LocalStorageProvider>
           <AppProvider>
             <AppStartupGate>

@@ -20,13 +20,32 @@ export type ExportPorts = {
   share(uri: string): Promise<void>;
 };
 
+/** Whether a cache file is one of ours: the prefix and the extension, so nothing else there can match. */
+export const isExportFile = (name: string) => name.startsWith(EXPORT_PREFIX) && name.endsWith('.ndjson');
+
 /** Removes export files an earlier run left behind. One that cannot be removed is skipped. */
 export function clearOldExports(ports: Pick<ExportPorts, 'listOldExports'>) {
   for (const old of ports.listOldExports()) {
     try {
-      if (old.exists) old.delete();
+      if (old.exists && isExportFile(old.name)) old.delete();
     } catch {}
   }
+}
+
+// The export in flight, if any. One at a time: a second tap joins the first, and the clean-up at
+// launch or on an account change leaves the file being written alone.
+let running: Promise<void> | null = null;
+
+/**
+ * Clears finished exports left in the cache: at launch and whenever the signed-in account changes,
+ * so one person's export is not sitting on the phone for the next. Does nothing while an export is
+ * being written; that export removes its own file if it fails.
+ */
+export function clearFinishedExports(ports: Pick<ExportPorts, 'listOldExports'>) {
+  if (running) return;
+  try {
+    clearOldExports(ports);
+  } catch {}
 }
 
 /**
@@ -35,7 +54,16 @@ export function clearOldExports(ports: Pick<ExportPorts, 'listOldExports'>) {
  * may still be reading the file through its content URI. The next export, or the next launch,
  * clears it instead.
  */
-export async function shareAccountExport(connection: AccountConnection, ports: ExportPorts) {
+export function shareAccountExport(connection: AccountConnection, ports: ExportPorts) {
+  if (running) return running;
+  const run = exportAndShare(connection, ports).finally(() => {
+    if (running === run) running = null;
+  });
+  running = run;
+  return run;
+}
+
+async function exportAndShare(connection: AccountConnection, ports: ExportPorts) {
   if (!connection.streamExport) {
     throw new Error('Sign in again to export your account.');
   }
