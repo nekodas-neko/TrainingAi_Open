@@ -3,6 +3,7 @@
 // Made-up account and numbers; every read is a stub.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
+import { expectPhoneReadsMarked, phoneParse } from '@/lib/__tests__/helpers/phone-schemas'
 
 vi.mock('@/auth', () => ({
   auth: async () => ({ user: { id: '00000000-0000-4000-8000-000000004547', timezone: 'Australia/Brisbane' } }),
@@ -136,5 +137,49 @@ describe('weekly-digest (#4547)', () => {
     expect((await json(await call())).body.degraded).toEqual(['wear'])
     failing = new Set(['getOuraDaily', 'getOuraCloudSwitchDay'])
     expect((await json(await call())).body.degraded).toEqual(['switch day', 'wear'])
+  })
+})
+
+// The installed phone parses each answer with its own schema (`lib/__tests__/helpers/phone-schemas.ts`
+// names where each comes from). A lost read must never turn an answer the phone reads into one it throws on.
+describe('the phone reads these answers (#4547)', () => {
+  const routes = [
+    ['running-bests', async () => (await import('@/app/api/running-bests/route')).GET(), ['listActivityLogs']],
+    ['segment-stats', async () => (await import('@/app/api/guided-walk/segment-stats/route')).GET(), ['listActivityLogs']],
+    ['day-log', async () => (await import('@/app/api/day-log/route')).GET(new NextRequest('http://localhost/api/day-log?date=2026-12-09')), ['listSleepSessions', 'getDerivedScoresForDay', 'getHrForWindow']],
+    ['weekly-digest', async () => (await import('@/app/api/weekly-digest/route')).GET(), ['getOuraDaily', 'getOuraCloudSwitchDay']],
+  ] as const
+  for (const [route, call, methods] of routes) {
+    for (const set of [...methods.map(m => [m]), [...methods]]) {
+      it(`${route}: ${set.length > 1 ? 'every read' : set[0]} lost: read as the healthy answer is`, async () => {
+        const healthy = (await json(await call())).body
+        failing = new Set(set)
+        const { res, body } = await json(await call())
+        expect(res.status).toBe(200)
+        await expectPhoneReadsMarked(route, healthy, body)
+      })
+    }
+  }
+  it('running-bests: the healthy stub is a valid phone answer', async () => {
+    const body = (await json(await (await import('@/app/api/running-bests/route')).GET())).body
+    expect(await expectPhoneReadsMarked('running-bests', body, body)).toBe(true)
+  })
+
+  // run-type-stats answers a record of objects: every answer it can give is either parsed by the phone
+  // or is a non-200 the phone's client never parses.
+  it('run-type-stats: the healthy answer parses; a lost read is a 503 the phone does not parse', async () => {
+    const call = async () => (await import('@/app/api/running-plan/run-type-stats/route')).GET()
+    const ok = await call()
+    expect(ok.status).toBe(200)
+    await expect(phoneParse('run-type-stats', await ok.json())).resolves.toBeDefined()
+    for (const set of [['getPrescribedRuns'], ['listActivityLogs'], ['getPrescribedRuns', 'listActivityLogs']]) {
+      failing = new Set(set)
+      const res = await call()
+      expect(res.status).toBe(503)
+      expect(res.ok).toBe(false)
+    }
+    failing = new Set()
+    // The record the route used to risk: a `degraded` list is not a stats object, and the phone's parse rejects it.
+    await expect(phoneParse('run-type-stats', { easy: { count: 1 }, degraded: ['runs'] })).rejects.toThrow()
   })
 })

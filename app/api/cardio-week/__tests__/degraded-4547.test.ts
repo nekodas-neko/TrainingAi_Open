@@ -1,6 +1,7 @@
 // #4547. The Activity week card and its trends name the reads they lost (`degraded`, sorted), only
 // when one failed, and keep the rest of the answer. Made-up account and numbers; every read is a stub.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { expectPhoneReadsMarked } from '@/lib/__tests__/helpers/phone-schemas'
 
 vi.mock('@/auth', () => ({
   auth: async () => ({ user: { id: '00000000-0000-4000-8000-000000004547', timezone: 'Australia/Brisbane' } }),
@@ -102,5 +103,29 @@ describe('cardio-trends degraded (#4547)', () => {
       expect(body.degraded).toEqual([name])
       expect(Object.keys(body).sort()).toEqual([...Object.keys(healthy), 'degraded'].sort())
     })
+  }
+})
+
+// The installed phone parses these answers with its own schema (mobile/src/features/activities/data/models.ts):
+// a marked answer must be read exactly as the healthy one, whichever reads were lost.
+describe('the phone reads a marked answer (#4547)', () => {
+  const weekMethods = ['getZoneMinutesRange', 'getUserById', 'listBodyMetrics', 'getActiveRunningPlan', 'getDayExerciseNames', 'listActivityLogs', 'getUserGoals', 'listSleepSessions']
+  const cases = [
+    ['cardio-week', week, weekMethods],
+    ['cardio-trends', trends, ['getZoneMinutesRange', 'listActivityLogs']],
+  ] as const
+  for (const [route, call, methods] of cases) {
+    it(`${route}: the healthy stub is a valid phone answer`, async () => {
+      expect(await expectPhoneReadsMarked(route, (await call()).body, (await call()).body)).toBe(true)
+    })
+    for (const set of [...methods.map(m => [m]), [...methods]]) {
+      it(`${route}: ${set.length > 1 ? 'every read' : set[0]} lost: the phone reads it as it reads the healthy one`, async () => {
+        const healthy = (await call()).body
+        failing = new Set(set)
+        const marked = (await call()).body
+        expect(marked.degraded).toBeDefined()
+        await expectPhoneReadsMarked(route, healthy, marked)
+      })
+    }
   }
 })

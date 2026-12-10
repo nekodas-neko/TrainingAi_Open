@@ -2,6 +2,7 @@
 // shows steps from it, and the Coach's recovery tool says it could not read them instead of sending a
 // lower figure. Made-up account and numbers; every read is a stub, no database and no model.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { expectPhoneReadsMarked, type PhoneRoute } from '@/lib/__tests__/helpers/phone-schemas'
 
 const today = '2026-12-10'
 vi.mock('@/auth', () => ({
@@ -59,6 +60,14 @@ for (const [label, call, stepsOf] of windows) {
       const { degraded: _d, ...rest } = body
       expect(Object.keys(rest)).toEqual(Object.keys(healthy))
     })
+    it('the phone reads the marked answer as it reads the healthy one', async () => {
+      const route = ({ 'day-review/week-window': 'week-window', 'weekly-review/month-window': 'month-window', 'health/trends': 'health-trends' } as Record<string, PhoneRoute>)[label]
+      const healthy = await (await call()).json()
+      failing = new Set(['listActivityLogs'])
+      const marked = await (await call()).json()
+      expect(marked.degraded).toBeDefined()
+      expect(await expectPhoneReadsMarked(route, healthy, marked)).toBe(true)
+    })
     it('no treadmill sessions is not a lost read', async () => {
       logs = []
       try { expect('degraded' in (await (await call()).json())).toBe(false) } finally {
@@ -84,6 +93,8 @@ describe('daily-digest treadmill steps (#4547)', () => {
     const body = await (await digest()).json()
     expect(body.degraded).toEqual(['treadmill steps'])
     expect(body.date).toBe(healthy.date)
+    // EndOfDaySheet parses `{ digest, date }` with a non-strict object: the extra key is ignored.
+    expect(await expectPhoneReadsMarked('daily-digest', healthy, body)).toBe(true)
   })
 })
 

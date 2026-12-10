@@ -4,6 +4,7 @@
 // and has no `degraded` key. Made-up account and numbers; every read is a stub.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
+import { expectPhoneReadsMarked } from '@/lib/__tests__/helpers/phone-schemas'
 
 let failing = new Set<string>()
 let estimates: { exerciseName: string; estimated1rm: number }[] = [{ exerciseName: 'Made Up Press', estimated1rm: 100 }]
@@ -88,5 +89,20 @@ describe('workout screen starting estimates (#4547)', () => {
     estimates = []
     expect('degraded' in await (await screenAll()).json()).toBe(false)
     expect('degraded' in await (await screenOne()).json()).toBe(false)
+  })
+})
+
+// The phone's own parse (`nextPrescriptionSpec`, `sessionPreparationSchema` in mobile/src/features/workouts/data/models.ts).
+// `?tab=all` is read by `buildCatalog`'s hand-written guards, not a zod record: it takes the keys it knows.
+describe('the phone reads a marked answer (#4547)', () => {
+  it('next-session/prescription: read as the healthy answer is', async () => {
+    const healthy = await (await card()).json()
+    failing = new Set(['getExerciseEstimates'])
+    expect(await expectPhoneReadsMarked('next-prescription', healthy, await (await card()).json())).toBe(true)
+  })
+  it('workout-data single session: read as the healthy answer is', async () => {
+    const healthy = await (await screenOne()).json()
+    failing = new Set(['getExerciseEstimates'])
+    expect(await expectPhoneReadsMarked('workout-session', healthy, await (await screenOne()).json())).toBe(true)
   })
 })
