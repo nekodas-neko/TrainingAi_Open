@@ -12,7 +12,7 @@ import { liveReadinessByDay, liveReadinessByDayOnCurrentScale } from '@traininga
 import { beforeSourceSwitch } from '@trainingai/shared/health/source-rank'
 import { resilienceLevelToBand } from '@/lib/health/stress-resilience'
 import { isBodyweightType, bodyweightRepMax } from '@trainingai/shared/1rm'
-import { todayMidnightUtc, shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
+import { todayMidnightUtc, shiftDateStr, dateStrMidnightInTz, normalizeDateParamIso, daysBetweenDateStrs } from '@trainingai/shared/date-utils'
 import { nightSessions } from '@trainingai/shared/health/sleep-night'
 import { computeEnergyBalance } from '@/lib/health/energy-balance-service'
 import { budgetProvenance } from '@trainingai/shared/nutrition/calorie-balance'
@@ -41,6 +41,9 @@ export const TREND_SERIES_DESCRIPTION =
   'byMuscle: one chart holds one muscle.'
 
 /** `trendMetrics`: the metrics the conversation's scope may read (all of them when omitted). */
+/** #4449: the longest range `getRecoveryData` reads in one call, in days, both ends counted. */
+export const RECOVERY_MAX_DAYS = 90
+
 export function buildChatTools(repo: WorkoutRepository, userId: string, tz: string, todayIso: string, trendMetrics: readonly TrendMetric[] = TREND_METRICS) {
   // User-local midnight, shared by every lookback window below — never Date.now(), which
   // straddles two AEST days depending on time of day (CLAUDE.md Date Arithmetic).
@@ -111,9 +114,16 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
       description: 'Recovery data per day for a date range: the app\'s own readiness (every day on the current scale, where a normal day scores about 75; a day scored before the re-centring is converted, so it can read a few points above the number the user saw that day), sleep and activity scores (never Oura\'s own scores), temp deviation, sleep sessions (duration, efficiency, overnight HRV, lowest HR), body metrics (HRV, resting HR, SpO2, steps, weight), the app\'s illness-radar flag, daytime stress (dHRV level −1..+1, negative = stressed; minutes in high stress per day; each day says whether it is the app\'s own or Oura\'s, which has minutes only), stress-resilience level (the app\'s own 1–5, higher = more resilient; or Oura\'s own level word: limited, adequate, solid, strong, exceptional) and whole-day training-stress (OTS, with a HIGH flag). Use for recovery, sleep, HRV, SpO2, readiness, resilience, overtraining/training-load and "am I getting sick?" questions.',
       inputSchema: z.object({
         fromDate: z.string().describe('YYYY-MM-DD inclusive'),
-        toDate: z.string().describe('YYYY-MM-DD inclusive'),
+        toDate: z.string().describe(`YYYY-MM-DD inclusive, at most ${RECOVERY_MAX_DAYS} days from fromDate`),
       }),
-      execute: async ({ fromDate, toDate }) => {
+      execute: async input => {
+        // #4449: a year of this was about 168,000 characters, carried by every later step and turn. Both dates
+        // are checked as real days (either separator), and the span is capped in the tool's own words.
+        const fromDate = normalizeDateParamIso(input.fromDate)
+        const toDate = normalizeDateParamIso(input.toDate)
+        if (!fromDate || !toDate) return { error: 'fromDate and toDate must be real days, YYYY-MM-DD.' }
+        const span = daysBetweenDateStrs(fromDate, toDate) + 1
+        if (span > RECOVERY_MAX_DAYS) return { error: `That range is ${span} days; recovery data reads at most ${RECOVERY_MAX_DAYS}. Ask for a shorter range.` }
         const [oura, sleep, metrics, derived, activities, switchDay] = await Promise.all([
           repo.getOuraDaily(userId, fromDate, toDate),
           repo.listSleepSessions(userId, fromDate, toDate),
