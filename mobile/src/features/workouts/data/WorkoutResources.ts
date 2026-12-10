@@ -46,6 +46,8 @@ export type ResourceState<T = unknown> = {
   error: string | null;
   /** The last load was our own server's 404: the thing this view reads no longer exists. */
   notFound?: boolean;
+  /** For a view with a `degraded` hook: when the server answered the good copy shown; null if what is shown is not one. */
+  goodAt?: number | null;
 };
 const empty: ResourceState = {
   data: null,
@@ -170,7 +172,7 @@ export class WorkoutResources {
     };
   };
   private publish(entry: Entry, state: ResourceState) {
-    entry.state = state;
+    entry.state = entry.degraded ? { ...state, goodAt: entry.goodAt } : state;
     this.listeners.forEach((listener) => listener());
   }
   subscribeInvalidation = (listener: (paths: string[]) => void) => {

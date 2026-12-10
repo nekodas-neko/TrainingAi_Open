@@ -146,3 +146,17 @@ test('a download past the hold takes the marked answer, and an unmarked download
   next = trends(14);
   assert.equal(await f.resources.download(trendsSpec()), true);
 });
+
+test('the state says when the good copy shown was answered, and null when what is shown is not one', async (t) => {
+  let next: unknown = trends(12);
+  const f = await fixture(t, () => next);
+  await f.resources.load(trendsSpec());
+  assert.equal(f.resources.state(trendsSpec()).goodAt, noon);
+  f.advance(20 * MIN);
+  next = trends(3, ['meal estimates']);
+  await f.resources.load(trendsSpec());
+  assert.equal(f.resources.state(trendsSpec()).goodAt, noon, 'the held copy keeps its own time');
+  f.advance(20 * MIN);
+  await f.resources.load(trendsSpec());
+  assert.equal(f.resources.state(trendsSpec()).goodAt, null, 'the marked answer is not a good copy');
+});
