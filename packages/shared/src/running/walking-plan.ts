@@ -327,14 +327,20 @@ export function weeksInGrace(state: Pick<WalkingPlanState, 'nextWeekToJudge'>, t
  * once. `current` is what the plan asks for now: `frozen` with any week still inside its grace
  * judged on top, re-judged from the latest data on every call and marked `provisional`.
  * `days` must cover every week returned by `weeksToJudge` and `weeksInGrace`.
+ *
+ * `withhold` (#4546): a read the verdict depends on failed in this pass, so `days` is not a true
+ * picture of the weeks. No week is judged: `frozen` is the state as it came and `judged` is empty,
+ * so the weeks stay unjudged and the next pass judges them from a good read. A week is frozen for
+ * good once judged (its miss streak and step-back offer are stored with it), which is why a partial
+ * read must never be the one that freezes it.
  */
 export function settleWeeks(
   state: WalkingPlanState,
   days: readonly WalkingDayMeasure[],
   todayIso: string,
-  ctx: { ownStepsGoal: number | null | undefined },
+  ctx: { ownStepsGoal: number | null | undefined; withhold?: boolean },
 ): { frozen: WalkingPlanState; current: WalkingPlanState; judged: string[] } {
-  const judged = weeksToJudge(state, todayIso)
+  const judged = ctx.withhold ? [] : weeksToJudge(state, todayIso)
   let frozen = state
   for (const w of judged) frozen = judgeWeek(frozen, w, days, ctx)
   let current = frozen

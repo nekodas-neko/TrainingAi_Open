@@ -110,7 +110,13 @@ export const runningPlanSpec = (today: string) => ({
   path: '/api/running-plan',
   partition: today,
   ttl: 300_000,
+  // #4546: an answer built while a read failed carries `degraded`, so it never replaces a good copy of
+  // today's run and is read again soon (the server stores nothing for the day from it).
+  degraded(data: unknown) {
+    return (data as { degraded?: boolean }).degraded === true;
+  },
   schema: z.object({
+    degraded: z.boolean().optional(),
     plan: z
       .object({
         id: z.string(),

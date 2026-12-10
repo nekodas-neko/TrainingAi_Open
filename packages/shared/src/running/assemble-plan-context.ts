@@ -22,6 +22,24 @@ import { nightsWithDuration } from '@trainingai/shared/health/partial-night'
 import type { RecoveryGateInputs } from '@trainingai/shared/running/recovery-gate'
 import type { FitnessSnapshot, RunType, RunningGoal } from '@trainingai/shared/running/types'
 import type { RunningPlan } from '@/lib/data/repository'
+import { errorLog } from '@trainingai/shared/logger'
+
+/**
+ * #4546: called with the name of a read that failed and the error, when the caller can answer with
+ * a part missing and knows to keep that answer out of anything it stores. Without one, a failed
+ * read throws, so a caller that stores (plan create, override) never builds on it by accident.
+ */
+export type OnDegraded = (read: string, err: unknown) => void
+
+/** Collects the reads that failed during one request; each is also written to the server log. */
+export function trackDegraded(route: string) {
+  const reads = new Set<string>()
+  const report: OnDegraded = (read, err) => {
+    reads.add(read)
+    errorLog(err instanceof Error ? err : new Error(String(err)), route, { read })
+  }
+  return { reads, report }
+}
 
 // Quality run types — kept in sync with the gate's HARD set; used to find the last completed hard run.
 export const HARD_RUN_TYPES = new Set(['interval', 'tempo', 'long'])
@@ -64,7 +82,7 @@ export function hardRunEnd(
 // Every signal degrades to neutral (null) on absence — the gate never fabricates.
 export async function assembleInputs(
   repo: Awaited<ReturnType<typeof getRepository>>,
-  userId: string, tz: string, fitness: FitnessSnapshot, plan: RunningPlan,
+  userId: string, tz: string, fitness: FitnessSnapshot, plan: RunningPlan, onDegraded?: OnDegraded,
 ): Promise<{ ctx: Parameters<typeof prescribeNextRun>[0]; gate: RecoveryGateInputs }> {
   const todayIso = todayInTz(tz)
   const todayMid = todayMidnightUtc(tz)
@@ -136,7 +154,13 @@ export async function assembleInputs(
   let hoursSinceLastHardRun: number | null = null
   if (lastHardRun) {
     const log = lastHardRun.activityLogId
-      ? await repo.getActivityLogById(userId, lastHardRun.activityLogId).catch(() => null)
+      // A lost read here shortens the gap since the hard run, which holds the gate longer: safe for
+      // the run, but not a value to store as the day's plan, so it is reported (#4546).
+      ? await repo.getActivityLogById(userId, lastHardRun.activityLogId).catch(err => {
+        if (!onDegraded) throw err
+        onDegraded('last hard run activity', err)
+        return null
+      })
       : null
     const endedAt = hardRunEnd(lastHardRun.date, log, tz)
     hoursSinceLastHardRun = Math.max(0, (Date.now() - endedAt.getTime()) / 3_600_000)
@@ -182,7 +206,7 @@ export async function assembleInputs(
 }
 
 export async function resolveSnapshot(
-  repo: Awaited<ReturnType<typeof getRepository>>, userId: string, tz: string,
+  repo: Awaited<ReturnType<typeof getRepository>>, userId: string, tz: string, onDegraded?: OnDegraded,
 ): Promise<FitnessSnapshot> {
   const todayIso = todayInTz(tz)
   const restingWindow = restingHrWindow(todayIso)
@@ -191,15 +215,20 @@ export async function resolveSnapshot(
     repo.listBodyMetrics(userId, restingWindow.from, restingWindow.to),
     // #3612: the same window's sleep, for each reading's algorithm version, as `resolveHrProfile` reads
     // it. A failed read keys the mean by source only, as before this read existed.
-    Promise.resolve().then(() => repo.listSleepSessions(userId, restingWindow.from, restingWindow.to)).catch(() => []),
+    Promise.resolve().then(() => repo.listSleepSessions(userId, restingWindow.from, restingWindow.to)).catch(err => {
+      if (!onDegraded) throw err
+      onDegraded('sleep sessions', err)
+      return []
+    }),
   ])
   // #3216, option A: the 28-day mean, the value `resolveHrProfile` counts zone minutes with, so the
   // zones a run is prescribed in are the zones its minutes are counted in. This used to read the
   // OLDEST reading in 90 days (`.reverse().find()` over date-DESC rows). No reading gives null, and
   // `resolveFitnessSnapshot` then assumes the default of 60, as before.
   const restingHr = meanRestingHr(metrics, nightAlgorithmVersion(sleepSessions))
-  // The cardio-baseline results feed VO₂max / max-HR / threshold-HR when present; guarded
-  // so this route works before that sibling ships (falls back to age-based zones).
+  // The cardio-baseline results feed VO₂max / max-HR / threshold-HR when present. No tests is no
+  // baseline (age-based zones). A read that FAILED is not the same thing (#4546): the zones then come
+  // from the age formula, and a caller that stores them would keep those zones all day.
   let baseline = null
   try {
     // #4304: no 90-day window, newest first. maxHr is the newest FULL Cooper test's raw peak (the same
@@ -211,7 +240,11 @@ export async function resolveSnapshot(
       .filter(t => t.vo2maxEst != null && Number.isFinite(t.vo2maxEst) && t.vo2maxEst > 0)
       .reduce<(typeof tests)[number] | null>((b, t) => (b == null || t.date >= b.date ? t : b), null)
     if (cooper || vo2) baseline = { vo2max: vo2?.vo2maxEst ?? null, maxHr: cooper?.maxHr ?? null, thresholdHr: null, weeklyBaseMinutes: null }
-  } catch { baseline = null }
+  } catch (err) {
+    if (!onDegraded) throw err
+    onDegraded('fitness tests', err)
+    baseline = null
+  }
   return resolveFitnessSnapshot({ age: ageFromDob(user?.dateOfBirth, todayMidnightUtc(tz)), restingHr, baseline })
 }
 

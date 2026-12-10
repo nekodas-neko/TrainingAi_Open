@@ -698,6 +698,8 @@ export async function cachedFetchToday<T>(
   opts?: {
     onError?: (info: CacheFetchErrorInfo) => void
     onRevalidateError?: (info: CacheFetchErrorInfo) => void
+    /** False for an answer worth painting and not worth keeping (as `cachedFetch`'s own). */
+    shouldCache?: (data: T) => boolean
   },
 ): Promise<boolean> {
   return cachedFetchCore<T>(
@@ -706,7 +708,7 @@ export async function cachedFetchToday<T>(
     unwrapToday<T>,
     undefined,
     opts?.onError,
-    undefined,
+    opts?.shouldCache,
     opts?.onRevalidateError,
   );
 }

@@ -90,7 +90,7 @@ export function RunningPlanContent({ userId }: { userId: string }) {
     // miss instead of flashing stale today-data.
     cachedFetchToday<PlanResponse>('running-plan', '/api/running-plan', RUNNING_PLAN_TTL, (d) => {
       if (seq === requestSeqRef.current) setData(d)
-    }, { onError: () => setLoadError(true) }).catch(() => {})
+    }, { onError: () => setLoadError(true), shouldCache: (d) => !(d as { degraded?: boolean }).degraded }).catch(() => {})
   }, [])
 
   // Seed synchronously from cache, then revalidate.
