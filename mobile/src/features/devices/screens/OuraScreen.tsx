@@ -149,10 +149,11 @@ export function OuraScreen({
       void finishing.then(async (done) => {
         reportConnect(done);
         await refresh();
+        void resources?.load(ouraConnectionSpec, true);
       });
     });
     return () => listener.remove();
-  }, [client, connection, refresh, reportConnect]);
+  }, [client, connection, refresh, reportConnect, resources]);
 
   // A return that cold-started the app. It is the one return accepted without a connect open in
   // this process, and only when this phone saved that it started a connect within the lifetime
@@ -172,11 +173,12 @@ export function OuraScreen({
       if (!active) return;
       reportConnect(done);
       await refresh();
+      void resources?.load(ouraConnectionSpec, true);
     })();
     return () => {
       active = false;
     };
-  }, [client, connection, initialReturn, refresh, reportConnect]);
+  }, [client, connection, initialReturn, refresh, reportConnect, resources]);
 
   async function connect() {
     if (!connection || !client) return;

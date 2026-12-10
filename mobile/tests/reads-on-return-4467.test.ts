@@ -303,3 +303,23 @@ test('a pick in Settings shows at once and reaches the account; the saved accent
   assert.equal(cold.getSnapshot().brand, 'purple');
   assert.deepEqual(patches, [{ brandTheme: 'purple', brandHue: null }]);
 });
+test('a preferences write through the resource layer drops the shared answer, so the next reader asks again', async (t) => {
+  const { db, reader, requests } = preferencesWorld(t);
+  const storage = await createLocalStorage(db.database);
+  const { sharedGet } = await import('../src/core/sync/SharedRead.ts');
+  const resources = new WorkoutResources(storage.account(reader.origin, reader.userId), reader as never, Date.now);
+  await sharedGet(reader, '/api/user/preferences', 5 * MINUTE);
+  assert.equal(requests.length, 1);
+  // The weight band in Nutrition saves this way, not through Home or Appearance.
+  await resources.write('PATCH', '/api/user/preferences', { weightBandPctPerWeek: null }, ['/api/user/preferences']);
+  requests.length = 0;
+  await sharedGet(reader, '/api/user/preferences', 5 * MINUTE);
+  assert.equal(count(requests, '/api/user/preferences'), 1, 'the answer from before the write is not reused');
+});
+test('switching the ring alert off forgets the announced spell; other changes keep it', async () => {
+  const { changeRingAlert } = await import('../src/features/devices/data/ring-battery.ts');
+  const fired = { enabled: true, level: 20, fired: true } as const;
+  assert.deepEqual(changeRingAlert(fired, { enabled: false }), { enabled: false, level: 20, fired: false });
+  assert.deepEqual(changeRingAlert(fired, { level: 30 }), { enabled: true, level: 30, fired: true });
+  assert.deepEqual(changeRingAlert({ ...fired, enabled: false }, { enabled: true }), { enabled: true, level: 20, fired: true });
+});
