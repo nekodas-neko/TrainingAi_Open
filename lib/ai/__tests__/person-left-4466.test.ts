@@ -60,6 +60,22 @@ describe('a call the person leaves (#4466)', () => {
     expect(vi.mocked(reportServerError).mock.calls.map(c => (c[0] as { statusCode?: number }).statusCode)).toEqual([503])
   })
 
+  it('a leave during the retry itself is a stop, and is not reported', async () => {
+    const leave = new AbortController()
+    let attempt = 0
+    const fn = vi.fn((signal: AbortSignal) => {
+      if (++attempt === 1) return Promise.reject(overloaded())
+      // The retry is under way when they go.
+      setTimeout(() => leave.abort(), 20)
+      return new Promise<{ usage?: unknown }>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+    })
+    await expect(withAiLogging(meta(leave.signal), fn, undefined, 30_000)).rejects.toMatchObject({ name: 'AbortError' })
+    await settle()
+    expect(fn).toHaveBeenCalledTimes(2)
+    expect(logs.map(l => [l.section, l.ok])).toEqual([['nutrition-scan-stopped', true]])
+    expect(reportServerError).not.toHaveBeenCalled()
+  })
+
   it('makes no request at all for someone who had already left', async () => {
     const leave = new AbortController()
     leave.abort()
