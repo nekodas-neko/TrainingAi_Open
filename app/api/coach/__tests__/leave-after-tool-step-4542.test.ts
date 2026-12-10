@@ -1,7 +1,6 @@
 // #4466 — a Coach reply the person left is not generated on. The model is a stub that streams
 // slowly and counts the chunks pulled from it: zero real model calls, no key read.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { APICallError } from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
 
 const USER_ID = '00000000-0000-4000-8000-000000454201'
