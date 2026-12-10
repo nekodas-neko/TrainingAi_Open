@@ -149,6 +149,18 @@ async function loadHistory(repo: Repo, userId: string, tz: string, from: string,
     repo.getOvernightRecoveryHours(userId, eachDay(start, to), tz).catch(soft('recovery hours', [])),
   ])
 
+  // `resolveHrProfile` never rejects: it answers a failed read with a default and says so on the
+  // profile. Each flag below is set only by a FAILED read, never by an account that has no such data
+  // (a new account or one with no wearable has `observed.sampleCount === 0` and a 'default' resting
+  // rate, which are not flags). The resolver's own sleep read has no flag, so a failure there is not
+  // detectable from here and is left as it was (#4531).
+  if (profile) {
+    if (profile.userUnread) windowLost.add('heart rate profile: user')
+    if (profile.observedUnread) windowLost.add('heart rate profile: observed heart rate')
+    if (profile.fitnessTestsUnread) windowLost.add('heart rate profile: fitness tests')
+    if (profile.restingHrSource === 'unavailable') windowLost.add('heart rate profile: resting heart rate')
+  }
+
   // Zone minutes only where something records HR at all (#2337): without a source, every zero
   // would be "nothing could fill it", which is missing, not a week of rest.
   let zoneSeconds: ShadowRawHistory['zoneSeconds'] = null

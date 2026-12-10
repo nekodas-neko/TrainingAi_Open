@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 
-const failOnce = vi.hoisted(() => ({ method: null as string | null, hits: 0, hrProfile: false }))
+const failOnce = vi.hoisted(() => ({ method: null as string | null, nth: 1, calls: 0, hits: 0 }))
 vi.mock('@/lib/data', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/data')>()
   const wrap = <R extends object>(repo: R): R => new Proxy(repo, {
@@ -13,7 +13,7 @@ vi.mock('@/lib/data', async importOriginal => {
       const value = Reflect.get(target, name, receiver)
       if (typeof value !== 'function') return value
       return (...args: unknown[]) => {
-        if (failOnce.method === name) {
+        if (failOnce.method === name && ++failOnce.calls === failOnce.nth) {
           failOnce.method = null
           failOnce.hits++
           return Promise.reject(new Error('connection terminated unexpectedly'))
@@ -23,17 +23,6 @@ vi.mock('@/lib/data', async importOriginal => {
     },
   })
   return { ...actual, getRepository: async () => wrap(await actual.getRepository()) }
-})
-// resolveHrProfile has its own fallbacks; this lets one run of it reject, as a lost read would.
-vi.mock('@trainingai/shared/health/hr-profile', async importOriginal => {
-  const actual = await importOriginal<typeof import('@trainingai/shared/health/hr-profile')>()
-  return {
-    ...actual,
-    resolveHrProfile: (...args: Parameters<typeof actual.resolveHrProfile>) => {
-      if (failOnce.hrProfile) { failOnce.hrProfile = false; failOnce.hits++; return Promise.reject(new Error('lost')) }
-      return actual.resolveHrProfile(...args)
-    },
-  }
 })
 vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
 
@@ -65,10 +54,10 @@ describe.skipIf(!canRun)('shadow readiness: a day that lost a read is not writte
   })
 
   beforeEach(async () => {
-    failOnce.method = null; failOnce.hits = 0; failOnce.hrProfile = false
+    failOnce.method = null; failOnce.nth = 1; failOnce.calls = 0; failOnce.hits = 0
     await pool.query(`DELETE FROM shadow_readiness WHERE user_id = $1`, [U])
   })
-  afterEach(() => { failOnce.method = null; failOnce.hrProfile = false })
+  afterEach(() => { failOnce.method = null })
 
   const run = async () => (await import('../shadow-readiness-service')).runShadowReadinessForDate(U, TZ, today, 'daily')
 
@@ -103,12 +92,55 @@ describe.skipIf(!canRun)('shadow readiness: a day that lost a read is not writte
     }, 60_000)
   }
 
-  it('the heart-rate profile failing once: the day is not written', async () => {
-    failOnce.hrProfile = true
-    const row = await run()
-    expect(row.lostReads).toContain('heart rate profile')
-    expect(await stored()).toHaveLength(0)
-  }, 60_000)
+  // The real resolver answers a failed read with a default and marks it on the profile; the service
+  // reads those marks. `nth` skips the service's own earlier call to the same method, so the failure
+  // lands inside the resolver.
+  const PROFILE_CASES: [string, string, number, string][] = [
+    ['the date of birth', 'getUserById', 2, 'heart rate profile: user'],
+    ['the resting heart rate', 'listBodyMetrics', 2, 'heart rate profile: resting heart rate'],
+    ['the observed heart rate', 'getObservedHrProfile', 1, 'heart rate profile: observed heart rate'],
+    ['the fitness tests', 'listFitnessTests', 1, 'heart rate profile: fitness tests'],
+  ]
+  for (const [label, method, nth, lost] of PROFILE_CASES) {
+    it(`inside the heart-rate profile, ${label} failing once: the day is not written, named, reported once; the next run writes it`, async () => {
+      const { reportServerError } = await import('@/lib/observability')
+      vi.mocked(reportServerError).mockClear()
+      failOnce.method = method; failOnce.nth = nth
+      const row = await run()
+      expect(failOnce.hits).toBe(1)
+      expect(row.lostReads).toEqual([lost])
+      expect(await stored()).toHaveLength(0)
+      const lostReports = vi.mocked(reportServerError).mock.calls.filter(c => (c[1] as { url?: string })?.url === 'shadow-readiness:lost-read')
+      expect(lostReports).toHaveLength(1)
+      expect(String((lostReports[0][0] as Error).message)).toContain(lost)
+      const again = await run()
+      expect(again.lostReads).toEqual([])
+      expect(await stored()).toHaveLength(1)
+    }, 60_000)
+  }
+
+  // Missing data is not a lost read: these accounts are still written.
+  describe('an account with no data behind a read is still written', () => {
+    const NEW = '00000000-0000-4000-8000-000000453102'
+    const NOWEAR = '00000000-0000-4000-8000-000000453103'
+    const insertUser = (id: string) => pool.query(
+      `INSERT INTO users (id, email, password_hash, timezone) VALUES ($1,$2,'x',$3)`, [id, `shadow-lost-read-${id}@example.com`, TZ])
+    beforeAll(async () => {
+      for (const id of [NEW, NOWEAR]) { await pool.query(`DELETE FROM users WHERE id = $1`, [id]); await insertUser(id) }
+      const { seedShadowHistory } = await import('./shadow-readiness-seed')
+      await seedShadowHistory(pool, NOWEAR, { end: shiftDateStr(today, -1), days: 60, tz: TZ })
+      // The seed writes sleep and body metrics but no heart-rate samples: history with no HR source.
+    }, 60_000)
+    afterAll(async () => { await pool.query(`DELETE FROM users WHERE id = ANY($1)`, [[NEW, NOWEAR]]) })
+    for (const [label, id] of [['a brand-new account', NEW], ['an account with history but no heart-rate source', NOWEAR]] as const) {
+      it(`${label}: written, nothing lost`, async () => {
+        const row = await (await import('../shadow-readiness-service')).runShadowReadinessForDate(id, TZ, today, 'daily')
+        expect(row.lostReads).toEqual([])
+        const r = await pool.query(`SELECT 1 FROM shadow_readiness WHERE user_id = $1 AND date = $2`, [id, today])
+        expect(r.rows).toHaveLength(1)
+      }, 60_000)
+    }
+  })
 
   it('a lost read leaves an earlier clean row for the day untouched', async () => {
     await run()
