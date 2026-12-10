@@ -11,8 +11,7 @@ import { equipTitle } from './titles';
 import { markSeen, readSeen } from './seen';
 import {
   cachedTrophyCase,
-  carryOverTrophyCase,
-  readFreshTrophyPins,
+  carryOverIfOldList,
   rememberTrophyCase,
   saveTrophyPins,
   trophyCacheKey,
@@ -82,15 +81,12 @@ export function useTrophyCase(unlockedIds: readonly string[]) {
     let live = true;
     const reader = connectionRef.current;
     if (key && resources && scoped && hasData && reader) {
-      void readFreshTrophyPins(reader)
-        .then((fresh) =>
-          carryOverTrophyCase(
-            resources,
-            scoped,
-            new Set(unlockedKey.split(',').filter(Boolean)),
-            fresh,
-          ),
-        )
+      void carryOverIfOldList(
+        resources,
+        scoped,
+        reader,
+        new Set(unlockedKey.split(',').filter(Boolean)),
+      )
         .catch(() => {})
         .then(() => live && setSettled(true));
     }

@@ -478,3 +478,13 @@ test('logging food, or choosing a rest day, re-reads the collection at once', as
   assert.equal(reads(state), before + 3, 'a manual night, steps or weight entry does');
   resources.cancel();
 });
+
+test('the phone asks for the v2 answer only, and reads one that has no lineage lists (#4482)', () => {
+  assert.deepEqual(collectionSpec.query, { fields: 'v2' });
+  assert.equal(collectionSpec.path, '/api/collection', 'writes still invalidate this path');
+  const lean = response();
+  for (const state of Object.values(lean.v2.collections) as { cats?: Record<string, unknown>[] }[])
+    for (const cat of state.cats ?? []) delete cat.from;
+  const parsed = collectionSpec.schema.parse(lean);
+  assert.ok(parsed.v2.collections.workout.cats?.every((cat) => Array.isArray(cat.from)));
+});
