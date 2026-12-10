@@ -15,6 +15,7 @@ import { buildActivityAudit } from './activity'
 import { buildHeartRateAudit } from './heart-rate'
 import type { DayAudit, PillarAudit } from './types'
 import { answeredMorningScales } from '../self-report'
+import { readSwitchDay, SWITCH_DAY_READ } from '../switch-day-read'
 
 /** Trailing history fetched so the 28-day baselines and the ACWR chronic window are complete. */
 export const AUDIT_HISTORY_DAYS = 28
@@ -28,6 +29,14 @@ export interface BuildDayAuditOptions {
   /** Local day to audit, YYYY-MM-DD. */
   date: string
   tz?: string
+  /**
+   * #4548: what to do with a read that fails. Left out, a failed read FAILS the audit (as the rest of
+   * the batch does), so a caller that stores from it (`scoreFinishedDayReadiness`, the admin backfill)
+   * never stores a night built on an empty stand-in: the day waits for a clean pass. A caller that only
+   * displays passes this and keeps answering: each lost read is named to it, the stand-in is used as
+   * before, and `DayAudit.degraded` lists them.
+   */
+  onDegraded?: (name: string) => void
 }
 
 /**
@@ -39,8 +48,17 @@ export interface BuildDayAuditOptions {
  * date, it does not re-implement any formula. Where a recompute disagrees with the value persisted
  * for that day, the pillar reports `storedMatchesRecompute: false` rather than silently picking one.
  */
-export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ }: BuildDayAuditOptions): Promise<DayAudit> {
+export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ, onDegraded }: BuildDayAuditOptions): Promise<DayAudit> {
   const warnings: string[] = []
+  const lostNames = new Set<string>()
+  // A read that fails: fail the audit (no `onDegraded`), or name it and use its stand-in (display).
+  const lose = (name: string, cause?: unknown): void => {
+    if (!onDegraded) throw cause ?? new Error(`[day-audit] ${name} could not be read for ${date}`)
+    lostNames.add(name)
+    onDegraded(name)
+  }
+  const settle = <T>(name: string, read: Promise<T>, empty: T): Promise<T> =>
+    read.catch(cause => { lose(name, cause); return empty })
 
   const dayMid = dateStrMidnightInTz(date, tz)
   const nextMid = dateStrMidnightInTz(shiftDateStr(date, 1), tz)
@@ -51,10 +69,11 @@ export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ }: Bui
   const [
     bodyMetrics, sleepSessions, workoutSessions, ouraRows,
     hrRows, summaries, derivedRows, mood, user, activityLogsTwoDays, nutrition, morningCheckin, userGoals,
-    recoveryContributors, switchDay, recoveryHours,
+    recoveryContributors, switchDayRead, recoveryHours,
   ] = await Promise.all([
     repo.listBodyMetrics(userId, fromIso, date),
-    repo.listSleepSessions(userId, fromIso, date),
+    // #4548: the nights' own device lookup is a switch-day read too.
+    repo.listSleepSessions(userId, fromIso, date, { onSwitchDayUnread: () => lose(SWITCH_DAY_READ) }),
     // ACWR needs the full chronic window ending at the audited day, not at today.
     repo.getWorkoutSessionsFrom(userId, dateStrMidnightInTz(fromIso, tz)),
     repo.getOuraDaily(userId, fromIso, date),
@@ -71,14 +90,17 @@ export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ }: Bui
     // like" are readable side by side on the same day.
     repo.getDayCheckin(userId, date, 'morning'),
     // Q-524: the audit must score steps against the same goal the live route does.
-    repo.getUserGoals(userId).catch(() => null),
+    settle('goals', repo.getUserGoals(userId), null),
     // #3077: a source's own recovery contributor, the one input with no underlying value (as the live score reads it).
-    repo.getRecoveryContributors(userId, fromIso, date).catch(() => []),
-    // A failed lookup reads as no switch, so the ring's value stands (as the live payload does).
-    repo.getOuraCloudSwitchDay(userId).catch(() => null),
+    settle('recovery contributors', repo.getRecoveryContributors(userId, fromIso, date), [] as Awaited<ReturnType<typeof repo.getRecoveryContributors>>),
+    // A failed lookup still reads as no switch (as the live payload does); #4548: it fails a storing audit.
+    readSwitchDay(repo, userId),
     // #3075 stage 2: the live score's own-hours input, so the audit explains the same recovery index.
-    repo.getOvernightRecoveryHours(userId, Array.from({ length: 8 }, (_, i) => shiftDateStr(date, -i)), tz).catch(() => []),
+    settle('overnight recovery', repo.getOvernightRecoveryHours(userId, Array.from({ length: 8 }, (_, i) => shiftDateStr(date, -i)), tz), [] as Awaited<ReturnType<typeof repo.getOvernightRecoveryHours>>),
   ])
+
+  if (!switchDayRead.ok) lose(SWITCH_DAY_READ)
+  const switchDay = switchDayRead.day
 
   // Everything below is scoped to the audited day, never "today".
   const activityLogs = activityLogsTwoDays.filter(a => a.date === date)
@@ -168,6 +190,7 @@ export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ }: Bui
   // inputs by the same loader the finalise stores from.
   const prevCompletedDayActivity = finalisedPreTaper(derivedRows.find(r => r.day === yesterdayIso)?.activityContributors)
     ?? (await loadActivityDay(repo, userId, tz, yesterdayIso).catch(err => {
+      lose("yesterday's activity", err)
       warnings.push(`Previous day's activity could not be scored: ${err instanceof Error ? err.message : String(err)}`)
       return null
     }))?.result?.preTaperScore
@@ -276,5 +299,6 @@ export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ }: Bui
       },
     },
     warnings,
+    ...(lostNames.size > 0 ? { degraded: [...lostNames].sort() } : {}),
   }
 }
