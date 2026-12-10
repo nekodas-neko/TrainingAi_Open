@@ -47,7 +47,13 @@ export interface HostileRoute {
    * reply the route needs to get there. The route must still answer 200 with a usable body, the step's
    * own section must log `ok = false`, and the requests are the first plus what the retry rules allow.
    */
-  degrades?: { first: GeminiReply; check: (body: unknown) => void | Promise<void> }
+  degrades?: {
+    /** The good reply the route needs before it reaches the step; omit when the step is the first call. */
+    first?: GeminiReply
+    check: (body: unknown) => void | Promise<void>
+    /** What the route saves instead when the step fails (default: nothing). */
+    savedCheck?: () => void
+  }
   /** Names this table when a section has several (the scan's three modes). */
   label?: string
   /** `object`: a `generateObject` call (the one retry covers a refused reply too). `stream`: `streamText`. */
@@ -124,7 +130,7 @@ function runDegradingTable(route: HostileRoute, degrades: NonNullable<HostileRou
   const timeout = 12_000
   describe(`hostile Gemini replies: ${route.section}${route.label ? ` (${route.label})` : ''}`, () => {
     it('a good reply to the step is used', async () => {
-      gemini.script(degrades.first, ...route.good.script)
+      gemini.script(...(degrades.first ? [degrades.first] : []), ...route.good.script)
       const res = await route.call()
       await route.good.check(res, await res.json())
       expect(res.status).toBe(200)
@@ -135,14 +141,14 @@ function runDegradingTable(route: HostileRoute, degrades: NonNullable<HostileRou
       const skip = route.notApplicable?.[kind] ?? (kind === 'stream-cut-in-tool-call' && route.kind === 'object' ? 'an object call reads one JSON reply, there is no stream to cut' : undefined)
       if (skip) { it.skip(`${kind} — not applicable: ${skip}`, () => {}); continue }
       it(`${kind}: the route still answers, the step logs ok = false, bounded requests`, async () => {
-        gemini.script(degrades.first, HOSTILE_REPLIES[kind]())
+        gemini.script(...(degrades.first ? [degrades.first] : []), HOSTILE_REPLIES[kind]())
         const res = await route.call()
         expect(res.status).toBe(200)
         await degrades.check(await res.json())
-        expect(gemini.requests.length).toBe(1 + (route.requests?.[kind] ?? expectedRequests(kind, route)))
+        expect(gemini.requests.length).toBe((degrades.first ? 1 : 0) + (route.requests?.[kind] ?? expectedRequests(kind, route)))
         await vi.waitFor(() => expect(route.logged().filter(l => l.section === route.section).length).toBeGreaterThan(0))
         expect(route.logged().filter(l => l.section === route.section).every(l => l.ok === false)).toBe(true)
-        expect(route.saved()).toEqual(0)
+        if (degrades.savedCheck) degrades.savedCheck(); else expect(route.saved()).toEqual(0)
       }, timeout)
     }
   })
