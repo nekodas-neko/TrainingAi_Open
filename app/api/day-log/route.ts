@@ -13,6 +13,7 @@ import { activityDayBodyMetricsWindow, loadActivityDay } from '@trainingai/share
 import { metricsInDateRange } from '@trainingai/shared/health/metrics-in-date-range'
 import { correctBodyFatPct } from '@trainingai/shared/health/body-fat-calibration'
 import { dayStepCount } from '@trainingai/shared/health/activity-steps'
+import { lostReads } from '@/lib/degraded-reads';
 import { sessionActiveMin } from '@trainingai/shared/workout/active-duration'
 
 export interface DayExercise {
@@ -132,6 +133,8 @@ export interface DayLogResult {
   bodyTemp: DayBodyTemp | null;
   /** Whole-day HR, bucketed. Empty when the day has no HR samples. */
   hr: DayHrPoint[];
+  /** The reads this answer lost and fell back on, sorted; present only when one failed (#4547). */
+  degraded?: string[];
 }
 
 /**
@@ -260,6 +263,8 @@ export async function GET(req: NextRequest) {
   tempWindowRead.catch(() => {});
   cloudDayRead.catch(() => {});
 
+  // #4547: the settled reads below answer absence on a failure ("no night", no scores); the loss is named.
+  const reads = lostReads();
   // Body metadata from Postgres
   let bodyMeta: DayBodyMeta | null = null;
   try {
@@ -298,7 +303,7 @@ export async function GET(req: NextRequest) {
         spo2Pct:            m.spo2Pct            ?? null,
       };
     }
-  } catch { /* no body metrics for this date */ }
+  } catch { reads.lost('body metrics'); /* no body metrics for this date */ }
 
   const tz = session.user.timezone ?? DEFAULT_TZ;
 
@@ -316,6 +321,7 @@ export async function GET(req: NextRequest) {
     ? loadActivityDay(repo, userId, tz, pgDate, { hrRows: hrRead, activityLogs: sharedActivityLogs, bodyMetrics: sharedBodyMetrics }).then(d => d.result?.score ?? null).catch(e => {
         // A failed live score falls back to the stored value, but must leave an error_events row.
         reportServerError(e, { userId, url: '/api/day-log' })
+        reads.lost('activity score')
         return null
       })
     : Promise.resolve(null);
@@ -327,6 +333,10 @@ export async function GET(req: NextRequest) {
     ]),
     liveRead,
   ]);
+
+  if (sleepRes.status === 'rejected') reads.lost('sleep');
+  if (scoresRes.status === 'rejected') reads.lost('scores');
+  if (hrRes.status === 'rejected') reads.lost('heart rate');
 
   // Q-274: this was `sleepRes.value[0]`. `listSleepSessions` orders by DATE only, so within a date
   // the row order is whatever Postgres returns — and 15 dates in production carry two rows, a
@@ -441,6 +451,6 @@ export async function GET(req: NextRequest) {
     bodyTemp = dev != null ? { meanC: null, devC: dev, source: 'oura_cloud' } : null;
   }
 
-  const result: DayLogResult = { date, exercises, bodyMeta, workoutDurationsById, activityLogs, sleep, scores, hr, bodyTemp };
+  const result: DayLogResult = { date, exercises, bodyMeta, workoutDurationsById, activityLogs, sleep, scores, hr, bodyTemp, ...reads.mark() };
   return NextResponse.json(result, { headers: { "Cache-Control": "private, no-store" } });
 }

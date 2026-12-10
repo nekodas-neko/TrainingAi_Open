@@ -13,6 +13,8 @@ import { toCurrentReadinessScale } from '@trainingai/shared/health/readiness-sca
 import { dailyProteinG } from '@trainingai/shared/health/daily-protein'
 import { sessionHrrFor, sessionHrrKey } from '@/lib/data/postgres/session-hrr-memo'
 import { readinessModelVersionOf } from '@trainingai/shared/health/readiness-decision-thresholds'
+import { readIndoorSteps } from '@/lib/health/indoor-steps'
+import { lostReads } from '@/lib/degraded-reads'
 
 export interface HealthTrendDay {
   date: string            // YYYY-MM-DD
@@ -38,6 +40,8 @@ export interface HealthTrendDay {
 
 export interface HealthTrendsResponse {
   trends: HealthTrendDay[]  // oldest → newest, up to 14 days
+  /** The reads this answer lost and fell back on, sorted; present only when one failed (#4547). */
+  degraded?: string[]
 }
 
 export async function GET() {
@@ -55,21 +59,25 @@ export async function GET() {
   const from14dIso = shiftDateStr(todayIso, -14)
   const from14dDate = dateStrMidnightInTz(from14dIso, tz)
 
-  const [ouraRows, derivedRows, bodyRows, workoutSessions, activityLogs, foodRows] = await Promise.all([
+  const reads = lostReads()
+  const [ouraRows, derivedRows, bodyRows, workoutSessions, indoor, foodRows] = await Promise.all([
     repo.getOuraDaily(userId, from14dIso, todayIso),
     repo.getOuraDailyDerived(userId, from14dIso, todayIso),
     repo.listBodyMetrics(userId, from14dIso, todayIso),
     // #4338: each workout's total volume summed in SQL, not every exercise and set row hydrated.
     repo.getSessionVolumesFrom(userId, from14dDate),
     // #3095: indoor (treadmill) steps join each day's count, as on the Steps history beside it.
-    repo.listActivityLogs(userId, from14dIso, todayIso).catch(() => []),
+    readIndoorSteps(repo, userId, from14dIso, todayIso),
     // #4328: logged food first, then body_metrics, as /api/body-metadata does (`dailyProteinG`). A
     // failed read leaves the card on the imported figure rather than failing the route, and says so.
     Promise.resolve().then(() => repo.listFoodLogsSummary(userId, from14dIso, todayIso)).catch((err: unknown) => {
       logWarn('[health/trends] food log read failed; protein falls back to body metrics', err)
+      reads.lost('food log')
       return []
     }),
   ])
+  if (!indoor.ok) reads.lost('treadmill steps')
+  const activityLogs = indoor.logs
   const foodProteinByDate = new Map(foodRows.map(r => [r.date, r.proteinG]))
 
   // #3691: wear and temperature through the Oura connector's generic shapes, never its field names.
@@ -152,5 +160,5 @@ export async function GET() {
     })
   }
 
-  return NextResponse.json({ trends } satisfies HealthTrendsResponse, { headers: { "Cache-Control": "private, no-store" } })
+  return NextResponse.json({ trends, ...reads.mark() } satisfies HealthTrendsResponse, { headers: { "Cache-Control": "private, no-store" } })
 }

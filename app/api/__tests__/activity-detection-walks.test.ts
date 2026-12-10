@@ -5,6 +5,8 @@ import { NextRequest } from 'next/server'
 const authMock = vi.fn(async (): Promise<{ user: { id: string; timezone: string } } | null> => ({ user: { id: 'u1', timezone: 'Australia/Brisbane' } }))
 vi.mock('@/auth', () => ({ auth: () => authMock() }))
 const rateLimit = vi.fn(() => true)
+const reportServerError = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/observability', () => ({ reportServerError }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => rateLimit() }))
 
 // 09:00 Brisbane on 2026-10-07; a walk 09:10–09:32 at 3 MET, one 0x50 sample per minute.
@@ -111,11 +113,16 @@ describe('GET /api/activity-detection/walks (#2471)', () => {
     expect((await (await get()).json()).walks).toHaveLength(1)
   })
 
-  it('still offers the walk when the source workouts cannot be read', async () => {
+  // #4547: this used to offer the walk anyway. Without the source's own workouts the walk it already
+  // recorded is offered a second time, so the lost read is refused (a retryable 503, cause reported once), not answered.
+  it('refuses, rather than offer a walk the source may already have recorded, when its workouts cannot be read', async () => {
     repo.getOuraWorkouts.mockImplementation(async () => { throw new Error('db down') })
     const res = await get()
-    expect(res.status).toBe(200)
-    expect((await res.json()).walks).toHaveLength(1)
+    expect(res.status).toBe(503)
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(res.headers.get('Retry-After')).toBe('5')
+    expect(await res.json()).toEqual({ error: 'Could not read walks. Try again in a moment.', busy: true })
+    expect(reportServerError).toHaveBeenCalledTimes(1)
   })
 
   it('passes each read the date in the form it takes', async () => {

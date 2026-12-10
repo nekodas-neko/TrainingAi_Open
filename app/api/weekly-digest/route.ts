@@ -33,11 +33,12 @@ export async function GET() {
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const tz = session.user?.timezone ?? DEFAULT_TZ
-  const { isoWeekKey, metrics } = await computeWeeklyDigestMetrics(userId, tz)
+  const { isoWeekKey, metrics, degraded } = await computeWeeklyDigestMetrics(userId, tz)
 
   return NextResponse.json({
     weekStart: isoWeekKey,
     digest: buildWeeklyDigestText(metrics),
     metrics,
+    ...(degraded ? { degraded } : {}),
   }, { headers: { 'Cache-Control': 'private, no-store' } })
 }

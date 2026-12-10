@@ -24,6 +24,7 @@
  * It refuses when the row no longer holds what this change wrote (a later change is in effect). The
  * window, "until the next workout started after the change", is the undo route's.
  */
+import { safeErrorText } from '@/lib/observability/scrub-params'
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
 import * as s from '@/lib/data/postgres/schema'
@@ -106,6 +107,15 @@ interface PrefRow extends PrefColumns { id: string; exerciseId: string | null; e
 export interface PrefSnapshot extends PrefColumns { source: string; exerciseId: string | null }
 
 const EMPTY: PrefColumns = { repMin: null, repMax: null, restSec: null, nextLoadStep: null, setsDelta: null, oneShotSetAt: null, deletedAt: null }
+
+/**
+ * #4547: the typed starting 1RM read failed, so the bar's basis would come out lower (the larger of the
+ * typed estimate and the record). A preview or apply that needs the basis is refused rather than made from
+ * it: the preview answers its ordinary failure, the apply answers `busy` (nothing written, ask again).
+ */
+export class StartingEstimatesUnreadable extends Error {
+  constructor() { super('the typed starting 1RMs could not be read') }
+}
 
 /** A row that moved between the read and the write. Thrown inside the transaction so it rolls back. */
 export class StaleLiftPreference extends Error {
@@ -244,16 +254,21 @@ export interface BasisInputs {
   lastReal: Awaited<ReturnType<BasisReads['getLastRealOneRmBatch']>>
   estimates: Awaited<ReturnType<BasisReads['getExerciseEstimates']>>
   prs: Awaited<ReturnType<BasisReads['listPersonalRecords']>>
+  /** True when the estimates read failed (`estimates` is then empty): the basis cannot be trusted. */
+  estimatesLost: boolean
 }
-async function readBasisInputs(reads: BasisReads, userId: string, name: string): Promise<BasisInputs> {
+export async function readBasisInputs(reads: BasisReads, userId: string, name: string): Promise<BasisInputs> {
+  let estimatesLost = false
   const [lastReal, estimates, prs] = await Promise.all([
     reads.getLastRealOneRmBatch(userId, [name]),
-    reads.getExerciseEstimates(userId).catch(() => []),
+    reads.getExerciseEstimates(userId).catch((cause: unknown) => { estimatesLost = true; console.warn('[coach] typed starting 1RMs could not be read for the lift basis:', safeErrorText(cause)); return [] as Awaited<ReturnType<BasisReads['getExerciseEstimates']>> }),
     reads.listPersonalRecords(userId),
   ])
-  return { lastReal, estimates, prs }
+  return { lastReal, estimates, prs, estimatesLost }
 }
-function basisKgOf(b: BasisInputs, name: string): number | null {
+export function basisKgOf(b: BasisInputs, name: string): number | null {
+  // Only where a basis is actually used: a lift with no plan to cost never reaches here.
+  if (b.estimatesLost) throw new StartingEstimatesUnreadable()
   return resolveWorkingBasisWithSource({
     lastNonDeload1rm: b.lastReal.get(name)?.estimated1rm,
     seedEstimate: b.estimates.find(e => e.exerciseName === name)?.estimated1rm,
@@ -543,7 +558,7 @@ export async function staticNextExercise(
   reads: StaticReads, userId: string, target: TargetRow, today: string,
   liftPreferences?: ReadonlyMap<string, LiftPreference>,
   tz: string = DEFAULT_TZ,
-): Promise<{ exercise: ReturnType<typeof buildWorkoutExercises>[number] | null; excluded: boolean } | null> {
+): Promise<{ exercise: ReturnType<typeof buildWorkoutExercises>[number] | null; excluded: boolean; /** #4547: the typed starting 1RMs could not be read, so the exercise's bar (if any) is built on a lower basis. */ estimatesLost?: boolean } | null> {
   const program = await reads.getActiveProgram(userId)
   if (!program || program.id !== target.programId) return null
   const programSession = program.sessions.find(x => x.id === target.sessionId)
@@ -566,6 +581,7 @@ export async function staticNextExercise(
         slotHoldsPlan(periodization) ? isSessionUnderWay(reads, userId, programSession.id).catch(() => false) : Promise.resolve(false),
       ])
     : [null, false]
+  let estimatesLost = false
   const [styles, library, phaseState, lastLogs, lastReal, estimates, prMap] = await Promise.all([
     reads.listProgressionStyles(userId),
     reads.listExerciseLibrary(),
@@ -573,7 +589,7 @@ export async function staticNextExercise(
     isAutomatic ? reads.getProgramPhaseState(userId, program.id) : Promise.resolve(null),
     reads.getLastExerciseLogsBatch(userId, [target.exerciseName]),
     reads.getLastRealOneRmBatch(userId, [target.exerciseName]),
-    reads.getExerciseEstimates(userId).catch(() => []),
+    reads.getExerciseEstimates(userId).catch((cause: unknown) => { estimatesLost = true; console.warn('[coach] typed starting 1RMs could not be read for the next exercise:', safeErrorText(cause)); return [] as Awaited<ReturnType<StaticReads['getExerciseEstimates']>> }),
     reads.listPersonalRecords(userId),
   ])
 
@@ -609,7 +625,7 @@ export async function staticNextExercise(
     || phaseType === 'deload' || phaseType === 'baseline' || phaseType === 'testing'
   if (excluded) return { exercise: null, excluded: true }
 
-  return { exercise: read.exercises.find(e => e.sessionExerciseId === ex.id) ?? null, excluded: false }
+  return { exercise: read.exercises.find(e => e.sessionExerciseId === ex.id) ?? null, excluded: false, ...(estimatesLost ? { estimatesLost: true } : {}) }
 }
 
 /** The reps a relative request is worked out from: the person's own range, else the next plan's reps,

@@ -23,10 +23,13 @@ import {
   type DailyPoint,
   type WeeklyDigestMetrics,
 } from '@trainingai/shared/health/weekly-digest-metrics'
+import { lostReads } from '@/lib/degraded-reads'
 
 export interface WeeklyDigestComputation {
   isoWeekKey: string
   metrics: WeeklyDigestMetrics
+  /** The reads this answer lost and fell back on, sorted; present only when one failed (#4547). */
+  degraded?: string[]
 }
 
 export async function computeWeeklyDigestMetrics(
@@ -60,6 +63,8 @@ export async function computeWeeklyDigestMetrics(
   const priorWeekEndIso = shiftDateStr(recapWeekStartStr, -1)
   const from14dIso = priorWeekStartStr
 
+  // #4547: wear and the switch day were answered empty on a failed read; the loss is named on the answer.
+  const reads = lostReads()
   const [sessions, bodyMetrics, sleepSessions, weekPrs, derivedRows, exerciseLibrary, ouraRows, switchDay] = await Promise.all([
     repo.getWorkoutSessionsFrom(userId, priorWeekStart),
     repo.listBodyMetrics(userId, from14dIso, recapWeekEndIso),
@@ -67,9 +72,9 @@ export async function computeWeeklyDigestMetrics(
     repo.listRecentPersonalRecords(userId, recapWeekStart, recapWeekEnd),
     repo.getOuraDailyDerived(userId, from14dIso, recapWeekEndIso),
     repo.listExerciseNameTypes(),
-    repo.getOuraDaily(userId, from14dIso, recapWeekEndIso).catch(() => []),
+    reads.settle('wear', repo.getOuraDaily(userId, from14dIso, recapWeekEndIso), [] as Awaited<ReturnType<typeof repo.getOuraDaily>>),
     // #3206: a failed lookup reads as no switch, so the ring's value stands, as before the switch existed.
-    (async () => repo.getOuraCloudSwitchDay(userId))().catch(() => null),
+    reads.settle('switch day', (async () => repo.getOuraCloudSwitchDay(userId))(), null as Awaited<ReturnType<typeof repo.getOuraCloudSwitchDay>>),
   ])
   // A bodyweight PR is BW_REF-relative — never announce it as a weight (finding Q-19).
   const exerciseTypeByName = new Map(exerciseLibrary.map(e => [e.name, e.exerciseType]))
@@ -258,5 +263,5 @@ export async function computeWeeklyDigestMetrics(
   }
 
 
-  return { isoWeekKey, metrics }
+  return { isoWeekKey, metrics, ...reads.mark() }
 }

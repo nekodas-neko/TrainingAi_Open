@@ -7,6 +7,8 @@ import {
   startOfWeekInTz, weekStartForDay,
 } from '@trainingai/shared/date-utils'
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
+import { readIndoorSteps } from '@/lib/health/indoor-steps'
+import { lostReads } from '@/lib/degraded-reads'
 
 /** How many completed weeks the window covers, the last being the recap week itself.
  *  Five points is "a monthly scale" with four prior weeks to average against — the same
@@ -80,14 +82,17 @@ export async function GET(req: Request) {
   const to = shiftDateStr(weekStart, 6) // the recap week's Sunday, inclusive
   const repo = await getRepository()
 
-  const [metrics, sessions, activities] = await Promise.all([
+  const reads = lostReads()
+  const [metrics, sessions, indoor] = await Promise.all([
     repo.listBodyMetrics(userId, from, to),
     // Anchored at the window's own local midnight, never `Date.now() - N × 86_400_000` — an
     // ms-offset window straddles two local days and merges them (CLAUDE.md, six prior copies).
     repo.getWorkoutSessionsFrom(userId, dateStrMidnightInTz(from, tz)),
     // #3095: indoor (treadmill) steps join each day's count, as on every other surface.
-    repo.listActivityLogs(userId, from, to).catch(() => []),
+    readIndoorSteps(repo, userId, from, to),
   ])
+  if (!indoor.ok) reads.lost('treadmill steps')
+  const activities = indoor.logs
 
   const weekKeys = Array.from({ length: WEEKS }, (_, i) => shiftDateStr(from, i * 7))
   const inWindow = new Set(weekKeys)
@@ -150,6 +155,7 @@ export async function GET(req: Request) {
       sessionVolumeKg: priorMean(w => w.sessionVolumeKg),
       weightKg: priorMean(w => w.weightKg),
     },
+    ...reads.mark(),
   }
 
   return NextResponse.json(body, { headers: { 'Cache-Control': 'private, no-store' } })
