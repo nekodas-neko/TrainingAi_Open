@@ -4,6 +4,7 @@ import { getRepository } from '@/lib/data'
 import { todayInTz, DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { InjuryCreateSchema } from '@trainingai/shared/validation/injury'
 import { isLockWaitTimeout } from '@/lib/api/route-errors'
+import { rateLimit } from '@/lib/rate-limit'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 
 // One injury with its notes.
@@ -20,6 +21,11 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
+  // #4453: each call opens a transaction and takes an advisory lock, so it is bounded like its sibling log writes (mood: 60 a minute).
+  if (!rateLimit(`injuries:${session.user.id}`, 60, 60_000)) {
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+  }
 
   // Q-484: this route had no schema while its PATCH sibling had a complete one, so a 10 MB `notes`
   // was accepted and stored, and an unvalidated `startedDate` of "not-a-date" reached the date
