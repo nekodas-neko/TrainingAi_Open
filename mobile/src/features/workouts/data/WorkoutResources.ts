@@ -15,6 +15,11 @@ export type ResourceSpec<T> = {
   schema: ZodType<T>;
   ttl?: number;
   partition?: string;
+  /**
+   * Views whose saved copies are dropped when this one is saved, this view's own earlier dates
+   * included (#4481). A view keyed by day otherwise leaves one saved copy behind per day it was opened.
+   */
+  sweep?: Pick<ResourceSpec<unknown>, 'path' | 'query'>[];
   cache?: (data: T) => boolean;
   /** What a refusal (401/403) says for this view, when the generic "check your account" would mislead. */
   deniedMessage?: string;
@@ -155,6 +160,7 @@ export class WorkoutResources {
           schema: spec.schema,
           ttl: spec.ttl,
           partition: spec.partition,
+          sweep: spec.sweep,
           deniedMessage: spec.deniedMessage,
         },
         cache: spec.cache ? (data) => spec.cache!(spec.schema.parse(data)) : undefined,
@@ -335,6 +341,10 @@ export class WorkoutResources {
               data,
             }),
           );
+          // Only once the new copy is saved: a view that chose not to save must keep the copy it has.
+          if (entry.spec.sweep) {
+            await this.sweepSaved(entry.spec.sweep, resourceKey(entry.spec)).catch(reportError);
+          }
         }
       } catch (failure) {
         error = failureNotice('Loaded, but could not save this view for offline use.', failure);
@@ -419,6 +429,22 @@ export class WorkoutResources {
         data,
       }),
     );
+  }
+  // Removes every saved copy of the given views except `keep`: the same view under another date,
+  // or an older shape of it under another query. A copy that cannot be listed stays.
+  private async sweepSaved(views: Pick<ResourceSpec<unknown>, 'path' | 'query'>[], keep: string) {
+    if (!this.storage.keys) return;
+    const kept = `workout-resource.v1:${keep}`;
+    for (const view of views) {
+      // The key without its partition ends in `]`; what follows the query in a dated key is `,"date"]`.
+      const prefix = `workout-resource.v1:${resourceKey(view).slice(0, -1)},`;
+      for (const saved of await this.storage.keys(prefix)) {
+        if (saved === kept) continue;
+        await this.storage.remove(saved);
+        const entryKey = saved.slice('workout-resource.v1:'.length);
+        if (!this.readers.has(entryKey)) this.entries.delete(entryKey);
+      }
+    }
   }
   // Saves a view for offline use without registering it as visible, so a long history download
   // does not make `refreshVisible` re-read hundreds of past days on every app open. Throws when

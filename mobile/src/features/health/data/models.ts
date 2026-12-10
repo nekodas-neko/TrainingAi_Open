@@ -79,8 +79,22 @@ export const bodySpec = (date: string) => ({
 });
 export const bodyOverviewSpec = (date: string) => ({
   ...bodySpec(date),
-  query: { overview: '1' },
-  schema: bodySpec(date).schema.extend({ measuredOverview: z.array(bodySchema).nullish() }),
+  // #4481: `latest` asks for the newest value per metric, not the year of rows `1` returns.
+  query: { overview: 'latest' },
+  schema: bodySpec(date).schema.extend({
+    measuredLatest: z
+      .object({
+        windowFrom: z.string(),
+        window: z.array(bodySchema),
+        older: z.record(z.string(), z.object({ value: z.number().finite(), date: z.string() })),
+      })
+      .nullish(),
+  }),
+  // Saved copies of this view for earlier days, and of the year-of-rows view this one replaced.
+  sweep: [
+    { path: '/api/body-metadata', query: { overview: 'latest' } },
+    { path: '/api/body-metadata', query: { overview: '1' } },
+  ],
 });
 // #2179: the weight series over `days` local days, for a screen that needs more than the shared
 // 30-day trend (a vial's whole dosing period). The server caps `days` at 730.

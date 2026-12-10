@@ -18,6 +18,7 @@ import {
 import { useAccountContext } from '../../account/AccountProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
+import { overviewRowsByDate } from '../data/overview-rows';
 import { profileSpec, metricValue, bodyOverviewSpec } from '../../health/data/models';
 import { useHealthData } from '../../health/data/HealthDataProvider';
 import { ProfileOverview } from '../components/ProfileOverview';
@@ -183,8 +184,7 @@ function ProfileDetailsForm({
     }
   }
   const overview = useWorkoutResource(bodyOverviewSpec(health.today));
-  const byDate = new Map((overview.data?.measuredOverview ?? []).map((x) => [x.date, x]));
-  for (const row of health.body?.recent ?? []) byDate.set(row.date, row);
+  const byDate = overviewRowsByDate(overview.data?.measuredLatest, health.body?.recent ?? []);
   const rows = [...byDate.values()].sort((a, b) => b.date.localeCompare(a.date));
   const { value: fat } = latestDisplayedBodyFat(rows);
   const fatDate = rows.find((x) => latestDisplayedBodyFat([x]).value != null)?.date;
