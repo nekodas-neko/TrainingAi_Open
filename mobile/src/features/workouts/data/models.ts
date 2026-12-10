@@ -273,8 +273,12 @@ export type DayExercise = z.infer<typeof dayExerciseSchema>;
 export const daySpec = (date: string) => ({
   path: '/api/day-log',
   query: { date },
+  // A lost read is named (#4547): such an answer never replaces a good copy of this day held for
+  // under half an hour.
+  degraded: isMarked,
   schema: z
     .object({
+      degraded: z.array(z.string()).optional(),
       date: text,
       exercises: z.array(dayExerciseSchema),
       workoutDurationsById: z
