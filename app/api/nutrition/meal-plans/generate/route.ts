@@ -8,6 +8,7 @@ import { getRepository } from '@/lib/data'
 import { loggedGenerateObject, contentKey } from '@/lib/ai/instrument'
 import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
+import { errorLog } from '@trainingai/shared/logger'
 import { isPersonLeaving, personLeftResponse } from '@/lib/ai/person-left'
 import { rateLimit } from '@/lib/rate-limit'
 import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
@@ -101,8 +102,11 @@ export async function POST(req: Request) {
 
   const tz = session.user?.timezone ?? DEFAULT_TZ
   const repo = await getRepository()
+  // A balance that lost a read gives a lower budget, and that figure would be stored as the plan's
+  // target (#4516). The names stay in the server log; the client gets one plain sentence.
+  const failedReads = new Set<string>()
   const [balance, targets, restrictions, currentWeightKg, savedMeals, mealTypes] = await Promise.all([
-    computeEnergyBalance(repo, userId, tz, todayInTz(tz)),
+    computeEnergyBalance(repo, userId, tz, todayInTz(tz), read => { failedReads.add(read) }),
     repo.getNutritionTargets(userId),
     repo.listUserDietaryRestrictions(userId),
     // CURRENT weight, not `users.weight_goal_kg` — the meal-count suggestion is protein per kg of
@@ -117,6 +121,14 @@ export async function POST(req: Request) {
     // definition of "which meal is this".
     input.useLibrary ? repo.listMealTypes(userId) : Promise.resolve([]),
   ])
+
+  if (failedReads.size > 0) {
+    errorLog(new Error('meal plan refused: energy balance lost a read'), 'API /nutrition/meal-plans/generate', { reads: [...failedReads].sort() })
+    return NextResponse.json(
+      { error: 'Could not work out your calorie target right now. Try again in a moment.' },
+      { status: 503, headers: { 'Cache-Control': 'private, no-store' } },
+    )
+  }
 
   // Meals the user already eats, converted to the same ingredient shape the model produces so the
   // portion scaler treats them identically. Ownership comes from listSavedMeals being user-scoped —

@@ -69,6 +69,25 @@ describe('GET /api/nutrition/energy-balance degraded', () => {
     })
   }
 
+  // #4516. The digest keeps "eaten" when a read outside INTAKE_READS was lost, so that list has to be
+  // exactly the reads intake is built from.
+  it('only the reads named in INTAKE_READS can change the day\'s intake', async () => {
+    const { computeEnergyBalance, INTAKE_READS } = await import('@/lib/health/energy-balance-service')
+    const healthy = await computeEnergyBalance(makeRepo([]), 'u1', 'Australia/Brisbane', DAY)
+    expect(healthy.balance?.intakeKcal).toBe(500)
+    for (const name of INTAKE_READS) expect(Object.keys(READS), name).toContain(name)
+    for (const [name, method] of Object.entries(READS)) {
+      const told: string[] = []
+      const lost = await computeEnergyBalance(makeRepo([method]), 'u1', 'Australia/Brisbane', DAY, read => { told.push(read) })
+      expect(told, name).toEqual([name])
+      if (INTAKE_READS.includes(name)) continue
+      expect(lost.balance?.intakeKcal ?? healthy.balance?.intakeKcal, name).toBe(healthy.balance?.intakeKcal)
+      expect(lost.balance?.estimatedKcal ?? healthy.balance?.estimatedKcal, name).toBe(healthy.balance?.estimatedKcal)
+    }
+    const noFood = await computeEnergyBalance(makeRepo(['listFoodLogsSummary']), 'u1', 'Australia/Brisbane', DAY)
+    expect(noFood.balance?.intakeKcal ?? 0).not.toBe(500)
+  })
+
   it('names every failed read once, in a stable order', async () => {
     repo = makeRepo(['listFoodLogsSummary', 'getUserById', 'listBodyMetrics'])
     const { text } = await get()
