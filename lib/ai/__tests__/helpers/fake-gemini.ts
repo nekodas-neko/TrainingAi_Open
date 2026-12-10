@@ -80,7 +80,7 @@ export function textInPieces(pieces: string[]): GeminiReply {
 
 // ── Hostile replies ───────────────────────────────────────────────────────────
 
-/** HTTP 200 with `candidates: []`. */
+/** HTTP 200 with a present but empty `candidates: []`. */
 export const emptyCandidates = (): GeminiReply => ({ json: { candidates: [], usageMetadata: USAGE } })
 
 /** The model stopped for safety: a candidate with no content and `finishReason: SAFETY`. */
@@ -88,9 +88,21 @@ export const safetyStop = (): GeminiReply => ({
   json: { candidates: [{ finishReason: 'SAFETY', safetyRatings: [{ category: 'HARM_CATEGORY_DANGEROUS_CONTENT', probability: 'HIGH', blocked: true }] }], usageMetadata: USAGE },
 })
 
-/** The prompt was refused: `promptFeedback.blockReason` and no candidates. */
+/**
+ * A candidate with no `content` and a finish reason that is not a safety stop (Google also sends
+ * `OTHER`, `RECITATION`, `PROHIBITED_CONTENT` this way).
+ */
+export const noContent = (): GeminiReply => ({
+  json: { candidates: [{ finishReason: 'OTHER' }], usageMetadata: USAGE },
+})
+
+/**
+ * The prompt was refused, as Google documents it: `promptFeedback.blockReason` and NO `candidates`
+ * key at all. (`generateContent`'s response schema in `@ai-sdk/google` 3.0.86 requires `candidates`,
+ * so the SDK refuses this body as an invalid response; the stream chunk schema makes it optional.)
+ */
 export const promptBlocked = (): GeminiReply => ({
-  json: { promptFeedback: { blockReason: 'SAFETY', safetyRatings: [] }, candidates: [], usageMetadata: USAGE },
+  json: { promptFeedback: { blockReason: 'SAFETY', safetyRatings: [] }, usageMetadata: { promptTokenCount: 11, totalTokenCount: 11 } },
 })
 
 /** JSON text that stops in the middle, finish reason MAX_TOKENS. */

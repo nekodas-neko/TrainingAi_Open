@@ -17,14 +17,15 @@
 //   - anything else (a reply the SDK cannot read at all) is not retried.
 import { expect, it, describe, vi } from 'vitest'
 import { AI_SECTIONS, type AiSection } from '@/lib/ai/instrument'
-import { gemini, emptyCandidates, safetyStop, promptBlocked, truncatedJson, wrongTypes, notJson, rateLimited, billing429, serverError, streamCutInToolCall, type GeminiReply } from './fake-gemini'
+import { gemini, emptyCandidates, noContent, safetyStop, promptBlocked, truncatedJson, wrongTypes, notJson, rateLimited, billing429, serverError, streamCutInToolCall, type GeminiReply } from './fake-gemini'
 
 export type ReplyKind =
-  | 'empty-candidates' | 'safety-stop' | 'prompt-blocked' | 'truncated-json' | 'wrong-types' | 'not-json'
+  | 'empty-candidates' | 'no-content' | 'safety-stop' | 'prompt-blocked' | 'truncated-json' | 'wrong-types' | 'not-json'
   | 'rate-limited' | 'server-error' | 'billing-429' | 'stream-cut-in-tool-call'
 
 export const HOSTILE_REPLIES: Record<ReplyKind, () => GeminiReply> = {
   'empty-candidates': emptyCandidates,
+  'no-content': noContent,
   'safety-stop': safetyStop,
   'prompt-blocked': promptBlocked,
   'truncated-json': truncatedJson,
@@ -92,6 +93,11 @@ export function expectedRequests(kind: ReplyKind, route: Pick<HostileRoute, 'kin
   }
   switch (kind) {
     case 'billing-429': return 1
+    // Replies the SDK cannot read at all: `candidates: []` dies as a bare TypeError in the SDK
+    // (`@ai-sdk/google` index.mjs:1633, `response.candidates[0].content`); a blocked prompt has no
+    // `candidates` key, which the response schema refuses (an APICallError with status 200). Neither is
+    // a 429/5xx or a schema miss, so neither is retried. A candidate with no content (`no-content`,
+    // `safety-stop`) reaches the SDK as an empty object reply and is re-rolled once like any other.
     case 'empty-candidates': case 'prompt-blocked': return 1
     default: return 2 // 429 / 5xx retried once; a refused reply is re-rolled once
   }
