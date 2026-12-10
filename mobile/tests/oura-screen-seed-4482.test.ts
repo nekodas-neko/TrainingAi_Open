@@ -51,3 +51,17 @@ test('a held copy the screen cannot read is no seed', async (t) => {
     assert.equal(savedOuraStatus(resources), null, JSON.stringify(answer));
   }
 });
+
+test('a status read ends only its own spinner, and the buttons wait for the first read', async () => {
+  const { busyAfterStatusRead, ouraActionsReady } = await import('../src/features/devices/data/oura.ts');
+  // The mount read lands while the person's connect or disconnect is still out: its label stays.
+  assert.equal(busyAfterStatusRead('connect'), 'connect');
+  assert.equal(busyAfterStatusRead('disconnect'), 'disconnect');
+  assert.equal(busyAfterStatusRead('status'), null);
+  assert.equal(busyAfterStatusRead(null), null);
+  // A saved status draws the card at once, but nothing can be pressed until the server has answered.
+  assert.equal(ouraActionsReady(null, false), false);
+  assert.equal(ouraActionsReady(null, true), true);
+  assert.equal(ouraActionsReady('connect', true), false);
+  assert.equal(ouraActionsReady('status', true), false);
+});

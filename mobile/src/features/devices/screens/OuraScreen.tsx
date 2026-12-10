@@ -39,6 +39,9 @@ import {
   ouraMessage,
   parseOuraCallback,
   savedOuraStatus,
+  busyAfterStatusRead,
+  ouraActionsReady,
+  type OuraBusy,
   ouraConnectionSpec,
   readOuraStatus,
   type OuraResult,
@@ -107,9 +110,11 @@ export function OuraScreen({
   // answer replaces it, so a saved "connected" that is no longer true turns into "Connect" as soon as
   // that read lands. With nothing saved the card waits for the read, as before.
   const [status, setStatus] = useState<OuraStatus | null>(() => savedOuraStatus(resources));
-  const [busy, setBusy] = useState<'status' | 'connect' | 'disconnect' | null>(() =>
+  const [busy, setBusy] = useState<OuraBusy>(() =>
     connection && !savedOuraStatus(resources) ? 'status' : null,
   );
+  // The saved status draws the card, but the buttons wait for this visit's first read.
+  const [firstReadDone, setFirstReadDone] = useState(false);
   // Loading the status and the last action fail separately: a status reload must never wipe
   // the reason a connect or disconnect was refused.
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -131,7 +136,8 @@ export function OuraScreen({
     } catch (cause) {
       setStatusError(ouraMessage(cause));
     } finally {
-      setBusy(null);
+      setFirstReadDone(true);
+      setBusy(busyAfterStatusRead);
     }
   }, [connection]);
   useEffect(() => {
@@ -156,6 +162,7 @@ export function OuraScreen({
       void finishing.then(async (done) => {
         reportConnect(done);
         await refresh();
+        setBusy(null);
         void resources?.load(ouraConnectionSpec, true);
       });
     });
@@ -180,6 +187,7 @@ export function OuraScreen({
       if (!active) return;
       reportConnect(done);
       await refresh();
+      setBusy(null);
       void resources?.load(ouraConnectionSpec, true);
     })();
     return () => {
@@ -196,6 +204,7 @@ export function OuraScreen({
     await authPlatform.remove(CONNECT_STARTED_KEY).catch(() => undefined);
     reportConnect(done);
     await refresh();
+    setBusy(null);
     void resources?.load(ouraConnectionSpec, true);
   }
   async function disconnect() {
@@ -206,6 +215,7 @@ export function OuraScreen({
     const done = await disconnectOura(connection);
     if (!done.ok) setActionError({ title: 'Oura is still connected', message: done.message });
     await refresh();
+    setBusy(null);
     void resources?.load(ouraConnectionSpec, true);
   }
 
@@ -255,7 +265,7 @@ export function OuraScreen({
               <AppButton
                 title="Disconnect"
                 variant="secondary"
-                disabled={busy !== null}
+                disabled={!ouraActionsReady(busy, firstReadDone)}
                 onPress={() => setConfirm(true)}
               />
             ) : status === null && busy === null ? (
@@ -264,7 +274,7 @@ export function OuraScreen({
               <AppButton
                 title={copy.connect}
                 busy={busy === 'connect'}
-                disabled={busy !== null || status === null}
+                disabled={!ouraActionsReady(busy, firstReadDone) || status === null}
                 onPress={() => void connect()}
               />
             )}

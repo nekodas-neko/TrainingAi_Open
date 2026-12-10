@@ -257,3 +257,19 @@ export function ouraSyncRow(connected: boolean): { title: string; subtitle: stri
       }
     : null;
 }
+
+export type OuraBusy = 'status' | 'connect' | 'disconnect' | null;
+
+/**
+ * What the screen's busy state is after a status read ends. A read clears only its own spinner: with
+ * a saved status on screen the read runs behind live buttons' labels, and it must not end the
+ * "Connecting" or "Disconnecting" of an action the person started meanwhile (#4482).
+ */
+export const busyAfterStatusRead = (busy: OuraBusy): OuraBusy => (busy === 'status' ? null : busy);
+
+/**
+ * Whether Connect and Disconnect may be pressed. Not while anything is in flight, and not before the
+ * first status read of this visit has answered or failed: a saved status paints the card at once, but
+ * acting on it before the server has spoken could start a second connect on a ring that is connected.
+ */
+export const ouraActionsReady = (busy: OuraBusy, firstReadDone: boolean) => busy === null && firstReadDone;
