@@ -7,6 +7,7 @@ import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
 import { USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
 import { loggedGenerateObject } from '@/lib/ai/instrument'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
+import { personLeftResponse } from '@/lib/ai/person-left'
 import { z } from 'zod'
 import { GeneratedProgramSchema } from '@trainingai/shared/validation/generated-program'
 import type { GeneratedProgram, ChatMessage } from '@trainingai/shared/types/builder'
@@ -176,7 +177,7 @@ When responding, mention if a change improves or worsens weekly volume balance. 
 
   try {
     const { object: raw } = await loggedGenerateObject(
-      { section: 'builder-chat', userId, fingerprint: message },
+      { section: 'builder-chat', abortSignal: req.signal, userId, fingerprint: message },
       (signal, settings) => generateObject({
         ...settings,
         schema: BuilderChatObjectSchema,
@@ -214,6 +215,7 @@ When responding, mention if a change improves or worsens weekly volume balance. 
       program: updatedProgram,
     })
   } catch (err) {
+    if (req.signal.aborted) return personLeftResponse()
     reportServerError(err, { userId, url: '/api/builder-chat' })
     logError('[builder-chat] Gemini error:', err)
     return aiPausedResponse(err) ?? NextResponse.json({ error: 'Failed to process request. Please try again.' }, { status: 500 })

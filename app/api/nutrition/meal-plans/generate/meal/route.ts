@@ -6,6 +6,7 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { loggedGenerateObject, contentKey } from '@/lib/ai/instrument'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
+import { personLeftResponse } from '@/lib/ai/person-left'
 import { rateLimit } from '@/lib/rate-limit'
 import { scaleWithTopUp } from '@/lib/nutrition/meal-top-up'
 import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals'
@@ -112,6 +113,7 @@ export async function POST(req: Request) {
     const result = await loggedGenerateObject(
       {
         section: rewriting ? 'meal-plan-edit-meal' : 'meal-plan-generate-meal',
+        abortSignal: req.signal,
         userId,
         // A rounded calorie target alone made every deliberate reroll look like a double trip
         // (Q-471) — it is the same for every slot in a plan and does not change when the user
@@ -170,6 +172,7 @@ export async function POST(req: Request) {
       }))
     meal = result.object
   } catch (err) {
+    if (req.signal.aborted) return personLeftResponse()
     return aiPausedResponse(err) ?? NextResponse.json({
       // PS-37: the else branch said "Could not rewrite that meal" on a FRESH generation, which is
       // the one thing the user did not ask for. The rewriting branch was always correct.

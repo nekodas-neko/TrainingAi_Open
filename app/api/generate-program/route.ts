@@ -7,6 +7,7 @@ import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
 import { USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
 import { loggedGenerateObject } from '@/lib/ai/instrument'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
+import { personLeftResponse } from '@/lib/ai/person-left'
 import { z } from 'zod'
 import type { GeneratedProgram } from '@trainingai/shared/types/builder'
 import { KNOWN_STYLES, GOAL_STYLE_RULES } from '@trainingai/shared/workout/known-styles'
@@ -320,7 +321,7 @@ ${exerciseList}${injuryBlock}${referenceBlock}`
 
   try {
     const { object: raw } = await loggedGenerateObject(
-      { section: 'generate-program', userId, fingerprint: userPrompt },
+      { section: 'generate-program', abortSignal: req.signal, userId, fingerprint: userPrompt },
       (signal, settings) => generateObject({
         ...settings,
         schema: GeneratedProgramModelSchema,
@@ -429,6 +430,7 @@ ${exerciseList}${injuryBlock}${referenceBlock}`
 
     return NextResponse.json({ program: programJson, notes: check.notes })
   } catch (err) {
+    if (req.signal.aborted) return personLeftResponse()
     reportServerError(err, { userId, url: '/api/generate-program' })
     logError('[generate-program] Gemini error:', err)
     return aiPausedResponse(err) ?? NextResponse.json({ error: 'Failed to generate program. Please try again.' }, { status: 500 })

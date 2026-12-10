@@ -1,0 +1,96 @@
+// #4466 — a model call whose answer only goes back to the person who asked stops when they leave:
+// it is not retried, not logged as a provider failure, and the deadline still applies. Mocks only.
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { APICallError } from 'ai'
+import { readFileSync } from 'node:fs'
+import { withAiLogging } from '@/lib/ai/instrument'
+import { AiTimeoutError } from '@/lib/ai/deadline'
+
+const logs: Record<string, unknown>[] = []
+vi.mock('@/lib/data', () => {
+  const repo = { insertAiCallLog: async (row: Record<string, unknown>) => { logs.push(row) } }
+  return { getRepository: async () => repo }
+})
+vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
+
+const meta = (abortSignal?: AbortSignal) => ({ section: 'nutrition-scan' as const, userId: 'u-4466', ...(abortSignal && { abortSignal }) })
+const settle = () => new Promise(r => setTimeout(r, 30))
+const overloaded = () => new APICallError({ message: 'overloaded', url: 'https://example.test', requestBodyValues: {}, statusCode: 503 })
+
+beforeEach(() => { logs.length = 0 })
+
+describe('a call the person leaves (#4466)', () => {
+  it('hands the call a signal that fires when they leave, and logs one stopped row, not a failure', async () => {
+    const leave = new AbortController()
+    let seen: AbortSignal | undefined
+    const call = withAiLogging(meta(leave.signal), signal => {
+      seen = signal
+      return new Promise<{ usage?: unknown }>((_, reject) => signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))
+    })
+    setTimeout(() => leave.abort(), 5)
+    await expect(call).rejects.toMatchObject({ name: 'AbortError' })
+    await settle()
+    expect(seen?.aborted).toBe(true)
+    expect(logs).toHaveLength(1)
+    expect(logs[0]).toMatchObject({ section: 'nutrition-scan-stopped', ok: true })
+  })
+
+  it('does not retry a retryable error that arrives after they left', async () => {
+    const leave = new AbortController()
+    const fn = vi.fn(async () => { leave.abort(); throw overloaded() })
+    await expect(withAiLogging(meta(leave.signal), fn)).rejects.toBeTruthy()
+    await settle()
+    expect(fn).toHaveBeenCalledTimes(1)
+    expect(logs.map(l => [l.section, l.ok])).toEqual([['nutrition-scan-stopped', true]])
+  })
+
+  it('without the person leaving, a retryable error is retried once and a failure is still ok = false', async () => {
+    const fn = vi.fn(async () => { throw overloaded() })
+    await expect(withAiLogging(meta(new AbortController().signal), fn, undefined, 30_000)).rejects.toBeTruthy()
+    await settle()
+    expect(fn).toHaveBeenCalledTimes(2)
+    expect(logs.map(l => [l.section, l.ok])).toEqual([['nutrition-scan', false]])
+  })
+
+  it('the deadline still applies, and is a failure, not a stop', async () => {
+    const call = withAiLogging(meta(new AbortController().signal), () => new Promise<{ usage?: unknown }>(() => {}), undefined, 20)
+    await expect(call).rejects.toBeInstanceOf(AiTimeoutError)
+    await settle()
+    expect(logs.map(l => [l.section, l.ok])).toEqual([['nutrition-scan', false]])
+  })
+
+  it('a call with no signal of its own runs to its end whoever else left, and logs one ok row', async () => {
+    const elsewhere = new AbortController()
+    elsewhere.abort()
+    const fn = vi.fn(async () => ({ usage: { inputTokens: 5, outputTokens: 2 } }))
+    await withAiLogging(meta(), fn)
+    await settle()
+    expect(fn).toHaveBeenCalledTimes(1)
+    expect(logs).toHaveLength(1)
+    expect(logs[0]).toMatchObject({ section: 'nutrition-scan', ok: true, inputTokens: 5, outputTokens: 2 })
+  })
+})
+
+describe('which model routes take the request signal (#4466)', () => {
+  const takes = (file: string) => /abortSignal:\s*req\.signal/.test(readFileSync(file, 'utf8'))
+
+  // Their answer goes back to the person who asked and nothing on the server keeps it.
+  it.each([
+    'app/api/nutrition/scan/route.ts',
+    'app/api/generate-program/route.ts',
+    'app/api/builder-chat/route.ts',
+    'app/api/exercises/generate/route.ts',
+    'app/api/nutrition/meal-plans/generate/route.ts',
+    'app/api/nutrition/meal-plans/generate/meal/route.ts',
+    'app/api/coach/route.ts',
+  ])('%s stops with the person', file => { expect(takes(file)).toBe(true) })
+
+  // Their result is kept, shared or needed next whether or not the person waits.
+  it.each([
+    'app/api/ai-periodization/session/[sessionId]/prescribe/route.ts',
+    'app/api/ai-periodization/session/[sessionId]/warm/route.ts',
+    'app/api/workout-data/route.ts',
+    'lib/nutrition/meal-top-up.ts',
+    'packages/shared/src/ai-periodization/generate-prescription.ts',
+  ])('%s does not', file => { expect(takes(file)).toBe(false) })
+})
