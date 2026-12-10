@@ -170,3 +170,20 @@ test('write counts are per account: another account\'s write to the same key doe
   claimDraft('shared-key', 'acct-a');
   assert.equal(mine(), false);
 });
+
+// #4518: the photo removal after the logger save is guarded by the photo key's claim too.
+test('a slow logger save, the sheet reopened and took a new photo: the new photo survives', async () => {
+  const s = store(20);
+  const run = finish(s, () => true);
+  claimDraft(PHOTO, ''); // the reopened sheet's own photo write
+  void s.save(PHOTO, { base64: 'NEW' });
+  assert.equal(await run, false);
+  assert.deepEqual(s.drafts.get(PHOTO), { base64: 'NEW' });
+});
+
+test('nobody reopened: the sheet\'s own photo is still removed after the save', async () => {
+  const s = store(5);
+  await s.save(PHOTO, { base64: 'OLD' });
+  assert.equal(await finish(s, () => false), true);
+  assert.equal(s.drafts.has(PHOTO), false);
+});
