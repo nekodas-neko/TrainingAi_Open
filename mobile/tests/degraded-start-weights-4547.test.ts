@@ -46,12 +46,16 @@ async function catalogue(t: { after: (f: () => void) => void }) {
   let clock = noon;
   let mark = 100;
   let names: string[] | null = null;
+  let where: 'all' | 'meta' = 'all';
   const get = async (path: string, query?: Record<string, string>) => {
+    if (path === '/api/workout-data' && query?.tab === 'meta' && where === 'meta' && names) {
+      return { ...((await f.reader.get(path, query)) as object), degraded: names };
+    }
     if (path === '/api/workout-data' && query?.tab === 'all') {
       reads++;
       const row = f.all.perSession['session-one'].exercises[0] as Record<string, unknown>;
       row.estimated1rm = mark;
-      return { ...f.all, ...(names ? { degraded: names } : {}) };
+      return { ...f.all, ...(names && where === 'all' ? { degraded: names } : {}) };
     }
     return f.reader.get(path, query);
   };
@@ -59,7 +63,8 @@ async function catalogue(t: { after: (f: () => void) => void }) {
   return {
     reads: () => reads,
     advance: (ms: number) => (clock += ms),
-    set: (next: number, lostReads: string[] | null) => ((mark = next), (names = lostReads)),
+    set: (next: number, lostReads: string[] | null, on: 'all' | 'meta' = 'all') => ((mark = next), (names = lostReads), (where = on)),
+    storage: scope,
     open: () => new WorkoutCatalogStore(scope, reader, () => clock),
     markOf: (store: WorkoutCatalogStore) => store.getSnapshot().catalog?.program?.sessions[0].exercises[0].estimated1rm,
   };
@@ -204,4 +209,88 @@ test('#4547 program: an invalid time zone does not make a refresh fail', async (
   assert.ok(store.getSnapshot().catalog);
   assert.equal(store.getSnapshot().notice, null, 'no failure notice');
   assert.equal(store.getSnapshot().catalog?.savedAt, clock, 'the refreshed catalogue was taken');
+});
+
+// Fix round, item 7: each of these changes one line of the store; a test must fail for each.
+test('#4547 program: sign-out (cancel) drops the held copy, so the next person never sees it', async (t) => {
+  const c = await catalogue(t);
+  const store = c.open();
+  await store.initialize();
+  store.cancel();
+  await c.storage.remove('workout-catalog.v1');
+  c.set(0, lost);
+  c.advance(5 * 60_000);
+  await store.initialize();
+  assert.equal(c.markOf(store), 0, 'nothing was held across the account change');
+});
+
+test('#4547 program: a saved marked copy is not a good copy to hold', async (t) => {
+  const c = await catalogue(t);
+  c.set(0, lost);
+  await c.open().initialize();
+  c.set(7, lost);
+  c.advance(60_000);
+  const again = c.open();
+  await again.initialize();
+  assert.equal(c.markOf(again), 7, 'the newer marked answer shows, not the saved marked one');
+});
+
+test('#4547 program: a marked answer never becomes the good copy', async (t) => {
+  const c = await catalogue(t);
+  c.set(0, lost);
+  const store = c.open();
+  await store.initialize();
+  c.set(7, lost);
+  c.advance(5 * 60_000);
+  await store.refresh();
+  assert.equal(c.markOf(store), 7);
+});
+
+test('#4547 program: a mark on the first read (meta) holds the good copy too', async (t) => {
+  const c = await catalogue(t);
+  const store = c.open();
+  await store.initialize();
+  c.set(0, lost, 'meta');
+  c.advance(5 * 60_000);
+  await store.refresh();
+  assert.equal(c.markOf(store), 100);
+  const restarted = c.open();
+  await restarted.initialize();
+  assert.equal(c.markOf(restarted), 100, 'and the saved copy is the good one');
+});
+
+test('#4547 program: a clock set back does not hold a copy for however far it moved', async (t) => {
+  const c = await catalogue(t);
+  const store = c.open();
+  await store.initialize();
+  c.set(0, lost);
+  c.advance(-10 * 60_000);
+  await store.refresh();
+  assert.equal(c.markOf(store), 0);
+});
+
+test('#4547 program: a held answer is read again after the backoff, not after the full freshness time', async (t) => {
+  const c = await catalogue(t);
+  const store = c.open();
+  await store.initialize();
+  c.advance(4 * 60_000);
+  c.set(0, lost);
+  await store.refresh();
+  assert.equal(c.reads(), 2);
+  c.set(100, null);
+  c.advance(31_000);
+  await store.refreshIfStale();
+  assert.equal(c.reads(), 3, 'read again soon');
+});
+
+test('#4547 program: a saved marked copy is read again on opening even soon after it was saved', async (t) => {
+  const c = await catalogue(t);
+  c.set(0, lost);
+  await c.open().initialize();
+  c.set(100, null);
+  c.advance(10_000);
+  const again = c.open();
+  await again.initialize();
+  assert.equal(c.reads(), 2);
+  assert.equal(c.markOf(again), 100);
 });

@@ -455,3 +455,28 @@ export function digestAfterAnswer(
   if (isMarked(answer) && good) return { shown: kept, keep: null };
   return { shown: answer, keep: isMarked(answer) ? answer : { ...answer, savedAt: now } };
 }
+
+/**
+ * The end-of-day summary read: the kept draft is shown first (`onKept`), the server is asked, a marked
+ * answer is held against a good kept copy of the day, and only what the rule says is kept is saved.
+ * Returns what is shown, or null when the server answered another day.
+ */
+export async function readDayDigest(
+  resources: {
+    draft(key: string, schema: typeof dailyDigestSchema): Promise<DailyDigest | null>;
+    saveDraft(key: string, value: unknown): unknown;
+    connection: { post(path: string, body: unknown): Promise<unknown> };
+  },
+  date: string,
+  now: () => number,
+  onKept: (kept: DailyDigest) => void,
+): Promise<DailyDigest | null> {
+  const draftKey = `nutrition-day-digest:${date}`;
+  const cached = await resources.draft(draftKey, dailyDigestSchema);
+  if (cached) onKept(cached);
+  const response = dailyDigestSchema.parse(await resources.connection.post(dailyDigestSpec.path, {}));
+  if (response.date !== date) return null;
+  const { shown, keep } = digestAfterAnswer(cached, response, now());
+  if (keep) await resources.saveDraft(draftKey, keep);
+  return shown;
+}
