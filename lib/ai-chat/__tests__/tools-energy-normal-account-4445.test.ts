@@ -35,6 +35,26 @@ describe.skipIf(!canRun)('the food tools on an ordinary account (#4445)', () => 
     expect(failures).toEqual([])
   })
 
+  // The two reads that used to fall back in silence. Each gave a lower budget with no warning; each
+  // must now reach the collector, or the tools would show that lower budget as the real one.
+  it.each([
+    ['movement', 'getSourceActivitySessions'],
+    ['logging completeness', 'listMealLoggingCompleteness'],
+  ])('a failed %s read is reported to the collector', async (label, method) => {
+    const { getRepository } = await import('@/lib/data')
+    const { todayInTz } = await import('@trainingai/shared/date-utils')
+    const { computeEnergyBalance } = await import('@/lib/health/energy-balance-service')
+    const real = await getRepository()
+    const failing = new Proxy(real, {
+      get: (target, prop, receiver) => prop === method
+        ? async () => { throw new Error('connection reset') }
+        : Reflect.get(target, prop, receiver),
+    })
+    const seen: string[] = []
+    await computeEnergyBalance(failing, USER, TZ, todayInTz(TZ), read => { seen.push(read) })
+    expect(seen).toEqual([label])
+  })
+
   it('both tools answer, and neither answers an error', async () => {
     const [day, energy] = await Promise.all([call('getNutritionDay'), call('getEnergyBalance')])
     expect(day).not.toHaveProperty('error')

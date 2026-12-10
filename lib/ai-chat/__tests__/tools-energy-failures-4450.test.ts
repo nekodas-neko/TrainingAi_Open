@@ -7,6 +7,8 @@ import type { WorkoutRepository } from '@/lib/data/repository'
 
 const balance = vi.hoisted(() => ({ compute: vi.fn() }))
 vi.mock('@/lib/health/energy-balance-service', () => ({ computeEnergyBalance: balance.compute }))
+const logged = vi.hoisted(() => ({ errorLog: vi.fn() }))
+vi.mock('@trainingai/shared/logger', async (orig) => ({ ...(await orig<Record<string, unknown>>()), errorLog: logged.errorLog }))
 
 import { buildChatTools } from '../tools'
 
@@ -27,7 +29,7 @@ function tools() {
 }
 const both = (call: ReturnType<typeof tools>) => Promise.all([call('getNutritionDay'), call('getEnergyBalance')])
 
-beforeEach(() => { balance.compute.mockReset() })
+beforeEach(() => { balance.compute.mockReset(); logged.errorLog.mockReset() })
 
 describe('a failed shared balance read', () => {
   it('answers an error from both food tools when the read rejects, and reads again in the next step', async () => {
@@ -45,6 +47,8 @@ describe('a failed shared balance read', () => {
     expect(day.loggedKcal).toBe(500)
     expect(day.items).toEqual([{ name: 'Rice', meal: 'm1', calories: 500, proteinG: 30 }])
     expect(energy).not.toHaveProperty('items')
+    // One failed read shared by two tools is one line in the log, not two.
+    expect(logged.errorLog).toHaveBeenCalledTimes(1)
     const [day2, energy2] = await both(call) // the next step
     expect(balance.compute).toHaveBeenCalledTimes(2)
     expect(day2.eatenKcal).toBe(1650)
