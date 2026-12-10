@@ -42,7 +42,7 @@ key and make testing safer instead ([#2816](https://github.com/nekodas-neko/Trai
   It also needs: no Railway variable and `NODE_ENV` not production, the cap's store empty, and the harness's
   own count file absent (below). Anything missing skips every case with one line and builds nothing.
   - **The ceiling is held at the wire, not by arithmetic.** `live-wire.ts` wraps `fetch` before any route is
-    imported and counts every *attempt* to the model's host (a refused connection and every SDK retry count).
+    imported and counts every *attempt* to any host but this machine (a refused connection and every SDK retry count).
     At 49 it throws before sending and latches: nothing more leaves. It does not read the cap store,
     `NODE_ENV` or any Railway variable. The count is in memory and in the harness's own file
     (`LIVE_AI_COUNT_FILE`, default `trainingai-live-ai-wire-count.json` in the temp folder), written and read back

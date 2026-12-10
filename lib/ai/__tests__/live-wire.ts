@@ -89,7 +89,20 @@ function readAttempts(file: string): number {
  * Installs the guard. Creates the count file (it must not exist), writes it and reads it back before
  * returning; throws, with `fetch` untouched, when it cannot. Install it before any route is imported.
  */
-export function installWire(opts: { env?: Env; ceiling: number }): Wire {
+/** How long the guard waits for an error reply's body when it looks for a billing refusal. */
+const BILLING_READ_MS = 2000
+
+/** The URL `fetch` will use for `input`, as `fetch` itself would read it; null when it cannot be read. */
+function urlOf(input: unknown): string | null {
+  if (typeof input === 'string') return input
+  if (input instanceof URL) return input.href
+  const url = (input as { url?: unknown } | null)?.url
+  if (typeof url === 'string') return url
+  // Anything else `fetch` turns into a string (an object with `toString`, a URL from another realm).
+  try { return String(input) } catch { return null }
+}
+
+export function installWire(opts: { env?: Env; ceiling: number; billingReadMs?: number }): Wire {
   const env = opts.env ?? process.env
   const file = wireCountFile(env)
   fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -103,8 +116,10 @@ export function installWire(opts: { env?: Env; ceiling: number }): Wire {
   const statuses: number[] = []
 
   const guarded = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    if (isLoopbackUrl(url)) return original(input, init)
+    // A destination that cannot be read is counted like any other: only a URL that is plainly this
+    // machine goes through uncounted.
+    const url = urlOf(input)
+    if (url !== null && isLoopbackUrl(url)) return original(input, init)
     if (latched) throw new WireStopError('the ceiling was reached; nothing more is sent')
     // Another writer of the file (a second process) counts too: take the larger total.
     let seen: number
@@ -123,8 +138,13 @@ export function installWire(opts: { env?: Env; ceiling: number }): Wire {
     if (!res.ok) {
       try {
         const { isAiBillingError } = await import('@/lib/ai/provider-paused')
-        const body = await res.clone().text()
-        if (isAiBillingError({ statusCode: res.status, message: '', responseBody: body })) {
+        // Google's error bodies are small. The wait is bounded all the same, so a body that dribbles or
+        // never ends cannot hold the reply back: it is then read as "not a billing refusal".
+        const body = await Promise.race([
+          res.clone().text().catch(() => null),
+          new Promise<null>(resolve => { setTimeout(() => resolve(null), opts.billingReadMs ?? BILLING_READ_MS).unref?.() }),
+        ])
+        if (body !== null && isAiBillingError({ statusCode: res.status, message: '', responseBody: body })) {
           // Mid-turn too: the SDK's own retries of this turn find the wire latched, so nothing more leaves.
           billing = true
           latched = true

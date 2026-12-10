@@ -108,6 +108,31 @@ describe('the wire guard', () => {
     expect(t.wire.attempts()).toBe(49)
   })
 
+  it('counts a destination that is not a string, a URL or a Request: whatever fetch would stringify', async () => {
+    const t = setup(() => reply(200, okText))
+    await fetch({ toString: () => MODEL } as unknown as URL, { method: 'POST' })
+    await fetch({ url: MODEL } as unknown as Request)
+    await fetch({ toString: () => { throw new Error('unreadable') } } as unknown as URL).catch(() => {})
+    expect(t.wire.attempts()).toBe(3)
+    expect(t.sent()).toBe(3)
+  })
+
+  it('an error reply whose body never ends does not hold the reply back, and is not read as billing', async () => {
+    const dir = scratch()
+    const endless = () => new Response(new ReadableStream({ start() { /* never enqueues, never closes */ } }), { status: 500 })
+    let sent = 0
+    globalThis.fetch = (async () => { sent++; return endless() }) as typeof fetch
+    const wire = installWire({ env: envFor(dir), ceiling: REQUEST_CEILING, billingReadMs: 50 })
+    const started = Date.now()
+    const res = await fetch(MODEL, { method: 'POST' })
+    expect(res.status).toBe(500)
+    expect(Date.now() - started).toBeLessThan(1500)
+    expect(wire.billing()).toBe(false)
+    expect(wire.latched()).toBe(false)
+    await fetch(MODEL, { method: 'POST' })
+    expect(sent).toBe(2)
+  })
+
   it('a billing refusal latches the wire at once: nothing more leaves, mid-turn or not', async () => {
     const t = setup(() => reply(429, { error: { code: 429, message: 'Your prepaid credits are depleted. Please manage your billing.' } }))
     await fetch(MODEL, { method: 'POST' })
