@@ -56,6 +56,10 @@ const failureText: Record<Exclude<Failure, 'unreadable'>, string> = {
 // A key the server keeps failing to serve is skipped after this many reads, so one bad day cannot
 // hold back every older one. Skipped keys are counted and shown when the download ends.
 const ATTEMPTS = 3;
+// #4483: the cursors are written every this many keys, and whenever the run stops for any reason, so
+// a kill re-reads at most this many keys. A key is saved by its own read before its cursor moves, and
+// reading it again overwrites the same keyed copy.
+export const CURSOR_BATCH = 10;
 // The anchor day is fixed when a download starts, so a resume after midnight walks the same keys.
 export type HistoryPlan = { anchor: string; days: number };
 export type HistoryDownloadStatus = 'idle' | 'running' | 'paused' | 'failed' | 'complete';
@@ -233,6 +237,7 @@ export class HistoryDownload {
   }
   private async run(generation: number) {
     const startedAt = Date.now();
+    let unwritten = 0;
     try {
       await this.save('running');
       for (const domain of this.domains) {
@@ -253,7 +258,10 @@ export class HistoryDownload {
             };
           }
           this.cursors = { ...this.cursors, [domain.id]: item };
-          await this.save('running');
+          if (++unwritten >= CURSOR_BATCH) {
+            await this.save('running');
+            unwritten = 0;
+          }
           this.publish({});
         }
       }

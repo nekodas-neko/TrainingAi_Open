@@ -103,7 +103,9 @@ test('a download killed mid-way resumes from its cursor without saving any day t
   );
   await reopened.initialize();
   assert.equal(reopened.getSnapshot().status, 'running');
-  assert.equal(reopened.getSnapshot().done, 2);
+  // #4483: cursors are written every ten keys, so a kill after two days keeps none of them; the
+  // two saved days are not read again because their copies are fresh.
+  assert.equal(reopened.getSnapshot().done, 0);
   remote.state.reads.length = 0;
   await reopened.resumeIfInterrupted();
   assert.deepEqual(remote.state.reads, [
@@ -180,7 +182,8 @@ test('a cancelled download stays paused across a reopen until the user resumes i
   assert.deepEqual(remote.state.reads, []);
   await reopened.resume();
   assert.equal(reopened.getSnapshot().status, 'complete');
-  assert.equal(remote.state.reads.length, 3);
+  // The day read before Cancel is saved and fresh (#4483), so only the other two are requested.
+  assert.equal(remote.state.reads.length, 2);
 });
 
 test('downloaded days open offline after a restart, with pending history edits on top', async (t) => {
@@ -393,7 +396,8 @@ test('each account keeps its own download, and a switch mid-download writes noth
     dayDomain(new WorkoutResources(scopeOne, first.connection), 3),
   );
   await reopenedOne.initialize();
-  assert.equal(reopenedOne.getSnapshot().done, 1);
+  // #4483: stop() writes nothing, so a killed first account has no cursor yet.
+  assert.equal(reopenedOne.getSnapshot().done, 0);
   assert.equal(two.getSnapshot().done, 3);
 
   // Each account's days are saved only in its own scope, and hold only its own records.
@@ -447,7 +451,7 @@ test('clearing an account removes its download state', async (t) => {
 test('the supported domains cover the chosen range, with food and check-ins capped at 90 days', () => {
   const domains = historyDomains(
     { anchor, days: 365 },
-    { resources: { download: async () => true }, nutrition: { download: async () => {} } },
+    { resources: { download: async () => true, hasFreshCopy: async () => false }, nutrition: { download: async () => {} } },
   );
   const sizes = Object.fromEntries(domains.map((domain) => [domain.id, domain.keys.length]));
   assert.deepEqual(sizes, { days: 365, calendar: 13, food: 90, checkins: 90, summaries: 6 });

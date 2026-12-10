@@ -31,7 +31,7 @@ const summaries: Record<string, ResourceSpec<unknown>> = {
 export function historyDomains(
   plan: HistoryPlan,
   targets: {
-    resources: Pick<WorkoutResources, 'download'>;
+    resources: Pick<WorkoutResources, 'download' | 'hasFreshCopy'>;
     nutrition: Pick<NutritionStore, 'download'> | null;
   },
 ): HistoryDomain[] {
@@ -46,7 +46,12 @@ export function historyDomains(
       label: 'Workouts, activities, sleep and body',
       unit: 'day',
       keys: days,
-      fetch: (date) => targets.resources.download(daySpec(date)),
+      // #4483: a day saved from the server within its life is already what a read would save.
+      fetch: async (date) => {
+        const spec = daySpec(date);
+        if (await targets.resources.hasFreshCopy(spec)) return;
+        await targets.resources.download(spec);
+      },
     },
     {
       id: 'calendar',

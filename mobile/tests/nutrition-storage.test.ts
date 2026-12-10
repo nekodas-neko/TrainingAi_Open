@@ -405,7 +405,8 @@ test('a history download killed mid-way still resumes from its cursor into the p
     ),
   );
   await reopened.initialize();
-  assert.equal(reopened.getSnapshot().done, 2);
+  // #4483: the cursor is written every ten keys, so a kill after two keeps none; re-reading is idempotent.
+  assert.equal(reopened.getSnapshot().done, 0);
   await reopened.resumeIfInterrupted();
   assert.equal(reopened.getSnapshot().status, 'complete');
   assert.equal(saved().filter((row) => row.key.startsWith('nutrition-day.v2:')).length, 5);
