@@ -9,7 +9,8 @@ vi.mock('@ai-sdk/google', async () => (await import('@/lib/ai/__tests__/helpers/
 vi.mock('@/lib/ai/retry', async importOriginal => (await import('@/lib/ai/__tests__/helpers/instant-backoff')).withInstantBackoff(await importOriginal()))
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'u-4500' } }) }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
-vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
+const reportServerError = vi.fn()
+vi.mock('@/lib/observability', () => ({ reportServerError: (...a: unknown[]) => reportServerError(...a) }))
 
 const insertAiCallLog = vi.fn(async (_row: unknown) => {})
 const recorded = recordingRepository(() => ({ listExerciseLibrary: async () => [], insertAiCallLog: (row: unknown) => insertAiCallLog(row) }), ['listExerciseLibrary'])
@@ -17,7 +18,7 @@ vi.mock('@/lib/data', () => ({ getRepository: async () => recorded.repo }))
 
 import { POST } from '@/app/api/exercises/generate/route'
 
-beforeEach(() => { gemini.reset(); insertAiCallLog.mockClear(); recorded.reset() })
+beforeEach(() => { reportServerError.mockClear(); gemini.reset(); insertAiCallLog.mockClear(); recorded.reset() })
 
 runHostileTable({
   section: 'exercises-generate',
@@ -28,6 +29,7 @@ runHostileTable({
   // The route writes nothing itself; the one thing a good reply leaves is the answer.
   saved: () => recorded.writes(),
   savesOnSuccess: false,
+  reports: () => reportServerError.mock.calls,
   logged: () => insertAiCallLog.mock.calls.map(([r]) => r as { section: string; ok: boolean }),
   good: {
     script: [text({ normalizedName: 'Cable Row', instructions: 'Sit tall. Pull to the ribs. Pause. Return slowly.', muscles: [{ muscle: 'Lats', role: 'main' }], equipment: ['cable'] })],

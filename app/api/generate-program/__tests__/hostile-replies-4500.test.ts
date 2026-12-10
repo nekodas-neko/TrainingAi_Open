@@ -9,7 +9,8 @@ vi.mock('@ai-sdk/google', async () => (await import('@/lib/ai/__tests__/helpers/
 vi.mock('@/lib/ai/retry', async importOriginal => (await import('@/lib/ai/__tests__/helpers/instant-backoff')).withInstantBackoff(await importOriginal()))
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'u-4500', timezone: 'Australia/Brisbane' } }) }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
-vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
+const reportServerError = vi.fn()
+vi.mock('@/lib/observability', () => ({ reportServerError: (...a: unknown[]) => reportServerError(...a) }))
 
 const insertAiCallLog = vi.fn(async (_row: unknown) => {})
 const set = (reps: number, restSec: number) => ({ reps, restSec })
@@ -27,7 +28,7 @@ vi.mock('@/lib/data', () => ({ getRepository: async () => recorded.repo }))
 
 import { POST } from '@/app/api/generate-program/route'
 
-beforeEach(() => { gemini.reset(); insertAiCallLog.mockClear(); recorded.reset() })
+beforeEach(() => { reportServerError.mockClear(); gemini.reset(); insertAiCallLog.mockClear(); recorded.reset() })
 
 const BODY = {
   programName: 'Test', equipment: ['full_gym'], sessionsPerWeek: 1, timePerSessionMinutes: 60,
@@ -44,6 +45,7 @@ runHostileTable({
   // The route answers with the program and stores nothing: the builder client saves it.
   saved: () => recorded.writes(),
   savesOnSuccess: false,
+  reports: () => reportServerError.mock.calls,
   logged: () => insertAiCallLog.mock.calls.map(([r]) => r as { section: string; ok: boolean }),
   good: {
     script: [text({ name: 'Plan', reasoning: 'Built.', sessions: [{ icon: '🏋️', exercises: [

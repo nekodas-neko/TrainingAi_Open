@@ -16,7 +16,8 @@ vi.mock('@ai-sdk/google', async () => (await import('@/lib/ai/__tests__/helpers/
 vi.mock('@/lib/ai/retry', async importOriginal => (await import('@/lib/ai/__tests__/helpers/instant-backoff')).withInstantBackoff(await importOriginal()))
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: mocks.user, timezone: 'Australia/Brisbane' } }) }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
-vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
+const reportServerError = vi.fn()
+vi.mock('@/lib/observability', () => ({ reportServerError: (...a: unknown[]) => reportServerError(...a) }))
 // The signals are a fixture: reading a lifter's history is not what this file is about.
 vi.mock('@trainingai/shared/ai-periodization/signals', async importOriginal => ({
   ...(await importOriginal<typeof import('@trainingai/shared/ai-periodization/signals')>()),
@@ -58,6 +59,7 @@ vi.mock('@/lib/data', () => ({ getRepository: async () => recorded.repo }))
 import { POST } from '@/app/api/ai-periodization/session/[sessionId]/prescribe/route'
 
 beforeEach(() => {
+  reportServerError.mockClear()
   mocks.user = `u-4500-${++mocks.n}`
   gemini.reset(); insertAiCallLog.mockClear(); stored.length = 0; recorded.reset()
   mocks.signals = structuredClone(SCENARIOS[3].signals)
@@ -72,6 +74,7 @@ runHostileTable({
     { params: Promise.resolve({ sessionId: SESSION_UUID }) },
   ) as Promise<Response>,
   saved: () => recorded.writes(),
+  reports: () => reportServerError.mock.calls,
   logged: () => insertAiCallLog.mock.calls.map(([r]) => r as { section: string; ok: boolean }),
   good: {
     // The same model answer the lift-preference tests use (lifts p and a).

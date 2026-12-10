@@ -6,8 +6,8 @@ import { userTextBlock, USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-t
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { loggedGenerateObject, contentKey } from '@/lib/ai/instrument'
+import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
-import { reportServerError } from '@/lib/observability'
 import { isPersonLeaving, personLeftResponse } from '@/lib/ai/person-left'
 import { rateLimit } from '@/lib/rate-limit'
 import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
@@ -300,7 +300,7 @@ export async function POST(req: Request) {
       // #4500. And reported, as every sibling AI route does: this catch only answered, so a plan that
       // failed for a reason retry.ts does not report (a reply the SDK could not read, a billing 429)
       // left nothing in `error_events`.
-      reportServerError(err, { userId, url: '/api/nutrition/meal-plans/generate' })
+      reportAiFailure(err, { userId, url: '/api/nutrition/meal-plans/generate' })
       return aiPausedResponse(err) ?? NextResponse.json({ error: 'Could not generate a plan right now. Try again shortly.' }, { status: 502 })
     }
   }

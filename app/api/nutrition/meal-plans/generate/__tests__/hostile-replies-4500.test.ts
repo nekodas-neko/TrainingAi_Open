@@ -52,6 +52,7 @@ runHostileTable({
   // A draft: the route persists nothing, the client reviews it and posts to /api/nutrition/meal-plans.
   saved: () => recorded.writes(),
   savesOnSuccess: false,
+  reports: () => reportServerError.mock.calls,
   logged: () => insertAiCallLog.mock.calls.map(([r]) => r as { section: string; ok: boolean }),
   good: {
     script: [text({ planName: 'Test plan', restDayAdjustment: '', meals: [meal('Meal A'), meal('Meal B'), meal('Meal C')] })],

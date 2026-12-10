@@ -8,9 +8,11 @@ import { gemini } from '@/lib/ai/__tests__/helpers/fake-gemini'
 import { runHostileRow, type HostileRoute } from '@/lib/ai/__tests__/helpers/hostile-table'
 import { recordingRepository } from '@/lib/ai/__tests__/helpers/recording-repository'
 import { loggedGenerateObject } from '@/lib/ai/instrument'
+import { reportAiFailure } from '@/lib/ai/retry'
 
 vi.mock('@ai-sdk/google', async () => (await import('@/lib/ai/__tests__/helpers/fake-gemini')).fakeGoogleModule())
-vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
+const reportServerError = vi.fn()
+vi.mock('@/lib/observability', () => ({ reportServerError: (...a: unknown[]) => reportServerError(...a) }))
 
 const insertAiCallLog = vi.fn(async (_row: unknown) => {})
 const recorded = recordingRepository(() => ({
@@ -20,7 +22,7 @@ const recorded = recordingRepository(() => ({
 }), ['listThings'])
 vi.mock('@/lib/data', () => ({ getRepository: async () => recorded.repo }))
 
-beforeEach(() => { gemini.reset(); insertAiCallLog.mockClear(); recorded.reset() })
+beforeEach(() => { reportServerError.mockClear(); gemini.reset(); insertAiCallLog.mockClear(); recorded.reset() })
 
 /** A route stub: reads, asks the model, and on failure answers JSON, optionally writing first. */
 const stubRoute = (writeOnFailure: string | null): HostileRoute => ({
@@ -32,12 +34,14 @@ const stubRoute = (writeOnFailure: string | null): HostileRoute => ({
       const out = await loggedGenerateObject({ section: 'exercises-generate' }, (signal, settings) =>
         generateObject({ ...settings, abortSignal: signal, schema: z.object({ title: z.string() }), prompt: 'x' }))
       return Response.json(out.object)
-    } catch {
+    } catch (err) {
+      reportAiFailure(err, { url: '/stub' })
       if (writeOnFailure) await (recorded.repo as unknown as Record<string, () => Promise<void>>)[writeOnFailure]()
       return Response.json({ error: 'failed' }, { status: 500 })
     }
   },
   saved: () => recorded.writes(),
+  reports: () => reportServerError.mock.calls,
   logged: () => insertAiCallLog.mock.calls.map(([r]) => r as { section: string; ok: boolean }),
   good: { script: [], check: () => {} },
 })
@@ -54,5 +58,16 @@ describe('the hostile table can fail', () => {
   it('fails a route that makes a write the test never heard of (a method with no stub)', async () => {
     await expect(runHostileRow(stubRoute('insertSomethingNew'), 'server-error')).rejects.toThrow(/insertSomethingNew/)
     expect(recorded.writes()).toEqual(['insertSomethingNew'])
+  })
+})
+
+describe('one failure, one report', () => {
+  it('fails a route that reports a retried failure a second time', async () => {
+    const twice: HostileRoute = { ...stubRoute(null), call: async () => {
+      const res = await stubRoute(null).call()
+      reportServerError(new Error('a second report'), { userId: 'u', url: '/stub' })
+      return res
+    } }
+    await expect(runHostileRow(twice, 'server-error')).rejects.toThrow(/2/)
   })
 })

@@ -9,7 +9,8 @@ vi.mock('@ai-sdk/google', async () => (await import('@/lib/ai/__tests__/helpers/
 vi.mock('@/lib/ai/retry', async importOriginal => (await import('@/lib/ai/__tests__/helpers/instant-backoff')).withInstantBackoff(await importOriginal()))
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'u-4500', timezone: 'Australia/Brisbane' } }) }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
-vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
+const reportServerError = vi.fn()
+vi.mock('@/lib/observability', () => ({ reportServerError: (...a: unknown[]) => reportServerError(...a) }))
 
 const insertAiCallLog = vi.fn(async (_row: unknown) => {})
 // Every call the route makes is recorded; only the three reads below are allowed, and the log row.
@@ -23,7 +24,7 @@ vi.mock('@/lib/data', () => ({ getRepository: async () => recorded.repo }))
 
 import { POST } from '@/app/api/builder-chat/route'
 
-beforeEach(() => { gemini.reset(); insertAiCallLog.mockClear(); recorded.reset() })
+beforeEach(() => { reportServerError.mockClear(); gemini.reset(); insertAiCallLog.mockClear(); recorded.reset() })
 
 const program = { name: 'Plan', sessions: [{ name: 'Pull', icon: 'dumbbell', exercises: [{ name: 'Barbell Row', exerciseRole: 'accessory', mainMuscles: ['Lats'], secondaryMuscles: [] }] }] }
 
@@ -37,6 +38,7 @@ runHostileTable({
   // The route answers with the edited program and stores nothing: the builder client saves it.
   saved: () => recorded.writes(),
   savesOnSuccess: false,
+  reports: () => reportServerError.mock.calls,
   logged: () => insertAiCallLog.mock.calls.map(([r]) => r as { section: string; ok: boolean }),
   good: {
     script: [text({ response: 'Kept.', program: { name: 'Plan', sessions: [{ name: 'Pull', icon: '🫷', exercises: [{ name: 'Barbell Row', exerciseRole: 'accessory', progressionStyleName: 'Standard' }] }] } })],

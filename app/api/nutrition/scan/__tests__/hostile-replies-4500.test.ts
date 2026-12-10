@@ -9,7 +9,8 @@ vi.mock('@ai-sdk/google', async () => (await import('@/lib/ai/__tests__/helpers/
 vi.mock('@/lib/ai/retry', async importOriginal => (await import('@/lib/ai/__tests__/helpers/instant-backoff')).withInstantBackoff(await importOriginal()))
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'u-4500', timezone: 'Australia/Brisbane' } }) }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
-vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
+const reportServerError = vi.fn()
+vi.mock('@/lib/observability', () => ({ reportServerError: (...a: unknown[]) => reportServerError(...a) }))
 // The URL mode: the page text never reaches a network.
 vi.mock('@/lib/net/safe-fetch', () => ({
   fetchPublicUrl: async () => ({ ok: true, text: '<html><body><h2>Ingredients</h2><ul><li>200g rice</li><li>100g chicken</li></ul></body></html>', finalUrl: 'https://example.test/r' }),
@@ -21,7 +22,7 @@ vi.mock('@/lib/data', () => ({ getRepository: async () => recorded.repo }))
 
 import { POST } from '@/app/api/nutrition/scan/route'
 
-beforeEach(() => { gemini.reset(); insertAiCallLog.mockClear(); recorded.reset() })
+beforeEach(() => { reportServerError.mockClear(); gemini.reset(); insertAiCallLog.mockClear(); recorded.reset() })
 
 const goodScan = text({
   identified: true,
@@ -41,6 +42,7 @@ const scanRoute = (label: string, body: Record<string, unknown>): HostileRoute =
   // The scan only answers with an estimate; the client logs the meal.
   saved: () => recorded.writes(),
   savesOnSuccess: false,
+  reports: () => reportServerError.mock.calls,
   logged: () => insertAiCallLog.mock.calls.map(([r]) => r as { section: string; ok: boolean }),
   good: { script: [goodScan], check: (_res, b) => expect(b).toMatchObject({ name: 'Rice and chicken', candidates: [{ name: 'Rice and chicken' }] }) },
 })

@@ -6,6 +6,7 @@ import { generateObject } from 'ai'
 import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
 import { USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
 import { loggedGenerateObject } from '@/lib/ai/instrument'
+import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
 import { isPersonLeaving, personLeftResponse } from '@/lib/ai/person-left'
 import { z } from 'zod'
@@ -431,7 +432,7 @@ ${exerciseList}${injuryBlock}${referenceBlock}`
     return NextResponse.json({ program: programJson, notes: check.notes })
   } catch (err) {
     if (isPersonLeaving(err, req.signal)) return personLeftResponse()
-    reportServerError(err, { userId, url: '/api/generate-program' })
+    reportAiFailure(err, { userId, url: '/api/generate-program' })
     logError('[generate-program] Gemini error:', err)
     return aiPausedResponse(err) ?? NextResponse.json({ error: 'Failed to generate program. Please try again.' }, { status: 500 })
   }

@@ -5,8 +5,8 @@ import { userTextBlock, sanitiseUserText, USER_TEXT_NOTE } from '@trainingai/sha
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { loggedGenerateObject, contentKey } from '@/lib/ai/instrument'
+import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
-import { reportServerError } from '@/lib/observability'
 import { isPersonLeaving, personLeftResponse } from '@/lib/ai/person-left'
 import { rateLimit } from '@/lib/rate-limit'
 import { scaleWithTopUp } from '@/lib/nutrition/meal-top-up'
@@ -176,7 +176,7 @@ export async function POST(req: Request) {
     if (isPersonLeaving(err, req.signal)) return personLeftResponse()
     // #4500. Reported, as every sibling AI route does: this catch only answered, so a failure retry.ts
     // does not report (a reply the SDK could not read, a billing 429) left nothing in `error_events`.
-    reportServerError(err, { userId, url: '/api/nutrition/meal-plans/generate/meal' })
+    reportAiFailure(err, { userId, url: '/api/nutrition/meal-plans/generate/meal' })
     return aiPausedResponse(err) ?? NextResponse.json({
       // PS-37: the else branch said "Could not rewrite that meal" on a FRESH generation, which is
       // the one thing the user did not ask for. The rewriting branch was always correct.

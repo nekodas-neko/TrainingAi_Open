@@ -43,6 +43,7 @@ const mealRoute = (label: string, section: HostileRoute['section'], extra: Recor
   // The route answers with a meal and saves nothing: the plan is stored by a separate request.
   saved: () => recorded.writes(),
   savesOnSuccess: false,
+  reports: () => reportServerError.mock.calls,
   logged: () => insertAiCallLog.mock.calls.map(([r]) => r as { section: string; ok: boolean }),
   good: { script: [goodMeal], check: (_res, b) => expect(b).toMatchObject({ name: 'Chicken, rice and oil', ingredients: expect.any(Array) }) },
 })

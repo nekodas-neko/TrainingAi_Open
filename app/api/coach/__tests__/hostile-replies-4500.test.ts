@@ -12,6 +12,8 @@ import { recordingRepository } from '@/lib/ai/__tests__/helpers/recording-reposi
 vi.mock('@ai-sdk/google', async () => (await import('@/lib/ai/__tests__/helpers/fake-gemini')).fakeGoogleModule())
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'u-4500', timezone: 'Australia/Brisbane' } }) }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
+const reportServerError = vi.fn()
+vi.mock('@/lib/observability', () => ({ reportServerError: (...a: unknown[]) => reportServerError(...a) }))
 
 const logs: Array<{ section: string; ok: boolean }> = []
 const recorded = recordingRepository(() => ({
@@ -23,7 +25,7 @@ vi.mock('@/lib/data/postgres/client', () => ({ getDb: () => ({}), ensureSchema: 
 
 import { POST } from '@/app/api/coach/route'
 
-beforeEach(() => { gemini.reset(); logs.length = 0; recorded.reset() })
+beforeEach(() => { reportServerError.mockClear(); gemini.reset(); logs.length = 0; recorded.reset() })
 
 runHostileTable({
   section: 'coach',
@@ -33,6 +35,7 @@ runHostileTable({
     body: JSON.stringify({ messages: [{ role: 'user', parts: [{ type: 'text', text: 'How is my week going?' }] }] }),
   })) as Promise<Response>,
   saved: () => recorded.writes(),
+  reports: () => reportServerError.mock.calls,
   logged: () => logs,
   good: { script: [text('Your week is on track.')], check: (_res, body) => expect(body).toContain('Your week is on track.') },
   knownDefects: {

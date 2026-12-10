@@ -21,6 +21,7 @@ const realSetTimeout = globalThis.setTimeout
 const realSetInterval = globalThis.setInterval
 const realClearInterval = globalThis.clearInterval
 import { AI_SECTIONS, type AiSection } from '@/lib/ai/instrument'
+import { AI_PAUSED_SIGNAL_PREFIX } from '@/lib/ai/provider-paused'
 import { gemini, emptyCandidates, noContent, safetyStop, promptBlocked, truncatedJson, wrongTypes, notJson, rateLimited, billing429, serverError, streamCutInToolCall, type GeminiReply } from './fake-gemini'
 
 export type ReplyKind =
@@ -71,6 +72,8 @@ export interface HostileRoute {
    * write in `degrades.savedCheck`.
    */
   saved: () => unknown
+  /** The calls to `reportServerError` (the test mocks `@/lib/observability`): `mock.calls`. One failure is one report. */
+  reports: () => unknown[][]
   /** The `insertAiCallLog` calls this test recorded. */
   logged: () => LoggedCall[]
   /** What a good reply is: the script, and the check on the route's answer. */
@@ -128,6 +131,16 @@ export async function runHostileRow(route: HostileRoute, kind: ReplyKind): Promi
   await vi.waitFor(() => expect(route.logged().length).toBeGreaterThan(0))
   expect(route.logged().every(l => l.ok === false && l.section === route.section)).toBe(true)
   expect(route.saved()).toEqual([])
+  // One failure, one report: `retry.ts` reports what it retried, the route reports the rest, never both.
+  expect(failureReports(route)).toBe(1)
+}
+
+/**
+ * The reports of the failure itself. The hourly "provider paused" signal a billing 429 leaves under the
+ * owner's id (`noteAiBillingError`) is a separate, deliberate row, not a second report of the failure.
+ */
+function failureReports(route: Pick<HostileRoute, 'reports'>): number {
+  return route.reports().filter(([err]) => !(err instanceof Error && err.message.startsWith(AI_PAUSED_SIGNAL_PREFIX))).length
 }
 
 export function runHostileTable(route: HostileRoute): void {
