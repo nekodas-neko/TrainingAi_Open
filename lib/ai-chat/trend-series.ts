@@ -30,7 +30,7 @@ import { liveReadinessByDayOnCurrentScale } from '@trainingai/shared/health/live
 import { dailyProteinG } from '@trainingai/shared/health/daily-protein'
 import { macroKcal, macroShares } from '@trainingai/shared/nutrition/macro-energy'
 import { errorLog } from '@trainingai/shared/logger'
-import { createTurnEnergy, EnergyCapReached, type TurnEnergy } from './turn-energy'
+import { createTurnEnergy, EnergyCapReached, EnergyReadFailed, ENERGY_IN_FLIGHT, type TurnEnergy } from './turn-energy'
 import { countedNutritionByDay } from '@/lib/health/counted-nutrition'
 
 export const TREND_BUCKETS = ['day', 'week', 'month'] as const
@@ -215,16 +215,20 @@ async function dayValues(metric: TrendMetric, c: Ctx): Promise<Record<string, Da
       // Never a partial series: past the turn's cap the call is refused whole, before any day is read.
       const over = c.energy.capMessage(days)
       if (over) throw new EnergyCapReached(over)
-      // Every day settles before an error is raised, so no read is left running behind a refused call.
-      const settled = await Promise.allSettled(days.map(async day => {
-        const { balance } = await c.energy.energyFor(day)
-        if (!balance) return
-        eaten.set(day, Math.round(balance.intakeKcal))
-        burned.set(day, Math.round(balance.expenditureKcal))
-      }))
-      // A balance that lost a read rejects; here that is an error, not "nothing logged".
-      const lost = settled.find((r): r is PromiseRejectedResult => r.status === 'rejected')
-      if (lost) throw lost.reason
+      // A few days at a time, and no further once one fails: while the database is failing a trend stops
+      // at its first failed days instead of starting all fourteen. Each group settles before an error is
+      // raised, so no read is left running behind a refused call.
+      for (let i = 0; i < days.length; i += ENERGY_IN_FLIGHT) {
+        const settled = await Promise.allSettled(days.slice(i, i + ENERGY_IN_FLIGHT).map(async day => {
+          const { balance } = await c.energy.energyFor(day)
+          if (!balance) return
+          eaten.set(day, Math.round(balance.intakeKcal))
+          burned.set(day, Math.round(balance.expenditureKcal))
+        }))
+        // A balance that lost a read rejects; here that is an error, not "nothing logged".
+        const lost = settled.find((r): r is PromiseRejectedResult => r.status === 'rejected')
+        if (lost) throw lost.reason
+      }
       return metric === 'calories_burned' ? { burnedKcal: burned } : { eatenKcal: eaten, burnedKcal: burned }
     }
     default:
@@ -312,7 +316,8 @@ export async function trendSeries(
   } catch (err) {
     // The turn's cap is an answer the model can act on, not a failed read: no log, and the sentence says how many days remain.
     if (err instanceof EnergyCapReached) return { error: err.message }
-    errorLog(err, '[trend-series] read failed')
+    // The turn's energy reader has already logged a balance that lost a read, once per read.
+    if (!(err instanceof EnergyReadFailed)) errorLog(err, '[trend-series] read failed')
     return { error: 'Could not read that series just now.' }
   }
 }

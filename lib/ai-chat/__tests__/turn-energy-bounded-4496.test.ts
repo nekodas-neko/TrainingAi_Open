@@ -10,7 +10,8 @@ vi.mock('@/lib/health/energy-balance-service', () => ({ computeEnergyBalance: ba
 vi.mock('@trainingai/shared/logger', async orig => ({ ...(await orig<Record<string, unknown>>()), errorLog: vi.fn() }))
 
 import { buildChatTools } from '../tools'
-import { ENERGY_BALANCES_PER_TURN, ENERGY_IN_FLIGHT } from '../turn-energy'
+import { createTurnEnergy, ENERGY_BALANCES_PER_TURN, ENERGY_IN_FLIGHT } from '../turn-energy'
+import { errorLog } from '@trainingai/shared/logger'
 
 const TODAY = '2026-12-09'
 const TZ = 'Australia/Brisbane'
@@ -117,6 +118,76 @@ describe('the in-flight bound', () => {
     expect(balance.compute).toHaveBeenCalledTimes(28)
     expect(peak).toBeLessThanOrEqual(ENERGY_IN_FLIGHT)
     expect(peak).toBe(ENERGY_IN_FLIGHT)
+  })
+})
+
+describe('the in-flight bound under any interleaving', () => {
+  // Timers hide the gap between a balance finishing and a waiting one taking its slot; microtask
+  // hops do not. Callers arrive and balances finish after a seeded number of hops each.
+  it('never passes the bound when callers arrive as balances finish', async () => {
+    const hop = async (n: number) => { for (let i = 0; i < n; i++) await Promise.resolve() }
+    let worst = 0
+    for (let seed = 1; seed <= 200; seed++) {
+      let x = seed
+      const rnd = (n: number) => { x = (x * 1103515245 + 12345) & 0x7fffffff; return x % n }
+      let running = 0, peak = 0
+      balance.compute.mockImplementation(async (_r, _u, _tz, date: string) => {
+        running++; peak = Math.max(peak, running)
+        await hop(rnd(6))
+        running--
+        return whole(date)
+      })
+      const energy = createTurnEnergy(repo, 'u1', TZ, { cap: 1000, inFlight: 4 })
+      await Promise.all(Array.from({ length: 40 }, async (_, i) => { await hop(rnd(12)); await energy.energyFor(dayN(i)) }))
+      worst = Math.max(worst, peak)
+    }
+    expect(worst).toBe(4)
+  })
+
+  it('a balance that fails gives its slot to the next one waiting', async () => {
+    balance.compute.mockImplementation(async (_r, _u, _tz, date: string) => {
+      await Promise.resolve()
+      if (date === dayN(1)) throw new Error('connection reset')
+      return whole(date)
+    })
+    const energy = createTurnEnergy(repo, 'u1', TZ, { cap: 100, inFlight: 1 })
+    const settled = await Promise.allSettled([0, 1, 2, 3].map(n => energy.energyFor(dayN(n))))
+    expect(settled.map(r => r.status)).toEqual(['fulfilled', 'rejected', 'fulfilled', 'fulfilled'])
+  })
+})
+
+describe('while every read is failing', () => {
+  it('a 14-day trend stops after its first few days and each failed read is logged once', async () => {
+    balance.compute.mockImplementation(async () => { throw new Error('connection reset') })
+    vi.mocked(errorLog).mockClear()
+    const call = turn()
+    expect(await trend(call, 14)).toEqual({ error: 'Could not read that series just now.' })
+    expect(balance.compute).toHaveBeenCalledTimes(ENERGY_IN_FLIGHT)
+    expect(vi.mocked(errorLog)).toHaveBeenCalledTimes(ENERGY_IN_FLIGHT)
+  })
+
+  it('failed reads do not use up the allowance: the turn can still read once reads work again', async () => {
+    balance.compute.mockImplementation(async () => { throw new Error('connection reset') })
+    const call = turn()
+    for (let i = 0; i < 20; i++) expect(await trend(call, 14)).toHaveProperty('error')
+    balance.compute.mockImplementation(async (_r, _u, _tz, date: string) => whole(date))
+    const wide = (from: number) => call('getTrendSeries', { metric: 'calories_burned', bucket: 'day', days: null, fromDate: dayN(from + 13), toDate: dayN(from), byMuscle: null })
+    for (const from of [0, 14, 28, 42]) expect(await wide(from)).toHaveProperty('rows')
+    const refused = await wide(56)
+    expect(String(refused.error)).toContain(`${ENERGY_BALANCES_PER_TURN - 56} left`)
+  })
+})
+
+describe('the cap sentence', () => {
+  it('does not suggest asking for fewer days when none are left', async () => {
+    const energy = createTurnEnergy(repo, 'u1', TZ, { cap: 2 })
+    await energy.energyFor(dayN(0))
+    expect(energy.capMessage([dayN(1), dayN(2)])).toMatch(/has 1 left; that needs 2 not read yet this turn\. Ask for fewer days, or answer from the days already read\./)
+    await energy.energyFor(dayN(1))
+    const none = energy.capMessage([dayN(2)])
+    expect(none).toMatch(/has 0 left/)
+    expect(none).not.toMatch(/fewer days/)
+    await expect(energy.energyFor(dayN(2))).rejects.toThrow(/0 left.*Answer from the days already read\./)
   })
 })
 
