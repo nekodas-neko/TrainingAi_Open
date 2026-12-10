@@ -199,4 +199,33 @@ describe.skipIf(!canRun)('the Coach refuses another person\'s proposal and a fie
     expect(chunks.some(c => c.type === 'tool-input-error' && c.toolName === 'proposeChange')).toBe(true)
     expect(await snapshot()).toEqual(before)
   })
+
+  // ── 4. undoing someone else's applied change ─────────────────────────────────
+
+  it('4. another person cannot undo the owner\'s applied change: refused as not found, like an id that does not exist, and the change stands', async () => {
+    const undo = async (id: string) => {
+      const { POST } = await import('@/app/api/coach/apply/[id]/undo/route')
+      return POST(new Request(`http://localhost/api/coach/apply/${id}/undo`, { method: 'POST' }), { params: Promise.resolve({ id }) })
+    }
+    authUser.id = OWNER
+    expect((await answer(await apply(liftPatch(slot[OWNER]), ['c1']))).status).toBe(200)
+    const { rows } = await pool.query(`SELECT id FROM coach_changes WHERE user_id = $1 AND undone_at IS NULL ORDER BY applied_at DESC LIMIT 1`, [OWNER])
+    const changeId = rows[0].id as string
+    const applied = await snapshot()
+    expect(applied.prefs.find(r => r.user_id === OWNER)).toMatchObject({ rep_min: 8, rep_max: 10 })
+
+    authUser.id = OTHER
+    const theirs = await answer(await undo(changeId))
+    const none = await answer(await undo(NO_SUCH))
+    expect(theirs).toEqual({ status: 404, body: { error: 'Not found' } })
+    expect(theirs).toEqual(none)
+    expect(await snapshot()).toEqual(applied)
+    const stillApplied = await pool.query(`SELECT undone_at FROM coach_changes WHERE id = $1`, [changeId])
+    expect(stillApplied.rows[0].undone_at).toBeNull()
+
+    // The owner still can, and it puts their own row back.
+    authUser.id = OWNER
+    expect((await answer(await undo(changeId))).status).toBe(200)
+    expect((await snapshot()).prefs.find(r => r.user_id === OWNER)).toMatchObject({ rep_min: 6, rep_max: 8 })
+  })
 })
