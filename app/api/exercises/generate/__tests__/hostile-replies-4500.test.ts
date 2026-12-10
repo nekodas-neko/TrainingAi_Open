@@ -1,0 +1,35 @@
+// #4500 — a bad reply from Google itself, through the real SDK, retry and instrument wrapper. Only the
+// HTTP `fetch` is fake (lib/ai/__tests__/helpers/fake-gemini.ts); the route runs unmocked.
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { gemini, text } from '@/lib/ai/__tests__/helpers/fake-gemini'
+import { runHostileTable } from '@/lib/ai/__tests__/helpers/hostile-table'
+
+vi.mock('@ai-sdk/google', async () => (await import('@/lib/ai/__tests__/helpers/fake-gemini')).fakeGoogleModule())
+vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'u-4500' } }) }))
+vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
+vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
+
+const insertAiCallLog = vi.fn(async (_row: unknown) => {})
+vi.mock('@/lib/data', () => ({
+  getRepository: async () => ({ listExerciseLibrary: async () => [], insertAiCallLog: (row: unknown) => insertAiCallLog(row) }),
+}))
+
+import { POST } from '@/app/api/exercises/generate/route'
+
+beforeEach(() => { gemini.reset(); insertAiCallLog.mockClear() })
+
+runHostileTable({
+  section: 'exercises-generate',
+  kind: 'object',
+  call: () => POST(new Request('http://localhost/api/exercises/generate', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'cable row' }),
+  }) as never) as Promise<Response>,
+  // The route writes nothing itself; the one thing a good reply leaves is the answer.
+  saved: () => 0,
+  savesOnSuccess: false,
+  logged: () => insertAiCallLog.mock.calls.map(([r]) => r as { section: string; ok: boolean }),
+  good: {
+    script: [text({ normalizedName: 'Cable Row', instructions: 'Sit tall. Pull to the ribs. Pause. Return slowly.', muscles: [{ muscle: 'Lats', role: 'main' }], equipment: ['cable'] })],
+    check: (_res, body) => expect(body).toMatchObject({ normalizedName: 'Cable Row', equipment: ['cable'] }),
+  },
+})
