@@ -19,6 +19,7 @@ import { budgetProvenance } from '@trainingai/shared/nutrition/calorie-balance'
 import { answeredMorningScales } from '@trainingai/shared/health/self-report'
 import type { DayCheckin } from '@trainingai/shared/types/day-checkin'
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
+import { errorLog } from '@trainingai/shared/logger'
 import { trendSeries, trendSeriesInput, TREND_METRICS, type TrendMetric } from './trend-series'
 import { ouraDaytimeHighStress, ouraResilienceLevels, ouraTemperatureDeviations } from '@/lib/oura/cloud/readiness-signals-map'
 
@@ -59,19 +60,27 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
     return typesPromise
   }
   // One energy balance per date for the whole turn (#4450): "how's my food today" calls the nutrition
-  // day and the energy balance together, and both read the same day's balance. A balance that failed
-  // is never kept for a later call that might succeed: a rejection drops it, and so does a result
-  // that answered a failed read with an empty one (`onReadFailure`), which is a worse copy, not the day.
-  const energyByDate = new Map<string, ReturnType<typeof computeEnergyBalance>>()
+  // day and the energy balance together, and both read the same day's balance. A balance that lost a
+  // read (`onReadFailure`: the empty copy would show a too-low intake) rejects instead, so both tools
+  // answer an error. One failed read is one fact, so the tools running in the same step share it; the
+  // entry is dropped the moment it settles, so the next step reads again (#4445).
+  const energyByDate = new Map<string, Promise<Awaited<ReturnType<typeof computeEnergyBalance>>>>()
   const energyFor = (date: string) => {
     const hit = energyByDate.get(date)
     if (hit) return hit
-    let degraded = false
-    const p = computeEnergyBalance(repo, userId, tz, date, () => { degraded = true })
+    const failed = new Set<string>()
+    const p = computeEnergyBalance(repo, userId, tz, date, read => { failed.add(read) }).then(r => {
+      if (failed.size > 0) throw new Error(`energy balance read failed: ${[...failed].join(', ')}`)
+      return r
+    })
     energyByDate.set(date, p)
     const forget = () => { if (energyByDate.get(date) === p) energyByDate.delete(date) }
-    p.then(() => { if (degraded) forget() }, forget)
+    p.then(() => {}, forget)
     return p
+  }
+  const energyError = (date: string, err: unknown) => {
+    errorLog(err, '[coach tools] energy balance read failed')
+    return { date, error: 'Could not read the energy balance just now. Say so; do not estimate it.' }
   }
   /** The stored estimate rendered in the unit that means something for this exercise.
    *
@@ -241,14 +250,16 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         // #2071. The calorie figure is the day's budget from the energy-balance service, never the
         // typed goal (`targets.calories`), which no screen shows as a budget any more. A failed
         // balance costs the budget, not the food log.
+        // A balance that lost a read would show a too-low `eatenKcal`: the tool answers an error instead.
         const [logs, targets, energy] = await Promise.all([
           repo.listFoodLogs(userId, d),
           repo.getNutritionTargets(userId),
-          (async () => energyFor(d))().catch(() => null),
+          energyFor(d).then(r => ({ ok: true as const, r }), (err: unknown) => ({ ok: false as const, err })),
         ])
-        const budgetKcal = energy?.balance?.budgetKcal ?? null
+        if (!energy.ok) return energyError(d, energy.err)
+        const budgetKcal = energy.r.balance?.budgetKcal ?? null
         // The grams the Nutrition tab shows: re-fitted to that budget (BF-154) and grown by movement.
-        const grams = energy?.macroTargets?.scaled ?? (targets
+        const grams = energy.r.macroTargets?.scaled ?? (targets
           ? { proteinG: targets.proteinG ?? null, carbsG: targets.carbsG ?? null, fatG: targets.fatG ?? null }
           : null)
         const totals = logs.reduce(
@@ -262,9 +273,9 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
             : null,
           // #4318. `eatenKcal` is the ring's figure (logged food plus counted plan-meal estimates), the
           // one `remainingKcal` is taken from; `loggedKcal` is the food-log part alone.
-          eatenKcal: energy?.balance ? Math.round(energy.balance.intakeKcal) : Math.round(totals.calories),
+          eatenKcal: energy.r.balance ? Math.round(energy.r.balance.intakeKcal) : Math.round(totals.calories),
           loggedKcal: Math.round(totals.calories),
-          remainingKcal: energy?.balance?.remainingKcal ?? null,
+          remainingKcal: energy.r.balance?.remainingKcal ?? null,
           totals: { calories: Math.round(totals.calories), proteinG: Math.round(totals.proteinG), carbsG: Math.round(totals.carbsG), fatG: Math.round(totals.fatG) },
           items: logs.map(l => ({ name: l.foodItem.name, meal: l.mealTypeId, calories: Math.round(l.calories), proteinG: Math.round(l.proteinG) })),
         }
@@ -293,7 +304,8 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
       }),
       execute: async ({ date }) => {
         const d = date ?? todayIso
-        const r = await energyFor(d)
+        let r
+        try { r = await energyFor(d) } catch (err) { return energyError(d, err) }
         if (r.balance == null) {
           return { date: d, available: false, missingProfileFields: r.missingProfileFields }
         }
