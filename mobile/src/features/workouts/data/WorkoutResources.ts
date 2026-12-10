@@ -1,3 +1,4 @@
+import { dropSharedRead } from '../../../core/sync/SharedRead.ts';
 import type { ZodType } from 'zod';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import { RefreshPolicy } from '../../../core/sync/RefreshPolicy.ts';
@@ -697,12 +698,19 @@ export class WorkoutResources {
       if (!operation) {
         throw new Error('This account connection does not support this action.');
       }
-      const response =
-        method === 'DELETE' && this.connection.delete
-          ? await this.connection.delete(path, body, query)
-          : method === 'POST'
-            ? await this.connection.post(path, body, query)
-            : await operation(path, body);
+      let response: unknown;
+      try {
+        response =
+          method === 'DELETE' && this.connection.delete
+            ? await this.connection.delete(path, body, query)
+            : method === 'POST'
+              ? await this.connection.post(path, body, query)
+              : await operation(path, body);
+      } finally {
+        // A shared read of what was just written (#4467) is out of date whether or not the answer
+        // arrived: the server may have applied the write.
+        for (const written of [path, ...invalidate]) dropSharedRead(this.connection, written);
+      }
       if (generation !== this.generation) {
         throw new Error('The account changed.');
       }

@@ -6,6 +6,7 @@ import type { AccountConnection } from '../../account/session.ts';
 import { UploadRejected, isAuthRefusal, isRejectedForGood } from '../../account/api/client.ts';
 import { readPushAnswer } from '../../../core/sync/push-answer.ts';
 import { isCalendarDate } from '@trainingai/shared/date-utils';
+import { dropSharedRead, sharedGet } from '../../../core/sync/SharedRead.ts';
 import { moodSchema, preferencesSchema, type HomePreferences, type Mood } from './models.ts';
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { rememberAnswered, sameWalks, type DetectedWalk } from './detected-walks.ts';
@@ -325,7 +326,7 @@ export class HomeStore {
         const response =
           kind === 'mood'
             ? moodSchema.nullable().parse(await this.connection.get('/api/mood', { date }))
-            : preferencesSchema.parse(await this.connection.get('/api/user/preferences'));
+            : preferencesSchema.parse(await sharedGet(this.connection, '/api/user/preferences', 0));
         if (
           kind === 'mood' &&
           response &&
@@ -494,7 +495,9 @@ export class HomeStore {
                 throw new Error('Preference writes unavailable.');
               }
               const response = preferencesSchema.parse(
-                await this.connection.patch('/api/user/preferences', op.payload),
+                await this.connection.patch('/api/user/preferences', op.payload).finally(() =>
+                  dropSharedRead(this.connection, '/api/user/preferences'),
+                ),
               );
               if (!sameFields(response, op.payload)) {
                 throw new Error('Readback not confirmed.');

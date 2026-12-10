@@ -2,6 +2,7 @@ import { createHash } from 'crypto'
 import { generateText, generateObject, streamText } from 'ai'
 import { google } from '@ai-sdk/google'
 import { withAiRetry, isRetryableAiError, isRetryableObjectError } from './retry'
+import { isPersonLeaving } from './person-left'
 import { AI_CALL_BUDGET_MS, runWithDeadline } from './deadline'
 import { assertDevAiBudget, recordDevAiCall } from './dev-call-budget'
 import { noteAiBillingError } from './provider-paused'
@@ -125,6 +126,16 @@ export interface AiCallMeta {
    * Leave it undefined where a call has no payload; a 0 would read as "measured, and it was empty".
    */
   payloadBytes?: number | null
+  /**
+   * #4466. The request's own signal, for a call whose answer only goes back to the person who asked
+   * and is saved nowhere on the server: when they leave, the model call stops with them and is logged
+   * once as stopped (see {@link STOPPED_SECTION_SUFFIX}), and no further attempt starts. A failure
+   * the provider itself returned stays a failure (`ok = false`), whether or not the person had left
+   * by then. It is combined with the call's deadline, which keeps applying. Leave it out for a call
+   * whose result is kept or shared whether or not the person waits (a prescription, a deduplicated
+   * call).
+   */
+  abortSignal?: AbortSignal
 }
 
 /**
@@ -193,7 +204,17 @@ function readUsage(usage: unknown): { input: number | null; output: number | nul
   return { input, output, total, cached }
 }
 
-export function logAiCall(meta: AiCallMeta, opts: { usage?: unknown; latencyMs: number; ok: boolean; modelId?: string | null }): void {
+/**
+ * #4466. The section a call stopped by the person leaving is logged under: the call's own section
+ * with this suffix. `ai_call_log` has only `ok`, and a stopped call is neither a success (a reply
+ * nobody read, with partial tokens) nor a provider failure (it must not read as one in the release
+ * check "no new failures", which counts `ok = false`). A separate section keeps the real
+ * section's token and latency figures free of half-replies and lets a stopped call be counted with
+ * `section LIKE '%-stopped'`, with no migration. A proper `outcome` column is the clean version.
+ */
+export const STOPPED_SECTION_SUFFIX = '-stopped'
+
+export function logAiCall(meta: AiCallMeta, opts: { usage?: unknown; latencyMs: number; ok: boolean; modelId?: string | null; stopped?: boolean }): void {
   const { input, output, total, cached } = readUsage(opts.usage)
   const fingerprint = meta.fingerprint === undefined ? null : aiFingerprint(meta.section, meta.fingerprint)
   void (async () => {
@@ -204,7 +225,7 @@ export function logAiCall(meta: AiCallMeta, opts: { usage?: unknown; latencyMs: 
       const repo = await getRepository()
       await repo.insertAiCallLog({
         userId: meta.userId ?? null,
-        section: meta.section,
+        section: opts.stopped ? `${meta.section}${STOPPED_SECTION_SUFFIX}` : meta.section,
         // Q-296: this was the constant `AI_MODEL_ID`, so the column recorded an assumption rather
         // than a measurement — 22 Coach calls made after COACH_MODEL_ID shipped all read as
         // flash-lite, and any cost or latency work split by model was reading a column that could
@@ -259,20 +280,33 @@ export async function withAiLogging<T extends { usage?: unknown }>(
   const settings = aiCallSettings(meta.section)
   const started = Date.now()
   const deadlineAt = started + budgetMs
+  const left = meta.abortSignal
+  // A call the person has left is not tried again, whatever the error looked like.
+  const retryable = (err: unknown) => !left?.aborted && shouldRetry(err)
+  // Only the stop itself is a stopped call. A 503 or a timeout that the provider or the deadline
+  // produced is still a failure when the person happens to have left as well: labelling by "have
+  // they left by now" filed real provider failures as `ok = true`, out of the release check's sight.
   try {
     // RV-70. The budget is TOTAL, so each attempt gets whatever is left rather than a fresh
     // ceiling, and `deadlineAt` stops a retry starting that could not finish inside it.
     const result = await withAiRetry(
       () => {
+        // Already gone before the request is made: make none, and count none.
+        left?.throwIfAborted()
         // Each attempt is a billed request, the retry included.
         recordDevAiCall()
-        return runWithDeadline(signal => fn(signal, settings), Math.max(0, deadlineAt - Date.now()))
+        return runWithDeadline(signal => fn(left ? AbortSignal.any([signal, left]) : signal, settings), Math.max(0, deadlineAt - Date.now()))
       },
-      { shouldRetry, deadlineAt },
+      { shouldRetry: retryable, deadlineAt, abortSignal: left },
     )
     logAiCall(meta, { usage: result.usage, modelId: responseModelId(result), latencyMs: Date.now() - started, ok: true })
     return result
   } catch (err) {
+    if (isPersonLeaving(err, left)) {
+      // #4466. The person left: a stopped call, not a provider failure.
+      logAiCall(meta, { latencyMs: Date.now() - started, ok: true, stopped: true })
+      throw err
+    }
     logAiCall(meta, { latencyMs: Date.now() - started, ok: false })
     // Issue 2815. A billing refusal is not retried, so retry.ts never reports it.
     noteAiBillingError(err)
@@ -312,6 +346,7 @@ export function loggedStreamText(meta: AiCallMeta, callerParams: StreamCallerPar
   const started = Date.now()
   const callerOnFinish = params.onFinish
   const callerOnError = params.onError
+  const callerOnAbort = params.onAbort
   const callerOnStepFinish = params.onStepFinish
   const merged = {
     ...params,
@@ -323,6 +358,14 @@ export function loggedStreamText(meta: AiCallMeta, callerParams: StreamCallerPar
       logAiCall(meta, { usage: ev.totalUsage ?? ev.usage, modelId: responseModelId(ev), latencyMs: Date.now() - started, ok: true })
       return callerOnFinish?.(ev)
     },
+    // #4466. The caller's `abortSignal` fired (the person left): the SDK stops reading the model and
+    // calls this instead of `onFinish`. Logged once, as stopped and not as a failure, with what the
+    // finished steps used (the step that was cut off reports nothing, so a stop in the first step
+    // has no tokens). `ok` is true so the release check's count of failures does not move.
+    onAbort(ev: Parameters<NonNullable<StreamTextParams['onAbort']>>[0]) {
+      logAiCall(meta, { usage: sumStepUsage(ev.steps), latencyMs: Date.now() - started, ok: true, stopped: true })
+      return callerOnAbort?.(ev)
+    },
     onError(ev: Parameters<NonNullable<StreamTextParams['onError']>>[0]) {
       logAiCall(meta, { latencyMs: Date.now() - started, ok: false })
       noteAiBillingError(ev.error)
@@ -330,6 +373,15 @@ export function loggedStreamText(meta: AiCallMeta, callerParams: StreamCallerPar
     },
   } as StreamTextParams
   return streamText(merged)
+}
+
+/** Tokens the finished steps of a stopped stream used; null when no step finished. */
+function sumStepUsage(steps: ReadonlyArray<{ usage?: unknown }>): unknown {
+  const used = steps.map(st => readUsage(st.usage)).filter(u => u.total != null || u.input != null || u.output != null)
+  if (used.length === 0) return null
+  const add = (pick: (u: ReturnType<typeof readUsage>) => number | null) =>
+    used.reduce((n, u) => n + (pick(u) ?? 0), 0)
+  return { inputTokens: add(u => u.input), outputTokens: add(u => u.output), totalTokens: add(u => u.total), cachedInputTokens: add(u => u.cached) }
 }
 
 export { generateText, generateObject }

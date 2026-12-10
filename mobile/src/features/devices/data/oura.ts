@@ -17,6 +17,16 @@ const statusSchema = z.object({
 });
 export type OuraStatus = z.infer<typeof statusSchema>;
 
+/**
+ * The connection status as a five-minute view (#4467), read by `OuraFeedProvider`. The schema is
+ * left open on purpose: `ouraFeedLastDataAt` is the one place that decides what an answer means.
+ */
+export const ouraConnectionSpec = {
+  path: '/api/oura/connection',
+  ttl: 300_000,
+  schema: z.unknown(),
+};
+
 const feedSchema = z.object({ lastDataAt: z.string().nullish() });
 /**
  * When Oura data last reached the server, from a `/api/oura/connection` answer, for the "Oura ·

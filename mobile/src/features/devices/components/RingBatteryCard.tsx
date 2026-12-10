@@ -24,6 +24,7 @@ import {
   chargeTimeText,
   daysLeftText,
   drainChart,
+  changeRingAlert,
   notifyRingAlertSaved,
   parseRingAlert,
   readingAge,
@@ -57,7 +58,7 @@ export function RingBatteryCard() {
   const change = useCallback(
     async (patch: Partial<RingAlertSettings>) => {
       const current = parseRingAlert(await storage.get(RING_ALERT_KEY).catch(() => null));
-      const next = { ...current, ...patch };
+      const next = changeRingAlert(current, patch);
       setAlert(next);
       await storage.set(RING_ALERT_KEY, JSON.stringify(next)).catch(() => undefined);
       notifyRingAlertSaved();

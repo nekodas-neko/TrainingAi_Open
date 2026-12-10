@@ -17,6 +17,7 @@ import {
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useAccountContext } from '../../account/AccountProvider';
+import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { ouraFeedStatus } from '@trainingai/shared/health/oura-freshness';
 import { authPlatform } from '../../../integrations/auth/platform';
@@ -37,6 +38,7 @@ import {
   ouraAccountState,
   ouraMessage,
   parseOuraCallback,
+  ouraConnectionSpec,
   readOuraStatus,
   type OuraResult,
   type OuraStatus,
@@ -98,6 +100,7 @@ export function OuraScreen({
   const account = useAccountContext();
   const health = useHealthClock();
   const connection = account.dataReader;
+  const resources = useWorkoutResources();
   const client = authPlatform.client;
   const [status, setStatus] = useState<OuraStatus | null>(null);
   const [busy, setBusy] = useState<'status' | 'connect' | 'disconnect' | null>(() =>
@@ -146,10 +149,11 @@ export function OuraScreen({
       void finishing.then(async (done) => {
         reportConnect(done);
         await refresh();
+        void resources?.load(ouraConnectionSpec, true);
       });
     });
     return () => listener.remove();
-  }, [client, connection, refresh, reportConnect]);
+  }, [client, connection, refresh, reportConnect, resources]);
 
   // A return that cold-started the app. It is the one return accepted without a connect open in
   // this process, and only when this phone saved that it started a connect within the lifetime
@@ -169,11 +173,12 @@ export function OuraScreen({
       if (!active) return;
       reportConnect(done);
       await refresh();
+      void resources?.load(ouraConnectionSpec, true);
     })();
     return () => {
       active = false;
     };
-  }, [client, connection, initialReturn, refresh, reportConnect]);
+  }, [client, connection, initialReturn, refresh, reportConnect, resources]);
 
   async function connect() {
     if (!connection || !client) return;
@@ -184,6 +189,7 @@ export function OuraScreen({
     await authPlatform.remove(CONNECT_STARTED_KEY).catch(() => undefined);
     reportConnect(done);
     await refresh();
+    void resources?.load(ouraConnectionSpec, true);
   }
   async function disconnect() {
     if (!connection) return;
@@ -193,6 +199,7 @@ export function OuraScreen({
     const done = await disconnectOura(connection);
     if (!done.ok) setActionError({ title: 'Oura is still connected', message: done.message });
     await refresh();
+    void resources?.load(ouraConnectionSpec, true);
   }
 
   const connected = status?.connected === true;

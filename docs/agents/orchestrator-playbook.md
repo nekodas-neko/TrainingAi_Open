@@ -286,7 +286,9 @@ steps.
    - `GET https://trainingai-production.up.railway.app/api/status` reads the new version;
    - the tag and the release page exist;
    - each migration is applied (its column is visible in `claude_ro`);
-   - `ai_call_log` shows no new failures;
+   - `ai_call_log` shows no new failures (`ok = false`). Rows whose section ends `-stopped` are calls
+     the person left (#4466): `ok = true`, usually with no token counts. Count them too. A jump in
+     them with the Coach is a sign people are giving up on a reply, which an outage can cause;
    - `error_events` is clean for 30 minutes.
 4. Log the release on #3226, close the release issue, and pass on any owner step. For example, after
    #4182 ships, the owner removes `HEALTH_CONNECT_INGEST_SECRET` in Railway.

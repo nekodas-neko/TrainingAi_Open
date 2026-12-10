@@ -262,6 +262,10 @@ export async function POST(req: Request) {
       {
         system,
         messages: modelMessages,
+        // #4466: the person left (the phone aborts the request when the Coach screen closes), so the
+        // model call stops with it instead of generating, and being billed for, a reply nobody reads.
+        // The SDK does not retry an aborted call. The Coach has no deadline of its own to combine with.
+        abortSignal: req.signal,
         tools: guardWritingStep({
           // Scoped by WITHHOLDING, never by instructing (LA-47): a prompt saying "do not read
           // workout data" is a request a model will occasionally ignore; a tool it never receives

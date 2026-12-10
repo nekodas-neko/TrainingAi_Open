@@ -7,6 +7,7 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { loggedGenerateObject, contentKey } from '@/lib/ai/instrument'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
+import { isPersonLeaving, personLeftResponse } from '@/lib/ai/person-left'
 import { rateLimit } from '@/lib/rate-limit'
 import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
 import { computeEnergyBalance } from '@/lib/health/energy-balance-service'
@@ -215,6 +216,7 @@ export async function POST(req: Request) {
     const result = await loggedGenerateObject(
       {
         section: 'meal-plan-generate',
+        abortSignal: req.signal,
         userId,
         // `mealCount:dayTypes` is stable across a regenerate with different constraints, so two
         // genuinely different plans fingerprinted alike (Q-471). The kept meals matter most —
@@ -291,6 +293,7 @@ export async function POST(req: Request) {
     try {
       draft = await askModel()
     } catch (err) {
+      if (isPersonLeaving(err, req.signal)) return personLeftResponse()
       // Every generateText/generateObject call is wrapped and returns a JSON error, never a throw
       // that reaches the client as an opaque 500.
       return aiPausedResponse(err) ?? NextResponse.json({ error: 'Could not generate a plan right now. Try again shortly.' }, { status: 502 })
@@ -372,6 +375,7 @@ export async function POST(req: Request) {
           {
             userId, mealName: names[i].name, allergies, avoid,
             stores: input.stores, excludedFoods: input.excludedFoods,
+            abortSignal: req.signal,
           },
         )
         // What the listed food ACTUALLY comes to, summed in code. Reported alongside the target
