@@ -16,7 +16,7 @@ import {
 } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useNutrition } from '../data/NutritionProvider';
-import { scanSchema } from '../data/models';
+import { scanSchema, weekWindowSpec } from '../data/models';
 import { TrendRowCard } from '../../health/components/TrendRowCard';
 import { MealLoggingStatus } from './MealLoggingStatus';
 import { mealTypeIconName } from './meal-type-icon-names';
@@ -24,23 +24,8 @@ import { aiFailureText } from '../../account/api/client';
 import { ingredientsToEntries } from '@trainingai/shared/nutrition/food-source';
 import { splitLoggableIngredients } from '@trainingai/shared/nutrition/quantity-bounds';
 import { failureNotice } from '../../../core/reporting/index.ts';
-const values = z.object({
-  restingHeartRate: z.number().nullable(),
-  steps: z.number().nullable(),
-  sessionVolumeKg: z.number().nullable(),
-  weightKg: z.number().nullable(),
-});
 export function DayReviewTrends({ date }: { date: string }) {
-  const state = useWorkoutResource({
-    path: '/api/day-review/week-window',
-    query: { date },
-    ttl: 300000,
-    schema: z.object({
-      date: z.string(),
-      days: z.array(values.extend({ date: z.string() })),
-      sevenDayAverages: values,
-    }),
-  });
+  const state = useWorkoutResource(weekWindowSpec(date));
   const data = state.data?.date === date ? state.data : null;
   // The same rows, colours and wording as the current app: the maths is the shared `trendRows`.
   const rows = data ? trendRows(data) : [];

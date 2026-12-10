@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ActivityLogBody } from '@trainingai/shared/validation/activity-log';
 import type { IconName } from '../../../shared/ui/Icon';
+import { isMarked } from '../../../core/sync/marked-answer.ts';
 
 export const activityTypeSchema = z.object({
   id: z.string().min(1),
@@ -48,13 +49,6 @@ export const walkSegmentStatsSpec = {
   ttl: 900000,
   schema: z.object({ fast: walkKindAggregate, slow: walkKindAggregate }),
 };
-/**
- * True for an answer the server marked as missing a read (#4547): its figures may read lower than the
- * week really was. Such an answer never replaces a good copy of the same view held for under half an
- * hour (`HELD_COPY_MS`), is read again soon, and a saved copy carrying the mark is read again at once.
- */
-export const isMarked = (data: unknown) =>
-  ((data as { degraded?: string[] } | null)?.degraded?.length ?? 0) > 0;
 export const cardioWeekSpec = (today: string) => ({
   path: '/api/cardio-week',
   partition: today,

@@ -9,6 +9,8 @@ import { SupplementCreateSchema } from '@trainingai/shared/validation/supplement
 import { NutritionIngredientsSchema } from '@trainingai/shared/validators/nutrition-ingredient';
 import { SavedMealSchema } from '@trainingai/shared/validators/saved-meal';
 import { z } from 'zod';
+import { HELD_COPY_MS } from '../../workouts/data/WorkoutResources.ts';
+import { isMarked } from '../../../core/sync/marked-answer.ts';
 import { rewardViewPaths } from '../../rewards/data/dependencies.ts';
 const n = z.number().finite();
 const optionalNumber = n.nullish();
@@ -398,3 +400,58 @@ export function scaleFood(food: Food, q: number) {
   };
 }
 export { FoodItemPushSchema, SavedMealSchema, SupplementCreateSchema };
+
+const weekWindowValues = z.object({
+  restingHeartRate: z.number().nullable(),
+  steps: z.number().nullable(),
+  sessionVolumeKg: z.number().nullable(),
+  weightKg: z.number().nullable(),
+});
+/** "Against the last week" on the day review: the day's figures beside the seven-day averages. */
+export const weekWindowSpec = (date: string) => ({
+  path: '/api/day-review/week-window',
+  query: { date },
+  ttl: 300000,
+  // The server names the reads it lost, treadmill steps among them (#4547).
+  degraded: isMarked,
+  schema: z.object({
+    date: z.string(),
+    degraded: z.array(z.string()).optional(),
+    days: z.array(weekWindowValues.extend({ date: z.string() })),
+    sevenDayAverages: weekWindowValues,
+  }),
+});
+
+/**
+ * The end-of-day summary (`POST /api/daily-digest`), kept as a draft per day rather than as a saved
+ * view. `savedAt` says when the copy was a good answer; a copy without it (kept before #4547) is not held.
+ */
+export const dailyDigestSchema = z.object({
+  digest: z.string().nullable(),
+  date: z.string(),
+  degraded: z.array(z.string()).optional(),
+  savedAt: z.number().optional(),
+});
+export type DailyDigest = z.infer<typeof dailyDigestSchema>;
+export const dailyDigestSpec = { path: '/api/daily-digest', schema: dailyDigestSchema };
+/**
+ * What the end-of-day sheet shows and keeps once the server has answered, given the copy kept for this
+ * day. A marked answer (it quotes a lower step figure) never replaces a good kept copy of the same day
+ * that is under half an hour old, on screen or on disk; with none, it is shown and kept as before.
+ * A clock set back gives a negative age, which is not held.
+ */
+export function digestAfterAnswer(
+  kept: DailyDigest | null,
+  answer: DailyDigest,
+  now: number,
+): { shown: DailyDigest; keep: DailyDigest | null } {
+  const good =
+    kept &&
+    kept.date === answer.date &&
+    !isMarked(kept) &&
+    typeof kept.savedAt === 'number' &&
+    now - kept.savedAt >= 0 &&
+    now - kept.savedAt <= HELD_COPY_MS;
+  if (isMarked(answer) && good) return { shown: kept, keep: null };
+  return { shown: answer, keep: isMarked(answer) ? answer : { ...answer, savedAt: now } };
+}
