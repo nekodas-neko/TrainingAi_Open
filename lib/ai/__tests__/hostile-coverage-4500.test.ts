@@ -15,7 +15,7 @@ const NOT_A_MODEL_ROUTE: Record<string, string> = {
 
 function files(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
-    if (name === 'node_modules' || name === '.next' || name.startsWith('.')) continue
+    if (name === 'node_modules' || name === '.next' || name === '__check_fixture__' || name.startsWith('.')) continue
     const full = path.join(dir, name)
     if (statSync(full).isDirectory()) files(full, out)
     else if (name === 'hostile-replies-4500.test.ts') out.push(full)
