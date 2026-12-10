@@ -95,7 +95,7 @@ import { ActivityLogBody, deriveEndTime } from '@trainingai/shared/validation/ac
 import { averagePaceSecPerKm } from '@trainingai/shared/activity/route-summary'
 import { HEALTH_CONNECT_SOURCE } from '@trainingai/shared/health/health-connect-workouts'
 import { describeZodFailure } from './push-error-detail'
-import { normalizeInjuryArea } from '@trainingai/shared/injury-area'
+import { isBlankInjuryArea, normalizeInjuryArea } from '@trainingai/shared/injury-area'
 import type { WorkoutRepository, HealthConnectActivityLogInput, HealthConnectActivityLogOutcome, UserGoals, EnsuredWorkoutSession, SessionLoad, SessionVolume, YearReviewTotals, YearReviewTopExercise, UnitFixResult, SyncDelta, IncomingMutation, PushResult, OuraRawSampleInput, OuraRawSampleSummary, OuraRawSampleLatest, OuraRawSampleRow, FitnessTest, RunningPlan, PrescribedRun, PrescribedRunUpdate, AiCallLogInput, AiCallUsageSummary, ScaleRawSampleInput, ScalePendingSample, LastRealOneRm, BloodPanel, BloodPanelInput, BloodAnalyte, StrapStatusWrite, StrapStatusRow, OuraLinkStatsWrite, DetectionEventWrite } from '../repository'
 import { FitnessTestBody } from '@trainingai/shared/validation/fitness-test'
 import { PrescribedRunPatchBody } from '@trainingai/shared/validation/prescribed-run'
@@ -6888,7 +6888,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             // Matches the web route's severity enum + muscleName presence check
             // (SYNC-P4) — without this, a corrupted local payload could cast an
             // arbitrary string straight into the `severity` column.
-            const muscleName = typeof p.muscleName === 'string' ? normalizeInjuryArea(p.muscleName) : ''
+            const muscleName = typeof p.muscleName === 'string' && !isBlankInjuryArea(p.muscleName) ? normalizeInjuryArea(p.muscleName) : ''
             const severity = String(p.severity)
             if (!muscleName || !['mild', 'moderate', 'severe'].includes(severity)) {
               errors.push({ id: mut.id, domain: mut.domain, date: mut.date, error: 'Invalid injuries payload' })
@@ -8541,6 +8541,47 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .returning()
     if (!r) throw new NotFoundError('Injury')
     return this.rowToInjury(r)
+  }
+
+  /**
+   * #4453: the PATCH route's update. Same writes as `updateInjury`, plus the rule that no write leaves two active
+   * injuries for one area: under the area lock(s), a change that moves an active injury to another area, or
+   * reopens a recovered one, is refused when another active injury already holds that area. Nothing is written
+   * then, and the answer names the injury in the way. A rename that keeps the area key (case or spacing only) is
+   * allowed. Not used by the sync push, which keeps the phone's row (#4426).
+   */
+  async updateInjuryOneActivePerArea(
+    id: string,
+    userId: string,
+    data: Partial<Omit<Injury, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>,
+  ): Promise<{ ok: true; injury: Injury } | { ok: false; conflictingId: string; conflictingArea: string }> {
+    const { injuryAreaKeySql, lockInjuryArea, otherActiveInjury } = await import('@/lib/coach/domains/injury')
+    return this.db.transaction(async tx => {
+      const t = tx as unknown as import('@/lib/coach/domains/types').Db
+      const { row } = await lockInjuryArea(t, userId, id, data.muscleName)
+      if (!row) throw new NotFoundError('Injury')
+      const nextResolved = data.resolvedDate !== undefined ? data.resolvedDate : row.resolvedDate
+      if (nextResolved == null) {
+        const nextArea = data.muscleName ?? row.muscleName
+        const moved = data.muscleName !== undefined && (await t.execute(
+          sql`SELECT ${injuryAreaKeySql(nextArea)} <> ${injuryAreaKeySql(row.muscleName)} AS moved`,
+        )).rows[0]?.moved === true
+        if (row.resolvedDate != null || moved) {
+          const other = await otherActiveInjury(t, userId, nextArea, id)
+          if (other) return { ok: false as const, conflictingId: other.id, conflictingArea: other.muscleName }
+        }
+      }
+      const set: Record<string, unknown> = { updatedAt: new Date() }
+      if (data.muscleName !== undefined) set.muscleName = data.muscleName
+      if (data.notes !== undefined) set.notes = data.notes
+      if (data.severity !== undefined) set.severity = data.severity
+      if (data.startedDate !== undefined) set.startedDate = data.startedDate
+      if (data.resolvedDate !== undefined) set.resolvedDate = data.resolvedDate
+      const [r] = await tx.update(s.injuries).set(set)
+        .where(and(eq(s.injuries.id, id), eq(s.injuries.userId, userId))).returning()
+      if (!r) throw new NotFoundError('Injury')
+      return { ok: true as const, injury: this.rowToInjury(r) }
+    })
   }
 
   // RV-45. See deleteSupplement — reports the match, does not change it.

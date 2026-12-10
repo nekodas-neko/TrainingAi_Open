@@ -1,7 +1,7 @@
 import { and, desc, eq, isNull, sql } from 'drizzle-orm'
 import * as s from '@/lib/data/postgres/schema'
 import { normalizeMuscle } from '@trainingai/shared/muscles'
-import { INJURY_AREA_WHITESPACE, injuryAreaKey, normalizeInjuryArea } from '@trainingai/shared/injury-area'
+import { INJURY_AREA_WHITESPACE, injuryAreaKey, injuryAreaTakenMessage, isBlankInjuryArea, normalizeInjuryArea } from '@trainingai/shared/injury-area'
 import type { Consequence, DomainHandler, Db, Drift, HandlerApplyResult, PreviewResult } from './types'
 import type { PatchChange } from '../patch'
 import { driftAgainst } from './types'
@@ -69,7 +69,7 @@ export async function lockInjuryAreaKey(db: Db, userId: string, areaKey: unknown
   await withBoundedLockWait(db, () => db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('injuries:muscle'), hashtext(${userId}::text || ':' || ${areaKey}::text))`))
 }
 
-export async function lockInjuryArea(db: Db, userId: string, id: string) {
+export async function lockInjuryArea(db: Db, userId: string, id: string, alsoArea?: string) {
   const readRow = async () => (await db
     .select({
       id: s.injuries.id, muscleName: s.injuries.muscleName, resolvedDate: s.injuries.resolvedDate,
@@ -78,17 +78,45 @@ export async function lockInjuryArea(db: Db, userId: string, id: string) {
     .from(s.injuries)
     .where(and(eq(s.injuries.id, id), eq(s.injuries.userId, userId)))
     .limit(1))[0]
+  // #4453: a rename touches two areas, the one the injury has and the one it is going to. Both locks are taken in
+  // one fixed order (the keys sorted), so two renames crossing each other queue instead of each holding one lock
+  // and waiting for the other's. A key found later (the row's area moved while the first was taken) is taken as
+  // before, bounded, so a cycle that way ends as `busy`.
+  const alsoKey = alsoArea === undefined ? null
+    : String((await db.execute(sql`SELECT ${injuryAreaKeySql(alsoArea)} AS k`)).rows[0]?.k ?? '')
   let row = await readRow()
   const held = new Set<string>()
   for (let i = 0; row && i < 3; i++) {
-    const key = row.areaKey
-    if (held.has(key)) break
-    held.add(key)
-    await lockInjuryAreaKey(db, userId, key)
+    const wanted = [row.areaKey, ...(alsoKey === null ? [] : [alsoKey])].filter(k => !held.has(k))
+    if (wanted.length === 0) break
+    for (const key of [...new Set(wanted)].sort()) {
+      held.add(key)
+      await lockInjuryAreaKey(db, userId, key)
+    }
     row = await readRow()
   }
   if (row && !held.has(row.areaKey)) throw Object.assign(new Error('injury: the area changed while its lock was taken'), { code: '55P03' })
   return { row, held }
+}
+
+/**
+ * #4453: the other active injury of an area, under the area's lock (the caller holds it): not recovered, not
+ * deleted, not `exceptId`, matched by the one area key. The most recently updated, as `activeInjury` picks.
+ */
+export async function otherActiveInjury(db: Db, userId: string, area: string, exceptId: string) {
+  const [row] = await db
+    .select({ id: s.injuries.id, muscleName: s.injuries.muscleName })
+    .from(s.injuries)
+    .where(and(
+      eq(s.injuries.userId, userId),
+      sql`${injuryAreaKeySql(s.injuries.muscleName)} = ${injuryAreaKeySql(area)}`,
+      isNull(s.injuries.resolvedDate),
+      isNull(s.injuries.deletedAt),
+      sql`${s.injuries.id} <> ${exceptId}`,
+    ))
+    .orderBy(desc(s.injuries.updatedAt), desc(s.injuries.id))
+    .limit(1)
+  return row ?? null
 }
 
 async function activeInjury(db: Db, userId: string, muscleName: string) {
@@ -307,7 +335,7 @@ export const injuryHandler = (today: string): DomainHandler => ({
     if (!muscleChange) return { ok: false, reason: 'invalid', detail: 'No body area given' }
     const muscleName = normalizeInjuryArea(String(muscleChange.to ?? ''))
     // #4425: an area that is only whitespace normalises to "" and would be stored as an injury with no name.
-    if (muscleName === '') return { ok: false, reason: 'invalid', detail: 'The body area is empty' }
+    if (muscleName === '' || isBlankInjuryArea(muscleName)) return { ok: false, reason: 'invalid', detail: 'The body area is empty' }
 
     // #4076: `injuries` has no unique key on the muscle, so "read, then insert if none" had nothing to
     // stop a double tap stacking two live rows for one muscle. The lock is per user and muscle, taken
@@ -386,6 +414,18 @@ export const injuryHandler = (today: string): DomainHandler => ({
       // A row that is gone (the account or the row was deleted since the record was read) is not found, not a 500.
       if (removed.length !== 1) return { ok: false, reason: 'not_found' }
       return { ok: true }
+    }
+
+    // #4453: putting a recovered injury back to active while a newer injury of its area is active would leave two.
+    // The area lock is held (`lockForUndo`). Refused cleanly: nothing is written and the change stays undoable
+    // once the other injury is recovered. The route answers 400 with this sentence.
+    if ('resolvedDate' in before && before.resolvedDate == null) {
+      const [row] = await db.select({ muscleName: s.injuries.muscleName, resolvedDate: s.injuries.resolvedDate }).from(s.injuries)
+        .where(and(eq(s.injuries.id, targetId), eq(s.injuries.userId, userId), isNull(s.injuries.deletedAt))).limit(1)
+      if (row && row.resolvedDate != null) {
+        const other = await otherActiveInjury(db, userId, row.muscleName, targetId)
+        if (other) return { ok: false, reason: 'invalid', detail: injuryAreaTakenMessage(other.muscleName) }
+      }
     }
 
     const set: Record<string, unknown> = { updatedAt: new Date() }
