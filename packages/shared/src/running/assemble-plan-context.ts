@@ -22,7 +22,7 @@ import { nightsWithDuration } from '@trainingai/shared/health/partial-night'
 import type { RecoveryGateInputs } from '@trainingai/shared/running/recovery-gate'
 import type { FitnessSnapshot, RunType, RunningGoal } from '@trainingai/shared/running/types'
 import type { RunningPlan } from '@/lib/data/repository'
-import { errorLog } from '../logger'
+import { errorLog } from '@trainingai/shared/logger'
 
 /**
  * #4546: called with the name of a read that failed and the error, when the caller can answer with
