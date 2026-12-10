@@ -78,6 +78,11 @@ describe('the Coach energy reads when the plan meal answers fail alone', () => {
     expect(errorOf(r)).toBe('Could not read that series just now.')
   })
 
+  it('calories_eaten answers an error when one day of fourteen fails', async () => {
+    const r = await run(fake({ failAnswersOn: ['2026-12-03'] }), input({ metric: 'calories_eaten', bucket: 'day', days: 14 }))
+    expect(errorOf(r)).toBe('Could not read that series just now.')
+  })
+
   it('a day with a 650 kcal estimate reads 650 when the reads answer', async () => {
     const r = await run(fake({ answersOn: [TODAY] }), input({ metric: 'calories_eaten', bucket: 'day', days: 14 }))
     if ('error' in r) throw new Error(r.error)
