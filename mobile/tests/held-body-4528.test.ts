@@ -18,6 +18,7 @@ type Over = {
   weightKg?: number;
   waterMl?: number;
   weekCalories?: number;
+  weekSteps?: number;
   degraded?: string[];
   trend?: number[] | null;
   corrected?: number | null;
@@ -45,7 +46,7 @@ function answer(o: Over = {}, day = D1) {
     activeEnergyKcalToday: o.energy ?? 600,
     weightTrend: o.trend === undefined ? [{ date: day, weightKg }] : o.trend === null ? null : o.trend.map((w, i) => ({ date: `2026-12-0${i + 1}`, weightKg: w })),
     bodyFatCalibration: { offsetPct: 1, pairCount: 4 },
-    weekToDate: { steps: (o.steps ?? 5000) * 3, calories: o.weekCalories ?? 9000, waterMl: 1500 },
+    weekToDate: { steps: o.weekSteps ?? (o.steps ?? 5000) * 3, calories: o.weekCalories ?? 9000, waterMl: 1500 },
     ...(o.degraded ? { degraded: o.degraded } : {}),
   };
 }
@@ -140,7 +141,8 @@ test('a weigh-in uploaded while the weight history read is failing is not lost b
 test('steps logged while the activity read is failing are not replaced by the older held count', async () => {
   const next = { value: null as unknown };
   const { store } = await held(next, { steps: 5000 });
-  next.value = answer({ steps: 7000, energy: 100, degraded: ['activity'] });
+  // What the server answers once it has the entry: today 7,000, and the week up by the same 2,000.
+  next.value = answer({ steps: 7000, weekSteps: 17000, energy: 100, degraded: ['activity'] });
   await store.logMetric('steps', 7000, D1);
   await store.sync();
   assert.deepEqual(store.getSnapshot().operations, []);
@@ -168,7 +170,7 @@ test('two reads failing: the figures behind each hold, the rest is new', async (
   assert.equal(bodyOf(store).today.calories, 1800);
   assert.equal(bodyOf(store).activeEnergyKcalToday, 600);
   assert.equal(bodyOf(store).today.steps, 5500, 'steps are not behind either read');
-  assert.equal(bodyOf(store).weekToDate.calories, 9100, 'the week’s food is not behind either read');
+  assert.equal(bodyOf(store).weekToDate.calories, 9000, 'without the day’s food the week can come back too high, so it holds');
 });
 
 test('each read holds only its own figures', async () => {
@@ -210,6 +212,83 @@ test('each read holds only its own figures', async () => {
     await store.refresh(true);
     check(bodyOf(store));
   }
+});
+
+test('steps and the burn only grow: a newer answer that is higher shows, a lower one does not', async () => {
+  // A walk since the good copy, with the treadmill read failing: the device count is already past it.
+  for (const name of ['activity', 'heart rate', 'weight history', 'workouts', 'movement']) {
+    const next = { value: null as unknown };
+    const { store } = await held(next);
+    next.value = answer({ steps: 8000, energy: 880, degraded: [name] });
+    await store.refresh(true);
+    assert.equal(bodyOf(store).activeEnergyKcalToday, 880, `${name}: a workout finished since the good copy shows`);
+    if (name === 'activity') {
+      assert.equal(bodyOf(store).today.steps, 8000, 'the newer, higher count shows');
+      assert.equal(bodyOf(store).recent[0].steps, 8000);
+      assert.equal(bodyOf(store).weekToDate.steps, 24000);
+    }
+    next.value = answer({ steps: 4000, energy: 100, degraded: [name] });
+    await store.refresh(true);
+    assert.equal(bodyOf(store).activeEnergyKcalToday, 600, `${name}: a burn that fell is the read that failed`);
+    if (name === 'activity') {
+      assert.equal(bodyOf(store).today.steps, 5000);
+      assert.equal(bodyOf(store).weekToDate.steps, 15000);
+    }
+  }
+});
+
+test('calories and weight are never taken from the higher of the two', async () => {
+  const next = { value: null as unknown };
+  const { store } = await held(next);
+  // Food read lost: the week comes back inflated and today higher than held (an estimate counted twice).
+  next.value = answer({ calories: 2400, weekCalories: 9600, degraded: ['food'] });
+  await store.refresh(true);
+  assert.equal(bodyOf(store).today.calories, 1800);
+  assert.equal(bodyOf(store).weekToDate.calories, 9000);
+  next.value = answer({ weightKg: 95, degraded: ['weight history'] });
+  await store.refresh(true);
+  assert.equal(bodyOf(store).latestWeightKg, 80);
+});
+
+test('a held copy that cannot be read is dropped and the saved records still open', async () => {
+  const next = { value: null as unknown };
+  const { h, store } = await held(next);
+  next.value = answer({ calories: 0, degraded: ['food'] });
+  await store.refresh(true);
+  assert.equal(bodyOf(store).today.calories, 1800);
+  const [key, raw] = [...h.records.entries()].find(([, v]) => v.includes('"held"'))!;
+  const saved = JSON.parse(raw);
+  assert.ok(saved.held, 'the held copy is saved with the records');
+  for (const broken of ['not a body', { today: 'nonsense' }]) {
+    h.records.set(key, JSON.stringify({ ...saved, held: broken, heldAt: 'never' }));
+    const reopened = h.open();
+    await reopened.initialize();
+    assert.equal(reopened.getSnapshot().ready, true);
+    assert.equal(reopened.getSnapshot().held, null);
+    assert.equal(bodyOf(reopened).today.calories, 1800, 'what was on screen is still there');
+  }
+});
+
+test('the local day decides, not the clock in UTC: held at 23:50, marked at 00:10', async () => {
+  const next = { value: answer() as unknown };
+  const lateEvening = Date.parse('2026-12-10T13:50:00Z'); // 23:50 on the 10th in Brisbane
+  const h = health(() => next.value, { start: lateEvening });
+  const store = h.open();
+  await store.refresh();
+  h.advance(20 * 60_000); // 00:10 on the 11th
+  next.value = answer({ calories: 0, energy: 0, degraded: ['food', 'workouts'] }, '2026-12-11');
+  await store.refresh(true);
+  assert.equal(bodyOf(store).today.calories, 0, 'yesterday’s food does not show on the new day');
+  assert.equal(bodyOf(store).activeEnergyKcalToday, 0);
+  // The other way round: UTC midnight falls inside one Brisbane day, and the hold stands across it.
+  const next2 = { value: answer() as unknown };
+  const h2 = health(() => next2.value, { start: Date.parse('2026-12-09T23:50:00Z') }); // 09:50 on the 10th
+  const store2 = h2.open();
+  await store2.refresh();
+  h2.advance(20 * 60_000);
+  next2.value = answer({ calories: 0, degraded: ['food'] });
+  await store2.refresh(true);
+  assert.equal(bodyOf(store2).today.calories, 1800);
 });
 
 test('a name the phone does not know: the whole held copy stands, with the person’s own change on it', async () => {
@@ -314,7 +393,7 @@ test('the held copy survives a restart and a restart does not trust the marked a
   await reopened.refresh();
   assert.equal(h.reads(), before + 1, 'read again at once');
   h.advance(31_000);
-  next.value = answer({ calories: 2300, energy: 650, degraded: ['heart rate'] });
+  next.value = answer({ calories: 2300, energy: 550, degraded: ['heart rate'] });
   await reopened.refresh(true);
   assert.equal(bodyOf(reopened).activeEnergyKcalToday, 600, 'still held against the good copy after the restart');
 });

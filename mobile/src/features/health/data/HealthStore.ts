@@ -103,8 +103,9 @@ const savedSchema = z.object({
   bodyAt: z.number(),
   sleepAt: z.number(),
   /** The last good body answer, kept while `body` is a marked one that took figures from it (#4528). */
-  held: bodySpec('').schema.nullable().default(null),
-  heldAt: z.number().default(0),
+  // A held copy that cannot be read is dropped, never a reason the saved records fail to open.
+  held: bodySpec('').schema.nullable().default(null).catch(null),
+  heldAt: z.number().default(0).catch(0),
   stale: z.boolean().default(false),
   operations: z.array(operationSchema),
   checkins: z.record(z.string(), checkinSchema.nullable()).default({}),
