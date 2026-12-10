@@ -29,6 +29,43 @@ describe('a second muscle put beside the charted one in other words', () => {
   }
 })
 
+// From the review: "by", "before", "after" and "over" join two names only when the second is bare. After a
+// comma, colon, dash or bracket, or with a metric word after the second name, they are ordinary prose.
+describe('by, before, after and over beside a second muscle that is not bare', () => {
+  const PROSE = [
+    'Chest - back after injury', 'Chest volume, back after injury', 'Chest volume: back before the trip', 'Chest volume (back after the deload)',
+    'Chest, back after the deload', 'Chest volume — arms before the trip', 'Chest: core over the block', 'Chest volume, quads by week',
+    'Chest volume after core work', 'Chest volume before arms training', 'Chest volume after back sets', 'Chest volume over core strength',
+    'Chest volume by quads volume', 'Chest volume after arms and shoulders day', 'Chest volume after back day', 'Chest sets before back day',
+  ]
+  for (const name of PROSE) {
+    it(`"${name}" over chest rows is accepted`, () => {
+      expect(run(ALL, name, true), 'as a title').toBe(true)
+      expect(run(ALL, name, false), 'as a series name').toBe(true)
+    })
+  }
+  const TWO = ['Chest after back', 'Chest volume after back', 'Chest before back, quads', 'Back before chest', 'Chest over back, arms']
+  for (const name of TWO) {
+    it(`"${name}" over chest rows is refused`, () => {
+      expect(run(ALL, name, true), 'as a title').toBe(false)
+      expect(run(ALL, name, false), 'as a series name').toBe(false)
+    })
+  }
+})
+
+describe('"-off" and "-to-back" make one word only with the back', () => {
+  for (const name of ['Chest and back-off week', 'Chest vs back-off', 'Chest and back-to-back weeks', 'Chest volume plus back-off sets']) {
+    it(`"${name}" over chest rows is accepted`, () => {
+      expect(run(ALL, name, true), 'as a title').toBe(true)
+    })
+  }
+  for (const name of ['Chest vs quads-off', 'Chest and arms-off week', 'Chest and core-to-back', 'Chest and core-off']) {
+    it(`"${name}" over chest rows is refused`, () => {
+      expect(run(ALL, name, true), 'as a title').toBe(false)
+    })
+  }
+})
+
 describe('a taken-out list still takes out every name in it', () => {
   const ACCEPTED = [
     'Chest, back and arms excluded', 'Chest (back & arms excluded)', 'Chest (back, arms and core excluded)', 'Chest, back volume and arms volume excluded',

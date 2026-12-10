@@ -835,9 +835,15 @@ const DETERMINER = new Set(['the', 'a', 'an', 'my', 'your'])
 /** Words that put two names side by side as two things shown. */
 const JOINER = /^(?:and|or|and or|vs|v|versus|against|plus|plus (?:bit of|little|little bit of|some)|and separately|alongside|compared (?:to|with)|next to|as well as|and also)$/
 /** Words that do so only when the second name stands alone: "Chest with back", not "Chest volume with back pain". */
-const LOOSE_JOINER = /^(?:with|then|and then|followed by|to|x|more than|less than|relative to|by|before|after|over)$/
-const JOINER_AHEAD = /^(?:and|or|vs|v|versus|against|plus|alongside|compared|next to|as well as|by|before|after|over)(?![a-z0-9])/
-const JOINER_BEHIND = /(?<![a-z0-9])(?:and|or|vs|v|versus|against|plus|alongside|with|to|than|by|before|after|over)$/
+const LOOSE_JOINER = /^(?:with|then|and then|followed by|to|x|more than|less than|relative to)$/
+/**
+ * Words of order or measure. Between two names they join only when the second name is bare: nothing after
+ * it, not even a metric word. "Chest after back" names two muscles; "Chest volume after back sets" and
+ * "Chest volume after core work" say when the chest volume was measured (#4507).
+ */
+const BARE_JOINER = /^(?:by|before|after|over)$/
+const JOINER_AHEAD = /^(?:and|or|vs|v|versus|against|plus|alongside|compared|next to|as well as)(?![a-z0-9])/
+const JOINER_BEHIND = /(?<![a-z0-9])(?:and|or|vs|v|versus|against|plus|alongside|with|to|than)$/
 /** What follows a name and takes it back out: "Chest and back (back excluded)", "Chest, back day skipped". */
 const TAKEN_OUT = /^(?:[\s,(]*(?:days?|work|training|volume|sets|sessions?)\b)*[\s,(]*(?:excluded|omitted|removed|skipped|moved|dropped|swapped|missed|off|not (?:included|counted|shown)|left out|ruled out|set aside)\b/
 /**
@@ -858,7 +864,7 @@ const NEAR = 80
  * second name stands alone; null when other words come between ("Chest volume is back up", "Bench press,
  * not overhead press", "Chest (excl. back)", "Chest volume, the back half of the block").
  */
-function joinBetween(gap: string, filler: Set<string>): 'strong' | 'weak' | null {
+function joinBetween(gap: string, filler: Set<string>): 'strong' | 'weak' | 'bare' | null {
   if (gap.length > NEAR) return null
   const words = (gap.match(GAP_WORD) ?? []).filter(w => !METRIC_FILLER.has(w) && !filler.has(w))
   const said = words.filter(w => !DETERMINER.has(w))
@@ -868,7 +874,7 @@ function joinBetween(gap: string, filler: Set<string>): 'strong' | 'weak' | null
     return words.length === 0 ? 'weak' : null
   }
   const phrase = said.join(' ')
-  return JOINER.test(phrase) ? 'strong' : LOOSE_JOINER.test(phrase) ? 'weak' : null
+  return JOINER.test(phrase) ? 'strong' : LOOSE_JOINER.test(phrase) ? 'weak' : BARE_JOINER.test(phrase) ? 'bare' : null
 }
 
 /**
@@ -876,8 +882,9 @@ function joinBetween(gap: string, filler: Set<string>): 'strong' | 'weak' | null
  * joining word or the next name, with only metric words between? "Chest, back" and "Chest - back volume"
  * do; "Chest: back on track", "Chest core lifts" and "Coming back, chest volume" do not.
  */
-function standsAlone(text: string, b: { start: number; end: number }, side: 'after' | 'before', neighbour: { start: number; end: number } | undefined, filler: Set<string>): boolean {
-  const isFiller = (w: string) => METRIC_FILLER.has(w) || filler.has(w)
+function standsAlone(text: string, b: { start: number; end: number }, side: 'after' | 'before', neighbour: { start: number; end: number } | undefined, filler: Set<string>, bare = false): boolean {
+  // `bare`: not even a metric word or a joining word may sit beside the name ("after arms and shoulders day").
+  const isFiller = (w: string) => !bare && (METRIC_FILLER.has(w) || filler.has(w))
   if (side === 'after') {
     let at = b.end
     for (;;) {
@@ -891,7 +898,7 @@ function standsAlone(text: string, b: { start: number; end: number }, side: 'aft
     // A hyphen set off by spaces separates ("Chest - back - quads"); one attached to the name is part of
     // a word ("back-to-back", "back-off").
     const dash = raw !== rest && /^-(?:\s|$)/.test(rest)
-    return rest === '' || /^[^a-z0-9'-]/.test(rest) || dash || JOINER_AHEAD.test(rest) || neighbour?.start === here
+    return rest === '' || /^[^a-z0-9'-]/.test(rest) || dash || (!bare && JOINER_AHEAD.test(rest)) || neighbour?.start === here
   }
   let at = b.start
   for (;;) {
@@ -903,7 +910,7 @@ function standsAlone(text: string, b: { start: number; end: number }, side: 'aft
   const rest = raw.trimEnd()
   const here = Math.max(0, at - NEAR) + rest.length
   const dash = raw !== rest && /(?:^|\s)-$/.test(rest)
-  return rest === '' || /[^a-z0-9'-]$/.test(rest) || dash || JOINER_BEHIND.test(rest) || neighbour?.end === here
+  return rest === '' || /[^a-z0-9'-]$/.test(rest) || dash || (!bare && JOINER_BEHIND.test(rest)) || neighbour?.end === here
 }
 
 /**
@@ -934,16 +941,17 @@ function claimedBeside(text: string, anchors: Array<{ start: number; end: number
     const b = items[i], a = items[from]
     if (!a || !a.held || b.held || !b.other) return false
     if (a.end > b.start && b.end > a.start) return false
-    // "back-off" and "back-to-back" are one word each, not the back.
-    if (HYPHEN_COMPOUND.test(text.slice(b.end, b.end + 8)) || /(?<![a-z0-9])to-$/.test(text.slice(Math.max(0, b.start - 3), b.start))) return false
+    // "back-off" and "back-to-back" are one word each, not the back. Only for the back: "quads-off" is not a word.
+    if (b.other.canon === 'back' && (HYPHEN_COMPOUND.test(text.slice(b.end, b.end + 8)) || /(?<![a-z0-9])to-$/.test(text.slice(Math.max(0, b.start - 3), b.start)))) return false
     const before = a.end <= b.start
     const how = before ? gap(from) : gap(i)
     // A name that is taken out is not claimed, but it does not end the chain: "Chest, quads excluded, back"
     // still puts back beside chest.
     if (b.out) return how !== null
     if (how === 'strong') return true
-    if (how !== 'weak' || b.listed) return false
-    return before ? standsAlone(text, b, 'after', items[i + 1], filler) : standsAlone(text, b, 'before', items[i - 1], filler)
+    if (how === null || b.listed) return false
+    const bare = how === 'bare'
+    return before ? standsAlone(text, b, 'after', items[i + 1], filler, bare) : standsAlone(text, b, 'before', items[i - 1], filler, bare)
   }
   for (let grew = true; grew;) {
     grew = false
@@ -1092,7 +1100,7 @@ export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVer
   }
   const long = chart.datasets.find(d => d.label.length > CHART_CHECK_NAME_MAX)
   if (long) {
-    return { ok: false, message: `The series name starting "${long.label.slice(0, 20)}" is ${long.label.length} characters long; a series name is a few words. Shorten it and call again.` }
+    return { ok: false, message: `The series name starting "${Array.from(long.label).slice(0, 20).join('')}" is ${long.label.length} characters long; a series name is a few words. Shorten it and call again.` }
   }
   const short = chart.datasets.filter(d => d.data.length !== chart.labels.length)
   if (short.length > 0) {
