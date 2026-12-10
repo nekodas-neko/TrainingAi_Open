@@ -412,7 +412,7 @@ function tryBlocks(code) {
 // handles (`return null`), or a local helper that builds the answer (`return errorResponse(err)`). The
 // one return it may not make is a bare non-JSON `new Response(...)`. A catch that only rethrows, or
 // returns nothing, does not answer.
-const RETURNS_OWN = /\breturn\s+(?!new\s+Response\s*\((?!\s*JSON\.stringify\s*\())(?!undefined\b)(?!void\b)[^\s;}]/;
+const RETURNS_OWN = /\breturn\s+(?!new\s+Response\s*\((?!\s*JSON\.stringify\s*\())(?!undefined\b)(?!void\b)(?!\(\s*(?:undefined|void\s+0)\s*\))[^\s;}]/;
 
 /**
  * `body` with the inside of every nested function blanked (#4523): `=> { ... }` and
@@ -420,15 +420,68 @@ const RETURNS_OWN = /\breturn\s+(?!new\s+Response\s*\((?!\s*JSON\.stringify\s*\(
  * own answer. An arrow with an expression body has no braces and no `return` to hide.
  */
 function withoutNestedFunctions(body) {
-  let code = body;
+  let code = maskLiterals(body);
   for (;;) {
     const m = /=>\s*\{|\bfunction\b[^{]*\{/.exec(code);
-    if (!m) return code;
-    const open = m.index + m[0].length - 1;
-    const close = matchClose(code, open);
-    if (close < 0) return code.slice(0, m.index);
-    code = `${code.slice(0, m.index)} ${code.slice(close + 1)}`;
+    const method = nextMethod(code);
+    const hit = m && (!method || m.index < method.index) ? { index: m.index, open: m.index + m[0].length - 1 } : method;
+    if (!hit) return code;
+    const close = matchClose(code, hit.open);
+    if (close < 0) return code.slice(0, hit.index);
+    code = `${code.slice(0, hit.index)} ${code.slice(close + 1)}`;
   }
+}
+
+const NOT_A_METHOD = new Set(['if', 'for', 'while', 'switch', 'catch', 'with', 'function', 'return', 'await', 'typeof', 'void', 'new']);
+
+/** The next object-literal / class method `name(...) {` (also `async`, `get`, `set`): `{ index, open }`. */
+function nextMethod(code) {
+  for (const m of code.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)) {
+    if (NOT_A_METHOD.has(m[1])) continue;
+    const paren = m.index + m[0].length - 1;
+    const end = matchClose(code, paren);
+    if (end < 0) continue;
+    let i = end + 1;
+    while (/\s/.test(code[i] ?? '')) i++;
+    if (code[i] === '{') return { index: m.index, open: i };
+  }
+  return null;
+}
+
+/**
+ * `code` with the inside of string literals and the text of template literals replaced by spaces
+ * (quotes, newlines and length kept, so offsets and line numbers hold). A template's `${ ... }`
+ * holes are code and are masked the same way, recursively. Regex literals are not recognised:
+ * that is the same limit `matchClose` has, pinned by a test so a change is deliberate.
+ */
+function maskLiterals(code) {
+  let out = '';
+  let i = 0;
+  const blank = (t) => t.replace(/[^\n]/g, ' ');
+  while (i < code.length) {
+    const ch = code[i];
+    if (ch === "'" || ch === '"') {
+      const end = skipString(code, i, ch);
+      out += ch + blank(code.slice(i + 1, end)) + (end < code.length ? code[end] : '');
+      i = end + 1;
+    } else if (ch === '`') {
+      const end = skipTemplate(code, i);
+      let j = i + 1;
+      let t = '`';
+      while (j < end) {
+        if (code[j] === '\\') { t += blank(code.slice(j, j + 2)); j += 2; }
+        else if (code[j] === '$' && code[j + 1] === '{') {
+          const c = matchClose(code, j + 1);
+          if (c < 0 || c > end) { t += blank(code.slice(j, end)); j = end; break; }
+          t += '${' + maskLiterals(code.slice(j + 2, c)) + '}';
+          j = c + 1;
+        } else { t += blank(code[j]); j++; }
+      }
+      out += t + (end < code.length ? code[end] : '');
+      i = end + 1;
+    } else { out += ch; i++; }
+  }
+  return out;
 }
 const catchAnswers = (body) => {
   const own = withoutNestedFunctions(body);
