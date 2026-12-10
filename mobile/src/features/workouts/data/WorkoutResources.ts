@@ -24,8 +24,9 @@ export type ResourceSpec<T> = {
   cache?: (data: T) => boolean;
   /**
    * True for an answer the server marked as missing a part of itself (#4497). Such an answer never
-   * replaces, or is saved over, a good copy of the same view held for the same day; the view is read
-   * again soon through its own backoff. With no good copy held, it is shown and saved as before.
+   * replaces, or is saved over, a good copy of the same view held for the same day. With no good copy
+   * held, it is shown and saved as before. Either way the view is read again soon through its own
+   * backoff, and a saved copy carrying the mark is read again as soon as it is opened.
    */
   degraded?(data: NoInfer<T>): boolean;
   /** What a refusal (401/403) says for this view, when the generic "check your account" would mislead. */
@@ -289,7 +290,12 @@ export class WorkoutResources {
           ) {
             const data = entry.spec.schema.parse(saved.data);
             await this.changes.seed(entry.spec.path, data);
-            if (
+            // A saved copy the server had marked as missing a part (#4497) is shown, but is never
+            // fresh: it is read again at once rather than trusted for the view's whole lifetime.
+            const partial = entry.degraded?.(data) ?? false;
+            if (partial) {
+              entry.rereading = true;
+            } else if (
               entry.revision === 0 &&
               cacheEpoch >= 0 &&
               (saved.cacheEpoch ?? 0) === cacheEpoch
@@ -348,7 +354,10 @@ export class WorkoutResources {
         this.publish(entry, { ...entry.state, loading: false, refreshing: false });
         return;
       }
-      entry.rereading = false;
+      // With no good copy to keep, the lesser answer is shown and saved, as before, but it is not a
+      // success: it is read again through the same backoff instead of standing for five minutes.
+      const partial = entry.degraded?.(data) ?? false;
+      entry.rereading = partial;
       let error: string | null = null;
       let savedCopy = false;
       try {
@@ -373,7 +382,8 @@ export class WorkoutResources {
         return;
       }
       if (revision === entry.revision) {
-        entry.policy.succeeded();
+        if (partial) entry.policy.failed();
+        else entry.policy.succeeded();
       }
       await this.changes.mergeRemote(entry.spec.path, data, trainingRevision);
       if (generation !== this.generation || revision !== entry.revision) {
