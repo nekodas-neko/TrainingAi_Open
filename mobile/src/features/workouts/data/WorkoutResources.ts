@@ -527,6 +527,16 @@ export class WorkoutResources {
   }
   // One copy that cannot be removed does not stop the rest; the first failure is thrown at the end.
   private async removeSaved(entryKeys: string[]) {
+    // #4511. A few thousand old copies go in one transaction, not one statement each on the queue the
+    // screens read through. It lands whole or not at all; if it fails, the one-by-one path below
+    // removes what it can and the sweep is retried as before.
+    if (entryKeys.length > 1 && this.storage.setMany) {
+      try {
+        await this.storage.setMany(entryKeys.map((key) => [`workout-resource.v1:${key}`, null]));
+        for (const entryKey of entryKeys) if (!this.readers.has(entryKey)) this.entries.delete(entryKey);
+        return;
+      } catch {}
+    }
     let failure: unknown;
     let failed = false;
     for (const entryKey of entryKeys) {

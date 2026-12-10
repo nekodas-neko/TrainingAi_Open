@@ -461,3 +461,50 @@ test("a trend save leaves an earlier plain body copy alone once the retired pass
   await resources.sweepsSettled();
   assert.equal(mine(plain).length, 1);
 });
+
+// #4511: the old copies go in one transaction, and a failed one leaves nothing half-removed.
+function batched() {
+  const p = phone();
+  const calls = { remove: 0, setMany: 0 };
+  const { storage } = p;
+  const remove = storage.remove;
+  storage.remove = async (key: string) => (calls.remove++, remove(key));
+  let fail = false;
+  Object.assign(storage, {
+    setMany: async (entries: [string, string | null][]) => {
+      calls.setMany++;
+      if (fail) throw new Error("rolled back");
+      for (const [key, value] of entries) {
+        if (value === null) p.shared.delete(`one\u0000${key}`);
+      }
+    },
+  });
+  return { ...p, calls, failNext: (on: boolean) => (fail = on) };
+}
+
+test("many old copies are removed in one statement, not one each", async () => {
+  const { resources, shared, calls, mine } = batched();
+  for (let day = 1; day <= 40; day++) {
+    seed(shared, entry("/api/readiness-score", [], `2026-11-${String(day % 28 + 1).padStart(2, "0")}`), 8);
+  }
+  seed(shared, entry("/api/readiness-score", [], "2026-11-29"));
+  const before = mine("/api/readiness-score").length;
+  assert.ok(before > 20);
+  await resources.load(open(readinessSpec("2026-12-05")));
+  await resources.sweepsSettled();
+  assert.equal(calls.setMany, 1);
+  assert.equal(calls.remove, 0);
+  assert.equal(mine("/api/readiness-score").length, 1);
+});
+
+test("a transaction that fails removes nothing, and the retry finishes the job", async () => {
+  const { resources, shared, failNext, mine, calls } = batched();
+  for (const day of ["01", "02", "03", "04"]) seed(shared, entry("/api/readiness-score", [], `2026-11-${day}`));
+  failNext(true);
+  // The failed transaction rolls back (removes nothing); the one-by-one path then finishes the job.
+  await resources.load(open(readinessSpec("2026-12-05")));
+  await resources.sweepsSettled();
+  assert.equal(calls.setMany, 1);
+  assert.equal(calls.remove, 4);
+  assert.equal(mine("/api/readiness-score").length, 1);
+});
