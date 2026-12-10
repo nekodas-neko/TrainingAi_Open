@@ -1,21 +1,23 @@
 // Test helper (#4546): wraps the real repository so one named read rejects once (or every time) and
 // every other call goes straight through. Nothing else about the repository is replaced.
-export type FailPlan = { method: string | null; times: number; hits: number }
+export type FailPlan = { method: string | null; times: number; hits: number; skip?: number }
 
 export function newFailPlan(): FailPlan {
   return { method: null, times: 0, hits: 0 }
 }
 
-/** The next `times` calls of `method` reject with a dropped-connection error; `times: Infinity` keeps failing. */
-export function failRead(plan: FailPlan, method: string, times = 1) {
+/** After letting `skip` calls through, the next `times` calls of `method` reject with a dropped-connection error; `times: Infinity` keeps failing. */
+export function failRead(plan: FailPlan, method: string, times = 1, skip = 0) {
   plan.method = method
   plan.times = times
   plan.hits = 0
+  plan.skip = skip
 }
 
 export function healRead(plan: FailPlan) {
   plan.method = null
   plan.times = 0
+  plan.skip = 0
 }
 
 export function wrapRepo<R extends object>(repo: R, plan: FailPlan): R {
@@ -24,7 +26,10 @@ export function wrapRepo<R extends object>(repo: R, plan: FailPlan): R {
       const value = Reflect.get(target, name, receiver)
       if (typeof value !== 'function') return value
       return (...args: unknown[]) => {
-        if (plan.method === name && plan.times > 0) {
+        if (plan.method === name && plan.skip && plan.skip > 0) {
+          // Let this many calls of the read through first (to reach a later call of the same read).
+          plan.skip--
+        } else if (plan.method === name && plan.times > 0) {
           plan.times--
           plan.hits++
           return Promise.reject(new Error('connection terminated unexpectedly'))

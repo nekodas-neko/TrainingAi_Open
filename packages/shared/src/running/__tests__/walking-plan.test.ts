@@ -286,6 +286,20 @@ describe('a week is re-judged until its grace passes, then frozen', () => {
     expect(later.current.stepsTarget).toBe(8000)
     expect(later.current.weeks.at(-1)).toMatchObject({ stepDaysMet: 4, stepsMet: false })
   })
+
+  it('withheld (#4546): a week past its grace is not judged from a partial read, and judged in full on the next pass', () => {
+    const withheld = settleWeeks(s0, sixDays, wednesday, { ...noGoal, withhold: true })
+    expect(withheld.judged).toEqual([])
+    expect(withheld.frozen).toEqual(s0)
+    expect(withheld.frozen.nextWeekToJudge).toBe(MONDAY)
+    const healthy = settleWeeks(withheld.frozen, sixDays, wednesday, noGoal)
+    expect(healthy).toEqual(settleWeeks(s0, sixDays, wednesday, noGoal))
+    expect(healthy.judged).toEqual([MONDAY])
+  })
+
+  it('withhold off or absent changes nothing', () => {
+    expect(settleWeeks(s0, sixDays, wednesday, { ...noGoal, withhold: false })).toEqual(settleWeeks(s0, sixDays, wednesday, noGoal))
+  })
 })
 
 describe('the steps rule leaves rest and sick days out', () => {

@@ -18,6 +18,8 @@ import {
 } from '@trainingai/shared/running/walking-plan'
 import { readEveningBefore } from '@/lib/health/oura-budget-activities'
 import { logWarn } from '@/lib/observability/log-error'
+import { reportServerError } from '@/lib/observability'
+import { errorLog } from '@trainingai/shared/logger'
 
 /**
  * Issue 3779. The server half of the walking plan: measures each day's steps and active minutes,
@@ -110,16 +112,26 @@ function datesBetween(from: string, to: string): string[] {
   return out
 }
 
-/** Every local day in [from, to] with its steps, active minutes and whether it is left out. */
+/** #4546: called with the name of a read that failed (and the error) when a day is measured from less than it should be. */
+export type OnDegraded = (read: string, err?: unknown) => void
+
+/**
+ * Every local day in [from, to] with its steps, active minutes and whether it is left out.
+ *
+ * A read that fails here is not an empty answer: a rest day read as a day with nothing logged counts
+ * as a missed day. The measurement still comes back, built on what was read, and `onDegraded` is told
+ * which read failed, so a caller that judges or stores from it can withhold that (#4546).
+ */
 export async function measureWalkingDays(
-  repo: Repo, userId: string, tz: string, from: string, to: string, floorBpm: number,
+  repo: Repo, userId: string, tz: string, from: string, to: string, floorBpm: number, onDegraded: OnDegraded,
 ): Promise<Map<string, MeasuredWalkingDay>> {
+  const lost = <T>(read: string, empty: T) => (err: unknown): T => { onDegraded(read, err); return empty }
   const [metrics, logs, restDays, checkins, moods] = await Promise.all([
     repo.listBodyMetrics(userId, from, to),
     repo.listActivityLogs(userId, from, to),
-    repo.listRestDays(userId, from, to).catch(() => [] as string[]),
-    repo.listDayCheckins(userId, from, to, 'morning').catch(() => []),
-    repo.listMoodLogs(userId, from, to).catch(() => []),
+    repo.listRestDays(userId, from, to).catch(lost('rest days', [] as string[])),
+    repo.listDayCheckins(userId, from, to, 'morning').catch(lost('morning check-ins', [])),
+    repo.listMoodLogs(userId, from, to).catch(lost('mood logs', [])),
   ])
   const steps = dayStepCountsByDate(metrics, logs)
 
@@ -132,11 +144,11 @@ export async function measureWalkingDays(
   // same workout, so it is measured once (`budgetActivityLogs` decides which logs are copies). The
   // evening before is always read rather than only when some log names a given source: one more
   // query a pass, and no source id in this file.
-  const eveningBefore = await readEveningBefore(repo, userId, from)
+  const eveningBefore = await readEveningBefore(repo, userId, from, () => onDegraded('evening before'))
   const counted = budgetActivityLogs(logs, [], tz, eveningBefore)
   const measured = await Promise.all(counted.map(async (l): Promise<[string, ActivityActiveMinutes]> => {
     const window = activityLogWindow(l, tz)
-    const rows = window ? await repo.getHrForWindow(userId, window.from, window.to).catch(() => []) : []
+    const rows = window ? await repo.getHrForWindow(userId, window.from, window.to).catch(lost('heart rate', [])) : []
     const readings = rows.map((r) => ({
       timestamp: (r.timestamp instanceof Date ? r.timestamp : new Date(r.timestamp)).getTime(),
       bpm: r.bpm,
@@ -181,12 +193,12 @@ export function walkingPlanStartDate(plan: Pick<RunningPlan, 'createdAt'>, tz: s
 /** The starting state, from the 28 days and the 4 full weeks before the plan began. */
 async function initialState(
   repo: Repo, userId: string, tz: string, startDate: string, floorBpm: number,
-  ownStepsGoal: number | null, fallbackStepGoal: number,
+  ownStepsGoal: number | null, fallbackStepGoal: number, onDegraded: OnDegraded,
 ): Promise<WalkingPlanState> {
   const firstMonday = weekStartForDay(startDate)
   const from = shiftDateStr(firstMonday, -7 * MINUTES_BASELINE_WEEKS)
   const to = shiftDateStr(startDate, -1)
-  const days = from <= to ? await measureWalkingDays(repo, userId, tz, from, to, floorBpm) : new Map<string, MeasuredWalkingDay>()
+  const days = from <= to ? await measureWalkingDays(repo, userId, tz, from, to, floorBpm, onDegraded) : new Map<string, MeasuredWalkingDay>()
   const stepsFrom = shiftDateStr(startDate, -STEPS_BASELINE_DAYS)
   const recentDailySteps: number[] = []
   for (const d of days.values()) {
@@ -302,17 +314,32 @@ interface SettleContext {
   ownStepsGoal: number | null
   fallbackStepGoal: number
   floorBpm: number
+  /** Reads `settle` itself lost (the goals, the profile): they shape every week judged this pass. */
+  lost: readonly string[]
 }
 
 /** The frozen state to store and the current one to show, for one read of the plan. */
 async function judgeOnPlan(
   repo: Repo, userId: string, tz: string, plan: RunningPlan, ctx: SettleContext,
-): Promise<{ frozen: WalkingPlanState; current: WalkingPlanState; changed: boolean; days: Map<string, MeasuredWalkingDay>; completeFrom: string }> {
+): Promise<{
+  frozen: WalkingPlanState; current: WalkingPlanState; changed: boolean; days: Map<string, MeasuredWalkingDay>; completeFrom: string
+  /** The reads that failed in this pass. When any did, no week was judged and nothing is to be stored. */
+  lost: string[]
+  /** The week (or, for a plan with no state yet, its first day) whose judgement was held back; null when nothing was. */
+  withheld: string | null
+}> {
   const startDate = walkingPlanStartDate(plan, tz)
+  const lost = new Set(ctx.lost)
+  const onDegraded: OnDegraded = (read, err) => {
+    lost.add(read)
+    if (err !== undefined) errorLog(err instanceof Error ? err : new Error(String(err)), '[walking-plan] a read failed', { read })
+  }
   let state = parseWalkingState(snapshotOf(plan)[WALKING_STATE_KEY])
   let changed = false
+  let hadState = true
   if (!state) {
-    state = await initialState(repo, userId, tz, startDate, ctx.floorBpm, ctx.ownStepsGoal, ctx.fallbackStepGoal)
+    hadState = false
+    state = await initialState(repo, userId, tz, startDate, ctx.floorBpm, ctx.ownStepsGoal, ctx.fallbackStepGoal, onDegraded)
     changed = true
   }
 
@@ -327,13 +354,41 @@ async function judgeOnPlan(
   const completeFrom = [state.startDate, shiftDateStr(currentWeek, -7)].sort().at(-1)!
   const toJudge = [...weeksToJudge(state, ctx.today), ...weeksInGrace(state, ctx.today)]
   const measureFrom = toJudge.length > 0 && toJudge[0] < completeFrom ? toJudge[0] : completeFrom
-  const days = await measureWalkingDays(repo, userId, tz, measureFrom, ctx.today, ctx.floorBpm)
+  const days = await measureWalkingDays(repo, userId, tz, measureFrom, ctx.today, ctx.floorBpm, onDegraded)
 
   // Days before the plan began are not the plan's: they count as having no reading.
   const planStart = state.startDate
   const planDays = [...days.values()].filter((d) => d.date >= planStart)
-  const settled = settleWeeks(state, planDays, ctx.today, { ownStepsGoal: ctx.ownStepsGoal })
-  return { frozen: settled.frozen, current: settled.current, changed: changed || settled.judged.length > 0, days, completeFrom }
+  // #4546: a week is judged once and frozen for good, so a read that failed in this pass must not be
+  // the one that judges it. Nothing is judged or stored; the next pass judges from a good read.
+  const withhold = lost.size > 0
+  const settled = settleWeeks(state, planDays, ctx.today, { ownStepsGoal: ctx.ownStepsGoal, withhold })
+  const awaiting = !hadState || weeksToJudge(state, ctx.today).length > 0
+  return {
+    frozen: settled.frozen, current: settled.current,
+    changed: withhold ? false : changed || settled.judged.length > 0,
+    days, completeFrom, lost: [...lost],
+    withheld: withhold && awaiting ? (hadState ? weeksToJudge(state, ctx.today)[0] : startDate) : null,
+  }
+}
+
+// One report per person and week: a read that keeps failing leaves a week unjudged pass after pass, and
+// without this nothing would say so (#4546). In memory, bounded; a restart can report a week once more.
+const reportedWithheld = new Set<string>()
+const REPORTED_WITHHELD_CAP = 2000
+
+function reportWithheldOnce(userId: string, week: string, reads: readonly string[]): void {
+  const key = `${userId}:${week}`
+  if (reportedWithheld.has(key)) return
+  if (reportedWithheld.size >= REPORTED_WITHHELD_CAP) reportedWithheld.clear()
+  reportedWithheld.add(key)
+  errorLog(new Error('walking plan week not judged: a read it depends on failed'), '[walking-plan]', { week, reads: [...reads].sort() })
+  reportServerError(new Error('walking plan week not judged: a read it depends on failed'), { userId, url: 'walking-plan settle' })
+}
+
+/** Test hook: forget which withheld weeks were reported. */
+export function resetWalkingWithheldReports(): void {
+  reportedWithheld.clear()
 }
 
 async function settle(repo: Repo, userId: string, tz: string): Promise<WalkingPlanView | null> {
@@ -341,17 +396,31 @@ async function settle(repo: Repo, userId: string, tz: string): Promise<WalkingPl
   if (!plan) return null
 
   const today = todayInTz(tz)
+  // #4546: the step target is judged against the person's own goal and the fallback comes from their
+  // activity level, so a lost read of either is a lost read for the verdict, not "no goal".
+  const lostHere = new Set<string>()
+  const lostAt = (read: string) => (err: unknown) => {
+    lostHere.add(read)
+    errorLog(err instanceof Error ? err : new Error(String(err)), '[walking-plan] a read failed', { read })
+    return null
+  }
   const [user, goals, profile] = await Promise.all([
-    repo.getUserById(userId).catch(() => null),
-    repo.getUserGoals(userId).catch(() => null),
+    repo.getUserById(userId).catch(lostAt('user')),
+    repo.getUserGoals(userId).catch(lostAt('goals')),
     resolveHrProfile(repo, userId, tz),
   ])
+  // The profile guards its own reads and says which it lost; the floor the minutes are counted from
+  // comes from them.
+  if (profile.userUnread || profile.observedUnread || profile.fitnessTestsUnread || profile.restingHrSource === 'unavailable') {
+    lostHere.add('heart rate profile')
+  }
   const ownStepsGoal = goals?.stepsGoal != null && goals.stepsGoal > 0 ? goals.stepsGoal : null
   const ctx: SettleContext = {
     today,
     ownStepsGoal,
     fallbackStepGoal: getDailyGoals({ activityLevel: user?.activityLevel ?? null, stepsGoal: null }).stepGoal,
     floorBpm: heartHealthFloorBpm({ maxHr: profile.maxHr, restingHr: profile.restingHr }),
+    lost: [...lostHere],
   }
   const floorBpm = ctx.floorBpm
 
@@ -366,6 +435,11 @@ async function settle(repo: Repo, userId: string, tz: string): Promise<WalkingPl
     if (!written) console.warn('[walking-plan] state not stored this pass (plan changed or gone)')
   }
   const { current: finalState, days, completeFrom } = judged
+  // Whatever was read short of its whole this pass is not written either (#4546): no pending day row
+  // for a rest day read as an ordinary one, no day marked done on a count that missed a read. The view
+  // below is still given, and the next healthy pass writes them.
+  const degraded = judged.lost.length > 0
+  if (judged.withheld != null) reportWithheldOnce(userId, judged.withheld, judged.lost)
   const currentWeek = weekStartForDay(today)
 
   const levelsFor = (date: string) => {
@@ -385,7 +459,7 @@ async function settle(repo: Repo, userId: string, tz: string): Promise<WalkingPl
     const levels = levelsFor(date)
     const verdict = walkingDayVerdict(d, levels)
     let row = rowByDate.get(date) ?? null
-    if (!row && d.excluded == null && !deletedDates.has(date)) {
+    if (!row && !degraded && d.excluded == null && !deletedDates.has(date)) {
       const share = dailyMinutesShare(levels.minutesTarget)
       row = await repo.upsertPrescribedRun(userId, {
         id: crypto.randomUUID(), planId: plan.id, date, runType: WALK_DAY_RUN_TYPE,
@@ -395,7 +469,7 @@ async function settle(repo: Repo, userId: string, tz: string): Promise<WalkingPl
         gateAction: 'proceed', status: 'pending', activityLogId: null,
       })
     }
-    if (row && row.status === 'pending' && verdict.done) {
+    if (row && !degraded && row.status === 'pending' && verdict.done) {
       // Only over a live pending row: a skip or delete since the read is never overwritten.
       const completed = await repo.updatePrescribedRun(userId, row.id, {
         status: 'completed', activityLogId: verdict.minutesMet ? d.creditedId : null, completedAs: 'walk',
