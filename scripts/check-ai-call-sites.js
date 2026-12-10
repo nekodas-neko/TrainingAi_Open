@@ -422,14 +422,48 @@ const RETURNS_OWN = /\breturn\s+(?!new\s+Response\s*\((?!\s*JSON\.stringify\s*\(
 function withoutNestedFunctions(body) {
   let code = maskLiterals(body);
   for (;;) {
-    const m = /=>\s*\{|\bfunction\b[^{]*\{/.exec(code);
-    const method = nextMethod(code);
-    const hit = m && (!method || m.index < method.index) ? { index: m.index, open: m.index + m[0].length - 1 } : method;
+    const arrow = /=>\s*\{/.exec(code);
+    const first = [arrow && { index: arrow.index, open: arrow.index + arrow[0].length - 1 }, nextFunction(code), nextMethod(code)]
+      .filter(Boolean)
+      .sort((a, b) => a.index - b.index);
+    const hit = first[0];
     if (!hit) return code;
     const close = matchClose(code, hit.open);
     if (close < 0) return code.slice(0, hit.index);
     code = `${code.slice(0, hit.index)} ${code.slice(close + 1)}`;
   }
+}
+
+/**
+ * The next `function` keyword that starts a function: `{ index, open }` with `open` at its body brace.
+ * A property called `function` (`call.function.name`, an OpenAI-style tool call) is not one, and
+ * the body is the brace after the balanced parameter list, not the first brace after the word, so
+ * a default (`a = { b: 1 }`) or a typed parameter (`a: { b: number }`) is not taken for the body.
+ */
+function nextFunction(code) {
+  for (const m of code.matchAll(/(?<![.\w$])function\b\s*\*?\s*[\w$]*\s*(?:<[^(){};]*>)?\s*\(/g)) {
+    const end = matchClose(code, m.index + m[0].length - 1);
+    if (end < 0) continue;
+    let k = end + 1;
+    while (/\s/.test(code[k] ?? '')) k++;
+    let i = code[k] === '{' ? k : -1;
+    if (code[k] === ':') {
+      // A return type may hold braces of its own (`): { ok: boolean } {`, `): Promise<{ a: 1 }> {`):
+      // a brace group followed by more type or by another brace is type, the last one is the body.
+      i = code.indexOf('{', k);
+      while (i >= 0) {
+        const close = matchClose(code, i);
+        if (close < 0) break;
+        let j = close + 1;
+        while (/\s/.test(code[j] ?? '')) j++;
+        const next = '{|&[>'.includes(code[j] ?? ';') ? code.indexOf('{', close + 1) : -1;
+        if (next < 0) break;
+        i = next;
+      }
+    }
+    if (i >= 0) return { index: m.index, open: i };
+  }
+  return null;
 }
 
 const NOT_A_METHOD = new Set(['if', 'for', 'while', 'switch', 'catch', 'with', 'function', 'return', 'await', 'typeof', 'void', 'new']);

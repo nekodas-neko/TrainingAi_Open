@@ -36,6 +36,10 @@ describe.skipIf(!canRun)('admin AI usage readout (#4542)', () => {
     expect(sum.totalTokens).toBeGreaterThanOrEqual(358)
     expect(sum.totalCalls).toBeGreaterThanOrEqual(2)
     expect(sum.totalStoppedCalls).toBeGreaterThanOrEqual(1)
+    // The grand totals are the sum of every section in the same answer, stopped ones included: true
+    // whatever else is in the table, and false if the adapter drops or double-counts stopped tokens.
+    expect(sum.totalTokens).toBe(sumOf(sum.sections, s => s.totalTokens + s.stoppedTotalTokens))
+    expect(sum.totalCalls).toBe(sumOf(sum.sections, s => s.calls + s.stoppedCalls))
   })
 
   it('leaves out a row older than the window, from the sections and the timeline', async () => {
