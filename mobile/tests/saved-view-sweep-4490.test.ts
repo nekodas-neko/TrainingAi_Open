@@ -448,3 +448,16 @@ test("a view on no list is not marked swept; a listed one is", async () => {
   await resources.sweepsSettled();
   assert.equal(swept().size, 1);
 });
+
+// #4511: a trend save never takes an earlier plain body copy. The retired pass would remove that
+// copy anyway, so it has to have run already for the rule itself to be what keeps it.
+test("a trend save leaves an earlier plain body copy alone once the retired pass has run", async () => {
+  const { resources, shared, mine } = phone();
+  await resources.load(open(readinessSpec("2026-12-01"))); // runs the once-a-session retired pass
+  await resources.sweepsSettled();
+  const plain = entry("/api/body-metadata", [], "2026-12-01");
+  seed(shared, plain);
+  await resources.load(open(bodyTrendSpec("2026-12-05", 41)));
+  await resources.sweepsSettled();
+  assert.equal(mine(plain).length, 1);
+});
