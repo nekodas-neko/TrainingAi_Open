@@ -34,6 +34,7 @@ import type {
 import type { TimeseriesCursor, TimeseriesPage, OuraHrDeltaRow, OuraBucketDeltaRow } from './postgres/slices/oura'
 import type { BodyFatCalibration } from '@trainingai/shared/health/body-fat-calibration'
 import type { ObservedHrProfile } from '@trainingai/shared/health/observed-hr'
+import type { BudgetWorkout, BudgetBodyMetric } from '@trainingai/shared/nutrition/day-budget'
 
 // Result of an upsert-by-client-id workout session write. `wasInserted` is false when a
 // session with that id already existed — in that case the phase fields reflect what was
@@ -198,8 +199,6 @@ export interface SessionLoad {
 }
 
 /** One workout with its total volume, for the Health trends route: no exercise or set rows. */
-import type { BudgetWorkout, BudgetBodyMetric } from '@trainingai/shared/nutrition/day-budget'
-
 export interface SessionVolume {
   id: string
   startedAt: Date
