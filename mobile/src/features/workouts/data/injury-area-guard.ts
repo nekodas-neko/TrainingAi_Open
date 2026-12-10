@@ -12,18 +12,28 @@ type Injury = { id: string; muscleName: string; resolvedDate?: string | null; de
  * checked when it logs a new injury, moves an injury to another area (by the shared key: case and spacing
  * alone do not count), or saves a recovered injury, which makes it active again. An edit of an active injury
  * that keeps its area is never refused, so a person with two older rows can still change either.
- * Throws the sentence the server's 409 uses; the editor shows it under the form as it shows any failed save.
+ * The sentence is the one the server's 409 uses. The editor asks `secondActiveInjuryMessage` before it
+ * starts the save and shows the sentence as text above its button; `refuseSecondActiveInjury` throws the
+ * same sentence for any caller that reaches the write without asking.
  */
-export function refuseSecondActiveInjury(
+export function secondActiveInjuryMessage(
   injuries: readonly Injury[],
   edit: { id: string; muscleName: string; current?: Injury },
-): void {
+): string | null {
   const { current } = edit;
   const staysPut =
     current !== undefined &&
     !current.resolvedDate &&
     injuryAreaKey(current.muscleName) === injuryAreaKey(edit.muscleName);
-  if (staysPut) return;
+  if (staysPut) return null;
   const other = conflictingActiveInjury(injuries, edit.muscleName, edit.id);
-  if (other) throw new Error(injuryAreaTakenMessage(other.muscleName));
+  return other ? injuryAreaTakenMessage(other.muscleName) : null;
+}
+
+export function refuseSecondActiveInjury(
+  injuries: readonly Injury[],
+  edit: { id: string; muscleName: string; current?: Injury },
+): void {
+  const taken = secondActiveInjuryMessage(injuries, edit);
+  if (taken) throw new Error(taken);
 }

@@ -171,6 +171,17 @@ export function coachError(error: unknown, action = 'get a reply') {
     return 'What this chat was opened about is no longer in your program. Start a new conversation.';
   return aiFailureText(error, `Could not ${action}. Check your connection and retry.`);
 }
+/**
+ * What to say when an Undo is refused. The Undo route's 400 carries its own sentence (for one, that
+ * another active injury now holds the area, #4453), and that sentence is the thing to show: the
+ * general 400 text is about a suggestion, which an Undo is not.
+ */
+export function undoError(error: unknown) {
+  const said = error as { status?: number; validation?: boolean; serverMessage?: unknown };
+  if (said?.status === 400 && said.validation === true && typeof said.serverMessage === 'string' && said.serverMessage.trim())
+    return said.serverMessage;
+  return coachError(error, 'undo this change');
+}
 export function when(iso: string, timezone: string) {
   try {
     return new Date(iso).toLocaleDateString(undefined, {
