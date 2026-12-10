@@ -1,18 +1,8 @@
 // #4457. Saving a photo takes a moment, and Log Food can be closed in that moment. A plain function
 // so a test can drive the ordering without a screen; the sheet passes its own `abandoned` flag.
 
-// Every opening of Log Food shares one draft key, and the phone's storage runs writes in order. So
-// a closed sheet's late discard can land after a reopened sheet's fresh save and remove it. The
-// store keeps no id on a draft, so each write takes a count here: a discard goes ahead only while
-// no later write to that key has been issued.
-const writes = new Map<string, number>();
-
-/** Notes a write to `key` and returns whether it is still the latest one. */
-export function claimDraft(key: string): () => boolean {
-  const mine = (writes.get(key) ?? 0) + 1;
-  writes.set(key, mine);
-  return () => writes.get(key) === mine;
-}
+export { claimDraft } from '../../workouts/data/draft-claims';
+import { claimDraft } from '../../workouts/data/draft-claims';
 
 /**
  * Saves a captured photo as the retry draft. Returns true when the sheet is still open and the

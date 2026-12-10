@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, mock, test } from 'node:test';
 import { here, loadDom } from './fixtures/dom-harness.ts';
+import { claimDraft } from '../src/features/workouts/data/draft-claims.ts';
 
 // #4340: a draft is saved once after the typing pauses, and at once when the editor closes, its key
 // changes or the app leaves the foreground. The real hook runs under react-dom in jsdom.
@@ -164,4 +165,29 @@ test('FoodLogger abandon(): ✕ within the pause, then reopen, is clean', async 
   await dom.act(async () => dom.root.render(null));
   await settle();
   assert.deepEqual(saves, [], 'nothing is written after the clear');
+});
+
+// #4463: a save from an editor that is still open is a write to the key, so a closed sheet's late
+// discard (which only goes ahead while no later write took the key) stands down. The save an
+// editor makes as it closes is not, or a closing Log Food could never discard its own draft.
+test('a save from an open editor takes the draft key', async () => {
+  real();
+  await mount('claim-open');
+  await realSettle();
+  fake();
+  const discardMayGoAhead = claimDraft('claim-open');
+  await type(2, 200);
+  await settle();
+  assert.equal(discardMayGoAhead(), false);
+});
+
+test('the save an editor makes as it closes leaves the key alone', async () => {
+  real();
+  await mount('claim-close');
+  await realSettle();
+  fake();
+  await type(2, 210);
+  const discardMayGoAhead = claimDraft('claim-close');
+  await dom.act(async () => dom.root.render(null));
+  assert.equal(discardMayGoAhead(), true);
 });
