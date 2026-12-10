@@ -562,8 +562,9 @@ export class HomeStore {
       }
       // #4469: once per kind when the run ends, also one that stopped half way, not once per change.
       // After the queue is released, and caught per kind: a listener that throws must not leave the
-      // store syncing for ever, nor stop the other kinds being announced.
-      for (const kind of kinds) {
+      // store syncing for ever, nor stop the other kinds being announced. Not for a cancelled run
+      // (sign-out, clear account): that account is not read again.
+      for (const kind of generation === this.generation ? kinds : []) {
         try {
           this.changed(kind);
         } catch (failure) {

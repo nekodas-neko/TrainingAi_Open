@@ -409,49 +409,54 @@ test('one change made by hand online reads the same views as before; only the ca
 
 // The callback now runs when the run ends. If it throws there, the store must already have let go
 // of the run: otherwise it stays "syncing" for ever and nothing behind it uploads.
-test('a callback that throws at the end of a run does not wedge the queue', async () => {
-  const counted = (r: Rig) => {
-    const sent = { ok: 0 };
-    const connection = {
-      ...r.connection,
-      post: async (path: string, envelope: unknown) => {
-        const answer = await r.connection.post(path, envelope);
-        sent.ok++;
-        return answer;
-      },
-    };
-    return { sent, connection };
+// A connection that counts the uploads that were answered, and can act just before each one.
+const counted = (r: Rig, before: (answered: number) => void = () => {}) => {
+  const sent = { ok: 0 };
+  const connection = {
+    ...r.connection,
+    post: async (path: string, envelope: unknown) => {
+      before(sent.ok);
+      const answer = await r.connection.post(path, envelope);
+      sent.ok++;
+      return answer;
+    },
   };
-  const type = { id: 'treadmill', label: 'Treadmill', icon: 'PersonSimpleWalk', isDistanceBased: false };
-  const cases: [string, (r: Rig, c: unknown, fail: () => void) => Promise<{ sync: () => Promise<void>; getSnapshot: () => { syncing: boolean } }>][] = [
-    ['health', async (r, c, fail) => {
-      let seq = 1;
-      const store = new HealthStore(r.storage, c as never, () => id(seq++), fail, () => 0);
-      await store.refresh();
-      await store.logMetric('weightKg', 70, day);
-      await store.logMetric('weightKg', 71, day);
-      return store;
-    }],
-    ['home', async (r, c, fail) => {
-      let seq = 1;
-      const store = new HomeStore(r.storage, c as never, () => id(seq++), fail, () => 0);
-      await store.initialize();
-      for (const date of ['2026-10-01', '2026-10-02']) {
-        await store.saveMood(date, { energyLevel: 'good', soreMuscles: [], bodyState: [], suggestedSoreMuscles: [] });
-      }
-      return store;
-    }],
-    ['activities', async (r, c, fail) => {
-      let seq = 1;
-      const store = new ActivityStore(r.storage, c as never, () => id(seq++), fail, () => Date.parse('2026-10-10T02:00:00Z'));
-      await store.initialize();
-      for (const minutes of [20, 21]) {
-        await store.recordCompleted(type, minutes);
-        await store.save(timezone);
-      }
-      return store;
-    }],
-  ];
+  return { sent, connection };
+};
+const treadmill = { id: 'treadmill', label: 'Treadmill', icon: 'PersonSimpleWalk', isDistanceBased: false };
+// Each store with two changes queued by hand, and `changed` as its callback.
+type Queued = { sync: () => Promise<void>; cancel: () => void; getSnapshot: () => { syncing: boolean } };
+const cases: [string, (r: Rig, c: unknown, changed: () => void) => Promise<Queued>][] = [
+  ['health', async (r, c, fail) => {
+    let seq = 1;
+    const store = new HealthStore(r.storage, c as never, () => id(seq++), fail, () => 0);
+    await store.refresh();
+    await store.logMetric('weightKg', 70, day);
+    await store.logMetric('weightKg', 71, day);
+    return store;
+  }],
+  ['home', async (r, c, fail) => {
+    let seq = 1;
+    const store = new HomeStore(r.storage, c as never, () => id(seq++), fail, () => 0);
+    await store.initialize();
+    for (const date of ['2026-10-01', '2026-10-02']) {
+      await store.saveMood(date, { energyLevel: 'good', soreMuscles: [], bodyState: [], suggestedSoreMuscles: [] });
+    }
+    return store;
+  }],
+  ['activities', async (r, c, fail) => {
+    let seq = 1;
+    const store = new ActivityStore(r.storage, c as never, () => id(seq++), fail, () => Date.parse('2026-10-10T02:00:00Z'));
+    await store.initialize();
+    for (const minutes of [20, 21]) {
+      await store.recordCompleted(treadmill, minutes);
+      await store.save(timezone);
+    }
+    return store;
+  }],
+];
+
+test('a callback that throws at the end of a run does not wedge the queue', async () => {
   for (const [name, build] of cases) {
     const r = rig();
     const { sent, connection } = counted(r);
@@ -475,5 +480,29 @@ test('a callback that throws at the end of a run does not wedge the queue', asyn
     await store.sync();
     await settle();
     assert.equal(sent.ok, 2, `${name}: the change behind it uploads on the next run`);
+  }
+});
+
+test('a run that is cancelled after a change was confirmed announces nothing', async () => {
+  for (const [name, build] of cases) {
+    const r = rig();
+    let armed = false;
+    let announced = 0;
+    let store: Queued | null = null;
+    // What sign-out and clear account do, landing between the first upload and the second.
+    const { sent, connection } = counted(r, (answered) => {
+      if (armed && answered === 1) store?.cancel();
+    });
+    store = await build(r, connection, () => {
+      if (armed) announced++;
+    });
+    await settle();
+    r.online(true);
+    r.dropAfter(10);
+    armed = true;
+    await store.sync();
+    await settle();
+    assert.ok(sent.ok >= 1, `${name}: a change was confirmed before the cancel`);
+    assert.equal(announced, 0, `${name}: a cancelled run does not announce`);
   }
 });

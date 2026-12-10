@@ -758,8 +758,9 @@ export class HealthStore {
       }
       // Once per run, also for a run that stopped half way: what it confirmed is on the server.
       // After the queue is released, and caught: a listener that throws must not leave the store
-      // syncing for ever with the rest of the queue behind it.
-      if (confirmed) {
+      // syncing for ever with the rest of the queue behind it. Not for a run that was cancelled
+      // (sign-out, clear account): its views are gone and the account must not be read again.
+      if (confirmed && generation === this.generation) {
         try {
           this.invalidate(confirmed);
         } catch (failure) {

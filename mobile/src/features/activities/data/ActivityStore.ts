@@ -935,8 +935,8 @@ export class ActivityStore {
       }
       // #4469: once when the run ends, also one that stopped half way, not once per change. After
       // the queue is released, and caught: a listener that throws must not leave the store syncing
-      // for ever.
-      if (confirmed) {
+      // for ever. Not for a cancelled run (sign-out, clear account): that account is not read again.
+      if (confirmed && generation === this.generation) {
         try {
           this.invalidate();
         } catch (failure) {
