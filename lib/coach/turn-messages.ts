@@ -1,7 +1,7 @@
 import type { UIMessage } from 'ai'
 import { applyDelta, COACH_TURN_MAX_MESSAGES, type CoachDelta } from '@trainingai/shared/coach/delta'
 import type { getDb } from '@/lib/data/postgres/client'
-import { loadThreadState, ThreadBusyError } from '@/lib/coach/threads'
+import { loadThreadState } from '@/lib/coach/threads'
 
 type Db = ReturnType<typeof getDb>
 
@@ -20,14 +20,7 @@ export type TurnMessages =
  * count and a different revision all answer `mismatch`, and the phone sends the full history.
  */
 export async function resolveTurnMessages(db: Db, userId: string, delta: CoachDelta): Promise<TurnMessages> {
-  let saved
-  try {
-    saved = await loadThreadState(db, userId, delta.threadId)
-  } catch (error) {
-    // Saves landing back to back: the phone's copy is moving, so this is a mismatch (it sends it all).
-    if (error instanceof ThreadBusyError) return { ok: false, reason: 'mismatch' }
-    throw error
-  }
+  const saved = await loadThreadState(db, userId, delta.threadId)
   if (!saved || saved.revision !== delta.base.revision || saved.messages.length !== delta.base.count) {
     return { ok: false, reason: 'mismatch' }
   }

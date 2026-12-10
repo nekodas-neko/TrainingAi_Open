@@ -282,6 +282,7 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
     ['getWorkoutSessionDetail', r => r.getWorkoutSessionDetail(USER_A, bId('workout_sessions'))],
     ['getSessionLoadsFrom', r => r.getSessionLoadsFrom(USER_A, FROM_TS)],
     ['getSessionVolumesFrom', r => r.getSessionVolumesFrom(USER_A, FROM_TS)],
+    ['listExerciseNamesFrom', r => r.listExerciseNamesFrom(USER_A, FROM_TS)],
     ['getBudgetWorkoutsFrom', r => r.getBudgetWorkoutsFrom(USER_A, FROM_TS)],
     ['getYearReviewTotals', r => r.getYearReviewTotals(USER_A, FROM_TS)],
     ['getYearReviewTopExercises', r => r.getYearReviewTopExercises(USER_A, FROM_TS, 10)],
