@@ -17,6 +17,7 @@ import type { OuraRawAggregateResult } from '@/lib/data/repository'
 import type { StressBackfillReport } from '@/lib/oura-ble/stress-backfill'
 import { safeErrorChainText } from '@/lib/observability/scrub-params'
 import { logError } from '@/lib/observability/log-error'
+import { dropAchievementsMemo } from '@/lib/data/postgres/achievements-memo'
 
 type RollupOpts = {
   sinceDs?: number
@@ -56,6 +57,7 @@ let nextJobId = 1
 const pending = new Map<number, Pending>()
 
 function failAllPending(err: Error): void {
+  dropAchievementsMemo() // a job that died midway may have written (#4480)
   for (const p of pending.values()) p.reject(err)
   pending.clear()
 }
@@ -89,6 +91,9 @@ function getWorker(): Worker | null {
         console.info('[oura-ble] rollup worker ready — rollups run off the request loop')
         return
       }
+      // The worker's pool is in another realm, so its writes never reach this thread's achievements
+      // memo (#4480): a finished job empties it, whatever the job's outcome.
+      dropAchievementsMemo()
       const p = pending.get(msg.id)
       if (!p) return
       pending.delete(msg.id)

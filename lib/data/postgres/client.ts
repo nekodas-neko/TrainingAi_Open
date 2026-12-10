@@ -6,6 +6,8 @@ import { join } from 'path'
 import * as schema from './schema'
 import idempotentSqlstates from './idempotent-sqlstates.json'
 import { logError } from '@/lib/observability/log-error'
+import { ACHIEVEMENT_SOURCE_TABLES, dropAchievementsMemo } from './achievements-memo'
+import { watchClientWrites, watchedWriteMatcher } from './write-watch'
 
 let _pool: Pool | null = null
 let _db: ReturnType<typeof drizzle<typeof schema>> | null = null
@@ -49,6 +51,11 @@ export function getPool(): Pool {
     _pool.on('error', (err) => {
       logError('[pg pool] idle client error:', err)
     })
+    // #4480: every write to a table the achievements read comes through one of these clients, so this
+    // one hook empties the kept achievements result for all writers, present and future. The statement
+    // carries no user, so a write by anyone empties every user's kept result (each refills on its next read).
+    const isAchievementWrite = watchedWriteMatcher(ACHIEVEMENT_SOURCE_TABLES)
+    _pool.on('connect', client => watchClientWrites(client, isAchievementWrite, dropAchievementsMemo))
   }
   return _pool
 }
