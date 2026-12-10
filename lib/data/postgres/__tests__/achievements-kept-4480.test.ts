@@ -251,17 +251,94 @@ describe.skipIf(!canRun)('achievements kept until a write (#4480 step 2)', () =>
     expect(await same()).not.toBe(afterRun)
   }, 120_000)
 
-  it('every table the read touches is watched', async () => {
+  /**
+   * A user whose read runs every branch: a food-logged day (so the past-day budget runs), a weigh-in and a
+   * DEXA scan (the calibration), a measured RMR, an Oura workout (the source-session read and the evening
+   * before), a completed session with heart-rate stats and readings, an active weekly schedule, a typed
+   * nutrition target, a personal record. All made up.
+   */
+  const G = '00000000-0000-4000-8000-000000448103'
+  async function seedEveryBranch(): Promise<void> {
+    await pool.query(`DELETE FROM users WHERE id = $1`, [G])
+    await pool.query(
+      `INSERT INTO users (id, email, password_hash, timezone, height_cm, date_of_birth, sex, fitness_goal, target_weight_kg)
+       VALUES ($1,'ach-4480-guard@example.com','x',$2,180,'1990-01-01','male','lose',75)`, [G, TZ])
+    const day = shiftDateStr(today, -3)
+    const mt = (await pool.query(`INSERT INTO meal_types (user_id, name) VALUES ($1,'Lunch') RETURNING id`, [G])).rows[0].id
+    const fi = (await pool.query(`INSERT INTO food_items (user_id, name, calories, source) VALUES ($1,'Test food',2000,'manual') RETURNING id`, [G])).rows[0].id
+    await pool.query(`INSERT INTO food_logs (user_id, date, meal_type_id, food_item_id, logged_at) VALUES ($1,$2,$3,$4,$5)`, [G, day, mt, fi, `${day}T02:00:00Z`])
+    await pool.query(`INSERT INTO body_metrics (user_id, date, weight_kg, body_fat_pct, steps) VALUES ($1,$2,80,20,5000)`, [G, shiftDateStr(day, -1)])
+    await pool.query(`INSERT INTO dexa_scans (user_id, scanned_on, pct_fat, source) VALUES ($1,$2,21,'manual')`, [G, shiftDateStr(day, -1)])
+    await pool.query(`INSERT INTO measured_rmr (user_id, measured_on, rmr_kcal) VALUES ($1,$2,1800)`, [G, shiftDateStr(day, -10)])
+    await pool.query(`INSERT INTO nutrition_targets (user_id, calories) VALUES ($1,2100)`, [G])
+    await pool.query(
+      `INSERT INTO oura_workouts (id, user_id, day, activity, start_datetime, end_datetime, calories, source)
+       VALUES ('ach-4480-guard-w', $1, $2, 'running', $3, $4, 300, 'manual')`,
+      [G, day, `${day}T05:00:00Z`, `${day}T05:40:00Z`])
+    const ws = (await pool.query(
+      `INSERT INTO workout_sessions (user_id, session_name, started_at, completed_at, session_rpe)
+       VALUES ($1,'Guard day',$2,$3,6) RETURNING id`, [G, `${day}T08:00:00Z`, `${day}T09:00:00Z`])).rows[0].id
+    const el = (await pool.query(`INSERT INTO exercise_logs (workout_session_id, exercise_name, logged_at, volume) VALUES ($1,'Test Press',$2,800) RETURNING id`, [ws, `${day}T08:10:00Z`])).rows[0].id
+    await pool.query(`INSERT INTO set_logs (exercise_log_id, set_number, weight_kg, reps) VALUES ($1,1,50,8)`, [el])
+    await pool.query(`INSERT INTO personal_records (user_id, exercise_name, estimated_1rm) VALUES ($1,'Test Press',63)`, [G])
+    await pool.query(`INSERT INTO workout_hr_stats (workout_session_id, user_id, avg_bpm, readings_count, hr_dense) VALUES ($1,$2,130,40,true)`, [ws, G])
+    await pool.query(
+      `INSERT INTO oura_heartrate (user_id, timestamp, bpm, source)
+       SELECT $1, $2::timestamptz + n * interval '1 minute', 130, 'test' FROM generate_series(0, 40) n`, [G, `${day}T08:10:00Z`])
+    await pool.query(`INSERT INTO activity_logs (user_id, date, activity_type, title, duration_min, distance_km) VALUES ($1,$2,'run','Run',30,5)`, [G, day])
+    const prog = (await pool.query(`INSERT INTO programs (user_id, name, is_active) VALUES ($1,'Guard plan',true) RETURNING id`, [G])).rows[0].id
+    const sc = (await pool.query(`INSERT INTO schedules (program_id, type) VALUES ($1,'weekly') RETURNING id`, [prog])).rows[0].id
+    const ps = (await pool.query(`INSERT INTO program_sessions (program_id, name, position) VALUES ($1,'A',0) RETURNING id`, [prog])).rows[0].id
+    await pool.query(`INSERT INTO schedule_days (schedule_id, day_of_week, session_id) VALUES ($1,1,$2)`, [sc, ps])
+    await pool.query(`INSERT INTO sleep_sessions (user_id, date, duration_hours, sleep_start, sleep_end) VALUES ($1,$2,8,$3,$4)`, [G, day, `${day}T13:00:00Z`, `${day}T21:00:00Z`])
+  }
+
+  /** Every table named after FROM or JOIN in the statements one read ran. */
+  async function tablesRead(run: () => Promise<unknown>): Promise<Set<string>> {
     const schema = await import('@/lib/data/postgres/schema')
     const known = new Set(Object.values(schema).filter(v => is(v, PgTable)).map(t => getTableName(t as PgTable)))
     const spy = queries()
-    setUserReadMemosEnabled(true)
-    await ach.computeAchievementsUncached(U, TZ)
+    await run()
     const text = spy.mock.calls.map(c => String(typeof c[0] === 'string' ? c[0] : (c[0] as { text: string }).text)).join('\n')
+    spy.mockRestore()
     const read = new Set<string>()
     for (const m of text.matchAll(/\b(?:from|join)\s+"?(?:public"?\.)?"?(\w+)"?/gi)) if (known.has(m[1])) read.add(m[1])
+    return read
+  }
+
+  // `program_sessions` is never named by the read: its deletion reaches `schedule_days.session_id`
+  // through a foreign key, so it is on the watch list for that, and the one table no read can show.
+  const NEVER_NAMED_BY_A_READ = ['program_sessions']
+
+  it('every table the read touches is watched, and the guard sees all of them on a user that runs every branch', async () => {
+    await seedEveryBranch()
+    const read = await tablesRead(() => ach.computeAchievementsUncached(G, TZ))
     const covered = new Set([...ACHIEVEMENT_SOURCE_TABLES, ...ACHIEVEMENT_DERIVED_TABLES])
     expect([...read].filter(t => !covered.has(t))).toEqual([])
-    expect(read.size).toBeGreaterThan(8)
+    // The other direction: the guard ran the budget branch and every other one.
+    expect(ACHIEVEMENT_SOURCE_TABLES.filter(t => !read.has(t) && !NEVER_NAMED_BY_A_READ.includes(t))).toEqual([])
+  })
+
+  describe('a read that failed and was swallowed is not kept (#4488)', () => {
+    // One kind of swallowed failure per case; the budget branch must run, so G has a food-logged day.
+    const cases: Array<[string, () => import('vitest').MockInstance]> = [
+      ['getBodyFatCalibration', () => vi.spyOn(repo, 'getBodyFatCalibration').mockRejectedValueOnce(new Error('down'))],
+      ['listMeasuredRmr', () => vi.spyOn(repo, 'listMeasuredRmr').mockRejectedValueOnce(new Error('down'))],
+      ['getAvgBpmBySession', () => vi.spyOn(repo, 'getAvgBpmBySession').mockRejectedValueOnce(new Error('down'))],
+      ['getSourceActivitySessions', () => vi.spyOn(repo, 'getSourceActivitySessions').mockRejectedValueOnce(new Error('down'))],
+      ['listActivityLogs (the evening before, or the range)', () => vi.spyOn(repo, 'listActivityLogs').mockRejectedValueOnce(new Error('down'))],
+      ['getUserById (the whole budget)', () => vi.spyOn(repo, 'getUserById').mockRejectedValueOnce(new Error('down'))],
+      ['getBudgetWorkoutsFrom (the whole budget)', () => vi.spyOn(repo, 'getBudgetWorkoutsFrom').mockRejectedValueOnce(new Error('down'))],
+    ]
+    it.each(cases)('%s rejects once: the response after it is the full one', async (_name, breakOnce) => {
+      await seedEveryBranch()
+      const full = await ach.computeAchievementsUncached(G, TZ)
+      achievementsMemo.clear()
+      breakOnce()
+      await ach.computeAchievements(G, TZ) // the lesser answer, served once
+      expect(achievementsMemo.size()).toBe(0) // and not kept
+      expect(await ach.computeAchievements(G, TZ)).toEqual(full)
+      expect(achievementsMemo.size()).toBe(1) // a clean one is kept as before
+    })
   })
 })

@@ -56,7 +56,11 @@ async function allNamed<T extends Record<string, Promise<unknown>>>(queries: T):
  * whole span. Any failed read costs the budgets, never the achievements: an empty map sends every day
  * back to the typed-target judgement below.
  */
-export async function pastDayCalorieBudgets(userId: string, tz: string, days: string[]): Promise<Map<string, number | null>> {
+export async function pastDayCalorieBudgets(
+  userId: string, tz: string, days: string[],
+  /** Called for each failed read this function swallowed (#4480: the caller must not keep a lesser answer). */
+  onDegraded?: () => void,
+): Promise<Map<string, number | null>> {
   if (days.length === 0) return new Map()
   try {
     const repo = await getRepository()
@@ -67,17 +71,17 @@ export async function pastDayCalorieBudgets(userId: string, tz: string, days: st
       repo.getUserById(userId),
       repo.getUserGoals(userId),
       repo.listBudgetBodyMetrics(userId, budgetMetricsStart(first), last),
-      repo.getBodyFatCalibration(userId).catch(() => null),
-      repo.listMeasuredRmr(userId).catch(() => []),
+      repo.getBodyFatCalibration(userId).catch(() => { onDegraded?.(); return null }),
+      repo.listMeasuredRmr(userId).catch(() => { onDegraded?.(); return [] }),
       repo.getBudgetWorkoutsFrom(userId, dateStrMidnightInTz(first, tz)),
       repo.listActivityLogs(userId, first, last),
     ])
     // #3087: Oura's own workouts the app did not log count too.
     // #3044: a Health Connect copy of an in-app workout is not paid twice.
-    const movement = await budgetMovement(repo, userId, first, last, tz, { activityLogs: activities, sessions: workouts })
+    const movement = await budgetMovement(repo, userId, first, last, tz, { activityLogs: activities, sessions: workouts }, onDegraded)
     const avgBpmBySession = await repo
       .getAvgBpmBySession(userId, workouts.filter(w => w.completedAt != null).map(w => w.id))
-      .catch(() => new Map<string, number>())
+      .catch(() => { onDegraded?.(); return new Map<string, number>() })
     return calorieBudgetsByDay({
       days: sorted, tz, metrics, bodyFatCalibration: calibration,
       measuredRmrs: rmrs,
@@ -91,6 +95,7 @@ export async function pastDayCalorieBudgets(userId: string, tz: string, days: st
       activities: [...movement.logs, ...movement.oura],
     })
   } catch {
+    onDegraded?.()
     return new Map()
   }
 }
@@ -102,11 +107,22 @@ export async function pastDayCalorieBudgets(userId: string, tz: string, days: st
  * next one is handed.
  */
 export async function computeAchievements(userId: string, tz: string): Promise<AchievementsResult> {
-  const kept = await achievementsMemo.get(userId, `${tz}|${todayInTz(tz)}`, () => computeAchievementsUncached(userId, tz))
+  const kept = await achievementsMemo.get(userId, `${tz}|${todayInTz(tz)}`, async () => {
+    let degraded = false
+    const result = await computeAchievementsInner(userId, tz, () => { degraded = true })
+    // A read the computation swallowed failed, so this is a lesser answer: serve it once, keep nothing,
+    // and the next read recomputes (#4480). The entry is in the memo by the time this runs.
+    if (degraded) achievementsMemo.drop(userId)
+    return result
+  })
   return structuredClone(kept)
 }
 
 export async function computeAchievementsUncached(userId: string, tz: string): Promise<AchievementsResult> {
+  return computeAchievementsInner(userId, tz, () => {})
+}
+
+async function computeAchievementsInner(userId: string, tz: string, onDegraded: () => void): Promise<AchievementsResult> {
   const db = getDb()
 
   // Self-heal the fast-path user_stats counter before reading it (SYNC-T1) —
@@ -295,7 +311,7 @@ export async function computeAchievementsUncached(userId: string, tz: string): P
   // Home showed it — not the old typed goal. A day with no budget (no weigh-in in its window, or an
   // incomplete profile) keeps the behaviour from before: the typed target when there is one, and
   // otherwise it is not a hit.
-  const budgetByDay = await pastDayCalorieBudgets(userId, tz, calorieDays.map(d => String(d.day)))
+  const budgetByDay = await pastDayCalorieBudgets(userId, tz, calorieDays.map(d => String(d.day)), onDegraded)
   const calorieGoalDates = calorieDays
     .filter(d => {
       const target = budgetByDay.get(String(d.day)) ?? (calorieTarget > 0 ? calorieTarget : null)
