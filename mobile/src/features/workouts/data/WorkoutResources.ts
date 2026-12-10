@@ -22,6 +22,13 @@ export type ResourceSpec<T> = {
    */
   sweep?: Pick<ResourceSpec<unknown>, 'path' | 'query'>[];
   cache?: (data: T) => boolean;
+  /**
+   * True for an answer the server marked as missing a part of itself (#4497). Such an answer never
+   * replaces, or is saved over, a good copy of the same view held for the same day. With no good copy
+   * held, it is shown and saved as before. Either way the view is read again soon through its own
+   * backoff, and a saved copy carrying the mark is read again as soon as it is opened.
+   */
+  degraded?(data: NoInfer<T>): boolean;
   /** What a refusal (401/403) says for this view, when the generic "check your account" would mislead. */
   deniedMessage?: string;
 };
@@ -41,10 +48,24 @@ const empty: ResourceState = {
   saved: false,
   error: null,
 };
+/**
+ * How long a good copy outranks answers the server marked as missing a part (#4497). A failed read is
+ * usually over in seconds; half an hour covers a bad spell without leaving a morning's budget on screen
+ * all day when one read never recovers.
+ */
+export const HELD_COPY_MS = 30 * 60_000;
+
 export const emptyResource = <T>(): ResourceState<T> => empty as ResourceState<T>;
 type Entry = {
   spec: Omit<ResourceSpec<unknown>, 'cache'>;
   cache?: (data: unknown) => boolean;
+  degraded?: (data: unknown) => boolean;
+  /** A degraded answer was set aside for the good copy held: read again on the next retry pass. */
+  rereading: boolean;
+  /** When the good copy now shown was answered by the server; null when what is shown is not one. */
+  goodAt: number | null;
+  /** The notice on screen came from a failed read (not from a failed save, which a later read does not undo). */
+  readFailed: boolean;
   state: ResourceState;
   policy: RefreshPolicy;
   request: Promise<void> | null;
@@ -165,6 +186,10 @@ export class WorkoutResources {
           deniedMessage: spec.deniedMessage,
         },
         cache: spec.cache ? (data) => spec.cache!(spec.schema.parse(data)) : undefined,
+        degraded: spec.degraded ? (data) => spec.degraded!(spec.schema.parse(data)) : undefined,
+        rereading: false,
+        goodAt: null,
+        readFailed: false,
         state: empty,
         policy: new RefreshPolicy(this.now, spec.ttl ?? 300_000),
         request: null,
@@ -278,13 +303,19 @@ export class WorkoutResources {
           ) {
             const data = entry.spec.schema.parse(saved.data);
             await this.changes.seed(entry.spec.path, data);
-            if (
+            // A saved copy the server had marked as missing a part (#4497) is shown, but is never
+            // fresh: it is read again at once rather than trusted for the view's whole lifetime.
+            const partial = entry.degraded?.(data) ?? false;
+            if (partial) {
+              entry.rereading = true;
+            } else if (
               entry.revision === 0 &&
               cacheEpoch >= 0 &&
               (saved.cacheEpoch ?? 0) === cacheEpoch
             ) {
               entry.policy.succeeded(saved.savedAt);
             }
+            if (entry.degraded) entry.goodAt = partial ? null : saved.savedAt;
             // Only a view the outbox overlays has a second copy to check; otherwise `data` is the
             // value just parsed.
             const overlaid = this.changes.data(entry.spec.path);
@@ -329,6 +360,34 @@ export class WorkoutResources {
       if (revision !== entry.revision) {
         return;
       }
+      // #4497. An answer missing a part of itself must not push a good copy of this day down: keep the
+      // copy shown and saved, and read again through the view's own backoff and the retry pass.
+      // Only for a while: a read that keeps failing must not freeze the day's figures at an old copy, so
+      // once the good copy is older than HELD_COPY_MS the newer answer takes its place, mark and all.
+      if (
+        entry.degraded?.(data) &&
+        entry.state.data !== null &&
+        !entry.degraded(entry.state.data) &&
+        entry.goodAt !== null &&
+        // A clock set back gives a negative age: that copy is not held, or it would be for however far
+        // the clock moved.
+        this.now() - entry.goodAt >= 0 &&
+        this.now() - entry.goodAt <= HELD_COPY_MS
+      ) {
+        entry.policy.failed();
+        entry.rereading = true;
+        // The server answered, so a "could not update" notice from an earlier failed read no longer
+        // holds. A "could not save" notice stays: this branch saves nothing, so it is still true.
+        const error = entry.readFailed ? null : entry.state.error;
+        entry.readFailed = false;
+        this.publish(entry, { ...entry.state, loading: false, refreshing: false, error });
+        return;
+      }
+      entry.readFailed = false;
+      // With no good copy to keep, the lesser answer is shown and saved, as before, but it is not a
+      // success: it is read again through the same backoff instead of standing for five minutes.
+      const partial = entry.degraded?.(data) ?? false;
+      entry.rereading = partial;
       let error: string | null = null;
       let savedCopy = false;
       try {
@@ -353,12 +412,15 @@ export class WorkoutResources {
         return;
       }
       if (revision === entry.revision) {
-        entry.policy.succeeded();
+        if (partial) entry.policy.failed();
+        else entry.policy.succeeded();
       }
       await this.changes.mergeRemote(entry.spec.path, data, trainingRevision);
       if (generation !== this.generation || revision !== entry.revision) {
         return;
       }
+      // Only once this answer is the one shown.
+      if (entry.degraded) entry.goodAt = partial ? null : this.now();
       entry.denied = false;
       this.publish(entry, {
         data: entry.spec.schema.parse(this.changes.data(entry.spec.path) ?? data),
@@ -378,6 +440,7 @@ export class WorkoutResources {
         entry.denied = true;
       }
       entry.policy.failed();
+      entry.readFailed = true;
       this.publish(entry, {
         ...entry.state,
         data: denied ? null : entry.state.data,
@@ -737,7 +800,11 @@ export class WorkoutResources {
     return Promise.all(
       [...this.entries.values()]
         .filter(
-          (entry) => !entry.localOnly && !entry.denied && entry.state.error && entry.state.data,
+          (entry) =>
+            !entry.localOnly &&
+            !entry.denied &&
+            entry.state.data &&
+            (entry.state.error || entry.rereading),
         )
         .map((entry) => this.load(entry.spec)),
     );

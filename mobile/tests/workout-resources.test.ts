@@ -15,6 +15,7 @@ import { daySpec, recapSpec, streakDataSpec } from '../src/features/workouts/dat
 import { homeStreak, trainingDays } from '../src/features/home/data/models.ts';
 import { streakRestGapFor } from '@trainingai/shared/workout/day-streak';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
+import { energySpec } from '../src/features/health/data/models.ts';
 
 test('a successful write expires persisted views even if they were not opened in that app session', async (t) => {
   const db = sqliteFixture();
@@ -495,3 +496,286 @@ test('a "no connection" notice clears when the next read succeeds, and stays whi
   await resources.retryFailed();
   assert.equal(reads, settled);
 });
+
+// #4497. The server marks an energy answer that lost a read (`degraded`). Such an answer must never replace
+// or be saved over a good one held for the same day; the next retry pass reads again.
+test('a degraded answer keeps the good copy of the same day, and a good answer replaces it', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const storage = await createLocalStorage(db.database);
+  const scope = storage.account('https://example.com', 'one');
+  const answers: Array<Record<string, unknown>> = [
+    { date: '2026-12-09', eaten: 500, balance: null },
+    { date: '2026-12-09', eaten: 0, balance: null, degraded: ['food'] },
+    { date: '2026-12-09', eaten: 500, balance: null },
+  ];
+  let reads = 0;
+  const connection = {
+    origin: 'https://example.com',
+    userId: 'one',
+    timezone: null,
+    get: async () => answers[reads++],
+    post: async () => ({}),
+  };
+  let clock = 0;
+  const spec = energySpec('2026-12-09');
+  const resources = new WorkoutResources(scope, connection, () => clock);
+  await resources.load(spec);
+  assert.equal((resources.state(spec).data as { eaten?: number })?.eaten, 500);
+  clock += 6 * 60_000;
+  await resources.load(spec);
+  // The lesser answer arrived; the phone still shows, and holds saved, the good one.
+  assert.equal((resources.state(spec).data as { eaten?: number })?.eaten, 500);
+  assert.equal(resources.state(spec).error, null);
+  const restarted = new WorkoutResources(scope, connection, () => clock);
+  await restarted.load(spec, false, true);
+  assert.equal((restarted.state(spec).data as { eaten?: number })?.eaten, 500);
+  // Re-read soon: not before the view's own backoff, then through the retry pass.
+  await resources.retryFailed();
+  assert.equal(reads, 2);
+  clock += 31_000;
+  await resources.retryFailed();
+  assert.equal(reads, 3);
+  assert.equal((resources.state(spec).data as { degraded?: string[] })?.degraded, undefined);
+});
+
+test('a degraded answer is shown when no good copy of that day is held, and never over another day', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const scope = (await createLocalStorage(db.database)).account('https://example.com', 'one');
+  const connection = {
+    origin: 'https://example.com',
+    userId: 'one',
+    timezone: null,
+    get: async (_path: string, query?: Record<string, string>) => ({
+      date: query?.date,
+      eaten: 0,
+      balance: null,
+      degraded: ['food'],
+    }),
+    post: async () => ({}),
+  };
+  const resources = new WorkoutResources(scope, connection);
+  const today = energySpec('2026-12-09');
+  await resources.load(today);
+  assert.deepEqual((resources.state(today).data as { degraded?: string[] })?.degraded, ['food']);
+});
+
+test('a degraded answer with no good copy is read again after the backoff, not after the full lifetime', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const scope = (await createLocalStorage(db.database)).account('https://example.com', 'one');
+  const answers: Array<Record<string, unknown>> = [
+    { date: '2026-12-09', eaten: 0, balance: null, degraded: ['food'] },
+    { date: '2026-12-09', eaten: 500, balance: null },
+  ];
+  let reads = 0;
+  const connection = {
+    origin: 'https://example.com',
+    userId: 'one',
+    timezone: null,
+    get: async () => answers[Math.min(reads++, answers.length - 1)],
+    post: async () => ({}),
+  };
+  let clock = 0;
+  const spec = energySpec('2026-12-09');
+  const resources = new WorkoutResources(scope, connection, () => clock);
+  await resources.load(spec);
+  assert.equal((resources.state(spec).data as { eaten?: number })?.eaten, 0);
+  assert.equal(resources.state(spec).error, null, 'shown without an error notice');
+  // Not at once (no tight loop), then through the retry pass once the backoff has run.
+  await resources.retryFailed();
+  await resources.load(spec);
+  assert.equal(reads, 1);
+  clock += 31_000;
+  await resources.retryFailed();
+  assert.equal(reads, 2);
+  assert.equal((resources.state(spec).data as { eaten?: number })?.eaten, 500);
+  // A good answer ends it: nothing more is read until the view's own lifetime has passed.
+  clock += 31_000;
+  await resources.retryFailed();
+  await resources.load(spec);
+  assert.equal(reads, 2);
+});
+
+test('a saved copy that carries the mark is shown on reopening and read again at once', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const scope = (await createLocalStorage(db.database)).account('https://example.com', 'one');
+  const answers: Array<Record<string, unknown>> = [
+    { date: '2026-12-09', eaten: 0, balance: null, degraded: ['food'] },
+    { date: '2026-12-09', eaten: 500, balance: null },
+  ];
+  let reads = 0;
+  const connection = {
+    origin: 'https://example.com',
+    userId: 'one',
+    timezone: null,
+    get: async () => answers[Math.min(reads++, answers.length - 1)],
+    post: async () => ({}),
+  };
+  let clock = 0;
+  const spec = energySpec('2026-12-09');
+  await new WorkoutResources(scope, connection, () => clock).load(spec);
+  assert.equal(reads, 1);
+  // The app is closed and opened a minute later: well inside the five minutes a saved copy is trusted for.
+  clock += 60_000;
+  const reopened = new WorkoutResources(scope, connection, () => clock);
+  await reopened.load(spec);
+  assert.equal(reads, 2, 'the marked copy is not trusted as fresh');
+  assert.equal((reopened.state(spec).data as { eaten?: number })?.eaten, 500);
+  // A good saved copy is still trusted, as before.
+  clock += 60_000;
+  const again = new WorkoutResources(scope, connection, () => clock);
+  await again.load(spec);
+  assert.equal(reads, 2);
+});
+
+test('a good copy outranks marked answers for half an hour, not all day', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const scope = (await createLocalStorage(db.database)).account('https://example.com', 'one');
+  let answer: Record<string, unknown> = { date: '2026-12-09', eaten: 500, balance: null };
+  const connection = {
+    origin: 'https://example.com',
+    userId: 'one',
+    timezone: null,
+    get: async () => answer,
+    post: async () => ({}),
+  };
+  let clock = 0;
+  const spec = energySpec('2026-12-09');
+  const resources = new WorkoutResources(scope, connection, () => clock);
+  await resources.load(spec);
+  // From here one read never recovers: every answer is marked, with a figure that has moved on.
+  answer = { date: '2026-12-09', eaten: 800, balance: null, degraded: ['heart rate'] };
+  const shown = () => (resources.state(spec).data as { eaten?: number })?.eaten;
+  for (let minute = 6; minute <= 30; minute += 6) {
+    clock = minute * 60_000;
+    await resources.load(spec, true);
+    assert.equal(shown(), 500, `held at ${minute} minutes`);
+  }
+  clock = 31 * 60_000;
+  await resources.load(spec, true);
+  assert.equal(shown(), 800, 'after half an hour the newer answer is shown, mark and all');
+  assert.deepEqual((resources.state(spec).data as { degraded?: string[] })?.degraded, ['heart rate']);
+  // The same limit holds for a copy read back from storage after the app is reopened.
+  const reopened = new WorkoutResources(scope, connection, () => clock);
+  await reopened.load(spec);
+  assert.equal((reopened.state(spec).data as { eaten?: number })?.eaten, 800);
+  // And a good answer starts a fresh half hour.
+  answer = { date: '2026-12-09', eaten: 900, balance: null };
+  clock += 6 * 60_000;
+  await resources.load(spec, true);
+  assert.equal(shown(), 900);
+  answer = { date: '2026-12-09', eaten: 0, balance: null, degraded: ['food'] };
+  clock += 6 * 60_000;
+  await resources.load(spec, true);
+  assert.equal(shown(), 900);
+});
+
+test('a good copy read back from storage is held only until it is half an hour old', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const scope = (await createLocalStorage(db.database)).account('https://example.com', 'one');
+  let answer: Record<string, unknown> = { date: '2026-12-09', eaten: 500, balance: null };
+  const connection = {
+    origin: 'https://example.com',
+    userId: 'one',
+    timezone: null,
+    get: async () => answer,
+    post: async () => ({}),
+  };
+  let clock = 0;
+  const spec = energySpec('2026-12-09');
+  await new WorkoutResources(scope, connection, () => clock).load(spec);
+  answer = { date: '2026-12-09', eaten: 0, balance: null, degraded: ['food'] };
+  clock = 10 * 60_000;
+  const soon = new WorkoutResources(scope, connection, () => clock);
+  await soon.load(spec);
+  assert.equal((soon.state(spec).data as { eaten?: number })?.eaten, 500, 'ten minutes old: held');
+  clock = 45 * 60_000;
+  const later = new WorkoutResources(scope, connection, () => clock);
+  await later.load(spec);
+  assert.equal((later.state(spec).data as { eaten?: number })?.eaten, 0, 'forty-five minutes old: not held');
+});
+
+test('a clock set back does not make a good copy outrank marked answers for longer', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const scope = (await createLocalStorage(db.database)).account('https://example.com', 'one');
+  let answer: Record<string, unknown> = { date: '2026-12-09', eaten: 500, balance: null };
+  const connection = {
+    origin: 'https://example.com',
+    userId: 'one',
+    timezone: null,
+    get: async () => answer,
+    post: async () => ({}),
+  };
+  let clock = 3 * 3_600_000;
+  const spec = energySpec('2026-12-09');
+  const resources = new WorkoutResources(scope, connection, () => clock);
+  await resources.load(spec);
+  answer = { date: '2026-12-09', eaten: 800, balance: null, degraded: ['heart rate'] };
+  clock -= 2 * 3_600_000;
+  await resources.load(spec, true);
+  assert.equal((resources.state(spec).data as { eaten?: number })?.eaten, 800);
+});
+
+test('holding the good copy clears a failed-read notice but keeps a could-not-save one', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const storage = (await createLocalStorage(db.database)).account('https://example.com', 'one');
+  let failSave = false;
+  const scope = {
+    ...storage,
+    get: storage.get.bind(storage),
+    keys: storage.keys?.bind(storage),
+    remove: storage.remove.bind(storage),
+    set: async (key: string, value: string) => {
+      if (failSave && key.startsWith('workout-resource.v1:')) throw new Error('disk full');
+      return storage.set(key, value);
+    },
+  } as typeof storage;
+  let answer: Record<string, unknown> | Error = { date: '2026-12-09', eaten: 500, balance: null };
+  const connection = {
+    origin: 'https://example.com',
+    userId: 'one',
+    timezone: null,
+    get: async () => {
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+    post: async () => ({}),
+  };
+  let clock = 0;
+  const spec = energySpec('2026-12-09');
+  const marked = { date: '2026-12-09', eaten: 0, balance: null, degraded: ['food'] };
+
+  // A failed read leaves "could not update"; a marked answer then proves the server is answering.
+  // (Ordinary refreshes throughout: a pull-to-refresh clears any notice before it reads, for every view.)
+  const one = new WorkoutResources(scope, connection, () => clock);
+  await one.load(spec);
+  answer = new Error('offline');
+  clock += 6 * 60_000;
+  await one.load(spec);
+  assert.match(String(one.state(spec).error), /Could not update/);
+  answer = marked;
+  clock += 60_000;
+  await one.load(spec);
+  assert.equal((one.state(spec).data as { eaten?: number })?.eaten, 500);
+  assert.equal(one.state(spec).error, null);
+
+  // A good answer that could not be saved keeps saying so while a marked answer is set aside.
+  failSave = true;
+  answer = { date: '2026-12-09', eaten: 600, balance: null };
+  clock += 6 * 60_000;
+  await one.load(spec);
+  assert.match(String(one.state(spec).error), /could not save/i);
+  answer = marked;
+  clock += 6 * 60_000;
+  await one.load(spec);
+  assert.equal((one.state(spec).data as { eaten?: number })?.eaten, 600);
+  assert.match(String(one.state(spec).error), /could not save/i);
+});
+

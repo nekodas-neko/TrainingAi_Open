@@ -439,9 +439,14 @@ export const energySpec = (date: string) => ({
   path: '/api/nutrition/energy-balance',
   query: { date },
   ttl: 300_000,
+  // The server names the reads it could not make (#4497); such an answer never replaces a good one.
+  degraded(data: unknown) {
+    return ((data as { degraded?: string[] }).degraded?.length ?? 0) > 0;
+  },
   schema: z
     .object({
       date: z.string(),
+      degraded: z.array(z.string()).optional(),
       missingProfileFields: z.array(z.string()).default([]),
       maintenance: z
         .object({
