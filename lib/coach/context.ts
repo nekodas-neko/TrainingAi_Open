@@ -79,6 +79,9 @@ export const ExerciseContextSchema = z.object({
     weightKg: z.number().nullable(),
     deloaded: z.boolean(),
     drivesLoad: z.boolean(),
+    /** #4547: true only when the typed starting 1RMs could not be read, so `weightKg` is left out (null)
+     *  rather than worked out from the record alone and sent lower. Absent on a healthy read. */
+    weightUnread: z.boolean().optional(),
   }).nullable(),
   recentLogs: z.array(LoggedExerciseSchema),
   notes: z.array(z.string()),
@@ -162,6 +165,10 @@ async function withSets(db: Db, tz: string, logs: { id: string; exerciseName: st
   }))
 }
 
+/** Said to the Coach when the typed starting 1RMs could not be read; the figure is left out, not sent lower. */
+export const STARTING_ESTIMATES_UNREAD_NOTE =
+  'Could not read the typed starting 1RMs just now, so the weight for this plan is left out. Say the weight could not be read; do not estimate it.'
+
 /**
  * Everything the Coach is told about one lift. Null when the session exercise is not the user's —
  * the ownership check is the first read, and nothing else runs without it.
@@ -210,9 +217,10 @@ export async function readExerciseContext(
       const underWay = await isSessionUnderWay({ listUnfinishedLoggedSessions: (u, since) => listUnfinishedLoggedSessions(db, u, since) }, userId, target.sessionId, now)
       const drivesLoad = prescriptionDrivesLoad(plan.phaseAction, periodization.prescriptionStatus)
         && !isAiPrescriptionPending(periodization, { isAiDynamic: true, isBaselinePhase, underWay }, now)
+      let estimatesLost = false
       const [lastReal, estimates, prs, [library]] = await Promise.all([
         repo.getLastRealOneRmBatch(userId, [name]),
-        repo.getExerciseEstimates(userId).catch(() => []),
+        repo.getExerciseEstimates(userId).catch(() => { estimatesLost = true; return [] as Awaited<ReturnType<typeof repo.getExerciseEstimates>> }),
         repo.listPersonalRecords(userId),
         db.select({ equipment: s.exerciseLibrary.equipment }).from(s.exerciseLibrary)
           .where(target.exerciseId ? eq(s.exerciseLibrary.id, target.exerciseId) : eq(s.exerciseLibrary.name, name))
@@ -228,10 +236,14 @@ export async function readExerciseContext(
         reps: row.reps,
         pct: row.pct,
         restSec: row.restSec,
-        weightKg: prescribedBar(basis.kg, row.pct, library?.equipment),
+        // #4547: the bar is a percentage of the larger of the typed estimate and the record, so with the
+        // estimate unread it can only come out lower: it is left out, not sent lower.
+        weightKg: estimatesLost ? null : prescribedBar(basis.kg, row.pct, library?.equipment),
         deloaded: row.deloaded === true,
         drivesLoad,
+        ...(estimatesLost ? { weightUnread: true } : {}),
       }
+      if (estimatesLost) notes.push(STARTING_ESTIMATES_UNREAD_NOTE)
       if (!drivesLoad) notes.push('The stored plan is not what the next workout loads: it is waiting to be regenerated, or for the user to accept it.')
       notes.push('On a deload day the workout screen can lighten the stored plan further.')
     } else {

@@ -75,7 +75,7 @@ export async function POST(req: Request) {
       if (result.reason === 'busy') {
         // 409 with its own sentence, not the `stale` one: nothing is out of date, another save held the
         // lift for longer than the wait and nothing was written. The same request can be sent again.
-        return NextResponse.json({ error: COACH_BUSY_MESSAGE, busy: true }, { status: 409 })
+        return NextResponse.json({ error: result.detail ?? COACH_BUSY_MESSAGE, busy: true }, { status: 409 })
       }
       return NextResponse.json({ error: result.detail }, { status: 400 })
     }
