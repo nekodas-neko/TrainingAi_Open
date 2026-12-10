@@ -48,11 +48,21 @@ export const walkSegmentStatsSpec = {
   ttl: 900000,
   schema: z.object({ fast: walkKindAggregate, slow: walkKindAggregate }),
 };
+/**
+ * True for an answer the server marked as missing a read (#4547): its figures may read lower than the
+ * week really was. Such an answer never replaces a good copy of the same view held for under half an
+ * hour (`HELD_COPY_MS`), is read again soon, and a saved copy carrying the mark is read again at once.
+ */
+export const isMarked = (data: unknown) =>
+  ((data as { degraded?: string[] } | null)?.degraded?.length ?? 0) > 0;
 export const cardioWeekSpec = (today: string) => ({
   path: '/api/cardio-week',
   partition: today,
   ttl: 300_000,
+  degraded: isMarked,
   schema: z.object({
+    // The reads the server could not make for this answer; present only then (#4547).
+    degraded: z.array(z.string()).optional(),
     heart: z.object({
       restingHr: number,
       avgHr: number.nullish(),
@@ -74,7 +84,9 @@ export const cardioWeekSpec = (today: string) => ({
 export const cardioTrendsSpec = {
   path: '/api/cardio-trends',
   ttl: 900_000,
+  degraded: isMarked,
   schema: z.object({
+    degraded: z.array(z.string()).optional(),
     hasHrSource: z.boolean().nullish(),
     weeklyZoneStacks: z.array(
       z.object({ weekStart: z.string(), seconds: z.array(number).length(5) }),
