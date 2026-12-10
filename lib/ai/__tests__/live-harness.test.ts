@@ -6,13 +6,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { recordDevAiCall } from '@/lib/ai/dev-call-budget'
-import { AI_SECTIONS } from '@/lib/ai/instrument'
-import { COACH_LOOP_STEPS } from '@/lib/coach/step-limit'
+import { billing429, rateLimited } from '@/lib/ai/__tests__/helpers/fake-gemini'
 import {
   APPROVAL_ISSUE, REQUEST_CEILING, FIXTURE_DIR, assertScratchDatabase, capCallsInWindow, fixturePath, liveGate, LiveRun,
   recordFixture, scanFixtureDir, tallyJson, tallyStream, chartOutcome, isGoogleRefusal, type CaseContext, type LiveCase,
 } from './live-harness'
-import { buildCases, COACH_FILE_CASES, ROUTES_FILE_CASES, COACH_WORST, MEAL_PLAN_WORST } from './live-cases'
+import { buildCases, liveCases, LIVE_ORDER, COACH_WORST, MEAL_PLAN_WORST } from './live-cases'
 import { SEED, SEED_UUIDS } from './live-seed'
 import { runLiveSuite, type SuiteDeps } from './live-suite'
 
@@ -23,7 +22,7 @@ afterEach(() => { vi.restoreAllMocks(); for (const d of dirs.splice(0)) fs.rmSyn
 
 const ALL_ON = (store: string) => ({
   RUN_LIVE_AI_TESTS: '1', GOOGLE_GENERATIVE_AI_API_KEY: 'not-a-real-key', AI_DEV_DAILY_CALL_LIMIT: '50',
-  LIVE_AI_APPROVED_BY_ISSUE: APPROVAL_ISSUE, AI_DEV_CALL_LOG_PATH: store,
+  LIVE_AI_APPROVED_BY_ISSUE: APPROVAL_ISSUE, AI_DEV_CALL_LOG_PATH: store, LIVE_AI_COUNT_FILE: path.join(path.dirname(store), 'wire-count.json'),
 }) as Record<string, string | undefined>
 
 describe('the gate fails closed', () => {
@@ -51,15 +50,40 @@ describe('the gate fails closed', () => {
     expect(liveGate({ ...ALL_ON(store), AI_DEV_DAILY_CALL_LIMIT: '10' }).open).toBe(true)
   })
 
-  it('is closed for the first file when the cap store already counts a call, and open for the second', () => {
+  it('is closed when the cap store already counts a call', () => {
     const store = path.join(scratch(), 'calls.json')
     const env = ALL_ON(store)
-    expect(liveGate(env, { first: true }).open).toBe(true)
+    expect(liveGate(env).open).toBe(true)
     recordDevAiCall({ NODE_ENV: 'development', AI_DEV_CALL_LOG_PATH: store })
     expect(capCallsInWindow(env)).toBe(1) // the harness reads the store the cap writes
-    const g = liveGate(env, { first: true })
-    expect(g.open === false && g.reason).toMatch(/already shows 1 calls/)
-    expect(liveGate(env, { first: false }).open).toBe(true)
+    expect(liveGate(env)).toMatchObject({ open: false, reason: expect.stringMatching(/already shows 1 calls/) })
+  })
+
+  it('is closed in a production shell: a Railway variable or NODE_ENV=production', () => {
+    const env = ALL_ON(path.join(scratch(), 'none.json'))
+    expect(liveGate({ ...env, RAILWAY_ENVIRONMENT_NAME: 'production' }).open).toBe(false)
+    expect(liveGate({ ...env, RAILWAY_ENVIRONMENT_ID: 'abc' }).open).toBe(false)
+    expect(liveGate({ ...env, NODE_ENV: 'production' }).open).toBe(false)
+    // Under vitest's NODE_ENV=test the budget is active only because RUN_LIVE_AI_TESTS=1.
+    expect(liveGate({ ...env, NODE_ENV: 'test' }).open).toBe(true)
+  })
+
+  it("is closed when the harness's own count file already exists (a run has started), until a person deletes it", () => {
+    const env = ALL_ON(path.join(scratch(), 'none.json'))
+    fs.writeFileSync(env.LIVE_AI_COUNT_FILE!, JSON.stringify({ attempts: 3 }))
+    expect(liveGate(env)).toMatchObject({ open: false, reason: expect.stringMatching(/Delete it on purpose/) })
+    fs.writeFileSync(env.LIVE_AI_COUNT_FILE!, 'not json')
+    expect(liveGate(env).open).toBe(false)
+    fs.unlinkSync(env.LIVE_AI_COUNT_FILE!)
+    expect(liveGate(env).open).toBe(true)
+  })
+
+  it('is closed when the count file cannot be written (its path is under a plain file)', () => {
+    const dir = scratch()
+    const blocker = path.join(dir, 'blocker')
+    fs.writeFileSync(blocker, 'x')
+    const env = { ...ALL_ON(path.join(dir, 'none.json')), LIVE_AI_COUNT_FILE: path.join(blocker, 'count.json') }
+    expect(liveGate(env)).toMatchObject({ open: false, reason: expect.stringMatching(/cannot be written/) })
   })
 
   it('is closed in this very process: CI sets none of it', () => {
@@ -76,41 +100,38 @@ describe('with the gate closed, zero requests leave', () => {
       const env = ALL_ON(path.join(scratch(), 'none.json'))
       delete env[missing]
       const lines: string[] = []
-      for (const first of [true, false]) {
-        const out = await runLiveSuite(buildCases(), { env, first, makeDeps: makeDepsMustNotRun, print: l => lines.push(l) })
-        expect(out.skipped).toMatch(new RegExp(missing))
-        expect(out.results).toHaveLength(12)
-        expect(out.results.every(r => !r.ran && r.skipped)).toBe(true)
-      }
+      const out = await runLiveSuite(liveCases(), { env, makeDeps: makeDepsMustNotRun, print: l => lines.push(l) })
+      expect(out.skipped).toMatch(new RegExp(missing))
+      expect(out.results).toHaveLength(12)
+      expect(out.results.every(r => !r.ran && r.skipped)).toBe(true)
       expect(makeDepsMustNotRun).not.toHaveBeenCalled()
       expect(fetchSpy).not.toHaveBeenCalled()
       expect(lines.every(l => l.startsWith('[live] skipped all 12 cases:'))).toBe(true)
     })
   }
 
-  it('the two live files gate on liveGate and never set an opt-in themselves', () => {
-    for (const f of ['coach-turns.live.test.ts', 'routes.live.test.ts']) {
-      const src = fs.readFileSync(path.join(__dirname, f), 'utf8')
-      expect(src).toMatch(/describe\.skipIf\(!gate\.open\)/)
-      expect(src).toMatch(/liveGate\(process\.env/)
-      expect(src).not.toMatch(/process\.env\.\w+\s*=[^=]/)
-      expect(src).not.toMatch(/stubEnv/)
-    }
+  it('the one live file gates on liveGate and sets no opt-in itself; there are no halves to run alone', () => {
+    const src = fs.readFileSync(path.join(__dirname, 'live-measurement.live.test.ts'), 'utf8')
+    expect(src).toMatch(/describe\.skipIf\(!gate\.open\)/)
+    expect(src).toMatch(/liveGate\(process\.env/)
+    expect(src).not.toMatch(/process\.env\.\w+\s*=[^=]/)
+    expect(src).not.toMatch(/stubEnv/)
+    expect(fs.readdirSync(__dirname).filter(f => f.endsWith('.live.test.ts'))).toEqual(['live-measurement.live.test.ts'])
   })
 })
 
 describe('the twelve cases', () => {
-  it('are in the order of #4505, six to a file', () => {
+  it('keep the numbers of #4505, and run in a fixed order: one case of each feature first', () => {
     expect(buildCases().map(c => c.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
-    expect(COACH_FILE_CASES().map(c => c.id)).toEqual(['scan-text', 'coach-plain', 'coach-food', 'coach-chart', 'coach-too-heavy', 'coach-injury'])
-    expect(ROUTES_FILE_CASES().map(c => c.id)).toEqual(['scan-photo', 'meal-plan-day', 'meal-reroll', 'program-build', 'builder-chat', 'exercise-new'])
+    expect(liveCases().map(c => c.id)).toEqual([...LIVE_ORDER])
+    expect(new Set(liveCases().map(c => c.id)).size).toBe(12)
+    expect(new Set(liveCases().slice(0, 5).map(c => c.feature)).size).toBe(5)
   })
 
-  it('count a Coach turn from the loop and the SDK retries, not from a guess', () => {
-    expect(COACH_WORST).toBe(COACH_LOOP_STEPS + AI_SECTIONS.coach.retries)
-    for (const c of buildCases().filter(c => c.feature === 'coach')) expect(c.worstRequests).toBe(COACH_WORST)
-    // A meal plan tops up each of its meals as well as drafting them: more than the 2 the question assumed.
-    expect(MEAL_PLAN_WORST).toBeGreaterThan(2)
+  it('count a Coach turn per step: 7 steps, each tried 3 times, is 21', () => {
+    expect(COACH_WORST).toBe(21)
+    for (const c of buildCases().filter(c => c.feature === 'coach')) expect(c.worstRequests).toBe(21)
+    expect(MEAL_PLAN_WORST).toBe(8)
   })
 })
 
@@ -199,15 +220,15 @@ describe('a feature stops at its first refusal from Google', () => {
   })
 })
 
-describe('the request guard', () => {
-  it('stops, and stays stopped, when the next case could pass 49', async () => {
+describe('the request guard (a courtesy: the wire holds the ceiling)', () => {
+  it('skips a case that could pass 49, but a cheaper later case still runs', async () => {
     const h = harness({ used: 43 })
     const a = await h.run.runCase(h.make(1, 'coach', 7, [200])) // 43 + 7 = 50 > 49
-    const b = await h.run.runCase(h.make(2, 'scan', 2, [200]))  // would fit alone, but the run is stopped
+    const b = await h.run.runCase(h.make(2, 'scan', 2, [200]))  // fits
     expect(a.ran).toBe(false)
     expect(a.skipped).toMatch(/could pass 49/)
-    expect(b.ran).toBe(false)
-    expect(h.used()).toBe(43)
+    expect(b.ran).toBe(true)
+    expect(h.used()).toBe(44)
   })
 
   it('lets a case that can reach exactly 49 run', async () => {
@@ -216,14 +237,64 @@ describe('the request guard', () => {
     expect(REQUEST_CEILING).toBe(49)
   })
 
-  it('the whole list of twelve, run with every case making its worst, never passes 49', async () => {
+  it('stops the whole run when the wire has latched', async () => {
+    let latched = false
+    const run = new LiveRun({ meter: { used: () => 49, statuses: () => [], latched: () => latched }, readLog: async () => [], ctx: { post: async () => new Response('{}') }, print: () => {}, logWaitMs: 0, ceiling: 100 })
+    const mk = (n: number): LiveCase => ({ n, id: `c${n}`, feature: 'scan', worstRequests: 1, stream: false, run: async () => new Response('{}') })
+    expect((await run.runCase(mk(1))).ran).toBe(true)
+    latched = true
+    expect(await run.runCase(mk(2))).toMatchObject({ ran: false, skipped: expect.stringMatching(/wire guard has stopped/) })
+  })
+})
+
+describe('refusals, rate limits and billing', () => {
+  it('a billing refusal stops the whole run, not one feature', async () => {
+    const statuses: number[] = []
+    let billing = false
+    const run = new LiveRun({ meter: { used: () => statuses.length, statuses: () => statuses, billing: () => billing }, readLog: async () => [], ctx: { post: async () => new Response('{}') }, print: () => {}, logWaitMs: 0 })
+    const c1: LiveCase = { n: 1, id: 'a', feature: 'coach', worstRequests: 1, stream: false, run: async () => { statuses.push(429); billing = true; return new Response('{}', { status: 503 }) } }
+    const c2: LiveCase = { n: 2, id: 'b', feature: 'scan', worstRequests: 1, stream: false, run: async () => new Response('{}') }
+    await run.runCase(c1)
+    expect(await run.runCase(c2)).toMatchObject({ ran: false, skipped: expect.stringMatching(/billing/) })
+  })
+
+  it('a plain 429 that fails a case stops that feature only, and says so', async () => {
     const h = harness()
-    const cases = buildCases().map(c => ({ ...c, run: async () => { for (let i = 0; i < c.worstRequests; i++) { h.statuses.push(200) } ; return new Response('{}') } }))
-    // The meter here is the statuses list, so each case's worst lands in it.
-    const run = new LiveRun({ meter: { used: () => h.statuses.length, statuses: () => h.statuses }, readLog: async () => [], ctx: { post: async () => new Response('{}') }, print: () => {}, logWaitMs: 0 })
-    for (const c of cases) await run.runCase(c)
-    expect(h.statuses.length).toBeLessThanOrEqual(REQUEST_CEILING)
-    expect(run.results.some(r => !r.ran)).toBe(true) // the worst case does not fit, so some were skipped
+    const failing: LiveCase = { n: 1, id: 'a', feature: 'coach', worstRequests: 1, stream: false, run: async () => { h.statuses.push(429); return new Response('{}', { status: 503 }) } }
+    const r = await h.run.runCase(failing)
+    expect(r.rateLimited).toBe(true)
+    expect(h.lines[0]).toContain('rate-limited=true')
+    expect((await h.run.runCase(h.make(2, 'coach', 1, [200]))).ran).toBe(false)
+    expect((await h.run.runCase(h.make(3, 'scan', 1, [200]))).ran).toBe(true)
+  })
+
+  it('a 429 the SDK retried into success does not stop the feature', async () => {
+    const h = harness()
+    await h.run.runCase(h.make(1, 'coach', 3, [429, 200]))
+    expect((await h.run.runCase(h.make(2, 'coach', 3, [200]))).ran).toBe(true)
+  })
+
+  it('prints attempts, counting one that got no answer', async () => {
+    const h = harness()
+    await h.run.runCase(h.make(1, 'scan', 2, [0, 0, 200]))
+    expect(h.lines[0]).toMatch(/attempts=3 google=no-answer\/no-answer\/200 /)
+  })
+
+  it('withholds what a route logs during a case: only a count is printed', async () => {
+    const h = harness()
+    const loud: LiveCase = { n: 1, id: 'loud', feature: 'scan', worstRequests: 1, stream: false, run: async () => { console.error('Gemini scan error: SECRET-GOOGLE-MESSAGE', new Error('stack')); console.warn('also'); return new Response('{}') } }
+    const before = console.error
+    await h.run.runCase(loud)
+    expect(console.error).toBe(before) // restored
+    expect(h.lines.join('\n')).not.toContain('SECRET-GOOGLE-MESSAGE')
+    expect(h.lines[0]).toContain('log-lines-withheld=2')
+  })
+
+  it("reads the fake Gemini's billing 429 as billing and its plain 429 as not", async () => {
+    const { isAiBillingError } = await import('@/lib/ai/provider-paused')
+    const body = (r: { json?: unknown; raw?: string }) => r.raw ?? JSON.stringify(r.json)
+    expect(isAiBillingError({ statusCode: 429, message: '', responseBody: body(billing429()) })).toBe(true)
+    expect(isAiBillingError({ statusCode: 429, message: '', responseBody: body(rateLimited()) })).toBe(false)
   })
 })
 
@@ -240,12 +311,32 @@ describe('what is printed is counts', () => {
 // ── the scratch-database check ──────────────────────────────────────────────────
 
 describe('the scratch database', () => {
-  it('refuses trainingai_dev, another user, and a URL with no database', () => {
+  const refused = (url: string, users = 1) => expect(() => assertScratchDatabase(url, users), url).toThrow()
+  it('refuses trainingai_dev in every form, another user, and a URL with no database', () => {
     expect(() => assertScratchDatabase('postgresql://u:p@localhost:5433/trainingai_dev', 0)).toThrow(/trainingai_dev/)
     expect(() => assertScratchDatabase('postgresql://u:p@/trainingai_dev?host=/tmp&port=5433', 0)).toThrow(/trainingai_dev/)
+    for (const u of [
+      'postgresql://u:p@localhost/TrainingAI_Dev', 'postgresql://u:p@localhost/trainingai_dev_copy', 'postgresql://u:p@localhost/trainingai_dev/',
+      'postgresql://u:p@localhost/scratch?dbname=trainingai_dev', 'postgresql://u:p@localhost/scratch?database=TrainingAI_Dev',
+      'postgresql://u:p@localhost/trainingai%5Fdev', 'postgresql://u:p@localhost/%74rainingai_dev',
+    ]) refused(u)
     expect(() => assertScratchDatabase('postgresql://u:p@localhost/scratch', 2)).toThrow(/2 users/)
     expect(() => assertScratchDatabase(undefined, 0)).toThrow(/no database/)
-    expect(() => assertScratchDatabase('postgresql://u:p@localhost/scratch', 1)).not.toThrow()
+  })
+
+  it('refuses a host that is not this machine, and a database named railway', () => {
+    for (const u of [
+      'postgresql://u:p@monorail.proxy.rlwy.net:12345/railway', 'postgresql://u:p@db.prod.example.com:5432/trainingai',
+      'postgresql://u:p@localhost/railway', 'postgresql://u:p@localhost/Railway/', 'postgresql://u:p@/scratch?host=db.prod.example.com',
+      'postgresql://u:p@10.0.0.5/scratch', 'postgresql://u:p@localhost.example.com/scratch',
+    ]) refused(u)
+  })
+
+  it('accepts a local scratch database in every local form', () => {
+    for (const u of [
+      'postgresql://u:p@localhost/scratch', 'postgresql://u:p@127.0.0.1:5433/live_scratch', 'postgresql://u:p@[::1]:5432/scratch',
+      'postgresql://u:p@/scratch?host=/tmp&port=5433', 'postgres://localhost/scratch',
+    ]) expect(() => assertScratchDatabase(u, 1), u).not.toThrow()
   })
 })
 
@@ -276,6 +367,7 @@ describe('the recorder', () => {
     ['a Google key', `k AIza${'a'.repeat(35)}`],
     ['a bearer token', `Authorization: Bearer ${'x'.repeat(30)}`],
     ['the key variable name', 'GOOGLE_GENERATIVE_AI_API_KEY=abc'],
+    ['the newer key shape', `k AQ.${'Ab8R'.repeat(10)}`],
   ] as const) {
     it(`refuses a body holding ${name}, and writes no file`, async () => {
       const dir = scratch()
@@ -283,6 +375,15 @@ describe('the recorder', () => {
       expect(fs.readdirSync(dir)).toEqual([])
     })
   }
+
+  it('refuses the exact value of the key from the environment, whatever its shape', async () => {
+    const dir = scratch()
+    const env = { RECORD_AI_FIXTURES: '1', GOOGLE_GENERATIVE_AI_API_KEY: 'made-up-odd-shaped-key-123' }
+    expect(await recordFixture(c, new Response('x made-up-odd-shaped-key-123 y'), seed, env, dir)).toMatch(/^refused:/)
+    expect(fs.readdirSync(dir)).toEqual([])
+    fs.writeFileSync(path.join(dir, 'coach-x.json'), 'made-up-odd-shaped-key-123')
+    expect(scanFixtureDir(dir, seed, ['made-up-odd-shaped-key-123'])).toHaveLength(1)
+  })
 
   it('the scan finds a bad file with the same patterns, and passes an empty or absent folder', () => {
     const dir = scratch()

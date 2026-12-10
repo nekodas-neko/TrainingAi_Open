@@ -1,0 +1,127 @@
+// #4504 — the hard stop at the wire for the live measurement (#4505).
+//
+// ⚠️ This is the guard that holds the owner's ceiling, so it depends on nothing beside it: not on the
+// cap's JSON store (which fails open), not on `NODE_ENV`, not on any Railway variable, not on the
+// arithmetic over worst cases that `LiveRun` does as a courtesy. It wraps `globalThis.fetch` and counts
+// every ATTEMPT to the model's host (a refused connection counts; so does every retry the SDK makes). When
+// the count has reached the ceiling it throws BEFORE sending and latches: nothing more leaves for the rest
+// of the process, whatever retries.
+//
+// The count is kept in memory and in a file of this harness's own, so the file survives the process:
+// a file left behind by a finished or partly finished run closes the gate (`liveGate`) until a person
+// deletes it on purpose. This module makes no request itself.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+type Env = Record<string, string | undefined>
+
+/** The model's host. Every request to it passes the guard; any other host is left alone. */
+const MODEL_HOST = /^https?:\/\/generativelanguage\.googleapis\.com(?:[:/?#]|$)/i
+
+/** Where the harness keeps its own count. `LIVE_AI_COUNT_FILE` overrides it (tests do). */
+export function wireCountFile(env: Env = process.env): string {
+  return env.LIVE_AI_COUNT_FILE?.trim() || path.join(os.tmpdir(), 'trainingai-live-ai-wire-count.json')
+}
+
+/** Why the count file cannot be used for a run, or null when it can: it must be absent, and its folder must take a write, a read-back and a delete. */
+export function countFileProblem(env: Env = process.env): string | null {
+  const file = wireCountFile(env)
+  if (fs.existsSync(file)) return `the harness's own count file ${file} exists: a run has started before. Delete it on purpose to run again`
+  const probe = `${file}.probe-${process.pid}`
+  const mark = `probe-${Date.now()}-${Math.random()}`
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(probe, mark)
+    const back = fs.readFileSync(probe, 'utf8')
+    fs.unlinkSync(probe)
+    if (back !== mark) return `the harness's own count file ${file} cannot be read back`
+  } catch {
+    try { fs.unlinkSync(probe) } catch { /* nothing to remove */ }
+    return `the harness's own count file ${file} cannot be written`
+  }
+  return null
+}
+
+/** Thrown, before anything is sent, when the guard refuses an attempt. Carries no URL, header or body. */
+export class WireStopError extends Error {
+  constructor(why: string) {
+    super(`live harness wire stop: ${why}`)
+    this.name = 'WireStopError'
+  }
+}
+
+export interface Wire {
+  /** Attempts to reach the model so far (sent, and refused connections). Never counts an attempt the guard stopped. */
+  attempts(): number
+  /** One entry per attempt, in order: the HTTP status, or 0 when no answer came back. */
+  statuses(): number[]
+  /** Whether Google has refused on billing (a depleted balance). */
+  billing(): boolean
+  /** Whether the guard has stopped an attempt: from then on nothing leaves. */
+  latched(): boolean
+  /** Puts the original `fetch` back. The count file stays. */
+  dispose(): void
+}
+
+function readAttempts(file: string): number {
+  const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
+  const n = (parsed as { attempts?: unknown } | null)?.attempts
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < 0) throw new Error('count file is corrupt')
+  return n
+}
+
+/**
+ * Installs the guard. Creates the count file (it must not exist), writes it and reads it back before
+ * returning; throws, with `fetch` untouched, when it cannot. Install it before any route is imported.
+ */
+export function installWire(opts: { env?: Env; ceiling: number }): Wire {
+  const env = opts.env ?? process.env
+  const file = wireCountFile(env)
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify({ attempts: 0 }), { flag: 'wx' })
+  if (readAttempts(file) !== 0) throw new Error('live harness: the count file did not read back')
+
+  const original = globalThis.fetch
+  let attempts = 0
+  let latched = false
+  let billing = false
+  const statuses: number[] = []
+
+  const guarded = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (!MODEL_HOST.test(url)) return original(input, init)
+    if (latched) throw new WireStopError('the ceiling was reached; nothing more is sent')
+    // Another writer of the file (a second process) counts too: take the larger total.
+    let seen: number
+    try { seen = Math.max(attempts, readAttempts(file)) } catch { latched = true; throw new WireStopError('the count file cannot be read') }
+    if (seen >= opts.ceiling) { latched = true; throw new WireStopError(`${opts.ceiling} requests have been attempted`) }
+    attempts = seen + 1
+    try { fs.writeFileSync(file, JSON.stringify({ attempts })) } catch { latched = true; throw new WireStopError('the count file cannot be written') }
+    let res: Response
+    try {
+      res = await original(input, init)
+    } catch (e) {
+      statuses.push(0)
+      throw e
+    }
+    statuses.push(res.status)
+    if (!res.ok) {
+      try {
+        const { isAiBillingError } = await import('@/lib/ai/provider-paused')
+        const body = await res.clone().text()
+        if (isAiBillingError({ statusCode: res.status, message: '', responseBody: body })) billing = true
+      } catch { /* an unreadable error body is not a billing signal */ }
+    }
+    return res
+  }
+  globalThis.fetch = guarded as typeof fetch
+
+  return {
+    attempts: () => attempts,
+    statuses: () => statuses,
+    billing: () => billing,
+    latched: () => latched,
+    dispose: () => { if (globalThis.fetch === (guarded as typeof fetch)) globalThis.fetch = original },
+  }
+}

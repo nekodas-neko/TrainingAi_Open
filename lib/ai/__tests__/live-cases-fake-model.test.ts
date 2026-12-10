@@ -11,7 +11,7 @@ import { and, eq, gte } from 'drizzle-orm'
 import { gemini, text, functionCall, type GeminiReply } from '@/lib/ai/__tests__/helpers/fake-gemini'
 import { todayInTz } from '@trainingai/shared/date-utils'
 import { withDatabase } from '@/lib/data/postgres/__tests__/migration-test-lock'
-import { buildCases } from './live-cases'
+import { buildCases, liveCases, LIVE_ORDER } from './live-cases'
 import { runCases, routeContext } from './live-suite'
 import { seedScratch, SEED, SEED_TZ } from './live-seed'
 import type { LogReader } from './live-harness'
@@ -88,13 +88,14 @@ describe.skipIf(!canRun)('the twelve live cases, against the fake Gemini and a s
     const readLog: LogReader = async since => (await getDb().select().from(s.aiCallLog)
       .where(and(eq(s.aiCallLog.userId, SEED.userId), gte(s.aiCallLog.createdAt, since))))
       .map(r => ({ section: r.section, ok: r.ok, inputTokens: r.inputTokens, outputTokens: r.outputTokens, latencyMs: r.latencyMs }))
-    const cases = buildCases().map(c => ({ ...c, run: (ctx: Parameters<typeof c.run>[0]) => { gemini.script(...SCRIPTS[c.id]); return c.run(ctx) } }))
+    const cases = liveCases().map(c => ({ ...c, run: (ctx: Parameters<typeof c.run>[0]) => { gemini.script(...SCRIPTS[c.id]); return c.run(ctx) } }))
     const results = await runCases(cases, {
       meter: { used: () => gemini.requests.length, statuses: () => gemini.requests.map(r => r.status ?? 0) },
       readLog, ctx: routeContext,
     }, l => lines.push(l))
 
-    expect(results.map(r => r.id)).toEqual(buildCases().map(c => c.id))
+    expect(results.map(r => r.id)).toEqual([...LIVE_ORDER])
+    expect(buildCases().map(c => c.n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
     for (const r of results) {
       expect(r.ran, `${r.id}: ${r.skipped ?? lines.find(l => l.includes(r.id))}`).toBe(true)
       expect(r.requests, lines.find(l => l.includes(r.id))).toBeGreaterThanOrEqual(1)

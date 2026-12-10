@@ -2,19 +2,22 @@
 // route, posted in-process. Nothing here makes a request by itself: `LiveRun` (live-harness.ts) runs
 // them, and only the two `*.live.test.ts` files (behind `liveGate`) or the fake-model test do.
 //
-// Coach worst case: `COACH_LOOP_STEPS` steps, and a step that fails is tried again by the SDK
-// (`AI_SECTIONS.coach.retries` more), so a turn is at most steps + retries requests. A structured-output
-// call is 1 + its retries, and the route's own single retry (`lib/ai/retry.ts`), so 2.
+// Coach worst case: `COACH_LOOP_STEPS` steps, and the SDK's retries apply to EACH step
+// (`AI_SECTIONS.coach.retries` more per step), so a turn is at most steps × (1 + retries) requests. A
+// structured-output call is 1 + its retries, and the route's own single retry (`lib/ai/retry.ts`), so 2.
+// These constants only decide whether to START a case; the wire guard (live-wire.ts) holds the ceiling.
 import { deflateSync } from 'node:zlib'
 import { COACH_LOOP_STEPS } from '@/lib/coach/step-limit'
 import { AI_SECTIONS } from '@/lib/ai/instrument'
 import type { LiveCase } from './live-harness'
 import { SEED, SEED_LIFT } from './live-seed'
 
-export const COACH_WORST = COACH_LOOP_STEPS + AI_SECTIONS.coach.retries
-export const OBJECT_WORST = 2
+export const COACH_WORST = COACH_LOOP_STEPS * (1 + AI_SECTIONS.coach.retries)
+/** The route's own single retry (`lib/ai/retry.ts`) doubles the SDK's (1 + retries) attempts. */
+export const OBJECT_WORST = 2 * (1 + AI_SECTIONS['nutrition-scan'].retries)
+const MEAL_PLAN_MEALS = 3
 /** A meal plan asks once for the draft, then (measured on the fake: 7 requests for one scripted plan) tops up each of its meals that is short of its targets: a 3-meal plan is 1 + 3 calls of 2. */
-export const MEAL_PLAN_WORST = OBJECT_WORST * (1 + 3)
+export const MEAL_PLAN_WORST = OBJECT_WORST * (1 + MEAL_PLAN_MEALS)
 /** A re-rolled meal asks for the meal, then tops it up once. */
 export const MEAL_REROLL_WORST = OBJECT_WORST * 2
 
@@ -106,6 +109,18 @@ export function buildCases(): LiveCase[] {
   ]
 }
 
-/** The first six cases (food scan and the five Coach cases) and the last six, one file each. */
-export const COACH_FILE_CASES = () => buildCases().filter(c => c.n <= 6)
-export const ROUTES_FILE_CASES = () => buildCases().filter(c => c.n >= 7)
+/**
+ * The order the run takes. The sum of the worst cases is far above the 49-request ceiling, so a run can be
+ * cut short: this order puts one case of every feature first (the most informative per feature), then
+ * second cases. Case numbers stay those of #4505; only the sequence differs.
+ */
+export const LIVE_ORDER = [
+  'scan-text', 'coach-chart', 'meal-plan-day', 'program-build', 'exercise-new',
+  'coach-food', 'scan-photo', 'coach-too-heavy', 'builder-chat', 'meal-reroll', 'coach-plain', 'coach-injury',
+] as const
+
+/** The twelve cases in the run's order. */
+export function liveCases(): LiveCase[] {
+  const all = buildCases()
+  return LIVE_ORDER.map(id => all.find(c => c.id === id)!)
+}

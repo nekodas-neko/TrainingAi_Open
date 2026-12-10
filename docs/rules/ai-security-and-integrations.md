@@ -32,20 +32,39 @@ key and make testing safer instead ([#2816](https://github.com/nekodas-neko/Trai
 - **`AI_DEV_DAILY_CALL_LIMIT=0` gives a mocks-only session**: any code path that would call Gemini
   fails fast with `DevAiBudgetError` instead.
 - **The one-off measurement driver (#4504, run only on the owner's yes on #4505).**
-  `lib/ai/__tests__/coach-turns.live.test.ts` (cases 1–6) and `routes.live.test.ts` (cases 7–12) post the twelve
-  cases to the real routes in-process, against a **scratch database** seeded with a made-up account
-  (`live-seed.ts`; it refuses `trainingai_dev` and any database with a second user). They run only when all of
-  these are set: `RUN_LIVE_AI_TESTS=1`, a key, `AI_DEV_DAILY_CALL_LIMIT` at 50 or less,
-  `LIVE_AI_APPROVED_BY_ISSUE=4505`, and (first file) an empty cap store. Anything missing skips every case with one
-  line and builds nothing. Run both files together, in order:
-  `npx vitest run --no-file-parallelism lib/ai/__tests__/coach-turns.live.test.ts lib/ai/__tests__/routes.live.test.ts`.
-  Before each case it stops if the cap store's running total plus that case's worst case could pass **49**; a
-  feature's remaining cases are skipped after Google's first non-rate-limit 4xx. Worst cases: a Coach turn 9, a
-  meal plan 8 (the draft and a top-up per meal, 2 each), a re-rolled meal 4, the rest 2. Output is counts only
-  (accepted, status, tools by name, chart outcome, steps, tokens, time), never reply text. `RECORD_AI_FIXTURES=1`
-  keeps each *response* under `lib/ai/__fixtures__/live/`, refusing a body with the seed email, a uuid not in the
-  seed or a key; a CI test scans that folder with the same patterns. CI runs the same cases against the fake
-  Gemini (`live-cases-fake-model.test.ts`) and makes no call.
+  `lib/ai/__tests__/live-measurement.live.test.ts` posts the twelve cases to the real routes in-process, in one
+  file and one fixed order, against a **local scratch database** seeded with a made-up account (`live-seed.ts`).
+  It refuses `trainingai_dev` (any case, slash or `?dbname=` form), a database named `railway`, any host that
+  is not this machine, and any database with a second user; the user count is a bare query made before any
+  migration runs. Full command (nothing else opens it):
+  `DATABASE_URL=<local scratch db> RUN_LIVE_AI_TESTS=1 LIVE_AI_APPROVED_BY_ISSUE=4505 AI_DEV_DAILY_CALL_LIMIT=50
+  GOOGLE_GENERATIVE_AI_API_KEY=… npx vitest run lib/ai/__tests__/live-measurement.live.test.ts`.
+  It also needs: no Railway variable and `NODE_ENV` not production, the cap's store empty, and the harness's
+  own count file absent (below). Anything missing skips every case with one line and builds nothing.
+  - **The ceiling is held at the wire, not by arithmetic.** `live-wire.ts` wraps `fetch` before any route is
+    imported and counts every *attempt* to the model's host (a refused connection and every SDK retry count).
+    At 49 it throws before sending and latches: nothing more leaves. It does not read the cap store,
+    `NODE_ENV` or any Railway variable. The count is in memory and in the harness's own file
+    (`LIVE_AI_COUNT_FILE`, default `trainingai-live-ai-wire-count.json` in the temp folder), written and read back
+    before the first request. **"Once" means once:** a file from a finished or part-finished run closes the gate.
+    To run again on purpose, delete that file (`rm "${TMPDIR:-/tmp}/trainingai-live-ai-wire-count.json"`) and
+    wait out or clear the cap's store. The dev cap at 50 is a second fuse beside it.
+  - **Order, and why later cases may not run.** One case of each feature first (`scan-text`, `coach-chart`,
+    `meal-plan-day`, `program-build`, `exercise-new`), then second cases. The worst cases add up to far more
+    than 49: a Coach turn is up to 21 (7 steps × the first try and 2 SDK retries each), a meal plan 8, a
+    re-rolled meal 4, the rest 2. Before each case the harness skips it if the requests used plus its worst
+    could pass 49 (a cheaper later case may still run); the wire stop is what guarantees the ceiling.
+  - **Stops.** A feature stops at Google's first non-rate-limit 4xx, or at a rate limit that fails a case. A
+    billing refusal (`lib/ai/provider-paused.ts`) stops the whole run.
+  - **Output is counts only**, on failure too: accepted, status, attempts, Google's statuses, tools by name,
+    chart outcome, steps, tokens, time, and how many log lines were withheld. The routes' own error logs (which
+    carry Google's message text) are silenced during a case. Never reply text, never a figure from the seed.
+  - **Cost.** At most 49 requests. The expected run is about 25 requests and 250,000 input tokens; the worst
+    is about 600,000 tokens (#4505). The price per request is not known here and is not estimated.
+  - `RECORD_AI_FIXTURES=1` keeps each *response* under `lib/ai/__fixtures__/live/`, refusing a body with the seed
+    email, a uuid not in the seed, a key shape (`AIza…`, `AQ.…`, `sk-…`, a bearer token) or the exact value of
+    `GOOGLE_GENERATIVE_AI_API_KEY`; a CI test scans that folder with the same patterns. CI runs the same cases
+    against the fake Gemini (`live-cases-fake-model.test.ts`) and makes no call.
 
 ---
 

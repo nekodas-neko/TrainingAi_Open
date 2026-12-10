@@ -3,7 +3,7 @@
 // ⚠️ NOTHING IN THIS FILE MAKES A REQUEST. It decides whether a live run may start (`liveGate`), keeps a
 // running total and the stop rules (`LiveRun`), reads a reply as COUNTS (`tallyStream`, `tallyJson`), and
 // keeps a response as a fixture only when it is clean (`recordFixture`). The files that spend are
-// `coach-turns.live.test.ts` and `routes.live.test.ts`; they run only when every condition in `liveGate`
+// `live-measurement.live.test.ts`; it runs only when every condition in `liveGate`
 // holds, and CI never sets them. The same cases run against the fake Gemini in
 // `live-cases-fake-model.test.ts`, which is what CI runs.
 //
@@ -11,7 +11,8 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { devAiCallLimit } from '@/lib/ai/dev-call-budget'
+import { devAiBudgetActive, devAiCallLimit } from '@/lib/ai/dev-call-budget'
+import { countFileProblem } from './live-wire'
 
 /** The issue whose owner's yes allows the run. `LIVE_AI_APPROVED_BY_ISSUE` must name it. */
 export const APPROVAL_ISSUE = '4505'
@@ -46,36 +47,62 @@ export type Gate = { open: true } | { open: false; reason: string }
  * Whether a live run may start. ALL of these must hold, checked in this order; the first that does not
  * is the one-line reason every case is skipped with:
  *   RUN_LIVE_AI_TESTS=1 · a key · AI_DEV_DAILY_CALL_LIMIT set to 50 or less · LIVE_AI_APPROVED_BY_ISSUE=4505
- *   · for the first file of a run (`first`), the cap's store empty.
- * The second file of a run (`first: false`) cannot require an empty store, because the first file spent
- * into it; the per-case request guard and the cap itself bound it.
+ *   · not a production shell (no Railway variable, NODE_ENV not production) and the dev budget active
+ *   · the cap's store empty · the harness's own count file absent, and its folder writable.
+ * The ceiling itself is held at the wire by `installWire` (live-wire.ts), not by any of these.
  */
-export function liveGate(env: Env = process.env, opts: { first: boolean } = { first: true }): Gate {
+export function liveGate(env: Env = process.env): Gate {
   if (env.RUN_LIVE_AI_TESTS !== '1') return { open: false, reason: 'RUN_LIVE_AI_TESTS is not 1' }
   if (!env.GOOGLE_GENERATIVE_AI_API_KEY) return { open: false, reason: 'no GOOGLE_GENERATIVE_AI_API_KEY' }
   const raw = env.AI_DEV_DAILY_CALL_LIMIT?.trim()
   if (!raw || !/^\d+$/.test(raw)) return { open: false, reason: 'AI_DEV_DAILY_CALL_LIMIT is not set to a number' }
   if (devAiCallLimit(env) > MAX_CAP) return { open: false, reason: `AI_DEV_DAILY_CALL_LIMIT is above ${MAX_CAP}` }
   if (env.LIVE_AI_APPROVED_BY_ISSUE !== APPROVAL_ISSUE) return { open: false, reason: `LIVE_AI_APPROVED_BY_ISSUE is not ${APPROVAL_ISSUE}` }
-  if (opts.first) {
-    const used = capCallsInWindow(env)
-    if (used > 0) return { open: false, reason: `the cap's store already shows ${used} calls in its window` }
-  }
+  if (env.RAILWAY_ENVIRONMENT_NAME || env.RAILWAY_ENVIRONMENT_ID) return { open: false, reason: 'a Railway variable is set: this run is never made from a production shell' }
+  if (env.NODE_ENV === 'production') return { open: false, reason: 'NODE_ENV is production: this run is never made from a production shell' }
+  if (!devAiBudgetActive(env)) return { open: false, reason: 'the dev AI budget is not active here' }
+  const used = capCallsInWindow(env)
+  if (used > 0) return { open: false, reason: `the cap's store already shows ${used} calls in its window` }
+  const countFile = countFileProblem(env)
+  if (countFile) return { open: false, reason: countFile }
   return { open: true }
 }
 
-/** The database name of a connection string, or '' when it cannot be read. */
+const LOCAL_HOSTS = new Set(['', 'localhost', '127.0.0.1', '::1'])
+const decode = (v: string) => { try { return decodeURIComponent(v) } catch { return v } }
+
+/** The database name of a connection string, lower case, with its slashes gone; '' when it cannot be read. */
 export function databaseName(url: string | undefined): string {
   // Not `new URL`: the socket form `postgresql://user:pw@/name?host=/tmp` has no host and does not parse.
   const m = /^[a-z]+:\/\/[^/]*\/([^?#]*)/i.exec(url ?? '')
-  try { return m ? decodeURIComponent(m[1]) : '' } catch { return '' }
+  return m ? decode(m[1]).replace(/\//g, '').trim().toLowerCase() : ''
 }
 
-/** Refuses the shared development database and any database holding more than one user. Throws; never opens a connection. */
+/**
+ * Refuses a database this run must not touch. Throws; never opens a connection. Refused: a host that is not
+ * this machine (127.0.0.1, localhost, ::1, or a unix socket), any name that holds `trainingai_dev` (any case,
+ * any trailing slash, a `?dbname=` form) or is `railway`, and a database holding more than one user.
+ * `userCount` counts the seed's own user, so 1 is a database with only the seed.
+ */
 export function assertScratchDatabase(url: string | undefined, userCount: number): void {
-  const name = databaseName(url)
+  const raw = url ?? ''
+  const name = databaseName(raw)
   if (!name) throw new Error('live harness: DATABASE_URL names no database')
-  if (name === 'trainingai_dev') throw new Error('live harness: refusing to run against trainingai_dev; use a scratch database')
+  const query = new URLSearchParams(raw.includes('?') ? raw.slice(raw.indexOf('?') + 1).split('#')[0] : '')
+  const names = [name, (query.get('dbname') ?? '').toLowerCase(), (query.get('database') ?? '').toLowerCase()]
+  if (decode(raw).toLowerCase().includes('trainingai_dev') || names.some(n => n.includes('trainingai_dev'))) {
+    throw new Error('live harness: refusing to run against trainingai_dev; use a scratch database')
+  }
+  if (names.some(n => n === 'railway')) throw new Error('live harness: refusing a database named railway; use a scratch database')
+  const authority = /^[a-z]+:\/\/([^/?#]*)/i.exec(raw)?.[1] ?? ''
+  const hostPart = authority.slice(authority.lastIndexOf('@') + 1)
+  const host = (hostPart.startsWith('[') ? hostPart.slice(1, hostPart.indexOf(']')) : hostPart.split(':')[0]).toLowerCase()
+  const isLocal = (h: string) => LOCAL_HOSTS.has(h) || h.startsWith('/')
+  if (!isLocal(host)) throw new Error('live harness: the database host is not this machine; use a local scratch database')
+  for (const key of ['host', 'hostaddr']) {
+    const v = query.get(key)
+    if (v !== null && !isLocal(v.toLowerCase())) throw new Error('live harness: the database host is not this machine; use a local scratch database')
+  }
   if (userCount > 1) throw new Error(`live harness: the database holds ${userCount} users; a scratch database has at most one`)
 }
 
@@ -194,10 +221,14 @@ export interface LiveCase {
 }
 
 export interface Meter {
-  /** Model requests made so far, in all. */
+  /** Attempts to reach the model so far, in all (the wire's count). */
   used(): number
-  /** Statuses Google answered with so far, in order. */
+  /** One entry per attempt, in order: Google's HTTP status, or 0 when nothing answered. */
   statuses(): number[]
+  /** Google has refused on billing (a depleted balance): the whole run stops. */
+  billing?(): boolean
+  /** The wire guard has stopped an attempt: nothing more can leave, so the whole run stops. */
+  latched?(): boolean
 }
 
 export interface CaseResult {
@@ -209,11 +240,31 @@ export interface CaseResult {
   requests?: number
   /** A 4xx from Google that is not a rate limit: the feature's later cases stop. */
   refusedByGoogle?: boolean
+  /** Google answered 429 and the case failed: the feature's later cases stop (no hammering). */
+  rateLimited?: boolean
   tally?: Tally
 }
 
-/** A refusal from Google: a 4xx that is not a rate limit (429) and not a timeout (408). */
+/** A refusal from Google: a 4xx that is not a rate limit (429) and not a timeout (408). A billing refusal is told apart by the wire (`Meter.billing`). */
 export const isGoogleRefusal = (status: number) => status >= 400 && status < 500 && status !== 429 && status !== 408
+
+/**
+ * Silences the console while a live case runs, so the routes' own error logs (which carry Google's message
+ * text and stacks) never reach the terminal. Counts what it swallowed. Call `restore()` before printing.
+ */
+function silenceConsole(): { restore(): number } {
+  const methods = ['error', 'warn', 'log', 'info', 'debug'] as const
+  const saved = methods.map(m => console[m])
+  let swallowed = 0
+  let restored = false
+  for (const m of methods) console[m] = () => { swallowed++ }
+  return {
+    restore: () => {
+      if (!restored) { restored = true; methods.forEach((m, i) => { console[m] = saved[i] as never }) }
+      return swallowed
+    },
+  }
+}
 
 export class LiveRun {
   private halted = new Set<Feature>()
@@ -243,22 +294,31 @@ export class LiveRun {
   /** Runs one case (its own `run` makes the request) and prints what came back, as counts. */
   async runCase(c: LiveCase): Promise<CaseResult> {
     if (this.stopped) return this.skip(c, this.stopped)
-    if (this.halted.has(c.feature)) return this.skip(c, `${c.feature} stopped after Google refused a request`)
-    const used = this.deps.meter.used()
-    if (used + c.worstRequests > this.ceiling()) {
-      this.stopped = `${used} requests used and this case can make ${c.worstRequests}: it could pass ${this.ceiling()}`
+    if (this.deps.meter.latched?.()) {
+      this.stopped = 'the wire guard has stopped: nothing more is sent'
       return this.skip(c, this.stopped)
+    }
+    if (this.halted.has(c.feature)) return this.skip(c, `${c.feature} stopped after Google refused or rate-limited a request`)
+    const used = this.deps.meter.used()
+    // A courtesy that avoids starting a case likely to be cut. Only this case is skipped: a cheaper one later may still fit.
+    if (used + c.worstRequests > this.ceiling()) {
+      return this.skip(c, `${used} requests used and this case can make ${c.worstRequests}: it could pass ${this.ceiling()}`)
     }
     const before = this.deps.meter.statuses().length
     const since = new Date()
     const started = Date.now()
-    let res: Response
+    const quiet = silenceConsole()
     try {
-      res = await c.run(this.deps.ctx)
-    } catch {
-      res = new Response(JSON.stringify({ error: 'the case threw' }), { status: 500 })
+      let res: Response
+      try {
+        res = await c.run(this.deps.ctx)
+      } catch {
+        res = new Response(JSON.stringify({ error: 'the case threw' }), { status: 500 })
+      }
+      return await this.finish(c, res, before, since, started, quiet)
+    } finally {
+      quiet.restore()
     }
-    return this.finish(c, res, before, since, started)
   }
 
   /** The log rows are written after the answer leaves, so read until the count stops moving (at most about 2 s). */
@@ -274,22 +334,27 @@ export class LiveRun {
     return rows
   }
 
-  private async finish(c: LiveCase, res: Response, before: number, since: Date, started: number): Promise<CaseResult> {
+  private async finish(c: LiveCase, res: Response, before: number, since: Date, started: number, quiet: { restore(): number }): Promise<CaseResult> {
     const recorded = this.deps.recorder ? await this.deps.recorder(c, res.clone()) : null
     const tally = c.stream ? await tallyStream(res) : await tallyJson(res)
     const ms = Date.now() - started
     const statuses = this.deps.meter.statuses().slice(before)
     const refused = statuses.some(isGoogleRefusal)
-    if (refused) this.halted.add(c.feature)
+    const rateLimited = !tally.accepted && statuses.includes(429)
+    if (refused || rateLimited) this.halted.add(c.feature)
+    const billing = this.deps.meter.billing?.() ?? false
+    if (billing) this.stopped = 'Google refused on billing (a depleted balance): the whole run stops'
     const rows = await this.settledLog(since)
+    // Everything the routes logged during the case stays out of the terminal; only how many lines is kept.
+    const suppressed = quiet.restore()
     const requests = statuses.length
     const tools = Object.entries(tally.tools).map(([k, v]) => `${k}:${v}`).join(',') || 'none'
     const line = [
       `[live ${String(c.n).padStart(2, '0')}/12 ${c.id}]`,
       `accepted=${tally.accepted}`,
       `http=${tally.http}`,
-      `google=${statuses.join('/') || 'none'}`,
-      `requests=${requests}`,
+      `attempts=${requests}`,
+      `google=${statuses.map(x => (x === 0 ? 'no-answer' : String(x))).join('/') || 'none'}`,
       `tools=${tools}`,
       ...(c.expectTool ? [`expected-tool=${(tally.tools[c.expectTool] ?? 0) > 0}`] : []),
       ...(c.stream ? [`chart=${tally.chart}`, `steps=${tally.steps}`] : []),
@@ -298,11 +363,14 @@ export class LiveRun {
       `tokens-in=${sum(rows.map(r => r.inputTokens))}`,
       `tokens-out=${sum(rows.map(r => r.outputTokens))}`,
       `ms=${ms}`,
+      `log-lines-withheld=${suppressed}`,
       ...(refused ? ['google-refused=true'] : []),
+      ...(rateLimited ? ['rate-limited=true'] : []),
+      ...(billing ? ['billing-refused=true'] : []),
       ...(recorded ? [`fixture=${recorded}`] : []),
     ].join(' ')
     this.deps.print(line)
-    const result: CaseResult = { n: c.n, id: c.id, ran: true, line, requests, refusedByGoogle: refused, tally }
+    const result: CaseResult = { n: c.n, id: c.id, ran: true, line, requests, refusedByGoogle: refused, rateLimited, tally }
     this.results.push(result)
     return result
   }
@@ -314,17 +382,18 @@ export const FIXTURE_DIR = path.join(process.cwd(), 'lib/ai/__fixtures__/live')
 
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
 // Google API keys, OpenAI-style keys, bearer tokens, and the variable's own name.
-const KEY_RES = [/AIza[0-9A-Za-z_-]{20,}/, /\bsk-[0-9A-Za-z_-]{20,}/, /\bBearer\s+[0-9A-Za-z._-]{20,}/i, /GOOGLE_GENERATIVE_AI_API_KEY/, /x-goog-api-key/i]
+const KEY_RES = [/AIza[0-9A-Za-z_-]{20,}/, /\bAQ\.[0-9A-Za-z_-]{20,}/, /\bsk-[0-9A-Za-z_-]{20,}/, /\bBearer\s+[0-9A-Za-z._-]{20,}/i, /GOOGLE_GENERATIVE_AI_API_KEY/, /x-goog-api-key/i]
 
 export interface FixtureSeed { email: string; uuids: ReadonlySet<string> }
 
 /** Why a body must not be kept, or null when it is clean. Names the kind of thing, never the thing. */
-export function fixtureRefusal(body: string, seed: FixtureSeed): string | null {
+export function fixtureRefusal(body: string, seed: FixtureSeed, secrets: ReadonlyArray<string | undefined> = []): string | null {
   if (body.toLowerCase().includes(seed.email.toLowerCase())) return 'holds the seed email'
   for (const m of body.match(UUID_RE) ?? []) {
     if (!seed.uuids.has(m.toLowerCase())) return 'holds a uuid that is not in the seed'
   }
   if (KEY_RES.some(re => re.test(body))) return 'matches a key pattern'
+  if (secrets.some(v => !!v && body.includes(v))) return 'holds the exact key from the environment'
   return null
 }
 
@@ -346,7 +415,7 @@ export async function recordFixture(
 ): Promise<string | null> {
   if (env.RECORD_AI_FIXTURES !== '1') return null
   const body = await res.text()
-  const why = fixtureRefusal(body, seed)
+  const why = fixtureRefusal(body, seed, [env.GOOGLE_GENERATIVE_AI_API_KEY])
   if (why) return `refused:${why.replace(/\s+/g, '-')}`
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(fixturePath(c.feature, c.id, dir), JSON.stringify({ section: c.feature, case: c.id, status: res.status, body }, null, 2) + '\n')
@@ -354,12 +423,12 @@ export async function recordFixture(
 }
 
 /** What a scan of the fixture folder finds wrong: one `file: reason` per bad file. An absent or empty folder finds nothing. */
-export function scanFixtureDir(dir: string, seed: FixtureSeed): string[] {
+export function scanFixtureDir(dir: string, seed: FixtureSeed, secrets: ReadonlyArray<string | undefined> = [process.env.GOOGLE_GENERATIVE_AI_API_KEY]): string[] {
   if (!fs.existsSync(dir)) return []
   const problems: string[] = []
   for (const f of fs.readdirSync(dir)) {
     if (!f.endsWith('.json')) continue
-    const why = fixtureRefusal(fs.readFileSync(path.join(dir, f), 'utf8'), seed)
+    const why = fixtureRefusal(fs.readFileSync(path.join(dir, f), 'utf8'), seed, secrets)
     if (why) problems.push(`${f}: ${why}`)
   }
   return problems
