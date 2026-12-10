@@ -174,7 +174,7 @@ test('a phone with no old list makes no request on open', async (t) => {
   const { resources, connection, local } = await setup(t, ['acct']);
   await resources.load(trophyPinsSpec);
   let reads = 0;
-  const counting = { get: async (path: string) => (reads++, connection.get(path)) };
+  const counting = { get: async (_path: string) => (reads++, connection.get()) };
   await carryOverIfOldList(resources, local, counting, new Set(['acct']));
   assert.equal(reads, 0);
 });
@@ -184,7 +184,7 @@ test('a phone with an old list reads the account once, carries it over and never
   await writeTrophyCase(local, ['x']);
   await resources.load(trophyPinsSpec);
   let reads = 0;
-  const counting = { get: async (path: string) => (reads++, connection.get(path)) };
+  const counting = { get: async (_path: string) => (reads++, connection.get()) };
   await carryOverIfOldList(resources, local, counting, new Set(['x']));
   assert.equal(reads, 1);
   assert.deepEqual(server.puts, [{ pins: ['x'] }]);
