@@ -157,6 +157,12 @@ export interface PrescriptionSignals {
   resilienceLevel: number | null
   /** Oura's own resilience word (`limited` … `exceptional`), shown as Oura's, never mapped onto the 1-5 scale (#3169). */
   resilienceOura?: string | null
+  /**
+   * #4548: the read of Oura's resilience word failed, so "no word" would be a claim the app could not
+   * make. Set only when it failed AND the own 1-5 level is absent (the only case the word is read), so
+   * a healthy prompt is exactly what it was; the prompt then says the word is unknown.
+   */
+  resilienceOuraUnread?: boolean
   confidenceTier: 1 | 2 | 3
   confidence: number
   // Plain-English factors limiting confidence (empty when the engine has full data).
@@ -339,6 +345,21 @@ export interface AggregateSignalsOptions {
   liftPreferences?: ReadonlyMap<string, LiftPreference>
 }
 
+/**
+ * #4548: an input the weekly targets or a lift's base bar are built from could not be read. The week's
+ * phase mix sets the muscle targets the model is told; the lift-preference bases set a preference's
+ * base bar. Answering them with an empty value built a plan on a week or a bar that was not the
+ * person's, and the plan was stored. Callers that spend a model call or store a plan stop on this.
+ */
+export class PlanInputsUnreadError extends Error {
+  readonly lost: string
+  constructor(lost: string, cause?: unknown) {
+    super(`plan inputs could not be read: ${lost}`, { cause })
+    this.name = 'PlanInputsUnreadError'
+    this.lost = lost
+  }
+}
+
 export async function aggregateSignals(
   userId: string,
   programSessionId: string,
@@ -385,6 +406,7 @@ export async function aggregateSignals(
   // Q-489: shifted on the date string, anchored on `todayMid`, the user's local midnight.
   const yesterday = shiftDateStr(toAestDay(todayMid, tz), -1)
 
+  let resilienceWordUnread = false
   const [recentSessions, timingRows, muscleAssignmentsMap, equipmentMap, exerciseTypeMap, todayMoodLog, yesterdayMoodLog, allRecentSessions, morningCheckinRow, rm1Histories, timingAudit, derivedRows, nightTemp, switchDay, ouraDailyRows] = await Promise.all([
     repo.getRecentSessionsOfType(userId, programSessionId, 60),
     repo.getSetTimingRows(userId, exerciseNames),
@@ -411,7 +433,7 @@ export async function aggregateSignals(
     // #3077: a failed lookup reads as no switch, so the ring's rows stand, as before the switch existed.
     (async () => repo.getOuraCloudSwitchDay(userId))().catch(() => null),
     // #3169: Oura's resilience word, for the prompt. A failed lookup reads as no word.
-    (async () => repo.getOuraDaily(userId, yesterday, today))().catch(() => []),
+    (async () => repo.getOuraDaily(userId, yesterday, today))().catch(() => { resilienceWordUnread = true; return [] }),
   ])
 
   const timeProfiles = buildTimeProfiles(timingRows)
@@ -456,7 +478,7 @@ export async function aggregateSignals(
   // #3896: one read for the session's lifts; a lift without a row gets nothing attached below.
   const liftPreferences = options?.liftPreferences ?? await loadLiftPreferences(repo, userId, exerciseNames)
   const preferenceBases = liftPreferences.size > 0
-    ? await liftPreferenceBases(repo, userId, liftPreferences, allPrs).catch(() => new Map<string, number | null>())
+    ? await liftPreferenceBases(repo, userId, liftPreferences, allPrs).catch(err => { throw new PlanInputsUnreadError('lift preference bases', err) })
     : new Map<string, number | null>()
 
   const exercises = programSession.exercises.map(ex => {
@@ -587,7 +609,10 @@ export async function aggregateSignals(
   // mix is the card's (the phases of the sessions trained since the week began) plus the session
   // being prescribed, since the card has nothing to add for a session that has not happened yet.
   // A caller reviewing a trained session opts out of that extra entry (`includeSessionInWeekMix`).
-  const periodization = await repo.listSessionPeriodizationForProgram(userId, program.id).catch(() => [])
+  // #4548: no catch. An empty answer here is "the week has one session", which changes the weekly set
+  // targets the model is told; a read that failed is not that answer.
+  const periodization = await repo.listSessionPeriodizationForProgram(userId, program.id)
+    .catch(err => { throw new PlanInputsUnreadError("the week's phase mix", err) })
   const phaseBySession = new Map(periodization.map(p => [p.programSessionId, p.phase as string]))
   const weekStartMs = dateStrMidnightInTz(weekStart, tz).getTime()
   const weekPhases = [
@@ -742,6 +767,7 @@ export async function aggregateSignals(
     resilienceLevel: [...derivedRows].reverse()
       .find(r => r.resilienceLevel != null && beforeSourceSwitch(r.day, switchDay))?.resilienceLevel ?? null,
     resilienceOura: [...ouraDailyRows].reverse().find(r => r.resilienceLevel)?.resilienceLevel ?? null,
+    ...(resilienceWordUnread ? { resilienceOuraUnread: true } : {}),
     confidenceTier,
     confidence,
     confidenceReasons,

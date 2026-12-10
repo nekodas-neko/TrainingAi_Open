@@ -12,7 +12,7 @@ import { prescriptionExpiresAt } from '@trainingai/shared/ai-periodization/presc
  * buys anything here over "a few hours from now".
  */
 const RULES_PRESCRIPTION_TTL_MS = 6 * 60 * 60 * 1000
-import { aggregateSignals } from '@trainingai/shared/ai-periodization/signals'
+import { aggregateSignals, PlanInputsUnreadError } from '@trainingai/shared/ai-periodization/signals'
 import { buildSystemPrompt, buildUserPrompt, intensityZoneForRole, phaseRestBounds, phaseSetsMax, phaseFloors, PHASE_FLOOR_WEEKS } from '@trainingai/shared/ai-periodization/prompt'
 import { settleAccessory } from '@trainingai/shared/ai-periodization/goal-ranges'
 import { pctForExpectedRpe } from '@trainingai/shared/ai-periodization/expected-rpe'
@@ -715,7 +715,17 @@ async function runPrescriptionGeneration(
   const budgetOverrideMin = presetOverrideMin ?? (
     checkinFitMin != null ? budgetForPreset(validSession.timeBudgetMinutes, checkinFitMin) : undefined
   )
-  const signals = await aggregateSignals(userId, programSessionId, repo, tz, excludeSessionId, budgetOverrideMin, { program: activeProgram, liftPreferences })
+  // #4548: the week's phase mix and the lift-preference bases are what the targets and base bars are built
+  // from. A pass that could not read one stops here, before the model call: nothing is generated or stored,
+  // and the answer is the retryable one a failed generation already is (502), so the next open tries again.
+  const built = await aggregateSignals(userId, programSessionId, repo, tz, excludeSessionId, budgetOverrideMin, { program: activeProgram, liftPreferences })
+    .catch(err => {
+      if (!(err instanceof PlanInputsUnreadError)) throw err
+      console.error(`[prescribe] ${err.message}; no plan was made or stored`, err.cause)
+      return 'unread' as const
+    })
+  if (built === 'unread') return { ok: false, error: 'AI generation failed', status: 502 }
+  const signals = built
   if (!signals) return { ok: false, error: 'Could not aggregate signals', status: 404 }
   if (programPhase.aligned && programPhase.phase != null) {
     signals.programPhase = { trainingWeeksDone: programPhase.trainingWeeksDone, capWeeks: programPhase.capWeeks }
