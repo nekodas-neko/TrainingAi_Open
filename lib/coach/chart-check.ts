@@ -729,9 +729,6 @@ const EQUIPMENT = /^(?:barbell|dumbbell|db|bb|cable|machine|smith|kettlebell|kb|
 const GENERIC_FIELD_WORDS = new Set(['score', 'net', 'left', 'position', 'factor', 'min', 'max', 'n', 'count', 'deficit', 'budget', 'duration', 'efficiency'])
 const subjectOK = (n: string) => n.length >= 4 && /[a-z]/.test(n)
 
-/** Words a food's or a lift's name may hold that say nothing about which one it is. */
-const NAME_FILLER = new Set(['with', 'from', 'your', 'each', 'that', 'this', 'over', 'plain', 'plus', 'into', 'style', 'some', 'more', 'less', 'than', 'half', 'only', 'homemade'])
-
 /**
  * Every lift a result of this turn names, whichever tool returned it: the `exercise` or `exerciseName` of
  * a row, the `name` of a row of an `exercises` list (the program), the keys of a `records` map.
@@ -798,15 +795,18 @@ function nameUniverse(sets: RowSet[], points: Point[]): NameUniverse {
   return { fields: [...fields.values()], subjects: [...subjects.values()] }
 }
 
-/** The subjects a text names, longest phrase first, each phrase used up so a shorter one inside it is not also named. */
-function subjectsNamed(text: string, comparable: NameUniverse['subjects']): Array<{ canon: string; shown: string }> {
+/**
+ * The subjects a text names, longest phrase first, each phrase used up so a shorter one inside it is not
+ * also named ("back" inside "lower back"). A plural names the same subject ("chests", "lunges").
+ */
+function subjectsNamed(text: string, comparable: NameUniverse['subjects']): Array<{ canon: string; shown: string; form: string }> {
   let rest = ` ${tidy(text)} `
-  const out: Array<{ canon: string; shown: string }> = []
+  const out: Array<{ canon: string; shown: string; form: string }> = []
   for (const s of [...comparable].sort((a, b) => b.phrase.length - a.phrase.length)) {
-    const at = rest.indexOf(s.phrase)
-    if (at < 0 || !hasWord(rest, s.phrase)) continue
-    out.push({ canon: s.canon, shown: s.shown })
-    rest = rest.split(s.phrase).join(' ')
+    const form = [s.phrase, `${s.phrase}s`, `${s.phrase}es`].find(f => rest.includes(f) && hasWord(rest, f))
+    if (!form) continue
+    out.push({ canon: s.canon, shown: s.shown, form })
+    rest = rest.split(form).join(' ')
   }
   return out
 }
@@ -817,6 +817,9 @@ const PERIOD_PHRASES: Record<'day' | 'week' | 'month', RegExp> = {
   week: /\b(?:weekly|per week|each week|every week|by week|week by week|week on week)\b/,
   month: /\b(?:monthly|per month|each month|every month|by month|month by month)\b/,
 }
+
+/** A period word that qualifies a goal or a target: "weekly goal", "the monthly target", "goal per week". */
+const GOAL_PERIOD = /\b(?:(?:daily|weekly|monthly)\s+(?:goals?|targets?)|(?:goals?|targets?)\s+(?:per|each|every|by)\s+(?:day|week|month))\b/g
 
 /** A field that is a mean of daily readings (`avgWeightKg`): its week or month row is still a per-day figure. */
 const isDailyMean = (key: string) => /^avg[A-Z]/.test(key)
@@ -834,7 +837,8 @@ function periodFault(chart: ChartArgs, bucket: string, means: boolean[]): string
   ]
   for (const { where, text, mean } of texts) {
     // "Day-by-day" and "per-week" say the same as their spaced forms.
-    const plain = tidy(text).replace(/-/g, ' ')
+    // A period word on a goal or a target ("weekly goal", "goal per week") is about the goal, not the rows.
+    const plain = tidy(text).replace(/-/g, ' ').replace(GOAL_PERIOD, ' ')
     const said = (Object.keys(PERIOD_PHRASES) as Array<keyof typeof PERIOD_PHRASES>)
       .filter(p => PERIOD_PHRASES[p].test(plain))
       .filter(p => !(mean && p === 'day'))
@@ -854,7 +858,6 @@ function namesFault(chart: ChartArgs, charted: Charted, universe: NameUniverse, 
   // every lift read this turn.
   const chartsALift = charted.subjects.some(sub => lifts.has(sub))
   const comparable = universe.subjects.filter(s => charted.tools.some(tool => s.tools.has(tool)) || (chartsALift && lifts.has(s.canon)))
-  const otherWords = new Set(comparable.filter(s => !chartedSubjects.has(s.canon)).flatMap(s => s.phrase.split(' ')))
   const chartedWords = [...new Set(charted.fields.map(f => plainFieldName(f.key, f.parentKey)).filter((n): n is string => n != null))]
   const chartedAbout = [...new Set([...charted.subjects, ...charted.dayTypes.map(t => `the ${t} day`)])]
   const describe = [...chartedAbout, ...chartedWords].slice(0, 4).join(', ') || 'what the tools returned'
@@ -870,12 +873,12 @@ function namesFault(chart: ChartArgs, charted: Charted, universe: NameUniverse, 
     // Rows with no subject of their own (a weight, a readiness) have no name for a title to contradict; a
     // chart tied to no day type (a plan with one kind of day) has no day type for one to contradict.
     const checkable = (n: { canon: string }) => (n.canon.startsWith('day:') ? charted.dayTypes.length > 0 : charted.subjects.length > 0)
-    const other = named.find(n => checkable(n) && !chartedSubjects.has(n.canon))
-    // A word of the charted subject's own name that no other subject shares is naming it: "bench" for
-    // Barbell Bench Press, but not "press" when Overhead Press was read too.
-    const namesCharted = named.some(n => chartedSubjects.has(n.canon))
-      || charted.subjects.some(sub => sub.split(' ').some(w => w.length >= 4 && !NAME_FILLER.has(w) && !otherWords.has(w) && hasWord(t, w)))
-    if (other && !namesCharted) {
+    // A subject the title rules out ("Bench press, not overhead press") is not one it claims to show.
+    const ruledOut = (form: string) => new RegExp(`(?:^|[^a-z0-9])(?:not|excluding|without|except|instead of|rather than|other than)\\s+(?:the\\s+)?${form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^a-z0-9])`).test(t)
+    const other = named.find(n => checkable(n) && !chartedSubjects.has(n.canon) && !ruledOut(n.form))
+    // A name that also names the charted subject is no excuse: "Chest and back volume" over chest rows
+    // claims two things and shows one (#4495).
+    if (other) {
       return `The ${where} "${text}" names ${other.shown}, but these values are ${describe}. Name what is charted, or leave it out.`
     }
     // A title is prose and is not held to field names; a series name is.
