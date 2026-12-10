@@ -1,30 +1,29 @@
-import assert from "node:assert/strict";
-import { test } from "node:test";
-import { z } from "zod";
-import { HealthStore } from "../src/features/health/data/HealthStore.ts";
-import { HomeStore } from "../src/features/home/data/HomeStore.ts";
-import { ActivityStore } from "../src/features/activities/data/ActivityStore.ts";
-import { WorkoutCatalogStore } from "../src/features/workouts/WorkoutCatalogStore.ts";
-import { WorkoutResources } from "../src/features/workouts/data/WorkoutResources.ts";
-import { manualHealthWritePaths } from "../src/features/health/data/manual-write-paths.ts";
-import { homeWritePaths } from "../src/features/home/data/models.ts";
-import { bodySpec } from "../src/features/health/data/models.ts";
-import { healthChanged } from "../src/features/health/data/health-changed.ts";
-import { homeChanged } from "../src/features/home/data/home-changed.ts";
-import { activityChanged } from "../src/features/activities/data/activity-changed.ts";
-import { workoutFixture } from "./workout-fixture.ts";
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { z } from 'zod';
+import { HealthStore } from '../src/features/health/data/HealthStore.ts';
+import { HomeStore } from '../src/features/home/data/HomeStore.ts';
+import { ActivityStore } from '../src/features/activities/data/ActivityStore.ts';
+import { WorkoutCatalogStore } from '../src/features/workouts/WorkoutCatalogStore.ts';
+import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
+import { manualHealthWritePaths } from '../src/features/health/data/manual-write-paths.ts';
+import { homeWritePaths } from '../src/features/home/data/models.ts';
+import { bodySpec } from '../src/features/health/data/models.ts';
+import { healthChanged } from '../src/features/health/data/health-changed.ts';
+import { homeChanged } from '../src/features/home/data/home-changed.ts';
+import { activityChanged } from '../src/features/activities/data/activity-changed.ts';
+import { workoutFixture } from './workout-fixture.ts';
 
 // #4469 item 1: a queue that drains after a week offline invalidates once, not once per change.
 // Made-up numbers throughout; one counting connection serves every store, the resources and the
 // catalogue, so every request is counted in the same place.
-const timezone = "Australia/Brisbane";
-const day = "2026-10-10";
+const timezone = 'Australia/Brisbane';
+const day = '2026-10-10';
 // Measured on main before the change: the edit and its confirmation each asked for the catalogue (2),
 // and the views were read 31 times. The confirmation of a body weight no longer asks for it (1).
 const PINNED_CATALOGUE = 1;
 const PINNED_READS = 31;
-const id = (n: number) =>
-  `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const sleep = () => new Promise((resolve) => setTimeout(resolve, 0));
 const settle = async () => {
   for (let i = 0; i < 20; i++) await sleep();
@@ -78,22 +77,19 @@ function rig() {
   const connection = {
     ...fixture.reader,
     timezone,
-    get: async (
-      path: string,
-      query?: Record<string, string>,
-    ): Promise<unknown> => {
-      if (!online) throw new Error("offline");
+    get: async (path: string, query?: Record<string, string>): Promise<unknown> => {
+      if (!online) throw new Error('offline');
       reads.push(query?.tab ? `${path}?tab=${query.tab}` : path);
-      if (path === "/api/body-metadata") return body();
-      if (path === "/api/mood") return moods.get(query!.date) ?? null;
-      if (path === "/api/activity-logs" || path === "/api/day-log") {
+      if (path === '/api/body-metadata') return body();
+      if (path === '/api/mood') return moods.get(query!.date) ?? null;
+      if (path === '/api/activity-logs' || path === '/api/day-log') {
         return { date: query?.date, activityLogs: [...activities.values()] };
       }
       return fixture.reader.get(path, query);
     },
     post: async (path: string, envelope: unknown) => {
-      if (!online || pushes >= dropAfter) throw new Error("offline");
-      assert.equal(path, "/api/sync/push");
+      if (!online || pushes >= dropAfter) throw new Error('offline');
+      assert.equal(path, '/api/sync/push');
       pushes++;
       const m = (
         envelope as {
@@ -105,9 +101,8 @@ function rig() {
           }[];
         }
       ).mutations[0];
-      if (m.domain === "body_metrics")
-        weight = Number(m.payload.weightKg ?? weight);
-      if (m.domain === "mood_logs") {
+      if (m.domain === 'body_metrics') weight = Number(m.payload.weightKg ?? weight);
+      if (m.domain === 'mood_logs') {
         moods.set(m.date, {
           ...m.payload,
           id: m.id,
@@ -115,7 +110,7 @@ function rig() {
           logDate: m.date,
         });
       }
-      if (m.domain === "activity_logs") {
+      if (m.domain === 'activity_logs') {
         activities.set(String(m.payload.id), {
           ...m.payload,
           distanceKm: null,
@@ -131,11 +126,7 @@ function rig() {
     () => 0,
     () => id(900),
   );
-  const catalogue = new WorkoutCatalogStore(
-    storage,
-    connection as never,
-    () => 0,
-  );
+  const catalogue = new WorkoutCatalogStore(storage, connection as never, () => 0);
   const invalidateWorkouts = () => void catalogue.invalidate();
   const log = { health: 0, home: 0, activity: 0, catalogueAsked: 0 };
   const watch = (paths: string[]) => {
@@ -161,27 +152,22 @@ function rig() {
     dropAfter: (n: number) => {
       dropAfter = pushes + n;
     },
-    catalogueFetches: () =>
-      reads.filter((p) => p === "/api/workout-data?tab=meta").length,
+    catalogueFetches: () => reads.filter((p) => p === '/api/workout-data?tab=meta').length,
     viewReads: () =>
       reads.filter(
         (p) =>
-          p !== "/api/workout-data?tab=meta" &&
+          p !== '/api/workout-data?tab=meta' &&
           !/next-session$|tab=all|exercise-library|muscle-recovery/.test(p),
       ),
   };
 }
 
 type Rig = ReturnType<typeof rig>;
-const watchedHealth = [...manualHealthWritePaths, "/api/body-metadata"];
+const watchedHealth = [...manualHealthWritePaths, '/api/body-metadata'];
 
 async function health(r: Rig, n: number) {
   const calls: unknown[] = [];
-  const changed = healthChanged(
-    r.resources,
-    () => timezone,
-    r.invalidateWorkouts,
-  );
+  const changed = healthChanged(r.resources, () => timezone, r.invalidateWorkouts);
   let seq = 1;
   const store = new HealthStore(
     r.storage,
@@ -195,7 +181,7 @@ async function health(r: Rig, n: number) {
     () => 0,
   );
   await store.refresh();
-  for (let i = 0; i < n; i++) await store.logMetric("weightKg", 70 + i, day);
+  for (let i = 0; i < n; i++) await store.logMetric('weightKg', 70 + i, day);
   return { store, calls };
 }
 async function home(r: Rig, n: number, kinds: string[] = []) {
@@ -215,7 +201,7 @@ async function home(r: Rig, n: number, kinds: string[] = []) {
   await store.initialize();
   for (let i = 0; i < n; i++) {
     await store.saveMood(`2026-10-0${i + 1}`, {
-      energyLevel: "good",
+      energyLevel: 'good',
       soreMuscles: [],
       bodyState: [],
       suggestedSoreMuscles: [],
@@ -234,13 +220,13 @@ async function activities(r: Rig, n: number) {
       r.log.activity++;
       changed();
     },
-    () => Date.parse("2026-10-10T02:00:00Z"),
+    () => Date.parse('2026-10-10T02:00:00Z'),
   );
   await store.initialize();
   const type = {
-    id: "treadmill",
-    label: "Treadmill",
-    icon: "PersonSimpleWalk",
+    id: 'treadmill',
+    label: 'Treadmill',
+    icon: 'PersonSimpleWalk',
     isDistanceBased: false,
   };
   for (let i = 0; i < n; i++) {
@@ -252,10 +238,7 @@ async function activities(r: Rig, n: number) {
 
 // Gets the catalogue loaded, the Home views watched, and the queue filled while offline; then
 // zeroes every counter so what is measured is the run.
-async function ready(
-  r: Rig,
-  queue: (r: Rig) => Promise<{ sync: () => Promise<void> }>,
-) {
+async function ready(r: Rig, queue: (r: Rig) => Promise<{ sync: () => Promise<void> }>) {
   r.online(true);
   await r.catalogue.initialize();
   r.watch(watchedHealth);
@@ -270,47 +253,31 @@ async function ready(
   r.log.health = r.log.home = r.log.activity = 0;
   return store;
 }
-const measure = (r: Rig) => ({
-  invalidations: r.log.health + r.log.home + r.log.activity,
-  catalogueFetches: r.catalogueFetches(),
-  viewReads: r.viewReads().length,
-  storageWrites: r.counts.writes,
-  draftClears: r.counts.removes,
-});
-
 const activityViews = [
-  "/api/day-log",
-  "/api/calendar-data",
-  "/api/cardio-week",
-  "/api/streak-data",
+  '/api/day-log',
+  '/api/calendar-data',
+  '/api/cardio-week',
+  '/api/streak-data',
 ];
-const homeViews = homeWritePaths("mood");
+const homeViews = homeWritePaths('mood');
 // Each watched view was read once by the end of the run (the upload read-back of the body is its own request).
 const readOnce = (r: Rig, paths: string[], skip: string[] = []) => {
   for (const path of paths.filter((p) => !skip.includes(p))) {
-    assert.equal(
-      r.reads.filter((p) => p === path).length,
-      1,
-      `${path} read once`,
-    );
+    assert.equal(r.reads.filter((p) => p === path).length, 1, `${path} read once`);
   }
 };
 
-test("five queued health changes: one invalidation, no catalogue fetch, each watched view re-read once", async () => {
+test('five queued health changes: one invalidation, no catalogue fetch, each watched view re-read once', async () => {
   const r = rig();
   const store = await ready(r, (x) => health(x, 5).then((m) => m.store));
   await store.sync();
   await settle();
   assert.equal(r.log.health, 1);
-  assert.equal(
-    r.catalogueFetches(),
-    0,
-    "a body weight cannot alter the program",
-  );
-  readOnce(r, watchedHealth, ["/api/body-metadata"]);
+  assert.equal(r.catalogueFetches(), 0, 'a body weight cannot alter the program');
+  readOnce(r, watchedHealth, ['/api/body-metadata']);
 });
 
-test("the callback asks for the catalogue unless the change cannot alter it", () => {
+test('the callback asks for the catalogue unless the change cannot alter it', () => {
   for (const [change, asked] of [
     [undefined, 1],
     [{ workouts: true }, 1],
@@ -325,10 +292,10 @@ test("the callback asks for the catalogue unless the change cannot alter it", ()
     assert.equal(asks, asked);
   }
   for (const [kind, asked] of [
-    ["mood", 1],
-    ["rest", 1],
-    ["goal-review", 0],
-    ["preferences", 0],
+    ['mood', 1],
+    ['rest', 1],
+    ['goal-review', 0],
+    ['preferences', 0],
   ] as const) {
     let asks = 0;
     homeChanged(null, () => asks++)(kind);
@@ -336,7 +303,7 @@ test("the callback asks for the catalogue unless the change cannot alter it", ()
   }
 });
 
-test("five queued mood changes: one invalidation, one catalogue fetch, each watched view re-read once", async () => {
+test('five queued mood changes: one invalidation, one catalogue fetch, each watched view re-read once', async () => {
   const r = rig();
   const store = await ready(r, (x) => home(x, 5));
   r.watch(homeViews);
@@ -346,10 +313,10 @@ test("five queued mood changes: one invalidation, one catalogue fetch, each watc
   await settle();
   assert.equal(r.log.home, 1);
   assert.ok(r.catalogueFetches() <= 1);
-  readOnce(r, homeViews, ["/api/mood", "/api/next-session"]);
+  readOnce(r, homeViews, ['/api/mood', '/api/next-session']);
 });
 
-test("five queued activities: one invalidation, one catalogue fetch, each watched view re-read once", async () => {
+test('five queued activities: one invalidation, one catalogue fetch, each watched view re-read once', async () => {
   const r = rig();
   const store = await ready(r, (x) => activities(x, 5));
   r.watch(activityViews);
@@ -359,21 +326,21 @@ test("five queued activities: one invalidation, one catalogue fetch, each watche
   await settle();
   assert.equal(r.log.activity, 1);
   assert.ok(r.catalogueFetches() <= 1);
-  readOnce(r, activityViews, ["/api/day-log"]);
+  readOnce(r, activityViews, ['/api/day-log']);
 });
 
-test("a run that confirms three changes and then loses the connection invalidates once, for the three", async () => {
+test('a run that confirms three changes and then loses the connection invalidates once, for the three', async () => {
   const r = rig();
-  const store = await ready(r, (x) => health(x, 5).then((m) => m.store));
+  const store = (await ready(r, (x) => health(x, 5).then((m) => m.store))) as HealthStore;
   r.dropAfter(3);
   await store.sync();
   await settle();
   assert.equal(r.log.health, 1);
   assert.equal(store.getSnapshot().operations.length, 2);
-  readOnce(r, watchedHealth, ["/api/body-metadata"]);
+  readOnce(r, watchedHealth, ['/api/body-metadata']);
 });
 
-test("a run that confirms nothing does not invalidate", async () => {
+test('a run that confirms nothing does not invalidate', async () => {
   const r = rig();
   const store = await ready(r, (x) => health(x, 5).then((m) => m.store));
   r.dropAfter(0);
@@ -383,7 +350,7 @@ test("a run that confirms nothing does not invalidate", async () => {
   assert.equal(r.reads.length, 0);
 });
 
-test("Home and Activities: a run that confirms three and loses the connection invalidates once", async () => {
+test('Home and Activities: a run that confirms three and loses the connection invalidates once', async () => {
   const a = rig();
   const homeStore = await ready(a, (x) => home(x, 5));
   a.dropAfter(3);
@@ -398,7 +365,7 @@ test("Home and Activities: a run that confirms three and loses the connection in
   assert.equal(b.log.activity, 1);
 });
 
-test("three revision bumps during one catalogue fetch give exactly one follow-up fetch", async () => {
+test('three revision bumps during one catalogue fetch give exactly one follow-up fetch', async () => {
   const r = rig();
   r.online(true);
   await r.catalogue.initialize();
@@ -411,17 +378,13 @@ test("three revision bumps during one catalogue fetch give exactly one follow-up
   assert.equal(r.catalogueFetches(), 2);
 });
 
-test("one change made by hand online reads the same views as before; only the catalogue is asked once less", async () => {
+test('one change made by hand online reads the same views as before; only the catalogue is asked once less', async () => {
   const r = rig();
   r.online(true);
   await r.catalogue.initialize();
   r.watch(watchedHealth);
   await settle();
-  const changed = healthChanged(
-    r.resources,
-    () => timezone,
-    r.invalidateWorkouts,
-  );
+  const changed = healthChanged(r.resources, () => timezone, r.invalidateWorkouts);
   let n = 0;
   const store = new HealthStore(
     r.storage,
@@ -437,13 +400,9 @@ test("one change made by hand online reads the same views as before; only the ca
   await settle();
   r.reads.length = 0;
   r.log.health = 0;
-  await store.logMetric("weightKg", 71, day);
+  await store.logMetric('weightKg', 71, day);
   await settle();
-  assert.equal(
-    r.log.health,
-    2,
-    "at once from the edit, once more when the upload is confirmed",
-  );
+  assert.equal(r.log.health, 2, 'at once from the edit, once more when the upload is confirmed');
   assert.equal(r.catalogueFetches(), PINNED_CATALOGUE);
   assert.equal(r.viewReads().length, PINNED_READS);
 });
