@@ -227,6 +227,8 @@ async function dayValues(metric: TrendMetric, c: Ctx): Promise<Record<string, Da
         }))
         // A balance that lost a read rejects; here that is an error, not "nothing logged".
         const lost = settled.find((r): r is PromiseRejectedResult => r.status === 'rejected')
+        // Another call used up the allowance between two groups: say what this series still needs, not one day.
+        if (lost?.reason instanceof EnergyCapReached) throw new EnergyCapReached(c.energy.capMessage(days) ?? lost.reason.message)
         if (lost) throw lost.reason
       }
       return metric === 'calories_burned' ? { burnedKcal: burned } : { eatenKcal: eaten, burnedKcal: burned }

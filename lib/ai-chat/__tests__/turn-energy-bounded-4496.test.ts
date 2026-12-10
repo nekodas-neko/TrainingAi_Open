@@ -191,6 +191,24 @@ describe('the cap sentence', () => {
   })
 })
 
+describe('the allowance used up by another call while a trend is part-way', () => {
+  it('answers the cap sentence with what the series still needs, never a partial series', async () => {
+    const energy = createTurnEnergy(repo, 'u1', TZ, { cap: 10 })
+    const { trendSeries } = await import('../trend-series')
+    const ask = (from: number, to: number) => trendSeries(repo, 'u1', TZ, TODAY, { metric: 'calories_burned', bucket: 'day', days: null, fromDate: dayN(from), toDate: dayN(to), byMuscle: null } as never, energy)
+    // Eight days fit in ten; four other days asked at the same moment take room its second group needed:
+    // two of that group's four days start, two are refused.
+    const [wide, other] = await Promise.all([ask(7, 0), ask(23, 20)])
+    expect(other).toHaveProperty('rows')
+    expect(wide).not.toHaveProperty('rows')
+    expect(String((wide as { error: string }).error)).toMatch(/has 0 left; that needs 2 not read yet this turn/)
+    // The days it did read are kept: asking for them alone costs nothing more.
+    const calls = balance.compute.mock.calls.length
+    expect(await ask(7, 4)).toHaveProperty('rows')
+    expect(balance.compute.mock.calls.length).toBe(calls)
+  })
+})
+
 describe('every figure is the same with and without the shared memo', () => {
   it('returns byte-identical results for 20 questions', async () => {
     const MONTH_END = '2026-11-30'
