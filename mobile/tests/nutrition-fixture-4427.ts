@@ -54,7 +54,7 @@ export const library = (q: string): ResourceSpec<unknown> => ({
 const readKey = (path: string, query?: Record<string, string>) =>
   path + (query ? '?' + new URLSearchParams(query).toString() : '');
 
-export function setup() {
+export function setup(clock: () => number = now) {
   const disk = new Map<string, string>();
   // Held until released: every write to the phone's storage.
   let writeGate: Promise<void> | null = null;
@@ -180,7 +180,7 @@ export function setup() {
   };
   // The relay's timer is held by hand so a test decides when its window closes.
   const timers = { handle: 0, run: null as null | (() => void) };
-  const resources = new WorkoutResources(storage, connection as never, now);
+  const resources = new WorkoutResources(storage, connection as never, clock);
   let settling: Promise<unknown> = Promise.resolve();
   const relay = nutritionChangeRelay(
     {
@@ -201,7 +201,7 @@ export function setup() {
   const store = new NutritionStore(storage, connection as never, (() => {
     let n = 1;
     return () => id(n++);
-  })(), relay.notify, now);
+  })(), relay.notify, clock);
   return {
     resources,
     store,

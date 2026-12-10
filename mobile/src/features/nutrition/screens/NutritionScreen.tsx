@@ -13,6 +13,7 @@ import {
 import { mealTypeForHour } from '@trainingai/shared/nutrition/meal-type-for-time';
 import { QUANTITY_MULTIPLIER_MAX, QUANTITY_MULTIPLIER_MIN } from '@trainingai/shared/nutrition/quantity-bounds';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { reloadDayOnResume } from '../data/reconnect';
 import { PanResponder, View } from 'react-native';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import {
@@ -155,6 +156,11 @@ export function NutritionScreen({
     void refreshNutrition();
     void health.store?.refresh();
   }, [refreshNutrition, health.store]);
+  // Only while this tab is in view: a hidden tab's effects are torn down (#4468).
+  useEffect(() => {
+    const listener = reloadDayOnResume(n.store, date);
+    return () => listener.remove();
+  }, [n.store, date]);
   const swipe = useMemo(
     () =>
       PanResponder.create({

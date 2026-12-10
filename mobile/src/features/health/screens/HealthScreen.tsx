@@ -21,6 +21,7 @@ import { TrainingPanel } from '../components/TrainingPanel';
 import { ProgressPanel } from '../components/ProgressPanel';
 import type { HealthDetail } from './HealthDetailScreen';
 import { HealthViewReady } from '../components/HealthViewReady';
+import { pullHealth } from '../data/pull-refresh';
 import { HealthSyncNotice } from '../components/HealthSyncNotice';
 import { SleepNight } from '../components/SleepNight';
 
@@ -85,7 +86,7 @@ export function HealthScreen({
   }, [health.store, health.today]);
   function refresh() {
     health.refresh();
-    void resources?.refreshVisible();
+    void pullHealth(resources, tab, health.today);
   }
   return (
     <PageLayout
