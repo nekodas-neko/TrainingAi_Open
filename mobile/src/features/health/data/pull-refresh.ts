@@ -1,11 +1,9 @@
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import {
-  resourceKey,
   type ResourceSpec,
   type WorkoutResources,
 } from '../../workouts/data/WorkoutResources';
 import { calendarSpec, injurySpec, strengthSpec, weeklySpec } from '../../workouts/data/models';
-import { ouraStatsSpec, ringBatterySpec } from './body-models';
 import {
   correlationSpec,
   activityHistorySpec,
@@ -97,34 +95,39 @@ export function healthViewSpecs(view: HealthView, today: string): readonly Resou
   }
 }
 
-// The views whose figures change when a ring, scale or watch has synced, which a pull is for.
-// Long history (goals, the plan, strength, weights) keeps its five-minute life.
+// The views whose figures change when a ring, scale, strap or watch has synced, which a pull is
+// for. Long history (goals, the plan, strength) keeps its five-minute life.
 const deviceSyncedPaths = [
   '/api/readiness-score',
   '/api/body-battery',
   '/api/oura/',
   '/api/health/trends',
+  '/api/health/hr-recovery-profile',
   '/api/nutrition/energy-balance',
   '/api/zone-minutes',
   '/api/sleep-performance-correlation',
   '/api/sleep-verdict',
   '/api/readiness-verdict',
   '/api/health/dose-vitals',
+  // Heart-rate and activity derived: a strap, a watch or a Health Connect run changes them.
+  '/api/training-stress',
+  '/api/training-load',
+  '/api/activity-logs',
+  // A scale sync changes the weight rate and the weights cards.
+  '/api/progress-summary',
+  '/api/weights-summary',
 ];
 export const dependsOnDeviceSync = (path: string) =>
   deviceSyncedPaths.some((prefix) => path.startsWith(prefix));
 
 /**
- * A pull on Health (#4468): the panel in view forces the views that depend on a device having
- * synced; every other watched view, and every hidden panel's, goes through its own policy.
+ * A pull on Health (#4468): every view a card on screen is reading is forced when it depends on a
+ * device having synced; the rest go through their own policy. It goes by what is being watched,
+ * not by a list of each panel's cards: a hidden panel's cards are not watching, so they are left
+ * alone, and a card added to a panel is covered without anyone remembering to list it here. (The
+ * first-paint list, `healthViewSpecs`, is a different thing: it holds only what gates the
+ * skeleton, and forcing from it left most of a panel's cards stale.)
  */
-export function pullHealth(resources: WorkoutResources | null, view: HealthView, today: string) {
-  const shown = [
-    ...healthViewSpecs(view, today),
-    ...(view === 'body' ? [ouraStatsSpec(today), ringBatterySpec] : []),
-  ];
-  const forced = new Set(
-    shown.filter((spec) => dependsOnDeviceSync(spec.path)).map((spec) => resourceKey(spec)),
-  );
-  return resources?.refreshScreen((spec) => forced.has(resourceKey(spec)));
+export function pullHealth(resources: WorkoutResources | null) {
+  return resources?.refreshScreen((spec) => dependsOnDeviceSync(spec.path));
 }

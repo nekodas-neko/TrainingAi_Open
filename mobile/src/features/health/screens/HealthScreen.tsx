@@ -86,7 +86,7 @@ export function HealthScreen({
   }, [health.store, health.today]);
   function refresh() {
     health.refresh();
-    void pullHealth(resources, tab, health.today);
+    void pullHealth(resources);
   }
   return (
     <PageLayout

@@ -83,7 +83,7 @@ test('Health: a pull sends the readiness read for a view loaded 60 seconds ago',
   const release = await t.show([...bodyPanel(), ...ring()]);
   t.reads.clear();
   t.advance(MINUTE);
-  await pullHealth(t.resources, 'body', today);
+  await pullHealth(t.resources);
   assert.equal(t.count('/api/readiness-score'), 1);
   assert.equal(t.count('/api/nutrition/energy-balance'), 1);
   assert.equal(t.count('/api/oura/hr-day'), 1);
@@ -98,24 +98,53 @@ test('Health: long history on the panel keeps its five-minute life', async () =>
   const release = await t.show(bodyPanel());
   t.reads.clear();
   t.advance(MINUTE);
-  await pullHealth(t.resources, 'body', today);
-  for (const path of ['/api/user/goals', '/api/user/profile', '/api/progress-summary', '/api/training-load']) {
+  await pullHealth(t.resources);
+  for (const path of ['/api/user/goals', '/api/user/profile']) {
     assert.equal(t.count(path), 0, path);
   }
   release();
 });
 
-test("Health: a panel that is not in view is not forced", async () => {
+// The first version forced from the first-paint list, so cards outside it stayed stale: the stress
+// line beside a forced heart-rate line, the weights cards after a scale sync, the activity list
+// after a strap or watch run. A pull goes by what is being watched.
+test('Health: a pull forces every device-dependent view a card is watching, listed for first paint or not', async () => {
   const t = harness();
-  const release = await t.show([...bodyPanel(), ...trainingPanel()]);
+  type View = { path: string; query?: Record<string, string> };
+  const cards = ([
+    { path: '/api/body-battery/stress-day', query: { date: today } },
+    { path: '/api/health/hr-recovery-profile' },
+    { path: '/api/training-stress' },
+    { path: '/api/training-load' },
+    { path: '/api/progress-summary' },
+    { path: '/api/weights-summary' },
+    { path: '/api/activity-logs', query: { days: '30' } },
+  ] as View[]).map(open);
+  const history = ([{ path: '/api/strength-trend' }, { path: '/api/user/goals' }] as View[]).map(open);
+  const release = await t.show([...cards, ...history]);
   t.reads.clear();
   t.advance(MINUTE);
-  await pullHealth(t.resources, 'training', today);
-  // The visible panel forces its own device-dependent view; the body panel's are left alone.
-  assert.equal(t.count('/api/readiness-score'), 0);
+  await pullHealth(t.resources);
+  for (const card of cards) assert.equal(t.count(card.path), 1, card.path);
+  for (const card of history) assert.equal(t.count(card.path), 0, card.path);
+  release();
+});
+
+test("Health: a panel that is not in view is not read at all", async () => {
+  const t = harness();
+  const hidden = await t.show(bodyPanel());
+  const release = await t.show(trainingPanel());
+  // A hidden panel's cards stop watching (the panels sit in a retained, inactive view).
+  hidden();
+  t.reads.clear();
+  t.advance(6 * MINUTE);
+  await pullHealth(t.resources);
+  // Stale or not, nothing the hidden body panel alone reads is requested.
   assert.equal(t.count('/api/oura/hr-day'), 0);
-  assert.equal(t.count('/api/nutrition/energy-balance'), 0);
-  assert.equal(t.count('/api/calendar-data'), 0);
+  assert.equal(t.count('/api/zone-minutes'), 0);
+  assert.equal(t.count('/api/sleep-performance-correlation'), 0);
+  // The panel in view is.
+  assert.equal(t.count('/api/health/trends'), 1);
   release();
 });
 
@@ -127,7 +156,7 @@ test('Health: a pull never sends more than a forced refresh of the whole screen 
     const release = await t.show(specs);
     t.reads.clear();
     t.advance(MINUTE);
-    await pullHealth(t.resources, view, today);
+    await pullHealth(t.resources);
     assert.ok(t.total() <= unique, `${view}: ${t.total()} reads for ${unique} views`);
     release();
   }
@@ -138,7 +167,7 @@ test('Health: a pull after the five minutes is up reads what is old, once', asyn
   const release = await t.show(bodyPanel());
   t.reads.clear();
   t.advance(6 * MINUTE);
-  await pullHealth(t.resources, 'body', today);
+  await pullHealth(t.resources);
   assert.equal(t.count('/api/readiness-score'), 1);
   assert.equal(t.count('/api/user/goals'), 1);
   release();
@@ -156,15 +185,19 @@ const homeViews = () => [
   open(workouts.streakDataSpec),
 ];
 
-test('Home: a pull sends no profile, programs, calendar or streak read within five minutes', async () => {
+test('Home: a pull sends no calendar or streak read within five minutes, and still reads the profile and programs', async () => {
   const t = harness();
   const release = await t.show(homeViews());
   t.reads.clear();
   t.advance(MINUTE);
   await pullHome(t.resources);
-  for (const path of ['/api/user/profile', '/api/workout-templates', '/api/calendar-data', '/api/streak-data']) {
+  for (const path of ['/api/calendar-data', '/api/streak-data']) {
     assert.equal(t.count(path), 0, path);
   }
+  // Only an edit on this phone expires these two, and they live an hour and six hours: a pull is
+  // the one way to see a change made on the web app or another device.
+  assert.equal(t.count('/api/user/profile'), 1);
+  assert.equal(t.count('/api/workout-templates'), 1);
   assert.equal(t.count('/api/readiness-score'), 1);
   assert.equal(t.count('/api/body-battery'), 1);
   assert.equal(t.count('/api/nutrition/energy-balance'), 1);
@@ -196,10 +229,9 @@ test('Home: views with a longer life than five minutes are not hurried by a pull
   t.reads.clear();
   t.advance(6 * MINUTE);
   await pullHome(t.resources);
-  // Calendars live thirty minutes, the streak and programs six hours: a pull does not hurry them.
+  // Calendars live thirty minutes and the streak six hours: a pull does not hurry them.
   assert.equal(t.count('/api/calendar-data'), 0);
   assert.equal(t.count('/api/streak-data'), 0);
-  assert.equal(t.count('/api/workout-templates'), 0);
   assert.equal(t.count('/api/readiness-score'), 1);
   release();
 });
