@@ -3,6 +3,7 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { DEFAULT_TZ, todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
+import { lostReads } from '@/lib/degraded-reads'
 import { aggregateSegmentsByKind, type WalkSegmentStat } from '@/lib/walk/segment-stats'
 
 // ~3 years — mirrors running-bests' lookback; there's no dedicated unbounded
@@ -22,7 +23,9 @@ export async function GET() {
   const today = todayInTz(tz)
   const from = shiftDateStr(today, -WALK_LOOKBACK_DAYS)
 
-  const logs = await repo.listActivityLogs(userId, from, today).catch(() => [])
+  // #4547: a lost read is named, not shown as "no walks yet".
+  const reads = lostReads()
+  const logs = await reads.settle('walks', repo.listActivityLogs(userId, from, today), [] as Awaited<ReturnType<typeof repo.listActivityLogs>>)
   // Treadmill interval walks count too (Q-66). They are the same workout done indoors, and
   // `aggregateSegmentsByKind` already filters nulls per field — so a treadmill segment contributes
   // its real heart rate and contributes nothing at all to the pace and distance averages. Filtering
@@ -32,7 +35,7 @@ export async function GET() {
     .filter((l) => (l.activityType === 'walk' || l.activityType === 'treadmill') && l.segments != null)
     .flatMap((l) => l.segments as WalkSegmentStat[])
 
-  return NextResponse.json(aggregateSegmentsByKind(allSegments), {
+  return NextResponse.json({ ...aggregateSegmentsByKind(allSegments), ...reads.mark() }, {
     headers: { 'Cache-Control': 'private, no-store' },
   })
 }
