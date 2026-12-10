@@ -201,7 +201,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
           trainingStress: derived
             .filter(d => d.trainingLoadOts != null)
             .map(d => ({ date: d.day, ots: d.trainingLoadOts, high: d.trainingLoadHigh ?? null })),
-          ...(indoor.ok ? {} : { note: 'Could not read the treadmill (indoor) steps just now, so every day\'s `steps` is left out (null), not zero. Say the step counts could not be read; do not estimate them.' }),
+          note: indoor.ok ? undefined : 'Could not read the treadmill (indoor) steps just now, so every day\'s `steps` is left out (null), not zero. Say the step counts could not be read; do not estimate them.',
         }
       },
     }),

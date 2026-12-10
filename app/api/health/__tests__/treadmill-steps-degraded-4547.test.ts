@@ -33,11 +33,13 @@ const dayWindow = async () => (await import('@/app/api/day-review/week-window/ro
 const monthWindow = async () => (await import('@/app/api/weekly-review/month-window/route')).GET(new Request('http://localhost/api/weekly-review/month-window?weekStart=2026-12-07'))
 const healthTrends = async () => (await import('@/app/api/health/trends/route')).GET()
 
-for (const [label, call, stepsOf] of [
-  ['day-review/week-window', dayWindow, (b: any) => b.days.at(-1).steps],
-  ['weekly-review/month-window', monthWindow, (b: any) => b.weeks.at(-1).steps],
-  ['health/trends', healthTrends, (b: any) => b.trends.at(-1).steps],
-] as const) {
+type Steps = (b: Record<string, { steps: number }[]>) => number
+const windows: [string, () => Promise<Response>, Steps][] = [
+  ['day-review/week-window', dayWindow, (b: Record<string, { steps: number }[]>) => b.days.at(-1)!.steps],
+  ['weekly-review/month-window', monthWindow, (b: Record<string, { steps: number }[]>) => b.weeks.at(-1)!.steps],
+  ['health/trends', healthTrends, (b: Record<string, { steps: number }[]>) => b.trends.at(-1)!.steps],
+]
+for (const [label, call, stepsOf] of windows) {
   describe(`${label} treadmill steps (#4547)`, () => {
     it('healthy: treadmill steps are counted and there is no degraded key', async () => {
       const res = await call()
@@ -95,7 +97,7 @@ describe('the Coach recovery tool (#4547)', () => {
   it('healthy: steps include the treadmill and there is no note', async () => {
     const out = await run()
     expect(out.bodyMetrics[0].steps).toBe(10000)
-    expect('note' in out).toBe(false)
+    expect(out.note).toBeUndefined()
   })
   it('lost read: steps are left out (null), not sent lower, and the note says it could not read them', async () => {
     failing = new Set(['listActivityLogs'])

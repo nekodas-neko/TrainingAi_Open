@@ -111,11 +111,13 @@ describe('GET /api/activity-detection/walks (#2471)', () => {
     expect((await (await get()).json()).walks).toHaveLength(1)
   })
 
-  it('still offers the walk when the source workouts cannot be read', async () => {
+  // #4547: this used to offer the walk anyway. Without the source's own workouts the walk it already
+  // recorded is offered a second time, so the lost read is refused (the route's ordinary 500), not answered.
+  it('refuses, rather than offer a walk the source may already have recorded, when its workouts cannot be read', async () => {
     repo.getOuraWorkouts.mockImplementation(async () => { throw new Error('db down') })
     const res = await get()
-    expect(res.status).toBe(200)
-    expect((await res.json()).walks).toHaveLength(1)
+    expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ error: 'Could not read walks' })
   })
 
   it('passes each read the date in the form it takes', async () => {
