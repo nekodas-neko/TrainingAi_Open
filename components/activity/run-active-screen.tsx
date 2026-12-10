@@ -49,7 +49,7 @@ export function RunActiveScreen() {
   useEffect(() => {
     const seed = readTodayCacheSync<RunningPlanTodayResponse>('running-plan')
     if (seed) setPlan(seed)
-    cachedFetchToday<RunningPlanTodayResponse>('running-plan', '/api/running-plan', RUNNING_PLAN_TTL, setPlan).catch(() => {})
+    cachedFetchToday<RunningPlanTodayResponse>('running-plan', '/api/running-plan', RUNNING_PLAN_TTL, setPlan, { shouldCache: (d) => !(d as { degraded?: boolean }).degraded }).catch(() => {})
   }, [])
 
   // Live HR runs for the whole run — unlike lifting there's no rest/set split to lever

@@ -34,7 +34,8 @@ vi.mock('@trainingai/shared/running/prescription', async (orig) => ({
     gateAction: 'proceed', gateReasons: [],
   }),
 }))
-vi.mock('@trainingai/shared/running/assemble-plan-context', () => ({
+vi.mock('@trainingai/shared/running/assemble-plan-context', async importOriginal => ({
+  trackDegraded: (await importOriginal<typeof import('@trainingai/shared/running/assemble-plan-context')>()).trackDegraded,
   assembleInputs: async () => ({ ctx: {}, gate: {} }),
   resolveSnapshot: async () => ({ restingHr: 50, maxHr: 190, weeklyBaseMinutes: 150 }),
   resolvePushContext: async () => ({ isPush: false, bestDistanceKm: null }),

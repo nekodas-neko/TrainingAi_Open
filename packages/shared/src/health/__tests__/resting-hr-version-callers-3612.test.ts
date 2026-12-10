@@ -115,8 +115,13 @@ describe('the running plan’s zones: resolveSnapshot (#3612)', () => {
     expect(snapshot.restingHr).toBe(58)
     expect(snapshot.restingHr).toBe(profile.restingHr)
   })
-  it('a failed sleep read keys the mean by source only, as before', async () => {
-    expect((await resolveSnapshot(repoWith('fails').repo, 'u', TZ)).restingHr).toBe(55)
+  it('a failed sleep read keys the mean by source only, as before, and is reported (#4546)', async () => {
+    const reported: string[] = []
+    expect((await resolveSnapshot(repoWith('fails').repo, 'u', TZ, read => { reported.push(read) })).restingHr).toBe(55)
+    expect(reported).toEqual(['sleep sessions'])
+  })
+  it('with nobody to report to, a failed sleep read fails the call rather than going unseen (#4546)', async () => {
+    await expect(resolveSnapshot(repoWith('fails').repo, 'u', TZ)).rejects.toThrow()
   })
 })
 

@@ -29,6 +29,7 @@ function repoWith(metrics: unknown[]) {
     listBodyMetrics: async (_u: string, from: string, to: string) => { windows.push([from, to]); return metrics },
     getObservedHrProfile: async () => EMPTY_OBSERVED_HR,
     listFitnessTests: async () => [],
+    listSleepSessions: async () => [],
   } as never
   return { repo, windows }
 }

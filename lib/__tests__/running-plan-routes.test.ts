@@ -58,7 +58,8 @@ vi.mock('@trainingai/shared/running/prescription', async (orig) => ({
   prescribeNextRun: (...a: unknown[]) => prescribeNextRun(...a),
   prescribeOverride: (c: unknown, g: unknown, b: Row) => prescribeOverride(c, g, b),
 }))
-vi.mock('@trainingai/shared/running/assemble-plan-context', () => ({
+vi.mock('@trainingai/shared/running/assemble-plan-context', async importOriginal => ({
+  trackDegraded: (await importOriginal<typeof import('@trainingai/shared/running/assemble-plan-context')>()).trackDegraded,
   assembleInputs: (...a: unknown[]) => assembleInputs(...a),
   resolveSnapshot: (...a: unknown[]) => resolveSnapshot(...a),
   resolvePushContext: (...a: unknown[]) => resolvePushContext(...a),

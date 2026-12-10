@@ -13,7 +13,7 @@ import { settleWalkingPlan } from '@/lib/health/walking-plan-service'
 import { weeklyZoneTargets } from '@trainingai/shared/running/zone-targets'
 import type { GateAction } from '@trainingai/shared/running/recovery-gate'
 import type { GoalKind, Prescription, RunType } from '@trainingai/shared/running/types'
-import { assembleInputs, resolveSnapshot, resolvePushContext } from '@trainingai/shared/running/assemble-plan-context'
+import { assembleInputs, resolveSnapshot, resolvePushContext, trackDegraded, type OnDegraded } from '@trainingai/shared/running/assemble-plan-context'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 
 // A running plan.
@@ -29,16 +29,26 @@ const MAX_BODY_BYTES = 128 * 1024
 // correct invalidation, so the extra HTTP-cache layer is redundant and actively wrong here.
 const NO_STORE = 'private, no-store'
 
+/** #4546: a request that would store something built on a failed read refuses instead; nothing is written. */
+function lostReadRefusal() {
+  return NextResponse.json(
+    { error: 'Could not work out your run right now. Try again in a moment.' },
+    { status: 503, headers: { 'Cache-Control': NO_STORE } },
+  )
+}
+
 /**
  * Issue 2093 — this week's heart-health days (Mon to today), each with what was actually done and
  * its minutes at moderate effort or above. Measured after today's row exists, so today is in it. Fail-soft: the card
  * still paints the prescription when the heart-rate reads fail, just without the history.
  */
-async function weekHeartHealth(repo: Awaited<ReturnType<typeof getRepository>>, userId: string, tz: string): Promise<{ days: HeartHealthDay[]; floorBpm: number | null }> {
+async function weekHeartHealth(repo: Awaited<ReturnType<typeof getRepository>>, userId: string, tz: string, onDegraded: OnDegraded): Promise<{ days: HeartHealthDay[]; floorBpm: number | null }> {
   // #4158: the bpm where a minute starts to count, the same floor `heartHealthDays` measures with,
   // so the card can say it once. Null when the profile cannot be read; the days then resolve their own.
-  const profile = await resolveHrProfile(repo, userId, tz).catch(() => null)
-  const days = await heartHealthDays(repo, userId, tz, startOfWeekInTz(tz), todayInTz(tz), profile ?? undefined).catch(() => [])
+  // #4546: a read that fails here still paints the card without it, but the answer is marked degraded
+  // so the phone does not keep an empty week as the day's.
+  const profile = await resolveHrProfile(repo, userId, tz).catch(err => { onDegraded('heart rate profile', err); return null })
+  const days = await heartHealthDays(repo, userId, tz, startOfWeekInTz(tz), todayInTz(tz), profile ?? undefined).catch(err => { onDegraded('heart health days', err); return [] })
   return { days, floorBpm: profile ? heartHealthFloorBpm(profile) : null }
 }
 
@@ -94,7 +104,12 @@ export async function GET() {
   }
 
   const today = todayInTz(tz)
-  const fitness = await resolveSnapshot(repo, userId, tz)
+  // #4546: a read that fails below leaves the answer built on less than it should be. The answer is
+  // still given, marked `degraded`, and today's row is not stored from it (the first open of the day
+  // writes the row and later opens reuse it, so a hiccup would otherwise fix the day's targets).
+  const lost = trackDegraded('API /running-plan')
+  const degradedFlag = () => (lost.reads.size > 0 ? { degraded: true as const } : {})
+  const fitness = await resolveSnapshot(repo, userId, tz, lost.report)
 
   // A row already exists for today whose rationale carries the override marker — the user
   // explicitly picked this structure via POST /api/running-plan/override. Recomputing fresh
@@ -121,18 +136,18 @@ export async function GET() {
     const zoneTargets = weeklyZoneTargets(plan.frameworkKey, fitness.weeklyBaseMinutes)
     const goalMeta = CARDIO_GOALS[plan.goalKind as GoalKind] ?? null
     const goal = goalMeta ? { key: goalMeta.key, label: goalMeta.label, blurb: goalMeta.blurb } : null
-    const heartHealth = await weekHeartHealth(repo, userId, tz)
+    const heartHealth = await weekHeartHealth(repo, userId, tz, lost.report)
     return NextResponse.json(
       {
         plan, prescription,
         gateAction: existingBeforeCompute.gateAction as GateAction, gateReasons: [],
-        run: existingBeforeCompute, zoneTargets, goal, isPushSession: false, heartHealth,
+        run: existingBeforeCompute, zoneTargets, goal, isPushSession: false, heartHealth, ...degradedFlag(),
       },
       { headers: { 'Cache-Control': NO_STORE } },
     )
   }
 
-  const { ctx, gate } = await assembleInputs(repo, userId, tz, fitness, plan)
+  const { ctx, gate } = await assembleInputs(repo, userId, tz, fitness, plan, lost.report)
   const { prescription, gateAction, gateReasons } = prescribeNextRun(ctx, gate, plan.frameworkKey)
 
   const pushCtx = await resolvePushContext(repo, userId, plan, today, tz)
@@ -145,23 +160,25 @@ export async function GET() {
   // overwrite an existing row (its status may already be completed/skipped — clobbering
   // it would revert the user's action). Display uses the freshly-computed prescription;
   // completion targets the persisted row.
-  const run = existingBeforeCompute ?? await repo.upsertPrescribedRun(userId, {
+  // #4546: with a snapshot read lost there is nothing honest to store: `run` is null and the next
+  // healthy open creates the row. An existing row is untouched either way.
+  const run = existingBeforeCompute ?? (lost.reads.size > 0 ? null : await repo.upsertPrescribedRun(userId, {
     id: crypto.randomUUID(), planId: plan.id, date: today,
     runType: prescription.type, durationMin: prescription.durationMin, distanceKm: prescription.distanceKm,
     targetHrLow: prescription.targets.hrLowBpm, targetHrHigh: prescription.targets.hrHighBpm,
     targetZoneIds: prescription.targets.zoneIds, rationale: prescription.rationale,
     gateAction, status: 'pending', activityLogId: null,
-  })
+  }))
 
   // This week's HR-zone time targets for the plan's framework + the goal blurb, so the UI
   // can show what the week should look like (not just today's single run).
   const zoneTargets = weeklyZoneTargets(plan.frameworkKey, fitness.weeklyBaseMinutes)
   const goalMeta = CARDIO_GOALS[plan.goalKind as GoalKind] ?? null
   const goal = goalMeta ? { key: goalMeta.key, label: goalMeta.label, blurb: goalMeta.blurb } : null
-  const heartHealth = await weekHeartHealth(repo, userId, tz)
+  const heartHealth = await weekHeartHealth(repo, userId, tz, lost.report)
 
   return NextResponse.json(
-    { plan, prescription, gateAction, gateReasons, run, zoneTargets, goal, isPushSession: pushCtx.isPush, heartHealth },
+    { plan, prescription, gateAction, gateReasons, run, zoneTargets, goal, isPushSession: pushCtx.isPush, heartHealth, ...degradedFlag() },
     { headers: { 'Cache-Control': NO_STORE } },
   )
 }
@@ -211,7 +228,10 @@ export async function POST(req: Request) {
     return NextResponse.json(await walkingPayload(repo, userId, tz, plan), { headers: { 'Cache-Control': NO_STORE } })
   }
   const frameworkKey = parsed.data.frameworkKey ?? defaultFrameworkForGoal(parsed.data.goalKind)
-  const fitness = await resolveSnapshot(repo, userId, tz)
+  // #4546: the plan stores this snapshot, so a failed read refuses before anything is written.
+  const snapshotLost = trackDegraded('API /running-plan POST')
+  const fitness = await resolveSnapshot(repo, userId, tz, snapshotLost.report)
+  if (snapshotLost.reads.size > 0) return lostReadRefusal()
 
   const plan = await repo.saveRunningPlan(userId, {
     goalKind: parsed.data.goalKind,
@@ -223,7 +243,10 @@ export async function POST(req: Request) {
     isActive: true,
   })
 
-  const { ctx, gate } = await assembleInputs(repo, userId, tz, fitness, plan)
+  // The plan is saved by now, so a read lost here keeps today's row from being stored from it: the
+  // answer says so and the first healthy open of the day creates the row.
+  const lost = trackDegraded('API /running-plan POST')
+  const { ctx, gate } = await assembleInputs(repo, userId, tz, fitness, plan, lost.report)
   const { prescription, gateAction, gateReasons } = prescribeNextRun(ctx, gate, frameworkKey)
 
   const today = todayInTz(tz)
@@ -231,7 +254,7 @@ export async function POST(req: Request) {
   // same helper as GET (not hardcoded) so the two routes can never drift on the push-session rule.
   const pushCtx = await resolvePushContext(repo, userId, plan, today, tz)
 
-  const run = await repo.upsertPrescribedRun(userId, {
+  const run = lost.reads.size > 0 ? null : await repo.upsertPrescribedRun(userId, {
     id: crypto.randomUUID(),
     planId: plan.id,
     date: today,
@@ -247,5 +270,8 @@ export async function POST(req: Request) {
     activityLogId: null,
   })
 
-  return NextResponse.json({ plan, prescription, gateAction, gateReasons, run, isPushSession: pushCtx.isPush })
+  return NextResponse.json({
+    plan, prescription, gateAction, gateReasons, run, isPushSession: pushCtx.isPush,
+    ...(lost.reads.size > 0 ? { degraded: true as const } : {}),
+  })
 }

@@ -47,7 +47,8 @@ vi.mock('@trainingai/shared/running/prescription', async (orig) => ({
   ...(await orig() as object),
   prescribeOverride: (_c: unknown, _g: unknown, base: Row) => ({ prescription: base, gateAction: 'proceed', gateReasons: [] }),
 }))
-vi.mock('@trainingai/shared/running/assemble-plan-context', () => ({
+vi.mock('@trainingai/shared/running/assemble-plan-context', async importOriginal => ({
+  trackDegraded: (await importOriginal<typeof import('@trainingai/shared/running/assemble-plan-context')>()).trackDegraded,
   assembleInputs: vi.fn(async () => ({ ctx: {}, gate: {} })), resolveSnapshot: (...a: unknown[]) => resolveSnapshot(...(a as [])), resolvePushContext: vi.fn(),
 }))
 
