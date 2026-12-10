@@ -379,6 +379,8 @@ export const nextPrescriptionSpec = {
   // this suggestion held for under half an hour. Only the saved suggestion for a session not yet
   // started; a workout in progress is read and written by the journal, not by this view.
   degraded: isMarked,
+  // The key has no date: a copy from yesterday is not held today.
+  holdWithinDay: true,
   schema: z.object({
     degraded: z.array(z.string()).optional(),
     isRestDay: z.boolean(),
@@ -505,6 +507,8 @@ export const sessionPreparationSpec = (sessionId: string, deload = false) => ({
   schema: sessionPreparationSchema,
   ttl: 60_000,
   degraded: isMarked,
+  // The key has no date: a copy from yesterday is not held today.
+  holdWithinDay: true,
 });
 export const periodizationSpec = (
   id: string,

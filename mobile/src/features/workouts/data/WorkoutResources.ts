@@ -4,6 +4,7 @@ import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import { RefreshPolicy } from '../../../core/sync/RefreshPolicy.ts';
 import type { AccountConnection } from '../../account/session.ts';
 import { ApiError, aiFailureText, isAuthRefusal } from '../../account/api/client.ts';
+import { toAestDay } from '@trainingai/shared/date-utils';
 import { overlayHistory, type HistoryOperation } from './HistoryOutbox.ts';
 import { TrainingStore } from './TrainingStore.ts';
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
@@ -29,6 +30,11 @@ export type ResourceSpec<T> = {
    * backoff, and a saved copy carrying the mark is read again as soon as it is opened.
    */
   degraded?(data: NoInfer<T>): boolean;
+  /**
+   * For a held view whose key carries no date: the good copy is held only within the local day (the
+   * account's zone) it was taken, so a copy from 23:50 is not held at 00:05 (#4547).
+   */
+  holdWithinDay?: boolean;
   /** What a refusal (401/403) says for this view, when the generic "check your account" would mislead. */
   deniedMessage?: string;
 };
@@ -62,6 +68,7 @@ type Entry = {
   spec: Omit<ResourceSpec<unknown>, 'cache'>;
   cache?: (data: unknown) => boolean;
   degraded?: (data: unknown) => boolean;
+  holdWithinDay?: boolean;
   /** A degraded answer was set aside for the good copy held: read again on the next retry pass. */
   rereading: boolean;
   /** When the good copy now shown was answered by the server; null when what is shown is not one. */
@@ -191,6 +198,7 @@ export class WorkoutResources {
         },
         cache: spec.cache ? (data) => spec.cache!(spec.schema.parse(data)) : undefined,
         degraded: spec.degraded ? (data) => spec.degraded!(spec.schema.parse(data)) : undefined,
+        holdWithinDay: spec.holdWithinDay,
         rereading: false,
         goodAt: null,
         goodRevision: 0,
@@ -381,6 +389,7 @@ export class WorkoutResources {
         // A write (invalidate, replace, forget) bumped the revision after this copy was taken: the
         // person's own change expired the view, so the new answer shows even when it is marked.
         entry.goodRevision === revision &&
+        (!entry.holdWithinDay || this.sameLocalDay(entry.goodAt, this.now())) &&
         // A clock set back gives a negative age: that copy is not held, or it would be for however far
         // the clock moved.
         this.now() - entry.goodAt >= 0 &&
@@ -670,6 +679,15 @@ export class WorkoutResources {
     this.publish(entry, { data, loading: false, refreshing: false, saved: false, error: null });
     return true;
   }
+  /** Whether two instants fall on one local day in the account's zone; false when that cannot be told. */
+  private sameLocalDay(a: number, b: number) {
+    try {
+      const timezone = this.connection.timezone ?? undefined;
+      return toAestDay(new Date(a), timezone) === toAestDay(new Date(b), timezone);
+    } catch {
+      return false;
+    }
+  }
   /** True when the saved copy of this view is a good one from this epoch, not older than HELD_COPY_MS. */
   private async holdsGoodCopy<T>(spec: ResourceSpec<T>, key: string, cacheEpoch: number) {
     try {
@@ -686,6 +704,7 @@ export class WorkoutResources {
       }
       const age = this.now() - saved.savedAt;
       if (age < 0 || age > HELD_COPY_MS) return false;
+      if (spec.holdWithinDay && !this.sameLocalDay(saved.savedAt, this.now())) return false;
       return !spec.degraded!(spec.schema.parse(saved.data));
     } catch {
       return false;
