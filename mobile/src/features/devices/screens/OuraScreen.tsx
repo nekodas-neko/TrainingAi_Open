@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking } from 'react-native';
 import {
   AppButton,
@@ -38,6 +38,7 @@ import {
   ouraAccountState,
   ouraMessage,
   parseOuraCallback,
+  savedOuraStatus,
   ouraConnectionSpec,
   readOuraStatus,
   type OuraResult,
@@ -102,9 +103,12 @@ export function OuraScreen({
   const connection = account.dataReader;
   const resources = useWorkoutResources();
   const client = authPlatform.client;
-  const [status, setStatus] = useState<OuraStatus | null>(null);
+  // A repeat visit paints the status the app already holds and revalidates behind it; the server's
+  // answer replaces it, so a saved "connected" that is no longer true turns into "Connect" as soon as
+  // that read lands. With nothing saved the card waits for the read, as before.
+  const [status, setStatus] = useState<OuraStatus | null>(() => savedOuraStatus(resources));
   const [busy, setBusy] = useState<'status' | 'connect' | 'disconnect' | null>(() =>
-    connection ? 'status' : null,
+    connection && !savedOuraStatus(resources) ? 'status' : null,
   );
   // Loading the status and the last action fail separately: a status reload must never wipe
   // the reason a connect or disconnect was refused.
@@ -112,12 +116,15 @@ export function OuraScreen({
   const [actionError, setActionError] = useState<ActionError | null>(null);
   const [confirm, setConfirm] = useState(false);
 
+  const statusRef = useRef(status);
+  statusRef.current = status;
   const refresh = useCallback(async () => {
     if (!connection) {
       setBusy(null);
       return;
     }
-    setBusy('status');
+    // Reading behind a saved status shows no spinner; the card is already drawn.
+    if (!statusRef.current) setBusy('status');
     try {
       setStatus(await readOuraStatus(connection));
       setStatusError(null);

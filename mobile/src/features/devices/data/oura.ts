@@ -113,6 +113,18 @@ export function ouraMessage(error: unknown) {
   return 'TrainingAi could not be reached. Check your connection and try again.';
 }
 
+/**
+ * The status the app already holds as `ouraConnectionSpec`, read as the screen reads it. The view's
+ * own schema is open, so a copy that does not parse is no seed: the screen then reads it as it did.
+ */
+export function savedOuraStatus(resources: {
+  state(spec: typeof ouraConnectionSpec): { data: unknown };
+} | null): OuraStatus | null {
+  if (!resources) return null;
+  const parsed = statusSchema.safeParse(resources.state(ouraConnectionSpec).data);
+  return parsed.success ? parsed.data : null;
+}
+
 export async function readOuraStatus(connection: AccountConnection): Promise<OuraStatus> {
   return statusSchema.parse(await connection.get('/api/oura/connection'));
 }
