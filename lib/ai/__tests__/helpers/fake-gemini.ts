@@ -83,6 +83,12 @@ export function textInPieces(pieces: string[]): GeminiReply {
 /** HTTP 200 with a present but empty `candidates: []`. */
 export const emptyCandidates = (): GeminiReply => ({ json: { candidates: [], usageMetadata: USAGE } })
 
+/** The text Gemini wrote matched published text: no content, `finishReason: RECITATION`, with the
+ *  citation Google attaches. The provider maps it to `content-filter`, like a safety stop (#4520). */
+export const recitation = (): GeminiReply => ({
+  json: { candidates: [{ finishReason: 'RECITATION', finishMessage: 'Quoted from a source', citationMetadata: { citations: [{ startIndex: 0, endIndex: 20, uri: 'https://example.com/x' }] } }], usageMetadata: USAGE },
+})
+
 /** The model stopped for safety: a candidate with no content and `finishReason: SAFETY`. */
 export const safetyStop = (): GeminiReply => ({
   json: { candidates: [{ finishReason: 'SAFETY', safetyRatings: [{ category: 'HARM_CATEGORY_DANGEROUS_CONTENT', probability: 'HIGH', blocked: true }] }], usageMetadata: USAGE },

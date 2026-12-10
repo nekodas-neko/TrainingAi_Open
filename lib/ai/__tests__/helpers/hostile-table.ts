@@ -12,7 +12,7 @@
 //
 // Retry rules, from `lib/ai/retry.ts` and the section table in `lib/ai/instrument.ts`:
 //   - an object call (`retries: 0` in the SDK) gets one jittered retry from `withAiRetry` when the
-//     failure is a 429 or a 5xx, or (generateObject) a reply the schema refused;
+//     failure is a 429 or a 5xx, or (generateObject) a reply the schema refused, but not a reply Gemini stopped for safety (#4520);
 //   - a billing 429 is never retried;
 //   - anything else (a reply the SDK cannot read at all) is not retried.
 import { expect, it, describe, vi } from 'vitest'
@@ -22,7 +22,7 @@ const realSetInterval = globalThis.setInterval
 const realClearInterval = globalThis.clearInterval
 import { AI_SECTIONS, type AiSection } from '@/lib/ai/instrument'
 import { AI_PAUSED_SIGNAL_PREFIX } from '@/lib/ai/provider-paused'
-import { gemini, emptyCandidates, noContent, safetyStop, promptBlocked, truncatedJson, wrongTypes, notJson, rateLimited, billing429, serverError, streamCutInToolCall, hang, type GeminiReply } from './fake-gemini'
+import { gemini, emptyCandidates, noContent, safetyStop, recitation, promptBlocked, truncatedJson, wrongTypes, notJson, rateLimited, billing429, serverError, streamCutInToolCall, hang, type GeminiReply } from './fake-gemini'
 
 export type ReplyKind =
   | 'empty-candidates' | 'no-content' | 'safety-stop' | 'prompt-blocked' | 'truncated-json' | 'wrong-types' | 'not-json'
@@ -117,11 +117,14 @@ export function expectedRequests(kind: ReplyKind, route: Pick<HostileRoute, 'kin
   }
   switch (kind) {
     case 'billing-429': return 1
+    // #4520. Gemini stopped the reply for safety (`finishReason: SAFETY`, which the Google provider maps
+    // to `content-filter`): the same question would be stopped the same way, so it is asked once.
+    case 'safety-stop': return 1
     // Replies the SDK cannot read at all: `candidates: []` dies as a bare TypeError in the SDK
     // (`@ai-sdk/google` index.mjs:1633, `response.candidates[0].content`); a blocked prompt has no
     // `candidates` key, which the response schema refuses (an APICallError with status 200). Neither is
-    // a 429/5xx or a schema miss, so neither is retried. A candidate with no content (`no-content`,
-    // `safety-stop`) reaches the SDK as an empty object reply and is re-rolled once like any other.
+    // a 429/5xx or a schema miss, so neither is retried. A candidate with no content and
+    // `finishReason: OTHER` (`no-content`) reaches the SDK as an empty object reply and is re-rolled once.
     case 'empty-candidates': case 'prompt-blocked': return 1
     default: return 2 // 429 / 5xx retried once; a refused reply is re-rolled once
   }
@@ -182,6 +185,19 @@ export function runHostileTable(route: HostileRoute): void {
       if (skip) { it.skip(`${kind} — not applicable: ${skip}`, () => {}); continue }
       it(`${kind}: answers JSON, bounded requests, logs ok = false, saves nothing`, () => runHostileRow(route, kind), timeout)
     }
+
+    // #4520. A recitation stop is about the text Gemini wrote, not the prompt, so it keeps its one
+    // re-roll. Pinned on the route, where the raw reply has to survive the SDK for the rule to see it.
+    it('recitation, then a good reply: asked again once, answers 200, logs ok = true, reports nothing', async () => {
+      gemini.script(recitation(), ...route.good.script)
+      const res = await route.call()
+      const body = await res.json()
+      expect(gemini.requests).toHaveLength(2)
+      await route.good.check(res, body)
+      expect(res.status).toBe(200)
+      await vi.waitFor(() => expect(route.logged()).toEqual([expect.objectContaining({ section: route.section, ok: true })]))
+      expect(route.reports()).toHaveLength(0)
+    }, timeout)
 
     it('a call Google never answers ends at the deadline: answers JSON, one request, logs ok = false, saves nothing', () => withFastTimers(async () => {
       expect(route.saved()).toEqual([])
