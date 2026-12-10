@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { collectionTitles } from '@trainingai/shared/collection/titles'
@@ -39,10 +40,21 @@ import {
  */
 const HISTORY_START = '2000-01-01'
 
-export async function GET() {
+// `?fields=v2` is the phone's read: the four v2 ladders and the day, which is all it draws. The three
+// v1 replays, v1 `collections`, the scene `titles` and each cat's `from` list are left out, and the v1
+// replays are not run. The web app is frozen and reads the full answer, so a request without `fields`
+// is exactly the read every earlier caller makes. A request that names `fields` is checked strictly.
+const QuerySchema = z.object({ fields: z.literal('v2') }).strict()
+
+export async function GET(req?: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
+  const params = req ? new URL(req.url).searchParams : null
+  const query = params?.has('fields') ? QuerySchema.safeParse(Object.fromEntries(params)) : null
+  if (query && !query.success) return NextResponse.json({ error: 'Invalid query' }, { status: 400 })
+  const v2Only = query?.success === true
 
   // RV-63 — the only route in `app/api` that reads ALL history, and the card re-fetches it on every
   // home paint (`cachedFetch` revalidates regardless of TTL, Q-262). The entry noted there is no
@@ -86,7 +98,7 @@ export async function GET() {
   // fell in a deload, but a deload day you TRAINED is already a faucet day and needs no pause; what
   // a pause is for is the days you did not train, and a set of isolated stamped sessions cannot say
   // where those intervals began or ended.
-  const stepDays = stepTotals.map(r => r.date).sort((x, y) => y.localeCompare(x))
+  const stepDays = v2Only ? [] : stepTotals.map(r => r.date).sort((x, y) => y.localeCompare(x))
   const pausedDays = [...restDays, ...earlyDeloadWeekDays(program ?? {})]
 
   // A faucet day for these two is a day that was RECORDED, not one above a bar — see the note in
@@ -94,7 +106,7 @@ export async function GET() {
   // so a threshold would decay the steps ladder most weeks, against the engine's own instruction
   // not to manufacture tension there. The `> 0` predicate now lives in the reads above.
 
-  const collections: Record<'workout' | 'steps' | 'sleep', CollectionState> = {
+  const collections: Record<'workout' | 'steps' | 'sleep', CollectionState> | null = v2Only ? null : {
     workout: replayCollection({
       days: trainedDays,
       ladder: LADDERS.workout,
@@ -138,6 +150,19 @@ export async function GET() {
         unitsPerT1: CARDIO_UNITS_PER_T1, drainPerDay: CARDIO_DRAIN_PER_DAY, today,
       }),
     },
+  }
+  if (v2Only) {
+    // Nothing on the phone reads a cat's `from` list, so it is not sent here.
+    const lean = Object.fromEntries(
+      Object.entries(v2.collections).map(([key, state]) => [
+        key,
+        { ...state, cats: state.cats?.map(({ from: _from, ...cat }) => cat) },
+      ]),
+    )
+    return NextResponse.json(
+      { today, v2: { rulesVersion: v2.rulesVersion, collections: lean } },
+      { headers: { 'Cache-Control': 'private, no-store' } },
+    )
   }
   // #2189. The scene titles, derived from the replays above (their `reached` high-water marks).
   // Never stored; nothing on `/collection` reads them yet — the scene picker is the surface half.
