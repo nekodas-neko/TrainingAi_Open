@@ -10,7 +10,7 @@
 //
 // Fixtures are built from today's local date and anchored at local times inside the day (dates rule).
 // Skips without DATABASE_URL.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { todayInTz, shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 import { encryptOuraToken } from '@/lib/oura/cloud/token-cipher'
 
@@ -24,6 +24,10 @@ describe.skipIf(!canRun)('Oura late data re-scores its day (#3079)', () => {
   let repo: import('@/lib/data/repository').WorkoutRepository
   const savedKey = process.env.OURA_TOKEN_KEY
   const today = todayInTz(TZ)
+  // #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
+  // (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
+  beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(dateStrMidnightInTz(today, TZ).getTime() + 12 * 3_600_000) }) })
+  afterAll(() => { vi.useRealTimers() })
 
   beforeAll(async () => {
     process.env.OURA_TOKEN_KEY = 'k'.repeat(48)

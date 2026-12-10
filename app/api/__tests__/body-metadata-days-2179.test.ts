@@ -3,7 +3,7 @@
  * period. Absent keeps the 30-day window. Runs against a real local Postgres; skips without it.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
-import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
+import { todayInTz, shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 
 const canRun = !!process.env.DATABASE_URL
 const USER = '00000000-0000-4000-8000-000000217901'
@@ -15,6 +15,10 @@ vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 describe.skipIf(!canRun)('#2179 — weightTrend days parameter', () => {
   let pool: import('pg').Pool
   const today = todayInTz(TZ)
+  // #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
+  // (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
+  beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(dateStrMidnightInTz(today, TZ).getTime() + 12 * 3_600_000) }) })
+  afterAll(() => { vi.useRealTimers() })
 
   beforeAll(async () => {
     pool = (await import('@/lib/data/postgres/client')).getPool()

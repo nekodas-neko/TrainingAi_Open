@@ -7,17 +7,21 @@
  * Every one now reads `countedIntakeKcal`. This pins each to the ring's figure on the walk's day:
  * 600 kcal logged (breakfast and lunch) and a 650 kcal dinner estimated.
  */
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { stripComments } from '../../scripts/lib/strip-comments.js'
-import { shiftDateStr, todayInTz, startOfWeekInTz } from '@trainingai/shared/date-utils'
+import { shiftDateStr, todayInTz, startOfWeekInTz, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 import { MAX_WINDOW_DAYS } from '@trainingai/shared/nutrition/adaptive-tdee'
 import { countedIntakeKcal, countedEstimateTotal, readEstimateRows } from '@trainingai/shared/nutrition/counted-intake'
 import type { MealType } from '@trainingai/shared/types/nutrition'
 
 const TZ = 'Australia/Brisbane'
 const TODAY = todayInTz(TZ)
+// #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
+// (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
+beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(dateStrMidnightInTz(TODAY, TZ).getTime() + 12 * 3_600_000) }) })
+afterAll(() => { vi.useRealTimers() })
 const TYPES = [
   { id: 'breakfast', name: 'Breakfast', timeStartHour: 6, timeEndHour: 10 },
   { id: 'lunch', name: 'Lunch', timeStartHour: 12, timeEndHour: 15 },
