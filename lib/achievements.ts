@@ -12,6 +12,7 @@ import { ownTargetFromGoals } from '@trainingai/shared/nutrition/calorie-budget'
 import type { FitnessGoal } from '@trainingai/shared/types/user'
 import { budgetMovement } from '@/lib/health/oura-budget-activities'
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
+import { achievementsMemo } from '@/lib/data/postgres/achievements-memo'
 
 function computeLevel(xp: number): { level: number; levelLabel: string; currentLevelXp: number; nextLevelXp: number } {
   let level = 1
@@ -94,7 +95,18 @@ export async function pastDayCalorieBudgets(userId: string, tz: string, days: st
   }
 }
 
+/**
+ * #4480: the finished result is kept per user until a write to anything it reads (the pool hook in
+ * `lib/data/postgres/client.ts` empties it; the table list is `ACHIEVEMENT_SOURCE_TABLES`), until the
+ * local day changes, or for five minutes. Each caller gets its own copy, so none can change what the
+ * next one is handed.
+ */
 export async function computeAchievements(userId: string, tz: string): Promise<AchievementsResult> {
+  const kept = await achievementsMemo.get(userId, `${tz}|${todayInTz(tz)}`, () => computeAchievementsUncached(userId, tz))
+  return structuredClone(kept)
+}
+
+export async function computeAchievementsUncached(userId: string, tz: string): Promise<AchievementsResult> {
   const db = getDb()
 
   // Self-heal the fast-path user_stats counter before reading it (SYNC-T1) —
