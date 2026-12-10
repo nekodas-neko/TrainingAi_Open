@@ -167,6 +167,87 @@ test("the body trend keeps one copy per days value", async () => {
   assert.ok(keys.every((k) => k.includes("2026-12-08")));
 });
 
+test("the vial's trend, which asks for one more day each day, still leaves one copy", async () => {
+  const { resources, mine, shared } = phone();
+  // Neighbours on the same path that are other views: the overview, and a fixed 30-day trend from today.
+  seed(shared, entry("/api/body-metadata", [["overview", "latest"]], "2026-12-01"));
+  for (let i = 0; i < 5; i++) {
+    await resources.load(open(bodyTrendSpec(shiftDateStr("2026-12-02", i), 41 + i)));
+    await resources.sweepsSettled();
+  }
+  await resources.load(open(bodyTrendSpec("2026-12-06", 30)));
+  await resources.sweepsSettled();
+  assert.deepEqual(
+    mine('"days"').map((k) => k.slice(k.indexOf("["))).sort(),
+    [entry("/api/body-metadata", [["days", "30"]], "2026-12-06"), entry("/api/body-metadata", [["days", "45"]], "2026-12-06")],
+  );
+  assert.equal(mine('"overview"').length, 1, "a trend's sweep never takes the overview's copy");
+});
+
+test("a view refreshed many times in a day lists the store once", async () => {
+  const { resources, storage } = phone();
+  let listed = 0;
+  const keys = storage.keys;
+  storage.keys = async (prefix: string) => {
+    listed += 1;
+    return keys(prefix);
+  };
+  const spec = open(readinessSpec("2026-12-08"));
+  await resources.load(spec);
+  await resources.sweepsSettled();
+  const first = listed;
+  assert.ok(first >= 1);
+  for (let i = 0; i < 12; i++) {
+    await resources.load(spec, true);
+    await resources.sweepsSettled();
+  }
+  assert.equal(listed, first, "twelve refreshes of the same day list nothing more");
+  await resources.load(open(readinessSpec("2026-12-09")));
+  await resources.sweepsSettled();
+  assert.equal(listed, first + 1, "the next day is swept once");
+});
+
+test("a sweep that failed is tried again at the next saved copy", async () => {
+  const { resources, storage, shared, mine } = phone();
+  seed(shared, entry("/api/readiness-score", [], "2026-12-07"));
+  const keys = storage.keys;
+  let fail = true;
+  storage.keys = async (prefix: string) => {
+    if (fail) throw new Error("cannot list");
+    return keys(prefix);
+  };
+  const spec = open(readinessSpec("2026-12-08"));
+  await resources.load(spec);
+  await resources.sweepsSettled();
+  assert.equal(mine("/api/readiness-score").length, 2);
+  fail = false;
+  await resources.load(spec, true);
+  await resources.sweepsSettled();
+  assert.equal(mine("/api/readiness-score").length, 1);
+});
+
+test("one copy that cannot be removed does not stop the others, and is tried again", async () => {
+  const { resources, storage, shared, mine } = phone();
+  for (const date of ["2026-12-04", "2026-12-05", "2026-12-06"]) seed(shared, entry("/api/readiness-score", [], date));
+  const remove = storage.remove;
+  let stuck = true;
+  storage.remove = async (key: string) => {
+    if (stuck && key.includes("2026-12-05")) throw new Error("busy");
+    return remove(key);
+  };
+  const spec = open(readinessSpec("2026-12-08"));
+  await resources.load(spec);
+  await resources.sweepsSettled();
+  assert.deepEqual(
+    mine("/api/readiness-score").map((k) => k.slice(-12, -2)).sort(),
+    ["2026-12-05", "2026-12-08"],
+  );
+  stuck = false;
+  await resources.load(spec, true);
+  await resources.sweepsSettled();
+  assert.equal(mine("/api/readiness-score").length, 1);
+});
+
 test("the sweep waits for the screen: the view is published before any saved copy is listed", async () => {
   const { resources, storage } = phone();
   const spec = open(readinessSpec("2026-12-08"));

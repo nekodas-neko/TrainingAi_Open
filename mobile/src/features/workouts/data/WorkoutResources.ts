@@ -434,6 +434,9 @@ export class WorkoutResources {
   }
   private sweeps = new Set<Promise<void>>();
   private retired = false;
+  // The saved views already swept this session, by key (which holds the date). A view refreshes every
+  // few minutes and listing saved keys scans the whole store, so each view is swept once per date.
+  private swept = new Set<string>();
   /** Resolves when the sweeps started so far are done. A sweep never blocks a read; tests wait on this. */
   async sweepsSettled() {
     while (this.sweeps.size) await Promise.all([...this.sweeps]);
@@ -444,11 +447,20 @@ export class WorkoutResources {
       .finally(() => this.sweeps.delete(run));
     this.sweeps.add(run);
   }
+  // One copy that cannot be removed does not stop the rest; the first failure is thrown at the end.
   private async removeSaved(entryKeys: string[]) {
+    let failure: unknown;
+    let failed = false;
     for (const entryKey of entryKeys) {
-      await this.storage.remove(`workout-resource.v1:${entryKey}`);
-      if (!this.readers.has(entryKey)) this.entries.delete(entryKey);
+      try {
+        await this.storage.remove(`workout-resource.v1:${entryKey}`);
+        if (!this.readers.has(entryKey)) this.entries.delete(entryKey);
+      } catch (error) {
+        if (!failed) failure = error;
+        failed = true;
+      }
     }
+    if (failed) throw failure;
   }
   private async savedEntryKeys(path: string) {
     const prefix = 'workout-resource.v1:';
@@ -459,12 +471,22 @@ export class WorkoutResources {
   // Each step is its own try, so one failing leaves the rest to run and the new copy untouched.
   private async sweepOldCopies(spec: Entry['spec']) {
     if (!this.storage.keys) return;
-    if (spec.sweep) {
-      await this.sweepSaved(spec.sweep, resourceKey(spec)).catch(reportError);
+    const own = resourceKey(spec);
+    if (!this.swept.has(own)) {
+      // Marked first so two refreshes of one view do not both list the store; unmarked if a step fails,
+      // so the next saved copy tries again.
+      this.swept.add(own);
+      const retry = (error: unknown) => {
+        this.swept.delete(own);
+        reportError(error);
+      };
+      if (spec.sweep) {
+        await this.sweepSaved(spec.sweep, own).catch(retry);
+      }
+      await this.savedEntryKeys(spec.path)
+        .then((keys) => this.removeSaved(staleCopies(spec, keys)))
+        .catch(retry);
     }
-    await this.savedEntryKeys(spec.path)
-      .then((keys) => this.removeSaved(staleCopies(spec, keys)))
-      .catch(reportError);
     if (this.retired) return;
     this.retired = true;
     for (const path of RETIRED_PATHS) {

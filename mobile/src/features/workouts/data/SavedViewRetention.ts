@@ -21,6 +21,15 @@ const SWEPT_BY_PARTITION = new Set([
   "/api/weekly-digest",
 ]);
 
+/**
+ * A query value that moves with the date, so it is not part of which view a copy is. The vial sheet
+ * asks the body trend for `days` since the vial was started (`VialSheet.tsx`), one more each day:
+ * yesterday's `days=41` and today's `days=42` are the same view a day apart.
+ */
+const MOVES_WITH_DATE: Record<string, string> = {
+  "/api/body-metadata": "days",
+};
+
 /** Views keyed by a date inside their query. */
 const SWEPT_BY_QUERY_DATE: Record<string, string> = {
   "/api/sleep-sessions": "to",
@@ -93,6 +102,13 @@ export function staleCopies(
     spec.partition !== undefined &&
     DATE.test(spec.partition)
   ) {
+    // A copy is the same view when its query matches, leaving out a value that moves with the date.
+    // Both sides must carry that value: a trend copy is never the overview's, or the plain view's.
+    const moving = MOVES_WITH_DATE[spec.path];
+    const has = (entries: [string, string][]) =>
+      moving !== undefined && entries.some(([name]) => name === moving);
+    const fixed = (entries: [string, string][]) =>
+      JSON.stringify(has(entries) ? entries.filter(([name]) => name !== moving) : entries);
     for (const key of entryKeys) {
       const parsed = parseKey(key);
       if (!parsed) continue;
@@ -100,7 +116,8 @@ export function staleCopies(
       if (
         length === 3 &&
         path === spec.path &&
-        JSON.stringify(entries) === JSON.stringify(own) &&
+        has(entries) === has(own) &&
+        fixed(entries) === fixed(own) &&
         typeof partition === "string" &&
         DATE.test(partition) &&
         partition < spec.partition
