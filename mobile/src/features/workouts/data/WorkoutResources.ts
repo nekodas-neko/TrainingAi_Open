@@ -22,6 +22,12 @@ export type ResourceSpec<T> = {
    */
   sweep?: Pick<ResourceSpec<unknown>, 'path' | 'query'>[];
   cache?: (data: T) => boolean;
+  /**
+   * True for an answer the server marked as missing a part of itself (#4497). Such an answer never
+   * replaces, or is saved over, a good copy of the same view held for the same day; the view is read
+   * again soon through its own backoff. With no good copy held, it is shown and saved as before.
+   */
+  degraded?(data: NoInfer<T>): boolean;
   /** What a refusal (401/403) says for this view, when the generic "check your account" would mislead. */
   deniedMessage?: string;
 };
@@ -45,6 +51,9 @@ export const emptyResource = <T>(): ResourceState<T> => empty as ResourceState<T
 type Entry = {
   spec: Omit<ResourceSpec<unknown>, 'cache'>;
   cache?: (data: unknown) => boolean;
+  degraded?: (data: unknown) => boolean;
+  /** A degraded answer was set aside for the good copy held: read again on the next retry pass. */
+  rereading: boolean;
   state: ResourceState;
   policy: RefreshPolicy;
   request: Promise<void> | null;
@@ -165,6 +174,8 @@ export class WorkoutResources {
           deniedMessage: spec.deniedMessage,
         },
         cache: spec.cache ? (data) => spec.cache!(spec.schema.parse(data)) : undefined,
+        degraded: spec.degraded ? (data) => spec.degraded!(spec.schema.parse(data)) : undefined,
+        rereading: false,
         state: empty,
         policy: new RefreshPolicy(this.now, spec.ttl ?? 300_000),
         request: null,
@@ -329,6 +340,15 @@ export class WorkoutResources {
       if (revision !== entry.revision) {
         return;
       }
+      // #4497. An answer missing a part of itself must not push a good copy of this day down: keep the
+      // copy shown and saved, and read again through the view's own backoff and the retry pass.
+      if (entry.degraded?.(data) && entry.state.data !== null && !entry.degraded(entry.state.data)) {
+        entry.policy.failed();
+        entry.rereading = true;
+        this.publish(entry, { ...entry.state, loading: false, refreshing: false });
+        return;
+      }
+      entry.rereading = false;
       let error: string | null = null;
       let savedCopy = false;
       try {
@@ -737,7 +757,11 @@ export class WorkoutResources {
     return Promise.all(
       [...this.entries.values()]
         .filter(
-          (entry) => !entry.localOnly && !entry.denied && entry.state.error && entry.state.data,
+          (entry) =>
+            !entry.localOnly &&
+            !entry.denied &&
+            entry.state.data &&
+            (entry.state.error || entry.rereading),
         )
         .map((entry) => this.load(entry.spec)),
     );

@@ -15,6 +15,7 @@ import { daySpec, recapSpec, streakDataSpec } from '../src/features/workouts/dat
 import { homeStreak, trainingDays } from '../src/features/home/data/models.ts';
 import { streakRestGapFor } from '@trainingai/shared/workout/day-streak';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
+import { energySpec } from '../src/features/health/data/models.ts';
 
 test('a successful write expires persisted views even if they were not opened in that app session', async (t) => {
   const db = sqliteFixture();
@@ -494,4 +495,68 @@ test('a "no connection" notice clears when the next read succeeds, and stays whi
   const settled = reads;
   await resources.retryFailed();
   assert.equal(reads, settled);
+});
+
+// #4497. The server marks an energy answer that lost a read (`degraded`). Such an answer must never replace
+// or be saved over a good one held for the same day; the next retry pass reads again.
+test('a degraded answer keeps the good copy of the same day, and a good answer replaces it', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const storage = await createLocalStorage(db.database);
+  const scope = storage.account('https://example.com', 'one');
+  const answers: Array<Record<string, unknown>> = [
+    { date: '2026-12-09', eaten: 500, balance: null },
+    { date: '2026-12-09', eaten: 0, balance: null, degraded: ['food'] },
+    { date: '2026-12-09', eaten: 500, balance: null },
+  ];
+  let reads = 0;
+  const connection = {
+    origin: 'https://example.com',
+    userId: 'one',
+    timezone: null,
+    get: async () => answers[reads++],
+    post: async () => ({}),
+  };
+  let clock = 0;
+  const spec = energySpec('2026-12-09');
+  const resources = new WorkoutResources(scope, connection, () => clock);
+  await resources.load(spec);
+  assert.equal((resources.state(spec).data as { eaten?: number })?.eaten, 500);
+  clock += 6 * 60_000;
+  await resources.load(spec);
+  // The lesser answer arrived; the phone still shows, and holds saved, the good one.
+  assert.equal((resources.state(spec).data as { eaten?: number })?.eaten, 500);
+  assert.equal(resources.state(spec).error, null);
+  const restarted = new WorkoutResources(scope, connection, () => clock);
+  await restarted.load(spec, false, true);
+  assert.equal((restarted.state(spec).data as { eaten?: number })?.eaten, 500);
+  // Re-read soon: not before the view's own backoff, then through the retry pass.
+  await resources.retryFailed();
+  assert.equal(reads, 2);
+  clock += 31_000;
+  await resources.retryFailed();
+  assert.equal(reads, 3);
+  assert.equal((resources.state(spec).data as { degraded?: string[] })?.degraded, undefined);
+});
+
+test('a degraded answer is shown when no good copy of that day is held, and never over another day', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const scope = (await createLocalStorage(db.database)).account('https://example.com', 'one');
+  const connection = {
+    origin: 'https://example.com',
+    userId: 'one',
+    timezone: null,
+    get: async (_path: string, query?: Record<string, string>) => ({
+      date: query?.date,
+      eaten: 0,
+      balance: null,
+      degraded: ['food'],
+    }),
+    post: async () => ({}),
+  };
+  const resources = new WorkoutResources(scope, connection);
+  const today = energySpec('2026-12-09');
+  await resources.load(today);
+  assert.deepEqual((resources.state(today).data as { degraded?: string[] })?.degraded, ['food']);
 });
