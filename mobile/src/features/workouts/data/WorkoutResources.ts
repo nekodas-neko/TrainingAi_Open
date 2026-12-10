@@ -66,6 +66,8 @@ type Entry = {
   rereading: boolean;
   /** When the good copy now shown was answered by the server; null when what is shown is not one. */
   goodAt: number | null;
+  /** The entry's revision when that good copy was taken: a write bumps it, and a write ends the hold. */
+  goodRevision: number;
   /** The notice on screen came from a failed read (not from a failed save, which a later read does not undo). */
   readFailed: boolean;
   state: ResourceState;
@@ -191,6 +193,7 @@ export class WorkoutResources {
         degraded: spec.degraded ? (data) => spec.degraded!(spec.schema.parse(data)) : undefined,
         rereading: false,
         goodAt: null,
+        goodRevision: 0,
         readFailed: false,
         state: empty,
         policy: new RefreshPolicy(this.now, spec.ttl ?? 300_000),
@@ -317,7 +320,10 @@ export class WorkoutResources {
             ) {
               entry.policy.succeeded(saved.savedAt);
             }
-            if (entry.degraded) entry.goodAt = partial ? null : saved.savedAt;
+            if (entry.degraded) {
+              entry.goodAt = partial ? null : saved.savedAt;
+              entry.goodRevision = entry.revision;
+            }
             // Only a view the outbox overlays has a second copy to check; otherwise `data` is the
             // value just parsed.
             const overlaid = this.changes.data(entry.spec.path);
@@ -372,6 +378,9 @@ export class WorkoutResources {
         entry.state.data !== null &&
         !entry.degraded(entry.state.data) &&
         entry.goodAt !== null &&
+        // A write (invalidate, replace, forget) bumped the revision after this copy was taken: the
+        // person's own change expired the view, so the new answer shows even when it is marked.
+        entry.goodRevision === revision &&
         // A clock set back gives a negative age: that copy is not held, or it would be for however far
         // the clock moved.
         this.now() - entry.goodAt >= 0 &&
@@ -429,7 +438,10 @@ export class WorkoutResources {
         return;
       }
       // Only once this answer is the one shown.
-      if (entry.degraded) entry.goodAt = partial ? null : this.now();
+      if (entry.degraded) {
+        entry.goodAt = partial ? null : this.now();
+        entry.goodRevision = revision;
+      }
       entry.denied = false;
       this.publish(entry, {
         data: entry.spec.schema.parse(this.changes.data(entry.spec.path) ?? data),
@@ -634,6 +646,12 @@ export class WorkoutResources {
     if (spec.cache && !spec.cache(data)) {
       return false;
     }
+    // #4547. The same rule as a load: a marked answer never writes over a good saved copy held for
+    // under HELD_COPY_MS, and the caller reads again. A write the person made (an edit or a delete
+    // bumps the cache epoch) ended the hold, so then the new answer is saved even when marked.
+    if (spec.degraded?.(data) && (await this.holdsGoodCopy(spec, key, cacheEpoch))) {
+      return false;
+    }
     await this.storage.set(
       `workout-resource.v1:${key}`,
       JSON.stringify({
@@ -651,6 +669,27 @@ export class WorkoutResources {
     entry.policy.succeeded();
     this.publish(entry, { data, loading: false, refreshing: false, saved: false, error: null });
     return true;
+  }
+  /** True when the saved copy of this view is a good one from this epoch, not older than HELD_COPY_MS. */
+  private async holdsGoodCopy<T>(spec: ResourceSpec<T>, key: string, cacheEpoch: number) {
+    try {
+      const raw = await this.storage.get(`workout-resource.v1:${key}`);
+      if (!raw) return false;
+      const saved = JSON.parse(raw);
+      if (
+        saved.origin !== this.connection.origin ||
+        saved.userId !== this.connection.userId ||
+        !Number.isFinite(saved.savedAt) ||
+        (saved.cacheEpoch ?? 0) !== cacheEpoch
+      ) {
+        return false;
+      }
+      const age = this.now() - saved.savedAt;
+      if (age < 0 || age > HELD_COPY_MS) return false;
+      return !spec.degraded!(spec.schema.parse(saved.data));
+    } catch {
+      return false;
+    }
   }
   // After an edit to a saved view uploads, the outbox stops laying it over that view, so the saved
   // copy must already hold the edit. Read it again, or drop the copy when that fails: a day that
