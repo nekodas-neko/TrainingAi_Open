@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createLocalStorage } from '../src/core/storage/LocalStorage.ts';
 import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
 import {
+  carryOverIfOldList,
   carryOverTrophyCase,
   readFreshTrophyPins,
   readTrophyCase,
@@ -167,4 +168,27 @@ test('a save is refused while the account pins are unknown, so an empty guess is
   assert.equal(await saveTrophyPins(resources, ['a']), 'failed');
   assert.deepEqual(server.puts, []);
   assert.equal(resources.state(trophyPinsSpec).data, null);
+});
+
+test('a phone with no old list makes no request on open', async (t) => {
+  const { resources, connection, local } = await setup(t, ['acct']);
+  await resources.load(trophyPinsSpec);
+  let reads = 0;
+  const counting = { get: async (path: string) => (reads++, connection.get(path)) };
+  await carryOverIfOldList(resources, local, counting, new Set(['acct']));
+  assert.equal(reads, 0);
+});
+
+test('a phone with an old list reads the account once, carries it over and never asks again', async (t) => {
+  const { resources, server, connection, local } = await setup(t);
+  await writeTrophyCase(local, ['x']);
+  await resources.load(trophyPinsSpec);
+  let reads = 0;
+  const counting = { get: async (path: string) => (reads++, connection.get(path)) };
+  await carryOverIfOldList(resources, local, counting, new Set(['x']));
+  assert.equal(reads, 1);
+  assert.deepEqual(server.puts, [{ pins: ['x'] }]);
+  assert.deepEqual(await readTrophyCase(local), []);
+  await carryOverIfOldList(resources, local, counting, new Set(['x']));
+  assert.equal(reads, 1, 'no fetch the next time');
 });
