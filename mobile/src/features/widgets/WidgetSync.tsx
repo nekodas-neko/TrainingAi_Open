@@ -9,6 +9,7 @@ import { useHomeState } from '../home/data/HomeProvider';
 import { trainingDays } from '../home/data/models';
 import { homeRecommendationModel } from '../home/data/recommendation-model';
 import { homeScoreChips } from '../home/data/score-chips';
+import { energyForWidget, type HeldEnergy } from './energy-hold';
 import { useKeyedValue } from './keyed-value';
 import { trainingDaySpecs } from '../home/data/training-days';
 import { budgetEnergyModel, nutritionEnergyModel } from '../nutrition/data/energy-model';
@@ -104,7 +105,13 @@ function useWidgetSnapshot(userId: string) {
   const energyState = usePassiveResource(energySpec(today));
   // The collection is read as it stands (Home's card and the collection screen load it); never fetched here.
   const collections = usePassiveResource(collectionSpec).data?.v2.collections ?? null;
-  const energyData = energyState.data?.date === today ? energyState.data : null;
+  // #4547: a marked energy answer carries a lower budget; the widget keeps the last good figures instead.
+  const heldEnergy = useRef<HeldEnergy<NonNullable<typeof energyState.data>>>(null);
+  const energyData = useMemo(() => {
+    const picked = energyForWidget(heldEnergy.current, energyState.data, today, Date.now());
+    heldEnergy.current = picked.held;
+    return picked.use;
+  }, [energyState.data, today]);
 
   // useHealthData merges the nights afresh on every render, so the chips are keyed on the two
   // nights they can read (nightsKey) rather than on the array.
