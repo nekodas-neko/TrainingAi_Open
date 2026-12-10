@@ -48,7 +48,6 @@ const json = async (res: Response) => ({ res, body: await res.json() as Record<s
 describe('running-bests, run-type-stats, segment-stats (#4547)', () => {
   const cases: [string, () => Promise<Response>, string[], string[]][] = [
     ['running-bests', async () => (await import('@/app/api/running-bests/route')).GET(), ['listActivityLogs'], ['runs']],
-    ['run-type-stats', async () => (await import('@/app/api/running-plan/run-type-stats/route')).GET(), ['getPrescribedRuns', 'listActivityLogs'], ['prescribed runs', 'runs']],
     ['segment-stats', async () => (await import('@/app/api/guided-walk/segment-stats/route')).GET(), ['listActivityLogs'], ['walks']],
   ]
   for (const [label, call, methods, names] of cases) {
@@ -75,6 +74,24 @@ describe('running-bests, run-type-stats, segment-stats (#4547)', () => {
   }
 })
 
+describe('run-type-stats (#4547)', () => {
+  const call = async () => (await import('@/app/api/running-plan/run-type-stats/route')).GET()
+  it('healthy: a record of stats, no degraded key', async () => {
+    const { res, body } = await json(await call())
+    expect(res.status).toBe(200)
+    expect('degraded' in body).toBe(false)
+  })
+  for (const method of ['getPrescribedRuns', 'listActivityLogs']) {
+    it(`${method} failing once is a retryable 503, never a marked 200`, async () => {
+      failing = new Set([method])
+      const res = await call()
+      expect(res.status).toBe(503)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+      expect(res.headers.get('Retry-After')).toBe('5')
+    })
+  }
+})
+
 describe('activity-detection/walks (#4547)', () => {
   const call = async () => (await import('@/app/api/activity-detection/walks/route')).GET(new NextRequest('http://localhost/api/activity-detection/walks?date=2026-12-10'))
   it('healthy: answers the day', async () => {
@@ -85,8 +102,9 @@ describe('activity-detection/walks (#4547)', () => {
   it('the source-workout read failing is refused, not answered with walks it would offer twice', async () => {
     failing = new Set(['getSourceActivitySessions'])
     const { res, body } = await json(await call())
-    expect(res.status).toBe(500)
-    expect(body).toEqual({ error: 'Could not read walks' })
+    expect(res.status).toBe(503)
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(body).toEqual({ error: 'Could not read walks. Try again in a moment.', busy: true })
   })
 })
 

@@ -40,3 +40,16 @@ export function lostReads(): LostReads {
     },
   }
 }
+
+/**
+ * The answer for a route whose lost read cannot be left as a mark: a retryable 503 in the shape the
+ * sibling refusals use (`{ error, busy: true }`). `run-type-stats` answers a record of objects to the
+ * installed phone, so a top-level `degraded` key would make its parse throw; a refusal is the one
+ * answer that phone already treats as "try again".
+ */
+export function unreadResponse(error: string, names?: string[]): Response {
+  return Response.json(
+    { error, busy: true, ...(names ? { degraded: names } : {}) },
+    { status: 503, headers: { 'Cache-Control': 'private, no-store', 'Retry-After': '5' } },
+  )
+}

@@ -4,6 +4,8 @@ import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { errorLog } from '@trainingai/shared/logger'
+import { reportServerError } from '@/lib/observability'
+import { unreadResponse } from '@/lib/degraded-reads'
 import {
   DEFAULT_TZ, dateStrMidnightInTz, normalizeDateParamIso, shiftDateStr, todayInTz,
 } from '@trainingai/shared/date-utils'
@@ -109,6 +111,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ date, walks, covered } satisfies WalkCandidatesResponse, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error) {
     errorLog(error, 'API /activity-detection/walks')
-    return NextResponse.json({ error: 'Could not read walks' }, { status: 500 })
+    reportServerError(error, { userId, url: '/api/activity-detection/walks' })
+    return unreadResponse('Could not read walks. Try again in a moment.')
   }
 }
