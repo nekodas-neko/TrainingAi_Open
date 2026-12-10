@@ -833,13 +833,20 @@ function subjectMentions(text: string, comparable: NameUniverse['subjects']): Me
 const METRIC_FILLER = new Set(['total', 'volume', 'sets', 'reps', 'weight', 'load', 'tonnage', 'strength', 'training', 'work', 'weekly', 'daily', 'monthly', 'average', 'avg', 'estimated', 'est', '1rm', 'e1rm', 'max', 'kg', 'lb', 'lbs', 'ratio'])
 const DETERMINER = new Set(['the', 'a', 'an', 'my', 'your'])
 /** Words that put two names side by side as two things shown. */
-const JOINER = /^(?:and|or|and or|vs|v|versus|against|plus|alongside|compared (?:to|with)|next to|as well as|and also)$/
+const JOINER = /^(?:and|or|and or|vs|v|versus|against|plus|plus (?:bit of|little|little bit of|some)|and separately|alongside|compared (?:to|with)|next to|as well as|and also)$/
 /** Words that do so only when the second name stands alone: "Chest with back", not "Chest volume with back pain". */
-const LOOSE_JOINER = /^(?:with|then|and then|followed by|to|x|more than|less than|relative to)$/
-const JOINER_AHEAD = /^(?:and|or|vs|v|versus|against|plus|alongside|compared|next to|as well as)(?![a-z0-9])/
-const JOINER_BEHIND = /(?<![a-z0-9])(?:and|or|vs|v|versus|against|plus|alongside|with|to|than)$/
+const LOOSE_JOINER = /^(?:with|then|and then|followed by|to|x|more than|less than|relative to|by|before|after|over)$/
+const JOINER_AHEAD = /^(?:and|or|vs|v|versus|against|plus|alongside|compared|next to|as well as|by|before|after|over)(?![a-z0-9])/
+const JOINER_BEHIND = /(?<![a-z0-9])(?:and|or|vs|v|versus|against|plus|alongside|with|to|than|by|before|after|over)$/
 /** What follows a name and takes it back out: "Chest and back (back excluded)", "Chest, back day skipped". */
 const TAKEN_OUT = /^(?:[\s,(]*(?:days?|work|training|volume|sets|sessions?)\b)*[\s,(]*(?:excluded|omitted|removed|skipped|moved|dropped|swapped|missed|off|not (?:included|counted|shown)|left out|ruled out|set aside)\b/
+/**
+ * Between two names of one taken-out list: a bare comma, or a joining word or sign (", and", " or", " vs", " & ", "/"),
+ * with metric words before the joiner ("back volume and arms volume excluded"). Not a semicolon, a full stop,
+ * a comma that follows a metric word, or any other word: those end the list.
+ */
+const LIST_GAP = new RegExp(`^(?:\\s*,\\s*|(?:\\s+(?:${[...METRIC_FILLER].join('|')}))*(?:\\s*,)?\\s*(?:\\s(?:and|or|vs|versus|v)\\s+|[&+/]\\s*))$`)
+const HYPHEN_COMPOUND = /^-(?:off|to-back)(?![a-z0-9])/
 const GAP_WORD = /[a-z0-9]+(?:'[a-z0-9]+)*/g
 /** How far from a name the words around it are read. A title is a line, not a page. */
 const NEAR = 80
@@ -908,21 +915,32 @@ function claimedBeside(text: string, anchors: Array<{ start: number; end: number
   // each way, repeated until nothing changes, follows every chain in time linear in the names.
   const items = [...anchors.map(a => ({ ...a, other: null as Mention | null, held: true, out: false, listed: false })), ...others.map(o => ({ start: o.start, end: o.end, other: o as Mention | null, held: false, out: false, listed: false }))]
     .sort((x, y) => x.start - y.start)
-  const gap = (i: number) => joinBetween(text.slice(items[i].end, Math.max(items[i].end, items[i + 1].start)), filler)
+  // One list needs a bare comma, "and" / "or" or a sign between its names, with at most a metric word after
+  // a name that is followed by "and"/"or" ("back volume and arms volume excluded"). A semicolon, a full
+  // stop or a comma after a metric word ends the list: "Chest, back; quads excluded" takes out only quads.
+  const inList = (between: string) => LIST_GAP.test(between)
+  // The words that take a name out ("excluded") are not between it and the next name.
+  const gapStart = (i: number) => items[i].end + (items[i].out ? (text.slice(items[i].end, items[i].end + NEAR).match(TAKEN_OUT)?.[0].length ?? 0) : 0)
+  const gap = (i: number) => joinBetween(text.slice(Math.min(gapStart(i), items[i + 1].start), items[i + 1].start), filler)
   // Taken out by what follows it, or one of a list that is: "back and arms excluded" takes out both.
   for (let i = items.length - 1; i >= 0; i--) {
     const x = items[i]
     if (!x.other) continue
     x.out = TAKEN_OUT.test(text.slice(x.end, x.end + NEAR))
     const next = items[i + 1]
-    x.listed = x.out || (next?.other != null && next.listed && next.start >= x.end && gap(i) !== null)
+    x.listed = x.out || (next?.other != null && next.listed && next.start >= x.end && inList(text.slice(x.end, Math.max(x.end, next.start))))
   }
   const claims = (i: number, from: number): boolean => {
     const b = items[i], a = items[from]
-    if (!a || !a.held || b.held || !b.other || b.out) return false
+    if (!a || !a.held || b.held || !b.other) return false
     if (a.end > b.start && b.end > a.start) return false
+    // "back-off" and "back-to-back" are one word each, not the back.
+    if (HYPHEN_COMPOUND.test(text.slice(b.end, b.end + 8)) || /(?<![a-z0-9])to-$/.test(text.slice(Math.max(0, b.start - 3), b.start))) return false
     const before = a.end <= b.start
     const how = before ? gap(from) : gap(i)
+    // A name that is taken out is not claimed, but it does not end the chain: "Chest, quads excluded, back"
+    // still puts back beside chest.
+    if (b.out) return how !== null
     if (how === 'strong') return true
     if (how !== 'weak' || b.listed) return false
     return before ? standsAlone(text, b, 'after', items[i + 1], filler) : standsAlone(text, b, 'before', items[i - 1], filler)
@@ -932,7 +950,7 @@ function claimedBeside(text: string, anchors: Array<{ start: number; end: number
     for (let i = 1; i < items.length; i++) if (claims(i, i - 1)) { items[i].held = true; grew = true }
     for (let i = items.length - 2; i >= 0; i--) if (claims(i, i + 1)) { items[i].held = true; grew = true }
   }
-  return items.filter(x => x.held && x.other).map(x => x.other as Mention)
+  return items.filter(x => x.held && !x.out && x.other).map(x => x.other as Mention)
 }
 
 /** The period a piece of text says its figures are of: "weekly", "per day", "by month". */
