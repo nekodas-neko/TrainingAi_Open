@@ -9,6 +9,7 @@ import { scoreBand } from '@trainingai/shared/health/score-band'
 import { latestIllnessFromDerived } from '@trainingai/shared/health/illness-radar'
 import { strengthWindowEndingAt } from '@trainingai/shared/health/activity-score'
 import { dayStepCount } from '@trainingai/shared/health/activity-steps'
+import { readIndoorSteps } from '@/lib/health/indoor-steps'
 import { buildReadinessPayload } from '@/lib/health/readiness-payload'
 import { getDailyGoals } from '@trainingai/shared/health/daily-goals'
 import { latestWeightKg } from '@trainingai/shared/health/latest-weight'
@@ -102,6 +103,10 @@ export async function POST(req: Request) {
     : null
 
   let entries: (MetricLine | string)[]
+  // #4548: the past day's treadmill-steps read failed. The day's steps are then not stated at all (the
+  // device's count alone is a lower figure than the day's), and the answer is marked so neither client
+  // keeps it (the phone's `HealthInsight` and the web card both skip saving a `degraded` answer).
+  let stepsUnread = false
   // The three things the prompt used to ask the model to pick out. Computing them here rather
   // than describing them in English is the whole of RV-201.
   let headline: { label: string; value: string; band?: string | null } | null = null
@@ -236,12 +241,12 @@ export async function POST(req: Request) {
       }
     } else {
       const window = strengthWindowEndingAt(recentSessions, date, tz)
-      // The day's step count as the screens show it, treadmill steps included (#3134). A failed read
-      // costs those steps only.
-      const dayActivityLogs = await repo.listActivityLogs(userId, date, date).catch(() => [])
+      // The day's step count as the screens show it, treadmill steps included (#3134).
+      const indoor = await readIndoorSteps(repo, userId, date, date)
+      stepsUnread = !indoor.ok
       activity = {
         score: derivedRows.find(r => r.day === date)?.activityScore ?? null,
-        steps: dayStepCount(todayBmForActivity?.steps, dayActivityLogs),
+        steps: stepsUnread ? null : dayStepCount(todayBmForActivity?.steps, indoor.logs),
         activeCalories: todayBmForActivity?.activeCalories ?? null,
         sessions7d: window.sessions7d,
         volume7dKg: window.volume7dKg,
@@ -257,7 +262,10 @@ export async function POST(req: Request) {
     }
     entries = [
       ...(activity.score == null ? [metric('Activity score', null)] : []),
-      metric('Steps', activity.steps != null ? `${activity.steps} (goal ${goals.stepGoal})` : null),
+      // A lost treadmill read is not "no reading was recorded": the line says it could not be read.
+      stepsUnread
+        ? 'Steps: could not be read just now'
+        : metric('Steps', activity.steps != null ? `${activity.steps} (goal ${goals.stepGoal})` : null),
       metric('Active calories', activity.activeCalories != null ? `${activity.activeCalories} kcal (goal ${goals.activeEnergyGoal} kcal)` : null),
       // Session count is a real count from our own history — zero sessions IS a measurement, not an
       // absent reading, so it stays a line rather than becoming "not measured".
@@ -280,7 +288,7 @@ export async function POST(req: Request) {
   // the model.
   if (dataLines.length === 0) {
     const insight = `No ${section.replace('-', ' ')} readings were recorded for ${date}, so there is nothing to interpret yet.`
-    return NextResponse.json({ insight })
+    return NextResponse.json({ insight, ...(stepsUnread ? { degraded: true } : {}) })
   }
 
   // No model, no cache, no rate limit (RV-201). The text is a pure function of numbers this
@@ -293,5 +301,5 @@ export async function POST(req: Request) {
   // the stored rows stay for history and nothing reads them on this path.
   const insight = buildInsightText({ headline, lines: dataLines, absent, weakest, recent, staleNote })
 
-  return NextResponse.json({ insight })
+  return NextResponse.json({ insight, ...(stepsUnread ? { degraded: true } : {}) })
 }

@@ -4793,7 +4793,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           sleepQuality: sql`EXCLUDED.sleep_quality`,
           bodyState:    sql`EXCLUDED.body_state`,
           soreMuscles:  sql`EXCLUDED.sore_muscles`,
-          suggestedSoreMuscles: sql`EXCLUDED.suggested_sore_muscles`,
+          // #4548: no provenance (a lost read, above) leaves the stored one as it is.
+          ...(provenance == null ? {} : { suggestedSoreMuscles: sql`EXCLUDED.suggested_sore_muscles` }),
         },
       })
       .returning()
@@ -4839,7 +4840,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
    */
   private async deriveSuggestedSoreMuscles(
     userId: string, sore: string[], logDate: string, timezone: string,
-  ): Promise<string[]> {
+  ): Promise<string[] | null> {
     if (sore.length === 0) return []
     try {
       const from = dateStrMidnightInTz(shiftDateStr(logDate, -7), timezone)
@@ -4852,8 +4853,12 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         this.listExerciseMuscleMap(),
       ])
       return suggestedSoreMuscles(computeMuscleRecovery(recentWorkouts, muscleMap), sore)
-    } catch {
-      return []
+    } catch (err) {
+      // #4548: a lost read is not "none were suggestions". `[]` was stored as the provenance, which
+      // reads every ticked muscle as the lifter's own and clamps on it. Null is "unknown" (the
+      // column's legacy value), and the save leaves any provenance already stored as it is.
+      logError('[mood-log] reading what recovery would have suggested failed; storing no provenance:', err)
+      return null
     }
   }
 
