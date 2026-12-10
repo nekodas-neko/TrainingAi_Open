@@ -69,7 +69,7 @@ async function sources(dir: string): Promise<string[]> {
 }
 const ROUTES = ["'/api/nutrition/scan'", "'/api/nutrition/meal-plans/generate'"];
 
-test('every post to a scan or plan route is inside scanIfOpen, or posts on the press itself', async () => {
+test('every post to a scan or plan route is inside scanIfOpen or analyseFood, or posts on the press itself', async () => {
   const root = new URL('../src/', import.meta.url).pathname;
   const seen: string[] = [];
   for (const file of await sources(root)) {
@@ -78,7 +78,7 @@ test('every post to a scan or plan route is inside scanIfOpen, or posts on the p
       let at = text.indexOf(`connection.post(${route}`);
       while (at !== -1) {
         const name = file.slice(root.length);
-        const open = text.lastIndexOf('scanIfOpen(', at);
+        const open = Math.max(text.lastIndexOf('scanIfOpen(', at), text.lastIndexOf('analyseFood(', at));
         const guarded = open !== -1 && text.indexOf('abandoned:', at) !== -1 && at - open < 900;
         const after = text.slice(at, at + 300);
         const exempt = NO_AWAIT_BEFORE_THE_POST.some(

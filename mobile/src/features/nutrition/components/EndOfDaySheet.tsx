@@ -150,7 +150,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
     health.bodyError,
     health.error,
   ]);
-  // The digest is one model call. `n.today` is a dependency so the effect notices midnight, but a
+  // The digest is one request (no model call since #3286). `n.today` is a dependency so the effect notices midnight, but a
   // re-render with the same day must not call the route again: this holds the date last requested.
   const digestRequestedFor = useRef<string | null>(null);
   const mounted = useRef(true);

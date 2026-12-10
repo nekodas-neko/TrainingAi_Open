@@ -69,8 +69,8 @@ import {
   type ScanBasis,
 } from '../data/scan-response';
 import { photoDraftSchema } from '../data/photo-draft';
-import { saveAnalysedDraft, scanIfOpen } from '../data/analysis-guards';
-import { claimDraft, saveCapturedPhoto } from '../data/photo-capture';
+import { analyseFood } from '../data/analysis-guards';
+import { claimDraft, draftAccount, saveCapturedPhoto } from '../data/photo-capture';
 import { refineEstimate } from '../data/portion-refine';
 import { settleBarcodeLookup } from '../data/barcode-lookup';
 import { librarySearch, phoneThenServerRecent, resolveBarcode } from '../data/food-library';
@@ -147,9 +147,7 @@ export function FoodLogger({
   const resources = useWorkoutResources();
   const loggerKey = `food-logger:${date}:${library ? 'library' : 'log'}`;
   const photoKey = `food-photo:${date}:${library ? 'library' : 'log'}`;
-  const account = resources
-    ? JSON.stringify([resources.connection.origin, resources.connection.userId])
-    : '';
+  const account = draftAccount(resources?.connection);
   const photoScope = resources
     ? JSON.stringify([resources.connection.origin, resources.connection.userId, photoKey])
     : '';
@@ -335,8 +333,8 @@ export function FoodLogger({
         typeof input.image === 'string' && capturedResult.current?.image === input.image
           ? capturedResult.current.scans
           : null;
-      // A closed sheet makes no model call, and a close during it drops the answer (#4458).
-      const scans = await scanIfOpen({
+      // A closed sheet makes no model call, and a close during it drops the answer (#4458, #4463).
+      const kept = await analyseFood({
         scan: async () =>
           cached ??
           readFoodScan(
@@ -345,34 +343,36 @@ export function FoodLogger({
               region: n.region,
             }),
           ),
-        abandoned: () => abandoned.current,
-      });
-      if (!scans) return;
-      if (typeof input.image === 'string') {
-        capturedResult.current = { image: input.image, scans };
-      }
-      let next: typeof d;
-      if (scans.length > 1) {
-        next = {
-          ...d,
-          imageDataUri: thumbnail ?? d.imageDataUri,
-          scanCandidates: scans.map((scan) => ({
-            ...scan,
-            imageDataUri: thumbnail ?? scan.imageDataUri,
-          })),
-        };
-        draft.setValue(next);
-      } else {
-        next = review(scans[0], thumbnail);
-      }
-      savingResult = true;
-      const kept = await saveAnalysedDraft({
-        saveLogger: () => resources.saveDraft(loggerKey, next),
-        clearPhoto: () => resources.clearDraft(photoKey),
-        discardLogger: () => resources.clearDraft(loggerKey),
-        discardPhoto: () => resources.clearDraft(photoKey),
-        loggerLatest: claimDraft(loggerKey),
-        photoLatest: claimDraft(photoKey),
+        build: (scans) => {
+          if (typeof input.image === 'string') {
+            capturedResult.current = { image: input.image, scans };
+          }
+          let next: typeof d;
+          if (scans.length > 1) {
+            next = {
+              ...d,
+              imageDataUri: thumbnail ?? d.imageDataUri,
+              scanCandidates: scans.map((scan) => ({
+                ...scan,
+                imageDataUri: thumbnail ?? scan.imageDataUri,
+              })),
+            };
+            draft.setValue(next);
+          } else {
+            next = review(scans[0], thumbnail);
+          }
+          savingResult = true;
+          return next;
+        },
+        save: (next) => ({
+          saveLogger: () => resources.saveDraft(loggerKey, next),
+          clearPhoto: () => resources.clearDraft(photoKey),
+          discardLogger: () => resources.clearDraft(loggerKey),
+          discardPhoto: () => resources.clearDraft(photoKey),
+          loggerLatest: claimDraft(loggerKey, account),
+          photoLatest: claimDraft(photoKey, account),
+          abandoned: () => abandoned.current,
+        }),
         abandoned: () => abandoned.current,
       });
       // Closed while it was saving: both drafts are gone and the next opening starts clean (#4458).
@@ -464,6 +464,7 @@ export function FoodLogger({
         // #4457: a close during the save removes the photo again and stops here.
         const kept = await saveCapturedPhoto({
           key: photoKey,
+          account,
           save: () => resources!.saveDraft(photoKey, photoDraftSchema.parse(image)),
           discard: () => resources!.clearDraft(photoKey),
           abandoned: () => abandoned.current,

@@ -36,3 +36,22 @@ export async function saveAnalysedDraft(opts: {
   if (opts.photoLatest()) await opts.discardPhoto();
   return false;
 }
+
+/**
+ * One analysis from the scan to the saved draft: the scan only if the sheet is still open, the
+ * answer shown through `build`, then the drafts written and checked again. Returns null when the
+ * sheet was closed before the scan, or while it ran or saved (nothing is left behind), otherwise
+ * the built value. Every caller of the sheet's `analyse()` goes through here, so none can post to
+ * the scan route on a closed sheet (#4463).
+ */
+export async function analyseFood<S, N>(opts: {
+  scan: () => Promise<S>;
+  build: (scans: S) => N;
+  save: (built: N) => Parameters<typeof saveAnalysedDraft>[0];
+  abandoned: () => boolean;
+}): Promise<N | null> {
+  const scans = await scanIfOpen({ scan: opts.scan, abandoned: opts.abandoned });
+  if (!scans) return null;
+  const built = opts.build(scans);
+  return (await saveAnalysedDraft(opts.save(built))) ? built : null;
+}
