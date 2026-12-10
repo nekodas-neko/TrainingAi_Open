@@ -15,6 +15,30 @@ export function isRetryableAiError(err: unknown): boolean {
   return false
 }
 
+// #4508. The SDK's own retry (`maxRetries`, `AI_SECTIONS[...].retries`, used by the streamed Coach) asks
+// the error itself: `APICallError.isRetryable` is true for every 429, so a depleted balance was sent to
+// Google three times. The same answer as above, handed to the SDK: a billing refusal comes back with
+// `isRetryable: false` and nothing else changed (status, body, cause), so it is reported and shown as
+// the "paused" notice exactly as before. Any other error, and a plain rate limit, is returned as it is.
+// (ai@6.0.214, `_retryWithExponentialBackoff` in dist/index.mjs reads `error.isRetryable === true`;
+// `APICallError` is in @ai-sdk/provider@3.0.12.)
+export function refuseSdkRetryOnBilling<E>(err: E): E {
+  if (!APICallError.isInstance(err) || !err.isRetryable || !isAiBillingError(err)) return err
+  const copy = new APICallError({
+    message: err.message,
+    url: err.url,
+    requestBodyValues: err.requestBodyValues,
+    statusCode: err.statusCode,
+    responseHeaders: err.responseHeaders,
+    responseBody: err.responseBody,
+    cause: err.cause,
+    isRetryable: false,
+    data: err.data,
+  })
+  if (err.stack) copy.stack = err.stack
+  return copy as E
+}
+
 // generateObject additionally fails when the model's output doesn't satisfy the
 // schema — a single re-roll usually fixes it on flash-lite.
 export function isRetryableObjectError(err: unknown): boolean {
