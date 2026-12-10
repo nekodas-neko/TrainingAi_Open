@@ -102,6 +102,43 @@ describe('another muscle is a claim only when the name puts it beside the charte
     })
   }
 
+  // Round two of the review: prose after a comma, a muscle's word in an ordinary phrase, and a subject
+  // taken out in other words or as one of a list. All accepted before #4495.
+  const STILL_ONE_THING = [
+    'Chest volume, the back squat week', 'Chest, the back story', 'Chest volume, my back injury', 'Chest volume: the back half of 2026',
+    'Chest volume, the back half of the block', 'Chest volume: the arms race continues', 'Chest volume, the core of the plan',
+    'Chest volume the core idea', 'Chest volume, an arms-length view', 'Chest core lifts', 'Chest, core lifts only', 'Chest arms race',
+    'Chest: an arms race', 'Chest volume, back day skipped', 'Chest volume, back day moved', 'Chest volume — back day swapped for rest',
+    'Chest volume, arms day off', 'Chest volume (quads day skipped)', 'Chest volume (quads day off)', 'Chest sets; core day skipped',
+    'Chest volume (back and arms excluded)', 'Chest, back and arms excluded', 'Chest volume, arms and core not included',
+    'Chest volume, back and arms days moved to Friday', 'Chest (back, arms and core excluded)', 'Chest volume with back pain',
+    'Chest volume, back-to-back weeks', 'Coming back, chest volume', 'Chest — back to normal after deload', 'Chest: back injury',
+    'Chest (back deload)', 'Chest volume up to back-off week', 'Chest and back day skipped',
+  ]
+  const STILL_TWO_THINGS = [
+    'Chest vs the back', 'Chest & the back', 'Chest with back', 'Chest, with back', 'Chest (with back)', 'Back with chest',
+    'Chest then back', 'Chest to back ratio', 'Chest more than back', 'Chest less than back', 'Chest relative to back',
+    'Chest x back', 'Chest × back', "Chest and 'back'", 'Chest and back, arms excluded', 'Chest back quads', 'Back chest volume',
+    'Volume: back, chest', 'Chest, back - on track', 'Chest - back - quads', 'Back - chest', 'Chest & back day: chest volume',
+  ]
+  for (const name of STILL_ONE_THING) {
+    it(`"${name}" over chest rows is accepted`, () => {
+      expect(run(src, name, false).ok, 'as a series name').toBe(true)
+      expect(run(src, name, true).ok, 'as a title').toBe(true)
+    })
+  }
+  for (const name of STILL_TWO_THINGS) {
+    it(`"${name}" over chest rows is refused`, () => {
+      expect(run(src, name, false).ok, 'as a series name').toBe(false)
+      expect(run(src, name, true).ok, 'as a title').toBe(false)
+    })
+  }
+
+  it('a name that names nothing charted lists every other muscle it names, in reading order', () => {
+    const v = run(src, 'Back and quads', true)
+    expect(!v.ok && v.message).toMatch(/title "Back and quads" names back and quads, but/)
+  })
+
   it('a name that names only another muscle is refused however it is worded, as before', () => {
     for (const name of ['Back', 'Not back', 'Back on track', 'Back excluded', 'No back', 'Backs']) {
       expect(run(src, name, false).ok, name).toBe(false)

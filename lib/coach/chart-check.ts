@@ -714,9 +714,11 @@ function withoutFieldNames(text: string): string {
  * #4495 closed the gap that left: a name that names the charted subject AND puts another beside it ("Chest
  * and back volume", "Chest against back" over chest rows) claims two things and shows one, so it is
  * refused, and the refusal lists every subject put beside it. "Beside" is a joining word or sign between
- * the two names, or nothing but punctuation and filler. Another subject's word in running prose ("Chest
- * volume is back up") or one the name takes out ("Bench press, not overhead press", "Chest (back day
- * excluded)") is not a claim, as before.
+ * the two names ("and", "vs", "&", "/"), or only punctuation, a metric word or a looser word ("with",
+ * "then") when the second name then stands alone ("Chest, back", "Chest with back"). Another subject's
+ * word in running prose ("Chest volume is back up", "Chest, the back half of the block", "Chest core
+ * lifts") or one the name takes out ("Bench press, not overhead press", "Chest (back and arms excluded)",
+ * "Chest volume, back day skipped") is not a claim, as before.
  *
  * What cannot be checked is left alone: a name the results do not contain (a lift never read this turn) is
  * unknown, so a title naming it passes. A name is matched as a whole phrase, longest first, so "incline
@@ -826,53 +828,113 @@ function subjectMentions(text: string, comparable: NameUniverse['subjects']): Me
   return out
 }
 
-/** Words between two names that say nothing: "Chest volume vs back volume" joins the two as "Chest vs back" does. */
-const GAP_FILLER = new Set(['the', 'a', 'an', 'my', 'your', 'total', 'volume', 'sets', 'reps', 'weight', 'load', 'tonnage', 'strength', 'training', 'work', 'weekly', 'daily', 'monthly', 'average', 'avg', 'estimated', 'est', '1rm', 'e1rm', 'max', 'kg', 'lb', 'lbs'])
+/** Words beside a name that say nothing about which subject it is: "Chest volume vs back volume" is "Chest vs back". */
+const METRIC_FILLER = new Set(['total', 'volume', 'sets', 'reps', 'weight', 'load', 'tonnage', 'strength', 'training', 'work', 'weekly', 'daily', 'monthly', 'average', 'avg', 'estimated', 'est', '1rm', 'e1rm', 'max', 'kg', 'lb', 'lbs', 'ratio'])
+const DETERMINER = new Set(['the', 'a', 'an', 'my', 'your'])
 /** Words that put two names side by side as two things shown. */
 const JOINER = /^(?:and|or|and or|vs|v|versus|against|plus|alongside|compared (?:to|with)|next to|as well as|and also)$/
-/** What follows a name and takes it back out: "Chest and back (back excluded)", "Chest, back day not included". */
-const TAKEN_OUT = /^(?:[\s,(]*(?:days?|work|training|volume|sets|sessions?)\b)*[\s,(]*(?:excluded|omitted|removed|not (?:included|counted|shown)|left out|ruled out|set aside)\b/
-/** What follows a name used as an ordinary word: "Chest: back on track", "Chest volume, back from injury". */
-const ORDINARY_USE = /^[\s-]*(?:up|down|on|to|from|in|off|at|again|into|is|are|was|were|after|since|before)\b/
+/** Words that do so only when the second name stands alone: "Chest with back", not "Chest volume with back pain". */
+const LOOSE_JOINER = /^(?:with|then|and then|followed by|to|x|more than|less than|relative to)$/
+const JOINER_AHEAD = /^(?:and|or|vs|v|versus|against|plus|alongside|compared|next to|as well as)(?![a-z0-9])/
+const JOINER_BEHIND = /(?<![a-z0-9])(?:and|or|vs|v|versus|against|plus|alongside|with|to|than)$/
+/** What follows a name and takes it back out: "Chest and back (back excluded)", "Chest, back day skipped". */
+const TAKEN_OUT = /^(?:[\s,(]*(?:days?|work|training|volume|sets|sessions?)\b)*[\s,(]*(?:excluded|omitted|removed|skipped|moved|dropped|swapped|missed|off|not (?:included|counted|shown)|left out|ruled out|set aside)\b/
+const GAP_WORD = /[a-z0-9]+(?:'[a-z0-9]+)*/g
+/** How far from a name the words around it are read. A title is a line, not a page. */
+const NEAR = 80
 
 /**
  * How two names stand to each other given the text between them: 'strong' when a joining word or sign
- * puts them side by side ("and", "vs", "&", "/"), 'weak' when only punctuation or filler does
- * ("Chest, back", "Chest - back volume"), null when other words come between ("Chest volume is back up",
- * "Bench press, not overhead press", "Chest (excl. back)").
+ * puts them side by side ("and", "vs", "&", "/"); 'weak' when only punctuation or a metric word does
+ * ("Chest, back", "Chest - back volume") or a looser word ("Chest with back"), which counts only if the
+ * second name stands alone; null when other words come between ("Chest volume is back up", "Bench press,
+ * not overhead press", "Chest (excl. back)", "Chest volume, the back half of the block").
  */
 function joinBetween(gap: string, filler: Set<string>): 'strong' | 'weak' | null {
-  if (gap.length > 80) return null
-  const words = (gap.match(/[a-z0-9']+/g) ?? []).filter(w => !GAP_FILLER.has(w) && !filler.has(w))
-  if (words.length === 0) return /[&+/]/.test(gap) ? 'strong' : 'weak'
-  return JOINER.test(words.join(' ')) ? 'strong' : null
+  if (gap.length > NEAR) return null
+  const words = (gap.match(GAP_WORD) ?? []).filter(w => !METRIC_FILLER.has(w) && !filler.has(w))
+  const said = words.filter(w => !DETERMINER.has(w))
+  if (said.length === 0) {
+    if (/[&+/]/.test(gap)) return 'strong'
+    // "Chest, the back half": a determiner after bare punctuation starts a phrase, not a second item.
+    return words.length === 0 ? 'weak' : null
+  }
+  const phrase = said.join(' ')
+  return JOINER.test(phrase) ? 'strong' : LOOSE_JOINER.test(phrase) ? 'weak' : null
+}
+
+/**
+ * Does a name stand alone on the side away from the name it is weakly joined to: nothing there, a sign, a
+ * joining word or the next name, with only metric words between? "Chest, back" and "Chest - back volume"
+ * do; "Chest: back on track", "Chest core lifts" and "Coming back, chest volume" do not.
+ */
+function standsAlone(text: string, b: { start: number; end: number }, side: 'after' | 'before', neighbour: { start: number; end: number } | undefined, filler: Set<string>): boolean {
+  const isFiller = (w: string) => METRIC_FILLER.has(w) || filler.has(w)
+  if (side === 'after') {
+    let at = b.end
+    for (;;) {
+      const m = text.slice(at, at + NEAR).match(/^\s*([a-z0-9]+(?:'[a-z0-9]+)*)/)
+      if (!m || !isFiller(m[1])) break
+      at += m[0].length
+    }
+    const raw = text.slice(at, at + NEAR)
+    const rest = raw.trimStart()
+    const here = at + (raw.length - rest.length)
+    // A hyphen set off by spaces separates ("Chest - back - quads"); one attached to the name is part of
+    // a word ("back-to-back", "back-off").
+    const dash = raw !== rest && /^-(?:\s|$)/.test(rest)
+    return rest === '' || /^[^a-z0-9'-]/.test(rest) || dash || JOINER_AHEAD.test(rest) || neighbour?.start === here
+  }
+  let at = b.start
+  for (;;) {
+    const m = text.slice(Math.max(0, at - NEAR), at).match(/([a-z0-9]+(?:'[a-z0-9]+)*)\s*$/)
+    if (!m || !isFiller(m[1])) break
+    at -= m[0].length
+  }
+  const raw = text.slice(Math.max(0, at - NEAR), at)
+  const rest = raw.trimEnd()
+  const here = Math.max(0, at - NEAR) + rest.length
+  const dash = raw !== rest && /(?:^|\s)-$/.test(rest)
+  return rest === '' || /[^a-z0-9'-]$/.test(rest) || dash || JOINER_BEHIND.test(rest) || neighbour?.end === here
 }
 
 /**
  * The subjects a text claims to show beside the charted one: each is joined to a charted name, or to one
- * already claimed ("Chest, back and quads"), and is not taken back out or used as an ordinary word.
+ * already claimed ("Chest, back and quads"), and is not taken back out ("Chest (back and arms excluded)").
  */
 function claimedBeside(text: string, anchors: Array<{ start: number; end: number }>, others: Mention[], filler: Set<string>): Mention[] {
   // Only neighbours can be joined: a name between two others is itself a word between them. So one pass
   // each way, repeated until nothing changes, follows every chain in time linear in the names.
-  const items = [...anchors.map(a => ({ ...a, other: null as Mention | null, held: true })), ...others.map(o => ({ start: o.start, end: o.end, other: o as Mention | null, held: false }))]
+  const items = [...anchors.map(a => ({ ...a, other: null as Mention | null, held: true, out: false, listed: false })), ...others.map(o => ({ start: o.start, end: o.end, other: o as Mention | null, held: false, out: false, listed: false }))]
     .sort((x, y) => x.start - y.start)
-  const claims = (b: (typeof items)[number], a: (typeof items)[number] | undefined): boolean => {
-    if (!a || !a.held || b.held || !b.other) return false
+  const gap = (i: number) => joinBetween(text.slice(items[i].end, Math.max(items[i].end, items[i + 1].start)), filler)
+  // Taken out by what follows it, or one of a list that is: "back and arms excluded" takes out both.
+  for (let i = items.length - 1; i >= 0; i--) {
+    const x = items[i]
+    if (!x.other) continue
+    x.out = TAKEN_OUT.test(text.slice(x.end, x.end + NEAR))
+    const next = items[i + 1]
+    x.listed = x.out || (next?.other != null && next.listed && next.start >= x.end && gap(i) !== null)
+  }
+  const claims = (i: number, from: number): boolean => {
+    const b = items[i], a = items[from]
+    if (!a || !a.held || b.held || !b.other || b.out) return false
     if (a.end > b.start && b.end > a.start) return false
-    const after = text.slice(b.end, b.end + 80)
-    if (TAKEN_OUT.test(after)) return false
-    const how = joinBetween(a.end <= b.start ? text.slice(a.end, b.start) : text.slice(b.end, a.start), filler)
-    return how === 'strong' || (how === 'weak' && !ORDINARY_USE.test(after))
+    const before = a.end <= b.start
+    const how = before ? gap(from) : gap(i)
+    if (how === 'strong') return true
+    if (how !== 'weak' || b.listed) return false
+    return before ? standsAlone(text, b, 'after', items[i + 1], filler) : standsAlone(text, b, 'before', items[i - 1], filler)
   }
   for (let grew = true; grew;) {
     grew = false
-    for (let i = 1; i < items.length; i++) if (claims(items[i], items[i - 1])) { items[i].held = true; grew = true }
-    for (let i = items.length - 2; i >= 0; i--) if (claims(items[i], items[i + 1])) { items[i].held = true; grew = true }
+    for (let i = 1; i < items.length; i++) if (claims(i, i - 1)) { items[i].held = true; grew = true }
+    for (let i = items.length - 2; i >= 0; i--) if (claims(i, i + 1)) { items[i].held = true; grew = true }
   }
   return items.filter(x => x.held && x.other).map(x => x.other as Mention)
 }
 
+/** The period a piece of text says its figures are of: "weekly", "per day", "by month". */
 const PERIOD_PHRASES: Record<'day' | 'week' | 'month', RegExp> = {
   day: /\b(?:daily|per day|each day|every day|by day|day by day)\b/,
   week: /\b(?:weekly|per week|each week|every week|by week|week by week|week on week)\b/,
@@ -951,7 +1013,7 @@ function namesFault(chart: ChartArgs, charted: Charted, universe: NameUniverse, 
     // the charted subject too is refused only for a subject it puts beside it: "Chest and back volume" and
     // "Chest against back" over chest rows claim two things and show one (#4495), while "Chest volume is
     // back up" and "Bench press, not overhead press" claim one.
-    const wrong = anchors.length === 0 ? others.slice(0, 1) : claimedBeside(t, anchors, others, fillerWords)
+    const wrong = anchors.length === 0 ? [...others].sort((x, y) => x.start - y.start) : claimedBeside(t, anchors, others, fillerWords)
     if (wrong.length > 0) {
       const shown = [...new Map(wrong.map(n => [n.canon, n.shown])).values()]
       return `The ${where} "${text}" names ${list(shown)}, but these values are ${describe}. Name what is charted, or leave it out.`
