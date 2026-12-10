@@ -30,6 +30,8 @@ export class ApiError extends Error {
    * sends no flag, which reads as false.
    */
   busy = false;
+  /** #4469: the server's `Retry-After` on this answer, in milliseconds, when it sent whole seconds. */
+  retryAfterMs?: number;
   constructor(status: number, code?: string, notice?: string, path?: string, validation = false, serverMessage?: string) {
     super(`TrainingAi request failed (${status}).`);
     this.status = status;
@@ -298,7 +300,10 @@ export function createApiClient(
             code = value.error;
           }
         }
-        throw failedRequest(path, response.status, value, code);
+        const failure = failedRequest(path, response.status, value, code);
+        const wait = response.headers.get('retry-after')?.trim();
+        if (wait && /^\d{1,6}$/.test(wait)) failure.retryAfterMs = Number(wait) * 1000;
+        throw failure;
       }
       if (path === '/api/session-explain/insight') {
         if (!response.headers.get('content-type')?.includes('text/plain'))

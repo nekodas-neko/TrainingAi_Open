@@ -19,6 +19,7 @@ import { HomeStore, emptyHome, type HomeState } from './HomeStore';
 import { homeChanged } from './home-changed';
 import type { HomePreferences } from './models';
 import { onResume } from '../../../core/sync/resume';
+import { pacedSync } from '../../../core/sync/UploadPacer';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
 
 const Context = createContext<HomeStore | null>(null);
@@ -48,8 +49,9 @@ export function HomeStoreProvider({
 }: PropsWithChildren<{ store: HomeStore | null }>) {
   useEffect(() => {
     void store?.initialize().then(() => store.sync());
+    const pace = pacedSync(() => void store?.sync());
     const listener = onResume(() => {
-      void store?.sync();
+      pace.automatic();
       const day = todayInTz(
         store?.connection.timezone ?? deviceTimezone(),
       );
@@ -58,10 +60,11 @@ export function HomeStoreProvider({
     });
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') {
-        void store?.sync();
+        pace.automatic();
       }
     }, 60_000);
     return () => {
+      pace.remove();
       listener.remove();
       clearInterval(timer);
       store?.cancel();

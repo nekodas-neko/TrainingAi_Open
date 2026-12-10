@@ -20,6 +20,7 @@ import { healthChanged } from './health-changed';
 import { useAppleSleep } from '../HealthProvider';
 import { mergeAppleSleep } from '../../../integrations/apple-health/sleep-data';
 import { onResume } from '../../../core/sync/resume';
+import { pacedSync } from '../../../core/sync/UploadPacer';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
 
 const Context = createContext<{
@@ -83,16 +84,18 @@ export function HealthStoreProvider({
   }, [timezone]);
   useEffect(() => {
     void store?.initialize().then(() => store.sync());
+    const pace = pacedSync(() => void store?.sync());
     const listener = onResume(() => {
-      void store?.sync();
+      pace.automatic();
       void store?.refresh();
     });
     const retry = setInterval(() => {
       if (AppState.currentState === 'active') {
-        void store?.sync();
+        pace.automatic();
       }
     }, 60_000);
     return () => {
+      pace.remove();
       listener.remove();
       clearInterval(retry);
       store?.cancel();

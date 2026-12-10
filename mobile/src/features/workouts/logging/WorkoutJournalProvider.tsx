@@ -18,6 +18,7 @@ import { emptyJournal } from './workout';
 import { weightUnitsByName, weightUnitForName } from './preferences';
 import { useWorkoutResources } from '../data/WorkoutDataProvider';
 import { onResume } from '../../../core/sync/resume';
+import { pacedSync } from '../../../core/sync/UploadPacer';
 
 const empty: JournalState = {
   data: emptyJournal({ origin: '', userId: '' }),
@@ -98,15 +99,15 @@ export function WorkoutJournalStateProvider({
       return;
     }
     void controller.initialize();
-    const listener = onResume(() => {
-      void controller.sync();
-    });
+    const pace = pacedSync(() => void controller.sync());
+    const listener = onResume(pace.automatic);
     const retry = setInterval(() => {
       if (AppState.currentState === 'active') {
-        void controller.sync();
+        pace.automatic();
       }
     }, 60_000);
     return () => {
+      pace.remove();
       listener.remove();
       clearInterval(retry);
       controller.cancel();
