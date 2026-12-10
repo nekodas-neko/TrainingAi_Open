@@ -8,7 +8,8 @@ import { rateLimit } from '@/lib/rate-limit'
 import { projectWeeklyWeightChangeKg, stepsPaceToWeeklyGoal } from '@trainingai/shared/health/daily-digest-context'
 import { resolveSessionPhase } from '@trainingai/shared/workout/read-session'
 import { MIN_LOGGED_DAYS, DEFAULT_WINDOW_DAYS } from '@trainingai/shared/nutrition/adaptive-tdee'
-import { computeEnergyBalance, INTAKE_READS } from '@/lib/health/energy-balance-service'
+import { computeEnergyBalance, countedEstimatesFor, sharedEstimateReads, INTAKE_READS } from '@/lib/health/energy-balance-service'
+import { countedEstimateTotal, countedIntakeKcal } from '@trainingai/shared/nutrition/counted-intake'
 import { dayStepCount, dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
 import { buildDailyDigestText, digestHasNothing, type DigestFacts } from '@trainingai/shared/health/daily-digest-text'
 
@@ -59,8 +60,15 @@ export async function POST(_req: Request) {
     : null
   const budgetLost = lostReads.size > 0
   const intake = INTAKE_READS.some(read => lostReads.has(read)) ? null : energy?.balance ?? null
+  // #4532. With no balance (no weight or no profile, or the read failed) or with its intake dropped, the
+  // day's counted estimates are read on their own, as `/api/body-metadata` reads them, and added to the
+  // logged total: 1,500 logged and a counted 600 is 2,100 eaten, not 1,500. If that read fails too the
+  // logged total stands. Only the intake is recovered: the budget stays off in every one of these cases.
+  const fallbackEstimates = intake == null && (foodLogs.length > 0 || hasEstimatedAnswer)
+    ? await countedEstimatesFor(repo, userId, todayIso, sharedEstimateReads(repo, userId, () => Promise.resolve(foodLogs)))
+    : []
   // Plan-meal estimates count as eaten, so a day holding only an estimate still has a nutrition line.
-  const hasEstimate = (intake?.estimatedKcal ?? 0) > 0
+  const hasEstimate = (intake?.estimatedKcal ?? 0) > 0 || countedEstimateTotal(fallbackEstimates) > 0
 
   if (sessionsToday.length === 0 && foodLogs.length === 0 && !hasEstimate && !morningCheckin) {
     return NextResponse.json({ digest: null, date: todayIso, cached: false })
@@ -93,7 +101,7 @@ export async function POST(_req: Request) {
     // #2071 / #4318. "Eaten" is the ring's figure: logged food plus the day's counted estimates
     // (`balance.intakeKcal`), set against the day's budget, never the typed goal. If the balance could
     // not be read, the logged total stands in and the budget is left off.
-    const eatenKcal = intake?.intakeKcal ?? totals.calories
+    const eatenKcal = intake?.intakeKcal ?? countedIntakeKcal({ loggedKcal: totals.calories, estimates: fallbackEstimates })
     const dayBudgetKcal = budgetLost ? null : energy?.balance?.budgetKcal ?? null
     const weeklyKg = dayBudgetKcal != null ? projectWeeklyWeightChangeKg(eatenKcal - dayBudgetKcal) : null
 
