@@ -28,7 +28,7 @@ import {
   type Guidance,
   type FitnessProfile,
 } from './guidance.ts';
-import { failureNotice } from '../../../core/reporting/index.ts';
+import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import {
   filterFix,
   initialFixFilterState,
@@ -359,6 +359,7 @@ export class ActivityStore {
   private listeners = new Set<() => void>();
   private writes: Promise<unknown> = Promise.resolve();
   private flushing: Promise<void> | null = null;
+  private confirmedInRun = false;
   private generation = 0;
   private routeWrites: Promise<unknown> = Promise.resolve();
   private routeSavedMs = -Infinity;
@@ -926,9 +927,21 @@ export class ActivityStore {
     const generation = this.generation;
     this.publish({ syncing: true });
     this.flushing = this.flush(generation).finally(() => {
+      const confirmed = this.confirmedInRun;
+      this.confirmedInRun = false;
       if (generation === this.generation) {
         this.flushing = null;
         this.publish({ syncing: false });
+      }
+      // #4469: once when the run ends, also one that stopped half way, not once per change. After
+      // the queue is released, and caught: a listener that throws must not leave the store syncing
+      // for ever. Not for a cancelled run (sign-out, clear account): that account is not read again.
+      if (confirmed && generation === this.generation) {
+        try {
+          this.invalidate();
+        } catch (failure) {
+          reportError(failure);
+        }
       }
     });
     return this.flushing;
@@ -1019,7 +1032,7 @@ export class ActivityStore {
                 : row,
             ),
           }));
-          this.invalidate();
+          this.confirmedInRun = true;
           continue;
         }
         let answer: unknown;
@@ -1138,7 +1151,7 @@ export class ActivityStore {
               : item,
           ),
         }));
-        this.invalidate();
+        this.confirmedInRun = true;
       }
     } catch (failure) {
       if (generation === this.generation) {

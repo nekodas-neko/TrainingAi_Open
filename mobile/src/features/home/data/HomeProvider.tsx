@@ -16,7 +16,8 @@ import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { HomeStore, emptyHome, type HomeState } from './HomeStore';
-import { homeWritePaths, type HomePreferences } from './models';
+import { homeChanged } from './home-changed';
+import type { HomePreferences } from './models';
 import { onResume } from '../../../core/sync/resume';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
 
@@ -34,12 +35,7 @@ export function HomeProvider({ children }: PropsWithChildren) {
             storage.account(dataReader.origin, dataReader.userId),
             dataReader,
             randomUUID,
-            (kind) => {
-              resources?.invalidate(homeWritePaths(kind));
-              if (kind === 'preferences') return;
-              invalidateWorkouts();
-              void resources?.refreshVisible();
-            },
+            homeChanged(resources, invalidateWorkouts),
           )
         : null,
     [dataReader, storage, resources, invalidateWorkouts],

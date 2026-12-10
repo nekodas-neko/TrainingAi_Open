@@ -19,7 +19,7 @@ import { PaceTicker, pacerHrTargets } from './walk-pace';
 import { useWorkoutResource, useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { useHistoryQueue } from '../../workouts/data/HistoryQueueProvider';
-import { healthReadPaths } from '../../../core/sync/health-invalidation';
+import { activityChanged } from './activity-changed';
 import {
   ActivityStore,
   activityServiceNotification,
@@ -50,24 +50,7 @@ export function ActivityProvider({ children }: PropsWithChildren) {
             storage.account(dataReader.origin, dataReader.userId),
             dataReader,
             randomUUID,
-            () => {
-              resources?.invalidate([
-                ...healthReadPaths,
-                '/api/day-log',
-                '/api/calendar-data',
-                '/api/streak-data',
-                '/api/cardio-week',
-                '/api/cardio-trends',
-                '/api/running-plan',
-                '/api/fitness-tests',
-                '/api/running-bests',
-                '/api/running-plan/run-type-stats',
-                '/api/guided-walk/segment-stats',
-                '/api/activity-detection/walks',
-              ]);
-              void resources?.refreshVisible();
-              invalidateWorkouts();
-            },
+            activityChanged(resources, invalidateWorkouts),
           )
         : null,
     [dataReader, storage, resources, invalidateWorkouts],

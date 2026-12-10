@@ -30,7 +30,7 @@ import {
   type BodyData,
   type SleepRow,
 } from './models.ts';
-import { failureNotice } from '../../../core/reporting/index.ts';
+import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { withLoggedDeviceSteps } from '@trainingai/shared/health/activity-steps';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
 import { UndoRefused } from '../../../shared/ui/undo/UndoStore.ts';
@@ -144,6 +144,8 @@ export const emptyHealthState: HealthState = {
   setAside: null,
 };
 const key = 'health-records.v1';
+/** What a confirmed run tells the app: `workouts` is whether the workout catalogue may have changed. */
+export type HealthChange = { workouts: boolean };
 export class HealthStore {
   private current = emptyHealthState;
   private listeners = new Set<() => void>();
@@ -164,7 +166,7 @@ export class HealthStore {
     private storage: ScopedStorage,
     readonly connection: AccountConnection,
     private uuid: () => string,
-    private invalidate = () => {},
+    private invalidate: (change?: HealthChange) => void = () => {},
     private now = Date.now,
   ) {
     this.policy = new RefreshPolicy(now, 300_000);
@@ -674,7 +676,8 @@ export class HealthStore {
           ) {
             throw new Error('Readback not confirmed.');
           }
-          this.invalidate();
+          // A weight, steps or water entry feeds no program or recovery figure.
+          this.confirm(change.domain !== 'body_metrics');
         }
         while (generation === this.generation && this.current.verdictResponses.length) {
           const response = this.current.verdictResponses[0];
@@ -702,7 +705,7 @@ export class HealthStore {
             verdictResponses: state.verdictResponses.filter((r) => r !== response),
             ...(notice ? { setAside: notice } : {}),
           }));
-          this.invalidate();
+          this.confirm(false);
         }
         while (generation === this.generation && this.current.readinessResponses.length) {
           const response = this.current.readinessResponses[0];
@@ -730,7 +733,7 @@ export class HealthStore {
             readinessResponses: state.readinessResponses.filter((r) => r !== response),
             ...(notice ? { setAside: notice } : {}),
           }));
-          this.invalidate();
+          this.confirm(false);
         }
         if (generation === this.generation) {
           // The set-aside notice has its own field and outlasts the sync; `error` is for live failures.
@@ -747,12 +750,31 @@ export class HealthStore {
         }
       }
     })().finally(() => {
+      const confirmed = this.confirmed;
+      this.confirmed = null;
       if (generation === this.generation) {
         this.flushing = null;
         this.publish({ syncing: false });
       }
+      // Once per run, also for a run that stopped half way: what it confirmed is on the server.
+      // After the queue is released, and caught: a listener that throws must not leave the store
+      // syncing for ever with the rest of the queue behind it. Not for a run that was cancelled
+      // (sign-out, clear account): its views are gone and the account must not be read again.
+      if (confirmed && generation === this.generation) {
+        try {
+          this.invalidate(confirmed);
+        } catch (failure) {
+          reportError(failure);
+        }
+      }
     });
     return this.flushing;
+  }
+  // #4469: an upload run folds its confirmations into one invalidation when it ends, instead of one
+  // per change; `workouts` says whether any of them can alter the workout catalogue.
+  private confirmed: HealthChange | null = null;
+  private confirm(workouts: boolean) {
+    this.confirmed = { workouts: (this.confirmed?.workouts ?? false) || workouts };
   }
   cancel() {
     this.canceled = true;

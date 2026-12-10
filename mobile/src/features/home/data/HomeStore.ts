@@ -7,7 +7,7 @@ import { UploadRejected, isAuthRefusal, isRejectedForGood } from '../../account/
 import { readPushAnswer } from '../../../core/sync/push-answer.ts';
 import { isCalendarDate } from '@trainingai/shared/date-utils';
 import { moodSchema, preferencesSchema, type HomePreferences, type Mood } from './models.ts';
-import { failureNotice } from '../../../core/reporting/index.ts';
+import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { rememberAnswered, sameWalks, type DetectedWalk } from './detected-walks.ts';
 
 const dateSchema = z
@@ -102,6 +102,7 @@ export class HomeStore {
   // above zero a queue that looks empty may be about to fill (#4356).
   private unsettled = 0;
   private flushing: Promise<void> | null = null;
+  private confirmedKinds = new Set<HomeChange>();
   private requests = new Map<string, Promise<void>>();
   private policies = new Map<string, RefreshPolicy>();
   private generation = 0;
@@ -533,7 +534,7 @@ export class HomeStore {
             error: null,
           }));
           if (accepted) {
-            this.changed(op.kind);
+            this.confirmedKinds.add(op.kind);
           }
         }
         if (generation === this.generation) {
@@ -553,9 +554,22 @@ export class HomeStore {
         }
       }
     })().finally(() => {
+      const kinds = [...this.confirmedKinds];
+      this.confirmedKinds.clear();
       if (generation === this.generation) {
         this.flushing = null;
         this.publish({ syncing: false });
+      }
+      // #4469: once per kind when the run ends, also one that stopped half way, not once per change.
+      // After the queue is released, and caught per kind: a listener that throws must not leave the
+      // store syncing for ever, nor stop the other kinds being announced. Not for a cancelled run
+      // (sign-out, clear account): that account is not read again.
+      for (const kind of generation === this.generation ? kinds : []) {
+        try {
+          this.changed(kind);
+        } catch (failure) {
+          reportError(failure);
+        }
       }
     });
     return this.flushing;
