@@ -8,8 +8,8 @@
 // Runs only against a real Postgres (DATABASE_URL), like its siblings in lib/data/postgres/__tests__.
 // Made-up names and numbers only. The one wrapper around the repository is the failing-once read of
 // turn 2: it makes the real food tool see a read throw, and nothing else.
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
-import { gemini, text, functionCall } from '@/lib/ai/__tests__/helpers/fake-gemini'
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
+import { gemini, text, functionCall, safetyStop } from '@/lib/ai/__tests__/helpers/fake-gemini'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { COACH_LOOP_STEPS, COACH_MAX_REFUSED_CHARTS, GUARD_REPLY_TEXT } from '@/lib/coach/step-limit'
 
@@ -116,12 +116,21 @@ describe.skipIf(!canRun)('whole Coach turns through the real route (#4501)', () 
     gemini.reset()
     failOnce.method = null
     failOnce.hits = 0
+    turnsPlayed = 0
     await pool.query(`DELETE FROM ai_call_log WHERE user_id = $1`, [U])
     await pool.query(`DELETE FROM coach_threads WHERE user_id = $1`, [U])
     await pool.query(`DELETE FROM coach_changes WHERE user_id = $1`, [U])
     await pool.query(`DELETE FROM exercise_preferences WHERE user_id = $1`, [U])
     await pool.query(`DELETE FROM injuries WHERE user_id = $1`, [U])
   })
+
+  // The route writes its `ai_call_log` row fire-and-forget, after the stream has ended. Every turn
+  // waits here for its own row, so no write is still in flight when the next turn or test starts and a
+  // late row can never land after `beforeEach` has cleared the table.
+  let turnsPlayed = 0
+  const logCount = async () => Number((await pool.query(`SELECT count(*)::int n FROM ai_call_log WHERE user_id = $1`, [U])).rows[0].n)
+  const settleLog = () => vi.waitFor(async () => { expect(await logCount()).toBe(turnsPlayed) }, { timeout: 5000, interval: 10 })
+  afterEach(async () => { await settleLog() })
 
   // ── helpers ────────────────────────────────────────────────────────────────
 
@@ -141,7 +150,10 @@ describe.skipIf(!canRun)('whole Coach turns through the real route (#4501)', () 
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
     }))
     expect(res.status).toBe(200)
-    return { chunks: await chunksOf(res), requests: [...gemini.requests] }
+    const chunks = await chunksOf(res)
+    turnsPlayed++
+    await settleLog()
+    return { chunks, requests: [...gemini.requests] }
   }
 
   /** The tool results the fake received in a request, in order, as the model sees them. */
@@ -185,14 +197,10 @@ describe.skipIf(!canRun)('whole Coach turns through the real route (#4501)', () 
     return { threadId, back }
   }
 
+  /** The log rows of this test's turns, oldest first. Every `play` has already waited for its own. */
   async function logRows() {
-    // The log row is written after the stream ends; give it a moment rather than guessing.
-    for (let i = 0; i < 40; i++) {
-      const { rows } = await pool.query(`SELECT section, ok, model, input_tokens, output_tokens, total_tokens FROM ai_call_log WHERE user_id = $1`, [U])
-      if (rows.length > 0) return rows as Array<{ section: string; ok: boolean; model: string; input_tokens: number; output_tokens: number; total_tokens: number }>
-      await new Promise(r => setTimeout(r, 25))
-    }
-    return []
+    const { rows } = await pool.query(`SELECT section, ok, model, input_tokens, output_tokens, total_tokens FROM ai_call_log WHERE user_id = $1 ORDER BY created_at, id`, [U])
+    return rows as Array<{ section: string; ok: boolean; model: string; input_tokens: number; output_tokens: number; total_tokens: number }>
   }
 
   const countsOf = async () => {
@@ -242,6 +250,10 @@ describe.skipIf(!canRun)('whole Coach turns through the real route (#4501)', () 
     expect(result.name).toBe('getNutritionDay')
     const direct = await directTool('getNutritionDay', { date: null })
     sameFigures(result.content, direct)
+    // Literal figures, by hand from the seed: rice 410 kcal / 9 g protein / 20 g carbs / 5 g fat and chicken
+    // 330 / 52 / 20 / 5 give 740 kcal, 61 g protein, 40 g carbs, 10 g fat.
+    expect(result.content.totals).toEqual({ calories: 740, proteinG: 61, carbsG: 40, fatG: 10 })
+    expect(result.content.items).toMatchObject([{ name: 'Real Turn Rice', calories: 410, proteinG: 9 }, { name: 'Real Turn Chicken', calories: 330, proteinG: 52 }])
     const logged = await repo.listFoodLogs(U, today)
     expect(logged).toHaveLength(2)
     expect((result.content.totals as { calories: number }).calories).toBe(Math.round(logged.reduce((s, l) => s + l.calories, 0)))
@@ -299,7 +311,8 @@ describe.skipIf(!canRun)('whole Coach turns through the real route (#4501)', () 
     expect(fresh.content).toHaveProperty('eatenKcal')
     expect(fresh.content).not.toHaveProperty('error')
     const rows = await logRows()
-    expect(rows[0]).toMatchObject({ section: 'coach', ok: true })
+    expect(rows).toHaveLength(2)
+    for (const row of rows) expect(row).toMatchObject({ section: 'coach', ok: true })
   })
 
   // ── 3. a chart ───────────────────────────────────────────────────────────────
@@ -332,6 +345,14 @@ describe.skipIf(!canRun)('whole Coach turns through the real route (#4501)', () 
     const [read] = toolResultsIn(requests[1])
     expect(read.name).toBe('getTrendSeries')
     sameFigures(read.content, series)
+    // Literal figures, by hand from the seed. One session a week for six weeks, w = 0 (newest) to 5, 3 sets each:
+    //   chest: 3 sets x 8 reps x (60 + 2.5w) kg = 1440, 1500, 1560, 1620, 1680, 1740 kg (newest first)
+    //   back:  3 sets x 10 reps x (50 + 5w) kg  = 1500, 1650, 1800, 1950, 2100, 2250 kg (newest first)
+    // The series runs oldest first, so the figures read back in the opposite order. The oldest week the
+    // window reaches into has no session, so its figure is null and is left out here.
+    const figures = (muscle: string) => series.rows.filter(r => r.muscleName === muscle && r.totalVolumeKg !== null).map(r => r.totalVolumeKg)
+    expect(figures('chest')).toEqual([1740, 1680, 1620, 1560, 1500, 1440])
+    expect(figures('back')).toEqual([2250, 2100, 1950, 1800, 1650, 1500])
 
     // The first chart was refused by the real checker, in its own words, and the model was told so.
     const errors = outputs(chunks, 'tool-output-error')
@@ -404,6 +425,51 @@ describe.skipIf(!canRun)('whole Coach turns through the real route (#4501)', () 
     expect(typesOf(chunks).at(-1)).toBe('finish')
   })
 
+  // ── 4c. the step limit ───────────────────────────────────────────────────────
+
+  it('4c. a model that reads for as long as it is allowed: seven requests, the last offers no tool, the reply ends in words', async () => {
+    // One scripted reply, repeated for every request: the model calls the same read tool each time.
+    const { chunks, requests } = await play([functionCall('getNutritionDay', { date: null })], { messages: [userMessage('Keep reading')] })
+    // Six steps with tools (the sixth offers only a chart), then one writing step. Literal on purpose:
+    // it must not be the constant the code uses.
+    expect(requests).toHaveLength(7)
+    for (const request of requests.slice(0, 5)) expect(toolsOffered(request)).toContain('getNutritionDay')
+    expect(toolsOffered(requests[5])).toEqual(['renderChart'])
+    expect(toolsOffered(requests[6])).toEqual([])
+    // The seventh request's call to a read tool is refused by the guard, and the loop stops there.
+    expect(outputs(chunks, 'tool-output-error').map(c => c.toolCallId)).toHaveLength(1)
+    expect(textOf(chunks)).toBe(GUARD_REPLY_TEXT)
+    expect(typesOf(chunks).at(-1)).toBe('finish')
+    expect((await assembleAssistant(chunks)).parts.at(-1)?.type).toBe('text')
+  })
+
+  it('4d. a model that calls a tool that does not exist at every step is cut off by the cap alone: seven requests', async () => {
+    // An unknown tool is not a guard error, so nothing but the step cap ends this turn.
+    // The script ends in words after eight calls, so a turn with no cap fails here at nine requests
+    // instead of looping on the fake's repeated last reply.
+    const calls = [...Array.from({ length: 8 }, () => functionCall('getSomethingElse', {})), text('done')]
+    const { requests } = await play(calls, { messages: [userMessage('Keep going')] })
+    expect(requests).toHaveLength(7)
+    expect(toolsOffered(requests[6])).toEqual([])
+  })
+
+  // ── 4e. a turn that fails ────────────────────────────────────────────────────
+
+  it('4e. the model stops for safety: one ai_call_log row with ok = false, nothing saved but the log', async () => {
+    const before = await countsOf()
+    const { chunks, requests } = await play([safetyStop()], { messages: [userMessage('What have I eaten today?')] })
+    expect(requests).toHaveLength(1)
+    expect(outputs(chunks, 'text-delta')).toHaveLength(0)
+    expect(outputs(chunks, 'tool-input-available')).toHaveLength(0)
+    const rows = await logRows()
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ section: 'coach', ok: false })
+    expect(await countsOf()).toEqual(before)
+    expect(Number((await pool.query(`SELECT count(*)::int n FROM coach_threads WHERE user_id = $1`, [U])).rows[0].n)).toBe(0)
+    // The stream is an empty step and a finish: no words, no error part. The row says it failed.
+    expect(typesOf(chunks)).toEqual(['start', 'start-step', 'finish-step', 'finish'])
+  })
+
   // ── 5. change proposals ──────────────────────────────────────────────────────
 
   async function preview(patch: unknown) {
@@ -438,7 +504,7 @@ describe.skipIf(!canRun)('whole Coach turns through the real route (#4501)', () 
 
     // The turn wrote only its log row: no preference, no change record, no exercise edited.
     expect(await countsOf()).toEqual(before)
-    expect((await logRows())).toHaveLength(1)
+    expect(await logRows()).toHaveLength(1)
 
     // The real preview measures the card against the person's rows.
     const shown = await preview(card)
