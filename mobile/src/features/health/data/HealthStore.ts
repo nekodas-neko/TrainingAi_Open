@@ -505,8 +505,14 @@ export class HealthStore {
     if (!good || !good.at) return null;
     const age = this.now() - good.at;
     if (age < 0 || age > HELD_COPY_MS) return null;
+    // #4541. A saved record that was damaged or edited by hand must not pass on `heldAt` alone: a held
+    // body is itself unmarked, and its own row is today's (a body with no row for the day has no date to check).
+    if (isPartial(good.data)) return null;
     const tz = this.connection.timezone ?? deviceTimezone();
-    return toAestDay(new Date(good.at), tz) === toAestDay(new Date(this.now()), tz) ? good : null;
+    const today = toAestDay(new Date(this.now()), tz);
+    const own = good.data.today?.date;
+    if (own !== undefined && own !== today) return null;
+    return toAestDay(new Date(good.at), tz) === today ? good : null;
   }
   /**
    * What a body answer writes. A good answer replaces everything. A marked one (#4517) takes the

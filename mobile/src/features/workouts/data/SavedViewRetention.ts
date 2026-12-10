@@ -83,6 +83,33 @@ function parseKey(
   }
 }
 
+/**
+ * Whether a sweep can ever remove copies of this view, and which view and date it is. Null for a view
+ * on no list (or a kept one): nothing to sweep, so nothing to remember about it either (#4511).
+ * `view` is the key without its date, with the value that moves with the date left out.
+ */
+export function datedView(spec: SavedViewIdentity): { view: string; date: string } | null {
+  if (spec.path in KEPT_VIEWS) return null;
+  if (
+    SWEPT_BY_PARTITION.has(spec.path) &&
+    spec.partition !== undefined &&
+    DATE.test(spec.partition)
+  ) {
+    const moving = MOVES_WITH_DATE[spec.path];
+    const entries = entriesOf(spec.query);
+    const has = moving !== undefined && entries.some(([name]) => name === moving);
+    const rest = has ? entries.filter(([name]) => name !== moving) : entries;
+    return { view: JSON.stringify([spec.path, rest, has]), date: spec.partition };
+  }
+  const param = SWEPT_BY_QUERY_DATE[spec.path];
+  const date = param === undefined ? undefined : spec.query?.[param];
+  if (param !== undefined && date !== undefined && DATE.test(date) && spec.partition === undefined) {
+    const rest = entriesOf(spec.query).filter(([name]) => name !== param);
+    return { view: JSON.stringify([spec.path, rest]), date };
+  }
+  return null;
+}
+
 /** The prefix every saved copy of a path starts with, after `workout-resource.v1:`. */
 export const pathPrefix = (path: string) => `[${JSON.stringify(path)},`;
 

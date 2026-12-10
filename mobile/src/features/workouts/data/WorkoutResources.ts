@@ -8,7 +8,7 @@ import { overlayHistory, type HistoryOperation } from './HistoryOutbox.ts';
 import { TrainingStore } from './TrainingStore.ts';
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { withRewardState } from '../../rewards/data/dependencies.ts';
-import { pathPrefix, retiredCopies, RETIRED_PATHS, staleCopies } from './SavedViewRetention.ts';
+import { datedView, pathPrefix, retiredCopies, RETIRED_PATHS, staleCopies } from './SavedViewRetention.ts';
 
 export type ResourceSpec<T> = {
   path: string;
@@ -54,6 +54,8 @@ const empty: ResourceState = {
  * all day when one read never recovers.
  */
 export const HELD_COPY_MS = 30 * 60_000;
+/** Old saved copies removed in one transaction: small enough that a screen read waits briefly behind it. */
+export const REMOVE_BATCH = 100;
 
 export const emptyResource = <T>(): ResourceState<T> => empty as ResourceState<T>;
 type Entry = {
@@ -351,6 +353,7 @@ export class WorkoutResources {
     });
     try {
       const trainingRevision = this.changes.revision(entry.spec.path);
+      const sweptAtStart = this.sweepCount;
       const data = entry.spec.schema.parse(
         await this.connection.get(entry.spec.path, entry.spec.query),
       );
@@ -391,7 +394,13 @@ export class WorkoutResources {
       let error: string | null = null;
       let savedCopy = false;
       try {
-        if (!entry.cache || entry.cache(data)) {
+        // #4511. An answer for a date that a later date's sweep overtook while it was in flight is shown
+        // but not saved: the sweep already ran, so its copy would stay until the next date's. A date
+        // opened on purpose starts after that sweep and is saved as usual.
+        const view = datedView(entry.spec);
+        const latest = view && this.latestSwept.get(view.view);
+        const late = !!latest && latest.date > view.date && latest.count > sweptAtStart;
+        if (!late && (!entry.cache || entry.cache(data))) {
           await this.storage.set(
             key,
             JSON.stringify({
@@ -500,11 +509,19 @@ export class WorkoutResources {
   // The saved views already swept this session, by key (which holds the date). A view refreshes every
   // few minutes and listing saved keys scans the whole store, so each view is swept once per date.
   private swept = new Set<string>();
+  // The newest date swept per view this session, and how many sweeps had started by then (#4511).
+  private latestSwept = new Map<string, { date: string; count: number }>();
+  private sweepCount = 0;
   /** Resolves when the sweeps started so far are done. A sweep never blocks a read; tests wait on this. */
   async sweepsSettled() {
     while (this.sweeps.size) await Promise.all([...this.sweeps]);
   }
   private sweepAfterSave(spec: Entry['spec']) {
+    const view = datedView(spec);
+    this.sweepCount += 1;
+    if (view && (this.latestSwept.get(view.view)?.date ?? '') < view.date) {
+      this.latestSwept.set(view.view, { date: view.date, count: this.sweepCount });
+    }
     const run: Promise<void> = this.sweepOldCopies(spec)
       .catch(reportError)
       .finally(() => this.sweeps.delete(run));
@@ -512,15 +529,29 @@ export class WorkoutResources {
   }
   // One copy that cannot be removed does not stop the rest; the first failure is thrown at the end.
   private async removeSaved(entryKeys: string[]) {
+    // #4511. Old copies go a batch at a time, each batch one transaction, not one statement each on
+    // the queue the screens read through. The batch is capped: a screen opened meanwhile waits for one
+    // batch at most, and an app closed half way keeps the batches already done. A batch lands whole or
+    // not at all; if it fails, its copies go one by one, which removes what it can.
     let failure: unknown;
     let failed = false;
-    for (const entryKey of entryKeys) {
-      try {
-        await this.storage.remove(`workout-resource.v1:${entryKey}`);
-        if (!this.readers.has(entryKey)) this.entries.delete(entryKey);
-      } catch (error) {
-        if (!failed) failure = error;
-        failed = true;
+    for (let at = 0; at < entryKeys.length; at += REMOVE_BATCH) {
+      const batch = entryKeys.slice(at, at + REMOVE_BATCH);
+      if (batch.length > 1 && this.storage.setMany) {
+        try {
+          await this.storage.setMany(batch.map((key) => [`workout-resource.v1:${key}`, null]));
+          for (const entryKey of batch) if (!this.readers.has(entryKey)) this.entries.delete(entryKey);
+          continue;
+        } catch {}
+      }
+      for (const entryKey of batch) {
+        try {
+          await this.storage.remove(`workout-resource.v1:${entryKey}`);
+          if (!this.readers.has(entryKey)) this.entries.delete(entryKey);
+        } catch (error) {
+          if (!failed) failure = error;
+          failed = true;
+        }
       }
     }
     if (failed) throw failure;
@@ -535,7 +566,8 @@ export class WorkoutResources {
   private async sweepOldCopies(spec: Entry['spec']) {
     if (!this.storage.keys) return;
     const own = resourceKey(spec);
-    if (!this.swept.has(own)) {
+    // A view on no list has nothing to sweep, so it is not remembered either (#4511).
+    if ((spec.sweep || datedView(spec)) && !this.swept.has(own)) {
       // Marked first so two refreshes of one view do not both list the store; unmarked if a step fails,
       // so the next saved copy tries again.
       this.swept.add(own);

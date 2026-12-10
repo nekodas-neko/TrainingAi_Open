@@ -30,7 +30,8 @@ export async function saveAnalysedDraft(opts: {
   abandoned: () => boolean;
 }): Promise<boolean> {
   await opts.saveLogger();
-  await opts.clearPhoto();
+  // Only while no reopened sheet has taken the photo key since: its photo is not ours to remove (#4518).
+  if (opts.photoLatest()) await opts.clearPhoto();
   if (!opts.abandoned()) return true;
   if (opts.loggerLatest()) await opts.discardLogger();
   if (opts.photoLatest()) await opts.discardPhoto();
