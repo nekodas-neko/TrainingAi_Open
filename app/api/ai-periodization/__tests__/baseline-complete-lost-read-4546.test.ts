@@ -5,7 +5,7 @@
 // one read is made to fail; the repository, the route and the database are the real ones. No model
 // call: the best-effort prescription fetch is stubbed to an error. Made-up names and numbers only.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
-import { newFailPlan, failRead, healRead, wrapRepo } from '@/lib/__tests__/helpers/fail-once-repo'
+import { failRead, healRead } from '@/lib/__tests__/helpers/fail-once-repo'
 
 const authUser = { id: '' }
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: authUser.id, timezone: 'Australia/Brisbane' } }) }))

@@ -2,10 +2,6 @@
 // every other call goes straight through. Nothing else about the repository is replaced.
 export type FailPlan = { method: string | null; times: number; hits: number; skip?: number }
 
-export function newFailPlan(): FailPlan {
-  return { method: null, times: 0, hits: 0 }
-}
-
 /** After letting `skip` calls through, the next `times` calls of `method` reject with a dropped-connection error; `times: Infinity` keeps failing. */
 export function failRead(plan: FailPlan, method: string, times = 1, skip = 0) {
   plan.method = method

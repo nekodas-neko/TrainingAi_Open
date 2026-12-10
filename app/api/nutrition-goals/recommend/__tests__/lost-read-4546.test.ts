@@ -5,7 +5,7 @@
 // read is made to fail; the route, the repository and the database are the real ones. The route
 // makes no model call. Made-up account and numbers only.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
-import { newFailPlan, healRead, failRead } from '@/lib/__tests__/helpers/fail-once-repo'
+import { healRead, failRead } from '@/lib/__tests__/helpers/fail-once-repo'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 
 const authUser = { id: '', timezone: 'Australia/Brisbane' }

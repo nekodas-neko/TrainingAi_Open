@@ -7,6 +7,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import { fromZonedTime } from 'date-fns-tz'
 import { failRead, healRead } from '@/lib/__tests__/helpers/fail-once-repo'
+import { shiftDateStr } from '@trainingai/shared/date-utils'
 import { initialWalkingState, parseWalkingState } from '@trainingai/shared/running/walking-plan'
 
 const plan = vi.hoisted(() => ({ method: null as string | null, times: 0, hits: 0, skip: 0 }))
@@ -68,7 +69,7 @@ describe.skipIf(!canRun)('walking plan with a lost read (#4546)', () => {
     }
     // U: 6 days at 9,000 steps and the rest day at 1,000, in the week under judgement.
     for (let i = 0; i < 7; i++) {
-      const date = new Date(Date.parse(`${WEEK}T00:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10)
+      const date = shiftDateStr(WEEK, i)
       await pool.query(`INSERT INTO body_metrics (user_id, date, steps) VALUES ($1,$2,$3)`, [U, date, date === REST_DAY ? 1000 : 9000])
     }
     await pool.query(`INSERT INTO rest_days (user_id, date) VALUES ($1,$2)`, [U, REST_DAY])
