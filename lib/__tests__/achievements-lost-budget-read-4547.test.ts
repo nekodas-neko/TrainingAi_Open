@@ -129,6 +129,22 @@ describe('writer routes refuse on a partial verdict', () => {
     expect(updateTrophyPins).toHaveBeenCalledWith(U, ['calorie_goal_30', 'first_session'])
   })
 
+  it('one new calorie pin beside a saved one is still refused', async () => {
+    computeAchievements.mockResolvedValue(doubtful)
+    getTrophyPins.mockResolvedValue(['calorie_goal_30', 'first_session'])
+    const res = await put(['calorie_goal_30', 'calorie_goal_7'])
+    expect(res.status).toBe(503)
+    expect(updateTrophyPins).not.toHaveBeenCalled()
+  })
+
+  it('a saved calorie pin does not carry a locked trophy in with it', async () => {
+    computeAchievements.mockResolvedValue({ ...doubtful, achievements: [...doubtful.achievements, { id: 'sessions_250', unlocked: false }] })
+    getTrophyPins.mockResolvedValue(['calorie_goal_30'])
+    const res = await put(['calorie_goal_30', 'sessions_250'])
+    expect(res.status).toBe(403)
+    expect(updateTrophyPins).not.toHaveBeenCalled()
+  })
+
   it('a locked trophy is still a 403 while a read is lost, in doubt or not', async () => {
     computeAchievements.mockResolvedValue({ ...doubtful, achievements: [{ id: 'first_session', unlocked: false }] })
     expect((await put(['first_session'])).status).toBe(403)

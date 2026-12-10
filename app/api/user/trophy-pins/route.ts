@@ -63,6 +63,8 @@ export async function PUT(req: Request) {
           return NextResponse.json({ error: 'Could not check your trophies, try again' },
             { status: 503, headers: { 'Retry-After': '5', ...NO_STORE } })
         }
+        // Only what was already stored is kept, and only for this request; friends are shown a pin
+        // only while it is unlocked (`shownTrophyIds`), whatever is stored.
         for (const id of doubted) unlocked.add(id)
       }
     }
