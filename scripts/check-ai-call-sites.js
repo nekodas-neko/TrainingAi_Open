@@ -33,6 +33,8 @@
 //      that calls the model (the top-up, the prescription) is held to it by the hostile reply table instead
 //      (`lib/ai/__tests__/helpers/hostile-table.ts`), which drives it through a route. Runs here and not as
 //      its own script because this script is already a step of the Custom Rules job.
+//      Only the catch's own top-level `return`s count: a `return` or a `.json(` inside a callback or nested
+//      function in the catch is blanked first, and `return undefined` / `return void 0` is not an answer (#4523).
 //      NOT CAUGHT by rule 5, on purpose (it is a regex over text, and these need a real flow analysis): a
 //      `'.json('` quoted in a string inside a catch that answers nothing; a catch that answers on one
 //      branch and rethrows on another (`catch (e) { if (x) return Response.json(...); throw e }`); a call
@@ -410,8 +412,28 @@ function tryBlocks(code) {
 // handles (`return null`), or a local helper that builds the answer (`return errorResponse(err)`). The
 // one return it may not make is a bare non-JSON `new Response(...)`. A catch that only rethrows, or
 // returns nothing, does not answer.
-const RETURNS_OWN = /\breturn\s+(?!new\s+Response\s*\((?!\s*JSON\.stringify\s*\())[^\s;}]/;
-const catchAnswers = (body) => JSON_ANSWER.test(body) || RETURNS_OWN.test(body);
+const RETURNS_OWN = /\breturn\s+(?!new\s+Response\s*\((?!\s*JSON\.stringify\s*\())(?!undefined\b)(?!void\b)[^\s;}]/;
+
+/**
+ * `body` with the inside of every nested function blanked (#4523): `=> { ... }` and
+ * `function (...) { ... }`. A `return` or a `.json(` in a callback is that callback's, not the catch's
+ * own answer. An arrow with an expression body has no braces and no `return` to hide.
+ */
+function withoutNestedFunctions(body) {
+  let code = body;
+  for (;;) {
+    const m = /=>\s*\{|\bfunction\b[^{]*\{/.exec(code);
+    if (!m) return code;
+    const open = m.index + m[0].length - 1;
+    const close = matchClose(code, open);
+    if (close < 0) return code.slice(0, m.index);
+    code = `${code.slice(0, m.index)} ${code.slice(close + 1)}`;
+  }
+}
+const catchAnswers = (body) => {
+  const own = withoutNestedFunctions(body);
+  return JSON_ANSWER.test(own) || RETURNS_OWN.test(own);
+};
 
 /**
  * The function bodies in `code` that carry a name: `const f = async (...) => {`, `function f(...) {`.

@@ -308,6 +308,40 @@ describe('check-ai-call-sites — a route answers JSON when the model call throw
     expect(run().code).toBe(1)
   })
 
+  // #4523. A catch answers only through its own top-level returns, and `undefined` is not an answer.
+  const catchOnly = (inCatch: string) =>
+    route(`try { const { object } = ${CALL}\n return NextResponse.json(object) } catch (e) { ${inCatch} }`)
+
+  it('fails a catch whose only return is inside a nested arrow function', () => {
+    catchOnly(`items.map(x => { return x }); throw e`)
+    expect(run().code).toBe(1)
+  })
+
+  it('fails a catch whose only return is inside a nested function expression', () => {
+    catchOnly(`items.forEach(function (x) { return x }); throw e`)
+    expect(run().code).toBe(1)
+  })
+
+  it('fails a catch whose only JSON answer is built inside a callback', () => {
+    catchOnly(`setTimeout(() => { NextResponse.json({ error: 'x' }) }, 0); throw e`)
+    expect(run().code).toBe(1)
+  })
+
+  it('fails a catch that returns undefined', () => {
+    catchOnly(`console.error(e); return undefined`)
+    expect(run().code).toBe(1)
+  })
+
+  it('fails a catch that returns void 0', () => {
+    catchOnly(`console.error(e); return void 0`)
+    expect(run().code).toBe(1)
+  })
+
+  it('passes a catch with its own return beside a nested function', () => {
+    catchOnly(`items.map(x => { return x }); return null`)
+    expect(run().code).toBe(0)
+  })
+
   it('passes a call in a local helper that is only called inside such a try', () => {
     route(`const ask = async () => { const r = ${CALL}\n return r.object }
       try { return NextResponse.json(await ask()) } catch { return NextResponse.json({ error: 'x' }, { status: 502 }) }`)
