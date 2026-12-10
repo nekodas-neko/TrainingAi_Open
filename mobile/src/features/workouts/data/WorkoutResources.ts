@@ -420,36 +420,6 @@ export class WorkoutResources {
       }),
     );
   }
-  /**
-   * #4483. True when this view's saved copy was read from the server within its life, for this
-   * account and cache epoch, and still parses as the whole view. A history download skips such a
-   * view. Any doubt (no copy, another account, a saved-by-edit copy with `savedAt: 0`, a clock that
-   * moved back, a copy that no longer parses) is false, so the view is read.
-   */
-  async hasFreshCopy<T>(spec: ResourceSpec<T>): Promise<boolean> {
-    if (this.changes.tracks(spec.path)) return false;
-    try {
-      const raw = await this.storage.get(`workout-resource.v1:${resourceKey(spec)}`);
-      if (!raw) return false;
-      const saved = JSON.parse(raw);
-      const now = this.now();
-      if (
-        saved.origin !== this.connection.origin ||
-        saved.userId !== this.connection.userId ||
-        !Number.isFinite(saved.savedAt) ||
-        saved.savedAt <= 0 ||
-        now < saved.savedAt ||
-        now - saved.savedAt >= (spec.ttl ?? 300_000) ||
-        (saved.cacheEpoch ?? 0) !== (await this.readEpoch())
-      ) {
-        return false;
-      }
-      spec.schema.parse(saved.data);
-      return true;
-    } catch {
-      return false;
-    }
-  }
   // Saves a view for offline use without registering it as visible, so a long history download
   // does not make `refreshVisible` re-read hundreds of past days on every app open. Throws when
   // the read or the save fails, so the caller keeps its cursor on this view. Resolves false when a

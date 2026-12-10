@@ -137,39 +137,3 @@ test('a day read twice ends identical (#4483)', async (t) => {
   assert.equal(read(), once);
   assert.equal(savedDays(db), 1);
 });
-
-test('a day saved within its life is not read again; an old or other-account copy is (#4483)', async (t) => {
-  const { scope, db } = await open(t);
-  const remote = server();
-  let now = 1_000_000;
-  const resources = new WorkoutResources(scope, remote.connection, () => now);
-  const [days] = dayDomains(resources, 1);
-  await days.fetch(anchor);
-  assert.equal(remote.state.reads.length, 1);
-  now += 60_000;
-  await days.fetch(anchor);
-  assert.equal(remote.state.reads.length, 1, 'fresh copy skipped');
-  now += 31 * 60_000;
-  await days.fetch(anchor);
-  assert.equal(remote.state.reads.length, 2, 'copy past its life is read');
-  // A copy another account saved is never trusted.
-  const other = server('two');
-  const foreign = new WorkoutResources(scope, other.connection, () => now);
-  await dayDomains(foreign, 1)[0].fetch(anchor);
-  assert.equal(other.state.reads.length, 1);
-  assert.equal(savedDays(db), 1);
-});
-
-test('a saved copy that does not hold a full day is read again, not skipped (#4483)', async (t) => {
-  const { scope, db } = await open(t);
-  const remote = server();
-  const resources = new WorkoutResources(scope, remote.connection, () => 1_000_000);
-  const [days] = dayDomains(resources, 1);
-  await days.fetch(anchor);
-  db.connection
-    .prepare("UPDATE local_values SET value = json_set(value, '$.data', json('{\"date\":\"x\"}')) WHERE key LIKE ?")
-    .run('%workout-resource.v1:["/api/day-log"%');
-  remote.state.reads.length = 0;
-  await days.fetch(anchor);
-  assert.equal(remote.state.reads.length, 1);
-});

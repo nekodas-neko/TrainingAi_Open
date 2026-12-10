@@ -76,7 +76,7 @@ function dayDomain(resources: WorkoutResources, days: number): HistoryDomain[] {
   );
 }
 
-test('a download killed mid-way resumes from its cursor without saving any day twice', async (t) => {
+test('a download killed mid-way resumes from its cursor and ends with each day saved once', async (t) => {
   const { storage, db } = await openStorage(t);
   const scope = storage.account(origin, 'one');
   const remote = server('one');
@@ -103,12 +103,14 @@ test('a download killed mid-way resumes from its cursor without saving any day t
   );
   await reopened.initialize();
   assert.equal(reopened.getSnapshot().status, 'running');
-  // #4483: cursors are written every ten keys, so a kill after two days keeps none of them; the
-  // two saved days are not read again because their copies are fresh.
+  // #4483: the cursor is written every ten keys, so a kill after two days keeps none of them. The
+  // two days already saved are read again and overwrite their own copies: five reads, five days.
   assert.equal(reopened.getSnapshot().done, 0);
   remote.state.reads.length = 0;
   await reopened.resumeIfInterrupted();
   assert.deepEqual(remote.state.reads, [
+    '/api/day-log?date=2026-10-19',
+    '/api/day-log?date=2026-10-18',
     '/api/day-log?date=2026-10-17',
     '/api/day-log?date=2026-10-16',
     '/api/day-log?date=2026-10-15',
@@ -182,8 +184,7 @@ test('a cancelled download stays paused across a reopen until the user resumes i
   assert.deepEqual(remote.state.reads, []);
   await reopened.resume();
   assert.equal(reopened.getSnapshot().status, 'complete');
-  // The day read before Cancel is saved and fresh (#4483), so only the other two are requested.
-  assert.equal(remote.state.reads.length, 2);
+  assert.equal(remote.state.reads.length, 3);
 });
 
 test('downloaded days open offline after a restart, with pending history edits on top', async (t) => {
@@ -451,7 +452,7 @@ test('clearing an account removes its download state', async (t) => {
 test('the supported domains cover the chosen range, with food and check-ins capped at 90 days', () => {
   const domains = historyDomains(
     { anchor, days: 365 },
-    { resources: { download: async () => true, hasFreshCopy: async () => false }, nutrition: { download: async () => {} } },
+    { resources: { download: async () => true }, nutrition: { download: async () => {} } },
   );
   const sizes = Object.fromEntries(domains.map((domain) => [domain.id, domain.keys.length]));
   assert.deepEqual(sizes, { days: 365, calendar: 13, food: 90, checkins: 90, summaries: 6 });
