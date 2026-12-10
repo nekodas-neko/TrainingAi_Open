@@ -108,7 +108,7 @@ describe('the Coach recovery tool (#4547)', () => {
   it('healthy: steps include the treadmill and there is no note', async () => {
     const out = await run()
     expect(out.bodyMetrics[0].steps).toBe(10000)
-    expect(out.note).toBeUndefined()
+    expect(out).not.toHaveProperty('note') // no key at all, not a key holding undefined
   })
   it('lost read: steps are left out (null), not sent lower, and the note says it could not read them', async () => {
     failing = new Set(['listActivityLogs'])

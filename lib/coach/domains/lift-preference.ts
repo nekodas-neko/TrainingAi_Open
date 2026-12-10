@@ -24,6 +24,7 @@
  * It refuses when the row no longer holds what this change wrote (a later change is in effect). The
  * window, "until the next workout started after the change", is the undo route's.
  */
+import { safeErrorText } from '@/lib/observability/scrub-params'
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
 import * as s from '@/lib/data/postgres/schema'
@@ -260,7 +261,7 @@ export async function readBasisInputs(reads: BasisReads, userId: string, name: s
   let estimatesLost = false
   const [lastReal, estimates, prs] = await Promise.all([
     reads.getLastRealOneRmBatch(userId, [name]),
-    reads.getExerciseEstimates(userId).catch(() => { estimatesLost = true; return [] as Awaited<ReturnType<BasisReads['getExerciseEstimates']>> }),
+    reads.getExerciseEstimates(userId).catch((cause: unknown) => { estimatesLost = true; console.warn('[coach] typed starting 1RMs could not be read for the lift basis:', safeErrorText(cause)); return [] as Awaited<ReturnType<BasisReads['getExerciseEstimates']>> }),
     reads.listPersonalRecords(userId),
   ])
   return { lastReal, estimates, prs, estimatesLost }
@@ -588,7 +589,7 @@ export async function staticNextExercise(
     isAutomatic ? reads.getProgramPhaseState(userId, program.id) : Promise.resolve(null),
     reads.getLastExerciseLogsBatch(userId, [target.exerciseName]),
     reads.getLastRealOneRmBatch(userId, [target.exerciseName]),
-    reads.getExerciseEstimates(userId).catch(() => { estimatesLost = true; return [] as Awaited<ReturnType<StaticReads['getExerciseEstimates']>> }),
+    reads.getExerciseEstimates(userId).catch((cause: unknown) => { estimatesLost = true; console.warn('[coach] typed starting 1RMs could not be read for the next exercise:', safeErrorText(cause)); return [] as Awaited<ReturnType<StaticReads['getExerciseEstimates']>> }),
     reads.listPersonalRecords(userId),
   ])
 
