@@ -13,6 +13,7 @@ import { weightTrendWindowStart, WEIGHT_TREND_WINDOW_DAYS } from "@trainingai/sh
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { correctBodyFatPct, type BodyFatCalibration } from '@trainingai/shared/health/body-fat-calibration'
 import { invalidBodyResponse } from '@/lib/api/route-errors'
+import { measuredLatest, type MetricRow } from '@trainingai/shared/profile/measured-overview'
 import { bodyRecentFromDay, BODY_RECENT_DAYS } from '@trainingai/shared/health/body-recent-window'
 import { latestWeightKg as latestWeightOnOrBefore } from '@trainingai/shared/health/latest-weight'
 import { countedIntakeKcal } from '@trainingai/shared/nutrition/counted-intake';
@@ -157,7 +158,10 @@ export async function GET(req: NextRequest) {
   // Wider window purely to recover the LAST-KNOWN weight when nothing was logged in the last
   // 7 days — the card used to show "—" (7-day window) even though an older reading exists.
   // The same read supplies the Weight Trend slope's 30 days (#2480) — a subset, so no extra query.
-  const includeOverview = req?.nextUrl.searchParams.get('overview') === '1';
+  // `overview=1` keeps the year of rows for the frozen web app; `overview=latest` (the phone) asks for
+  // the newest value per metric instead (#4481). Both widen the read to 366 days.
+  const overviewParam = req?.nextUrl.searchParams.get('overview');
+  const includeOverview = overviewParam === '1' || overviewParam === 'latest';
   // `?days=N` widens only the `weightTrend` series (#2179); absent keeps today's 30.
   const daysParam = req?.nextUrl.searchParams.get('days') ?? null;
   const parsedDays = daysParam === null ? null : WeightTrendDaysQuerySchema.safeParse(daysParam);
@@ -342,7 +346,8 @@ export async function GET(req: NextRequest) {
     {
       today: todayRow, recent, weekToDate, activeEnergyKcalToday,
       latestWeightKg, latestWeightDate, weightTrend,
-      ...(includeOverview ? { measuredOverview: weightHistoryFailed ? null : weightHistory.map(m => toRow(m, bodyFatCalibration)) } : {}),
+      ...(includeOverview && overviewParam === '1' ? { measuredOverview: weightHistoryFailed ? null : weightHistory.map(m => toRow(m, bodyFatCalibration)) } : {}),
+      ...(overviewParam === 'latest' ? { measuredLatest: weightHistoryFailed ? null : measuredLatest(weightHistory.map(m => toRow(m, bodyFatCalibration)) as unknown as MetricRow[], from) } : {}),
       // The owner asked to be shown the offset, not just its effect. `pairCount` is what says how
       // much to trust it: at one pair an offset and a ratio are the same number, so the UI must not
       // present it as a settled calibration.

@@ -107,3 +107,52 @@ describe('native profile body overview', () => {
     expect((await res.json()).measuredOverview).toBeNull();
   });
 });
+
+describe('compact profile overview (#4481)', () => {
+  const yearOfRows = () =>
+    Array.from({ length: 367 }, (_, n) => ({ date: day(n), weightKg: 80 + (n % 5) / 10, steps: 5000 + n }))
+
+  it('overview=latest sends the newest value per metric, not the year of rows, under 20 KB', async () => {
+    repo.historyFails = false
+    repo.bodyMetrics = yearOfRows()
+    const res = await GET(new NextRequest('http://localhost/api/body-metadata?overview=latest'))
+    const text = await res.text()
+    const body = JSON.parse(text)
+    expect(body.measuredOverview).toBeUndefined()
+    // The window is the week `recent` covers; older than it, one value per metric.
+    expect(body.measuredLatest.windowFrom).toBe(day(7))
+    expect(body.measuredLatest.window).toHaveLength(8)
+    expect(body.measuredLatest.older.weightKg).toEqual({ value: 80.3, date: day(8) })
+    expect(body.measuredLatest.older.steps).toEqual({ value: 5008, date: day(8) })
+    expect(Buffer.byteLength(text)).toBeLessThan(20_000)
+    expect(res.headers.get('cache-control')).toBe('private, no-store')
+    // The rest of the answer, which the phone screens read, is as `overview=1` has it.
+    const full = await (await GET(new NextRequest('http://localhost/api/body-metadata?overview=1'))).json()
+    const { measuredLatest: _l, ...rest } = body
+    const { measuredOverview: _o, ...fullRest } = full
+    expect(rest).toEqual(fullRest)
+  })
+
+  it('overview=1 keeps the year of rows for the web app and adds no compact field', async () => {
+    repo.historyFails = false
+    repo.bodyMetrics = yearOfRows()
+    const body = await (await GET(new NextRequest('http://localhost/api/body-metadata?overview=1'))).json()
+    expect(body.measuredOverview).toHaveLength(367)
+    expect('measuredLatest' in body).toBe(false)
+  })
+
+  it('without the flag, or with an unknown one, neither overview field is sent', async () => {
+    repo.bodyMetrics = yearOfRows()
+    for (const q of ['', '?overview=2']) {
+      const body = await (await GET(new NextRequest('http://localhost/api/body-metadata' + q))).json()
+      expect('measuredLatest' in body).toBe(false)
+      expect('measuredOverview' in body).toBe(false)
+    }
+  })
+
+  it('sends null, not an empty answer, when the history read fails', async () => {
+    repo.historyFails = true
+    const body = await (await GET(new NextRequest('http://localhost/api/body-metadata?overview=latest'))).json()
+    expect(body.measuredLatest).toBeNull()
+  })
+})
