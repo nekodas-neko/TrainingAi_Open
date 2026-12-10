@@ -128,15 +128,50 @@ export function withGuardReply(stream: ReadableStream<UiChunk>, sawGuard: () => 
   }))
 }
 
+/** #4509. Passes the stream through; if reading it fails (the connection to the model died part-way
+ *  through a reply) the failure is handed to `onFailure`, which returns the text of an `error` part, the
+ *  part a 429 or a 500 ends the stream with, and the stream then ends cleanly. The phone shows its
+ *  failure state for that part; without this the response body itself rejected and nothing was logged.
+ *  When the request's own signal has fired the person left, and the failure goes on exactly as before. */
+export function withReadFailure(
+  stream: ReadableStream<UiChunk>,
+  opts: { signal?: AbortSignal; onFailure: (e: unknown) => string },
+): ReadableStream<UiChunk> {
+  const reader = stream.getReader()
+  let cancelled = false
+  return new ReadableStream<UiChunk>({
+    async pull(controller) {
+      let step: ReadableStreamReadResult<UiChunk>
+      try {
+        step = await reader.read()
+      } catch (err) {
+        // The reader being cancelled (the person left, Next.js cancels the body) is not a dead connection.
+        if (cancelled) return
+        if (opts.signal?.aborted) { controller.error(err); return }
+        controller.enqueue({ type: 'error', errorText: opts.onFailure(err) })
+        controller.close()
+        return
+      }
+      if (cancelled) return
+      if (step.done) controller.close()
+      else controller.enqueue(step.value)
+    },
+    cancel(reason) { cancelled = true; return reader.cancel(reason) },
+  })
+}
+
 /** The reply's UI message stream, with the closing sentence when the loop stopped on a guard. `onError`
  *  makes the text of every other error, as `toUIMessageStream` takes it. */
 export function coachUiStream(
   result: { toUIMessageStream: (o: { onError: (e: unknown) => string }) => ReadableStream<UiChunk> },
   onError: (e: unknown) => string,
+  /** #4509: when given, a failed read of the reply ends it with an `error` part (see {@link withReadFailure}). */
+  readFailure?: { signal?: AbortSignal; onFailure: (e: unknown) => string },
 ): ReadableStream<UiChunk> {
   let sawGuard = false
-  return withGuardReply(
+  const stream = withGuardReply(
     result.toUIMessageStream({ onError: e => { if (isGuardError(e)) sawGuard = true; return onError(e) } }),
     () => sawGuard,
   )
+  return readFailure ? withReadFailure(stream, readFailure) : stream
 }

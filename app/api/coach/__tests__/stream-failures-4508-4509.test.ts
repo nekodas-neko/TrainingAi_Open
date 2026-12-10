@@ -1,11 +1,12 @@
-// #4508 — how many times the Coach asks Google, through the real SDK with a fake Gemini `fetch`.
+// #4508 and #4509 — the Coach's two stream failures, through the real SDK with a fake Gemini `fetch`.
 // Zero real model calls.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { gemini, rateLimited, billing429, serverError, text } from '@/lib/ai/__tests__/helpers/fake-gemini'
+import { gemini, rateLimited, billing429, serverError, streamCutInToolCall, text } from '@/lib/ai/__tests__/helpers/fake-gemini'
 import { recordingRepository } from '@/lib/ai/__tests__/helpers/recording-repository'
 import { AI_SECTIONS } from '@/lib/ai/instrument'
 import { AI_PAUSED_MESSAGE } from '@/lib/ai-paused-notice'
 import { AI_PAUSED_SIGNAL_PREFIX } from '@/lib/ai/provider-paused'
+import { withReadFailure } from '@/lib/coach/step-limit'
 
 vi.mock('@ai-sdk/google', async () => (await import('@/lib/ai/__tests__/helpers/fake-gemini')).fakeGoogleModule())
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'u-4508', timezone: 'Australia/Brisbane' } }) }))
@@ -76,3 +77,47 @@ describe('#4508: how many times the Coach asks Google', () => {
   }))
 })
 
+describe('#4509: a connection that dies in the middle of the reply', () => {
+  it('ends the stream with an error part, one failed row, one report with the user', async () => {
+    gemini.script(streamCutInToolCall())
+    const res = await ask(new AbortController().signal)
+    const body = await res.text() // does not reject
+    expect(body).toContain('"type":"error"')
+    expect(body.trimEnd().endsWith('data: [DONE]')).toBe(true)
+    await vi.waitFor(() => expect(logs).toHaveLength(1))
+    expect(logs[0]).toMatchObject({ section: 'coach', ok: false })
+    expect(failureReports()).toHaveLength(1)
+    expect(failureReports()[0][1]).toMatchObject({ userId: 'u-4508' })
+    expect(gemini.requests).toHaveLength(1)
+  })
+})
+
+describe('withReadFailure: a dead connection and a person who left are different', () => {
+  const dying = () => {
+    let sent = false
+    return new ReadableStream<{ type: string }>({
+      pull(c) { if (!sent) { sent = true; c.enqueue({ type: 'start' }) } else c.error(new TypeError('terminated')) },
+    })
+  }
+  const drain = async (s: ReadableStream<unknown>) => {
+    const out: unknown[] = []
+    const r = s.getReader()
+    for (;;) { const { done, value } = await r.read(); if (done) return out; out.push(value) }
+  }
+
+  it('a failed read with the request still open becomes an error part and is handed to onFailure once', async () => {
+    const onFailure = vi.fn(() => 'An error occurred.')
+    const out = await drain(withReadFailure(dying(), { signal: new AbortController().signal, onFailure }))
+    expect(out).toEqual([{ type: 'start' }, { type: 'error', errorText: 'An error occurred.' }])
+    expect(onFailure).toHaveBeenCalledTimes(1)
+  })
+
+  it('a failed read after the request was aborted (the person left) is not logged and fails as before', async () => {
+    const onFailure = vi.fn(() => 'An error occurred.')
+    const gone = new AbortController()
+    const s = withReadFailure(dying(), { signal: gone.signal, onFailure })
+    gone.abort()
+    await expect(drain(s)).rejects.toThrow('terminated')
+    expect(onFailure).not.toHaveBeenCalled()
+  })
+})

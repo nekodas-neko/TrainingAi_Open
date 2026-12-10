@@ -4,6 +4,7 @@ import { google } from '@ai-sdk/google'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { loggedStreamText } from '@/lib/ai/instrument'
+import { streamReadFailureLogger } from '@/lib/ai/stream-read-failure'
 import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse, aiStreamErrorText } from '@/lib/ai/provider-paused'
 import { auth } from '@/auth'
@@ -258,8 +259,10 @@ export async function POST(req: Request) {
       modelIntent ? intentBlock(modelIntent) : '',
     ].filter(Boolean).join('\n\n')
 
+    const aiMeta = { section: 'coach', userId } as const
+    const logReadFailure = streamReadFailureLogger(aiMeta)
     const result = loggedStreamText(
-      { section: 'coach', userId },
+      aiMeta,
       {
         system,
         messages: modelMessages,
@@ -315,7 +318,19 @@ export async function POST(req: Request) {
     // failure. `streamText` does not throw, so there is no 503 to answer: the provider is first called
     // after the response has opened.
     // #4406 round 2: a reply that stopped on a guard ends in a fixed sentence, never on the tool error.
-    return createUIMessageStreamResponse({ stream: coachUiStream(result, aiStreamErrorText) as never })
+    // #4509: a connection that dies in the middle of the reply ends the stream with an error part, is
+    // logged and reported once; the person leaving (the request's own signal) is not that.
+    return createUIMessageStreamResponse({
+      stream: coachUiStream(result, aiStreamErrorText, {
+        signal: req.signal,
+        onFailure: error => {
+          errorLog(error, 'API /coach stream read')
+          logReadFailure(error)
+          reportAiFailure(error, { userId, url: '/api/coach' })
+          return aiStreamErrorText(error)
+        },
+      }) as never,
+    })
   } catch (error) {
     errorLog(error, 'API /coach')
     return aiPausedResponse(error) ?? NextResponse.json({ error: 'Coach failed' }, { status: 500 })
