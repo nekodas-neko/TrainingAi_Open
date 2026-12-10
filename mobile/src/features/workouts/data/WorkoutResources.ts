@@ -551,7 +551,7 @@ export class WorkoutResources {
     if (!this.storage.keys) return;
     const own = resourceKey(spec);
     // A view on no list has nothing to sweep, so it is not remembered either (#4511).
-    if (!this.swept.has(own)) {
+    if ((spec.sweep || datedView(spec)) && !this.swept.has(own)) {
       // Marked first so two refreshes of one view do not both list the store; unmarked if a step fails,
       // so the next saved copy tries again.
       this.swept.add(own);

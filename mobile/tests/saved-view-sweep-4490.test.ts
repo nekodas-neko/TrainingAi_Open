@@ -436,3 +436,15 @@ test("a past week opened on purpose after a later one was swept is saved and sho
   assert.equal(mine("/api/weekly-digest").length, 2);
   assert.deepEqual(resources.state(open(digestSpec("2026-11-30"))).data, { made: "up" });
 });
+
+// #4511: only the paths on the lists are remembered as swept.
+test("a view on no list is not marked swept; a listed one is", async () => {
+  const { resources } = phone();
+  const swept = () => (resources as unknown as { swept: Set<string> }).swept;
+  await resources.load(open(daySpec("2026-12-08")));
+  await resources.sweepsSettled();
+  assert.equal(swept().size, 0);
+  await resources.load(open(readinessSpec("2026-12-08")));
+  await resources.sweepsSettled();
+  assert.equal(swept().size, 1);
+});
