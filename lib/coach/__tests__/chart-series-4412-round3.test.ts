@@ -304,7 +304,7 @@ describe('5: constant fields at 365 rows', () => {
 // ---- 6. small -------------------------------------------------------------------------------------------------------------------
 describe('6: small', () => {
   it('the route\'s sentence says what the check does: fields, rows in order or reversed, figures', () => {
-    const route = readFileSync(join(__dirname, '..', '..', '..', 'app', 'api', 'coach', 'route.ts'), 'utf8')
+    const route = readFileSync(join(__dirname, '..', 'system-prompt.ts'), 'utf8')
     const sentence = /The app checks a chart[\s\S]*?out yourself/.exec(route)?.[0] ?? ''
     expect(sentence).toMatch(/reversed/)
     expect(sentence).not.toMatch(/one field of one result, in the rows' own order/)
