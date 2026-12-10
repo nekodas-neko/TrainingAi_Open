@@ -40,10 +40,10 @@ export const TREND_SERIES_DESCRIPTION =
   'One metric per call; no goals, targets or change between two dates. A total covers only the days with data (daysWithData says how many; on byMuscle rows 1 = had volume that week). ' +
   'byMuscle: one chart holds one muscle.'
 
-/** `trendMetrics`: the metrics the conversation's scope may read (all of them when omitted). */
 /** #4449: the longest range `getRecoveryData` reads in one call, in days, both ends counted. */
 export const RECOVERY_MAX_DAYS = 90
 
+/** `trendMetrics`: the metrics the conversation's scope may read (all of them when omitted). */
 export function buildChatTools(repo: WorkoutRepository, userId: string, tz: string, todayIso: string, trendMetrics: readonly TrendMetric[] = TREND_METRICS) {
   // User-local midnight, shared by every lookback window below — never Date.now(), which
   // straddles two AEST days depending on time of day (CLAUDE.md Date Arithmetic).
@@ -129,7 +129,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
       description: 'Recovery data per day for a date range: the app\'s own readiness (every day on the current scale, where a normal day scores about 75; a day scored before the re-centring is converted, so it can read a few points above the number the user saw that day), sleep and activity scores (never Oura\'s own scores), temp deviation, sleep sessions (duration, efficiency, overnight HRV, lowest HR), body metrics (HRV, resting HR, SpO2, steps, weight), the app\'s illness-radar flag, daytime stress (dHRV level −1..+1, negative = stressed; minutes in high stress per day; each day says whether it is the app\'s own or Oura\'s, which has minutes only), stress-resilience level (the app\'s own 1–5, higher = more resilient; or Oura\'s own level word: limited, adequate, solid, strong, exceptional) and whole-day training-stress (OTS, with a HIGH flag). Use for recovery, sleep, HRV, SpO2, readiness, resilience, overtraining/training-load and "am I getting sick?" questions.',
       inputSchema: z.object({
         fromDate: z.string().describe('YYYY-MM-DD inclusive'),
-        toDate: z.string().describe(`YYYY-MM-DD inclusive, at most ${RECOVERY_MAX_DAYS} days from fromDate`),
+        toDate: z.string().describe(`YYYY-MM-DD inclusive; at most ${RECOVERY_MAX_DAYS} days in all, both ends counted`),
       }),
       execute: async input => {
         // #4449: a year of this was about 168,000 characters, carried by every later step and turn. Both dates
