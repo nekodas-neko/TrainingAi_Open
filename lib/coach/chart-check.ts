@@ -711,6 +711,13 @@ function withoutFieldNames(text: string): string {
  *   - A title that uses a word only the charted subject has ("bench" for Barbell Bench Press) is naming
  *     it. Words every name may hold ("with", "from") do not count.
  *
+ * #4495 closed the gap that left: a name that names the charted subject AND puts another beside it ("Chest
+ * and back volume", "Chest against back" over chest rows) claims two things and shows one, so it is
+ * refused, and the refusal lists every subject put beside it. "Beside" is a joining word or sign between
+ * the two names, or nothing but punctuation and filler. Another subject's word in running prose ("Chest
+ * volume is back up") or one the name takes out ("Bench press, not overhead press", "Chest (back day
+ * excluded)") is not a claim, as before.
+ *
  * What cannot be checked is left alone: a name the results do not contain (a lift never read this turn) is
  * unknown, so a title naming it passes. A name is matched as a whole phrase, longest first, so "incline
  * bench press" is not also "bench press"; a lift written without its equipment ("Bench press" for
@@ -728,6 +735,9 @@ const EQUIPMENT = /^(?:barbell|dumbbell|db|bb|cable|machine|smith|kettlebell|kb|
 /** Words that are a field's name and also ordinary words: a title holding one is not naming that field. */
 const GENERIC_FIELD_WORDS = new Set(['score', 'net', 'left', 'position', 'factor', 'min', 'max', 'n', 'count', 'deficit', 'budget', 'duration', 'efficiency'])
 const subjectOK = (n: string) => n.length >= 4 && /[a-z]/.test(n)
+
+/** Words a food's or a lift's name may hold that say nothing about which one it is. */
+const NAME_FILLER = new Set(['with', 'from', 'your', 'each', 'that', 'this', 'over', 'plain', 'plus', 'into', 'style', 'some', 'more', 'less', 'than', 'half', 'only', 'homemade'])
 
 /**
  * Every lift a result of this turn names, whichever tool returned it: the `exercise` or `exerciseName` of
@@ -795,23 +805,74 @@ function nameUniverse(sets: RowSet[], points: Point[]): NameUniverse {
   return { fields: [...fields.values()], subjects: [...subjects.values()] }
 }
 
+type Mention = { canon: string; shown: string; start: number; end: number }
+
+const wholeWord = (w: string) => new RegExp(`(?<![a-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`, 'g')
+
 /**
- * The subjects a text names, longest phrase first, each phrase used up so a shorter one inside it is not
- * also named ("back" inside "lower back"). A plural names the same subject ("chests", "lunges").
+ * Where a text names each subject, longest phrase first, each phrase used up so a shorter one inside it is
+ * not also named ("back" inside "lower back"). A plural names the same subject ("chests", "lunges").
+ * `text` is already tidied; positions are offsets into it.
  */
-function subjectsNamed(text: string, comparable: NameUniverse['subjects']): Array<{ canon: string; shown: string; form: string }> {
-  let rest = ` ${tidy(text)} `
-  const out: Array<{ canon: string; shown: string; form: string }> = []
+function subjectMentions(text: string, comparable: NameUniverse['subjects']): Mention[] {
+  let rest = text
+  const out: Mention[] = []
   for (const s of [...comparable].sort((a, b) => b.phrase.length - a.phrase.length)) {
-    const form = [s.phrase, `${s.phrase}s`, `${s.phrase}es`].find(f => rest.includes(f) && hasWord(rest, f))
-    if (!form) continue
-    out.push({ canon: s.canon, shown: s.shown, form })
-    rest = rest.split(form).join(' ')
+    for (const form of [`${s.phrase}es`, `${s.phrase}s`, s.phrase]) {
+      for (const m of rest.matchAll(wholeWord(form))) out.push({ canon: s.canon, shown: s.shown, start: m.index, end: m.index + form.length })
+      rest = rest.replace(wholeWord(form), x => ' '.repeat(x.length))
+    }
   }
   return out
 }
 
-/** The period a piece of text says its figures are of: "weekly", "per day", "by month". */
+/** Words between two names that say nothing: "Chest volume vs back volume" joins the two as "Chest vs back" does. */
+const GAP_FILLER = new Set(['the', 'a', 'an', 'my', 'your', 'total', 'volume', 'sets', 'reps', 'weight', 'load', 'tonnage', 'strength', 'training', 'work', 'weekly', 'daily', 'monthly', 'average', 'avg', 'estimated', 'est', '1rm', 'e1rm', 'max', 'kg', 'lb', 'lbs'])
+/** Words that put two names side by side as two things shown. */
+const JOINER = /^(?:and|or|and or|vs|v|versus|against|plus|alongside|compared (?:to|with)|next to|as well as|and also)$/
+/** What follows a name and takes it back out: "Chest and back (back excluded)", "Chest, back day not included". */
+const TAKEN_OUT = /^(?:[\s,(]*(?:days?|work|training|volume|sets|sessions?)\b)*[\s,(]*(?:excluded|omitted|removed|not (?:included|counted|shown)|left out|ruled out|set aside)\b/
+/** What follows a name used as an ordinary word: "Chest: back on track", "Chest volume, back from injury". */
+const ORDINARY_USE = /^[\s-]*(?:up|down|on|to|from|in|off|at|again|into|is|are|was|were|after|since|before)\b/
+
+/**
+ * How two names stand to each other given the text between them: 'strong' when a joining word or sign
+ * puts them side by side ("and", "vs", "&", "/"), 'weak' when only punctuation or filler does
+ * ("Chest, back", "Chest - back volume"), null when other words come between ("Chest volume is back up",
+ * "Bench press, not overhead press", "Chest (excl. back)").
+ */
+function joinBetween(gap: string, filler: Set<string>): 'strong' | 'weak' | null {
+  if (gap.length > 80) return null
+  const words = (gap.match(/[a-z0-9']+/g) ?? []).filter(w => !GAP_FILLER.has(w) && !filler.has(w))
+  if (words.length === 0) return /[&+/]/.test(gap) ? 'strong' : 'weak'
+  return JOINER.test(words.join(' ')) ? 'strong' : null
+}
+
+/**
+ * The subjects a text claims to show beside the charted one: each is joined to a charted name, or to one
+ * already claimed ("Chest, back and quads"), and is not taken back out or used as an ordinary word.
+ */
+function claimedBeside(text: string, anchors: Array<{ start: number; end: number }>, others: Mention[], filler: Set<string>): Mention[] {
+  // Only neighbours can be joined: a name between two others is itself a word between them. So one pass
+  // each way, repeated until nothing changes, follows every chain in time linear in the names.
+  const items = [...anchors.map(a => ({ ...a, other: null as Mention | null, held: true })), ...others.map(o => ({ start: o.start, end: o.end, other: o as Mention | null, held: false }))]
+    .sort((x, y) => x.start - y.start)
+  const claims = (b: (typeof items)[number], a: (typeof items)[number] | undefined): boolean => {
+    if (!a || !a.held || b.held || !b.other) return false
+    if (a.end > b.start && b.end > a.start) return false
+    const after = text.slice(b.end, b.end + 80)
+    if (TAKEN_OUT.test(after)) return false
+    const how = joinBetween(a.end <= b.start ? text.slice(a.end, b.start) : text.slice(b.end, a.start), filler)
+    return how === 'strong' || (how === 'weak' && !ORDINARY_USE.test(after))
+  }
+  for (let grew = true; grew;) {
+    grew = false
+    for (let i = 1; i < items.length; i++) if (claims(items[i], items[i - 1])) { items[i].held = true; grew = true }
+    for (let i = items.length - 2; i >= 0; i--) if (claims(items[i], items[i + 1])) { items[i].held = true; grew = true }
+  }
+  return items.filter(x => x.held && x.other).map(x => x.other as Mention)
+}
+
 const PERIOD_PHRASES: Record<'day' | 'week' | 'month', RegExp> = {
   day: /\b(?:daily|per day|each day|every day|by day|day by day)\b/,
   week: /\b(?:weekly|per week|each week|every week|by week|week by week|week on week)\b/,
@@ -858,8 +919,11 @@ function namesFault(chart: ChartArgs, charted: Charted, universe: NameUniverse, 
   // every lift read this turn.
   const chartsALift = charted.subjects.some(sub => lifts.has(sub))
   const comparable = universe.subjects.filter(s => charted.tools.some(tool => s.tools.has(tool)) || (chartsALift && lifts.has(s.canon)))
+  const otherWords = new Set(comparable.filter(s => !chartedSubjects.has(s.canon)).flatMap(s => s.phrase.split(' ')))
   const chartedWords = [...new Set(charted.fields.map(f => plainFieldName(f.key, f.parentKey)).filter((n): n is string => n != null))]
   const chartedAbout = [...new Set([...charted.subjects, ...charted.dayTypes.map(t => `the ${t} day`)])]
+  const fillerWords = new Set(chartedWords.flatMap(w => tidy(w).split(' ')))
+  const list = (names: string[]) => (names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
   const describe = [...chartedAbout, ...chartedWords].slice(0, 4).join(', ') || 'what the tools returned'
   const texts: Array<{ where: string; text: string; series: boolean }> = [
     ...(chart.title ? [{ where: 'title', text: chart.title, series: false }] : []),
@@ -869,17 +933,28 @@ function namesFault(chart: ChartArgs, charted: Charted, universe: NameUniverse, 
     // A word the chart is allowed to use for the object a figure sits under ("Eaten", "Target") is not a field's name.
     const t = charted.exempt.reduce((acc, w) => (hasWord(acc, w) ? acc.split(w).join(' ') : acc), tidy(text)).trim()
     if (t === '') continue
-    const named = subjectsNamed(t, comparable)
+    const mentions = subjectMentions(t, comparable)
     // Rows with no subject of their own (a weight, a readiness) have no name for a title to contradict; a
     // chart tied to no day type (a plan with one kind of day) has no day type for one to contradict.
     const checkable = (n: { canon: string }) => (n.canon.startsWith('day:') ? charted.dayTypes.length > 0 : charted.subjects.length > 0)
-    // A subject the title rules out ("Bench press, not overhead press") is not one it claims to show.
-    const ruledOut = (form: string) => new RegExp(`(?:^|[^a-z0-9])(?:not|excluding|without|except|instead of|rather than|other than)\\s+(?:the\\s+)?${form.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^a-z0-9])`).test(t)
-    const other = named.find(n => checkable(n) && !chartedSubjects.has(n.canon) && !ruledOut(n.form))
-    // A name that also names the charted subject is no excuse: "Chest and back volume" over chest rows
-    // claims two things and shows one (#4495).
-    if (other) {
-      return `The ${where} "${text}" names ${other.shown}, but these values are ${describe}. Name what is charted, or leave it out.`
+    const others = mentions.filter(n => checkable(n) && !chartedSubjects.has(n.canon))
+    // A word of the charted subject's own name that no other subject shares is naming it: "bench" for
+    // Barbell Bench Press, but not "press" when Overhead Press was read too.
+    const ownWords = [...new Set(charted.subjects.flatMap(sub => sub.split(' ')).filter(w => w.length >= 4 && !NAME_FILLER.has(w) && !otherWords.has(w)))]
+    const whole = mentions.filter(n => chartedSubjects.has(n.canon))
+    const anchors = [
+      ...whole,
+      ...ownWords.flatMap(w => [...t.matchAll(wholeWord(w))].map(m => ({ start: m.index, end: m.index + w.length })))
+        .filter(w => !whole.some(n => n.start <= w.start && w.end <= n.end)),
+    ]
+    // A name that names nothing charted and names another subject is that subject's name. One that names
+    // the charted subject too is refused only for a subject it puts beside it: "Chest and back volume" and
+    // "Chest against back" over chest rows claim two things and show one (#4495), while "Chest volume is
+    // back up" and "Bench press, not overhead press" claim one.
+    const wrong = anchors.length === 0 ? others.slice(0, 1) : claimedBeside(t, anchors, others, fillerWords)
+    if (wrong.length > 0) {
+      const shown = [...new Map(wrong.map(n => [n.canon, n.shown])).values()]
+      return `The ${where} "${text}" names ${list(shown)}, but these values are ${describe}. Name what is charted, or leave it out.`
     }
     // A title is prose and is not held to field names; a series name is.
     if (!series) continue

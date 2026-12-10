@@ -69,6 +69,83 @@ describe('a muscle name or title that names a muscle the chart does not hold', (
   })
 })
 
+describe('another muscle is a claim only when the name puts it beside the charted one', () => {
+  const src = muscleRows(['chest', 'back', 'lower back', 'hip flexors', 'quads', 'core', 'arms'])
+  // Each of these was accepted before #4495 and names one thing: the other muscle's word is ordinary
+  // prose, or the name takes that muscle out.
+  const ONE_THING = [
+    'Chest volume is back up', 'Chest: back on track', 'Chest volume back to baseline', 'Back-to-back weeks of chest volume',
+    'Chest volume, back from injury', 'Chest volume since coming back', 'Chest (back excluded)', 'Chest (back day excluded)',
+    'Chest, back excluded', 'Chest (excl. back)', 'Chest no back', 'Chest and no back', 'Chest minus back', 'Chest ex back',
+    'Chest only (no back)', 'Chest volume (not including back)', 'Chest volume, leaving out back', 'Chest — back day not included',
+    'Chest, not back', 'Chest without back', 'Chest rather than back', 'Chest (arms excluded)', 'Chest without back or quads',
+    'Chest and back excluded',
+  ]
+  // Each of these puts a second muscle beside chest.
+  const TWO_THINGS = [
+    'Chest and back', 'Chest & back', 'Chest + back', 'Chest vs. back', 'Chest v back', 'Chest versus back', 'Chest or back',
+    'Chest/back', 'Chest, back', 'Chest - back', 'Chest – back', 'Chest — back', 'Chest: back', 'Chest | back', 'Chest; back',
+    'chest AND BACK', 'Chest\tand\nback', 'Chest and backs', 'Chest and core', 'Chest volume vs back volume', 'Chest sets and back sets',
+    'Chest compared with back', 'Chest as well as quads', 'Back, chest', 'Back vs chest volume', 'Chest back volume', 'Chest (back)',
+    'Chest and back on track',
+  ]
+  for (const name of ONE_THING) {
+    it(`"${name}" over chest rows is accepted`, () => {
+      expect(run(src, name, false).ok, 'as a series name').toBe(true)
+      expect(run(src, name, true).ok, 'as a title').toBe(true)
+    })
+  }
+  for (const name of TWO_THINGS) {
+    it(`"${name}" over chest rows is refused`, () => {
+      expect(run(src, name, false).ok, 'as a series name').toBe(false)
+      expect(run(src, name, true).ok, 'as a title').toBe(false)
+    })
+  }
+
+  it('a name that names only another muscle is refused however it is worded, as before', () => {
+    for (const name of ['Back', 'Not back', 'Back on track', 'Back excluded', 'No back', 'Backs']) {
+      expect(run(src, name, false).ok, name).toBe(false)
+      expect(run(src, name, true).ok, name).toBe(false)
+    }
+  })
+
+  it('the refusal lists every muscle put beside the charted one, so one retitle is enough', () => {
+    const v = run(src, 'Chest, back and quads', true)
+    expect(!v.ok && v.message).toMatch(/title "Chest, back and quads" names back and quads, but these values are/)
+    const w = run(src, 'Chest vs back vs quads vs core', false)
+    expect(!w.ok && w.message).toMatch(/names back, quads and core, but/)
+    const once = run(src, 'Chest and back, back again', true)
+    expect(!once.ok && once.message).toMatch(/names back, but/)
+  })
+
+  it('a very long name is judged quickly', () => {
+    const started = performance.now()
+    for (const name of ['x'.repeat(10000), 'Chest '.repeat(2000), `${'not '.repeat(3000)}back`, `Chest ${'and back '.repeat(1200)}`]) run(src, name, true)
+    expect(performance.now() - started).toBeLessThan(5000)
+  })
+})
+
+describe('a lift beside the charted lift, and a lift ruled out', () => {
+  const src = liftRows(['Barbell Bench Press', 'Leg Press', 'Overhead Press', 'Incline Bench Press', 'Barbell Row', 'Dips'])
+  const ACCEPTED = [
+    'Bench press, not overhead press', 'Bench press (leg day excluded)', 'Bench press without overhead press', 'Bench progress',
+    'Bench press: three weeks in a row', 'Bench press after a dip', 'Bench press (leg press excluded)', 'Three weeks in a row',
+  ]
+  const REFUSED = ['Bench vs overhead press', 'Bench and leg press', 'Bench press / leg press', 'Bench presses and leg presses', 'Bench press + barbell row', 'Bench press and dips']
+  for (const name of ACCEPTED) {
+    it(`"${name}" over bench rows is accepted`, () => {
+      expect(run(src, name, false).ok, 'as a series name').toBe(true)
+      expect(run(src, name, true).ok, 'as a title').toBe(true)
+    })
+  }
+  for (const name of REFUSED) {
+    it(`"${name}" over bench rows is refused`, () => {
+      expect(run(src, name, false).ok, 'as a series name').toBe(false)
+      expect(run(src, name, true).ok, 'as a title').toBe(false)
+    })
+  }
+})
+
 describe('an exercise name or title that names a lift the chart does not hold', () => {
   const src = liftRows(['Barbell Bench Press', 'Leg Press', 'Overhead Press', 'Incline Bench Press'])
   const CASES: Case[] = [
