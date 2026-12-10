@@ -128,9 +128,11 @@ export interface AiCallMeta {
   /**
    * #4466. The request's own signal, for a call whose answer only goes back to the person who asked
    * and is saved nowhere on the server: when they leave, the model call stops with them and is logged
-   * once as stopped (see {@link STOPPED_SECTION_SUFFIX}), never retried and never as a failure. It is
-   * combined with the call's deadline, which keeps applying. Leave it out for a call whose result is
-   * kept or shared whether or not the person waits (a prescription, a deduplicated call).
+   * once as stopped (see {@link STOPPED_SECTION_SUFFIX}), and no further attempt starts. A failure
+   * the provider itself returned stays a failure (`ok = false`), whether or not the person had left
+   * by then. It is combined with the call's deadline, which keeps applying. Leave it out for a call
+   * whose result is kept or shared whether or not the person waits (a prescription, a deduplicated
+   * call).
    */
   abortSignal?: AbortSignal
 }
@@ -211,6 +213,9 @@ function readUsage(usage: unknown): { input: number | null; output: number | nul
  */
 export const STOPPED_SECTION_SUFFIX = '-stopped'
 
+/** The names an aborted request rejects with: fetch and the AI SDK (`AbortError`), Next.js (`ResponseAborted`). */
+const LEAVE_ERROR_NAMES = new Set(['AbortError', 'ResponseAborted'])
+
 export function logAiCall(meta: AiCallMeta, opts: { usage?: unknown; latencyMs: number; ok: boolean; modelId?: string | null; stopped?: boolean }): void {
   const { input, output, total, cached } = readUsage(opts.usage)
   const fingerprint = meta.fingerprint === undefined ? null : aiFingerprint(meta.section, meta.fingerprint)
@@ -280,21 +285,28 @@ export async function withAiLogging<T extends { usage?: unknown }>(
   const left = meta.abortSignal
   // A call the person has left is not tried again, whatever the error looked like.
   const retryable = (err: unknown) => !left?.aborted && shouldRetry(err)
+  // Only the stop itself is a stopped call. A 503 or a timeout that the provider or the deadline
+  // produced is still a failure when the person happens to have left as well: labelling by "have
+  // they left by now" filed real provider failures as `ok = true`, out of the release check's sight.
+  const isLeaving = (err: unknown) =>
+    left?.aborted === true && (err === left.reason || (err instanceof Error && LEAVE_ERROR_NAMES.has(err.name)))
   try {
     // RV-70. The budget is TOTAL, so each attempt gets whatever is left rather than a fresh
     // ceiling, and `deadlineAt` stops a retry starting that could not finish inside it.
     const result = await withAiRetry(
       () => {
+        // Already gone before the request is made: make none, and count none.
+        left?.throwIfAborted()
         // Each attempt is a billed request, the retry included.
         recordDevAiCall()
         return runWithDeadline(signal => fn(left ? AbortSignal.any([signal, left]) : signal, settings), Math.max(0, deadlineAt - Date.now()))
       },
-      { shouldRetry: retryable, deadlineAt },
+      { shouldRetry: retryable, deadlineAt, abortSignal: left },
     )
     logAiCall(meta, { usage: result.usage, modelId: responseModelId(result), latencyMs: Date.now() - started, ok: true })
     return result
   } catch (err) {
-    if (left?.aborted) {
+    if (isLeaving(err)) {
       // #4466. The person left: a stopped call, not a provider failure.
       logAiCall(meta, { latencyMs: Date.now() - started, ok: true, stopped: true })
       throw err

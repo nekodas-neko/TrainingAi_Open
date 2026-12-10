@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   logs: [] as Record<string, unknown>[],
   maxChunks: 60,
   failAfterMs: 0,
+  firstByteMs: 0,
 }))
 
 vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { id: USER_ID, timezone: 'Australia/Brisbane' } })) }))
@@ -36,6 +37,16 @@ function stubModel() {
     doStream: async (opts: { abortSignal?: AbortSignal }) => {
       h.modelCalls++
       h.modelSignal = opts.abortSignal
+      // Like fetch: a request whose signal has fired is never sent, and one waiting for its first
+      // byte rejects when the signal fires.
+      const gone = () => new DOMException('This operation was aborted', 'AbortError')
+      if (opts.abortSignal?.aborted) throw gone()
+      if (h.firstByteMs) {
+        await new Promise<void>((resolve, reject) => {
+          const t = setTimeout(resolve, h.firstByteMs)
+          opts.abortSignal?.addEventListener('abort', () => { clearTimeout(t); reject(gone()) })
+        })
+      }
       if (h.failAfterMs) {
         await new Promise(r => setTimeout(r, h.failAfterMs))
         throw new APICallError({ message: 'overloaded', url: 'https://example.test', requestBodyValues: {}, statusCode: 503 })
@@ -89,7 +100,7 @@ function request(signal?: AbortSignal) {
 const settle = (ms = 150) => new Promise(r => setTimeout(r, ms))
 
 beforeEach(() => {
-  h.pulled = 0; h.cancelled = false; h.modelCalls = 0; h.modelSignal = undefined; h.logs = []; h.maxChunks = 60; h.failAfterMs = 0
+  h.pulled = 0; h.cancelled = false; h.modelCalls = 0; h.modelSignal = undefined; h.logs = []; h.maxChunks = 60; h.failAfterMs = 0; h.firstByteMs = 0
 })
 
 describe('the Coach reply the person leaves (#4466)', () => {
@@ -112,7 +123,7 @@ describe('the Coach reply the person leaves (#4466)', () => {
     expect(h.logs[0]).toMatchObject({ section: 'coach-stopped', ok: true })
   })
 
-  it('does not retry a call that fails after the person left', async () => {
+  it('does not retry a call that fails after the person left', { timeout: 10_000 }, async () => {
     // The provider answers a retryable 503, but only once the person is gone: the SDK's own retry
     // (the Coach keeps its default of two) must not send the request again.
     h.failAfterMs = 40
@@ -123,7 +134,8 @@ describe('the Coach reply the person leaves (#4466)', () => {
     setTimeout(() => client.abort(), 10)
     await reader.read().catch(() => {})
     await reader.cancel().catch(() => {})
-    await settle(400)
+    // The SDK waits two seconds before its first retry, so look after that wait would have ended.
+    await settle(2300)
     expect(h.modelCalls).toBe(1)
     expect(h.logs.filter(l => l.ok === false)).toHaveLength(0)
   })
@@ -139,9 +151,23 @@ describe('the Coach reply the person leaves (#4466)', () => {
     await settle(100)
     expect(h.modelCalls).toBeLessThanOrEqual(1)
     expect(h.pulled).toBeLessThanOrEqual(3)
-    expect(h.logs.length).toBeLessThanOrEqual(1)
+    expect(h.logs).toHaveLength(1)
     for (const l of h.logs) expect(l).toMatchObject({ section: 'coach-stopped', ok: true })
   })
+
+  it('a leave before the model has sent anything is one stopped row, and no retry', async () => {
+    h.firstByteMs = 300
+    const { POST } = await import('@/app/api/coach/route')
+    const client = new AbortController()
+    const res = await POST(request(client.signal))
+    const reader = res.body!.getReader()
+    setTimeout(() => client.abort(), 60)
+    await reader.read().catch(() => {})
+    await reader.cancel().catch(() => {})
+    await settle(2600)
+    expect(h.modelCalls).toBe(1)
+    expect(h.logs.map(l => [l.section, l.ok])).toEqual([['coach-stopped', true]])
+  }, 10_000)
 
   it('a reply that runs to the end is unchanged: one ok row, the whole stream', async () => {
     h.maxChunks = 8

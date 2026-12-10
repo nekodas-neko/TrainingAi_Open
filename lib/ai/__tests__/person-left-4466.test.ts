@@ -5,6 +5,7 @@ import { APICallError } from 'ai'
 import { readFileSync } from 'node:fs'
 import { withAiLogging } from '@/lib/ai/instrument'
 import { AiTimeoutError } from '@/lib/ai/deadline'
+import { reportServerError } from '@/lib/observability'
 
 const logs: Record<string, unknown>[] = []
 vi.mock('@/lib/data', () => {
@@ -17,7 +18,7 @@ const meta = (abortSignal?: AbortSignal) => ({ section: 'nutrition-scan' as cons
 const settle = () => new Promise(r => setTimeout(r, 30))
 const overloaded = () => new APICallError({ message: 'overloaded', url: 'https://example.test', requestBodyValues: {}, statusCode: 503 })
 
-beforeEach(() => { logs.length = 0 })
+beforeEach(() => { logs.length = 0; vi.mocked(reportServerError).mockClear() })
 
 describe('a call the person leaves (#4466)', () => {
   it('hands the call a signal that fires when they leave, and logs one stopped row, not a failure', async () => {
@@ -35,13 +36,49 @@ describe('a call the person leaves (#4466)', () => {
     expect(logs[0]).toMatchObject({ section: 'nutrition-scan-stopped', ok: true })
   })
 
-  it('does not retry a retryable error that arrives after they left', async () => {
+  it('does not retry a provider error that arrives after they left, and still logs it as a failure', async () => {
     const leave = new AbortController()
     const fn = vi.fn(async () => { leave.abort(); throw overloaded() })
-    await expect(withAiLogging(meta(leave.signal), fn)).rejects.toBeTruthy()
+    await expect(withAiLogging(meta(leave.signal), fn)).rejects.toMatchObject({ statusCode: 503 })
     await settle()
     expect(fn).toHaveBeenCalledTimes(1)
+    // The provider failed; the person leaving as well does not make that a stop.
+    expect(logs.map(l => [l.section, l.ok])).toEqual([['nutrition-scan', false]])
+  })
+
+  it('does not start the retry when they leave during the wait before it', async () => {
+    const leave = new AbortController()
+    const fn = vi.fn(async () => { throw overloaded() })
+    const call = withAiLogging(meta(leave.signal), fn, undefined, 30_000)
+    // The first attempt fails at once; the wait before the retry is at least a second.
+    setTimeout(() => leave.abort(), 200)
+    await expect(call).rejects.toMatchObject({ statusCode: 503 })
+    await settle()
+    expect(fn).toHaveBeenCalledTimes(1)
+    expect(logs.map(l => [l.section, l.ok])).toEqual([['nutrition-scan', false]])
+    // Reported once, and as the provider's error, never as the person leaving.
+    expect(vi.mocked(reportServerError).mock.calls.map(c => (c[0] as { statusCode?: number }).statusCode)).toEqual([503])
+  })
+
+  it('makes no request at all for someone who had already left', async () => {
+    const leave = new AbortController()
+    leave.abort()
+    const fn = vi.fn(async () => ({ usage: {} }))
+    await expect(withAiLogging(meta(leave.signal), fn)).rejects.toMatchObject({ name: 'AbortError' })
+    await settle()
+    expect(fn).not.toHaveBeenCalled()
     expect(logs.map(l => [l.section, l.ok])).toEqual([['nutrition-scan-stopped', true]])
+    expect(reportServerError).not.toHaveBeenCalled()
+  })
+
+  it('a deadline that runs out after they left is still a failure', async () => {
+    const leave = new AbortController()
+    // A call that ignores its signal, so only the deadline ends it.
+    const call = withAiLogging(meta(leave.signal), () => new Promise<{ usage?: unknown }>(() => {}), undefined, 60)
+    setTimeout(() => leave.abort(), 10)
+    await expect(call).rejects.toBeInstanceOf(AiTimeoutError)
+    await settle()
+    expect(logs.map(l => [l.section, l.ok])).toEqual([['nutrition-scan', false]])
   })
 
   it('without the person leaving, a retryable error is retried once and a failure is still ok = false', async () => {
