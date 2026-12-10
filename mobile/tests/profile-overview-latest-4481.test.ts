@@ -146,10 +146,12 @@ test('opened on three different days, one saved copy of the view remains', async
   for (const today of ['2026-12-09', '2026-12-10', '2026-12-11']) {
     now += 86_400_000;
     await resources.load(bodyOverviewSpec(today) as never);
+    await resources.sweepsSettled();
   }
   const mine = [...values.keys()].filter((k) => k.includes('"overview"'));
   assert.deepEqual(mine, ['workout-resource.v1:["/api/body-metadata",[["overview","latest"]],"2026-12-11"]']);
-  assert.ok(values.has(unrelated), 'the plain body view is another view and stays');
+  // #4490: no screen reads the plain body view any more, so its leftover copy goes once.
+  assert.ok(!values.has(unrelated));
 });
 
 test('a saved copy that does not parse is no saved copy', async () => {
