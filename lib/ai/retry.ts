@@ -47,8 +47,12 @@ export function refuseSdkRetryOnBilling<E>(err: E): E {
 // (ai@6.0.214 dist/index.mjs: the class at ~241, set from `generateResult.finishReason.unified` at
 // ~10803 and passed on at ~10815). `@ai-sdk/google@3.0.86` `mapGoogleGenerativeAIFinishReason`
 // (dist/index.mjs:1422) maps SAFETY, RECITATION, BLOCKLIST, PROHIBITED_CONTENT, SPII and IMAGE_SAFETY to
-// `content-filter`. That is a refusal of this prompt: a second identical request is stopped the same way,
-// so it is not sent. Every other reason keeps today's single re-roll:
+// `content-filter`. Five of those are a refusal of this prompt: a second identical request is stopped
+// the same way, so it is not sent. RECITATION is not: it says the text Gemini happened to write matched
+// published text, and no object section sets a temperature, so a second request is a new draw that can
+// pass (a recipe, an exercise description). The unified reason loses that distinction, so it is read
+// from the raw reply the SDK keeps on the error (`response.body`). Every other reason keeps today's
+// single re-roll:
 //   - `stop`: the text did not parse or did not fit the schema; a re-roll usually fixes it.
 //   - `length` (MAX_TOKENS): a cut-off reply reaches here as text that does not parse, which is a schema
 //     miss like any other. The settings are the same but sampling is not, and the budget includes the
@@ -58,10 +62,18 @@ export function refuseSdkRetryOnBilling<E>(err: E): E {
 //   A candidate that is missing, and a `promptFeedback.blockReason` body, never become a
 //   `NoObjectGeneratedError` (a TypeError and an APICallError with status 200), so they are not retried
 //   either, as before.
+/** Gemini's own finish reason for the first candidate, from the raw reply the SDK keeps on the error.
+ *  Undefined when the reply is not kept or is not shaped as expected: the caller then goes by the
+ *  unified reason alone. */
+function rawGeminiFinishReason(err: { response?: unknown }): unknown {
+  const body = (err.response as { body?: { candidates?: { finishReason?: unknown }[] } } | undefined)?.body
+  return Array.isArray(body?.candidates) ? body.candidates[0]?.finishReason : undefined
+}
+
 export function isRetryableObjectError(err: unknown): boolean {
   if (isRetryableAiError(err)) return true
   if (!NoObjectGeneratedError.isInstance(err)) return false
-  return err.finishReason !== 'content-filter'
+  return err.finishReason !== 'content-filter' || rawGeminiFinishReason(err) === 'RECITATION'
 }
 
 // #4500. One failure, one `error_events` row. A call that failed twice is reported below, by this

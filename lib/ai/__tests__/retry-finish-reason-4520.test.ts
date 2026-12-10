@@ -6,8 +6,12 @@ import { z } from 'zod'
 import { google } from '@ai-sdk/google'
 import { gemini, text, type GeminiReply } from '@/lib/ai/__tests__/helpers/fake-gemini'
 import { isRetryableObjectError } from '@/lib/ai/retry'
+import { loggedGenerateObject } from '@/lib/ai/instrument'
 
 vi.mock('@ai-sdk/google', async () => (await import('@/lib/ai/__tests__/helpers/fake-gemini')).fakeGoogleModule())
+
+vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
+vi.mock('@/lib/data', () => ({ getRepository: async () => ({ insertAiCallLog: async () => {} }) }))
 
 beforeEach(() => gemini.reset())
 
@@ -31,7 +35,7 @@ async function thrownBy(reply: GeminiReply): Promise<unknown> {
 
 describe('isRetryableObjectError on replies the real SDK refused', () => {
   // Google's own words for "this prompt was refused", all mapped to `content-filter`.
-  for (const reason of ['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'IMAGE_SAFETY']) {
+  for (const reason of ['SAFETY', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'IMAGE_SAFETY']) {
     it(`${reason} with no content is not retried`, async () => {
       const err = await thrownBy(stopped(reason))
       expect(NoObjectGeneratedError.isInstance(err)).toBe(true)
@@ -43,6 +47,26 @@ describe('isRetryableObjectError on replies the real SDK refused', () => {
   it('a content-filter stop that left partial text is not retried either', async () => {
     const err = await thrownBy(stopped('SAFETY', '{"title":'))
     expect(isRetryableObjectError(err)).toBe(false)
+  })
+
+  // RECITATION is about the text Gemini wrote, not the prompt: a new draw can pass, so it keeps its
+  // re-roll. The SDK gives it the same unified reason as a refusal; the raw reply tells them apart.
+  for (const body of [undefined, '{"title":'] as const) {
+    it(`RECITATION ${body === undefined ? 'with no content' : 'that left partial text'} is still retried`, async () => {
+      const err = await thrownBy(stopped('RECITATION', body))
+      expect(NoObjectGeneratedError.isInstance(err)).toBe(true)
+      expect((err as NoObjectGeneratedError).finishReason).toBe('content-filter')
+      expect(isRetryableObjectError(err)).toBe(true)
+    })
+  }
+
+  it('a content-filter error whose raw reply is missing or oddly shaped is not retried', () => {
+    const make = (response: unknown) => new NoObjectGeneratedError({
+      message: 'no object', text: undefined, response: response as never, usage: undefined as never, finishReason: 'content-filter',
+    })
+    for (const response of [undefined, {}, { body: null }, { body: 'RECITATION' }, { body: { candidates: 'RECITATION' } }, { body: { candidates: [] } }, { body: { candidates: [{}] } }, { body: { candidates: [{ finishReason: 'SAFETY' }, { finishReason: 'RECITATION' }] } }]) {
+      expect(isRetryableObjectError(make(response)), JSON.stringify(response)).toBe(false)
+    }
   })
 
   // Kept as today: not provably the same second answer.
@@ -83,5 +107,29 @@ describe('isRetryableObjectError on replies the real SDK refused', () => {
   it('rate limits and 5xx are still retried', async () => {
     expect(isRetryableObjectError(await thrownBy({ status: 429, json: { error: { code: 429, message: 'slow down', status: 'RESOURCE_EXHAUSTED' } } }))).toBe(true)
     expect(isRetryableObjectError(await thrownBy({ status: 503, json: { error: { code: 503, message: 'busy', status: 'UNAVAILABLE' } } }))).toBe(true)
+  })
+})
+
+// The same rule where the routes use it: the shared logged call, with its real retry.
+describe('a stopped reply through the logged object call', () => {
+  const ask = () => loggedGenerateObject({ section: 'exercises-generate', userId: 'u-4520' }, (signal, settings) =>
+    generateObject({ ...settings, abortSignal: signal, schema: z.object({ title: z.string() }), prompt: 'x' }))
+
+  it('a RECITATION stop is asked again once, and the second reply is used', async () => {
+    gemini.script(stopped('RECITATION'), text({ title: 'Second draw' }))
+    expect((await ask()).object).toEqual({ title: 'Second draw' })
+    expect(gemini.requests).toHaveLength(2)
+  })
+
+  it('a SAFETY stop is asked once: the good reply behind it is never requested', async () => {
+    gemini.script(stopped('SAFETY'), text({ title: 'Never asked for' }))
+    await expect(ask()).rejects.toSatisfy(e => NoObjectGeneratedError.isInstance(e))
+    expect(gemini.requests).toHaveLength(1)
+  })
+
+  it('two RECITATION stops in a row end the call after two requests', async () => {
+    gemini.script(stopped('RECITATION'), stopped('RECITATION'), text({ title: 'Never asked for' }))
+    await expect(ask()).rejects.toSatisfy(e => NoObjectGeneratedError.isInstance(e))
+    expect(gemini.requests).toHaveLength(2)
   })
 })
