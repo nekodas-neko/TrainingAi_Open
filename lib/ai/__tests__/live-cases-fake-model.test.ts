@@ -99,7 +99,7 @@ describe.skipIf(!canRun)('the twelve live cases, against the fake Gemini and a s
       expect(r.ran, `${r.id}: ${r.skipped ?? lines.find(l => l.includes(r.id))}`).toBe(true)
       expect(r.requests, lines.find(l => l.includes(r.id))).toBeGreaterThanOrEqual(1)
     }
-        expect(lines).toHaveLength(12)
+    expect(lines).toHaveLength(12)
     expect(lines.join('\n')).not.toContain(REPLY_WORDS)
     expect(lines.join('\n')).not.toContain(SEED.email)
     // The food question reached the food tool, and its turn made more than one request.
