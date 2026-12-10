@@ -39,7 +39,7 @@ const dailyDigest = z.object({ digest: z.string().nullable(), date: z.string() }
 
 export type PhoneRoute =
   | 'cardio-week' | 'cardio-trends' | 'segment-stats' | 'health-trends' | 'weekly-digest' | 'month-window'
-  | 'daily-digest' | 'day-log' | 'workout-session' | 'next-prescription' | 'running-bests' | 'run-type-stats' | 'week-window'
+  | 'daily-digest' | 'body-battery' | 'day-log' | 'workout-session' | 'next-prescription' | 'running-bests' | 'run-type-stats' | 'week-window'
 
 /** Parse `body` with the phone's schema for `route`; throws (a ZodError) as the phone would. */
 export async function phoneParse(route: PhoneRoute, body: unknown): Promise<unknown> {
@@ -54,6 +54,7 @@ export async function phoneParse(route: PhoneRoute, body: unknown): Promise<unkn
       case 'health-trends': return ((await health()).trendsSpec as (d: string) => { schema: z.ZodType })('2026-12-10').schema
       case 'weekly-digest': return ((await health()).digestSpec as (w: string) => { schema: z.ZodType })('2026-12-07').schema
       case 'month-window': return ((await health()).monthWindowSpec as (w: string) => { schema: z.ZodType })('2026-12-07').schema
+      case 'body-battery': return ((await health()).batterySpec as (d: string) => { schema: z.ZodType })('2026-12-10').schema
       case 'day-log': return ((await workouts()).daySpec as (d: string) => { schema: z.ZodType })('2026-12-09').schema
       case 'workout-session': return (await workouts()).sessionPreparationSchema as z.ZodType
       case 'next-prescription': return ((await workouts()).nextPrescriptionSpec as { schema: z.ZodType }).schema

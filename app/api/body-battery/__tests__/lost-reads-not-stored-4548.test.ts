@@ -1,0 +1,258 @@
+// #4548 finding 10 — Body Battery stored a day's snapshot with the exercise drain, goals, treadmill
+// steps, readiness anchor or stress drain lost to a read that failed once.
+//
+// Whole route, real Postgres (DATABASE_URL), made-up account, clock held at local midday. One
+// repository read, by name, fails once per scenario. The rules this pins:
+//   - a healthy pass: the answer and the stored `body_battery_daily` row are byte-identical to what
+//     `main` produced (the `.expected.json` next to this file was captured on `main`), and carry no
+//     `degraded` key;
+//   - a pass that lost a read answers (marked, sorted, only then) and stores NOTHING;
+//   - the next clean pass stores exactly what a never-failed pass stores;
+//   - a person with no workouts, goals or treadmill logs is never marked and always stores;
+//   - a failed write is reported once and does not mark the answer.
+// No model is involved. Made-up numbers only.
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { expectPhoneReadsMarked } from '@/lib/__tests__/helpers/phone-schemas'
+
+const canRun = !!process.env.DATABASE_URL
+const TZ = 'Australia/Brisbane'
+const U = '00000000-0000-4000-8000-0000045480a1'
+const U_EMPTY = '00000000-0000-4000-8000-0000045480a2'
+const GOLDEN = new URL('./lost-reads-not-stored-4548.expected.json', import.meta.url).pathname
+
+const who = vi.hoisted(() => ({ id: '' }))
+vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: who.id, timezone: 'Australia/Brisbane' } }) }))
+vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
+
+const signals = vi.hoisted(() => ({ base: 0 }))
+// One named repository read rejects once; every other call goes to the real repository.
+const failOnce = vi.hoisted(() => ({ method: null as string | null, hits: 0 }))
+vi.mock('@/lib/data', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/data')>()
+  const wrap = <R extends object>(repo: R): R => new Proxy(repo, {
+    get(target, name, receiver) {
+      const value = Reflect.get(target, name, receiver)
+      if (typeof value !== 'function') return value
+      if (name === 'getOuraDaytimeSignals') {
+        // The stress branch needs ring-clock-decoded signals; this one read is overridden to reach it.
+        return async () => ({
+          temp: Array.from({ length: 12 }, (_, i) => ({ tsMs: signals.base + i * 900_000, valueC: 36.4 })),
+          met: Array.from({ length: 12 }, (_, i) => ({ tsMs: signals.base + i * 900_000, value: 1.2 })),
+        })
+      }
+      return (...args: unknown[]) => {
+        if (failOnce.method === name) {
+          failOnce.method = null
+          failOnce.hits++
+          return Promise.reject(new Error('connection terminated unexpectedly'))
+        }
+        return (value as (...a: unknown[]) => unknown).apply(target, args)
+      }
+    },
+  })
+  return { ...actual, getRepository: async () => wrap(await actual.getRepository()), getRepositoryAsync: async () => wrap(await actual.getRepositoryAsync()) }
+})
+
+// The stress builder is real, or throws once (the production fault of TN-4).
+const stress = vi.hoisted(() => ({ throwOnce: false }))
+vi.mock('@/lib/health/daytime-stress', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/health/daytime-stress')>()
+  return {
+    ...actual,
+    buildDaytimeStressSeriesFromModel: (...a: Parameters<typeof actual.buildDaytimeStressSeriesFromModel>) => {
+      if (stress.throwOnce) { stress.throwOnce = false; throw new Error('daytime-stress: constants not set') }
+      return actual.buildDaytimeStressSeriesFromModel(...a)
+    },
+  }
+})
+// The on-demand readiness build: the real one, or it throws once.
+const readiness = vi.hoisted(() => ({ throwOnce: false }))
+vi.mock('@/lib/health/readiness-payload', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/health/readiness-payload')>()
+  return {
+    ...actual,
+    buildReadinessPayload: (...a: Parameters<typeof actual.buildReadinessPayload>) => {
+      if (readiness.throwOnce) { readiness.throwOnce = false; return Promise.reject(new Error('readiness read lost')) }
+      return actual.buildReadinessPayload(...a)
+    },
+  }
+})
+
+describe.skipIf(!canRun)('Body Battery is not stored from a lost read (#4548)', () => {
+  let pool: import('pg').Pool
+  let today: string
+  let mid: Date
+  const MIDNIGHT_KEYS = new Set(['t', 'wakeTime'])
+
+  const seed = async (id: string, full: boolean) => {
+    await pool.query(`DELETE FROM users WHERE id = $1`, [id])
+    await pool.query(
+      `INSERT INTO users (id, email, password_hash, timezone, steps_goal, steps_goal_type) VALUES ($1,$2,'x',$3,$4,$5)`,
+      [id, `bb-4548-${id}@example.com`, TZ, full ? 9000 : null, full ? 'daily' : null])
+    const { shiftDateStr } = await import('@trainingai/shared/date-utils')
+    await pool.query(
+      `INSERT INTO sleep_sessions (user_id, date, sleep_start, sleep_end, duration_hours, efficiency, onset_latency_sec)
+       VALUES ($1,$2,$3,$4,8,92,720)`,
+      [id, today, new Date(mid.getTime() - 2 * 3_600_000), new Date(mid.getTime() + 6 * 3_600_000)])
+    for (let i = 0; i < 14; i++) {
+      await pool.query(
+        `INSERT INTO body_metrics (user_id, date, hrv_ms, resting_heart_rate, steps) VALUES ($1,$2,$3,$4,$5)`,
+        [id, shiftDateStr(today, -i), 60 + (i % 3), 52 + (i % 2), i === 0 ? 2500 : 7000])
+    }
+    for (let m = 0; m < 240; m += 5) {
+      await pool.query(`INSERT INTO oura_heartrate (user_id, timestamp, bpm, source) VALUES ($1,$2,$3,'ble')`,
+        [id, new Date(mid.getTime() + (7 * 60 + m) * 60_000), 68 + (m % 25)])
+    }
+    if (!full) return
+    await pool.query(
+      `INSERT INTO oura_daytime_hrv_model (user_id, intercept, hr_coef, temp_coef, residual_std, n_samples) VALUES ($1,40,-0.3,1.2,5,500)`, [id])
+    // One finished lift this morning, no heart-rate cover of its own, so the exercise drain applies.
+    const at = new Date(mid.getTime() + 5 * 3_600_000)
+    const ws = (await pool.query(
+      `INSERT INTO workout_sessions (user_id, session_name, started_at, completed_at) VALUES ($1,'Made Up Upper',$2,$3) RETURNING id`,
+      [id, at, new Date(at.getTime() + 3_000_000)])).rows[0].id as string
+    const log = (await pool.query(
+      `INSERT INTO exercise_logs (workout_session_id, exercise_name, muscle_groups, logged_at, estimated_1rm, volume) VALUES ($1,'Made Up Press',ARRAY['chest'],$2,100,1920) RETURNING id`,
+      [ws, at])).rows[0].id as string
+    for (let n = 1; n <= 4; n++) await pool.query(`INSERT INTO set_logs (exercise_log_id, set_number, weight_kg, reps) VALUES ($1,$2,60,8)`, [log, n])
+    await pool.query(
+      `INSERT INTO activity_logs (user_id, date, activity_type, title, duration_min, steps) VALUES ($1,$2,'treadmill','Made up treadmill',30,2400)`, [id, today])
+    // A stored readiness for today, so the on-demand build is not entered unless a scenario drops it.
+    await pool.query(
+      `INSERT INTO oura_daily_derived (user_id, day, readiness_score) VALUES ($1,$2,72)`, [id, today])
+  }
+
+  beforeAll(async () => {
+    const { getPool } = await import('@/lib/data/postgres/client')
+    const { todayInTz, todayMidnightUtc } = await import('@trainingai/shared/date-utils')
+    pool = getPool()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(todayMidnightUtc(TZ).getTime() + 12 * 3_600_000))
+    today = todayInTz(TZ)
+    mid = todayMidnightUtc(TZ)
+    signals.base = Date.now() - 3 * 3_600_000
+    await seed(U, true)
+    await seed(U_EMPTY, false)
+  })
+
+  afterAll(async () => {
+    if (!canRun) return
+    vi.useRealTimers()
+    await pool.query(`DELETE FROM users WHERE id = ANY($1)`, [[U, U_EMPTY]])
+  })
+
+  beforeEach(async () => {
+    who.id = U
+    failOnce.method = null; failOnce.hits = 0
+    stress.throwOnce = false; readiness.throwOnce = false
+    await pool.query(`DELETE FROM body_battery_daily WHERE user_id = ANY($1)`, [[U, U_EMPTY]])
+    await pool.query(`DELETE FROM error_events WHERE user_id = ANY($1)`, [[U, U_EMPTY]])
+  })
+
+  // The answer and the row with the day's absolute times made relative to local midnight, so the
+  // comparison does not depend on which day the suite runs.
+  const rel = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(rel)
+    if (v && typeof v === 'object') {
+      return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) =>
+        [k, MIDNIGHT_KEYS.has(k) && typeof x === 'number' ? x - mid.getTime() : rel(x)]))
+    }
+    return v
+  }
+  const storedRows = async (id = U) => (await pool.query(
+    `SELECT anchor, anchor_source, end_value, day_min, day_max, total_charged, total_drained, resting_hr, hr_max,
+            hr_max_observed, hr_sample_count, model_version FROM body_battery_daily WHERE user_id = $1 AND date = $2`,
+    [id, today])).rows
+  const read = async () => {
+    const { GET } = await import('../route')
+    const res = await GET()
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    // The write-through is fire-and-forget: let it land before looking at the table.
+    const { flushPendingReports } = await import('@/lib/observability')
+    await flushPendingReports()
+    await new Promise(r => setTimeout(r, 150))
+    return body as Record<string, unknown>
+  }
+
+  it('a healthy pass is byte-identical to main: the answer and the stored row, and no degraded key', async () => {
+    const body = await read()
+    expect('degraded' in body).toBe(false)
+    const rows = await storedRows()
+    expect(rows).toHaveLength(1)
+    const actual = JSON.stringify({ answer: rel(body), row: rows[0] }, null, 2)
+    // To re-capture on `main`: set CAPTURE_4548_GOLDEN to a temp path and copy the file over the .expected.json.
+    if (process.env.CAPTURE_4548_GOLDEN) writeFileSync(process.env.CAPTURE_4548_GOLDEN, actual + '\n')
+    if (!process.env.CAPTURE_4548_GOLDEN) expect(actual).toBe(readFileSync(GOLDEN, 'utf8').trimEnd())
+  })
+
+  // A scenario per read the card used to lose silently. `lose` arms the failure; `name` is what the
+  // answer names.
+  const scenarios: { name: string; lose: () => Promise<void> | void }[] = [
+    { name: 'workouts', lose: () => { failOnce.method = 'getWorkoutSessionsFrom' } },
+    { name: 'step goal', lose: () => { failOnce.method = 'getUserGoals' } },
+    { name: 'treadmill steps', lose: () => { failOnce.method = 'listActivityLogs' } },
+    { name: 'daytime stress', lose: () => { stress.throwOnce = true } },
+    { name: 'readiness', lose: async () => { await pool.query(`DELETE FROM oura_daily_derived WHERE user_id = $1`, [U]); readiness.throwOnce = true } },
+  ]
+
+  for (const sc of scenarios) {
+    it(`${sc.name} lost once: the answer is marked, nothing is stored, the next clean pass stores what a never-failed pass stores`, async () => {
+      // What a never-failed pass stores (readiness: built on demand by that pass, as it would be).
+      if (sc.name === 'readiness') await pool.query(`DELETE FROM oura_daily_derived WHERE user_id = $1`, [U])
+      const clean = await read()
+      const cleanRow = await storedRows()
+      expect(cleanRow).toHaveLength(1)
+      await pool.query(`DELETE FROM body_battery_daily WHERE user_id = $1`, [U])
+      if (sc.name === 'readiness') await pool.query(`DELETE FROM oura_daily_derived WHERE user_id = $1`, [U])
+
+      await sc.lose()
+      const lost = await read()
+      expect(lost.degraded).toEqual([sc.name])
+      expect(await storedRows()).toEqual([])        // nothing stored from the pass that lost it
+      const asked = failOnce.hits + (stress.throwOnce ? 0 : 1)
+      expect(asked).toBeGreaterThan(0)              // the scenario really hit the read it names
+
+      const next = await read()
+      expect('degraded' in next).toBe(false)
+      expect(await storedRows()).toEqual(cleanRow)  // exactly what the never-failed pass stored
+      expect(rel(next)).toEqual(rel(clean))
+    })
+  }
+
+  it('two reads lost in one pass are both named, sorted, and still nothing is stored', async () => {
+    failOnce.method = 'getWorkoutSessionsFrom'
+    stress.throwOnce = true
+    const body = await read()
+    expect(body.degraded).toEqual(['daytime stress', 'workouts'])
+    expect(await storedRows()).toEqual([])
+  })
+
+  it('a person with no workouts, goals or treadmill logs is never marked and always stores', async () => {
+    who.id = U_EMPTY
+    const body = await read()
+    expect('degraded' in body).toBe(false)
+    expect(await storedRows(U_EMPTY)).toHaveLength(1)
+  })
+
+  it('a failed write is reported once and does not mark the answer', async () => {
+    failOnce.method = 'upsertBodyBatteryDaily'
+    const body = await read()
+    expect('degraded' in body).toBe(false)
+    expect(failOnce.hits).toBe(1)
+    expect(await storedRows()).toEqual([])
+    const { flushPendingReports } = await import('@/lib/observability')
+    await flushPendingReports()
+    const rows = (await pool.query(`SELECT url FROM error_events WHERE user_id = $1 AND url = '/api/body-battery#store'`, [U])).rows
+    expect(rows).toHaveLength(1)
+  })
+
+  it("the installed phone's own schema reads a marked answer as it reads the same answer unmarked", async () => {
+    const healthy = await read()
+    failOnce.method = 'getWorkoutSessionsFrom'
+    const marked = await read()
+    expect(marked.degraded).toEqual(['workouts'])
+    expect(await expectPhoneReadsMarked('body-battery', healthy, marked)).toBe(true)
+  })
+})

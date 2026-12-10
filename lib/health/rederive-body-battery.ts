@@ -97,7 +97,13 @@ async function buildReport(input: RederiveBodyBatteryInput, start: string, end: 
       continue
     }
     try {
-      const { snapshot } = await finishedBodyBatteryDay(repo, userId, tz, d)
+      const { snapshot, degraded } = await finishedBodyBatteryDay(repo, userId, tz, d)
+      if (degraded) {
+        // #4548: a recompute that lost a read is built on less than the day holds (no exercise drain,
+        // no stress), so it is never written over the stored day; a clean run does it.
+        days.push({ date: d, action: 'no-row', error: `lost reads: ${degraded.join(', ')}` })
+        continue
+      }
       const same = stored.modelVersion === snapshot.modelVersion && stored.endValue === snapshot.endValue
         && stored.totalCharged === snapshot.totalCharged && stored.totalDrained === snapshot.totalDrained
       let action: DayOutcome['action'] = 'unchanged'
