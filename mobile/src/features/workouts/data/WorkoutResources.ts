@@ -48,6 +48,13 @@ const empty: ResourceState = {
   saved: false,
   error: null,
 };
+/**
+ * How long a good copy outranks answers the server marked as missing a part (#4497). A failed read is
+ * usually over in seconds; half an hour covers a bad spell without leaving a morning's budget on screen
+ * all day when one read never recovers.
+ */
+export const HELD_COPY_MS = 30 * 60_000;
+
 export const emptyResource = <T>(): ResourceState<T> => empty as ResourceState<T>;
 type Entry = {
   spec: Omit<ResourceSpec<unknown>, 'cache'>;
@@ -55,6 +62,8 @@ type Entry = {
   degraded?: (data: unknown) => boolean;
   /** A degraded answer was set aside for the good copy held: read again on the next retry pass. */
   rereading: boolean;
+  /** When the good copy now shown was answered by the server; null when what is shown is not one. */
+  goodAt: number | null;
   state: ResourceState;
   policy: RefreshPolicy;
   request: Promise<void> | null;
@@ -177,6 +186,7 @@ export class WorkoutResources {
         cache: spec.cache ? (data) => spec.cache!(spec.schema.parse(data)) : undefined,
         degraded: spec.degraded ? (data) => spec.degraded!(spec.schema.parse(data)) : undefined,
         rereading: false,
+        goodAt: null,
         state: empty,
         policy: new RefreshPolicy(this.now, spec.ttl ?? 300_000),
         request: null,
@@ -302,6 +312,7 @@ export class WorkoutResources {
             ) {
               entry.policy.succeeded(saved.savedAt);
             }
+            if (entry.degraded) entry.goodAt = partial ? null : saved.savedAt;
             // Only a view the outbox overlays has a second copy to check; otherwise `data` is the
             // value just parsed.
             const overlaid = this.changes.data(entry.spec.path);
@@ -348,10 +359,19 @@ export class WorkoutResources {
       }
       // #4497. An answer missing a part of itself must not push a good copy of this day down: keep the
       // copy shown and saved, and read again through the view's own backoff and the retry pass.
-      if (entry.degraded?.(data) && entry.state.data !== null && !entry.degraded(entry.state.data)) {
+      // Only for a while: a read that keeps failing must not freeze the day's figures at an old copy, so
+      // once the good copy is older than HELD_COPY_MS the newer answer takes its place, mark and all.
+      if (
+        entry.degraded?.(data) &&
+        entry.state.data !== null &&
+        !entry.degraded(entry.state.data) &&
+        entry.goodAt !== null &&
+        this.now() - entry.goodAt <= HELD_COPY_MS
+      ) {
         entry.policy.failed();
         entry.rereading = true;
-        this.publish(entry, { ...entry.state, loading: false, refreshing: false });
+        // The server answered, so an earlier "could not update" notice no longer holds.
+        this.publish(entry, { ...entry.state, loading: false, refreshing: false, error: null });
         return;
       }
       // With no good copy to keep, the lesser answer is shown and saved, as before, but it is not a
@@ -385,6 +405,7 @@ export class WorkoutResources {
         if (partial) entry.policy.failed();
         else entry.policy.succeeded();
       }
+      if (entry.degraded) entry.goodAt = partial ? null : this.now();
       await this.changes.mergeRemote(entry.spec.path, data, trainingRevision);
       if (generation !== this.generation || revision !== entry.revision) {
         return;
