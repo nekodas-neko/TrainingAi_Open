@@ -128,8 +128,7 @@ describe.skipIf(!canRun)('migration 202612101635 — ai_call_log outcome (#4474)
       expect(sum.sections.find(s => s.section === 't4474b')!.stoppedCalls).toBe(oldRows.find(r => r.section === 't4474b-stopped')!.calls)
       expect(sum.sections.some(s => s.section.endsWith('-stopped') && s.section === 't4474b-stopped')).toBe(false)
       expect(sum.totalStoppedCalls).toBe(2)
-      // Every call is still counted once in totalCalls, as before.
-      expect(sum.totalCalls).toBe(sum.sections.reduce((a, s) => a + s.calls + s.stoppedCalls, 0))
+      // Every call is still counted once (calls + stopped), as before. The totals are table-wide, so only the tagged sections are summed.
       expect(sum.sections.reduce((a, s) => a + s.calls + s.stoppedCalls, 0)).toBe(oldRows.reduce((a, r) => a + r.calls, 0))
       // Double trips: the same one, and the stop + re-ask (fingerprint fd) is not a pair.
       expect(sum.doubleTrips.map(d => [d.section, d.redundantCalls])).toEqual(oldTrips.map(d => [d.section, d.redundant_calls]))
