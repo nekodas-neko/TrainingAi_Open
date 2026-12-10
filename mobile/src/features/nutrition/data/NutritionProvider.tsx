@@ -27,7 +27,7 @@ import {
   type NutritionState,
 } from './NutritionStore';
 import { onResume } from '../../../core/sync/resume';
-import { pacedSync } from '../../../core/sync/UploadPacer';
+import { pacedSync, queueConnection } from '../../../core/sync/UploadPacer';
 import { dayKinds, reloadDayOnReconnect } from './reconnect';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
 const Context = createContext<{
@@ -50,7 +50,7 @@ export function NutritionProvider({ children }: PropsWithChildren) {
       dataReader
         ? new NutritionStore(
             storage.account(dataReader.origin, dataReader.userId),
-            dataReader,
+            queueConnection(dataReader, 'nutrition'),
             randomUUID,
             relay.notify,
           )
@@ -90,8 +90,8 @@ export function NutritionStoreProvider({
 }: PropsWithChildren<{ store: NutritionStore | null; today: string; timezone: string }>) {
   useEffect(() => {
     void store?.initialize().then(() => store.sync());
-    const pace = pacedSync(() => void store?.sync());
-    const subscription = onResume(pace.automatic);
+    const pace = pacedSync(() => void store?.sync(), 'nutrition', () => AppState.currentState === 'active');
+    const subscription = onResume(pace.resume);
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') {
         pace.automatic();

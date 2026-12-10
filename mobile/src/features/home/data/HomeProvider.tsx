@@ -19,7 +19,7 @@ import { HomeStore, emptyHome, type HomeState } from './HomeStore';
 import { homeChanged } from './home-changed';
 import type { HomePreferences } from './models';
 import { onResume } from '../../../core/sync/resume';
-import { pacedSync } from '../../../core/sync/UploadPacer';
+import { pacedSync, queueConnection } from '../../../core/sync/UploadPacer';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
 
 const Context = createContext<HomeStore | null>(null);
@@ -34,7 +34,7 @@ export function HomeProvider({ children }: PropsWithChildren) {
       dataReader
         ? new HomeStore(
             storage.account(dataReader.origin, dataReader.userId),
-            dataReader,
+            queueConnection(dataReader, 'home'),
             randomUUID,
             homeChanged(resources, invalidateWorkouts),
           )
@@ -49,9 +49,9 @@ export function HomeStoreProvider({
 }: PropsWithChildren<{ store: HomeStore | null }>) {
   useEffect(() => {
     void store?.initialize().then(() => store.sync());
-    const pace = pacedSync(() => void store?.sync());
+    const pace = pacedSync(() => void store?.sync(), 'home', () => AppState.currentState === 'active');
     const listener = onResume(() => {
-      pace.automatic();
+      pace.resume();
       const day = todayInTz(
         store?.connection.timezone ?? deviceTimezone(),
       );

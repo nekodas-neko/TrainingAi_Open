@@ -34,7 +34,7 @@ import { overlayCalories, walkSegmentStatsSpec } from './models';
 import { failedItems, waitingCount } from './sync-health';
 import type { HealthActivity } from '../../health/components/ActivityDetails';
 import { onResume } from '../../../core/sync/resume';
-import { pacedSync } from '../../../core/sync/UploadPacer';
+import { pacedSync, queueConnection } from '../../../core/sync/UploadPacer';
 
 const Context = createContext<ActivityStore | null>(null);
 const noSubscribe = () => () => {};
@@ -49,7 +49,7 @@ export function ActivityProvider({ children }: PropsWithChildren) {
       dataReader
         ? new ActivityStore(
             storage.account(dataReader.origin, dataReader.userId),
-            dataReader,
+            queueConnection(dataReader, 'activities'),
             randomUUID,
             activityChanged(resources, invalidateWorkouts),
           )
@@ -64,8 +64,8 @@ export function ActivityStateProvider({
 }: PropsWithChildren<{ store: ActivityStore | null }>) {
   useEffect(() => {
     void store?.initialize();
-    const pace = pacedSync(() => void store?.sync());
-    const listener = onResume(pace.automatic);
+    const pace = pacedSync(() => void store?.sync(), 'activities', () => AppState.currentState === 'active');
+    const listener = onResume(pace.resume);
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') {
         pace.automatic();

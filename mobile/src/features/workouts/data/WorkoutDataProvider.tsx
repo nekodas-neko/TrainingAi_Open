@@ -51,9 +51,9 @@ export function WorkoutResourcesProvider({
 }: PropsWithChildren<{ resources: WorkoutResources | null }>) {
   useEffect(() => {
     void resources?.changes.initialize().catch(() => {});
-    const pace = pacedSync(() => void resources?.changes.sync());
+    const pace = pacedSync(() => void resources?.changes.sync(), 'training', () => AppState.currentState === 'active');
     const listener = onResume(() => {
-      pace.automatic();
+      pace.resume();
       void resources?.refreshVisible();
     });
     const retry = setInterval(() => {

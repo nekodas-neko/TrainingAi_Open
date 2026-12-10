@@ -9,7 +9,7 @@ import { NutritionStore } from '../src/features/nutrition/data/NutritionStore.ts
 import { HistoryOutbox } from '../src/features/workouts/data/HistoryOutbox.ts';
 import { TrainingStore } from '../src/features/workouts/data/TrainingStore.ts';
 import { WorkoutJournalStore } from '../src/features/workouts/logging/WorkoutJournalStore.ts';
-import { pacedPush, type UploadPacer } from '../src/core/sync/UploadPacer.ts';
+import { pacedPush, queueConnection, type UploadPacer } from '../src/core/sync/UploadPacer.ts';
 import { loggingFixture, programId, exerciseId } from './logging-fixture.ts';
 
 const id = (n: number) => `30000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -52,7 +52,13 @@ const domainStore: Record<string, StoreName> = {
 
 export async function world(pacer?: UploadPacer, now: () => number = Date.now) {
   const attempts: Attempt[] = [];
-  const state: { answer: Answer; retryAfterSeconds?: number; refuse?: string } = { answer: 'down' };
+  const state: {
+    answer: Answer;
+    retryAfterSeconds?: number;
+    refuse?: string;
+    /** A queue's own answer, over `answer`: one queue's route failing while the others' work. */
+    per?: Partial<Record<StoreName, Answer>>;
+  } = { answer: 'down' };
   const confirmed: string[] = [];
   let seq = 1;
   const uuid = () => id(seq++);
@@ -63,15 +69,16 @@ export async function world(pacer?: UploadPacer, now: () => number = Date.now) {
       .mutations[0];
     const store = domainStore[mutation.domain] ?? (mutation.domain as StoreName);
     attempts.push({ at: now(), store });
-    if (state.answer === 'down') throw new Error('Network request failed');
+    const answer = state.per?.[store] ?? state.answer;
+    if (answer === 'down') throw new Error('Network request failed');
     if (state.refuse && mutation.domain === state.refuse) {
       return {
         processed: 0,
         errors: [{ id: mutation.id, domain: mutation.domain, date: mutation.date, error: 'No matching row' }],
       };
     }
-    if (state.answer === '429' || state.answer === '503') {
-      const failure = new ApiError(state.answer === '429' ? 429 : 503, undefined, undefined, path, true);
+    if (answer === '429' || answer === '503') {
+      const failure = new ApiError(answer === '429' ? 429 : 503, undefined, undefined, path, true);
       if (state.retryAfterSeconds !== undefined) {
         (failure as ApiError & { retryAfterMs?: number }).retryAfterMs = state.retryAfterSeconds * 1000;
       }
@@ -80,22 +87,27 @@ export async function world(pacer?: UploadPacer, now: () => number = Date.now) {
     confirmed.push(store);
     return { processed: 1, errors: [] };
   };
+  // False once the account is signed out: an answer that lands after it paces nothing, as in session.ts.
+  let signedIn = true;
   const connection = {
     ...base.connection,
     get: async (path: string, query?: Record<string, string>) => base.connection.get(path, query),
     // The session's wrapper, as `session.ts` puts it around the push route.
     post: (path: string, body: unknown) =>
-      pacer && path === '/api/sync/push' ? pacedPush(() => send(path, body), pacer) : send(path, body),
+      pacer && path === '/api/sync/push'
+        ? pacedPush(() => send(path, body), pacer, () => signedIn)
+        : send(path, body),
     patch: send,
   } as unknown as AccountConnection;
 
-  const journal = new WorkoutJournalStore(memory(), connection, uuid, now);
-  const training = new TrainingStore(memory(), connection, uuid, () => {}, now);
-  const history = new HistoryOutbox(memory(), connection, uuid, () => {}, now);
-  const health = new HealthStore(memory(), connection, uuid, () => {}, now);
-  const home = new HomeStore(memory(), connection, uuid, () => {}, now);
-  const activities = new ActivityStore(memory(), connection, uuid, () => {}, now);
-  const nutrition = new NutritionStore(memory(), connection, uuid);
+  const queued = (name: string) => (pacer ? queueConnection(connection, name, pacer) : connection);
+  const journal = new WorkoutJournalStore(memory(), queued('journal'), uuid, now);
+  const training = new TrainingStore(memory(), queued('training'), uuid, () => {}, now);
+  const history = new HistoryOutbox(memory(), queued('history'), uuid, () => {}, now);
+  const health = new HealthStore(memory(), queued('health'), uuid, () => {}, now);
+  const home = new HomeStore(memory(), queued('home'), uuid, () => {}, now);
+  const activities = new ActivityStore(memory(), queued('activities'), uuid, () => {}, now);
+  const nutrition = new NutritionStore(memory(), queued('nutrition'), uuid);
 
   await Promise.all([journal, training, history, health, home, activities, nutrition].map((s) => s.initialize()));
   // One queued change in each, while the route is down.
@@ -124,7 +136,7 @@ export async function world(pacer?: UploadPacer, now: () => number = Date.now) {
     activities: () => activities.sync(),
     nutrition: () => nutrition.sync(),
   };
-  const queued = (): Record<StoreName, number> => ({
+  const queuedChanges = (): Record<StoreName, number> => ({
     journal: journal.getSnapshot().data.workouts.filter((w) => w.pending.length).length,
     training: training.getSnapshot().operations.length,
     history: history.getSnapshot().operations.length,
@@ -133,8 +145,11 @@ export async function world(pacer?: UploadPacer, now: () => number = Date.now) {
     activities: activities.getSnapshot().rows.filter((r) => r.pending).length,
     nutrition: nutrition.getSnapshot().operations.length,
   });
+  const signOut = () => {
+    signedIn = false;
+  };
   const cancelAll = () =>
     [journal, training, history, health, home, activities, nutrition].forEach((s) => s.cancel());
-  return { state, attempts, syncs, queued, confirmed, cancelAll, stores: { journal, training, history, health, home, activities, nutrition } };
+  return { state, attempts, syncs, queued: queuedChanges, confirmed, signOut, cancelAll, stores: { journal, training, history, health, home, activities, nutrition } };
 }
 export type World = Awaited<ReturnType<typeof world>>;

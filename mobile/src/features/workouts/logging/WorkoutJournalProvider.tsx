@@ -18,7 +18,7 @@ import { emptyJournal } from './workout';
 import { weightUnitsByName, weightUnitForName } from './preferences';
 import { useWorkoutResources } from '../data/WorkoutDataProvider';
 import { onResume } from '../../../core/sync/resume';
-import { pacedSync } from '../../../core/sync/UploadPacer';
+import { pacedSync, queueConnection } from '../../../core/sync/UploadPacer';
 
 const empty: JournalState = {
   data: emptyJournal({ origin: '', userId: '' }),
@@ -68,7 +68,7 @@ export function WorkoutJournalProvider({ children }: PropsWithChildren) {
       connection
         ? new WorkoutJournalStore(
             storage.account(connection.origin, connection.userId),
-            connection,
+            queueConnection(connection, 'journal'),
             randomUUID,
             Date.now,
             uploaded,
@@ -99,8 +99,8 @@ export function WorkoutJournalStateProvider({
       return;
     }
     void controller.initialize();
-    const pace = pacedSync(() => void controller.sync());
-    const listener = onResume(pace.automatic);
+    const pace = pacedSync(() => void controller.sync(), 'journal', () => AppState.currentState === 'active');
+    const listener = onResume(pace.resume);
     const retry = setInterval(() => {
       if (AppState.currentState === 'active') {
         pace.automatic();

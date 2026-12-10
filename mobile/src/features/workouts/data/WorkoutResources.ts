@@ -7,6 +7,7 @@ import { overlayHistory, type HistoryOperation } from './HistoryOutbox.ts';
 import { TrainingStore } from './TrainingStore.ts';
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { withRewardState } from '../../rewards/data/dependencies.ts';
+import { queueConnection } from '../../../core/sync/UploadPacer.ts';
 
 export type ResourceSpec<T> = {
   path: string;
@@ -88,7 +89,7 @@ export class WorkoutResources {
   ) {
     this.changes = new TrainingStore(
       storage,
-      connection,
+      queueConnection(connection, 'training'),
       uuid,
       (confirmed, mutated) => {
         for (const entry of this.entries.values()) {

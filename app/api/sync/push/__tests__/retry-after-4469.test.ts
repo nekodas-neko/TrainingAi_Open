@@ -43,4 +43,12 @@ describe('POST /api/sync/push 429', () => {
     vi.advanceTimersByTime(59_900)
     expect((await push()).headers.get('Retry-After')).toBe('1')
   })
+
+  it('says 1, not the whole window, at exactly the tick the limiter still refuses', async () => {
+    for (let i = 0; i < 60; i++) await push()
+    vi.advanceTimersByTime(60_000) // now === resetAt: the limiter still refuses here
+    const res = await push()
+    expect(res.status).toBe(429)
+    expect(res.headers.get('Retry-After')).toBe('1')
+  })
 })

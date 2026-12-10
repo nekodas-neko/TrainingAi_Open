@@ -133,12 +133,12 @@ export function peekRateLimit(key: string, limit: number): boolean {
 
 /**
  * Whole seconds until the window for this key ends and a slot frees (at least 1), for a 429's
- * `Retry-After`. Read-only: it spends and counts nothing. A key the limiter holds no entry for
- * (another replica refused it) gets the whole window, the longest it can be.
+ * `Retry-After`. Read-only: it spends and counts nothing. A key the limiter holds no entry for gets
+ * the whole window, the longest it can be.
  */
 export function rateLimitRetryAfterSeconds(key: string, windowMs: number): number {
   const entry = store.get(key)
-  const left = entry && entry.resetAt > Date.now() ? entry.resetAt - Date.now() : windowMs
+  const left = entry && entry.resetAt >= Date.now() ? entry.resetAt - Date.now() : windowMs
   return Math.max(1, Math.ceil(Math.min(left, windowMs) / 1000))
 }
 

@@ -20,7 +20,7 @@ import { healthChanged } from './health-changed';
 import { useAppleSleep } from '../HealthProvider';
 import { mergeAppleSleep } from '../../../integrations/apple-health/sleep-data';
 import { onResume } from '../../../core/sync/resume';
-import { pacedSync } from '../../../core/sync/UploadPacer';
+import { pacedSync, queueConnection } from '../../../core/sync/UploadPacer';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
 
 const Context = createContext<{
@@ -40,7 +40,7 @@ export function HealthDataProvider({ children }: PropsWithChildren) {
       dataReader
         ? new HealthStore(
             storage.account(dataReader.origin, dataReader.userId),
-            dataReader,
+            queueConnection(dataReader, 'health'),
             randomUUID,
             healthChanged(
               resources,
@@ -84,9 +84,9 @@ export function HealthStoreProvider({
   }, [timezone]);
   useEffect(() => {
     void store?.initialize().then(() => store.sync());
-    const pace = pacedSync(() => void store?.sync());
+    const pace = pacedSync(() => void store?.sync(), 'health', () => AppState.currentState === 'active');
     const listener = onResume(() => {
-      pace.automatic();
+      pace.resume();
       void store?.refresh();
     });
     const retry = setInterval(() => {
