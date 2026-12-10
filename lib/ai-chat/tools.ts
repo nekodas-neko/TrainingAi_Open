@@ -14,12 +14,11 @@ import { resilienceLevelToBand } from '@/lib/health/stress-resilience'
 import { isBodyweightType, bodyweightRepMax } from '@trainingai/shared/1rm'
 import { todayMidnightUtc, shiftDateStr, dateStrMidnightInTz, normalizeDateParamIso, daysBetweenDateStrs } from '@trainingai/shared/date-utils'
 import { nightSessions } from '@trainingai/shared/health/sleep-night'
-import { computeEnergyBalance } from '@/lib/health/energy-balance-service'
 import { budgetProvenance } from '@trainingai/shared/nutrition/calorie-balance'
 import { answeredMorningScales } from '@trainingai/shared/health/self-report'
 import type { DayCheckin } from '@trainingai/shared/types/day-checkin'
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
-import { errorLog } from '@trainingai/shared/logger'
+import { createTurnEnergy, EnergyCapReached } from './turn-energy'
 import { trendSeries, trendSeriesInput, TREND_METRICS, type TrendMetric } from './trend-series'
 import { ouraDaytimeHighStress, ouraResilienceLevels, ouraTemperatureDeviations } from '@/lib/oura/cloud/readiness-signals-map'
 
@@ -59,29 +58,11 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
     typesPromise ??= repo.listExerciseNameTypes().then(lib => new Map(lib.map(e => [e.name, e.exerciseType])))
     return typesPromise
   }
-  // One energy balance per date for the whole turn (#4450): "how's my food today" calls the nutrition
-  // day and the energy balance together, and both read the same day's balance. A balance that lost a
-  // read (`onReadFailure`: the empty copy would show a too-low intake) rejects instead, so both tools
-  // answer an error. One failed read is one fact, so the tools running in the same step share it; the
-  // entry is dropped the moment it settles, so the next step reads again (#4445).
-  const energyByDate = new Map<string, Promise<Awaited<ReturnType<typeof computeEnergyBalance>>>>()
-  const energyFor = (date: string) => {
-    const hit = energyByDate.get(date)
-    if (hit) return hit
-    const failed = new Set<string>()
-    const p = computeEnergyBalance(repo, userId, tz, date, read => { failed.add(read) }).then(r => {
-      if (failed.size > 0) throw new Error(`energy balance read failed: ${[...failed].join(', ')}`)
-      return r
-    })
-    energyByDate.set(date, p)
-    // Logged here, once per failed read, not once per tool that shares it.
-    const forget = (err: unknown) => {
-      errorLog(err, '[coach tools] energy balance read failed')
-      if (energyByDate.get(date) === p) energyByDate.delete(date)
-    }
-    p.then(() => {}, forget)
-    return p
-  }
+  // One energy balance per date for the whole turn (#4450, #4496): the food tools and the trend series
+  // share the memo, the cap and the in-flight limit in `turn-energy.ts`, which also holds the rules for a
+  // failed read (rejects, logged once, forgotten when it settles so the next step reads again, #4445).
+  const turnEnergy = createTurnEnergy(repo, userId, tz)
+  const energyFor = turnEnergy.energyFor
   const ENERGY_ERROR = 'Could not read the energy balance just now. Say so; do not estimate it.'
   /** The stored estimate rendered in the unit that means something for this exercise.
    *
@@ -132,7 +113,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
     getTrendSeries: tool({
       description: TREND_SERIES_DESCRIPTION,
       inputSchema: trendSeriesInput(trendMetrics),
-      execute: input => trendSeries(repo, userId, tz, todayIso, input),
+      execute: input => trendSeries(repo, userId, tz, todayIso, input, turnEnergy),
     }),
 
     getRecoveryData: tool({
@@ -268,9 +249,10 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         }
         // No `eatenKcal`, `remainingKcal` or targets: a balance that lost a read would show them too low.
         if (!energy.ok) {
+          const why = energy.err instanceof EnergyCapReached ? `${energy.err.message} ` : 'Could not read the calorie budget or the eaten total just now. '
           return {
             date: d,
-            error: 'Could not read the calorie budget or the eaten total just now. The food log below is the logged food alone. Say the budget could not be read; do not estimate it.',
+            error: `${why}The food log below is the logged food alone. Say the budget could not be read; do not estimate it.`,
             ...logged,
           }
         }
@@ -318,7 +300,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
       execute: async ({ date }) => {
         const d = date ?? todayIso
         let r
-        try { r = await energyFor(d) } catch { return { date: d, error: ENERGY_ERROR } }
+        try { r = await energyFor(d) } catch (err) { return { date: d, error: err instanceof EnergyCapReached ? err.message : ENERGY_ERROR } }
         if (r.balance == null) {
           return { date: d, available: false, missingProfileFields: r.missingProfileFields }
         }

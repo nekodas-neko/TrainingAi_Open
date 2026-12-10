@@ -30,7 +30,7 @@ import { liveReadinessByDayOnCurrentScale } from '@trainingai/shared/health/live
 import { dailyProteinG } from '@trainingai/shared/health/daily-protein'
 import { macroKcal, macroShares } from '@trainingai/shared/nutrition/macro-energy'
 import { errorLog } from '@trainingai/shared/logger'
-import { computeEnergyBalance } from '@/lib/health/energy-balance-service'
+import { createTurnEnergy, EnergyCapReached, EnergyReadFailed, ENERGY_IN_FLIGHT, type TurnEnergy } from './turn-energy'
 import { countedNutritionByDay } from '@/lib/health/counted-nutrition'
 
 export const TREND_BUCKETS = ['day', 'week', 'month'] as const
@@ -155,7 +155,7 @@ export function resolveWindow(
 
 /** One day's value per date, for the metrics that are a reading of the day. */
 type DayValues = Map<string, number>
-interface Ctx { repo: WorkoutRepository; userId: string; tz: string; todayIso: string; from: string; to: string }
+interface Ctx { repo: WorkoutRepository; userId: string; tz: string; todayIso: string; from: string; to: string; energy: TurnEnergy }
 
 async function dayValues(metric: TrendMetric, c: Ctx): Promise<Record<string, DayValues>> {
   const { repo, userId, tz, from, to } = c
@@ -207,21 +207,30 @@ async function dayValues(metric: TrendMetric, c: Ctx): Promise<Record<string, Da
     }
     case 'calories_burned':
     case 'eaten_vs_burned': {
-      // The balance every screen shows, one day at a time (its calibration reads a window per call), four at once.
+      // The balance every screen shows, one day at a time, through the turn's shared reader (#4496): a day
+      // another tool already read is not read again, and at most a few balances run at once across the turn.
       const days: string[] = []
       for (let d = from; d <= to; d = shiftDateStr(d, 1)) days.push(d)
       const eaten: DayValues = new Map(), burned: DayValues = new Map()
-      const failedReads = new Set<string>()
-      for (let i = 0; i < days.length; i += 4) {
-        await Promise.all(days.slice(i, i + 4).map(async day => {
-          const { balance } = await computeEnergyBalance(repo, userId, tz, day, read => { failedReads.add(read) })
+      // Never a partial series: past the turn's cap the call is refused whole, before any day is read.
+      const over = c.energy.capMessage(days)
+      if (over) throw new EnergyCapReached(over)
+      // A few days at a time, and no further once one fails: while the database is failing a trend stops
+      // at its first failed days instead of starting all fourteen. Each group settles before an error is
+      // raised, so no read is left running behind a refused call.
+      for (let i = 0; i < days.length; i += ENERGY_IN_FLIGHT) {
+        const settled = await Promise.allSettled(days.slice(i, i + ENERGY_IN_FLIGHT).map(async day => {
+          const { balance } = await c.energy.energyFor(day)
           if (!balance) return
           eaten.set(day, Math.round(balance.intakeKcal))
           burned.set(day, Math.round(balance.expenditureKcal))
         }))
+        // A balance that lost a read rejects; here that is an error, not "nothing logged".
+        const lost = settled.find((r): r is PromiseRejectedResult => r.status === 'rejected')
+        // Another call used up the allowance between two groups: say what this series still needs, not one day.
+        if (lost?.reason instanceof EnergyCapReached) throw new EnergyCapReached(c.energy.capMessage(days) ?? lost.reason.message)
+        if (lost) throw lost.reason
       }
-      // `computeEnergyBalance` answers a failed read with an empty one; here that is an error, not "nothing logged".
-      if (failedReads.size > 0) throw new Error(`energy balance read failed: ${[...failedReads].join(', ')}`)
       return metric === 'calories_burned' ? { burnedKcal: burned } : { eatenKcal: eaten, burnedKcal: burned }
     }
     default:
@@ -301,18 +310,22 @@ async function muscleVolumeRows(c: Ctx): Promise<TrendRow[]> {
 /** The metric's series for the signed-in person. Never throws: bad input and a failed read both answer `{ error }`. */
 export async function trendSeries(
   repo: WorkoutRepository, userId: string, tz: string, todayIso: string, input: TrendSeriesInput,
+  energy: TurnEnergy = createTurnEnergy(repo, userId, tz),
 ): Promise<TrendSeriesResult> {
   // A failed read is an error the model can say in words, never an exception: the SDK would hand it the SQL and the person's id.
   try {
-    return await readSeries(repo, userId, tz, todayIso, input)
+    return await readSeries(repo, userId, tz, todayIso, input, energy)
   } catch (err) {
-    errorLog(err, '[trend-series] read failed')
+    // The turn's cap is an answer the model can act on, not a failed read: no log, and the sentence says how many days remain.
+    if (err instanceof EnergyCapReached) return { error: err.message }
+    // The turn's energy reader has already logged a balance that lost a read, once per read.
+    if (!(err instanceof EnergyReadFailed)) errorLog(err, '[trend-series] read failed')
     return { error: 'Could not read that series just now.' }
   }
 }
 
 async function readSeries(
-  repo: WorkoutRepository, userId: string, tz: string, todayIso: string, input: TrendSeriesInput,
+  repo: WorkoutRepository, userId: string, tz: string, todayIso: string, input: TrendSeriesInput, energy: TurnEnergy,
 ): Promise<TrendSeriesResult> {
   const spec = METRICS[input.metric]
   if (!spec) return { error: `Unknown metric "${String(input.metric)}".` }
@@ -328,7 +341,7 @@ async function readSeries(
   const win = resolveWindow(input, todayIso, input.byMuscle ? MAX_MUSCLE_DAYS : spec.maxDays ?? MAX_TREND_DAYS, spec.maxDays ?? DEFAULT_DAYS[input.bucket])
   if ('error' in win) return win
   // The first bucket is whole: the range starts at its first day, which is at most a week (a month) earlier than asked.
-  const ctx: Ctx = { repo, userId, tz, todayIso, from: bucketStart(win.from, input.bucket), to: win.to }
+  const ctx: Ctx = { repo, userId, tz, todayIso, from: bucketStart(win.from, input.bucket), to: win.to, energy }
   let rows: TrendRow[]
   if (input.metric === 'training_volume') {
     rows = input.byMuscle ? await muscleVolumeRows(ctx) : await volumeRows(ctx, input.bucket)
