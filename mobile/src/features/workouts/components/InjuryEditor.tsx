@@ -18,6 +18,7 @@ import {
 import { useWorkoutResources } from '../data/WorkoutDataProvider';
 import { injurySpec } from '../data/models';
 import { useWorkoutAction } from '../data/useWorkoutAction';
+import { refuseSecondActiveInjury } from '../data/injury-area-guard';
 import { useWorkoutDraft } from '../data/useWorkoutDraft';
 import { useWorkoutContext } from '../WorkoutProvider';
 
@@ -49,10 +50,13 @@ const schema = z.object({
 });
 export function InjuryEditor({
   injury,
+  injuries = [],
   onSaved,
   stable = false,
 }: {
   injury?: InjuryRecord;
+  /** The injuries on this phone, so a save into an area that already has an active one is refused (#4453). */
+  injuries?: readonly InjuryRecord[];
   onSaved: () => void;
   stable?: boolean;
 }) {
@@ -76,6 +80,7 @@ export function InjuryEditor({
         ...draft.value,
         notes: draft.value.notes?.trim() || null,
       });
+      refuseSecondActiveInjury(injuries, { id: recordId, muscleName: body.muscleName, current: injury });
       await resources.changes.saveInjury(
         { ...body, startedDate: draft.value.startedDate, notes: body.notes ?? null },
         recordId,
