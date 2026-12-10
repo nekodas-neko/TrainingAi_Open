@@ -189,9 +189,9 @@ test('device steps take the higher of the held and the new count, as steps do', 
   h.advance(6 * 60_000);
   next.value = base(4000);
   await store.refresh(true);
-  assert.equal(bodyOf(store).today.deviceSteps, 4000, 'higher: the new count shows');
+  assert.equal((bodyOf(store).today as Row).deviceSteps, 4000, 'higher: the new count shows');
   h.advance(31_000);
   next.value = base(2000);
   await store.refresh(true);
-  assert.equal(bodyOf(store).today.deviceSteps, 3000, 'lower: the held count stands');
+  assert.equal((bodyOf(store).today as Row).deviceSteps, 3000, 'lower: the held count stands');
 });
