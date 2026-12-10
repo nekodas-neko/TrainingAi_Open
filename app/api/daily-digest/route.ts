@@ -49,9 +49,13 @@ export async function POST(_req: Request) {
     ? false
     : await Promise.resolve().then(() => repo.listPlanMealAnswers(userId, todayIso))
       .then(rows => rows.some(a => a.answer === 'estimated')).catch(() => false)
-  const energy = foodLogs.length > 0 || hasEstimatedAnswer
-    ? await computeEnergyBalance(repo, userId, tz, todayIso).catch(() => null)
+  // #4516. A balance that lost a read is a lower budget, and the digest would quote it as the day's
+  // budget. It is treated like a failed balance: the logged total stands in and the budget is left off.
+  const lostReads = new Set<string>()
+  const energyRead = foodLogs.length > 0 || hasEstimatedAnswer
+    ? await computeEnergyBalance(repo, userId, tz, todayIso, read => { lostReads.add(read) }).catch(() => null)
     : null
+  const energy = lostReads.size > 0 ? null : energyRead
   // Plan-meal estimates count as eaten, so a day holding only an estimate still has a nutrition line.
   const hasEstimate = (energy?.balance?.estimatedKcal ?? 0) > 0
 
