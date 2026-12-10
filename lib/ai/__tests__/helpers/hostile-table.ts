@@ -72,6 +72,12 @@ export interface HostileRoute {
   failureStatus?: (kind: ReplyKind) => number[]
   /** Reply kinds that cannot reach this route, with why (a non-streaming route has no stream to cut). */
   notApplicable?: Partial<Record<ReplyKind, string>>
+  /**
+   * Stream routes only. A defect this table found and did not fix here: the pair is run with `it.fails`
+   * (it passes while the defect stands and goes red when it is fixed, so the entry must then be removed).
+   * The value names the issue that holds it.
+   */
+  knownDefects?: Partial<Record<ReplyKind, string>>
   /** Per-kind override of the request count, with the reason stated beside it in the route's file. */
   requests?: Partial<Record<ReplyKind, number>>
 }
@@ -92,6 +98,7 @@ export function expectedRequests(kind: ReplyKind, route: Pick<HostileRoute, 'kin
 }
 
 export function runHostileTable(route: HostileRoute): void {
+  if (route.kind === 'stream') return runStreamTable(route)
   if (route.degrades) return runDegradingTable(route, route.degrades)
   const timeout = 12_000
   describe(`hostile Gemini replies: ${route.section}${route.label ? ` (${route.label})` : ''}`, () => {
@@ -149,6 +156,55 @@ function runDegradingTable(route: HostileRoute, degrades: NonNullable<HostileRou
         await vi.waitFor(() => expect(route.logged().filter(l => l.section === route.section).length).toBeGreaterThan(0))
         expect(route.logged().filter(l => l.section === route.section).every(l => l.ok === false)).toBe(true)
         if (degrades.savedCheck) degrades.savedCheck(); else expect(route.saved()).toEqual(0)
+      }, timeout)
+    }
+  })
+}
+
+/**
+ * A streamed route (the Coach). The answer is a 200 whose body is a stream of UI message parts, so a
+ * failure is an `error` part and not an HTTP status. Per reply kind:
+ *   - the body can be read to its end (never a rejection, never a hang);
+ *   - a failure the model reported (429, 500, a stream that died) is an `error` part in that body;
+ *   - the `ai_call_log` row says `ok = false` for every reply that is not a normal answer: those
+ *     three and the replies that carry no answer (empty candidates, a safety stop, a blocked prompt);
+ *   - the requests are 1 plus the SDK's own retries on a 429 or a 5xx, and 1 for the rest.
+ * Replies that are valid TEXT here (truncated JSON, wrong types, not JSON) are not applicable: the
+ * Coach has no schema, and the text is shown as the model wrote it.
+ */
+function runStreamTable(route: HostileRoute): void {
+  const timeout = 15_000
+  const errorKinds: ReplyKind[] = ['rate-limited', 'server-error', 'billing-429', 'stream-cut-in-tool-call']
+  const textKinds: ReplyKind[] = ['truncated-json', 'wrong-types', 'not-json']
+  const readBody = async (res: Response) => Promise.race([
+    res.text(),
+    new Promise<string>((_, reject) => setTimeout(() => reject(new Error('the response body never ended')), 10_000)),
+  ])
+  describe(`hostile Gemini replies: ${route.section}${route.label ? ` (${route.label})` : ''}`, () => {
+    it('a good reply passes through the real SDK and the route streams it', async () => {
+      gemini.script(...route.good.script)
+      const res = await route.call()
+      expect(res.status).toBe(200)
+      await route.good.check(res, await readBody(res))
+      await vi.waitFor(() => expect(route.logged()).toEqual([expect.objectContaining({ section: route.section, ok: true })]))
+    }, timeout)
+
+    for (const kind of Object.keys(HOSTILE_REPLIES) as ReplyKind[]) {
+      if (textKinds.includes(kind)) { it.skip(`${kind} — not applicable: the Coach has no schema; the text is shown as the model wrote it`, () => {}); continue }
+      const defect = route.knownDefects?.[kind]
+      const run = defect ? it.fails : it
+      run(`${kind}${defect ? ` (known defect, ${defect})` : ''}: stream ends, ${errorKinds.includes(kind) ? 'carries an error part, ' : ''}logs ok = false, bounded requests`, async () => {
+        gemini.script(HOSTILE_REPLIES[kind]())
+        const before = route.saved()
+        const res = await route.call()
+        expect(res.status).toBe(200)
+        const body = await readBody(res)
+        if (errorKinds.includes(kind)) expect(body).toContain('"type":"error"')
+        const wanted = route.requests?.[kind] ?? expectedRequests(kind, route)
+        expect(gemini.requests.length).toBe(wanted)
+        await vi.waitFor(() => expect(route.logged().length).toBeGreaterThan(0))
+        expect(route.logged().every(l => l.ok === false && l.section === route.section)).toBe(true)
+        expect(route.saved()).toEqual(before)
       }, timeout)
     }
   })

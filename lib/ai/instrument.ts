@@ -355,7 +355,11 @@ export function loggedStreamText(meta: AiCallMeta, callerParams: StreamCallerPar
       return callerOnStepFinish?.(ev)
     },
     onFinish(ev: Parameters<NonNullable<StreamTextParams['onFinish']>>[0]) {
-      logAiCall(meta, { usage: ev.totalUsage ?? ev.usage, modelId: responseModelId(ev), latencyMs: Date.now() - started, ok: true })
+      // #4500. A stream can finish "cleanly" with no answer: Gemini stopped for safety, refused the
+      // prompt, or sent no candidate. The SDK reports those as `content-filter`, `error` or `other`,
+      // and none of them is a reply, so none is logged as one.
+      const answered = ev.finishReason !== 'content-filter' && ev.finishReason !== 'error' && ev.finishReason !== 'other'
+      logAiCall(meta, { usage: ev.totalUsage ?? ev.usage, modelId: responseModelId(ev), latencyMs: Date.now() - started, ok: answered })
       return callerOnFinish?.(ev)
     },
     // #4466. The caller's `abortSignal` fired (the person left): the SDK stops reading the model and
