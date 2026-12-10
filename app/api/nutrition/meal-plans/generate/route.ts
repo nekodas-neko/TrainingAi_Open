@@ -6,6 +6,7 @@ import { userTextBlock, USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-t
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { loggedGenerateObject, contentKey } from '@/lib/ai/instrument'
+import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
 import { isPersonLeaving, personLeftResponse } from '@/lib/ai/person-left'
 import { rateLimit } from '@/lib/rate-limit'
@@ -296,6 +297,10 @@ export async function POST(req: Request) {
       if (isPersonLeaving(err, req.signal)) return personLeftResponse()
       // Every generateText/generateObject call is wrapped and returns a JSON error, never a throw
       // that reaches the client as an opaque 500.
+      // #4500. And reported, as every sibling AI route does: this catch only answered, so a plan that
+      // failed for a reason retry.ts does not report (a reply the SDK could not read, a billing 429)
+      // left nothing in `error_events`.
+      reportAiFailure(err, { userId, url: '/api/nutrition/meal-plans/generate' })
       return aiPausedResponse(err) ?? NextResponse.json({ error: 'Could not generate a plan right now. Try again shortly.' }, { status: 502 })
     }
   }

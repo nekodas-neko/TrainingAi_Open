@@ -22,6 +22,22 @@
 //      refused; `ai` and `@ai-sdk/react` are allowed only for the client chat plumbing in
 //      MOBILE_CHAT_NAMES (message types, transport, `Chat`, `useChat`), none of which calls a model.
 //
+//   5. #4500. A route that awaits `loggedGenerateObject` or `loggedGenerateText` answers JSON when the
+//      call throws (a `NoObjectGeneratedError` or an `APICallError`; both reach the route as a throw).
+//      The call sits in a `try` whose `catch` builds the answer with `.json(`, `new Response(JSON.stringify(`,
+//      `aiPausedResponse(` or `personLeftResponse(` (a `new Response('text')` is not JSON and does not count)
+//      and does not just rethrow. A call inside a named local helper (`const askModel = async () => ...`,
+//      `async function ask() {...}`) is held to the same rule at the places the helper is called. A call
+//      `return`ed without `await` inside a try is refused: the try is left before the promise rejects, so
+//      the catch never runs (`return await` is fine). Only `app/**/route.ts` files are read: a `lib/` helper
+//      that calls the model (the top-up, the prescription) is held to it by the hostile reply table instead
+//      (`lib/ai/__tests__/helpers/hostile-table.ts`), which drives it through a route. Runs here and not as
+//      its own script because this script is already a step of the Custom Rules job.
+//      NOT CAUGHT by rule 5, on purpose (it is a regex over text, and these need a real flow analysis): a
+//      `'.json('` quoted in a string inside a catch that answers nothing; a catch that answers on one
+//      branch and rethrows on another (`catch (e) { if (x) return Response.json(...); throw e }`); a call
+//      whose promise is stored and awaited elsewhere; a helper handed around by reference, not by name.
+//
 // What counts as an SDK entry point: every model-calling export of the installed `ai` package
 // (SDK_FUNCS below). `generateObject`, `generateText`, `streamText` and `streamObject` are matched by
 // name anywhere; the rest (`embed`, `rerank`, ...) are common words, so they are matched only when the
@@ -359,6 +375,137 @@ function findMobileHits(code) {
   return hits;
 }
 
+const JSON_ANSWER = /\.json\s*\(|\baiPausedResponse\s*\(|\bpersonLeftResponse\s*\(|\bnew\s+Response\s*\(\s*JSON\.stringify\s*\(/;
+const ROUTE_FILE = /^app\/.*\/route\.[cm]?[jt]sx?$/;
+const OBJECT_OR_TEXT = 'loggedGenerate(?:Object|Text)';
+
+/** Every `try { } catch { }` in `code`: the span of the try body and the text of the catch body. */
+function tryBlocks(code) {
+  const out = [];
+  for (const m of code.matchAll(/\btry\s*\{/g)) {
+    const open = m.index + m[0].length - 1;
+    const close = matchClose(code, open);
+    if (close < 0) continue;
+    let i = close + 1;
+    while (/\s/.test(code[i] ?? '')) i++;
+    if (!code.startsWith('catch', i)) continue;
+    i += 'catch'.length;
+    while (/\s/.test(code[i] ?? '')) i++;
+    if (code[i] === '(') {
+      const end = matchClose(code, i);
+      if (end < 0) continue;
+      i = end + 1;
+      while (/\s/.test(code[i] ?? '')) i++;
+    }
+    if (code[i] !== '{') continue;
+    const catchClose = matchClose(code, i);
+    if (catchClose < 0) continue;
+    out.push({ start: open, end: close, catchBody: code.slice(i + 1, catchClose) });
+  }
+  return out;
+}
+
+/** A catch answers: it builds a JSON response, and is not only a rethrow. */
+// A catch answers when it builds a JSON answer, or returns anything of its own: a value the caller
+// handles (`return null`), or a local helper that builds the answer (`return errorResponse(err)`). The
+// one return it may not make is a bare non-JSON `new Response(...)`. A catch that only rethrows, or
+// returns nothing, does not answer.
+const RETURNS_OWN = /\breturn\s+(?!new\s+Response\s*\((?!\s*JSON\.stringify\s*\())[^\s;}]/;
+const catchAnswers = (body) => JSON_ANSWER.test(body) || RETURNS_OWN.test(body);
+
+/**
+ * The function bodies in `code` that carry a name: `const f = async (...) => {`, `function f(...) {`.
+ * `[{ name, declAt, open, close }]`, where `declAt` is where the declaration starts and `open`/`close`
+ * are the braces of the body. A parameter list or a return type may hold parentheses, generics and
+ * braces (`async function ask(x = f()): Promise<{ a: string }> {`), so the body is found by walking
+ * past the balanced parameter list and then to the first `{` outside any `<...>`.
+ */
+function namedFunctions(code) {
+  const out = [];
+  const bodyOpen = (from) => {
+    let angle = 0;
+    for (let i = from; i < code.length; i++) {
+      const ch = code[i];
+      if (ch === '<') angle++;
+      else if (ch === '>' && code[i - 1] !== '=') angle = Math.max(0, angle - 1);
+      else if (ch === '{' && angle === 0) return i;
+      else if (ch === ';' && angle === 0) return -1;
+    }
+    return -1;
+  };
+  for (const m of code.matchAll(/\b(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*(?:<[^>(]*>)?\s*\(/g)) {
+    const paren = m.index + m[0].length - 1;
+    const end = matchClose(code, paren);
+    if (end < 0) continue;
+    const open = bodyOpen(end + 1);
+    const close = open < 0 ? -1 : matchClose(code, open);
+    if (close >= 0) out.push({ name: m[1], declAt: m.index, open, close });
+  }
+  for (const m of code.matchAll(/\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:<[^>(]*>\s*)?(\(|[A-Za-z_$][\w$]*\s*=>)/g)) {
+    let arrowAt;
+    if (m[2] === '(') {
+      const paren = m.index + m[0].length - 1;
+      const end = matchClose(code, paren);
+      if (end < 0) continue;
+      arrowAt = code.indexOf('=>', end);
+      if (arrowAt < 0 || /[;{}]/.test(code.slice(end + 1, arrowAt).replace(/<[^>]*>|\{[^}]*\}/g, ''))) continue;
+    } else {
+      arrowAt = m.index + m[0].length - 2;
+    }
+    let i = arrowAt + 2;
+    while (/\s/.test(code[i] ?? '')) i++;
+    if (code[i] !== '{') continue;
+    const close = matchClose(code, i);
+    if (close >= 0) out.push({ name: m[1], declAt: m.index, open: i, close });
+  }
+  return out;
+}
+
+/**
+ * Rule 5: each `await loggedGenerateObject(` / `await loggedGenerateText(` in a route sits in a try whose
+ * catch answers (builds JSON, or returns a value or a local helper's answer), has `.catch(` on the call
+ * itself, or is in a local helper called inside such a try. A call that is
+ * `return`ed without `await` inside a try is not covered by that try (the rejection happens after the
+ * function has left it), so it is its own hit.
+ *
+ * STILL CANNOT CATCH (rule 5 is a regex over text, not a flow analysis): the string `'.json('` quoted
+ * inside a catch that answers nothing; a catch that answers only on one branch and rethrows on another
+ * (`catch (e) { if (x) return Response.json(...); throw e }`); a call whose promise is stored and awaited
+ * elsewhere; a helper passed around by reference rather than called by name. Comments are stripped
+ * first, so prose does not count.
+ */
+function findCatchHits(code) {
+  const hits = [];
+  const tries = tryBlocks(code);
+  const answering = tries.filter((t) => catchAnswers(t.catchBody));
+  const guarded = (at) => answering.some((t) => at > t.start && at < t.end);
+  const functions = namedFunctions(code);
+  for (const m of code.matchAll(new RegExp(String.raw`\b(await|return)\s+(${OBJECT_OR_TEXT})\s*[(<]`, 'g'))) {
+    const call = m[2];
+    if (m[1] === 'return' && tries.some((t) => m.index > t.start && m.index < t.end)) {
+      hits.push({ line: lineOf(code, m.index), text: `${call}( is returned without \`await\` inside a try: its rejection happens after the try is left, so the catch never answers it (use \`return await\`)` });
+      continue;
+    }
+    if (guarded(m.index)) continue;
+    // `await loggedGenerateObject(...).catch(...)`: the rejection is handled on the spot.
+    const callOpen = code.indexOf('(', m.index + m[0].length - 1);
+    const callClose = callOpen < 0 ? -1 : matchClose(code, callOpen);
+    if (callClose >= 0 && /^\s*\.catch\s*\(/.test(code.slice(callClose + 1))) continue;
+    // Inside a named local helper: the helper's callers are held to the rule instead.
+    let covered = false;
+    for (const h of functions) {
+      if (m.index < h.open || m.index > h.close) continue;
+      const calls = [...code.matchAll(new RegExp(String.raw`\b${h.name}\s*\(`, 'g'))].filter((c) => c.index > h.close || (c.index < h.declAt));
+      if (calls.length > 0 && calls.every((c) => guarded(c.index))) covered = true;
+    }
+    if (!covered) {
+      hits.push({ line: lineOf(code, m.index), text: `${call}( is awaited outside a try whose catch answers: a thrown NoObjectGeneratedError or APICallError would reach the client as a bodiless 500. Accepted: a catch that builds JSON (.json( / aiPausedResponse( / personLeftResponse( / new Response(JSON.stringify(), a catch that returns a value or a local helper's answer, or .catch( on the call itself. Not accepted: a catch that only rethrows or returns nothing, or returns a non-JSON new Response(` });
+    }
+  }
+  return hits;
+}
+
+
 /**
  * The hits in one file: `[{ line, text }]`. `sections` is the table's keys; `rel` the repo-relative
  * path with forward slashes.
@@ -374,6 +521,8 @@ function findHits(raw, rel, sections) {
   // The wrappers live here; it is the one file that calls the SDK bare.
   if (rel === INSTRUMENT) return hits;
   if (rel.startsWith('mobile/src/')) hits.push(...findMobileHits(code));
+
+  if (ROUTE_FILE.test(rel)) hits.push(...findCatchHits(code));
 
   const wrappers = [];
   for (const m of code.matchAll(WRAPPER_CALL)) {

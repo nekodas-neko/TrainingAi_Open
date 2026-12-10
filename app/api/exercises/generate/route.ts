@@ -2,11 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { generateObject } from 'ai'
 import { loggedGenerateObject } from '@/lib/ai/instrument'
+import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
 import { isPersonLeaving, personLeftResponse } from '@/lib/ai/person-left'
 import { rateLimit } from '@/lib/rate-limit'
 import { z } from 'zod'
-import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
 import { getRepository } from '@/lib/data'
@@ -96,7 +96,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ...object, equipment: equipmentLedByName(object.normalizedName, object.equipment) })
   } catch (err) {
     if (isPersonLeaving(err, req.signal)) return personLeftResponse()
-    reportServerError(err, { url: '/api/exercises/generate' })
+    reportAiFailure(err, { userId: session.user.id, url: '/api/exercises/generate' })
     return aiPausedResponse(err) ?? NextResponse.json({ error: 'Generation failed' }, { status: 500 })
   }
 }

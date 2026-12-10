@@ -21,7 +21,36 @@ export function isRetryableObjectError(err: unknown): boolean {
   return isRetryableAiError(err) || NoObjectGeneratedError.isInstance(err)
 }
 
+// #4500. One failure, one `error_events` row. A call that failed twice is reported below, by this
+// file; the route's own catch used to report the same error again, so a retried 5xx wrote two rows,
+// and only the route's carried the user id. Errors reported here are remembered (weakly, by identity:
+// the very object the SDK threw reaches the route's catch), and a caller reports through
+// `reportAiFailure`, which skips what was already reported. So that the one row left is still the
+// owner's, the caller hands its context down in `reportContext`.
+type AiReportContext = NonNullable<Parameters<typeof reportServerError>[1]>
+const reported = new WeakSet<object>()
+
+function reportOnce(err: unknown, context?: AiReportContext): void {
+  if (typeof err === 'object' && err !== null) reported.add(err)
+  // The caller's user id goes on the row: `error_events` is read per owner (the release check, the
+  // session-start reads), so a row with no user is a failure nobody is shown.
+  if (context) reportServerError(err, context)
+  else reportServerError(err)
+}
+
+/**
+ * For a route's catch around an AI call: report the failure with the route's context (user id, url)
+ * unless `withAiRetry` already reported this same error. A failure it did not report (a reply the SDK
+ * could not read, a billing 429, anything thrown before or after the model call) is reported here.
+ */
+export function reportAiFailure(err: unknown, context?: Parameters<typeof reportServerError>[1]): void {
+  if (typeof err === 'object' && err !== null && reported.has(err)) return
+  reportServerError(err, context)
+}
+
 export interface AiRetryOptions {
+  /** Who the call is for and which call it is, for the row this file writes when the call fails for good. */
+  reportContext?: AiReportContext
   baseDelayMs?: number
   jitterMs?: number
   shouldRetry?: (err: unknown) => boolean
@@ -57,6 +86,7 @@ export async function withAiRetry<T>(fn: () => Promise<T>, opts: AiRetryOptions 
     deadlineAt,
     now = () => Date.now(),
     abortSignal,
+    reportContext,
   } = opts
   try {
     return await fn()
@@ -65,12 +95,12 @@ export async function withAiRetry<T>(fn: () => Promise<T>, opts: AiRetryOptions 
     const delay = baseDelayMs + Math.random() * jitterMs
     if (deadlineAt != null && now() + delay >= deadlineAt) {
       // Out of budget. Same terminal state as two exhausted attempts, so report it the same way.
-      reportServerError(err)
+      reportOnce(err, reportContext)
       throw err
     }
     await sleep(delay)
     if (abortSignal?.aborted) {
-      reportServerError(err)
+      reportOnce(err, reportContext)
       throw err
     }
     try {
@@ -80,7 +110,7 @@ export async function withAiRetry<T>(fn: () => Promise<T>, opts: AiRetryOptions 
       // own error handling is unaffected. No user context here (shared across
       // every AI route); error_events.user_id is nullable for exactly this case. A retry that the
       // person walked out on (#4466) is not a failure to report: the caller logs it as stopped.
-      if (!isPersonLeaving(retryErr, abortSignal)) reportServerError(retryErr)
+      if (!isPersonLeaving(retryErr, abortSignal)) reportOnce(retryErr, reportContext)
       throw retryErr
     }
   }

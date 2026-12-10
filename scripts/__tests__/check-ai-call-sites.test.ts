@@ -255,3 +255,121 @@ describe('check-ai-call-sites — mobile/src never calls the model', () => {
     for (const f of ['a', 'b', 'c', 'd', 'e', 'f']) expect(r.out).toContain(`mobile/src/${f}.ts`)
   })
 })
+
+describe('check-ai-call-sites — a route answers JSON when the model call throws (#4500)', () => {
+  const route = (body: string) => put('app/api/a/route.ts', `
+    import { generateObject } from 'ai'
+    import { loggedGenerateObject } from '@/lib/ai/instrument'
+    import { NextResponse } from 'next/server'
+    import { aiPausedResponse } from '@/lib/ai/provider-paused'
+    export async function POST() {
+      ${body}
+    }
+  `)
+  const CALL = `await loggedGenerateObject({ section: 'prescription' }, (signal, settings) => generateObject({ ...settings, abortSignal: signal, prompt: 'x' }))`
+
+  it('fails a route that awaits the call with no try', () => {
+    route(`const { object } = ${CALL}\n return NextResponse.json(object)`)
+    const r = run()
+    expect(r.code).toBe(1)
+    expect(r.out).toContain('app/api/a/route.ts')
+    expect(r.out).toContain('outside a try whose catch answers')
+  })
+
+  it('fails a route whose catch only rethrows', () => {
+    route(`try { const { object } = ${CALL}\n return NextResponse.json(object) } catch (err) { throw err }`)
+    expect(run().code).toBe(1)
+  })
+
+  it('passes a try whose catch builds a JSON answer', () => {
+    route(`try { const { object } = ${CALL}\n return NextResponse.json(object) } catch (err) { return aiPausedResponse(err) ?? NextResponse.json({ error: 'x' }, { status: 502 }) }`)
+    expect(run().code).toBe(0)
+  })
+
+  it('passes a helper with its own try that returns a value for the route to handle', () => {
+    route(`const ask = async () => { try { const r = ${CALL}\n return r.object } catch { return null } }
+      const got = await ask()
+      return got ? NextResponse.json(got) : NextResponse.json({ error: 'x' }, { status: 502 })`)
+    expect(run().code).toBe(0)
+  })
+
+  it('passes a catch that answers through a local helper', () => {
+    route(`try { const { object } = ${CALL}\n return NextResponse.json(object) } catch (err) { return errorResponse(err) }`)
+    expect(run().code).toBe(0)
+  })
+
+  it('passes a call with .catch( on it', () => {
+    route(`const r = ${CALL}.catch(() => null)\n return r ? NextResponse.json(r.object) : NextResponse.json({ error: 'x' }, { status: 502 })`)
+    expect(run().code).toBe(0)
+  })
+
+  it('fails a catch that returns nothing', () => {
+    route(`try { const { object } = ${CALL}\n return NextResponse.json(object) } catch (err) { console.error(err); return }`)
+    expect(run().code).toBe(1)
+  })
+
+  it('passes a call in a local helper that is only called inside such a try', () => {
+    route(`const ask = async () => { const r = ${CALL}\n return r.object }
+      try { return NextResponse.json(await ask()) } catch { return NextResponse.json({ error: 'x' }, { status: 502 }) }`)
+    expect(run().code).toBe(0)
+  })
+
+  it('fails a local helper that is also called outside a try', () => {
+    route(`const ask = async () => { const r = ${CALL}\n return r.object }
+      try { await ask() } catch { return NextResponse.json({ error: 'x' }, { status: 502 }) }
+      return NextResponse.json(await ask())`)
+    expect(run().code).toBe(1)
+  })
+
+  it('fails a call returned without await inside a try: the catch never sees its rejection', () => {
+    route(`try { return loggedGenerateObject({ section: 'prescription' }, (signal, settings) => generateObject({ ...settings, abortSignal: signal, prompt: 'x' })) } catch { return NextResponse.json({ error: 'x' }, { status: 502 }) }`)
+    const r = run()
+    expect(r.code).toBe(1)
+    expect(r.out).toContain('without `await`')
+  })
+
+  it('passes `return await` inside a try whose catch answers', () => {
+    route(`try { return NextResponse.json((await loggedGenerateObject({ section: 'prescription' }, (signal, settings) => generateObject({ ...settings, abortSignal: signal, prompt: 'x' }))).object) } catch { return NextResponse.json({ error: 'x' }, { status: 502 }) }`)
+    expect(run().code).toBe(0)
+  })
+
+  it('fails a catch that answers with a non-JSON Response', () => {
+    route(`try { const { object } = ${CALL}\n return NextResponse.json(object) } catch { return new Response('Something broke', { status: 500 }) }`)
+    expect(run().code).toBe(1)
+  })
+
+  it('passes a catch that builds a Response from JSON text', () => {
+    route(`try { const { object } = ${CALL}\n return NextResponse.json(object) } catch { return new Response(JSON.stringify({ error: 'x' }), { status: 502, headers: { 'content-type': 'application/json' } }) }`)
+    expect(run().code).toBe(0)
+  })
+
+  it('holds loggedGenerateText to the same rule', () => {
+    const TEXT = `await loggedGenerateText({ section: 'prescription' }, (signal, settings) => generateText({ ...settings, abortSignal: signal, prompt: 'x' }))`
+    route(`const { text } = ${TEXT}\n return NextResponse.json({ text })`)
+    expect(run().code).toBe(1)
+    route(`try { const { text } = ${TEXT}\n return NextResponse.json({ text }) } catch (e) { return NextResponse.json({ error: 'x' }, { status: 502 }) }`)
+    expect(run().code).toBe(0)
+  })
+
+  it('passes a function-declaration helper whose only caller is inside such a try', () => {
+    route(`async function ask(): Promise<{ a: string }> { const r = ${CALL}\n return r.object as { a: string } }
+      try { return NextResponse.json(await ask()) } catch { return NextResponse.json({ error: 'x' }, { status: 502 }) }`)
+    expect(run().code).toBe(0)
+  })
+
+  it('fails a function-declaration helper that is also called outside a try', () => {
+    route(`async function ask() { const r = ${CALL}\n return r.object }
+      try { await ask() } catch { return NextResponse.json({ error: 'x' }, { status: 502 }) }
+      return NextResponse.json(await ask())`)
+    expect(run().code).toBe(1)
+  })
+
+  it('reads only route files: a lib helper is held to the hostile reply table instead', () => {
+    put('lib/x.ts', `
+      import { generateObject } from 'ai'
+      import { loggedGenerateObject } from '@/lib/ai/instrument'
+      export async function f() { return await loggedGenerateObject({ section: 'prescription' }, (s, st) => generateObject({ ...st, abortSignal: s, prompt: 'x' })) }
+    `)
+    expect(run().code).toBe(0)
+  })
+})

@@ -4,6 +4,7 @@ import { google } from '@ai-sdk/google'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { loggedStreamText } from '@/lib/ai/instrument'
+import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse, aiStreamErrorText } from '@/lib/ai/provider-paused'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
@@ -303,6 +304,9 @@ export async function POST(req: Request) {
         // is a chat that stops — log it here so a failure is diagnosable.
         onError({ error }) {
           errorLog(error, 'API /coach stream')
+          // #4500. Also in `error_events`, with the person: a stream the SDK retried and gave up on left
+          // only a console line. `retry.ts` is not in a stream, so nothing else reports it.
+          reportAiFailure(error, { userId, url: '/api/coach' })
         },
       },
     )

@@ -6,6 +6,7 @@ import { generateObject } from 'ai'
 import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
 import { USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
 import { loggedGenerateObject } from '@/lib/ai/instrument'
+import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
 import { isPersonLeaving, personLeftResponse } from '@/lib/ai/person-left'
 import { z } from 'zod'
@@ -20,7 +21,6 @@ import { styleWorkSec, workingBudgetMin, TRANSITION_SEC_BARBELL, TRANSITION_SEC_
 import { activeInjuredMuscles, formatInjuryContext } from '@trainingai/shared/workout/injury-context'
 import { excludeInjuredExercises } from '@trainingai/shared/workout/injury-substitution'
 import { todayInTz, DEFAULT_TZ } from '@trainingai/shared/date-utils'
-import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { logError } from '@/lib/observability/log-error'
 
@@ -216,7 +216,7 @@ When responding, mention if a change improves or worsens weekly volume balance. 
     })
   } catch (err) {
     if (isPersonLeaving(err, req.signal)) return personLeftResponse()
-    reportServerError(err, { userId, url: '/api/builder-chat' })
+    reportAiFailure(err, { userId, url: '/api/builder-chat' })
     logError('[builder-chat] Gemini error:', err)
     return aiPausedResponse(err) ?? NextResponse.json({ error: 'Failed to process request. Please try again.' }, { status: 500 })
   }

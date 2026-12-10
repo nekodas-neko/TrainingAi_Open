@@ -42,6 +42,7 @@ import { isSessionUnderWay } from '@trainingai/shared/ai-periodization/session-u
 import { DELOAD_LOWER_PCT, DELOAD_REPS, DELOAD_SETS, DELOAD_REST } from '@trainingai/shared/ai-periodization/deload-constants'
 import { generateObject } from 'ai'
 import { loggedGenerateObject } from '@/lib/ai/instrument'
+import { reportAiFailure } from '@/lib/ai/retry'
 import { z } from 'zod'
 import { PrescriptionSchema } from '@trainingai/shared/ai-periodization/prescription-schema'
 import { reconcilePrescription } from '@trainingai/shared/ai-periodization/reconcile-prescription'
@@ -842,6 +843,9 @@ async function runPrescriptionGeneration(
     parsed = result.object
   } catch (err) {
     console.error('Gemini prescription generation failed:', err)
+    // #4500. Reported once: `retry.ts` reports a call it retried, and the rest (a reply the SDK could not
+    // read, a billing refusal) was answered with the program's numbers below and left nothing behind.
+    reportAiFailure(err, { userId, url: 'prescription' })
     // RV-202 — answer with the program's own numbers rather than 502.
     //
     // The 502 was not a quiet failure: the client ignores the non-ok response and polls

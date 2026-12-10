@@ -297,7 +297,8 @@ export async function withAiLogging<T extends { usage?: unknown }>(
         recordDevAiCall()
         return runWithDeadline(signal => fn(left ? AbortSignal.any([signal, left]) : signal, settings), Math.max(0, deadlineAt - Date.now()))
       },
-      { shouldRetry: retryable, deadlineAt, abortSignal: left },
+      // The row a failed call leaves carries the person it was for; the section stands in for the route.
+      { shouldRetry: retryable, deadlineAt, abortSignal: left, reportContext: { userId: meta.userId ?? undefined, url: `ai:${meta.section}` } },
     )
     logAiCall(meta, { usage: result.usage, modelId: responseModelId(result), latencyMs: Date.now() - started, ok: true })
     return result
@@ -361,7 +362,11 @@ export function loggedStreamText(meta: AiCallMeta, callerParams: StreamCallerPar
   const merged = {
     ...params,
     onFinish(ev: Parameters<NonNullable<StreamTextParams['onFinish']>>[0]) {
-      logAiCall(meta, { usage: ev.totalUsage ?? ev.usage, modelId: responseModelId(ev), latencyMs: Date.now() - started, ok: true })
+      // #4500. A stream can finish "cleanly" with no answer: Gemini stopped for safety, refused the
+      // prompt, or sent no candidate. The SDK reports those as `content-filter`, `error` or `other`,
+      // and none of them is a reply, so none is logged as one.
+      const answered = ev.finishReason !== 'content-filter' && ev.finishReason !== 'error' && ev.finishReason !== 'other'
+      logAiCall(meta, { usage: ev.totalUsage ?? ev.usage, modelId: responseModelId(ev), latencyMs: Date.now() - started, ok: answered })
       return callerOnFinish?.(ev)
     },
     // #4466. The caller's `abortSignal` fired (the person left): the SDK stops reading the model and

@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { generateObject } from 'ai'
 import { loggedGenerateObject, contentKey } from '@/lib/ai/instrument'
+import { reportAiFailure } from '@/lib/ai/retry'
+import { isPersonLeaving } from '@/lib/ai/person-left'
 import { scaleIngredientsToTargets } from '@trainingai/shared/nutrition/meal-split'
 import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals'
 import {
@@ -149,8 +151,11 @@ export async function scaleWithTopUp(
         ].filter(Boolean).join('\n'),
       }))
     extra = (await resolveModelIngredients(ctx.userId, result.object.ingredients)).ingredients
-  } catch {
-    // The gap stands and is displayed, exactly as before this existed.
+  } catch (err) {
+    // The gap stands and is displayed, exactly as before this existed. The failure is still reported
+    // (#4500): a reply the SDK could not read or a billing refusal is not one `retry.ts` reports, and
+    // the fallback below hid it from `error_events`. A person who left is not a failure.
+    if (!isPersonLeaving(err, ctx.abortSignal)) reportAiFailure(err, { userId: ctx.userId, url: 'meal-top-up' })
     return scaled
   }
 
