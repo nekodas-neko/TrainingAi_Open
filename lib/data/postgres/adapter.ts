@@ -1,4 +1,5 @@
 import * as healthConnect from './slices/health-connect'
+import type { BudgetWorkout, BudgetBodyMetric } from '@trainingai/shared/nutrition/day-budget'
 import { stampNightHrvMethod } from './slices/night-hrv-method'
 import { chooseNightHrv, nightHrvMethodFromProvenance, type NightHrvMethod } from '@trainingai/shared/health/night-hrv-method'
 import { trackPendingWrite } from '@/lib/observability/pending-writes'
@@ -1926,6 +1927,23 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return this.buildWorkoutSessions(wsRows)
   }
 
+  async getBudgetWorkoutsFrom(userId: string, from: Date): Promise<BudgetWorkout[]> {
+    // The same rows as `getWorkoutSessionsFrom` (same owner, window, tombstone and order), read from
+    // `workout_sessions` alone: the budget uses these five columns and never an exercise or a set (#4480).
+    const rows = await this.db
+      .select({
+        id: s.workoutSessions.id, startedAt: s.workoutSessions.startedAt, completedAt: s.workoutSessions.completedAt,
+        sessionRpe: s.workoutSessions.sessionRpe, pausedSec: s.workoutSessions.pausedSec,
+      })
+      .from(s.workoutSessions)
+      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), isNull(s.workoutSessions.deletedAt)))
+      .orderBy(asc(s.workoutSessions.startedAt))
+    return rows.map(r => ({
+      id: r.id, startedAt: r.startedAt, completedAt: r.completedAt ?? undefined,
+      sessionRpe: r.sessionRpe ?? null, pausedSec: r.pausedSec ?? null,
+    }))
+  }
+
   async getWorkoutSessionDetail(userId: string, id: string): Promise<WorkoutSession | null> {
     const wsRows = await this.db.select().from(s.workoutSessions)
       .where(and(eq(s.workoutSessions.userId, userId), eq(s.workoutSessions.id, id), isNull(s.workoutSessions.deletedAt)))
@@ -2905,6 +2923,28 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       boneMassKg: r.boneMassKg ?? undefined, proteinPct: r.proteinPct ?? undefined,
       bmrKcal: r.bmrKcal ?? undefined, metabolicAge: r.metabolicAge ?? undefined,
       createdAt: r.createdAt,
+    }))
+  }
+
+  async listBudgetBodyMetrics(userId: string, from: string, to: string): Promise<BudgetBodyMetric[]> {
+    // `listBodyMetrics`' rows (same owner, range, tombstone and order) cut to what the budget reads (#4480).
+    const rows = await this.db
+      .select({
+        date: s.bodyMetrics.date, weightKg: s.bodyMetrics.weightKg, bodyFatPct: s.bodyMetrics.bodyFatPct,
+        bodyFatSource: sql<string | null>`${s.bodyMetrics.sourceMap}->>'body_fat_pct'`,
+        steps: s.bodyMetrics.steps,
+      })
+      .from(s.bodyMetrics)
+      .where(and(
+        eq(s.bodyMetrics.userId, userId),
+        gte(s.bodyMetrics.date, from),
+        lte(s.bodyMetrics.date, to),
+        isNull(s.bodyMetrics.deletedAt),
+      ))
+      .orderBy(desc(s.bodyMetrics.date))
+    return rows.map(r => ({
+      date: r.date, weightKg: r.weightKg ?? undefined, bodyFatPct: r.bodyFatPct ?? undefined,
+      bodyFatSource: r.bodyFatSource ?? undefined, steps: r.steps ?? undefined,
     }))
   }
 
