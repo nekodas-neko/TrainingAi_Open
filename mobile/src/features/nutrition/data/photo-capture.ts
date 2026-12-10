@@ -1,7 +1,7 @@
 // #4457. Saving a photo takes a moment, and Log Food can be closed in that moment. A plain function
 // so a test can drive the ordering without a screen; the sheet passes its own `abandoned` flag.
 
-export { claimDraft } from '../../workouts/data/draft-claims';
+export { claimDraft, draftAccount } from '../../workouts/data/draft-claims';
 import { claimDraft } from '../../workouts/data/draft-claims';
 
 /**
@@ -13,7 +13,7 @@ import { claimDraft } from '../../workouts/data/draft-claims';
  */
 export async function saveCapturedPhoto(opts: {
   key: string;
-  account?: string;
+  account: string;
   save: () => Promise<void>;
   discard: () => Promise<void>;
   abandoned: () => boolean;

@@ -70,7 +70,7 @@ import {
 } from '../data/scan-response';
 import { photoDraftSchema } from '../data/photo-draft';
 import { analyseFood } from '../data/analysis-guards';
-import { claimDraft, saveCapturedPhoto } from '../data/photo-capture';
+import { claimDraft, draftAccount, saveCapturedPhoto } from '../data/photo-capture';
 import { refineEstimate } from '../data/portion-refine';
 import { settleBarcodeLookup } from '../data/barcode-lookup';
 import { librarySearch, phoneThenServerRecent, resolveBarcode } from '../data/food-library';
@@ -147,9 +147,7 @@ export function FoodLogger({
   const resources = useWorkoutResources();
   const loggerKey = `food-logger:${date}:${library ? 'library' : 'log'}`;
   const photoKey = `food-photo:${date}:${library ? 'library' : 'log'}`;
-  const account = resources
-    ? JSON.stringify([resources.connection.origin, resources.connection.userId])
-    : '';
+  const account = draftAccount(resources?.connection);
   const photoScope = resources
     ? JSON.stringify([resources.connection.origin, resources.connection.userId, photoKey])
     : '';

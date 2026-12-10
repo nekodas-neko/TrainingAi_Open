@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, mock, test } from 'node:test';
 import { here, loadDom } from './fixtures/dom-harness.ts';
-import { claimDraft } from '../src/features/workouts/data/draft-claims.ts';
+import { claimDraft, draftAccount } from '../src/features/workouts/data/draft-claims.ts';
 
 // #4340: a draft is saved once after the typing pauses, and at once when the editor closes, its key
 // changes or the app leaves the foreground. The real hook runs under react-dom in jsdom.
@@ -170,12 +170,16 @@ test('FoodLogger abandon(): ✕ within the pause, then reopen, is clean', async 
 // #4463: a save from an editor that is still open is a write to the key, so a closed sheet's late
 // discard (which only goes ahead while no later write took the key) stands down. The save an
 // editor makes as it closes is not, or a closing Log Food could never discard its own draft.
+// The account as Log Food names it for its discard: built from the connection by the one shared
+// function, not typed out here, so this test fails if the hook ever spells it another way.
+const LOG_FOOD_ACCOUNT = draftAccount({ origin: 'https://example.test', userId: 'u1' });
+
 test('a save from an open editor takes the draft key', async () => {
   real();
   await mount('claim-open');
   await realSettle();
   fake();
-  const discardMayGoAhead = claimDraft('claim-open', 'https://example.test:u1');
+  const discardMayGoAhead = claimDraft('claim-open', LOG_FOOD_ACCOUNT);
   await type(2, 200);
   await settle();
   assert.equal(discardMayGoAhead(), false);
@@ -187,7 +191,20 @@ test('the save an editor makes as it closes leaves the key alone', async () => {
   await realSettle();
   fake();
   await type(2, 210);
-  const discardMayGoAhead = claimDraft('claim-close', 'https://example.test:u1');
+  const discardMayGoAhead = claimDraft('claim-close', LOG_FOOD_ACCOUNT);
   await dom.act(async () => dom.root.render(null));
   assert.equal(discardMayGoAhead(), true);
+});
+
+test('another account on the same phone does not take this account\'s draft key', async () => {
+  real();
+  await mount('claim-other');
+  await realSettle();
+  fake();
+  const otherAccount = claimDraft('claim-other', draftAccount({ origin: 'https://example.test', userId: 'u2' }));
+  const mine = claimDraft('claim-other', LOG_FOOD_ACCOUNT);
+  await type(2, 220);
+  await settle();
+  assert.equal(mine(), false, 'the open editor\'s save is counted for its own account');
+  assert.equal(otherAccount(), true, 'and not for anyone else');
 });

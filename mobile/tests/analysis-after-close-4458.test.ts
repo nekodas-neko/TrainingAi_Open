@@ -66,8 +66,8 @@ function finish(s: ReturnType<typeof store>, abandoned: () => boolean) {
     clearPhoto: () => s.clear(PHOTO),
     discardLogger: () => s.clear(LOGGER),
     discardPhoto: () => s.clear(PHOTO),
-    loggerLatest: claimDraft(LOGGER),
-    photoLatest: claimDraft(PHOTO),
+    loggerLatest: claimDraft(LOGGER, ''),
+    photoLatest: claimDraft(PHOTO, ''),
     abandoned,
   });
 }
@@ -98,7 +98,7 @@ test('closed during the save, a reopened sheet saved its own logger draft: it is
   let closed = false;
   const run = finish(s, () => closed);
   closed = true;
-  claimDraft(LOGGER); // the reopened sheet's own write to the shared key
+  claimDraft(LOGGER, ''); // the reopened sheet's own write to the shared key
   void s.save(LOGGER, { step: 'review', own: true });
   assert.equal(await run, false);
   assert.deepEqual(s.drafts.get(LOGGER), { step: 'review', own: true });

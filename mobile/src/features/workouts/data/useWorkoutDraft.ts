@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import type { ZodType } from 'zod';
-import { claimDraft } from './draft-claims';
+import { claimDraft, draftAccount } from './draft-claims';
 import { useWorkoutResources } from './WorkoutDataProvider';
 import { failureNotice } from '../../../core/reporting/index.ts';
 
@@ -16,9 +16,8 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
   const [ready, setReady] = useState(false);
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const identity = resources
-    ? `${resources.connection.origin}:${resources.connection.userId}`
-    : '';
+  // The same spelling Log Food checks its discard under (#4463), so the two meet on one count.
+  const identity = draftAccount(resources?.connection);
   const scopeKey = JSON.stringify([identity, key]);
   const activeReady = ready && loadedKey === scopeKey;
   // Both effects are scoped to the draft's identity and key, not to the object identities of the

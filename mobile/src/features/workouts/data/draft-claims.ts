@@ -6,8 +6,18 @@
 // account's write stand in the way of the other's discard.
 const writes = new Map<string, number>();
 
-/** Notes a write to `key` (for `account`) and returns whether it is still the latest one. */
-export function claimDraft(key: string, account = ''): () => boolean {
+/**
+ * The one name for an account in these counts. Every caller builds it here: a save counted under one
+ * spelling and a discard checked under another would never meet, and the discard would go ahead.
+ */
+export function draftAccount(
+  connection: { origin: string; userId: string } | null | undefined,
+): string {
+  return connection ? JSON.stringify([connection.origin, connection.userId]) : '';
+}
+
+/** Notes a write to `key` (for `account`, from `draftAccount`) and returns whether it is still the latest one. */
+export function claimDraft(key: string, account: string): () => boolean {
   const id = JSON.stringify([account, key]);
   const mine = (writes.get(id) ?? 0) + 1;
   writes.set(id, mine);
