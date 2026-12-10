@@ -96,7 +96,7 @@ describe('Coach tool schemas as Gemini receives them (#4056)', () => {
     expect(NUTRITION_TREND_METRICS.length).toBeLessThan(TREND_METRICS.length)
     const nutrition = await enumOf('nutrition')
     for (const m of NUTRITION_TREND_METRICS) expect(nutrition).toContain(`"${m}"`)
-    for (const m of TREND_METRICS.filter(x => !NUTRITION_TREND_METRICS.includes(x))) expect(nutrition, m).not.toContain(`"${m}"`)
+    for (const m of TREND_METRICS.filter(x => !(NUTRITION_TREND_METRICS as readonly string[]).includes(x))) expect(nutrition, m).not.toContain(`"${m}"`)
   })
 
   it('the walker catches what Gemini refused in #4056', () => {

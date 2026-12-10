@@ -71,11 +71,11 @@ const sizeOf = (c: { system?: string; prompt?: string }): Sizes => {
   return { system, prompt, total: system + prompt }
 }
 
-type Route = { POST: (req: Request) => Promise<Response> }
+type Route = { POST: (req: never) => Promise<Response> | Response }
 async function call(load: () => Promise<Route>, body: unknown): Promise<Sizes> {
   h.captured = []
   const mod = await load()
-  await mod.POST(new Request('http://localhost/api/x', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }))
+  await mod.POST(new Request('http://localhost/api/x', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) as never)
   expect(h.captured, 'the route reached the model call').toHaveLength(1)
   return sizeOf(h.captured[0])
 }
