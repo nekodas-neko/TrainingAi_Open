@@ -4,8 +4,9 @@ import {
   nativeApplicationId,
   nativeBuildCode,
 } from '../../../integrations/app-info/platform';
+import { minimumBuildChecker } from '../../../integrations/app-info/minimum-build';
 import {
-  fetchMinimumBuild,
+  fetchMinimumBuildAnswer,
   tooOldNotice,
   type TooOldNotice,
 } from '../../../integrations/app-info/versions';
@@ -13,17 +14,21 @@ import { AppButton, AppText, Card, PageLayout, Stack } from '../../../shared/ui'
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { SignOutSheet } from '../../settings/components/SignOutSheet';
 
+const checkMinimumBuild = minimumBuildChecker(() =>
+  fetchMinimumBuildAnswer(process.env.EXPO_PUBLIC_API_URL),
+);
+
 /**
  * #3724. The "too old" notice for this build, or null. Reads the server's minimum at launch and
- * whenever the app comes back to the foreground; null (nothing shown) until it answers, on any
- * failure, and while the minimum is null.
+ * when the app comes back to the foreground, at most once per 30 minutes; null (nothing shown)
+ * until it answers, on any failure, and while the minimum is null.
  */
 export function useTooOldNotice(): TooOldNotice | null {
   const [minimum, setMinimum] = useState<number | null>(null);
   useEffect(() => {
     let active = true;
     const check = () =>
-      void fetchMinimumBuild(process.env.EXPO_PUBLIC_API_URL).then((value) => {
+      void checkMinimumBuild().then((value) => {
         if (active) setMinimum(value);
       });
     check();

@@ -165,10 +165,34 @@ export class WeatherStore {
     });
     return this.request;
   }
+  private policyFor(place: WeatherPlace, saved: WeatherSnapshot | null) {
+    const key = placeKey(place);
+    let policy = this.policies.get(key);
+    if (!policy) {
+      policy = new RefreshPolicy(this.now, WEATHER_TTL);
+      if (saved) policy.succeeded(saved.fetchedAt);
+      this.policies.set(key, policy);
+    }
+    return policy;
+  }
+  /** The place `load` would use without asking the phone where it is, and whether its forecast is shown and still fresh. */
+  private freshForSavedPlace() {
+    const place = this.selectedPlace();
+    if (!place) return false;
+    const shown = this.state.snapshot;
+    if (!shown || placeKey(shown.place) !== placeKey(place)) return false;
+    const saved = this.seed(place);
+    if (!saved || this.state.error) return false;
+    return !this.policyFor(place, saved).shouldRefresh();
+  }
   private async load(manual: boolean) {
     await this.initialize();
     const settings = this.state.settings;
     if (!weatherNeeded(settings)) return;
+    // #4467: a forecast that is still fresh for the saved place needs no location fix and no
+    // publish. Someone who has moved far since is re-located when the forecast's life ends (the
+    // `WEATHER_TTL` bound), or at once by a pull or by choosing "current location".
+    if (!manual && !this.queuedManual && this.freshForSavedPlace()) return;
     const revision = this.revision;
     this.publish({ busy: true });
     try {
@@ -193,12 +217,7 @@ export class WeatherStore {
         error: samePlace ? this.state.error : null,
       });
       const key = placeKey(place);
-      let policy = this.policies.get(key);
-      if (!policy) {
-        policy = new RefreshPolicy(this.now, WEATHER_TTL);
-        if (saved) policy.succeeded(saved.fetchedAt);
-        this.policies.set(key, policy);
-      }
+      const policy = this.policyFor(place, saved);
       const force = manual || this.queuedManual;
       this.queuedManual = false;
       if (!force && !policy.shouldRefresh()) return;
