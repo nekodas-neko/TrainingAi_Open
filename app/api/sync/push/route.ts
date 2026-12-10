@@ -3,7 +3,7 @@ import { auth } from '@/auth';
 import { getRepository } from '@/lib/data';
 import { z } from 'zod';
 import { MutationSchema } from '@trainingai/shared/sync/mutation-schema';
-import { rateLimit } from '@/lib/rate-limit';
+import { rateLimit, rateLimitRetryAfterSeconds } from '@/lib/rate-limit';
 import { reportServerError } from '@/lib/observability';
 import { recordNativeBuildSighting } from '@/lib/native-builds/record-sighting';
 import { readJsonLimited } from '@trainingai/shared/http/request-guards';
@@ -43,7 +43,11 @@ export async function POST(req: NextRequest) {
   // #3739: which native builds still call the server. Fire-and-forget; never affects this response.
   void recordNativeBuildSighting(req.headers, userId, session.user?.timezone);
   if (!rateLimit(`sync-push:${userId}`, 60, 60_000)) {
-    return NextResponse.json({ error: 'Too many requests' }, { status: 429 });
+    // #4469: tells the phone's queues when a slot frees, so nine stores stop asking every minute.
+    return NextResponse.json(
+      { error: 'Too many requests' },
+      { status: 429, headers: { 'Retry-After': String(rateLimitRetryAfterSeconds(`sync-push:${userId}`, 60_000)) } },
+    );
   }
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES);

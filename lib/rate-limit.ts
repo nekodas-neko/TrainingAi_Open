@@ -132,6 +132,17 @@ export function peekRateLimit(key: string, limit: number): boolean {
 }
 
 /**
+ * Whole seconds until the window for this key ends and a slot frees (at least 1), for a 429's
+ * `Retry-After`. Read-only: it spends and counts nothing. A key the limiter holds no entry for gets
+ * the whole window, the longest it can be.
+ */
+export function rateLimitRetryAfterSeconds(key: string, windowMs: number): number {
+  const entry = store.get(key)
+  const left = entry && entry.resetAt >= Date.now() ? entry.resetAt - Date.now() : windowMs
+  return Math.max(1, Math.ceil(Math.min(left, windowMs) / 1000))
+}
+
+/**
  * Gives back one attempt `rateLimit` allowed for this key in the current window: a request that was refused
  * for a reason that is not the person's doing (a busy 409, #4192) must not spend one of their few attempts.
  * Never lowers a count below zero, and does nothing once the window has ended.

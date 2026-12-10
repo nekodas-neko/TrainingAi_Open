@@ -1,10 +1,13 @@
+import { connectionRoot } from './connection-root.ts';
+
 type Reader = { get(path: string): Promise<unknown> };
 type Slot = { at: number; value: unknown; flight: Promise<unknown> | null };
 const slots = new WeakMap<object, Map<string, Slot>>();
 
 function slotFor(reader: object, path: string) {
-  let paths = slots.get(reader);
-  if (!paths) slots.set(reader, (paths = new Map()));
+  const root = connectionRoot(reader);
+  let paths = slots.get(root);
+  if (!paths) slots.set(root, (paths = new Map()));
   let slot = paths.get(path);
   if (!slot) paths.set(path, (slot = { at: -1, value: undefined, flight: null }));
   return slot;
@@ -46,7 +49,7 @@ export function sharedGet(
 
 /** After a write to `path`: the kept answer and any read on its way no longer describe the server. */
 export function dropSharedRead(reader: object, path: string) {
-  const slot = slots.get(reader)?.get(path);
+  const slot = slots.get(connectionRoot(reader))?.get(path);
   if (slot) {
     slot.at = -1;
     slot.value = undefined;

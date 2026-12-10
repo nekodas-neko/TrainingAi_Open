@@ -20,6 +20,7 @@ import {
   type ResourceSpec,
 } from './WorkoutResources';
 import { onResume, useConnectivityProbe } from '../../../core/sync/resume';
+import { pacedSync } from '../../../core/sync/UploadPacer';
 
 const Context = createContext<WorkoutResources | null>(null);
 const noSubscribe = () => () => {};
@@ -50,17 +51,19 @@ export function WorkoutResourcesProvider({
 }: PropsWithChildren<{ resources: WorkoutResources | null }>) {
   useEffect(() => {
     void resources?.changes.initialize().catch(() => {});
+    const pace = pacedSync(() => void resources?.changes.sync(), 'training', () => AppState.currentState === 'active');
     const listener = onResume(() => {
-      void resources?.changes.sync();
+      pace.resume();
       void resources?.refreshVisible();
     });
     const retry = setInterval(() => {
       if (AppState.currentState === 'active') {
-        void resources?.changes.sync();
+        pace.automatic();
         void resources?.retryFailed();
       }
     }, 60_000);
     return () => {
+      pace.remove();
       listener.remove();
       clearInterval(retry);
       resources?.cancel();

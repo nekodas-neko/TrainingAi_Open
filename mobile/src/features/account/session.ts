@@ -1,6 +1,7 @@
 import { ApiError, backendOrigin, createApiClient, REFRESH_TOKEN_RE } from './api/client.ts';
 import type { AccountProfile, DeviceInfo, SessionToken } from './api/client.ts';
 import { failureNotice } from '../../core/reporting/index.ts';
+import { pacedPush, uploadPacer } from '../../core/sync/UploadPacer.ts';
 import {
   DEVICE_RECORD_KEY,
   epochHeader,
@@ -368,6 +369,8 @@ export class AccountSession {
     if (this.reader?.userId === userId) {
       return this.reader;
     }
+    // A sign-in or an account switch starts the upload pacer afresh.
+    uploadPacer.reset();
     const api = createApiClient(
       this.origin,
       () => this.accessToken(userId),
@@ -416,7 +419,21 @@ export class AccountSession {
         return response;
       },
       get: guarded((path: string, query?: Record<string, string>) => api.get(path, query)),
-      post: guarded((path: string, body: unknown, query?: Record<string, string>) => api.post(path, body, query)),
+      post: (() => {
+        const send = guarded((path: string, body: unknown, query?: Record<string, string>) =>
+          api.post(path, body, query),
+        );
+        // #4469: what the push route answers paces every queue that uploads through it.
+        return (path: string, body: unknown, query?: Record<string, string>) => {
+          if (path !== '/api/sync/push') return send(path, body, query);
+          const since = begin();
+          return pacedPush(
+            () => send(path, body, query),
+            uploadPacer,
+            () => this.session?.userId === userId && this.signOuts === since,
+          );
+        };
+      })(),
       put: guarded((path: string, body: unknown) => api.put(path, body)),
       patch: guarded((path: string, body: unknown) => api.patch(path, body)),
       delete: guarded((path: string, body: unknown, query?: Record<string, string>) => api.delete(path, body, query)),
@@ -585,6 +602,7 @@ export class AccountSession {
       return;
     }
     this.session = session;
+    uploadPacer.reset();
     this.record('session_saved');
     await this.refresh();
   }
@@ -893,6 +911,7 @@ export class AccountSession {
     }
   }
   private clearAccountData() {
+    uploadPacer.reset();
     try {
       this.platform.clearAccountData?.();
     } catch {}
