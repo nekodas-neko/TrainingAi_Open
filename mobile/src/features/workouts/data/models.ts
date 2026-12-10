@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isMarked } from '../../../core/sync/marked-answer.ts';
 import { ProgramWriteSchema } from '@trainingai/shared/validation/program-write';
 import { normalizeMuscle } from '@trainingai/shared/muscles';
 import {
@@ -370,7 +371,12 @@ export const workoutHrSpec = (id: string) => ({
 });
 export const nextPrescriptionSpec = {
   path: '/api/next-session/prescription',
+  // A lost typed-starting-weight read is named (#4547): such an answer never replaces a good copy of
+  // this suggestion held for under half an hour. Only the saved suggestion for a session not yet
+  // started; a workout in progress is read and written by the journal, not by this view.
+  degraded: isMarked,
   schema: z.object({
+    degraded: z.array(z.string()).optional(),
     isRestDay: z.boolean(),
     sessionName: text.optional(),
     source: z.enum(['driving', 'static', 'pending']).optional(),
@@ -480,8 +486,22 @@ export const sessionPreparationSchema = z
     session: z.unknown().optional(),
     exercises: z.array(z.unknown()),
     aiPrescriptionPending: z.boolean(),
+    // The reads the server could not make for this answer (#4547); present only then.
+    degraded: z.array(z.string()).optional(),
   })
   .passthrough();
+/**
+ * /api/workout-data for one session as the Start screen's preview reads it. A marked answer (a lost
+ * typed starting weight) never replaces a good copy of the preview held for under half an hour. The
+ * read Start makes when the lifter taps it is the journal's own, and is not held.
+ */
+export const sessionPreparationSpec = (sessionId: string, deload = false) => ({
+  path: '/api/workout-data',
+  query: { tab: sessionId, ...(deload ? { aiDeload: '1' } : {}) },
+  schema: sessionPreparationSchema,
+  ttl: 60_000,
+  degraded: isMarked,
+});
 export const periodizationSpec = (
   id: string,
 ): ResourceSpec<z.infer<typeof periodizationSchema>> => ({

@@ -2,6 +2,9 @@ import { ApiError, isAuthRefusal } from '../account/api/client.ts';
 import type { AccountReader } from '../account/session.ts';
 import type { ScopedStorage } from '../../core/storage/LocalStorage.ts';
 import { RefreshPolicy } from '../../core/sync/RefreshPolicy.ts';
+import { isMarked } from '../../core/sync/marked-answer.ts';
+import { toAestDay } from '@trainingai/shared/date-utils';
+import { HELD_COPY_MS } from './data/WorkoutResources.ts';
 import { failureNotice } from '../../core/reporting/index.ts';
 import {
   applyMuscleLibrary,
@@ -42,6 +45,11 @@ export class WorkoutCatalogStore {
   private refreshing: Promise<void> | null = null;
   private freshness: RefreshPolicy;
   private revision = 0;
+  /**
+   * The last catalogue built from an unmarked answer (#4547), with when and on which local day. A marked
+   * answer (a lost typed starting weight) does not replace it for up to HELD_COPY_MS of the same day.
+   */
+  private good: { catalog: WorkoutCatalog; at: number; day: string } | null = null;
 
   constructor(
     storage: ScopedStorage,
@@ -52,6 +60,10 @@ export class WorkoutCatalogStore {
     this.reader = reader;
     this.freshness = new RefreshPolicy(now);
   }
+  private dayOf(at: number) {
+    const timezone = (this.reader as { timezone?: string | null }).timezone;
+    return toAestDay(new Date(at), timezone ?? undefined);
+  }
   getSnapshot = () => this.current;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -61,6 +73,7 @@ export class WorkoutCatalogStore {
   };
   cancel() {
     this.generation++;
+    this.good = null;
     this.loading = null;
     this.refreshing = null;
     this.hydrated = false;
@@ -95,7 +108,11 @@ export class WorkoutCatalogStore {
       return;
     }
     this.hydrated = true;
-    if (catalog && this.revision === 0) {
+    // A saved catalogue built from a marked answer is shown but is read again at once (#4547).
+    if (catalog && !catalog.partial) {
+      this.good = { catalog, at: catalog.savedAt, day: this.dayOf(catalog.savedAt) };
+    }
+    if (catalog && this.revision === 0 && !catalog.partial) {
       this.freshness.succeeded(catalog.savedAt);
     }
     this.publish({
@@ -189,6 +206,28 @@ export class WorkoutCatalogStore {
         return;
       }
       let catalog = buildCatalog(meta, next, all, this.reader, this.now());
+      // #4547. An answer that lost the typed starting weights shows lower or no suggested weights. It
+      // does not replace a good catalogue of the same day held for under half an hour, on screen or on
+      // disk; with none held it is built as before but marked, so it is not trusted as fresh.
+      const marked = isMarked(meta) || isMarked(all);
+      if (marked) {
+        const held = this.good;
+        const age = held ? this.now() - held.at : -1;
+        if (held && age >= 0 && age <= HELD_COPY_MS && held.day === this.dayOf(this.now())) {
+          if (revision === this.revision) {
+            this.freshness.failed();
+          }
+          this.publish({
+            ...this.current,
+            status: 'ready',
+            catalog: held.catalog,
+            refreshing: false,
+            refreshingManually: false,
+          });
+          return;
+        }
+        catalog = { ...catalog, partial: true };
+      }
       if (!this.current.catalog) {
         this.publish({ ...this.current, status: 'ready', catalog, source: 'server', notice: null });
         catalog = {
@@ -227,7 +266,14 @@ export class WorkoutCatalogStore {
         return;
       }
       if (revision === this.revision) {
-        this.freshness.succeeded(catalog.savedAt);
+        if (marked) {
+          this.freshness.failed();
+        } else {
+          this.freshness.succeeded(catalog.savedAt);
+        }
+      }
+      if (!marked) {
+        this.good = { catalog, at: catalog.savedAt, day: this.dayOf(catalog.savedAt) };
       }
       this.publish({
         cacheReady: true,

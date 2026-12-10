@@ -131,18 +131,19 @@ export function heldViewLifecycle(c: HeldCase) {
   });
 
   test(`#4547 ${c.name}: a saved marked copy is read again when opened; a good one is trusted`, async (t) => {
-    let next: unknown = c.marked(3, names);
+    const step = Math.min(60_000, Math.floor(ttl / 4));
+  let next: unknown = c.marked(3, names);
     const f = await fixture(t, () => next);
     await f.open().load(spec());
     assert.equal(f.reads(), 1);
-    f.advance(60_000);
+    f.advance(step);
     await f.open().load(spec());
     assert.equal(f.reads(), 2, 'the marked copy is read again');
     next = c.healthy(12);
-    f.advance(60_000);
+    f.advance(step);
     await f.open().load(spec());
     assert.equal(f.reads(), 3);
-    f.advance(60_000);
+    f.advance(step);
     await f.open().load(spec());
     assert.equal(f.reads(), 3, 'a good saved copy is trusted');
   });
