@@ -7,7 +7,7 @@ import { UploadRejected, isAuthRefusal, isRejectedForGood } from '../../account/
 import { readPushAnswer } from '../../../core/sync/push-answer.ts';
 import { isCalendarDate } from '@trainingai/shared/date-utils';
 import { moodSchema, preferencesSchema, type HomePreferences, type Mood } from './models.ts';
-import { failureNotice } from '../../../core/reporting/index.ts';
+import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { rememberAnswered, sameWalks, type DetectedWalk } from './detected-walks.ts';
 
 const dateSchema = z
@@ -554,13 +554,21 @@ export class HomeStore {
         }
       }
     })().finally(() => {
-      // #4469: once per kind when the run ends, also one that stopped half way, not once per change.
       const kinds = [...this.confirmedKinds];
       this.confirmedKinds.clear();
-      kinds.forEach((kind) => this.changed(kind));
       if (generation === this.generation) {
         this.flushing = null;
         this.publish({ syncing: false });
+      }
+      // #4469: once per kind when the run ends, also one that stopped half way, not once per change.
+      // After the queue is released, and caught per kind: a listener that throws must not leave the
+      // store syncing for ever, nor stop the other kinds being announced.
+      for (const kind of kinds) {
+        try {
+          this.changed(kind);
+        } catch (failure) {
+          reportError(failure);
+        }
       }
     });
     return this.flushing;

@@ -406,3 +406,74 @@ test('one change made by hand online reads the same views as before; only the ca
   assert.equal(r.catalogueFetches(), PINNED_CATALOGUE);
   assert.equal(r.viewReads().length, PINNED_READS);
 });
+
+// The callback now runs when the run ends. If it throws there, the store must already have let go
+// of the run: otherwise it stays "syncing" for ever and nothing behind it uploads.
+test('a callback that throws at the end of a run does not wedge the queue', async () => {
+  const counted = (r: Rig) => {
+    const sent = { ok: 0 };
+    const connection = {
+      ...r.connection,
+      post: async (path: string, envelope: unknown) => {
+        const answer = await r.connection.post(path, envelope);
+        sent.ok++;
+        return answer;
+      },
+    };
+    return { sent, connection };
+  };
+  const type = { id: 'treadmill', label: 'Treadmill', icon: 'PersonSimpleWalk', isDistanceBased: false };
+  const cases: [string, (r: Rig, c: unknown, fail: () => void) => Promise<{ sync: () => Promise<void>; getSnapshot: () => { syncing: boolean } }>][] = [
+    ['health', async (r, c, fail) => {
+      let seq = 1;
+      const store = new HealthStore(r.storage, c as never, () => id(seq++), fail, () => 0);
+      await store.refresh();
+      await store.logMetric('weightKg', 70, day);
+      await store.logMetric('weightKg', 71, day);
+      return store;
+    }],
+    ['home', async (r, c, fail) => {
+      let seq = 1;
+      const store = new HomeStore(r.storage, c as never, () => id(seq++), fail, () => 0);
+      await store.initialize();
+      for (const date of ['2026-10-01', '2026-10-02']) {
+        await store.saveMood(date, { energyLevel: 'good', soreMuscles: [], bodyState: [], suggestedSoreMuscles: [] });
+      }
+      return store;
+    }],
+    ['activities', async (r, c, fail) => {
+      let seq = 1;
+      const store = new ActivityStore(r.storage, c as never, () => id(seq++), fail, () => Date.parse('2026-10-10T02:00:00Z'));
+      await store.initialize();
+      for (const minutes of [20, 21]) {
+        await store.recordCompleted(type, minutes);
+        await store.save(timezone);
+      }
+      return store;
+    }],
+  ];
+  for (const [name, build] of cases) {
+    const r = rig();
+    const { sent, connection } = counted(r);
+    let armed = false;
+    let threw = 0;
+    // Quiet while the queue is filled by hand; throws once, at the end of the first run.
+    const fail = () => {
+      if (armed && !threw++) throw new Error('a listener broke');
+    };
+    const store = await build(r, connection, fail);
+    await settle();
+    r.online(true);
+    r.dropAfter(1);
+    armed = true;
+    await store.sync();
+    await settle();
+    assert.equal(threw, 1, `${name}: the callback ran and threw`);
+    assert.equal(sent.ok, 1, `${name}: one change uploaded before the connection dropped`);
+    assert.equal(store.getSnapshot().syncing, false, `${name}: not left syncing`);
+    r.dropAfter(10);
+    await store.sync();
+    await settle();
+    assert.equal(sent.ok, 2, `${name}: the change behind it uploads on the next run`);
+  }
+});

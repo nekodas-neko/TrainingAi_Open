@@ -28,7 +28,7 @@ import {
   type Guidance,
   type FitnessProfile,
 } from './guidance.ts';
-import { failureNotice } from '../../../core/reporting/index.ts';
+import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import {
   filterFix,
   initialFixFilterState,
@@ -927,14 +927,21 @@ export class ActivityStore {
     const generation = this.generation;
     this.publish({ syncing: true });
     this.flushing = this.flush(generation).finally(() => {
-      // #4469: once when the run ends, also one that stopped half way, not once per change.
-      if (this.confirmedInRun) {
-        this.confirmedInRun = false;
-        this.invalidate();
-      }
+      const confirmed = this.confirmedInRun;
+      this.confirmedInRun = false;
       if (generation === this.generation) {
         this.flushing = null;
         this.publish({ syncing: false });
+      }
+      // #4469: once when the run ends, also one that stopped half way, not once per change. After
+      // the queue is released, and caught: a listener that throws must not leave the store syncing
+      // for ever.
+      if (confirmed) {
+        try {
+          this.invalidate();
+        } catch (failure) {
+          reportError(failure);
+        }
       }
     });
     return this.flushing;

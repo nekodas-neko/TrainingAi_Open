@@ -30,7 +30,7 @@ import {
   type BodyData,
   type SleepRow,
 } from './models.ts';
-import { failureNotice } from '../../../core/reporting/index.ts';
+import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { withLoggedDeviceSteps } from '@trainingai/shared/health/activity-steps';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
 import { UndoRefused } from '../../../shared/ui/undo/UndoStore.ts';
@@ -750,15 +750,21 @@ export class HealthStore {
         }
       }
     })().finally(() => {
-      // Once per run, also for a run that stopped half way: what it confirmed is on the server.
       const confirmed = this.confirmed;
       this.confirmed = null;
-      if (confirmed) {
-        this.invalidate(confirmed);
-      }
       if (generation === this.generation) {
         this.flushing = null;
         this.publish({ syncing: false });
+      }
+      // Once per run, also for a run that stopped half way: what it confirmed is on the server.
+      // After the queue is released, and caught: a listener that throws must not leave the store
+      // syncing for ever with the rest of the queue behind it.
+      if (confirmed) {
+        try {
+          this.invalidate(confirmed);
+        } catch (failure) {
+          reportError(failure);
+        }
       }
     });
     return this.flushing;
