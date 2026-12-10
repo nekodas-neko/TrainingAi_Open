@@ -131,3 +131,67 @@ test('a normal held copy still holds after a restart', async () => {
   const store = await withDamagedHold(() => {});
   assert.equal(bodyOf(store).activeEnergyKcalToday, 600);
 });
+
+// Four guards of the per-figure hold that nothing noticed losing (#4541 item 4).
+type Row = { bodyFat?: number | null; bodyFatCorrected?: number | null; deviceSteps?: number | null };
+function withRow(base: ReturnType<typeof answer>, patch: Row) {
+  const today = { ...base.today, ...patch };
+  return { ...base, today, recent: [today] };
+}
+
+test('a corrected body fat belongs to its own reading: a marked answer with another reading drops it', async () => {
+  const next = { value: null as unknown };
+  const { store } = await held(next);
+  next.value = withRow(answer({ corrected: null, degraded: ['body fat'] }), { bodyFat: 18 });
+  await store.refresh(true);
+  assert.equal(bodyOf(store).today.bodyFat, 18);
+  assert.equal(bodyOf(store).today.bodyFatCorrected, null);
+});
+
+test('the same reading keeps its held corrected figure', async () => {
+  const next = { value: null as unknown };
+  const { store } = await held(next);
+  next.value = answer({ corrected: null, degraded: ['body fat'] });
+  await store.refresh(true);
+  assert.equal(bodyOf(store).today.bodyFatCorrected, 21);
+});
+
+test('a marked readback after an upload goes back through the backoff: no read on the next timer tick', async () => {
+  const next = { value: null as unknown };
+  const { h, store } = await held(next);
+  next.value = answer({ energy: 0, degraded: ['workouts'] });
+  await store.logMetric('steps', 7000, D1);
+  await store.sync();
+  const reads = h.reads();
+  await store.retryMarked();
+  assert.equal(h.reads(), reads, 'inside the backoff');
+  h.advance(31_000);
+  await store.retryMarked();
+  assert.equal(h.reads(), reads + 1, 'read again once it allows');
+});
+
+test('the timer never reads a good body, even when the view is stale', async () => {
+  const next = { value: null as unknown };
+  const { h, store } = await held(next);
+  h.advance(30 * 60_000);
+  const reads = h.reads();
+  await store.retryMarked();
+  assert.equal(h.reads(), reads);
+});
+
+test('device steps take the higher of the held and the new count, as steps do', async () => {
+  const next = { value: null as unknown };
+  const base = (n: number) => withRow(answer({ degraded: ['activity'] }), { deviceSteps: n });
+  next.value = withRow(answer(), { deviceSteps: 3000 });
+  const h = health(() => next.value);
+  const store = h.open();
+  await store.refresh();
+  h.advance(6 * 60_000);
+  next.value = base(4000);
+  await store.refresh(true);
+  assert.equal(bodyOf(store).today.deviceSteps, 4000, 'higher: the new count shows');
+  h.advance(31_000);
+  next.value = base(2000);
+  await store.refresh(true);
+  assert.equal(bodyOf(store).today.deviceSteps, 3000, 'lower: the held count stands');
+});
