@@ -41,6 +41,8 @@ vi.mock('@/lib/data', () => {
 vi.mock('@/lib/health/walking-plan-service', async (orig) => ({
   ...(await orig() as object),
   settleWalkingPlan: (...a: unknown[]) => settleWalkingPlan(...a),
+  // The route asks for the marked variant; the same stub answers it, never degraded.
+  settleWalkingPlanMarked: async (...a: unknown[]) => ({ walking: await settleWalkingPlan(...a), degraded: false }),
   applyWalkingChoice: (...a: Parameters<typeof applyWalkingChoice>) => applyWalkingChoice(...a),
 }))
 vi.mock('@trainingai/shared/running/prescription', async (orig) => ({
