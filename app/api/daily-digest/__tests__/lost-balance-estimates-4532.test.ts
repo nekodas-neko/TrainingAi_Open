@@ -3,7 +3,7 @@
 // and the budget stays off. The balance, the estimate rules and the repository are the real ones; every
 // read is a stub with made-up rows.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { todayInTz } from '@trainingai/shared/date-utils'
+import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 
 const TZ = 'Australia/Brisbane'
 const TODAY = todayInTz(TZ)
@@ -41,7 +41,7 @@ vi.mock('@/lib/data', () => ({
     },
   }),
 }))
-const shift = (d: string, n: number) => new Date(Date.parse(d) + n * 86_400_000).toISOString().slice(0, 10)
+const shift = shiftDateStr
 
 const digestOf = async () => {
   const { POST } = await import('../route')
