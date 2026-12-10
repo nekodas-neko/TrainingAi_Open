@@ -2,6 +2,7 @@ import { createHash } from 'crypto'
 import { generateText, generateObject, streamText } from 'ai'
 import { google } from '@ai-sdk/google'
 import { withAiRetry, isRetryableAiError, isRetryableObjectError } from './retry'
+import { isPersonLeaving } from './person-left'
 import { AI_CALL_BUDGET_MS, runWithDeadline } from './deadline'
 import { assertDevAiBudget, recordDevAiCall } from './dev-call-budget'
 import { noteAiBillingError } from './provider-paused'
@@ -213,9 +214,6 @@ function readUsage(usage: unknown): { input: number | null; output: number | nul
  */
 export const STOPPED_SECTION_SUFFIX = '-stopped'
 
-/** The names an aborted request rejects with: fetch and the AI SDK (`AbortError`), Next.js (`ResponseAborted`). */
-const LEAVE_ERROR_NAMES = new Set(['AbortError', 'ResponseAborted'])
-
 export function logAiCall(meta: AiCallMeta, opts: { usage?: unknown; latencyMs: number; ok: boolean; modelId?: string | null; stopped?: boolean }): void {
   const { input, output, total, cached } = readUsage(opts.usage)
   const fingerprint = meta.fingerprint === undefined ? null : aiFingerprint(meta.section, meta.fingerprint)
@@ -288,8 +286,6 @@ export async function withAiLogging<T extends { usage?: unknown }>(
   // Only the stop itself is a stopped call. A 503 or a timeout that the provider or the deadline
   // produced is still a failure when the person happens to have left as well: labelling by "have
   // they left by now" filed real provider failures as `ok = true`, out of the release check's sight.
-  const isLeaving = (err: unknown) =>
-    left?.aborted === true && (err === left.reason || (err instanceof Error && LEAVE_ERROR_NAMES.has(err.name)))
   try {
     // RV-70. The budget is TOTAL, so each attempt gets whatever is left rather than a fresh
     // ceiling, and `deadlineAt` stops a retry starting that could not finish inside it.
@@ -306,7 +302,7 @@ export async function withAiLogging<T extends { usage?: unknown }>(
     logAiCall(meta, { usage: result.usage, modelId: responseModelId(result), latencyMs: Date.now() - started, ok: true })
     return result
   } catch (err) {
-    if (isLeaving(err)) {
+    if (isPersonLeaving(err, left)) {
       // #4466. The person left: a stopped call, not a provider failure.
       logAiCall(meta, { latencyMs: Date.now() - started, ok: true, stopped: true })
       throw err

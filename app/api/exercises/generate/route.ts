@@ -3,7 +3,7 @@ import { auth } from '@/auth'
 import { generateObject } from 'ai'
 import { loggedGenerateObject } from '@/lib/ai/instrument'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
-import { personLeftResponse } from '@/lib/ai/person-left'
+import { isPersonLeaving, personLeftResponse } from '@/lib/ai/person-left'
 import { rateLimit } from '@/lib/rate-limit'
 import { z } from 'zod'
 import { reportServerError } from '@/lib/observability'
@@ -95,7 +95,7 @@ export async function POST(req: NextRequest) {
     // The prompt asks for the name's prefix equipment first; code makes it so.
     return NextResponse.json({ ...object, equipment: equipmentLedByName(object.normalizedName, object.equipment) })
   } catch (err) {
-    if (req.signal.aborted) return personLeftResponse()
+    if (isPersonLeaving(err, req.signal)) return personLeftResponse()
     reportServerError(err, { url: '/api/exercises/generate' })
     return aiPausedResponse(err) ?? NextResponse.json({ error: 'Generation failed' }, { status: 500 })
   }

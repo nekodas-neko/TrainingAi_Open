@@ -122,12 +122,19 @@ describe('which model routes take the request signal (#4466)', () => {
     'app/api/coach/route.ts',
   ])('%s stops with the person', file => { expect(takes(file)).toBe(true) })
 
+  // The meal top-up runs inside the two meal-plan requests and takes their signal through its context.
+  it('the meal top-up stops with the request it is part of', () => {
+    expect(/abortSignal:\s*ctx\.abortSignal/.test(readFileSync('lib/nutrition/meal-top-up.ts', 'utf8'))).toBe(true)
+    for (const file of ['app/api/nutrition/meal-plans/generate/route.ts', 'app/api/nutrition/meal-plans/generate/meal/route.ts']) {
+      expect(readFileSync(file, 'utf8').match(/abortSignal:\s*req\.signal/g)?.length, file).toBe(2)
+    }
+  })
+
   // Their result is kept, shared or needed next whether or not the person waits.
   it.each([
     'app/api/ai-periodization/session/[sessionId]/prescribe/route.ts',
     'app/api/ai-periodization/session/[sessionId]/warm/route.ts',
     'app/api/workout-data/route.ts',
-    'lib/nutrition/meal-top-up.ts',
     'packages/shared/src/ai-periodization/generate-prescription.ts',
   ])('%s does not', file => { expect(takes(file)).toBe(false) })
 })
