@@ -9,6 +9,7 @@ const date = '2026-12-10';
 const now = Date.parse('2026-12-10T02:00:00Z');
 const digest = (text: string, extra: Partial<DailyDigest> = {}): DailyDigest => ({ digest: text, date, ...extra });
 
+type Resources = Parameters<typeof readDayDigest>[0];
 function fake(kept: DailyDigest | null, reply: DailyDigest) {
   const saved: unknown[] = [];
   const keptShown: DailyDigest[] = [];
@@ -20,7 +21,7 @@ function fake(kept: DailyDigest | null, reply: DailyDigest) {
       saveDraft: (_key: string, value: unknown) => saved.push(value),
       connection: { post: async () => reply },
     },
-    read: (resources: ReturnType<typeof fake>['resources'], at = now) =>
+    read: (resources: Resources, at = now) =>
       readDayDigest(resources, date, () => at, (k) => keptShown.push(k)),
   };
 }
