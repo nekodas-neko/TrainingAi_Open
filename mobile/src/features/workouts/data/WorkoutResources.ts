@@ -620,6 +620,19 @@ export class WorkoutResources {
     );
   }
   /**
+   * A pull on a screen (#4468): every view a reader is watching is read again, but only those
+   * `force` picks skip the five-minute life. The rest are asked through their own policy, so a
+   * history card or a view a saved workout already refreshed is not sent twice. Never sends more
+   * than `refreshVisible(true)` does, and unwatched views stay as they are.
+   */
+  refreshScreen(force: (spec: Pick<ResourceSpec<unknown>, 'path' | 'query' | 'partition'>) => boolean) {
+    return Promise.all(
+      [...this.entries.entries()]
+        .filter(([key, entry]) => !entry.localOnly && (this.readers.get(key) ?? 0) > 0)
+        .map(([, entry]) => this.load(entry.spec, force(entry.spec))),
+    );
+  }
+  /**
    * #4276: a view that failed to refresh keeps its saved data and a "Could not update" notice. The
    * reconnect signal only sees a request that never reached the server, so a timeout leaves the
    * notice with nothing to re-read it. Called on a timer while the app is open: re-reads each view

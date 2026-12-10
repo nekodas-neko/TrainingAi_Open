@@ -23,6 +23,7 @@ import {
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useHome } from '../data/HomeProvider';
 import { homeSections, sectionLabels } from '../data/models';
+import { pullHome } from '../data/pull-refresh';
 import { useTrainingDays } from '../data/useTrainingDays';
 import { setAsideShown, storeHeaderMessages } from '../data/set-aside-seen';
 import { useHealthData } from '../../health/data/HealthDataProvider';
@@ -109,7 +110,7 @@ export function HomeScreen(navigation: HomeNavigation) {
     workout.refresh();
     try {
       await Promise.all([
-        resources?.refreshVisible(true),
+        pullHome(resources),
         health.store?.refresh(true),
         health.appleSleep.refresh(true),
         home.store?.refresh('mood', health.today, true),
