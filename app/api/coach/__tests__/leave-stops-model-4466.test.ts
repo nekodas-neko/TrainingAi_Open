@@ -119,8 +119,8 @@ describe('the Coach reply the person leaves (#4466)', () => {
     expect(h.pulled - pulledAtLeave).toBeLessThanOrEqual(3)
     expect(h.modelSignal?.aborted).toBe(true)
     expect(h.logs).toHaveLength(1)
-    // One row, under the stopped section, not a failure: the release check counts `ok = false`.
-    expect(h.logs[0]).toMatchObject({ section: 'coach-stopped', ok: true })
+    // One row, its own section, outcome stopped, and `ok` still true: the release check counts failures.
+    expect(h.logs[0]).toMatchObject({ section: 'coach', outcome: 'stopped', ok: true })
   })
 
   it('does not retry a call that fails after the person left', { timeout: 10_000 }, async () => {
@@ -137,7 +137,23 @@ describe('the Coach reply the person leaves (#4466)', () => {
     // The SDK waits two seconds before its first retry, so look after that wait would have ended.
     await settle(2300)
     expect(h.modelCalls).toBe(1)
-    expect(h.logs.filter(l => l.ok === false)).toHaveLength(0)
+    // #4474. The provider's 503 is a failure whether or not the person had left: one row, `failed`.
+    expect(h.logs.map(l => [l.section, l.outcome, l.ok])).toEqual([['coach', 'failed', false]])
+  })
+
+  it('records failed, not stopped, when the provider erred and the person left in the wait before the retry (#4474)', { timeout: 10_000 }, async () => {
+    h.failAfterMs = 20
+    const { POST } = await import('@/app/api/coach/route')
+    const client = new AbortController()
+    const res = await POST(request(client.signal))
+    const reader = res.body!.getReader()
+    // The 503 arrives at about 20 ms; the SDK then waits about two seconds. They leave in that wait.
+    setTimeout(() => client.abort(), 400)
+    await reader.read().catch(() => {})
+    await reader.cancel().catch(() => {})
+    await settle(2600)
+    expect(h.modelCalls).toBe(1)
+    expect(h.logs.map(l => [l.section, l.outcome, l.ok])).toEqual([['coach', 'failed', false]])
   })
 
   it('a request that was already gone makes no more than the one start, and logs once', async () => {
@@ -152,7 +168,7 @@ describe('the Coach reply the person leaves (#4466)', () => {
     expect(h.modelCalls).toBeLessThanOrEqual(1)
     expect(h.pulled).toBeLessThanOrEqual(3)
     expect(h.logs).toHaveLength(1)
-    for (const l of h.logs) expect(l).toMatchObject({ section: 'coach-stopped', ok: true })
+    for (const l of h.logs) expect(l).toMatchObject({ section: 'coach', outcome: 'stopped', ok: true })
   })
 
   it('a leave before the model has sent anything is one stopped row, and no retry', async () => {
@@ -166,7 +182,7 @@ describe('the Coach reply the person leaves (#4466)', () => {
     await reader.cancel().catch(() => {})
     await settle(2600)
     expect(h.modelCalls).toBe(1)
-    expect(h.logs.map(l => [l.section, l.ok])).toEqual([['coach-stopped', true]])
+    expect(h.logs.map(l => [l.section, l.outcome])).toEqual([['coach', 'stopped']])
   }, 10_000)
 
   it('a reply that runs to the end is unchanged: one ok row, the whole stream', async () => {

@@ -7545,6 +7545,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       totalTokens: row.totalTokens ?? null,
       latencyMs: row.latencyMs ?? null,
       ok: row.ok,
+      outcome: row.outcome,
       fingerprint: row.fingerprint ?? null,
       payloadBytes: row.payloadBytes ?? null,
       cachedInputTokens: row.cachedInputTokens ?? null,
@@ -7558,15 +7559,19 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   }
 
   async getAiCallUsageSummary(sinceHours: number, windowSeconds: number, bucketHours: number): Promise<AiCallUsageSummary> {
-    // Per-section totals, worst-first by token spend.
+    // Per-section totals, worst-first by token spend. A stopped call (the person left, #4474) has
+    // no or partial token counts, so it is kept out of the section's calls, tokens and latency
+    // (as when it was filed under its own `-stopped` section) and counted beside them instead:
+    // `stopped_calls` makes the gap in the token totals visible. Never an estimate of the tokens.
     const sectionRows = (await this.db.execute(sql`
       SELECT section,
-             count(*)::bigint AS calls,
-             count(*) FILTER (WHERE NOT ok)::bigint AS errors,
-             COALESCE(sum(input_tokens), 0)::bigint AS input_tokens,
-             COALESCE(sum(output_tokens), 0)::bigint AS output_tokens,
-             COALESCE(sum(total_tokens), 0)::bigint AS total_tokens,
-             COALESCE(round(avg(latency_ms)), 0)::bigint AS avg_latency_ms
+             count(*) FILTER (WHERE outcome <> 'stopped')::bigint AS calls,
+             count(*) FILTER (WHERE outcome = 'failed')::bigint AS errors,
+             count(*) FILTER (WHERE outcome = 'stopped')::bigint AS stopped_calls,
+             COALESCE(sum(input_tokens) FILTER (WHERE outcome <> 'stopped'), 0)::bigint AS input_tokens,
+             COALESCE(sum(output_tokens) FILTER (WHERE outcome <> 'stopped'), 0)::bigint AS output_tokens,
+             COALESCE(sum(total_tokens) FILTER (WHERE outcome <> 'stopped'), 0)::bigint AS total_tokens,
+             COALESCE(round(avg(latency_ms) FILTER (WHERE outcome <> 'stopped')), 0)::bigint AS avg_latency_ms
       FROM ai_call_log
       WHERE created_at > now() - make_interval(hours => ${sinceHours})
       GROUP BY section
@@ -7586,14 +7591,16 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
 
     // Double-trip detection: consecutive calls sharing (user, section, fingerprint)
     // within windowSeconds are redundant repeats. Deterministic — a diagnostic count,
-    // never gates behaviour.
+    // never gates behaviour. A stopped call is left out: a stop followed at once by the same
+    // question asked again is a legitimate re-ask, not a repeat (#4474; it was unpaired before only
+    // because its section name differed).
     const dupRows = (await this.db.execute(sql`
       WITH gaps AS (
         SELECT section, fingerprint,
                EXTRACT(EPOCH FROM (created_at - LAG(created_at) OVER (
                  PARTITION BY user_id, section, fingerprint ORDER BY created_at))) AS gap_sec
         FROM ai_call_log
-        WHERE created_at > now() - make_interval(hours => ${sinceHours}) AND fingerprint IS NOT NULL
+        WHERE created_at > now() - make_interval(hours => ${sinceHours}) AND fingerprint IS NOT NULL AND outcome <> 'stopped'
       )
       SELECT section,
              count(*) FILTER (WHERE gap_sec IS NOT NULL AND gap_sec <= ${windowSeconds})::bigint AS redundant_calls,
@@ -7608,6 +7615,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       section: String(r.section),
       calls: Number(r.calls),
       errors: Number(r.errors),
+      stoppedCalls: Number(r.stopped_calls),
       inputTokens: Number(r.input_tokens),
       outputTokens: Number(r.output_tokens),
       totalTokens: Number(r.total_tokens),
@@ -7617,8 +7625,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return {
       sinceHours,
       windowSeconds,
-      totalCalls: sections.reduce((a, s2) => a + s2.calls, 0),
+      totalCalls: sections.reduce((a, s2) => a + s2.calls + s2.stoppedCalls, 0),
       totalErrors: sections.reduce((a, s2) => a + s2.errors, 0),
+      totalStoppedCalls: sections.reduce((a, s2) => a + s2.stoppedCalls, 0),
       totalTokens: sections.reduce((a, s2) => a + s2.totalTokens, 0),
       sections,
       timeline: timelineRows.map(r => ({ bucket: String(r.bucket), calls: Number(r.calls), totalTokens: Number(r.total_tokens) })),

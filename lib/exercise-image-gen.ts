@@ -329,7 +329,7 @@ function logImageRequest(
     { section: SECTION, model },
     {
       latencyMs: Date.now() - started,
-      ok,
+      outcome: ok ? 'ok' : 'failed',
       usage: usage && {
         inputTokens: usage.promptTokenCount,
         outputTokens: usage.candidatesTokenCount,

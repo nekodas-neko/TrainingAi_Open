@@ -2081,6 +2081,8 @@ export interface AiCallLogInput {
   totalTokens?: number | null
   latencyMs?: number | null
   ok: boolean
+  /** #4474. How the call ended; `ok` above is false only for `failed`. */
+  outcome: 'ok' | 'failed' | 'stopped'
   fingerprint?: string | null
   /** BF-4: the request payload this call carried, where the shape has one. */
   payloadBytes?: number | null
@@ -2090,8 +2092,11 @@ export interface AiCallLogInput {
 }
 export interface AiCallSectionStat {
   section: string
+  /** Calls that were not stopped: tokens and latency below are over these only. */
   calls: number
   errors: number
+  /** #4474. Calls the person left: counted, not in the figures below (they report few or no tokens). */
+  stoppedCalls: number
   inputTokens: number
   outputTokens: number
   totalTokens: number
@@ -2102,8 +2107,10 @@ export interface AiDoubleTrip { section: string; redundantCalls: number; affecte
 export interface AiCallUsageSummary {
   sinceHours: number
   windowSeconds: number
+  /** Every call, stopped ones included. */
   totalCalls: number
   totalErrors: number
+  totalStoppedCalls: number
   totalTokens: number
   sections: AiCallSectionStat[]
   timeline: AiCallTimeBucket[]

@@ -1298,7 +1298,11 @@ export const aiCallLog = pgTable('ai_call_log', {
   outputTokens: integer('output_tokens'),
   totalTokens:  integer('total_tokens'),
   latencyMs:    integer('latency_ms'),
+  /** True for `ok` and `stopped`, false for `failed`: what readers that predate `outcome` know. */
   ok:           boolean('ok').notNull(),
+  /** #4474 (migration 202612101635). `ok`, `failed` or `stopped` (the person left; usually no
+   *  token counts). A CHECK holds it to those three. */
+  outcome:      text('outcome').notNull().default('ok'),
   fingerprint:  text('fingerprint'),
   /** BF-4 (migration 208). The request payload the call carried, for the shapes that have one —
    *  `latency_ms` is the MODEL's time, and the leg the owner reported as slow is the one before it.
