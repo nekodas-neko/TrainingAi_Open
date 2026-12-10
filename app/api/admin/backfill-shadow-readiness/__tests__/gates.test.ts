@@ -34,7 +34,7 @@ describe('POST /api/admin/backfill-shadow-readiness (issue 2636)', () => {
     session.value = { user: { id: 'u1', timezone: TZ, isAdmin: true } }
     repo.getUserById.mockReset().mockResolvedValue({ id: 'u1', isActive: true, isAdmin: true })
     repo.getShadowReadiness.mockClear()
-    replay.mockReset().mockResolvedValue({ rows: [], written: 0, dryRun: true })
+    replay.mockReset().mockResolvedValue({ rows: [], written: 0, skippedLostRead: [], dryRun: true })
     limited.value = true
   })
 
@@ -83,7 +83,7 @@ describe('POST /api/admin/backfill-shadow-readiness (issue 2636)', () => {
   })
 
   it('writes only on dryRun=false, scoped to the session user, never to a body or query user', async () => {
-    replay.mockResolvedValue({ rows: [], written: 3, dryRun: false })
+    replay.mockResolvedValue({ rows: [], written: 3, skippedLostRead: [], dryRun: false })
     const res = await post(`from=${d(-5)}&to=${d(-3)}&dryRun=false`)
     const body = await res.json()
     expect(body.dryRun).toBe(false)
