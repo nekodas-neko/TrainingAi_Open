@@ -22,8 +22,8 @@ key and make testing safer instead ([#2816](https://github.com/nekodas-neko/Trai
   it made none.
 - **The dev cap enforces it.** `lib/ai/dev-call-budget.ts` refuses a live request once a machine has
   made **100 in a rolling 24 hours** (`DevAiBudgetError`, before anything is sent). It counts model
-  *requests*: a retry is one, and **one Coach turn is up to 6** (`COACH_MAX_STEPS`), so the default is
-  roughly 16 Coach turns a day. It is on for `pnpm dev`, plain node scripts and `RUN_LIVE_AI_TESTS=1`
+  *requests*: a retry is one, and **one Coach turn is up to 7** (`COACH_LOOP_STEPS`, one more than
+  `COACH_MAX_STEPS`), so the default is roughly 14 Coach turns a day. It is on for `pnpm dev`, plain node scripts and `RUN_LIVE_AI_TESTS=1`
   runs; off in production (`NODE_ENV=production`, or any Railway environment variable) and in the
   ordinary test suite. It covers every call through `lib/ai/instrument.ts` and the direct
   `@google/genai` calls in `lib/exercise-image-gen.ts`.

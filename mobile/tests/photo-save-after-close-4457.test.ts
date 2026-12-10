@@ -40,6 +40,7 @@ function sheet(s: ReturnType<typeof store>, opts: { saveMs?: number; fail?: bool
       try {
         const kept = await saveCapturedPhoto({
           key: photoKey,
+          account: '',
           save: () => s.save(photoKey, { base64: opts.tag ?? 'AAAA' }, opts.saveMs, opts.fail),
           discard: () => s.clear(photoKey),
           abandoned: () => x.abandoned,
