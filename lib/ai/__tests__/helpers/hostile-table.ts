@@ -153,7 +153,13 @@ export async function runHostileRow(route: HostileRoute, kind: ReplyKind): Promi
  * owner's id (`noteAiBillingError`) is a separate, deliberate row, not a second report of the failure.
  */
 function failureReports(route: Pick<HostileRoute, 'reports'>): number {
-  return route.reports().filter(([err]) => !(err instanceof Error && err.message.startsWith(AI_PAUSED_SIGNAL_PREFIX))).length
+  const failures = route.reports().filter(([err]) => !(err instanceof Error && err.message.startsWith(AI_PAUSED_SIGNAL_PREFIX)))
+  // The row must be the person's: `error_events` is read per owner, so a report with no user id is a
+  // failure the release check never sees. This holds for a retried failure too (`retry.ts` writes that one).
+  for (const [, context] of failures) {
+    expect(typeof (context as { userId?: unknown } | undefined)?.userId, 'the failure report carries the user id').toBe('string')
+  }
+  return failures.length
 }
 
 export function runHostileTable(route: HostileRoute): void {

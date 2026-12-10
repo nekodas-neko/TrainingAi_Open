@@ -273,7 +273,7 @@ describe('check-ai-call-sites — a route answers JSON when the model call throw
     const r = run()
     expect(r.code).toBe(1)
     expect(r.out).toContain('app/api/a/route.ts')
-    expect(r.out).toContain('answers JSON')
+    expect(r.out).toContain('outside a try whose catch answers')
   })
 
   it('fails a route whose catch only rethrows', () => {
@@ -284,6 +284,28 @@ describe('check-ai-call-sites — a route answers JSON when the model call throw
   it('passes a try whose catch builds a JSON answer', () => {
     route(`try { const { object } = ${CALL}\n return NextResponse.json(object) } catch (err) { return aiPausedResponse(err) ?? NextResponse.json({ error: 'x' }, { status: 502 }) }`)
     expect(run().code).toBe(0)
+  })
+
+  it('passes a helper with its own try that returns a value for the route to handle', () => {
+    route(`const ask = async () => { try { const r = ${CALL}\n return r.object } catch { return null } }
+      const got = await ask()
+      return got ? NextResponse.json(got) : NextResponse.json({ error: 'x' }, { status: 502 })`)
+    expect(run().code).toBe(0)
+  })
+
+  it('passes a catch that answers through a local helper', () => {
+    route(`try { const { object } = ${CALL}\n return NextResponse.json(object) } catch (err) { return errorResponse(err) }`)
+    expect(run().code).toBe(0)
+  })
+
+  it('passes a call with .catch( on it', () => {
+    route(`const r = ${CALL}.catch(() => null)\n return r ? NextResponse.json(r.object) : NextResponse.json({ error: 'x' }, { status: 502 })`)
+    expect(run().code).toBe(0)
+  })
+
+  it('fails a catch that returns nothing', () => {
+    route(`try { const { object } = ${CALL}\n return NextResponse.json(object) } catch (err) { console.error(err); return }`)
+    expect(run().code).toBe(1)
   })
 
   it('passes a call in a local helper that is only called inside such a try', () => {

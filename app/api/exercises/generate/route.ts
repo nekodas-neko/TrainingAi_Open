@@ -96,7 +96,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ...object, equipment: equipmentLedByName(object.normalizedName, object.equipment) })
   } catch (err) {
     if (isPersonLeaving(err, req.signal)) return personLeftResponse()
-    reportAiFailure(err, { url: '/api/exercises/generate' })
+    reportAiFailure(err, { userId: session.user.id, url: '/api/exercises/generate' })
     return aiPausedResponse(err) ?? NextResponse.json({ error: 'Generation failed' }, { status: 500 })
   }
 }

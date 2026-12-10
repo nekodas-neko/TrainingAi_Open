@@ -31,11 +31,11 @@ const stubRoute = (writeOnFailure: string | null): HostileRoute => ({
   call: async () => {
     try {
       await recorded.repo.listThings()
-      const out = await loggedGenerateObject({ section: 'exercises-generate' }, (signal, settings) =>
+      const out = await loggedGenerateObject({ section: 'exercises-generate', userId: 'u' }, (signal, settings) =>
         generateObject({ ...settings, abortSignal: signal, schema: z.object({ title: z.string() }), prompt: 'x' }))
       return Response.json(out.object)
     } catch (err) {
-      reportAiFailure(err, { url: '/stub' })
+      reportAiFailure(err, { userId: 'u', url: '/stub' })
       if (writeOnFailure) await (recorded.repo as unknown as Record<string, () => Promise<void>>)[writeOnFailure]()
       return Response.json({ error: 'failed' }, { status: 500 })
     }

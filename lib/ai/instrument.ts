@@ -297,7 +297,8 @@ export async function withAiLogging<T extends { usage?: unknown }>(
         recordDevAiCall()
         return runWithDeadline(signal => fn(left ? AbortSignal.any([signal, left]) : signal, settings), Math.max(0, deadlineAt - Date.now()))
       },
-      { shouldRetry: retryable, deadlineAt, abortSignal: left },
+      // The row a failed call leaves carries the person it was for; the section stands in for the route.
+      { shouldRetry: retryable, deadlineAt, abortSignal: left, reportContext: { userId: meta.userId ?? undefined, url: `ai:${meta.section}` } },
     )
     logAiCall(meta, { usage: result.usage, modelId: responseModelId(result), latencyMs: Date.now() - started, ok: true })
     return result

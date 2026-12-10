@@ -406,7 +406,12 @@ function tryBlocks(code) {
 }
 
 /** A catch answers: it builds a JSON response, and is not only a rethrow. */
-const catchAnswers = (body) => JSON_ANSWER.test(body);
+// A catch answers when it builds a JSON answer, or returns anything of its own: a value the caller
+// handles (`return null`), or a local helper that builds the answer (`return errorResponse(err)`). The
+// one return it may not make is a bare non-JSON `new Response(...)`. A catch that only rethrows, or
+// returns nothing, does not answer.
+const RETURNS_OWN = /\breturn\s+(?!new\s+Response\s*\((?!\s*JSON\.stringify\s*\())[^\s;}]/;
+const catchAnswers = (body) => JSON_ANSWER.test(body) || RETURNS_OWN.test(body);
 
 /**
  * The function bodies in `code` that carry a name: `const f = async (...) => {`, `function f(...) {`.
@@ -458,7 +463,8 @@ function namedFunctions(code) {
 
 /**
  * Rule 5: each `await loggedGenerateObject(` / `await loggedGenerateText(` in a route sits in a try whose
- * catch answers JSON, directly or through a local helper called inside such a try. A call that is
+ * catch answers (builds JSON, or returns a value or a local helper's answer), has `.catch(` on the call
+ * itself, or is in a local helper called inside such a try. A call that is
  * `return`ed without `await` inside a try is not covered by that try (the rejection happens after the
  * function has left it), so it is its own hit.
  *
@@ -481,6 +487,10 @@ function findCatchHits(code) {
       continue;
     }
     if (guarded(m.index)) continue;
+    // `await loggedGenerateObject(...).catch(...)`: the rejection is handled on the spot.
+    const callOpen = code.indexOf('(', m.index + m[0].length - 1);
+    const callClose = callOpen < 0 ? -1 : matchClose(code, callOpen);
+    if (callClose >= 0 && /^\s*\.catch\s*\(/.test(code.slice(callClose + 1))) continue;
     // Inside a named local helper: the helper's callers are held to the rule instead.
     let covered = false;
     for (const h of functions) {
@@ -489,7 +499,7 @@ function findCatchHits(code) {
       if (calls.length > 0 && calls.every((c) => guarded(c.index))) covered = true;
     }
     if (!covered) {
-      hits.push({ line: lineOf(code, m.index), text: `${call}( is awaited outside a try whose catch answers JSON (.json( / aiPausedResponse( / personLeftResponse(): a thrown NoObjectGeneratedError or APICallError would reach the client as a bodiless 500` });
+      hits.push({ line: lineOf(code, m.index), text: `${call}( is awaited outside a try whose catch answers: a thrown NoObjectGeneratedError or APICallError would reach the client as a bodiless 500. Accepted: a catch that builds JSON (.json( / aiPausedResponse( / personLeftResponse( / new Response(JSON.stringify(), a catch that returns a value or a local helper's answer, or .catch( on the call itself. Not accepted: a catch that only rethrows or returns nothing, or returns a non-JSON new Response(` });
     }
   }
   return hits;
