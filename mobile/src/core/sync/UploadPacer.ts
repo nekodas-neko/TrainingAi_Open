@@ -235,9 +235,12 @@ export function queueConnection<C extends { post(...args: never[]): Promise<unkn
   queue: string,
   pacer: UploadPacer = uploadPacer,
 ): C {
+  if (typeof connection.post !== 'function') return connection;
   const wrapped = Object.create(connection) as C;
-  const post = connection.post.bind(connection) as (...args: unknown[]) => Promise<unknown>;
-  wrapped.post = ((...args: unknown[]) => pacer.as(queue, () => post(...args))) as C['post'];
+  wrapped.post = ((...args: unknown[]) =>
+    pacer.as(queue, () =>
+      Reflect.apply(connection.post, connection, args) as Promise<unknown>,
+    )) as C['post'];
   return wrapped;
 }
 
