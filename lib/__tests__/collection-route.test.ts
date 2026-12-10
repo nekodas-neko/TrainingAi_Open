@@ -49,7 +49,7 @@ vi.mock('@/lib/data', () => ({
 import { GET } from '@/app/api/collection/route'
 
 const body = async () => {
-  const res = await GET()
+  const res = await GET(new Request('http://x/api/collection'))
   expect(res.status).toBe(200)
   // Replayed from history on every read, so it must never be served stale (ladder.ts's versioning
   // note) — and the cache half of that is the header, not just the version field.
@@ -280,7 +280,7 @@ describe('GET /api/collection?fields=v2 (#4482)', () => {
 
   it('carries the same v2 ladders as the full answer, less the from lists', async () => {
     listTrainedDayKeys.mockResolvedValue(['2026-01-01', '2026-01-02', '2026-01-03'])
-    const full = await (await GET()).json()
+    const full = await (await GET(new Request('http://x/api/collection'))).json()
     const lean = await (await read('http://x/api/collection?fields=v2')).json()
     const strip = (c: Record<string, { cats?: Record<string, unknown>[] }>) =>
       JSON.parse(JSON.stringify(c, (k, v) => (k === 'from' ? undefined : v)))
@@ -288,12 +288,10 @@ describe('GET /api/collection?fields=v2 (#4482)', () => {
     expect(lean.today).toBe(full.today)
   })
 
-  it('answers exactly as before without the parameter, with a request or without one', async () => {
+  it('answers in full without the parameter, whatever other query the request carries', async () => {
     listTrainedDayKeys.mockResolvedValue(['2026-01-01'])
-    const a = await (await GET()).text()
-    const b = await (await read('http://x/api/collection')).text()
+    const a = await (await read('http://x/api/collection')).text()
     const c = await (await read('http://x/api/collection?other=1')).text()
-    expect(b).toBe(a)
     expect(c).toBe(a)
     expect(JSON.parse(a)).toHaveProperty('collections')
     expect(JSON.parse(a).v2).toHaveProperty('titles')

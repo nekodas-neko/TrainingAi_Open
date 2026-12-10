@@ -46,13 +46,13 @@ const HISTORY_START = '2000-01-01'
 // is exactly the read every earlier caller makes. A request that names `fields` is checked strictly.
 const QuerySchema = z.object({ fields: z.literal('v2') }).strict()
 
-export async function GET(req?: Request) {
+export async function GET(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const params = req ? new URL(req.url).searchParams : null
-  const query = params?.has('fields') ? QuerySchema.safeParse(Object.fromEntries(params)) : null
+  const params = new URL(req.url).searchParams
+  const query = params.has('fields') ? QuerySchema.safeParse(Object.fromEntries(params)) : null
   if (query && !query.success) return NextResponse.json({ error: 'Invalid query' }, { status: 400 })
   const v2Only = query?.success === true
 
