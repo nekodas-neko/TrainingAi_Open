@@ -180,15 +180,20 @@ export async function GET(req: NextRequest) {
   const repo = await getRepository();
   const weekStartForFetch = startOfWeekInTz(tz);
   let weightHistoryFailed = false;
+  // #4517. The reads this route answers with an empty value when they fail. Each is named in
+  // `degraded` so the phone can tell a lower figure from a settled one; the figures themselves are
+  // unchanged. A name is added once however many times it fails.
+  const failed = new Set<string>();
+  const soft = <T,>(read: string, empty: T) => (): T => { failed.add(read); return empty };
   const [metrics, foodLogs, activityLogs, weekFoodSummary, weightHistory, todayWorkouts, bodyFatCalibration] = await Promise.all([
     repo.listBodyMetrics(userId, from, today),
-    repo.listFoodLogs(userId, today).catch(() => []),
+    repo.listFoodLogs(userId, today).catch(soft('food', [] as Awaited<ReturnType<typeof repo.listFoodLogs>>)),
     // From the earlier of the week's start and the 7-day `recent` window: both fold indoor steps (#3095).
-    repo.listActivityLogs(userId, [weekStartForFetch, from].sort()[0], today).catch(() => []),
-    repo.listFoodLogsSummary(userId, weekStartForFetch, today).catch(() => []),
-    repo.listBodyMetrics(userId, from180, today).catch(() => { weightHistoryFailed = true; return []; }),
-    repo.getWorkoutSessionsFrom(userId, todayStartUtc).catch(() => []),
-    repo.getBodyFatCalibration(userId).catch(() => null),
+    repo.listActivityLogs(userId, [weekStartForFetch, from].sort()[0], today).catch(soft('activity', [] as Awaited<ReturnType<typeof repo.listActivityLogs>>)),
+    repo.listFoodLogsSummary(userId, weekStartForFetch, today).catch(soft('weekly food', [] as Awaited<ReturnType<typeof repo.listFoodLogsSummary>>)),
+    repo.listBodyMetrics(userId, from180, today).catch(() => { weightHistoryFailed = true; failed.add('weight history'); return [] as Awaited<ReturnType<typeof repo.listBodyMetrics>>; }),
+    repo.getWorkoutSessionsFrom(userId, todayStartUtc).catch(soft('workouts', [] as Awaited<ReturnType<typeof repo.getWorkoutSessionsFrom>>)),
+    repo.getBodyFatCalibration(userId).catch(soft('body fat', null as Awaited<ReturnType<typeof repo.getBodyFatCalibration>>)),
   ]);
   // #2863. The plan meals counted as estimated, per day of the week so far, so today's Calories and
   // the week's total add the same estimates the Nutrition ring and the energy balance do. One
@@ -197,7 +202,7 @@ export async function GET(req: NextRequest) {
   const weekDates: string[] = [];
   for (let d = weekStartForFetch; d <= today; d = shiftDateStr(d, 1)) weekDates.push(d);
   const shared = sharedEstimateReads(repo, userId, d => (d === today ? Promise.resolve(foodLogs) : undefined));
-  const estimatesByDate = await countedEstimatesForRange(repo, userId, weekDates, shared);
+  const estimatesByDate = await countedEstimatesForRange(repo, userId, weekDates, shared, read => { failed.add(read) });
   const todayEstimates = estimatesByDate.get(today) ?? [];
 
   // Newest row (by date) that actually carries a weight — the last-known value, however old.
@@ -241,13 +246,13 @@ export async function GET(req: NextRequest) {
   // stands in for that session.
   const avgBpmBySession = await repo
     .getAvgBpmBySession(userId, todayWorkouts.filter(w => w.completedAt != null).map(w => w.id))
-    .catch(() => new Map<string, number>());
+    .catch(soft('heart rate', new Map<string, number>()));
 
   // #3044: a Health Connect copy of an in-app workout is not paid twice, and #3087: Oura's own
   // workouts the app did not log count too. Every loaded log is offered for both checks, not only
   // today's: a 23:30-00:30 log is yesterday's, and must still keep out a copy of it that starts after
   // midnight.
-  const movement = await budgetMovement(repo, userId, today, today, tz, { activityLogs, sessions: todayWorkouts });
+  const movement = await budgetMovement(repo, userId, today, today, tz, { activityLogs, sessions: todayWorkouts }, () => { failed.add('movement') });
   const activeEnergy = computeActiveEnergy({
     profile: { ageYears, weightKg: bodyWeightForEnergy, sex: userSex },
     strengthSessions: todayWorkouts
@@ -354,6 +359,8 @@ export async function GET(req: NextRequest) {
       bodyFatCalibration: bodyFatCalibration
         ? { offsetPct: bodyFatCalibration.offsetPct, pairCount: bodyFatCalibration.pairs.length, source: bodyFatCalibration.source }
         : null,
+      // Only when a read failed, so an answer with nothing missing is byte-for-byte what it was.
+      ...(failed.size > 0 ? { degraded: [...failed].sort() } : {}),
     },
     { headers: { "Cache-Control": "private, no-store" } },
   );

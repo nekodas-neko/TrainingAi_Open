@@ -34,6 +34,7 @@ import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { withLoggedDeviceSteps } from '@trainingai/shared/health/activity-steps';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
 import { UndoRefused } from '../../../shared/ui/undo/UndoStore.ts';
+import { HELD_COPY_MS } from '../../workouts/data/WorkoutResources.ts';
 
 const operationSchema = MutationSchema.extend({
   id: z.uuid(),
@@ -80,6 +81,7 @@ const operationSchema = MutationSchema.extend({
     context.addIssue({ code: 'custom', message: 'Invalid health change.' });
   }
 });
+const isPartial = (body: BodyData | null) => (body?.degraded?.length ?? 0) > 0;
 export type HealthOperation = z.infer<typeof operationSchema>;
 const verdictResponseSchema = z.object({
   date: z.string(),
@@ -205,7 +207,8 @@ export class HealthStore {
           new Date(saved?.bodyAt || this.now()),
           this.connection.timezone ?? deviceTimezone(),
         );
-        if (saved?.bodyAt && saved.sleepAt && !saved.stale) {
+        // A saved answer the server marked as missing a part (#4517) is shown but never trusted as fresh.
+        if (saved?.bodyAt && saved.sleepAt && !saved.stale && !isPartial(saved.body)) {
           this.policy.succeeded(Math.min(saved.bodyAt, saved.sleepAt));
         }
       } catch (failure) {
@@ -446,7 +449,9 @@ export class HealthStore {
       this.publish({ refreshing: manual && !quiet });
       const revision = this.revision;
       const results = await Promise.all([this.read('body_metrics'), this.read('manual_sleep')]);
-      if (results.every(Boolean) && revision === this.revision) {
+      // A marked body answer is shown (or set aside for the good copy), but it is not a success: it is
+      // read again through the backoff instead of standing for the view's whole lifetime.
+      if (results.every(Boolean) && revision === this.revision && !this.bodyMarked) {
         try {
           await this.write(() => (revision === this.revision ? { stale: false } : {}));
           if (revision === this.revision) {
@@ -476,6 +481,30 @@ export class HealthStore {
     });
     return this.reading;
   }
+  /** The notice on screen came from a failed body read (not a failed save, which a later read does not undo). */
+  private bodyReadFailed = false;
+  /** When a change that may move the body figures last landed (a write elsewhere invalidated them). */
+  private changedAt = 0;
+  /**
+   * The last body answer carried the server's mark (held or shown). The read itself succeeded: an upload
+   * waiting on it is confirmed. What it is not is fresh, so the refresh goes through the backoff.
+   */
+  private bodyMarked = false;
+  /**
+   * Whether a marked answer must give way to the body figures held. They live in `current.body`, saved
+   * with `health-records.v1`, and their age is `bodyAt`: when the server answered, kept across restarts.
+   * Held only while the copy is itself unmarked, from the same local day, and under HELD_COPY_MS old; a
+   * clock set back gives a negative age, which is not held. A change made since that copy was answered
+   * (a food logged, a sync) outranks it: that answer carries the change, the held copy cannot.
+   */
+  private holdsGoodCopy(data: BodyData) {
+    const held = this.current.body;
+    if (!isPartial(data) || !held || isPartial(held) || !this.current.bodyAt) return false;
+    const age = this.now() - this.current.bodyAt;
+    if (age < 0 || age > HELD_COPY_MS || this.changedAt > this.current.bodyAt) return false;
+    const tz = this.connection.timezone ?? deviceTimezone();
+    return toAestDay(new Date(this.current.bodyAt), tz) === toAestDay(new Date(this.now()), tz);
+  }
   private async read(domain: HealthOperation['domain']) {
     const generation = this.generation;
     const revision = this.revision;
@@ -495,6 +524,17 @@ export class HealthStore {
       if (generation !== this.generation || revision !== this.revision) {
         return false;
       }
+      if (domain === 'body_metrics') this.bodyMarked = isPartial(data as BodyData);
+      // #4517. The server answered, but with a part of itself missing: the good copy of this day stays
+      // shown and saved, and the read is retried through the backoff. Not while a change of the
+      // person's own waits on this answer (`covered`): the answer carries that change and the held copy
+      // cannot, and the upload behind it must be confirmed or it blocks every change queued after it.
+      if (domain === 'body_metrics' && covered.length === 0 && this.holdsGoodCopy(data as BodyData)) {
+        if (this.bodyReadFailed) this.publish({ bodyError: null });
+        this.bodyReadFailed = false;
+        return true;
+      }
+      this.bodyReadFailed = false;
       if (
         domain === 'body_metrics' &&
         this.current.operations.some(
@@ -517,9 +557,12 @@ export class HealthStore {
               operations: state.operations.filter((op) => !covered.includes(op.id)),
             },
       );
+      // True means the server answered and the answer is in place, marked or not: that is what an
+      // upload's readback waits for. Whether it is fresh is `bodyMarked`, read by `refresh`.
       return revision === this.revision;
     } catch (error) {
       if (generation === this.generation) {
+        if (domain === 'body_metrics') this.bodyReadFailed = true;
         if (isAuthRefusal(error)) {
           this.publish({ denied: true, error: 'Check your account to access health records.' });
         }
@@ -538,6 +581,7 @@ export class HealthStore {
       return;
     }
     this.revision++;
+    this.changedAt = this.now();
     this.policy.invalidate();
     try {
       await this.write(() => ({ stale: true }));
