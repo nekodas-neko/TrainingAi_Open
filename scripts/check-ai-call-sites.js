@@ -22,14 +22,21 @@
 //      refused; `ai` and `@ai-sdk/react` are allowed only for the client chat plumbing in
 //      MOBILE_CHAT_NAMES (message types, transport, `Chat`, `useChat`), none of which calls a model.
 //
-//   5. #4500. A route that awaits `loggedGenerateObject` answers JSON when the call throws (a
-//      `NoObjectGeneratedError` or an `APICallError`; both reach the route as a throw). The call sits in
-//      a `try` whose `catch` builds the answer with `.json(`, `aiPausedResponse(` or `personLeftResponse(`
-//      and does not just rethrow; a call inside a local helper (`const askModel = async () => ...`) is
-//      held to the same rule at the places the helper is called. Only `app/**/route.ts` files are read:
-//      a `lib/` helper that calls the model (the top-up, the prescription) is held to it by the hostile
-//      reply table instead (`lib/ai/__tests__/helpers/hostile-table.ts`), which drives it through a route.
-//      Runs here and not as its own script because this script is already a step of the Custom Rules job.
+//   5. #4500. A route that awaits `loggedGenerateObject` or `loggedGenerateText` answers JSON when the
+//      call throws (a `NoObjectGeneratedError` or an `APICallError`; both reach the route as a throw).
+//      The call sits in a `try` whose `catch` builds the answer with `.json(`, `new Response(JSON.stringify(`,
+//      `aiPausedResponse(` or `personLeftResponse(` (a `new Response('text')` is not JSON and does not count)
+//      and does not just rethrow. A call inside a named local helper (`const askModel = async () => ...`,
+//      `async function ask() {...}`) is held to the same rule at the places the helper is called. A call
+//      `return`ed without `await` inside a try is refused: the try is left before the promise rejects, so
+//      the catch never runs (`return await` is fine). Only `app/**/route.ts` files are read: a `lib/` helper
+//      that calls the model (the top-up, the prescription) is held to it by the hostile reply table instead
+//      (`lib/ai/__tests__/helpers/hostile-table.ts`), which drives it through a route. Runs here and not as
+//      its own script because this script is already a step of the Custom Rules job.
+//      NOT CAUGHT by rule 5, on purpose (it is a regex over text, and these need a real flow analysis): a
+//      `'.json('` quoted in a string inside a catch that answers nothing; a catch that answers on one
+//      branch and rethrows on another (`catch (e) { if (x) return Response.json(...); throw e }`); a call
+//      whose promise is stored and awaited elsewhere; a helper handed around by reference, not by name.
 //
 // What counts as an SDK entry point: every model-calling export of the installed `ai` package
 // (SDK_FUNCS below). `generateObject`, `generateText`, `streamText` and `streamObject` are matched by
@@ -368,13 +375,9 @@ function findMobileHits(code) {
   return hits;
 }
 
-/**
- * The hits in one file: `[{ line, text }]`. `sections` is the table's keys; `rel` the repo-relative
- * path with forward slashes.
- */
-
-const JSON_ANSWER = /\.json\s*\(|\baiPausedResponse\s*\(|\bpersonLeftResponse\s*\(|\bnew\s+Response\s*\(/;
+const JSON_ANSWER = /\.json\s*\(|\baiPausedResponse\s*\(|\bpersonLeftResponse\s*\(|\bnew\s+Response\s*\(\s*JSON\.stringify\s*\(/;
 const ROUTE_FILE = /^app\/.*\/route\.[cm]?[jt]sx?$/;
+const OBJECT_OR_TEXT = 'loggedGenerate(?:Object|Text)';
 
 /** Every `try { } catch { }` in `code`: the span of the try body and the text of the catch body. */
 function tryBlocks(code) {
@@ -406,32 +409,97 @@ function tryBlocks(code) {
 const catchAnswers = (body) => JSON_ANSWER.test(body);
 
 /**
- * Rule 5: each `await loggedGenerateObject(` in a route sits in a try whose catch answers JSON, directly
- * or through a local helper called inside such a try.
+ * The function bodies in `code` that carry a name: `const f = async (...) => {`, `function f(...) {`.
+ * `[{ name, declAt, open, close }]`, where `declAt` is where the declaration starts and `open`/`close`
+ * are the braces of the body. A parameter list or a return type may hold parentheses, generics and
+ * braces (`async function ask(x = f()): Promise<{ a: string }> {`), so the body is found by walking
+ * past the balanced parameter list and then to the first `{` outside any `<...>`.
+ */
+function namedFunctions(code) {
+  const out = [];
+  const bodyOpen = (from) => {
+    let angle = 0;
+    for (let i = from; i < code.length; i++) {
+      const ch = code[i];
+      if (ch === '<') angle++;
+      else if (ch === '>' && code[i - 1] !== '=') angle = Math.max(0, angle - 1);
+      else if (ch === '{' && angle === 0) return i;
+      else if (ch === ';' && angle === 0) return -1;
+    }
+    return -1;
+  };
+  for (const m of code.matchAll(/\b(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*(?:<[^>(]*>)?\s*\(/g)) {
+    const paren = m.index + m[0].length - 1;
+    const end = matchClose(code, paren);
+    if (end < 0) continue;
+    const open = bodyOpen(end + 1);
+    const close = open < 0 ? -1 : matchClose(code, open);
+    if (close >= 0) out.push({ name: m[1], declAt: m.index, open, close });
+  }
+  for (const m of code.matchAll(/\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:<[^>(]*>\s*)?(\(|[A-Za-z_$][\w$]*\s*=>)/g)) {
+    let arrowAt;
+    if (m[2] === '(') {
+      const paren = m.index + m[0].length - 1;
+      const end = matchClose(code, paren);
+      if (end < 0) continue;
+      arrowAt = code.indexOf('=>', end);
+      if (arrowAt < 0 || /[;{}]/.test(code.slice(end + 1, arrowAt).replace(/<[^>]*>|\{[^}]*\}/g, ''))) continue;
+    } else {
+      arrowAt = m.index + m[0].length - 2;
+    }
+    let i = arrowAt + 2;
+    while (/\s/.test(code[i] ?? '')) i++;
+    if (code[i] !== '{') continue;
+    const close = matchClose(code, i);
+    if (close >= 0) out.push({ name: m[1], declAt: m.index, open: i, close });
+  }
+  return out;
+}
+
+/**
+ * Rule 5: each `await loggedGenerateObject(` / `await loggedGenerateText(` in a route sits in a try whose
+ * catch answers JSON, directly or through a local helper called inside such a try. A call that is
+ * `return`ed without `await` inside a try is not covered by that try (the rejection happens after the
+ * function has left it), so it is its own hit.
+ *
+ * STILL CANNOT CATCH (rule 5 is a regex over text, not a flow analysis): the string `'.json('` quoted
+ * inside a catch that answers nothing; a catch that answers only on one branch and rethrows on another
+ * (`catch (e) { if (x) return Response.json(...); throw e }`); a call whose promise is stored and awaited
+ * elsewhere; a helper passed around by reference rather than called by name. Comments are stripped
+ * first, so prose does not count.
  */
 function findCatchHits(code) {
   const hits = [];
-  const tries = tryBlocks(code).filter((t) => catchAnswers(t.catchBody));
-  const guarded = (at) => tries.some((t) => at > t.start && at < t.end);
-  for (const m of code.matchAll(/\bawait\s+loggedGenerateObject\s*[(<]/g)) {
+  const tries = tryBlocks(code);
+  const answering = tries.filter((t) => catchAnswers(t.catchBody));
+  const guarded = (at) => answering.some((t) => at > t.start && at < t.end);
+  const functions = namedFunctions(code);
+  for (const m of code.matchAll(new RegExp(String.raw`\b(await|return)\s+(${OBJECT_OR_TEXT})\s*[(<]`, 'g'))) {
+    const call = m[2];
+    if (m[1] === 'return' && tries.some((t) => m.index > t.start && m.index < t.end)) {
+      hits.push({ line: lineOf(code, m.index), text: `${call}( is returned without \`await\` inside a try: its rejection happens after the try is left, so the catch never answers it (use \`return await\`)` });
+      continue;
+    }
     if (guarded(m.index)) continue;
-    // Inside a local helper: `const askModel = async () => { ... }` (or a function declaration).
+    // Inside a named local helper: the helper's callers are held to the rule instead.
     let covered = false;
-    for (const h of code.matchAll(/\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=>\s*\{|\b(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*(?::[^{]+)?\{/g)) {
-      const open = h.index + h[0].length - 1;
-      const close = matchClose(code, open);
-      if (close < 0 || m.index < open || m.index > close) continue;
-      const name = h[1] ?? h[2];
-      const calls = [...code.matchAll(new RegExp(String.raw`\b${name}\s*\(`, 'g'))].filter((c) => c.index < open || c.index > close);
+    for (const h of functions) {
+      if (m.index < h.open || m.index > h.close) continue;
+      const calls = [...code.matchAll(new RegExp(String.raw`\b${h.name}\s*\(`, 'g'))].filter((c) => c.index > h.close || (c.index < h.declAt));
       if (calls.length > 0 && calls.every((c) => guarded(c.index))) covered = true;
     }
     if (!covered) {
-      hits.push({ line: lineOf(code, m.index), text: 'loggedGenerateObject( is awaited outside a try whose catch answers JSON (.json( / aiPausedResponse( / personLeftResponse(): a thrown NoObjectGeneratedError or APICallError would reach the client as a bodiless 500' });
+      hits.push({ line: lineOf(code, m.index), text: `${call}( is awaited outside a try whose catch answers JSON (.json( / aiPausedResponse( / personLeftResponse(): a thrown NoObjectGeneratedError or APICallError would reach the client as a bodiless 500` });
     }
   }
   return hits;
 }
 
+
+/**
+ * The hits in one file: `[{ line, text }]`. `sections` is the table's keys; `rel` the repo-relative
+ * path with forward slashes.
+ */
 function findHits(raw, rel, sections) {
   const hits = [];
   const code = stripComments(raw);
