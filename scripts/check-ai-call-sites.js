@@ -22,6 +22,15 @@
 //      refused; `ai` and `@ai-sdk/react` are allowed only for the client chat plumbing in
 //      MOBILE_CHAT_NAMES (message types, transport, `Chat`, `useChat`), none of which calls a model.
 //
+//   5. #4500. A route that awaits `loggedGenerateObject` answers JSON when the call throws (a
+//      `NoObjectGeneratedError` or an `APICallError`; both reach the route as a throw). The call sits in
+//      a `try` whose `catch` builds the answer with `.json(`, `aiPausedResponse(` or `personLeftResponse(`
+//      and does not just rethrow; a call inside a local helper (`const askModel = async () => ...`) is
+//      held to the same rule at the places the helper is called. Only `app/**/route.ts` files are read:
+//      a `lib/` helper that calls the model (the top-up, the prescription) is held to it by the hostile
+//      reply table instead (`lib/ai/__tests__/helpers/hostile-table.ts`), which drives it through a route.
+//      Runs here and not as its own script because this script is already a step of the Custom Rules job.
+//
 // What counts as an SDK entry point: every model-calling export of the installed `ai` package
 // (SDK_FUNCS below). `generateObject`, `generateText`, `streamText` and `streamObject` are matched by
 // name anywhere; the rest (`embed`, `rerank`, ...) are common words, so they are matched only when the
@@ -363,6 +372,66 @@ function findMobileHits(code) {
  * The hits in one file: `[{ line, text }]`. `sections` is the table's keys; `rel` the repo-relative
  * path with forward slashes.
  */
+
+const JSON_ANSWER = /\.json\s*\(|\baiPausedResponse\s*\(|\bpersonLeftResponse\s*\(|\bnew\s+Response\s*\(/;
+const ROUTE_FILE = /^app\/.*\/route\.[cm]?[jt]sx?$/;
+
+/** Every `try { } catch { }` in `code`: the span of the try body and the text of the catch body. */
+function tryBlocks(code) {
+  const out = [];
+  for (const m of code.matchAll(/\btry\s*\{/g)) {
+    const open = m.index + m[0].length - 1;
+    const close = matchClose(code, open);
+    if (close < 0) continue;
+    let i = close + 1;
+    while (/\s/.test(code[i] ?? '')) i++;
+    if (!code.startsWith('catch', i)) continue;
+    i += 'catch'.length;
+    while (/\s/.test(code[i] ?? '')) i++;
+    if (code[i] === '(') {
+      const end = matchClose(code, i);
+      if (end < 0) continue;
+      i = end + 1;
+      while (/\s/.test(code[i] ?? '')) i++;
+    }
+    if (code[i] !== '{') continue;
+    const catchClose = matchClose(code, i);
+    if (catchClose < 0) continue;
+    out.push({ start: open, end: close, catchBody: code.slice(i + 1, catchClose) });
+  }
+  return out;
+}
+
+/** A catch answers: it builds a JSON response, and is not only a rethrow. */
+const catchAnswers = (body) => JSON_ANSWER.test(body);
+
+/**
+ * Rule 5: each `await loggedGenerateObject(` in a route sits in a try whose catch answers JSON, directly
+ * or through a local helper called inside such a try.
+ */
+function findCatchHits(code) {
+  const hits = [];
+  const tries = tryBlocks(code).filter((t) => catchAnswers(t.catchBody));
+  const guarded = (at) => tries.some((t) => at > t.start && at < t.end);
+  for (const m of code.matchAll(/\bawait\s+loggedGenerateObject\s*[(<]/g)) {
+    if (guarded(m.index)) continue;
+    // Inside a local helper: `const askModel = async () => { ... }` (or a function declaration).
+    let covered = false;
+    for (const h of code.matchAll(/\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=>\s*\{|\b(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*(?::[^{]+)?\{/g)) {
+      const open = h.index + h[0].length - 1;
+      const close = matchClose(code, open);
+      if (close < 0 || m.index < open || m.index > close) continue;
+      const name = h[1] ?? h[2];
+      const calls = [...code.matchAll(new RegExp(String.raw`\b${name}\s*\(`, 'g'))].filter((c) => c.index < open || c.index > close);
+      if (calls.length > 0 && calls.every((c) => guarded(c.index))) covered = true;
+    }
+    if (!covered) {
+      hits.push({ line: lineOf(code, m.index), text: 'loggedGenerateObject( is awaited outside a try whose catch answers JSON (.json( / aiPausedResponse( / personLeftResponse(): a thrown NoObjectGeneratedError or APICallError would reach the client as a bodiless 500' });
+    }
+  }
+  return hits;
+}
+
 function findHits(raw, rel, sections) {
   const hits = [];
   const code = stripComments(raw);
@@ -374,6 +443,8 @@ function findHits(raw, rel, sections) {
   // The wrappers live here; it is the one file that calls the SDK bare.
   if (rel === INSTRUMENT) return hits;
   if (rel.startsWith('mobile/src/')) hits.push(...findMobileHits(code));
+
+  if (ROUTE_FILE.test(rel)) hits.push(...findCatchHits(code));
 
   const wrappers = [];
   for (const m of code.matchAll(WRAPPER_CALL)) {
