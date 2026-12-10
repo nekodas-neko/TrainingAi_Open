@@ -20,7 +20,7 @@ function setup() {
     getOuraCloudSwitchDay: async () => null,
   } as unknown as WorkoutRepository
   const tool = buildChatTools(repo, 'u1', TZ, TODAY).getRecoveryData
-  const run = (fromDate: string, toDate: string) => tool.execute!({ fromDate, toDate } as never, { toolCallId: 't', messages: [] }) as Promise<Record<string, unknown>>
+  const run = (fromDate: string, toDate: string) => tool.execute!({ fromDate, toDate } as never, { toolCallId: 't', messages: [] }) as unknown as Promise<Record<string, unknown>>
   return { asked, run }
 }
 const span = (from: string, days: number) => [from, shiftDateStr(from, days - 1)] as const

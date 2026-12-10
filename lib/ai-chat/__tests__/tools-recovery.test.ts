@@ -28,7 +28,7 @@ describe('getRecoveryData chat tool', () => {
       { fromDate: '2026-07-10', toDate: '2026-07-16' },
       { toolCallId: 't1', messages: [] },
     ))
-    expect(out.bodyMetrics[0]).toMatchObject({ hrvMs: 52, spo2Pct: 96.4 })
+    expect(out.bodyMetrics?.[0]).toMatchObject({ hrvMs: 52, spo2Pct: 96.4 })
   })
 
   it('sends the day\'s steps the app shows, treadmill included (#3095)', async () => {
@@ -37,7 +37,7 @@ describe('getRecoveryData chat tool', () => {
       { fromDate: '2026-07-10', toDate: '2026-07-16' },
       { toolCallId: 't1', messages: [] },
     ))
-    expect(out.bodyMetrics[0].steps).toBe(11_000)
+    expect(out.bodyMetrics?.[0].steps).toBe(11_000)
   })
 })
 
