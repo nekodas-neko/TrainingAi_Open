@@ -105,6 +105,12 @@ describe.skipIf(!canRun)('walking plan with a lost read (#4546)', () => {
     ['the goals read', 'getUserGoals', 0],
     ['the user read', 'getUserById', 0],
     ['the sleep read inside the heart-rate profile', 'listSleepSessions', 0],
+    // The settle reads the user itself first; the profile's own read is the second call.
+    ['the user read inside the heart-rate profile', 'getUserById', 1],
+    ['the observed heart-rate read inside the profile', 'getObservedHrProfile', 0],
+    ['the fitness-test read inside the profile', 'listFitnessTests', 0],
+    // The profile starts its body-metrics read before the week is measured: the first call is its own.
+    ['the resting heart-rate read inside the profile', 'listBodyMetrics', 0],
   ] as const)('%s lost: the week is left unjudged and nothing is stored; the next healthy pass judges it as a healthy one would', async (_name, method, skip) => {
     await settle(U) // healthy once, to know the target
     const healthy = await stored(U)
@@ -124,6 +130,50 @@ describe.skipIf(!canRun)('walking plan with a lost read (#4546)', () => {
     await settle(U)
     expect(await stored(U)).toEqual(healthy)
     expect((await dayRows(U)).length).toBeGreaterThan(0)
+  })
+
+  it('a heart-rate read lost for a logged walk: the week is left unjudged and nothing is stored; the next pass judges it', async () => {
+    await pool.query(
+      `INSERT INTO activity_logs (user_id, date, activity_type, title, start_time, end_time, duration_min) VALUES ($1,$2,'walk','Walk','07:00:00','07:40:00',40)`,
+      [U, '2026-12-03'])
+    try {
+      await settle(U)
+      const healthy = await stored(U)
+      expect(healthy!.weeks).toHaveLength(1)
+      await seedState(U, PLAN_U)
+      await pool.query(`DELETE FROM prescribed_runs WHERE user_id = $1`, [U])
+      failRead(plan, 'getHrForWindow')
+      await settle(U)
+      expect(plan.hits).toBe(1) // the account has a log, so the read was really made
+      expect((await stored(U))!.weeks).toEqual([])
+      expect(await dayRows(U)).toEqual([])
+      await settle(U)
+      expect(await stored(U)).toEqual(healthy)
+    } finally {
+      await pool.query(`DELETE FROM activity_logs WHERE user_id = $1`, [U])
+    }
+  })
+
+  it('a day is not marked done on a pass that lost a read; the next healthy pass completes it', async () => {
+    const DAY = '2026-12-08'
+    await pool.query(`INSERT INTO body_metrics (user_id, date, steps) VALUES ($1,$2,9000)`, [U, DAY])
+    try {
+      const status = async () => (await pool.query(`SELECT status FROM prescribed_runs WHERE user_id = $1 AND date = $2`, [U, DAY])).rows[0]?.status
+      await settle(U)
+      expect(await status()).toBe('completed') // healthy: the day's steps meet its target
+      await pool.query(`DELETE FROM prescribed_runs WHERE user_id = $1`, [U])
+      await settle(U)
+      await pool.query(`UPDATE prescribed_runs SET status = 'pending', activity_log_id = NULL WHERE user_id = $1 AND date = $2`, [U, DAY])
+      await seedState(U, PLAN_U)
+      failRead(plan, 'listRestDays')
+      await settle(U)
+      expect(plan.hits).toBe(1)
+      expect(await status()).toBe('pending')
+      await settle(U)
+      expect(await status()).toBe('completed')
+    } finally {
+      await pool.query(`DELETE FROM body_metrics WHERE user_id = $1 AND date = $2`, [U, DAY])
+    }
   })
 
   it('the rest day is not read as a missed day by a lost read, in what the screen is shown either', async () => {

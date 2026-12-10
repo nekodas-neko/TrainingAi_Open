@@ -6,7 +6,7 @@
 // Made-up account and numbers only. No model call is involved.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import { failRead, healRead } from '@/lib/__tests__/helpers/fail-once-repo'
-import { todayInTz } from '@trainingai/shared/date-utils'
+import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 
 const authUser = { id: '' }
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: authUser.id, timezone: 'Australia/Brisbane' } }) }))
@@ -182,6 +182,38 @@ describe.skipIf(!canRun)('today\'s run with a lost snapshot read (#4546)', () =>
     const ok = await post(OVERRIDE, { runType: 'easy', durationMin: 30 })
     expect(ok.status).toBe(200)
     expect(await runs(T)).toHaveLength(1)
+  })
+
+  it('creating a plan, the second phase loses the last hard run\'s activity: the plan exists, no day row is stored, the answer is marked', async () => {
+    authUser.id = N
+    await pool.query(`DELETE FROM running_plans WHERE user_id = $1`, [N])
+    await pool.query(`DELETE FROM activity_logs WHERE user_id = $1`, [N])
+    const [{ id: oldPlan }] = (await pool.query(
+      `INSERT INTO running_plans (user_id, goal_kind, framework_key, fitness_snapshot, is_active) VALUES ($1,'heart_health','polarized-80-20','{}'::jsonb,false) RETURNING id`, [N])).rows
+    const [{ id: logId }] = (await pool.query(
+      `INSERT INTO activity_logs (user_id, date, activity_type, title, start_time, end_time, duration_min) VALUES ($1,$2,'run','Tempo','06:00:00','06:40:00',40) RETURNING id`,
+      [N, shiftDateStr(today, -1)])).rows
+    await pool.query(
+      `INSERT INTO prescribed_runs (user_id, plan_id, date, run_type, status, completed_as, activity_log_id) VALUES ($1,$2,$3,'tempo','completed','run',$4)`,
+      [N, oldPlan, shiftDateStr(today, -1), logId])
+    try {
+      failRead(plan, 'getActivityLogById')
+      const lost = await post(POST, { goalKind: 'heart_health' })
+      expect(plan.hits).toBe(1) // the read was really made, in the second phase
+      const body = await lost.json()
+      expect(lost.status).toBe(200)
+      expect(body.degraded).toBe(true)
+      expect(body.run).toBeNull()
+      expect((await pool.query(`SELECT 1 FROM prescribed_runs WHERE user_id = $1 AND plan_id <> $2`, [N, oldPlan])).rowCount).toBe(0)
+      // The next healthy open of the day creates the day's row.
+      const next = await get()
+      expect('degraded' in next.body).toBe(false)
+      expect((await pool.query(`SELECT 1 FROM prescribed_runs WHERE user_id = $1 AND plan_id <> $2`, [N, oldPlan])).rowCount).toBe(1)
+    } finally {
+      await pool.query(`DELETE FROM prescribed_runs WHERE user_id = $1`, [N])
+      await pool.query(`DELETE FROM running_plans WHERE user_id = $1`, [N])
+      await pool.query(`DELETE FROM activity_logs WHERE user_id = $1`, [N])
+    }
   })
 
   it('creating a plan with the read lost: a retryable 503 and no plan saved; healthy saves it', async () => {
