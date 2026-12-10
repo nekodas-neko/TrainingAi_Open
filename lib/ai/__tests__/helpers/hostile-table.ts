@@ -41,6 +41,15 @@ export interface LoggedCall { section: string; ok: boolean }
 export interface HostileRoute {
   /** A key of `AI_SECTIONS`. A new section without a table that names it fails `hostile-coverage-4500`. */
   section: AiSection
+  /**
+   * For a section that is a step inside another route's call and has a fallback (the top-up: its
+   * failure leaves the meal as it was). The hostile reply is the SECOND request; `first` is the good
+   * reply the route needs to get there. The route must still answer 200 with a usable body, the step's
+   * own section must log `ok = false`, and the requests are the first plus what the retry rules allow.
+   */
+  degrades?: { first: GeminiReply; check: (body: unknown) => void | Promise<void> }
+  /** Names this table when a section has several (the scan's three modes). */
+  label?: string
   /** `object`: a `generateObject` call (the one retry covers a refused reply too). `stream`: `streamText`. */
   kind: 'object' | 'stream'
   /** Reset the route's mocks, then call it with a request that reaches the model. */
@@ -77,8 +86,9 @@ export function expectedRequests(kind: ReplyKind, route: Pick<HostileRoute, 'kin
 }
 
 export function runHostileTable(route: HostileRoute): void {
+  if (route.degrades) return runDegradingTable(route, route.degrades)
   const timeout = 12_000
-  describe(`hostile Gemini replies: ${route.section}`, () => {
+  describe(`hostile Gemini replies: ${route.section}${route.label ? ` (${route.label})` : ''}`, () => {
     it('a good reply passes through the real SDK and the route answers as the mocked tests expect', async () => {
       gemini.script(...route.good.script)
       const before = route.saved()
@@ -105,6 +115,34 @@ export function runHostileTable(route: HostileRoute): void {
         await vi.waitFor(() => expect(route.logged().length).toBeGreaterThan(0))
         expect(route.logged().every(l => l.ok === false && l.section === route.section)).toBe(true)
         expect(route.saved()).toEqual(before)
+      }, timeout)
+    }
+  })
+}
+
+function runDegradingTable(route: HostileRoute, degrades: NonNullable<HostileRoute['degrades']>): void {
+  const timeout = 12_000
+  describe(`hostile Gemini replies: ${route.section}${route.label ? ` (${route.label})` : ''}`, () => {
+    it('a good reply to the step is used', async () => {
+      gemini.script(degrades.first, ...route.good.script)
+      const res = await route.call()
+      await route.good.check(res, await res.json())
+      expect(res.status).toBe(200)
+      await vi.waitFor(() => expect(route.logged().filter(l => l.section === route.section)).toEqual([expect.objectContaining({ ok: true })]))
+    }, timeout)
+
+    for (const kind of Object.keys(HOSTILE_REPLIES) as ReplyKind[]) {
+      const skip = route.notApplicable?.[kind] ?? (kind === 'stream-cut-in-tool-call' && route.kind === 'object' ? 'an object call reads one JSON reply, there is no stream to cut' : undefined)
+      if (skip) { it.skip(`${kind} — not applicable: ${skip}`, () => {}); continue }
+      it(`${kind}: the route still answers, the step logs ok = false, bounded requests`, async () => {
+        gemini.script(degrades.first, HOSTILE_REPLIES[kind]())
+        const res = await route.call()
+        expect(res.status).toBe(200)
+        await degrades.check(await res.json())
+        expect(gemini.requests.length).toBe(1 + (route.requests?.[kind] ?? expectedRequests(kind, route)))
+        await vi.waitFor(() => expect(route.logged().filter(l => l.section === route.section).length).toBeGreaterThan(0))
+        expect(route.logged().filter(l => l.section === route.section).every(l => l.ok === false)).toBe(true)
+        expect(route.saved()).toEqual(0)
       }, timeout)
     }
   })
