@@ -341,9 +341,10 @@ export class WorkoutResources {
               data,
             }),
           );
-        }
-        if (entry.spec.sweep) {
-          await this.sweepSaved(entry.spec.sweep, resourceKey(entry.spec)).catch(reportError);
+          // Only once the new copy is saved: a view that chose not to save must keep the copy it has.
+          if (entry.spec.sweep) {
+            await this.sweepSaved(entry.spec.sweep, resourceKey(entry.spec)).catch(reportError);
+          }
         }
       } catch (failure) {
         error = failureNotice('Loaded, but could not save this view for offline use.', failure);

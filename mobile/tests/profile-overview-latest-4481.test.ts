@@ -58,12 +58,34 @@ test('with this phone\'s own newest rows laid over it, including one that clears
   assert.deepEqual(newGroups(yearOfRows(), local), mainGroups(yearOfRows(), local));
 });
 
+test('a change waiting to upload for a day older than the week does not hide that day\'s other figures', () => {
+  // The server's year: steps last recorded on day(9); a weigh-in yesterday.
+  const year: MetricRow[] = [
+    { date: day(20), weightKg: 79, steps: 8000 },
+    { date: day(9), weightKg: 81, steps: 9000 },
+    { date: day(1), weightKg: 80 },
+  ];
+  // This phone still holds a water entry for day(9), queued since before the week began.
+  const local: MetricRow[] = [{ date: day(9), waterMl: 250, steps: null, weightKg: null }];
+  const figure = (groups: ReturnType<typeof newGroups>, label: string) =>
+    groups.flatMap((g) => g.readings).find((r) => r.label === label);
+  const groups = newGroups(year, local);
+  assert.equal(figure(groups, 'Steps')?.asOf, day(9), 'steps still show, from the day they were last recorded');
+  assert.equal(figure(groups, 'Weight')?.asOf, day(1));
+  // A local row older than the week with its own value for a metric still wins for that day.
+  const edited = newGroups(year, [{ date: day(9), steps: 12000 }]);
+  assert.equal(figure(edited, 'Steps')?.asOf, day(9));
+  assert.match(figure(edited, 'Steps')?.value ?? '', /12,?000/);
+  assert.equal(figure(edited, 'Weight')?.asOf, day(1));
+});
+
 test('a server that could not read the history falls back as it did', () => {
   const recent = [{ date: day(1), weightKg: 80 }];
   const rows = overviewRowsByDate(null, [], recent);
   assert.deepEqual([...rows.keys()], [day(1)]);
   assert.equal(overviewRowsByDate(null, []).size, 0);
-  assert.equal(overviewRowsByDate(undefined, [], recent).size, 0);
+  // An answer with no compact overview at all (a server from before it) falls back the same way.
+  assert.deepEqual([...overviewRowsByDate(undefined, [], recent).keys()], [day(1)]);
 });
 
 test('an older saved copy (a year of rows) is not this view and cannot reach the screen', () => {
