@@ -136,12 +136,54 @@ export async function POST(req: Request) {
     const parsed = BodySchema.safeParse(read.body)
     if (!parsed.success) return NextResponse.json({ error: 'Invalid request body' }, { status: 400, headers: NO_STORE })
 
+    const scope = withClientDomains(coachScope(parsed.data.scope), parsed.data.patchDomains)
+    const tz = session.user?.timezone ?? DEFAULT_TZ
+    const todayIso = todayInTz(tz)
+    const repo = await getRepositoryAsync()
+
+    // #4450: the turn's first reads start together (the thread, the injuries, the context): none
+    // depends on another. Only these three, because the pool is 10 and a wide fan is slower. Each
+    // answer is read below in the order the sequential code read it, so the first refusal is the
+    // same one; a read that fails after the route has already answered is not left unhandled.
+    // An intent this scope does not offer is refused before the context is read (that read is not even
+    // started for it), as it always was.
+    const intent = parsed.data.intent
+    const intentRefused = !!intent && !intentAllowed(intent, {
+      lift: parsed.data.context?.origin === 'exercise' && !!parsed.data.context.sessionExerciseId,
+      liftPreference: scope.patchDomains.includes('lift_preference'),
+      training: scope.readTools === null,
+    })
+    const turn = parsed.data.turn
+    const threadRead = turn
+      ? (async () => { await ensureSchema(); return resolveTurnMessages(getDb(), userId, turn) })()
+      : null
+    const injuryRead = (async () => repo.listInjuries(userId))()
+    const contextInput = parsed.data.context
+    // The lift's stored preference is the `from` of a lift-card change. Only a lift button's turn
+    // is told to read it from the block, so only that turn pays for the read; every other turn's
+    // prompt is as it was.
+    const readsPreference = scope.patchDomains.includes('lift_preference') && intentReadsPreference(intent)
+    const startContext = () => contextInput && !intentRefused
+      ? (async () => {
+          await ensureSchema()
+          return resolveCoachContext(
+            getDb(), repo, userId, contextInput, tz,
+            // The nutrition scope withholds training reads, so it gets no training block either.
+            { training: scope.readTools === null, ...(readsPreference && { preference: true }) },
+          )
+        })()
+      : null
+    // Reading the preference also clears the person's expired one-shots, which is a write. A request
+    // the route goes on to refuse must have written nothing, so that one context read waits until
+    // the thread has been accepted; every other context read starts now.
+    let contextRead = readsPreference ? null : startContext()
+    for (const read of [threadRead, injuryRead, contextRead]) read?.catch(() => {})
+
     // #4408: a turn that carries a delta is laid over the saved thread first, verifying the thread is
     // this user's, so every line below reads the whole conversation as it always has.
     let turnMessages = parsed.data.messages as unknown[] | undefined
-    if (parsed.data.turn) {
-      await ensureSchema()
-      const resolved = await resolveTurnMessages(getDb(), userId, parsed.data.turn)
+    if (threadRead) {
+      const resolved = await threadRead
       if (!resolved.ok) {
         return resolved.reason === 'too_long'
           ? NextResponse.json({ error: 'Invalid request body' }, { status: 400, headers: NO_STORE })
@@ -153,11 +195,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Invalid request body' }, { status: 400, headers: NO_STORE })
     }
 
-    const scope = withClientDomains(coachScope(parsed.data.scope), parsed.data.patchDomains)
-    const tz = session.user?.timezone ?? DEFAULT_TZ
-    const todayIso = todayInTz(tz)
-    const repo = await getRepositoryAsync()
-
     // A widget the user typed past instead of tapping has no result, and the provider refuses a
     // thread containing an unanswered tool call — which wedged the conversation permanently rather
     // than for one turn. Close those off first (see `dangling-widgets.ts`).
@@ -166,36 +203,21 @@ export async function POST(req: Request) {
     // the workout engine applies the injury regardless.
     let injuryLine = ''
     try {
-      injuryLine = buildInjuryContext(await repo.listInjuries(userId), todayIso)
+      injuryLine = buildInjuryContext(await injuryRead, todayIso)
     } catch (error) {
       errorLog(error, 'API /coach injury context')
     }
 
     // Before the model is called, and refusing rather than dropping: a context id that is not the
     // user's answers the same 404 the apply path gives a foreign target, and nothing is streamed.
-    const intent = parsed.data.intent
-    if (intent && !intentAllowed(intent, {
-      lift: parsed.data.context?.origin === 'exercise' && !!parsed.data.context.sessionExerciseId,
-      liftPreference: scope.patchDomains.includes('lift_preference'),
-      training: scope.readTools === null,
-    })) {
+    if (intentRefused) {
       return NextResponse.json({ error: 'Invalid request body' }, { status: 400, headers: NO_STORE })
     }
 
+    if (readsPreference) contextRead = startContext()
     let contextBlock = ''
-    if (parsed.data.context) {
-      await ensureSchema()
-      const resolved = await resolveCoachContext(
-        getDb(), repo, userId, parsed.data.context, tz,
-        // The nutrition scope withholds training reads, so it gets no training block either.
-        {
-          training: scope.readTools === null,
-          // The lift's stored preference is the `from` of a lift-card change. Only a lift button's turn
-          // is told to read it from the block, so only that turn pays for the read; every other turn's
-          // prompt is as it was.
-          ...(scope.patchDomains.includes('lift_preference') && intentReadsPreference(intent) && { preference: true }),
-        },
-      )
+    if (contextRead) {
+      const resolved = await contextRead
       if (!resolved.ok) return NextResponse.json({ error: 'Not found' }, { status: 404 })
       contextBlock = resolved.block
     }

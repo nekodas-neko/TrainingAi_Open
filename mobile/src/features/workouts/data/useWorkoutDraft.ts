@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import type { ZodType } from 'zod';
+import { claimDraft } from './draft-claims';
 import { useWorkoutResources } from './WorkoutDataProvider';
 import { failureNotice } from '../../../core/reporting/index.ts';
 
@@ -70,7 +71,9 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
   const scopeNow = useRef(scopeKey);
   scopeNow.current = scopeKey;
   // Writes the waiting change, if any. Safe to call at any time and more than once.
-  const flush = useCallback(() => {
+  // `claim` is false when the editor is closing or its key is changing: that save is the last of a
+  // sheet on its way out, and must not make a closing Log Food's own discard stand down (#4458).
+  const flush = useCallback((claim = true) => {
     if (timer.current !== null) {
       clearTimeout(timer.current);
       timer.current = null;
@@ -84,6 +87,9 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
     if (save.resources.draftClearCount(save.key) !== save.cleared) {
       return;
     }
+    // A save from a sheet still open is a write to the key like any other: a closed sheet's late
+    // discard (#4457) must not remove it, so it takes the key's count first (#4463).
+    if (claim) claimDraft(save.key);
     void save.resources.saveDraft(save.key, save.value).catch((failure) => {
       if (scopeNow.current === save.scope) {
         setError(failureNotice(
@@ -106,11 +112,11 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
       if (timer.current !== null) {
         clearTimeout(timer.current);
       }
-      timer.current = setTimeout(flush, DRAFT_SAVE_DELAY_MS);
+      timer.current = setTimeout(() => flush(), DRAFT_SAVE_DELAY_MS);
     }
   }, [activeReady, value, scopeKey, key, flush]);
   // A key or account change and unmount write what is waiting, under the key it was typed for.
-  useEffect(() => flush, [scopeKey, flush]);
+  useEffect(() => () => flush(false), [scopeKey, flush]);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') {

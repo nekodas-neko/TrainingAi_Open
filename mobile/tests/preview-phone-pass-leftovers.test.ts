@@ -63,7 +63,9 @@ test('closing Log Food clears its draft, so the next one starts clean as in the 
   assert.match(text, /title=\{captureStage \?\? title\}\s+onClose=\{abandon\}/);
   // An analysis that finishes after ✕ does not write the draft back.
   // (#4458: scanIfOpen drops the answer, and saveAnalysedDraft looks again after its writes.)
-  const analyse = text.slice(text.indexOf("'/api/nutrition/scan'"), text.indexOf('saveLogger: () =>'));
+  const analyse = text.slice(text.indexOf('await scanIfOpen('), text.indexOf('saveLogger: () =>'));
+  assert.match(analyse, /^await scanIfOpen\(\{/);
+  assert.match(analyse, /'\/api\/nutrition\/scan'/);
   assert.match(analyse, /abandoned: \(\) => abandoned\.current/);
   assert.match(analyse, /if \(!scans\) return;/);
 });
