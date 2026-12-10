@@ -41,8 +41,27 @@ export function refuseSdkRetryOnBilling<E>(err: E): E {
 
 // generateObject additionally fails when the model's output doesn't satisfy the
 // schema — a single re-roll usually fixes it on flash-lite.
+//
+// #4520. The SDK throws the same `NoObjectGeneratedError` for a schema miss and for a reply Gemini
+// stopped (no text at all), and puts the unified finish reason on `.finishReason`
+// (ai@6.0.214 dist/index.mjs: the class at ~241, set from `generateResult.finishReason.unified` at
+// ~10803 and passed on at ~10815). `@ai-sdk/google@3.0.86` `mapGoogleGenerativeAIFinishReason`
+// (dist/index.mjs:1422) maps SAFETY, RECITATION, BLOCKLIST, PROHIBITED_CONTENT, SPII and IMAGE_SAFETY to
+// `content-filter`. That is a refusal of this prompt: a second identical request is stopped the same way,
+// so it is not sent. Every other reason keeps today's single re-roll:
+//   - `stop`: the text did not parse or did not fit the schema; a re-roll usually fixes it.
+//   - `length` (MAX_TOKENS): a cut-off reply reaches here as text that does not parse, which is a schema
+//     miss like any other. The settings are the same but sampling is not, and the budget includes the
+//     model's thinking, so a second reply can finish shorter. Not provably wasted, so it is kept.
+//   - `other` (OTHER, or no reason) and `error` (MALFORMED_FUNCTION_CALL, which an object call has no
+//     tools to cause): Google's own catch-alls, often transient. Unsure, so kept.
+//   A candidate that is missing, and a `promptFeedback.blockReason` body, never become a
+//   `NoObjectGeneratedError` (a TypeError and an APICallError with status 200), so they are not retried
+//   either, as before.
 export function isRetryableObjectError(err: unknown): boolean {
-  return isRetryableAiError(err) || NoObjectGeneratedError.isInstance(err)
+  if (isRetryableAiError(err)) return true
+  if (!NoObjectGeneratedError.isInstance(err)) return false
+  return err.finishReason !== 'content-filter'
 }
 
 // #4500. One failure, one `error_events` row. A call that failed twice is reported below, by this

@@ -12,7 +12,7 @@
 //
 // Retry rules, from `lib/ai/retry.ts` and the section table in `lib/ai/instrument.ts`:
 //   - an object call (`retries: 0` in the SDK) gets one jittered retry from `withAiRetry` when the
-//     failure is a 429 or a 5xx, or (generateObject) a reply the schema refused;
+//     failure is a 429 or a 5xx, or (generateObject) a reply the schema refused, but not a reply Gemini stopped for safety (#4520);
 //   - a billing 429 is never retried;
 //   - anything else (a reply the SDK cannot read at all) is not retried.
 import { expect, it, describe, vi } from 'vitest'
@@ -117,11 +117,14 @@ export function expectedRequests(kind: ReplyKind, route: Pick<HostileRoute, 'kin
   }
   switch (kind) {
     case 'billing-429': return 1
+    // #4520. Gemini stopped the reply for safety (`finishReason: SAFETY`, which the Google provider maps
+    // to `content-filter`): the same question would be stopped the same way, so it is asked once.
+    case 'safety-stop': return 1
     // Replies the SDK cannot read at all: `candidates: []` dies as a bare TypeError in the SDK
     // (`@ai-sdk/google` index.mjs:1633, `response.candidates[0].content`); a blocked prompt has no
     // `candidates` key, which the response schema refuses (an APICallError with status 200). Neither is
-    // a 429/5xx or a schema miss, so neither is retried. A candidate with no content (`no-content`,
-    // `safety-stop`) reaches the SDK as an empty object reply and is re-rolled once like any other.
+    // a 429/5xx or a schema miss, so neither is retried. A candidate with no content and
+    // `finishReason: OTHER` (`no-content`) reaches the SDK as an empty object reply and is re-rolled once.
     case 'empty-candidates': case 'prompt-blocked': return 1
     default: return 2 // 429 / 5xx retried once; a refused reply is re-rolled once
   }
