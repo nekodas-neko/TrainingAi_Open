@@ -401,3 +401,38 @@ test("one account sweeping removes nothing of another account on the same phone"
   assert.equal(b.mine("").length, 2);
   assert.equal(a.mine("2026-12-07").length, 0);
 });
+
+// #4511: a request for day D that lands after D+1 was saved and swept would re-save D and the
+// once-per-date guard would leave it there. It is shown, not saved. A date opened on purpose is saved.
+test("a late answer for yesterday is shown but leaves no copy behind", async () => {
+  const { resources, mine, connection } = phone();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const get = connection.get;
+  let reads = 0;
+  connection.get = async () => {
+    if (reads++ === 0) await held; // only the first read waits
+    return get();
+  };
+  const slow = resources.load(open(readinessSpec("2026-12-08")));
+  await new Promise((resolve) => setTimeout(resolve, 5)); // the read is now in flight
+  await resources.load(open(readinessSpec("2026-12-09")));
+  await resources.sweepsSettled();
+  release();
+  await slow;
+  await resources.sweepsSettled();
+  const keys = mine("/api/readiness-score");
+  assert.equal(keys.length, 1, keys.join("\n"));
+  assert.ok(keys[0].includes("2026-12-09"));
+  assert.deepEqual(resources.state(open(readinessSpec("2026-12-08"))).data, { made: "up" });
+});
+
+test("a past week opened on purpose after a later one was swept is saved and shown", async () => {
+  const { resources, mine } = phone();
+  await resources.load(open(digestSpec("2026-12-07")));
+  await resources.sweepsSettled();
+  await resources.load(open(digestSpec("2026-11-30")));
+  await resources.sweepsSettled();
+  assert.equal(mine("/api/weekly-digest").length, 2);
+  assert.deepEqual(resources.state(open(digestSpec("2026-11-30"))).data, { made: "up" });
+});
