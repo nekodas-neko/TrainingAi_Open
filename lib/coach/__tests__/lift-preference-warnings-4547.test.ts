@@ -9,7 +9,7 @@ import { safeErrorText } from '@/lib/observability/scrub-params'
 const TZ = 'Australia/Brisbane'
 const NAME = 'Made Up Press'
 const cause = () => new Error('Failed query: select "estimated_1rm" from "exercise_estimates" where "user_id" = $1\nparams: secret-param-4547')
-const warnings = (warn: ReturnType<typeof vi.spyOn>, site: string) => warn.mock.calls.filter(call => String(call[0]).includes(site))
+const warnings = (warn: { mock: { calls: unknown[][] } }, site: string) => warn.mock.calls.filter(call => String(call[0]).includes(site))
 
 afterEach(() => vi.restoreAllMocks())
 
