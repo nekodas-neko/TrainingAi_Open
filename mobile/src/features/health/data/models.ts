@@ -518,6 +518,11 @@ export const correlationSpec = (view: string) => ({
   path: '/api/health-trends',
   query: { view },
   ttl: 900_000,
+  // The 90-day energy balance names the reads it lost (#4532); such an answer never replaces a good
+  // copy held for under half an hour, is read again soon, and is not trusted as fresh.
+  degraded(data: unknown) {
+    return ((data as { degraded?: string[] }).degraded?.length ?? 0) > 0;
+  },
   schema: z
     .object({
       insight: z.string(),
@@ -525,6 +530,8 @@ export const correlationSpec = (view: string) => ({
       // Set when the server chose not to stand behind a finding. Any non-empty value means the
       // phone shows the sentence and draws no chart; the reasons stay on the server.
       withheld: z.string().nullish(),
+      // The reads the server could not make for this answer; present only then (#4532).
+      degraded: z.array(z.string()).optional(),
       buckets: z.array(z.object({ label: z.string(), avg: n, count: z.number().finite() })),
       // Session effort is a bar per session (effort x minutes), not buckets.
       series: z
