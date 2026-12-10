@@ -1,0 +1,157 @@
+// #4466 — a Coach reply the person left is not generated on. The model is a stub that streams
+// slowly and counts the chunks pulled from it: zero real model calls, no key read.
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { APICallError } from 'ai'
+import { MockLanguageModelV3 } from 'ai/test'
+
+const USER_ID = '00000000-0000-4000-8000-000000446601'
+
+const h = vi.hoisted(() => ({
+  pulled: 0,
+  cancelled: false,
+  modelCalls: 0,
+  modelSignal: undefined as AbortSignal | undefined,
+  logs: [] as Record<string, unknown>[],
+  maxChunks: 60,
+  failAfterMs: 0,
+}))
+
+vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { id: USER_ID, timezone: 'Australia/Brisbane' } })) }))
+vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
+vi.mock('@/lib/data', () => {
+  const repo = {
+    listInjuries: async () => [],
+    insertAiCallLog: async (row: Record<string, unknown>) => { h.logs.push(row) },
+  }
+  return { getRepositoryAsync: async () => repo, getRepository: async () => repo }
+})
+vi.mock('@/lib/data/postgres/client', () => ({ getDb: () => ({}), ensureSchema: async () => {} }))
+
+const usage = {
+  inputTokens: { total: 7, noCache: 7, cacheRead: 0, cacheWrite: 0 },
+  outputTokens: { total: 3, text: 3, reasoning: 0 },
+}
+function stubModel() {
+  return new MockLanguageModelV3({
+    doStream: async (opts: { abortSignal?: AbortSignal }) => {
+      h.modelCalls++
+      h.modelSignal = opts.abortSignal
+      if (h.failAfterMs) {
+        await new Promise(r => setTimeout(r, h.failAfterMs))
+        throw new APICallError({ message: 'overloaded', url: 'https://example.test', requestBodyValues: {}, statusCode: 503 })
+      }
+      let i = 0
+      // Like the real provider's fetch: when the call's signal fires, the stream ends with an abort.
+      const aborted = () => opts.abortSignal?.aborted === true
+      return {
+        stream: new ReadableStream({
+          start(c) {
+            opts.abortSignal?.addEventListener('abort', () => {
+              h.cancelled = true
+              try { c.error(new DOMException('This operation was aborted', 'AbortError')) } catch { /* closed */ }
+            })
+          },
+          async pull(c) {
+            if (aborted()) return
+            if (i === 0) c.enqueue({ type: 'stream-start', warnings: [] })
+            if (i === 1) c.enqueue({ type: 'text-start', id: 't' })
+            if (i >= 2 && i < h.maxChunks) {
+              // A slow model: a chunk every few ms. Chunks are only pulled while someone reads.
+              await new Promise(r => setTimeout(r, 5))
+              c.enqueue({ type: 'text-delta', id: 't', delta: `word${i} ` })
+            }
+            if (i === h.maxChunks) {
+              c.enqueue({ type: 'text-end', id: 't' })
+              c.enqueue({ type: 'finish', finishReason: { unified: 'stop', raw: 'stop' }, usage })
+              c.close()
+            }
+            i++
+            h.pulled++
+          },
+          cancel() { h.cancelled = true },
+        }),
+      } as never
+    },
+  })
+}
+vi.mock('@ai-sdk/google', () => ({
+  google: Object.assign(() => stubModel(), { tools: { googleSearch: () => ({}) } }),
+}))
+
+function request(signal?: AbortSignal) {
+  return new Request('http://localhost/api/coach', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ messages: [{ role: 'user', parts: [{ type: 'text', text: 'How is my week going?' }] }] }),
+    ...(signal && { signal }),
+  })
+}
+const settle = (ms = 150) => new Promise(r => setTimeout(r, ms))
+
+beforeEach(() => {
+  h.pulled = 0; h.cancelled = false; h.modelCalls = 0; h.modelSignal = undefined; h.logs = []; h.maxChunks = 60; h.failAfterMs = 0
+})
+
+describe('the Coach reply the person leaves (#4466)', () => {
+  it('stops pulling from the model, and logs one call that did not complete', async () => {
+    const { POST } = await import('@/app/api/coach/route')
+    const client = new AbortController()
+    const req = request(client.signal)
+    const res = await POST(req)
+    const reader = res.body!.getReader()
+    for (let n = 0; n < 6; n++) await reader.read() // the first chunks reach the phone
+    const pulledAtLeave = h.pulled
+    // What Next.js does on a disconnect: aborts the request's signal and cancels the body.
+    client.abort()
+    await reader.cancel().catch(() => {})
+    await settle(150)
+    expect(h.pulled - pulledAtLeave).toBeLessThanOrEqual(3)
+    expect(h.modelSignal?.aborted).toBe(true)
+    expect(h.logs).toHaveLength(1)
+    // One row, under the stopped section, not a failure: the release check counts `ok = false`.
+    expect(h.logs[0]).toMatchObject({ section: 'coach-stopped', ok: true })
+  })
+
+  it('does not retry a call that fails after the person left', async () => {
+    // The provider answers a retryable 503, but only once the person is gone: the SDK's own retry
+    // (the Coach keeps its default of two) must not send the request again.
+    h.failAfterMs = 40
+    const { POST } = await import('@/app/api/coach/route')
+    const client = new AbortController()
+    const res = await POST(request(client.signal))
+    const reader = res.body!.getReader()
+    setTimeout(() => client.abort(), 10)
+    await reader.read().catch(() => {})
+    await reader.cancel().catch(() => {})
+    await settle(400)
+    expect(h.modelCalls).toBe(1)
+    expect(h.logs.filter(l => l.ok === false)).toHaveLength(0)
+  })
+
+  it('a request that was already gone makes no more than the one start, and logs once', async () => {
+    const client = new AbortController()
+    client.abort()
+    const { POST } = await import('@/app/api/coach/route')
+    await POST(request(client.signal))
+    // The body is not read to its end: after an abort it stays open until the server cancels it, which
+    // Next.js does when the connection closes.
+    await settle(300)
+    await settle(100)
+    expect(h.modelCalls).toBeLessThanOrEqual(1)
+    expect(h.pulled).toBeLessThanOrEqual(3)
+    expect(h.logs.length).toBeLessThanOrEqual(1)
+    for (const l of h.logs) expect(l).toMatchObject({ section: 'coach-stopped', ok: true })
+  })
+
+  it('a reply that runs to the end is unchanged: one ok row, the whole stream', async () => {
+    h.maxChunks = 8
+    const { POST } = await import('@/app/api/coach/route')
+    const res = await POST(request(new AbortController().signal))
+    const text = await res.text()
+    await settle(50)
+    expect(text).toContain('word2')
+    expect(text).toContain('"type":"finish"')
+    expect(h.logs).toHaveLength(1)
+    expect(h.logs[0]).toMatchObject({ section: 'coach', ok: true, inputTokens: 7, outputTokens: 3 })
+  })
+})
