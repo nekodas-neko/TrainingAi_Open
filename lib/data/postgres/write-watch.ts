@@ -14,8 +14,11 @@
 // The statement carries no user, so `onWrite` is "something changed", not "this user's rows changed".
 //
 // Each statement's text is checked for a write first and on its own, whatever it starts with, so
-// `BEGIN; UPDATE body_metrics ...; COMMIT` in one call counts. Comments are stripped before matching,
-// so `INSERT INTO /* c */ set_logs` counts too (only when the text has a `/*` or `--` to strip).
+// `BEGIN; UPDATE body_metrics ...; COMMIT` in one call counts. The write check runs on the text as
+// sent AND on the text with comments stripped: stripped, so `INSERT INTO /* c */ set_logs` counts;
+// as sent, because the stripper knows nothing of quotes, and a `--` or `/*` inside a string literal
+// would otherwise swallow a real write that follows it (`SELECT '--'; UPDATE users ...`). Either hit
+// counts, which errs towards more.
 // Transaction state (`BEGIN`, `COMMIT`, `ROLLBACK`) changes when the call is made: a pg client runs
 // its queries in the order they were called, so call order is run order.
 
@@ -33,7 +36,19 @@ export function watchedWriteMatcher(tables: readonly string[]): (sqlText: string
 }
 
 const CONTROL = /(?:^|;)\s*(begin|start\s+transaction|commit|end|rollback(?!\s+to\b))\b/gi
-const COMMENTS = /\/\*[\s\S]*?\*\/|--[^\n]*/g
+const LINE_COMMENTS = /--[^\n]*/g
+const BLOCK_COMMENTS = /\/\*[\s\S]*?\*\//g
+// Stripping is for hand-written SQL. Beyond this length a text is left as sent: an opener with no
+// closer makes the block pattern rescan, and nothing this long is written with comments in the way.
+const STRIP_LIMIT = 100_000
+
+function stripComments(raw: string): string {
+  if (raw.length > STRIP_LIMIT) return raw
+  let text = raw
+  if (text.includes('*/')) text = text.replace(BLOCK_COMMENTS, ' ')
+  if (text.includes('--')) text = text.replace(LINE_COMMENTS, ' ')
+  return text
+}
 
 /** Never let a throwing drop stop a query's callback or reject its promise. */
 function guarded(run: () => void): () => void {
@@ -52,7 +67,7 @@ export function watchClientWrites(client: WatchableClient, isWatchedWrite: (sqlT
     const first = args[0]
     const raw = typeof first === 'string' ? first : typeof (first as { text?: unknown } | null)?.text === 'string' ? (first as { text: string }).text : null
     if (raw == null) return original.apply(client, args)
-    const text = raw.includes('/*') || raw.includes('--') ? raw.replace(COMMENTS, ' ') : raw
+    const text = raw.includes('/*') || raw.includes('--') ? stripComments(raw) : raw
     let drop = false
     for (const m of text.matchAll(CONTROL)) {
       const word = m[1].toLowerCase()
@@ -60,7 +75,7 @@ export function watchClientWrites(client: WatchableClient, isWatchedWrite: (sqlT
       else if (word === 'commit' || word === 'end') { if (dirty) drop = true; inTx = false; dirty = false }
       else { inTx = false; dirty = false }
     }
-    if (isWatchedWrite(text)) {
+    if (isWatchedWrite(raw) || (text !== raw && isWatchedWrite(text))) {
       drop = true
       if (inTx) dirty = true // still open after this text: its COMMIT must empty the memo again
     }

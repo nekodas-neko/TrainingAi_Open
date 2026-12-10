@@ -110,6 +110,29 @@ describe('watchClientWrites', () => {
       expect(await seenFor([text])).toContain('write')
     })
 
+    // The stripper knows nothing of quotes: a comment opener inside a string or a quoted name must not
+    // swallow the write that follows it. Each of these was missed when only the stripped text was checked.
+    it.each([
+      "SELECT '--'; UPDATE food_logs SET x = 1",
+      "SELECT 'a /*', 1; UPDATE food_logs SET x = 1; SELECT '*/'",
+      "DO $$ BEGIN RAISE NOTICE '--'; UPDATE food_logs SET x = 1; END $$",
+      "WITH x AS (SELECT '--' AS c) UPDATE food_logs SET x = 1",
+      'SELECT "col--x" FROM t; UPDATE food_logs SET x = 1',
+      'SELECT $$ -- $$; UPDATE food_logs SET x = 1',
+      "INSERT INTO unwatched (a) VALUES ('--'); INSERT INTO food_logs (id) VALUES (1)",
+    ])('a comment opener inside a literal does not hide the write: %s', async text => {
+      expect(await seenFor([text])).toContain('write')
+    })
+
+    it('a text with many comment openers and no closer is not slow', () => {
+      const { client } = fakeClient()
+      watchClientWrites(client, isWrite, () => {})
+      const t0 = performance.now()
+      client.query(`SELECT ${'/* '.repeat(60_000)} 1`)
+      client.query(`SELECT ${'/* '.repeat(20_000)} 1 */`)
+      expect(performance.now() - t0).toBeLessThan(500) // ms; the unbounded pattern took seconds
+    })
+
     it('a text that opens a transaction and writes drops again at the COMMIT that follows', async () => {
       expect(await seenFor(['BEGIN; UPDATE food_logs SET x = 1'])).toEqual(['write'])
       expect(await seenFor(['BEGIN; UPDATE food_logs SET x = 1', 'COMMIT'])).toEqual(['write', 'write'])
