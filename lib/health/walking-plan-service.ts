@@ -561,7 +561,9 @@ function runSoon(repo: Repo, userId: string, tz: string | null | undefined): voi
   void (async () => {
     const plan = await readWalkingPlan(repo, userId)
     if (!plan) return
-    const zone = tz ?? (await repo.getUserById(userId).catch(() => null))?.timezone ?? DEFAULT_TZ
+    // #4546: a lost user read must not settle the person on the default zone's day and store it. Let it
+    // fail the pass (the catch below logs and skips); only a user with no row falls back to the default.
+    const zone = tz ?? (await repo.getUserById(userId))?.timezone ?? DEFAULT_TZ
     await settleWalkingPlan(repo, userId, zone)
   })().catch((err) => {
     logWarn('[walking-plan] settle after ingest failed:', err)
