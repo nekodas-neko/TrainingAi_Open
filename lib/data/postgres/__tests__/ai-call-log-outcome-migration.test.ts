@@ -127,12 +127,40 @@ describe.skipIf(!canRun)('migration 202612101635 — ai_call_log outcome (#4474)
       // A section that was filed as `<x>-stopped` is now the stopped count of `<x>`, and its calls stay out of x's figures.
       expect(sum.sections.find(s => s.section === 't4474b')!.stoppedCalls).toBe(oldRows.find(r => r.section === 't4474b-stopped')!.calls)
       expect(sum.sections.some(s => s.section.endsWith('-stopped') && s.section === 't4474b-stopped')).toBe(false)
-      expect(sum.totalStoppedCalls).toBe(2)
+      // Summed over this test's own sections: the totals are table-wide and other tests share the table.
+      expect(sum.sections.reduce((a, s) => a + s.stoppedCalls, 0)).toBe(2)
       // Every call is still counted once (calls + stopped), as before. The totals are table-wide, so only the tagged sections are summed.
       expect(sum.sections.reduce((a, s) => a + s.calls + s.stoppedCalls, 0)).toBe(oldRows.reduce((a, r) => a + r.calls, 0))
       // Double trips: the same one, and the stop + re-ask (fingerprint fd) is not a pair.
       expect(sum.doubleTrips.map(d => [d.section, d.redundantCalls])).toEqual(oldTrips.map(d => [d.section, d.redundant_calls]))
       expect(sum.doubleTrips).toEqual([expect.objectContaining({ section: 't4474a', redundantCalls: 1 })])
+    })
+
+    it('reads rows the previous release wrote after the migration as the migration would have left them', async () => {
+      await clean()
+      await runMigrationSql(pool, migrationSql())
+      // The old code's insert names no `outcome`: a failure is only `ok = false`, a stop only a suffix.
+      await pool.query(`INSERT INTO ai_call_log (section, model, ok, total_tokens, latency_ms, fingerprint, created_at) VALUES
+        ('t4474e', 'm', true, 100, 500, 'fe', now() - interval '50 seconds'),
+        ('t4474e', 'm', false, null, 90, null, now() - interval '40 seconds'),
+        ('t4474e-stopped', 'm', true, 7, 60, 'fe', now() - interval '30 seconds'),
+        ('t4474e', 'm', true, 100, 700, 'fe', now() - interval '20 seconds')`)
+      const sum = await newSummary()
+      expect(sum.sections.map(s => s.section)).toEqual(['t4474e'])
+      const e = sum.sections[0]
+      expect([e.calls, e.errors, e.stoppedCalls, e.totalTokens, e.stoppedTotalTokens]).toEqual([3, 1, 1, 200, 7])
+      // The stop between the two asks is not a call of its own, so the two asks are still one repeat.
+      expect(sum.doubleTrips.map(d => [d.section, d.redundantCalls])).toEqual([['t4474e', 1]])
+    })
+
+    it('keeps what a stopped call reported in the tokens it totals, beside the section\'s own', async () => {
+      await clean()
+      await runMigrationSql(pool, migrationSql())
+      await pool.query(`INSERT INTO ai_call_log (section, model, ok, outcome, total_tokens, created_at) VALUES
+        ('t4474f', 'm', true, 'ok', 300, now() - interval '9 seconds'),
+        ('t4474f', 'm', true, 'stopped', 58, now() - interval '5 seconds')`)
+      const f = (await newSummary()).sections.find(s => s.section === 't4474f')!
+      expect([f.totalTokens, f.stoppedTotalTokens]).toEqual([300, 58])
     })
 
     it('a stop followed at once by a re-ask is not a double call, written by the new code', async () => {

@@ -2097,6 +2097,8 @@ export interface AiCallSectionStat {
   errors: number
   /** #4474. Calls the person left: counted, not in the figures below (they report few or no tokens). */
   stoppedCalls: number
+  /** What tokens the stopped calls did report (usually few or none). In the grand total, not in `totalTokens` below. */
+  stoppedTotalTokens: number
   inputTokens: number
   outputTokens: number
   totalTokens: number
@@ -2111,6 +2113,7 @@ export interface AiCallUsageSummary {
   totalCalls: number
   totalErrors: number
   totalStoppedCalls: number
+  /** Every token reported, the stopped calls' included. */
   totalTokens: number
   sections: AiCallSectionStat[]
   timeline: AiCallTimeBucket[]

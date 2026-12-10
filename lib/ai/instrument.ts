@@ -345,10 +345,12 @@ export function loggedStreamText(meta: AiCallMeta, callerParams: StreamCallerPar
   // #4508. Every call, production included, has a billing refusal marked as not retryable before the
   // SDK's own retry reads it, so a depleted balance is asked once, not `retries + 1` times.
   const countRequests = devAiBudgetActive()
-  // #4474. Set when a model request of this call threw something other than the person leaving: the
-  // provider answered with an error (the SDK then waits and sends it again, up to `retries` times).
-  // If the person leaves during that wait, the call is `failed`, not `stopped`. Read from what the
-  // request itself threw, nothing guessed: an abort of the person's own signal never sets it.
+  // #4474. True while the latest model request of this call has thrown something other than the
+  // person leaving: the provider answered with an error (the SDK then waits and sends it again, up to
+  // `retries` times). If the person leaves during that wait, the call is `failed`, not `stopped`. A
+  // retry the provider then answers clears it, so a leave in the middle of the recovered reply is a
+  // plain stop. Read from what the request itself threw: an abort of the person's own signal never
+  // sets it.
   let providerFailed = false
   const model = wrapLanguageModel({
     model: settings.model,
@@ -356,7 +358,12 @@ export function loggedStreamText(meta: AiCallMeta, callerParams: StreamCallerPar
       specificationVersion: 'v3',
       wrapStream: async ({ doStream }) => {
         if (countRequests) recordDevAiCall()
-        try { return await doStream() } catch (err) {
+        try {
+          const stream = await doStream()
+          // The provider answered this request: an earlier refusal the SDK retried past is over.
+          providerFailed = false
+          return stream
+        } catch (err) {
           if (!isPersonLeaving(err, callerParams.abortSignal ?? meta.abortSignal)) providerFailed = true
           throw refuseSdkRetryOnBilling(err)
         }

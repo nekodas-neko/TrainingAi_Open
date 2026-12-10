@@ -14,6 +14,8 @@ const h = vi.hoisted(() => ({
   logs: [] as Record<string, unknown>[],
   maxChunks: 60,
   failAfterMs: 0,
+  /** With `failAfterMs`: only the first request fails; the SDK's retry is answered. */
+  failOnce: false,
   firstByteMs: 0,
 }))
 
@@ -47,7 +49,7 @@ function stubModel() {
           opts.abortSignal?.addEventListener('abort', () => { clearTimeout(t); reject(gone()) })
         })
       }
-      if (h.failAfterMs) {
+      if (h.failAfterMs && !(h.failOnce && h.modelCalls > 1)) {
         await new Promise(r => setTimeout(r, h.failAfterMs))
         throw new APICallError({ message: 'overloaded', url: 'https://example.test', requestBodyValues: {}, statusCode: 503 })
       }
@@ -100,7 +102,7 @@ function request(signal?: AbortSignal) {
 const settle = (ms = 150) => new Promise(r => setTimeout(r, ms))
 
 beforeEach(() => {
-  h.pulled = 0; h.cancelled = false; h.modelCalls = 0; h.modelSignal = undefined; h.logs = []; h.maxChunks = 60; h.failAfterMs = 0; h.firstByteMs = 0
+  h.pulled = 0; h.cancelled = false; h.modelCalls = 0; h.modelSignal = undefined; h.logs = []; h.maxChunks = 60; h.failAfterMs = 0; h.failOnce = false; h.firstByteMs = 0
 })
 
 describe('the Coach reply the person leaves (#4466)', () => {
@@ -154,6 +156,26 @@ describe('the Coach reply the person leaves (#4466)', () => {
     await settle(2600)
     expect(h.modelCalls).toBe(1)
     expect(h.logs.map(l => [l.section, l.outcome, l.ok])).toEqual([['coach', 'failed', false]])
+  })
+
+  it('a provider error the retry got past, then a leave mid-reply, is a plain stop (#4474)', { timeout: 10_000 }, async () => {
+    h.failAfterMs = 20
+    h.failOnce = true
+    const { POST } = await import('@/app/api/coach/route')
+    const client = new AbortController()
+    const res = await POST(request(client.signal))
+    const reader = res.body!.getReader()
+    // The 503 at about 20 ms, the SDK's retry about two seconds later, then text: they leave during it.
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (h.modelCalls === 2 && new TextDecoder().decode(value).includes('text-delta')) break
+    }
+    client.abort()
+    await reader.cancel().catch(() => {})
+    await settle(300)
+    expect(h.modelCalls).toBe(2)
+    expect(h.logs.map(l => [l.section, l.outcome, l.ok])).toEqual([['coach', 'stopped', true]])
   })
 
   it('a request that was already gone makes no more than the one start, and logs once', async () => {

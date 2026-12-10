@@ -14,7 +14,9 @@
 -- Size and lock: the table is pruned at 30 days on write (adapter.ts `insertAiCallLog`) and holds
 -- one row per model request, a few a day for one owner, so it is hundreds of rows, never millions.
 -- One UPDATE over them is a few milliseconds, so it is not chunked. `lock_timeout` makes this give
--- up (ensureSchema retries on the next boot) rather than queue every AI-call write behind it;
+-- up (ensureSchema tries again only when the process next starts: until then the new code's log
+-- inserts fail quietly and the admin usage page errors, so restart the service if the deploy log
+-- shows this file did not apply) rather than queue every AI-call write behind it;
 -- `statement_timeout` is the backstop. Both are SET LOCAL, scoped to this transaction. Nothing is
 -- deleted.
 --
@@ -28,6 +30,13 @@
 -- after, rolling the app back; the `outcome` column can stay, the old code never selects it:
 --   UPDATE ai_call_log SET section = section || '-stopped'
 --    WHERE outcome = 'stopped' AND section NOT LIKE '%-stopped';
+-- After a REVERSE, running this file again does not strip the suffix (those rows are already
+-- `stopped`, and the backfill only touches rows at the default). To roll forward again, run:
+--   UPDATE ai_call_log SET section = left(section, length(section) - length('-stopped'))
+--    WHERE outcome = 'stopped' AND section LIKE '%-stopped';
+-- Rows the previous release's code writes after this migration (a deploy's overlap, or a rollback
+-- without the reverse) keep the old shape with `outcome = 'ok'`. The usage readout reads them by the
+-- same rule as the backfill below, so they are counted right without being rewritten.
 -- Dropping the column (not needed for a rollback) must drop the claude_ro view first (#3246); the
 -- next boot rebuilds it from claude-ro-views.sql:
 --   DROP VIEW IF EXISTS claude_ro.ai_call_log;
