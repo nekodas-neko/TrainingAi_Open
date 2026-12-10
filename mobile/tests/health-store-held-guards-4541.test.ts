@@ -195,3 +195,13 @@ test('device steps take the higher of the held and the new count, as steps do', 
   await store.refresh(true);
   assert.equal((bodyOf(store).today as Row).deviceSteps, 3000, 'lower: the held count stands');
 });
+
+// A day with no entries has no row for the day, so there is no date on the body to check: the hold
+// then rests on when it was answered alone (#4541 keeps the follow-up).
+test('a held body with no row for the day still stands in', async () => {
+  const store = await withDamagedHold((saved, a) => {
+    saved.held = { ...a({ energy: 700 }), today: null };
+    saved.heldAt = noon + 60_000;
+  });
+  assert.equal(bodyOf(store).activeEnergyKcalToday, 700);
+});

@@ -54,6 +54,8 @@ const empty: ResourceState = {
  * all day when one read never recovers.
  */
 export const HELD_COPY_MS = 30 * 60_000;
+/** Old saved copies removed in one transaction: small enough that a screen read waits briefly behind it. */
+export const REMOVE_BATCH = 100;
 
 export const emptyResource = <T>(): ResourceState<T> => empty as ResourceState<T>;
 type Entry = {
@@ -527,25 +529,29 @@ export class WorkoutResources {
   }
   // One copy that cannot be removed does not stop the rest; the first failure is thrown at the end.
   private async removeSaved(entryKeys: string[]) {
-    // #4511. A few thousand old copies go in one transaction, not one statement each on the queue the
-    // screens read through. It lands whole or not at all; if it fails, the one-by-one path below
-    // removes what it can and the sweep is retried as before.
-    if (entryKeys.length > 1 && this.storage.setMany) {
-      try {
-        await this.storage.setMany(entryKeys.map((key) => [`workout-resource.v1:${key}`, null]));
-        for (const entryKey of entryKeys) if (!this.readers.has(entryKey)) this.entries.delete(entryKey);
-        return;
-      } catch {}
-    }
+    // #4511. Old copies go a batch at a time, each batch one transaction, not one statement each on
+    // the queue the screens read through. The batch is capped: a screen opened meanwhile waits for one
+    // batch at most, and an app closed half way keeps the batches already done. A batch lands whole or
+    // not at all; if it fails, its copies go one by one, which removes what it can.
     let failure: unknown;
     let failed = false;
-    for (const entryKey of entryKeys) {
-      try {
-        await this.storage.remove(`workout-resource.v1:${entryKey}`);
-        if (!this.readers.has(entryKey)) this.entries.delete(entryKey);
-      } catch (error) {
-        if (!failed) failure = error;
-        failed = true;
+    for (let at = 0; at < entryKeys.length; at += REMOVE_BATCH) {
+      const batch = entryKeys.slice(at, at + REMOVE_BATCH);
+      if (batch.length > 1 && this.storage.setMany) {
+        try {
+          await this.storage.setMany(batch.map((key) => [`workout-resource.v1:${key}`, null]));
+          for (const entryKey of batch) if (!this.readers.has(entryKey)) this.entries.delete(entryKey);
+          continue;
+        } catch {}
+      }
+      for (const entryKey of batch) {
+        try {
+          await this.storage.remove(`workout-resource.v1:${entryKey}`);
+          if (!this.readers.has(entryKey)) this.entries.delete(entryKey);
+        } catch (error) {
+          if (!failed) failure = error;
+          failed = true;
+        }
       }
     }
     if (failed) throw failure;
