@@ -22,7 +22,7 @@ const realSetInterval = globalThis.setInterval
 const realClearInterval = globalThis.clearInterval
 import { AI_SECTIONS, type AiSection } from '@/lib/ai/instrument'
 import { AI_PAUSED_SIGNAL_PREFIX } from '@/lib/ai/provider-paused'
-import { gemini, emptyCandidates, noContent, safetyStop, promptBlocked, truncatedJson, wrongTypes, notJson, rateLimited, billing429, serverError, streamCutInToolCall, hang, type GeminiReply } from './fake-gemini'
+import { gemini, emptyCandidates, noContent, safetyStop, recitation, promptBlocked, truncatedJson, wrongTypes, notJson, rateLimited, billing429, serverError, streamCutInToolCall, hang, type GeminiReply } from './fake-gemini'
 
 export type ReplyKind =
   | 'empty-candidates' | 'no-content' | 'safety-stop' | 'prompt-blocked' | 'truncated-json' | 'wrong-types' | 'not-json'
@@ -185,6 +185,19 @@ export function runHostileTable(route: HostileRoute): void {
       if (skip) { it.skip(`${kind} — not applicable: ${skip}`, () => {}); continue }
       it(`${kind}: answers JSON, bounded requests, logs ok = false, saves nothing`, () => runHostileRow(route, kind), timeout)
     }
+
+    // #4520. A recitation stop is about the text Gemini wrote, not the prompt, so it keeps its one
+    // re-roll. Pinned on the route, where the raw reply has to survive the SDK for the rule to see it.
+    it('recitation, then a good reply: asked again once, answers 200, logs ok = true, reports nothing', async () => {
+      gemini.script(recitation(), ...route.good.script)
+      const res = await route.call()
+      const body = await res.json()
+      expect(gemini.requests).toHaveLength(2)
+      await route.good.check(res, body)
+      expect(res.status).toBe(200)
+      await vi.waitFor(() => expect(route.logged()).toEqual([expect.objectContaining({ section: route.section, ok: true })]))
+      expect(route.reports()).toHaveLength(0)
+    }, timeout)
 
     it('a call Google never answers ends at the deadline: answers JSON, one request, logs ok = false, saves nothing', () => withFastTimers(async () => {
       expect(route.saved()).toEqual([])

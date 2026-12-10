@@ -44,8 +44,9 @@ export function refuseSdkRetryOnBilling<E>(err: E): E {
 //
 // #4520. The SDK throws the same `NoObjectGeneratedError` for a schema miss and for a reply Gemini
 // stopped (no text at all), and puts the unified finish reason on `.finishReason`
-// (ai@6.0.214 dist/index.mjs: the class at ~241, set from `generateResult.finishReason.unified` at
-// ~10803 and passed on at ~10815). `@ai-sdk/google@3.0.86` `mapGoogleGenerativeAIFinishReason`
+// (ai@6.0.214 dist/index.mjs: the class at ~241; thrown with no text at ~10760, on a parse failure at
+// ~10438 and on a schema failure at ~10456, each with the reason set from
+// `generateResult.finishReason.unified` at ~10803). `@ai-sdk/google@3.0.86` `mapGoogleGenerativeAIFinishReason`
 // (dist/index.mjs:1422) maps SAFETY, RECITATION, BLOCKLIST, PROHIBITED_CONTENT, SPII and IMAGE_SAFETY to
 // `content-filter`. Five of those are a refusal of this prompt: a second identical request is stopped
 // the same way, so it is not sent. RECITATION is not: it says the text Gemini happened to write matched
@@ -62,12 +63,18 @@ export function refuseSdkRetryOnBilling<E>(err: E): E {
 //   A candidate that is missing, and a `promptFeedback.blockReason` body, never become a
 //   `NoObjectGeneratedError` (a TypeError and an APICallError with status 200), so they are not retried
 //   either, as before.
-/** Gemini's own finish reason for the first candidate, from the raw reply the SDK keeps on the error.
- *  Undefined when the reply is not kept or is not shaped as expected: the caller then goes by the
- *  unified reason alone. */
+/** Gemini's own finish reason for the first candidate, from the raw reply the SDK keeps on the error
+ *  (the provider's parsed JSON, `response.body`, google dist/index.mjs ~1785; `generateObject` copies it
+ *  onto every `NoObjectGeneratedError`). Only candidate 0: it is the only one the provider reads.
+ *  Undefined when the reply is not kept or is not shaped as expected, and never throws: the caller then
+ *  goes by the unified reason alone. */
 function rawGeminiFinishReason(err: { response?: unknown }): unknown {
-  const body = (err.response as { body?: { candidates?: { finishReason?: unknown }[] } } | undefined)?.body
-  return Array.isArray(body?.candidates) ? body.candidates[0]?.finishReason : undefined
+  try {
+    const body = (err.response as { body?: { candidates?: { finishReason?: unknown }[] } } | undefined)?.body
+    return Array.isArray(body?.candidates) ? body.candidates[0]?.finishReason : undefined
+  } catch {
+    return undefined
+  }
 }
 
 export function isRetryableObjectError(err: unknown): boolean {

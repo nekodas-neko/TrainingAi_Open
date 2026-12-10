@@ -69,6 +69,12 @@ describe('isRetryableObjectError on replies the real SDK refused', () => {
     }
   })
 
+  it('never throws on a raw reply that throws when read', () => {
+    const trap = Object.defineProperty({}, 'body', { get() { throw new Error('unreadable') } })
+    const err = new NoObjectGeneratedError({ message: 'no object', text: undefined, response: trap as never, usage: undefined as never, finishReason: 'content-filter' })
+    expect(isRetryableObjectError(err)).toBe(false)
+  })
+
   // Kept as today: not provably the same second answer.
   for (const [reason, unified] of [['OTHER', 'other'], ['MALFORMED_FUNCTION_CALL', 'error']] as const) {
     it(`${reason} with no content is still retried`, async () => {
