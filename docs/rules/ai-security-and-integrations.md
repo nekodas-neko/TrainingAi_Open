@@ -61,10 +61,25 @@ key and make testing safer instead ([#2816](https://github.com/nekodas-neko/Trai
     carry Google's message text) are silenced during a case. Never reply text, never a figure from the seed.
   - **Cost.** At most 49 requests. The expected run is about 25 requests and 250,000 input tokens; the worst
     is about 600,000 tokens (#4505). The price per request is not known here and is not estimated.
-  - `RECORD_AI_FIXTURES=1` keeps each *response* under `lib/ai/__fixtures__/live/`, refusing a body with the seed
-    email, a uuid not in the seed, a key shape (`AIza…`, `AQ.…`, `sk-…`, a bearer token) or the exact value of
-    `GOOGLE_GENERATIVE_AI_API_KEY`; a CI test scans that folder with the same patterns. CI runs the same cases
-    against the fake Gemini (`live-cases-fake-model.test.ts`) and makes no call.
+  - `RECORD_AI_FIXTURES=1` keeps each *response* in a **temp folder outside the source tree** (the source-write
+    guard refuses any write under `lib/`, and is not bypassed). The folder's path is printed once at the start
+    (`trainingai-live-fixtures-<pid>-<time>` under the temp folder). **A person reviews those files and copies
+    them into `lib/ai/__fixtures__/live/` by hand**; nothing lands there by itself. A body is refused if it holds
+    the seed email, a uuid not in the seed, a key shape (`AIza…`, `AQ.…`, `sk-…`, a bearer token) or the exact
+    value of `GOOGLE_GENERATIVE_AI_API_KEY`; a CI test scans `lib/ai/__fixtures__/live/` with the same patterns.
+    A recorder that fails never aborts a paid run: the line says `fixture=error:<category>` (never the message)
+    and the run carries on. CI runs the same cases against the fake Gemini (`live-cases-fake-model.test.ts`)
+    and makes no call.
+  - **The wire counts every non-loopback host.** It does not name the model's host: any `fetch` attempt to a
+    host other than `localhost`, `127.0.0.1` or `::1` counts (a trailing dot, user-info, a regional or
+    `aiplatform` host, a bare IP, `http`, a `URL` or `Request` object included), and all are refused at 49.
+  - **A billing refusal in the middle of a Coach turn** latches the wire at once, so the SDK's own retries of
+    that turn send nothing more. Google refuses those requests anyway, so they cost nothing.
+  - **Once-only is a file in the temp folder, and the temp folder can be cleared.** `LIVE_AI_COUNT_FILE`, a
+    different `TMPDIR`, a temp clean-up or a reboot all reset it. The owner's yes on #4505 covers **one** run:
+    a reset is a second approval, not a convenience.
+  - **The scratch database keeps Google's error text.** `error_events` there holds the message of every failed
+    case. Drop the scratch database after the run and never copy it anywhere.
 
 ---
 

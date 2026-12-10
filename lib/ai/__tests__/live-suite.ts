@@ -3,7 +3,7 @@
 // `*.live.test.ts` files call. With the gate closed it returns before it builds anything, so no
 // request can leave.
 import { and, eq, gte } from 'drizzle-orm'
-import { assertScratchDatabase, liveGate, LiveRun, recordFixture, REQUEST_CEILING, type CaseContext, type CaseResult, type LiveCase, type LogReader, type Meter, type RouteKey } from './live-harness'
+import { assertScratchDatabase, liveGate, LiveRun, recordFixture, scratchFixtureDir, REQUEST_CEILING, type CaseContext, type CaseResult, type LiveCase, type LogReader, type Meter, type RouteKey } from './live-harness'
 import { SEED, SEED_UUIDS, seedScratch } from './live-seed'
 import { installWire, type Wire } from './live-wire'
 
@@ -33,6 +33,8 @@ export interface SuiteDeps {
   readLog: LogReader
   ctx: CaseContext
   recorder?: (c: LiveCase, response: Response) => Promise<string | null>
+  /** Where the recorder writes (outside the source tree); printed once at the start. */
+  fixtureDir?: string
   /** Undoes whatever `makeDeps` installed (the wire guard). */
   dispose?: () => void
 }
@@ -60,7 +62,8 @@ export async function liveDeps(env: Record<string, string | undefined> = process
       meter: wireMeter(wire),
       readLog,
       ctx: routeContext,
-      recorder: (c, res) => recordFixture(c, res, { email: SEED.email, uuids: SEED_UUIDS }, env),
+      recorder: (c, res) => recordFixture(c, res, { email: SEED.email, uuids: SEED_UUIDS }, env, scratchFixtureDir()),
+      fixtureDir: env.RECORD_AI_FIXTURES === '1' ? scratchFixtureDir() : undefined,
       dispose: wire.dispose,
     }
   } catch (e) {
@@ -101,6 +104,7 @@ export async function scratchLiveDeps(env: Record<string, string | undefined> = 
 }
 
 export async function runCases(cases: LiveCase[], deps: SuiteDeps, print: (line: string) => void = console.info): Promise<CaseResult[]> {
+  if (deps.fixtureDir) print(`[live] recording responses to ${deps.fixtureDir} (outside the source tree): review them, then copy into lib/ai/__fixtures__/live/ by hand`)
   const run = new LiveRun({ ...deps, print })
   try {
     for (const c of cases) await run.runCase(c)

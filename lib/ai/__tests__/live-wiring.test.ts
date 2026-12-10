@@ -11,6 +11,7 @@ import path from 'node:path'
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
 import { Pool } from 'pg'
 import { withDatabase } from '@/lib/data/postgres/__tests__/migration-test-lock'
+import { scratchFixtureDir } from './live-harness'
 import { liveCases } from './live-cases'
 import { liveDeps, runCases, scratchLiveDeps, countOtherUsers } from './live-suite'
 import { REQUEST_CEILING } from './live-harness'
@@ -24,7 +25,9 @@ vi.mock('@/lib/ai/retry', async importOriginal =>
   (await import('@/lib/ai/__tests__/helpers/instant-backoff')).withInstantBackoff(await importOriginal()))
 
 const canRun = !!process.env.DATABASE_URL
-const SCRATCH = 'live_wiring_4504'
+// Unique per process, so two runs on one Postgres cannot drop each other's database.
+const SCRATCH = `live_wiring_4504_${process.pid}_${Date.now().toString(36)}`
+const BARE = `live_wiring_bare_${process.pid}`
 const realFetch = globalThis.fetch
 const dirs: string[] = []
 
@@ -94,6 +97,39 @@ describe.skipIf(!canRun)('the real live wiring over a stub fetch', () => {
     expect(lines.join('\n')).not.toContain('stub refusal')
   }, 120_000)
 
+  for (const status of [400, 200]) {
+    it(`RECORD_AI_FIXTURES=1 on the default path (a ${status}): the run finishes, the files land in a temp folder, attempts and the count file agree`, async () => {
+      vi.stubEnv('GOOGLE_GENERATIVE_AI_API_KEY', 'made-up-key-not-real')
+      const seen = { n: 0 }
+      globalThis.fetch = (async () => {
+        seen.n++
+        return status === 400
+          ? new Response(JSON.stringify({ error: { code: 400, message: 'stub refusal' } }), { status, headers: { 'content-type': 'application/json' } })
+          : new Response(JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: '{}' }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 } }), { status, headers: { 'content-type': 'application/json' } })
+      }) as typeof fetch
+      const env = freshEnv({ RECORD_AI_FIXTURES: '1' })
+      const deps = await liveDeps(env)
+      const lines: string[] = []
+      const srcDir = path.join(process.cwd(), 'lib/ai/__fixtures__/live')
+      const srcBefore = fs.existsSync(srcDir)
+      try {
+        const results = await runCases(liveCases(), deps, l => lines.push(l))
+        expect(results).toHaveLength(12) // the run was not aborted
+        expect(deps.fixtureDir).toBe(scratchFixtureDir())
+        expect(deps.fixtureDir!.startsWith(os.tmpdir())).toBe(true)
+        expect(lines[0]).toContain(deps.fixtureDir!)
+        expect(lines.filter(l => l.includes('fixture=error'))).toEqual([])
+        expect(lines.some(l => l.includes('fixture=saved') || l.includes('fixture=refused'))).toBe(true)
+        expect(fs.readdirSync(deps.fixtureDir!).length).toBeGreaterThan(0)
+        expect(deps.meter.used()).toBe(seen.n)
+        expect(JSON.parse(fs.readFileSync(wireCountFile(env), 'utf8'))).toEqual({ attempts: seen.n })
+        expect(fs.existsSync(srcDir)).toBe(srcBefore) // nothing created in the source tree
+      } finally {
+        fs.rmSync(scratchFixtureDir(), { recursive: true, force: true })
+      }
+    }, 120_000)
+  }
+
   it('every request answers 500 and is retried: never more than 49 leave, and the wire count is the stub count', async () => {
     vi.stubEnv('GOOGLE_GENERATIVE_AI_API_KEY', 'made-up-key-not-real')
     const stub = stubGoogle(500, { 'retry-after-ms': '1' })
@@ -133,9 +169,9 @@ describe.skipIf(!canRun)('the real live wiring over a stub fetch', () => {
 
   it('counts users with a bare query, and refuses a database that holds another before any schema work', async () => {
     expect(await countOtherUsers(process.env.DATABASE_URL!)).toBe(0)
-    await admin.query('DROP DATABASE IF EXISTS live_wiring_bare WITH (FORCE)')
-    await admin.query('CREATE DATABASE live_wiring_bare')
-    const bare = withDatabase(original!, 'live_wiring_bare')
+    await admin.query(`DROP DATABASE IF EXISTS ${BARE} WITH (FORCE)`)
+    await admin.query(`CREATE DATABASE ${BARE}`)
+    const bare = withDatabase(original!, BARE)
     try {
       // No `users` table at all: zero others, and the count made none.
       expect(await countOtherUsers(bare)).toBe(0)
@@ -149,7 +185,7 @@ describe.skipIf(!canRun)('the real live wiring over a stub fetch', () => {
       expect((await p.query("select count(*)::int n from information_schema.tables where table_name = 'schema_migrations'")).rows[0].n).toBe(0)
       await p.end()
     } finally {
-      await admin.query('DROP DATABASE IF EXISTS live_wiring_bare WITH (FORCE)')
+      await admin.query(`DROP DATABASE IF EXISTS ${BARE} WITH (FORCE)`)
     }
     expect(SEED.userId).toBeTruthy()
   }, 60_000)

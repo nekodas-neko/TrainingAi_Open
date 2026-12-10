@@ -336,7 +336,11 @@ export class LiveRun {
   }
 
   private async finish(c: LiveCase, res: Response, before: number, since: Date, started: number, quiet: { restore(): number }): Promise<CaseResult> {
-    const recorded = this.deps.recorder ? await this.deps.recorder(c, res.clone()) : null
+    // Bookkeeping must never abort a paid run: a recorder that fails is named by category only (never the message).
+    let recorded: string | null = null
+    if (this.deps.recorder) {
+      try { recorded = await this.deps.recorder(c, res.clone()) } catch (e) { recorded = `error:${errorCategory(e)}` }
+    }
     const tally = c.stream ? await tallyStream(res) : await tallyJson(res)
     const ms = Date.now() - started
     const statuses = this.deps.meter.statuses().slice(before)
@@ -379,7 +383,21 @@ export class LiveRun {
 
 // ── The recorder ────────────────────────────────────────────────────────────────
 
+/** Where a person copies reviewed fixtures INTO, by hand. The recorder never writes here (the source-write guard refuses any write under `lib/`); a CI test scans it. */
 export const FIXTURE_DIR = path.join(process.cwd(), 'lib/ai/__fixtures__/live')
+
+let scratchFixtures: string | null = null
+/** The folder the recorder writes to: outside the source tree, one per process, named here and not created until the first save. */
+export function scratchFixtureDir(): string {
+  return (scratchFixtures ??= path.join(os.tmpdir(), `trainingai-live-fixtures-${process.pid}-${Date.now()}`))
+}
+
+/** A word for what went wrong, never the message text (it could carry a path, a key or Google's reply). */
+export function errorCategory(e: unknown): string {
+  const code = (e as { code?: unknown } | null)?.code
+  if (typeof code === 'string' && /^[A-Z0-9_]{2,20}$/.test(code)) return code
+  return /^LB-194/.test(String((e as Error | null)?.message ?? '')) ? 'source-write-guard' : 'unknown'
+}
 
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
 // Google API keys, OpenAI-style keys, bearer tokens, and the variable's own name.
@@ -398,13 +416,13 @@ export function fixtureRefusal(body: string, seed: FixtureSeed, secrets: Readonl
   return null
 }
 
-export function fixturePath(section: string, caseId: string, dir: string = FIXTURE_DIR): string {
+export function fixturePath(section: string, caseId: string, dir: string = scratchFixtureDir()): string {
   return path.join(dir, `${section}-${caseId}.json`)
 }
 
 /**
  * With `RECORD_AI_FIXTURES=1`, keeps one RESPONSE (never the request, which carries the profile) as
- * `<dir>/<section>-<case>.json`. Returns what was done as a word for the printed line: 'saved',
+ * `<dir>/<section>-<case>.json` in a temp folder outside the source tree (`scratchFixtureDir`), for a person to review and copy into `lib/ai/__fixtures__/live/`. Returns what was done as a word for the printed line: 'saved',
  * 'refused: <kind>', or null when recording is off.
  */
 export async function recordFixture(
@@ -412,7 +430,7 @@ export async function recordFixture(
   res: Response,
   seed: FixtureSeed,
   env: Env = process.env,
-  dir: string = FIXTURE_DIR,
+  dir: string = scratchFixtureDir(),
 ): Promise<string | null> {
   if (env.RECORD_AI_FIXTURES !== '1') return null
   const body = await res.text()

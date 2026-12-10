@@ -9,7 +9,7 @@ import { recordDevAiCall } from '@/lib/ai/dev-call-budget'
 import { billing429, rateLimited } from '@/lib/ai/__tests__/helpers/fake-gemini'
 import {
   APPROVAL_ISSUE, REQUEST_CEILING, FIXTURE_DIR, assertScratchDatabase, capCallsInWindow, fixturePath, liveGate, LiveRun,
-  recordFixture, scanFixtureDir, tallyJson, tallyStream, chartOutcome, isGoogleRefusal, type CaseContext, type LiveCase,
+  recordFixture, scanFixtureDir, scratchFixtureDir, errorCategory, tallyJson, tallyStream, chartOutcome, isGoogleRefusal, type CaseContext, type LiveCase,
 } from './live-harness'
 import { buildCases, liveCases, LIVE_ORDER, COACH_WORST, MEAL_PLAN_WORST } from './live-cases'
 import { SEED, SEED_UUIDS } from './live-seed'
@@ -342,6 +342,8 @@ describe('the scratch database', () => {
 
 // ── the recorder ────────────────────────────────────────────────────────────────
 
+const srcFolder = () => path.join(process.cwd(), 'lib/ai/__fixtures__/live')
+
 describe('the recorder', () => {
   const seed = { email: SEED.email, uuids: SEED_UUIDS }
   const c = { id: 'coach-plain', feature: 'coach' as const }
@@ -383,6 +385,46 @@ describe('the recorder', () => {
     expect(fs.readdirSync(dir)).toEqual([])
     fs.writeFileSync(path.join(dir, 'coach-x.json'), 'made-up-odd-shaped-key-123')
     expect(scanFixtureDir(dir, seed, ['made-up-odd-shaped-key-123'])).toHaveLength(1)
+  })
+
+  it('on its default path it writes outside the source tree, under the repo\'s real source-write guard, and leaves nothing in lib/', async () => {
+    const srcDir = path.join(process.cwd(), 'lib/ai/__fixtures__/live')
+    const before = fs.existsSync(srcDir)
+    try {
+      expect(await recordFixture(c, new Response('{"ok":true}'), seed, on)).toBe('saved')
+      const dir = scratchFixtureDir()
+      expect(dir.startsWith(os.tmpdir())).toBe(true)
+      expect(dir.startsWith(process.cwd() + path.sep)).toBe(false)
+      expect(fs.readdirSync(dir)).toEqual(['coach-coach-plain.json'])
+      expect(fs.existsSync(srcDir)).toBe(before)
+    } finally {
+      fs.rmSync(scratchFixtureDir(), { recursive: true, force: true })
+    }
+  })
+
+  it('a write the source-write guard refuses is thrown by the recorder, and named by a category only', async () => {
+    vi.spyOn(fs, 'mkdirSync').mockImplementation(() => undefined) // the guard covers writes, not mkdir: keep this test from creating a folder in lib/
+    const err = await recordFixture(c, new Response('{}'), seed, on, srcFolder()).catch(e => e)
+    expect(err).toBeInstanceOf(Error)
+    expect(errorCategory(err)).toBe('source-write-guard')
+    expect(errorCategory(Object.assign(new Error('secret /path'), { code: 'EACCES' }))).toBe('EACCES')
+    expect(errorCategory(new Error('anything with a key AIza'))).toBe('unknown')
+  })
+
+  it('a recorder that fails does not abort the run: the case is finished, counted, and the line says fixture=error:<category>', async () => {
+    const lines: string[] = []
+    const statuses: number[] = []
+    const run = new LiveRun({
+      meter: { used: () => statuses.length, statuses: () => statuses }, readLog: async () => [], ctx: { post: async () => new Response('{}') },
+      print: l => lines.push(l), logWaitMs: 0,
+      recorder: async () => { throw new Error('write failed with Google said: sk-secret-secret-secret-1234') },
+    })
+    const mk = (n: number): LiveCase => ({ n, id: `c${n}`, feature: 'scan', worstRequests: 1, stream: false, run: async () => { statuses.push(200); return new Response('{}') } })
+    expect(await run.runCase(mk(1))).toMatchObject({ ran: true, requests: 1 })
+    expect(await run.runCase(mk(2))).toMatchObject({ ran: true, requests: 1 })
+    expect(lines).toHaveLength(2)
+    expect(lines.every(l => l.includes('fixture=error:unknown') && l.includes('attempts=1'))).toBe(true)
+    expect(lines.join('\n')).not.toContain('sk-secret')
   })
 
   it('the scan finds a bad file with the same patterns, and passes an empty or absent folder', () => {
