@@ -278,7 +278,8 @@ export async function computeEnergyBalance(
 
   const intakeByDate = new Map(foodSummary.map(r => [r.date, r.calories]))
   const { complete: loggingCompleteByDate, zeroIntake } = await foodLoggingCoverage(repo, userId, windowStart, date,
-    dayCheckins.filter(c => c.foodLoggingCompletedAt != null).map(c => c.logDate))
+    dayCheckins.filter(c => c.foodLoggingCompletedAt != null).map(c => c.logDate),
+    () => onReadFailure?.('logging completeness'))
   const metricByDate = new Map(metrics.map(m => [m.date, m]))
 
   // Last known weight in the window, however old — a stale weight still beats having no BMR at all.
@@ -297,7 +298,8 @@ export async function computeEnergyBalance(
   // and breaks outright for two same-named sessions in one day.
   // #3087: Oura's own workouts the app did not log count too, costed like a logged activity.
   // #3044: a Health Connect copy of an in-app workout is not paid twice.
-  const movement = await budgetMovement(repo, userId, windowStart, date, tz, { activityLogs, sessions: workouts })
+  const movement = await budgetMovement(repo, userId, windowStart, date, tz, { activityLogs, sessions: workouts },
+    () => onReadFailure?.('movement'))
   const budgetActivities = [...movement.logs, ...movement.oura]
   const activeEnergyFor = (day: string) => activeEnergyForDay({
     day, dayStartUtc: dateStrMidnightInTz(day, tz), dayEndUtc: dateStrMidnightInTz(shiftDateStr(day, 1), tz), profile: energyProfile,

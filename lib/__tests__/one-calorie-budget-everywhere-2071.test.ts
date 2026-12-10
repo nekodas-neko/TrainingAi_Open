@@ -43,6 +43,8 @@ const repo = {
   listPlanMealAnswers: async () => [],
   listMealLoggingStatusesRange: async () => [],
   listPlanMealAnswersRange: async () => [],
+  // Oura's own workouts for the budget's movement: none here.
+  getSourceActivitySessions: async () => [],
   // energy balance
   listBodyMetrics: async () => [...history, { date: TODAY, weightKg, steps: 7000 }],
   listFoodLogsSummary: async () => [{ date: TODAY, calories: 900, proteinG: 70, carbsG: 80, fatG: 30 }],

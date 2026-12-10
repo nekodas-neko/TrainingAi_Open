@@ -35,10 +35,16 @@ describe('a failed shared balance read', () => {
     const call = tools()
     const [day, energy] = await both(call)
     expect(balance.compute).toHaveBeenCalledTimes(1) // one read, one fact, shared by the step
+    expect(energy.error).toMatch(/Could not read the energy balance/)
     for (const r of [day, energy]) {
-      expect(r.error).toMatch(/Could not read the energy balance/)
-      expect(r).not.toHaveProperty('eatenKcal')
+      expect(r.error).toBeTruthy()
+      for (const figure of ['eatenKcal', 'remainingKcal', 'targets', 'budgetKcal']) expect(r).not.toHaveProperty(figure)
     }
+    // The food log is its own read and it succeeded: "what did I eat today" still has an answer.
+    expect(day.error).toMatch(/food log below is the logged food alone/)
+    expect(day.loggedKcal).toBe(500)
+    expect(day.items).toEqual([{ name: 'Rice', meal: 'm1', calories: 500, proteinG: 30 }])
+    expect(energy).not.toHaveProperty('items')
     const [day2, energy2] = await both(call) // the next step
     expect(balance.compute).toHaveBeenCalledTimes(2)
     expect(day2.eatenKcal).toBe(1650)

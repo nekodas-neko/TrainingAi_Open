@@ -74,14 +74,15 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
       return r
     })
     energyByDate.set(date, p)
-    const forget = () => { if (energyByDate.get(date) === p) energyByDate.delete(date) }
+    // Logged here, once per failed read, not once per tool that shares it.
+    const forget = (err: unknown) => {
+      errorLog(err, '[coach tools] energy balance read failed')
+      if (energyByDate.get(date) === p) energyByDate.delete(date)
+    }
     p.then(() => {}, forget)
     return p
   }
-  const energyError = (date: string, err: unknown) => {
-    errorLog(err, '[coach tools] energy balance read failed')
-    return { date, error: 'Could not read the energy balance just now. Say so; do not estimate it.' }
-  }
+  const ENERGY_ERROR = 'Could not read the energy balance just now. Say so; do not estimate it.'
   /** The stored estimate rendered in the unit that means something for this exercise.
    *
    *  BF-164: `bodyweightRepMax`, not `repMaxFromOneRm`. Stored bodyweight estimates go through
@@ -249,23 +250,35 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         const d = date ?? todayIso
         // #2071. The calorie figure is the day's budget from the energy-balance service, never the
         // typed goal (`targets.calories`), which no screen shows as a budget any more. A failed
-        // balance costs the budget, not the food log.
-        // A balance that lost a read would show a too-low `eatenKcal`: the tool answers an error instead.
+        // balance costs the budget and the eaten total, not the food log: the log is its own read,
+        // and it still answers "what did I eat today" (#4445).
         const [logs, targets, energy] = await Promise.all([
           repo.listFoodLogs(userId, d),
           repo.getNutritionTargets(userId),
           energyFor(d).then(r => ({ ok: true as const, r }), (err: unknown) => ({ ok: false as const, err })),
         ])
-        if (!energy.ok) return energyError(d, energy.err)
+        const totals = logs.reduce(
+          (acc, l) => ({ calories: acc.calories + l.calories, proteinG: acc.proteinG + l.proteinG, carbsG: acc.carbsG + l.carbsG, fatG: acc.fatG + l.fatG }),
+          { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 },
+        )
+        const logged = {
+          loggedKcal: Math.round(totals.calories),
+          totals: { calories: Math.round(totals.calories), proteinG: Math.round(totals.proteinG), carbsG: Math.round(totals.carbsG), fatG: Math.round(totals.fatG) },
+          items: logs.map(l => ({ name: l.foodItem.name, meal: l.mealTypeId, calories: Math.round(l.calories), proteinG: Math.round(l.proteinG) })),
+        }
+        // No `eatenKcal`, `remainingKcal` or targets: a balance that lost a read would show them too low.
+        if (!energy.ok) {
+          return {
+            date: d,
+            error: 'Could not read the calorie budget or the eaten total just now. The food log below is the logged food alone. Say the budget could not be read; do not estimate it.',
+            ...logged,
+          }
+        }
         const budgetKcal = energy.r.balance?.budgetKcal ?? null
         // The grams the Nutrition tab shows: re-fitted to that budget (BF-154) and grown by movement.
         const grams = energy.r.macroTargets?.scaled ?? (targets
           ? { proteinG: targets.proteinG ?? null, carbsG: targets.carbsG ?? null, fatG: targets.fatG ?? null }
           : null)
-        const totals = logs.reduce(
-          (acc, l) => ({ calories: acc.calories + l.calories, proteinG: acc.proteinG + l.proteinG, carbsG: acc.carbsG + l.carbsG, fatG: acc.fatG + l.fatG }),
-          { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 },
-        )
         return {
           date: d,
           targets: budgetKcal != null || grams != null
@@ -274,10 +287,10 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
           // #4318. `eatenKcal` is the ring's figure (logged food plus counted plan-meal estimates), the
           // one `remainingKcal` is taken from; `loggedKcal` is the food-log part alone.
           eatenKcal: energy.r.balance ? Math.round(energy.r.balance.intakeKcal) : Math.round(totals.calories),
-          loggedKcal: Math.round(totals.calories),
+          loggedKcal: logged.loggedKcal,
           remainingKcal: energy.r.balance?.remainingKcal ?? null,
-          totals: { calories: Math.round(totals.calories), proteinG: Math.round(totals.proteinG), carbsG: Math.round(totals.carbsG), fatG: Math.round(totals.fatG) },
-          items: logs.map(l => ({ name: l.foodItem.name, meal: l.mealTypeId, calories: Math.round(l.calories), proteinG: Math.round(l.proteinG) })),
+          totals: logged.totals,
+          items: logged.items,
         }
       },
     }),
@@ -305,7 +318,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
       execute: async ({ date }) => {
         const d = date ?? todayIso
         let r
-        try { r = await energyFor(d) } catch (err) { return energyError(d, err) }
+        try { r = await energyFor(d) } catch { return { date: d, error: ENERGY_ERROR } }
         if (r.balance == null) {
           return { date: d, available: false, missingProfileFields: r.missingProfileFields }
         }
