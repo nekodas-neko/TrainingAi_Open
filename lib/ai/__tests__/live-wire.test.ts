@@ -142,6 +142,16 @@ describe('the wire guard', () => {
     }
   })
 
+  it('once latched, stays latched even if the count file is repaired', async () => {
+    const t = setup(() => reply(200, okText))
+    await fetch(MODEL, { method: 'POST' })
+    fs.writeFileSync(wireCountFile(t.env), 'garbage')
+    await expect(fetch(MODEL, { method: 'POST' })).rejects.toBeInstanceOf(WireStopError)
+    fs.writeFileSync(wireCountFile(t.env), JSON.stringify({ attempts: 1 }))
+    await expect(fetch(MODEL, { method: 'POST' })).rejects.toBeInstanceOf(WireStopError)
+    expect(t.sent()).toBe(1)
+  })
+
   it('refuses to install when its file cannot be written, and leaves fetch untouched', () => {
     const dir = scratch()
     const blocker = path.join(dir, 'blocker')

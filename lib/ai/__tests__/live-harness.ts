@@ -253,14 +253,15 @@ export const isGoogleRefusal = (status: number) => status >= 400 && status < 500
  * text and stacks) never reach the terminal. Counts what it swallowed. Call `restore()` before printing.
  */
 function silenceConsole(): { restore(): number } {
-  const methods = ['error', 'warn', 'log', 'info', 'debug'] as const
-  const saved = methods.map(m => console[m])
+  const methods = ['error', 'warn', 'info'] as const
+  const target = console as unknown as Record<string, unknown>
+  const saved = methods.map(m => target[m])
   let swallowed = 0
   let restored = false
-  for (const m of methods) console[m] = () => { swallowed++ }
+  for (const m of methods) target[m] = () => { swallowed++ }
   return {
     restore: () => {
-      if (!restored) { restored = true; methods.forEach((m, i) => { console[m] = saved[i] as never }) }
+      if (!restored) { restored = true; methods.forEach((m, i) => { target[m] = saved[i] }) }
       return swallowed
     },
   }

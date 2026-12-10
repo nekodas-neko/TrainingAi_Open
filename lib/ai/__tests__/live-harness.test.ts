@@ -61,9 +61,9 @@ describe('the gate fails closed', () => {
 
   it('is closed in a production shell: a Railway variable or NODE_ENV=production', () => {
     const env = ALL_ON(path.join(scratch(), 'none.json'))
-    expect(liveGate({ ...env, RAILWAY_ENVIRONMENT_NAME: 'production' }).open).toBe(false)
-    expect(liveGate({ ...env, RAILWAY_ENVIRONMENT_ID: 'abc' }).open).toBe(false)
-    expect(liveGate({ ...env, NODE_ENV: 'production' }).open).toBe(false)
+    expect(liveGate({ ...env, RAILWAY_ENVIRONMENT_NAME: 'production' })).toMatchObject({ open: false, reason: expect.stringMatching(/Railway/) })
+    expect(liveGate({ ...env, RAILWAY_ENVIRONMENT_ID: 'abc' })).toMatchObject({ open: false, reason: expect.stringMatching(/Railway/) })
+    expect(liveGate({ ...env, NODE_ENV: 'production' })).toMatchObject({ open: false, reason: expect.stringMatching(/NODE_ENV is production/) })
     // Under vitest's NODE_ENV=test the budget is active only because RUN_LIVE_AI_TESTS=1.
     expect(liveGate({ ...env, NODE_ENV: 'test' }).open).toBe(true)
   })
