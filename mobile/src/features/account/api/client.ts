@@ -244,15 +244,25 @@ export function createApiClient(
     const expired = new Promise<never>((_, reject) => {
       expire = reject;
     });
-    const timeout = setTimeout(
-      () => {
-        controller.abort();
-        const error = new Error('The request timed out.');
-        error.name = 'TimeoutError';
-        expire(error);
-      },
-      path === '/api/export' ? 120000 : wipe ? 130_000 : slow ? 65_000 : 15_000,
-    );
+    const limit =
+      path === '/api/export' ? 120000 : wipe ? 130_000 : slow ? 65_000 : 15_000;
+    let over = false;
+    const fire = () => {
+      over = true;
+      controller.abort();
+      const error = new Error('The request timed out.');
+      error.name = 'TimeoutError';
+      expire(error);
+    };
+    let timeout = setTimeout(fire, limit);
+    // #4483: the export is a long download, so its limit is silence, not total time. Each chunk that
+    // arrives starts the wait again; every other request keeps its one fixed timer.
+    const idle = path === '/api/export';
+    const touch = () => {
+      if (!idle || over) return;
+      clearTimeout(timeout);
+      timeout = setTimeout(fire, limit);
+    };
     const attempt = async () => {
       const url = new URL(path, base);
       if (query) {
@@ -325,7 +335,9 @@ export function createApiClient(
             if (part.done) {
               break;
             }
+            touch();
             await write(part.value);
+            touch();
           }
         } finally {
           await reader.cancel().catch(() => {});
@@ -350,6 +362,7 @@ export function createApiClient(
       if (path !== '/api/client-error') reportError(error, { apiPath: path });
       throw error;
     } finally {
+      over = true;
       clearTimeout(timeout);
     }
   }
