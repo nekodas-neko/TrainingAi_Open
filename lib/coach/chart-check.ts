@@ -1,5 +1,6 @@
 import type { ModelMessage } from 'ai'
 import type { ChartArgs, ChartOutput } from '@trainingai/shared/coach/widgets'
+import { CHART_CHECK_NAME_MAX } from '@trainingai/shared/coach/widgets'
 import { capitalize } from '@trainingai/shared/format/capitalize'
 import { WIDGET_TOOL_NAMES } from '@trainingai/shared/coach/widgets'
 import { formatDateDisplay, isCalendarDate } from '@trainingai/shared/date-utils'
@@ -1004,10 +1005,21 @@ function namesFault(chart: ChartArgs, charted: Charted, universe: NameUniverse, 
     // Barbell Bench Press, but not "press" when Overhead Press was read too.
     const ownWords = [...new Set(charted.subjects.flatMap(sub => sub.split(' ')).filter(w => w.length >= 4 && !NAME_FILLER.has(w) && !otherWords.has(w)))]
     const whole = mentions.filter(n => chartedSubjects.has(n.canon))
+    // Whole mentions never overlap (each phrase is used up as it is read), so sorted by start the one that
+    // could hold a word is the last one starting at or before it: a binary search, not a scan of every one.
+    const wholeSorted = [...whole].sort((x, y) => x.start - y.start)
+    const insideWhole = (w: { start: number; end: number }) => {
+      let lo = 0, hi = wholeSorted.length - 1, at = -1
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1
+        if (wholeSorted[mid].start <= w.start) { at = mid; lo = mid + 1 } else hi = mid - 1
+      }
+      return at >= 0 && w.end <= wholeSorted[at].end
+    }
     const anchors = [
       ...whole,
       ...ownWords.flatMap(w => [...t.matchAll(wholeWord(w))].map(m => ({ start: m.index, end: m.index + w.length })))
-        .filter(w => !whole.some(n => n.start <= w.start && w.end <= n.end)),
+        .filter(w => !insideWhole(w)),
     ]
     // A name that names nothing charted and names another subject is that subject's name. One that names
     // the charted subject too is refused only for a subject it puts beside it: "Chest and back volume" and
@@ -1054,6 +1066,16 @@ function numbersReadEarlier(messages: ModelMessage[]): Leaf[] {
 
 /** Runs the check. `ok: false` carries the plain-words refusal the model reads. */
 export function checkChart(chart: ChartArgs, messages: ModelMessage[]): ChartVerdict {
+  // The tool's schema caps a title at 60 and a series name at 40, but the checker is safe whoever calls
+  // it: a name past CHART_CHECK_NAME_MAX is refused before any matching reads it, so the cost of a check
+  // never depends on how long the model wrote.
+  if (chart.title !== undefined && chart.title.length > CHART_CHECK_NAME_MAX) {
+    return { ok: false, message: `The chart title is ${chart.title.length} characters long; a title is one short line. Shorten it to a few words and call again.` }
+  }
+  const long = chart.datasets.find(d => d.label.length > CHART_CHECK_NAME_MAX)
+  if (long) {
+    return { ok: false, message: `The series name starting "${long.label.slice(0, 20)}" is ${long.label.length} characters long; a series name is a few words. Shorten it and call again.` }
+  }
   const short = chart.datasets.filter(d => d.data.length !== chart.labels.length)
   if (short.length > 0) {
     return {

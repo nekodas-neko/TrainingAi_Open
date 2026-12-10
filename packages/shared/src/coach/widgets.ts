@@ -57,15 +57,24 @@ export const ChangePreviewSchema = z.object({
 });
 export type ChangePreviewArgs = z.infer<typeof ChangePreviewSchema>;
 export const CHART_TYPES = ['line', 'bar', 'pie'] as const;
+/** A chart title is one line at 384 px; a series name is a legend entry. The tool's schema holds both. */
+export const CHART_TITLE_MAX = 60;
+export const CHART_SERIES_NAME_MAX = 40;
+/**
+ * The longest title or series name the server-side checker will read at all (#4507). Twice the title cap:
+ * the schema is the real limit, this is the floor under it for any caller that skips the schema, and it is
+ * far past anything a person reads as a title.
+ */
+export const CHART_CHECK_NAME_MAX = 120;
 export const ChartSchema = z.object({
   kind: z.literal('chart'),
   chartType: z.enum(CHART_TYPES),
-  title: z.string().max(60).optional(),
+  title: z.string().max(CHART_TITLE_MAX).optional(),
   labels: z.array(z.string().max(40)).min(2).max(40),
   datasets: z
     .array(
       z.object({
-        label: z.string().min(1).max(40),
+        label: z.string().min(1).max(CHART_SERIES_NAME_MAX),
         data: z.array(z.number()).min(2).max(40),
         colorKey: z.enum(WIDGET_COLOR_KEYS).optional(),
       }),
