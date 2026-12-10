@@ -61,7 +61,11 @@ export interface HostileRoute {
   kind: 'object' | 'stream'
   /** Reset the route's mocks, then call it with a request that reaches the model. */
   call: () => Promise<Response>
-  /** What the route saved (rows written, plans stored, ...). Compared before and after a hostile reply. */
+  /**
+   * What the route saved: the names of the repository writes it made (`recordingRepository(...).writes()`),
+   * not a guessed list. Compared before and after a hostile reply; a degrading route names its own
+   * write in `degrades.savedCheck`.
+   */
   saved: () => unknown
   /** The `insertAiCallLog` calls this test recorded. */
   logged: () => LoggedCall[]
@@ -103,6 +107,25 @@ export function expectedRequests(kind: ReplyKind, route: Pick<HostileRoute, 'kin
   }
 }
 
+/**
+ * One (route, reply) pair of an object route's table. Exported so a test can run it against a stub
+ * route and see it fail (`hostile-table-harness-4500.test.ts`): a table that cannot go red proves
+ * nothing.
+ */
+export async function runHostileRow(route: HostileRoute, kind: ReplyKind): Promise<void> {
+  gemini.script(HOSTILE_REPLIES[kind]())
+  expect(route.saved()).toEqual([])
+  const res = await route.call()
+  expect(res.status).toBeGreaterThanOrEqual(400)
+  if (route.failureStatus) expect(route.failureStatus(kind)).toContain(res.status)
+  const body = await res.json() as { error?: unknown }
+  expect(typeof body.error).toBe('string')
+  expect(gemini.requests.length).toBe(route.requests?.[kind] ?? expectedRequests(kind, route))
+  await vi.waitFor(() => expect(route.logged().length).toBeGreaterThan(0))
+  expect(route.logged().every(l => l.ok === false && l.section === route.section)).toBe(true)
+  expect(route.saved()).toEqual([])
+}
+
 export function runHostileTable(route: HostileRoute): void {
   if (route.kind === 'stream') return runStreamTable(route)
   if (route.degrades) return runDegradingTable(route, route.degrades)
@@ -110,31 +133,18 @@ export function runHostileTable(route: HostileRoute): void {
   describe(`hostile Gemini replies: ${route.section}${route.label ? ` (${route.label})` : ''}`, () => {
     it('a good reply passes through the real SDK and the route answers as the mocked tests expect', async () => {
       gemini.script(...route.good.script)
-      const before = route.saved()
       const res = await route.call()
       const body = await res.json()
       await route.good.check(res, body)
       expect(res.status).toBe(200)
-      if (route.savesOnSuccess !== false) expect(route.saved()).not.toEqual(before)
+      if (route.savesOnSuccess !== false) expect(route.saved()).not.toEqual([])
       await vi.waitFor(() => expect(route.logged()).toEqual([expect.objectContaining({ section: route.section, ok: true })]))
     }, timeout)
 
     for (const kind of Object.keys(HOSTILE_REPLIES) as ReplyKind[]) {
       const skip = route.notApplicable?.[kind] ?? (kind === 'stream-cut-in-tool-call' && route.kind === 'object' ? 'an object call reads one JSON reply, there is no stream to cut' : undefined)
       if (skip) { it.skip(`${kind} — not applicable: ${skip}`, () => {}); continue }
-      it(`${kind}: answers JSON, bounded requests, logs ok = false, saves nothing`, async () => {
-        gemini.script(HOSTILE_REPLIES[kind]())
-        const before = route.saved()
-        const res = await route.call()
-        expect(res.status).toBeGreaterThanOrEqual(400)
-        if (route.failureStatus) expect(route.failureStatus(kind)).toContain(res.status)
-        const body = await res.json() as { error?: unknown }
-        expect(typeof body.error).toBe('string')
-        expect(gemini.requests.length).toBe(route.requests?.[kind] ?? expectedRequests(kind, route))
-        await vi.waitFor(() => expect(route.logged().length).toBeGreaterThan(0))
-        expect(route.logged().every(l => l.ok === false && l.section === route.section)).toBe(true)
-        expect(route.saved()).toEqual(before)
-      }, timeout)
+      it(`${kind}: answers JSON, bounded requests, logs ok = false, saves nothing`, () => runHostileRow(route, kind), timeout)
     }
   })
 }
@@ -161,7 +171,7 @@ function runDegradingTable(route: HostileRoute, degrades: NonNullable<HostileRou
         expect(gemini.requests.length).toBe((degrades.first ? 1 : 0) + (route.requests?.[kind] ?? expectedRequests(kind, route)))
         await vi.waitFor(() => expect(route.logged().filter(l => l.section === route.section).length).toBeGreaterThan(0))
         expect(route.logged().filter(l => l.section === route.section).every(l => l.ok === false)).toBe(true)
-        if (degrades.savedCheck) degrades.savedCheck(); else expect(route.saved()).toEqual(0)
+        if (degrades.savedCheck) degrades.savedCheck(); else expect(route.saved()).toEqual([])
       }, timeout)
     }
   })
@@ -201,7 +211,7 @@ function runStreamTable(route: HostileRoute): void {
       const run = defect ? it.fails : it
       run(`${kind}${defect ? ` (known defect, ${defect})` : ''}: stream ends, ${errorKinds.includes(kind) ? 'carries an error part, ' : ''}logs ok = false, bounded requests`, async () => {
         gemini.script(HOSTILE_REPLIES[kind]())
-        const before = route.saved()
+        expect(route.saved()).toEqual([])
         const res = await route.call()
         expect(res.status).toBe(200)
         const body = await readBody(res)
@@ -210,7 +220,7 @@ function runStreamTable(route: HostileRoute): void {
         expect(gemini.requests.length).toBe(wanted)
         await vi.waitFor(() => expect(route.logged().length).toBeGreaterThan(0))
         expect(route.logged().every(l => l.ok === false && l.section === route.section)).toBe(true)
-        expect(route.saved()).toEqual(before)
+        expect(route.saved()).toEqual([])
       }, timeout)
     }
   })

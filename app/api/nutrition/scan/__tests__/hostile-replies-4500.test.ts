@@ -3,6 +3,7 @@
 import { expect, vi, beforeEach } from 'vitest'
 import { gemini, text } from '@/lib/ai/__tests__/helpers/fake-gemini'
 import { runHostileTable, type HostileRoute } from '@/lib/ai/__tests__/helpers/hostile-table'
+import { recordingRepository } from '@/lib/ai/__tests__/helpers/recording-repository'
 
 vi.mock('@ai-sdk/google', async () => (await import('@/lib/ai/__tests__/helpers/fake-gemini')).fakeGoogleModule())
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'u-4500', timezone: 'Australia/Brisbane' } }) }))
@@ -14,13 +15,12 @@ vi.mock('@/lib/net/safe-fetch', () => ({
 }))
 
 const insertAiCallLog = vi.fn(async (_row: unknown) => {})
-vi.mock('@/lib/data', () => ({
-  getRepository: async () => ({ listFoodItemsByNames: async () => [], insertAiCallLog: (row: unknown) => insertAiCallLog(row) }),
-}))
+const recorded = recordingRepository(() => ({ listFoodItemsByNames: async () => [], insertAiCallLog: (row: unknown) => insertAiCallLog(row) }), ['listFoodItemsByNames'])
+vi.mock('@/lib/data', () => ({ getRepository: async () => recorded.repo }))
 
 import { POST } from '@/app/api/nutrition/scan/route'
 
-beforeEach(() => { gemini.reset(); insertAiCallLog.mockClear() })
+beforeEach(() => { gemini.reset(); insertAiCallLog.mockClear(); recorded.reset() })
 
 const goodScan = text({
   identified: true,
@@ -38,7 +38,7 @@ const scanRoute = (label: string, body: Record<string, unknown>): HostileRoute =
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   })) as Promise<Response>,
   // The scan only answers with an estimate; the client logs the meal.
-  saved: () => 0,
+  saved: () => recorded.writes(),
   savesOnSuccess: false,
   logged: () => insertAiCallLog.mock.calls.map(([r]) => r as { section: string; ok: boolean }),
   good: { script: [goodScan], check: (_res, b) => expect(b).toMatchObject({ name: 'Rice and chicken', candidates: [{ name: 'Rice and chicken' }] }) },

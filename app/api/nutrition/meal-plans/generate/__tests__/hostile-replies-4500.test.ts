@@ -3,6 +3,7 @@
 import { expect, it, vi, beforeEach } from 'vitest'
 import { gemini, text, billing429 } from '@/lib/ai/__tests__/helpers/fake-gemini'
 import { runHostileTable } from '@/lib/ai/__tests__/helpers/hostile-table'
+import { recordingRepository } from '@/lib/ai/__tests__/helpers/recording-repository'
 
 vi.mock('@ai-sdk/google', async () => (await import('@/lib/ai/__tests__/helpers/fake-gemini')).fakeGoogleModule())
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'u-4500', timezone: 'Australia/Brisbane' } }) }))
@@ -17,9 +18,7 @@ vi.mock('@/lib/health/energy-balance-service', () => ({
 }))
 
 const insertAiCallLog = vi.fn(async (_row: unknown) => {})
-const repoWrites = vi.fn()
-vi.mock('@/lib/data', () => ({
-  getRepository: async () => ({
+const recorded = recordingRepository(() => ({
     getNutritionTargets: async () => ({ calories: 2000, proteinG: 150, carbsG: 200, fatG: 67 }),
     listUserDietaryRestrictions: async () => [],
     getMostRecentConfirmedWeightKg: async () => 72,
@@ -27,14 +26,12 @@ vi.mock('@/lib/data', () => ({
     listMealTypes: async () => [],
     listFoodItemsByNames: async () => [],
     insertAiCallLog: (row: unknown) => insertAiCallLog(row),
-    // Any write the route made would land here.
-    createMealPlan: repoWrites, saveMealPlan: repoWrites, insertMealPlan: repoWrites, upsertSavedMeal: repoWrites,
-  }),
-}))
+}), ['getNutritionTargets', 'listUserDietaryRestrictions', 'getMostRecentConfirmedWeightKg', 'listSavedMeals', 'listMealTypes', 'listFoodItemsByNames'])
+vi.mock('@/lib/data', () => ({ getRepository: async () => recorded.repo }))
 
 import { POST } from '@/app/api/nutrition/meal-plans/generate/route'
 
-beforeEach(() => { reportServerError.mockClear(); gemini.reset(); insertAiCallLog.mockClear(); repoWrites.mockClear() })
+beforeEach(() => { reportServerError.mockClear(); gemini.reset(); insertAiCallLog.mockClear(); recorded.reset() })
 
 const meal = (name: string) => ({
   name, notes: 'Quick.',
@@ -52,7 +49,7 @@ runHostileTable({
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mealCount: 3 }),
   })) as Promise<Response>,
   // A draft: the route persists nothing, the client reviews it and posts to /api/nutrition/meal-plans.
-  saved: () => repoWrites.mock.calls.length,
+  saved: () => recorded.writes(),
   savesOnSuccess: false,
   logged: () => insertAiCallLog.mock.calls.map(([r]) => r as { section: string; ok: boolean }),
   good: {

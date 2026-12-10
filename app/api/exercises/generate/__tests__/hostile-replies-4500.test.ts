@@ -3,6 +3,7 @@
 import { expect, vi, beforeEach } from 'vitest'
 import { gemini, text } from '@/lib/ai/__tests__/helpers/fake-gemini'
 import { runHostileTable } from '@/lib/ai/__tests__/helpers/hostile-table'
+import { recordingRepository } from '@/lib/ai/__tests__/helpers/recording-repository'
 
 vi.mock('@ai-sdk/google', async () => (await import('@/lib/ai/__tests__/helpers/fake-gemini')).fakeGoogleModule())
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'u-4500' } }) }))
@@ -10,13 +11,12 @@ vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
 
 const insertAiCallLog = vi.fn(async (_row: unknown) => {})
-vi.mock('@/lib/data', () => ({
-  getRepository: async () => ({ listExerciseLibrary: async () => [], insertAiCallLog: (row: unknown) => insertAiCallLog(row) }),
-}))
+const recorded = recordingRepository(() => ({ listExerciseLibrary: async () => [], insertAiCallLog: (row: unknown) => insertAiCallLog(row) }), ['listExerciseLibrary'])
+vi.mock('@/lib/data', () => ({ getRepository: async () => recorded.repo }))
 
 import { POST } from '@/app/api/exercises/generate/route'
 
-beforeEach(() => { gemini.reset(); insertAiCallLog.mockClear() })
+beforeEach(() => { gemini.reset(); insertAiCallLog.mockClear(); recorded.reset() })
 
 runHostileTable({
   section: 'exercises-generate',
@@ -25,7 +25,7 @@ runHostileTable({
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'cable row' }),
   }) as never) as Promise<Response>,
   // The route writes nothing itself; the one thing a good reply leaves is the answer.
-  saved: () => 0,
+  saved: () => recorded.writes(),
   savesOnSuccess: false,
   logged: () => insertAiCallLog.mock.calls.map(([r]) => r as { section: string; ok: boolean }),
   good: {

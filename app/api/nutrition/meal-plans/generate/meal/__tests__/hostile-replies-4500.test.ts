@@ -4,6 +4,7 @@
 import { expect, it, vi, beforeEach } from 'vitest'
 import { gemini, text, billing429 } from '@/lib/ai/__tests__/helpers/fake-gemini'
 import { runHostileTable, type HostileRoute } from '@/lib/ai/__tests__/helpers/hostile-table'
+import { recordingRepository } from '@/lib/ai/__tests__/helpers/recording-repository'
 
 vi.mock('@ai-sdk/google', async () => (await import('@/lib/ai/__tests__/helpers/fake-gemini')).fakeGoogleModule())
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'u-4500', timezone: 'Australia/Brisbane' } }) }))
@@ -12,20 +13,16 @@ const reportServerError = vi.fn()
 vi.mock('@/lib/observability', () => ({ reportServerError: (...a: unknown[]) => reportServerError(...a) }))
 
 const insertAiCallLog = vi.fn(async (_row: unknown) => {})
-const repoWrites = vi.fn()
-vi.mock('@/lib/data', () => ({
-  getRepository: async () => ({
+const recorded = recordingRepository(() => ({
     listUserDietaryRestrictions: async () => [],
     listFoodItemsByNames: async () => [],
     insertAiCallLog: (row: unknown) => insertAiCallLog(row),
-    // Any write the route made would land here.
-    createMealPlan: repoWrites, saveMealPlan: repoWrites, insertMealPlan: repoWrites, upsertSavedMeal: repoWrites,
-  }),
-}))
+}), ['listUserDietaryRestrictions', 'listFoodItemsByNames'])
+vi.mock('@/lib/data', () => ({ getRepository: async () => recorded.repo }))
 
 import { POST } from '@/app/api/nutrition/meal-plans/generate/meal/route'
 
-beforeEach(() => { reportServerError.mockClear(); gemini.reset(); insertAiCallLog.mockClear(); repoWrites.mockClear() })
+beforeEach(() => { reportServerError.mockClear(); gemini.reset(); insertAiCallLog.mockClear(); recorded.reset() })
 
 const TARGETS = { targetCalories: 600, targetProteinG: 45, targetCarbsG: 60, targetFatG: 18 }
 const goodMeal = text({
@@ -43,7 +40,7 @@ const mealRoute = (label: string, section: HostileRoute['section'], extra: Recor
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...TARGETS, ...extra }),
   })) as Promise<Response>,
   // The route answers with a meal and saves nothing: the plan is stored by a separate request.
-  saved: () => repoWrites.mock.calls.length,
+  saved: () => recorded.writes(),
   savesOnSuccess: false,
   logged: () => insertAiCallLog.mock.calls.map(([r]) => r as { section: string; ok: boolean }),
   good: { script: [goodMeal], check: (_res, b) => expect(b).toMatchObject({ name: 'Chicken, rice and oil', ingredients: expect.any(Array) }) },

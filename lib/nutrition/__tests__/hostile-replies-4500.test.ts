@@ -4,6 +4,7 @@
 import { expect, vi, beforeEach } from 'vitest'
 import { gemini, text } from '@/lib/ai/__tests__/helpers/fake-gemini'
 import { runHostileTable } from '@/lib/ai/__tests__/helpers/hostile-table'
+import { recordingRepository } from '@/lib/ai/__tests__/helpers/recording-repository'
 
 vi.mock('@ai-sdk/google', async () => (await import('@/lib/ai/__tests__/helpers/fake-gemini')).fakeGoogleModule())
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'u-4500' } }) }))
@@ -11,19 +12,16 @@ vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
 
 const insertAiCallLog = vi.fn(async (_row: unknown) => {})
-const repoWrites = vi.fn()
-vi.mock('@/lib/data', () => ({
-  getRepository: async () => ({
+const recorded = recordingRepository(() => ({
     listUserDietaryRestrictions: async () => [],
     listFoodItemsByNames: async () => [],
     insertAiCallLog: (row: unknown) => insertAiCallLog(row),
-    createMealPlan: repoWrites, saveMealPlan: repoWrites, insertMealPlan: repoWrites, upsertSavedMeal: repoWrites,
-  }),
-}))
+}), ['listUserDietaryRestrictions', 'listFoodItemsByNames'])
+vi.mock('@/lib/data', () => ({ getRepository: async () => recorded.repo }))
 
 import { POST } from '@/app/api/nutrition/meal-plans/generate/meal/route'
 
-beforeEach(() => { gemini.reset(); insertAiCallLog.mockClear(); repoWrites.mockClear() })
+beforeEach(() => { gemini.reset(); insertAiCallLog.mockClear(); recorded.reset() })
 
 // A made-up protein food the bundled table does not know: no staple matches its style, so a carb gap
 // goes to the model, and the resize alone cannot add carbohydrate.
@@ -41,7 +39,7 @@ runHostileTable({
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ targetCalories: 700, targetProteinG: 50, targetCarbsG: 90, targetFatG: 10 }),
   })) as Promise<Response>,
-  saved: () => repoWrites.mock.calls.length,
+  saved: () => recorded.writes(),
   logged: () => insertAiCallLog.mock.calls.map(([r]) => r as { section: string; ok: boolean }),
   degrades: {
     first: firstReply,

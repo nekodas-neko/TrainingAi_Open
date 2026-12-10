@@ -7,6 +7,7 @@ import { expect, vi, beforeEach } from 'vitest'
 import type { AiPrescription } from '@trainingai/shared/types/ai-periodization'
 import { gemini, text } from '@/lib/ai/__tests__/helpers/fake-gemini'
 import { runHostileTable } from '@/lib/ai/__tests__/helpers/hostile-table'
+import { recordingRepository } from '@/lib/ai/__tests__/helpers/recording-repository'
 import { SCENARIOS, SESSION_ID, fakeRepo } from '@trainingai/shared/ai-periodization/__tests__/fixtures/lift-preference-scenarios'
 
 // A fresh user per test: a generation is deduplicated per (user, session) for a short while.
@@ -45,13 +46,19 @@ const repo = () => {
   const b = base()
   return new Proxy({} as object, { get: (_t, p: string) => p === 'then' ? undefined : p === 'insertAiCallLog' ? (row: unknown) => insertAiCallLog(row) : (b as never as Record<string, unknown>)[p] })
 }
-vi.mock('@/lib/data', () => ({ getRepository: async () => repo() }))
+// Every repository call the route makes is recorded. The reads are named; anything else is a write.
+const recorded = recordingRepository(() => repo() as never, [
+  'getActiveProgramWithStructureStamp', 'getCheckinSessionBudgetMin', 'listSessionPeriodizationForProgram', 'listProgramCompletions',
+  'listProgramPhases', 'getSessionPeriodization', 'listExercisePreferences', 'getSessionReadLogs', 'getExerciseEquipment',
+  'listCheckinHeldLifts', 'getLastExerciseLogsBatch', 'listPersonalRecords', 'getLastRealOneRmBatch', 'getExerciseEstimates',
+])
+vi.mock('@/lib/data', () => ({ getRepository: async () => recorded.repo }))
 
 import { POST } from '@/app/api/ai-periodization/session/[sessionId]/prescribe/route'
 
 beforeEach(() => {
   mocks.user = `u-4500-${++mocks.n}`
-  gemini.reset(); insertAiCallLog.mockClear(); stored.length = 0
+  gemini.reset(); insertAiCallLog.mockClear(); stored.length = 0; recorded.reset()
   mocks.signals = structuredClone(SCENARIOS[3].signals)
 })
 void SESSION_ID
@@ -63,7 +70,7 @@ runHostileTable({
     new Request(`http://localhost/api/ai-periodization/session/${SESSION_UUID}/prescribe`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }) as never,
     { params: Promise.resolve({ sessionId: SESSION_UUID }) },
   ) as Promise<Response>,
-  saved: () => stored.length,
+  saved: () => recorded.writes(),
   logged: () => insertAiCallLog.mock.calls.map(([r]) => r as { section: string; ok: boolean }),
   good: {
     // The same model answer the lift-preference tests use (lifts p and a).
@@ -77,6 +84,11 @@ runHostileTable({
       // The program's own numbers, stored once, with an expiry that lets the model be tried again today.
       expect(stored).toHaveLength(1)
       expect(stored[0].source).toBe('rules')
+      // The writes are the route's own session set-up, which happens before the model is asked and
+      // is the same for any reply, and the one prescription store. Nothing else.
+      expect(recorded.writes()).toEqual([
+        'ensureSessionPeriodization', 'reconcileSessionsInPhase', 'setProgramPendingTransition', 'storePrescriptionForCurrentPreferences',
+      ])
     },
   },
 })
