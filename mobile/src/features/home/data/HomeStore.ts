@@ -102,6 +102,7 @@ export class HomeStore {
   // above zero a queue that looks empty may be about to fill (#4356).
   private unsettled = 0;
   private flushing: Promise<void> | null = null;
+  private confirmedKinds = new Set<HomeChange>();
   private requests = new Map<string, Promise<void>>();
   private policies = new Map<string, RefreshPolicy>();
   private generation = 0;
@@ -533,7 +534,7 @@ export class HomeStore {
             error: null,
           }));
           if (accepted) {
-            this.changed(op.kind);
+            this.confirmedKinds.add(op.kind);
           }
         }
         if (generation === this.generation) {
@@ -553,6 +554,10 @@ export class HomeStore {
         }
       }
     })().finally(() => {
+      // #4469: once per kind when the run ends, also one that stopped half way, not once per change.
+      const kinds = [...this.confirmedKinds];
+      this.confirmedKinds.clear();
+      kinds.forEach((kind) => this.changed(kind));
       if (generation === this.generation) {
         this.flushing = null;
         this.publish({ syncing: false });

@@ -359,6 +359,7 @@ export class ActivityStore {
   private listeners = new Set<() => void>();
   private writes: Promise<unknown> = Promise.resolve();
   private flushing: Promise<void> | null = null;
+  private confirmedInRun = false;
   private generation = 0;
   private routeWrites: Promise<unknown> = Promise.resolve();
   private routeSavedMs = -Infinity;
@@ -926,6 +927,11 @@ export class ActivityStore {
     const generation = this.generation;
     this.publish({ syncing: true });
     this.flushing = this.flush(generation).finally(() => {
+      // #4469: once when the run ends, also one that stopped half way, not once per change.
+      if (this.confirmedInRun) {
+        this.confirmedInRun = false;
+        this.invalidate();
+      }
       if (generation === this.generation) {
         this.flushing = null;
         this.publish({ syncing: false });
@@ -1019,7 +1025,7 @@ export class ActivityStore {
                 : row,
             ),
           }));
-          this.invalidate();
+          this.confirmedInRun = true;
           continue;
         }
         let answer: unknown;
@@ -1138,7 +1144,7 @@ export class ActivityStore {
               : item,
           ),
         }));
-        this.invalidate();
+        this.confirmedInRun = true;
       }
     } catch (failure) {
       if (generation === this.generation) {

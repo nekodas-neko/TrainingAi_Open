@@ -1,5 +1,5 @@
-import { todayInTz } from '@trainingai/shared/date-utils';
-import { manualHealthWritePaths } from './manual-write-paths.ts';
+import { todayInTz } from "@trainingai/shared/date-utils";
+import { manualHealthWritePaths } from "./manual-write-paths.ts";
 
 type Resources = {
   invalidate: (paths: string[]) => void;
@@ -20,8 +20,10 @@ export function healthChanged(
   return (change?: { workouts: boolean }) => {
     resources?.invalidate(manualHealthWritePaths);
     const day = todayInTz(timezone());
-    for (const section of ['sleep', 'readiness', 'activity', 'heart-rate']) {
-      void resources?.clearDraft(`health-insight:${section}:${day}`).catch(() => {});
+    for (const section of ["sleep", "readiness", "activity", "heart-rate"]) {
+      void resources
+        ?.clearDraft(`health-insight:${section}:${day}`)
+        .catch(() => {});
     }
     void resources?.refreshVisible();
     if (change?.workouts !== false) {
