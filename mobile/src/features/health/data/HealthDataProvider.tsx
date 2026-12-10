@@ -16,7 +16,7 @@ import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { latestMetric } from './models';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { HealthStore, emptyHealthState, overlayBody, overlaySleep } from './HealthStore';
-import { manualHealthWritePaths } from './manual-write-paths';
+import { healthChanged } from './health-changed';
 import { useAppleSleep } from '../HealthProvider';
 import { mergeAppleSleep } from '../../../integrations/apple-health/sleep-data';
 import { onResume } from '../../../core/sync/resume';
@@ -41,17 +41,11 @@ export function HealthDataProvider({ children }: PropsWithChildren) {
             storage.account(dataReader.origin, dataReader.userId),
             dataReader,
             randomUUID,
-            () => {
-              resources?.invalidate(manualHealthWritePaths);
-              const day = todayInTz(
-                dataReader.timezone ?? deviceTimezone(),
-              );
-              for (const section of ['sleep', 'readiness', 'activity', 'heart-rate']) {
-                void resources?.clearDraft(`health-insight:${section}:${day}`).catch(() => {});
-              }
-              void resources?.refreshVisible();
-              invalidateWorkouts();
-            },
+            healthChanged(
+              resources,
+              () => dataReader.timezone ?? deviceTimezone(),
+              invalidateWorkouts,
+            ),
           )
         : null,
     [dataReader, storage, resources, invalidateWorkouts],
