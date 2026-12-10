@@ -13,12 +13,13 @@ import { claimDraft } from '../../workouts/data/draft-claims';
  */
 export async function saveCapturedPhoto(opts: {
   key: string;
+  account?: string;
   save: () => Promise<void>;
   discard: () => Promise<void>;
   abandoned: () => boolean;
 }): Promise<boolean> {
   if (opts.abandoned()) return false;
-  const latest = claimDraft(opts.key);
+  const latest = claimDraft(opts.key, opts.account);
   const discard = async () => {
     if (latest()) await opts.discard();
   };

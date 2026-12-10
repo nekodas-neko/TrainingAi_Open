@@ -64,6 +64,7 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
     resources: NonNullable<typeof resources>;
     key: string;
     scope: string;
+    identity: string;
     value: T;
     cleared: number;
   } | null>(null);
@@ -89,7 +90,7 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
     }
     // A save from a sheet still open is a write to the key like any other: a closed sheet's late
     // discard (#4457) must not remove it, so it takes the key's count first (#4463).
-    if (claim) claimDraft(save.key);
+    if (claim) claimDraft(save.key, save.identity);
     void save.resources.saveDraft(save.key, save.value).catch((failure) => {
       if (scopeNow.current === save.scope) {
         setError(failureNotice(
@@ -106,6 +107,7 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
         resources: cur.resources,
         key,
         scope: scopeKey,
+        identity,
         value,
         cleared: cur.resources.draftClearCount(key),
       };
@@ -114,7 +116,7 @@ export function useWorkoutDraft<T>(key: string, schema: ZodType<T>, initial: T) 
       }
       timer.current = setTimeout(() => flush(), DRAFT_SAVE_DELAY_MS);
     }
-  }, [activeReady, value, scopeKey, key, flush]);
+  }, [activeReady, value, scopeKey, key, identity, flush]);
   // A key or account change and unmount write what is waiting, under the key it was typed for.
   useEffect(() => () => flush(false), [scopeKey, flush]);
   useEffect(() => {

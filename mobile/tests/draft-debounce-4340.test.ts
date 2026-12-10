@@ -175,7 +175,7 @@ test('a save from an open editor takes the draft key', async () => {
   await mount('claim-open');
   await realSettle();
   fake();
-  const discardMayGoAhead = claimDraft('claim-open');
+  const discardMayGoAhead = claimDraft('claim-open', 'https://example.test:u1');
   await type(2, 200);
   await settle();
   assert.equal(discardMayGoAhead(), false);
@@ -187,7 +187,7 @@ test('the save an editor makes as it closes leaves the key alone', async () => {
   await realSettle();
   fake();
   await type(2, 210);
-  const discardMayGoAhead = claimDraft('claim-close');
+  const discardMayGoAhead = claimDraft('claim-close', 'https://example.test:u1');
   await dom.act(async () => dom.root.render(null));
   assert.equal(discardMayGoAhead(), true);
 });

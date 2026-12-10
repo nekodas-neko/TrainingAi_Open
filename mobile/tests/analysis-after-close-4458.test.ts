@@ -114,3 +114,59 @@ test('a sheet that stays open: the draft is written before the review is shown, 
   assert.deepEqual(s.drafts.get(LOGGER), { step: 'review' });
   assert.equal(s.drafts.has(PHOTO), false);
 });
+
+// #4463: drive `analyseFood` itself (the function every `analyse()` call goes through), so a caller
+// that skipped the open check would fail here rather than only in a source-text test.
+import { analyseFood } from '../src/features/nutrition/data/analysis-guards.ts';
+
+function runAnalysis(s: ReturnType<typeof store>, f: ReturnType<typeof fakeScan>, abandoned: () => boolean) {
+  return analyseFood({
+    scan: f.scan,
+    build: (scans) => ({ step: 'review', scans }),
+    save: (next) => ({
+      saveLogger: () => s.save(LOGGER, next),
+      clearPhoto: () => s.clear(PHOTO),
+      discardLogger: () => s.clear(LOGGER),
+      discardPhoto: () => s.clear(PHOTO),
+      loggerLatest: claimDraft(LOGGER, 'acct-a'),
+      photoLatest: claimDraft(PHOTO, 'acct-a'),
+      abandoned,
+    }),
+    abandoned,
+  });
+}
+
+for (const caller of ['photo', 'retry', 'text estimate']) {
+  test(`analyseFood closed before it starts (${caller}): scan route called 0 times, nothing saved`, async () => {
+    const s = store();
+    const f = fakeScan();
+    assert.equal(await runAnalysis(s, f, () => true), null);
+    assert.equal(f.calls, 0);
+    assert.equal(s.drafts.size, 0);
+  });
+}
+
+test('analyseFood closed while the scan runs: answer dropped, nothing saved', async () => {
+  const s = store();
+  const f = fakeScan();
+  let closed = false;
+  const out = await runAnalysis(s, { ...f, scan: async () => { const r = await f.scan(); closed = true; return r; } }, () => closed);
+  assert.equal(out, null);
+  assert.equal(s.drafts.size, 0);
+});
+
+test('analyseFood on a sheet that stays open: one scan call, draft saved', async () => {
+  const s = store(5);
+  const f = fakeScan();
+  assert.deepEqual(await runAnalysis(s, f, () => false), { step: 'review', scans: ['food'] });
+  assert.equal(f.calls, 1);
+  assert.deepEqual(s.drafts.get(LOGGER), { step: 'review', scans: ['food'] });
+});
+
+test('write counts are per account: another account\'s write to the same key does not stop a discard', () => {
+  const mine = claimDraft('shared-key', 'acct-a');
+  claimDraft('shared-key', 'acct-b');
+  assert.equal(mine(), true);
+  claimDraft('shared-key', 'acct-a');
+  assert.equal(mine(), false);
+});

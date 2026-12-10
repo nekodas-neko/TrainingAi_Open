@@ -62,10 +62,16 @@ test('closing Log Food clears its draft, so the next one starts clean as in the 
   assert.match(abandon, /onClose\(\)/);
   assert.match(text, /title=\{captureStage \?\? title\}\s+onClose=\{abandon\}/);
   // An analysis that finishes after ✕ does not write the draft back.
-  // (#4458: scanIfOpen drops the answer, and saveAnalysedDraft looks again after its writes.)
-  const analyse = text.slice(text.indexOf('await scanIfOpen('), text.indexOf('saveLogger: () =>'));
-  assert.match(analyse, /^await scanIfOpen\(\{/);
+  // (#4458, #4463: analyseFood runs scanIfOpen, which drops the answer, then saveAnalysedDraft,
+  // which looks again after its writes. The sheet's scan post sits inside it, nowhere else.)
+  const analyse = text.slice(text.indexOf('await analyseFood('), text.indexOf('if (!kept) return;', text.indexOf('await analyseFood(')));
+  assert.match(analyse, /^await analyseFood\(\{/);
   assert.match(analyse, /'\/api\/nutrition\/scan'/);
   assert.match(analyse, /abandoned: \(\) => abandoned\.current/);
-  assert.match(analyse, /if \(!scans\) return;/);
+  assert.match(analyse, /loggerLatest: claimDraft\(loggerKey, account\)/);
+  assert.equal(text.split("'/api/nutrition/scan'").length - 1, 1);
+  const guards = await source('features/nutrition/data/analysis-guards.ts');
+  const run = guards.slice(guards.indexOf('export async function analyseFood'));
+  assert.match(run, /await scanIfOpen\(/);
+  assert.match(run, /await saveAnalysedDraft\(/);
 });
