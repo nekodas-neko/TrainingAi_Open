@@ -49,7 +49,7 @@ export class WorkoutCatalogStore {
    * The last catalogue built from an unmarked answer (#4547), with when and on which local day. A marked
    * answer (a lost typed starting weight) does not replace it for up to HELD_COPY_MS of the same day.
    */
-  private good: { catalog: WorkoutCatalog; at: number; day: string } | null = null;
+  private good: { catalog: WorkoutCatalog; at: number; day: string | null } | null = null;
 
   constructor(
     storage: ScopedStorage,
@@ -60,9 +60,14 @@ export class WorkoutCatalogStore {
     this.reader = reader;
     this.freshness = new RefreshPolicy(now);
   }
-  private dayOf(at: number) {
-    const timezone = (this.reader as { timezone?: string | null }).timezone;
-    return toAestDay(new Date(at), timezone ?? undefined);
+  /** The local day of an instant, or null when it cannot be told (an absurd time, a bad zone): never throws. */
+  private dayOf(at: number): string | null {
+    try {
+      const timezone = (this.reader as { timezone?: string | null }).timezone;
+      return toAestDay(new Date(at), timezone ?? undefined);
+    } catch {
+      return null;
+    }
   }
   getSnapshot = () => this.current;
   subscribe = (listener: () => void) => {
@@ -135,6 +140,9 @@ export class WorkoutCatalogStore {
   };
   invalidate = (): Promise<void> => {
     this.revision++;
+    // The person's own write (the journal upload) expired this view: the next answer is shown even
+    // when it is marked, as on `main`. The held copy would hide the session they just finished.
+    this.good = null;
     this.freshness.invalidate();
     return this.requestRefresh(false);
   };
@@ -213,7 +221,8 @@ export class WorkoutCatalogStore {
       if (marked) {
         const held = this.good;
         const age = held ? this.now() - held.at : -1;
-        if (held && age >= 0 && age <= HELD_COPY_MS && held.day === this.dayOf(this.now())) {
+        const today = this.dayOf(this.now());
+        if (held && age >= 0 && age <= HELD_COPY_MS && held.day !== null && held.day === today) {
           if (revision === this.revision) {
             this.freshness.failed();
           }
@@ -272,7 +281,7 @@ export class WorkoutCatalogStore {
           this.freshness.succeeded(catalog.savedAt);
         }
       }
-      if (!marked) {
+      if (!marked && revision === this.revision) {
         this.good = { catalog, at: catalog.savedAt, day: this.dayOf(catalog.savedAt) };
       }
       this.publish({

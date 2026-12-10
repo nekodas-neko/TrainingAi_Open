@@ -129,3 +129,79 @@ test('#4547 program: an unmarked answer is read and saved as before', async (t) 
   await restarted.initialize();
   assert.equal(c.markOf(restarted), 120);
 });
+
+// Fix round: the person's own write ends the hold, and bad input never breaks the store.
+test('#4547 program: the journal upload (invalidate) shows the next answer even when it is marked', async (t) => {
+  const c = await catalogue(t);
+  const store = c.open();
+  await store.initialize();
+  c.set(0, lost);
+  c.advance(5 * 60_000);
+  await store.invalidate();
+  assert.equal(c.markOf(store), 0, 'the new, marked answer shows, not the held pre-workout copy');
+  // Without a write, a refresh stays held (a fresh store, so the answer above is not the good copy).
+  const d = await catalogue(t);
+  const held = d.open();
+  await held.initialize();
+  d.set(0, lost);
+  d.advance(5 * 60_000);
+  await held.refresh();
+  assert.equal(d.markOf(held), 100);
+});
+
+test('#4547 program: a good answer after a write is held again', async (t) => {
+  const c = await catalogue(t);
+  const store = c.open();
+  await store.initialize();
+  await store.invalidate();
+  c.set(130, null);
+  c.advance(60_000);
+  await store.invalidate();
+  assert.equal(c.markOf(store), 130);
+  c.set(0, lost);
+  c.advance(5 * 60_000);
+  await store.refresh();
+  assert.equal(c.markOf(store), 130);
+});
+
+test('#4547 program: a saved row with an absurd time does not stop the catalogue loading', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const storage = await createLocalStorage(db.database);
+  const f = workoutFixture();
+  const scope = storage.account(f.reader.origin, f.reader.userId);
+  const reader = { ...f.reader };
+  const seeded = new WorkoutCatalogStore(scope, reader, () => noon);
+  await seeded.initialize();
+  const raw = JSON.parse((await scope.get('workout-catalog.v1')) as string);
+  await scope.set('workout-catalog.v1', JSON.stringify({ ...raw, savedAt: 1e300 }));
+  const reopened = new WorkoutCatalogStore(scope, reader, () => noon);
+  await reopened.initialize();
+  assert.equal(reopened.getSnapshot().status, 'ready');
+  assert.ok(reopened.getSnapshot().catalog);
+});
+
+test('#4547 program: an invalid time zone does not make a refresh fail', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const storage = await createLocalStorage(db.database);
+  const f = workoutFixture();
+  const scope = storage.account(f.reader.origin, f.reader.userId);
+  let marked = false;
+  const reader = { ...f.reader, timezone: 'Not/AZone', get: async (path: string, query?: Record<string, string>) => {
+    const answer = (await f.reader.get(path, query)) as Record<string, unknown>;
+    return path === '/api/workout-data' && query?.tab === 'all' && marked ? { ...answer, degraded: lost } : answer;
+  } };
+  let clock = noon;
+  const store = new WorkoutCatalogStore(scope, reader, () => clock);
+  await store.initialize();
+  assert.equal(store.getSnapshot().notice, null, 'the first read raised no notice');
+  assert.equal(store.getSnapshot().refreshing, false);
+  marked = true;
+  clock += 60_000;
+  await store.refresh();
+  assert.equal(store.getSnapshot().status, 'ready');
+  assert.ok(store.getSnapshot().catalog);
+  assert.equal(store.getSnapshot().notice, null, 'no failure notice');
+  assert.equal(store.getSnapshot().catalog?.savedAt, clock, 'the refreshed catalogue was taken');
+});
