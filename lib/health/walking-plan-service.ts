@@ -1,6 +1,6 @@
 import type { PrescribedRun, RunningPlan, WorkoutRepository } from '@/lib/data/repository'
 import { daysBetweenDateStrs, DEFAULT_TZ, shiftDateStr, todayInTz, toAestDay, weekStartForDay } from '@trainingai/shared/date-utils'
-import { resolveHrProfile } from '@trainingai/shared/health/hr-profile'
+import { resolveHrProfile, maxHrIsUnread } from '@trainingai/shared/health/hr-profile'
 import { getDailyGoals } from '@trainingai/shared/health/daily-goals'
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
 import { budgetActivityLogs } from '@trainingai/shared/health/health-connect-workouts'
@@ -420,7 +420,7 @@ async function settle(repo: Repo, userId: string, tz: string): Promise<{ walking
   ])
   // The profile guards its own reads and says which it lost; the floor the minutes are counted from
   // comes from them.
-  if (profile.userUnread || profile.observedUnread || profile.fitnessTestsUnread || profile.restingHrSource === 'unavailable') {
+  if (maxHrIsUnread(profile) || profile.sleepUnread || profile.restingHrSource === 'unavailable') {
     lostHere.add('heart rate profile')
   }
   const ownStepsGoal = goals?.stepsGoal != null && goals.stepsGoal > 0 ? goals.stepsGoal : null

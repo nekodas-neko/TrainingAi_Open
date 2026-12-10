@@ -104,6 +104,7 @@ describe.skipIf(!canRun)('walking plan with a lost read (#4546)', () => {
     ['the evening-before read', 'listActivityLogs', 1],
     ['the goals read', 'getUserGoals', 0],
     ['the user read', 'getUserById', 0],
+    ['the sleep read inside the heart-rate profile', 'listSleepSessions', 0],
   ] as const)('%s lost: the week is left unjudged and nothing is stored; the next healthy pass judges it as a healthy one would', async (_name, method, skip) => {
     await settle(U) // healthy once, to know the target
     const healthy = await stored(U)
