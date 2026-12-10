@@ -1,6 +1,6 @@
 // #4500 — a bad reply from Google itself, through the real SDK, retry and instrument wrapper. Only the
 // HTTP `fetch` is fake (lib/ai/__tests__/helpers/fake-gemini.ts); the route runs unmocked.
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { expect, vi, beforeEach } from 'vitest'
 import { gemini, text } from '@/lib/ai/__tests__/helpers/fake-gemini'
 import { runHostileTable } from '@/lib/ai/__tests__/helpers/hostile-table'
 
