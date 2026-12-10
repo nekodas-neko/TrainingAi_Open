@@ -9,7 +9,7 @@ import { heartHealthFloorBpm } from '@trainingai/shared/running/heart-health'
 import { resolveHrProfile } from '@trainingai/shared/health/hr-profile'
 import { prescribeNextRun, OVERRIDE_RATIONALE_PREFIX } from '@trainingai/shared/running/prescription'
 import { defaultFrameworkForGoal, CARDIO_GOALS, cardioPlanKind, WALKING_FRAMEWORK_KEY } from '@trainingai/shared/running/cardio-goals'
-import { settleWalkingPlan } from '@/lib/health/walking-plan-service'
+import { settleWalkingPlanMarked } from '@/lib/health/walking-plan-service'
 import { weeklyZoneTargets } from '@trainingai/shared/running/zone-targets'
 import type { GateAction } from '@trainingai/shared/running/recovery-gate'
 import type { GoalKind, Prescription, RunType } from '@trainingai/shared/running/types'
@@ -63,7 +63,7 @@ async function walkingPayload(
   initialPlan: NonNullable<Awaited<ReturnType<Awaited<ReturnType<typeof getRepository>>['getActiveRunningPlan']>>>,
 ) {
   let plan = initialPlan
-  const walking = await settleWalkingPlan(repo, userId, tz)
+  const { walking, degraded } = await settleWalkingPlanMarked(repo, userId, tz)
   // The settle may have stored new state on the plan: return the row as it is now.
   const settled = await repo.getActiveRunningPlan(userId)
   if (settled && settled.id === plan.id) plan = settled
@@ -74,6 +74,8 @@ async function walkingPayload(
     plan, prescription: null, gateAction: 'proceed' as GateAction, gateReasons: [], run,
     goal: { key: goalMeta.key, label: goalMeta.label, blurb: goalMeta.blurb },
     isPushSession: false, heartHealth: { days: [] as HeartHealthDay[] }, walking,
+    // #4546: same mark as the run branch: this answer is built on a read that was lost.
+    ...(degraded ? { degraded: true as const } : {}),
   }
 }
 

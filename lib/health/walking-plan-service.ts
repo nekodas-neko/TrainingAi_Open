@@ -275,6 +275,15 @@ async function writeSnapshot(
  * has none and was never deleted, and `completed` on each pending day the rules say is done.
  */
 export function settleWalkingPlan(repo: Repo, userId: string, tz: string): Promise<WalkingPlanView | null> {
+  return serialized(userId, async () => (await settle(repo, userId, tz)).walking)
+}
+
+/**
+ * `settleWalkingPlan`, and whether a read it depends on was lost in this pass (#4546). When it was,
+ * the view is built on less than it should be and nothing was stored from it; the caller marks its
+ * answer `degraded` so a screen does not keep it as the day's.
+ */
+export function settleWalkingPlanMarked(repo: Repo, userId: string, tz: string): Promise<{ walking: WalkingPlanView | null; degraded: boolean }> {
   return serialized(userId, () => settle(repo, userId, tz))
 }
 
@@ -305,7 +314,7 @@ export function applyWalkingChoice(
       return again
     })
     if (!written) return { ok: false, reason: refused ? 'not_on_offer' : 'conflict' }
-    return { ok: true, walking: await settle(repo, userId, tz) }
+    return { ok: true, walking: (await settle(repo, userId, tz)).walking }
   })
 }
 
@@ -391,9 +400,9 @@ export function resetWalkingWithheldReports(): void {
   reportedWithheld.clear()
 }
 
-async function settle(repo: Repo, userId: string, tz: string): Promise<WalkingPlanView | null> {
+async function settle(repo: Repo, userId: string, tz: string): Promise<{ walking: WalkingPlanView | null; degraded: boolean }> {
   const plan = await readWalkingPlan(repo, userId)
-  if (!plan) return null
+  if (!plan) return { walking: null, degraded: false }
 
   const today = todayInTz(tz)
   // #4546: the step target is judged against the person's own goal and the fallback comes from their
@@ -508,7 +517,7 @@ async function settle(repo: Repo, userId: string, tz: string): Promise<WalkingPl
   ]
   const top = basisOrder.reduce<[ActiveMinuteBasis, number] | null>((best, cur) => cur[1] > 0 && (!best || cur[1] > best[1]) ? cur : best, null)
 
-  return {
+  const walking: WalkingPlanView = {
     kind: 'walking',
     targets: {
       stepsPerDay: finalState.stepsTarget,
@@ -538,6 +547,7 @@ async function settle(repo: Repo, userId: string, tz: string): Promise<WalkingPl
     // so what is offered is exactly what `applyWalkingChoice` can apply.
     stepBackOffers: stepBackOffers(judged.frozen),
   }
+  return { walking, degraded }
 }
 
 // After data lands: at most one settle per user a minute, never awaited by the write it follows.
