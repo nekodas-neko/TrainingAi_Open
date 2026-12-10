@@ -1,4 +1,5 @@
 import * as healthConnect from './slices/health-connect'
+import { sumSectionTotals } from './ai-usage-totals'
 import type { BudgetWorkout, BudgetBodyMetric } from '@trainingai/shared/nutrition/day-budget'
 import { stampNightHrvMethod } from './slices/night-hrv-method'
 import { chooseNightHrv, nightHrvMethodFromProvenance, type NightHrvMethod } from '@trainingai/shared/health/night-hrv-method'
@@ -7640,11 +7641,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return {
       sinceHours,
       windowSeconds,
-      totalCalls: sections.reduce((a, s2) => a + s2.calls + s2.stoppedCalls, 0),
-      totalErrors: sections.reduce((a, s2) => a + s2.errors, 0),
-      totalStoppedCalls: sections.reduce((a, s2) => a + s2.stoppedCalls, 0),
-      // Everything the provider reported, stopped calls' partial counts included, as the timeline sums.
-      totalTokens: sections.reduce((a, s2) => a + s2.totalTokens + s2.stoppedTotalTokens, 0),
+      ...sumSectionTotals(sections),
       sections,
       timeline: timelineRows.map(r => ({ bucket: String(r.bucket), calls: Number(r.calls), totalTokens: Number(r.total_tokens) })),
       doubleTrips: dupRows.map(r => ({ section: String(r.section), redundantCalls: Number(r.redundant_calls), affectedFingerprints: Number(r.affected_fingerprints) })),

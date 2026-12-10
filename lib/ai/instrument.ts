@@ -379,9 +379,14 @@ export function loggedStreamText(meta: AiCallMeta, callerParams: StreamCallerPar
   const callerOnFinish = params.onFinish
   const callerOnError = params.onError
   const callerOnAbort = params.onAbort
+  // #4542. After a tool step has finished, a leave makes the SDK call `onAbort` (outer stream's
+  // `pull`) and then still `onFinish` (the inner stream's `flush`, because a step was recorded). One
+  // call, one row: once `onAbort` has logged, `onFinish` does not. The caller's own callbacks run.
+  let abortLogged = false
   const merged = {
     ...params,
     onFinish(ev: Parameters<NonNullable<StreamTextParams['onFinish']>>[0]) {
+      if (abortLogged) return callerOnFinish?.(ev)
       // #4500. A stream can finish "cleanly" with no answer: Gemini stopped for safety, refused the
       // prompt, or sent no candidate. The SDK reports those as `content-filter`, `error` or `other`,
       // and none of them is a reply, so none is logged as one.
@@ -395,6 +400,7 @@ export function loggedStreamText(meta: AiCallMeta, callerParams: StreamCallerPar
     // has no tokens). A request the provider had already refused (the SDK waiting to retry when the
     // person left) is `failed`: see `providerFailed`.
     onAbort(ev: Parameters<NonNullable<StreamTextParams['onAbort']>>[0]) {
+      abortLogged = true
       logAiCall(meta, { usage: sumStepUsage(ev.steps), latencyMs: Date.now() - started, outcome: providerFailed ? 'failed' : 'stopped' })
       return callerOnAbort?.(ev)
     },

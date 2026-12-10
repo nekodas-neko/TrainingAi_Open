@@ -17,6 +17,8 @@ const h = vi.hoisted(() => ({
   /** With `failAfterMs`: only the first request fails; the SDK's retry is answered. */
   failOnce: false,
   firstByteMs: 0,
+  /** Only the SDK's retry (the second request) waits this long for its first byte. */
+  retryFirstByteMs: 0,
 }))
 
 vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { id: USER_ID, timezone: 'Australia/Brisbane' } })) }))
@@ -43,9 +45,10 @@ function stubModel() {
       // byte rejects when the signal fires.
       const gone = () => new DOMException('This operation was aborted', 'AbortError')
       if (opts.abortSignal?.aborted) throw gone()
-      if (h.firstByteMs) {
+      const waitMs = h.modelCalls > 1 && h.retryFirstByteMs ? h.retryFirstByteMs : h.firstByteMs
+      if (waitMs && !(h.failAfterMs && h.modelCalls === 1)) {
         await new Promise<void>((resolve, reject) => {
-          const t = setTimeout(resolve, h.firstByteMs)
+          const t = setTimeout(resolve, waitMs)
           opts.abortSignal?.addEventListener('abort', () => { clearTimeout(t); reject(gone()) })
         })
       }
@@ -102,7 +105,7 @@ function request(signal?: AbortSignal) {
 const settle = (ms = 150) => new Promise(r => setTimeout(r, ms))
 
 beforeEach(() => {
-  h.pulled = 0; h.cancelled = false; h.modelCalls = 0; h.modelSignal = undefined; h.logs = []; h.maxChunks = 60; h.failAfterMs = 0; h.failOnce = false; h.firstByteMs = 0
+  h.pulled = 0; h.cancelled = false; h.modelCalls = 0; h.modelSignal = undefined; h.logs = []; h.maxChunks = 60; h.failAfterMs = 0; h.failOnce = false; h.firstByteMs = 0; h.retryFirstByteMs = 0
 })
 
 describe('the Coach reply the person leaves (#4466)', () => {
@@ -176,6 +179,28 @@ describe('the Coach reply the person leaves (#4466)', () => {
     await settle(300)
     expect(h.modelCalls).toBe(2)
     expect(h.logs.map(l => [l.section, l.outcome, l.ok])).toEqual([['coach', 'stopped', true]])
+  })
+
+  it('a leave while the retry waits for its first byte, after a provider error, is failed, one row (#4542)', { timeout: 15_000 }, async () => {
+    // A 503, then the SDK's retry is sent (about two seconds later) and is slow to answer. The person
+    // leaves in that wait. The retry was sent and not answered, so nothing cleared the earlier
+    // attempt's provider error: it is a failure, as in the wait before the retry, not a plain stop.
+    h.failAfterMs = 20
+    h.failOnce = true
+    h.retryFirstByteMs = 5000
+    const { POST } = await import('@/app/api/coach/route')
+    const client = new AbortController()
+    const res = await POST(request(client.signal))
+    const reader = res.body!.getReader()
+    const started = Date.now()
+    while (h.modelCalls < 2 && Date.now() - started < 6000) await new Promise(r => setTimeout(r, 20))
+    expect(h.modelCalls).toBe(2) // the retry is out and waiting
+    client.abort()
+    await reader.read().catch(() => {})
+    await reader.cancel().catch(() => {})
+    await settle(500)
+    expect(h.modelCalls).toBe(2)
+    expect(h.logs.map(l => [l.section, l.outcome, l.ok])).toEqual([['coach', 'failed', false]])
   })
 
   it('a request that was already gone makes no more than the one start, and logs once', async () => {

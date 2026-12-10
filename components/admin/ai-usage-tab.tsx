@@ -104,7 +104,7 @@ export default function AiUsageTab() {
           {/* #4474. Stopped calls report few or no tokens. What they did report is in the total; the count is shown so the gap is visible (no estimate is shown). */}
           {summary.totalStoppedCalls > 0 && (
             <p className="text-xs text-muted-foreground">
-              {fmtInt(summary.totalStoppedCalls)} stopped call{summary.totalStoppedCalls === 1 ? '' : 's'} (person left); in the call and token totals, not in a section&apos;s row or the cost
+              {fmtInt(summary.totalStoppedCalls)} stopped call{summary.totalStoppedCalls === 1 ? '' : 's'} (person left); in the call and token totals, not in a section&apos;s calls, tokens or the cost
             </p>
           )}
 
@@ -171,20 +171,7 @@ export default function AiUsageTab() {
                   </thead>
                   <tbody className="divide-y divide-border/40">
                     {summary.sections.map(s => (
-                      <tr key={s.section}>
-                        <td className="px-3 py-2 font-medium">
-                          {s.section}
-                          {s.errors > 0 && (
-                            <span className="ml-1.5 text-[10px]" style={{ color: 'var(--destructive)' }}>
-                              {s.errors} err
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums">{fmtInt(s.calls)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{fmtInt(s.totalTokens)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{fmtUsd(estCostUsd(s.inputTokens, s.outputTokens))}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{fmtInt(s.avgLatencyMs)}</td>
-                      </tr>
+                      <AiUsageSectionRow key={s.section} s={s} />
                     ))}
                   </tbody>
                 </table>
@@ -203,5 +190,36 @@ function SummaryTile({ label, value }: { label: string; value: string }) {
       <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
       <p className="text-lg font-semibold tabular-nums mt-0.5">{value}</p>
     </div>
+  )
+}
+
+type SectionFigures = AiCallUsageSummary['sections'][number]
+
+/**
+ * One row of the per-section table. A section whose every call was stopped (#4542) has 0 calls, 0
+ * tokens and 0 ms, so its stopped count is shown beside the name (the only information it has) and
+ * its average time reads "–" rather than a 0 ms nobody measured.
+ */
+export function AiUsageSectionRow({ s }: { s: SectionFigures }) {
+  return (
+    <tr>
+      <td className="px-3 py-2 font-medium">
+        {s.section}
+        {s.errors > 0 && (
+          <span className="ml-1.5 text-[10px]" style={{ color: 'var(--destructive)' }}>
+            {s.errors} err
+          </span>
+        )}
+        {s.stoppedCalls > 0 && (
+          <span className="ml-1.5 text-[10px] text-muted-foreground">
+            {s.stoppedCalls} stopped
+          </span>
+        )}
+      </td>
+      <td className="px-3 py-2 text-right tabular-nums">{fmtInt(s.calls)}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{fmtInt(s.totalTokens)}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{fmtUsd(estCostUsd(s.inputTokens, s.outputTokens))}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{s.calls > 0 ? fmtInt(s.avgLatencyMs) : '–'}</td>
+    </tr>
   )
 }

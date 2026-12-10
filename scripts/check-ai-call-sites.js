@@ -33,6 +33,8 @@
 //      that calls the model (the top-up, the prescription) is held to it by the hostile reply table instead
 //      (`lib/ai/__tests__/helpers/hostile-table.ts`), which drives it through a route. Runs here and not as
 //      its own script because this script is already a step of the Custom Rules job.
+//      Only the catch's own top-level `return`s count: a `return` or a `.json(` inside a callback or nested
+//      function in the catch is blanked first, and `return undefined` / `return void 0` is not an answer (#4523).
 //      NOT CAUGHT by rule 5, on purpose (it is a regex over text, and these need a real flow analysis): a
 //      `'.json('` quoted in a string inside a catch that answers nothing; a catch that answers on one
 //      branch and rethrows on another (`catch (e) { if (x) return Response.json(...); throw e }`); a call
@@ -410,8 +412,115 @@ function tryBlocks(code) {
 // handles (`return null`), or a local helper that builds the answer (`return errorResponse(err)`). The
 // one return it may not make is a bare non-JSON `new Response(...)`. A catch that only rethrows, or
 // returns nothing, does not answer.
-const RETURNS_OWN = /\breturn\s+(?!new\s+Response\s*\((?!\s*JSON\.stringify\s*\())[^\s;}]/;
-const catchAnswers = (body) => JSON_ANSWER.test(body) || RETURNS_OWN.test(body);
+const RETURNS_OWN = /\breturn\s+(?!new\s+Response\s*\((?!\s*JSON\.stringify\s*\())(?!undefined\b)(?!void\b)(?!\(\s*(?:undefined|void\s+0)\s*\))[^\s;}]/;
+
+/**
+ * `body` with the inside of every nested function blanked (#4523): `=> { ... }` and
+ * `function (...) { ... }`. A `return` or a `.json(` in a callback is that callback's, not the catch's
+ * own answer. An arrow with an expression body has no braces and no `return` to hide.
+ */
+function withoutNestedFunctions(body) {
+  let code = maskLiterals(body);
+  for (;;) {
+    const arrow = /=>\s*\{/.exec(code);
+    const first = [arrow && { index: arrow.index, open: arrow.index + arrow[0].length - 1 }, nextFunction(code), nextMethod(code)]
+      .filter(Boolean)
+      .sort((a, b) => a.index - b.index);
+    const hit = first[0];
+    if (!hit) return code;
+    const close = matchClose(code, hit.open);
+    if (close < 0) return code.slice(0, hit.index);
+    code = `${code.slice(0, hit.index)} ${code.slice(close + 1)}`;
+  }
+}
+
+/**
+ * The next `function` keyword that starts a function: `{ index, open }` with `open` at its body brace.
+ * A property called `function` (`call.function.name`, an OpenAI-style tool call) is not one, and
+ * the body is the brace after the balanced parameter list, not the first brace after the word, so
+ * a default (`a = { b: 1 }`) or a typed parameter (`a: { b: number }`) is not taken for the body.
+ */
+function nextFunction(code) {
+  for (const m of code.matchAll(/(?<![.\w$])function\b\s*\*?\s*[\w$]*\s*(?:<[^(){};]*>)?\s*\(/g)) {
+    const end = matchClose(code, m.index + m[0].length - 1);
+    if (end < 0) continue;
+    let k = end + 1;
+    while (/\s/.test(code[k] ?? '')) k++;
+    let i = code[k] === '{' ? k : -1;
+    if (code[k] === ':') {
+      // A return type may hold braces of its own (`): { ok: boolean } {`, `): Promise<{ a: 1 }> {`):
+      // a brace group followed by more type or by another brace is type, the last one is the body.
+      i = code.indexOf('{', k);
+      while (i >= 0) {
+        const close = matchClose(code, i);
+        if (close < 0) break;
+        let j = close + 1;
+        while (/\s/.test(code[j] ?? '')) j++;
+        const next = '{|&[>'.includes(code[j] ?? ';') ? code.indexOf('{', close + 1) : -1;
+        if (next < 0) break;
+        i = next;
+      }
+    }
+    if (i >= 0) return { index: m.index, open: i };
+  }
+  return null;
+}
+
+const NOT_A_METHOD = new Set(['if', 'for', 'while', 'switch', 'catch', 'with', 'function', 'return', 'await', 'typeof', 'void', 'new']);
+
+/** The next object-literal / class method `name(...) {` (also `async`, `get`, `set`): `{ index, open }`. */
+function nextMethod(code) {
+  for (const m of code.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)) {
+    if (NOT_A_METHOD.has(m[1])) continue;
+    const paren = m.index + m[0].length - 1;
+    const end = matchClose(code, paren);
+    if (end < 0) continue;
+    let i = end + 1;
+    while (/\s/.test(code[i] ?? '')) i++;
+    if (code[i] === '{') return { index: m.index, open: i };
+  }
+  return null;
+}
+
+/**
+ * `code` with the inside of string literals and the text of template literals replaced by spaces
+ * (quotes, newlines and length kept, so offsets and line numbers hold). A template's `${ ... }`
+ * holes are code and are masked the same way, recursively. Regex literals are not recognised:
+ * that is the same limit `matchClose` has, pinned by a test so a change is deliberate.
+ */
+function maskLiterals(code) {
+  let out = '';
+  let i = 0;
+  const blank = (t) => t.replace(/[^\n]/g, ' ');
+  while (i < code.length) {
+    const ch = code[i];
+    if (ch === "'" || ch === '"') {
+      const end = skipString(code, i, ch);
+      out += ch + blank(code.slice(i + 1, end)) + (end < code.length ? code[end] : '');
+      i = end + 1;
+    } else if (ch === '`') {
+      const end = skipTemplate(code, i);
+      let j = i + 1;
+      let t = '`';
+      while (j < end) {
+        if (code[j] === '\\') { t += blank(code.slice(j, j + 2)); j += 2; }
+        else if (code[j] === '$' && code[j + 1] === '{') {
+          const c = matchClose(code, j + 1);
+          if (c < 0 || c > end) { t += blank(code.slice(j, end)); j = end; break; }
+          t += '${' + maskLiterals(code.slice(j + 2, c)) + '}';
+          j = c + 1;
+        } else { t += blank(code[j]); j++; }
+      }
+      out += t + (end < code.length ? code[end] : '');
+      i = end + 1;
+    } else { out += ch; i++; }
+  }
+  return out;
+}
+const catchAnswers = (body) => {
+  const own = withoutNestedFunctions(body);
+  return JSON_ANSWER.test(own) || RETURNS_OWN.test(own);
+};
 
 /**
  * The function bodies in `code` that carry a name: `const f = async (...) => {`, `function f(...) {`.

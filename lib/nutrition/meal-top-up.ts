@@ -52,6 +52,12 @@ import { resolveModelIngredients } from '@/lib/nutrition/ingredient-densities'
 
 const MAX_TOP_UP_INGREDIENTS = 3
 
+// #4523. A plan tops several meals up inside one request, and a failure that is not retried (a 4xx, a
+// billing refusal) would write one `error_events` row per meal for what is one event. The request's
+// own signal stands for the request: the first failure under it is reported, the rest are not. A call
+// with no signal cannot be told apart, so it is reported as before.
+const reportedForRequest = new WeakSet<AbortSignal>()
+
 /** Exported for the Gemini schema check (#4056). */
 export const TopUpSchema = z.object({
   ingredients: z.array(ModelIngredientSchema).max(MAX_TOP_UP_INGREDIENTS),
@@ -155,7 +161,10 @@ export async function scaleWithTopUp(
     // The gap stands and is displayed, exactly as before this existed. The failure is still reported
     // (#4500): a reply the SDK could not read or a billing refusal is not one `retry.ts` reports, and
     // the fallback below hid it from `error_events`. A person who left is not a failure.
-    if (!isPersonLeaving(err, ctx.abortSignal)) reportAiFailure(err, { userId: ctx.userId, url: 'meal-top-up' })
+    if (!isPersonLeaving(err, ctx.abortSignal) && !(ctx.abortSignal && reportedForRequest.has(ctx.abortSignal))) {
+      if (ctx.abortSignal) reportedForRequest.add(ctx.abortSignal)
+      reportAiFailure(err, { userId: ctx.userId, url: 'meal-top-up' })
+    }
     return scaled
   }
 
