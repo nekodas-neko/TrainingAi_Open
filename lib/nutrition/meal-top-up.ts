@@ -62,6 +62,11 @@ export interface TopUpContext {
   avoid: string[]
   stores?: string[]
   excludedFoods?: string[]
+  /**
+   * #4466. The signal of the request the top-up is part of. Its result goes back in that one
+   * response and is saved nowhere, so when the person leaves the top-up call stops too.
+   */
+  abortSignal?: AbortSignal
 }
 
 type Targets = { proteinG: number; carbsG: number; fatG: number }
@@ -110,6 +115,7 @@ export async function scaleWithTopUp(
       {
         section: 'meal-plan-top-up',
         userId: ctx.userId,
+        abortSignal: ctx.abortSignal,
         // Every meal in a plan tops up against a similar rounded calorie figure, so the target
         // alone made each plan's several top-ups read as one call repeated (Q-471). The meal and
         // what it is short of are what distinguish them.

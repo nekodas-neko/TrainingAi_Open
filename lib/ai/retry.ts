@@ -1,6 +1,7 @@
 import { APICallError, NoObjectGeneratedError } from 'ai'
 import { reportServerError } from '@/lib/observability'
 import { isAiBillingError } from '@/lib/ai/provider-paused'
+import { isPersonLeaving } from '@/lib/ai/person-left'
 
 // Retryable = transient provider failures: rate limit or server error. A 429 that says the quota or
 // balance is spent is neither, and retrying it only sends Google a second request that fails the same
@@ -36,6 +37,13 @@ export interface AiRetryOptions {
    */
   deadlineAt?: number
   now?: () => number
+  /**
+   * #4466. The signal of the person waiting on this call. When it has fired by the end of the
+   * backoff, the retry is not started: nobody is left to read it and it would be billed. The FIRST
+   * attempt's error is reported and re-thrown, the same terminal state as an exhausted budget, so
+   * the provider's failure stays a failure and is not relabelled as the person leaving.
+   */
+  abortSignal?: AbortSignal
 }
 
 // Exactly one jittered retry. Callers pass maxRetries: 0 to the SDK call so the
@@ -48,6 +56,7 @@ export async function withAiRetry<T>(fn: () => Promise<T>, opts: AiRetryOptions 
     sleep = ms => new Promise(r => setTimeout(r, ms)),
     deadlineAt,
     now = () => Date.now(),
+    abortSignal,
   } = opts
   try {
     return await fn()
@@ -60,13 +69,18 @@ export async function withAiRetry<T>(fn: () => Promise<T>, opts: AiRetryOptions 
       throw err
     }
     await sleep(delay)
+    if (abortSignal?.aborted) {
+      reportServerError(err)
+      throw err
+    }
     try {
       return await fn()
     } catch (retryErr) {
       // Both attempts exhausted — report before re-throwing so the caller's
       // own error handling is unaffected. No user context here (shared across
-      // every AI route); error_events.user_id is nullable for exactly this case.
-      reportServerError(retryErr)
+      // every AI route); error_events.user_id is nullable for exactly this case. A retry that the
+      // person walked out on (#4466) is not a failure to report: the caller logs it as stopped.
+      if (!isPersonLeaving(retryErr, abortSignal)) reportServerError(retryErr)
       throw retryErr
     }
   }
