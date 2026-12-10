@@ -64,8 +64,13 @@ describe.skipIf(!canRun)('whole Coach turns through the real route (#4501)', () 
   let pool: import('pg').Pool
   let repo: Awaited<ReturnType<typeof import('@/lib/data')['getRepositoryAsync']>>
   const today = todayInTz(TZ)
+  // The seed is dated `today` and the route works out "today" again on every turn. The clock is held
+  // at local midday of that day (only `Date` is faked; timers and the database run as normal), so a
+  // run that crosses Brisbane's midnight cannot read a different day than the one it seeded.
+  const MIDDAY = new Date(`${today}T12:00:00+10:00`)
 
   beforeAll(async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: MIDDAY })
     const client = await import('@/lib/data/postgres/client')
     await client.ensureSchema()
     pool = client.getPool()
@@ -107,6 +112,7 @@ describe.skipIf(!canRun)('whole Coach turns through the real route (#4501)', () 
   })
 
   afterAll(async () => {
+    vi.useRealTimers()
     await pool?.query(`DELETE FROM users WHERE id = $1`, [U])
     await pool?.query(`DELETE FROM exercise_library WHERE name = ANY($1)`, [[PRESS, ROW, LIFT]])
   })
