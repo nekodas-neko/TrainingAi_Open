@@ -14,14 +14,10 @@
 // A prompt cannot be tested behaviourally without an LLM call, so this pins the text — the same
 // approach and the same reason as coach-injury-guardrail.test.ts.
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-
-const ROUTE = readFileSync(join(process.cwd(), 'app/api/coach/route.ts'), 'utf8')
-const SYSTEM = (() => {
-  const start = ROUTE.indexOf('const SYSTEM = `')
-  return ROUTE.slice(start, ROUTE.indexOf('`', start + 'const SYSTEM = `'.length))
-})()
+import { buildCoachSystemPrompt } from '@/lib/coach/system-prompt'
+import { COACH_SCOPES } from '@/lib/coach/scopes'
+// #4449: the prompt moved out of the route into `lib/coach/system-prompt.ts`; the general scope has every section.
+const SYSTEM = buildCoachSystemPrompt(COACH_SCOPES.general)
 const flat = (s: string) => s.replace(/\s+/g, ' ')
 const voice = () => flat(SYSTEM.slice(SYSTEM.indexOf('## Voice')))
 
