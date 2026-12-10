@@ -24,7 +24,7 @@ describe('the Coach says the night HRV the HRV card shows (#4254)', () => {
     } as unknown as WorkoutRepository
     const tools = buildChatTools(repo, 'u1', 'Australia/Brisbane', '2026-11-11')
     const out = await plain(tools.getRecoveryData.execute!({ fromDate: '2026-11-04', toDate: '2026-11-11' }, ctx))
-    expect(out.sleepSessions[0].overnightHrvMs).toBe(OURS)
+    expect(out.sleepSessions?.[0].overnightHrvMs).toBe(OURS)
     expect(JSON.stringify(out.sleepSessions)).not.toContain(String(OURAS))
   })
 

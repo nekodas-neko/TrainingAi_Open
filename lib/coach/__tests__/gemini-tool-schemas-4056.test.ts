@@ -47,6 +47,25 @@ describe('Coach tool schemas as Gemini receives them (#4056)', () => {
     expect(refusals).toEqual([])
   }, 30_000)
 
+  // #4449: the change tools are built from the scope's own domains, so a union can shrink to a few variants,
+  // or to one (an enum of one, a one-branch anyOf): the shapes #4056 was about. Every non-empty set of domains.
+  it('contain nothing Gemini refuses for any set of patch domains a scope could hold', async () => {
+    const { buildWidgetTools } = await import('@/lib/coach/tools')
+    const { COACH_SCOPES } = await import('@/lib/coach/scopes')
+    const { COACH_PATCH_DOMAINS } = await import('@/lib/coach/patch')
+    const refusals: string[] = []
+    let checked = 0
+    for (let mask = 1; mask < 1 << COACH_PATCH_DOMAINS.length; mask++) {
+      const patchDomains = COACH_PATCH_DOMAINS.filter((_, i) => mask & (1 << i))
+      const tools = buildWidgetTools({} as never, USER, { ...COACH_SCOPES.general, patchDomains, gatedPatchDomains: undefined }, TZ)
+      const decls = await functionDeclarationsFor({ proposeChange: tools.proposeChange, askForNumber: tools.askForNumber } as ToolSet)
+      checked += decls.length
+      for (const d of decls) for (const r of geminiRefusals(d.parameters)) refusals.push(`${patchDomains.join('+')} ${d.name} ${r}`)
+    }
+    expect(checked).toBe(2 * ((1 << COACH_PATCH_DOMAINS.length) - 1))
+    expect(refusals).toEqual([])
+  }, 60_000)
+
   it('still offers setsDelta to a client that names lift_preference (so the check is not vacuous)', async () => {
     const decls = await functionDeclarationsFor(await coachTools('general', ['lift_preference']))
     const propose = decls.find(d => d.name === 'proposeChange')
