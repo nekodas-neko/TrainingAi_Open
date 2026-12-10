@@ -3,7 +3,7 @@
 // ⚠️ This is the guard that holds the owner's ceiling, so it depends on nothing beside it: not on the
 // cap's JSON store (which fails open), not on `NODE_ENV`, not on any Railway variable, not on the
 // arithmetic over worst cases that `LiveRun` does as a courtesy. It wraps `globalThis.fetch` and counts
-// every ATTEMPT to the model's host (a refused connection counts; so does every retry the SDK makes). When
+// every ATTEMPT to any host but this machine (a refused connection counts; so does every retry the SDK makes). When
 // the count has reached the ceiling it throws BEFORE sending and latches: nothing more leaves for the rest
 // of the process, whatever retries.
 //
@@ -16,8 +16,22 @@ import path from 'node:path'
 
 type Env = Record<string, string | undefined>
 
-/** The model's host. Every request to it passes the guard; any other host is left alone. */
-const MODEL_HOST = /^https?:\/\/generativelanguage\.googleapis\.com(?:[:/?#]|$)/i
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1'])
+
+/**
+ * Fails closed: during a live run every `fetch` attempt is counted unless it is plainly to this machine
+ * (`localhost`, `127.0.0.1`, `::1`). The model's host is not named, so a trailing dot, user-info, a regional
+ * or `aiplatform` host, a bare IP or a `//host` form is counted like any other. A URL that cannot be read is
+ * counted too.
+ */
+export function isLoopbackUrl(url: string): boolean {
+  try {
+    const host = new URL(url, 'http://localhost').hostname.toLowerCase().replace(/^\[|\]$/g, '')
+    return LOOPBACK.has(host)
+  } catch {
+    return false
+  }
+}
 
 /** Where the harness keeps its own count. `LIVE_AI_COUNT_FILE` overrides it (tests do). */
 export function wireCountFile(env: Env = process.env): string {
@@ -90,7 +104,7 @@ export function installWire(opts: { env?: Env; ceiling: number }): Wire {
 
   const guarded = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-    if (!MODEL_HOST.test(url)) return original(input, init)
+    if (isLoopbackUrl(url)) return original(input, init)
     if (latched) throw new WireStopError('the ceiling was reached; nothing more is sent')
     // Another writer of the file (a second process) counts too: take the larger total.
     let seen: number
@@ -110,7 +124,11 @@ export function installWire(opts: { env?: Env; ceiling: number }): Wire {
       try {
         const { isAiBillingError } = await import('@/lib/ai/provider-paused')
         const body = await res.clone().text()
-        if (isAiBillingError({ statusCode: res.status, message: '', responseBody: body })) billing = true
+        if (isAiBillingError({ statusCode: res.status, message: '', responseBody: body })) {
+          // Mid-turn too: the SDK's own retries of this turn find the wire latched, so nothing more leaves.
+          billing = true
+          latched = true
+        }
       } catch { /* an unreadable error body is not a billing signal */ }
     }
     return res

@@ -58,15 +58,71 @@ describe('the wire guard', () => {
     expect(t.wire.statuses()).toEqual([0, 0, 0])
   })
 
-  it('leaves other hosts alone: not counted, not stopped', async () => {
+  it('leaves this machine alone (localhost, 127.0.0.1, ::1): not counted, not stopped', async () => {
     const t = setup(() => reply(200, {}))
-    for (let i = 0; i < 60; i++) await fetch('https://example.com/x')
+    for (const u of ['http://localhost:3000/x', 'http://127.0.0.1/x', 'http://[::1]:5433/x', 'http://LOCALHOST/']) for (let i = 0; i < 15; i++) await fetch(u)
     expect(t.sent()).toBe(60)
     expect(t.wire.attempts()).toBe(0)
     expect(t.wire.latched()).toBe(false)
-    // a look-alike host is not the model's host, and a URL that only mentions it in a query is not either
-    await fetch('https://generativelanguage.googleapis.com.evil.example/x')
-    expect(t.wire.attempts()).toBe(0)
+  })
+
+  // Fail closed: every other host is counted, so an unexpected form of the model's host is never free spending.
+  const COUNTED: Array<[string, () => RequestInfo | URL]> = [
+    ['the exact host', () => MODEL],
+    ['a port', () => 'https://generativelanguage.googleapis.com:443/v1beta/x'],
+    ['a bare host with no path', () => 'https://generativelanguage.googleapis.com'],
+    ['a trailing dot', () => 'https://generativelanguage.googleapis.com./v1beta/x'],
+    ['user-info', () => 'https://user:pw@generativelanguage.googleapis.com/v1beta/x'],
+    ['a regional host', () => 'https://us-central1-generativelanguage.googleapis.com/v1beta/x'],
+    ['an aiplatform host', () => 'https://us-central1-aiplatform.googleapis.com/v1/x'],
+    ['http', () => 'http://generativelanguage.googleapis.com/v1beta/x'],
+    ['a bare IP', () => 'https://203.0.113.9/x'],
+    ['a scheme-less double slash', () => '//generativelanguage.googleapis.com/x'],
+    ['a look-alike host', () => 'https://generativelanguage.googleapis.com.evil.example/x'],
+    ['an unrelated host', () => 'https://example.com/x'],
+    ['a URL object', () => new URL(MODEL)],
+    ['a Request object', () => new Request(MODEL, { method: 'POST', body: '{}' })],
+  ]
+  for (const [name, input] of COUNTED) {
+    it(`counts ${name}`, async () => {
+      const t = setup(() => reply(200, {}))
+      await fetch(input(), { method: 'POST' }).catch(() => {})
+      expect(t.wire.attempts()).toBe(1)
+    })
+  }
+
+  it('refuses every counted form at the ceiling, whatever the host', async () => {
+    const t = setup(() => reply(200, {}))
+    for (let i = 0; i < 49; i++) await fetch('https://example.com/x')
+    for (const [, input] of COUNTED) await expect(fetch(input(), { method: 'POST' })).rejects.toBeInstanceOf(WireStopError)
+    expect(t.sent()).toBe(49)
+    await fetch('http://127.0.0.1:1/x').catch(() => {}) // this machine is still reachable once latched
+  })
+
+  it('100 attempts fired in one tick: exactly 49 leave (the count moves before any await)', async () => {
+    const t = setup(async () => { await new Promise(r => setTimeout(r, 5)); return reply(200, okText) })
+    const out = await Promise.allSettled(Array.from({ length: 100 }, () => fetch(MODEL, { method: 'POST' })))
+    expect(t.sent()).toBe(49)
+    expect(out.filter(o => o.status === 'fulfilled')).toHaveLength(49)
+    expect(out.filter(o => o.status === 'rejected')).toHaveLength(51)
+    expect(t.wire.attempts()).toBe(49)
+  })
+
+  it('a billing refusal latches the wire at once: nothing more leaves, mid-turn or not', async () => {
+    const t = setup(() => reply(429, { error: { code: 429, message: 'Your prepaid credits are depleted. Please manage your billing.' } }))
+    await fetch(MODEL, { method: 'POST' })
+    expect(t.wire.billing()).toBe(true)
+    expect(t.wire.latched()).toBe(true)
+    await expect(fetch(MODEL, { method: 'POST' })).rejects.toBeInstanceOf(WireStopError)
+    expect(t.sent()).toBe(1)
+  })
+
+  it('a plain rate limit does not latch the wire', async () => {
+    const t = setup(() => reply(429, { error: { code: 429, message: 'Resource has been exhausted (e.g. check quota).' } }))
+    await fetch(MODEL, { method: 'POST' })
+    await fetch(MODEL, { method: 'POST' })
+    expect(t.wire.latched()).toBe(false)
+    expect(t.sent()).toBe(2)
   })
 
   it('records statuses, and tells a billing refusal from a plain rate limit', async () => {
