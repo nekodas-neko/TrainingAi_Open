@@ -33,6 +33,11 @@ const answers: Record<string, unknown> = {
   listFoodLogsSummary: [{ date: DAY, calories: 500 }],
   getUserById: { heightCm: 180, dateOfBirth: '1990-01-01', sex: 'male', fitnessGoal: 'maintain' },
   getAvgBpmBySession: new Map(),
+  // #4532. One plan lunch answered "estimated" at 600 kcal (an answer row; the tracking read is empty), so
+  // the estimate read is one the day's intake depends on, and losing it is visible in the figures.
+  listPlanMealAnswers: [{ planMealId: 'pm1', answer: 'estimated', estCalories: 600 }],
+  getActiveMealPlan: { variants: [{ meals: [{ id: 'pm1', mealTypeId: 'lunch', suggestedTime: null }] }] },
+  listMealTypes: [{ id: 'lunch', timeStartHour: 11, timeEndHour: 15 }],
 }
 const makeRepo = (fails: string[]) => new Proxy({}, {
   get: (_t, method: string) => method === 'then' ? undefined : async () => {
@@ -69,23 +74,39 @@ describe('GET /api/nutrition/energy-balance degraded', () => {
     })
   }
 
-  // #4516. The digest keeps "eaten" when a read outside INTAKE_READS was lost, so that list has to be
-  // exactly the reads intake is built from.
+  // #4516, #4532. The digest keeps "eaten" when a read outside INTAKE_READS was lost, so that list has to be
+  // exactly the reads intake is built from. The day holds 500 kcal logged and a counted estimate of 600:
+  // every read outside the list leaves both figures as they were, and each read in it takes its own half.
   it('only the reads named in INTAKE_READS can change the day\'s intake', async () => {
     const { computeEnergyBalance, INTAKE_READS } = await import('@/lib/health/energy-balance-service')
     const healthy = await computeEnergyBalance(makeRepo([]), 'u1', 'Australia/Brisbane', DAY)
-    expect(healthy.balance?.intakeKcal).toBe(500)
+    expect(healthy.balance?.intakeKcal).toBe(1100)
+    expect(healthy.balance?.estimatedKcal).toBe(600)
     for (const name of INTAKE_READS) expect(Object.keys(READS), name).toContain(name)
+    // These two leave no balance at all (no weight, no profile): nothing to compare, and the digest reads
+    // the estimates on its own instead (#4532).
+    const noBalance = ['body metrics', 'profile']
     for (const [name, method] of Object.entries(READS)) {
       const told: string[] = []
       const lost = await computeEnergyBalance(makeRepo([method]), 'u1', 'Australia/Brisbane', DAY, read => { told.push(read) })
       expect(told, name).toEqual([name])
+      if (noBalance.includes(name)) {
+        expect(lost.balance, name).toBeNull()
+        continue
+      }
       if (INTAKE_READS.includes(name)) continue
-      expect(lost.balance?.intakeKcal ?? healthy.balance?.intakeKcal, name).toBe(healthy.balance?.intakeKcal)
-      expect(lost.balance?.estimatedKcal ?? healthy.balance?.estimatedKcal, name).toBe(healthy.balance?.estimatedKcal)
+      expect(lost.balance?.intakeKcal, name).toBe(1100)
+      expect(lost.balance?.estimatedKcal, name).toBe(600)
     }
+    // The reads in the list do change it, each by its own half.
     const noFood = await computeEnergyBalance(makeRepo(['listFoodLogsSummary']), 'u1', 'Australia/Brisbane', DAY)
-    expect(noFood.balance?.intakeKcal ?? 0).not.toBe(500)
+    expect(noFood.balance?.intakeKcal).toBe(600)
+    expect(noFood.balance?.estimatedKcal).toBe(600)
+    for (const method of ['listMealLoggingStatuses', 'listPlanMealAnswers', 'getActiveMealPlan']) {
+      const noEstimates = await computeEnergyBalance(makeRepo([method]), 'u1', 'Australia/Brisbane', DAY)
+      expect(noEstimates.balance?.estimatedKcal, method).toBe(0)
+      expect(noEstimates.balance?.intakeKcal, method).toBe(500)
+    }
   })
 
   it('names every failed read once, in a stable order', async () => {
