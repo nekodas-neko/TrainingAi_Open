@@ -37,6 +37,12 @@ vi.mock('@/auth', () => ({
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 
 const repo = {
+  // The day's plan-meal estimates: none here. The Coach's food tools answer an error when this read
+  // fails (#4445), so the mock has to answer it like the real repository does.
+  listMealLoggingStatuses: async () => [],
+  listPlanMealAnswers: async () => [],
+  listMealLoggingStatusesRange: async () => [],
+  listPlanMealAnswersRange: async () => [],
   // energy balance
   listBodyMetrics: async () => [...history, { date: TODAY, weightKg, steps: 7000 }],
   listFoodLogsSummary: async () => [{ date: TODAY, calories: 900, proteinG: 70, carbsG: 80, fatG: 30 }],
