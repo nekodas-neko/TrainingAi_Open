@@ -31,6 +31,21 @@ key and make testing safer instead ([#2816](https://github.com/nekodas-neko/Trai
   stating how many requests and why. It is the owner's money and every user's AI.
 - **`AI_DEV_DAILY_CALL_LIMIT=0` gives a mocks-only session**: any code path that would call Gemini
   fails fast with `DevAiBudgetError` instead.
+- **The one-off measurement driver (#4504, run only on the owner's yes on #4505).**
+  `lib/ai/__tests__/coach-turns.live.test.ts` (cases 1–6) and `routes.live.test.ts` (cases 7–12) post the twelve
+  cases to the real routes in-process, against a **scratch database** seeded with a made-up account
+  (`live-seed.ts`; it refuses `trainingai_dev` and any database with a second user). They run only when all of
+  these are set: `RUN_LIVE_AI_TESTS=1`, a key, `AI_DEV_DAILY_CALL_LIMIT` at 50 or less,
+  `LIVE_AI_APPROVED_BY_ISSUE=4505`, and (first file) an empty cap store. Anything missing skips every case with one
+  line and builds nothing. Run both files together, in order:
+  `npx vitest run --no-file-parallelism lib/ai/__tests__/coach-turns.live.test.ts lib/ai/__tests__/routes.live.test.ts`.
+  Before each case it stops if the cap store's running total plus that case's worst case could pass **49**; a
+  feature's remaining cases are skipped after Google's first non-rate-limit 4xx. Worst cases: a Coach turn 9, a
+  meal plan 8 (the draft and a top-up per meal, 2 each), a re-rolled meal 4, the rest 2. Output is counts only
+  (accepted, status, tools by name, chart outcome, steps, tokens, time), never reply text. `RECORD_AI_FIXTURES=1`
+  keeps each *response* under `lib/ai/__fixtures__/live/`, refusing a body with the seed email, a uuid not in the
+  seed or a key; a CI test scans that folder with the same patterns. CI runs the same cases against the fake
+  Gemini (`live-cases-fake-model.test.ts`) and makes no call.
 
 ---
 

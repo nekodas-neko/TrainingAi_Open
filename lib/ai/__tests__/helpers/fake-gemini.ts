@@ -32,6 +32,8 @@ export interface GeminiRequest {
   url: string
   stream: boolean
   body: Record<string, unknown>
+  /** The status the fake answered with (200 unless the reply said otherwise), set once it has chosen the reply. */
+  status?: number
 }
 
 /** What the fake answers one request with. Build one with the helpers below rather than by hand. */
@@ -152,20 +154,24 @@ export const hang = (): GeminiReply => ({ hang: true })
 class FakeGemini {
   requests: GeminiRequest[] = []
   private replies: GeminiReply[] = []
+  /** Requests seen when the current script was set: the script is read from there, so a script set mid-run starts at its first entry. */
+  private base = 0
 
   reset(): void {
     this.requests = []
     this.replies = []
+    this.base = 0
   }
 
   /** The answers, one per request in order; the last repeats. */
   script(...replies: GeminiReply[]): void {
     this.replies = replies
+    this.base = this.requests.length
   }
 
   private next(index: number): GeminiReply {
     if (this.replies.length === 0) throw new Error('fake Gemini: a request arrived but no reply was scripted (gemini.script(...))')
-    return this.replies[Math.min(index, this.replies.length - 1)]
+    return this.replies[Math.min(index - this.base, this.replies.length - 1)]
   }
 
   /** The `fetch` to hand the provider. */
@@ -176,8 +182,10 @@ class FakeGemini {
       throw new Error(`fake Gemini: unexpected URL ${url} — only generateContent and streamGenerateContent are faked`)
     }
     const index = this.requests.length
-    this.requests.push({ url, stream, body: JSON.parse(String(init?.body ?? '{}')) })
+    const record: GeminiRequest = { url, stream, body: JSON.parse(String(init?.body ?? '{}')) }
+    this.requests.push(record)
     const reply = this.next(index)
+    record.status = reply.hang ? undefined : reply.status ?? 200
     if (reply.hang) {
       return new Promise<Response>((_, reject) => {
         init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
