@@ -14,6 +14,8 @@ const h = vi.hoisted(() => ({
   logs: [] as Record<string, unknown>[],
   maxChunks: 60,
   failAfterMs: 0,
+  /** With `failAfterMs`: only the first request fails; the SDK's retry is answered. */
+  failOnce: false,
   firstByteMs: 0,
 }))
 
@@ -47,7 +49,7 @@ function stubModel() {
           opts.abortSignal?.addEventListener('abort', () => { clearTimeout(t); reject(gone()) })
         })
       }
-      if (h.failAfterMs) {
+      if (h.failAfterMs && !(h.failOnce && h.modelCalls > 1)) {
         await new Promise(r => setTimeout(r, h.failAfterMs))
         throw new APICallError({ message: 'overloaded', url: 'https://example.test', requestBodyValues: {}, statusCode: 503 })
       }
@@ -100,7 +102,7 @@ function request(signal?: AbortSignal) {
 const settle = (ms = 150) => new Promise(r => setTimeout(r, ms))
 
 beforeEach(() => {
-  h.pulled = 0; h.cancelled = false; h.modelCalls = 0; h.modelSignal = undefined; h.logs = []; h.maxChunks = 60; h.failAfterMs = 0; h.firstByteMs = 0
+  h.pulled = 0; h.cancelled = false; h.modelCalls = 0; h.modelSignal = undefined; h.logs = []; h.maxChunks = 60; h.failAfterMs = 0; h.failOnce = false; h.firstByteMs = 0
 })
 
 describe('the Coach reply the person leaves (#4466)', () => {
@@ -119,8 +121,8 @@ describe('the Coach reply the person leaves (#4466)', () => {
     expect(h.pulled - pulledAtLeave).toBeLessThanOrEqual(3)
     expect(h.modelSignal?.aborted).toBe(true)
     expect(h.logs).toHaveLength(1)
-    // One row, under the stopped section, not a failure: the release check counts `ok = false`.
-    expect(h.logs[0]).toMatchObject({ section: 'coach-stopped', ok: true })
+    // One row, its own section, outcome stopped, and `ok` still true: the release check counts failures.
+    expect(h.logs[0]).toMatchObject({ section: 'coach', outcome: 'stopped', ok: true })
   })
 
   it('does not retry a call that fails after the person left', { timeout: 10_000 }, async () => {
@@ -137,7 +139,43 @@ describe('the Coach reply the person leaves (#4466)', () => {
     // The SDK waits two seconds before its first retry, so look after that wait would have ended.
     await settle(2300)
     expect(h.modelCalls).toBe(1)
-    expect(h.logs.filter(l => l.ok === false)).toHaveLength(0)
+    // #4474. The provider's 503 is a failure whether or not the person had left: one row, `failed`.
+    expect(h.logs.map(l => [l.section, l.outcome, l.ok])).toEqual([['coach', 'failed', false]])
+  })
+
+  it('records failed, not stopped, when the provider erred and the person left in the wait before the retry (#4474)', { timeout: 10_000 }, async () => {
+    h.failAfterMs = 20
+    const { POST } = await import('@/app/api/coach/route')
+    const client = new AbortController()
+    const res = await POST(request(client.signal))
+    const reader = res.body!.getReader()
+    // The 503 arrives at about 20 ms; the SDK then waits about two seconds. They leave in that wait.
+    setTimeout(() => client.abort(), 400)
+    await reader.read().catch(() => {})
+    await reader.cancel().catch(() => {})
+    await settle(2600)
+    expect(h.modelCalls).toBe(1)
+    expect(h.logs.map(l => [l.section, l.outcome, l.ok])).toEqual([['coach', 'failed', false]])
+  })
+
+  it('a provider error the retry got past, then a leave mid-reply, is a plain stop (#4474)', { timeout: 10_000 }, async () => {
+    h.failAfterMs = 20
+    h.failOnce = true
+    const { POST } = await import('@/app/api/coach/route')
+    const client = new AbortController()
+    const res = await POST(request(client.signal))
+    const reader = res.body!.getReader()
+    // The 503 at about 20 ms, the SDK's retry about two seconds later, then text: they leave during it.
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (h.modelCalls === 2 && new TextDecoder().decode(value).includes('text-delta')) break
+    }
+    client.abort()
+    await reader.cancel().catch(() => {})
+    await settle(300)
+    expect(h.modelCalls).toBe(2)
+    expect(h.logs.map(l => [l.section, l.outcome, l.ok])).toEqual([['coach', 'stopped', true]])
   })
 
   it('a request that was already gone makes no more than the one start, and logs once', async () => {
@@ -152,7 +190,7 @@ describe('the Coach reply the person leaves (#4466)', () => {
     expect(h.modelCalls).toBeLessThanOrEqual(1)
     expect(h.pulled).toBeLessThanOrEqual(3)
     expect(h.logs).toHaveLength(1)
-    for (const l of h.logs) expect(l).toMatchObject({ section: 'coach-stopped', ok: true })
+    for (const l of h.logs) expect(l).toMatchObject({ section: 'coach', outcome: 'stopped', ok: true })
   })
 
   it('a leave before the model has sent anything is one stopped row, and no retry', async () => {
@@ -166,7 +204,7 @@ describe('the Coach reply the person leaves (#4466)', () => {
     await reader.cancel().catch(() => {})
     await settle(2600)
     expect(h.modelCalls).toBe(1)
-    expect(h.logs.map(l => [l.section, l.ok])).toEqual([['coach-stopped', true]])
+    expect(h.logs.map(l => [l.section, l.outcome])).toEqual([['coach', 'stopped']])
   }, 10_000)
 
   it('a reply that runs to the end is unchanged: one ok row, the whole stream', async () => {

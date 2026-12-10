@@ -64,7 +64,7 @@ describe.each(MODES)('/api/nutrition/scan, %s mode, when the person leaves (#446
     expect(res.status).toBe(499)
     expect(h.calls).toBe(1)
     expect(h.reported).toHaveLength(0)
-    expect(h.logs.map(l => [l.section, l.ok])).toEqual([['nutrition-scan-stopped', true]])
+    expect(h.logs.map(l => [l.section, l.outcome, l.ok])).toEqual([['nutrition-scan', 'stopped', true]])
   })
 
   it('a provider failure around a leave is still a failure: logged ok = false, not answered 499', async () => {
@@ -74,7 +74,7 @@ describe.each(MODES)('/api/nutrition/scan, %s mode, when the person leaves (#446
     await settle()
     expect(res.status).not.toBe(499)
     expect(h.calls).toBe(1)
-    expect(h.logs.map(l => [l.section, l.ok])).toEqual([['nutrition-scan', false]])
+    expect(h.logs.map(l => [l.section, l.outcome, l.ok])).toEqual([['nutrition-scan', 'failed', false]])
     expect(h.reported).toHaveLength(1)
   })
 })

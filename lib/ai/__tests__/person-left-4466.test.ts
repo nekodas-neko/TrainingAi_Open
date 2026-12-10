@@ -33,7 +33,7 @@ describe('a call the person leaves (#4466)', () => {
     await settle()
     expect(seen?.aborted).toBe(true)
     expect(logs).toHaveLength(1)
-    expect(logs[0]).toMatchObject({ section: 'nutrition-scan-stopped', ok: true })
+    expect(logs[0]).toMatchObject({ section: 'nutrition-scan', outcome: 'stopped', ok: true })
   })
 
   it('does not retry a provider error that arrives after they left, and still logs it as a failure', async () => {
@@ -43,7 +43,7 @@ describe('a call the person leaves (#4466)', () => {
     await settle()
     expect(fn).toHaveBeenCalledTimes(1)
     // The provider failed; the person leaving as well does not make that a stop.
-    expect(logs.map(l => [l.section, l.ok])).toEqual([['nutrition-scan', false]])
+    expect(logs.map(l => [l.section, l.outcome])).toEqual([['nutrition-scan', 'failed']])
   })
 
   it('does not start the retry when they leave during the wait before it', async () => {
@@ -55,7 +55,7 @@ describe('a call the person leaves (#4466)', () => {
     await expect(call).rejects.toMatchObject({ statusCode: 503 })
     await settle()
     expect(fn).toHaveBeenCalledTimes(1)
-    expect(logs.map(l => [l.section, l.ok])).toEqual([['nutrition-scan', false]])
+    expect(logs.map(l => [l.section, l.outcome])).toEqual([['nutrition-scan', 'failed']])
     // Reported once, and as the provider's error, never as the person leaving.
     expect(vi.mocked(reportServerError).mock.calls.map(c => (c[0] as { statusCode?: number }).statusCode)).toEqual([503])
   })
@@ -72,7 +72,7 @@ describe('a call the person leaves (#4466)', () => {
     await expect(withAiLogging(meta(leave.signal), fn, undefined, 30_000)).rejects.toMatchObject({ name: 'AbortError' })
     await settle()
     expect(fn).toHaveBeenCalledTimes(2)
-    expect(logs.map(l => [l.section, l.ok])).toEqual([['nutrition-scan-stopped', true]])
+    expect(logs.map(l => [l.section, l.outcome])).toEqual([['nutrition-scan', 'stopped']])
     expect(reportServerError).not.toHaveBeenCalled()
   })
 
@@ -83,7 +83,7 @@ describe('a call the person leaves (#4466)', () => {
     await expect(withAiLogging(meta(leave.signal), fn)).rejects.toMatchObject({ name: 'AbortError' })
     await settle()
     expect(fn).not.toHaveBeenCalled()
-    expect(logs.map(l => [l.section, l.ok])).toEqual([['nutrition-scan-stopped', true]])
+    expect(logs.map(l => [l.section, l.outcome])).toEqual([['nutrition-scan', 'stopped']])
     expect(reportServerError).not.toHaveBeenCalled()
   })
 
@@ -94,7 +94,7 @@ describe('a call the person leaves (#4466)', () => {
     setTimeout(() => leave.abort(), 10)
     await expect(call).rejects.toBeInstanceOf(AiTimeoutError)
     await settle()
-    expect(logs.map(l => [l.section, l.ok])).toEqual([['nutrition-scan', false]])
+    expect(logs.map(l => [l.section, l.outcome])).toEqual([['nutrition-scan', 'failed']])
   })
 
   it('without the person leaving, a retryable error is retried once and a failure is still ok = false', async () => {
@@ -102,14 +102,14 @@ describe('a call the person leaves (#4466)', () => {
     await expect(withAiLogging(meta(new AbortController().signal), fn, undefined, 30_000)).rejects.toBeTruthy()
     await settle()
     expect(fn).toHaveBeenCalledTimes(2)
-    expect(logs.map(l => [l.section, l.ok])).toEqual([['nutrition-scan', false]])
+    expect(logs.map(l => [l.section, l.outcome])).toEqual([['nutrition-scan', 'failed']])
   })
 
   it('the deadline still applies, and is a failure, not a stop', async () => {
     const call = withAiLogging(meta(new AbortController().signal), () => new Promise<{ usage?: unknown }>(() => {}), undefined, 20)
     await expect(call).rejects.toBeInstanceOf(AiTimeoutError)
     await settle()
-    expect(logs.map(l => [l.section, l.ok])).toEqual([['nutrition-scan', false]])
+    expect(logs.map(l => [l.section, l.outcome])).toEqual([['nutrition-scan', 'failed']])
   })
 
   it('a call with no signal of its own runs to its end whoever else left, and logs one ok row', async () => {

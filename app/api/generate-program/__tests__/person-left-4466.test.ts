@@ -71,7 +71,7 @@ describe('/api/generate-program when the person leaves (#4466)', () => {
     expect(res.status).toBe(499)
     expect(h.calls).toBe(1)
     expect(h.reported).toHaveLength(0)
-    expect(h.logs.map(l => [l.section, l.ok])).toEqual([['generate-program-stopped', true]])
+    expect(h.logs.map(l => [l.section, l.outcome, l.ok])).toEqual([['generate-program', 'stopped', true]])
   })
 
   it('a provider failure around a leave is still a failure: logged ok = false, not answered 499', async () => {
@@ -81,7 +81,7 @@ describe('/api/generate-program when the person leaves (#4466)', () => {
     await settle()
     expect(res.status).not.toBe(499)
     expect(h.calls).toBe(1)
-    expect(h.logs.map(l => [l.section, l.ok])).toEqual([['generate-program', false]])
+    expect(h.logs.map(l => [l.section, l.outcome, l.ok])).toEqual([['generate-program', 'failed', false]])
     expect(h.reported).toHaveLength(1)
   })
 })

@@ -101,6 +101,13 @@ export default function AiUsageTab() {
             </p>
           )}
 
+          {/* #4474. Stopped calls report few or no tokens. What they did report is in the total; the count is shown so the gap is visible (no estimate is shown). */}
+          {summary.totalStoppedCalls > 0 && (
+            <p className="text-xs text-muted-foreground">
+              {fmtInt(summary.totalStoppedCalls)} stopped call{summary.totalStoppedCalls === 1 ? '' : 's'} (person left); in the call and token totals, not in a section&apos;s row or the cost
+            </p>
+          )}
+
           {/* double-trip detection */}
           {summary.doubleTrips.length > 0 && (
             <div className="rounded-xl border border-border overflow-hidden"

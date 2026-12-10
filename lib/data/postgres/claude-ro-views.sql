@@ -84,7 +84,8 @@ SELECT
   t.fingerprint,
   t.created_at,
   t.payload_bytes,
-  t.cached_input_tokens
+  t.cached_input_tokens,
+  t.outcome
 FROM public.ai_call_log t
 WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
 

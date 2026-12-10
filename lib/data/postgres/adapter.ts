@@ -7545,6 +7545,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       totalTokens: row.totalTokens ?? null,
       latencyMs: row.latencyMs ?? null,
       ok: row.ok,
+      outcome: row.outcome,
       fingerprint: row.fingerprint ?? null,
       payloadBytes: row.payloadBytes ?? null,
       cachedInputTokens: row.cachedInputTokens ?? null,
@@ -7558,17 +7559,35 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   }
 
   async getAiCallUsageSummary(sinceHours: number, windowSeconds: number, bucketHours: number): Promise<AiCallUsageSummary> {
-    // Per-section totals, worst-first by token spend.
-    const sectionRows = (await this.db.execute(sql`
-      SELECT section,
-             count(*)::bigint AS calls,
-             count(*) FILTER (WHERE NOT ok)::bigint AS errors,
-             COALESCE(sum(input_tokens), 0)::bigint AS input_tokens,
-             COALESCE(sum(output_tokens), 0)::bigint AS output_tokens,
-             COALESCE(sum(total_tokens), 0)::bigint AS total_tokens,
-             COALESCE(round(avg(latency_ms)), 0)::bigint AS avg_latency_ms
+    // #4474. Rows are read the way the migration backfilled them, so a row the PREVIOUS release's code
+    // wrote after the migration (the minutes of a deploy when both run, or a rollback) is read right:
+    // it leaves `outcome` at the default, files a stop under `<section>-stopped`, and marks a failure
+    // only with `ok = false`. Same rule as migration 202612101635.
+    const log = sql`(
+      SELECT user_id, fingerprint, created_at, input_tokens, output_tokens, total_tokens, latency_ms,
+             CASE WHEN outcome = 'ok' AND section LIKE '%-stopped' THEN left(section, length(section) - 8) ELSE section END AS section,
+             CASE WHEN outcome = 'ok' AND section LIKE '%-stopped' THEN 'stopped'
+                  WHEN outcome = 'ok' AND NOT ok THEN 'failed'
+                  ELSE outcome END AS outcome
       FROM ai_call_log
       WHERE created_at > now() - make_interval(hours => ${sinceHours})
+    ) AS log`
+    // Per-section totals, worst-first by token spend. A stopped call (the person left) has no or
+    // partial token counts, so it is kept out of the section's calls, tokens and latency (as when it
+    // was filed under its own `-stopped` section) and counted beside them: `stopped_calls`, and what
+    // tokens it did report in `stopped_total_tokens`, which stay in the grand total as they always
+    // were. Never an estimate of the tokens.
+    const sectionRows = (await this.db.execute(sql`
+      SELECT section,
+             count(*) FILTER (WHERE outcome <> 'stopped')::bigint AS calls,
+             count(*) FILTER (WHERE outcome = 'failed')::bigint AS errors,
+             count(*) FILTER (WHERE outcome = 'stopped')::bigint AS stopped_calls,
+             COALESCE(sum(total_tokens) FILTER (WHERE outcome = 'stopped'), 0)::bigint AS stopped_total_tokens,
+             COALESCE(sum(input_tokens) FILTER (WHERE outcome <> 'stopped'), 0)::bigint AS input_tokens,
+             COALESCE(sum(output_tokens) FILTER (WHERE outcome <> 'stopped'), 0)::bigint AS output_tokens,
+             COALESCE(sum(total_tokens) FILTER (WHERE outcome <> 'stopped'), 0)::bigint AS total_tokens,
+             COALESCE(round(avg(latency_ms) FILTER (WHERE outcome <> 'stopped')), 0)::bigint AS avg_latency_ms
+      FROM ${log}
       GROUP BY section
       ORDER BY total_tokens DESC, calls DESC
     `)).rows as Record<string, string | number>[]
@@ -7586,14 +7605,16 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
 
     // Double-trip detection: consecutive calls sharing (user, section, fingerprint)
     // within windowSeconds are redundant repeats. Deterministic — a diagnostic count,
-    // never gates behaviour.
+    // never gates behaviour. A stopped call is left out: a stop followed at once by the same
+    // question asked again is a legitimate re-ask, not a repeat (#4474; it was unpaired before only
+    // because its section name differed).
     const dupRows = (await this.db.execute(sql`
       WITH gaps AS (
         SELECT section, fingerprint,
                EXTRACT(EPOCH FROM (created_at - LAG(created_at) OVER (
                  PARTITION BY user_id, section, fingerprint ORDER BY created_at))) AS gap_sec
-        FROM ai_call_log
-        WHERE created_at > now() - make_interval(hours => ${sinceHours}) AND fingerprint IS NOT NULL
+        FROM ${log}
+        WHERE fingerprint IS NOT NULL AND outcome <> 'stopped'
       )
       SELECT section,
              count(*) FILTER (WHERE gap_sec IS NOT NULL AND gap_sec <= ${windowSeconds})::bigint AS redundant_calls,
@@ -7608,6 +7629,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       section: String(r.section),
       calls: Number(r.calls),
       errors: Number(r.errors),
+      stoppedCalls: Number(r.stopped_calls),
+      stoppedTotalTokens: Number(r.stopped_total_tokens),
       inputTokens: Number(r.input_tokens),
       outputTokens: Number(r.output_tokens),
       totalTokens: Number(r.total_tokens),
@@ -7617,9 +7640,11 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return {
       sinceHours,
       windowSeconds,
-      totalCalls: sections.reduce((a, s2) => a + s2.calls, 0),
+      totalCalls: sections.reduce((a, s2) => a + s2.calls + s2.stoppedCalls, 0),
       totalErrors: sections.reduce((a, s2) => a + s2.errors, 0),
-      totalTokens: sections.reduce((a, s2) => a + s2.totalTokens, 0),
+      totalStoppedCalls: sections.reduce((a, s2) => a + s2.stoppedCalls, 0),
+      // Everything the provider reported, stopped calls' partial counts included, as the timeline sums.
+      totalTokens: sections.reduce((a, s2) => a + s2.totalTokens + s2.stoppedTotalTokens, 0),
       sections,
       timeline: timelineRows.map(r => ({ bucket: String(r.bucket), calls: Number(r.calls), totalTokens: Number(r.total_tokens) })),
       doubleTrips: dupRows.map(r => ({ section: String(r.section), redundantCalls: Number(r.redundant_calls), affectedFingerprints: Number(r.affected_fingerprints) })),
