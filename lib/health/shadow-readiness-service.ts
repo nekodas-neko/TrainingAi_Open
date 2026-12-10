@@ -354,8 +354,9 @@ export async function runShadowReadinessForDate(
 export interface ShadowReplayResult {
   rows: ShadowRow[]
   written: number
-  /** Days not written because a read failed (#4531). */
-  skippedLostRead?: string[]
+  /** Days a write skips because a read failed (#4531). Listed on a dry run too, so it shows which
+   *  days a write would skip. */
+  skippedLostRead: string[]
   dryRun: boolean
 }
 
@@ -374,13 +375,13 @@ export async function replayShadowReadiness(
   const tz = opts.tz ?? user.timezone ?? 'Australia/Brisbane'
   const lastPast = shiftDateStr(todayInTz(tz), -1)
   const end = to > lastPast ? lastPast : to
-  if (from > end) return { rows: [], written: 0, dryRun: !opts.write }
+  if (from > end) return { rows: [], written: 0, skippedLostRead: [], dryRun: !opts.write }
   const rows = await computeShadowRows(userId, tz, from, end, 'replay', repo)
   let written = 0
-  const skippedLostRead: string[] = []
+  const skippedLostRead = rows.filter(r => r.lostReads.length > 0).map(r => r.date)
   if (opts.write) {
     for (const row of rows) {
-      if (row.lostReads.length > 0) { skippedLostRead.push(row.date); continue }
+      if (row.lostReads.length > 0) continue
       await repo.upsertShadowReadiness(userId, row)
       written++
     }

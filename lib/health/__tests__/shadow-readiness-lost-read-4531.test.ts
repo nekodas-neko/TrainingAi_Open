@@ -161,6 +161,10 @@ describe.skipIf(!canRun)('shadow readiness: a day that lost a read is not writte
     const res = await replayShadowReadiness(U, from, to, { tz: TZ, write: true })
     expect(res.written).toBe(0)
     expect(res.skippedLostRead).toHaveLength(3)
+    failOnce.method = 'getUserGoals'; failOnce.calls = 0
+    const dry = await replayShadowReadiness(U, from, to, { tz: TZ })
+    expect(dry.skippedLostRead).toHaveLength(3) // a dry run lists the days a write would skip
+    expect(dry.written).toBe(0)
     const clean = await replayShadowReadiness(U, from, to, { tz: TZ, write: true })
     expect(clean.written).toBe(3)
     expect(clean.skippedLostRead).toEqual([])
