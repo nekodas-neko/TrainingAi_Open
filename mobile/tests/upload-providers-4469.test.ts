@@ -183,11 +183,12 @@ for (const p of providers) {
     mock.timers.tick(60_000);
     await settle();
     assert.ok(count() - before >= 1, "another queue's wait does not hold this timer");
-    uploadPacer.failed(p.name);
+    // A wait longer than the timer's minute, so the 60 s tick lands inside it: a timer that called
+    // the store directly would upload here.
+    uploadPacer.failed(p.name, 90_000);
     before = count();
-    mock.timers.tick(5000); // 5 s on: inside the 30 s wait
+    mock.timers.tick(60_000);
     await settle();
-    mock.timers.tick(1000);
     assert.equal(count() - before, 0, 'the timer skips while this queue waits');
     uploadPacer.reset();
     mock.timers.tick(60_000);

@@ -1,3 +1,4 @@
+import { wrapsConnection } from './connection-root.ts';
 import { ApiError } from '../../features/account/api/client.ts';
 import { connectivity, type Connectivity } from './Connectivity.ts';
 
@@ -241,6 +242,9 @@ export function queueConnection<C extends { post(...args: never[]): Promise<unkn
     pacer.as(queue, () =>
       Reflect.apply(connection.post, connection, args) as Promise<unknown>,
     )) as C['post'];
+  // Home and Appearance share one preferences read per connection (#4467): the wrapper must find
+  // the same shared answer as the bare connection, and a write through either must drop it for both.
+  wrapsConnection(wrapped, connection);
   return wrapped;
 }
 
