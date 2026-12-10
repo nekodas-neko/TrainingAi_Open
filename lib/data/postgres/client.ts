@@ -52,7 +52,8 @@ export function getPool(): Pool {
       logError('[pg pool] idle client error:', err)
     })
     // #4480: every write to a table the achievements read comes through one of these clients, so this
-    // one hook empties the kept achievements result for all writers, present and future.
+    // one hook empties the kept achievements result for all writers, present and future. The statement
+    // carries no user, so a write by anyone empties every user's kept result (each refills on its next read).
     const isAchievementWrite = watchedWriteMatcher(ACHIEVEMENT_SOURCE_TABLES)
     _pool.on('connect', client => watchClientWrites(client, isAchievementWrite, dropAchievementsMemo))
   }

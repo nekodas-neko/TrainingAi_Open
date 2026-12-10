@@ -86,4 +86,90 @@ describe('watchClientWrites', () => {
     await client.query('select * from food_logs')
     expect(seen).toEqual([]); expect(calls).toEqual(['select * from food_logs'])
   })
+
+  describe('fix round (#4488)', () => {
+    const settle = async (...ps: Promise<unknown>[]) => { await Promise.allSettled(ps) }
+    const seenFor = async (texts: string[]) => {
+      const { client } = fakeClient(); const seen: string[] = []
+      watchClientWrites(client, isWrite, () => seen.push('write'))
+      for (const t of texts) await client.query(t)
+      return seen
+    }
+
+    it.each([
+      'BEGIN; UPDATE food_logs SET x = 1; COMMIT',
+      'begin;update "food_logs" set x = 1;commit;',
+      'START TRANSACTION; DELETE FROM food_logs; END',
+      'COMMIT; INSERT INTO food_logs (id) VALUES (1)',
+      'ROLLBACK; DELETE FROM food_logs',
+      'BEGIN; UPDATE food_logs SET x = 1; ROLLBACK',
+      'INSERT INTO /* c */ food_logs (id) VALUES (1)',
+      'UPDATE -- a comment\n  food_logs SET x = 1',
+      'DELETE FROM /* a */ /* b */ "public"."food_logs"',
+    ])('sees the write in one call: %s', async text => {
+      expect(await seenFor([text])).toContain('write')
+    })
+
+    it('a text that opens a transaction and writes drops again at the COMMIT that follows', async () => {
+      expect(await seenFor(['BEGIN; UPDATE food_logs SET x = 1'])).toEqual(['write'])
+      expect(await seenFor(['BEGIN; UPDATE food_logs SET x = 1', 'COMMIT'])).toEqual(['write', 'write'])
+      expect(await seenFor(['BEGIN; UPDATE food_logs SET x = 1', 'ROLLBACK'])).toEqual(['write'])
+    })
+
+    it('a text that only opens, commits or rolls back drops nothing', async () => {
+      expect(await seenFor(['BEGIN; SELECT 1; COMMIT', 'ROLLBACK', 'SAVEPOINT a', 'ROLLBACK TO a'])).toEqual([])
+    })
+
+    it('BEGIN, the write and COMMIT change state when called, not when each settles', async () => {
+      const { client } = fakeClient(); const seen: string[] = []
+      watchClientWrites(client, isWrite, () => seen.push('write'))
+      await settle(client.query('begin') as Promise<unknown>, client.query('insert into food_logs (id) values (1)') as Promise<unknown>, client.query('commit') as Promise<unknown>)
+      expect(seen).toEqual(['write', 'write'])
+    })
+
+    it('a failed write is still a rejection for a caller that did not handle it', async () => {
+      const unhandled: unknown[] = []
+      const on = (e: unknown) => unhandled.push(e)
+      process.on('unhandledRejection', on)
+      try {
+        const client = { query: vi.fn((..._a: unknown[]) => Promise.reject(new Error('boom'))) }
+        watchClientWrites(client, isWrite, () => {})
+        void client.query('delete from food_logs')
+        await new Promise(r => setTimeout(r, 20))
+        expect(unhandled.map(e => (e as Error).message)).toEqual(['boom']) // visible, as without the hook
+      } finally { process.off('unhandledRejection', on) }
+    })
+
+    it('a caller that handles the rejection gets no second unhandled one', async () => {
+      const unhandled: unknown[] = []
+      const on = (e: unknown) => unhandled.push(e)
+      process.on('unhandledRejection', on)
+      try {
+        const client = { query: vi.fn((..._a: unknown[]) => Promise.reject(new Error('boom'))) }
+        watchClientWrites(client, isWrite, () => {})
+        await expect(client.query('delete from food_logs')).rejects.toThrow('boom')
+        await new Promise(r => setTimeout(r, 20))
+        expect(unhandled).toEqual([])
+      } finally { process.off('unhandledRejection', on) }
+    })
+
+    it('a drop that throws never stops the query or its callback', async () => {
+      const client = { query: vi.fn((...a: unknown[]) => { const cb = a[a.length - 1]; if (typeof cb === 'function') cb(null, 'ok'); return Promise.resolve({ rows: [1] }) }) }
+      watchClientWrites(client, isWrite, () => { throw new Error('drop failed') })
+      expect(await client.query('update food_logs set x = 1')).toEqual({ rows: [1] })
+      const got: unknown[] = []
+      client.query('update food_logs set x = 1', [], (_e: unknown, r: unknown) => got.push(r))
+      expect(got).toEqual(['ok'])
+    })
+
+    it('strips comments without slowing a 56,000-character statement', () => {
+      const big = `-- ${'x'.repeat(100)}\nSELECT ${'/* c */ a, '.repeat(6000)} 1 FROM food_logs`
+      expect(big.length).toBeGreaterThan(56_000)
+      const { client } = fakeClient()
+      watchClientWrites(client, isWrite, () => {})
+      const t0 = performance.now()
+      for (let i = 0; i < 50; i++) client.query(big)
+      expect((performance.now() - t0) / 50).toBeLessThan(5) // ms per statement; measured well under 1
+    })
+  })
 })
