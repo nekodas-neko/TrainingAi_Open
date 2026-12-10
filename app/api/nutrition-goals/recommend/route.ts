@@ -11,6 +11,7 @@ import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { correctBodyFatPct } from '@trainingai/shared/health/body-fat-calibration'
 import { latestWeightKg } from '@trainingai/shared/health/latest-weight'
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
+import { readIndoorSteps } from '@/lib/health/indoor-steps'
 
 // An optional source marker; the body is normally absent.
 const MAX_BODY_BYTES = 4 * 1024
@@ -59,7 +60,7 @@ export async function POST(req: Request) {
   const fromIso = shiftDateStr(todayIso, -(RECOMMENDATION_WINDOW_DAYS - 1))
   const windowStart = dateStrMidnightInTz(fromIso, tz)
 
-  const [bodyMetrics, workoutSessions, personalRecords, userGoals, nutritionTargets, program, activityLogs] = await Promise.all([
+  const [bodyMetrics, workoutSessions, personalRecords, userGoals, nutritionTargets, program, indoor] = await Promise.all([
     repo.listBodyMetrics(userId, fromIso, todayIso),
     repo.getWorkoutSessionsFrom(userId, windowStart),
     repo.listRecentPersonalRecords(userId, windowStart, new Date()),
@@ -67,9 +68,10 @@ export async function POST(req: Request) {
     repo.getNutritionTargets(userId),
     repo.getActiveProgram(userId),
     // #3134: a treadmill session's steps join that day's count, as on every screen. A failed read costs
-    // those steps only.
-    repo.listActivityLogs(userId, fromIso, todayIso).catch(() => []),
+    // those steps only, and the answer now says so (#4547). The stored recommendation is unchanged.
+    readIndoorSteps(repo, userId, fromIso, todayIso),
   ])
+  const activityLogs = indoor.logs
 
   // By date, not by position: `listBodyMetrics` happens to return newest first, and the calorie and
   // macro targets must not depend on that (#3771).
@@ -233,5 +235,6 @@ export async function POST(req: Request) {
     reasoning: explanation.reasoning,
     insights: explanation.insights,
     dataQualityNote,
+    ...(indoor.ok ? {} : { degraded: ['treadmill steps'] }),
   })
 }

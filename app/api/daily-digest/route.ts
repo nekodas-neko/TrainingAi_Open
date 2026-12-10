@@ -11,6 +11,7 @@ import { MIN_LOGGED_DAYS, DEFAULT_WINDOW_DAYS } from '@trainingai/shared/nutriti
 import { computeEnergyBalance, countedEstimatesFor, sharedEstimateReads, INTAKE_READS } from '@/lib/health/energy-balance-service'
 import { countedEstimateTotal, countedIntakeKcal } from '@trainingai/shared/nutrition/counted-intake'
 import { dayStepCount, dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
+import { readIndoorSteps } from '@/lib/health/indoor-steps'
 import { buildDailyDigestText, digestHasNothing, type DigestFacts } from '@trainingai/shared/health/daily-digest-text'
 
 export async function POST(_req: Request) {
@@ -124,9 +125,10 @@ export async function POST(_req: Request) {
 
   // #3095: the day's steps through the shared builder, so the digest quotes the figure Home shows on a
   // treadmill day. Only read when a step goal makes the line appear.
-  const stepActivities = userGoals.stepsGoal != null
-    ? await repo.listActivityLogs(userId, startOfWeekInTz(tz), todayIso).catch(() => [])
-    : []
+  const indoor = userGoals.stepsGoal != null
+    ? await readIndoorSteps(repo, userId, startOfWeekInTz(tz), todayIso)
+    : { logs: [], ok: true }
+  const stepActivities = indoor.logs
   const todaySteps = dayStepCount(bodyMetricsToday[0]?.steps, stepActivities.filter(a => a.date === todayIso))
   if (userGoals.stepsGoal != null && todaySteps != null) {
     if (userGoals.stepsGoalType === 'weekly') {
@@ -173,5 +175,5 @@ export async function POST(_req: Request) {
     return NextResponse.json({ digest: null, date: todayIso, cached: false })
   }
 
-  return NextResponse.json({ digest: buildDailyDigestText(facts), date: todayIso, cached: false })
+  return NextResponse.json({ digest: buildDailyDigestText(facts), date: todayIso, cached: false, ...(indoor.ok ? {} : { degraded: ['treadmill steps'] }) })
 }

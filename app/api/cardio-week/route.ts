@@ -86,7 +86,7 @@ export async function GET() {
     // "No dedicated workout today" (Q-88 lazy-day credit) reuses the same lightweight
     // lifting check progress-summary's trainedToday uses, plus any logged cardio/guided-walk
     // activity for today — either one means today isn't a lazy day.
-    reads.settle("today's workouts", repo.getDayExerciseNames(userId, today.replace(/-/g, '/'), tz), [] as string[]),
+    reads.settle("today's workouts", repo.getDayExerciseNames(userId, today.replace(/-/g, '/'), tz), [] as Awaited<ReturnType<typeof repo.getDayExerciseNames>>),
     // The week's, not just today's: the step totals below add its indoor (treadmill) steps (#3095).
     reads.settle('treadmill steps', repo.listActivityLogs(userId, from, to), [] as Awaited<ReturnType<typeof repo.listActivityLogs>>),
     // Q-524: the weekly steps target is the user's own goal × 7 when they set one.

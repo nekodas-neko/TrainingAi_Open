@@ -18,6 +18,7 @@ import { budgetProvenance } from '@trainingai/shared/nutrition/calorie-balance'
 import { answeredMorningScales } from '@trainingai/shared/health/self-report'
 import type { DayCheckin } from '@trainingai/shared/types/day-checkin'
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
+import { readIndoorSteps } from '@/lib/health/indoor-steps'
 import { createTurnEnergy, EnergyCapReached } from './turn-energy'
 import { trendSeries, trendSeriesInput, TREND_METRICS, type TrendMetric } from './trend-series'
 import { ouraDaytimeHighStress, ouraResilienceLevels, ouraTemperatureDeviations } from '@/lib/oura/cloud/readiness-signals-map'
@@ -130,13 +131,13 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         if (!fromDate || !toDate) return { error: 'fromDate and toDate must be real days, YYYY-MM-DD.' }
         const span = daysBetweenDateStrs(fromDate, toDate) + 1
         if (span > RECOVERY_MAX_DAYS) return { error: `That range is ${span} days; recovery data reads at most ${RECOVERY_MAX_DAYS}. Ask for a shorter range.` }
-        const [oura, sleep, metrics, derived, activities, switchDay] = await Promise.all([
+        const [oura, sleep, metrics, derived, indoor, switchDay] = await Promise.all([
           repo.getOuraDaily(userId, fromDate, toDate),
           repo.listSleepSessions(userId, fromDate, toDate),
           repo.listBodyMetrics(userId, fromDate, toDate),
           repo.getOuraDailyDerived(userId, fromDate, toDate),
           // #3095: indoor (treadmill) steps join each day's count, as on every app surface.
-          repo.listActivityLogs(userId, fromDate, toDate).catch(() => []),
+          readIndoorSteps(repo, userId, fromDate, toDate),
           repo.getOuraCloudSwitchDay(userId),
         ])
         // Readiness, sleep and activity scores are ours (oura_daily_derived). Oura's own scores are
@@ -144,7 +145,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         // #3824: a daily series the model compares across days, so every day is on the current scale.
         const readinessMap = liveReadinessByDayOnCurrentScale(derived)
         const derivedByDate = new Map(derived.map(d => [d.day, d]))
-        const stepsByDate = dayStepCountsByDate(metrics, activities)
+        const stepsByDate = dayStepCountsByDate(metrics, indoor.logs)
         // #2998: from the day the user switched to the Oura API the ring's rollup rows are partial
         // leftovers, so its stress and resilience stand only before that day; Oura's read from it.
         const ringDerived = derived.filter(d => beforeSourceSwitch(d.day, switchDay))
@@ -169,7 +170,8 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
           bodyMetrics: metrics.map(m => ({
             date: m.date, hrvMs: m.hrvMs ?? null, restingHrBpm: m.restingHeartRate ?? null,
             spo2Pct: m.spo2Pct ?? null,
-            steps: stepsByDate.get(m.date) ?? null, weightKg: m.weightKg ?? null,
+            // #4547: without the treadmill logs a day's steps would read lower than they were, so they are left out.
+            steps: indoor.ok ? stepsByDate.get(m.date) ?? null : null, weightKg: m.weightKg ?? null,
           })),
           illnessRadar: derived
             .filter(r => r.illnessFlag != null)
@@ -199,6 +201,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
           trainingStress: derived
             .filter(d => d.trainingLoadOts != null)
             .map(d => ({ date: d.day, ots: d.trainingLoadOts, high: d.trainingLoadHigh ?? null })),
+          ...(indoor.ok ? {} : { note: 'Could not read the treadmill (indoor) steps just now, so every day\'s `steps` is left out (null), not zero. Say the step counts could not be read; do not estimate them.' }),
         }
       },
     }),
