@@ -73,9 +73,15 @@ export const bodySpec = (date: string) => ({
       .nullish(),
     bodyFatCalibration: z.object({ offsetPct: n, pairCount: n }).passthrough().nullish(),
     weekToDate: z.object({ steps: n, calories: n, waterMl: n }).nullish(),
+    // The reads the server could not make for this answer (#4517); present only then.
+    degraded: z.array(z.string()).optional(),
   }),
   ttl: 300_000,
   partition: date,
+  // Such an answer never replaces a good copy of the same day held for under half an hour.
+  degraded(data: unknown) {
+    return ((data as { degraded?: string[] }).degraded?.length ?? 0) > 0;
+  },
 });
 export const bodyOverviewSpec = (date: string) => ({
   ...bodySpec(date),
