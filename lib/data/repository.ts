@@ -34,6 +34,7 @@ import type {
 import type { TimeseriesCursor, TimeseriesPage, OuraHrDeltaRow, OuraBucketDeltaRow } from './postgres/slices/oura'
 import type { BodyFatCalibration } from '@trainingai/shared/health/body-fat-calibration'
 import type { ObservedHrProfile } from '@trainingai/shared/health/observed-hr'
+import type { BudgetWorkout, BudgetBodyMetric } from '@trainingai/shared/nutrition/day-budget'
 
 // Result of an upsert-by-client-id workout session write. `wasInserted` is false when a
 // session with that id already existed — in that case the phase fields reflect what was
@@ -815,6 +816,8 @@ export interface WorkoutRepository {
   // ── Body & Activity ────────────────────────────────────────────────────────
   upsertBodyMetrics(userId: string, metrics: Omit<BodyMetrics, 'id' | 'userId' | 'createdAt'>[], source: HealthSource): Promise<void>
   listBodyMetrics(userId: string, from: string, to: string): Promise<BodyMetrics[]>
+  // `listBodyMetrics` cut to the five columns a day's calorie budget reads (#4480): same rows, same order.
+  listBudgetBodyMetrics(userId: string, from: string, to: string): Promise<BudgetBodyMetric[]>
   // Earliest-ever logged weight/body-fat values — "starting point" for long-term goal progress.
   // NOT the current weight: it orders `asc(date)`, so the number it returns is frozen at the first
   // reading ever taken and its error grows with every kilogram since. Anything asking "what does
@@ -1047,6 +1050,9 @@ export interface WorkoutRepository {
   // Each workout's id, times and total volume (#4338): `getWorkoutSessionsFrom`'s sessions without
   // the exercise and set rows, the volume summed in SQL in logged order so it equals the in-memory sum.
   getSessionVolumesFrom(userId: string, from: Date): Promise<SessionVolume[]>
+  // The workouts' own columns the calorie budget reads and nothing under them (#4480): the rows
+  // `getWorkoutSessionsFrom` returns for the same window, without the exercise and set tables.
+  getBudgetWorkoutsFrom(userId: string, from: Date): Promise<BudgetWorkout[]>
   // Year-in-review aggregates — session/set/volume/minute totals and top-5
   // exercises by set count, each one grouped SQL query (no full-tree hydration).
   getYearReviewTotals(userId: string, from: Date): Promise<YearReviewTotals>

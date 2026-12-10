@@ -16,6 +16,8 @@ vi.mock('@/lib/data', () => {
     listActivityLogs: async () => state.logs,
     listFoodLogsSummary: async () => [],
     getWorkoutSessionsFrom: async () => [],
+    getBudgetWorkoutsFrom: async () => [],
+    listBudgetBodyMetrics: async (_u: string, _from: string, to: string) => [{ date: to, weightKg: 80, steps: 9000 }],
     getBodyFatCalibration: async () => null,
     getAvgBpmBySession: async () => new Map(),
     // #3875: the budget reads the generic session; the Oura rows go through the connector's mapping.

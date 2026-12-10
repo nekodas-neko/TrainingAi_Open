@@ -65,10 +65,10 @@ export async function pastDayCalorieBudgets(userId: string, tz: string, days: st
     const [profile, goals, metrics, calibration, rmrs, workouts, activities] = await Promise.all([
       repo.getUserById(userId),
       repo.getUserGoals(userId),
-      repo.listBodyMetrics(userId, budgetMetricsStart(first), last),
+      repo.listBudgetBodyMetrics(userId, budgetMetricsStart(first), last),
       repo.getBodyFatCalibration(userId).catch(() => null),
       repo.listMeasuredRmr(userId).catch(() => []),
-      repo.getWorkoutSessionsFrom(userId, dateStrMidnightInTz(first, tz)),
+      repo.getBudgetWorkoutsFrom(userId, dateStrMidnightInTz(first, tz)),
       repo.listActivityLogs(userId, first, last),
     ])
     // #3087: Oura's own workouts the app did not log count too.
