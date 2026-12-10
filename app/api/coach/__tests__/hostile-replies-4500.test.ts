@@ -41,8 +41,8 @@ runHostileTable({
   good: { script: [text('Your week is on track.')], check: (_res, body) => expect(body).toContain('Your week is on track.') },
   knownDefects: {
     // Coach retries a billing refusal like any 429: the SDK's own `maxRetries: 2` cannot tell them apart.
-    'billing-429': 'ISSUE_BILLING_RETRY',
+    'billing-429': '#4508',
     // A connection that dies mid-reply rejects the response body, and no `ai_call_log` row is written.
-    'stream-cut-in-tool-call': 'ISSUE_STREAM_CUT',
+    'stream-cut-in-tool-call': '#4509',
   },
 })
