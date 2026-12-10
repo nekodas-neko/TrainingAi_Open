@@ -12,6 +12,7 @@ import { loadLiftPreferences } from "@trainingai/shared/ai-periodization/lift-pr
 import { rateLimit } from "@/lib/rate-limit";
 import { readSessionFromStoredState } from "@trainingai/shared/workout/read-session";
 import { NO_PHASE_STATE } from "@/lib/data/repository";
+import { lostReads } from "@/lib/degraded-reads";
 import type { ExerciseType } from "@trainingai/shared/types/program";
 
 
@@ -41,6 +42,8 @@ export interface NextSessionPrescriptionResponse {
   // `prescriptionSource`. 'rules' = the model failed and the program as written was stored (RV-202).
   prescriptionSource?: 'model' | 'rules';
   exercises?: NextSessionExercisePreview[];
+  /** The reads this answer lost and fell back on, sorted; present only when one failed (#4547). */
+  degraded?: string[];
 }
 
 const REST_DAY_RESPONSE: NextSessionPrescriptionResponse = { isRestDay: true };
@@ -86,6 +89,7 @@ export async function GET() {
   const isAiDynamic = program.phaseMode === 'ai_dynamic';
   const todayStr = todayInTz(tz);
 
+  const reads = lostReads();
   const [phaseState, lastLogs, lastRealOneRm, prMap, periodization, estimates, liftPreferences] = await Promise.all([
     // The phase a static program's session is in, read as /api/workout-data reads it: its phases and
     // its sessions' counts in one query (#4050).
@@ -100,7 +104,7 @@ export async function GET() {
           // #3900 review (H): a plan left `pending` from before the AI plan applied every plan by itself.
           .then(st => st && adoptPendingAiPlan(userId, programSession.id, repo, tz, program, st))
       : Promise.resolve(null),
-    repo.getExerciseEstimates(userId).catch(() => []),
+    reads.settle('starting estimates', repo.getExerciseEstimates(userId), [] as Awaited<ReturnType<typeof repo.getExerciseEstimates>>),
     // #4019 / #3890: the lift preferences and this week's check-in hold, as the session screen reads them.
     loadLiftPreferences(repo, userId, exerciseNames, { checkinWeekStart: startOfWeekInTz(tz) }),
   ]);
@@ -152,5 +156,6 @@ export async function GET() {
     source,
     ...(read.aiDrivesLoad && read.aiPrescription!.source ? { prescriptionSource: read.aiPrescription!.source } : {}),
     exercises,
+    ...reads.mark(),
   } satisfies NextSessionPrescriptionResponse, { headers: CACHE_HEADERS });
 }

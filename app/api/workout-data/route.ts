@@ -26,6 +26,7 @@ import { isSessionUnderWay, sessionUnderWayCheck } from "@trainingai/shared/ai-p
 import { slotHoldsPlan } from "@trainingai/shared/ai-periodization/plan-status";
 import { regeneratePrescriptionInBackground as regeneratePrescriptionSingleFlight } from "@trainingai/shared/ai-periodization/regenerate-in-background";
 import { loadLiftPreferences } from "@trainingai/shared/ai-periodization/lift-preference-read";
+import { lostReads } from "@/lib/degraded-reads";
 import { readSessionFromStoredState, resolveSessionPhase, withProgramWeek } from "@trainingai/shared/workout/read-session";
 
 // Re-exported so existing type imports (e.g. `import('@/app/api/workout-data/route').PhaseStatus`)
@@ -161,6 +162,8 @@ async function handleWorkoutData(req: NextRequest) {
   // seeds each per-session `workout-card:<id>` cache key from this; the authoritative single-tab
   // fetch on actual tab-open does the reevaluate/regenerate work.
   if (sessionParam === "all") {
+    // #4547: a lost typed-estimates read is named, so a lower suggested bar is not taken as settled.
+    const reads = lostReads()
     const tz = session?.user?.timezone ?? DEFAULT_TZ
     const todayStr = todayInTz(tz)
     const isAutomatic = program.phaseMode === 'automatic'
@@ -178,7 +181,7 @@ async function handleWorkoutData(req: NextRequest) {
       repo.getDayExerciseNames(userId, todayStr.replace(/-/g, '/'), tz),
       repo.getLastExerciseLogsBatch(userId, unionNames),
       repo.getLastRealOneRmBatch(userId, unionNames),
-      repo.getExerciseEstimates(userId).catch(() => []),
+      reads.settle('starting estimates', repo.getExerciseEstimates(userId), [] as Awaited<ReturnType<typeof repo.getExerciseEstimates>>),
       // #3896: the user's lift preferences, for a static style the AI plan is not driving, with this
       // week's check-in hold (#3890) in the same read.
       loadLiftPreferences(repo, userId, unionNames, { checkinWeekStart: startOfWeekInTz(tz) }),
@@ -264,7 +267,7 @@ async function handleWorkoutData(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({ perSession }, { headers: cacheHeaders });
+    return NextResponse.json({ perSession, ...reads.mark() }, { headers: cacheHeaders });
   }
 
   // Resolve strictly by session id (every caller passes the DB id — nav via ?session=<id>,
@@ -286,6 +289,7 @@ async function handleWorkoutData(req: NextRequest) {
   const tz = session?.user?.timezone ?? DEFAULT_TZ
   const todayStr = todayInTz(tz)
 
+  const reads = lostReads()
   const [{ phases: allPhases, sessionCounts }, lastLogs, lastRealOneRm, todayExercises, aiPeriodizationState, prMap, estimates, liftPreferences] = await Promise.all([
     // The phases and every session's count, in one query (#4050).
     isAutomatic ? repo.getProgramPhaseState(userId, program.id) : Promise.resolve(NO_PHASE_STATE),
@@ -308,7 +312,7 @@ async function handleWorkoutData(req: NextRequest) {
           }))
       : Promise.resolve(null),
     repo.listPersonalRecords(userId),
-    repo.getExerciseEstimates(userId).catch(() => []),
+    reads.settle('starting estimates', repo.getExerciseEstimates(userId), [] as Awaited<ReturnType<typeof repo.getExerciseEstimates>>),
     // #3896: the user's lift preferences, for a static style the AI plan is not driving, with this
     // week's check-in hold (#3890) in the same read.
     loadLiftPreferences(repo, userId, exerciseNames, { checkinWeekStart: startOfWeekInTz(tz) }),
@@ -437,5 +441,5 @@ async function handleWorkoutData(req: NextRequest) {
   const prescriptionGeneratedAt = aiDrivesLoad ? aiPeriodizationState?.prescriptionGeneratedAt?.toISOString() : undefined
   const prescriptionPhase = aiDrivesLoad ? aiPeriodizationState?.phase : undefined
 
-  return NextResponse.json({ exercises, program, session: programSession, phaseStatus: sessionPhaseStatus, dataDate: todayStr, aiPrescriptionPending, prescriptionSource, prescriptionGeneratedAt, prescriptionPhase }, { headers: cacheHeaders });
+  return NextResponse.json({ exercises, program, session: programSession, phaseStatus: sessionPhaseStatus, dataDate: todayStr, aiPrescriptionPending, prescriptionSource, prescriptionGeneratedAt, prescriptionPhase, ...reads.mark() }, { headers: cacheHeaders });
 }
