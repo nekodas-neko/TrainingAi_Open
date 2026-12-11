@@ -900,7 +900,13 @@ export const doseVitalsSpec = {
   path: '/api/health/dose-vitals',
   query: { days: '60' },
   ttl: 300_000,
+  // #4580: the answer names a lost read (the ring-source switch lookup, #4548), and a marked one never
+  // replaces a good copy held for under half an hour. The card lists the person's own dose log, which a
+  // logged dose reaches only through a fresh read, so their write ends the hold (as `daySpec`).
+  degraded: isMarked,
+  writeEndsHold: true,
   schema: z.object({
+    degraded: z.array(z.string()).optional(),
     effectLookbackDays: z.number().int(),
     doses: z.array(
       z.object({
