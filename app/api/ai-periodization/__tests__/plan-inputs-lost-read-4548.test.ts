@@ -240,6 +240,26 @@ describe.skipIf(!canRun)('the AI plan is not made from a lost read (#4548)', () 
     expect(JSON.stringify((await storedPlan(U)).prescription)).toBe(before)
   })
 
+  it("the week's phase mix lost with a live plan stored: the plan stays byte for byte, on a duration change and on a refresh", async () => {
+    gemini.script(reply(S))
+    expect((await call(S)).res.status).toBe(200)
+    const before = JSON.stringify(await storedPlan(S))
+    expect(JSON.parse(before).prescription.source).not.toBe('rules')
+    gemini.reset()
+    failRead(plan, 'listSessionPeriodizationForProgram', Infinity, 0, 'aggregateSignals')
+    const refit = await call(S, { durationPreset: 45 })
+    expect(plan.hits).toBeGreaterThan(0)
+    expect(refit.res.status).toBe(502)
+    expect(JSON.stringify(await storedPlan(S))).toBe(before)
+    const refresh = await call(S)
+    expect(refresh.res.status).toBe(502)
+    expect(JSON.stringify(await storedPlan(S))).toBe(before)
+    expect(gemini.requests.length).toBe(0)
+    // Neither answer was made by the model, so neither spends its rate limit.
+    expect(spent.n[`prescribe:${S}`] ?? 0).toBeLessThanOrEqual(1)
+    healRead(plan as never)
+  })
+
   it("a call that stops or settles without asking the model does not spend the model's rate limit; one that asks it does", async () => {
     gemini.script(reply(U))
     expect((await call(U)).res.status).toBe(200)

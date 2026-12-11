@@ -1,6 +1,6 @@
 import { isBusyError } from '@trainingai/shared/errors'
 import { nextMidnightInTz, startOfWeekInTz, todayInTz } from '@trainingai/shared/date-utils'
-import { prescriptionExpiresAt } from '@trainingai/shared/ai-periodization/prescription-expiry'
+import { prescriptionAgedOut, prescriptionExpiresAt } from '@trainingai/shared/ai-periodization/prescription-expiry'
 
 /**
  * How long a rules fallback plan is held (LB-165).
@@ -884,6 +884,13 @@ async function runPrescriptionGeneration(
   // #4548: the week's phase mix could not be read. The prompt's weekly targets would be wrong, so the model
   // is not asked; the slot settles with the program's own numbers exactly as after a failed model call.
   if (weekMixUnread != null) {
+    // Only into a slot with no plan to lose. A plan the person is training by (a refresh, a duration
+    // change) is left exactly as it is, and the call stops with the retryable answer: the program's
+    // own numbers must never replace a coached plan because one read failed (#4555 review).
+    if (state.prescription != null && !prescriptionAgedOut(state, new Date())) {
+      console.error("[prescribe] the week's phase mix could not be read; no model call, the stored plan stays:", weekMixUnread)
+      return { ok: false, error: 'AI generation failed', status: 502, noModelCall: true }
+    }
     console.error("[prescribe] the week's phase mix could not be read; no model call, settling with the program's own numbers:", weekMixUnread)
     return settleWithRules('unread')
   }
