@@ -413,18 +413,27 @@ export class WorkoutJournalStore {
   ): Promise<SessionPreview> {
     let answer = response;
     let live = selected;
+    let again: unknown;
     try {
-      const again = await withinMs(
+      again = await withinMs(
         this.connection.get('/api/workout-data', {
           tab: sessionId,
           ...(options.aiDeload ? { aiDeload: '1' } : {}),
         }),
         this.startOptions.retryMs ?? START_RETRY_MS,
       );
-      live = readSessionResponse(again, this.connection, programId, sessionId);
-      answer = again;
-    } catch (failure) {
-      reportError(failure);
+    } catch {
+      // Offline, a server refusal or the short time limit are expected here: keep the first answer, and
+      // do not add reporter noise for them.
+      again = undefined;
+    }
+    if (again !== undefined) {
+      try {
+        live = readSessionResponse(again, this.connection, programId, sessionId);
+        answer = again;
+      } catch (failure) {
+        reportError(failure); // an answer that cannot be read is not an expected case
+      }
     }
     if (!isMarkedFor(answer, 'starting estimates')) return live;
     try {
@@ -512,6 +521,8 @@ export class WorkoutJournalStore {
           selected = await this.steadyStartingWeights(selected, response, programId, session.id, options);
         }
         if (selected.prescriptionPending) {
+          // The held copy is not applied on this path: a pending plan has no numbers yet, and the copy's
+          // weights belong to the plan it was taken from, not to the one being made now.
           selected = await this.settlePending(selected, programId, options);
         }
       }

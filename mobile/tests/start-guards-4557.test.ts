@@ -152,3 +152,22 @@ test('#4557 heldGoodCopy: a marked answer arriving later never replaces the held
   const held = r.resources.heldGoodCopy(spec()) as any;
   assert.ok(held && !held.degraded, 'still the good copy');
 });
+
+test('#4557 an expected failure of the retry (offline, too slow) adds no report; an unreadable answer does', async (t) => {
+  const { mock } = await import('node:test');
+  const { errorReporter } = await import('../src/core/reporting/index.ts');
+  const spy = mock.method(errorReporter, 'report', () => {});
+  t.after(() => spy.mock.restore());
+  const offline = await rig(t);
+  offline.replies.push(offline.answer(markedRm, true), new Error('offline'));
+  await offline.started();
+  const slow = await rig(t, 20);
+  slow.replies.push(slow.answer(markedRm, true), 'never');
+  await slow.started();
+  assert.equal(spy.mock.callCount(), 0, 'handled, expected cases');
+  const odd = await rig(t);
+  odd.replies.push(odd.answer(markedRm, true), { not: 'a session answer' });
+  const { workout } = await odd.started();
+  assert.equal(rmOf(workout), markedRm, 'still starts on the first answer');
+  assert.equal(spy.mock.callCount(), 1, 'a genuinely unexpected shape is reported');
+});
