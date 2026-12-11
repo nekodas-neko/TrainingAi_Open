@@ -557,8 +557,11 @@ const SOON_MIN_INTERVAL_MS = 60_000
 const lastSoon = new Map<string, number>()
 const trailing = new Map<string, { timer: ReturnType<typeof setTimeout>; tz: string | null | undefined }>()
 
+// Settles started here and not yet finished, so a test can wait for them (`whenWalkingSettleIdle`).
+const running = new Set<Promise<void>>()
+
 function runSoon(repo: Repo, userId: string, tz: string | null | undefined): void {
-  void (async () => {
+  const run = (async () => {
     const plan = await readWalkingPlan(repo, userId)
     if (!plan) return
     // #4546: a lost user read must not settle the person on the default zone's day and store it. Let it
@@ -568,6 +571,8 @@ function runSoon(repo: Repo, userId: string, tz: string | null | undefined): voi
   })().catch((err) => {
     logWarn('[walking-plan] settle after ingest failed:', err)
   })
+  running.add(run)
+  void run.finally(() => running.delete(run))
 }
 
 /**
@@ -596,6 +601,15 @@ export function settleWalkingPlanSoon(repo: Repo, userId: string, tz?: string | 
   }
   lastSoon.set(userId, now)
   runSoon(repo, userId, tz)
+}
+
+/**
+ * Test hook: resolves once every settle `settleWalkingPlanSoon` has started is finished, its writes
+ * included. A settle is fire and forget, so a test that only waits for its first write can go on to
+ * clear the tables while the rest is still being written (#4568).
+ */
+export async function whenWalkingSettleIdle(): Promise<void> {
+  while (running.size) await Promise.all([...running])
 }
 
 /** Test hook: forget the per-user throttle and any queued trailing settle. */
