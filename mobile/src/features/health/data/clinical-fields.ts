@@ -4,6 +4,8 @@ export type ClinicalField = {
   unit?: string;
   hint?: string;
   text?: boolean;
+  /** Save needs this box; the words name it in the line under Save ("Enter your …"). */
+  required?: string;
   /** Only whole numbers (the schema says integer). */
   whole?: boolean;
   /** The range reaches below zero, so the keyboard needs a minus. */
@@ -18,6 +20,7 @@ export const clinicalFields: Record<'rmr' | 'dexa', Record<string, ClinicalField
         unit: 'kcal/day',
         hint: 'The measured resting rate, not the predicted one the report prints beside it.',
         text: false,
+        required: 'measured RMR',
         whole: true,
       },
       {
@@ -60,6 +63,7 @@ export const clinicalFields: Record<'rmr' | 'dexa', Record<string, ClinicalField
         unit: '%',
         hint: 'The one figure the app reads today — it calibrates your scale against this scan.',
         text: false,
+        required: 'total body fat',
       },
       {
         key: 'weightKg',
