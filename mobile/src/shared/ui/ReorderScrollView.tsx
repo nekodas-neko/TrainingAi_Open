@@ -9,15 +9,13 @@ import {
   type Ref,
 } from 'react';
 import {
-  Keyboard,
   ScrollView,
-  TextInput,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   type ScrollViewProps,
 } from 'react-native';
 
-import { offsetToRevealBox } from './keyboard-avoid';
+import { useRevealFocusedBox } from './useRevealFocusedBox';
 
 type DragScroll = {
   begin: (pageY: number, onScroll: (delta: number) => void) => void;
@@ -94,42 +92,7 @@ export function ReorderScrollView({
   useEffect(() => {
     if (trackScroll) readOffset(() => {});
   }, [trackScroll, readOffset]);
-  // When the keyboard opens, bring a focused box inside this scroll view above it (#4590). The
-  // container has just been padded by the keyboard's height, so wait for that layout to settle.
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const subscription = Keyboard.addListener('keyboardDidShow', (event) => {
-      const keyboardTop = event.endCoordinates?.screenY;
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => {
-        const input = TextInput.State.currentlyFocusedInput?.();
-        const scroller = view.current as
-          | (ScrollView & { getInnerViewRef?: () => unknown })
-          | null;
-        const outer = scroller?.getNativeScrollRef?.();
-        const inner = scroller?.getInnerViewRef?.();
-        if (!input || !outer || !inner || typeof keyboardTop !== 'number') return;
-        outer.measureInWindow((_, top, __, height) => {
-          const visibleHeight = Math.min(height, keyboardTop - top);
-          readOffset((offset) => {
-            // Fails for a box outside this scroll view (a page behind a sheet): leave it alone.
-            input.measureLayout(
-              inner as never,
-              (_x: number, contentY: number, _w: number, boxHeight: number) => {
-                const next = offsetToRevealBox({ contentY, boxHeight, offset, visibleHeight });
-                if (next !== null) view.current?.scrollTo({ y: next, animated: true });
-              },
-              () => {},
-            );
-          });
-        });
-      }, 120);
-    });
-    return () => {
-      subscription.remove();
-      if (timer) clearTimeout(timer);
-    };
-  }, [readOffset]);
+  useRevealFocusedBox(view, readOffset);
   const control = useMemo<DragScroll>(
     () => ({
       begin(pageY, onDragScroll) {
