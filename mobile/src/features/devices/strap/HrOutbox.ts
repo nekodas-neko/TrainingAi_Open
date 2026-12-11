@@ -25,6 +25,8 @@ const saved = z.object({
   origin: z.string(),
   userId: z.string(),
   samples: z.array(sample),
+  // Older saved copies have none: absent reads as zero.
+  cut: z.number().int().nonnegative().default(0),
 });
 
 export class HrOutbox {
@@ -33,6 +35,7 @@ export class HrOutbox {
   private writes: Promise<unknown> = Promise.resolve();
   private uploading: Promise<void> | null = null;
   private refused = 0;
+  private cut = 0;
   constructor(
     private storage: ScopedStorage,
     private connection: Pick<AccountConnection, 'origin' | 'userId' | 'post'>,
@@ -49,7 +52,10 @@ export class HrOutbox {
         parsed.data.origin === this.connection.origin &&
         parsed.data.userId === this.connection.userId
       )
+      {
         this.samples = [...parsed.data.samples, ...this.samples];
+        this.cut += parsed.data.cut;
+      }
     })().catch(() => {}));
   }
 
@@ -62,6 +68,7 @@ export class HrOutbox {
           origin: this.connection.origin,
           userId: this.connection.userId,
           samples: this.samples,
+          cut: this.cut,
         }),
       ),
     );
@@ -87,13 +94,25 @@ export class HrOutbox {
     return this.refused;
   }
 
+  /**
+   * Samples the four-hour cap cut from the front of the queue while the phone could not upload
+   * (#4565). Saved with the queue, so it survives a restart, and cleared with the refused count: by
+   * the next clean upload that empties the queue.
+   */
+  cutSamples() {
+    return this.cut;
+  }
+
   /** Saves the samples on the phone. Resolves once they are written. */
   async append(samples: StrapSample[]) {
     if (!samples.length) return;
     await this.load();
     this.samples.push(...samples);
-    if (this.samples.length > MAX_SAVED_SAMPLES)
-      this.samples.splice(0, this.samples.length - MAX_SAVED_SAMPLES);
+    if (this.samples.length > MAX_SAVED_SAMPLES) {
+      const over = this.samples.length - MAX_SAVED_SAMPLES;
+      this.samples.splice(0, over);
+      this.cut += over;
+    }
     await this.save();
   }
 
@@ -109,6 +128,8 @@ export class HrOutbox {
     let sent = false;
     let dropped = false;
     let stopped = false;
+    // Counted before this pass: a cut that lands during it belongs to the next one.
+    const cutBefore = this.cut;
     while (this.samples.length) {
       const batch = this.samples.slice(0, UPLOAD_BATCH);
       try {
@@ -130,7 +151,13 @@ export class HrOutbox {
       this.samples = this.samples.filter((x) => !done.has(x));
       await this.save().catch((failure) => reportError(failure, { apiPath: '/api/hr-ingest' }));
     }
-    if (sent && !dropped && !stopped) this.refused = 0;
+    if (sent && !dropped && !stopped) {
+      this.refused = 0;
+      if (cutBefore > 0) {
+        this.cut -= cutBefore;
+        await this.save().catch((failure) => reportError(failure, { apiPath: '/api/hr-ingest' }));
+      }
+    }
     if (sent) this.onUploaded();
   }
 }
