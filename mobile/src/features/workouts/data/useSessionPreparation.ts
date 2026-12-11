@@ -8,7 +8,7 @@ import { readSessionResponse, type SessionPreview } from '../catalog';
 import { DELOAD_FAILED, deloadChoice } from './deload-choice';
 import { prepareSession, type SessionStartOptions } from '../logging/session-options';
 import { useWorkoutResource, useWorkoutResources } from './WorkoutDataProvider';
-import { periodizationSpec, sessionPreparationSchema } from './models';
+import { periodizationSpec, sessionPreparationSpec } from './models';
 import { useWorkoutAction } from './useWorkoutAction';
 import { failureNotice } from '../../../core/reporting/index.ts';
 
@@ -31,13 +31,8 @@ export function useSessionPreparation(
   );
   // Two reads, never one keyed by the choice: the full plan is always there to fall back to, and the
   // deload's own rows are drawn only once they have arrived (#4104).
-  const fullSpec = {
-    path: '/api/workout-data',
-    query: { tab: session?.id ?? 'missing' },
-    schema: sessionPreparationSchema,
-    ttl: 60_000,
-  };
-  const deloadSpec = { ...fullSpec, query: { ...fullSpec.query, aiDeload: '1' } };
+  const fullSpec = sessionPreparationSpec(session?.id ?? 'missing');
+  const deloadSpec = sessionPreparationSpec(session?.id ?? 'missing', true);
   const current = useWorkoutResource(fullSpec, !!session);
   const deloadCurrent = useWorkoutResource(deloadSpec, !!session && deload);
   // #3716: an aged-out prescription is not the plan. It is never the card, the Deload default or

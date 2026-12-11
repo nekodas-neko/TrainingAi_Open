@@ -11,7 +11,7 @@ import {
 import { AppState } from 'react-native';
 import { z } from 'zod';
 import { useAccountContext } from '../account/AccountProvider';
-import { nightLandedPaths } from '../../core/sync/health-invalidation';
+import { expireInBackground, nightLandedPaths } from '../../core/sync/health-invalidation';
 import { useWorkoutResources } from '../workouts/data/WorkoutDataProvider';
 import { usePlatformIntegrations } from '../platform/PlatformProvider';
 import { appHandoff } from '../../integrations/app-handoff/platform';
@@ -99,7 +99,7 @@ export function OuraHandoffProvider({ children }: PropsWithChildren) {
         }),
       // #3667: the readiness score, the verdict, the timeline and Energy were read without the night.
       nightLanded: () => {
-        resources?.invalidate(nightLandedPaths);
+        expireInBackground(resources, nightLandedPaths);
         void resources?.refreshVisible();
       },
       setState: (next) => {

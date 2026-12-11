@@ -15,7 +15,7 @@ vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: authUser.id, timezon
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
 
-const lost = vi.hoisted(() => ({ failing: false }))
+const lost = vi.hoisted(() => ({ failing: false, message: 'connection terminated unexpectedly' }))
 vi.mock('@/lib/data', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/data')>()
   const wrap = <R extends object>(repo: R): R => new Proxy(repo, {
@@ -23,7 +23,7 @@ vi.mock('@/lib/data', async importOriginal => {
       const value = Reflect.get(target, name, receiver)
       if (typeof value !== 'function') return value
       return (...args: unknown[]) => name === 'getExerciseEstimates' && lost.failing
-        ? Promise.reject(new Error('connection terminated unexpectedly'))
+        ? Promise.reject(new Error(lost.message))
         : (value as (...a: unknown[]) => unknown).apply(target, args)
     },
   })
@@ -91,6 +91,22 @@ describe.skipIf(!canRun)('the Coach on a lost starting 1RM read, real database (
     expect(ctx?.storedPlan?.weightUnread).toBe(true)
     expect(ctx?.storedPlan?.sets).toBe(3)
     expect(ctx?.notes).toContain(STARTING_ESTIMATES_UNREAD_NOTE)
+  })
+  it('a lost read is logged once for the lift context, with the cause scrubbed of its parameters', async () => {
+    const { safeErrorText } = await import('@/lib/observability/scrub-params')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    lost.failing = true
+    lost.message = 'Failed query: select "estimated_1rm" from "exercise_estimates" where "user_id" = $1\nparams: secret-param-4547'
+    try {
+      await context()
+      const calls = warn.mock.calls.filter(call => String(call[0]).includes('for the lift context'))
+      expect(calls).toHaveLength(1)
+      expect(calls[0][1]).toBe(safeErrorText(new Error(lost.message)))
+      expect(String(calls[0][1])).not.toContain('secret-param-4547')
+    } finally {
+      lost.message = 'connection terminated unexpectedly'
+      warn.mockRestore()
+    }
   })
   it('a lift with no typed estimate at all is not a lost read', async () => {
     const { STARTING_ESTIMATES_UNREAD_NOTE } = await import('@/lib/coach/context')

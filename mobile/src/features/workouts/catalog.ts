@@ -90,6 +90,11 @@ export type WorkoutCatalog = {
   origin: string;
   userId: string;
   savedAt: number;
+  /**
+   * Built from an answer the server marked as missing a read (#4547), typed starting weights among
+   * them. Never trusted as fresh, and never held over a good copy.
+   */
+  partial?: true;
   program: WorkoutProgram | null;
   recommendation: {
     sessionId: string | null;
