@@ -20,11 +20,13 @@ const PATTERNS: Record<string, RegExp> = {
   'a private "N min ago" (use timeAgo)': /\bmin ago|\bh ago/,
   // #4559: energy and night temperature each have one formatter. Only `mobile/src/features` is held
   // to these two (see FEATURES_ONLY), so a platform adapter that reads a raw sample stays out.
+  'a temperature written by hand (use formatTemperatureDeviation / formatTemperatureC)': /[}\d]\s?°\s?C\b|'°C'/,
   'a kcal figure written by hand (use formatKcal)': /[}\)]\s?kcal\b|\+\s*' ?kcal/,
 };
 
 const FEATURES_ONLY = new Set([
   'a kcal figure written by hand (use formatKcal)',
+  'a temperature written by hand (use formatTemperatureDeviation / formatTemperatureC)',
 ]);
 
 const ALLOWED: Record<string, { pattern: string; why: string }> = {
@@ -81,5 +83,10 @@ test('the kcal and temperature guards catch a hand-written line and pass the for
   assert.match("Math.round(x) + ' kcal'", kcal);
   assert.match('{formatCount(x)} kcal', kcal);
   assert.doesNotMatch('formatKcal(x)', kcal);
+  const temp = PATTERNS['a temperature written by hand (use formatTemperatureDeviation / formatTemperatureC)'];
+  assert.match('`${dev.toFixed(1)}°C`', temp);
+  assert.match("metricValue(x, '°C', 1)", temp);
+  assert.doesNotMatch('formatTemperatureDeviation(dev)', temp);
+  assert.doesNotMatch('caption="Deviation · °C"', temp);
   assert.doesNotMatch("unit={metric === 'calories' ? 'kcal' : 'g'}", kcal);
 });

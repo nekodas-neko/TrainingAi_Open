@@ -3,6 +3,8 @@ import { dayScoreRows, dayScoresSettled } from '../data/day-scores';
 import {
   TEMPERATURE_DEVIATION_LABEL,
   TEMPERATURE_DEVIATION_NOTE,
+  formatTemperatureC,
+  formatTemperatureDeviation,
   ouraTemperatureDeviationRow,
 } from '@trainingai/shared/format/temperature-deviation';
 import { useMemo, useState } from 'react';
@@ -286,9 +288,9 @@ export function DayReadThrough({
         <Card>
           <KeyValueGrid
             rows={[
-              { label: 'Body temp', value: metricValue(data.bodyTemp.meanC, '°C', 1) },
+              { label: 'Body temp', value: formatTemperatureC(data.bodyTemp.meanC) },
               ...(data.bodyTemp.devC != null
-                ? [{ label: 'vs usual', value: metricValue(data.bodyTemp.devC, '°C', 2) }]
+                ? [{ label: 'vs usual', value: formatTemperatureDeviation(data.bodyTemp.devC) ?? '—' }]
                 : []),
             ]}
           />
