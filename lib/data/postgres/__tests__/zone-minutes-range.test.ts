@@ -1,6 +1,7 @@
 // getZoneMinutesRange — reconcile-on-read daily HR-zone rollups. Runs only against a real local dev
 // Postgres (skips in CI without DATABASE_URL, like the sibling integration tests).
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { dateStrMidnightInTz, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 
 const canRun = !!process.env.DATABASE_URL
 const TEST_USER_ID = '00000000-0000-4000-8000-00000000ff21'
@@ -9,7 +10,9 @@ const PROFILE = { maxHr: 190, restingHr: 50 } // Z1≥50, Z2≥134, Z3≥148, Z4
 describe.skipIf(!canRun)('getZoneMinutesRange (reconcile-on-read)', () => {
   let pool: import('pg').Pool
   let repo: import('@/lib/data/repository').WorkoutRepository
-  const day = '2026-06-15' // a fixed PAST day (so it caches)
+  // A PAST day (so it caches), a month back: a fixed date ages out of the zone retention window, after which
+  // the read neither computes nor caches it, and the test failed from that day on.
+  const day = shiftDateStr(todayInTz('Australia/Brisbane'), -30)
 
   beforeAll(async () => {
     const { getPool } = await import('@/lib/data/postgres/client')
@@ -23,9 +26,9 @@ describe.skipIf(!canRun)('getZoneMinutesRange (reconcile-on-read)', () => {
     )
     await pool.query(`DELETE FROM oura_heartrate WHERE user_id = $1`, [TEST_USER_ID])
     await pool.query(`DELETE FROM daily_zone_minutes WHERE user_id = $1`, [TEST_USER_ID])
-    // 2026-06-15 10:00 local (Australia/Brisbane = UTC+10) → 00:00 UTC. Three readings:
+    // 10:00 local on that day. Three readings:
     // 100 bpm (Z1) for 60s, then 150 bpm (Z3) for 60s, then a trailing sample.
-    const base = Date.UTC(2026, 5, 15, 0, 0, 0)
+    const base = dateStrMidnightInTz(day, 'Australia/Brisbane').getTime() + 10 * 3_600_000
     for (const [offsetSec, bpm] of [[0, 100], [60, 150], [120, 150]] as const) {
       await pool.query(
         `INSERT INTO oura_heartrate (user_id, timestamp, bpm, source) VALUES ($1, $2, $3, 'ble')
