@@ -3,7 +3,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { Pool } from 'pg'
 import { withDatabase } from '@/lib/data/postgres/__tests__/migration-test-lock'
-import { dropScratchDatabase, endPoolWhenIdle } from './helpers/scratch-database'
+import { dropScratchDatabase, endPoolWhenIdle, tearDownScratchDatabase } from './helpers/scratch-database'
 
 const canRun = !!process.env.DATABASE_URL
 const NAME = `scratch_teardown_4552_${process.pid}_${Date.now().toString(36)}`
@@ -45,5 +45,35 @@ describe.skipIf(!canRun)('scratch database teardown', () => {
     expect((await late).rows[0].n).toBe(7)
     await dropScratchDatabase(admin, NAME)
     expect(await exists(admin)).toBe(false)
+  })
+
+  it('a teardown that finds a pool left open names it, and still leaves no database behind', async () => {
+    await admin.query(`CREATE DATABASE ${NAME}`)
+    const url = withDatabase(process.env.DATABASE_URL!, NAME)
+    const pool = new Pool({ connectionString: url, max: 1 })
+    const leaked = new Pool({ connectionString: url, max: 1 }) // the pool the test forgot to end
+    leaked.on('error', () => {}) // the forced drop ends its connection; that is the point
+    await pool.query('select 1')
+    await leaked.query('select 1')
+    const ownAdmin = new Pool({ connectionString: withDatabase(process.env.DATABASE_URL!, 'postgres'), max: 1 })
+    ownAdmin.on('error', () => {})
+    let restored = 0
+    await expect(tearDownScratchDatabase({ admin: ownAdmin, pool, name: NAME, restore: () => { restored++ } }, 300))
+      .rejects.toThrow(/1 still connected: a pool in the test was not ended/)
+    expect(await exists(admin)).toBe(false)
+    expect(restored).toBe(1)
+    expect(ownAdmin.ended).toBe(true)
+    await leaked.end().catch(() => {})
+  })
+
+  it('a clean teardown drops the database, restores, and throws nothing', async () => {
+    await admin.query(`CREATE DATABASE ${NAME}`)
+    const pool = new Pool({ connectionString: withDatabase(process.env.DATABASE_URL!, NAME), max: 2 })
+    await pool.query('select 1')
+    const ownAdmin = new Pool({ connectionString: withDatabase(process.env.DATABASE_URL!, 'postgres'), max: 1 })
+    let restored = 0
+    await tearDownScratchDatabase({ admin: ownAdmin, pool, name: NAME, restore: () => { restored++ } })
+    expect(await exists(admin)).toBe(false)
+    expect(restored).toBe(1)
   })
 })

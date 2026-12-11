@@ -11,7 +11,7 @@ import path from 'node:path'
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
 import { Pool } from 'pg'
 import { withDatabase } from '@/lib/data/postgres/__tests__/migration-test-lock'
-import { dropScratchDatabase, endPoolWhenIdle } from './helpers/scratch-database'
+import { dropScratchDatabase, endPoolWhenIdle, SCRATCH_TEARDOWN_HOOK_MS, tearDownScratchDatabase } from './helpers/scratch-database'
 import { scratchFixtureDir } from './live-harness'
 import { liveCases } from './live-cases'
 import { liveDeps, runCases, scratchLiveDeps, countOtherUsers } from './live-suite'
@@ -73,11 +73,9 @@ describe.skipIf(!canRun)('the real live wiring over a stub fetch', () => {
     const { getPool } = await import('@/lib/data/postgres/client')
     // End the pool and wait for it, then drop only once the server shows no backend left on the database:
     // a drop under an open pool kills its connections ("terminating connection") after the tests passed (#4552).
-    await endPoolWhenIdle(getPool())
-    process.env.DATABASE_URL = original
-    await dropScratchDatabase(admin, SCRATCH)
-    await admin.end()
-  })
+    // A pool left open still fails here by name, and the database is dropped all the same.
+    await tearDownScratchDatabase({ admin, pool: getPool(), name: SCRATCH, restore: () => { process.env.DATABASE_URL = original } })
+  }, SCRATCH_TEARDOWN_HOOK_MS)
 
   it('Google refuses with 400: the wire count, the tap and the file all agree with the stub, and each feature stops after one', async () => {
     vi.stubEnv('GOOGLE_GENERATIVE_AI_API_KEY', 'made-up-key-not-real')

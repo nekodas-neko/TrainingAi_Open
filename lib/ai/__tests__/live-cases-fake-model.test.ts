@@ -6,7 +6,7 @@
 //
 // Needs a Postgres (DATABASE_URL, as the other database tests); it makes its own throwaway database.
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
-import { dropScratchDatabase, endPoolWhenIdle } from './helpers/scratch-database'
+import { SCRATCH_TEARDOWN_HOOK_MS, tearDownScratchDatabase } from './helpers/scratch-database'
 import { Pool } from 'pg'
 import { and, eq, gte } from 'drizzle-orm'
 import { gemini, text, functionCall, type GeminiReply } from '@/lib/ai/__tests__/helpers/fake-gemini'
@@ -77,11 +77,9 @@ describe.skipIf(!canRun)('the twelve live cases, against the fake Gemini and a s
     const { getPool } = await import('@/lib/data/postgres/client')
     // End the pool and wait for it, then drop only once the server shows no backend left on the database:
     // a drop under an open pool kills its connections ("terminating connection") after the tests passed (#4552).
-    await endPoolWhenIdle(getPool())
-    process.env.DATABASE_URL = original
-    await dropScratchDatabase(admin, SCRATCH)
-    await admin.end()
-  })
+    // A pool left open still fails here by name, and the database is dropped all the same.
+    await tearDownScratchDatabase({ admin, pool: getPool(), name: SCRATCH, restore: () => { process.env.DATABASE_URL = original } })
+  }, SCRATCH_TEARDOWN_HOOK_MS)
 
   it('runs all twelve in order, each reaches the model, and prints counts only', async () => {
     const { getDb } = await import('@/lib/data/postgres/client')
