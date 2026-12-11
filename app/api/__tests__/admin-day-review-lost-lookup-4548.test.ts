@@ -39,7 +39,7 @@ vi.mock('@/lib/data', async importOriginal => {
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const U = '00000000-0000-4000-8000-000000454820'
+const U = '00000000-0000-4000-8000-000000454830'
 
 describe.skipIf(!canRun)('a display audit of a finished day with the switch-day lookup lost (#4548)', () => {
   let pool: import('pg').Pool
