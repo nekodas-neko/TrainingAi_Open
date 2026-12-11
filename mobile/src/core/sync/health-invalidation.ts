@@ -28,3 +28,16 @@ export const healthReadPaths = [
  * verdict and the day log, which Home reads before last night exists.
  */
 export const nightLandedPaths = [...healthReadPaths, '/api/sleep-verdict', '/api/day-log'];
+
+type Expirable = {
+  invalidate: (paths: string[], keep?: undefined, options?: { background?: boolean }) => void;
+} | null | undefined;
+
+/**
+ * Expires views for a change nobody asked for on screen (a health import, a night landing, an upload
+ * confirming an earlier write): they are read again, but a held good copy is kept, since nothing the
+ * person did changed what a view lists (#4547). The person's own writes call `invalidate` directly.
+ */
+export function expireInBackground(resources: Expirable, paths: string[]) {
+  resources?.invalidate(paths, undefined, { background: true });
+}

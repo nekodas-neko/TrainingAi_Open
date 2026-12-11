@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
-import { aggregateSignals } from '@trainingai/shared/ai-periodization/signals'
+import { aggregateSignals, PlanInputsUnreadError } from '@trainingai/shared/ai-periodization/signals'
+import { unreadResponse } from '@/lib/degraded-reads'
+import { reportServerError } from '@/lib/observability'
 import { normalizeMuscle } from '@trainingai/shared/muscles'
 import { prescriptionDrivesLoad } from '@trainingai/shared/ai-periodization/apply-prescription'
 import { serveStoredPrescription } from '@trainingai/shared/ai-periodization/program-phase'
@@ -62,7 +64,16 @@ export async function POST(
   }
 
   // The session under review is already trained, so it is already in the week's phase mix.
-  const signals = await aggregateSignals(userId, programSessionId, repo, tz, undefined, undefined, { includeSessionInWeekMix: false })
+  // #4548: a week's phase mix or a lift's base bar that could not be read would size the review against
+  // targets that are not the person's; answered as the retryable refusal sibling routes use.
+  let signals: Awaited<ReturnType<typeof aggregateSignals>>
+  try {
+    signals = await aggregateSignals(userId, programSessionId, repo, tz, undefined, undefined, { includeSessionInWeekMix: false })
+  } catch (err) {
+    if (!(err instanceof PlanInputsUnreadError)) throw err
+    reportServerError(err, { userId, url: '/api/workout-review/session' })
+    return unreadResponse('Could not read your training week right now. Try again in a moment.')
+  }
   if (!signals) return NextResponse.json({ error: 'Could not gather training data for this session.' }, { status: 404 })
 
   const program = await repo.getActiveProgram(userId)

@@ -1,5 +1,6 @@
 import { formatLifetimeVolume, formatVolumeKg } from '@trainingai/shared/format/number';
 import { z } from 'zod';
+import { isMarked } from '../../../core/sync/marked-answer.ts';
 import { titleName } from '../../rewards/data/view.ts';
 export const userSchema = z.object({
   id: z.string(),
@@ -131,7 +132,12 @@ export const friendProfileSpec = (id: string) => ({
   path: `/api/profile/${z.uuid().parse(id)}`,
   ttl: 60000,
   cache: () => false,
+  // The trophies were judged without a read (#4553): such an answer never replaces a good copy of this
+  // profile held for under half an hour. The profile is never saved, so only the one on screen is held.
+  degraded: isMarked,
   schema: z.object({
+    // Present only when a read was lost.
+    degraded: z.array(z.string()).optional(),
     id: z.string(),
     displayName: z.string().nullable(),
     name: z.string().nullable(),

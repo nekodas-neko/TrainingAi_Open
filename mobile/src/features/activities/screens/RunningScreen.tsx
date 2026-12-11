@@ -33,7 +33,7 @@ import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
 import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { useActivities, useMeasuredRunCompletion } from '../data/ActivityProvider';
-import { cardioWeekSpec, runningPlanSpec } from '../data/models';
+import { cardioWeekSpec, runTypeStatsSpec, runningBestsSpec, runningPlanSpec } from '../data/models';
 import { cardioPlanMode } from '../data/cardio-plan-view';
 const label: Record<RunType, string> = {
   recovery: 'Recovery run',
@@ -61,26 +61,6 @@ const initial = {
   mode: 'growing' as const,
   minutes: '30',
 };
-const n = z.number().finite().nullish();
-const bestsSpec = {
-  path: '/api/running-bests',
-  ttl: 900000,
-  schema: z.object({
-    totalRuns: z.number(),
-    best1kSec: n,
-    best5kSec: n,
-    bestAvgPaceSecPerKm: n,
-    longestDistanceKm: n,
-  }),
-};
-const statsSpec = {
-  path: '/api/running-plan/run-type-stats',
-  ttl: 900000,
-  schema: z.record(
-    z.string(),
-    z.object({ count: z.number(), avgPaceSecPerKm: n, avgDistanceKm: n, avgHr: n }),
-  ),
-};
 const paths = ['/api/running-plan', '/api/cardio-week'];
 export function RunningScreen({
   onBack,
@@ -99,8 +79,8 @@ export function RunningScreen({
     { theme } = useTheme();
   const state = useWorkoutResource(runningPlanSpec(today)),
     week = useWorkoutResource(cardioWeekSpec(today));
-  const bests = useWorkoutResource(bestsSpec),
-    stats = useWorkoutResource(statsSpec);
+  const bests = useWorkoutResource(runningBestsSpec),
+    stats = useWorkoutResource(runTypeStatsSpec);
   const draft = useWorkoutDraft('running-setup', form, initial),
     action = useWorkoutAction(),
     activity = useActivities();

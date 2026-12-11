@@ -28,8 +28,11 @@ test('kcal left is Home\'s nutrition card: the budget alone, with no fall back t
 
 test('WidgetSync takes kcal from budgetEnergyModel and the macro targets from the Nutrition screen\'s model', async () => {
   const source = await read('../src/features/widgets/WidgetSync.tsx');
-  assert.match(source, /budgetEnergyModel\(\{[^}]*budgetKcal: energyData\?\.balance\?\.budgetKcal/s);
-  assert.match(source, /nutritionEnergyModel\(\{/);
+  // The two models are built together in widgetEnergyModels (tests/widget-marked-energy-4547.test.ts runs it).
+  assert.match(source, /widgetEnergyModels\(\{/);
+  const holder = await read('../src/features/widgets/energy-hold.ts');
+  assert.match(holder, /budgetEnergyModel\(\{[^}]*budgetKcal/s);
+  assert.match(holder, /nutritionEnergyModel\(\{/);
   assert.match(source, /\n\s+budget,\n/);
   const snapshot = await read('../src/features/widgets/snapshot.ts');
   assert.match(snapshot, /kcal: budget\?\.remaining == null/);

@@ -4,6 +4,7 @@ import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import { RefreshPolicy } from '../../../core/sync/RefreshPolicy.ts';
 import type { AccountConnection } from '../../account/session.ts';
 import { ApiError, aiFailureText, isAuthRefusal } from '../../account/api/client.ts';
+import { toAestDay } from '@trainingai/shared/date-utils';
 import { overlayHistory, type HistoryOperation } from './HistoryOutbox.ts';
 import { TrainingStore } from './TrainingStore.ts';
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
@@ -29,6 +30,18 @@ export type ResourceSpec<T> = {
    * backoff, and a saved copy carrying the mark is read again as soon as it is opened.
    */
   degraded?(data: NoInfer<T>): boolean;
+  /**
+   * For a held view whose key carries no date: the good copy is held only within the local day (the
+   * account's zone) it was taken, so a copy from 23:50 is not held at 00:05 (#4547).
+   */
+  holdWithinDay?: boolean;
+  /**
+   * True for a view that lists what the person did or is about to do (the day's log, the next start
+   * weights): their own write to it ends the hold, so the entry they just made shows even when the
+   * re-read is marked. Off for a figure view (an energy budget, a week's zone minutes): a write expires
+   * it so it is read again, but a marked answer still never replaces the good copy (#4497).
+   */
+  writeEndsHold?: boolean;
   /** What a refusal (401/403) says for this view, when the generic "check your account" would mislead. */
   deniedMessage?: string;
 };
@@ -40,6 +53,8 @@ export type ResourceState<T = unknown> = {
   error: string | null;
   /** The last load was our own server's 404: the thing this view reads no longer exists. */
   notFound?: boolean;
+  /** For a view with a `degraded` hook: when the server answered the good copy shown; null if what is shown is not one. */
+  goodAt?: number | null;
 };
 const empty: ResourceState = {
   data: null,
@@ -62,10 +77,19 @@ type Entry = {
   spec: Omit<ResourceSpec<unknown>, 'cache'>;
   cache?: (data: unknown) => boolean;
   degraded?: (data: unknown) => boolean;
+  holdWithinDay?: boolean;
+  writeEndsHold?: boolean;
   /** A degraded answer was set aside for the good copy held: read again on the next retry pass. */
   rereading: boolean;
   /** When the good copy now shown was answered by the server; null when what is shown is not one. */
   goodAt: number | null;
+  /**
+   * Counts the person's own writes to this view (`invalidate`, `replace`, `forget`; not a background
+   * `invalidate`). A view with `writeEndsHold` holds its good copy only while this is unchanged since the
+   * copy was taken (`goodHoldRevision`).
+   */
+  holdRevision: number;
+  goodHoldRevision: number;
   /** The notice on screen came from a failed read (not from a failed save, which a later read does not undo). */
   readFailed: boolean;
   state: ResourceState;
@@ -161,7 +185,7 @@ export class WorkoutResources {
     };
   };
   private publish(entry: Entry, state: ResourceState) {
-    entry.state = state;
+    entry.state = entry.degraded ? { ...state, goodAt: entry.goodAt } : state;
     this.listeners.forEach((listener) => listener());
   }
   subscribeInvalidation = (listener: (paths: string[]) => void) => {
@@ -189,8 +213,12 @@ export class WorkoutResources {
         },
         cache: spec.cache ? (data) => spec.cache!(spec.schema.parse(data)) : undefined,
         degraded: spec.degraded ? (data) => spec.degraded!(spec.schema.parse(data)) : undefined,
+        holdWithinDay: spec.holdWithinDay,
+        writeEndsHold: spec.writeEndsHold,
         rereading: false,
         goodAt: null,
+        holdRevision: 0,
+        goodHoldRevision: 0,
         readFailed: false,
         state: empty,
         policy: new RefreshPolicy(this.now, spec.ttl ?? 300_000),
@@ -220,6 +248,28 @@ export class WorkoutResources {
       });
     }
     return this.epoch;
+  }
+  // Counts the person's own writes across restarts, apart from `workout-resource-epoch.v1`, which a
+  // background invalidation moves too. A saved copy records both; only this one ends a download's hold.
+  private holdEpoch: Promise<number> | null = null;
+  /** How many writes the person has made, persisted; a background invalidation does not count. */
+  async writeCount() {
+    await this.invalidationWrites;
+    return this.readHoldEpoch();
+  }
+  private readHoldEpoch(): Promise<number> {
+    if (!this.holdEpoch) {
+      const read = this.storage
+        .get('workout-resource-hold-epoch.v1')
+        .then((value) => Number(value) || 0);
+      this.holdEpoch = read;
+      read.catch(() => {
+        if (this.holdEpoch === read) {
+          this.holdEpoch = null;
+        }
+      });
+    }
+    return this.holdEpoch;
   }
   load<T>(spec: ResourceSpec<T>, manual = false, localOnly = false): Promise<void> {
     const entry = this.entry(spec);
@@ -281,9 +331,11 @@ export class WorkoutResources {
       });
     }
     let cacheEpoch = -1;
+    let holdEpoch = 0;
     try {
       await this.invalidationWrites;
       cacheEpoch = await this.readEpoch();
+      holdEpoch = await this.readHoldEpoch();
     } catch (failure) {
       reportError(failure);
     }
@@ -291,6 +343,8 @@ export class WorkoutResources {
       return;
     }
     if (!entry.hydrated) {
+      // A write that lands while the saved row is being read ends the hold too (see `written` below).
+      const holdRevisionAtStart = entry.holdRevision;
       try {
         const raw = await this.storage.get(key);
         if (generation !== this.generation) {
@@ -317,7 +371,17 @@ export class WorkoutResources {
             ) {
               entry.policy.succeeded(saved.savedAt);
             }
-            if (entry.degraded) entry.goodAt = partial ? null : saved.savedAt;
+            if (entry.degraded) {
+              // A view the person's own write ends the hold of is not held from a copy saved before
+              // their last write: the persisted write count has moved since. Otherwise a restart, or
+              // a write that landed before this view was first read, would hold the pre-write copy
+              // against a marked answer that already has their change in it (#4554 review).
+              const written =
+                !!entry.writeEndsHold &&
+                ((saved.holdEpoch ?? 0) !== holdEpoch || entry.holdRevision !== holdRevisionAtStart);
+              entry.goodAt = partial || written ? null : saved.savedAt;
+              entry.goodHoldRevision = entry.holdRevision;
+            }
             // Only a view the outbox overlays has a second copy to check; otherwise `data` is the
             // value just parsed.
             const overlaid = this.changes.data(entry.spec.path);
@@ -372,6 +436,11 @@ export class WorkoutResources {
         entry.state.data !== null &&
         !entry.degraded(entry.state.data) &&
         entry.goodAt !== null &&
+        // A view that lists what the person did: their own write (invalidate, replace, forget) after this
+        // copy was taken ended the hold, so the new answer shows even when it is marked. A background
+        // invalidation never counts, and a figure view is held through a write as `main` does.
+        (!entry.writeEndsHold || entry.goodHoldRevision === entry.holdRevision) &&
+        (!entry.holdWithinDay || this.sameLocalDay(entry.goodAt, this.now())) &&
         // A clock set back gives a negative age: that copy is not held, or it would be for however far
         // the clock moved.
         this.now() - entry.goodAt >= 0 &&
@@ -408,6 +477,7 @@ export class WorkoutResources {
               userId: this.connection.userId,
               savedAt: this.now(),
               cacheEpoch,
+              holdEpoch,
               data,
             }),
           );
@@ -429,7 +499,10 @@ export class WorkoutResources {
         return;
       }
       // Only once this answer is the one shown.
-      if (entry.degraded) entry.goodAt = partial ? null : this.now();
+      if (entry.degraded) {
+        entry.goodAt = partial ? null : this.now();
+        entry.goodHoldRevision = entry.holdRevision;
+      }
       entry.denied = false;
       this.publish(entry, {
         data: entry.spec.schema.parse(this.changes.data(entry.spec.path) ?? data),
@@ -479,6 +552,7 @@ export class WorkoutResources {
       entry = this.entry(spec),
       data = spec.schema.parse(value);
     entry.revision++;
+    entry.holdRevision++;
     entry.hydrated = true;
     entry.policy.invalidate();
     this.publish(entry, { data, loading: false, refreshing: false, saved: true, error: null });
@@ -500,6 +574,7 @@ export class WorkoutResources {
         userId: this.connection.userId,
         savedAt: 0,
         cacheEpoch,
+        holdEpoch: await this.readHoldEpoch(),
         data,
       }),
     );
@@ -613,7 +688,11 @@ export class WorkoutResources {
   // does not make `refreshVisible` re-read hundreds of past days on every app open. Throws when
   // the read or the save fails, so the caller keeps its cursor on this view. Resolves false when a
   // newer local change or read of the view overtook it and nothing was saved.
-  async download<T>(spec: ResourceSpec<T>): Promise<boolean> {
+  //
+  // `afterWrite` is for the re-save that follows the person's own edit or delete: that answer is by
+  // definition newer than any saved copy, so it is taken even when marked. A restore, which has no write
+  // behind it, keeps the hold (#4547).
+  async download<T>(spec: ResourceSpec<T>, { afterWrite = false }: { afterWrite?: boolean } = {}): Promise<boolean> {
     if (this.changes.tracks(spec.path)) {
       throw new Error('Training changes overlay this view; load it instead.');
     }
@@ -622,6 +701,7 @@ export class WorkoutResources {
     const revision = this.entries.get(key)?.revision;
     await this.invalidationWrites;
     const cacheEpoch = await this.readEpoch();
+    const holdEpoch = await this.readHoldEpoch();
     const data = spec.schema.parse(await this.connection.get(spec.path, spec.query));
     if (generation !== this.generation) {
       throw new Error('The account changed.');
@@ -634,6 +714,12 @@ export class WorkoutResources {
     if (spec.cache && !spec.cache(data)) {
       return false;
     }
+    // #4547. The same rule as a load: a marked answer never writes over a good saved copy held for
+    // under HELD_COPY_MS, and the caller reads again. For a view that lists what the person did, their
+    // own write since that copy was saved ended the hold, so then the new answer is saved even when marked.
+    if (!afterWrite && spec.degraded?.(data) && (await this.holdsGoodCopy(spec, key, holdEpoch))) {
+      return false;
+    }
     await this.storage.set(
       `workout-resource.v1:${key}`,
       JSON.stringify({
@@ -641,6 +727,7 @@ export class WorkoutResources {
         userId: this.connection.userId,
         savedAt: this.now(),
         cacheEpoch,
+        holdEpoch,
         data,
       }),
     );
@@ -652,13 +739,47 @@ export class WorkoutResources {
     this.publish(entry, { data, loading: false, refreshing: false, saved: false, error: null });
     return true;
   }
+  /** Whether two instants fall on one local day in the account's zone; false when that cannot be told. */
+  private sameLocalDay(a: number, b: number) {
+    try {
+      const timezone = this.connection.timezone ?? undefined;
+      return toAestDay(new Date(a), timezone) === toAestDay(new Date(b), timezone);
+    } catch {
+      return false;
+    }
+  }
+  /**
+   * True when the saved copy of this view is a good one, not older than HELD_COPY_MS and, for a view
+   * where a write ends the hold, taken after the person's last write.
+   */
+  private async holdsGoodCopy<T>(spec: ResourceSpec<T>, key: string, holdEpoch: number) {
+    try {
+      const raw = await this.storage.get(`workout-resource.v1:${key}`);
+      if (!raw) return false;
+      const saved = JSON.parse(raw);
+      if (
+        saved.origin !== this.connection.origin ||
+        saved.userId !== this.connection.userId ||
+        !Number.isFinite(saved.savedAt) ||
+        (spec.writeEndsHold && (saved.holdEpoch ?? 0) !== holdEpoch)
+      ) {
+        return false;
+      }
+      const age = this.now() - saved.savedAt;
+      if (age < 0 || age > HELD_COPY_MS) return false;
+      if (spec.holdWithinDay && !this.sameLocalDay(saved.savedAt, this.now())) return false;
+      return !spec.degraded!(spec.schema.parse(saved.data));
+    } catch {
+      return false;
+    }
+  }
   // After an edit to a saved view uploads, the outbox stops laying it over that view, so the saved
   // copy must already hold the edit. Read it again, or drop the copy when that fails: a day that
   // is missing offline is better than one showing an exercise that was deleted.
   async resave<T>(spec: ResourceSpec<T>) {
     let saved = false;
     try {
-      saved = await this.download(spec);
+      saved = await this.download(spec, { afterWrite: true });
     } catch {}
     if (!saved) {
       await this.storage.remove(`workout-resource.v1:${resourceKey(spec)}`).catch(() => undefined);
@@ -667,6 +788,7 @@ export class WorkoutResources {
   async forget<T>(spec: ResourceSpec<T>) {
     const entry = this.entry(spec);
     entry.revision++;
+    entry.holdRevision++;
     entry.hydrated = true;
     entry.policy.invalidate();
     this.publish(entry, {
@@ -705,10 +827,15 @@ export class WorkoutResources {
    * Expires every entry under `paths`, at any query or date, except those `keep` names. A caller
    * whose change cannot alter an entry (a logged food and a food search) passes `keep`, so that
    * entry is neither expired nor re-read.
+   *
+   * `background` is for a caller nobody asked for (a health import, a night landing, an upload
+   * confirming an earlier write): the views are still expired and read again, but a hold on a good copy
+   * is not ended, since nothing the person did changed what the view lists (#4547).
    */
   invalidate(
     paths: string[],
     keep?: (spec: Pick<ResourceSpec<unknown>, 'path' | 'query'>) => boolean,
+    { background = false }: { background?: boolean } = {},
   ) {
     if (!paths.length) {
       return;
@@ -723,11 +850,19 @@ export class WorkoutResources {
         if (generation === this.generation) {
           this.epoch = Promise.resolve(next);
         }
+        if (!background) {
+          const nextHold = (await this.readHoldEpoch()) + 1;
+          await this.storage.set('workout-resource-hold-epoch.v1', String(nextHold));
+          if (generation === this.generation) {
+            this.holdEpoch = Promise.resolve(nextHold);
+          }
+        }
       })
       .catch(() => undefined);
     for (const entry of this.entries.values()) {
       if (paths.some((path) => entry.spec.path.startsWith(path)) && !keep?.(entry.spec)) {
         entry.revision++;
+        if (!background) entry.holdRevision++;
         entry.policy.invalidate();
       }
     }

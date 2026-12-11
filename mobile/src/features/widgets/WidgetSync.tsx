@@ -9,9 +9,10 @@ import { useHomeState } from '../home/data/HomeProvider';
 import { trainingDays } from '../home/data/models';
 import { homeRecommendationModel } from '../home/data/recommendation-model';
 import { homeScoreChips } from '../home/data/score-chips';
+import { widgetEnergyModels } from './energy-hold';
+import { useHeldEnergy } from './use-held-energy';
 import { useKeyedValue } from './keyed-value';
 import { trainingDaySpecs } from '../home/data/training-days';
-import { budgetEnergyModel, nutritionEnergyModel } from '../nutrition/data/energy-model';
 import { useNutritionSelector } from '../nutrition/data/NutritionProvider';
 import { emptyNutritionView } from '../nutrition/data/NutritionStore';
 import { recordedIntakeOf } from '../nutrition/data/recorded-intake';
@@ -104,7 +105,9 @@ function useWidgetSnapshot(userId: string) {
   const energyState = usePassiveResource(energySpec(today));
   // The collection is read as it stands (Home's card and the collection screen load it); never fetched here.
   const collections = usePassiveResource(collectionSpec).data?.v2.collections ?? null;
-  const energyData = energyState.data?.date === today ? energyState.data : null;
+  // #4547: a marked energy answer carries a lower budget; the widget keeps the last good figures instead,
+  // for at most half an hour from when the server gave them. A timer re-checks the expiry as time passes.
+  const { energy: energyData, withheld: macrosWithheld } = useHeldEnergy(energyState.data, energyState.goodAt ?? null, today);
 
   // useHealthData merges the nights afresh on every render, so the chips are keyed on the two
   // nights they can read (nightsKey) rather than on the array.
@@ -154,25 +157,16 @@ function useWidgetSnapshot(userId: string) {
   );
   // "kcal left" is Home's nutrition card: the energy balance's budget alone, never the calorie
   // target (budgetEnergyModel). The macro targets are the Nutrition screen's own.
-  const budget = useMemo(
+  const { budget, energy } = useMemo(
     () =>
-      budgetEnergyModel({
+      widgetEnergyModels({
         totals: intake.totals,
         recordedIntake: intake.recordedIntake,
-        budgetKcal: energyData?.balance?.budgetKcal,
-      }),
-    [intake, energyData],
-  );
-  const energy = useMemo(
-    () =>
-      nutritionEnergyModel({
-        totals: intake.totals,
-        recordedIntake: intake.recordedIntake,
-        budgetKcal: energyData?.balance?.budgetKcal,
         targets: intake.targets,
-        scaledTargets: energyData?.macroTargets?.scaled,
+        energy: energyData,
+        withheld: macrosWithheld,
       }),
-    [intake, energyData],
+    [intake, energyData, macrosWithheld],
   );
   const waterMl = health.body?.today?.waterMl ?? null;
   const goalMl = goals.data?.waterGoalMl ?? DEFAULT_WATER_GOAL_ML;

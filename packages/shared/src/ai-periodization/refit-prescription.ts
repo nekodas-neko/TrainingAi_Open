@@ -8,7 +8,7 @@
 // Falls back to a full generation (the caller's job) whenever the stored plan cannot answer:
 // see `refitPrescriptionToBudget`'s `ok: false, reason` values, which are NOT errors.
 
-import { aggregateSignals } from '@trainingai/shared/ai-periodization/signals'
+import { aggregateSignals, PlanInputsUnreadError } from '@trainingai/shared/ai-periodization/signals'
 import { applyBudgetStage, reasoningWithBudgetNote } from '@trainingai/shared/ai-periodization/budget-stage'
 import { phaseOfLoads } from '@trainingai/shared/ai-periodization/phase-guards'
 import { budgetForPreset, requestedBudgetMin, type DurationPreset } from '@trainingai/shared/workout/duration-model'
@@ -28,7 +28,7 @@ export type RefitResult =
       estimatedSessionDurationMin: number
     }
   /** Not an error — the stored plan cannot be re-fitted, so the caller generates instead. */
-  | { ok: false; reason: 'no_session' | 'no_prescription' | 'no_baseline' | 'expired' | 'not_refittable' | 'session_changed' }
+  | { ok: false; reason: 'no_session' | 'no_prescription' | 'no_baseline' | 'expired' | 'not_refittable' | 'session_changed' | 'inputs_unread' }
 
 /** Statuses whose plan is still the one the lifter is looking at. `consumed` and `dismissed`
  *  are finished with; `none` has nothing stored. Re-fitting any of those would rewrite a plan
@@ -78,7 +78,12 @@ export async function refitPrescriptionToBudget(
   const budgetOverrideMin = requestedMin !== validSession.timeBudgetMinutes
     ? budgetForPreset(validSession.timeBudgetMinutes, durationPreset)
     : undefined
-  const signals = await aggregateSignals(userId, programSessionId, repo, tz, undefined, budgetOverrideMin, { program: activeProgram })
+  // #4548: a re-fit built on a week or a base bar that could not be read is not stored; the caller
+  // falls through to a full generation, which stops at the same read before any model call.
+  const built = await aggregateSignals(userId, programSessionId, repo, tz, undefined, budgetOverrideMin, { program: activeProgram })
+    .catch(err => { if (err instanceof PlanInputsUnreadError) return 'unread' as const; throw err })
+  if (built === 'unread') return { ok: false, reason: 'inputs_unread' }
+  const signals = built
   if (!signals) return { ok: false, reason: 'no_session' }
 
   const budget = applyBudgetStage(

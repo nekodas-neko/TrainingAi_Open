@@ -1,7 +1,7 @@
 // The installed phone's own parse of a route's answer, for tests (#4547). A route that marks a lost
 // read must still give an answer the phone's schema accepts, or the screen throws on every phone.
-// Specs exported from `mobile/src` are bundled with esbuild (as `native-contract.test.ts` does);
-// a schema written inline in a screen file is copied below with a comment naming its source line.
+// Every schema is the phone's own: the specs exported from `mobile/src` are bundled with esbuild (as
+// `native-contract.test.ts` does), so a change to one cannot leave a server test reading a stale copy.
 import { build } from 'esbuild'
 import { resolve } from 'node:path'
 import { z } from 'zod'
@@ -23,21 +23,11 @@ function bundle(file: string): Promise<Record<string, unknown>> {
   return p
 }
 
-const n = z.number().finite().nullish()
-/** mobile/src/features/activities/screens/RunningScreen.tsx `bestsSpec` (line ~66), `statsSpec` (~76). */
-const runningBests = z.object({ totalRuns: z.number(), best1kSec: n, best5kSec: n, bestAvgPaceSecPerKm: n, longestDistanceKm: n })
-const runTypeStats = z.record(z.string(), z.object({ count: z.number(), avgPaceSecPerKm: n, avgDistanceKm: n, avgHr: n }))
-/** mobile/src/features/nutrition/components/DayReviewDetails.tsx `DayReviewTrends` (line ~34). */
-const dayValues = z.object({
-  restingHeartRate: z.number().nullable(), steps: z.number().nullable(),
-  sessionVolumeKg: z.number().nullable(), weightKg: z.number().nullable(),
-})
-const weekWindow = z.object({ date: z.string(), days: z.array(dayValues.extend({ date: z.string() })), sevenDayAverages: dayValues })
-
-/** mobile/src/features/nutrition/components/EndOfDaySheet.tsx (line ~173). */
-const dailyDigest = z.object({ digest: z.string().nullable(), date: z.string() })
-
-/** mobile/src/features/nutrition/components/VialSheet.tsx `inputsSchema` (line ~360). */
+/**
+ * A copy, not the phone's own: `VialSheet.tsx` keeps `inputsSchema` unexported inside a component file,
+ * and bundling that file pulls in the whole screen (esbuild fails with 133 errors). Keep in step with
+ * `mobile/src/features/nutrition/components/VialSheet.tsx` `inputsSchema` (line ~360).
+ */
 const heartResponse = z.object({
   doses: z.array(z.object({
     supplementId: z.string(), supplementName: z.string(), date: z.string(), amount: z.number().nullable(),
@@ -48,13 +38,14 @@ const heartResponse = z.object({
 
 export type PhoneRoute =
   | 'readiness' | 'dose-vitals' | 'heart-response' | 'cardio-week' | 'cardio-trends' | 'segment-stats' | 'health-trends' | 'weekly-digest' | 'month-window'
-  | 'daily-digest' | 'day-log' | 'workout-session' | 'next-prescription' | 'running-bests' | 'run-type-stats' | 'week-window'
+  | 'daily-digest' | 'body-battery' | 'day-log' | 'workout-session' | 'next-prescription' | 'running-bests' | 'run-type-stats' | 'week-window'
 
 /** Parse `body` with the phone's schema for `route`; throws (a ZodError) as the phone would. */
 export async function phoneParse(route: PhoneRoute, body: unknown): Promise<unknown> {
   const act = () => bundle('mobile/src/features/activities/data/models.ts')
   const health = () => bundle('mobile/src/features/health/data/models.ts')
   const workouts = () => bundle('mobile/src/features/workouts/data/models.ts')
+  const nutrition = () => bundle('mobile/src/features/nutrition/data/models.ts')
   const schema = async (): Promise<z.ZodType> => {
     switch (route) {
       case 'readiness': return ((await health()).readinessSpec as (d: string) => { schema: z.ZodType })('2026-12-10').schema
@@ -66,13 +57,14 @@ export async function phoneParse(route: PhoneRoute, body: unknown): Promise<unkn
       case 'health-trends': return ((await health()).trendsSpec as (d: string) => { schema: z.ZodType })('2026-12-10').schema
       case 'weekly-digest': return ((await health()).digestSpec as (w: string) => { schema: z.ZodType })('2026-12-07').schema
       case 'month-window': return ((await health()).monthWindowSpec as (w: string) => { schema: z.ZodType })('2026-12-07').schema
+      case 'body-battery': return ((await health()).batterySpec as (d: string) => { schema: z.ZodType })('2026-12-10').schema
       case 'day-log': return ((await workouts()).daySpec as (d: string) => { schema: z.ZodType })('2026-12-09').schema
       case 'workout-session': return (await workouts()).sessionPreparationSchema as z.ZodType
       case 'next-prescription': return ((await workouts()).nextPrescriptionSpec as { schema: z.ZodType }).schema
-      case 'daily-digest': return dailyDigest
-      case 'running-bests': return runningBests
-      case 'run-type-stats': return runTypeStats
-      case 'week-window': return weekWindow
+      case 'daily-digest': return ((await nutrition()).dailyDigestSpec as { schema: z.ZodType }).schema
+      case 'running-bests': return ((await act()).runningBestsSpec as { schema: z.ZodType }).schema
+      case 'run-type-stats': return ((await act()).runTypeStatsSpec as { schema: z.ZodType }).schema
+      case 'week-window': return ((await nutrition()).weekWindowSpec as (d: string) => { schema: z.ZodType })('2026-12-10').schema
     }
   }
   return (await schema()).parse(body)
