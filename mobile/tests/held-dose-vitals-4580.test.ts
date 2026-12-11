@@ -23,14 +23,14 @@ const heart = (n: number, degraded?: string[]) => ({
   nights: [{ date: '2026-12-09', restingHr: 52, hrvMs: 60 }],
   ...(degraded ? { degraded } : {}),
 });
-const amount = (key: 'doses') => (d: unknown) => (d as { [k in typeof key]: { amount: number }[] } | null)?.doses[0]?.amount;
+const amount = () => (d: unknown) => (d as { doses: { amount: number }[] } | null)?.doses[0]?.amount;
 
 heldViewLifecycle({
   name: 'dose-vitals',
   spec: () => doseVitalsSpec,
   healthy: (n) => doseVitals(n),
   marked: (n, names) => doseVitals(n, names),
-  markOf: amount('doses'),
+  markOf: amount(),
   names: ['switch day'],
 });
 heldViewLifecycle({
@@ -38,7 +38,7 @@ heldViewLifecycle({
   spec: () => heartResponseSpec('supp-one'),
   healthy: (n) => heart(n),
   marked: (n, names) => heart(n, names),
-  markOf: amount('doses'),
+  markOf: amount(),
   names: ['switch day'],
 });
 
@@ -56,11 +56,11 @@ for (const [name, spec, healthy, marked] of [
     let clock = noon;
     const resources = new WorkoutResources(scope, { origin: 'https://example.com', userId: 'one', timezone: null, get: async () => next, post: async () => ({}) }, () => clock);
     await resources.load(spec() as never);
-    assert.equal(amount('doses')(resources.state(spec() as never).data), 10);
+    assert.equal(amount()(resources.state(spec() as never).data), 10);
     resources.invalidate(nutritionPaths);
     next = marked(25, ['switch day']);
     clock += 60_000;
     await resources.load(spec() as never);
-    assert.equal(amount('doses')(resources.state(spec() as never).data), 25, 'the dose just logged is on the card');
+    assert.equal(amount()(resources.state(spec() as never).data), 25, 'the dose just logged is on the card');
   });
 }
