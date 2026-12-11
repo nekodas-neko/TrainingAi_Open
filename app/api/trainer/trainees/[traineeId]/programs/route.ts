@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { refusalResponse, isRefusal, invalidUuidResponse, invalidBodyResponse } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
+import { logError } from '@/lib/observability/log-error'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { requireTrainerOf } from '@/lib/trainer'
@@ -70,11 +71,11 @@ export async function POST(req: Request, { params }: Ctx) {
   try {
     const { assignmentId, program } = await (await getRepositoryAsync())
       .assignProgramToTrainee(session.user.id, traineeId, parsed.data.program)
-    return NextResponse.json({ ok: true, assignmentId, program }, { status: 201 })
+    return NextResponse.json({ ok: true, assignmentId, program }, { status: 201, headers: { 'Cache-Control': 'private, no-store' } })
   } catch (e: unknown) {
     if (!isRefusal(e)) {
       reportServerError(e, { userId: session.user.id, url: '/api/trainer/trainees/[traineeId]/programs' })
-      console.error('[trainer assign POST]', e)
+      logError('[trainer assign POST]', e)
     }
     return refusalResponse(e, 'Could not assign that program')
   }

@@ -39,7 +39,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const relationship = parsed.data.action === 'accept'
       ? await repo.acceptTrainer(id, session.user.id)
       : await repo.revokeTrainerRelationship(id, session.user.id)
-    return NextResponse.json({ relationship })
+    return NextResponse.json({ relationship }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (e: unknown) {
     if (!isRefusal(e)) reportServerError(e, { userId: session.user.id, url: '/api/trainer/relationships/[id]' })
     return refusalResponse(e, 'Could not update that relationship')

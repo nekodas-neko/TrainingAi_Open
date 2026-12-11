@@ -48,7 +48,7 @@ export async function POST(req: Request) {
 
   try {
     const relationship = await (await getRepositoryAsync()).requestTrainee(session.user.id, parsed.data.emailOrCode)
-    return NextResponse.json({ relationship }, { status: 201 })
+    return NextResponse.json({ relationship }, { status: 201, headers: { 'Cache-Control': 'private, no-store' } })
   } catch (e: unknown) {
     if (!isRefusal(e)) reportServerError(e, { userId: session.user.id, url: '/api/trainer/relationships' })
     return refusalResponse(e, 'Could not send that request')
