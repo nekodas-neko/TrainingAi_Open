@@ -5,7 +5,7 @@ import { useAccountContext } from '../account/AccountProvider';
 import { useLocalStorage } from '../../core/storage/StorageProvider';
 import { useWorkoutResources } from '../workouts/data/WorkoutDataProvider';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
-import { healthReadPaths } from '../../core/sync/health-invalidation';
+import { expireInBackground, healthReadPaths } from '../../core/sync/health-invalidation';
 import {
   HealthConnectImportStore,
   emptyHealthConnectImport,
@@ -40,8 +40,8 @@ export function useDeviceHealthImport(): DeviceImportState {
               hasHistoryPermission: hasHealthConnectHistoryPermission,
             },
             () => {
-              resources?.invalidate(healthReadPaths);
-              invalidate();
+              expireInBackground(resources, healthReadPaths);
+              invalidate({ background: true });
               void resources?.refreshVisible();
             },
             undefined,

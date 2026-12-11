@@ -4,6 +4,7 @@ import { EVENING_SCALES } from '@trainingai/shared/types/day-checkin';
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView } from 'react-native';
 import { z } from 'zod';
+import { readDayDigest } from '../data/models';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import {
   AppButton,
@@ -170,21 +171,17 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
     const active = () => mounted.current && shownDate.current === date;
     void (async () => {
       try {
-        const schema = z.object({ digest: z.string().nullable(), date: z.string() });
-        const cached = await resources.draft(`nutrition-day-digest:${date}`, schema);
-        if (active() && cached) {
+        const shown = await readDayDigest(resources, date, Date.now, (cached) => {
+          if (!active()) return;
           setDigest(cached.digest);
           // A cached summary is a real answer; a cached empty one may be stale (a meal logged
           // since), so only the server's reply may say there is nothing to summarise.
           if (cached.digest) setDigestAnswered(true);
-        }
-        const response = schema.parse(await resources.connection.post('/api/daily-digest', {}));
-        if (response.date !== date) {
-          return;
-        }
-        await resources.saveDraft(`nutrition-day-digest:${date}`, response);
-        if (active()) {
-          setDigest(response.digest);
+        });
+        // #4547. A marked answer quotes a lower step figure: it never replaces a good copy of this day
+        // kept under half an hour, on screen or on disk.
+        if (shown && active()) {
+          setDigest(shown.digest);
           setDigestAnswered(true);
         }
       } catch (cause) {

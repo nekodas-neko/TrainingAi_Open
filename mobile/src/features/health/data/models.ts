@@ -1,5 +1,6 @@
 import { formatCount } from '@trainingai/shared/format/number';
 import { z } from 'zod';
+import { isMarked } from '../../../core/sync/marked-answer.ts';
 import { dayExerciseSchema, daySpec } from '../../workouts/data/models.ts';
 
 const n = z
@@ -329,7 +330,11 @@ export const trendsSpec = (date: string) => ({
   path: '/api/health/trends',
   partition: date,
   ttl: 900_000,
+  // The server names the reads it lost, treadmill steps among them (#4547): such an answer never
+  // replaces a good copy of the same day held for under half an hour.
+  degraded: isMarked,
   schema: z.object({
+    degraded: z.array(z.string()).optional(),
     trends: z.array(
       z.object({
         date: z.string(),
@@ -830,7 +835,9 @@ export const digestSpec = (week: string) => ({
   path: '/api/weekly-digest',
   partition: week,
   ttl: 3_600_000,
+  degraded: isMarked,
   schema: z.object({
+    degraded: z.array(z.string()).optional(),
     digest: z.string(),
     weekStart: z.string(),
     metrics: z
@@ -868,7 +875,9 @@ export const monthWindowSpec = (week: string) => ({
   path: '/api/weekly-review/month-window',
   query: { weekStart: week },
   ttl: 300_000,
+  degraded: isMarked,
   schema: z.object({
+    degraded: z.array(z.string()).optional(),
     weekStart: z.string(),
     weeks: z.array(monthPoint.extend({ weekStart: z.string() })),
     priorAverages: monthPoint,

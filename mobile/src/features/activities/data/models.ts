@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ActivityLogBody } from '@trainingai/shared/validation/activity-log';
 import type { IconName } from '../../../shared/ui/Icon';
+import { isMarked } from '../../../core/sync/marked-answer.ts';
 
 export const activityTypeSchema = z.object({
   id: z.string().min(1),
@@ -46,13 +47,54 @@ const walkKindAggregate = z
 export const walkSegmentStatsSpec = {
   path: '/api/guided-walk/segment-stats',
   ttl: 900000,
-  schema: z.object({ fast: walkKindAggregate, slow: walkKindAggregate }),
+  // A lost read is named (#4547): such an answer never replaces a good copy held for under half an hour.
+  degraded: isMarked,
+  schema: z.object({
+    degraded: z.array(z.string()).optional(),
+    fast: walkKindAggregate,
+    slow: walkKindAggregate,
+  }),
+};
+const finiteOrNull = z.number().finite().nullish();
+/** The Running screen's personal bests. A lost read is named (#4547): "no runs" must not replace real ones. */
+export const runningBestsSpec = {
+  path: '/api/running-bests',
+  ttl: 900000,
+  degraded: isMarked,
+  schema: z.object({
+    degraded: z.array(z.string()).optional(),
+    totalRuns: z.number(),
+    best1kSec: finiteOrNull,
+    best5kSec: finiteOrNull,
+    bestAvgPaceSecPerKm: finiteOrNull,
+    longestDistanceKm: finiteOrNull,
+  }),
+};
+/**
+ * The Running screen's per-run-type averages. A record of objects, so it cannot carry a `degraded` key
+ * (the parse would throw): a lost read is a retryable 503 instead (#4551), and there is nothing marked to hold.
+ */
+export const runTypeStatsSpec = {
+  path: '/api/running-plan/run-type-stats',
+  ttl: 900000,
+  schema: z.record(
+    z.string(),
+    z.object({
+      count: z.number(),
+      avgPaceSecPerKm: finiteOrNull,
+      avgDistanceKm: finiteOrNull,
+      avgHr: finiteOrNull,
+    }),
+  ),
 };
 export const cardioWeekSpec = (today: string) => ({
   path: '/api/cardio-week',
   partition: today,
   ttl: 300_000,
+  degraded: isMarked,
   schema: z.object({
+    // The reads the server could not make for this answer; present only then (#4547).
+    degraded: z.array(z.string()).optional(),
     heart: z.object({
       restingHr: number,
       avgHr: number.nullish(),
@@ -74,7 +116,9 @@ export const cardioWeekSpec = (today: string) => ({
 export const cardioTrendsSpec = {
   path: '/api/cardio-trends',
   ttl: 900_000,
+  degraded: isMarked,
   schema: z.object({
+    degraded: z.array(z.string()).optional(),
     hasHrSource: z.boolean().nullish(),
     weeklyZoneStacks: z.array(
       z.object({ weekStart: z.string(), seconds: z.array(number).length(5) }),

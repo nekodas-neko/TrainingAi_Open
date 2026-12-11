@@ -5,6 +5,7 @@ import { useLocalStorage } from '../../core/storage/StorageProvider';
 import { useWorkoutResources } from '../workouts/data/WorkoutDataProvider';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
 import { AppleHealthImportStore, emptyAppleImport } from './data/AppleHealthImportStore';
+import { expireInBackground } from '../../core/sync/health-invalidation';
 import { readAppleImportPage } from '../../integrations/apple-health/importPage';
 const noSubscribe = () => () => {};
 export function useAppleHealthImport() {
@@ -21,7 +22,7 @@ export function useAppleHealthImport() {
             dataReader,
             readAppleImportPage,
             () => {
-              resources?.invalidate([
+              expireInBackground(resources, [
                 '/api/readiness-score',
                 '/api/body-battery',
                 '/api/body-metadata',
@@ -35,7 +36,7 @@ export function useAppleHealthImport() {
                 '/api/next-session',
                 '/api/ai/health-insight',
               ]);
-              invalidateWorkouts();
+              invalidateWorkouts({ background: true });
               void resources?.refreshVisible();
             },
           )
