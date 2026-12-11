@@ -350,7 +350,7 @@ function AppShell() {
       case 'more-signed-in-devices':
         return <SignedInDevicesScreen onBack={back} />;
       case 'year-review':
-        return <YearReviewScreen onBack={back} />;
+        return <YearReviewScreen onBack={back} openAccount={() => open({ screen: 'more-account' })} />;
       case 'collection':
         return <CollectionScreen onBack={back} />;
       case 'health-detail':

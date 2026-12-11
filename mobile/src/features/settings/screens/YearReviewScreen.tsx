@@ -17,8 +17,10 @@ import {
   StatusIndicator,
   TabPanel,
   Skeleton,
+  StateCard,
 } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
+import { yearReviewView } from '../data/year-review-state';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 const schema = z.object({
   sessionCount: z.number(),
@@ -45,12 +47,19 @@ const schema = z.object({
     })
     .nullable(),
 });
-export function YearReviewScreen({ onBack }: { onBack: () => void }) {
+export function YearReviewScreen({
+  onBack,
+  openAccount,
+}: {
+  onBack: () => void;
+  openAccount: () => void;
+}) {
   const unitOfLift = useWeightUnitsByName();
   const state = useWorkoutResource({ path: '/api/year-review', ttl: 1800000, schema }),
     { theme } = useTheme(),
     { timezone } = useWorkoutContext();
   const data = state.data;
+  const view = yearReviewView({ hasData: !!data, connected: state.connected, error: state.error });
   const months = lastTwelveMonthLabels(todayInTz(timezone));
   return (
     <PageLayout
@@ -61,14 +70,30 @@ export function YearReviewScreen({ onBack }: { onBack: () => void }) {
         <StatusIndicator
           label="Your Year"
           busy={state.loading}
-          error={state.error}
+          error={data ? state.error : null}
           onRetry={state.refresh}
         />
       }
     >
-      <TabPanel>
+      <TabPanel refreshing={state.refreshing} onRefresh={state.refresh}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }}>
-          {!data ? (
+          {view === 'signed-out' ? (
+            <StateCard
+              title="Connect your account"
+              message="Sign in to see your year."
+              action="Sign in"
+              onAction={openAccount}
+            />
+          ) : view === 'failed' ? (
+            <StateCard
+              error
+              title="Couldn’t load your year"
+              message="Check your connection and try again."
+              action="Retry"
+              loading={state.loading || state.refreshing}
+              onAction={state.refresh}
+            />
+          ) : !data ? (
             <Card>
               <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
             </Card>
