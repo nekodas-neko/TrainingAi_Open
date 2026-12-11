@@ -26,6 +26,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText } from './AppText';
 import { IconButton } from './IconButton';
 import { Stack } from './Stack';
+import { keyboardAvoidingBehavior } from './keyboard-avoid';
 import { sheetBack } from './sheetBack';
 import { useReducedMotion } from './useReducedMotion';
 import { useTheme } from '../theme/ThemeProvider';
@@ -255,7 +256,7 @@ export function Sheet({
         onDismiss={() => dismissed.current?.()}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={keyboardAvoidingBehavior()}
           style={{ flex: 1, justifyContent: 'flex-end' }}
         >
           <Animated.View

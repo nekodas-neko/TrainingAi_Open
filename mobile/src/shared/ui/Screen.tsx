@@ -1,7 +1,8 @@
 import type { PropsWithChildren } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { KeyboardAvoidingView, ScrollView } from 'react-native';
 import { AppText } from './AppText';
 import { Stack } from './Stack';
+import { keyboardAvoidingBehavior } from './keyboard-avoid';
 import { useTheme } from '../theme/ThemeProvider';
 
 // Only the start-up storage screen uses this: it has no Back and no tab bar. Every other page
@@ -10,7 +11,7 @@ export function Screen({ title, children }: PropsWithChildren<{ title: string }>
   const { theme } = useTheme();
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={keyboardAvoidingBehavior()}
       style={{ flex: 1 }}
     >
       <ScrollView
