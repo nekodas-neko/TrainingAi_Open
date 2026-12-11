@@ -8,7 +8,8 @@ import { failRead, healRead } from '@/lib/__tests__/helpers/fail-once-repo'
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const U = '00000000-0000-4000-8000-0000045794a1'
+// The id carries the process id, so a second copy of this file running beside it (another run, another worker) never shares rows.
+const U = `00000000-0000-4000-8${String(process.pid % 1000).padStart(3, '0')}-0000045794a1`
 const GOLDEN = new URL('./lost-read-report-4579.expected.json', import.meta.url).pathname
 const capturing = !!process.env.CAPTURE_4579_GOLDEN
 const NOW = new Date('2026-12-10T02:00:00.000Z') // 12:00 local

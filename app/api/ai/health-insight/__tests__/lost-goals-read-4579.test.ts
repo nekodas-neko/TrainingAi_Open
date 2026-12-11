@@ -14,7 +14,8 @@ import { phoneParse } from '@/lib/__tests__/helpers/phone-schemas'
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const U = '00000000-0000-4000-8000-0000045793a1'
+// The id carries the process id, so a second copy of this file running beside it (another run, another worker) never shares rows.
+const U = `00000000-0000-4000-8${String(process.pid % 1000).padStart(3, '0')}-0000045793a1`
 const GOLDEN = new URL('./lost-goals-read-4579.expected.json', import.meta.url).pathname
 const NOW = new Date('2026-09-16T02:00:00.000Z') // 12:00 local
 const TODAY = '2026-09-16'
