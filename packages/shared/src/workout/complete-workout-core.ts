@@ -4,7 +4,7 @@
 // `/api/readiness-score` on the dev bundler (#3911), and
 // `lib/health/__tests__/data-layer-readiness-cycle.test.ts` fails if one comes back.
 import type { WorkoutRepository } from '@/lib/data/repository'
-import { isBusyError } from '@trainingai/shared/errors'
+import { isBusyError, LostReadError } from '@trainingai/shared/errors'
 export { CompleteWorkoutPayloadSchema } from './complete-payload'
 import type { CompleteWorkoutPayload } from './complete-payload'
 export type { CompleteWorkoutPayload } from './complete-payload'
@@ -57,7 +57,6 @@ async function recordBaselineAnchorsFrom(
   repo: {
     getSessionExercise1rms(userId: string, workoutSessionId: string): Promise<{ exerciseName: string; estimated1rm: number }[]>
     getActiveProgram(userId: string): Promise<{ sessions: { id: string; exercises: { id: string; exerciseName: string }[] }[] } | null>
-    getSessionPeriodization(userId: string, programSessionId: string): Promise<{ baseline1rm?: Record<string, unknown> } | null>
     recordBaselineAnchors(
       userId: string, programSessionId: string,
       anchors: Record<string, { kg: number; source: 'amrap' }>, complete: boolean,
@@ -66,6 +65,9 @@ async function recordBaselineAnchorsFrom(
   userId: string,
   programSessionId: string,
   workoutSessionId: string,
+  // #4581: the stored state the completion already read (and refused to go on without), not a second read
+  // here: this runs after the workout is stored, where a lost read could only be swallowed.
+  existing: { baseline1rm?: Record<string, unknown> } | null,
 ): Promise<void> {
   const [logged, program] = await Promise.all([
     repo.getSessionExercise1rms(userId, workoutSessionId),
@@ -85,7 +87,6 @@ async function recordBaselineAnchorsFrom(
   // Complete against the SESSION's exercise list, not against what this workout logged: a lifter
   // who skipped one has an incomplete anchor even though everything they did log has an entry.
   // Counted over the merged map, so a second session can finish what the first started.
-  const existing = await repo.getSessionPeriodization(userId, programSessionId).catch(() => null)
   const covered = new Set([...Object.keys(existing?.baseline1rm ?? {}), ...Object.keys(anchors)])
   const complete = programSession.exercises.every(ex => covered.has(ex.id))
 
@@ -128,6 +129,27 @@ export async function completeWorkoutWithRepo(
     throw new Error(`completeWorkoutFromPayload: session ${workoutSessionId} not owned by user ${userId}`)
   }
 
+  // #4581: what the finish stores depends on the session's periodization state (the baseline hop, whether the
+  // workout ran under a plan). It is read BEFORE the completion is stamped, and a lost read refuses the
+  // finish with nothing stored: the retry then finds the workout open and does all of it. Read after the
+  // stamp, a refusal would leave the workout completed with none of its counters, and the retry would take it
+  // for already done. Not read for a workout already completed (nothing below runs for it) or one with no
+  // program session. A program that is not `ai_dynamic` has no such state to lose, so a lost read there goes
+  // on as it always has; if the program cannot be read either, the finish is refused.
+  const programSessionId = await repo.getWorkoutSessionProgramSessionId(userId, workoutSessionId)
+  let periodizationState: Awaited<ReturnType<typeof repo.getSessionPeriodization>> = null
+  if (programSessionId && existing.completedAt == null) {
+    try {
+      periodizationState = await repo.getSessionPeriodization(userId, programSessionId)
+    } catch (err) {
+      let aiDynamic = true
+      try {
+        aiDynamic = (await repo.getActiveProgram(userId))?.phaseMode === 'ai_dynamic'
+      } catch { /* the program is unreadable too: refuse below */ }
+      if (aiDynamic) throw new LostReadError('The session periodization', err)
+    }
+  }
+
   const completedAt = resolveCompletedAt(completedAtMs, existing.startedAt)
   // The phone's pause total can't exceed the span it sits in; a longer one is a bad clock reading,
   // and is cut to the span rather than refused, as `completedAtMs` above is (#3266).
@@ -140,13 +162,11 @@ export async function completeWorkoutWithRepo(
     : await repo.completeWorkoutSession(workoutSessionId, userId, completedAt, ...paused)
   const alreadyCompleted = !stamped
 
-  const programSessionId = await repo.getWorkoutSessionProgramSessionId(userId, workoutSessionId)
   if (programSessionId && !alreadyCompleted) {
     // Read the prescription status before overwriting it to 'consumed' below, so the
     // rep-completion signal chain (lib/ai-periodization/signals.ts) knows whether this
     // session actually ran under a prescription — an advisory signal, must never fail
     // completion.
-    const periodizationState = await repo.getSessionPeriodization(userId, programSessionId).catch(() => null)
     // #4097: a Preview workout is uploaded only at its finish, so the stored plan may no longer be the one it
     // was trained on: voided by another type's phase move (no plan, status 'consumed'), or replaced by a plan
     // made after Start. The phone says which plan it trained (`planGeneratedAt`) and the phase it was made for
@@ -189,7 +209,7 @@ export async function completeWorkoutWithRepo(
     // periodization write, which means the flag may lag a completion and the screen has to tolerate
     // that.
     if (periodizationState?.phase === 'baseline' && !periodizationState.baselineComplete) {
-      recordBaselineAnchorsFrom(repo, userId, programSessionId, workoutSessionId).catch(e =>
+      recordBaselineAnchorsFrom(repo, userId, programSessionId, workoutSessionId, periodizationState).catch(e =>
         console.error('baseline anchor write failed (advisory, workout completion unaffected):', e)
       )
     }

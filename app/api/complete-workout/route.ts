@@ -3,6 +3,9 @@ import { auth } from "@/auth";
 import { rateLimit } from "@/lib/rate-limit";
 import { CompleteWorkoutPayloadSchema, completeWorkoutFromPayload } from "@trainingai/shared/workout/complete-workout";
 import { reportServerError } from "@/lib/observability";
+import { isLostReadError } from "@trainingai/shared/errors";
+import { reportWithheldOnce } from "@/lib/health/withheld-write-report";
+import { todayInTz, DEFAULT_TZ } from "@trainingai/shared/date-utils";
 import { syncAndAttributeSessionHr } from "@/lib/workout/post-completion-hr";
 import { readJsonLimited } from "@trainingai/shared/http/request-guards";
 
@@ -29,6 +32,15 @@ export async function POST(req: NextRequest) {
   try {
     await completeWorkoutFromPayload(userId, parsed.data);
   } catch (err) {
+    // #4581: the session's periodization state could not be read, so the finish stored nothing (it would
+    // have skipped the baseline step and the plan flag). The answer the phone retries; one report per day.
+    if (isLostReadError(err)) {
+      reportWithheldOnce(userId, todayInTz(session.user?.timezone ?? DEFAULT_TZ), 'workout finish', [err.read]);
+      return NextResponse.json(
+        { error: "Could not finish this workout right now. Try again in a moment." },
+        { status: 503, headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
     // K8: the heaviest offline-first side-effect route reported nothing. A drifted
     // prod-data failure here dead-letters the outbox mutation (K3) with no server
     // trace to correlate — record it before returning the (possibly-misleading) 404.

@@ -71,7 +71,12 @@ const RETRYABLE_MESSAGE_FRAGMENTS = [
  */
 export function isRetryableWriteError(err: unknown, depth = 0): boolean {
   if (depth > 5 || err == null || typeof err !== 'object') return false
-  const e = err as { code?: unknown; message?: unknown; cause?: unknown; syscall?: unknown }
+  const e = err as { code?: unknown; message?: unknown; cause?: unknown; syscall?: unknown; __lostRead?: unknown }
+
+  // #4581: a write refused because a read it is built on was lost (`LostReadError`). Matched by its
+  // marker, not by what the lost read's own error looked like, so the phone holds the write whatever
+  // the cause (a dropped connection, or a read that keeps failing).
+  if (e.__lostRead === 'trainingai/lost-read') return true
 
   // A failed `connect(2)` is unreachability by definition, whatever errno it carries.
   if ((e as { syscall?: unknown }).syscall === 'connect') return true

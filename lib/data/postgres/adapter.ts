@@ -13,7 +13,7 @@ import { randomUUID } from 'crypto'
 import { rejectMealImage, mealImageRejectionMessage, FOOD_ITEM_IMAGE_MAX_BYTES } from '@trainingai/shared/nutrition/meal-image'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
 import { QUANTITY_MULTIPLIER_MIN, QUANTITY_MULTIPLIER_MAX, quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds'
-import { NotFoundError, UserFacingError, isBusyError } from '@trainingai/shared/errors'
+import { NotFoundError, UserFacingError, isBusyError, isLostReadError } from '@trainingai/shared/errors'
 import { eq, and, or, inArray, notInArray, gt, gte, lt, lte, asc, desc, sql, ne, isNotNull, isNull, getTableColumns } from 'drizzle-orm'
 import { getDb, getPool } from './client'
 import { repointStoredExerciseNames, lockCollidingLiftWrites } from './exercise-name-tables'
@@ -7405,6 +7405,12 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         // Surface the real cause — per-mutation failures are otherwise only
         // returned in the 200 response body and never hit the server logs.
         logError(`[pushMutations] error ${mut.domain} ${mut.date}`, err)
+        // #4581: a write refused for a lost read is reported once per person and day (the push route's own
+        // report is one per push, and the phone sends the write again every sync while the read stays down).
+        if (isLostReadError(err)) {
+          const { reportWithheldOnce } = await import('@/lib/health/withheld-write-report')
+          reportWithheldOnce(userId, todayInTz(userTz), mut.domain === 'workout_log' ? 'exercise log' : 'workout finish', [err.read])
+        }
         // Q-475: this catch is the only place that still holds the driver error. `String(err)`
         // flattens a dead database and a rejected payload into the same sentence, and the client
         // was then dead-lettering the first as if it were the second. Classify here, while the

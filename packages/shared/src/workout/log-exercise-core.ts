@@ -11,6 +11,7 @@ import { estimateOneRm, BW_REF, withPrescribedBars } from '@trainingai/shared/1r
 import { computeIntensityPct } from '@trainingai/shared/workout/set-aggregates';
 import { priceExerciseVolume } from '@trainingai/shared/workout/exercise-volume';
 import { defaultUseFor1rm } from '@trainingai/shared/workout/default-use-for-1rm';
+import { LostReadError } from '@trainingai/shared/errors';
 import type { ProgramPhaseType } from '@trainingai/shared/types/program';
 import type { EditStamp } from '@trainingai/shared/sync/edited-at';
 import type { WorkoutRepository } from '@/lib/data/repository';
@@ -123,7 +124,20 @@ export async function logExerciseWithRepo(
     // this, a card-initiated deload session never sets currentPhaseType, so
     // shouldCountTowardPr's isAnyDeload gate never fires and a deload set can mint a PR off a
     // deliberately submaximal load.
-    const periodizationState = await repo.getSessionPeriodization(userId, sessionId).catch(() => null);
+    // #4581: a read that fails REFUSES the write; it is not read as "no state". The answer decides the
+    // session's stored phase (`phase_type`, the estimate formula, whether adherence counts the sets), and the
+    // session row it is stamped on is read back by every later set of the workout, so a baseline week stored as
+    // a normal one by one dropped connection could never be corrected by the retry. Thrown before anything is
+    // written; the outbox holds the set on the phone and sends it again. A log that says it was a deload never
+    // uses the state (below), so it is not read, and cannot be refused for it.
+    let periodizationState: Awaited<ReturnType<typeof repo.getSessionPeriodization>> = null;
+    if (intensityMode !== 'deload') {
+      try {
+        periodizationState = await repo.getSessionPeriodization(userId, sessionId);
+      } catch (err) {
+        throw new LostReadError('The session phase', err);
+      }
+    }
     // #3877: a session the lifter overrode to full weight is not a deload, whatever the phase. It
     // used to be recorded as one, so every exercise of it stored an estimate of 0 and could set no
     // record (production, 26 Oct). Decided here, where the workout session's phase type is first

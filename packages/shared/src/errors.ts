@@ -103,3 +103,28 @@ export class BusyError extends UserFacingError {
 export function isBusyError(err: unknown): err is BusyError {
   return err instanceof BusyError || (typeof err === 'object' && err !== null && (err as { __busy?: unknown }).__busy === BUSY_MARKER)
 }
+
+/**
+ * #4581: a write that needs a read to decide what to store, and that read was lost. Nothing was
+ * written; the same write sent again stores what a write that never failed would have. It is the
+ * server's inability to answer, not a verdict on the payload, so the outbox push classes it as
+ * retryable (`isRetryableWriteError`): the phone keeps the set, counts no attempt and sends it again.
+ * Marker property for the same reason as the errors above: two bundles can hold two copies of the class.
+ */
+const LOST_READ_MARKER = 'trainingai/lost-read'
+
+export class LostReadError extends Error {
+  readonly __lostRead = LOST_READ_MARKER
+  /** The read that failed, for the server error report (never a value). */
+  readonly read: string
+
+  constructor(read: string, cause?: unknown) {
+    super(`${read} could not be read; nothing was stored. Try again in a moment.`, cause === undefined ? undefined : { cause })
+    this.name = 'LostReadError'
+    this.read = read
+  }
+}
+
+export function isLostReadError(err: unknown): err is LostReadError {
+  return err instanceof LostReadError || (typeof err === 'object' && err !== null && (err as { __lostRead?: unknown }).__lostRead === LOST_READ_MARKER)
+}
