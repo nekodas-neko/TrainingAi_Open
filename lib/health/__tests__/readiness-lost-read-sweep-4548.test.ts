@@ -21,8 +21,8 @@ const PINNED_DAY = '2026-11-18'
 
 // The background finalise runs beside the payload, so two passes can interleave their calls differently under
 // load. Calls made inside it are counted on their own ('name@bg'), which keeps every call index stable.
-const inBackground = vi.hoisted(() => {
-  const { AsyncLocalStorage } = require('node:async_hooks') as typeof import('node:async_hooks')
+const inBackground = await vi.hoisted(async () => {
+  const { AsyncLocalStorage } = await import('node:async_hooks')
   return new AsyncLocalStorage<boolean>()
 })
 vi.mock('@/lib/health/activity-finalise', async importOriginal => {
