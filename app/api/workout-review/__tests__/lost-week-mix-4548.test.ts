@@ -8,7 +8,7 @@ import { gemini } from '@/lib/ai/__tests__/helpers/fake-gemini'
 import { failRead, healRead } from '@/lib/__tests__/helpers/fail-once-repo'
 
 vi.mock('@ai-sdk/google', async () => (await import('@/lib/ai/__tests__/helpers/fake-gemini')).fakeGoogleModule())
-const who = vi.hoisted(() => ({ id: '00000000-0000-4000-8000-0000045483a1' }))
+const who = vi.hoisted(() => ({ id: '00000000-0000-4000-8000-0000045485a1' }))
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: who.id, timezone: 'Australia/Brisbane' } }) }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 const reported = vi.hoisted(() => ({ calls: [] as { err: unknown; ctx: { url?: string } }[] }))
@@ -29,12 +29,12 @@ vi.mock('@/lib/data', async importOriginal => {
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
-const U = '00000000-0000-4000-8000-0000045483a1'
+const U = '00000000-0000-4000-8000-0000045485a1'
 const X = {
-  program: '00000000-0000-4000-8000-000004548300',
-  sess: '00000000-0000-4000-8000-000004548310',
-  press: '00000000-0000-4000-8000-000004548320',
-  curl: '00000000-0000-4000-8000-000004548330',
+  program: '00000000-0000-4000-8000-000004548500',
+  sess: '00000000-0000-4000-8000-000004548510',
+  press: '00000000-0000-4000-8000-000004548520',
+  curl: '00000000-0000-4000-8000-000004548530',
 }
 
 describe.skipIf(!canRun)('the workout review is not built on a week that could not be read (#4548)', () => {
