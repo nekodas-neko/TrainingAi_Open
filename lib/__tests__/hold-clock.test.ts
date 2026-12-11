@@ -13,7 +13,7 @@ describe('holdClockAtMiddayOf', () => {
       const before = Date.now()
       await new Promise(r => setTimeout(r, 20))
       expect(Date.now() - before).toBeLessThan(1000) // the date moves on from its midday start, not to the real clock
-      expect(new Date().toISOString().slice(0, 10)).toBe('2027-01-01')
+      expect(todayInTz('Australia/Brisbane')).toBe('2027-01-01')
     })
   })
 
