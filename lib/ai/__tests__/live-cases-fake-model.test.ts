@@ -23,7 +23,8 @@ vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 vi.mock('@/lib/observability', () => ({ reportServerError: () => {} }))
 
 const canRun = !!process.env.DATABASE_URL
-const SCRATCH = 'live_harness_dry_4504'
+// One database per run (pid and time), so two runs at once on one machine never drop each other's.
+const SCRATCH = `live_harness_dry_4504_${process.pid}_${Date.now().toString(36)}`
 const REPLY_WORDS = 'ZZ-reply-words-that-must-never-be-printed'
 
 const meal = (name: string) => ({
