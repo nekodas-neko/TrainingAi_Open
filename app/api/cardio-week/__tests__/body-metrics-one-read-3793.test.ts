@@ -3,8 +3,8 @@
 // response must not move: the figures below were read from `main` before the change, and every figure
 // that reads body metrics (today's and the week's steps, the weight behind the step goal, the
 // resting-HR delta) is pinned. Synthetic values; dates count back from today.
-import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
-import { shiftDateStr, todayInTz, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
+import { describe, it, expect, vi, afterAll } from 'vitest'
+import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 import { EMPTY_OBSERVED_HR } from '@trainingai/shared/health/observed-hr'
 
 const TZ = 'Australia/Brisbane'
@@ -14,7 +14,7 @@ vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'u-3793-cardio', tim
 const today = todayInTz(TZ)
 // #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
 // (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
-beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(dateStrMidnightInTz(today, TZ).getTime() + 12 * 3_600_000) }) })
+holdClockAtMiddayOf(today, TZ)
 afterAll(() => { vi.useRealTimers() })
 const daysAgo = (n: number) => shiftDateStr(today, -n)
 /** 75 days, newest first as the repository orders them: steps every day, weight every fifth day, and
@@ -49,6 +49,7 @@ vi.mock('@/lib/data', () => {
 })
 
 import { GET } from '@/app/api/cardio-week/route'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 
 describe('the cardio week reads body metrics once (#3793 ⑦)', () => {
   it('gives the figures it gave with four reads', async () => {
