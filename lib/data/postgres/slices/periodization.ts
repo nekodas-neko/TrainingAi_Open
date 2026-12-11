@@ -455,6 +455,8 @@ export async function recordBaselineAnchors(
   programSessionId: string,
   anchors: Record<string, Baseline1rmEntry>,
   complete: boolean,
+  /** #4581: fill only the exercises with no anchor yet (a set that landed after its workout was finished). */
+  keepStored = false,
 ): Promise<SessionPeriodization | null> {
   const [current] = await db.select().from(s.sessionPeriodization).where(and(
     eq(s.sessionPeriodization.userId, userId),
@@ -465,7 +467,8 @@ export async function recordBaselineAnchors(
   // alone is masked by the other, and removing BOTH is caught.
   if (!current || current.baselineComplete) return current ? mapPeriodization(current) : null
 
-  const merged = { ...((current.baseline1rm ?? {}) as Record<string, Baseline1rmEntry>), ...anchors }
+  const stored = (current.baseline1rm ?? {}) as Record<string, Baseline1rmEntry>
+  const merged = keepStored ? { ...anchors, ...stored } : { ...stored, ...anchors }
   // The completing branch locks every plan row of the program (`joiningPhase`), so it takes the lift-write
   // lock first (#4082 review 2). The partial branch writes this one row, holds nothing else and needs none.
   const write = async (tx: Tx): Promise<SessionPeriodization | null> => {

@@ -9155,7 +9155,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async ensureSessionPeriodization(userId: string, programSessionId: string, mode?: { read?: boolean }) { return period.ensureSessionPeriodization(this.db, userId, programSessionId, mode) }
   async setBaselineComplete(userId: string, programSessionId: string, baseline1rm: Record<string, Baseline1rmEntry>, mode?: { read?: boolean }) { return period.setBaselineComplete(this.db, userId, programSessionId, baseline1rm, mode) }
   async getSessionExercise1rms(userId: string, workoutSessionId: string) { return period.getSessionExercise1rms(this.db, userId, workoutSessionId) }
-  async recordBaselineAnchors(userId: string, programSessionId: string, anchors: Record<string, Baseline1rmEntry>, complete: boolean) { return period.recordBaselineAnchors(this.db, userId, programSessionId, anchors, complete) }
+  async recordBaselineAnchors(userId: string, programSessionId: string, anchors: Record<string, Baseline1rmEntry>, complete: boolean, keepStored?: boolean) { return period.recordBaselineAnchors(this.db, userId, programSessionId, anchors, complete, keepStored) }
   async revertAutoAdoptedBaseline(userId: string, programSessionId: string) { return period.revertAutoAdoptedBaseline(this.db, userId, programSessionId) }
   async advancePhase(userId: string, programSessionId: string, newPhase: PeriodizationPhase) { return period.advancePhase(this.db, userId, programSessionId, newPhase) }
   async exitDeload(userId: string, programSessionId: string, newPhase: PeriodizationPhase, deloadStartedAt: Date) { return period.exitDeload(this.db, userId, programSessionId, newPhase, deloadStartedAt) }

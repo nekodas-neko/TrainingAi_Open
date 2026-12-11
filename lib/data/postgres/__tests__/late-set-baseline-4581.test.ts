@@ -187,6 +187,64 @@ describe.skipIf(!canRun)('a set that lands after its workout was finished (#4581
   })
 })
 
+// Review round 3: the copy that lands late can be an OLD one. It may fill an anchor that is missing; it must
+// never replace one stored since, and never feed a baseline that began after its workout was finished.
+describe.skipIf(!canRun)('a late set fills what is missing and replaces nothing (#4581)', () => {
+  const PRESS = 'Lost Read Press 4581'
+  // Three lifts, so two anchored ones leave the baseline incomplete across two workouts.
+  const W = lostReadWorld('0045818000', {
+    base: { kind: 'ai_dynamic', lifts: [BENCH, ROW, PRESS], state: { phase: 'baseline', baselineComplete: false } },
+  })
+  const anchors = async () => {
+    const r = await W.periodization('base')
+    const [bench, row, press] = W.prog.base.exerciseIds.map(id => (r.baseline_1rm ?? {})[id]?.kg ?? null)
+    return { bench, row, press, phase: r.phase, complete: r.baseline_complete }
+  }
+  const set = (ws: string, exercise: string, weight: number) => W.payload('base', { workoutSessionId: ws, exercise, weights: [weight], reps: [8] })
+
+  it('an old set sent again after a newer workout re-measured the lift leaves the newer anchor alone', async () => {
+    const w1 = crypto.randomUUID(); const w2 = crypto.randomUUID()
+    const oldBench = set(w1, BENCH, 80)
+    await W.log('base', oldBench); await W.log('base', set(w1, ROW, 60)); await W.finish('base', w1); await W.settle()
+    await W.log('base', set(w2, BENCH, 100)); await W.finish('base', w2); await W.settle()
+    const before = await anchors()
+    expect(before).toMatchObject({ phase: 'baseline', complete: false, press: null })
+    expect(before.bench).toBeGreaterThan(100) // the newer workout's estimate
+    await W.log('base', oldBench) // the first workout's bench set, sent again
+    expect(await anchors()).toEqual(before)
+  })
+
+  it('a first set that lands late fills its own missing anchor and keeps another lift\'s newer one', async () => {
+    const w1 = crypto.randomUUID(); const w2 = crypto.randomUUID()
+    await W.log('base', set(w1, ROW, 60)); await W.finish('base', w1); await W.settle() // the bench set of w1 is still on the phone
+    await W.log('base', set(w2, ROW, 90)); await W.finish('base', w2); await W.settle()
+    const before = await anchors()
+    expect(before.bench).toBeNull()
+    await W.log('base', set(w1, BENCH, 80))
+    const after = await anchors()
+    expect(after.bench).toBeGreaterThan(80)
+    expect(after).toEqual({ ...before, bench: after.bench })
+  })
+
+  it('a workout finished before the baseline began again feeds nothing into the new baseline', async () => {
+    const w1 = crypto.randomUUID()
+    const bench = set(w1, BENCH, 80)
+    await W.log('base', bench); await W.log('base', set(w1, ROW, 60)); await W.finish('base', w1); await W.settle()
+    // The baseline starts over after that workout: no anchors, a new phase start.
+    await W.pool.query(
+      `UPDATE session_periodization SET baseline_1rm = '{}'::jsonb, baseline_complete = false, phase = 'baseline',
+         phase_started_at = (SELECT completed_at + interval '1 second' FROM workout_sessions WHERE id = $2)
+       WHERE user_id = $1`, [W.U.base, w1])
+    const reads = W.loseRead(Infinity, TRANSIENT) // a read of the state would refuse the set
+    const write = vi.spyOn(W.repo, 'recordBaselineAnchors')
+    await W.log('base', bench)
+    expect(reads).not.toHaveBeenCalled()
+    expect(write).not.toHaveBeenCalled()
+    write.mockRestore(); W.heal()
+    expect(await anchors()).toEqual({ bench: null, row: null, press: null, phase: 'baseline', complete: false })
+  })
+})
+
 describe.skipIf(!canRun)('what the log asks about the session and the workout, in one statement (#4581)', () => {
   const W = lostReadWorld('0045817000', {
     mine: { kind: 'ai_dynamic', state: { phase: 'baseline', baselineComplete: false } },
@@ -225,6 +283,17 @@ describe.skipIf(!canRun)('what the log asks about the session and the workout, i
     expect(await late(await row('mine', { completed: true, deleted: true }))).toBe(false)
     expect(await late(await row('mine', { completed: true, session: null }))).toBe(false) // not a workout of this session
     expect(await late(await row('theirs', { completed: true }))).toBe(false)
+    // Finished before the session's current phase began (the baseline was started again since).
+    const old = await row('mine', { completed: true })
+    await W.pool.query(`UPDATE session_periodization SET phase_started_at = (SELECT completed_at + interval '1 second' FROM workout_sessions WHERE id = $2) WHERE user_id = $1`, [W.U.mine, old])
+    expect(await late(old)).toBe(false)
+    await W.pool.query(`UPDATE session_periodization SET phase_started_at = now() - interval '7 days' WHERE user_id = $1`, [W.U.mine])
+    expect(await late(old)).toBe(true)
+    // Only this person's own state decides: a row another account holds for the same session does not.
+    await W.pool.query(
+      `INSERT INTO session_periodization (user_id, program_session_id, phase, baseline_complete, sessions_in_phase, prescription_status, phase_started_at)
+       VALUES ($1,$2,'baseline',false,0,'none', now() + interval '30 days')`, [W.U.theirs, W.prog.mine.session])
+    expect(await late(old)).toBe(true)
     // Another person's workout, even one filed under this person's session.
     expect(await late(await row('theirs', { completed: true, session: W.prog.mine.session }))).toBe(false)
   })

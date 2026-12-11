@@ -27,7 +27,7 @@ export async function recordBaselineAnchorsFrom(
     getActiveProgram(userId: string): Promise<{ sessions: { id: string; exercises: { id: string; exerciseName: string }[] }[] } | null>
     recordBaselineAnchors(
       userId: string, programSessionId: string,
-      anchors: Record<string, { kg: number; source: 'amrap' }>, complete: boolean,
+      anchors: Record<string, { kg: number; source: 'amrap' }>, complete: boolean, keepStored?: boolean,
     ): Promise<unknown>
   },
   userId: string,
@@ -36,6 +36,11 @@ export async function recordBaselineAnchorsFrom(
   // #4581: the stored state the caller already read (and refused to go on without), not a second read here:
   // this runs after the write is stored, where a lost read could only be swallowed.
   existing: { baseline1rm?: Record<string, unknown> } | null,
+  // #4581: for a set that landed after its workout was finished. Only the exercises with NO anchor yet are
+  // filled, and a stored anchor is never replaced: the copy that lands late can be an old one (a queued
+  // resend, a duplicate push), and the anchor stored since may come from a newer workout. Decided by the
+  // write itself, against the row as it is stored then, not against the state read earlier.
+  keepStored = false,
 ): Promise<void> {
   const [logged, program] = await Promise.all([
     repo.getSessionExercise1rms(userId, workoutSessionId),
@@ -59,7 +64,9 @@ export async function recordBaselineAnchorsFrom(
   const complete = programSession.exercises.every(ex => covered.has(ex.id))
 
   try {
-    await repo.recordBaselineAnchors(userId, programSessionId, anchors, complete)
+    await (keepStored
+      ? repo.recordBaselineAnchors(userId, programSessionId, anchors, complete, true)
+      : repo.recordBaselineAnchors(userId, programSessionId, anchors, complete))
   } catch (err) {
     if (!complete || !isBusyError(err)) throw err
     // #4098: the completing write gave up on the lift-write lock (a check-in or a Coach apply held it past
@@ -67,6 +74,8 @@ export async function recordBaselineAnchorsFrom(
     // and stores the anchors without leaving `baseline`; the session read's self-heal completes the phase
     // from them (it keeps a measured anchor over a personal record). Not delayed or failed by it: this
     // whole function already runs after the workout is stored, fire-and-forget.
-    await repo.recordBaselineAnchors(userId, programSessionId, anchors, false)
+    await (keepStored
+      ? repo.recordBaselineAnchors(userId, programSessionId, anchors, false, true)
+      : repo.recordBaselineAnchors(userId, programSessionId, anchors, false))
   }
 }

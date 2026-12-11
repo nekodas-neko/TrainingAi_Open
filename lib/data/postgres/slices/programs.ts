@@ -655,9 +655,13 @@ export async function getProgramSessionContext(
       ? sql<boolean>`EXISTS (SELECT 1 FROM workout_sessions w WHERE w.id = ${wsId} AND w.user_id = ${userId} AND w.deleted_at IS NULL)`
       : sql<boolean>`false`,
     // A workout of THIS session, already finished, stored as a baseline one: a set that lands in it now missed
-    // the finish's baseline step, and the log runs that step again (see `log-exercise-core.ts`).
+    // the finish's baseline step, and the log runs that step again (see `log-exercise-core.ts`). Only a workout
+    // finished in the session's CURRENT phase period (`completed_at >= phase_started_at`, the rule
+    // `sessionCountsInPhaseSql` counts by): a resent set of a baseline workout from before a restart of the
+    // baseline must not fill the new baseline's anchors from old training.
     workoutFinishedInBaseline: wsId
-      ? sql<boolean>`EXISTS (SELECT 1 FROM workout_sessions w WHERE w.id = ${wsId} AND w.user_id = ${userId} AND w.deleted_at IS NULL AND w.completed_at IS NOT NULL AND w.phase_type = 'baseline' AND w.session_id = ${id})`
+      ? sql<boolean>`EXISTS (SELECT 1 FROM workout_sessions w WHERE w.id = ${wsId} AND w.user_id = ${userId} AND w.deleted_at IS NULL AND w.completed_at IS NOT NULL AND w.phase_type = 'baseline' AND w.session_id = ${id}
+          AND NOT EXISTS (SELECT 1 FROM session_periodization sp WHERE sp.user_id = ${userId} AND sp.program_session_id = ${id} AND sp.phase_started_at > w.completed_at))`
       : sql<boolean>`false`,
   })
     .from(s.programSessions)

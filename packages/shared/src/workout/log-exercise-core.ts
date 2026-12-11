@@ -452,12 +452,14 @@ export async function logExerciseWithRepo(
 
   // #4581 (round 2): the baseline step the finish ran without this set (see where the state is read, above).
   // The same step, from the same stored estimates, so a workout whose sets arrived late ends where one whose
-  // sets arrived in order does; it writes nothing once the baseline is complete. A failure that passes is
+  // sets arrived in order does; it writes nothing once the baseline is complete. It only FILLS: an exercise
+  // that already has an anchor keeps it, because the copy landing now may be an old one (a queued resend, a
+  // duplicate push) and the stored anchor may come from a newer workout. A failure that passes is
   // thrown, so the phone sends the set again (it is stored once) and the step runs then; any other failure
   // is logged and left, as at the finish.
   if (sessionId && lateBaselineState?.phase === 'baseline' && !lateBaselineState.baselineComplete) {
     try {
-      await recordBaselineAnchorsFrom(repo, userId, sessionId, wsId, lateBaselineState);
+      await recordBaselineAnchorsFrom(repo, userId, sessionId, wsId, lateBaselineState, true);
     } catch (err) {
       if (isRetryableWriteError(err)) throw err;
       console.error('[log-exercise] baseline anchor write for a late set failed (the set is stored):', err);

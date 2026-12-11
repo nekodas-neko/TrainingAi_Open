@@ -47,7 +47,9 @@ export function lostReadWorld<K extends string>(prefix: string, seeds: Record<K,
     }
     if (s.state) {
       await w.pool.query(
-        `INSERT INTO session_periodization (user_id, program_session_id, phase, baseline_complete, sessions_in_phase, prescription_status) VALUES ($1,$2,$3,$4,0,COALESCE($5, 'none'))`,
+        // The phase began a week ago: the tests hold the clock at local midday, and a phase begun at the database's
+        // real "now" would be before or after a workout finished then depending on the hour the test runs.
+        `INSERT INTO session_periodization (user_id, program_session_id, phase, baseline_complete, sessions_in_phase, prescription_status, phase_started_at) VALUES ($1,$2,$3,$4,0,COALESCE($5, 'none'), now() - interval '7 days')`,
         [owner, session, s.state.phase, s.state.baselineComplete, s.state.prescriptionStatus ?? null])
     }
     w.prog[who] = { program, session, exerciseIds }
