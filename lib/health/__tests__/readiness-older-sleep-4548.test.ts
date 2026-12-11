@@ -129,6 +129,20 @@ describe("the 'older sleep' read (#4548)", () => {
     expect(again).not.toHaveProperty('degraded')
     expect(readinessWrites()).toEqual(healthy)
   })
+
+  it("the older nights' own device lookup lost (the read answers): named as the switch day, readiness not stored", async () => {
+    const { sleep, body } = history(BASELINE_MIN_NIGHTS + 8, 1)
+    repo.listBodyMetrics.mockResolvedValue(body)
+    // Only the older read is told of the loss, so only the hook on THAT read can name it.
+    repo.listSleepSessions.mockImplementation(async (...a: unknown[]) => {
+      const [, f, t] = a as [string, string, string]
+      if (t < OLDER_TO) (a[3] as { onSwitchDayUnread?: () => void } | undefined)?.onSwitchDayUnread?.()
+      return sleep.filter(s => s.date >= f && s.date <= t)
+    })
+    const out = await buildReadinessPayload('u1', TZ)
+    expect(out.degraded).toEqual(['switch day'])
+    expect(readinessWrites()).toEqual([])
+  })
 })
 
 // The profile resolver's own marks (#4548): named on the answer, nothing stored from them.

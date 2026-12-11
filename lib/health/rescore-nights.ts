@@ -252,14 +252,24 @@ export function unpackRescoreTarget(target: NightRescoreTarget): { repo: NightRe
 }
 
 /**
- * #4548: wake days whose Sleep Score a pass did not store because the switch-day lookup that names each
- * night's device was lost, by user. The fingerprints a pass compares are taken fresh before every write
- * (`watchNights`), so a night a withheld pass skipped would look unchanged to the next write and keep
- * its stale score; the next pass for the user re-scores these days as well as the changed ones, and
- * only a pass that stores them clears them. In memory: a restart forgets them, and a day then waits for
- * the night to change again (today's is also stored by the next clean readiness read).
+ * #4548: a night whose Sleep Score and readiness scoring a pass withheld because the switch-day lookup
+ * that names each night's device was lost (even after one retry), with what that pass would have asked
+ * for on it: `arrived` (the night was not there before the write) and `ownerMarked` (the owner flipped
+ * its partial mark). Per user, in memory.
+ *
+ * The fingerprints a pass compares are taken fresh before every write (`watchNights`), so a night a
+ * withheld pass skipped would look unchanged to the next write and keep its stale score; the next pass
+ * for the user re-scores these days as well as the changed ones, with the same `arrived` and
+ * `ownerMarked`, so the anchor release it owes happens too. Only a pass that does the work forgets them.
+ * What this pass does NOT need the lookup for (the clears, the readiness clear for today, the Body
+ * Battery anchor release, marking a revised finished day whose night is gone) is done at once, as ever.
+ *
+ * A restart forgets the list: a changed finished night then keeps its previous, once-correct Sleep Score
+ * and a newly arrived finished night has none until the night changes again or something re-scores it
+ * (see #4548 for what does).
  */
-const owedSleepRescore = new Map<string, Set<string>>()
+interface OwedNight { arrived: boolean; ownerMarked: boolean }
+const owedSleepRescore = new Map<string, Map<string, OwedNight>>()
 
 const reportedWithheld = new Set<string>()
 
@@ -296,22 +306,32 @@ export async function rescoreChangedNights(
   const { scoreToday, deferReadiness } = scoring
   const { userId, tz, today } = watch
   const from = windowFrom(today)
-  const ownerDates = ownerChanged.filter(d => d <= today)
+  // #4548: days an earlier pass withheld for a lost lookup. The owner's own marks are re-scored wherever
+  // they fall, as ever; the rest only inside the window (a night older than it is not acted on).
+  const owedMap = owedSleepRescore.get(userId) ?? new Map<string, OwedNight>()
+  const owedDays = [...owedMap].filter(([d, o]) => d <= today && (d >= from || o.ownerMarked))
+  const ownerDates = [...new Set([...ownerChanged.filter(d => d <= today), ...owedDays.filter(([, o]) => o.ownerMarked).map(([d]) => d)])]
   const earliest = [from, ...ownerDates].reduce((a, b) => (a < b ? a : b))
-  // #4548: the nights' device lookup is lost: the scores below would be built on it, and nothing here
-  // would store them again, so a lost lookup stores nothing this pass (see `owedSleepRescore`).
+  // #4548: the nights' device lookup can be lost: the scores below would be built on it. One more read
+  // first (a one-row lookup failing twice is rare); if the retry is clean the pass runs as a healthy one.
   let switchDayLost = false
-  const sessions = await repo.listSleepSessions(userId, shiftDateStr(earliest, -SLEEP_SCORE_HISTORY_DAYS), today, { onSwitchDayUnread: () => { switchDayLost = true } })
+  const readNights = () => {
+    switchDayLost = false
+    return repo.listSleepSessions(userId, shiftDateStr(earliest, -SLEEP_SCORE_HISTORY_DAYS), today, { onSwitchDayUnread: () => { switchDayLost = true } })
+  }
+  let sessions = await readNights()
+  if (switchDayLost) sessions = await readNights()
   const after = nightFingerprints(sessions, tz, from, today)
-  const owed = [...(owedSleepRescore.get(userId) ?? [])].filter(d => d >= from && d <= today)
-  const changed = [...new Set([...changedNightDates(watch.before, after), ...ownerDates, ...owed])].sort()
+  const changed = [...new Set([...changedNightDates(watch.before, after), ...ownerDates, ...owedDays.map(([d]) => d)])].sort()
   const out: RescoreOutcome = { changed, sleepRescored: [], sleepCleared: [], readinessCleared: [], readinessScored: [], readinessMarked: [], batteryReleased: [] }
   if (changed.length === 0) return out
-  if (switchDayLost) {
-    owedSleepRescore.set(userId, new Set([...(owedSleepRescore.get(userId) ?? []), ...changed]))
-    reportWithheldSleepRescore(repo, userId, today)
-    return out
-  }
+  // What this pass would ask of each day, kept for the next pass if the Sleep Score is withheld below.
+  const asked = (day: string): OwedNight => ({
+    arrived: (!watch.before.has(day) && after.has(day) && !watch.hadDeletedOuraNight.has(day)) || owedMap.get(day)?.arrived === true,
+    ownerMarked: (ownerDates.includes(day) && after.has(day)) || owedMap.get(day)?.ownerMarked === true,
+  })
+  const withheldDays = new Map<string, OwedNight>()
+  const nights = nightSessions(sessions, tz)
 
   // The readiness read decides "today" on its own clock. A write that began before local midnight
   // and re-scores after it must treat the watched day as finished: cleared, the read would score the
@@ -319,7 +339,12 @@ export async function rescoreChangedNights(
   const stillToday = todayInTz(tz) === today
   for (const day of changed) {
     const scored = scoreNightForDate(sessions, day, tz)
-    if (scored) {
+    // A day with a night of its own is owed both its Sleep Score and its readiness scoring when the lookup
+    // is lost (a partial night has no Sleep Score, but today's readiness read is built on the lookup too).
+    if (switchDayLost && canonicalNightForDate(nights, day, tz)) withheldDays.set(day, asked(day))
+    if (scored && switchDayLost) {
+      // withheld, above
+    } else if (scored) {
       await repo.upsertOuraDailyDerived(userId, day, {
         sleepScore: scored.score,
         sleepContributors: scored.contributors,
@@ -335,17 +360,25 @@ export async function rescoreChangedNights(
       // #3099: a night appearing on a day where Oura had deleted one is a re-create, a revision: a
       // delete and a re-create in two webhooks must not release an anchor frozen while the night was
       // there. Only deleted rows count; a live nap or rest row on the day leaves a late night an arrival.
-      const arrived = !watch.before.has(day) && after.has(day) && !watch.hadDeletedOuraNight.has(day)
-      // #2265: the owner's mark on today's night changes what today's anchor was built from.
-      const ownerMarked = ownerDates.includes(day) && after.has(day)
+      // #4548: or what an earlier withheld pass was owed (`asked`).
+      const { arrived, ownerMarked } = asked(day)
       if ((arrived || ownerMarked) && await repo.releaseBodyBatteryAnchor(userId, day)) out.batteryReleased.push(day)
     }
   }
-  owedSleepRescore.delete(userId)
+  if (switchDayLost) {
+    owedSleepRescore.set(userId, new Map([...owedMap, ...withheldDays]))
+    reportWithheldSleepRescore(repo, userId, today)
+  } else {
+    owedSleepRescore.delete(userId)
+  }
 
   // #3872: readiness for each changed day, after its night's own scores, decided on the state the
   // job finds when it runs (so a deferred job that runs after a later write still scores right).
-  const job = () => scoreReadinessForDays(repo, userId, tz, changed, { markRevised: true, now, scoreToday })
+  // A lost lookup withholds the scoring of the days it would have scored (they are owed, above); a day
+  // with no night is only ever marked, which needs no lookup.
+  const readinessDays = switchDayLost ? changed.filter(d => !withheldDays.has(d)) : changed
+  if (readinessDays.length === 0) return out
+  const job = () => scoreReadinessForDays(repo, userId, tz, readinessDays, { markRevised: true, now, scoreToday })
   if (deferReadiness) {
     deferReadiness(() => repo.withOuraSleepWriteLock(userId, async () => logReadiness(await job())))
   } else {
