@@ -1,7 +1,7 @@
 // #2480: the Weight Trend card's slope was fitted to body-metadata's 7 `recent` rows while its
 // approved mockup says 30 days. The route now serves `weightTrend` — every weigh-in in the last 30
 // local days — and `recent` stays the 7 rows the sparkline, composition cards and metric sheets read.
-import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 
 const TZ = 'Australia/Brisbane'
 
@@ -33,13 +33,14 @@ vi.mock('@/lib/data', () => ({
 
 import { NextRequest } from 'next/server'
 import { GET } from '@/app/api/body-metadata/route'
-import { todayInTz, shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
+import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { computeWeightRateKgPerWeek, WEIGHT_TREND_WINDOW_DAYS } from '@trainingai/shared/health/long-term-goal-progress'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 
 const today = todayInTz(TZ)
 // #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
 // (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
-beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(dateStrMidnightInTz(today, TZ).getTime() + 12 * 3_600_000) }) })
+holdClockAtMiddayOf(today, TZ)
 afterAll(() => { vi.useRealTimers() })
 const day = (back: number) => shiftDateStr(today, -back)
 

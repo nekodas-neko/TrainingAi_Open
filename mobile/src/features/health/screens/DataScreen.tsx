@@ -19,7 +19,7 @@ import { useReportsContext } from '../../../development/diagnostics/ReportsProvi
 import { diagnosticsAvailable } from '../../../development/diagnostics/client';
 import { formatDayAndTime } from '@trainingai/shared/date-utils';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-import { importPermissionNote, importStatusError } from '../data/device-import';
+import { importPermissionNote, importStatusError, importStatusLines } from '../data/device-import';
 
 export function DataScreen() {
   const health = useHealthContext();
@@ -103,6 +103,11 @@ export function DataScreen() {
                 ? 'Readings are saved before upload. Your dashboard updates after they sync.'
                 : 'Sign in to sync your health readings.')}
         </AppText>
+        {importStatusLines(imported).map((line) => (
+          <AppText key={line} variant="caption" tone="muted">
+            {line}
+          </AppText>
+        ))}
         {imported.completed?.hrv && (
           <AppText variant="caption">
             HRV · {imported.completed.hrv.method}: {formatMs(imported.completed.hrv.value, { decimals: 1 })}

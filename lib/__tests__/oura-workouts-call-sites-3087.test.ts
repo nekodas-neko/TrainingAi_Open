@@ -1,6 +1,6 @@
 // #3087: Oura's own workouts reach the energy figure on the two other paths too — today's active
 // energy in /api/body-metadata, and the past-day budgets achievements judge food-logged days by.
-import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 
 const TZ = 'Australia/Brisbane'
 
@@ -33,11 +33,12 @@ import { NextRequest } from 'next/server'
 import { GET } from '@/app/api/body-metadata/route'
 import { pastDayCalorieBudgets } from '@/lib/achievements'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 
 const today = todayInTz(TZ)
 // #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
 // (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
-beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(dateStrMidnightInTz(today, TZ).getTime() + 12 * 3_600_000) }) })
+holdClockAtMiddayOf(today, TZ)
 afterAll(() => { vi.useRealTimers() })
 const yesterday = shiftDateStr(today, -1)
 // Workouts sit at local midday, so no zone edge moves them to another day.
