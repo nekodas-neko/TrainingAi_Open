@@ -11,6 +11,9 @@ import { withUserWriteBarrier, CUT_OFF } from '@/lib/data/postgres/user-write-ba
 import { SUPERSEDED_WARNING, UNSTAMPED_WARNING } from '@trainingai/shared/sync/edited-at';
 import { settleWalkingPlanSoon } from '@/lib/health/walking-plan-service';
 import { logError } from '@/lib/observability/log-error'
+import { LOST_READ_TEXT } from '@trainingai/shared/errors';
+import { reportWithheldOnce } from '@/lib/health/withheld-write-report';
+import { todayInTz, DEFAULT_TZ } from '@trainingai/shared/date-utils';
 
 /**
  * The envelope caps the batch at 100 mutations, and the largest bounded domain — `workout_log`,
@@ -115,6 +118,13 @@ export async function POST(req: NextRequest) {
     // server fault, and reporting those would bury real failures in routine noise — the same
     // reasoning `app/api/exercises` uses to report only past its duplicate-name branch.
     const retryable = result.errors.filter(e => e.retryable);
+    // #4581: a set or a finish refused because the session's periodization read was lost. The phone sends it
+    // again every sync while the read stays down, so each person-day is reported once, on top of the per-push row.
+    for (const e of retryable) {
+      if (e.error.includes(LOST_READ_TEXT)) {
+        reportWithheldOnce(userId, todayInTz(session.user?.timezone ?? DEFAULT_TZ), e.domain === 'workout_log' ? 'exercise log' : 'workout finish', ['session periodization'])
+      }
+    }
     if (retryable.length > 0) {
       // One row per push, not per mutation. A 100-mutation batch against a dead database would
       // otherwise write 100 near-identical rows, and `error_events` is a table this repo has

@@ -112,6 +112,8 @@ export function isBusyError(err: unknown): err is BusyError {
  * Marker property for the same reason as the errors above: two bundles can hold two copies of the class.
  */
 const LOST_READ_MARKER = 'trainingai/lost-read'
+/** The tail of its message: a per-mutation push answer carries only text, and the route recognises this one by it. */
+export const LOST_READ_TEXT = ' could not be read; nothing was stored. Try again in a moment.'
 
 export class LostReadError extends Error {
   readonly __lostRead = LOST_READ_MARKER
@@ -119,7 +121,7 @@ export class LostReadError extends Error {
   readonly read: string
 
   constructor(read: string, cause?: unknown) {
-    super(`${read} could not be read; nothing was stored. Try again in a moment.`, cause === undefined ? undefined : { cause })
+    super(`${read}${LOST_READ_TEXT}`, cause === undefined ? undefined : { cause })
     this.name = 'LostReadError'
     this.read = read
   }

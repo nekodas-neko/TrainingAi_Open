@@ -186,7 +186,7 @@ describe.skipIf(!canRun)('a lost session-phase read refuses the write and stores
       expect(await count('fixed', 'exercise_logs')).toBe(1)
     })
 
-    it('through the outbox push: a retryable answer, nothing stored, one report for the day, then the retry lands once', async () => {
+    it('through the outbox push: a retryable answer, nothing stored, then the retry lands once', async () => {
       const p = payload('base')
       const mutation = { id: 'm-1', domain: 'workout_log', date: DAY, payload: p } as never
       const before = await dump('base')
@@ -199,8 +199,6 @@ describe.skipIf(!canRun)('a lost session-phase read refuses the write and stores
         expect(a.errors[0]).toMatchObject({ id: 'm-1', domain: 'workout_log', retryable: true })
       }
       expect(await dump('base')).toEqual(before)
-      const reports = vi.mocked(reportServerError).mock.calls.filter(c => String((c[1] as { url?: string })?.url).includes('lost-read'))
-      expect(reports).toHaveLength(1)
 
       const healthy = await repo.pushMutations(U.base, [mutation])
       expect(healthy).toMatchObject({ processed: 1, errors: [] })
@@ -284,7 +282,6 @@ describe.skipIf(!canRun)('a lost session-phase read refuses the write and stores
       expect((await pool.query(`SELECT completed_at FROM workout_sessions WHERE id=$1`, [ws])).rows[0].completed_at).toBeNull()
       expect(await repo.pushMutations(U.base, [mutation])).toMatchObject({ processed: 1, errors: [] })
       expect((await pool.query(`SELECT completed_at FROM workout_sessions WHERE id=$1`, [ws])).rows[0].completed_at).not.toBeNull()
-      expect(vi.mocked(reportServerError).mock.calls.filter(c => String((c[1] as { url?: string })?.url).includes('lost-read'))).toHaveLength(1)
     })
   })
 })
