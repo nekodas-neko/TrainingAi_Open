@@ -18,7 +18,7 @@ export function literalReadNames(source: string): string[] {
 
 function sources(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
-    if (name === 'node_modules' || name === '__tests__' || name === '.next') continue
+    if (name === 'node_modules' || name === '__tests__' || name === '.next' || name === '__check_fixture__') continue
     const path = join(dir, name)
     if (statSync(path).isDirectory()) sources(path, out)
     else if (/\.tsx?$/.test(name)) out.push(path)
