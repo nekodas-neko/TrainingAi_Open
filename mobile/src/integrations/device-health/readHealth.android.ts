@@ -1,4 +1,4 @@
-import { formatCount } from '@trainingai/shared/format/number';
+import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import { formatBpm, formatKg, formatMs } from '@trainingai/shared/format/units';
 import {
   requestHealthConnectPermissions,
@@ -122,7 +122,7 @@ export async function readHealthSnapshot(timezone = DEFAULT_TZ): Promise<HealthS
       source: latest('Steps')?.sourcePackage,
     },
     ActiveCaloriesBurned: {
-      value: today?.activeCalories === undefined ? null : `${today.activeCalories} kcal`,
+      value: today?.activeCalories === undefined ? null : formatKcal(today.activeCalories),
       source: latest('ActiveCaloriesBurned')?.sourcePackage,
     },
     Weight: {

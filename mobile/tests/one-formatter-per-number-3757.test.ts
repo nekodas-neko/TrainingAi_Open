@@ -22,10 +22,11 @@ const PATTERNS: Record<string, RegExp> = {
   // to these two (see FEATURES_ONLY), so a platform adapter that reads a raw sample stays out.
   'a temperature written by hand (use formatTemperatureDeviation / formatTemperatureC)': /[}\d]\s?°\s?C\b|'°C'/,
   'a kcal figure written by hand (use formatKcal)': /[}\)]\s?kcal\b|\+\s*' ?kcal/,
+  // #4562: a millisecond figure with the unit glued on (`64ms`), or spaced but built by hand.
+  'a millisecond figure built by hand (use formatMs)': /[}\d)]ms\b(?!\w)(?=[`'"\s<])|\.toFixed\(\d\)\}\s?ms\b|\)\}\s?ms\b/,
 };
 
 const FEATURES_ONLY = new Set([
-  'a kcal figure written by hand (use formatKcal)',
   'a temperature written by hand (use formatTemperatureDeviation / formatTemperatureC)',
 ]);
 
@@ -89,4 +90,52 @@ test('the kcal and temperature guards catch a hand-written line and pass the for
   assert.doesNotMatch('formatTemperatureDeviation(dev)', temp);
   assert.doesNotMatch('caption="Deviation · °C"', temp);
   assert.doesNotMatch("unit={metric === 'calories' ? 'kcal' : 'g'}", kcal);
+});
+
+// #4562: a unit passed separately from a value that was formatted by hand (`value: String(x)` with
+// `unit: 'bpm'`). `metricValue(x, 'kcal', 0)` and `formatCount(x)` are the formatters, so they pass.
+const UNIT_RE = /\bunit\s*[:=]\s*\{?\s*['"](kcal|°C|bpm|ms|kg)['"]/;
+const HAND_VALUE_RE = /\bvalue\s*[:=]\s*\{?\s*(?:String\(|Math\.round\(|`|[^,}\n]*\.toFixed\()/;
+const HAND_VALUE_LINE_RE = new RegExp(`${HAND_VALUE_RE.source}`);
+
+function separateUnitHits(text: string): string[] {
+  const lines = text.split('\n');
+  return lines.flatMap((line, i) => {
+    if (!UNIT_RE.test(line)) return [];
+    // The value sits on the same line, or on the lines of the same object or JSX element around it.
+    const near = [lines[i - 1], line, lines[i + 1]].filter((l): l is string => l !== undefined);
+    const own = line.replace(/^[\s\S]*?(?=\bvalue\b)/, '');
+    return HAND_VALUE_LINE_RE.test(own) || near.some((l) => l !== line && HAND_VALUE_LINE_RE.test(l) && !UNIT_RE.test(l))
+      ? [line.trim()]
+      : [];
+  });
+}
+
+test('no unit passed separately from a hand-formatted value in Preview', () => {
+  const hits = [...code].flatMap(([file, text]) => separateUnitHits(text).map((line) => `${file}: ${line}`));
+  assert.deepEqual(hits, []);
+});
+
+test('the separate-unit guard catches three bad lines and passes the formatters', () => {
+  assert.equal(separateUnitHits("{ label: 'Average', value: String(avg), unit: 'bpm' }").length, 1);
+  assert.equal(separateUnitHits("{ label: 'Calories', value: Math.round(kcal), unit: 'kcal' }").length, 1);
+  assert.equal(separateUnitHits('<MetricTile value={x.toFixed(1)}\n unit="ms" />').length, 1);
+  assert.equal(separateUnitHits("{ label: 'Calories', value: formatCount(kcal), unit: 'kcal' }").length, 0);
+  assert.equal(separateUnitHits("{ value: metricValue(x, 'kcal', 0), unit: 'kcal' }").length, 0);
+  assert.equal(separateUnitHits("{ value: metricValue(x, '', 0), unit: 'bpm' }").length, 0);
+});
+
+test('the millisecond guard catches a glued or hand-built figure and passes formatMs', () => {
+  const ms = PATTERNS['a millisecond figure built by hand (use formatMs)'];
+  assert.match('`${h.ms}ms`', ms);
+  assert.match('`${v.toFixed(1)} ms`', ms);
+  assert.match('`${Math.round(v)} ms`', ms);
+  assert.doesNotMatch('formatMs(v)', ms);
+  assert.doesNotMatch('const durationMs = 5', ms);
+});
+
+test('the Health Connect active energy goes through formatKcal (#4562)', () => {
+  const src = code.get('src/integrations/device-health/readHealth.android.ts') ?? '';
+  assert.match(src, /formatKcal\(today\.activeCalories\)/);
+  assert.doesNotMatch(src, /activeCalories\} kcal/);
 });
