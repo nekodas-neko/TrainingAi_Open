@@ -99,6 +99,8 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
       if (!reply.proceed) return;
       importNow(true);
     } catch (cause) {
+      // The newest failure has the header: an older export failure does not stay in front of it.
+      setExportError(null);
       setImportError(
         cause instanceof Error ? cause.message : `Could not ask ${deviceHealthName} for permission.`,
       );
