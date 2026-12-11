@@ -36,8 +36,16 @@ const heartResponse = z.object({
   nights: z.array(z.object({ date: z.string(), restingHr: z.number().nullable(), hrvMs: z.number().nullable() })),
 })
 
+/**
+ * A copy too: `HealthInsight.tsx` parses the insight answer with an inline schema inside the component. Keep in step
+ * with `mobile/src/features/health/components/HealthInsight.tsx` (the `.parse(` after `resources.write('POST', '/api/ai/health-insight'`);
+ * `phone-schemas-copy.test.ts` fails when the component's text no longer holds this schema.
+ */
+export const HEALTH_INSIGHT_SCHEMA_TEXT = '.object({ insight: z.string(), degraded: z.boolean().optional() })'
+const healthInsight = z.object({ insight: z.string(), degraded: z.boolean().optional() })
+
 export type PhoneRoute =
-  | 'readiness' | 'dose-vitals' | 'heart-response' | 'cardio-week' | 'cardio-trends' | 'segment-stats' | 'health-trends' | 'weekly-digest' | 'month-window'
+  | 'health-insight' | 'readiness' | 'dose-vitals' | 'heart-response' | 'cardio-week' | 'cardio-trends' | 'segment-stats' | 'health-trends' | 'weekly-digest' | 'month-window'
   | 'daily-digest' | 'body-battery' | 'day-log' | 'workout-session' | 'next-prescription' | 'running-bests' | 'run-type-stats' | 'week-window'
 
 /** Parse `body` with the phone's schema for `route`; throws (a ZodError) as the phone would. */
@@ -48,6 +56,7 @@ export async function phoneParse(route: PhoneRoute, body: unknown): Promise<unkn
   const nutrition = () => bundle('mobile/src/features/nutrition/data/models.ts')
   const schema = async (): Promise<z.ZodType> => {
     switch (route) {
+      case 'health-insight': return healthInsight
       case 'readiness': return ((await health()).readinessSpec as (d: string) => { schema: z.ZodType })('2026-12-10').schema
       case 'dose-vitals': return ((await health()).doseVitalsSpec as { schema: z.ZodType }).schema
       case 'heart-response': return heartResponse
