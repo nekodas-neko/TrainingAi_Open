@@ -151,7 +151,7 @@ export function walkingBehindLine(walking: WalkingBlock): string | null {
   const chances = left.filter((date) => date > today || !rows.get(date)?.stepsMet).length;
   const minutes = counted.reduce((sum, date) => sum + (rows.get(date)?.activeMinutes ?? 0), 0);
   const parts: string[] = [];
-  if (stepDaysMet + chances < needed) parts.push(`${stepDaysMet} of ${needed} step days`);
+  if (stepDaysMet + chances < needed) parts.push(`${stepDaysMet} of ${needed} days with enough steps`);
   if (targets.activeMinutesPerWeek - minutes > left.length * targets.activeMinutesPerDay) {
     parts.push(`${commas(minutes)} of ${commas(targets.activeMinutesPerWeek)} active minutes`);
   }
