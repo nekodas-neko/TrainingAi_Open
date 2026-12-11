@@ -1,3 +1,4 @@
+import { formatMs } from '@trainingai/shared/format/units';
 import { useState } from 'react';
 import { AppState } from 'react-native';
 import { AppButton, AppText, Card, ChipPicker, Stack } from '../../../shared/ui';
@@ -35,7 +36,7 @@ export function AppHandoffDebugCard() {
         result.outcome,
         result.method,
         `overlay ${result.overlayGranted ? 'on' : 'off'}`,
-        `${Math.round(result.elapsedMs)} ms`,
+        formatMs(result.elapsedMs),
         `app ${AppState.currentState}`,
         result.error,
       ]

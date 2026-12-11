@@ -1,4 +1,4 @@
-import { formatVolumeKg } from '@trainingai/shared/format/number';
+import { formatKcal, formatVolumeKg } from '@trainingai/shared/format/number';
 import { beatsPersonalRecord, estimateOneRm, withPrescribedBars } from '@trainingai/shared/1rm';
 import { computeSetAggregates } from '@trainingai/shared/workout/set-aggregates';
 import { bodyweightSetLoadKg } from '@trainingai/shared/workout/bodyweight-load';
@@ -207,7 +207,7 @@ export function workoutDaySummary(
     ],
     energy:
       energy && energy.kcal > 0
-        ? `~${Math.round(energy.kcal)} kcal estimated ${energy.source === 'hr' ? 'from heart rate' : 'from the exercises'}`
+        ? `~${formatKcal(energy.kcal)} estimated ${energy.source === 'hr' ? 'from heart rate' : 'from the exercises'}`
         : null,
   };
 }

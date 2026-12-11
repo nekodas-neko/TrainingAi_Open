@@ -1,4 +1,4 @@
-import { formatCount } from '@trainingai/shared/format/number';
+import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { plural } from '@trainingai/shared/format/plural';
 import { useState } from 'react';
@@ -55,7 +55,7 @@ export function WeeklyNutrition({
   const { days: loggedDays, average } = loggedAverage(days ?? [], metric);
   const target =
     metric === 'calories' && calorieTarget != null && calorieTarget > 0
-      ? { value: calorieTarget, label: `Target: ${formatCount(calorieTarget)} kcal/day` }
+      ? { value: calorieTarget, label: `Target: ${formatKcal(calorieTarget)}/day` }
       : undefined;
   const color = {
     calories: theme.colors.brand,
@@ -115,7 +115,7 @@ export function WeeklyNutrition({
       <AppText variant="caption" tone="muted">
         {average == null
           ? 'No food logged this week yet.'
-          : `${target ? `Target: ${formatCount(calorieTarget!)} kcal/day · ` : ''}avg of ${plural(loggedDays, 'logged day', 'logged days')}: ${formatCount(average)} ${metric === 'calories' ? 'kcal' : 'g'}`}
+          : `${target ? `Target: ${formatKcal(calorieTarget!)}/day · ` : ''}avg of ${plural(loggedDays, 'logged day', 'logged days')}: ${formatCount(average)} ${metric === 'calories' ? 'kcal' : 'g'}`}
       </AppText>
       {adherence.data && adherence.data.requiredMealTypeCount > 0 && (
         <Stack gap="xs">
@@ -159,7 +159,7 @@ export function WeeklyNutrition({
             subtitle={
               d.logged === false
                 ? 'Not logged'
-                : `${Math.round(d.calories)} kcal · P ${Math.round(d.proteinG)} · C ${Math.round(d.carbsG)} · F ${Math.round(d.fatG)}`
+                : `${formatKcal(d.calories)} · P ${Math.round(d.proteinG)} · C ${Math.round(d.carbsG)} · F ${Math.round(d.fatG)}`
             }
             onPress={() => onDay(d.date)}
           />

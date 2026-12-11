@@ -1,5 +1,5 @@
 import { plural } from '@trainingai/shared/format/plural';
-import { formatCount } from '@trainingai/shared/format/number';
+import { formatKcal } from '@trainingai/shared/format/number';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { AppButton, AppText, Card, Icon, ListRow, Skeleton, Stack } from '../../../shared/ui';
@@ -77,13 +77,13 @@ export function PlanCard({
       ) : (
         <>
           <AppText variant="caption" tone="muted">
-            {formatCount(variant?.targetCalories)} kcal · {meals.length} {meals.length === 1 ? 'meal' : 'meals'}
+            {formatKcal(variant?.targetCalories)} · {meals.length} {meals.length === 1 ? 'meal' : 'meals'}
           </AppText>
           {meals.map((m) => (
             <ListRow
               key={m.id ?? m.position}
               title={m.name}
-              subtitle={`${Math.round(m.targetCalories)} kcal · ${m.ingredients.length} ${m.ingredients.length === 1 ? 'ingredient' : 'ingredients'}`}
+              subtitle={`${formatKcal(m.targetCalories)} · ${m.ingredients.length} ${m.ingredients.length === 1 ? 'ingredient' : 'ingredients'}`}
               trailing={
                 m.savedMealId || (m.id && n.view.planLinks[m.id]) ? (
                   <View accessible accessibilityLabel="Saved">

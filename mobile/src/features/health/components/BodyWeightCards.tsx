@@ -1,4 +1,5 @@
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
+import { formatFixed } from '@trainingai/shared/format/number';
 import { correctedSpan } from '@trainingai/shared/health/body-fat-display';
 import {
   WEIGHT_TREND_WINDOW_DAYS,
@@ -81,6 +82,7 @@ export function BodyWeightCard({
     <HealthMetricCard
       title="Body Weight"
       value={weight}
+      valueText={weight === null ? undefined : formatFixed(weight, 1)}
       unit="kg"
       decimals={1}
       accent={bodyCardColors.weight}

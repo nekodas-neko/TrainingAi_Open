@@ -3,6 +3,7 @@ import { countedEstimates, slotCloseHour } from '@trainingai/shared/nutrition/me
 import { planMealTypeId, type MealTypeWindow } from '@trainingai/shared/nutrition/meal-type-for-time';
 import type { MealType } from '@trainingai/shared/types/nutrition';
 import type { MealPlan } from '../../nutrition/data/models.ts';
+import { formatKcal } from '@trainingai/shared/format/number';
 
 // Estimated meals (#2123). A plan meal whose slot has passed with nothing logged is assumed eaten
 // (#2122) and counts toward the day's ring until the owner answers. These are the pure rules for
@@ -78,7 +79,7 @@ export function reminderTarget(planMealId: string, meals: readonly PlanMeal[], m
 
 /** The line that keeps the assumption visible wherever an estimated meal appears. */
 export function assumedLine(mealName: string, kcal: number) {
-  return `Assumed: ${mealName}, 1 serving · ${Math.round(kcal)} kcal`;
+  return `Assumed: ${mealName}, 1 serving · ${formatKcal(kcal)}`;
 }
 
 /** Plan meals to offer under "From your plan": not the estimated one, with ingredients to log, and
@@ -151,7 +152,7 @@ export function estimateReminders(input: {
 export function reminderText(reminder: MealEstimateReminder) {
   return {
     title: `${reminder.mealTypeName}: ${reminder.mealName}, 1 serving`,
-    body: `Counted as about ${reminder.kcal} kcal until you answer.`,
+    body: `Counted as about ${formatKcal(reminder.kcal)} until you answer.`,
   };
 }
 

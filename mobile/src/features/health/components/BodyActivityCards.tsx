@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { formatWaterMl } from '@trainingai/shared/format/number';
+import { formatKcal, formatWaterMl } from '@trainingai/shared/format/number';
 import { formatCount } from '@trainingai/shared/format/number';
 import {
   balanceZone,
@@ -130,19 +130,19 @@ function EnergyBalanceCardImpl() {
           {maintenance && (
             <AppText variant="caption" tone="muted">
               {maintenance.source === 'calibrated'
-                ? `Your measured maintenance is ${formatCount(maintenance.kcal)} kcal (${maintenance.confidence} confidence, ${maintenance.daysLogged} of ${maintenance.daysInWindow} days logged)${
+                ? `Your measured maintenance is ${formatKcal(maintenance.kcal)} (${maintenance.confidence} confidence, ${maintenance.daysLogged} of ${maintenance.daysInWindow} days logged)${
                     maintenance.weightRateKgPerWeek != null && maintenance.weightRateKgPerWeek !== 0
                       ? ` — trending ${maintenance.weightRateKgPerWeek > 0 ? '+' : ''}${maintenance.weightRateKgPerWeek} kg/week`
                       : ''
                   }.`
-                : `Estimated maintenance ${formatCount(maintenance.kcal)} kcal — ${maintenance.gapMessage ?? 'the profile-based estimate is used until there is enough logged history'}.`}
+                : `Estimated maintenance ${formatKcal(maintenance.kcal)} — ${maintenance.gapMessage ?? 'the profile-based estimate is used until there is enough logged history'}.`}
             </AppText>
           )}
           <Disclosure title="How your energy balance is calculated">
             <AppText variant="caption" tone="muted">
               Calories out = your resting burn (
-              {formatCount(balance.restingBaseKcal ?? 0)} kcal) plus measured
-              movement ({formatCount(balance.activeKcal ?? 0)} kcal from workouts,
+              {formatKcal(balance.restingBaseKcal ?? 0)}) plus measured
+              movement ({formatKcal(balance.activeKcal ?? 0)} from workouts,
               activities and every step you take). Your resting burn already has habitual daily
               movement taken out of it, so the movement you record is added once, not counted twice.
             </AppText>

@@ -34,6 +34,7 @@ import { MEAL_TYPE_ICON_CHOICES, mealTypeIconName } from './meal-type-icon-names
 import { GoalRecommendation } from './GoalRecommendation';
 import { NutritionReminders } from '../../platform/components/NutritionReminders';
 import { ReminderPreferenceSwitch } from '../../platform/components/ReminderPreferenceSwitch';
+import { formatKcal } from '@trainingai/shared/format/number';
 const formSchema = z.object({
   name: z.string(),
   emoji: z.string(),
@@ -387,12 +388,12 @@ function NutritionTargetsEditor({ onClose }: { onClose: () => void }) {
       {mismatch && (
         <Card>
           <AppText>
-            Your macros come to {Math.round(implied)} kcal —{' '}
+            Your macros come to {formatKcal(implied)} —{' '}
             {Math.abs(Math.round(implied - goal))} {implied > goal ? 'more' : 'less'} than the
             calorie target.
           </AppText>
           <AppButton
-            title={'Fit carbs to ' + Math.round(goal) + ' kcal'}
+            title={'Fit carbs to ' + formatKcal(goal)}
             variant="secondary"
             onPress={() =>
               draft.setValue({

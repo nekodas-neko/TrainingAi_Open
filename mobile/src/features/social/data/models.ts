@@ -1,4 +1,5 @@
 import { formatLifetimeVolume, formatVolumeKg } from '@trainingai/shared/format/number';
+import { formatLoadKg } from '@trainingai/shared/format/units';
 import { z } from 'zod';
 import { isMarked } from '../../../core/sync/marked-answer.ts';
 import { titleName } from '../../rewards/data/view.ts';
@@ -164,7 +165,7 @@ export function titleLabel(key: string | null | undefined) {
 export function feedText(event: z.infer<typeof feedSpec.schema>['events'][number]) {
   const p = event.payload;
   if (event.type === 'pr') {
-    return `Hit a new PR on ${p.exerciseName ?? 'an exercise'}${p.weightKg == null ? '' : ` — ${Math.round(p.weightKg)} kg`}`;
+    return `Hit a new PR on ${p.exerciseName ?? 'an exercise'}${p.weightKg == null ? '' : ` — ${formatLoadKg(p.weightKg)}`}`;
   }
   if (event.type === 'level_up') {
     return `Reached level ${p.level ?? '—'}`;

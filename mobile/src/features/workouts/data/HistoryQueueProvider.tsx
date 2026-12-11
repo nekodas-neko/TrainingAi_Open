@@ -47,6 +47,9 @@ export function HistoryQueueProvider({ children }: PropsWithChildren) {
                 '/api/strength-trend',
                 '/api/personal-records',
                 '/api/weekly-stats',
+                // An edited or deleted record changes the weights the next session suggests, and ends
+                // the hold on a session preview taken before it (#4557).
+                '/api/workout-data',
                 ...(!change ? healthReadPaths : []),
               ]);
               if (!change) {

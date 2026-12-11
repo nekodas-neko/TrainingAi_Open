@@ -24,8 +24,33 @@ export function formatCount(n: number | null | undefined, opts?: { decimals?: nu
   if (!isNumber(n)) return ABSENT
   const decimals = opts?.decimals ?? 0
   // Whole numbers round like `Math.round` (half up, so -2.5 is -2); places are left to Intl.
-  const value = decimals === 0 ? Math.round(n) + 0 : n
+  const value = decimals === 0 ? Math.round(n) + 0 : Number(n.toFixed(decimals)) === 0 ? 0 : n
   return value.toLocaleString(LOCALE, { maximumFractionDigits: decimals })
+}
+
+/**
+ * A number with exactly `decimals` places, grouped: `1.30`, `82.0`, `1,234.50`. `formatCount` keeps
+ * UP TO that many, so a figure that must not change width (a ratio, a weight) reads here. Absent
+ * reads `—`; a value that rounds to zero is `0.0`, never `-0.0`.
+ */
+export function formatFixed(n: number | null | undefined, decimals: number): string {
+  if (!isNumber(n)) return ABSENT
+  const value = Number(n.toFixed(decimals)) === 0 ? 0 : n
+  return value.toLocaleString(LOCALE, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+}
+
+/** The training-load ratio, always two places: `1.30`. */
+export function formatRatio(n: number | null | undefined): string {
+  return formatFixed(n, 2)
+}
+
+/**
+ * Energy: `2,153 kcal`. Rounds like `formatCount`, so `2,153.6` reads `2,154 kcal` as the hand-written
+ * `Math.round(x) + ' kcal'` did, with the separator the other screens already had. Absent reads `— kcal`,
+ * the way the one sentence that already named a missing figure wrote it, never `0 kcal`.
+ */
+export function formatKcal(kcal: number | null | undefined): string {
+  return `${isNumber(kcal) ? formatCount(kcal) : ABSENT} kcal`
 }
 
 /** Experience points: `12,345 XP`. */

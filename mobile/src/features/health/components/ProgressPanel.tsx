@@ -46,6 +46,7 @@ import {
   strengthGroups,
   isWithheld,
   trendEmptyLine,
+  effortBarDescription,
   type GoalKey,
 } from '../progressPresentation';
 
@@ -119,7 +120,7 @@ function TrendsCard() {
                 bars={series.map((point) => ({
                   label: formatDateDisplay(point.date, 'short'),
                   value: point.sessionLoad,
-                  description: `${point.date}: RPE ${point.sessionRpe}/10, effort load ${point.sessionLoad}`,
+                  description: effortBarDescription(point),
                 }))}
               />
             ) : (

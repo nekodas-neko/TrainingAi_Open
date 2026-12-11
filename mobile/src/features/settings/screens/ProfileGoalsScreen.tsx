@@ -29,6 +29,7 @@ import {
 } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { failureNotice } from '../../../core/reporting/index.ts';
+import { formatKcal } from '@trainingai/shared/format/number';
 const profile = z
   .object({
     displayName: z.string().nullish(),
@@ -323,7 +324,7 @@ function ProfileGoalsForm({
             <AppText tone="muted">
               {energy.data?.balance?.budgetKcal == null
                 ? 'Complete your profile to calculate a daily budget.'
-                : `Today’s budget: ${Math.round(energy.data.balance.budgetKcal)} kcal`}
+                : `Today’s budget: ${formatKcal(energy.data.balance.budgetKcal)}`}
             </AppText>
             <SwitchRow
               label="Use my own calorie target"
