@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ScopedStorage } from '../storage/LocalStorage.ts';
 import { withDeadline } from './deadline.ts';
+import { isNetworkFailure } from '../reporting/scrub.ts';
 
 // One kind of history, downloaded one key (a date, a month or a view name) at a time. `keys` is
 // ordered newest first, so an interrupted download has already saved the most useful days.
@@ -21,10 +22,10 @@ export const HISTORY_REQUEST_MS = 40_000;
 export const HISTORY_RUN_MS = 10 * 60_000;
 export class NoAnswer extends Error {}
 class RunLong extends Error {}
-type Failure = 'offline' | 'account' | 'busy' | 'unreadable' | 'slow' | 'long';
+export type Failure = 'offline' | 'account' | 'busy' | 'unreadable' | 'slow' | 'long' | 'local';
 // An HTTP status or a reply that does not parse comes from the server; anything else thrown by a
 // read (a fetch that never connected) is the phone being offline.
-function classify(error: unknown): Failure {
+export function classify(error: unknown): Failure {
   if (error instanceof RetryLater) {
     return 'busy';
   }
@@ -43,6 +44,9 @@ function classify(error: unknown): Failure {
   if (status !== null || (error instanceof Error && /^(ZodError|SyntaxError)$/.test(error.name))) {
     return 'unreadable';
   }
+  // #4565: an error that is not the network's (a full disk, a failed local write) is not "no
+  // connection". Timeouts and aborts are network failures here, so they keep reading as offline.
+  if (error instanceof Error && !isNetworkFailure(error)) return 'local';
   return 'offline';
 }
 const failureText: Record<Exclude<Failure, 'unreadable'>, string> = {
@@ -52,6 +56,7 @@ const failureText: Record<Exclude<Failure, 'unreadable'>, string> = {
     'History download paused: no connection. It carries on from where it stopped once you are online.',
   account: 'History download paused: check your account, then tap Resume.',
   busy: 'History download paused: TrainingAi is busy. It carries on from where it stopped.',
+  local: 'History download paused: could not save to this phone. Free some space, then tap Resume.',
 };
 // A key the server keeps failing to serve is skipped after this many reads, so one bad day cannot
 // hold back every older one. Skipped keys are counted and shown when the download ends.
@@ -111,6 +116,8 @@ export class HistoryDownload {
   private cursors: Record<string, string | null> = {};
   private skipped: Record<string, string[]> = {};
   private running: Promise<void> | null = null;
+  // Why the last run stopped, in memory only: a phone-side failure is not retried on every foreground.
+  private stoppedFor: Failure | null = null;
   private initializing: Promise<void> | null = null;
   constructor(
     private storage: ScopedStorage,
@@ -189,7 +196,11 @@ export class HistoryDownload {
   // cursors. One the user cancelled waits for them.
   async resumeIfInterrupted() {
     await this.initialize();
-    if (!this.running && (this.current.status === 'running' || this.current.status === 'failed')) {
+    if (
+      !this.running &&
+      this.stoppedFor !== 'local' &&
+      (this.current.status === 'running' || this.current.status === 'failed')
+    ) {
       await this.resume();
     }
   }
@@ -227,6 +238,7 @@ export class HistoryDownload {
   }
   private go() {
     const generation = ++this.generation;
+    this.stoppedFor = null;
     this.publish({ status: 'running', error: null });
     this.running = this.run(generation).finally(() => {
       if (generation === this.generation) {
@@ -274,6 +286,7 @@ export class HistoryDownload {
         return;
       }
       const failure = classify(error);
+      this.stoppedFor = failure;
       this.publish({
         status: 'failed',
         error: failureText[failure === 'unreadable' ? 'offline' : failure],

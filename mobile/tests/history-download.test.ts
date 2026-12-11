@@ -52,7 +52,7 @@ function server(userId: string) {
     timezone: 'Australia/Brisbane',
     get: async (path: string, query?: Record<string, string>): Promise<unknown> => {
       if (state.offline) {
-        throw new Error('offline');
+        throw new TypeError('Network request failed');
       }
       state.reads.push(`${path}?${new URLSearchParams(query).toString()}`);
       if (path === '/api/day-log') {
@@ -65,7 +65,7 @@ function server(userId: string) {
     },
     post: async () => {
       state.pushes++;
-      throw new Error('offline');
+      throw new TypeError('Network request failed');
     },
   };
   return { state, connection };
@@ -285,7 +285,7 @@ test('food logs and check-ins download, a food logged mid-read is kept, and the 
     timezone: 'Australia/Brisbane',
     get: async (path: string, query?: Record<string, string>): Promise<unknown> => {
       if (offline) {
-        throw new Error('offline');
+        throw new TypeError('Network request failed');
       }
       reads.push(`${path}:${query?.date ?? ''}`);
       if (path.endsWith('meal-types')) {
@@ -314,7 +314,7 @@ test('food logs and check-ins download, a food logged mid-read is kept, and the 
       throw new Error(`Unexpected ${path}`);
     },
     post: async () => {
-      throw new Error('offline');
+      throw new TypeError('Network request failed');
     },
   };
   const make = () =>

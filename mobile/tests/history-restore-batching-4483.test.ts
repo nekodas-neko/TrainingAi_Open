@@ -36,13 +36,13 @@ function server(userId = 'one') {
     userId,
     timezone: 'Australia/Brisbane',
     get: async (path: string, query?: Record<string, string>): Promise<unknown> => {
-      if (state.offline) throw new Error('offline');
+      if (state.offline) throw new TypeError('Network request failed');
       state.reads.push(`${path}?${new URLSearchParams(query).toString()}`);
       if (path === '/api/day-log') return { date: query!.date, exercises: [] };
       throw new Error(`Unexpected ${path}`);
     },
     post: async () => {
-      throw new Error('offline');
+      throw new TypeError('Network request failed');
     },
   };
   return { state, connection };
