@@ -4,7 +4,6 @@
 // stores exactly what a never-failed one does. Driven through the real `buildReadinessPayload`.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { BASELINE_MIN_NIGHTS } from '@trainingai/shared/health/readiness-composite'
-import { currentSleepScore } from '@trainingai/shared/health/sleep-card-night'
 
 const repo = {
   listBodyMetrics: vi.fn(async (_u: string, _f: string, _t: string) => [] as unknown[]),
