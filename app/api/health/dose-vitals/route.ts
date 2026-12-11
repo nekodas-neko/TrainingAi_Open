@@ -4,6 +4,8 @@ import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { reportServerError } from '@/lib/observability'
 import { nightVitals } from '@/lib/health/readiness-night-inputs'
+import { readSwitchDay, SWITCH_DAY_READ } from '@trainingai/shared/health/switch-day-read'
+import { lostReads } from '@/lib/degraded-reads'
 import { DEFAULT_TZ, todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { DOSE_EFFECT_LOOKBACK_DAYS, type DoseEvent } from '@trainingai/shared/health/dose-context'
 
@@ -37,6 +39,8 @@ export interface DoseVitalsResponse {
   effectLookbackDays: number
   doses: DoseEvent[]
   nights: DoseVitalsNight[]
+  /** The reads this answer lost (#4548); present only then. */
+  degraded?: string[]
 }
 
 const fromX8 = (x: number | null | undefined) => (x == null ? null : Math.round((x / 8) * 10) / 10)
@@ -56,13 +60,16 @@ export async function GET(req: NextRequest) {
 
   try {
     const repo = await getRepository()
-    const [doses, summaries, bodyMetrics, switchDay] = await Promise.all([
+    const [doses, summaries, bodyMetrics, switchRead] = await Promise.all([
       repo.listDoseEvents(userId, from, to),
       repo.getOuraDailySummary(userId, from, to),
       repo.listBodyMetrics(userId, from, to),
-      // A failed lookup reads as no switch, so the ring's value stands, as before the switch existed.
-      repo.getOuraCloudSwitchDay(userId).catch(() => null),
+      // A failed lookup still reads as no switch here, and is named in the answer (#4548).
+      readSwitchDay(repo, userId),
     ])
+    const reads = lostReads()
+    if (!switchRead.ok) reads.lost(SWITCH_DAY_READ)
+    const switchDay = switchRead.day
     const nights: DoseVitalsNight[] = nightVitals({ summaries, bodyMetrics, switchDay, from, to }).map(n => ({
       date: n.date,
       // The night's LOW, not its mean: the stored baseline tracks the lows (09-06: low 51.7, mean
@@ -74,7 +81,7 @@ export async function GET(req: NextRequest) {
       restingHrSource: n.restingHrSource,
       hrvSource: n.hrvSource,
     }))
-    const body: DoseVitalsResponse = { from, to, effectLookbackDays: DOSE_EFFECT_LOOKBACK_DAYS, doses, nights }
+    const body: DoseVitalsResponse = { from, to, effectLookbackDays: DOSE_EFFECT_LOOKBACK_DAYS, doses, nights, ...reads.mark() }
     return NextResponse.json(body, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (err) {
     reportServerError(err, { userId, url: req.nextUrl.pathname })

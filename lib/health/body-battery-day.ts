@@ -17,6 +17,7 @@ import { buildDaytimeStressSeriesFromModel, summarizeStressDay, type StressPoint
 import { resolveAnchor, type AnchorSource } from '@/lib/health/body-battery-anchor'
 import { ouraDaytimeHighStress } from '@/lib/oura/cloud/readiness-signals-map'
 import { buildReadinessPayload } from '@/lib/health/readiness-payload'
+import { STORED_ROW_READS } from '@trainingai/shared/health/stored-row-reads'
 import { metricAvailability, type MetricAvailability } from '@/lib/health/score-availability'
 import { getDailyGoals } from '@trainingai/shared/health/daily-goals'
 import { dayStepCount } from '@trainingai/shared/health/activity-steps'
@@ -298,7 +299,13 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
   const readinessPlausible = ouraDay != null || ownSleepScore != null || bodyMetrics.length > 0
   if (computeReadinessIfMissing && derivedReadiness == null && !daySnapshot && readinessPlausible) {
     try {
-      await buildReadinessPayload(userId, tz, ouraCloudFrom)
+      const built = await buildReadinessPayload(userId, tz, ouraCloudFrom)
+      // #4548: the payload answers instead of throwing when a read behind a stored readiness row is lost,
+      // and then stores no row. Taking the re-read below as a clean "no row" would anchor on the sleep
+      // score (provisional) and store that. A lost read the readiness row is built on is this card's own lost
+      // `readiness` read: the answer is marked and nothing is stored, and the next clean open anchors on
+      // readiness like a pass that never failed.
+      if (built?.degraded?.some(name => STORED_ROW_READS.readiness.includes(name))) reads.lost('readiness')
       // Deliberately re-read rather than using the returned `score`. The builder persists only when
       // it formed a real composite; with thin data it still returns a number, and treating that as
       // an anchor would replace an honest `default`/`sleep` with a confident-looking wrong one.
