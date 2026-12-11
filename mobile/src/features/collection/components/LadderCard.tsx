@@ -29,7 +29,6 @@ export function LadderCard({ ladder }: { ladder: LadderModel }) {
       <CatRoster
         faucet={ladder.faucet}
         roster={ladder.roster}
-        more={ladder.more}
         total={ladder.total}
         note={ladder.decay}
       />

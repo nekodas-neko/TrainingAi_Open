@@ -123,13 +123,16 @@ test('the alert and the card agree on what is stale', () => {
   assert.equal(checkRingAlert(DEFAULT_RING_ALERT, reading(5, { ageMinutes: 60 })).notify, true);
 });
 
-test('the Settings “Live workout status” row is information only, with no Coming soon badge', () => {
+test('the Settings “Live workout status” line is information only, with no Coming soon badge', () => {
   const src = readFileSync(
     new URL('../src/features/settings/screens/SettingsScreen.tsx', import.meta.url),
     'utf8',
   );
-  const row = /<ListRow\s+title="Live workout status"\s+subtitle="Shown as an Android Live Update while a workout runs"\s*\/>/;
-  assert.match(src, row);
+  assert.match(
+    src,
+    /<AppText variant="caption" tone="muted">\s*Live workout status: shown as an Android Live Update while a workout runs\.\s*<\/AppText>/,
+  );
+  assert.doesNotMatch(src, /<ListRow/);
   assert.doesNotMatch(src, /FeatureRow|Coming soon/);
 });
 

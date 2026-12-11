@@ -24,20 +24,7 @@ function bundle(file: string): Promise<Record<string, unknown>> {
 }
 
 /**
- * A copy, not the phone's own: `VialSheet.tsx` keeps `inputsSchema` unexported inside a component file,
- * and bundling that file pulls in the whole screen (esbuild fails with 133 errors). Keep in step with
- * `mobile/src/features/nutrition/components/VialSheet.tsx` `inputsSchema` (line ~360).
- */
-const heartResponse = z.object({
-  doses: z.array(z.object({
-    supplementId: z.string(), supplementName: z.string(), date: z.string(), amount: z.number().nullable(),
-    unit: z.string().nullable(), doseText: z.string().nullable(), takenAt: z.string().nullable(),
-  })),
-  nights: z.array(z.object({ date: z.string(), restingHr: z.number().nullable(), hrvMs: z.number().nullable() })),
-})
-
-/**
- * A copy too: `HealthInsight.tsx` parses the insight answer with an inline schema inside the component. Keep in step
+ * A copy, not the phone's own: `HealthInsight.tsx` parses the insight answer with an inline schema inside the component. Keep in step
  * with `mobile/src/features/health/components/HealthInsight.tsx` (the `.parse(` after `resources.write('POST', '/api/ai/health-insight'`);
  * `phone-schemas-copy.test.ts` fails when the component's text no longer holds this schema.
  */
@@ -59,7 +46,7 @@ export async function phoneParse(route: PhoneRoute, body: unknown): Promise<unkn
       case 'health-insight': return healthInsight
       case 'readiness': return ((await health()).readinessSpec as (d: string) => { schema: z.ZodType })('2026-12-10').schema
       case 'dose-vitals': return ((await health()).doseVitalsSpec as { schema: z.ZodType }).schema
-      case 'heart-response': return heartResponse
+      case 'heart-response': return ((await nutrition()).heartResponseSpec as (id: string) => { schema: z.ZodType })('supplement-one').schema
       case 'cardio-week': return ((await act()).cardioWeekSpec as (d: string) => { schema: z.ZodType })('2026-12-10').schema
       case 'cardio-trends': return ((await act()).cardioTrendsSpec as { schema: z.ZodType }).schema
       case 'segment-stats': return ((await act()).walkSegmentStatsSpec as { schema: z.ZodType }).schema

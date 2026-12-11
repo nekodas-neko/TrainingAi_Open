@@ -248,10 +248,10 @@ test('the roster names the day each cat arrived and never the cats it was merged
   assert.ok(merged.length > 0, 'the fixture merges, so there is a lineage to leave out');
   assert.ok(row.roster.every((cat) => /^\d{1,2} [A-Z][a-z]{2}$/.test(cat.detail)));
   assert.ok(row.roster.every((cat) => !cat.detail.includes('from')));
-  assert.equal(row.total, row.roster.length + row.more);
+  assert.equal(row.total, row.roster.length);
 });
 
-test('a long roster lists twenty and counts the rest; held and decay read singular and plural', () => {
+test('a long roster lists every cat, so "Show all N" shows N; held and decay read singular and plural', () => {
   const cats = Array.from({ length: 27 }, (_, i) => ({
     id: `c${i}`,
     tier: 0,
@@ -267,8 +267,8 @@ test('a long roster lists twenty and counts the rest; held and decay read singul
   };
   const collections = { ...serverCollections(), workout: state };
   const row = ladderModel('workout', collections);
-  assert.equal(row.roster.length, 20);
-  assert.equal(row.more, 7);
+  assert.equal(row.roster.length, 27);
+  assert.deepEqual(row.roster.map((c) => c.id), cats.map((c) => c.id));
   assert.equal(row.total, 27);
   assert.equal(row.held, '27 held');
   assert.equal(row.decay, 'One has wandered off during long gaps.');
@@ -283,7 +283,6 @@ test('a long roster lists twenty and counts the rest; held and decay read singul
   });
   assert.equal(one.held, '1 held');
   assert.equal(one.decay, '4 have wandered off during long gaps.');
-  assert.equal(one.more, 0);
 });
 
 test('every ladder tier has still art, none of it carrying what the phone cannot draw', () => {
@@ -487,4 +486,20 @@ test('the phone asks for the v2 answer only, and reads one that has no lineage l
     for (const cat of state.cats ?? []) delete cat.from;
   const parsed = collectionSpec.schema.parse(lean);
   assert.ok(parsed.v2.collections.workout.cats?.every((cat) => Array.isArray(cat.from)));
+});
+
+// #4572 item 5: "Show all 30" listed 20 and then a "+10 more" that could not be tapped.
+test('a ladder of 25 and one of 30 reveal every cat, and the roster has no "+N more"', async () => {
+  for (const n of [25, 30]) {
+    const cats = Array.from({ length: n }, (_, i) => ({
+      id: `c${i}`, tier: 0, name: `Cat${i}`, born: '2026-09-01', from: [],
+    }));
+    const state: CollectionState = { stock: [n, 0, 0, 0, 0, 0], duplicateDays: 0, decayEvents: 0, cats };
+    const row = ladderModel('workout', { ...serverCollections(), workout: state });
+    assert.equal(row.roster.length, row.total, `Show all ${row.total} reveals ${row.roster.length}`);
+    assert.equal(row.roster.length, n);
+  }
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(new URL('../src/features/collection/components/CatRoster.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /more\b.*\bmore\b|\+\{more\}/);
 });
