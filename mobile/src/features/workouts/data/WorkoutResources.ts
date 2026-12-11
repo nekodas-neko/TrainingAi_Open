@@ -370,7 +370,12 @@ export class WorkoutResources {
               entry.policy.succeeded(saved.savedAt);
             }
             if (entry.degraded) {
-              entry.goodAt = partial ? null : saved.savedAt;
+              // A view the person's own write ends the hold of is not held from a copy saved before
+              // their last write: the persisted write count has moved since. Otherwise a restart, or
+              // a write that landed before this view was first read, would hold the pre-write copy
+              // against a marked answer that already has their change in it (#4554 review).
+              const written = !!entry.writeEndsHold && (saved.holdEpoch ?? 0) !== holdEpoch;
+              entry.goodAt = partial || written ? null : saved.savedAt;
               entry.goodHoldRevision = entry.holdRevision;
             }
             // Only a view the outbox overlays has a second copy to check; otherwise `data` is the

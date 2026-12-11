@@ -337,3 +337,46 @@ test('#4547 program: a saved marked copy is read again on opening even soon afte
   assert.equal(c.reads(), 2);
   assert.equal(c.markOf(again), 100);
 });
+
+// Review round 3: the same rule when the catalogue is read back from disk.
+test('#4547 program: a write before the catalogue is first read ends the hold of the saved copy', async (t) => {
+  const c = await catalogue(t);
+  await c.open().initialize();
+  c.set(0, lost);
+  c.advance(5 * 60_000);
+  const cold = c.open();
+  await cold.invalidate();
+  assert.equal(c.markOf(cold), 0, 'the new, marked answer shows, not the saved pre-workout copy');
+});
+
+test('#4547 program: after a restart, a catalogue saved before the person\'s write is not held', async (t) => {
+  const c = await catalogue(t);
+  const first = c.open();
+  await first.initialize();
+  // The write is recorded, but its re-read is still out when the app is closed.
+  let release = () => {};
+  c.hold(new Promise<void>((resolve) => (release = resolve)));
+  c.advance(60_000);
+  const pending = first.invalidate();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  first.cancel();
+  release();
+  await pending.catch(() => undefined);
+  c.hold(null);
+  c.set(0, lost);
+  c.advance(4 * 60_000);
+  const restarted = c.open();
+  await restarted.initialize();
+  assert.equal(c.markOf(restarted), 0);
+});
+
+test('#4547 program: with no write, a restart still holds the saved good catalogue', async (t) => {
+  const c = await catalogue(t);
+  await c.open().initialize();
+  c.set(0, lost);
+  c.advance(5 * 60_000);
+  const restarted = c.open();
+  await restarted.initialize();
+  await restarted.refresh();
+  assert.equal(c.markOf(restarted), 100);
+});

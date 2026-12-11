@@ -25,6 +25,9 @@ export type CatalogState = {
   notice: string | null;
 };
 const key = 'workout-catalog.v1';
+// When the person last wrote something this catalogue lists (the journal upload). A saved catalogue
+// from before it is shown but never held against a marked answer, also after a restart.
+const writeKey = 'workout-catalog.last-write.v1';
 
 export class WorkoutCatalogStore {
   private storage: ScopedStorage;
@@ -49,7 +52,8 @@ export class WorkoutCatalogStore {
    * The last catalogue built from an unmarked answer (#4547), with when and on which local day. A marked
    * answer (a lost typed starting weight) does not replace it for up to HELD_COPY_MS of the same day.
    */
-  private good: { catalog: WorkoutCatalog; at: number; day: string | null } | null = null;
+  private good: { catalog: WorkoutCatalog; at: number; day: string | null; fromDisk?: boolean } | null = null;
+  private lastWriteAt: number | null = null;
 
   constructor(
     storage: ScopedStorage,
@@ -113,9 +117,13 @@ export class WorkoutCatalogStore {
       return;
     }
     this.hydrated = true;
-    // A saved catalogue built from a marked answer is shown but is read again at once (#4547).
-    if (catalog && !catalog.partial) {
-      this.good = { catalog, at: catalog.savedAt, day: this.dayOf(catalog.savedAt) };
+    // A saved catalogue built from a marked answer is shown but is read again at once (#4547). One
+    // saved before a write the person made in this run is shown too, but is not a good copy to hold:
+    // the next answer has their change in it, marked or not. A write from before a restart is checked
+    // when a marked answer arrives (`fromDisk`), so opening the app reads nothing more than it did.
+    const written = !!catalog && this.lastWriteAt !== null && this.lastWriteAt >= catalog.savedAt;
+    if (catalog && !catalog.partial && !written) {
+      this.good = { catalog, at: catalog.savedAt, day: this.dayOf(catalog.savedAt), fromDisk: true };
     }
     if (catalog && this.revision === 0 && !catalog.partial) {
       this.freshness.succeeded(catalog.savedAt);
@@ -143,7 +151,11 @@ export class WorkoutCatalogStore {
     // The person's own write (the journal upload) expired this view: the next answer is shown even
     // when it is marked, as on `main`. The held copy would hide the session they just finished. A
     // background caller (a health import) expires the view too but keeps the held copy.
-    if (!background) this.good = null;
+    if (!background) {
+      this.good = null;
+      this.lastWriteAt = this.now();
+      this.storage.set(writeKey, String(this.lastWriteAt)).catch(() => undefined);
+    }
     this.freshness.invalidate();
     return this.requestRefresh(false);
   };
@@ -220,6 +232,25 @@ export class WorkoutCatalogStore {
       // disk; with none held it is built as before but marked, so it is not trusted as fresh.
       const marked = isMarked(meta) || isMarked(all);
       if (marked) {
+        // A good copy read back from disk may be older than the person's last write, made before a
+        // restart: then it is not held either. Looked up once, and only when it matters.
+        const fromDisk = this.good?.fromDisk ? this.good : null;
+        if (fromDisk) {
+          let writtenAt: number | null = null;
+          try {
+            const stored = Number(await this.storage.get(writeKey));
+            writtenAt = Number.isFinite(stored) && stored > 0 ? stored : null;
+          } catch {
+            // No record of a write: the saved catalogue is held as before.
+          }
+          if (generation !== this.generation) {
+            return;
+          }
+          if (this.good === fromDisk) {
+            if (writtenAt !== null && writtenAt >= fromDisk.at) this.good = null;
+            else fromDisk.fromDisk = false;
+          }
+        }
         const held = this.good;
         const age = held ? this.now() - held.at : -1;
         const today = this.dayOf(this.now());

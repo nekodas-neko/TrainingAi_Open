@@ -160,3 +160,86 @@ test('the state says when the good copy shown was answered, and null when what i
   await f.resources.load(trendsSpec());
   assert.equal(f.resources.state(trendsSpec()).goodAt, null, 'the marked answer is not a good copy');
 });
+
+// Review round 3. The write count is persisted, so the rule must hold when the copy is read back from
+// disk: after a restart, and when the write landed before this view was first read in the process.
+async function shared(t: { after: (f: () => void) => void }, reply: () => unknown) {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const scope = (await createLocalStorage(db.database)).account('https://example.com', 'one');
+  let clock = noon;
+  const connection = {
+    origin: 'https://example.com',
+    userId: 'one',
+    timezone: null,
+    get: async () => reply(),
+    post: async () => ({}),
+    put: async () => ({}),
+    patch: async () => ({}),
+    delete: async () => ({}),
+  };
+  return { advance: (ms: number) => (clock += ms), open: () => new WorkoutResources(scope, connection, () => clock) };
+}
+
+test('after a restart, a day log saved before the person\'s write is not held against a marked answer', async (t) => {
+  let next: unknown = dayAnswer([]);
+  let failing = false;
+  const f = await shared(t, () => {
+    if (failing) throw new Error('offline');
+    return next;
+  });
+  const first = f.open();
+  await first.load(spec());
+  // The write lands, and the re-read that follows it fails: the disk still holds the pre-write copy.
+  failing = true;
+  await first.write('POST', '/api/workout-finish', {}, ['/api/day-log']).catch(() => undefined);
+  await first.load(spec()).catch(() => undefined);
+  failing = false;
+  next = dayAnswer(['a'], ['calorie budget']);
+  f.advance(3 * MIN);
+  const restarted = f.open();
+  await restarted.load(spec());
+  assert.deepEqual(idsOf(restarted.state(spec()).data), ['a']);
+});
+
+test('a write that lands before the view is first read still ends the hold of its saved copy', async (t) => {
+  let next: unknown = dayAnswer([]);
+  const f = await shared(t, () => next);
+  await f.open().load(spec());
+  const cold = f.open();
+  await cold.write('POST', '/api/workout-finish', {}, ['/api/day-log']);
+  next = dayAnswer(['a'], ['calorie budget']);
+  f.advance(3 * MIN);
+  await cold.load(spec());
+  assert.deepEqual(idsOf(cold.state(spec()).data), ['a']);
+});
+
+test('with no write, a restart still holds the good day log against a marked answer', async (t) => {
+  let next: unknown = dayAnswer(['a']);
+  const f = await shared(t, () => next);
+  await f.open().load(spec());
+  next = dayAnswer([], ['calorie budget']);
+  f.advance(3 * MIN);
+  const restarted = f.open();
+  await restarted.load(spec());
+  assert.deepEqual(idsOf(restarted.state(spec()).data), ['a']);
+});
+
+test('a good answer read after a write is held again against a later marked one', async (t) => {
+  let next: unknown = dayAnswer([]);
+  const f = await fixture(t, () => next);
+  await f.resources.load(spec());
+  await f.resources.write('POST', '/api/workout-finish', {}, ['/api/day-log']);
+  next = dayAnswer(['a']);
+  await f.resources.load(spec());
+  assert.deepEqual(idsOf(f.resources.state(spec()).data), ['a']);
+  // Nothing written since that good answer: a marked re-read (a health import expired the view) does
+  // not replace it.
+  next = dayAnswer([], ['sleep']);
+  f.advance(20 * MIN);
+  const before = f.reads();
+  f.resources.invalidate(['/api/day-log'], undefined, { background: true });
+  await f.resources.load(spec());
+  assert.ok(f.reads() > before, 'the marked answer was read');
+  assert.deepEqual(idsOf(f.resources.state(spec()).data), ['a']);
+});
