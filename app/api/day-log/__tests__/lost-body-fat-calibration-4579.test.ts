@@ -62,7 +62,17 @@ describe.skipIf(!canRun)('the day screen names a lost body-fat calibration read 
     await pool?.query(`DELETE FROM dexa_scans WHERE user_id = $1`, [U])
     await pool?.query(`DELETE FROM users WHERE id = $1`, [U])
   })
-  beforeEach(() => { healRead(plan as never); plan.hits = 0 })
+  beforeEach(async () => {
+    healRead(plan as never); plan.hits = 0
+    const { reportServerError } = await import('@/lib/observability')
+    vi.mocked(reportServerError).mockClear()
+    const { resetLostReadReports } = await import('@/lib/lost-read-report')
+    resetLostReadReports()
+  })
+  const reported = async () => {
+    const { reportServerError } = await import('@/lib/observability')
+    return vi.mocked(reportServerError).mock.calls.map(([err, where]) => `${(where as { url: string }).url} | ${(err as Error).message}`)
+  }
 
   it('healthy: the corrected figure main served, no degraded key', async () => {
     const body = await day()
@@ -94,5 +104,24 @@ describe.skipIf(!canRun)('the day screen names a lost body-fat calibration read 
     healRead(plan as never)
     expect(spec.degraded?.(await day())).toBe(false)
     expect(spec.writeEndsHold).toBe(true)
+  })
+
+  // The loss is named on the answer and leaves one report; a healthy read leaves none.
+  for (const [method, name] of [['getBodyFatCalibration', 'body fat'], ['listSleepSessions', 'sleep'], ['getDerivedScoresForDay', 'scores']] as const) {
+    it(`${name} lost: reported once from the day screen, however often it is opened`, async () => {
+      if (capturing) return
+      failRead(plan, method, Infinity)
+      const first = await day()
+      await day()
+      expect(first.degraded).toContain(name)
+      const mine = (await reported()).filter(line => line.startsWith('day-log:lost-read') && line.includes(`read lost: ${name} (`))
+      expect(mine).toEqual([`day-log:lost-read | read lost: ${name} (Error: connection terminated unexpectedly)`])
+    })
+  }
+
+  it('a healthy day reports nothing', async () => {
+    if (capturing) return
+    await day()
+    expect(await reported()).toEqual([])
   })
 })

@@ -30,7 +30,7 @@ vi.mock('@/lib/data', async importOriginal => {
   return { ...actual, getRepository: async () => wrapRepo(await actual.getRepository(), plan), getRepositoryAsync: async () => wrapRepo(await actual.getRepositoryAsync(), plan) }
 })
 
-type Answer = { status: number; body: Record<string, unknown> }
+type Answer = { status: number; cache: string | null; body: Record<string, unknown> }
 
 describe.skipIf(!canRun)('the daily digest names what it lost (#4579)', () => {
   let pool: import('pg').Pool
@@ -43,7 +43,7 @@ describe.skipIf(!canRun)('the daily digest names what it lost (#4579)', () => {
   const digest = async (): Promise<Answer> => {
     const { POST } = await import('../route')
     const res = await POST(new Request('http://localhost/api/daily-digest', { method: 'POST' }))
-    return { status: res.status, body: await res.json() as Record<string, unknown> }
+    return { status: res.status, cache: res.headers.get('Cache-Control'), body: await res.json() as Record<string, unknown> }
   }
   const withSession = async () => {
     const id = (await pool.query(
@@ -104,6 +104,7 @@ describe.skipIf(!canRun)('the daily digest names what it lost (#4579)', () => {
     captured.lostAnswersEmpty = { status: a.status === 503 ? 'refused' : a.status, digest: a.body.digest ?? 'absent' }
     if (!capturing) {
       expect(a.status).toBe(503)
+      expect(a.cache).toBe('private, no-store') // a refusal must never be cached
       expect(a.body).toMatchObject({ busy: true, degraded: ['plan meal answers'] })
       expect('digest' in a.body).toBe(false)
     }
