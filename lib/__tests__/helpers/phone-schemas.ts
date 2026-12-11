@@ -23,8 +23,16 @@ function bundle(file: string): Promise<Record<string, unknown>> {
   return p
 }
 
+/**
+ * A copy, not the phone's own: `HealthInsight.tsx` parses the insight answer with an inline schema inside the component. Keep in step
+ * with `mobile/src/features/health/components/HealthInsight.tsx` (the `.parse(` after `resources.write('POST', '/api/ai/health-insight'`);
+ * `phone-schemas-copy.test.ts` fails when the component's text no longer holds this schema.
+ */
+export const HEALTH_INSIGHT_SCHEMA_TEXT = '.object({ insight: z.string(), degraded: z.boolean().optional() })'
+const healthInsight = z.object({ insight: z.string(), degraded: z.boolean().optional() })
+
 export type PhoneRoute =
-  | 'readiness' | 'dose-vitals' | 'heart-response' | 'cardio-week' | 'cardio-trends' | 'segment-stats' | 'health-trends' | 'weekly-digest' | 'month-window'
+  | 'health-insight' | 'readiness' | 'dose-vitals' | 'heart-response' | 'cardio-week' | 'cardio-trends' | 'segment-stats' | 'health-trends' | 'weekly-digest' | 'month-window'
   | 'daily-digest' | 'body-battery' | 'day-log' | 'workout-session' | 'next-prescription' | 'running-bests' | 'run-type-stats' | 'week-window'
 
 /** Parse `body` with the phone's schema for `route`; throws (a ZodError) as the phone would. */
@@ -35,6 +43,7 @@ export async function phoneParse(route: PhoneRoute, body: unknown): Promise<unkn
   const nutrition = () => bundle('mobile/src/features/nutrition/data/models.ts')
   const schema = async (): Promise<z.ZodType> => {
     switch (route) {
+      case 'health-insight': return healthInsight
       case 'readiness': return ((await health()).readinessSpec as (d: string) => { schema: z.ZodType })('2026-12-10').schema
       case 'dose-vitals': return ((await health()).doseVitalsSpec as { schema: z.ZodType }).schema
       case 'heart-response': return ((await nutrition()).heartResponseSpec as (id: string) => { schema: z.ZodType })('supplement-one').schema
@@ -76,4 +85,23 @@ export async function expectPhoneReadsMarked(route: PhoneRoute, healthy: unknown
     throw new Error(`the phone's ${route} schema reads the unmarked answer ${a.ok ? 'fine' : 'as ' + (a as { issues: string }).issues} but the marked one ${b.ok ? 'fine' : 'as ' + (b as { issues: string }).issues}`)
   }
   return a.ok
+}
+
+/**
+ * The phone's own spec for a route (path, `degraded` test, `writeEndsHold`, schema), for tests that check how the phone treats a
+ * marked answer: whether a saved view keeps its good copy (`spec.degraded(body)`) and whether a write ends that hold.
+ */
+export async function phoneSpec(route: 'day-log'): Promise<{ degraded?: (data: unknown) => boolean; writeEndsHold?: boolean; schema: z.ZodType }> {
+  const workouts = await bundle('mobile/src/features/workouts/data/models.ts')
+  switch (route) {
+    case 'day-log': return (workouts.daySpec as (d: string) => { degraded?: (data: unknown) => boolean; writeEndsHold?: boolean; schema: z.ZodType })('2026-12-09')
+  }
+}
+
+/** The phone's nutrition data module, for tests of how it treats a marked or refused answer (`digestAfterAnswer`, `readDayDigest`). */
+export async function phoneNutritionModule(): Promise<{
+  digestAfterAnswer: (kept: unknown, answer: unknown, now: number, holdEpoch?: number) => { shown: unknown; keep: unknown }
+  readDayDigest: (resources: unknown, date: string, now: () => number, onKept: (kept: unknown) => void) => Promise<unknown>
+}> {
+  return (await bundle('mobile/src/features/nutrition/data/models.ts')) as never
 }

@@ -427,9 +427,17 @@ test('every read the route can name is in the mapping', () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
   const route = read('../../app/api/body-metadata/route.ts');
   const service = read('../../lib/health/energy-balance-service.ts');
+  // Since #4579 a route takes each read's name from the one table; resolve `READ.key` to its text.
+  const table = new Map<string, string>();
+  for (const m of read('../../packages/shared/src/health/read-names.ts').matchAll(/^\s{2}(\w+): ('[^']*'|"[^"]*"),/gm)) table.set(m[1], m[2].slice(1, -1));
+  const named = (key: string) => {
+    const name = table.get(key);
+    assert.ok(name !== undefined, `READ.${key} is in the table`);
+    return name;
+  };
   const names = new Set<string>();
-  for (const m of route.matchAll(/\bsoft\(\s*'([^']+)'/g)) names.add(m[1]);
-  for (const m of route.matchAll(/\bfailed\.add\(\s*'([^']+)'\s*\)/g)) names.add(m[1]);
+  for (const m of route.matchAll(/\bsoft\(\s*READ\.(\w+)/g)) names.add(named(m[1]));
+  for (const m of route.matchAll(/\bfailed\.add\(\s*READ\.(\w+)\s*\)/g)) names.add(named(m[1]));
   // `meal estimates` is named by the shared estimate reads the route hands `failed.add` to.
   assert.match(route, /countedEstimatesForRange\([^)]*read => \{ failed\.add\(read\) \}/s);
   // Only the two estimate readers the route calls; the file's other readers serve other routes.
@@ -437,7 +445,7 @@ test('every read the route can name is in the mapping', () => {
   const rangeAt = service.indexOf('export async function countedEstimatesForRange(');
   assert.ok(from >= 0 && rangeAt > from);
   const estimateReaders = service.slice(from, service.indexOf('\nexport ', rangeAt + 10));
-  for (const m of estimateReaders.matchAll(/onReadFailure\?\.\(\s*'([^']+)'\s*\)/g)) names.add(m[1]);
+  for (const m of estimateReaders.matchAll(/onReadFailure\?\.\(\s*READ\.(\w+)\s*\)/g)) names.add(named(m[1]));
   assert.ok(names.size >= 9, `found the route's names: ${[...names].join(', ')}`);
   assert.deepEqual([...names].filter((name) => !Object.hasOwn(READ_FIGURES, name)), []);
   assert.deepEqual(Object.keys(READ_FIGURES).filter((name) => !names.has(name)), [], 'and the table names nothing the route does not');

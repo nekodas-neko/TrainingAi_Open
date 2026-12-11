@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { READ } from '@trainingai/shared/health/read-names'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { describePersonalRecord } from '@trainingai/shared/1rm'
@@ -12,6 +13,7 @@ import { computeEnergyBalance, countedEstimatesFor, sharedEstimateReads, INTAKE_
 import { countedEstimateTotal, countedIntakeKcal } from '@trainingai/shared/nutrition/counted-intake'
 import { dayStepCount, dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
 import { readIndoorSteps } from '@/lib/health/indoor-steps'
+import { lostReads, unreadResponse } from '@/lib/degraded-reads'
 import { buildDailyDigestText, digestHasNothing, type DigestFacts } from '@trainingai/shared/health/daily-digest-text'
 
 export async function POST(_req: Request) {
@@ -47,20 +49,26 @@ export async function POST(_req: Request) {
   // #4318. The day's counted intake and budget come from the energy balance, as the ring's do, and
   // are read whether or not a targets row exists. The balance is a heavy read, so only a day that has
   // food or an "estimated" plan-meal answer pays for it. A failed read costs the figures, not the digest.
+  // #4579: each lost read is named in the answer's `degraded`, and a lost plan-meal-answers read is not
+  // "nothing to report": with nothing else to say, the answer is a retryable 503 (below), never `digest: null`.
+  const reads = lostReads({ userId, route: 'daily-digest', tz })
   const hasEstimatedAnswer = foodLogs.length > 0
     ? false
-    : await Promise.resolve().then(() => repo.listPlanMealAnswers(userId, todayIso))
-      .then(rows => rows.some(a => a.answer === 'estimated')).catch(() => false)
+    : await reads.settle(READ.planMealAnswers,
+      () => repo.listPlanMealAnswers(userId, todayIso).then(rows => rows.some(a => a.answer === 'estimated')),
+      false,
+    )
   // #4516. A balance that lost a read is a lower budget, and the digest would quote it as the day's
   // budget, so any lost read leaves the budget (and the projection built on it) off. "Eaten" needs
   // only the food and estimate reads: it is kept unless one of those was lost, in which case the
   // logged total stands in, as it does when the balance fails outright.
-  const lostReads = new Set<string>()
+  const balanceLost = new Set<string>()
   const energy = foodLogs.length > 0 || hasEstimatedAnswer
-    ? await computeEnergyBalance(repo, userId, tz, todayIso, read => { lostReads.add(read) }).catch(() => null)
+    ? await computeEnergyBalance(repo, userId, tz, todayIso, read => { balanceLost.add(read); reads.lost(read) })
+      .catch(err => { reads.lost(READ.energyBalance, err); return null })
     : null
-  const budgetLost = lostReads.size > 0
-  const intake = INTAKE_READS.some(read => lostReads.has(read)) ? null : energy?.balance ?? null
+  const budgetLost = balanceLost.size > 0
+  const intake = INTAKE_READS.some(read => balanceLost.has(read)) ? null : energy?.balance ?? null
   // #4532. With no balance (no weight or no profile, or the read failed) or with its intake dropped, the
   // day's counted estimates are read on their own, as `/api/body-metadata` reads them, and added to the
   // logged total: 1,500 logged and a counted 600 is 2,100 eaten, not 1,500. If that read fails too the
@@ -71,7 +79,10 @@ export async function POST(_req: Request) {
   // Plan-meal estimates count as eaten, so a day holding only an estimate still has a nutrition line.
   const hasEstimate = (intake?.estimatedKcal ?? 0) > 0 || countedEstimateTotal(fallbackEstimates) > 0
 
+  // A day that reads as empty only because the plan-meal answers could not be read is not an empty day.
+  const answersLost = reads.names()?.includes(READ.planMealAnswers) ?? false
   if (sessionsToday.length === 0 && foodLogs.length === 0 && !hasEstimate && !morningCheckin) {
+    if (answersLost) return unreadResponse('Could not read the day’s summary just now', reads.names())
     return NextResponse.json({ digest: null, date: todayIso, cached: false })
   }
 
@@ -127,7 +138,8 @@ export async function POST(_req: Request) {
   // treadmill day. Only read when a step goal makes the line appear.
   const indoor = userGoals.stepsGoal != null
     ? await readIndoorSteps(repo, userId, startOfWeekInTz(tz), todayIso)
-    : { logs: [], ok: true }
+    : { logs: [], ok: true, error: undefined }
+  if (!indoor.ok) reads.lost(READ.treadmillSteps, indoor.error)
   const stepActivities = indoor.logs
   const todaySteps = dayStepCount(bodyMetricsToday[0]?.steps, stepActivities.filter(a => a.date === todayIso))
   if (userGoals.stepsGoal != null && todaySteps != null) {
@@ -172,8 +184,9 @@ export async function POST(_req: Request) {
   // Nothing to report once the optional reads are folded in (a check-in with no answered scales,
   // say): say nothing rather than render a sentence about an empty day.
   if (digestHasNothing(facts)) {
+    if (answersLost) return unreadResponse('Could not read the day’s summary just now', reads.names())
     return NextResponse.json({ digest: null, date: todayIso, cached: false })
   }
 
-  return NextResponse.json({ digest: buildDailyDigestText(facts), date: todayIso, cached: false, ...(indoor.ok ? {} : { degraded: ['treadmill steps'] }) })
+  return NextResponse.json({ digest: buildDailyDigestText(facts), date: todayIso, cached: false, ...reads.mark() })
 }

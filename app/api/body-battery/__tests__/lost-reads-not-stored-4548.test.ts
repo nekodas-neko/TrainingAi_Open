@@ -195,7 +195,7 @@ describe.skipIf(!canRun)('Body Battery is not stored from a lost read (#4548)', 
   // answer names.
   const scenarios: { name: string; lose: () => Promise<void> | void }[] = [
     { name: 'workouts', lose: () => { failOnce.method = 'getWorkoutSessionsFrom' } },
-    { name: 'step goal', lose: () => { failOnce.method = 'getUserGoals' } },
+    { name: 'goals', lose: () => { failOnce.method = 'getUserGoals' } },
     { name: 'treadmill steps', lose: () => { failOnce.method = 'listActivityLogs' } },
     { name: 'daytime stress', lose: () => { stress.throwOnce = true } },
     { name: 'readiness', lose: async () => { await pool.query(`DELETE FROM oura_daily_derived WHERE user_id = $1`, [U]); readiness.throwOnce = true } },

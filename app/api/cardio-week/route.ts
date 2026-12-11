@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { READ } from '@trainingai/shared/health/read-names'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
@@ -54,7 +55,7 @@ export async function GET() {
   // approximate at the boundaries. Both ends stay inclusive, so a reading landing exactly on
   // `observedFrom` counts in BOTH windows — as it did before.
   // #4547: each read that is caught and answered empty is named, so a lower figure is marked.
-  const reads = lostReads()
+  const reads = lostReads({ userId, route: 'cardio-week', tz })
   const [profile, observed, observedPrior] = await Promise.all([
     resolveHrProfile(repo, userId, tz),
     // Guarded, because they used to be: both windows came out of the profile's one row fetch,
@@ -63,8 +64,8 @@ export async function GET() {
     // #3774: with `tz`, each window's part before its last local midnight is kept for the day. The
     // three windows start at different instants, and a window's first rows are merged against its
     // own bounds, so they keep three parts rather than share the profile's one.
-    reads.settle('heart rate', repo.getObservedHrProfile(userId, observedFrom, observedTo, tz), EMPTY_OBSERVED_HR),
-    reads.settle('heart rate', repo.getObservedHrProfile(userId, priorFrom, priorTo, tz), EMPTY_OBSERVED_HR),
+    reads.settle(READ.observedHeartRate, repo.getObservedHrProfile(userId, observedFrom, observedTo, tz), EMPTY_OBSERVED_HR),
+    reads.settle(READ.observedHeartRate, repo.getObservedHrProfile(userId, priorFrom, priorTo, tz), EMPTY_OBSERVED_HR),
   ])
 
   // The four body-metric windows: the week, the 28 days weight is resolved over (weight isn't logged
@@ -76,24 +77,24 @@ export async function GET() {
   const metricsFrom = Object.values(metricWindows).map(w => w[0]).reduce((a, b) => (b < a ? b : a))
   const metricsTo = Object.values(metricWindows).map(w => w[1]).reduce((a, b) => (b > a ? b : a))
   const [days, user, allMetrics, plan, dayExercises, weekActivityLogs, userGoals, restingSleep] = await Promise.all([
-    reads.settle('zone minutes', repo.getZoneMinutesRange(userId, from, to, tz, profile), [] as Awaited<ReturnType<typeof repo.getZoneMinutesRange>>),
+    reads.settle(READ.zoneMinutes, repo.getZoneMinutesRange(userId, from, to, tz, profile), [] as Awaited<ReturnType<typeof repo.getZoneMinutesRange>>),
     // LA-82: the profile above already degrades on this read; this copy only feeds age and the step
     // goal's inputs, which all take null.
-    reads.settle('profile', repo.getUserById(userId), null),
+    reads.settle(READ.profile, repo.getUserById(userId), null),
     // #3793 ⑦: one read over the widest window, sliced below into the four the card uses.
-    reads.settle('steps', repo.listBodyMetrics(userId, metricsFrom, metricsTo), [] as Awaited<ReturnType<typeof repo.listBodyMetrics>>),
-    reads.settle('running plan', repo.getActiveRunningPlan(userId), null),
+    reads.settle(READ.bodyMetrics, repo.listBodyMetrics(userId, metricsFrom, metricsTo), [] as Awaited<ReturnType<typeof repo.listBodyMetrics>>),
+    reads.settle(READ.runningPlan, repo.getActiveRunningPlan(userId), null),
     // "No dedicated workout today" (Q-88 lazy-day credit) reuses the same lightweight
     // lifting check progress-summary's trainedToday uses, plus any logged cardio/guided-walk
     // activity for today — either one means today isn't a lazy day.
-    reads.settle("today's workouts", repo.getDayExerciseNames(userId, today.replace(/-/g, '/'), tz), [] as Awaited<ReturnType<typeof repo.getDayExerciseNames>>),
+    reads.settle(READ.todaysWorkouts, repo.getDayExerciseNames(userId, today.replace(/-/g, '/'), tz), [] as Awaited<ReturnType<typeof repo.getDayExerciseNames>>),
     // The week's, not just today's: the step totals below add its indoor (treadmill) steps (#3095).
-    reads.settle('treadmill steps', repo.listActivityLogs(userId, from, to), [] as Awaited<ReturnType<typeof repo.listActivityLogs>>),
+    reads.settle(READ.treadmillSteps, repo.listActivityLogs(userId, from, to), [] as Awaited<ReturnType<typeof repo.listActivityLogs>>),
     // Q-524: the weekly steps target is the user's own goal × 7 when they set one.
-    reads.settle('goals', repo.getUserGoals(userId), null),
+    reads.settle(READ.goals, repo.getUserGoals(userId), null),
     // #3612: sleep over both resting-HR windows, for each reading's algorithm version. A failed read keys
     // the two means by source only, as before this read existed.
-    reads.settle('sleep', repo.listSleepSessions(userId, priorWindowFromIso, today), [] as Awaited<ReturnType<typeof repo.listSleepSessions>>),
+    reads.settle(READ.sleep, repo.listSleepSessions(userId, priorWindowFromIso, today), [] as Awaited<ReturnType<typeof repo.listSleepSessions>>),
   ])
   const [weekMetrics, lookbackMetrics, currentRestingMetrics, priorRestingMetrics] = [
     metricWindows.week, metricWindows.lookback, metricWindows.currentResting, metricWindows.priorResting,

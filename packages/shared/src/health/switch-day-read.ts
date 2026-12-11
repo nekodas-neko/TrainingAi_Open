@@ -10,9 +10,10 @@
 // a display route names it as `degraded: ['switch day']` (the name `weekly-digest` already used).
 // An account with no switch day (never connected) is a read that answers null and resolves: `ok`.
 import type { WorkoutRepository } from '@/lib/data/repository'
+import { READ } from './read-names'
 
 /** The name a marked answer carries for this read. */
-export const SWITCH_DAY_READ = 'switch day'
+export const SWITCH_DAY_READ = READ.switchDay
 
 export async function readSwitchDay(
   repo: Pick<WorkoutRepository, 'getOuraCloudSwitchDay'>,

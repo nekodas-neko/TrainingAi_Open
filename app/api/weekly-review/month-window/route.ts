@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { READ } from '@trainingai/shared/health/read-names'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
@@ -82,7 +83,7 @@ export async function GET(req: Request) {
   const to = shiftDateStr(weekStart, 6) // the recap week's Sunday, inclusive
   const repo = await getRepository()
 
-  const reads = lostReads()
+  const reads = lostReads({ userId, route: 'month-window', tz })
   const [metrics, sessions, indoor] = await Promise.all([
     repo.listBodyMetrics(userId, from, to),
     // Anchored at the window's own local midnight, never `Date.now() - N × 86_400_000` — an
@@ -91,7 +92,7 @@ export async function GET(req: Request) {
     // #3095: indoor (treadmill) steps join each day's count, as on every other surface.
     readIndoorSteps(repo, userId, from, to),
   ])
-  if (!indoor.ok) reads.lost('treadmill steps')
+  if (!indoor.ok) reads.lost(READ.treadmillSteps, indoor.error)
   const activities = indoor.logs
 
   const weekKeys = Array.from({ length: WEEKS }, (_, i) => shiftDateStr(from, i * 7))

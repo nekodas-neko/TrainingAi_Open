@@ -1,0 +1,36 @@
+{
+  "healthyPast": {
+    "body": {
+      "insight": "Activity is 64/100 (moderate). Also recorded — Steps: 9000 (goal 15000) · Active calories: 300 kcal (goal 400 kcal) · Strength training this week: 0 session(s) (goal 5/week), 0 kg total volume."
+    }
+  },
+  "healthyToday": {
+    "body": {
+      "insight": "Activity is 49/100 (low). Also recorded — Steps: 4000 (goal 15000) · Active calories: 300 kcal (goal 400 kcal) · Strength training this week: 0 session(s) (goal 5/week), 0 kg total volume."
+    }
+  },
+  "healthyRows": {
+    "rows": [
+      {
+        "day": "2026-09-15",
+        "activity_score": 67
+      },
+      {
+        "day": "2026-09-16",
+        "activity_score": null
+      }
+    ]
+  },
+  "lostPast": {
+    "insight": "Activity is 67/100 (moderate). Also recorded — Steps: 9000 (goal 8000) · Active calories: 300 kcal (goal 400 kcal) · Strength training this week: 0 session(s) (goal 5/week), 0 kg total volume."
+  },
+  "lostTodayRoute": {
+    "insight": "Activity is 49/100 (low). Also recorded — Steps: 4000 (goal 15000) · Active calories: 300 kcal (goal 400 kcal) · Strength training this week: 0 session(s) (goal 5/week), 0 kg total volume."
+  },
+  "lostTodayPayload": {
+    "insight": "Activity is 61/100 (moderate). Also recorded — Steps: 4000 (goal 8000) · Active calories: 300 kcal (goal 400 kcal) · Strength training this week: 0 session(s) (goal 5/week), 0 kg total volume."
+  },
+  "sections": {
+    "insight": "unmarked"
+  }
+}

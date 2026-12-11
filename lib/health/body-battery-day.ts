@@ -1,4 +1,5 @@
 import type { WorkoutRepository, BodyBatteryDailyRow } from '@/lib/data/repository'
+import { READ } from '@trainingai/shared/health/read-names'
 import { shiftDateStr, ageFromDob, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 import { reportServerError } from '@/lib/observability'
 import { tryEnsureServerOuraConstants } from '@/lib/oura-models/constants-inject'
@@ -212,8 +213,8 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
     // #3495: the exercise drain's inputs. A failed read costs that input only, so the day falls back
     // to the walk alone (v7's arithmetic) rather than failing the card. #4548: the answer says which
     // input it lost, and the route does not store that day's row from it.
-    reads.settle('workouts', async () => repo.getWorkoutSessionsFrom(userId, dayMid), []),
-    reads.settle('step goal', async () => repo.getUserGoals(userId), null),
+    reads.settle(READ.workouts, async () => repo.getWorkoutSessionsFrom(userId, dayMid), []),
+    reads.settle(READ.goals, async () => repo.getUserGoals(userId), null),
     readIndoorSteps(repo, userId, date, date),
   ])
   const dayActivityLogs = indoorSteps.logs
@@ -305,7 +306,7 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
       // score (provisional) and store that. A lost read the readiness row is built on is this card's own lost
       // `readiness` read: the answer is marked and nothing is stored, and the next clean open anchors on
       // readiness like a pass that never failed.
-      if (built?.degraded?.some(name => STORED_ROW_READS.readiness.includes(name))) reads.lost('readiness')
+      if (built?.degraded?.some(name => STORED_ROW_READS.readiness.includes(name))) reads.lost(READ.readiness)
       // Deliberately re-read rather than using the returned `score`. The builder persists only when
       // it formed a real composite; with thin data it still returns a number, and treating that as
       // an anchor would replace an honest `default`/`sleep` with a confident-looking wrong one.
@@ -316,7 +317,7 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
       // Best-effort: a readiness failure must not take Body Battery down with it. Falling through
       // leaves the pre-Q-42 behaviour — the provisional sleep-score anchor.
       logError('[body-battery] on-demand readiness failed (anchoring on sleep instead):', err)
-      reads.lost('readiness')
+      reads.lost(READ.readiness)
     }
   }
 
@@ -391,7 +392,7 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
       //    must still degrade, what changes is that the degradation leaves a trace.
       logError('[body-battery] daytime stress series failed, continuing without it:', err)
       reportServerError(err, { userId, url: '/api/body-battery#stress' })
-      reads.lost('daytime stress')
+      reads.lost(READ.daytimeStress)
     }
   }
   // #2985: where the dHRV series is absent, the source's own high-stress minutes for the day drive the

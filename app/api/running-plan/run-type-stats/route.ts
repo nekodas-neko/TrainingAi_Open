@@ -1,4 +1,5 @@
 import { completedAsRun } from '@trainingai/shared/running/run-completion'
+import { READ } from '@trainingai/shared/health/read-names'
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
@@ -30,10 +31,10 @@ export async function GET() {
   // #4547: a lost read is not shown as "no runs of this type". This answer is a record of objects
   // the installed phone parses whole (`RunningScreen.tsx` statsSpec), so it cannot carry a `degraded`
   // key: a lost read is a retryable 503 instead.
-  const reads = lostReads()
+  const reads = lostReads({ userId, route: 'run-type-stats', tz })
   const [prescribedRuns, logs] = await Promise.all([
-    reads.settle('prescribed runs', repo.getPrescribedRuns(userId, from, today), [] as Awaited<ReturnType<typeof repo.getPrescribedRuns>>),
-    reads.settle('runs', repo.listActivityLogs(userId, from, today), [] as Awaited<ReturnType<typeof repo.listActivityLogs>>),
+    reads.settle(READ.prescribedRuns, repo.getPrescribedRuns(userId, from, today), [] as Awaited<ReturnType<typeof repo.getPrescribedRuns>>),
+    reads.settle(READ.runs, repo.listActivityLogs(userId, from, today), [] as Awaited<ReturnType<typeof repo.listActivityLogs>>),
   ])
 
   if (reads.names()) return unreadResponse('Could not read your runs. Try again in a moment.')

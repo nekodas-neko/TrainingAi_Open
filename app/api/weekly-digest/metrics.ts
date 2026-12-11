@@ -6,6 +6,7 @@
 // changed in the move.
 
 import { getRepository } from '@/lib/data'
+import { READ } from '@trainingai/shared/health/read-names'
 import { formatInTimeZone } from 'date-fns-tz'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz, todayDayOfWeek } from '@trainingai/shared/date-utils'
 import { normalizeMuscle, roleWeight } from '@trainingai/shared/muscles'
@@ -64,7 +65,7 @@ export async function computeWeeklyDigestMetrics(
   const from14dIso = priorWeekStartStr
 
   // #4547: wear and the switch day were answered empty on a failed read; the loss is named on the answer.
-  const reads = lostReads()
+  const reads = lostReads({ userId, route: 'weekly-digest', tz })
   const [sessions, bodyMetrics, sleepSessions, weekPrs, derivedRows, exerciseLibrary, ouraRows, switchDay] = await Promise.all([
     repo.getWorkoutSessionsFrom(userId, priorWeekStart),
     repo.listBodyMetrics(userId, from14dIso, recapWeekEndIso),
@@ -72,9 +73,9 @@ export async function computeWeeklyDigestMetrics(
     repo.listRecentPersonalRecords(userId, recapWeekStart, recapWeekEnd),
     repo.getOuraDailyDerived(userId, from14dIso, recapWeekEndIso),
     repo.listExerciseNameTypes(),
-    reads.settle('wear', repo.getOuraDaily(userId, from14dIso, recapWeekEndIso), [] as Awaited<ReturnType<typeof repo.getOuraDaily>>),
+    reads.settle(READ.wear, repo.getOuraDaily(userId, from14dIso, recapWeekEndIso), [] as Awaited<ReturnType<typeof repo.getOuraDaily>>),
     // #3206: a failed lookup reads as no switch, so the ring's value stands, as before the switch existed.
-    reads.settle('switch day', (async () => repo.getOuraCloudSwitchDay(userId))(), null as Awaited<ReturnType<typeof repo.getOuraCloudSwitchDay>>),
+    reads.settle(READ.switchDay, (async () => repo.getOuraCloudSwitchDay(userId))(), null as Awaited<ReturnType<typeof repo.getOuraCloudSwitchDay>>),
   ])
   // A bodyweight PR is BW_REF-relative — never announce it as a weight (finding Q-19).
   const exerciseTypeByName = new Map(exerciseLibrary.map(e => [e.name, e.exerciseType]))
