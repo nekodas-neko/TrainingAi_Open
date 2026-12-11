@@ -27,7 +27,7 @@ import { HISTORY_WINDOW_DAYS } from '@trainingai/shared/health/health-connect-sy
 import { dataSyncCopy, importCaption, lastSyncedLine } from '../data/data-sync-copy';
 import { cardFailures, restoreProgressLine } from '../data/data-sync-failures';
 import { useHistoryDownload } from '../data/HistoryDownloadProvider';
-import { importPermissionNote, importStatusError, permissionAnswer } from '../../health/data/device-import';
+import { importPermissionNote, importStatusError, importStatusLines, permissionAnswer } from '../../health/data/device-import';
 import { IMPORT_NEEDS_PERMISSION } from '../../health/data/HealthConnectImportStore';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
 export function DataSyncScreen({ onBack }: { onBack: () => void }) {
@@ -271,6 +271,11 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
                 importPermissionNote(health, deviceHealthName) ??
                 'Reads permitted records and resumes across app opens. Records already imported are not added twice.'}
             </AppText>
+            {importStatusLines(health).map((line) => (
+              <AppText key={line} variant="caption" tone="muted">
+                {line}
+              </AppText>
+            ))}
             {failures.importHistory && (
               <Notice
                 title={dataSyncCopy.importHistory.failedTitle}
