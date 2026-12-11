@@ -5,10 +5,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { todayInTz } from '@trainingai/shared/date-utils'
 
 const reported = vi.hoisted(() => ({ calls: [] as unknown[][] }))
-vi.mock('@/lib/observability', async importOriginal => ({
-  ...(await importOriginal<typeof import('@/lib/observability')>()),
-  reportServerError: (...a: unknown[]) => { reported.calls.push(a) },
-}))
 vi.mock('@/lib/coach/context', async importOriginal => ({
   ...(await importOriginal<typeof import('@/lib/coach/context')>()),
   readExerciseContext: async () => null,
@@ -52,6 +48,7 @@ function repo(failProgramRead: boolean) {
     listSessionPeriodizationForProgram: vi.fn(async () => { if (failProgramRead) throw new Error('connection terminated unexpectedly'); return [state] }),
     listProgramCompletions: vi.fn(async () => []),
     listUnfinishedLoggedSessions: vi.fn(async () => []),
+    insertErrorEvent: vi.fn(async (e: unknown) => { reported.calls.push([e]) }),
   }
 }
 
@@ -70,7 +67,9 @@ describe("the Coach's program deload read (#4579)", () => {
     await baseRepsFor(ctx, none, moreReps, async () => repo(true) as never, 'user-1', todayInTz(TZ), TZ)
     expect(lost).toEqual(healthy)
     expect(reported.calls).toHaveLength(1)
-    expect((reported.calls[0][0] as Error).message).toBe('read lost: program deload (Error: connection terminated unexpectedly)')
-    expect(reported.calls[0][1]).toEqual({ userId: 'user-1', url: 'coach-lift-preference:lost-read' })
+    expect(reported.calls[0][0]).toMatchObject({
+      userId: 'user-1', source: 'server', url: 'coach-lift-preference:lost-read',
+      message: 'read lost: program deload (Error: connection terminated unexpectedly)',
+    })
   })
 })
