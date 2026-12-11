@@ -16,6 +16,7 @@ import { buildHeartRateAudit } from './heart-rate'
 import type { DayAudit, PillarAudit } from './types'
 import { answeredMorningScales } from '../self-report'
 import { readSwitchDay, SWITCH_DAY_READ } from '../switch-day-read'
+import { stopsAStoredRow } from '../stored-row-reads'
 
 /** Trailing history fetched so the 28-day baselines and the ACWR chronic window are complete. */
 export const AUDIT_HISTORY_DAYS = 28
@@ -30,8 +31,8 @@ export interface BuildDayAuditOptions {
   date: string
   tz?: string
   /**
-   * #4548: what to do with a read that fails. Left out, a failed read FAILS the audit (as the rest of
-   * the batch does), so a caller that stores from it (`scoreFinishedDayReadiness`, the admin backfill)
+   * #4548: what to do with a read that fails. Left out, a failed read that a stored row is built on
+   * (`STORED_ROW_READS`) FAILS the audit (as the rest of the batch does), so a caller that stores from it (`scoreFinishedDayReadiness`, the admin backfill)
    * never stores a night built on an empty stand-in: the day waits for a clean pass. A caller that only
    * displays passes this and keeps answering: each lost read is named to it, the stand-in is used as
    * before, and `DayAudit.degraded` lists them.
@@ -52,10 +53,13 @@ export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ, onDeg
   const warnings: string[] = []
   const lostNames = new Set<string>()
   // A read that fails: fail the audit (no `onDegraded`), or name it and use its stand-in (display).
+  // #4548: a storing caller (no `onDegraded`) fails only on a read the payload's own table says a stored
+  // row is built on (`STORED_ROW_READS`); the others (movement, goals, treadmill steps, doses, the heart
+  // rate profile) feed only served figures, so they are named, as in a display audit.
   const lose = (name: string, cause?: unknown): void => {
-    if (!onDegraded) throw cause ?? new Error(`[day-audit] ${name} could not be read for ${date}`)
+    if (!onDegraded && stopsAStoredRow(name)) throw cause ?? new Error(`[day-audit] ${name} could not be read for ${date}`)
     lostNames.add(name)
-    onDegraded(name)
+    onDegraded?.(name)
   }
   const settle = <T>(name: string, read: Promise<T>, empty: T): Promise<T> =>
     read.catch(cause => { lose(name, cause); return empty })
@@ -191,10 +195,14 @@ export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ, onDeg
   // reads it: the stored final value when that day was finalised, else that day scored from its own
   // inputs by the same loader the finalise stores from.
   const prevCompletedDayActivity = finalisedPreTaper(derivedRows.find(r => r.day === yesterdayIso)?.activityContributors)
-    ?? (await loadActivityDay(repo, userId, tz, yesterdayIso).catch(err => {
+    ?? (await loadActivityDay(repo, userId, tz, yesterdayIso, { allowLostSwitchDay: true }).catch(err => {
       lose("yesterday's activity", err)
       warnings.push(`Previous day's activity could not be scored: ${err instanceof Error ? err.message : String(err)}`)
       return null
+    }).then(d => {
+      // #4548: the figure stands (it is what the audit always showed); a storing caller fails on the loss.
+      if (d?.switchDayLost) lose(SWITCH_DAY_READ)
+      return d
     }))?.result?.preTaperScore
     ?? null
 

@@ -42,6 +42,13 @@ export interface LoadActivityDayOptions {
    * (below), so it never calls this. Leave out to answer as before.
    */
   onDegraded?: (name: string) => void
+  /**
+   * #4548: a finished day whose switch-day lookup was lost is returned, flagged `switchDayLost`, instead
+   * of thrown on. For a caller that SERVES the day's figure (the readiness payload's yesterday, a
+   * display audit) and stores nothing from a flagged day. Leave out, as the finalise and the fill do,
+   * to refuse such a day like the other lost reads of a finished day.
+   */
+  allowLostSwitchDay?: boolean
 }
 
 type HrRows = Awaited<ReturnType<WorkoutRepository['getHrForWindow']>>
@@ -105,14 +112,14 @@ export async function loadActivityDay(
       : resolveHrProfile(repo as WorkoutRepository, userId, tz).catch(lostToday('heart rate profile')),
   ])
   if (switchDayLost) {
-    if (finished) throw new Error(`[activity-day-load] the switch-day lookup for ${date} could not be read; not scoring a finished day on nights credited to the wrong device`)
-    options.onDegraded?.(SWITCH_DAY_READ)
+    if (finished && !options.allowLostSwitchDay) throw new Error(`[activity-day-load] the switch-day lookup for ${date} could not be read; not scoring a finished day on nights credited to the wrong device`)
+    if (!finished) options.onDegraded?.(SWITCH_DAY_READ)
   }
   const hrUnread = options.maxHr !== undefined ? options.maxHrUnread === true : maxHrIsUnread(hrProfile as HrProfile | null)
   if (finished && hrUnread) {
     throw new Error(`[activity-day-load] max heart rate for ${date} could not be read; not scoring a finished day on a stand-in ceiling`)
   }
-  return scoreActivityForDay({
+  const scored = scoreActivityForDay({
     date,
     tz,
     bodyMetrics,
@@ -128,5 +135,5 @@ export async function loadActivityDay(
     stepsGoal: userGoals?.stepsGoal ?? null,
     activityLogs,
   })
+  return switchDayLost ? { ...scored, switchDayLost: true } : scored
 }
-

@@ -52,6 +52,7 @@ import { logError } from '@/lib/observability/log-error'
 import { lostReads } from '@/lib/degraded-reads'
 import { readIndoorSteps, TREADMILL_STEPS_READ } from '@/lib/health/indoor-steps'
 import { readSwitchDay, SWITCH_DAY_READ } from '@trainingai/shared/health/switch-day-read'
+import { STORED_ROW_READS } from '@trainingai/shared/health/stored-row-reads'
 import { reportWithheldOnce } from '@/lib/health/withheld-write-report'
 
 /**
@@ -357,34 +358,8 @@ export interface ReadinessScoreResponse {
   degraded?: string[]
 }
 
-/**
- * Which reads each stored row of this payload is built on (#4548). A read that failed in a pass and
- * is named here keeps that row out of `oura_daily_derived` for the pass: the next read rebuilds
- * today's row (a row that does not exist yet is simply not there until a clean read), so nothing built
- * on an empty stand-in is stored.
- *
- * Every other read this payload swallows feeds only a value that is served and never stored here:
- * - 'movement', 'goals', 'treadmill steps': today's live Activity score (so does 'heart rate profile', which
- *   additionally makes yesterday's finalise refuse, and that is named "yesterday's activity" below). It is not
- *   stored by this payload (#2435); a finished day's score is stored by the finalise, which throws on
- *   a lost read of its own (`activity-day-load.ts`) and refuses a stand-in max HR (`maxHrIsUnread`).
- *   Today's `acwr`, which the readiness row does store, is read from sessions and the program only.
- * - 'resting heart rate', 'resting heart rate version': the profile resolver's own marks (an unreadable resting heart
- *   rate, a lost sleep read behind its version key); they shape today's live Activity score only.
- * - 'doses': context in the illness advisory, never an input to a score.
- * - 'activity re-check': only which finished days are scored again behind this read.
- * They are named in `degraded` so the phone keeps its good copy, and do not stop a write.
- */
-export const STORED_ROW_READS: Record<'readiness' | 'sleep', readonly string[]> = {
-  // The night's recovery index inputs, the device of each night, the previous night's Sleep Score
-  // (baselines from older nights), and the previous finished day's Activity score (activity balance).
-  readiness: ['recovery contributors', 'overnight recovery', SWITCH_DAY_READ, 'older sleep', "yesterday's activity"],
-  // The Sleep Score's baselines come from the nights before the scored night, and the device each night is
-  // credited to. The row is stored only when the scored night is today's (below), and then the 28-day load
-  // already holds its whole baseline window, so the separate 'older sleep' read is never made for it.
-  sleep: [SWITCH_DAY_READ],
-}
-
+/** The table of which reads each stored row is built on lives in the shared package, so the day audit reads the same one (#4548). */
+export { STORED_ROW_READS }
 /**
  * Exported for TN-6a's pass test: the ladder's contribution has to be measured, not read.
  * issue 2151: no production path calls this any more (its only caller was the Oura-score arm, which
@@ -653,6 +628,9 @@ export async function buildReadinessPayload(
   )
   // A max HR that stands in for a failed read is not stored as a day's final score (the load refuses).
   const maxHrOption = { maxHr: hrProfile?.maxHr ?? null, maxHrUnread: maxHrIsUnread(hrProfile) }
+  // #4548: yesterday's figure is SERVED to the readiness below even when the lookup behind it was lost
+  // (as it always was); only its store, and readiness's, is refused. The background pass only stores.
+  const yesterdayOption = { ...maxHrOption, allowLostSwitchDay: true }
   const reportFinalise = (day: string, stage: 'scoring' | 'storing') => (err: unknown) =>
     reportServerError(new Error(`[readiness-score] ${stage} activity for ${day} failed — read still served`, { cause: err }), { userId })
   // Yesterday with no stamp at all has no usable stored value (a pre-#2435 row is a partial day), so
@@ -663,11 +641,12 @@ export async function buildReadinessPayload(
   let backgroundActivityDays = staleActivityDays
   if (activityStamps.get(yesterdayIso) == null) {
     backgroundActivityDays = staleActivityDays.filter(d => d !== yesterdayIso)
-    const scored = await scoreFinishedActivityDay(repo, userId, tz, yesterdayIso, nowDate, maxHrOption)
+    const scored = await scoreFinishedActivityDay(repo, userId, tz, yesterdayIso, nowDate, yesterdayOption)
       .catch(err => { reportFinalise(yesterdayIso, 'scoring')(err); reads.lost("yesterday's activity"); return null })
     if (scored) {
       prevCompletedDayActivityScore = scored.result?.preTaperScore ?? null
-      await storeFinishedActivityDay(repo, userId, yesterdayIso, scored, nowDate).catch(reportFinalise(yesterdayIso, 'storing'))
+      if (scored.switchDayLost) reads.lost(SWITCH_DAY_READ)
+      else await storeFinishedActivityDay(repo, userId, yesterdayIso, scored, nowDate).catch(reportFinalise(yesterdayIso, 'storing'))
     }
   }
   if (backgroundActivityDays.length > 0) {
