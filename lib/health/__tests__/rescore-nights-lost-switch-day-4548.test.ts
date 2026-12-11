@@ -196,7 +196,7 @@ describe('a lost switch-day lookup does not store a Sleep Score (#4548)', () => 
     vi.setSystemTime(new Date(`${shiftDateStr(TODAY, 1)}T12:00:00+10:00`))
     await lostPass('u1'); await lostPass('u2'); await lostPass('u2')
     expect(m.reports).toHaveBeenCalledTimes(4)
-    expect(m.reports.mock.calls.map(c => [c[0].userId, /for (\d{4}-\d{2}-\d{2})/.exec(c[0].message)![1]])).toEqual([
+    expect((m.reports.mock.calls as unknown as [{ userId: string; message: string }][]).map(c => [c[0].userId, /for (\d{4}-\d{2}-\d{2})/.exec(c[0].message)![1]])).toEqual([
       ['u1', TODAY], ['u2', TODAY], ['u1', shiftDateStr(TODAY, 1)], ['u2', shiftDateStr(TODAY, 1)],
     ])
   })
