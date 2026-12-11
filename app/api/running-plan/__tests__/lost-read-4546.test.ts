@@ -21,6 +21,22 @@ vi.mock('@/lib/data', async importOriginal => {
     getRepository: async () => wrapRepo(await actual.getRepository(), plan),
   }
 })
+// #4549: the heart-health card's two helpers can also THROW (not only lose a repository read), and the route
+// must mark the answer when they do. A repository read cannot make them throw, so the card's own calls (and
+// only those: the stack names `weekHeartHealth`) are made to reject while a test asks for it. The profile helper
+// rejects once (the card's own call): `heartHealthDays` resolves a profile of its own when handed none.
+const cardThrows = vi.hoisted(() => ({ profile: false, days: false }))
+const fromTheCard = () => (new Error().stack ?? '').includes('weekHeartHealth')
+vi.mock('@trainingai/shared/health/hr-profile', async importOriginal => {
+  const actual = await importOriginal<typeof import('@trainingai/shared/health/hr-profile')>()
+  return { ...actual, resolveHrProfile: (...a: Parameters<typeof actual.resolveHrProfile>) =>
+    cardThrows.profile && fromTheCard() ? (cardThrows.profile = false, Promise.reject(new Error('profile helper threw'))) : actual.resolveHrProfile(...a) }
+})
+vi.mock('@/lib/health/heart-health-service', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/health/heart-health-service')>()
+  return { ...actual, heartHealthDays: (...a: Parameters<typeof actual.heartHealthDays>) =>
+    cardThrows.days && fromTheCard() ? Promise.reject(new Error('heart health helper threw')) : actual.heartHealthDays(...a) }
+})
 const errorLog = vi.hoisted(() => vi.fn())
 vi.mock('@trainingai/shared/logger', async importOriginal => ({ ...(await importOriginal<object>()), errorLog }))
 
@@ -68,7 +84,7 @@ describe.skipIf(!canRun)('today\'s run with a lost snapshot read (#4546)', () =>
     for (const u of [T, E, N]) await pool?.query(`DELETE FROM users WHERE id = $1`, [u])
   })
 
-  beforeEach(() => { healRead(plan); plan.hits = 0; errorLog.mockClear(); authUser.id = T })
+  beforeEach(() => { cardThrows.profile = false; cardThrows.days = false; healRead(plan); plan.hits = 0; errorLog.mockClear(); authUser.id = T })
 
   it('healthy: the peak from the Cooper test sets the targets, the row stores them, and the answer carries no degraded mark', async () => {
     await clearRuns(T)
@@ -226,5 +242,101 @@ describe.skipIf(!canRun)('today\'s run with a lost snapshot read (#4546)', () =>
     expect(ok.status).toBe(200)
     expect((await pool.query(`SELECT 1 FROM running_plans WHERE user_id = $1`, [N])).rowCount).toBe(1)
     expect(await runs(N)).toHaveLength(1)
+  })
+  // ── #4549: the guards the #4550 review found without a test of their own ──────────
+
+  /** A finished tempo run yesterday, linked to its logged activity: the read the gate makes for the "last hard run". */
+  const seedHardRun = async (u: string) => {
+    const [{ id: planId }] = (await pool.query(`SELECT id FROM running_plans WHERE user_id = $1 AND is_active`, [u])).rows
+    const [{ id: logId }] = (await pool.query(
+      `INSERT INTO activity_logs (user_id, date, activity_type, title, start_time, end_time, duration_min) VALUES ($1,$2,'run','Tempo','06:00:00','06:40:00',40) RETURNING id`,
+      [u, shiftDateStr(today, -1)])).rows
+    await pool.query(
+      `INSERT INTO prescribed_runs (user_id, plan_id, date, run_type, status, completed_as, activity_log_id) VALUES ($1,$2,$3,'tempo','completed','run',$4)`,
+      [u, planId, shiftDateStr(today, -1), logId])
+  }
+  const clearHardRun = async (u: string) => {
+    await pool.query(`DELETE FROM prescribed_runs WHERE user_id = $1`, [u])
+    await pool.query(`DELETE FROM activity_logs WHERE user_id = $1`, [u])
+  }
+
+  it('GET: the last hard run\'s activity lost: answered and marked, today\'s row is not stored; the next healthy open stores it', async () => {
+    await clearHardRun(T)
+    await seedHardRun(T)
+    try {
+      const before = await runs(T)
+      failRead(plan, 'getActivityLogById')
+      const lost = await get()
+      expect(plan.hits).toBe(1) // the read was really made
+      expect(lost.status).toBe(200)
+      expect(lost.body.degraded).toBe(true)
+      expect(lost.body.run).toBeNull()
+      expect(await runs(T)).toEqual(before) // only yesterday's finished run; nothing for today
+      const next = await get()
+      expect('degraded' in next.body).toBe(false)
+      expect((await runs(T)).length).toBe(before.length + 1)
+    } finally { await clearHardRun(T) }
+  })
+
+  it('override: the last hard run\'s activity lost: a retryable 503 and nothing stored; healthy stores the pick', async () => {
+    await clearHardRun(T)
+    await seedHardRun(T)
+    try {
+      const before = await runs(T)
+      failRead(plan, 'getActivityLogById')
+      const lost = await post(OVERRIDE, { runType: 'easy', durationMin: 30 })
+      expect(plan.hits).toBe(1)
+      expect(lost.status).toBe(503)
+      expect(Object.keys(await lost.json())).toEqual(['error'])
+      expect(await runs(T)).toEqual(before)
+      expect((await post(OVERRIDE, { runType: 'easy', durationMin: 30 })).status).toBe(200)
+      expect((await runs(T)).length).toBe(before.length + 1)
+    } finally { await clearHardRun(T) }
+  })
+
+  it('GET: the card\'s heart-rate profile helper throwing marks the answer and leaves the stored day alone', async () => {
+    await clearRuns(T)
+    await get()
+    const before = await runs(T)
+    cardThrows.profile = true // consumed by the card's own call
+    const lost = await get()
+    expect(lost.status).toBe(200)
+    expect(lost.body.degraded).toBe(true)
+    expect(lost.body.heartHealth.floorBpm).toBeNull() // the card paints without the profile's floor
+    expect(JSON.stringify(lost.body)).not.toMatch(/profile helper threw/)
+    expect(errorLog).toHaveBeenCalled()
+    expect(await runs(T)).toEqual(before)
+    cardThrows.profile = false
+    expect('degraded' in (await get()).body).toBe(false)
+  })
+
+  it('GET: the card\'s heart-health helper throwing marks the answer, with an empty week and the stored day untouched', async () => {
+    await clearRuns(T)
+    await get()
+    const before = await runs(T)
+    cardThrows.days = true
+    const lost = await get()
+    expect(lost.status).toBe(200)
+    expect(lost.body.degraded).toBe(true)
+    expect(lost.body.heartHealth.days).toEqual([])
+    expect(JSON.stringify(lost.body)).not.toMatch(/heart health helper threw/)
+    expect(errorLog).toHaveBeenCalled()
+    expect(await runs(T)).toEqual(before)
+    cardThrows.days = false
+    expect('degraded' in (await get()).body).toBe(false)
+  })
+
+  it('GET: the resting heart rate unread in the card\'s profile is a lost read: marked, the stored day untouched', async () => {
+    await clearRuns(T)
+    await get()
+    const before = await runs(T)
+    // Only the card's own profile read of the body metrics fails (the snapshot's and the plan's reads are not made from it),
+    // so the profile reports its resting heart rate as `unavailable` and nothing else in the answer is marked.
+    failRead(plan, 'listBodyMetrics', 1, 0, 'weekHeartHealth')
+    const lost = await get()
+    expect(plan.hits).toBe(1)
+    expect(lost.body.degraded).toBe(true)
+    expect(await runs(T)).toEqual(before)
+    expect('degraded' in (await get()).body).toBe(false)
   })
 })
