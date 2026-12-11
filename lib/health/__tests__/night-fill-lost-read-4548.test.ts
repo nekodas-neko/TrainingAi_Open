@@ -70,24 +70,32 @@ describe.skipIf(!canRun)('the night-arrival fill and the day audit with a lost r
     expect(audit).not.toHaveProperty('degraded')
   }, 60_000)
 
-  // [method, nth, name]
-  const CASES: [string, number, string][] = [
-    ['getUserGoals', 1, 'goals'],
-    ['getRecoveryContributors', 1, 'recovery contributors'],
-    ['getOvernightRecoveryHours', 1, 'overnight recovery'],
-    ['getOuraCloudSwitchDay', 1, 'switch day'],
-    ['getHrForWindow', 3, "yesterday's activity"],
+  // [method, nth, name, stops]: `stops` is whether a stored row is built on the read (`STORED_ROW_READS`); a
+  // read that feeds only served figures (goals) is named but does not stop the fill.
+  const CASES: [string, number, string, boolean][] = [
+    ['getUserGoals', 1, 'goals', false],
+    ['getRecoveryContributors', 1, 'recovery contributors', true],
+    ['getOvernightRecoveryHours', 1, 'overnight recovery', true],
+    ['getOuraCloudSwitchDay', 1, 'switch day', true],
+    ['getHrForWindow', 3, "yesterday's activity", true],
   ]
-  for (const [method, nth, name] of CASES) {
-    it(`${name} lost once: the night is not filled, a display-only audit still answers marked, and the next clean fill is identical to a never-failed one`, async () => {
+  for (const [method, nth, name, stops] of CASES) {
+    it(`${name} lost once: ${stops ? 'the night is not filled' : 'the fill stores what it always did'}, a display-only audit still answers marked, and the next clean fill is identical to a never-failed one`, async () => {
       expect(await fill()).toBe(true)
       const healthy = await rowsOf()
       await pool.query(`DELETE FROM oura_daily_derived WHERE user_id = $1`, [U])
 
       fail.method = method; fail.nth = nth
-      await expect(fill()).rejects.toThrow()
-      expect(fail.hits).toBe(1)
-      expect(await rowsOf()).toEqual([])
+      if (stops) {
+        await expect(fill()).rejects.toThrow()
+        expect(fail.hits).toBe(1)
+        expect(await rowsOf()).toEqual([])
+      } else {
+        await expect(fill()).resolves.toBe(true)
+        expect(fail.hits).toBe(1)
+        expect(await rowsOf()).toEqual(healthy)
+        await pool.query(`DELETE FROM oura_daily_derived WHERE user_id = $1`, [U])
+      }
 
       // A display-only audit keeps answering with the stand-in, and says what it lost.
       const { getRepository } = await import('@/lib/data')
@@ -160,7 +168,7 @@ describe.skipIf(!canRun)('the night-arrival fill and the day audit with a lost r
     expect(audit.degraded).toEqual(['overnight recovery', 'recovery contributors'])
   }, 60_000)
 
-  it("a display audit of TODAY names the live path's lost reads; a storing audit of today fails on them", async () => {
+  it("a display audit of TODAY names the live path's lost reads; a storing audit of today names them too and still answers", async () => {
     // The audit's own `listActivityLogs` is call 1; the live activity load's is call 2 (today's path answers an empty list).
     fail.method = 'listActivityLogs'; fail.nth = 2; fail.calls = 0
     const lost: string[] = []
@@ -168,6 +176,8 @@ describe.skipIf(!canRun)('the night-arrival fill and the day audit with a lost r
     expect(fail.hits).toBe(1)
     expect(audit.degraded).toEqual(['treadmill steps'])
     fail.method = 'listActivityLogs'; fail.nth = 2; fail.calls = 0
-    await expect(auditWith(undefined, today)).rejects.toThrow()
+    // Treadmill steps feed only a served figure (`STORED_ROW_READS`): a storing audit does not stop for it.
+    const storing = await auditWith(undefined, today)
+    expect(storing.degraded).toEqual(['treadmill steps'])
   }, 60_000)
 })
