@@ -56,15 +56,10 @@ describe.skipIf(!canRun)('the readiness payload withholds a row built on a lost 
        FROM oura_daily_derived d WHERE user_id = $1 ORDER BY day`, [user])).rows.map(x => x.r as Record<string, unknown>)
   const rowOn = (rows: Record<string, unknown>[], day: string) => rows.find(r => String(r.day).startsWith(day))
 
-  // The background finalise is fire-and-forget; wait until the row count stops changing.
+  // The background finalise is fire-and-forget: wait for that pass itself, not for a quiet moment.
   const settled = async (user: string) => {
-    let last = -1
-    for (let i = 0; i < 20; i++) {
-      await new Promise(r => setTimeout(r, 150))
-      const n = (await rowsOf(user)).length
-      if (n === last) return
-      last = n
-    }
+    const { whenBackgroundFinaliseIdle } = await import('../activity-finalise')
+    await whenBackgroundFinaliseIdle(user)
   }
   const pass = async (user: string, known?: string | null) => {
     const { buildReadinessPayload } = await import('../readiness-payload')
