@@ -11,6 +11,7 @@ import path from 'node:path'
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
 import { Pool } from 'pg'
 import { withDatabase } from '@/lib/data/postgres/__tests__/migration-test-lock'
+import { dropScratchDatabase, endPoolWhenIdle } from './helpers/scratch-database'
 import { scratchFixtureDir } from './live-harness'
 import { liveCases } from './live-cases'
 import { liveDeps, runCases, scratchLiveDeps, countOtherUsers } from './live-suite'
@@ -70,10 +71,12 @@ describe.skipIf(!canRun)('the real live wiring over a stub fetch', () => {
 
   afterAll(async () => {
     const { getPool } = await import('@/lib/data/postgres/client')
-    await getPool().end().catch(() => {})
+    // End the pool and wait for it, then drop only once the server shows no backend left on the database:
+    // a drop under an open pool kills its connections ("terminating connection") after the tests passed (#4552).
+    await endPoolWhenIdle(getPool())
     process.env.DATABASE_URL = original
-    await admin?.query(`DROP DATABASE IF EXISTS ${SCRATCH} WITH (FORCE)`).catch(() => {})
-    await admin?.end().catch(() => {})
+    await dropScratchDatabase(admin, SCRATCH)
+    await admin.end()
   })
 
   it('Google refuses with 400: the wire count, the tap and the file all agree with the stub, and each feature stops after one', async () => {
@@ -176,16 +179,20 @@ describe.skipIf(!canRun)('the real live wiring over a stub fetch', () => {
       // No `users` table at all: zero others, and the count made none.
       expect(await countOtherUsers(bare)).toBe(0)
       const p = new Pool({ connectionString: bare, max: 1 })
-      await p.query('create table users (id uuid primary key)')
-      await p.query("insert into users values ('11111111-2222-4333-8444-555555555555'), ('00000000-0000-4000-8000-00000000a501')")
-      expect(await countOtherUsers(bare)).toBe(1)
-      const tablesBefore = (await p.query("select count(*)::int n from information_schema.tables where table_schema = 'public'")).rows[0].n
-      await expect(scratchLiveDeps({ ...freshEnv(), DATABASE_URL: bare })).rejects.toThrow(/2 users/)
-      expect((await p.query("select count(*)::int n from information_schema.tables where table_schema = 'public'")).rows[0].n).toBe(tablesBefore)
-      expect((await p.query("select count(*)::int n from information_schema.tables where table_name = 'schema_migrations'")).rows[0].n).toBe(0)
-      await p.end()
+      p.on('error', () => {})
+      try {
+        await p.query('create table users (id uuid primary key)')
+        await p.query("insert into users values ('11111111-2222-4333-8444-555555555555'), ('00000000-0000-4000-8000-00000000a501')")
+        expect(await countOtherUsers(bare)).toBe(1)
+        const tablesBefore = (await p.query("select count(*)::int n from information_schema.tables where table_schema = 'public'")).rows[0].n
+        await expect(scratchLiveDeps({ ...freshEnv(), DATABASE_URL: bare })).rejects.toThrow(/2 users/)
+        expect((await p.query("select count(*)::int n from information_schema.tables where table_schema = 'public'")).rows[0].n).toBe(tablesBefore)
+        expect((await p.query("select count(*)::int n from information_schema.tables where table_name = 'schema_migrations'")).rows[0].n).toBe(0)
+      } finally {
+        await endPoolWhenIdle(p) // also when an assertion above threw: the drop below must not meet an open pool
+      }
     } finally {
-      await admin.query(`DROP DATABASE IF EXISTS ${BARE} WITH (FORCE)`)
+      await dropScratchDatabase(admin, BARE)
     }
     expect(SEED.userId).toBeTruthy()
   }, 60_000)
