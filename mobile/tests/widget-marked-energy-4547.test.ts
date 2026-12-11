@@ -122,7 +122,9 @@ const budgetEnergyModelTargets = (m: { targets: unknown }) => m.targets;
 const dom = await loadDom([]);
 const { useHeldEnergy } = await import(here('../../src/features/widgets/use-held-energy.ts'));
 let seen: { energy: Energy | null; withheld: boolean }[] = [];
+let renderLimit = Infinity;
 function Probe({ data, at }: { data: Energy | null; at: number | null }) {
+  if (seen.length > renderLimit) throw new Error('re-rendering without end');
   seen.push(useHeldEnergy(data, at, today));
   return null;
 }
@@ -155,4 +157,38 @@ test('#4547 widget hook: a six-hour-old saved answer is not held against a fresh
   await render(fresh, Date.now());
   assert.equal(last().energy, fresh);
   assert.equal(last().withheld, false);
+});
+
+test('#4547 widget: an unmarked answer with no usable time is shown but never held', () => {
+  const good = answer(2500);
+  for (const at of [null, Number.NaN, Number.POSITIVE_INFINITY]) {
+    const picked = energyForWidget<Energy>(null, good, at, today, noon);
+    assert.equal(picked.use, good);
+    assert.equal(picked.held, null);
+    // Not held, so a marked answer after it has nothing to fall back on.
+    assert.equal(energyForWidget(picked.held, answer(1900, ['steps']), null, today, noon + 1_000).use, null);
+  }
+});
+
+test('#4547 widget hook: an unmarked answer with no time settles on a ticking clock', { timeout: 5_000 }, async () => {
+  seen = [];
+  const realNow = Date.now;
+  let tick = noon;
+  Date.now = () => (tick += 1_000);
+  const good = answer(2500);
+  let failure: unknown = null;
+  try {
+    // Fails by assertion, not by hanging: the probe stops a render loop after a hundred passes.
+    renderLimit = 100;
+    await render(good, null);
+    await dom.act(async () => dom.wait(50));
+  } catch (cause) {
+    failure = cause;
+  } finally {
+    Date.now = realNow;
+    renderLimit = Infinity;
+  }
+  assert.equal(failure, null, 'rendered without a loop');
+  assert.ok(seen.length < 20, `${seen.length} renders`);
+  assert.equal(last().energy, good);
 });

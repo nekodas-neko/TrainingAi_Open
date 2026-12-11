@@ -25,8 +25,10 @@ export function energyForWidget<T extends { date: string }>(
   const sameDay = held?.date === today ? held : null;
   if (!answer || answer.date !== today) return { use: null, held: sameDay, withheld: false };
   if (!isMarked(answer)) {
-    const at = answerAt !== null && Number.isFinite(answerAt) ? answerAt : now;
-    return { use: answer, held: { good: answer, date: today, at }, withheld: false };
+    // An answer with no usable time is shown but not held: taking `now` instead would give a new held
+    // time on every render, and a hook re-rendering on a ticking clock would never settle.
+    if (answerAt === null || !Number.isFinite(answerAt)) return { use: answer, held: null, withheld: false };
+    return { use: answer, held: { good: answer, date: today, at: answerAt }, withheld: false };
   }
   const age = sameDay ? now - sameDay.at : -1;
   if (sameDay && age >= 0 && age <= HELD_COPY_MS) return { use: sameDay.good, held: sameDay, withheld: false };
