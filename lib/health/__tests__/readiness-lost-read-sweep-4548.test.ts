@@ -19,6 +19,16 @@ import { shiftDateStr } from '@trainingai/shared/date-utils'
 
 const PINNED_DAY = '2026-11-18'
 
+// The background finalise runs beside the payload, so two passes can interleave their calls differently under
+// load. Calls made inside it are counted on their own ('name@bg'), which keeps every call index stable.
+const inBackground = vi.hoisted(() => {
+  const { AsyncLocalStorage } = require('node:async_hooks') as typeof import('node:async_hooks')
+  return new AsyncLocalStorage<boolean>()
+})
+vi.mock('@/lib/health/activity-finalise', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/lib/health/activity-finalise')>()
+  return { ...actual, runBackgroundFinalise: (userId: string, pass: () => Promise<void>) => actual.runBackgroundFinalise(userId, () => inBackground.run(true, pass)) }
+})
 const sweep = vi.hoisted(() => ({
   method: null as string | null, nth: 1, calls: {} as Record<string, number>, hits: 0,
   /** When not undefined, what the switch-day lookup answers (a made-up account past its switch day). */
@@ -40,8 +50,9 @@ vi.mock('@/lib/data', async importOriginal => {
       Object.defineProperty(repo, name, {
         configurable: true, writable: true,
         value: (...args: unknown[]) => {
-          sweep.calls[name] = (sweep.calls[name] ?? 0) + 1
-          if (sweep.method === name && sweep.calls[name] === sweep.nth) {
+          const label = inBackground.getStore() ? `${name}@bg` : name
+          sweep.calls[label] = (sweep.calls[label] ?? 0) + 1
+          if (sweep.method === label && sweep.calls[label] === sweep.nth) {
             sweep.method = null
             sweep.hits++
             return Promise.reject(new Error('connection terminated unexpectedly'))
