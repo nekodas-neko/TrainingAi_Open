@@ -138,6 +138,42 @@ for (const [name, failure] of [
   });
 }
 
+test('#4580 the pass re-reads behind the notice: no spinner replaces it, and a tap on Retry still spins', async (t) => {
+  const f = await fixture(t, refused);
+  const resources = f.open();
+  const release = resources.watch(spec);
+  // Every state the screen is handed, in order.
+  const seen: { loading: boolean; error: string | null }[] = [];
+  const stop = resources.subscribe(() => {
+    const s = resources.state(spec);
+    seen.push({ loading: s.loading, error: s.error });
+  });
+  await resources.load(spec);
+  assert.ok(seen.some((s) => s.loading), 'the first read spins: there is nothing to show yet');
+  assert.ok(resources.state(spec).error);
+  // The pass tries again, and fails again: the notice never gives way to a spinner.
+  seen.length = 0;
+  f.tick(60_000);
+  await resources.retryFailed();
+  assert.equal(f.reads(), 2);
+  assert.deepEqual(seen.filter((s) => s.loading), [], 'no spinner during the pass');
+  assert.ok(seen.every((s) => s.error), 'the notice stays up throughout');
+  // The person taps Retry: that one spins, as before.
+  seen.length = 0;
+  await resources.load(spec, true);
+  assert.ok(seen.some((s) => s.loading && s.error === null), 'a manual retry clears the notice and spins');
+  // The pass succeeds: the view fills.
+  f.heal();
+  seen.length = 0;
+  f.tick(600_000);
+  await resources.retryFailed();
+  assert.equal(resources.state(spec).data?.value, 1);
+  assert.equal(resources.state(spec).error, null);
+  assert.deepEqual(seen.filter((s) => s.loading), []);
+  stop();
+  release();
+});
+
 // The 4xx answers that do mean "ask again": a request that timed out, one sent too early, and a rate limit.
 // So do a server fault and a request that never connected.
 for (const [name, failure] of [

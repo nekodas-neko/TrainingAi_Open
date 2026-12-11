@@ -94,6 +94,8 @@ type Entry = {
   readFailed: boolean;
   /** The failed read could succeed later (a refusal of the request itself, or a schema failure, never will). */
   readRetryable: boolean;
+  /** The one-minute pass is re-reading this view behind its notice: the notice stays up, no spinner. */
+  quietRetry?: boolean;
   state: ResourceState;
   policy: RefreshPolicy;
   request: Promise<void> | null;
@@ -440,7 +442,10 @@ export class WorkoutResources {
     }
     this.publish(entry, {
       ...entry.state,
-      loading: entry.state.data === null,
+      // A view with nothing to show spins while it is read. Not when the one-minute pass is quietly
+      // trying a refused read again: the notice and its Retry button stay where they are, so a
+      // screen does not flip to a spinner and back every time the pass comes round (#4580).
+      loading: entry.state.data === null && (manual || !(entry.quietRetry && entry.state.error)),
       refreshing: manual,
       error: manual ? null : entry.state.error,
     });
@@ -1010,7 +1015,13 @@ export class WorkoutResources {
               ? entry.state.error || entry.rereading
               : entry.readFailed && entry.readRetryable && (this.readers.get(key) ?? 0) > 0),
         )
-        .map(([, entry]) => this.load(entry.spec)),
+        .map(([, entry]) => {
+          if (entry.state.data) return this.load(entry.spec);
+          entry.quietRetry = true;
+          return this.load(entry.spec).finally(() => {
+            entry.quietRetry = false;
+          });
+        }),
     );
   }
   async draft<T>(key: string, schema: ZodType<T>): Promise<T | null> {
