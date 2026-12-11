@@ -399,9 +399,13 @@ export class WorkoutJournalStore {
   /**
    * #4557. The answer Start read says its starting weights may be low or missing (one read failed once
    * on the server). Read once more; if it is still marked, build on the good copy the preview showed,
-   * when that is the same session, the same day and under half an hour old. Each exercise takes the
-   * copy's figures only when the live answer has the same exercise with the same number of sets, so the
-   * lifts and set counts always come from the live plan, which may have changed since the preview.
+   * when that is the same session, the same day and under half an hour old, and of the same plan (the
+   * live answer's plan stamp and phase, and not a pending one). The lost read only lowers or removes
+   * the starting estimate of a lift with no real record, so only such a lift takes anything from the
+   * copy, and only what that estimate feeds: the estimate, the sets worked out from it, and the
+   * pre-deload sets. A lift the live answer has right (same or higher estimate, a deload the copy does
+   * not know of, a different set count) and every other field stay live, because the live answer is
+   * newer than the copy in everything else.
    * Anything that goes wrong here leaves the answer as read: Start is never blocked by this.
    */
   private async steadyStartingWeights(
@@ -440,15 +444,31 @@ export class WorkoutJournalStore {
       const held = this.startOptions.heldPreview?.(sessionId, !!options.aiDeload);
       if (!held || isMarked(held)) return live;
       const copy = readSessionResponse(held, this.connection, programId, sessionId);
+      if (
+        copy.prescriptionPending ||
+        (copy.planGeneratedAt ?? null) !== (live.planGeneratedAt ?? null) ||
+        (copy.planPhase ?? null) !== (live.planPhase ?? null)
+      ) {
+        return live;
+      }
       return {
         ...live,
         exercises: live.exercises.map((exercise) => {
           const good = copy.exercises.find((x) => x.id === exercise.id);
-          return good &&
+          const restores =
+            good !== undefined &&
             good.name === exercise.name &&
             good.sets.length === exercise.sets.length &&
-            good.setCount === exercise.setCount
-            ? good
+            good.setCount === exercise.setCount &&
+            good.deloaded === exercise.deloaded &&
+            (good.estimated1rm ?? 0) > (exercise.estimated1rm ?? 0);
+          return restores
+            ? {
+                ...exercise,
+                estimated1rm: good.estimated1rm,
+                sets: good.sets,
+                ...(good.preDeloadStyle !== undefined ? { preDeloadStyle: good.preDeloadStyle } : {}),
+              }
             : exercise;
         }),
       };
