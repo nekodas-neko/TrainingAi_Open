@@ -4,6 +4,10 @@ export type ClinicalField = {
   unit?: string;
   hint?: string;
   text?: boolean;
+  /** Only whole numbers (the schema says integer). */
+  whole?: boolean;
+  /** The range reaches below zero, so the keyboard needs a minus. */
+  signed?: boolean;
 };
 export const clinicalFields: Record<'rmr' | 'dexa', Record<string, ClinicalField[]>> = {
   rmr: {
@@ -14,6 +18,7 @@ export const clinicalFields: Record<'rmr' | 'dexa', Record<string, ClinicalField
         unit: 'kcal/day',
         hint: 'The measured resting rate, not the predicted one the report prints beside it.',
         text: false,
+        whole: true,
       },
       {
         key: 'ffmKgAtTest',
@@ -106,12 +111,14 @@ export const clinicalFields: Record<'rmr' | 'dexa', Record<string, ClinicalField
         unit: 'percentile',
         hint: 'A percentile, not a percentage — the report prints both and they look alike.',
         text: false,
+        whole: true,
       },
       {
         key: 'pctFatAgeMatched',
         label: 'Age matched',
         unit: 'percentile',
         text: false,
+        whole: true,
       },
     ],
     Bone: [
@@ -126,11 +133,13 @@ export const clinicalFields: Record<'rmr' | 'dexa', Record<string, ClinicalField
         label: 'T-score',
         hint: 'Negative is normal here — these are standard deviations.',
         text: false,
+        signed: true,
       },
       {
         key: 'zScore',
         label: 'Z-score',
         text: false,
+        signed: true,
       },
       {
         key: 'totalBmcG',
@@ -210,6 +219,7 @@ export const clinicalFields: Record<'rmr' | 'dexa', Record<string, ClinicalField
         label: 'Age at scan',
         unit: 'years',
         text: false,
+        whole: true,
       },
       {
         key: 'bmi',

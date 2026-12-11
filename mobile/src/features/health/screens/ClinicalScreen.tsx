@@ -10,6 +10,7 @@ import {
   DateField,
   TextField,
 } from '../../../shared/ui';
+import { numericKeyboard } from '../../../shared/numeric-keyboard';
 import { WorkoutLayout } from '../../workouts/components/WorkoutLayout';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
@@ -61,7 +62,7 @@ function ClinicalForm({
       value={draft.value[field.key] ?? ''}
       error={issues[field.key]}
       onChangeText={(value) => set(field.key, value)}
-      keyboardType={field.text ? 'default' : 'numbers-and-punctuation'}
+      keyboardType={field.text ? 'default' : numericKeyboard(field)}
       editable={draft.ready && !saving}
       multiline={field.key === 'notes'}
     />
