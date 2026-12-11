@@ -19,7 +19,12 @@ vi.mock('@/lib/ai/retry', async importOriginal =>
   (await import('@/lib/ai/__tests__/helpers/instant-backoff')).withInstantBackoff(await importOriginal()))
 const who = vi.hoisted(() => ({ id: '' }))
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: who.id, timezone: 'Australia/Brisbane' } }) }))
-vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
+// Counts what each bucket was charged, so a call that never reached the model can be shown to cost it nothing.
+const spent = vi.hoisted(() => ({ n: {} as Record<string, number> }))
+vi.mock('@/lib/rate-limit', () => ({
+  rateLimit: (k: string) => { spent.n[k] = (spent.n[k] ?? 0) + 1; return true },
+  refundRateLimit: (k: string) => { if ((spent.n[k] ?? 0) > 0) spent.n[k]-- },
+}))
 const plan = vi.hoisted(() => ({ method: null as string | null, times: 0, hits: 0, skip: 0, within: null as string | null }))
 vi.mock('@/lib/data', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/data')>()
@@ -105,7 +110,7 @@ describe.skipIf(!canRun)('the AI plan is not made from a lost read (#4548)', () 
 
   beforeEach(async () => {
     who.id = U
-    gemini.reset(); healRead(plan as never); plan.hits = 0
+    gemini.reset(); healRead(plan as never); plan.hits = 0; spent.n = {}
     for (const u of [U, U_NEW, U_STYLED]) {
       await pool.query(`UPDATE session_periodization SET prescription = NULL, prescription_status = 'consumed', prescription_generated_at = NULL, prescription_expires_at = NULL
                          WHERE user_id = $1 AND program_session_id = $2`, [u, IDS[u].sessA])
@@ -233,6 +238,28 @@ describe.skipIf(!canRun)('the AI plan is not made from a lost read (#4548)', () 
     expect(lost.res.status).toBe(502)
     expect(gemini.requests.length).toBe(0)
     expect(JSON.stringify((await storedPlan(U)).prescription)).toBe(before)
+  })
+
+  it("a call that stops or settles without asking the model does not spend the model's rate limit; one that asks it does", async () => {
+    gemini.script(reply(U))
+    expect((await call(U)).res.status).toBe(200)
+    expect(spent.n[`prescribe:${U}`]).toBe(1)           // the control: a real generation is charged once
+    spent.n = {}; gemini.reset()
+    failRead(plan, 'getLastRealOneRmBatch', Infinity, 0)
+    expect((await call(U, { durationPreset: 60 })).res.status).toBe(502)   // a re-fit that stops for unread inputs
+    expect(gemini.requests.length).toBe(0)
+    expect(spent.n[`prescribe:${U}`] ?? 0).toBe(0)
+    expect(spent.n[`prescribe-any:${U}`]).toBe(1)       // the outer ceiling still counts the request
+    spent.n = {}
+    expect((await call(U)).res.status).toBe(502)        // a plain stop, the same
+    expect(spent.n[`prescribe:${U}`] ?? 0).toBe(0)
+    healRead(plan as never)
+    // The week's phase mix lost, settled on the program's own numbers: no model request, no charge.
+    failRead(plan, 'listSessionPeriodizationForProgram', Infinity, 0, 'aggregateSignals')
+    spent.n = {}
+    expect((await call(S)).res.status).toBe(200)
+    expect(gemini.requests.length).toBe(0)
+    expect(spent.n[`prescribe:${S}`] ?? 0).toBe(0)
   })
 
   it("Oura's resilience word lost: the plan is still made, and the prompt says it is unknown, never a word", async () => {

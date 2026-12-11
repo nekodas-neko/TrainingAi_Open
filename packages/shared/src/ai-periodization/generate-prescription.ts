@@ -75,8 +75,10 @@ export type GeneratePrescriptionResult =
       prescription: AiPrescription
       prescriptionStatus: 'pending' | 'auto_applied' | 'accepted'
       estimatedSessionDurationMin: number
+      /** #4548: set when the answer was made without asking the model (an input could not be read), so the caller does not charge the model's rate limit for it. */
+      noModelCall?: true
     }
-  | { ok: false; error: string; status: number }
+  | { ok: false; error: string; status: number; noModelCall?: true }
 
 // ── Generation dedup (B3) ───────────────────────────────────────────────────────
 // Opening a workout fires /prescribe from TWO paths within ~1s (the client in
@@ -728,7 +730,7 @@ async function runPrescriptionGeneration(
     console.error(`[prescribe] ${err.message}; no plan was made or stored`, err.cause)
     return 'unread' as const
   })
-  if (built === 'unread') return { ok: false, error: 'AI generation failed', status: 502 }
+  if (built === 'unread') return { ok: false, error: 'AI generation failed', status: 502, noModelCall: true }
   const signals = built
   if (!signals) return { ok: false, error: 'Could not aggregate signals', status: 404 }
   if (programPhase.aligned && programPhase.phase != null) {
@@ -871,11 +873,12 @@ async function runPrescriptionGeneration(
         prescription: stored,
         prescriptionStatus: status,
         estimatedSessionDurationMin: stored.estimatedSessionDurationMin,
+        ...(why === 'unread' ? { noModelCall: true as const } : {}),
       }
     }
     // No exercise in the session carries a progression style, so there are no numbers to fall
     // back to. The old error is still the honest answer here.
-    return { ok: false, error: 'AI generation failed', status: 502 }
+    return { ok: false, error: 'AI generation failed', status: 502, ...(why === 'unread' ? { noModelCall: true as const } : {}) }
   }
 
   // #4548: the week's phase mix could not be read. The prompt's weekly targets would be wrong, so the model
