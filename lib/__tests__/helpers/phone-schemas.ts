@@ -99,3 +99,14 @@ export async function expectPhoneReadsMarked(route: PhoneRoute, healthy: unknown
   }
   return a.ok
 }
+
+/**
+ * The phone's own spec for a route (path, `degraded` test, `writeEndsHold`, schema), for tests that check how the phone treats a
+ * marked answer: whether a saved view keeps its good copy (`spec.degraded(body)`) and whether a write ends that hold.
+ */
+export async function phoneSpec(route: 'day-log'): Promise<{ degraded?: (data: unknown) => boolean; writeEndsHold?: boolean; schema: z.ZodType }> {
+  const workouts = await bundle('mobile/src/features/workouts/data/models.ts')
+  switch (route) {
+    case 'day-log': return (workouts.daySpec as (d: string) => { degraded?: (data: unknown) => boolean; writeEndsHold?: boolean; schema: z.ZodType })('2026-12-09')
+  }
+}

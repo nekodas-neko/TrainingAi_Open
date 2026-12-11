@@ -273,7 +273,7 @@ export async function GET(req: NextRequest) {
       sharedBodyMetrics
         ? sharedBodyMetrics.then(rows => metricsInDateRange(rows, pgDate, pgDate))
         : repo.listBodyMetrics(userId, pgDate, pgDate),
-      repo.getBodyFatCalibration(userId).catch(() => null),
+      reads.settle('body fat', repo.getBodyFatCalibration(userId), null),
     ]);
     if (metricRows.length > 0) {
       const m = metricRows[0];
