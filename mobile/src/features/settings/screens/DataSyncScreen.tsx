@@ -1,5 +1,5 @@
 import { plural } from '@trainingai/shared/format/plural';
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { syncNowShared } from '../data/sync-now-state';
 import { SyncHealthCard } from '../components/SyncHealthCard';
 import {
@@ -41,7 +41,7 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
   const today = todayInTz(timezone);
   const healthError = importStatusError(health);
   // The result text lasts for one visit: cleared on entering and on leaving (a run still going keeps it).
-  useEffect(() => {
+  useLayoutEffect(() => {
     syncNowShared.clearResult();
     return () => syncNowShared.clearResult();
   }, []);
@@ -58,7 +58,9 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
       return;
     }
     setBusy(true);
+    // One action at a time has the floor: starting either clears the other's old failure too.
     setExportError(null);
+    setImportError(null);
     try {
       await shareAccountExport(account.dataReader);
     } catch (cause) {
@@ -71,6 +73,7 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
     setNeedsPermission(false);
     if (!keepAnswer) setAnswer(null);
     setImportError(null);
+    setExportError(null);
     void health.store
       ?.importHistory(
         dateStrMidnightInTz(shiftDateStr(today, -Number(days)), timezone).toISOString(),

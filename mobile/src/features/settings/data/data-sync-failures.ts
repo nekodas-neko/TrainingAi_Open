@@ -8,7 +8,7 @@ export function restoreProgressLine(
   total: number,
 ) {
   const stopped =
-    status === 'paused' ? ' · Paused' : status === 'failed' ? dataSyncCopy.restore.stoppedSuffix : '';
+    status === 'paused' ? dataSyncCopy.restore.pausedSuffix : status === 'failed' ? dataSyncCopy.restore.stoppedSuffix : '';
   return `${formatCount(done)} of ${formatCount(total)} saved${stopped}`;
 }
 

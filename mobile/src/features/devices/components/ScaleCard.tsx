@@ -44,6 +44,10 @@ export function ScaleCard() {
   const resources = waiting.resources;
   const blocker = state.ready ? scaleBlocker(state) : null;
   const paired = state.paired;
+  // The question belongs to the pairing it was asked about: once that is gone, so is the question.
+  useEffect(() => {
+    if (!paired) setConfirmForget(false);
+  }, [paired]);
   const connected = state.phase === 'connected' || state.phase === 'weighing';
   const noneFound =
     !state.scanning && state.found.length === 0 && state.scanError === null;

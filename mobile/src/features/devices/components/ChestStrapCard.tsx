@@ -25,6 +25,10 @@ export function ChestStrapCard() {
   const [confirmForget, setConfirmForget] = useState(false);
   const blocker = state.ready ? strapBlocker(state) : null;
   const paired = state.paired;
+  // The question belongs to the pairing it was asked about: once that is gone, so is the question.
+  useEffect(() => {
+    if (!paired) setConfirmForget(false);
+  }, [paired]);
   const connected = state.link === 'connected';
   const noneFound = !state.scanning && state.found.length === 0 && state.scanError === null;
   return (
