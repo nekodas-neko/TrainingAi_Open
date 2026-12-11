@@ -1,6 +1,6 @@
 import { formatFixed, formatWaterMl } from '@trainingai/shared/format/number';
 import { formatDateDisplay, formatTimeOfDay, shiftDateStr, weekStartForDay } from '@trainingai/shared/date-utils';
-import { formatBpm, formatBreathingRate, formatHoursMinutes, formatKg } from '@trainingai/shared/format/units';
+import { formatBpm, formatBreathingRate, formatHoursMinutes, formatKg, formatMs } from '@trainingai/shared/format/units';
 import { actualSleepWindow, wokeTime } from '@trainingai/shared/health/actual-sleep-window';
 import { evaluateWeightRateVsGoalBand } from '@trainingai/shared/health/long-term-goal-progress';
 import { hrvBaselineBand as sharedHrvBand } from '@trainingai/shared/health/hrv-baseline';
@@ -57,7 +57,7 @@ export function nightHrv(row: Pick<SleepRow, 'overnightHrvMs' | 'averageHrvMs'>)
 
 function hrvChipLabel(row: SleepRow): string | null {
   const h = nightHrv(row);
-  return h === null ? null : `${h.label} ${h.ms}ms`;
+  return h === null ? null : `${h.label} ${formatMs(h.ms)}`;
 }
 
 /** The stage chips (a zero Awake is hidden) then the efficiency, onset, HRV, HR and breathing chips. */
