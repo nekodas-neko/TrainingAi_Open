@@ -1,0 +1,12 @@
+{
+  "processed": 0,
+  "errors": [
+    {
+      "id": "m-fixture",
+      "domain": "workout_log",
+      "date": "2026-12-01",
+      "error": "LostReadError: The session phase could not be read; nothing was stored. Try again in a moment.",
+      "retryable": true
+    }
+  ]
+}

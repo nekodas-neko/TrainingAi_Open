@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isNotFoundError, isLostReadError } from '@trainingai/shared/errors';
-import { reportWithheldOnce } from '@/lib/health/withheld-write-report';
+import { reportWithheldOnce, reportStoredWithoutReadOnce } from '@/lib/health/withheld-write-report';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { routeErrorResponse } from '@/lib/api/route-errors';
 import { auth } from "@/auth";
@@ -41,6 +41,7 @@ export async function POST(req: NextRequest) {
   const tz = session.user?.timezone ?? DEFAULT_TZ;
   try {
     const result = await logExerciseFromPayload(userId, parsed.data, tz);
+    if (result.phaseReadSkipped) reportStoredWithoutReadOnce(userId, todayInTz(tz), 'set log (workout_log)', ['session phase']);
 
     return NextResponse.json({
       success: true,
@@ -69,7 +70,7 @@ export async function POST(req: NextRequest) {
     // #4581: the session's phase could not be read, so nothing was stored (a set stored without it could be
     // filed under the wrong phase for the whole workout). The answer the phone retries; one report per day.
     if (isLostReadError(err)) {
-      reportWithheldOnce(userId, todayInTz(tz), 'exercise log', [err.read]);
+      reportWithheldOnce(userId, todayInTz(tz), 'set log (workout_log)', [err.read]);
       return NextResponse.json(
         { error: "Could not save this set right now. Try again in a moment." },
         { status: 503, headers: { "Cache-Control": "private, no-store" } },

@@ -12,6 +12,7 @@ import { computeIntensityPct } from '@trainingai/shared/workout/set-aggregates';
 import { priceExerciseVolume } from '@trainingai/shared/workout/exercise-volume';
 import { defaultUseFor1rm } from '@trainingai/shared/workout/default-use-for-1rm';
 import { LostReadError } from '@trainingai/shared/errors';
+import { isRetryableWriteError } from '@trainingai/shared/sync/retryable-error';
 import type { ProgramPhaseType } from '@trainingai/shared/types/program';
 import type { EditStamp } from '@trainingai/shared/sync/edited-at';
 import type { WorkoutRepository } from '@/lib/data/repository';
@@ -58,6 +59,8 @@ export async function logExerciseWithRepo(
   estimated1rm: number;
   target80: number;
   isPR: boolean;
+  /** #4581: stored without the session's phase, because that read fails the same way every time (see the catch). */
+  phaseReadSkipped?: boolean;
   /** Issue 2721: the server already holds a newer copy, so nothing was written. */
   superseded: boolean;
 }> {
@@ -97,6 +100,8 @@ export async function logExerciseWithRepo(
   // The day's sessions, read ahead of the periodization read only for a log with no workout id (#4581); the
   // session lookup below reuses them, so that path makes the same queries as before.
   let todaySessions: Awaited<ReturnType<typeof repo.getDayLog>> | undefined;
+  /** #4581: the phase read failed for a reason that does not pass, so the set was stored without it (reported by the caller). */
+  let phaseReadSkipped = false;
 
   // Resolve phase context for automatic-mode programs
   let currentPhaseId: string | undefined;
@@ -156,7 +161,14 @@ export async function logExerciseWithRepo(
       try {
         periodizationState = await repo.getSessionPeriodization(userId, sessionId);
       } catch (err) {
-        throw new LostReadError('The session phase', err);
+        // A read lost for a reason that passes (a dropped connection, a timeout) refuses the write: the
+        // phone holds it and the retry stores it right. A read that fails the same way every time (a missing
+        // column after a bad deploy, a code bug) would be refused five times and set aside, and a set the
+        // server never stores is worse than one stored under the wrong phase (what this write did before
+        // #4581, for that case): it is stored without the state and reported, so a person's work is never
+        // lost to a fault the retry cannot fix.
+        if (isRetryableWriteError(err)) throw new LostReadError('The session phase', err);
+        phaseReadSkipped = true;
       }
     }
     // #3877: a session the lifter overrode to full weight is not a deload, whatever the phase. It
@@ -425,5 +437,6 @@ export async function logExerciseWithRepo(
     target80,
     isPR,
     superseded,
+    ...(phaseReadSkipped ? { phaseReadSkipped } : {}),
   };
 }

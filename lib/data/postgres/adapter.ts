@@ -13,7 +13,7 @@ import { randomUUID } from 'crypto'
 import { rejectMealImage, mealImageRejectionMessage, FOOD_ITEM_IMAGE_MAX_BYTES } from '@trainingai/shared/nutrition/meal-image'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
 import { QUANTITY_MULTIPLIER_MIN, QUANTITY_MULTIPLIER_MAX, quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds'
-import { NotFoundError, UserFacingError, isBusyError } from '@trainingai/shared/errors'
+import { NotFoundError, UserFacingError, isBusyError, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors'
 import { eq, and, or, inArray, notInArray, gt, gte, lt, lte, asc, desc, sql, ne, isNotNull, isNull, getTableColumns } from 'drizzle-orm'
 import { getDb, getPool } from './client'
 import { repointStoredExerciseNames, lockCollidingLiftWrites } from './exercise-name-tables'
@@ -7003,6 +7003,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           // carries a warning that says it was applied.
           if (stamp.kind === 'unstamped') warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: UNSTAMPED_WARNING })
           if (logged.superseded) warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: SUPERSEDED_WARNING })
+          if (logged.phaseReadSkipped) warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: STORED_WITHOUT_READ_WARNING })
           processed++
         } else if (mut.domain === 'exercise_log_edit') {
           // RV-175. The same write PATCH /api/workout-entry runs, given this repository (#3916).
@@ -7076,7 +7077,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             errors.push({ id: mut.id, domain: mut.domain, date: mut.date, error: 'Invalid complete_workout payload' })
             continue
           }
-          await completeWorkoutWithRepo(this, userId, parsed.data)
+          const completed = await completeWorkoutWithRepo(this, userId, parsed.data)
+          if (completed.periodizationReadSkipped) warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: STORED_WITHOUT_READ_WARNING })
           // Same post-completion HR pipeline the web route runs — sync the Oura window, then
           // attribute it to the workout and its sets. This branch used to fire only the sync
           // half, and only when `ctx` carried an origin+cookie, so an offline-completed workout

@@ -11,8 +11,8 @@ import { withUserWriteBarrier, CUT_OFF } from '@/lib/data/postgres/user-write-ba
 import { SUPERSEDED_WARNING, UNSTAMPED_WARNING } from '@trainingai/shared/sync/edited-at';
 import { settleWalkingPlanSoon } from '@/lib/health/walking-plan-service';
 import { logError } from '@/lib/observability/log-error'
-import { LOST_READ_TEXT } from '@trainingai/shared/errors';
-import { reportWithheldOnce } from '@/lib/health/withheld-write-report';
+import { LOST_READ_TEXT, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors';
+import { reportWithheldOnce, reportStoredWithoutReadOnce } from '@/lib/health/withheld-write-report';
 import { todayInTz, DEFAULT_TZ } from '@trainingai/shared/date-utils';
 
 /**
@@ -122,7 +122,7 @@ export async function POST(req: NextRequest) {
     // again every sync while the read stays down, so each person-day is reported once, on top of the per-push row.
     for (const e of retryable) {
       if (e.error.includes(LOST_READ_TEXT)) {
-        reportWithheldOnce(userId, todayInTz(session.user?.timezone ?? DEFAULT_TZ), e.domain === 'workout_log' ? 'exercise log' : 'workout finish', ['session periodization'])
+        reportWithheldOnce(userId, todayInTz(session.user?.timezone ?? DEFAULT_TZ), e.domain === 'workout_log' ? 'set log (workout_log)' : 'workout finish (complete_workout)', [e.domain === 'workout_log' ? 'session phase' : 'session periodization'])
       }
     }
     if (retryable.length > 0) {
@@ -151,7 +151,11 @@ export async function POST(req: NextRequest) {
     const allWarnings = result.warnings ?? [];
     const superseded = allWarnings.filter(w => w.warning === SUPERSEDED_WARNING);
     const unstamped = allWarnings.filter(w => w.warning === UNSTAMPED_WARNING);
-    const discarded = allWarnings.filter(w => w.warning !== SUPERSEDED_WARNING && w.warning !== UNSTAMPED_WARNING);
+    // #4581: a set or finish stored without a read that keeps failing: reported once per person-day, not as a discarded value.
+    for (const w of allWarnings.filter(x => x.warning === STORED_WITHOUT_READ_WARNING)) {
+      reportStoredWithoutReadOnce(userId, todayInTz(session.user?.timezone ?? DEFAULT_TZ), w.domain === 'workout_log' ? 'set log (workout_log)' : 'workout finish (complete_workout)', [w.domain === 'workout_log' ? 'session phase' : 'session periodization'])
+    }
+    const discarded = allWarnings.filter(w => w.warning !== SUPERSEDED_WARNING && w.warning !== UNSTAMPED_WARNING && w.warning !== STORED_WITHOUT_READ_WARNING);
     if (discarded.length) {
       reportServerError(
         new Error(`sync/push: ${discarded.length} mutation(s) had a value discarded — first: ${discarded[0].warning}`),

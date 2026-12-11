@@ -68,15 +68,16 @@ const RETRYABLE_MESSAGE_FRAGMENTS = [
  * Deliberately conservative: an unrecognised error stays non-retryable, so the failure mode of a
  * wrong answer here is the *current* behaviour (bounded retry, then dead-letter with the row kept
  * and a retry affordance), never an unbounded loop.
+ *
+ * #4581: a `LostReadError` (a write refused because a read it is built on was lost) is classed like any
+ * other error, by its cause: its `cause` is the read's own error, which the walk below reaches. A read
+ * that fails for a reason that passes (a dropped connection) is held; one that fails the same way every
+ * time is not, so it is counted and set aside like every other write that keeps failing, and the bound
+ * above holds for it too.
  */
 export function isRetryableWriteError(err: unknown, depth = 0): boolean {
   if (depth > 5 || err == null || typeof err !== 'object') return false
-  const e = err as { code?: unknown; message?: unknown; cause?: unknown; syscall?: unknown; __lostRead?: unknown }
-
-  // #4581: a write refused because a read it is built on was lost (`LostReadError`). Matched by its
-  // marker, not by what the lost read's own error looked like, so the phone holds the write whatever
-  // the cause (a dropped connection, or a read that keeps failing).
-  if (e.__lostRead === 'trainingai/lost-read') return true
+  const e = err as { code?: unknown; message?: unknown; cause?: unknown; syscall?: unknown }
 
   // A failed `connect(2)` is unreachability by definition, whatever errno it carries.
   if ((e as { syscall?: unknown }).syscall === 'connect') return true

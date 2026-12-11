@@ -5,6 +5,7 @@
 // `lib/health/__tests__/data-layer-readiness-cycle.test.ts` fails if one comes back.
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { isBusyError, LostReadError } from '@trainingai/shared/errors'
+import { isRetryableWriteError } from '@trainingai/shared/sync/retryable-error'
 export { CompleteWorkoutPayloadSchema } from './complete-payload'
 import type { CompleteWorkoutPayload } from './complete-payload'
 export type { CompleteWorkoutPayload } from './complete-payload'
@@ -121,7 +122,7 @@ export async function completeWorkoutWithRepo(
   repo: WorkoutRepository,
   userId: string,
   payload: CompleteWorkoutPayload,
-): Promise<{ alreadyCompleted: boolean; programSessionId: string | null }> {
+): Promise<{ alreadyCompleted: boolean; programSessionId: string | null; periodizationReadSkipped?: boolean }> {
   const { workoutSessionId, completedAtMs, pausedSec } = payload
 
   const existing = await repo.getWorkoutSessionById(userId, workoutSessionId)
@@ -130,28 +131,32 @@ export async function completeWorkoutWithRepo(
   }
 
   // #4581: what the finish stores depends on the session's periodization state (the baseline hop, whether the
-  // workout ran under a plan). It is read BEFORE the completion is stamped, and a lost read refuses the
-  // finish with nothing stored: the retry then finds the workout open and does all of it. Read after the
-  // stamp, a refusal would leave the workout completed with none of its counters, and the retry would take it
-  // for already done. Not read for a workout already completed (nothing below runs for it) or one with no
-  // program session. A program that is not `ai_dynamic` has no such state to lose, so a lost read there goes
-  // on as it always has; if the program cannot be read either, the finish is refused.
+  // workout ran under a plan). It is read BEFORE the completion is stamped, and a read lost for a reason that
+  // passes refuses the finish with nothing stored: the retry then finds the workout open and does all of it.
+  // Read after the stamp, a refusal would leave the workout completed with none of its counters, and the retry
+  // would take it for already done. Not read for a workout already completed (nothing below runs for it) or one
+  // with no program session. A read that fails the same way every time is not refused (it would be set aside
+  // after five tries and the workout never finished on the server): the finish goes on without the state, as
+  // it did before, and says so. So does a workout of a program that is not `ai_dynamic`, which has no such
+  // state to lose; the program is the WORKOUT's own, not the person's active one. If that program cannot be
+  // looked up either, its kind is unknown and the finish is refused (held, never half stored).
   const programSessionId = await repo.getWorkoutSessionProgramSessionId(userId, workoutSessionId)
   let periodizationState: Awaited<ReturnType<typeof repo.getSessionPeriodization>> = null
+  let periodizationReadSkipped = false
   if (programSessionId && existing.completedAt == null) {
     try {
       periodizationState = await repo.getSessionPeriodization(userId, programSessionId)
     } catch (err) {
-      // Whether the state matters is decided by the program THIS workout belongs to, not the active one (a
-      // workout of a fixed program finished while an AI-planned one is active has no state to lose). If that
-      // lookup is lost too the kind is unknown, and the finish is refused: held and sent again, never stored
-      // half done.
-      let aiDynamic = true
-      try {
-        const context = await repo.getProgramSessionContext(userId, programSessionId)
-        aiDynamic = context?.phaseMode === 'ai_dynamic'
-      } catch { /* the program is unreadable too: refuse below */ }
-      if (aiDynamic) throw new LostReadError('The session periodization', err)
+      if (!isRetryableWriteError(err)) {
+        periodizationReadSkipped = true
+      } else {
+        let aiDynamic = true
+        try {
+          const context = await repo.getProgramSessionContext(userId, programSessionId)
+          aiDynamic = context?.phaseMode === 'ai_dynamic'
+        } catch { /* the program is unreadable too: refuse below */ }
+        if (aiDynamic) throw new LostReadError('The session periodization', err)
+      }
     }
   }
 
@@ -224,5 +229,5 @@ export async function completeWorkoutWithRepo(
     // see app/api/complete-workout/route.ts for why.
   }
 
-  return { alreadyCompleted, programSessionId }
+  return { alreadyCompleted, programSessionId, ...(periodizationReadSkipped ? { periodizationReadSkipped } : {}) }
 }

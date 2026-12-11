@@ -4,7 +4,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { CompleteWorkoutPayloadSchema, completeWorkoutFromPayload } from "@trainingai/shared/workout/complete-workout";
 import { reportServerError } from "@/lib/observability";
 import { isLostReadError } from "@trainingai/shared/errors";
-import { reportWithheldOnce } from "@/lib/health/withheld-write-report";
+import { reportWithheldOnce, reportStoredWithoutReadOnce } from "@/lib/health/withheld-write-report";
 import { todayInTz, DEFAULT_TZ } from "@trainingai/shared/date-utils";
 import { syncAndAttributeSessionHr } from "@/lib/workout/post-completion-hr";
 import { readJsonLimited } from "@trainingai/shared/http/request-guards";
@@ -30,12 +30,13 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
 
   try {
-    await completeWorkoutFromPayload(userId, parsed.data);
+    const completed = await completeWorkoutFromPayload(userId, parsed.data);
+    if (completed.periodizationReadSkipped) reportStoredWithoutReadOnce(userId, todayInTz(session.user?.timezone ?? DEFAULT_TZ), 'workout finish (complete_workout)', ['session periodization']);
   } catch (err) {
     // #4581: the session's periodization state could not be read, so the finish stored nothing (it would
     // have skipped the baseline step and the plan flag). The answer the phone retries; one report per day.
     if (isLostReadError(err)) {
-      reportWithheldOnce(userId, todayInTz(session.user?.timezone ?? DEFAULT_TZ), 'workout finish', [err.read]);
+      reportWithheldOnce(userId, todayInTz(session.user?.timezone ?? DEFAULT_TZ), 'workout finish (complete_workout)', [err.read]);
       return NextResponse.json(
         { error: "Could not finish this workout right now. Try again in a moment." },
         { status: 503, headers: { "Cache-Control": "private, no-store" } },
