@@ -2,15 +2,15 @@
 // digest used to show the logged food only. The day's counted estimates are read on their own and added,
 // and the budget stays off. The balance, the estimate rules and the repository are the real ones; every
 // read is a stub with made-up rows.
-import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 
 const TZ = 'Australia/Brisbane'
 const TODAY = todayInTz(TZ)
 // The rows are dated TODAY and the route works out "today" again: the clock is held at local midday so
 // a run that crosses Brisbane's midnight reads the day it seeded.
-beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${TODAY}T12:00:00+10:00`) }) })
-afterAll(() => { vi.useRealTimers() })
+holdClockAtMiddayOf(TODAY, TZ)
 vi.mock('@/auth', () => ({ auth: vi.fn(async () => ({ user: { id: 'u-4532', timezone: 'Australia/Brisbane' } })) }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 
