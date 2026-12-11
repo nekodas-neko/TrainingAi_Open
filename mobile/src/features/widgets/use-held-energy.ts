@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { energyForWidget, heldExpiresIn, type HeldEnergy } from './energy-hold.ts';
+import { energyForWidget, heldExpiresIn, heldWrap, type HeldEnergy } from './energy-hold.ts';
 
 /**
  * The energy answer the widget is given (#4547): the current one, or while it is marked the last good one
@@ -29,4 +29,15 @@ export function useHeldEnergy<T extends { date: string }>(
     return () => clearTimeout(timer);
   }, [picked, answer]);
   return { energy: picked.use, withheld: picked.withheld };
+}
+
+/**
+ * #4580. The same hold for a view with no date of its own (the readiness and Body Battery answers): the
+ * widget is given the current answer, or while it is marked the last good one for up to half an hour, and
+ * with none held it is given nothing, which is what it shows for "no data". It reuses `useHeldEnergy`
+ * and its rule rather than a second one; the wrapper only gives the answer the date the hold keys on.
+ */
+export function useHeldAnswer<T extends object>(answer: T | null, answerAt: number | null, today: string) {
+  const wrapped = useMemo(() => heldWrap(answer, today), [answer, today]);
+  return useHeldEnergy(wrapped, answerAt, today).energy?.answer ?? null;
 }

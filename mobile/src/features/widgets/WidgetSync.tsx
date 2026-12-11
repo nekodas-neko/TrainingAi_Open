@@ -10,7 +10,7 @@ import { trainingDays } from '../home/data/models';
 import { homeRecommendationModel } from '../home/data/recommendation-model';
 import { homeScoreChips } from '../home/data/score-chips';
 import { widgetEnergyModels } from './energy-hold';
-import { useHeldEnergy } from './use-held-energy';
+import { useHeldAnswer, useHeldEnergy } from './use-held-energy';
 import { useKeyedValue } from './keyed-value';
 import { trainingDaySpecs } from '../home/data/training-days';
 import { useNutritionSelector } from '../nutrition/data/NutritionProvider';
@@ -99,8 +99,12 @@ function useWidgetSnapshot(userId: string) {
   const calendar = usePassiveResource(specs.calendar);
   const lastCalendar = usePassiveResource(specs.lastCalendar);
   const streak = usePassiveResource(specs.streak);
-  const readiness = usePassiveResource(readinessSpec(today));
-  const battery = usePassiveResource(batterySpec(today));
+  const readinessState = usePassiveResource(readinessSpec(today));
+  const batteryState = usePassiveResource(batterySpec(today));
+  // #4580: a marked readiness or battery answer carries lower figures; the widget keeps the last good
+  // one (up to half an hour, as for energy) or, with none held, shows what it shows for no data.
+  const readinessData = useHeldAnswer(readinessState.data, readinessState.goodAt ?? null, today);
+  const batteryData = useHeldAnswer(batteryState.data, batteryState.goodAt ?? null, today);
   const goals = usePassiveResource(goalsSpec);
   const energyState = usePassiveResource(energySpec(today));
   // The collection is read as it stands (Home's card and the collection screen load it); never fetched here.
@@ -115,8 +119,8 @@ function useWidgetSnapshot(userId: string) {
   const nightsKey = JSON.stringify(nights.map((row) => [row.date, row.durationHours, row.provisional]));
   const keyedNights = useKeyedValue(nights, [nightsKey]);
   const scores = useMemo(
-    () => (readiness.data ? homeScoreChips(readiness.data, keyedNights, today) : null),
-    [readiness.data, keyedNights, today],
+    () => (readinessData ? homeScoreChips(readinessData, keyedNights, today) : null),
+    [readinessData, keyedNights, today],
   );
   const recommendation = useMemo(
     () =>
@@ -177,7 +181,7 @@ function useWidgetSnapshot(userId: string) {
       now: new Date(),
       timezone: workout.timezone,
       scores,
-      battery: battery.data,
+      battery: batteryData,
       recommendation,
       energy,
       budget,
@@ -185,7 +189,7 @@ function useWidgetSnapshot(userId: string) {
       collections,
     });
     return hasContent(built) ? { built, identity: snapshotIdentity(built) } : null;
-  }, [userId, today, workout.timezone, scores, battery.data, recommendation, energy, budget, waterMl, goalMl, collections]);
+  }, [userId, today, workout.timezone, scores, batteryData, recommendation, energy, budget, waterMl, goalMl, collections]);
   // Keyed on the identity string alone: the same numbers keep the same object, so the write
   // effect does not re-run when only the time would change.
   const stable = useKeyedValue(candidate, [candidate?.identity]);
