@@ -150,10 +150,11 @@ describe.skipIf(!canRun)('the Coach refuses another person\'s proposal and a fie
     // Compared on the raw values, not on the display dash for "no value": the proposal's expectation is the
     // owner's range, the other person's stored columns are empty, and what the preview reports as the
     // current value is not the owner's.
-    expect(stale.body.drift).toHaveLength(1)
-    expect(stale.body.drift[0]).toMatchObject({ changeId: 'c1', field: 'repRange', expected: '6-8' })
-    expect(stale.body.drift[0].actual).not.toContain('6')
-    expect(stale.body.drift[0].actual).not.toContain('8')
+    const drift = stale.body.drift as { changeId: string; field: string; expected: string; actual: string }[]
+    expect(drift).toHaveLength(1)
+    expect(drift[0]).toMatchObject({ changeId: 'c1', field: 'repRange', expected: '6-8' })
+    expect(drift[0].actual).not.toContain('6')
+    expect(drift[0].actual).not.toContain('8')
     const { rows: theirs } = await pool.query(`SELECT rep_min, rep_max FROM exercise_preferences WHERE user_id = $1`, [OTHER])
     expect(theirs).toEqual([])
     const refused = await answer(await apply(liftPatch(slot[OTHER], '6-8'), ['c1']))
