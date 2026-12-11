@@ -14,7 +14,7 @@
  * Runs only against a real Postgres (DATABASE_URL). Made-up names only; fixtures removed by id in `afterAll`.
  */
 import { randomUUID, randomInt } from 'node:crypto'
-import { ddlUnderLock, ddlLockForTimedSteps } from './test-ddl-lock'
+import { ddlUnderLock, stampGate, dropStaleGates, ddlLockForTimedSteps } from './test-ddl-lock'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
 
@@ -129,8 +129,11 @@ describe.skipIf(!canRun)('program-phase writers in the lift-write lock order (#4
     }
     // The gate: while the test holds this advisory lock exclusively, an update of row H of the stored plans
     // waits (shared, so waiters do not block each other), holding the row. Dropped in afterAll.
+    // Leftovers of a run that was killed before its afterAll (an hour or older; a run beside this one is newer).
+    await dropStaleGates(pool, 'test_4082c_gate_')
     await pool.query(`CREATE OR REPLACE FUNCTION ${GATE_FN}() RETURNS trigger LANGUAGE plpgsql AS $f$
       BEGIN IF NEW.id = '${ROW_H}'::uuid THEN PERFORM pg_advisory_xact_lock_shared(${GATE}, 1); END IF; RETURN NEW; END $f$`)
+    await stampGate(pool, GATE_FN)
     await ddlUnderLock(pool, `DROP TRIGGER IF EXISTS ${GATE_FN} ON session_periodization`)
     await ddlUnderLock(pool, `CREATE TRIGGER ${GATE_FN} BEFORE UPDATE ON session_periodization FOR EACH ROW EXECUTE FUNCTION ${GATE_FN}()`)
   })
