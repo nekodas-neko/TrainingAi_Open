@@ -343,6 +343,8 @@ export interface AggregateSignalsOptions {
   /** #3896: the session's lift preferences, already read by the caller (generation reads them once for
    *  the session read and the plan). Absent: read here. */
   liftPreferences?: ReadonlyMap<string, LiftPreference>
+  /** #4548: told when the week's phase mix could not be read, instead of throwing `PlanInputsUnreadError` for it. */
+  onWeekMixUnread?: (cause: unknown) => void
 }
 
 /**
@@ -611,8 +613,14 @@ export async function aggregateSignals(
   // A caller reviewing a trained session opts out of that extra entry (`includeSessionInWeekMix`).
   // #4548: no catch. An empty answer here is "the week has one session", which changes the weekly set
   // targets the model is told; a read that failed is not that answer.
+  // A caller that can settle without the weekly targets (the plan generator, whose program-as-written
+  // fallback does not read them) passes `onWeekMixUnread` and gets the old empty answer back, told.
   const periodization = await repo.listSessionPeriodizationForProgram(userId, program.id)
-    .catch(err => { throw new PlanInputsUnreadError("the week's phase mix", err) })
+    .catch(err => {
+      if (!options?.onWeekMixUnread) throw new PlanInputsUnreadError("the week's phase mix", err)
+      options.onWeekMixUnread(err)
+      return []
+    })
   const phaseBySession = new Map(periodization.map(p => [p.programSessionId, p.phase as string]))
   const weekStartMs = dateStrMidnightInTz(weekStart, tz).getTime()
   const weekPhases = [

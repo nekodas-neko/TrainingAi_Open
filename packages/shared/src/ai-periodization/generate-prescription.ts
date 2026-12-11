@@ -715,15 +715,19 @@ async function runPrescriptionGeneration(
   const budgetOverrideMin = presetOverrideMin ?? (
     checkinFitMin != null ? budgetForPreset(validSession.timeBudgetMinutes, checkinFitMin) : undefined
   )
-  // #4548: the week's phase mix and the lift-preference bases are what the targets and base bars are built
-  // from. A pass that could not read one stops here, before the model call: nothing is generated or stored,
-  // and the answer is the retryable one a failed generation already is (502), so the next open tries again.
-  const built = await aggregateSignals(userId, programSessionId, repo, tz, excludeSessionId, budgetOverrideMin, { program: activeProgram, liftPreferences })
-    .catch(err => {
-      if (!(err instanceof PlanInputsUnreadError)) throw err
-      console.error(`[prescribe] ${err.message}; no plan was made or stored`, err.cause)
-      return 'unread' as const
-    })
+  // #4548: the lift-preference bases are what a lift's base bar is built from, and the week's phase mix sets
+  // the weekly targets the model is told. A pass that could not read the bases stops here, before the model
+  // call: nothing is generated or stored, and the answer is the retryable one a failed generation already is
+  // (502), so the next open tries again. A pass that could not read the phase mix goes on to settle the slot
+  // with the program's own numbers, which do not depend on it (see `settleWithRules`).
+  let weekMixUnread: unknown = null
+  const built = await aggregateSignals(userId, programSessionId, repo, tz, excludeSessionId, budgetOverrideMin, {
+    program: activeProgram, liftPreferences, onWeekMixUnread: err => { weekMixUnread = err },
+  }).catch(err => {
+    if (!(err instanceof PlanInputsUnreadError)) throw err
+    console.error(`[prescribe] ${err.message}; no plan was made or stored`, err.cause)
+    return 'unread' as const
+  })
   if (built === 'unread') return { ok: false, error: 'AI generation failed', status: 502 }
   const signals = built
   if (!signals) return { ok: false, error: 'Could not aggregate signals', status: 404 }
@@ -838,6 +842,49 @@ async function runPrescriptionGeneration(
     .map(e => e.name)
   const userPrompt = buildUserPrompt(signals, state, today, deloadedNames.length > 0 ? deloadedNames : undefined)
 
+  // The program's own numbers, stored as a plan with the short expiry. A failed model call settles the slot
+  // this way (RV-202, LB-165), and so does a week whose phase mix could not be read (#4548): the numbers do
+  // not depend on that read, but the model's prompt does, so no model call is made.
+  const settleWithRules = async (why: 'model' | 'unread'): Promise<GeneratePrescriptionResult> => {
+    const cause = why === 'model' ? 'Your AI coach could not be reached' : 'Your training week could not be read just now'
+    const rules = buildRulesPrescription(
+      signals,
+      // #2402: in a deload phase the plan IS the deload, and "your program as written" would
+      // contradict its own numbers.
+      state.phase === 'deload'
+        ? `${cause}, so this is your deload week as the program runs it.`
+        : `${cause}, so this is your program as written.`,
+      { recordGenerated: aiPlan },
+    )
+    if (rules) {
+      // #4257: the window cap runs on the program's own numbers too. The rules plan is always a `stay`, so
+      // without it a failed model call left a program past its cap in the phase, while the screen says the
+      // phase moves on by itself. The loads stay the current phase's, so the move waits for a tap.
+      const capped = programPhase.aligned ? applyProgramPhaseCap(rules, programPhase) : rules
+      // #3900: the program's own numbers are a plan like any other on the AI plan (its low confidence
+      // no longer asks for a tap); they still expire after `RULES_PRESCRIPTION_TTL_MS`.
+      const status = aiPlan ? aiPlanStatus({ phaseAction: capped.phaseAction, movesPhase: false }) : 'pending'
+      const stored = await storePrescription(capped, new Date(Date.now() + RULES_PRESCRIPTION_TTL_MS), status, generatedFor)
+      if (stored === false) return PHASE_MOVED
+      return {
+        ok: true,
+        prescription: stored,
+        prescriptionStatus: status,
+        estimatedSessionDurationMin: stored.estimatedSessionDurationMin,
+      }
+    }
+    // No exercise in the session carries a progression style, so there are no numbers to fall
+    // back to. The old error is still the honest answer here.
+    return { ok: false, error: 'AI generation failed', status: 502 }
+  }
+
+  // #4548: the week's phase mix could not be read. The prompt's weekly targets would be wrong, so the model
+  // is not asked; the slot settles with the program's own numbers exactly as after a failed model call.
+  if (weekMixUnread != null) {
+    console.error("[prescribe] the week's phase mix could not be read; no model call, settling with the program's own numbers:", weekMixUnread)
+    return settleWithRules('unread')
+  }
+
   let parsed: z.infer<typeof PrescriptionSchema>
   try {
     const result = await loggedGenerateObject(
@@ -881,35 +928,7 @@ async function runPrescriptionGeneration(
     // the lifter and lets the model be tried again the same day. `reevaluate` re-generates once
     // `prescriptionExpiresAt` passes, and `workout-data` serves a stored plan without checking
     // expiry, so the short TTL costs nothing on the read side.
-    const rules = buildRulesPrescription(
-      signals,
-      // #2402: in a deload phase the plan IS the deload, and "your program as written" would
-      // contradict its own numbers.
-      state.phase === 'deload'
-        ? 'Your AI coach could not be reached, so this is your deload week as the program runs it.'
-        : 'Your AI coach could not be reached, so this is your program as written.',
-      { recordGenerated: aiPlan },
-    )
-    if (rules) {
-      // #4257: the window cap runs on the program's own numbers too. The rules plan is always a `stay`, so
-      // without it a failed model call left a program past its cap in the phase, while the screen says the
-      // phase moves on by itself. The loads stay the current phase's, so the move waits for a tap.
-      const capped = programPhase.aligned ? applyProgramPhaseCap(rules, programPhase) : rules
-      // #3900: the program's own numbers are a plan like any other on the AI plan (its low confidence
-      // no longer asks for a tap); they still expire after `RULES_PRESCRIPTION_TTL_MS`.
-      const status = aiPlan ? aiPlanStatus({ phaseAction: capped.phaseAction, movesPhase: false }) : 'pending'
-      const stored = await storePrescription(capped, new Date(Date.now() + RULES_PRESCRIPTION_TTL_MS), status, generatedFor)
-      if (stored === false) return PHASE_MOVED
-      return {
-        ok: true,
-        prescription: stored,
-        prescriptionStatus: status,
-        estimatedSessionDurationMin: stored.estimatedSessionDurationMin,
-      }
-    }
-    // No exercise in the session carries a progression style, so there are no numbers to fall
-    // back to. The old error is still the honest answer here.
-    return { ok: false, error: 'AI generation failed', status: 502 }
+    return settleWithRules('model')
   }
 
   // BF-199 Phase 1: the model's own phase answer, before reconciliation rewrites `parsed`.

@@ -11,7 +11,7 @@
 // was captured on `main`). Made-up names and numbers only. Clock held at local midday.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { gemini, text } from '@/lib/ai/__tests__/helpers/fake-gemini'
+import { gemini, text, notJson } from '@/lib/ai/__tests__/helpers/fake-gemini'
 import { failRead, healRead, wrapRepo } from '@/lib/__tests__/helpers/fail-once-repo'
 
 vi.mock('@ai-sdk/google', async () => (await import('@/lib/ai/__tests__/helpers/fake-gemini')).fakeGoogleModule())
@@ -37,6 +37,8 @@ const TZ = 'Australia/Brisbane'
 const GOLDEN = new URL('./plan-inputs-lost-read-4548.expected.json', import.meta.url).pathname
 const U = '00000000-0000-4000-8000-0000045481a1'
 const U_NEW = '00000000-0000-4000-8000-0000045481a2'
+// Same as U, but its lifts carry a progression style: the only kind of session a rules fallback can be built for.
+const U_STYLED = '00000000-0000-4000-8000-0000045481a3'
 const idsFor = (n: number) => ({
   program: `00000000-0000-4000-8000-00000454820${n}`,
   sessA: `00000000-0000-4000-8000-00000454821${n}`,
@@ -44,7 +46,7 @@ const idsFor = (n: number) => ({
   p: `00000000-0000-4000-8000-00000454823${n}`,
   a: `00000000-0000-4000-8000-00000454824${n}`,
 })
-const IDS: Record<string, ReturnType<typeof idsFor>> = { [U]: idsFor(1), [U_NEW]: idsFor(2) }
+const IDS: Record<string, ReturnType<typeof idsFor>> = { [U]: idsFor(1), [U_NEW]: idsFor(2), [U_STYLED]: idsFor(3) }
 const PRESS = 'Plan Inputs Press 4548'
 const CURL = 'Plan Inputs Curl 4548'
 
@@ -53,7 +55,7 @@ describe.skipIf(!canRun)('the AI plan is not made from a lost read (#4548)', () 
   let today: string
   let midday: Date
 
-  const seed = async (u: string, full: boolean) => {
+  const seed = async (u: string, full: boolean, styled = false) => {
     const x = IDS[u]
     await pool.query(`DELETE FROM users WHERE id = $1`, [u])
     await pool.query(`INSERT INTO users (id, email, password_hash, timezone) VALUES ($1,$2,'x',$3)`, [u, `plan-inputs-4548-${u}@example.com`, TZ])
@@ -66,6 +68,13 @@ describe.skipIf(!canRun)('the AI plan is not made from a lost read (#4548)', () 
       `INSERT INTO session_periodization (user_id, program_session_id, phase, baseline_complete, baseline_1rm, sessions_in_phase, phase_started_at)
        VALUES ($1,$2,'accumulation',true,$3,2,$4), ($1,$5,'accumulation',true,'{}',1,$4)`,
       [u, x.sessA, JSON.stringify({ [x.p]: { kg: 100, source: 'existing' } }), new Date(midday.getTime() - 14 * 86_400_000), x.sessB])
+    if (styled) {
+      const style = (await pool.query(`INSERT INTO progression_styles (user_id, name) VALUES ($1,'Plan Inputs Style 4548') RETURNING id`, [u])).rows[0].id as string
+      for (const [n, pct, reps] of [[1, 70, 8], [2, 75, 6], [3, 80, 5]]) {
+        await pool.query(`INSERT INTO style_sets (style_id, set_number, pct, reps, rest_sec) VALUES ($1,$2,$3,$4,120)`, [style, n, pct, reps])
+      }
+      await pool.query(`UPDATE session_exercises SET style_id = $1 WHERE session_id = $2`, [style, x.sessA])
+    }
     if (!full) return
     // One session of the other type finished earlier today, so the week's phase mix has an entry besides this one's.
     // (Both sessions share a phase: with two phases the program's own phase is a tie and follows row order.)
@@ -86,17 +95,18 @@ describe.skipIf(!canRun)('the AI plan is not made from a lost read (#4548)', () 
     today = todayInTz(TZ); midday = new Date()
     await seed(U, true)
     await seed(U_NEW, false)
+    await seed(U_STYLED, true, true)
   })
 
   afterAll(async () => {
     vi.useRealTimers()
-    await pool?.query(`DELETE FROM users WHERE id = ANY($1)`, [[U, U_NEW]])
+    await pool?.query(`DELETE FROM users WHERE id = ANY($1)`, [[U, U_NEW, U_STYLED]])
   })
 
   beforeEach(async () => {
     who.id = U
     gemini.reset(); healRead(plan as never); plan.hits = 0
-    for (const u of [U, U_NEW]) {
+    for (const u of [U, U_NEW, U_STYLED]) {
       await pool.query(`UPDATE session_periodization SET prescription = NULL, prescription_status = 'consumed', prescription_generated_at = NULL, prescription_expires_at = NULL
                          WHERE user_id = $1 AND program_session_id = $2`, [u, IDS[u].sessA])
     }
@@ -147,27 +157,49 @@ describe.skipIf(!canRun)('the AI plan is not made from a lost read (#4548)', () 
     else expect(actual).toBe(readFileSync(GOLDEN, 'utf8').trimEnd())
   })
 
-  it("the week's phase mix lost: no model request, nothing stored, the retryable 502; the next pass stores what a clean pass stores", async () => {
-    gemini.script(reply(U))
-    await call(U)
-    const clean = swap(U, mask(await storedPlan(U)))
-    await beforeEachReset()
-    gemini.reset(); gemini.script(reply(U))
+  const S = U_STYLED
+  it("the week's phase mix lost: no model request, the slot settles as a failed model call settles it, and the next clean pass stores what a never-failed pass stores", async () => {
+    gemini.script(reply(S))
+    await call(S)
+    const clean = swap(S, mask(await storedPlan(S)))
+    const cleanPrompt = JSON.stringify(gemini.requests[0].body)
+    // What a failed model call stores for this session (the program's own numbers).
+    await resetSlot(S)
+    gemini.reset(); gemini.script(notJson())
+    expect((await call(S)).res.status).toBe(200)
+    expect(gemini.requests.length).toBeGreaterThan(0)
+    const failedCall = await storedPlan(S)
+    expect(failedCall.prescription.source).toBe('rules')
+    await resetSlot(S)
+    gemini.reset(); gemini.script(reply(S))
 
     failRead(plan, 'listSessionPeriodizationForProgram', Infinity, 0, 'aggregateSignals')
-    const lost = await call(U)
+    const lost = await call(S)
     expect(plan.hits).toBeGreaterThan(0)
-    expect(lost.res.status).toBe(502)
+    expect(lost.res.status).toBe(200)
     expect(gemini.requests.length).toBe(0)
-    const row = await storedPlan(U)
-    expect(row.prescription).toBeNull()
-    expect(row.prescription_status).toBe('consumed')
+    const row = await storedPlan(S)
+    // The same slot a failed model call leaves: the program's own numbers, applied, not pending ...
+    expect(row.prescription_status).toBe(failedCall.prescription_status)
+    expect(row.prescription_status).toBe('auto_applied')
+    expect(row.prescription.source).toBe('rules')
+    const sameExceptWords = (o: unknown) => JSON.stringify(swap(S, mask({ ...(o as object), reasoning: '' })))
+    expect(sameExceptWords(row.prescription)).toBe(sameExceptWords(failedCall.prescription))
+    expect(row.prescription.reasoning).toContain('could not be read')
+    // ... for both clients' read of the session state (the web holds Start while this is true).
+    const { isAiPrescriptionPending } = await import('@trainingai/shared/ai-periodization/prescription-pending')
+    const stored = await (await (await import('@/lib/data')).getRepository()).getSessionPeriodization(S, IDS[S].sessA)
+    expect(isAiPrescriptionPending(stored, { isAiDynamic: true, isBaselinePhase: false })).toBe(false)
+    // ... and it expires, so the model is tried again the same day.
+    expect(new Date(stored!.prescriptionExpiresAt!).getTime()).toBeLessThan(Date.now() + 7 * 3_600_000)
 
     healRead(plan as never)
-    const next = await call(U)
+    await resetSlot(S)
+    const next = await call(S)
     expect(next.res.status).toBe(200)
     expect(gemini.requests.length).toBe(1)
-    expect(swap(U, mask(await storedPlan(U)))).toEqual(clean)
+    expect(JSON.stringify(gemini.requests[0].body)).toBe(cleanPrompt)
+    expect(swap(S, mask(await storedPlan(S)))).toEqual(clean)
   })
 
   it('the lift-preference bases lost: no model request, nothing stored, the retryable 502; the next pass stores what a clean pass stores', async () => {
@@ -231,9 +263,10 @@ describe.skipIf(!canRun)('the AI plan is not made from a lost read (#4548)', () 
     expect((await storedPlan(U_NEW)).prescription).not.toBeNull()
   })
 
-  const beforeEachReset = async () => {
+  const resetSlot = async (u: string) => {
     healRead(plan as never)
     await pool.query(`UPDATE session_periodization SET prescription = NULL, prescription_status = 'consumed', prescription_generated_at = NULL, prescription_expires_at = NULL
-                       WHERE user_id = $1 AND program_session_id = $2`, [U, IDS[U].sessA])
+                       WHERE user_id = $1 AND program_session_id = $2`, [u, IDS[u].sessA])
   }
+  const beforeEachReset = () => resetSlot(U)
 })
