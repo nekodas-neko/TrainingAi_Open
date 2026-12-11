@@ -103,8 +103,8 @@ export async function POST(req: Request) {
     : null
 
   let entries: (MetricLine | string)[]
-  // #4548: the past day's treadmill-steps read failed. The day's steps are then not stated at all (the
-  // device's count alone is a lower figure than the day's), and the answer is marked so neither client
+  // #4548: the past day's treadmill-steps read failed. The day's steps are then not stated at all, the line
+  // says they could not be read (the device's count alone is a lower figure than the day's), and the answer is marked so neither client
   // keeps it (the phone's `HealthInsight` and the web card both skip saving a `degraded` answer).
   let stepsUnread = false
   // The three things the prompt used to ask the model to pick out. Computing them here rather
@@ -246,7 +246,7 @@ export async function POST(req: Request) {
       stepsUnread = !indoor.ok
       activity = {
         score: derivedRows.find(r => r.day === date)?.activityScore ?? null,
-        steps: stepsUnread ? null : dayStepCount(todayBmForActivity?.steps, indoor.logs),
+        steps: dayStepCount(todayBmForActivity?.steps, indoor.logs),
         activeCalories: todayBmForActivity?.activeCalories ?? null,
         sessions7d: window.sessions7d,
         volume7dKg: window.volume7dKg,
@@ -288,7 +288,9 @@ export async function POST(req: Request) {
   // the model.
   if (dataLines.length === 0) {
     const insight = `No ${section.replace('-', ' ')} readings were recorded for ${date}, so there is nothing to interpret yet.`
-    return NextResponse.json({ insight, ...(stepsUnread ? { degraded: true } : {}) })
+    // Not marked `degraded`: the unread steps are a line of their own below, so an activity answer always has
+    // data lines and never reaches here with them unread.
+    return NextResponse.json({ insight })
   }
 
   // No model, no cache, no rate limit (RV-201). The text is a pure function of numbers this

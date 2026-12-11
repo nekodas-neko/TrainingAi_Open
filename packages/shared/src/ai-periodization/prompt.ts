@@ -409,7 +409,7 @@ export function buildUserPrompt(
       : signals.resilienceOura
         ? `  Stress resilience (Oura's own level, not a 1-5 score): ${signals.resilienceOura}`
         : signals.resilienceOuraUnread
-          ? `  Stress resilience: unknown (could not be read just now; not the same as no data)`
+          ? `  Stress resilience: unknown`
           : `  Stress resilience: no data`,
     signals.morningCheckin
       ? `  Morning check-in (1=best, 5=worst): recovery ${signals.morningCheckin.perceivedRecovery ?? '—'}, ` +

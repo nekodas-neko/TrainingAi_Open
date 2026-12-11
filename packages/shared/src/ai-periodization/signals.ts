@@ -159,8 +159,9 @@ export interface PrescriptionSignals {
   resilienceOura?: string | null
   /**
    * #4548: the read of Oura's resilience word failed, so "no word" would be a claim the app could not
-   * make. Set only when it failed AND the own 1-5 level is absent (the only case the word is read), so
-   * a healthy prompt is exactly what it was; the prompt then says the word is unknown.
+   * make. Set whenever that read fails; the prompt uses it only when the own 1-5 level is absent (the only
+   * case the word is shown), and then says the word is `unknown`. A healthy read never sets it, so a
+   * healthy prompt is exactly what it was.
    */
   resilienceOuraUnread?: boolean
   confidenceTier: 1 | 2 | 3
