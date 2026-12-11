@@ -118,8 +118,8 @@ export function activityCards(input: {
   }
 
   const hrTiles: CardTile[] = [];
-  if (summary.avgHr != null) hrTiles.push({ label: 'Average', value: String(summary.avgHr), unit: 'bpm' });
-  if (summary.maxHr != null) hrTiles.push({ label: 'Max', value: String(summary.maxHr), unit: 'bpm' });
+  if (summary.avgHr != null) hrTiles.push({ label: 'Average', value: formatCount(summary.avgHr), unit: 'bpm' });
+  if (summary.maxHr != null) hrTiles.push({ label: 'Max', value: formatCount(summary.maxHr), unit: 'bpm' });
   if (summary.kcal != null && summary.kcal > 0) hrTiles.push({ label: 'Calories', value: formatCount(summary.kcal), unit: 'kcal' });
   const chart = summary.hrSeries ? hrChart(summary.hrSeries, summary.zones, session.startMs, session.endMs) : null;
   const zones = zoneLegend(summary.timeInZoneSec);
