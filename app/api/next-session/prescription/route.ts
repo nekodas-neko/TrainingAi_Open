@@ -112,7 +112,7 @@ export async function GET() {
 
   // #3876: an aligned program's deload ends at the program's cap, not the type's count.
   const programDeload = isAiDynamic
-    ? await readProgramDeloadCheck(repo, userId, program.id, periodization, tz, undefined, program).catch(() => null)
+    ? await reads.settle('program deload', () => readProgramDeloadCheck(repo, userId, program.id, periodization, tz, undefined, program), null)
     : null;
 
   // #4019: the card takes every lift's sets, reps and bar from the same function the session screen's

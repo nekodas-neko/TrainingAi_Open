@@ -201,10 +201,10 @@ async function handleWorkoutData(req: NextRequest) {
     )
     // #3876: an aligned program's deload ends at the program's cap, which every type shares, so one
     // read covers them all. #4257: and so does the cap of any other phase, so any type with a phase will do.
-    // A failed read falls back to the type's count.
+    // A failed read falls back to the type's count, and (#4579) the answer says so: `program deload`.
     const programDeload = isAiDynamic
-      ? await readProgramDeloadCheck(repo, userId, program.id,
-          programDeloadProbe(periodizationBySession.values()), tz, undefined, program).catch(() => null)
+      ? await reads.settle('program deload', () => readProgramDeloadCheck(repo, userId, program.id,
+          programDeloadProbe(periodizationBySession.values()), tz, undefined, program), null)
       : null
 
     // #4291: the week for the phase label. The check above is skipped when no plan is due, so read the
@@ -352,7 +352,7 @@ async function handleWorkoutData(req: NextRequest) {
   // #3876: an aligned program's deload ends at the program's cap, not the type's count, and the cap can
   // be reached with no new session. A failed read falls back to the type's count.
   const programDeload = isAiDynamic
-    ? await readProgramDeloadCheck(repo, userId, program.id, aiPeriodizationState, tz, undefined, program).catch(() => null)
+    ? await reads.settle('program deload', () => readProgramDeloadCheck(repo, userId, program.id, aiPeriodizationState, tz, undefined, program), null)
     : null
   // #4291: the week for the phase label; the check above is skipped when no plan is due, so read then. Label only.
   const programWeek = isAiDynamic
