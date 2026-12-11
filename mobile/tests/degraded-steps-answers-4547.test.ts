@@ -64,7 +64,7 @@ test('#4547 daily-digest: a marked answer with none kept is kept with its mark, 
   const healthy = digest('Made-up summary');
   const after = digestAfterAnswer(marked, healthy, now);
   assert.equal(after.shown, healthy);
-  assert.deepEqual(after.keep, { ...healthy, savedAt: now });
+  assert.deepEqual(after.keep, { ...healthy, savedAt: now, holdEpoch: 0 });
 });
 
 test('#4547 daily-digest: an unmarked answer is shown and kept as before, with the time added', () => {

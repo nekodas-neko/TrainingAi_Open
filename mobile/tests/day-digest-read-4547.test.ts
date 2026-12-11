@@ -10,7 +10,7 @@ const now = Date.parse('2026-12-10T02:00:00Z');
 const digest = (text: string, extra: Partial<DailyDigest> = {}): DailyDigest => ({ digest: text, date, ...extra });
 
 type Resources = Parameters<typeof readDayDigest>[0];
-function fake(kept: DailyDigest | null, reply: DailyDigest) {
+function fake(kept: DailyDigest | null, reply: DailyDigest, writes = 0) {
   const saved: unknown[] = [];
   const keptShown: DailyDigest[] = [];
   return {
@@ -19,6 +19,7 @@ function fake(kept: DailyDigest | null, reply: DailyDigest) {
     resources: {
       draft: async () => kept,
       saveDraft: (_key: string, value: unknown) => saved.push(value),
+      writeCount: async () => writes,
       connection: { post: async () => reply },
     },
     read: (resources: Resources, at = now) =>
@@ -47,11 +48,19 @@ test('a healthy answer is shown and saved with the time it was answered', async 
   const f = fake(digest('earlier', { savedAt: now - 60_000 }), digest('fresh'));
   const shown = await f.read(f.resources);
   assert.equal(shown?.digest, 'fresh');
-  assert.deepEqual(f.saved, [{ digest: 'fresh', date, savedAt: now }]);
+  assert.deepEqual(f.saved, [{ digest: 'fresh', date, savedAt: now, holdEpoch: 0 }]);
 });
 
 test('an answer for another day is neither shown nor saved', async () => {
   const f = fake(null, digest('other', { date: '2026-12-09' }));
   assert.equal(await f.read(f.resources), null);
   assert.deepEqual(f.saved, []);
+});
+
+test('a kept copy from before the person\'s last write is not held, and one from after it is', async () => {
+  const marked = digest('lower steps', { degraded: ['treadmill steps'] });
+  const before = fake(digest('good copy', { savedAt: now - 10 * 60_000, holdEpoch: 3 }), marked, 4);
+  assert.equal((await before.read(before.resources))?.digest, 'lower steps');
+  const after = fake(digest('good copy', { savedAt: now - 10 * 60_000, holdEpoch: 4 }), marked, 4);
+  assert.equal((await after.read(after.resources))?.digest, 'good copy');
 });

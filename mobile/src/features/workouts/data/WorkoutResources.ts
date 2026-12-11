@@ -252,6 +252,11 @@ export class WorkoutResources {
   // Counts the person's own writes across restarts, apart from `workout-resource-epoch.v1`, which a
   // background invalidation moves too. A saved copy records both; only this one ends a download's hold.
   private holdEpoch: Promise<number> | null = null;
+  /** How many writes the person has made, persisted; a background invalidation does not count. */
+  async writeCount() {
+    await this.invalidationWrites;
+    return this.readHoldEpoch();
+  }
   private readHoldEpoch(): Promise<number> {
     if (!this.holdEpoch) {
       const read = this.storage

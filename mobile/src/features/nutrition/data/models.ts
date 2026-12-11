@@ -425,12 +425,15 @@ export const weekWindowSpec = (date: string) => ({
 /**
  * The end-of-day summary (`POST /api/daily-digest`), kept as a draft per day rather than as a saved
  * view. `savedAt` says when the copy was a good answer; a copy without it (kept before #4547) is not held.
+ * `holdEpoch` is the count of the person's own writes when it was kept: a meal logged since (any write)
+ * moves that count, so the kept copy, which cannot include the meal, is no longer held.
  */
 export const dailyDigestSchema = z.object({
   digest: z.string().nullable(),
   date: z.string(),
   degraded: z.array(z.string()).optional(),
   savedAt: z.number().optional(),
+  holdEpoch: z.number().optional(),
 });
 export type DailyDigest = z.infer<typeof dailyDigestSchema>;
 export const dailyDigestSpec = { path: '/api/daily-digest', schema: dailyDigestSchema };
@@ -438,22 +441,25 @@ export const dailyDigestSpec = { path: '/api/daily-digest', schema: dailyDigestS
  * What the end-of-day sheet shows and keeps once the server has answered, given the copy kept for this
  * day. A marked answer (it quotes a lower step figure) never replaces a good kept copy of the same day
  * that is under half an hour old, on screen or on disk; with none, it is shown and kept as before.
- * A clock set back gives a negative age, which is not held.
+ * A clock set back gives a negative age, which is not held, and neither is a copy kept before the
+ * person's last write (`holdEpoch`): the summary it holds cannot include what they logged since.
  */
 export function digestAfterAnswer(
   kept: DailyDigest | null,
   answer: DailyDigest,
   now: number,
+  holdEpoch = 0,
 ): { shown: DailyDigest; keep: DailyDigest | null } {
   const good =
     kept &&
     kept.date === answer.date &&
     !isMarked(kept) &&
+    (kept.holdEpoch ?? 0) === holdEpoch &&
     typeof kept.savedAt === 'number' &&
     now - kept.savedAt >= 0 &&
     now - kept.savedAt <= HELD_COPY_MS;
   if (isMarked(answer) && good) return { shown: kept, keep: null };
-  return { shown: answer, keep: isMarked(answer) ? answer : { ...answer, savedAt: now } };
+  return { shown: answer, keep: isMarked(answer) ? answer : { ...answer, savedAt: now, holdEpoch } };
 }
 
 /**
@@ -465,6 +471,8 @@ export async function readDayDigest(
   resources: {
     draft(key: string, schema: typeof dailyDigestSchema): Promise<DailyDigest | null>;
     saveDraft(key: string, value: unknown): unknown;
+    /** How many writes the person has made (see `WorkoutResources.writeCount`). */
+    writeCount(): Promise<number>;
     connection: { post(path: string, body: unknown): Promise<unknown> };
   },
   date: string,
@@ -474,9 +482,11 @@ export async function readDayDigest(
   const draftKey = `nutrition-day-digest:${date}`;
   const cached = await resources.draft(draftKey, dailyDigestSchema);
   if (cached) onKept(cached);
+  // Counted before the question is asked, so a meal logged while it is out is not folded into this copy.
+  const writes = await resources.writeCount();
   const response = dailyDigestSchema.parse(await resources.connection.post(dailyDigestSpec.path, {}));
   if (response.date !== date) return null;
-  const { shown, keep } = digestAfterAnswer(cached, response, now());
+  const { shown, keep } = digestAfterAnswer(cached, response, now(), writes);
   if (keep) await resources.saveDraft(draftKey, keep);
   return shown;
 }
