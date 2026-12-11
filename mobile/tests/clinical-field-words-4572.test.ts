@@ -6,6 +6,8 @@ import {
   clinicalFieldProblem,
   fieldRange,
   requiredLine,
+  textLimit,
+  CLINICAL_FIELD_FALLBACK,
 } from '../src/features/health/data/clinical-ranges.ts';
 
 // #4572 item 3. A disabled Save said nothing, the two required boxes were not marked, and an
@@ -71,4 +73,39 @@ test('the keyboard flags agree with the schema: whole for integers, signed below
       assert.equal(!!f.whole, range.whole, `${f.key} whole`);
       assert.equal(!!f.signed, range.min < 0, `${f.key} signed`);
     }
+});
+
+// Review round 1: a free-text box over its limit fell through to the validator's own words on Save.
+const texts = (kind: 'rmr' | 'dexa') =>
+  Object.values(clinicalFields[kind]).flat().filter((f) => f.text);
+
+test('every free-text box has its limit from the schema and a sentence of its own when over it', () => {
+  let checked = 0;
+  for (const kind of ['rmr', 'dexa'] as const) {
+    for (const field of texts(kind)) {
+      const limit = textLimit(kind, field.key);
+      assert.ok(limit !== null && limit > 0, `${kind}.${field.key} has a limit in the schema`);
+      assert.equal(clinicalFieldProblem(kind, field.key, 'x'.repeat(limit)), null);
+      assert.equal(clinicalFieldProblem(kind, field.key, ''), null);
+      const said = clinicalFieldProblem(kind, field.key, 'x'.repeat(limit + 1));
+      assert.ok(said, `${kind}.${field.key} over its limit says so`);
+      assert.match(said, /^.+ can be up to [\d,]+ characters\.$/);
+      assert.doesNotMatch(said, /expected|Too big|Too small|Invalid/);
+      checked++;
+    }
+  }
+  assert.ok(checked >= 3, 'the test saw the text boxes');
+});
+
+test('notes over 2,000 characters: the count is written with its comma', () => {
+  const notes = texts('rmr').find((f) => f.key === 'notes');
+  assert.ok(notes);
+  assert.equal(clinicalFieldProblem('rmr', 'notes', 'x'.repeat(2001)), `${notes.label} can be up to 2,000 characters.`);
+});
+
+test('the Save path never shows the validator\'s own words', async () => {
+  const screen = await readFile(new URL('../src/features/health/screens/ClinicalScreen.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(screen, /issue\.message/);
+  assert.match(screen, /\?\? CLINICAL_FIELD_FALLBACK\]/);
+  assert.doesNotMatch(CLINICAL_FIELD_FALLBACK, /expected|Too big|Too small|Invalid/);
 });

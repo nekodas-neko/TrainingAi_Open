@@ -24,7 +24,7 @@ import {
   rmrSchema,
   dexaSchema,
 } from '../data/clinical';
-import { clinicalFieldProblem, requiredLine } from '../data/clinical-ranges';
+import { CLINICAL_FIELD_FALLBACK, clinicalFieldProblem, requiredLine } from '../data/clinical-ranges';
 import { metricValue } from '../data/models';
 import { dexaCaption, rmrCaption } from '../data/clinical-lines';
 import { HealthViewReady } from '../components/HealthViewReady';
@@ -118,7 +118,8 @@ function ClinicalForm({
           Object.fromEntries(
             cause.issues.map((issue) => {
               const key = String(issue.path[0]);
-              return [key, clinicalFieldProblem(kind, key, draft.value[key] ?? '') ?? issue.message];
+              // Never the validator's own words: the box's sentence, or one plain line.
+              return [key, clinicalFieldProblem(kind, key, draft.value[key] ?? '') ?? CLINICAL_FIELD_FALLBACK];
             }),
           ),
         );
