@@ -138,6 +138,25 @@ for (const [name, failure] of [
   });
 }
 
+// The 4xx answers that do mean "ask again": a request that timed out, one sent too early, and a rate limit.
+// So do a server fault and a request that never connected.
+for (const [name, failure] of [
+  ['408', () => new ApiError(408)],
+  ['425', () => new ApiError(425)],
+  ['429', () => new ApiError(429)],
+  ['500', () => new ApiError(500)],
+  ['network failure', () => new TypeError('Network request failed')],
+] as const) {
+  test(`#4580 a ${name} read with no saved copy is read again by the pass`, async (t) => {
+    const f = await fixture(t, failure);
+    const resources = f.open();
+    resources.watch(spec);
+    await resources.load(spec);
+    assert.equal(f.reads(), 1);
+    assert.ok((await hour(resources, f, 20)) > 0, `${name} is retried`);
+  });
+}
+
 test('#4580 a view no screen is reading is not read again', async (t) => {
   const f = await fixture(t, refused);
   const resources = f.open();
