@@ -92,7 +92,21 @@ describe.skipIf(!canRun)('display routes name a lost switch-day lookup (#4548)',
     fail.method = 'getOuraCloudSwitchDay'
     const marked = await json(await call())
     expect(marked.degraded).toEqual(['switch day'])
-    expect(await expectPhoneReadsMarked('day-log', healthy, marked)).toBeTypeOf('boolean')
+    // The phone parses the healthy answer, and parses the marked one the same way.
+    expect(await expectPhoneReadsMarked('day-log', healthy, marked)).toBe(true)
+  }, 60_000)
+
+  it("day-log for TODAY (the live branch) names a lost read of today's live score, and a healthy one carries no mark", async () => {
+    const { GET } = await import('@/app/api/day-log/route')
+    const date = today.replace(/-/g, '/')
+    const call = () => GET(new NextRequest(`http://localhost/api/day-log?date=${date}`))
+    const healthy = await json(await call())
+    expect(healthy).not.toHaveProperty('degraded')
+    fail.method = 'getPerMinuteMovementSeries'
+    const marked = await json(await call())
+    expect(fail.hits).toBe(1)
+    expect(marked.degraded).toContain('movement')
+    expect(await expectPhoneReadsMarked('day-log', healthy, marked)).toBe(true)
   }, 60_000)
 
   it('the live activity load names a lost treadmill-steps read of today, and a finished day still throws', async () => {
