@@ -19,7 +19,9 @@ const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
 const U = '00000000-0000-4000-8000-0000045480a1'
 const U_EMPTY = '00000000-0000-4000-8000-0000045480a2'
+const U_CONTROL = '00000000-0000-4000-8000-0000045480a3'
 const GOLDEN = new URL('./lost-reads-not-stored-4548.expected.json', import.meta.url).pathname
+const GOLDEN_BUILD = new URL('./lost-readiness-build-4548.expected.json', import.meta.url).pathname
 
 const who = vi.hoisted(() => ({ id: '' }))
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: who.id, timezone: 'Australia/Brisbane' } }) }))
@@ -134,20 +136,21 @@ describe.skipIf(!canRun)('Body Battery is not stored from a lost read (#4548)', 
     signals.base = Date.now() - 3 * 3_600_000
     await seed(U, true)
     await seed(U_EMPTY, false)
+    await seed(U_CONTROL, true)
   })
 
   afterAll(async () => {
     if (!canRun) return
     vi.useRealTimers()
-    await pool.query(`DELETE FROM users WHERE id = ANY($1)`, [[U, U_EMPTY]])
+    await pool.query(`DELETE FROM users WHERE id = ANY($1)`, [[U, U_EMPTY, U_CONTROL]])
   })
 
   beforeEach(async () => {
     who.id = U
     failOnce.method = null; failOnce.hits = 0
     stress.throwOnce = false; readiness.throwOnce = false
-    await pool.query(`DELETE FROM body_battery_daily WHERE user_id = ANY($1)`, [[U, U_EMPTY]])
-    await pool.query(`DELETE FROM error_events WHERE user_id = ANY($1)`, [[U, U_EMPTY]])
+    await pool.query(`DELETE FROM body_battery_daily WHERE user_id = ANY($1)`, [[U, U_EMPTY, U_CONTROL]])
+    await pool.query(`DELETE FROM error_events WHERE user_id = ANY($1)`, [[U, U_EMPTY, U_CONTROL]])
     ;(await import('@/lib/health/withheld-write-report')).resetWithheldWriteReports()
   })
 
@@ -219,6 +222,59 @@ describe.skipIf(!canRun)('Body Battery is not stored from a lost read (#4548)', 
       expect('degraded' in next).toBe(false)
       expect(await storedRows()).toEqual(cleanRow)  // exactly what the never-failed pass stored
       expect(rel(next)).toEqual(rel(clean))
+    })
+  }
+
+  // The on-demand readiness build (no readiness row for today, no snapshot): the payload answers, marked, when a
+  // read behind its stored row is lost, and stores no row. Body Battery must not read that as "no readiness
+  // yet" and store a provisional sleep-score anchor: it names `readiness` lost, stores nothing, and the next
+  // clean open anchors on readiness and stores exactly what an account that never failed stores.
+  const clearDay = async (id: string) => {
+    await pool.query(`DELETE FROM oura_daily_derived WHERE user_id = $1`, [id])
+    await pool.query(`DELETE FROM body_battery_daily WHERE user_id = $1`, [id])
+  }
+  const storedReadiness = async (id: string) => (await pool.query(
+    `SELECT readiness_score FROM oura_daily_derived WHERE user_id = $1 AND readiness_score IS NOT NULL`, [id])).rows
+  const anchorSource = async (id: string) => (await storedRows(id))[0]?.anchor_source
+
+  it('a healthy open with no readiness row yet builds it, anchors on readiness and carries no mark (as main does)', async () => {
+    who.id = U_CONTROL
+    await clearDay(U_CONTROL)
+    const body = await read()
+    expect('degraded' in body).toBe(false)
+    expect(await anchorSource(U_CONTROL)).toBe('readiness')
+    expect(await storedReadiness(U_CONTROL)).toHaveLength(1)
+    const rows = await storedRows(U_CONTROL)
+    const actual = JSON.stringify({ answer: rel(body), row: rows[0] }, null, 2)
+    // To re-capture on `main`: set CAPTURE_4548_GOLDEN to a temp path and copy the file over the .expected.json.
+    if (process.env.CAPTURE_4548_GOLDEN) writeFileSync(process.env.CAPTURE_4548_GOLDEN, actual + '\n')
+    else expect(actual).toBe(readFileSync(GOLDEN_BUILD, 'utf8').trimEnd())
+  })
+
+  for (const [method, name] of [['getRecoveryContributors', 'recovery contributors'], ['getOvernightRecoveryHours', 'overnight recovery']] as const) {
+    it(`${name} lost behind the on-demand readiness build: marked \`readiness\`, nothing stored, the next clean open equals a never-failed account's`, async () => {
+      if (process.env.CAPTURE_4548_GOLDEN) return
+      who.id = U_CONTROL
+      await clearDay(U_CONTROL)
+      const control = await read()
+      const controlRow = await storedRows(U_CONTROL)
+      expect(controlRow).toHaveLength(1)
+      expect(controlRow[0].anchor_source).toBe('readiness')
+
+      who.id = U
+      await clearDay(U)
+      failOnce.method = method
+      const lost = await read()
+      expect(failOnce.hits, `${method} was failed`).toBe(1)
+      expect(lost.degraded).toEqual(['readiness'])
+      expect(await storedRows(U)).toEqual([])          // no provisional sleep-anchored row
+      expect(await storedReadiness(U)).toEqual([])     // and the payload stored no readiness row either
+
+      const next = await read()
+      expect('degraded' in next).toBe(false)
+      expect(await anchorSource(U)).toBe('readiness')
+      expect(await storedRows(U)).toEqual(controlRow)
+      expect(rel(next)).toEqual(rel(control))
     })
   }
 
