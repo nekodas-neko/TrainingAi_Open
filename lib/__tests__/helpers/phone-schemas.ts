@@ -110,3 +110,11 @@ export async function phoneSpec(route: 'day-log'): Promise<{ degraded?: (data: u
     case 'day-log': return (workouts.daySpec as (d: string) => { degraded?: (data: unknown) => boolean; writeEndsHold?: boolean; schema: z.ZodType })('2026-12-09')
   }
 }
+
+/** The phone's nutrition data module, for tests of how it treats a marked or refused answer (`digestAfterAnswer`, `readDayDigest`). */
+export async function phoneNutritionModule(): Promise<{
+  digestAfterAnswer: (kept: unknown, answer: unknown, now: number, holdEpoch?: number) => { shown: unknown; keep: unknown }
+  readDayDigest: (resources: unknown, date: string, now: () => number, onKept: (kept: unknown) => void) => Promise<unknown>
+}> {
+  return (await bundle('mobile/src/features/nutrition/data/models.ts')) as never
+}
