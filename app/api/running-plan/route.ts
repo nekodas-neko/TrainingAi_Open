@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { READ } from '@trainingai/shared/health/read-names'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
@@ -47,12 +48,12 @@ async function weekHeartHealth(repo: Awaited<ReturnType<typeof getRepository>>, 
   // so the card can say it once. Null when the profile cannot be read; the days then resolve their own.
   // #4546: a read that fails here still paints the card without it, but the answer is marked degraded
   // so the phone does not keep an empty week as the day's.
-  const profile = await resolveHrProfile(repo, userId, tz).catch(err => { onDegraded('heart rate profile', err); return null })
+  const profile = await resolveHrProfile(repo, userId, tz).catch(err => { onDegraded(READ.heartRateProfile, err); return null })
   // The profile guards its own reads and names the ones it lost; each only changes what is marked here.
   if (profile && (maxHrIsUnread(profile) || profile.sleepUnread || profile.restingHrSource === 'unavailable')) {
-    onDegraded('heart rate profile', new Error('a read the heart rate profile depends on was lost'))
+    onDegraded(READ.heartRateProfile, new Error('a read the heart rate profile depends on was lost'))
   }
-  const days = await heartHealthDays(repo, userId, tz, startOfWeekInTz(tz), todayInTz(tz), profile ?? undefined, onDegraded).catch(err => { onDegraded('heart health days', err); return [] })
+  const days = await heartHealthDays(repo, userId, tz, startOfWeekInTz(tz), todayInTz(tz), profile ?? undefined, onDegraded).catch(err => { onDegraded(READ.heartHealthDays, err); return [] })
   return { days, floorBpm: profile ? heartHealthFloorBpm(profile) : null }
 }
 

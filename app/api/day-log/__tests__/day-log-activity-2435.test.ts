@@ -81,6 +81,9 @@ describe('/api/day-log Activity score (issue 2435)', () => {
     repo.getUserById.mockRejectedValue(new Error('down'))
     const body = await get(TODAY)
     expect(body.scores.activity).toBe(12)
-    expect(reportServerError).toHaveBeenCalledTimes(1)
+    // The failed live score keeps its own report; the lost heart-rate read it shared is now reported once
+    // as a lost read too (#4579), each under its own url.
+    const urls = vi.mocked(reportServerError).mock.calls.map(c => (c[1] as { url: string }).url).sort()
+    expect(urls).toEqual(['/api/day-log', 'day-log:lost-read'])
   })
 })

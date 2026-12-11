@@ -25,6 +25,7 @@
  * window, "until the next workout started after the change", is the undo route's.
  */
 import { safeErrorText } from '@/lib/observability/scrub-params'
+import { READ } from '@trainingai/shared/health/read-names'
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
 import * as s from '@/lib/data/postgres/schema'
@@ -35,6 +36,7 @@ import type { WorkoutRepository } from '@/lib/data/repository'
 import type { buildWorkoutExercises } from '@trainingai/shared/workout/session-data'
 import { readSessionFromStoredState } from '@trainingai/shared/workout/read-session'
 import { readProgramDeloadCheck } from '@trainingai/shared/ai-periodization/program-phase'
+import { reportLostReadOnce } from '@/lib/lost-read-core'
 import { slotHoldsPlan } from '@trainingai/shared/ai-periodization/plan-status'
 import { isSessionUnderWay } from '@trainingai/shared/ai-periodization/session-under-way'
 import { isEarlyDeloadWeek, earlyDeloadApplies } from '@trainingai/shared/phase-engine'
@@ -577,7 +579,15 @@ export async function staticNextExercise(
     : null
   const [programDeload, underWay] = isAiDynamic && periodization
     ? await Promise.all([
-        readProgramDeloadCheck(reads, userId, program.id, periodization, tz, undefined, program).catch(() => null),
+        // #4579: a lost read still falls back to the type's count; the Coach has no answer to mark, so the loss is
+        // reported once. The report goes through the repository it already holds: this module is reached from the data
+        // layer, which the error log's own module imports back.
+        readProgramDeloadCheck(reads, userId, program.id, periodization, tz, undefined, program).catch(err => {
+          reportLostReadOnce({ userId, route: 'coach-lift-preference', tz }, READ.programDeload, err, (e, c) => {
+            void Promise.resolve((reads as Partial<Pick<WorkoutRepository, 'insertErrorEvent'>>).insertErrorEvent?.({ userId: c.userId, source: 'server', message: e.message.slice(0, 2000), stack: null, url: c.url })).catch(() => {})
+          })
+          return null
+        }),
         slotHoldsPlan(periodization) ? isSessionUnderWay(reads, userId, programSession.id).catch(() => false) : Promise.resolve(false),
       ])
     : [null, false]

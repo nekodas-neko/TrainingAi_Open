@@ -14,6 +14,7 @@
  * inputs; Body Battery's later reads hit that stored row rather than calling this again.
  */
 import { refreshUnansweredReadinessVerdict, readinessSnapshotChanged } from '@/lib/health/readiness-verdict-refresh'
+import { READ } from '@trainingai/shared/health/read-names'
 import { getRepository } from '@/lib/data'
 import { reportServerError } from '@/lib/observability'
 import type { OuraDailyDerivedPatch } from '@/lib/data/repository'
@@ -443,7 +444,7 @@ export async function buildReadinessPayload(
   // #3114: the per-minute movement series decides the move lane (a source's day may start before local
   // midnight, Oura's at 4 a.m., hence the day before). Today's live read may go without it; a
   // finalised day may not (`loadActivityDay`).
-  const movementSeriesP = reads.settle('movement', (async () => repo.getPerMinuteMovementSeries(userId, shiftDateStr(todayIso, -1), todayIso))(), [] as Awaited<ReturnType<typeof repo.getPerMinuteMovementSeries>>)
+  const movementSeriesP = reads.settle(READ.movement, (async () => repo.getPerMinuteMovementSeries(userId, shiftDateStr(todayIso, -1), todayIso))(), [] as Awaited<ReturnType<typeof repo.getPerMinuteMovementSeries>>)
   const switchDayLost = () => reads.lost(SWITCH_DAY_READ)
   const [bodyMetrics, sleepSessions, recentSessions, ouraRows, program, todayHrRows, dailySummaries, derivedTodayRows, cloudVitals, userProfile, userGoals, doseEvents, connectedSourcesSummary, recoveryContributors, switchDay, stepsRead, metChangedAt, recoveryHours] = await Promise.all([
     repo.listBodyMetrics(userId, from28dIso, todayIso),
@@ -458,13 +459,13 @@ export async function buildReadinessPayload(
     repo.getLatestOuraCloudVitals(userId),
     repo.getUserById(userId),
     // Q-524: the step goal the user set, which wins over the activity-level default.
-    reads.settle('goals', repo.getUserGoals(userId), null),
+    reads.settle(READ.goals, repo.getUserGoals(userId), null),
     // TN-46: context for a flagged day, never an input to the score. A failure costs the context only.
-    reads.settle('doses', (async () => repo.listDoseEvents(userId, shiftDateStr(todayIso, -DOSE_EFFECT_LOOKBACK_DAYS), todayIso))(), [] as Awaited<ReturnType<typeof repo.listDoseEvents>>),
+    reads.settle(READ.doses, (async () => repo.listDoseEvents(userId, shiftDateStr(todayIso, -DOSE_EFFECT_LOOKBACK_DAYS), todayIso))(), [] as Awaited<ReturnType<typeof repo.listDoseEvents>>),
     connectedSourcesP,
     // #2984: a source's own recovery contributor, for the one input with no underlying value. A failure
     // leaves that input missing, which is what it is without the read.
-    reads.settle('recovery contributors', (async () => repo.getRecoveryContributors(userId, from28dIso, todayIso))(), [] as Awaited<ReturnType<typeof repo.getRecoveryContributors>>),
+    reads.settle(READ.recoveryContributors, (async () => repo.getRecoveryContributors(userId, from28dIso, todayIso))(), [] as Awaited<ReturnType<typeof repo.getRecoveryContributors>>),
     // #3193: a failed lookup still reads as no switch (the ring's value stands, as before the switch existed);
     // #4548: it is named, and the rows built on it are not stored in this pass.
     (async () => knownSwitchDay !== undefined ? { day: knownSwitchDay, ok: true } : readSwitchDay(repo, userId))(),
@@ -474,10 +475,10 @@ export async function buildReadinessPayload(
     // #3079: a finished day whose Oura MET changed after its stamp is scored once more, as the
     // training-stress re-check does. A failed read only loses that trigger for this read. Read here
     // with the rest rather than after them (#3392): it adds no round trip to the read.
-    reads.settle('activity re-check', (async () => repo.getOuraCloudMetChangedAt(userId, metLookbackFrom(todayIso, ACTIVITY_FINALISE_DAYS), shiftDateStr(todayIso, -1)))(), [] as Awaited<ReturnType<typeof repo.getOuraCloudMetChangedAt>>),
+    reads.settle(READ.activityRecheck, (async () => repo.getOuraCloudMetChangedAt(userId, metLookbackFrom(todayIso, ACTIVITY_FINALISE_DAYS), shiftDateStr(todayIso, -1)))(), [] as Awaited<ReturnType<typeof repo.getOuraCloudMetChangedAt>>),
     // #3075 stage 2: recovery-index hours from a source's overnight heart-rate series, for the last week
     // of wake dates (tonight's is the one scored). A failed read leaves the contributor standing.
-    reads.settle('overnight recovery', (async () => repo.getOvernightRecoveryHours(userId, Array.from({ length: 8 }, (_, i) => shiftDateStr(todayIso, -i)), tz))(), [] as Awaited<ReturnType<typeof repo.getOvernightRecoveryHours>>),
+    reads.settle(READ.overnightRecovery, (async () => repo.getOvernightRecoveryHours(userId, Array.from({ length: 8 }, (_, i) => shiftDateStr(todayIso, -i)), tz))(), [] as Awaited<ReturnType<typeof repo.getOvernightRecoveryHours>>),
   ])
   if (!switchDay.ok) reads.lost(SWITCH_DAY_READ)
   if (!stepsRead.ok) reads.lost(TREADMILL_STEPS_READ)
@@ -534,7 +535,7 @@ export async function buildReadinessPayload(
   // other input keeps the window it always had.
   const scoredFrom = lastSleep ? shiftDateStr(lastSleep.date, -SLEEP_SCORE_HISTORY_DAYS) : null
   const olderSleep = scoredFrom != null && scoredFrom < from28dIso
-    ? await reads.settle('older sleep', repo.listSleepSessions(userId, scoredFrom, shiftDateStr(from28dIso, -1), { onSwitchDayUnread: switchDayLost }), [] as Awaited<ReturnType<typeof repo.listSleepSessions>>)
+    ? await reads.settle(READ.olderSleep, repo.listSleepSessions(userId, scoredFrom, shiftDateStr(from28dIso, -1), { onSwitchDayUnread: switchDayLost }), [] as Awaited<ReturnType<typeof repo.listSleepSessions>>)
     : []
   const sleepScoreResult = lastSleep ? scoreSleepForDate([...olderSleep, ...sleepSessions], lastSleep.date, tz)?.result ?? null : null
   const sleepScore100 = sleepScoreResult?.score ?? null
@@ -582,12 +583,12 @@ export async function buildReadinessPayload(
   // Over-exertion past the ACWR optimal band tapers the *displayed* score.
   const hrProfile = await hrProfileP
   // The resolver names a stand-in max HR (`maxHrIsUnread`); a missing profile counts as unread too.
-  if (maxHrIsUnread(hrProfile)) reads.lost('heart rate profile')
+  if (maxHrIsUnread(hrProfile)) reads.lost(READ.heartRateProfile)
   // #4548: the resolver's other two marks. A resting heart rate it could not read is the default's, and a
   // sleep read it lost keys the resting mean without its algorithm version: today's live Activity score
   // is then built on a stand-in, and the answer says so. Neither feeds a row this payload stores.
-  if (hrProfile?.restingHrSource === 'unavailable') reads.lost('resting heart rate')
-  if (hrProfile?.sleepUnread) reads.lost('resting heart rate version')
+  if (hrProfile?.restingHrSource === 'unavailable') reads.lost(READ.restingHeartRate)
+  if (hrProfile?.sleepUnread) reads.lost(READ.restingHeartRateVersion)
   const activityToday = scoreActivityForDay({
     date: todayIso,
     tz,
@@ -642,7 +643,7 @@ export async function buildReadinessPayload(
   if (activityStamps.get(yesterdayIso) == null) {
     backgroundActivityDays = staleActivityDays.filter(d => d !== yesterdayIso)
     const scored = await scoreFinishedActivityDay(repo, userId, tz, yesterdayIso, nowDate, yesterdayOption)
-      .catch(err => { reportFinalise(yesterdayIso, 'scoring')(err); reads.lost("yesterday's activity"); return null })
+      .catch(err => { reportFinalise(yesterdayIso, 'scoring')(err); reads.lost(READ.yesterdaysActivity); return null })
     if (scored) {
       prevCompletedDayActivityScore = scored.result?.preTaperScore ?? null
       if (scored.switchDayLost) reads.lost(SWITCH_DAY_READ)

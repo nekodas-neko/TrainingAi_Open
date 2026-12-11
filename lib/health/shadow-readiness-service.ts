@@ -1,4 +1,5 @@
 import { foodLoggingCoverage } from '@/lib/nutrition/logging-completeness'
+import { READ } from '@trainingai/shared/health/read-names'
 /**
  * #2377 — the shadow readiness step: read stored history, score the #2356 pillar model, write ONE
  * table (`shadow_readiness`). Shown nowhere.
@@ -97,7 +98,7 @@ async function fuelForDay(
   } catch (err) {
     // Fuel and weight drop out for the day; the rest of the row still scores.
     if (!(err instanceof BalanceLostRead)) {
-      onReadFailure?.('energy balance')
+      onReadFailure?.(READ.energyBalance)
       reportServerError(err, { userId, url: 'shadow-readiness:fuel' })
     }
   }
@@ -138,15 +139,15 @@ async function loadHistory(repo: Repo, userId: string, tz: string, from: string,
     repo.listDayCheckins(userId, start, to, 'morning'),
     repo.listDayCheckins(userId, start, to, 'evening'),
     repo.getUserById(userId),
-    repo.getUserGoals(userId).catch(soft('goals', null)),
-    repo.listFoodLogsSummary(userId, start, to).catch(soft('food', [])),
-    resolveHrProfile(repo, userId, tz).catch(soft('heart rate profile', null)),
-    repo.getActiveProgram(userId).catch(soft('program', null)),
+    repo.getUserGoals(userId).catch(soft(READ.goals, null)),
+    repo.listFoodLogsSummary(userId, start, to).catch(soft(READ.food, [])),
+    resolveHrProfile(repo, userId, tz).catch(soft(READ.heartRateProfile, null)),
+    repo.getActiveProgram(userId).catch(soft(READ.program, null)),
     repo.getOuraCloudSwitchDay(userId),
     // #3001: a failed read leaves the settling unit on the ring's hours alone, as before.
-    repo.getRecoveryContributors(userId, start, to).catch(soft('recovery contributors', [])),
+    repo.getRecoveryContributors(userId, start, to).catch(soft(READ.recoveryContributors, [])),
     // #3572: the same hours the live score reads; a failed read leaves the contributor in place.
-    repo.getOvernightRecoveryHours(userId, eachDay(start, to), tz).catch(soft('recovery hours', [])),
+    repo.getOvernightRecoveryHours(userId, eachDay(start, to), tz).catch(soft(READ.overnightRecovery, [])),
   ])
 
   // `resolveHrProfile` never rejects: it answers a failed read with a default and says so on the

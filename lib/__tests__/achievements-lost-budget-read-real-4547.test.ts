@@ -80,7 +80,7 @@ describe.skipIf(!canRun)('achievements on a real database with a budget read los
     // Lost in this order: measured RMR first, then the budget activities read.
     failing.add('listMeasuredRmr').add('getSourceActivitySessions')
     const result = await compute()
-    expect(result.degraded).toEqual(['budget activities', 'measured RMR'])
+    expect(result.degraded).toEqual(['measured RMR', 'movement'])
     expect(result.unsure).toEqual(['calorie_goal_30', 'calorie_goal_7'])
     expect(failing.size).toBe(0)
     // The next pass is healthy again.
@@ -98,6 +98,6 @@ describe.skipIf(!canRun)('achievements on a real database with a budget read los
     failing.add('getBodyFatCalibration')
     const own = await profile()
     expect(own.status).toBe(200)
-    expect(own.body.degraded).toEqual(['body-fat calibration'])
+    expect(own.body.degraded).toEqual(['body fat'])
   })
 })

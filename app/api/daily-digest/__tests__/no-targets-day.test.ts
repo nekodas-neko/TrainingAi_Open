@@ -28,6 +28,8 @@ vi.mock('@/lib/data', () => ({
     listFoodLogs: async () => foodLogs,
     getNutritionTargets: async () => targets,
     getDayCheckin: async () => null,
+    // The read this route makes on a day with no food; a stub without it was a lost read the route used to swallow (#4579).
+    listPlanMealAnswers: async () => [],
     getUserGoals: async () => ({ stepsGoal: null, stepsGoalType: 'daily' }),
     listBodyMetrics: async () => [],
     listExerciseLibrary: async () => [],

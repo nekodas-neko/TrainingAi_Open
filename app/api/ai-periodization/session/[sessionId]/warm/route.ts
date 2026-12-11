@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { READ } from '@trainingai/shared/health/read-names'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
@@ -15,6 +16,7 @@ import { slotHoldsPlan } from '@trainingai/shared/ai-periodization/plan-status'
 import { isAiPrescriptionPending } from '@trainingai/shared/ai-periodization/prescription-pending'
 import { prescriptionAgedOut } from '@trainingai/shared/ai-periodization/reevaluate'
 import { readProgramDeloadCheck } from '@trainingai/shared/ai-periodization/program-phase'
+import { lostReads } from '@/lib/degraded-reads'
 
 /**
  * Warm today's prescription from Home, before the workout tab asks for it (#2155).
@@ -69,8 +71,10 @@ export async function POST(
   const isBaselinePhase = state?.phase === 'baseline' && !state.baselineComplete
   // #3876: an aligned program's deload ends at the program's cap, which a Monday reaches with no new
   // session, so a plan the warm made on the deload week's Sunday is regenerated, which runs the exit.
+  // #4579: a lost read still falls back to the type's count (no plan changes); the warm answers a status the phone
+  // does not read as figures, so there is no answer to mark here: the loss is reported once instead.
   const programDeload = isAiDynamic
-    ? await readProgramDeloadCheck(repo, userId, program.id, state, tz, undefined, program).catch(() => null)
+    ? await lostReads({ userId, route: 'ai-periodization-warm', tz }).settle(READ.programDeload, () => readProgramDeloadCheck(repo, userId, program.id, state, tz, undefined, program), null)
     : null
   // #3900 second review (1): a workout under way keeps the plan it started with; nothing warms over it.
   const underWay = isAiDynamic && state != null && slotHoldsPlan(state)

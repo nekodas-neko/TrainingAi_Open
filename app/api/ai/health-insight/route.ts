@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { READ } from '@trainingai/shared/health/read-names'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { liveReadinessByDay, liveReadinessByDayOnCurrentScale } from '@trainingai/shared/health/live-readiness'
@@ -10,6 +11,7 @@ import { latestIllnessFromDerived } from '@trainingai/shared/health/illness-rada
 import { strengthWindowEndingAt } from '@trainingai/shared/health/activity-score'
 import { dayStepCount } from '@trainingai/shared/health/activity-steps'
 import { readIndoorSteps } from '@/lib/health/indoor-steps'
+import { lostReads } from '@/lib/degraded-reads'
 import { buildReadinessPayload } from '@/lib/health/readiness-payload'
 import { getDailyGoals } from '@trainingai/shared/health/daily-goals'
 import { latestWeightKg } from '@trainingai/shared/health/latest-weight'
@@ -80,6 +82,9 @@ export async function POST(req: Request) {
   // it starts a day before that window — the slack covers a DST day in the 7 × 24 h span.
   const since7 = shiftDateStr(date, -7)
   const sessionsFrom = dateStrMidnightInTz(shiftDateStr(date, -7), tz)
+  // #4579: a goals read that fails is answered with no goals (the default step goal then stands in the
+  // Activity text), so it is named, and an Activity answer built on the stand-in is marked below.
+  const reads = lostReads({ userId, route: 'health-insight', tz })
   const [ouraRows, sleepRows, bodyMetrics, derivedRows, summaries, recentSessions, userProfile, userGoals, switchDay] = await Promise.all([
     repo.getOuraDaily(userId, since7, date),
     repo.listSleepSessions(userId, since7, date),
@@ -88,7 +93,7 @@ export async function POST(req: Request) {
     repo.getOuraDailySummary(userId, since7, date),
     repo.getWorkoutSessionsFrom(userId, sessionsFrom),
     repo.getUserById(userId),
-    repo.getUserGoals(userId).catch(() => null),
+    reads.settle(READ.goals, repo.getUserGoals(userId), null),
     repo.getOuraCloudSwitchDay(userId),
   ])
 
@@ -107,6 +112,10 @@ export async function POST(req: Request) {
   // says they could not be read (the device's count alone is a lower figure than the day's), and the answer is marked so neither client
   // keeps it (the phone's `HealthInsight` and the web card both skip saving a `degraded` answer).
   let stepsUnread = false
+  // #4579: the Activity figures stand on a read that was lost (the readiness payload's own `degraded`
+  // list for today; the goals read when its stand-in, the default goals, is what the text quotes).
+  // Marked the same way as unread steps: shown, never kept.
+  let figuresUnread = false
   // The three things the prompt used to ask the model to pick out. Computing them here rather
   // than describing them in English is the whole of RV-201.
   let headline: { label: string; value: string; band?: string | null } | null = null
@@ -209,6 +218,9 @@ export async function POST(req: Request) {
     // score that payload stored for that day (`oura_daily_derived.activity_score`, what the trends
     // and day views show) and the same shared strength window, at that day's local midnight.
     const todayBmForActivity = bodyMetrics.find(r => r.date === date) ?? null
+    // Only this section reads the goals: the others quote nothing from them, so a lost goals read leaves
+    // them exact and unmarked.
+    if (reads.names()?.includes(READ.goals)) figuresUnread = true
     const fallbackGoals = () => getDailyGoals({
       weightKg: latestWeightKg(bodyMetrics, date),
       heightCm: userProfile?.heightCm ?? null,
@@ -228,6 +240,7 @@ export async function POST(req: Request) {
     }
     if (date === todayInTz(tz)) {
       const page = await buildReadinessPayload(userId, tz)
+      if (page.degraded?.length) figuresUnread = true
       // `activitySignals` is null only when the page had nothing at all to score, which includes
       // no session in the window — so the zero below is the page's own count, not a default.
       activity = {
@@ -244,6 +257,7 @@ export async function POST(req: Request) {
       // The day's step count as the screens show it, treadmill steps included (#3134).
       const indoor = await readIndoorSteps(repo, userId, date, date)
       stepsUnread = !indoor.ok
+      if (!indoor.ok) reads.lost(READ.treadmillSteps, indoor.error)
       activity = {
         score: derivedRows.find(r => r.day === date)?.activityScore ?? null,
         steps: dayStepCount(todayBmForActivity?.steps, indoor.logs),
@@ -303,5 +317,5 @@ export async function POST(req: Request) {
   // the stored rows stay for history and nothing reads them on this path.
   const insight = buildInsightText({ headline, lines: dataLines, absent, weakest, recent, staleNote })
 
-  return NextResponse.json({ insight, ...(stepsUnread ? { degraded: true } : {}) })
+  return NextResponse.json({ insight, ...(stepsUnread || figuresUnread ? { degraded: true } : {}) })
 }

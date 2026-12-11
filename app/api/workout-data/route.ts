@@ -1,4 +1,5 @@
 import { capitalize } from '@trainingai/shared/format/capitalize';
+import { READ } from '@trainingai/shared/health/read-names';
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
@@ -163,8 +164,8 @@ async function handleWorkoutData(req: NextRequest) {
   // fetch on actual tab-open does the reevaluate/regenerate work.
   if (sessionParam === "all") {
     // #4547: a lost typed-estimates read is named, so a lower suggested bar is not taken as settled.
-    const reads = lostReads()
     const tz = session?.user?.timezone ?? DEFAULT_TZ
+    const reads = lostReads({ userId, route: 'workout-data', tz })
     const todayStr = todayInTz(tz)
     const isAutomatic = program.phaseMode === 'automatic'
     const isAiDynamic = program.phaseMode === 'ai_dynamic'
@@ -181,7 +182,7 @@ async function handleWorkoutData(req: NextRequest) {
       repo.getDayExerciseNames(userId, todayStr.replace(/-/g, '/'), tz),
       repo.getLastExerciseLogsBatch(userId, unionNames),
       repo.getLastRealOneRmBatch(userId, unionNames),
-      reads.settle('starting estimates', repo.getExerciseEstimates(userId), [] as Awaited<ReturnType<typeof repo.getExerciseEstimates>>),
+      reads.settle(READ.startingEstimates, repo.getExerciseEstimates(userId), [] as Awaited<ReturnType<typeof repo.getExerciseEstimates>>),
       // #3896: the user's lift preferences, for a static style the AI plan is not driving, with this
       // week's check-in hold (#3890) in the same read.
       loadLiftPreferences(repo, userId, unionNames, { checkinWeekStart: startOfWeekInTz(tz) }),
@@ -201,10 +202,10 @@ async function handleWorkoutData(req: NextRequest) {
     )
     // #3876: an aligned program's deload ends at the program's cap, which every type shares, so one
     // read covers them all. #4257: and so does the cap of any other phase, so any type with a phase will do.
-    // A failed read falls back to the type's count.
+    // A failed read falls back to the type's count, and (#4579) the answer says so: `program deload`.
     const programDeload = isAiDynamic
-      ? await readProgramDeloadCheck(repo, userId, program.id,
-          programDeloadProbe(periodizationBySession.values()), tz, undefined, program).catch(() => null)
+      ? await reads.settle(READ.programDeload, () => readProgramDeloadCheck(repo, userId, program.id,
+          programDeloadProbe(periodizationBySession.values()), tz, undefined, program), null)
       : null
 
     // #4291: the week for the phase label. The check above is skipped when no plan is due, so read the
@@ -289,7 +290,7 @@ async function handleWorkoutData(req: NextRequest) {
   const tz = session?.user?.timezone ?? DEFAULT_TZ
   const todayStr = todayInTz(tz)
 
-  const reads = lostReads()
+  const reads = lostReads({ userId, route: 'workout-data', tz })
   const [{ phases: allPhases, sessionCounts }, lastLogs, lastRealOneRm, todayExercises, aiPeriodizationState, prMap, estimates, liftPreferences] = await Promise.all([
     // The phases and every session's count, in one query (#4050).
     isAutomatic ? repo.getProgramPhaseState(userId, program.id) : Promise.resolve(NO_PHASE_STATE),
@@ -312,7 +313,7 @@ async function handleWorkoutData(req: NextRequest) {
           }))
       : Promise.resolve(null),
     repo.listPersonalRecords(userId),
-    reads.settle('starting estimates', repo.getExerciseEstimates(userId), [] as Awaited<ReturnType<typeof repo.getExerciseEstimates>>),
+    reads.settle(READ.startingEstimates, repo.getExerciseEstimates(userId), [] as Awaited<ReturnType<typeof repo.getExerciseEstimates>>),
     // #3896: the user's lift preferences, for a static style the AI plan is not driving, with this
     // week's check-in hold (#3890) in the same read.
     loadLiftPreferences(repo, userId, exerciseNames, { checkinWeekStart: startOfWeekInTz(tz) }),
@@ -352,7 +353,7 @@ async function handleWorkoutData(req: NextRequest) {
   // #3876: an aligned program's deload ends at the program's cap, not the type's count, and the cap can
   // be reached with no new session. A failed read falls back to the type's count.
   const programDeload = isAiDynamic
-    ? await readProgramDeloadCheck(repo, userId, program.id, aiPeriodizationState, tz, undefined, program).catch(() => null)
+    ? await reads.settle(READ.programDeload, () => readProgramDeloadCheck(repo, userId, program.id, aiPeriodizationState, tz, undefined, program), null)
     : null
   // #4291: the week for the phase label; the check above is skipped when no plan is due, so read then. Label only.
   const programWeek = isAiDynamic

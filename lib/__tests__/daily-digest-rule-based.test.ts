@@ -15,6 +15,7 @@ const listBodyMetrics = empty()
 const listExerciseLibrary = empty()
 const listExerciseNameTypes = empty()
 const listFoodLogsSummary = empty()
+const listPlanMealAnswers = empty()
 const getActiveProgram = vi.fn(async (_u: string) => null as unknown)
 const getNutritionTargets = vi.fn(async (_u: string) => null as unknown)
 const getDayCheckin = vi.fn(async (..._a: unknown[]) => null as unknown)
@@ -31,7 +32,7 @@ vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: userId, timezone: 'A
 const repo = () => ({
   getDaySessionSummaries, listRecentPersonalRecords, getActiveProgram, listFoodLogs,
   getNutritionTargets, getDayCheckin, getUserGoals, listBodyMetrics, listExerciseLibrary, listExerciseNameTypes,
-  listFoodLogsSummary, getWorkoutSessionsFrom, getProgramPhaseState,
+  listFoodLogsSummary, getWorkoutSessionsFrom, getProgramPhaseState, listPlanMealAnswers,
 })
 vi.mock('@/lib/data', () => ({ getRepository: async () => repo(), getRepositoryAsync: async () => repo() }))
 vi.mock('ai', () => ({ generateText: (o: unknown) => generateText(o) }))

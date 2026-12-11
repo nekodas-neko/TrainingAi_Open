@@ -1,4 +1,5 @@
 import type { PrescribedRun, RunningPlan, WorkoutRepository } from '@/lib/data/repository'
+import { READ } from '@trainingai/shared/health/read-names'
 import { daysBetweenDateStrs, DEFAULT_TZ, shiftDateStr, todayInTz, toAestDay, weekStartForDay } from '@trainingai/shared/date-utils'
 import { resolveHrProfile, maxHrIsUnread } from '@trainingai/shared/health/hr-profile'
 import { getDailyGoals } from '@trainingai/shared/health/daily-goals'
@@ -129,9 +130,9 @@ export async function measureWalkingDays(
   const [metrics, logs, restDays, checkins, moods] = await Promise.all([
     repo.listBodyMetrics(userId, from, to),
     repo.listActivityLogs(userId, from, to),
-    repo.listRestDays(userId, from, to).catch(lost('rest days', [] as string[])),
-    repo.listDayCheckins(userId, from, to, 'morning').catch(lost('morning check-ins', [])),
-    repo.listMoodLogs(userId, from, to).catch(lost('mood logs', [])),
+    repo.listRestDays(userId, from, to).catch(lost(READ.restDays, [] as string[])),
+    repo.listDayCheckins(userId, from, to, 'morning').catch(lost(READ.morningCheckIns, [])),
+    repo.listMoodLogs(userId, from, to).catch(lost(READ.moodLogs, [])),
   ])
   const steps = dayStepCountsByDate(metrics, logs)
 
@@ -144,11 +145,11 @@ export async function measureWalkingDays(
   // same workout, so it is measured once (`budgetActivityLogs` decides which logs are copies). The
   // evening before is always read rather than only when some log names a given source: one more
   // query a pass, and no source id in this file.
-  const eveningBefore = await readEveningBefore(repo, userId, from, () => onDegraded('evening before'))
+  const eveningBefore = await readEveningBefore(repo, userId, from, () => onDegraded(READ.eveningBefore))
   const counted = budgetActivityLogs(logs, [], tz, eveningBefore)
   const measured = await Promise.all(counted.map(async (l): Promise<[string, ActivityActiveMinutes]> => {
     const window = activityLogWindow(l, tz)
-    const rows = window ? await repo.getHrForWindow(userId, window.from, window.to).catch(lost('heart rate', [])) : []
+    const rows = window ? await repo.getHrForWindow(userId, window.from, window.to).catch(lost(READ.heartRateTrace, [])) : []
     const readings = rows.map((r) => ({
       timestamp: (r.timestamp instanceof Date ? r.timestamp : new Date(r.timestamp)).getTime(),
       bpm: r.bpm,
@@ -414,8 +415,8 @@ async function settle(repo: Repo, userId: string, tz: string): Promise<{ walking
     return null
   }
   const [user, goals, profile] = await Promise.all([
-    repo.getUserById(userId).catch(lostAt('user')),
-    repo.getUserGoals(userId).catch(lostAt('goals')),
+    repo.getUserById(userId).catch(lostAt(READ.profile)),
+    repo.getUserGoals(userId).catch(lostAt(READ.goals)),
     resolveHrProfile(repo, userId, tz),
   ])
   // The profile guards its own reads and says which it lost; the floor the minutes are counted from
