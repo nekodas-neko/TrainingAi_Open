@@ -80,7 +80,7 @@ test('sleep chips cover every vital and hide a zero Awake', () => {
   );
   assert.deepEqual(
     chips.vitals.map((c) => c.label),
-    ['91% eff', '↓ 13m onset', 'HRV (overnight) 64ms', 'Lowest HR 48 bpm', '14.3 /min'],
+    ['91% eff', '↓ 13m onset', 'HRV (overnight) 64 ms', 'Lowest HR 48 bpm', '14.3 /min'],
   );
   const some = sleepChips(night({ awakHours: 0.5 }));
   assert.deepEqual(
@@ -231,14 +231,14 @@ test("the sleep night's HRV is the stored night HRV; the source's average is lab
   assert.deepEqual(nightHrv(both), { ms: 54, label: 'HRV (overnight)' });
   assert.deepEqual(
     sleepChips(both).vitals.map((c) => c.label),
-    ['HRV (overnight) 54ms'],
+    ['HRV (overnight) 54 ms'],
   );
   // No stored value: the source's average still shows, but under its own name.
   const only = night({ overnightHrvMs: null, averageHrvMs: 61 });
   assert.deepEqual(nightHrv(only), { ms: 61, label: 'HRV (source average)' });
   assert.deepEqual(
     sleepChips(only).vitals.map((c) => c.label),
-    ['HRV (source average) 61ms'],
+    ['HRV (source average) 61 ms'],
   );
   assert.equal(nightHrv(night()), null);
 });

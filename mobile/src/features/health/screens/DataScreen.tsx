@@ -1,4 +1,5 @@
 import { formatCount } from '@trainingai/shared/format/number';
+import { formatMs } from '@trainingai/shared/format/units';
 import {
   deviceHealthName,
   deviceHealthAvailable,
@@ -104,7 +105,7 @@ export function DataScreen() {
         </AppText>
         {imported.completed?.hrv && (
           <AppText variant="caption">
-            HRV · {imported.completed.hrv.method}: {imported.completed.hrv.value.toFixed(1)} ms
+            HRV · {imported.completed.hrv.method}: {formatMs(imported.completed.hrv.value, { decimals: 1 })}
             · {imported.completed.hrv.source}
           </AppText>
         )}

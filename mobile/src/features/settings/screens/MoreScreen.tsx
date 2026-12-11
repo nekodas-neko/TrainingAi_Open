@@ -34,7 +34,7 @@ import { ProfileStats } from '../components/ProfileStats';
 import { FeedbackSheet } from '../components/FeedbackSheet';
 import { DeleteAccountSheet } from '../components/DeleteAccountSheet';
 import { SignOutSheet } from '../components/SignOutSheet';
-import { memberSinceLabel, moreCopy } from '../data/profile';
+import { memberSinceLabel, moreCopy, targetWeightValue } from '../data/profile';
 import { useRewards } from '../../rewards/data/useRewards';
 import { LevelHeader } from '../../rewards/components/LevelHeader';
 import { AchievementsSection } from '../../rewards/components/AchievementsSection';
@@ -210,7 +210,11 @@ export function MoreScreen({
                     <MetricTile
                       key={String(label)}
                       label={String(label)}
-                      value={metricValue(typeof value === 'number' ? value : null)}
+                      value={
+                        label === 'Target weight'
+                          ? targetWeightValue(typeof value === 'number' ? value : null)
+                          : metricValue(typeof value === 'number' ? value : null)
+                      }
                       unit={String(unit)}
                     />
                   ))}

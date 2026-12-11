@@ -6,7 +6,7 @@
  * Home, `82.5 kg` on day detail and `82.45kg` — raw and without the space — in the week-day sheet.
  */
 import { describe, it, expect } from 'vitest'
-import { formatKg, formatLoadKg, formatMinutes, formatHoursMinutes, formatDistanceKm, formatBpm, formatBreathingRate } from '@trainingai/shared/format/units'
+import { formatKg, formatLoadKg, formatMinutes, formatHoursMinutes, formatDistanceKm, formatBpm, formatBreathingRate, formatMs } from '@trainingai/shared/format/units'
 import { formatPace, formatPaceValue } from '@trainingai/shared/health/vdot'
 
 describe('formatKg', () => {
@@ -192,5 +192,25 @@ describe('formatBpm and formatBreathingRate (#4559)', () => {
     expect(formatBreathingRate(0)).toBe('0 /min')
     expect(formatBreathingRate(-0.04)).toBe('0 /min')
     expect(formatBreathingRate(undefined)).toBe('—')
+  })
+})
+
+describe('formatMs (#4562)', () => {
+  it('spaces the unit and rounds to whole ms by default', () => {
+    expect(formatMs(64)).toBe('64 ms')
+    expect(formatMs(64.6)).toBe('65 ms')
+    expect(formatMs(0)).toBe('0 ms')
+    expect(formatMs(-0.2)).toBe('0 ms')
+  })
+  it('keeps the places a caller asks for, padded', () => {
+    expect(formatMs(64.3, { decimals: 1 })).toBe('64.3 ms')
+    expect(formatMs(64, { decimals: 1 })).toBe('64.0 ms')
+    expect(formatMs(-0.04, { decimals: 1 })).toBe('0.0 ms')
+  })
+  it('reads a dash for a missing or non-numeric value, never NaN', () => {
+    expect(formatMs(null)).toBe('—')
+    expect(formatMs(undefined)).toBe('—')
+    expect(formatMs(NaN)).toBe('—')
+    expect(formatMs('x' as unknown as number)).toBe('—')
   })
 })

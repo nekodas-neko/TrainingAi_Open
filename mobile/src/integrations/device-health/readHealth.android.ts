@@ -1,5 +1,5 @@
-import { formatCount } from '@trainingai/shared/format/number';
-import { formatBpm, formatKg } from '@trainingai/shared/format/units';
+import { formatCount, formatKcal } from '@trainingai/shared/format/number';
+import { formatBpm, formatKg, formatMs } from '@trainingai/shared/format/units';
 import {
   requestHealthConnectPermissions,
   grantedHealthConnectTypes,
@@ -114,7 +114,7 @@ export async function readHealthSnapshot(timezone = DEFAULT_TZ): Promise<HealthS
       source: latest('RestingHeartRate')?.sourcePackage,
     },
     HeartRateVariabilityRmssd: {
-      value: projection.hrv ? `${projection.hrv.value.toFixed(1)} ms` : null,
+      value: projection.hrv ? formatMs(projection.hrv.value, { decimals: 1 }) : null,
       source: projection.hrv?.source,
     },
     Steps: {
@@ -122,7 +122,7 @@ export async function readHealthSnapshot(timezone = DEFAULT_TZ): Promise<HealthS
       source: latest('Steps')?.sourcePackage,
     },
     ActiveCaloriesBurned: {
-      value: today?.activeCalories === undefined ? null : `${today.activeCalories} kcal`,
+      value: today?.activeCalories === undefined ? null : formatKcal(today.activeCalories),
       source: latest('ActiveCaloriesBurned')?.sourcePackage,
     },
     Weight: {
