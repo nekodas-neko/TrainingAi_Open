@@ -25,6 +25,8 @@ import {
   WORKOUT_DRAIN_SHARE, STEP_DRAIN_SHARE, GOAL_RATIO_CAP, PER_MINUTE_COVERAGE_MIN,
 } from '@trainingai/shared/health/body-battery-exercise'
 import { logError } from '@/lib/observability/log-error'
+import { lostReads } from '@/lib/degraded-reads'
+import { readIndoorSteps, TREADMILL_STEPS_READ } from '@/lib/health/indoor-steps'
 
 /**
  * One day of Body Battery, computed from stored inputs. Extracted from `/api/body-battery` for TN-72
@@ -85,6 +87,13 @@ export interface BodyBatteryResponse {
     workoutsSeenByHr: number
     stepsCounted: boolean
   }
+  /**
+   * The reads this answer lost (#4548): sorted plain names, present only when a read failed and was
+   * answered with its empty value. The number is then built on less than the day holds (no exercise
+   * drain, the sleep-score anchor, no stress drain), so it reads higher than the truth and is not
+   * stored. Absent on a healthy answer, which is byte-for-byte what it was.
+   */
+  degraded?: string[]
 }
 
 // ── Tuning constants ─────────────────────────────────────────────────────────
@@ -172,6 +181,11 @@ export interface BodyBatteryDay {
   snapshot: BodyBatteryDailyRow
   /** Whether the day already had a persisted anchor — the re-derive refuses to invent one. */
   hadPersistedAnchor: boolean
+  /**
+   * The reads the day lost, the same list the response carries. Every one of them feeds `snapshot`
+   * (the level, the drain, or the anchor), so a caller that STORES must not store when it is set.
+   */
+  degraded?: string[]
 }
 
 export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise<BodyBatteryDay> {
@@ -180,8 +194,9 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
   const dayMid = dateStrMidnightInTz(date, tz)
   const from28dIso = shiftDateStr(date, -28)
   const fromPeakWindowIso = shiftDateStr(date, -HR_PEAK_WINDOW_DAYS)
+  const reads = lostReads()
 
-  const [ouraRows, derivedRows, bodyMetrics, sleepSessions, hrRows, user, daytimeSignals, snapshotHistory, ouraCloudFrom, daySessions, userGoals, dayActivityLogs] = await Promise.all([
+  const [ouraRows, derivedRows, bodyMetrics, sleepSessions, hrRows, user, daytimeSignals, snapshotHistory, ouraCloudFrom, daySessions, userGoals, indoorSteps] = await Promise.all([
     repo.getOuraDaily(userId, date, date),
     repo.getOuraDailyDerived(userId, date, date),
     repo.listBodyMetrics(userId, from28dIso, date),
@@ -194,11 +209,14 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
     repo.getBodyBatteryHistory(userId, fromPeakWindowIso, date),
     repo.getOuraCloudSwitchDay(userId),
     // #3495: the exercise drain's inputs. A failed read costs that input only, so the day falls back
-    // to the walk alone (v7's arithmetic) rather than failing the card.
-    (async () => repo.getWorkoutSessionsFrom(userId, dayMid))().catch(() => []),
-    (async () => repo.getUserGoals(userId))().catch(() => null),
-    (async () => repo.listActivityLogs(userId, date, date))().catch(() => []),
+    // to the walk alone (v7's arithmetic) rather than failing the card. #4548: the answer says which
+    // input it lost, and the route does not store that day's row from it.
+    reads.settle('workouts', async () => repo.getWorkoutSessionsFrom(userId, dayMid), []),
+    reads.settle('step goal', async () => repo.getUserGoals(userId), null),
+    readIndoorSteps(repo, userId, date, date),
   ])
+  const dayActivityLogs = indoorSteps.logs
+  if (!indoorSteps.ok) reads.lost(TREADMILL_STEPS_READ)
 
   const ouraDay = ouraRows[0] ?? null
   // #3616: the day's high-stress minutes as the connector maps them (the Oura Cloud mapper here).
@@ -291,6 +309,7 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
       // Best-effort: a readiness failure must not take Body Battery down with it. Falling through
       // leaves the pre-Q-42 behaviour — the provisional sleep-score anchor.
       logError('[body-battery] on-demand readiness failed (anchoring on sleep instead):', err)
+      reads.lost('readiness')
     }
   }
 
@@ -365,6 +384,7 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
       //    must still degrade, what changes is that the degradation leaves a trace.
       logError('[body-battery] daytime stress series failed, continuing without it:', err)
       reportServerError(err, { userId, url: '/api/body-battery#stress' })
+      reads.lost('daytime stress')
     }
   }
   // #2985: where the dHRV series is absent, the source's own high-stress minutes for the day drive the
@@ -538,7 +558,8 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
       workoutsSeenByHr: exercise.workoutsSeenByHr,
       stepsCounted: exercise.stepsCounted,
     },
+    ...reads.mark(),
   }
 
-  return { response, snapshot, hadPersistedAnchor: daySnapshot != null }
+  return { response, snapshot, hadPersistedAnchor: daySnapshot != null, ...reads.mark() }
 }

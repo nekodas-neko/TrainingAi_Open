@@ -77,6 +77,8 @@ function buildRepo(dates: string[]) {
     getBodyBatteryHistory: async (_u: string, from: string, to: string) =>
       [...stored.values()].filter(r => r.date >= from && r.date <= to).sort((a, b) => a.date.localeCompare(b.date)),
     getDaytimeHrvModel: async () => null,
+    // The exercise drain's three reads (#4548): a stub that lacks them reads as a lost read, which is marked and not stored.
+    getWorkoutSessionsFrom: async () => [], getUserGoals: async () => null, listActivityLogs: async () => [],
     upsertBodyBatteryDaily: async (_u: string, row: BodyBatteryDailyRow) => { writes++; stored.set(row.date, { ...row }); return true },
   }
   return { repo: repo as unknown as WorkoutRepository, stored, writes: () => writes }
