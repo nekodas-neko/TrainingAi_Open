@@ -765,7 +765,7 @@ export class WorkoutResources {
   async resave<T>(spec: ResourceSpec<T>) {
     let saved = false;
     try {
-      saved = await this.download(spec);
+      saved = await this.download(spec, { afterWrite: true });
     } catch {}
     if (!saved) {
       await this.storage.remove(`workout-resource.v1:${resourceKey(spec)}`).catch(() => undefined);
