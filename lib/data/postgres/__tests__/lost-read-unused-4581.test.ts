@@ -26,6 +26,7 @@ describe.skipIf(!canRun)('a lost periodization read refuses only the write that 
     // A fixed program that is NOT the active one of `mixed` (whose active program is AI-planned).
     other: { kind: 'manual', inactive: true, of: 'mixed' },
     fixed: { kind: 'manual' },
+    anch: { kind: 'ai_dynamic', lifts: ['Lost Read Bench 4581', 'Lost Read Row 4581'], state: { phase: 'baseline', baselineComplete: false } },
   })
 
   const second = (who: 'base' | 'ctrl', workoutSessionId: string) =>
@@ -129,5 +130,23 @@ describe.skipIf(!canRun)('a lost periodization read refuses only the write that 
       expect(noIdSet).toBeLessThanOrEqual(MAIN.noIdSet)
       expect(finish).toBeLessThanOrEqual(MAIN.finish)
     })
+  })
+
+  // The baseline step runs after the finish is stored, where a lost read could only be swallowed. It must use
+  // the state the finish already read, not read again: an earlier session anchored the row, this one the bench,
+  // and the baseline completes only if the step still sees the row's anchor.
+  it('the baseline step works from the state the finish read, so a later lost read cannot make it under-judge', async () => {
+    const [benchId, rowId] = W.prog.anch.exerciseIds
+    void benchId
+    await W.pool.query(`UPDATE session_periodization SET baseline_1rm = $2::jsonb WHERE user_id = $1`, [W.U.anch, JSON.stringify({ [rowId]: { kg: 90, source: 'amrap' } })])
+    const p = W.payload('anch')
+    await W.log('anch', p)
+    W.loseRead(Infinity, undefined, 1) // the finish's own read runs for real; every read after it is lost
+    await W.finish('anch', p.workoutSessionId as string)
+    await W.settle()
+    expect(W.reads()).toBe(1)
+    const sp = await W.periodization('anch')
+    expect(Object.keys(sp.baseline_1rm)).toHaveLength(2)
+    expect(sp).toMatchObject({ phase: 'accumulation', baseline_complete: true })
   })
 })

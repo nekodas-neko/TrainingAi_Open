@@ -4,12 +4,15 @@
 // aside), the finish behind it waits, every send carries the same row ids, and the write lands once when the
 // server answers.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { MAX_MUTATION_ATTEMPTS } from '@trainingai/shared/sync/push-retry';
 import { createLocalStorage } from '../src/core/storage/LocalStorage.ts';
 import { WorkoutJournalStore } from '../src/features/workouts/logging/WorkoutJournalStore.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 import { loggingFixture, programId, exerciseId } from './logging-fixture.ts';
+
+const heldAnswer = JSON.parse(readFileSync(new URL('./fixtures/lost-read-push-answer-4581.json', import.meta.url), 'utf8')) as { processed: number; errors: { id: string; domain: string; date: string; error: string; retryable: boolean }[] };
 
 type Mutation = { id: string; domain: string; date: string; payload: { exerciseLogId?: string } };
 
@@ -24,16 +27,16 @@ test('a retryable refusal holds the set and its finish on the phone however ofte
   await store.initialize();
   await store.sync();
 
+  assert.equal(heldAnswer.errors[0].retryable, true, 'the captured server answer marks the hold');
   let refusing = true;
   const sent: Mutation[] = [];
   f.connection.post = async (_path, body) => {
     const mutation = (body as { mutations: Mutation[] }).mutations[0];
     sent.push(mutation);
+    // The refusal is the server's real answer for a held set, captured by a root test that fails if the server
+    // stops sending it (lib/data/postgres/__tests__/lost-read-cause-4581.test.ts); only the ids are the test's.
     return refusing
-      ? {
-          processed: 0,
-          errors: [{ id: mutation.id, domain: mutation.domain, date: mutation.date, error: 'could not be read', retryable: true }],
-        }
+      ? { ...heldAnswer, errors: heldAnswer.errors.map((e) => ({ ...e, id: mutation.id, domain: mutation.domain, date: mutation.date })) }
       : { processed: 1, errors: [] };
   };
 

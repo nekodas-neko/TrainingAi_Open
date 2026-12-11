@@ -74,13 +74,14 @@ export function lostReadWorld<K extends string>(prefix: string, seeds: Record<K,
   })
   afterEach(() => { w.lost?.mockRestore(); w.lost = null })
 
-  /** The next `times` reads of the session state reject with `cause`; later ones run for real. */
-  const loseRead = (times = 1, cause: () => Error = TRANSIENT) => {
+  /** After `skip` reads that run for real, the next `times` reads of the session state reject with `cause`; later ones run for real. */
+  const loseRead = (times = 1, cause: () => Error = TRANSIENT, skip = 0) => {
     w.lost?.mockRestore()
     let left = times
+    let pass = skip
     const real = w.repo.getSessionPeriodization.bind(w.repo)
     w.lost = vi.spyOn(w.repo, 'getSessionPeriodization').mockImplementation(((...a: Parameters<typeof real>) =>
-      left-- > 0 ? Promise.reject(cause()) : real(...a)) as never)
+      pass-- > 0 ? real(...a) : left-- > 0 ? Promise.reject(cause()) : real(...a)) as never)
     return w.lost
   }
   const heal = () => { w.lost?.mockRestore() }
