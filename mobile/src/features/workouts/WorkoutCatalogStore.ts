@@ -138,11 +138,12 @@ export class WorkoutCatalogStore {
     }
     return this.requestRefresh(false);
   };
-  invalidate = (): Promise<void> => {
+  invalidate = ({ background = false }: { background?: boolean } = {}): Promise<void> => {
     this.revision++;
     // The person's own write (the journal upload) expired this view: the next answer is shown even
-    // when it is marked, as on `main`. The held copy would hide the session they just finished.
-    this.good = null;
+    // when it is marked, as on `main`. The held copy would hide the session they just finished. A
+    // background caller (a health import) expires the view too but keeps the held copy.
+    if (!background) this.good = null;
     this.freshness.invalidate();
     return this.requestRefresh(false);
   };

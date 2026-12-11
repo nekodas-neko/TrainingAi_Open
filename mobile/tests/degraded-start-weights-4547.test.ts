@@ -154,6 +154,23 @@ test('#4547 program: the journal upload (invalidate) shows the next answer even 
   assert.equal(d.markOf(held), 100);
 });
 
+test('#4547 program: a background invalidation (a health import) expires the catalogue but keeps the held copy', async (t) => {
+  const c = await catalogue(t);
+  const store = c.open();
+  await store.initialize();
+  c.set(0, lost);
+  c.advance(5 * 60_000);
+  await store.invalidate({ background: true });
+  assert.equal(c.reads(), 2, 'it was read again');
+  assert.equal(c.markOf(store), 100, 'the good catalogue is still shown');
+  c.advance(15 * 60_000);
+  await store.refresh();
+  assert.equal(c.markOf(store), 100, 'and at +20 minutes');
+  const restarted = c.open();
+  await restarted.initialize();
+  assert.equal(c.markOf(restarted), 100, 'and is still the saved one');
+});
+
 test('#4547 program: a good answer after a write is held again', async (t) => {
   const c = await catalogue(t);
   const store = c.open();

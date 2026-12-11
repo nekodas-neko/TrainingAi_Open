@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createLocalStorage } from '../src/core/storage/LocalStorage.ts';
 import { HELD_COPY_MS, WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
+import { expireInBackground, healthReadPaths, nightLandedPaths } from '../src/core/sync/health-invalidation.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
 export const noon = Date.parse('2026-12-10T02:00:00Z'); // noon in Brisbane
 
-type AnySpec = { path: string; ttl?: number; schema: { parse(data: unknown): unknown }; degraded?(data: never): boolean };
+type AnySpec = { path: string; ttl?: number; writeEndsHold?: boolean; schema: { parse(data: unknown): unknown }; degraded?(data: never): boolean };
 
 export type HeldCase = {
   name: string;
@@ -146,5 +147,45 @@ export function heldViewLifecycle(c: HeldCase) {
     f.advance(step);
     await f.open().load(spec());
     assert.equal(f.reads(), 3, 'a good saved copy is trusted');
+  });
+
+  test(`#4547 ${c.name}: the person's own write ${c.spec().writeEndsHold ? 'ends' : 'does not end'} the hold`, async (t) => {
+    let next: unknown = c.healthy(12);
+    const f = await fixture(t, () => next);
+    const resources = f.open();
+    await resources.load(spec());
+    resources.invalidate([c.spec().path]);
+    next = c.marked(3, names);
+    f.advance(3 * 60_000);
+    await resources.load(spec());
+    assert.equal(f.reads(), 2, 'the expired view was read again');
+    // A view that lists what the person did shows the new answer; a figure view keeps the good copy, on
+    // screen and on disk, as `main` does for the energy view.
+    const expected = c.spec().writeEndsHold ? 3 : 12;
+    assert.equal(c.markOf(resources.state(spec()).data), expected);
+    const restarted = f.open();
+    await restarted.load(spec(), false, true);
+    assert.equal(c.markOf(restarted.state(spec()).data), expected);
+  });
+
+  test(`#4547 ${c.name}: a background invalidation never ends the hold`, async (t) => {
+    let next: unknown = c.healthy(12);
+    const f = await fixture(t, () => next);
+    const resources = f.open();
+    await resources.load(spec());
+    f.advance(3 * 60_000);
+    // What a health import and a night landing expire, plus this view's own path, through the real helper.
+    expireInBackground(resources, [...healthReadPaths, ...nightLandedPaths, c.spec().path]);
+    next = c.marked(3, names);
+    await resources.load(spec());
+    assert.equal(f.reads(), 2, 'the expired view was still read again');
+    f.advance(7 * 60_000);
+    await resources.load(spec(), true);
+    f.advance(15 * 60_000);
+    await resources.load(spec(), true);
+    assert.equal(c.markOf(resources.state(spec()).data), 12, 'the good copy is still shown at +25 minutes');
+    const restarted = f.open();
+    await restarted.load(spec(), false, true);
+    assert.equal(c.markOf(restarted.state(spec()).data), 12, 'and is still the saved one');
   });
 }

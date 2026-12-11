@@ -112,17 +112,18 @@ const trends = (count: number, degraded?: string[]) => ({
 });
 const countOf = (data: unknown) => (data as { buckets: { count: number }[] } | null)?.buckets[0].count;
 
-test('a write ends the hold for the views that already had it (energy balance)', async (t) => {
+test('a write expires a figure view (energy balance) but does not end its hold, as on main', async (t) => {
   let next: unknown = trends(12);
   const f = await fixture(t, () => next);
   await f.resources.load(trendsSpec());
   f.resources.invalidate(['/api/health-trends']);
   next = trends(3, ['meal estimates']);
   await f.resources.load(trendsSpec());
-  assert.equal(countOf(f.resources.state(trendsSpec()).data), 3);
+  assert.equal(f.reads(), 2, 'it was read again');
+  assert.equal(countOf(f.resources.state(trendsSpec()).data), 12);
 });
 
-test('a download that is marked keeps a good saved copy, and takes the new answer after a write', async (t) => {
+test('a download that is marked keeps a good saved copy of a figure view, write or not', async (t) => {
   let next: unknown = trends(12);
   const f = await fixture(t, () => next);
   assert.equal(await f.resources.download(trendsSpec()), true);
@@ -131,9 +132,8 @@ test('a download that is marked keeps a good saved copy, and takes the new answe
   assert.equal(await f.resources.download(trendsSpec()), false, 'reported as not done');
   await f.resources.load(trendsSpec(), false, true);
   assert.equal(countOf(f.resources.state(trendsSpec()).data), 12, 'the saved good copy was kept');
-  // The person's own edit or delete expires the view: the new answer is taken even when marked.
   f.resources.invalidate(['/api/health-trends']);
-  assert.equal(await f.resources.download(trendsSpec()), true);
+  assert.equal(await f.resources.download(trendsSpec()), false, 'a figure view is held through a write');
 });
 
 test('a download past the hold takes the marked answer, and an unmarked download is unchanged', async (t) => {

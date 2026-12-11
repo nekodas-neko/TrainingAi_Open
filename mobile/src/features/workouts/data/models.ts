@@ -274,8 +274,9 @@ export const daySpec = (date: string) => ({
   path: '/api/day-log',
   query: { date },
   // A lost read is named (#4547): such an answer never replaces a good copy of this day held for
-  // under half an hour.
+  // under half an hour. The log lists what the person did, so their own write ends the hold.
   degraded: isMarked,
+  writeEndsHold: true,
   schema: z
     .object({
       degraded: z.array(z.string()).optional(),
@@ -381,6 +382,8 @@ export const nextPrescriptionSpec = {
   degraded: isMarked,
   // The key has no date: a copy from yesterday is not held today.
   holdWithinDay: true,
+  // It lists what the person is about to do: their own write ends the hold.
+  writeEndsHold: true,
   schema: z.object({
     degraded: z.array(z.string()).optional(),
     isRestDay: z.boolean(),
@@ -509,6 +512,8 @@ export const sessionPreparationSpec = (sessionId: string, deload = false) => ({
   degraded: isMarked,
   // The key has no date: a copy from yesterday is not held today.
   holdWithinDay: true,
+  // It lists what the person is about to do: their own write ends the hold.
+  writeEndsHold: true,
 });
 export const periodizationSpec = (
   id: string,

@@ -18,7 +18,7 @@ type WorkoutContext = CatalogState & {
   accountLoading: boolean;
   refresh: () => void;
   refreshIfStale: () => void;
-  invalidate: () => void;
+  invalidate: (options?: { background?: boolean }) => void;
   timezone: string;
 };
 const Context = createContext<WorkoutContext | null>(null);
@@ -92,8 +92,8 @@ export function WorkoutCatalogProvider({
   const refreshIfStale = useCallback(() => {
     void controller?.refreshIfStale();
   }, [controller]);
-  const invalidate = useCallback(() => {
-    void controller?.invalidate();
+  const invalidate = useCallback((options?: { background?: boolean }) => {
+    void controller?.invalidate(options);
   }, [controller]);
   return (
     <Context.Provider
