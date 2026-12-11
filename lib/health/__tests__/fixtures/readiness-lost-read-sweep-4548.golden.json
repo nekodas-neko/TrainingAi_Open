@@ -1,0 +1,3149 @@
+{
+ "a ring with a full night": {
+  "hasOuraBleSamples#1": {
+   "resp": "9529f3464cef31fc",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getRecentSourceFacts#1": {
+   "resp": "9529f3464cef31fc",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getOuraCloudTokens#1": {
+   "resp": "9529f3464cef31fc",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getUserById#1": {
+   "resp": "c4628d093c11b4c8",
+   "rows": "4a230f679fb4af70",
+   "head": {
+    "readiness": 73,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getUserById#2": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getUserById#3": {
+   "resp": "c4628d093c11b4c8",
+   "rows": "339cff1c25476ef4",
+   "head": {
+    "readiness": 73,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getUserById#4": {
+   "resp": "5082af2305d500a9",
+   "rows": "cc48de0480e5ba33",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getUserById#5": {
+   "resp": "5082af2305d500a9",
+   "rows": "b92bae62625b540c",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getUserById#6": {
+   "resp": "5082af2305d500a9",
+   "rows": "b0d2af59e534533f",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getUserById#7": {
+   "resp": "5082af2305d500a9",
+   "rows": "658d2f64d19eebe4",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getUserById#8": {
+   "resp": "5082af2305d500a9",
+   "rows": "22d386f0282ce9ca",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getUserById#9": {
+   "resp": "5082af2305d500a9",
+   "rows": "a8e66c24682a6e43",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listBodyMetrics#1": {
+   "resp": "5082af2305d500a9",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listBodyMetrics#2": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "listBodyMetrics#3": {
+   "resp": "c4628d093c11b4c8",
+   "rows": "339cff1c25476ef4",
+   "head": {
+    "readiness": 73,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listBodyMetrics#4": {
+   "resp": "5082af2305d500a9",
+   "rows": "cc48de0480e5ba33",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listBodyMetrics#5": {
+   "resp": "5082af2305d500a9",
+   "rows": "b92bae62625b540c",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listBodyMetrics#6": {
+   "resp": "5082af2305d500a9",
+   "rows": "b0d2af59e534533f",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listBodyMetrics#7": {
+   "resp": "5082af2305d500a9",
+   "rows": "658d2f64d19eebe4",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listBodyMetrics#8": {
+   "resp": "5082af2305d500a9",
+   "rows": "22d386f0282ce9ca",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listBodyMetrics#9": {
+   "resp": "5082af2305d500a9",
+   "rows": "a8e66c24682a6e43",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getObservedHrProfile#1": {
+   "resp": "c4628d093c11b4c8",
+   "rows": "4a230f679fb4af70",
+   "head": {
+    "readiness": 73,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getPerMinuteMovementSeries#1": {
+   "resp": "5082af2305d500a9",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getPerMinuteMovementSeries#2": {
+   "resp": "c4628d093c11b4c8",
+   "rows": "339cff1c25476ef4",
+   "head": {
+    "readiness": 73,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getPerMinuteMovementSeries#3": {
+   "resp": "5082af2305d500a9",
+   "rows": "cc48de0480e5ba33",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getPerMinuteMovementSeries#4": {
+   "resp": "5082af2305d500a9",
+   "rows": "b92bae62625b540c",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getPerMinuteMovementSeries#5": {
+   "resp": "5082af2305d500a9",
+   "rows": "b0d2af59e534533f",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getPerMinuteMovementSeries#6": {
+   "resp": "5082af2305d500a9",
+   "rows": "658d2f64d19eebe4",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getPerMinuteMovementSeries#7": {
+   "resp": "5082af2305d500a9",
+   "rows": "22d386f0282ce9ca",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getPerMinuteMovementSeries#8": {
+   "resp": "5082af2305d500a9",
+   "rows": "a8e66c24682a6e43",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listSleepSessions#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "listSleepSessions#2": {
+   "resp": "5082af2305d500a9",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listSleepSessions#3": {
+   "resp": "c4628d093c11b4c8",
+   "rows": "339cff1c25476ef4",
+   "head": {
+    "readiness": 73,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listSleepSessions#4": {
+   "resp": "5082af2305d500a9",
+   "rows": "cc48de0480e5ba33",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listSleepSessions#5": {
+   "resp": "5082af2305d500a9",
+   "rows": "b92bae62625b540c",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listSleepSessions#6": {
+   "resp": "5082af2305d500a9",
+   "rows": "b0d2af59e534533f",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listSleepSessions#7": {
+   "resp": "5082af2305d500a9",
+   "rows": "658d2f64d19eebe4",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listSleepSessions#8": {
+   "resp": "5082af2305d500a9",
+   "rows": "22d386f0282ce9ca",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listSleepSessions#9": {
+   "resp": "5082af2305d500a9",
+   "rows": "a8e66c24682a6e43",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getWorkoutSessionsFrom#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getWorkoutSessionsFrom#2": {
+   "resp": "c4628d093c11b4c8",
+   "rows": "339cff1c25476ef4",
+   "head": {
+    "readiness": 73,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getWorkoutSessionsFrom#3": {
+   "resp": "5082af2305d500a9",
+   "rows": "cc48de0480e5ba33",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getWorkoutSessionsFrom#4": {
+   "resp": "5082af2305d500a9",
+   "rows": "b92bae62625b540c",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getWorkoutSessionsFrom#5": {
+   "resp": "5082af2305d500a9",
+   "rows": "b0d2af59e534533f",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getWorkoutSessionsFrom#6": {
+   "resp": "5082af2305d500a9",
+   "rows": "658d2f64d19eebe4",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getWorkoutSessionsFrom#7": {
+   "resp": "5082af2305d500a9",
+   "rows": "22d386f0282ce9ca",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getWorkoutSessionsFrom#8": {
+   "resp": "5082af2305d500a9",
+   "rows": "a8e66c24682a6e43",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getOuraDaily#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getActiveProgram#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getActiveProgram#2": {
+   "resp": "c4628d093c11b4c8",
+   "rows": "339cff1c25476ef4",
+   "head": {
+    "readiness": 73,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getActiveProgram#3": {
+   "resp": "5082af2305d500a9",
+   "rows": "cc48de0480e5ba33",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getActiveProgram#4": {
+   "resp": "5082af2305d500a9",
+   "rows": "b92bae62625b540c",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getActiveProgram#5": {
+   "resp": "5082af2305d500a9",
+   "rows": "b0d2af59e534533f",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getActiveProgram#6": {
+   "resp": "5082af2305d500a9",
+   "rows": "658d2f64d19eebe4",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getActiveProgram#7": {
+   "resp": "5082af2305d500a9",
+   "rows": "22d386f0282ce9ca",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getActiveProgram#8": {
+   "resp": "5082af2305d500a9",
+   "rows": "a8e66c24682a6e43",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getHrForWindow#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getHrForWindow#2": {
+   "resp": "c4628d093c11b4c8",
+   "rows": "339cff1c25476ef4",
+   "head": {
+    "readiness": 73,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getHrForWindow#3": {
+   "resp": "5082af2305d500a9",
+   "rows": "cc48de0480e5ba33",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getHrForWindow#4": {
+   "resp": "5082af2305d500a9",
+   "rows": "b92bae62625b540c",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getHrForWindow#5": {
+   "resp": "5082af2305d500a9",
+   "rows": "b0d2af59e534533f",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getHrForWindow#6": {
+   "resp": "5082af2305d500a9",
+   "rows": "658d2f64d19eebe4",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getHrForWindow#7": {
+   "resp": "5082af2305d500a9",
+   "rows": "22d386f0282ce9ca",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getHrForWindow#8": {
+   "resp": "5082af2305d500a9",
+   "rows": "a8e66c24682a6e43",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getOuraDailySummary#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getOuraDailyDerived#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getLatestOuraCloudVitals#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getUserGoals#1": {
+   "resp": "5082af2305d500a9",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getUserGoals#2": {
+   "resp": "c4628d093c11b4c8",
+   "rows": "339cff1c25476ef4",
+   "head": {
+    "readiness": 73,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getUserGoals#3": {
+   "resp": "5082af2305d500a9",
+   "rows": "cc48de0480e5ba33",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getUserGoals#4": {
+   "resp": "5082af2305d500a9",
+   "rows": "b92bae62625b540c",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getUserGoals#5": {
+   "resp": "5082af2305d500a9",
+   "rows": "b0d2af59e534533f",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getUserGoals#6": {
+   "resp": "5082af2305d500a9",
+   "rows": "658d2f64d19eebe4",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getUserGoals#7": {
+   "resp": "5082af2305d500a9",
+   "rows": "22d386f0282ce9ca",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getUserGoals#8": {
+   "resp": "5082af2305d500a9",
+   "rows": "a8e66c24682a6e43",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listDoseEvents#1": {
+   "resp": "5082af2305d500a9",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getRecoveryContributors#1": {
+   "resp": "5082af2305d500a9",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getOuraCloudSwitchDay#1": {
+   "resp": "5082af2305d500a9",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getOuraCloudSwitchDay#2": {
+   "resp": "5082af2305d500a9",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getOuraCloudSwitchDay#3": {
+   "resp": "5082af2305d500a9",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getOuraCloudSwitchDay#4": {
+   "resp": "5082af2305d500a9",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getOuraCloudSwitchDay#5": {
+   "resp": "5082af2305d500a9",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getOuraCloudSwitchDay#6": {
+   "resp": "5082af2305d500a9",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getOuraCloudSwitchDay#7": {
+   "resp": "5082af2305d500a9",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getOuraCloudSwitchDay#8": {
+   "resp": "5082af2305d500a9",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getOuraCloudSwitchDay#9": {
+   "resp": "5082af2305d500a9",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getOuraCloudSwitchDay#10": {
+   "resp": "5082af2305d500a9",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listActivityLogs#1": {
+   "resp": "5082af2305d500a9",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listActivityLogs#2": {
+   "resp": "c4628d093c11b4c8",
+   "rows": "339cff1c25476ef4",
+   "head": {
+    "readiness": 73,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listActivityLogs#3": {
+   "resp": "5082af2305d500a9",
+   "rows": "cc48de0480e5ba33",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listActivityLogs#4": {
+   "resp": "5082af2305d500a9",
+   "rows": "b92bae62625b540c",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listActivityLogs#5": {
+   "resp": "5082af2305d500a9",
+   "rows": "b0d2af59e534533f",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listActivityLogs#6": {
+   "resp": "5082af2305d500a9",
+   "rows": "658d2f64d19eebe4",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listActivityLogs#7": {
+   "resp": "5082af2305d500a9",
+   "rows": "22d386f0282ce9ca",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listActivityLogs#8": {
+   "resp": "5082af2305d500a9",
+   "rows": "a8e66c24682a6e43",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getOuraCloudMetChangedAt#1": {
+   "resp": "5082af2305d500a9",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getOvernightRecoveryHours#1": {
+   "resp": "5082af2305d500a9",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "listFitnessTests#1": {
+   "resp": "c4628d093c11b4c8",
+   "rows": "4a230f679fb4af70",
+   "head": {
+    "readiness": 73,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "buildWorkoutSessions#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "buildWorkoutSessions#2": {
+   "resp": "c4628d093c11b4c8",
+   "rows": "339cff1c25476ef4",
+   "head": {
+    "readiness": 73,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "buildWorkoutSessions#3": {
+   "resp": "5082af2305d500a9",
+   "rows": "cc48de0480e5ba33",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "buildWorkoutSessions#4": {
+   "resp": "5082af2305d500a9",
+   "rows": "b92bae62625b540c",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "buildWorkoutSessions#5": {
+   "resp": "5082af2305d500a9",
+   "rows": "b0d2af59e534533f",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "buildWorkoutSessions#6": {
+   "resp": "5082af2305d500a9",
+   "rows": "658d2f64d19eebe4",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "buildWorkoutSessions#7": {
+   "resp": "5082af2305d500a9",
+   "rows": "22d386f0282ce9ca",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "buildWorkoutSessions#8": {
+   "resp": "5082af2305d500a9",
+   "rows": "a8e66c24682a6e43",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "rowToUser#1": {
+   "resp": "c4628d093c11b4c8",
+   "rows": "4a230f679fb4af70",
+   "head": {
+    "readiness": 73,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "rowToUser#2": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "rowToUser#3": {
+   "resp": "c4628d093c11b4c8",
+   "rows": "339cff1c25476ef4",
+   "head": {
+    "readiness": 73,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "rowToUser#4": {
+   "resp": "5082af2305d500a9",
+   "rows": "cc48de0480e5ba33",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "rowToUser#5": {
+   "resp": "5082af2305d500a9",
+   "rows": "b92bae62625b540c",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "rowToUser#6": {
+   "resp": "5082af2305d500a9",
+   "rows": "b0d2af59e534533f",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "rowToUser#7": {
+   "resp": "5082af2305d500a9",
+   "rows": "658d2f64d19eebe4",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "rowToUser#8": {
+   "resp": "5082af2305d500a9",
+   "rows": "22d386f0282ce9ca",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "rowToUser#9": {
+   "resp": "5082af2305d500a9",
+   "rows": "a8e66c24682a6e43",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getReadinessVerdict#1": {
+   "resp": "5082af2305d500a9",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  }
+ },
+ "a ring with a full night, three days past its switch day": {
+  "hasOuraBleSamples#1": {
+   "resp": "2207f6468491228e",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getRecentSourceFacts#1": {
+   "resp": "2207f6468491228e",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getOuraCloudTokens#1": {
+   "resp": "2207f6468491228e",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getUserById#1": {
+   "resp": "60648a2123511545",
+   "rows": "4c669ea12cabe79d",
+   "head": {
+    "readiness": 72,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getUserById#2": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getUserById#3": {
+   "resp": "60648a2123511545",
+   "rows": "f930769132219b29",
+   "head": {
+    "readiness": 72,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getUserById#4": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "a187ab39e29b14be",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getUserById#5": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "37a8e897c64b6250",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getUserById#6": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "07614b761e29398c",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getUserById#7": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "e4f1eafff7defa0b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getUserById#8": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "ee0db15c30f3f76f",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getUserById#9": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60091e07eaf9d58b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listBodyMetrics#1": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listBodyMetrics#2": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "listBodyMetrics#3": {
+   "resp": "60648a2123511545",
+   "rows": "f930769132219b29",
+   "head": {
+    "readiness": 72,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listBodyMetrics#4": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "a187ab39e29b14be",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listBodyMetrics#5": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "37a8e897c64b6250",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listBodyMetrics#6": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "07614b761e29398c",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listBodyMetrics#7": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "e4f1eafff7defa0b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listBodyMetrics#8": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "ee0db15c30f3f76f",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listBodyMetrics#9": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60091e07eaf9d58b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getObservedHrProfile#1": {
+   "resp": "60648a2123511545",
+   "rows": "4c669ea12cabe79d",
+   "head": {
+    "readiness": 72,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getPerMinuteMovementSeries#1": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getPerMinuteMovementSeries#2": {
+   "resp": "60648a2123511545",
+   "rows": "f930769132219b29",
+   "head": {
+    "readiness": 72,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getPerMinuteMovementSeries#3": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "a187ab39e29b14be",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getPerMinuteMovementSeries#4": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "37a8e897c64b6250",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getPerMinuteMovementSeries#5": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "07614b761e29398c",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getPerMinuteMovementSeries#6": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "e4f1eafff7defa0b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getPerMinuteMovementSeries#7": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "ee0db15c30f3f76f",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getPerMinuteMovementSeries#8": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60091e07eaf9d58b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listSleepSessions#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "listSleepSessions#2": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listSleepSessions#3": {
+   "resp": "60648a2123511545",
+   "rows": "f930769132219b29",
+   "head": {
+    "readiness": 72,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listSleepSessions#4": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "a187ab39e29b14be",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listSleepSessions#5": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "37a8e897c64b6250",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listSleepSessions#6": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "07614b761e29398c",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listSleepSessions#7": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "e4f1eafff7defa0b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listSleepSessions#8": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "ee0db15c30f3f76f",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listSleepSessions#9": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60091e07eaf9d58b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getWorkoutSessionsFrom#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getWorkoutSessionsFrom#2": {
+   "resp": "60648a2123511545",
+   "rows": "f930769132219b29",
+   "head": {
+    "readiness": 72,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getWorkoutSessionsFrom#3": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "a187ab39e29b14be",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getWorkoutSessionsFrom#4": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "37a8e897c64b6250",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getWorkoutSessionsFrom#5": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "07614b761e29398c",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getWorkoutSessionsFrom#6": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "e4f1eafff7defa0b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getWorkoutSessionsFrom#7": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "ee0db15c30f3f76f",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getWorkoutSessionsFrom#8": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60091e07eaf9d58b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getOuraDaily#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getActiveProgram#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getActiveProgram#2": {
+   "resp": "60648a2123511545",
+   "rows": "f930769132219b29",
+   "head": {
+    "readiness": 72,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getActiveProgram#3": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "a187ab39e29b14be",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getActiveProgram#4": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "37a8e897c64b6250",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getActiveProgram#5": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "07614b761e29398c",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getActiveProgram#6": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "e4f1eafff7defa0b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getActiveProgram#7": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "ee0db15c30f3f76f",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getActiveProgram#8": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60091e07eaf9d58b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getHrForWindow#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getHrForWindow#2": {
+   "resp": "60648a2123511545",
+   "rows": "f930769132219b29",
+   "head": {
+    "readiness": 72,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getHrForWindow#3": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "a187ab39e29b14be",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getHrForWindow#4": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "37a8e897c64b6250",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getHrForWindow#5": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "07614b761e29398c",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getHrForWindow#6": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "e4f1eafff7defa0b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getHrForWindow#7": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "ee0db15c30f3f76f",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getHrForWindow#8": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60091e07eaf9d58b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getOuraDailySummary#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getOuraDailyDerived#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getLatestOuraCloudVitals#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getUserGoals#1": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getUserGoals#2": {
+   "resp": "60648a2123511545",
+   "rows": "f930769132219b29",
+   "head": {
+    "readiness": 72,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getUserGoals#3": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "a187ab39e29b14be",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getUserGoals#4": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "37a8e897c64b6250",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getUserGoals#5": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "07614b761e29398c",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getUserGoals#6": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "e4f1eafff7defa0b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getUserGoals#7": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "ee0db15c30f3f76f",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getUserGoals#8": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60091e07eaf9d58b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listDoseEvents#1": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getRecoveryContributors#1": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getOuraCloudSwitchDay#1": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getOuraCloudSwitchDay#2": {
+   "resp": "5082af2305d500a9",
+   "rows": "b7665747325f28e1",
+   "head": {
+    "readiness": 81,
+    "activity": 74,
+    "sleep": 53
+   }
+  },
+  "getOuraCloudSwitchDay#3": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getOuraCloudSwitchDay#4": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getOuraCloudSwitchDay#5": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getOuraCloudSwitchDay#6": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getOuraCloudSwitchDay#7": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getOuraCloudSwitchDay#8": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getOuraCloudSwitchDay#9": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getOuraCloudSwitchDay#10": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listActivityLogs#1": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listActivityLogs#2": {
+   "resp": "60648a2123511545",
+   "rows": "f930769132219b29",
+   "head": {
+    "readiness": 72,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listActivityLogs#3": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "a187ab39e29b14be",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listActivityLogs#4": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "37a8e897c64b6250",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listActivityLogs#5": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "07614b761e29398c",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listActivityLogs#6": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "e4f1eafff7defa0b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listActivityLogs#7": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "ee0db15c30f3f76f",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listActivityLogs#8": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60091e07eaf9d58b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getOuraCloudMetChangedAt#1": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getOvernightRecoveryHours#1": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "listFitnessTests#1": {
+   "resp": "60648a2123511545",
+   "rows": "4c669ea12cabe79d",
+   "head": {
+    "readiness": 72,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "rowToUser#1": {
+   "resp": "60648a2123511545",
+   "rows": "4c669ea12cabe79d",
+   "head": {
+    "readiness": 72,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "rowToUser#2": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "rowToUser#3": {
+   "resp": "60648a2123511545",
+   "rows": "f930769132219b29",
+   "head": {
+    "readiness": 72,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "rowToUser#4": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "a187ab39e29b14be",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "rowToUser#5": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "37a8e897c64b6250",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "rowToUser#6": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "07614b761e29398c",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "rowToUser#7": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "e4f1eafff7defa0b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "rowToUser#8": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "ee0db15c30f3f76f",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "rowToUser#9": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60091e07eaf9d58b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "buildWorkoutSessions#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "buildWorkoutSessions#2": {
+   "resp": "60648a2123511545",
+   "rows": "f930769132219b29",
+   "head": {
+    "readiness": 72,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "buildWorkoutSessions#3": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "a187ab39e29b14be",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "buildWorkoutSessions#4": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "37a8e897c64b6250",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "buildWorkoutSessions#5": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "07614b761e29398c",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "buildWorkoutSessions#6": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "e4f1eafff7defa0b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "buildWorkoutSessions#7": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "ee0db15c30f3f76f",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "buildWorkoutSessions#8": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60091e07eaf9d58b",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  },
+  "getReadinessVerdict#1": {
+   "resp": "b3a11a0d07a16ad9",
+   "rows": "60f9bb66a27fb3bf",
+   "head": {
+    "readiness": 80,
+    "activity": 74,
+    "sleep": 52
+   }
+  }
+ },
+ "a finished day awaiting its night": {
+  "hasOuraBleSamples#1": {
+   "resp": "08fa237aad5990ed",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getRecentSourceFacts#1": {
+   "resp": "08fa237aad5990ed",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getOuraCloudTokens#1": {
+   "resp": "08fa237aad5990ed",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getUserById#1": {
+   "resp": "71f43c3a183249bc",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": 58,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getUserById#2": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getUserById#3": {
+   "resp": "71f43c3a183249bc",
+   "rows": "5200bfbe5990e8d2",
+   "head": {
+    "readiness": 58,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getUserById#4": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1615cdba5bd83b2a",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getUserById#5": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1f172f3587f9ce81",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getUserById#6": {
+   "resp": "6f6061fa232da46d",
+   "rows": "a36cf96974272d30",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getUserById#7": {
+   "resp": "6f6061fa232da46d",
+   "rows": "ba3a5823b304708e",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getUserById#8": {
+   "resp": "6f6061fa232da46d",
+   "rows": "b8dc40a04fb74324",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getUserById#9": {
+   "resp": "6f6061fa232da46d",
+   "rows": "4c08d0b80375a98c",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listBodyMetrics#1": {
+   "resp": "6f6061fa232da46d",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listBodyMetrics#2": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "listBodyMetrics#3": {
+   "resp": "71f43c3a183249bc",
+   "rows": "5200bfbe5990e8d2",
+   "head": {
+    "readiness": 58,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listBodyMetrics#4": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1615cdba5bd83b2a",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listBodyMetrics#5": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1f172f3587f9ce81",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listBodyMetrics#6": {
+   "resp": "6f6061fa232da46d",
+   "rows": "a36cf96974272d30",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listBodyMetrics#7": {
+   "resp": "6f6061fa232da46d",
+   "rows": "ba3a5823b304708e",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listBodyMetrics#8": {
+   "resp": "6f6061fa232da46d",
+   "rows": "b8dc40a04fb74324",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listBodyMetrics#9": {
+   "resp": "6f6061fa232da46d",
+   "rows": "4c08d0b80375a98c",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getObservedHrProfile#1": {
+   "resp": "71f43c3a183249bc",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": 58,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getPerMinuteMovementSeries#1": {
+   "resp": "6f6061fa232da46d",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getPerMinuteMovementSeries#2": {
+   "resp": "71f43c3a183249bc",
+   "rows": "5200bfbe5990e8d2",
+   "head": {
+    "readiness": 58,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getPerMinuteMovementSeries#3": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1615cdba5bd83b2a",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getPerMinuteMovementSeries#4": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1f172f3587f9ce81",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getPerMinuteMovementSeries#5": {
+   "resp": "6f6061fa232da46d",
+   "rows": "a36cf96974272d30",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getPerMinuteMovementSeries#6": {
+   "resp": "6f6061fa232da46d",
+   "rows": "ba3a5823b304708e",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getPerMinuteMovementSeries#7": {
+   "resp": "6f6061fa232da46d",
+   "rows": "b8dc40a04fb74324",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getPerMinuteMovementSeries#8": {
+   "resp": "6f6061fa232da46d",
+   "rows": "4c08d0b80375a98c",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listSleepSessions#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "listSleepSessions#2": {
+   "resp": "6f6061fa232da46d",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listSleepSessions#3": {
+   "resp": "6f6061fa232da46d",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listSleepSessions#4": {
+   "resp": "71f43c3a183249bc",
+   "rows": "5200bfbe5990e8d2",
+   "head": {
+    "readiness": 58,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listSleepSessions#5": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1615cdba5bd83b2a",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listSleepSessions#6": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1f172f3587f9ce81",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listSleepSessions#7": {
+   "resp": "6f6061fa232da46d",
+   "rows": "a36cf96974272d30",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listSleepSessions#8": {
+   "resp": "6f6061fa232da46d",
+   "rows": "ba3a5823b304708e",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listSleepSessions#9": {
+   "resp": "6f6061fa232da46d",
+   "rows": "b8dc40a04fb74324",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listSleepSessions#10": {
+   "resp": "6f6061fa232da46d",
+   "rows": "4c08d0b80375a98c",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getWorkoutSessionsFrom#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getWorkoutSessionsFrom#2": {
+   "resp": "71f43c3a183249bc",
+   "rows": "5200bfbe5990e8d2",
+   "head": {
+    "readiness": 58,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getWorkoutSessionsFrom#3": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1615cdba5bd83b2a",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getWorkoutSessionsFrom#4": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1f172f3587f9ce81",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getWorkoutSessionsFrom#5": {
+   "resp": "6f6061fa232da46d",
+   "rows": "a36cf96974272d30",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getWorkoutSessionsFrom#6": {
+   "resp": "6f6061fa232da46d",
+   "rows": "ba3a5823b304708e",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getWorkoutSessionsFrom#7": {
+   "resp": "6f6061fa232da46d",
+   "rows": "b8dc40a04fb74324",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getWorkoutSessionsFrom#8": {
+   "resp": "6f6061fa232da46d",
+   "rows": "4c08d0b80375a98c",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getOuraDaily#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getActiveProgram#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getActiveProgram#2": {
+   "resp": "71f43c3a183249bc",
+   "rows": "5200bfbe5990e8d2",
+   "head": {
+    "readiness": 58,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getActiveProgram#3": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1615cdba5bd83b2a",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getActiveProgram#4": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1f172f3587f9ce81",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getActiveProgram#5": {
+   "resp": "6f6061fa232da46d",
+   "rows": "a36cf96974272d30",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getActiveProgram#6": {
+   "resp": "6f6061fa232da46d",
+   "rows": "ba3a5823b304708e",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getActiveProgram#7": {
+   "resp": "6f6061fa232da46d",
+   "rows": "b8dc40a04fb74324",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getActiveProgram#8": {
+   "resp": "6f6061fa232da46d",
+   "rows": "4c08d0b80375a98c",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getHrForWindow#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getHrForWindow#2": {
+   "resp": "71f43c3a183249bc",
+   "rows": "5200bfbe5990e8d2",
+   "head": {
+    "readiness": 58,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getHrForWindow#3": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1615cdba5bd83b2a",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getHrForWindow#4": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1f172f3587f9ce81",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getHrForWindow#5": {
+   "resp": "6f6061fa232da46d",
+   "rows": "a36cf96974272d30",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getHrForWindow#6": {
+   "resp": "6f6061fa232da46d",
+   "rows": "ba3a5823b304708e",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getHrForWindow#7": {
+   "resp": "6f6061fa232da46d",
+   "rows": "b8dc40a04fb74324",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getHrForWindow#8": {
+   "resp": "6f6061fa232da46d",
+   "rows": "4c08d0b80375a98c",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getOuraDailySummary#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getOuraDailyDerived#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getLatestOuraCloudVitals#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "getUserGoals#1": {
+   "resp": "6f6061fa232da46d",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getUserGoals#2": {
+   "resp": "71f43c3a183249bc",
+   "rows": "5200bfbe5990e8d2",
+   "head": {
+    "readiness": 58,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getUserGoals#3": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1615cdba5bd83b2a",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getUserGoals#4": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1f172f3587f9ce81",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getUserGoals#5": {
+   "resp": "6f6061fa232da46d",
+   "rows": "a36cf96974272d30",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getUserGoals#6": {
+   "resp": "6f6061fa232da46d",
+   "rows": "ba3a5823b304708e",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getUserGoals#7": {
+   "resp": "6f6061fa232da46d",
+   "rows": "b8dc40a04fb74324",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getUserGoals#8": {
+   "resp": "6f6061fa232da46d",
+   "rows": "4c08d0b80375a98c",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listDoseEvents#1": {
+   "resp": "6f6061fa232da46d",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getRecoveryContributors#1": {
+   "resp": "6f6061fa232da46d",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getOuraCloudSwitchDay#1": {
+   "resp": "6f6061fa232da46d",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getOuraCloudSwitchDay#2": {
+   "resp": "6f6061fa232da46d",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getOuraCloudSwitchDay#3": {
+   "resp": "6f6061fa232da46d",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getOuraCloudSwitchDay#4": {
+   "resp": "6f6061fa232da46d",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getOuraCloudSwitchDay#5": {
+   "resp": "6f6061fa232da46d",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getOuraCloudSwitchDay#6": {
+   "resp": "6f6061fa232da46d",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getOuraCloudSwitchDay#7": {
+   "resp": "6f6061fa232da46d",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getOuraCloudSwitchDay#8": {
+   "resp": "6f6061fa232da46d",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getOuraCloudSwitchDay#9": {
+   "resp": "6f6061fa232da46d",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getOuraCloudSwitchDay#10": {
+   "resp": "6f6061fa232da46d",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getOuraCloudSwitchDay#11": {
+   "resp": "6f6061fa232da46d",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listActivityLogs#1": {
+   "resp": "6f6061fa232da46d",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listActivityLogs#2": {
+   "resp": "71f43c3a183249bc",
+   "rows": "5200bfbe5990e8d2",
+   "head": {
+    "readiness": 58,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listActivityLogs#3": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1615cdba5bd83b2a",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listActivityLogs#4": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1f172f3587f9ce81",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listActivityLogs#5": {
+   "resp": "6f6061fa232da46d",
+   "rows": "a36cf96974272d30",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listActivityLogs#6": {
+   "resp": "6f6061fa232da46d",
+   "rows": "ba3a5823b304708e",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listActivityLogs#7": {
+   "resp": "6f6061fa232da46d",
+   "rows": "b8dc40a04fb74324",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listActivityLogs#8": {
+   "resp": "6f6061fa232da46d",
+   "rows": "4c08d0b80375a98c",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getOuraCloudMetChangedAt#1": {
+   "resp": "6f6061fa232da46d",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "getOvernightRecoveryHours#1": {
+   "resp": "6f6061fa232da46d",
+   "rows": "26016fdaf25d03fd",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "listFitnessTests#1": {
+   "resp": "71f43c3a183249bc",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": 58,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "rowToUser#1": {
+   "resp": "71f43c3a183249bc",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": 58,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "rowToUser#2": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "rowToUser#3": {
+   "resp": "71f43c3a183249bc",
+   "rows": "5200bfbe5990e8d2",
+   "head": {
+    "readiness": 58,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "rowToUser#4": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1615cdba5bd83b2a",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "rowToUser#5": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1f172f3587f9ce81",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "rowToUser#6": {
+   "resp": "6f6061fa232da46d",
+   "rows": "a36cf96974272d30",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "rowToUser#7": {
+   "resp": "6f6061fa232da46d",
+   "rows": "ba3a5823b304708e",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "rowToUser#8": {
+   "resp": "6f6061fa232da46d",
+   "rows": "b8dc40a04fb74324",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "rowToUser#9": {
+   "resp": "6f6061fa232da46d",
+   "rows": "4c08d0b80375a98c",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "buildWorkoutSessions#1": {
+   "resp": "2da3e7ea15555d03",
+   "rows": "97d170e1550eee4a",
+   "head": {
+    "readiness": null,
+    "activity": null,
+    "sleep": null
+   }
+  },
+  "buildWorkoutSessions#2": {
+   "resp": "71f43c3a183249bc",
+   "rows": "5200bfbe5990e8d2",
+   "head": {
+    "readiness": 58,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "buildWorkoutSessions#3": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1615cdba5bd83b2a",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "buildWorkoutSessions#4": {
+   "resp": "6f6061fa232da46d",
+   "rows": "1f172f3587f9ce81",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "buildWorkoutSessions#5": {
+   "resp": "6f6061fa232da46d",
+   "rows": "a36cf96974272d30",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "buildWorkoutSessions#6": {
+   "resp": "6f6061fa232da46d",
+   "rows": "ba3a5823b304708e",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "buildWorkoutSessions#7": {
+   "resp": "6f6061fa232da46d",
+   "rows": "b8dc40a04fb74324",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  },
+  "buildWorkoutSessions#8": {
+   "resp": "6f6061fa232da46d",
+   "rows": "4c08d0b80375a98c",
+   "head": {
+    "readiness": 63,
+    "activity": null,
+    "sleep": 64
+   }
+  }
+ }
+}
