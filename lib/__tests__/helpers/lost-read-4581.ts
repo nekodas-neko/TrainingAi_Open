@@ -127,7 +127,10 @@ export function lostReadWorld<K extends string>(prefix: string, seeds: Record<K,
       return v
     }
     const d = await dump(who)
-    return strip(Object.fromEntries(Object.entries(d).filter(([k]) => !['programs', 'program_sessions', 'session_exercises'].includes(k)))) as Record<string, unknown>
+    // Row order is not part of what was stored (two exercises of one workout come back in either order).
+    const rows = Object.entries(d).filter(([k]) => !['programs', 'program_sessions', 'session_exercises'].includes(k))
+      .map(([k, v]) => [k, (strip(v) as unknown[]).map(r => JSON.stringify(r)).sort().map(r => JSON.parse(r))])
+    return Object.fromEntries(rows) as Record<string, unknown>
   }
   const phaseTypes = async (who: K) => (await w.pool.query(`SELECT phase_type FROM workout_sessions WHERE user_id = $1 ORDER BY started_at`, [U[who]])).rows
   const completedAt = async (workoutSessionId: string) => (await w.pool.query(`SELECT completed_at FROM workout_sessions WHERE id=$1`, [workoutSessionId])).rows[0]?.completed_at ?? null
