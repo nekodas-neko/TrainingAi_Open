@@ -213,7 +213,7 @@ type SyncNowView = {
   setBusy: (busy: boolean) => void;
   setError: (error: string | null) => void;
   setMessage: (message: string | null) => void;
-  /** Called with the clock time each time the run's own result lands as finished. */
+  /** Called once per run, with the clock time, when it has finished with nothing left waiting. */
   setFinishedAt?: (at: number) => void;
 };
 
@@ -241,7 +241,8 @@ export function syncNowRunner(
     const board = new SyncBoard();
     let finished: string | null = null,
       failure: string | null = null,
-      over = false;
+      over = false,
+      stamped = false;
     const show = () => {
       if (mine !== generation) return;
       const waiting = board.waiting();
@@ -253,6 +254,11 @@ export function syncNowRunner(
       } else if (finished) {
         view.setMessage(finished + tail);
         view.setError(null);
+        // A run that left a step waiting has not synced: the time is set when the last one clears.
+        if (!stamped) {
+          stamped = true;
+          view.setFinishedAt?.(Date.now());
+        }
       } else {
         view.setMessage(null);
         view.setError((failure ?? 'Could not sync. Your saved records are kept.') + tail);
@@ -272,7 +278,6 @@ export function syncNowRunner(
     started.then(
       (message) => {
         finished = message;
-        view.setFinishedAt?.(Date.now());
         if (over) show();
       },
       () => {},
@@ -281,7 +286,6 @@ export function syncNowRunner(
       .then(
         (message) => {
           finished = message;
-          view.setFinishedAt?.(Date.now());
         },
         (cause: unknown) => {
           failure = cause instanceof Error ? cause.message : null;

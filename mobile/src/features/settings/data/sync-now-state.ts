@@ -9,7 +9,7 @@ export type SyncNowView = {
   busy: boolean;
   error: string | null;
   message: string | null;
-  /** When the last run finished (ms). Kept in memory: it is gone after an app restart. */
+  /** When the last run finished with nothing left waiting (ms). In memory: gone after an app restart. */
   finishedAt: number | null;
 };
 /**
@@ -17,7 +17,7 @@ export type SyncNowView = {
  * connection the stores reopen on): the text, busy flag and followed run of the account before it
  * are dropped, and the run it left behind can no longer write to the view or be joined.
  */
-export function createSyncNowShared() {
+export function createSyncNowShared(limits: Parameters<typeof syncNowRunner>[1] = {}) {
   let state: SyncNowView = { busy: false, error: null, message: null, finishedAt: null };
   let account: string | null = null;
   let epoch = 0;
@@ -32,7 +32,7 @@ export function createSyncNowShared() {
       setError: (error) => mine === epoch && set({ error }),
       setMessage: (message) => mine === epoch && set({ message }),
       setFinishedAt: (finishedAt) => mine === epoch && set({ finishedAt }),
-    });
+    }, limits);
   let runner = build(epoch);
   return {
     getSnapshot: () => state,
