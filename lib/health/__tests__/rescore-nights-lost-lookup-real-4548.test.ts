@@ -40,6 +40,15 @@ describe.skipIf(!canRun)('a lost switch-day lookup in a night re-score (#4548)',
   })
   const derivedOn = async (user: string, day: string) =>
     (await pool.query(`SELECT sleep_score, readiness_score, model_versions FROM oura_daily_derived WHERE user_id = $1 AND day = $2`, [user, day])).rows[0] ?? null
+  /** The columns of a day's whole derived row (minus ids and write stamps) in which the two accounts differ. */
+  const differingColumns = async (day: string) => {
+    const row = async (user: string) => (await pool.query(
+      `SELECT to_jsonb(d) - 'id' - 'user_id' - 'created_at' - 'updated_at' - 'computed_at' - 'training_load_evaluated_at' AS r
+         FROM oura_daily_derived d WHERE user_id = $1 AND day = $2`, [user, day])).rows[0]?.r as Record<string, unknown> | undefined
+    const [a, b] = [await row(SUBJECT), await row(CONTROL)]
+    const keys = new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})])
+    return { subjectHasRow: !!a, columns: [...keys].filter(k => JSON.stringify(a?.[k] ?? null) !== JSON.stringify(b?.[k] ?? null)).sort() }
+  }
   const anchorOn = async (user: string, day: string) =>
     (await pool.query(`SELECT anchor_source FROM body_battery_daily WHERE user_id = $1 AND date = $2`, [user, day])).rows[0]?.anchor_source ?? null
 
@@ -196,9 +205,15 @@ describe.skipIf(!canRun)('a lost switch-day lookup in a night re-score (#4548)',
     await pass(CONTROL)
     expect((await derivedOn(SUBJECT, day2))?.sleep_score).toBe(before)
     expect((await derivedOn(CONTROL, day2))?.sleep_score).not.toBe(before)
-    // What is left is the previous, once-correct score. The admin backfill re-scores it.
+    // What is left is the previous, once-correct score, and the day's readiness and illness fields are as old as
+    // it is (they are built on the night too). The admin backfill re-scores the whole row.
+    const left = await differingColumns(day2)
+    expect(left.columns).toContain('sleep_score')
+    expect(left.columns).toEqual(expect.arrayContaining(['readiness_score', 'readiness_contributors', 'illness_score', 'illness_flag']))
     await backfill(SUBJECT, day2, day2)
     expect((await derivedOn(SUBJECT, day2))?.sleep_score).toBe((await derivedOn(CONTROL, day2))?.sleep_score)
+    // Every score and field equals the control's; only the arrival stamp (`readinessFilledOnArrival`, in model_versions) is the fill's own.
+    expect((await differingColumns(day2)).columns.filter(c => c !== 'model_versions')).toEqual([])
   }, 120_000)
 
   // ── 4. A finished night that arrived during a lost pass ───────────────────────────────────────────
@@ -221,8 +236,13 @@ describe.skipIf(!canRun)('a lost switch-day lookup in a night re-score (#4548)',
     ;(await import('@/lib/health/rescore-nights')).resetOwedSleepRescore()
     await pass(SUBJECT)
     expect((await derivedOn(SUBJECT, day3))?.sleep_score ?? null).toBeNull()
+    // The arrived night has no Sleep Score and no readiness for its day (or no row at all) until the backfill.
+    const left = await differingColumns(day3)
+    expect(left.columns).toContain('sleep_score')
+    expect(left.columns).toEqual(expect.arrayContaining(['readiness_score', 'readiness_contributors', 'illness_score', 'illness_flag']))
     await backfill(SUBJECT, day3, day3)
     expect((await derivedOn(SUBJECT, day3))?.sleep_score).toBe((await derivedOn(CONTROL, day3))?.sleep_score)
+    expect((await differingColumns(day3)).columns.filter(c => c !== 'model_versions')).toEqual([])
   }, 120_000)
 
   // ── The retry ─────────────────────────────────────────────────────────────────────────────────────
