@@ -10,10 +10,10 @@ import { TREADMILL_STEPS_READ } from '@/lib/health/indoor-steps'
 import { STORED_ROW_READS } from '@trainingai/shared/health/stored-row-reads'
 
 /** A call that names a lost read, with the name written out as a string. */
-export const NAMING_CALL = /(?<fn>\b(?:settle|lost|lostRead|soft|onDegraded|onReadFailure|lostToday|lostAt|failed\.add)\??\.?)\(\s*(?<q>['"`])(?<name>(?:(?!\k<q>).)*)\k<q>/g
+export const NAMING_CALL = /(\b(?:settle|lost|lostRead|soft|onDegraded|onReadFailure|lostToday|lostAt|failed\.add)\??\.?)\(\s*(['"`])((?:(?!\2).)*)\2/g
 
 export function literalReadNames(source: string): string[] {
-  return [...source.matchAll(NAMING_CALL)].map(m => `${m.groups!.fn}(${m.groups!.q}${m.groups!.name}${m.groups!.q})`)
+  return [...source.matchAll(NAMING_CALL)].map(m => `${m[1]}(${m[2]}${m[3]}${m[2]})`)
 }
 
 function sources(dir: string, out: string[] = []): string[] {
