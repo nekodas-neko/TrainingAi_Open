@@ -73,11 +73,11 @@ export async function GET() {
     // failed read leaves the card on the imported figure rather than failing the route, and says so.
     Promise.resolve().then(() => repo.listFoodLogsSummary(userId, from14dIso, todayIso)).catch((err: unknown) => {
       logWarn('[health/trends] food log read failed; protein falls back to body metrics', err)
-      reads.lost(READ.food)
+      reads.lost(READ.food, err)
       return []
     }),
   ])
-  if (!indoor.ok) reads.lost(READ.treadmillSteps)
+  if (!indoor.ok) reads.lost(READ.treadmillSteps, indoor.error)
   const activityLogs = indoor.logs
   const foodProteinByDate = new Map(foodRows.map(r => [r.date, r.proteinG]))
 

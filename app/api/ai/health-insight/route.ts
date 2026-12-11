@@ -257,6 +257,7 @@ export async function POST(req: Request) {
       // The day's step count as the screens show it, treadmill steps included (#3134).
       const indoor = await readIndoorSteps(repo, userId, date, date)
       stepsUnread = !indoor.ok
+      if (!indoor.ok) reads.lost(READ.treadmillSteps, indoor.error)
       activity = {
         score: derivedRows.find(r => r.day === date)?.activityScore ?? null,
         steps: dayStepCount(todayBmForActivity?.steps, indoor.logs),

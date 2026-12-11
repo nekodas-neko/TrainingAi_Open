@@ -19,10 +19,11 @@ export async function readIndoorSteps(
   userId: string,
   from: string,
   to: string,
-): Promise<{ logs: ActivityLogsRead; ok: boolean }> {
+): Promise<{ logs: ActivityLogsRead; ok: boolean; error?: unknown }> {
   try {
     return { logs: await repo.listActivityLogs(userId, from, to), ok: true }
-  } catch {
-    return { logs: [], ok: false }
+  } catch (error) {
+    // The error is handed back so the caller can report the loss once (#4579); it is never served.
+    return { logs: [], ok: false, error }
   }
 }

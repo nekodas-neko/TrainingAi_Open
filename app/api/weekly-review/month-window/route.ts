@@ -92,7 +92,7 @@ export async function GET(req: Request) {
     // #3095: indoor (treadmill) steps join each day's count, as on every other surface.
     readIndoorSteps(repo, userId, from, to),
   ])
-  if (!indoor.ok) reads.lost(READ.treadmillSteps)
+  if (!indoor.ok) reads.lost(READ.treadmillSteps, indoor.error)
   const activities = indoor.logs
 
   const weekKeys = Array.from({ length: WEEKS }, (_, i) => shiftDateStr(from, i * 7))

@@ -138,8 +138,8 @@ export async function POST(_req: Request) {
   // treadmill day. Only read when a step goal makes the line appear.
   const indoor = userGoals.stepsGoal != null
     ? await readIndoorSteps(repo, userId, startOfWeekInTz(tz), todayIso)
-    : { logs: [], ok: true }
-  if (!indoor.ok) reads.lost(READ.treadmillSteps)
+    : { logs: [], ok: true, error: undefined }
+  if (!indoor.ok) reads.lost(READ.treadmillSteps, indoor.error)
   const stepActivities = indoor.logs
   const todaySteps = dayStepCount(bodyMetricsToday[0]?.steps, stepActivities.filter(a => a.date === todayIso))
   if (userGoals.stepsGoal != null && todaySteps != null) {
