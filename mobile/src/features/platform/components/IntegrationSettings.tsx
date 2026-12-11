@@ -21,9 +21,10 @@ import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { calendars } from '../../../integrations/calendar/platform';
 import { notificationsBlocked, notificationsRow, restAlarmRow } from '../data/alert-plan';
+import { REMINDER_DAY_NAMES, reminderSubtitle } from '../data/reminder-text';
 import { reminderKinds, reminderLabels, reminderSchema, type Reminder } from '../data/models';
 
-const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const dayNames = REMINDER_DAY_NAMES;
 export function IntegrationSettings() {
   const {
     state,
@@ -127,7 +128,7 @@ export function IntegrationSettings() {
               <View style={{ flex: 1 }}>
                 <ListRow
                   title={row.title}
-                  subtitle={`${row.time} · ${row.days.length === 7 ? 'Every day' : row.days.map((day) => dayNames[day]).join(', ')}${row.enabled ? '' : ' · Off'}`}
+                  subtitle={reminderSubtitle(row)}
                   density="compact"
                   onPress={() => setEditing(row)}
                 />

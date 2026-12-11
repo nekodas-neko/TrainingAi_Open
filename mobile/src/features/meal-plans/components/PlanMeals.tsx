@@ -1,3 +1,4 @@
+import { mealTimeText } from '../data/meal-line';
 import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import { plannedMealRecorded } from '../data/recorded-meals';
 import { logPlanMeal as logPlan } from '../data/log-plan-meal';
@@ -300,7 +301,7 @@ export function ActiveMealPlan({
                   {/* The planned figure stays beside the re-balanced one, as in the current app:
                       the plan itself has not changed. */}
                   <AppText variant="caption" tone="muted">
-                    {m.suggestedTime ?? ''} ·{' '}
+                    {mealTimeText(m.suggestedTime) ? `${mealTimeText(m.suggestedTime)} · ` : ''}
                     {adjusted ? (
                       <>
                         <AppText variant="caption" tone="brand" style={{ fontWeight: '600' }}>
