@@ -80,7 +80,7 @@ test('sleep chips cover every vital and hide a zero Awake', () => {
   );
   assert.deepEqual(
     chips.vitals.map((c) => c.label),
-    ['91% eff', '↓ 13m onset', 'HRV (overnight) 64ms', 'Lowest HR 48bpm', '14.3 br/m'],
+    ['91% eff', '↓ 13m onset', 'HRV (overnight) 64ms', 'Lowest HR 48 bpm', '14.3 /min'],
   );
   const some = sleepChips(night({ awakHours: 0.5 }));
   assert.deepEqual(

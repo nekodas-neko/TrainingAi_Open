@@ -1,6 +1,6 @@
 import { formatFixed, formatWaterMl } from '@trainingai/shared/format/number';
 import { formatDateDisplay, formatTimeOfDay, shiftDateStr, weekStartForDay } from '@trainingai/shared/date-utils';
-import { formatHoursMinutes } from '@trainingai/shared/format/units';
+import { formatBpm, formatBreathingRate, formatHoursMinutes } from '@trainingai/shared/format/units';
 import { actualSleepWindow, wokeTime } from '@trainingai/shared/health/actual-sleep-window';
 import { evaluateWeightRateVsGoalBand } from '@trainingai/shared/health/long-term-goal-progress';
 import { hrvBaselineBand as sharedHrvBand } from '@trainingai/shared/health/hrv-baseline';
@@ -88,12 +88,12 @@ export function sleepChips(row: SleepRow): { stages: SleepChip[]; vitals: SleepC
       ...vital('hrv', hrvChipLabel(row), 'heart'),
       ...vital(
         'hr',
-        row.lowestHeartRate === null ? null : `Lowest HR ${row.lowestHeartRate}bpm`,
+        row.lowestHeartRate === null ? null : `Lowest HR ${formatBpm(row.lowestHeartRate)}`,
         'heart',
       ),
       ...vital(
         'br',
-        row.respiratoryRate === null ? null : `${row.respiratoryRate.toFixed(1)} br/m`,
+        row.respiratoryRate === null ? null : formatBreathingRate(row.respiratoryRate),
         'recovery',
       ),
     ],

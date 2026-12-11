@@ -1,4 +1,5 @@
 import { formatCount } from '@trainingai/shared/format/number';
+import { formatBpm, formatKg } from '@trainingai/shared/format/units';
 import {
   requestHealthConnectPermissions,
   grantedHealthConnectTypes,
@@ -105,10 +106,10 @@ export async function readHealthSnapshot(timezone = DEFAULT_TZ): Promise<HealthS
       value: night ? formatHoursMinutes(night.durationHours * 60) : null,
       source: night?.sources[0]?.name,
     },
-    HeartRate: { value: heart ? `${Math.round(heart.bpm)} bpm` : null, source: heart?.source },
+    HeartRate: { value: heart ? formatBpm(heart.bpm) : null, source: heart?.source },
     RestingHeartRate: {
       value: latest('RestingHeartRate')
-        ? `${Math.round(latest('RestingHeartRate')!.value!)} bpm`
+        ? formatBpm(latest('RestingHeartRate')!.value!)
         : null,
       source: latest('RestingHeartRate')?.sourcePackage,
     },
@@ -125,7 +126,7 @@ export async function readHealthSnapshot(timezone = DEFAULT_TZ): Promise<HealthS
       source: latest('ActiveCaloriesBurned')?.sourcePackage,
     },
     Weight: {
-      value: latest('Weight') ? `${latest('Weight')!.value!.toFixed(1)} kg` : null,
+      value: latest('Weight') ? formatKg(latest('Weight')!.value!) : null,
       source: latest('Weight')?.sourcePackage,
     },
     ExerciseSession: {

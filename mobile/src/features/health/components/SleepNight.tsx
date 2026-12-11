@@ -168,7 +168,7 @@ export function SleepNight({
               ['overnightHrvMs', hrv?.label ?? 'HRV (overnight)', 'ms'],
               ['avgHeartRate', 'Average HR', 'bpm'],
               ['lowestHeartRate', 'Lowest HR', 'bpm'],
-              ['respiratoryRate', 'Breathing rate', 'br/min'],
+              ['respiratoryRate', 'Breathing rate', '/min'],
             ] as const
           )
             .filter(([field]) => shown[field] != null)
@@ -189,7 +189,7 @@ export function SleepNight({
               ['overnightHrvMs', hrv?.label ?? 'HRV (overnight)', 'ms'],
               ['avgHeartRate', 'Average HR', 'bpm'],
               ['lowestHeartRate', 'Lowest HR', 'bpm'],
-              ['respiratoryRate', 'Breathing rate', 'br/min'],
+              ['respiratoryRate', 'Breathing rate', '/min'],
             ] as const
           )
             .filter(([field]) => shown[field] != null)

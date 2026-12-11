@@ -6,7 +6,7 @@
  * Home, `82.5 kg` on day detail and `82.45kg` — raw and without the space — in the week-day sheet.
  */
 import { describe, it, expect } from 'vitest'
-import { formatKg, formatLoadKg, formatMinutes, formatHoursMinutes, formatDistanceKm } from '@trainingai/shared/format/units'
+import { formatKg, formatLoadKg, formatMinutes, formatHoursMinutes, formatDistanceKm, formatBpm, formatBreathingRate } from '@trainingai/shared/format/units'
 import { formatPace, formatPaceValue } from '@trainingai/shared/health/vdot'
 
 describe('formatKg', () => {
@@ -174,5 +174,23 @@ describe('formatPaceValue at the carry', () => {
   it('reads 359.6 seconds as 6:00, never 5:60', () => {
     expect(formatPaceValue(359.6)).toBe('6:00')
     expect(formatPace(359.6)).toBe('6:00/km')
+  })
+})
+
+describe('formatBpm and formatBreathingRate (#4559)', () => {
+  it('spaces the unit and rounds beats to whole numbers', () => {
+    expect(formatBpm(48)).toBe('48 bpm')
+    expect(formatBpm(61.6)).toBe('62 bpm')
+    expect(formatBpm(0)).toBe('0 bpm')
+    expect(formatBpm(-0.2)).toBe('0 bpm')
+    expect(formatBpm(null)).toBe('—')
+  })
+  it('writes the breathing rate with /min, up to one place', () => {
+    expect(formatBreathingRate(13.2)).toBe('13.2 /min')
+    expect(formatBreathingRate(14)).toBe('14 /min')
+    expect(formatBreathingRate(1234.5)).toBe('1,234.5 /min')
+    expect(formatBreathingRate(0)).toBe('0 /min')
+    expect(formatBreathingRate(-0.04)).toBe('0 /min')
+    expect(formatBreathingRate(undefined)).toBe('—')
   })
 })
