@@ -133,6 +133,21 @@ describe('a lost switch-day lookup does not store a Sleep Score (#4548)', () => 
     expect(reports).not.toHaveBeenCalled()
   })
 
+  it('a healthy pass reads the nights exactly as often as before the retry existed', async () => {
+    const m = makeRepo()
+    await withNightRescore(m.repo, 'u1', async () => { m.revise(day) })
+    // Counted on `main`, before the retry existed: 3 nights reads for a pass that re-scores a revised night
+    // (the read before the write, the one after it, and readiness's own) and 2 for a pass that finds nothing
+    // changed. Only the one after the write carries the hook. The retry is for a lost lookup only: made on every
+    // pass it would add a read, and a second watched one.
+    expect(m.nightsReads()).toBe(1)
+    expect(m.repo.listSleepSessions).toHaveBeenCalledTimes(3)
+    m.repo.listSleepSessions.mockClear()
+    await withNightRescore(m.repo, 'u1', async () => {}) // a pass that finds nothing changed
+    expect(m.repo.listSleepSessions).toHaveBeenCalledTimes(2)
+    expect(m.nightsReads()).toBe(2)
+  })
+
   // ── Item 2 of fix round 2: what a lost pass still does, and what it owes ────────────────────────────
   it('a lookup that fails once is read again: the pass stores the healthy score and owes nothing', async () => {
     const { repo, upserts, reports, loseNext, nightsReads, revise, all } = makeRepo()

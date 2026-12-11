@@ -215,6 +215,42 @@ describe.skipIf(!canRun)('the readiness payload withholds a row built on a lost 
     expect(again.rows).toEqual(healthy.rows)
   }, 120_000)
 
+  it("yesterday's Activity row is not stored from a lost switch-day lookup behind it; the figure is still served", async () => {
+    const healthy = await pass(ids.full)
+    const stored = rowOn(healthy.rows, yesterday)
+    expect(stored?.activity_contributors, "a healthy pass stores yesterday's Activity row").toBeTruthy()
+    await reset(ids.full)
+
+    // Reject the one switch-day lookup made for yesterday's Activity load: the payload's own scoring of yesterday
+    // (its stack holds `loadActivityDay` under `buildReadinessPayload`; the background pass has no
+    // `buildReadinessPayload` above it). Reading the stack needs a deep trace limit.
+    const { getRepository } = await import('@/lib/data')
+    await getRepository()
+    const real = fail.real as { getOuraCloudSwitchDay: (u: string) => Promise<string | null> }
+    const switchDay = real.getOuraCloudSwitchDay.bind(real)
+    const limit = Error.stackTraceLimit
+    Error.stackTraceLimit = 60
+    let rejected = 0
+    vi.spyOn(real, 'getOuraCloudSwitchDay').mockImplementation(async (u: string) => {
+      const stack = new Error().stack ?? ''
+      if (rejected === 0 && /loadActivityDay/.test(stack) && /buildReadinessPayload/.test(stack)) { rejected++; throw new Error('connection terminated unexpectedly') }
+      return switchDay(u)
+    })
+    let lost: Awaited<ReturnType<typeof pass>>
+    try { lost = await pass(ids.full) } finally { Error.stackTraceLimit = limit }
+    expect(rejected, "the lookup behind yesterday's load was rejected").toBe(1)
+    expect(lost.response.degraded).toEqual(['switch day'])
+    // What was served is what a healthy pass served (the figure is not lowered by the loss)...
+    const { degraded: _d, ...servedLost } = JSON.parse(JSON.stringify(lost.response)) as Record<string, unknown>
+    expect(servedLost.readinessDisplayScore).toEqual(JSON.parse(JSON.stringify(healthy.response)).readinessDisplayScore)
+    // ...and nothing built on the lost lookup is stored: no Activity row for yesterday, and no readiness for today.
+    expect(rowOn(lost.rows, yesterday)?.activity_contributors ?? null).toBeNull()
+    expect(rowOn(lost.rows, today)?.readiness_score ?? null).toBeNull()
+    vi.restoreAllMocks()
+    await reset(ids.full)
+    expect((await pass(ids.full)).rows).toEqual(healthy.rows)
+  }, 120_000)
+
   it('a read that keeps failing all day is reported once, stores nothing from any pass, and the live answer is still served', async () => {
     const { reportServerError } = await import('@/lib/observability')
     const first = await pass(ids.full)
