@@ -490,3 +490,38 @@ export async function readDayDigest(
   if (keep) await resources.saveDraft(draftKey, keep);
   return shown;
 }
+
+/**
+ * The vial sheet's heart-response card: the doses logged for one supplement beside the nights around them.
+ * The server names a lost read (`degraded`, #4548: the lookup of when the ring source switched), and such
+ * an answer never replaces a good copy held for under half an hour (#4580). It lists the person's own dose
+ * log, so a write they make (a dose logged invalidates `/api/supplements`) ends the hold: the new dose shows
+ * at once, as `daySpec` does.
+ */
+export const heartResponseSpec = (supplementId: string) => ({
+  path: `/api/supplements/${supplementId}/heart-response`,
+  ttl: 300_000,
+  degraded: isMarked,
+  writeEndsHold: true,
+  schema: z.object({
+    degraded: z.array(z.string()).optional(),
+    doses: z.array(
+      z.object({
+        supplementId: z.string(),
+        supplementName: z.string(),
+        date: z.string(),
+        amount: z.number().nullable(),
+        unit: z.string().nullable(),
+        doseText: z.string().nullable(),
+        takenAt: z.string().nullable(),
+      }),
+    ),
+    nights: z.array(
+      z.object({
+        date: z.string(),
+        restingHr: z.number().nullable(),
+        hrvMs: z.number().nullable(),
+      }),
+    ),
+  }),
+});

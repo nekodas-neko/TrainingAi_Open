@@ -1,5 +1,5 @@
 import { dropSharedRead } from '../../../core/sync/SharedRead.ts';
-import type { ZodType } from 'zod';
+import { ZodError, type ZodType } from 'zod';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import { RefreshPolicy } from '../../../core/sync/RefreshPolicy.ts';
 import type { AccountConnection } from '../../account/session.ts';
@@ -92,6 +92,10 @@ type Entry = {
   goodHoldRevision: number;
   /** The notice on screen came from a failed read (not from a failed save, which a later read does not undo). */
   readFailed: boolean;
+  /** The failed read could succeed later (a refusal of the request itself, or a schema failure, never will). */
+  readRetryable: boolean;
+  /** The one-minute pass is re-reading this view behind its notice: the notice stays up, no spinner. */
+  quietRetry?: boolean;
   state: ResourceState;
   policy: RefreshPolicy;
   request: Promise<void> | null;
@@ -102,6 +106,13 @@ type Entry = {
   queuedManual: boolean;
   denied: boolean;
 };
+
+/** A failed read that asking again will not change: the request itself was refused, or the answer is unreadable. */
+function isUnretryableRead(error: unknown) {
+  if (error instanceof ZodError) return true;
+  if (!(error instanceof ApiError)) return false;
+  return error.status >= 400 && error.status < 500 && ![408, 425, 429].includes(error.status);
+}
 
 export function resourceKey(spec: Pick<ResourceSpec<unknown>, 'path' | 'query' | 'partition'>) {
   return JSON.stringify([
@@ -239,6 +250,7 @@ export class WorkoutResources {
         holdRevision: 0,
         goodHoldRevision: 0,
         readFailed: false,
+        readRetryable: false,
         state: empty,
         policy: new RefreshPolicy(this.now, spec.ttl ?? 300_000),
         request: null,
@@ -430,7 +442,10 @@ export class WorkoutResources {
     }
     this.publish(entry, {
       ...entry.state,
-      loading: entry.state.data === null,
+      // A view with nothing to show spins while it is read. Not when the one-minute pass is quietly
+      // trying a refused read again: the notice and its Retry button stay where they are, so a
+      // screen does not flip to a spinner and back every time the pass comes round (#4580).
+      loading: entry.state.data === null && (manual || !(entry.quietRetry && entry.state.error)),
       refreshing: manual,
       error: manual ? null : entry.state.error,
     });
@@ -542,6 +557,7 @@ export class WorkoutResources {
       }
       entry.policy.failed();
       entry.readFailed = true;
+      entry.readRetryable = !isUnretryableRead(error);
       this.publish(entry, {
         ...entry.state,
         data: denied ? null : entry.state.data,
@@ -981,18 +997,31 @@ export class WorkoutResources {
    * reconnect signal only sees a request that never reached the server, so a timeout leaves the
    * notice with nothing to re-read it. Called on a timer while the app is open: re-reads each view
    * showing that notice, through the view's own backoff, and a read that succeeds clears it.
+   *
+   * #4580: a view with no saved copy whose read failed is read again too, so a first open that was
+   * refused does not stay empty until a screen remounts. It goes through the same `load`, so the same
+   * backoff decides when; it needs a mounted reader (nothing is read for a view nobody is looking at),
+   * and a refusal that cannot change (401, 403, 404, another rejected request, a schema failure) is not
+   * read again.
    */
   retryFailed() {
     return Promise.all(
-      [...this.entries.values()]
+      [...this.entries.entries()]
         .filter(
-          (entry) =>
+          ([key, entry]) =>
             !entry.localOnly &&
             !entry.denied &&
-            entry.state.data &&
-            (entry.state.error || entry.rereading),
+            (entry.state.data
+              ? entry.state.error || entry.rereading
+              : entry.readFailed && entry.readRetryable && (this.readers.get(key) ?? 0) > 0),
         )
-        .map((entry) => this.load(entry.spec)),
+        .map(([, entry]) => {
+          if (entry.state.data) return this.load(entry.spec);
+          entry.quietRetry = true;
+          return this.load(entry.spec).finally(() => {
+            entry.quietRetry = false;
+          });
+        }),
     );
   }
   async draft<T>(key: string, schema: ZodType<T>): Promise<T | null> {

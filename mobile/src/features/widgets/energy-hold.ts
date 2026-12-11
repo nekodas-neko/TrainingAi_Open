@@ -35,6 +35,10 @@ export function energyForWidget<T extends { date: string }>(
   return { use: null, held: sameDay, withheld: true };
 }
 
+/** #4580: gives an answer that has no date of its own (readiness, battery) the date this hold keys on. */
+export const heldWrap = <T extends object>(answer: T | null, today: string) =>
+  answer ? { date: today, degraded: (answer as { degraded?: string[] }).degraded, answer } : null;
+
 /** Milliseconds until a held answer stops being held; null when nothing is held. */
 export function heldExpiresIn<T>(held: HeldEnergy<T>, now: number): number | null {
   return held ? Math.max(0, held.at + HELD_COPY_MS + 1 - now) : null;
