@@ -646,7 +646,7 @@ export async function programSessionIdOwned(db: Db, userId: string, id: string):
  */
 export async function getProgramSessionContext(
   db: Db, userId: string, id: string, workoutSessionId?: string,
-): Promise<{ phaseMode: 'manual' | 'automatic' | 'ai_dynamic'; workoutSessionExists: boolean } | null> {
+): Promise<{ phaseMode: 'manual' | 'automatic' | 'ai_dynamic'; workoutSessionExists: boolean; workoutFinishedInBaseline: boolean } | null> {
   if (!isUuid(id)) return null
   const wsId = workoutSessionId && isUuid(workoutSessionId) ? workoutSessionId : null
   const [row] = await db.select({
@@ -654,13 +654,18 @@ export async function getProgramSessionContext(
     workoutSessionExists: wsId
       ? sql<boolean>`EXISTS (SELECT 1 FROM workout_sessions w WHERE w.id = ${wsId} AND w.user_id = ${userId} AND w.deleted_at IS NULL)`
       : sql<boolean>`false`,
+    // A workout of THIS session, already finished, stored as a baseline one: a set that lands in it now missed
+    // the finish's baseline step, and the log runs that step again (see `log-exercise-core.ts`).
+    workoutFinishedInBaseline: wsId
+      ? sql<boolean>`EXISTS (SELECT 1 FROM workout_sessions w WHERE w.id = ${wsId} AND w.user_id = ${userId} AND w.deleted_at IS NULL AND w.completed_at IS NOT NULL AND w.phase_type = 'baseline' AND w.session_id = ${id})`
+      : sql<boolean>`false`,
   })
     .from(s.programSessions)
     .innerJoin(s.programs, eq(s.programs.id, s.programSessions.programId))
     .where(and(eq(s.programSessions.id, id), eq(s.programs.userId, userId)))
     .limit(1)
   if (!row) return null
-  return { phaseMode: row.phaseMode as 'manual' | 'automatic' | 'ai_dynamic', workoutSessionExists: row.workoutSessionExists === true }
+  return { phaseMode: row.phaseMode as 'manual' | 'automatic' | 'ai_dynamic', workoutSessionExists: row.workoutSessionExists === true, workoutFinishedInBaseline: row.workoutFinishedInBaseline === true }
 }
 
 export async function listPhaseSets(db: Db, userId: string): Promise<PhaseSetWithPhases[]> {

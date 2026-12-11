@@ -13,6 +13,7 @@ import { priceExerciseVolume } from '@trainingai/shared/workout/exercise-volume'
 import { defaultUseFor1rm } from '@trainingai/shared/workout/default-use-for-1rm';
 import { LostReadError } from '@trainingai/shared/errors';
 import { isRetryableWriteError } from '@trainingai/shared/sync/retryable-error';
+import { recordBaselineAnchorsFrom } from './baseline-anchors';
 import type { ProgramPhaseType } from '@trainingai/shared/types/program';
 import type { EditStamp } from '@trainingai/shared/sync/edited-at';
 import type { WorkoutRepository } from '@/lib/data/repository';
@@ -206,6 +207,25 @@ export async function logExerciseWithRepo(
     // Reps are the load: use a fixed reference weight instead of real body weight so
     // the estimate tracks reps + added load only, never the lifter's weigh-ins.
     effectiveWeights = weights.map(w => Math.max(1, BW_REF + w));
+  }
+
+  // #4581 (round 2): a set that lands in a baseline workout ALREADY FINISHED missed the finish's baseline step,
+  // which copied only the anchors stored by then. It happens when the phone's writes arrive out of order: the
+  // first set held by a lost read (above) or by a dropped request, a later set and the finish sent straight
+  // through, the first set sent again afterwards. Nothing ran the step again, so one anchor stayed missing and
+  // the person had to train another baseline session. The step is run again after this set is stored (below),
+  // with the state read here, BEFORE anything is written, for the same reason as the read above: lost for a
+  // reason that passes, the set is refused with nothing stored and the resend does all of it; failing the same
+  // way every time, the set is stored without the step and reported. A set that arrives in order never reads
+  // this (its workout is not finished yet).
+  let lateBaselineState: Awaited<ReturnType<typeof repo.getSessionPeriodization>> = null;
+  if (sessionId && workoutSessionId && sessionContext?.phaseMode === 'ai_dynamic' && sessionContext.workoutFinishedInBaseline) {
+    try {
+      lateBaselineState = await repo.getSessionPeriodization(userId, sessionId);
+    } catch (err) {
+      if (isRetryableWriteError(err)) throw new LostReadError('The session phase', err);
+      phaseReadSkipped = true;
+    }
   }
 
   const [y, m, d] = rawDate.split('/').map(Number);
@@ -428,6 +448,20 @@ export async function logExerciseWithRepo(
             .catch(err2 => console.error('[log-exercise] one-shot clear failed again (left for the next log):', err2));
         }, ONE_SHOT_RETRY_DELAY_MS);
       });
+  }
+
+  // #4581 (round 2): the baseline step the finish ran without this set (see where the state is read, above).
+  // The same step, from the same stored estimates, so a workout whose sets arrived late ends where one whose
+  // sets arrived in order does; it writes nothing once the baseline is complete. A failure that passes is
+  // thrown, so the phone sends the set again (it is stored once) and the step runs then; any other failure
+  // is logged and left, as at the finish.
+  if (sessionId && lateBaselineState?.phase === 'baseline' && !lateBaselineState.baselineComplete) {
+    try {
+      await recordBaselineAnchorsFrom(repo, userId, sessionId, wsId, lateBaselineState);
+    } catch (err) {
+      if (isRetryableWriteError(err)) throw err;
+      console.error('[log-exercise] baseline anchor write for a late set failed (the set is stored):', err);
+    }
   }
 
   return {

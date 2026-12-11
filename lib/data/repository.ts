@@ -756,8 +756,9 @@ export interface WorkoutRepository {
    * check): the kind of the program the session belongs to, and whether the workout named by
    * `workoutSessionId` already has a stored row for this person. Null when `id` is not a session of one of
    * the caller's own programs (or is malformed), exactly where `programSessionIdOwned` is false.
+   * `workoutFinishedInBaseline`: that workout is this session's, already finished and stored as a baseline one.
    */
-  getProgramSessionContext(userId: string, id: string, workoutSessionId?: string): Promise<{ phaseMode: 'manual' | 'automatic' | 'ai_dynamic'; workoutSessionExists: boolean } | null>
+  getProgramSessionContext(userId: string, id: string, workoutSessionId?: string): Promise<{ phaseMode: 'manual' | 'automatic' | 'ai_dynamic'; workoutSessionExists: boolean; workoutFinishedInBaseline?: boolean } | null>
   /** True when `id` is empty or names one of the caller's own phase sets. A malformed id is false. */
   phaseSetIdOwned(userId: string, id: string | null | undefined): Promise<boolean>
   /** True when every id supplied belongs to `userId` (RV-32). A malformed id is false, not a throw. */

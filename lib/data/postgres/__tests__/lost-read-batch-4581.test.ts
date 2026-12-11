@@ -84,6 +84,30 @@ describe.skipIf(!canRun)('one workout, one push: a held set holds the finish beh
     }
   })
 
+  it('the same workout spelled in another letter case is still the same workout', async () => {
+    const w = workout('base')
+    const upper = (m: unknown) => { const x = m as { payload: { workoutSessionId: string } }; return { ...x, payload: { ...x.payload, workoutSessionId: x.payload.workoutSessionId.toUpperCase() } } as never }
+    const sent = [w.mutations[0], upper(w.mutations[1]), upper(w.mutations[2])]
+    W.loseRead(1)
+    const answer = await W.repo.pushMutations(W.U.base, sent)
+    expect(answer.processed).toBe(0)
+    expect(answer.errors.map(e => [e.id, e.retryable])).toEqual([['base-a', true], ['base-b', true], ['base-f', true]])
+    expect(await W.count('base', 'workout_sessions')).toBe(0)
+  })
+
+  it('a set refused for good (not a failure that passes) holds nothing behind it', async () => {
+    const w = workout('norm')
+    const real = W.repo.logExerciseAndSets.bind(W.repo)
+    let first = true
+    const write = vi.spyOn(W.repo, 'logExerciseAndSets').mockImplementation(((...a: Parameters<typeof real>) =>
+      first ? (first = false, Promise.reject(new Error('made-up refusal'))) : real(...a)) as never)
+    const answer = await W.repo.pushMutations(W.U.norm, w.mutations)
+    write.mockRestore()
+    expect(answer.errors.map(e => [e.id, e.retryable ?? false])).toEqual([['norm-a', false]])
+    expect(answer.processed).toBe(2) // the second set and the finish ran, as they did before
+    expect(await W.completedAt(w.ws)).not.toBeNull()
+  })
+
   it('items of another workout and another domain in the same push are untouched', async () => {
     const w = workout('norm'); const other = workout('norm')
     const tail = { id: 'metrics', domain: 'body_metrics', date: DAY, payload: { weightKg: 80 } } as never

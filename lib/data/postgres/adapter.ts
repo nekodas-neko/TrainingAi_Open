@@ -569,7 +569,8 @@ const HELD_BEHIND_TEXT = 'An earlier set of this workout is waiting to be saved,
 
 function workoutSessionIdOf(payload: unknown): string | null {
   const id = (payload as { workoutSessionId?: unknown } | null | undefined)?.workoutSessionId
-  return typeof id === 'string' && id.length > 0 ? id : null
+  // Lower-cased: the schema takes a uuid in either case and the database folds it, so two spellings are one workout.
+  return typeof id === 'string' && id.length > 0 ? id.toLowerCase() : null
 }
 
 export class PostgresWorkoutRepository implements WorkoutRepository {
