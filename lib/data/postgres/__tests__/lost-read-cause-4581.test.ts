@@ -25,7 +25,7 @@ describe.skipIf(!canRun)('what a lost read does depends on why it was lost (#458
     norm: { kind: 'ai_dynamic', state: { phase: 'accumulation', baselineComplete: true } },
   })
 
-  const stored = (a: { warnings?: { id: string; domain: string; date: string; warning: string }[] }) => (a.warnings ?? []).filter(w => w.warning === STORED_WITHOUT_READ_WARNING)
+  const stored = (a: Awaited<ReturnType<typeof W.repo.pushMutations>>) => (a.warnings ?? []).filter(w => w.warning === STORED_WITHOUT_READ_WARNING)
   const logMutation = (who: 'base' | 'norm', p: object) => ({ id: `m-${who}`, domain: 'workout_log', date: DAY, payload: p }) as never
 
   it('a transient cause through the real push: a retryable answer, nothing stored', async () => {
