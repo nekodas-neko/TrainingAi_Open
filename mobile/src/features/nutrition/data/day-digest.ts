@@ -1,7 +1,9 @@
+import { formatDateDisplay, shiftDateStr } from '@trainingai/shared/date-utils';
+
 // What End of Day's "Your day" card says when it has no summary to draw (#3504). The server answers
 // a day with nothing logged with `digest: null`. That is an answer, not a wait, so it must not keep
 // reading "Preparing…" as if the summary were still on its way.
-export const DIGEST_TODAY_ONLY = 'The daily digest is available for today.';
+export const DIGEST_TODAY_ONLY = 'The daily digest is only written for today.';
 export const DIGEST_PREPARING = 'Preparing your day’s summary…';
 export const DIGEST_NOTHING_YET =
   'Nothing to summarise yet. Your summary appears once you log a meal or a workout.';
@@ -18,4 +20,18 @@ export function digestCardText(input: {
   if (input.digest) return null;
   if (input.error) return input.error;
   return input.answered ? DIGEST_NOTHING_YET : DIGEST_PREPARING;
+}
+
+/** The totals card's heading names the day it shows (#4595); "Today’s totals" only for today. */
+export function dayTotalsHeading(date: string, today: string): string {
+  if (date === today) return 'Today’s totals';
+  if (date === shiftDateStr(today, -1)) return 'Yesterday’s totals';
+  return `${formatDateDisplay(date, 'long')} totals`;
+}
+
+export const TRENDS_OFFLINE = 'You’re offline, so the comparison with the last week can’t load.';
+
+/** Why "Against the last week" is empty while offline, or null when it has rows or the phone is online. */
+export function trendsEmptyNotice(input: { hasRows: boolean; offline: boolean }): string | null {
+  return !input.hasRows && input.offline ? TRENDS_OFFLINE : null;
 }
