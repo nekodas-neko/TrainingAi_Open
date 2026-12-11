@@ -7,6 +7,16 @@
 export const isMarked = (data: unknown) =>
   ((data as { degraded?: unknown } | null)?.degraded as string[] | undefined)?.length ? true : false;
 
-/** True when the answer names this particular lost read (e.g. `starting estimates`). */
-export const isMarkedFor = (data: unknown, name: string) =>
-  ((data as { degraded?: unknown } | null)?.degraded as string[] | undefined)?.includes(name) ?? false;
+/**
+ * True when the answer names this particular lost read (e.g. `starting estimates`). Only a real list
+ * counts: any other shape of `degraded` (a number, an object, a string) is not a mark, and this never
+ * throws, because Start asks it before it has built anything.
+ */
+export const isMarkedFor = (data: unknown, name: string) => {
+  try {
+    const degraded = (data as { degraded?: unknown } | null)?.degraded;
+    return Array.isArray(degraded) && degraded.includes(name);
+  } catch {
+    return false;
+  }
+};
