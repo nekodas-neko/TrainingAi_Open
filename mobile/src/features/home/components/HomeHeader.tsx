@@ -1,4 +1,6 @@
-import { Pressable, Image, View } from 'react-native';
+import { formatDateDisplay } from '@trainingai/shared/date-utils';
+import { Image, View } from 'react-native';
+import { Pressable } from '../../../shared/ui/Pressable';
 import { AppText, AttentionDot, IconButton, Stack, StatusIndicator } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { homeGreeting, profileDisplayName } from '@trainingai/shared/greeting';
@@ -16,6 +18,7 @@ export function HomeHeader({
   editing = false,
   avatar,
   badge = 0,
+  onDetailsSeen,
 }: {
   today: string;
   timezone: string;
@@ -28,16 +31,13 @@ export function HomeHeader({
   onProfile: () => void;
   editing?: boolean;
   avatar?: string | null;
+  /** The owner opened the status details and closed them, so a set-aside notice has been read. */
+  onDetailsSeen?: () => void;
   /** Pending signups and feedback for an admin; nothing is drawn at 0. */
   badge?: number;
 }) {
   const { theme } = useTheme();
-  const date = new Intl.DateTimeFormat('en-AU', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    timeZone: 'UTC',
-  }).format(new Date(today + 'T12:00:00Z'));
+  const date = formatDateDisplay(today, 'long');
   return (
     <Stack direction="row" align="center" justify="space-between">
       <Stack gap="xxs" style={{ flex: 1 }}>
@@ -64,6 +64,7 @@ export function HomeHeader({
             message={pending ? 'Saved on this phone. Waiting to sync.' : null}
             busy={refreshing}
             onRetry={error ? onRefresh : undefined}
+            onDetailsSeen={onDetailsSeen}
           />
         ) : (
           <IconButton

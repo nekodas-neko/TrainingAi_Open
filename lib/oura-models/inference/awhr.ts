@@ -7,6 +7,7 @@
  * caller keeps the measured/absent value.
  */
 import { getSession } from './session'
+import { logWarn } from '@/lib/observability/log-error'
 
 const MODEL_FILE = 'awhr_imputation_1_2_0.onnx'
 export const AWHR_FEATURES = 13
@@ -31,7 +32,7 @@ export async function runAwhrImputation(sequence: number[][]): Promise<number[] 
     const out = await session.run({ sequence: new ort.Tensor('float32', flat, [1, seqLen, AWHR_FEATURES]) })
     return Array.from(out.imputed_hr.data as Float32Array)
   } catch (err) {
-    console.warn('[awhr] inference failed:', err)
+    logWarn('[awhr] inference failed:', err)
     return null
   }
 }

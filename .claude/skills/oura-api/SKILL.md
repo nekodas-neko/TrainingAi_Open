@@ -29,8 +29,10 @@ Full spec: `.claude/skills/oura-api/references/openapi-v1.42.json` (the version 
 | `session` | Guided and unguided sessions in the Oura app |
 | `spo2` | SpO2 average recorded during sleep (v1.34 spelled it `spo2Daily`; Oura drops that name silently) |
 | `heart_health` | "Heart health data": cardiovascular age and VO2 max. New in v1.42 |
+| `ring_configuration` | Not in the spec. Oura's own 401 named it for `ring_battery_level` (3 Nov 2026, #3578) |
+| `stress` | Not in the spec. Oura's refusal of `daily_resilience` named it ("Token is not authorized access stress scope", #3873) |
 
-Our app requests: `personal daily heartrate workout session spo2 heart_health` (`lib/oura/cloud/config.ts` → `OURA_SCOPES`). A grant stored under the old name says `spo2Daily`; `grantedOuraScopes` reads it as `spo2`. The spec maps no route to a scope (every operation just lists `OAuth2`), so the per-route scopes below are inferred from the scope descriptions and from what Oura refused (#3026): Oura refused resilience, cardiovascular age and VO2 max under `daily`. Resilience under `heart_health` is a guess, since no other scope is left for it.
+Our app requests every scope: `email personal daily heartrate workout tag session spo2 heart_health ring_configuration stress` (`lib/oura/cloud/config.ts` → `OURA_SCOPES`; `stress` is not in the spec either and was added for resilience, #3873). A grant stored under the old name says `spo2Daily`; `grantedOuraScopes` reads it as `spo2`. The spec maps no route to a scope (every operation just lists `OAuth2`), so the per-route scopes below are inferred from the scope descriptions and from what Oura refused (#3026): Oura refused resilience, cardiovascular age and VO2 max under `daily`. Resilience was refused under `daily` and `heart_health` too; Oura's refusal named `stress`, which is now asked for (#3873).
 
 ## Base URL
 
@@ -271,7 +273,7 @@ Auth: Bearer · Scope: `heartrate` · Params: `start_datetime`, `end_datetime`, 
 ---
 
 ### GET /v2/usercollection/ring_battery_level
-Time-series. Auth: Bearer · Params: `start_datetime`, `end_datetime`, `latest=true`
+Time-series. Auth: Bearer · Scope: `ring_configuration` (named by Oura's 401, not the spec) · Params: `start_datetime`, `end_datetime`, `latest=true`
 
 | Field | Type | Notes |
 |---|---|---|
@@ -451,10 +453,14 @@ Renew with `PUT /v2/webhook/subscription/renew/{id}`; a 403 there means it no lo
 
 | Oura endpoint | DB table | Key fields |
 |---|---|---|
-| daily_readiness | `oura_daily` | readiness_score, temperature_deviation, readiness_contributors |
-| daily_sleep | `oura_daily` | sleep_score, sleep_contributors |
+| daily_readiness | `oura_daily` | readiness_score, temperature_deviation |
+| daily_readiness | `oura_cloud_daily` | readiness_contributors |
+| daily_sleep | `oura_daily` | sleep_score |
+| daily_sleep | `oura_cloud_daily` | sleep_contributors |
 | daily_activity | `oura_daily` | activity_score, active_calories, activity times |
-| daily_stress | `oura_daily` | stress_high (seconds), recovery_high (seconds), day_summary |
+| daily_activity | `oura_cloud_daily` | activity_contributors, met, class_5_min |
+| daily_stress | `oura_daily` | stress_high (seconds), recovery_high (seconds) |
+| daily_stress | `oura_cloud_daily` | day_summary |
 | daily_cardiovascular_age | `oura_daily` | vascular_age, pulse_wave_velocity |
 | daily_resilience | `oura_daily` | resilience_level, resilience_contributors |
 | vO2_max | `oura_daily` | vo2_max |
@@ -464,7 +470,7 @@ Renew with `PUT /v2/webhook/subscription/renew/{id}`; a 403 there means it no lo
 | sleep.lowest_heart_rate | `body_metrics` | resting_heart_rate |
 | daily_activity.active_calories | `body_metrics` | active_calories |
 
-All upserts are written as source `oura_cloud` and merge per field by `source-rank.ts` (`lib/data/health-source.ts` → `mergeSet`): a null keeps the stored value, and the ring's BLE values and manual entries outrank `oura_cloud`. The writer is `lib/oura/cloud/ingest.ts` (#2859).
+Oura's readiness, sleep and activity contributors and the stress `day_summary` go to `oura_cloud_daily`, never `oura_daily` (#2982; `mapOuraDocuments` in `lib/oura/cloud/documents.ts`), so they stay off the device. All upserts are written as source `oura_cloud` and merge per field by `source-rank.ts` (`lib/data/health-source.ts` → `mergeSet`): a null keeps the stored value, and the ring's BLE values and manual entries outrank `oura_cloud`. The writer is `lib/oura/cloud/ingest.ts` (#2859).
 
 ## oura_tokens table columns
 `user_id` (PK), `personal_access_token` (legacy, unused), `access_token`, `refresh_token` (both AES-256-GCM ciphertext since #2858, `lib/oura/cloud/token-cipher.ts`), `expires_at`, `scope`, `oura_user_id` (UNIQUE — used to route webhook events to DB user), `webhook_signing_key` (legacy, unused: events are signed with the client secret)

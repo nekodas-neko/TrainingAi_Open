@@ -4,9 +4,8 @@ import { timingSafeEqual } from 'crypto'
  * Constant-time string comparison — avoids leaking how many leading characters of a guessed
  * secret matched via response timing. Use for every shared-secret/bearer-token check; never `===`.
  *
- * One definition, one place: `app/api/health-connect/ingest/route.ts` and
- * `app/api/admin/day-review/route.ts` both compare a caller-supplied secret and must not drift
- * into subtly different implementations.
+ * One definition, one place: `app/api/admin/day-review/route.ts` and the other secret-gated
+ * routes compare a caller-supplied secret and must not drift into subtly different implementations.
  */
 export function safeCompare(a: string, b: string): boolean {
   const bufA = Buffer.from(a)

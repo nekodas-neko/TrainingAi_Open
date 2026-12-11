@@ -1,11 +1,13 @@
 import { plural } from '@trainingai/shared/format/plural';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
+import { syncNowShared } from '../data/sync-now-state';
 import { SyncHealthCard } from '../components/SyncHealthCard';
 import {
   AppButton,
   AppText,
   Card,
   ConfirmationCard,
+  Notice,
   PageLayout,
   Picker,
   ProgressBar,
@@ -19,10 +21,15 @@ import { useAppleImport } from '../../health/HealthProvider';
 import { shareAccountExport } from '../../../integrations/sharing/account-export';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { deviceHealthName } from '../../../integrations/device-health/platform';
-import { dateStrMidnightInTz, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils';
+import { dateStrMidnightInTz, formatDayAndTime, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils';
 import { HISTORY_DOWNLOAD_DAYS } from '../data/history-domains';
-import { HISTORY_WINDOW_DAYS, dataSyncCopy, importCaption } from '../data/data-sync-copy';
+import { HISTORY_WINDOW_DAYS } from '@trainingai/shared/health/health-connect-sync-limits';
+import { dataSyncCopy, importCaption, lastSyncedLine } from '../data/data-sync-copy';
+import { cardFailures, restoreProgressLine } from '../data/data-sync-failures';
 import { useHistoryDownload } from '../data/HistoryDownloadProvider';
+import { importPermissionNote, importStatusError, importStatusLines, permissionAnswer } from '../../health/data/device-import';
+import { IMPORT_NEEDS_PERMISSION } from '../../health/data/HealthConnectImportStore';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
 export function DataSyncScreen({ onBack }: { onBack: () => void }) {
   const actions = useNativeDataActions(),
     account = useAccountContext(),
@@ -30,27 +37,82 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
     history = useHistoryDownload(),
     { theme } = useTheme();
   const timezone =
-    account.dataReader?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+    account.dataReader?.timezone ?? deviceTimezone();
   const today = todayInTz(timezone);
+  const healthError = importStatusError(health);
+  // The result text lasts for one visit: cleared on entering and on leaving (a run still going keeps it).
+  useLayoutEffect(() => {
+    syncNowShared.clearResult();
+    return () => syncNowShared.clearResult();
+  }, []);
   const [restore, setRestore] = useState(false),
     [days, setDays] = useState('30'),
     [range, setRange] = useState('90'),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState<string | null>(null);
+    [exportError, setExportError] = useState<string | null>(null),
+    [importError, setImportError] = useState<string | null>(null),
+    [needsPermission, setNeedsPermission] = useState(false),
+    [answer, setAnswer] = useState<string | null>(null);
   async function exportData() {
     if (!account.dataReader) {
       return;
     }
     setBusy(true);
-    setError(null);
+    // One action at a time has the floor: starting either clears the other's old failure too.
+    setExportError(null);
+    setImportError(null);
     try {
       await shareAccountExport(account.dataReader);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not export your data.');
+      setExportError(cause instanceof Error ? cause.message : 'Could not export your data.');
     } finally {
       setBusy(false);
     }
   }
+  function importNow(keepAnswer = false) {
+    setNeedsPermission(false);
+    if (!keepAnswer) setAnswer(null);
+    setImportError(null);
+    setExportError(null);
+    void health.store
+      ?.importHistory(
+        dateStrMidnightInTz(shiftDateStr(today, -Number(days)), timezone).toISOString(),
+      )
+      .catch((cause) => {
+        // #3906: no permission is an answer on this card, not a failure in the header.
+        if (cause instanceof Error && cause.message === IMPORT_NEEDS_PERMISSION)
+          return setNeedsPermission(true);
+        setImportError(
+          cause instanceof Error ? cause.message : 'Could not import health history.',
+        );
+      });
+  }
+  // The system dialog opens only from here. Its answer stays on this card: granted goes on to the
+  // import and says so; denied or partly granted says what is still missing (#3906 review).
+  async function allow() {
+    setAnswer(null);
+    try {
+      const result = await health.store?.requestPermission?.();
+      const reply = permissionAnswer(result, deviceHealthName);
+      setNeedsPermission(reply.needsPermission);
+      setAnswer(reply.text);
+      if (!reply.proceed) return;
+      importNow(true);
+    } catch (cause) {
+      // The newest failure has the header: an older export failure does not stay in front of it.
+      setExportError(null);
+      setImportError(
+        cause instanceof Error ? cause.message : `Could not ask ${deviceHealthName} for permission.`,
+      );
+    }
+  }
+  const failures = cardFailures({
+    historyStatus: history.status,
+    historyError: history.error,
+    exportError,
+    importError,
+    healthError,
+  });
   return (
     <PageLayout
       title="Data & Sync"
@@ -59,7 +121,9 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
         <StatusIndicator
           label="Data & Sync"
           busy={busy || actions.busy || health.busy || history.status === 'running'}
-          error={error ?? actions.error ?? health.error ?? history.error}
+          error={
+            exportError ?? importError ?? actions.error ?? healthError ?? history.error
+          }
           message={actions.message}
         />
       }
@@ -70,13 +134,23 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
           <Card>
             <AppText variant="subheading">{dataSyncCopy.sync.title}</AppText>
             <AppText variant="caption" tone="muted">
-              {dataSyncCopy.sync.caption}
+              {actions.error ?? actions.message ?? dataSyncCopy.sync.caption}
             </AppText>
+            {actions.finishedAt !== null && (
+              <AppText variant="caption" tone="muted">
+                {lastSyncedLine(formatDayAndTime(actions.finishedAt, timezone))}
+              </AppText>
+            )}
             <AppText>
               {actions.pending
                 ? `${plural(actions.pending, 'change', 'changes')} waiting to upload`
                 : 'No changes waiting to upload'}
             </AppText>
+            {actions.strapRefused && (
+              <AppText variant="caption" tone="muted">
+                {actions.strapRefused}
+              </AppText>
+            )}
             <AppButton
               title="Sync now"
               busy={actions.busy}
@@ -124,9 +198,7 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
                             )}`,
                         )
                         .join(' · ')}`
-                    : `${history.done} of ${history.total} saved${
-                        history.status === 'paused' ? ' · Paused' : ''
-                      }`}
+                    : restoreProgressLine(history.status, history.done, history.total)}
                 </AppText>
                 {history.skipped > 0 && (
                   <AppText variant="caption" tone="muted">
@@ -135,6 +207,9 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
                   </AppText>
                 )}
               </>
+            )}
+            {failures.restore && (
+              <Notice title={dataSyncCopy.restore.failedTitle} message={failures.restore} error />
             )}
             {history.status === 'running' ? (
               <AppButton
@@ -191,33 +266,49 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
               onChange={setDays}
             />
             <AppText variant="caption" tone="muted">
-              Reads permitted records and resumes across app opens. Records already imported are
-              not added twice.
+              {answer ??
+                (needsPermission ? IMPORT_NEEDS_PERMISSION : null) ??
+                importPermissionNote(health, deviceHealthName) ??
+                'Reads permitted records and resumes across app opens. Records already imported are not added twice.'}
             </AppText>
+            {importStatusLines(health).map((line) => (
+              <AppText key={line} variant="caption" tone="muted">
+                {line}
+              </AppText>
+            ))}
+            {failures.importHistory && (
+              <Notice
+                title={dataSyncCopy.importHistory.failedTitle}
+                message={failures.importHistory}
+                error
+              />
+            )}
             <AppButton
               title="Import history"
               disabled={!health.store || health.busy}
               busy={health.busy}
-              onPress={() =>
-                void health.store
-                  ?.importHistory(
-                    dateStrMidnightInTz(shiftDateStr(today, -Number(days)), timezone).toISOString(),
-                  )
-                  .catch((cause) =>
-                    setError(
-                      cause instanceof Error
-                        ? cause.message
-                        : 'Could not import health history.',
-                    ),
-                  )
-              }
+              onPress={() => importNow()}
             />
+            {needsPermission && health.store?.requestPermission && (
+              <AppButton
+                title={`Allow in ${deviceHealthName}`}
+                variant="secondary"
+                onPress={() => void allow()}
+              />
+            )}
           </Card>
           <Card>
             <AppText variant="subheading">{dataSyncCopy.exportData.title}</AppText>
             <AppText variant="caption" tone="muted">
               {dataSyncCopy.exportData.caption}
             </AppText>
+            {failures.exportData && (
+              <Notice
+                title={dataSyncCopy.exportData.failedTitle}
+                message={failures.exportData}
+                error
+              />
+            )}
             <AppButton
               title="Export my data"
               busy={busy}

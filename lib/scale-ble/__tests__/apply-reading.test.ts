@@ -8,7 +8,7 @@ const TZ = 'Australia/Brisbane' // UTC+10, no DST
 
 /** `existingTrendKg` = the weight a scale reading has already set for that day, or null for none. */
 function repoStub(existingTrendKg: number | null = null) {
-  const upsertBodyMetrics = vi.fn(async () => {})
+  const upsertBodyMetrics = vi.fn(async (_userId: string, _metrics: Parameters<WorkoutRepository['upsertBodyMetrics']>[1]) => {})
   const getConfirmedScaleTrendForDate = vi.fn(async () =>
     existingTrendKg == null ? null : { weightKg: existingTrendKg })
   return {

@@ -5,6 +5,7 @@ import { Sheet } from './Sheet';
 import { TextField } from './TextField';
 import { Stack } from './Stack';
 import { AppText } from './AppText';
+import { pickerOptionRow, pickerSpokenLabel } from './picker-spoken';
 import { useTheme } from '../theme/ThemeProvider';
 
 export function Picker({
@@ -15,6 +16,7 @@ export function Picker({
   disabled = false,
   searchable = false,
   compact = false,
+  display,
 }: {
   label: string;
   value: string;
@@ -23,6 +25,8 @@ export function Picker({
   disabled?: boolean;
   searchable?: boolean;
   compact?: boolean;
+  /** What the row shows instead of the chosen option's label (a value no option holds, say). */
+  display?: string;
 }) {
   const { theme } = useTheme();
   const [open, setOpen] = useState(false);
@@ -38,7 +42,9 @@ export function Picker({
         )}
         <AppButton
           title={
-            compact ? (selected?.label ?? 'Choose') : `${label}: ${selected?.label ?? 'Choose'}`
+            compact
+              ? (display ?? selected?.label ?? 'Choose')
+              : `${label}: ${display ?? selected?.label ?? 'Choose'}`
           }
           style={
             compact
@@ -49,7 +55,7 @@ export function Picker({
                 }
               : undefined
           }
-          accessibilityLabel={label}
+          accessibilityLabel={pickerSpokenLabel(label, display ?? selected?.label)}
           variant="surface"
           disabled={disabled}
           onPress={() => {
@@ -64,17 +70,22 @@ export function Picker({
           .filter((option) =>
             `${option.label} ${option.subtitle ?? ''}`.toLowerCase().includes(search.toLowerCase()),
           )
-          .map((option) => (
-            <ListRow
-              key={option.value}
-              title={`${option.label}${option.value === value ? ' ✓' : ''}`}
-              subtitle={option.subtitle}
-              onPress={() => {
-                onChange(option.value);
-                setOpen(false);
-              }}
-            />
-          ))}
+          .map((option) => {
+            const row = pickerOptionRow(option, value);
+            return (
+              <ListRow
+                key={option.value}
+                title={row.title}
+                accessibilityLabel={row.spokenLabel}
+                checked={row.checked}
+                subtitle={option.subtitle}
+                onPress={() => {
+                  onChange(option.value);
+                  setOpen(false);
+                }}
+              />
+            );
+          })}
       </Sheet>
     </>
   );

@@ -3,7 +3,6 @@ import { V2_LADDERS } from '@trainingai/shared/collection/ladder';
 import {
   FAUCET_ORDER,
   FAUCET_TITLE,
-  ROSTER_SHOWN,
   cardDecayLine,
   decayLine,
   heldLabel,
@@ -78,8 +77,7 @@ export interface LadderModel {
   tiers: { name: string; numeral: string; count: number; cost: number }[];
   merge: string | null;
   roster: { id: string; tier: number; name: string; tierName: string; detail: string }[];
-  more: number;
-  /** Every cat held, the N in "Show all N": the roster rows plus those past the cap. */
+  /** Every cat held, the N in "Show all N": the roster lists them all. */
   total: number;
   decay: string | null;
 }
@@ -103,7 +101,7 @@ export function ladderModel(faucet: FaucetKey, collections: Collections): Ladder
       cost: tier.mergeCost,
     })),
     merge: next ? mergeLine(next) : null,
-    roster: cats.slice(0, ROSTER_SHOWN).map((cat) => ({
+    roster: cats.map((cat) => ({
       id: cat.id,
       tier: cat.tier,
       name: cat.name,
@@ -111,7 +109,6 @@ export function ladderModel(faucet: FaucetKey, collections: Collections): Ladder
       // The day it arrived. What it was merged from is left out: those cats no longer exist (#2088).
       detail: shortDay(cat.born),
     })),
-    more: Math.max(0, cats.length - ROSTER_SHOWN),
     total: cats.length,
     decay: decayLine(state.decayEvents),
   };

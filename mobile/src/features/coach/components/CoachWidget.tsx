@@ -9,12 +9,17 @@ import { PlanCard } from './CoachPlan';
 export type Destination = 'program_builder' | 'log_activity' | 'profile' | 'nutrition';
 export function CoachWidget({
   input,
+  caption,
   onResult,
+  onOpen,
   onReview,
   onNavigate,
 }: {
   input: unknown;
+  /** A chart's source line (#4406). */
+  caption?: string;
   onResult?: (result: WidgetResult) => void;
+  onOpen?: (result: WidgetResult | null) => void;
   onReview: (args: ChangePreviewArgs) => void;
   onNavigate: (destination: Destination) => void;
 }) {
@@ -29,7 +34,7 @@ export function CoachWidget({
     );
   const args = parsed.data;
   if (args.kind === 'choice_list') return <ChoiceCard args={args} onResult={onResult} />;
-  if (args.kind === 'chart') return <ChartCard args={args} onResult={onResult} />;
+  if (args.kind === 'chart') return <ChartCard args={args} onResult={onResult} caption={caption} />;
   if (args.kind === 'plan_card') return <PlanCard args={args} onResult={onResult} />;
   if (args.kind === 'handoff')
     return (
@@ -59,5 +64,5 @@ export function CoachWidget({
         )}
       </Card>
     );
-  return <ChangeCard args={args} onResult={onResult} />;
+  return <ChangeCard args={args} onResult={onResult} onOpen={onOpen} />;
 }

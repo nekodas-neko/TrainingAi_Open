@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BLOCK_TREND_THRESHOLDS } from '@trainingai/shared/ai-periodization/acwr';
 import { BLOCK_TREND_COPY, blockTrendBasis } from '@trainingai/shared/ai-periodization/block-trend-copy';
-import { blockTrendChart, blockTrendView } from '../src/features/health/data/block-trend-view.ts';
+import {
+  blockTrendChart,
+  blockTrendView,
+  withoutRepeatedEmptyReason,
+} from '../src/features/health/data/block-trend-view.ts';
 import { loadSpec, parseBlockTrend } from '../src/features/health/data/models.ts';
 
 const base = {
@@ -79,4 +83,15 @@ test('the chart band and domain come from the shared thresholds', () => {
   assert.ok(chart.domain[1] >= 1.4 && chart.domain[0] <= 0.7);
   assert.deepEqual(chart.axisLabels, ['3w ago', '', '', 'Now']);
   assert.equal(blockTrendChart(points.slice(0, 1)), null);
+});
+
+test('under a "Not enough data yet" heading the trend does not say "not enough" again', () => {
+  const view = blockTrendView(
+    parseBlockTrend({ status: 'not_enough_history', ratio: null, band: null, baselineWeeklyKg: null, spanDays: 12, points: [] }),
+  );
+  assert.deepEqual(withoutRepeatedEmptyReason(view, true), { kind: 'hidden' });
+  // With enough data for a heading, or no such heading, the card is unchanged.
+  assert.deepEqual(withoutRepeatedEmptyReason(view, false), view);
+  const ok = blockTrendView(parseBlockTrend(trend('steady')));
+  assert.deepEqual(withoutRepeatedEmptyReason(ok, true), ok);
 });

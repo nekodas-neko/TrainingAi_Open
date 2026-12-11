@@ -14,16 +14,9 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { GeneratedProgramSchema } from '../generated-program'
+import { ModelExerciseSchema } from '../../workout/model-program'
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
-
-/** A named `z.object({...})` literal from a route, so a match cannot come from a different one. */
-function schemaLiteral(src: string, name: string): string {
-  const i = src.indexOf(`const ${name} = z.object({`)
-  expect(i, `${name} not found`).toBeGreaterThan(-1)
-  const rest = src.slice(i)
-  return rest.slice(0, rest.indexOf('\n})') + 3)
-}
 
 /** What the builder client really posts: its program state, muscles and all. */
 const clientProgram = {
@@ -41,17 +34,32 @@ const clientProgram = {
 }
 
 describe('RV-76 — muscles leave the model schemas and stay in the request schema', () => {
-  for (const [file, schema] of [
-    ['app/api/generate-program/route.ts', 'GeneratedExerciseSchema'],
-    ['app/api/builder-chat/route.ts', 'BuilderExerciseSchema'],
-  ] as const) {
-    it(`${schema} no longer asks the model for muscles`, () => {
-      const literal = schemaLiteral(read(file), schema)
-      expect(literal).not.toContain('mainMuscles')
-      expect(literal).not.toContain('secondaryMuscles')
-      // Still the fields that ARE read, so this cannot pass by the schema being gutted.
-      expect(literal).toContain('name')
-      expect(literal).toContain('exerciseRole')
+  // #3750: both routes now take the exercise shape from one shared schema, so the check reads the
+  // schema itself and that each route uses it, where it used to read two literals in route source.
+  it('the shared model schema does not ask for muscles', () => {
+    const fields = Object.keys(ModelExerciseSchema.shape)
+    expect(fields).not.toContain('mainMuscles')
+    expect(fields).not.toContain('secondaryMuscles')
+    // Still the fields that ARE read, so this cannot pass by the schema being gutted.
+    expect(fields).toContain('name')
+    expect(fields).toContain('exerciseRole')
+  })
+
+  // #4060: the two model-output schemas moved out of their routes (to model-output-schemas.ts), so the
+  // source check reads that module, and each route is checked to import rather than redeclare.
+  const MODULE = 'packages/shared/src/workout/model-output-schemas.ts'
+  it(`${MODULE} builds both from the shared shape and declares no exercise schema of its own`, () => {
+    const src = read(MODULE)
+    // generate-program omits the session name since #3751 (code names the sessions from the split).
+    expect(src).toMatch(/sessions: z\.array\(ModelSessionSchema\.omit\(\{ name: true \}\)\)/)
+    expect(src).toMatch(/sessions: z\.array\(ModelSessionSchema\)/)
+    expect(src).not.toMatch(/exerciseRole: z\.enum/)
+  })
+  for (const [file, name] of [['app/api/generate-program/route.ts', 'GeneratedProgramModelSchema'], ['app/api/builder-chat/route.ts', 'BuilderChatObjectSchema']]) {
+    it(`${file} imports ${name} and declares no model schema of its own`, () => {
+      const src = read(file)
+      expect(src).toMatch(new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from '@trainingai/shared/workout/model-output-schemas'`))
+      expect(src).not.toMatch(/ModelSessionSchema|exerciseRole: z\.enum/)
     })
   }
 

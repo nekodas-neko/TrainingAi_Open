@@ -9,6 +9,8 @@ import { buildDayAudit } from '@trainingai/shared/health/score-audit/build-day-a
 import type { DayAudit } from '@trainingai/shared/health/score-audit/types'
 import { reportServerError } from '@/lib/observability'
 import { clientIp } from '@trainingai/shared/http/client-ip'
+import { safeErrorText } from '@/lib/observability/scrub-params'
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * Admin day-review: everything that fed each scored pillar on a day, in one payload — the raw
@@ -128,7 +130,8 @@ export async function GET(req: NextRequest) {
     // bounded.
     const days: DayAudit[] = []
     for (let i = 0; i < span; i++) {
-      days.push(await buildDayAudit({ repo, userId, date: shiftDateStr(start, i), tz }))
+      // A display-only audit keeps answering when a read fails: each day names what it lost (`degraded`) (#4548).
+      days.push(await buildDayAudit({ repo, userId, date: shiftDateStr(start, i), tz, onDegraded: () => {} }))
     }
 
     if (span === 1) return NextResponse.json(days[0])
@@ -150,9 +153,9 @@ export async function GET(req: NextRequest) {
     })
   } catch (err) {
     reportServerError(err, { userId, url: '/api/admin/day-review' })
-    console.error('[admin/day-review] failed:', err)
+    logError('[admin/day-review] failed:', err)
     return NextResponse.json(
-      { error: 'Failed to assemble the day audit', detail: err instanceof Error ? err.message : String(err) },
+      { error: 'Failed to assemble the day audit', detail: safeErrorText(err) },
       { status: 500 },
     )
   }

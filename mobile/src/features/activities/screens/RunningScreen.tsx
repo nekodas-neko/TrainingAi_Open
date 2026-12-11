@@ -1,3 +1,4 @@
+import { RunCardPill } from '../components/RunCardPill';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { z } from 'zod';
@@ -5,7 +6,8 @@ import { SELECTABLE_CARDIO_GOALS } from '@trainingai/shared/running/cardio-goals
 import { RUN_TYPES_FOR_STATS } from '@trainingai/shared/running/run-type-stats';
 import { targetsForRunType } from '@trainingai/shared/running/hr-targets';
 import { recommendRunType } from '@trainingai/shared/running/recommend-run-type';
-import { formatPace } from '@trainingai/shared/health/vdot';
+import { formatPace, formatPaceValue } from '@trainingai/shared/health/vdot';
+import { formatDistanceKm } from '@trainingai/shared/format/units';
 import type { RunType } from '@trainingai/shared/running/types';
 import {
   AppButton,
@@ -30,9 +32,10 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { useActivities, useMeasuredRunCompletion } from '../data/ActivityProvider';
-import { cardioWeekSpec, runningPlanSpec } from '../data/models';
+import { cardioWeekSpec, runTypeStatsSpec, runningBestsSpec, runningPlanSpec } from '../data/models';
+import { cardioPlanMode } from '../data/cardio-plan-view';
 const label: Record<RunType, string> = {
   recovery: 'Recovery run',
   easy: 'Easy run',
@@ -59,44 +62,30 @@ const initial = {
   mode: 'growing' as const,
   minutes: '30',
 };
-const n = z.number().finite().nullish();
-const bestsSpec = {
-  path: '/api/running-bests',
-  ttl: 900000,
-  schema: z.object({
-    totalRuns: z.number(),
-    best1kSec: n,
-    best5kSec: n,
-    bestAvgPaceSecPerKm: n,
-    longestDistanceKm: n,
-  }),
-};
-const statsSpec = {
-  path: '/api/running-plan/run-type-stats',
-  ttl: 900000,
-  schema: z.record(
-    z.string(),
-    z.object({ count: z.number(), avgPaceSecPerKm: n, avgDistanceKm: n, avgHr: n }),
-  ),
-};
 const paths = ['/api/running-plan', '/api/cardio-week'];
 export function RunningScreen({
   onBack,
   openActivity,
+  openAccount,
+  openPlanChoice,
+  startInSetup = false,
 }: {
   onBack: () => void;
   openActivity: () => void;
+  openAccount: () => void;
+  openPlanChoice?: () => void;
+  startInSetup?: boolean;
 }) {
-  const { today } = useHealthData(),
+  const { today } = useHealthClock(),
     { theme } = useTheme();
   const state = useWorkoutResource(runningPlanSpec(today)),
     week = useWorkoutResource(cardioWeekSpec(today));
-  const bests = useWorkoutResource(bestsSpec),
-    stats = useWorkoutResource(statsSpec);
+  const bests = useWorkoutResource(runningBestsSpec),
+    stats = useWorkoutResource(runTypeStatsSpec);
   const draft = useWorkoutDraft('running-setup', form, initial),
     action = useWorkoutAction(),
     activity = useActivities();
-  const [setup, setSetup] = useState(false);
+  const [setup, setSetup] = useState(startInSetup);
   const data = state.data,
     prescription = data?.prescription;
   useMeasuredRunCompletion(data?.heartHealth?.days);
@@ -173,7 +162,12 @@ export function RunningScreen({
     >
       <StableContent minHeight={320} loading={!data && state.loading}>
         {!state.connected ? (
-          <StateCard title="Connect your account" message="Sign in to set up a running plan." />
+          <StateCard
+            title="Connect your account"
+            message="Sign in to set up a running plan."
+            action="Sign in"
+            onAction={openAccount}
+          />
         ) : !data ? (
           <StateCard
             title="Running plan unavailable"
@@ -190,6 +184,14 @@ export function RunningScreen({
           />
         ) : (
           <>
+            {cardioPlanMode(data.plan) === 'walking' && (
+              <StateCard
+                title="You are on the walking plan"
+                message="Running cards appear when you switch to a running plan."
+                action={openPlanChoice ? 'Change plan' : undefined}
+                onAction={openPlanChoice}
+              />
+            )}
             {!!bests.data?.totalRuns && (
               <Card>
                 <AppText variant="eyebrow" tone="muted">
@@ -202,13 +204,13 @@ export function RunningScreen({
                         'Best 1K',
                         bests.data.best1kSec == null
                           ? null
-                          : `${Math.floor(bests.data.best1kSec / 60)}:${String(Math.round(bests.data.best1kSec % 60)).padStart(2, '0')}`,
+                          : formatPaceValue(bests.data.best1kSec),
                       ],
                       [
                         'Best 5K',
                         bests.data.best5kSec == null
                           ? null
-                          : `${Math.floor(bests.data.best5kSec / 60)}:${String(Math.round(bests.data.best5kSec % 60)).padStart(2, '0')}`,
+                          : formatPaceValue(bests.data.best5kSec),
                       ],
                       [
                         'Best pace',
@@ -220,7 +222,7 @@ export function RunningScreen({
                         'Longest run',
                         bests.data.longestDistanceKm == null
                           ? null
-                          : `${bests.data.longestDistanceKm.toFixed(1)} km`,
+                          : formatDistanceKm(bests.data.longestDistanceKm),
                       ],
                     ] as const
                   )
@@ -244,7 +246,7 @@ export function RunningScreen({
                         <AppText variant="caption">{label[key]}</AppText>
                         <AppText variant="micro" tone="muted">
                           {row.avgPaceSecPerKm == null ? '—' : formatPace(row.avgPaceSecPerKm)}{' '}
-                          · {row.avgDistanceKm?.toFixed(1) ?? '—'} km · {row.avgHr ?? '—'} bpm
+                          · {row.avgDistanceKm == null ? '— km' : formatDistanceKm(row.avgDistanceKm)} · {row.avgHr ?? '—'} bpm
                         </AppText>
                       </Stack>
                     );
@@ -296,11 +298,7 @@ export function RunningScreen({
                           const targets = fitness ? targetsForRunType(item.id, fitness) : null;
                           return (
                             <Stack align="center" justify="center" style={{ flex: 1 }}>
-                              <Badge
-                                label={
-                                  recommended?.type === item.id ? 'Recommended' : label[item.id]
-                                }
-                              />
+                              <RunCardPill recommended={recommended?.type === item.id} />
                               <AppText variant="hero">{label[item.id]}</AppText>
                               <AppText tone="muted" variant="caption">
                                 {blurb[item.id]}
@@ -325,7 +323,7 @@ export function RunningScreen({
                     <AppText variant="caption" tone="muted">
                       {prescription.durationMin ?? '—'} min
                       {prescription.distanceKm != null
-                        ? ` · ${prescription.distanceKm.toFixed(2)} km target`
+                        ? ` · ${formatDistanceKm(prescription.distanceKm)} target`
                         : ''}{' '}
                       · Zone {prescription.targets.zoneIds.join('–')} ·{' '}
                       {prescription.targets.hrLowBpm}–{prescription.targets.hrHighBpm} bpm

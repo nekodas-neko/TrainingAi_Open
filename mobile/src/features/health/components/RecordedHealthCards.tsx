@@ -1,6 +1,6 @@
 import { View } from 'react-native';
 import { HealthResourceHeader } from './HealthResourceHeader';
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { formatDateDisplay, shiftDateStr } from '@trainingai/shared/date-utils';
 import { computeHrZones } from '@trainingai/shared/health/hr-zones';
 import { maxHrSourceNote } from '@trainingai/shared/health/hr-source-copy';
@@ -9,6 +9,7 @@ import {
   AppText,
   Card,
   Grid,
+  Legend,
   MetricTile,
   ProgressBar,
   SegmentedControl,
@@ -19,17 +20,22 @@ import {
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { ResourceStatus } from '../../workouts/components/ResourceStatus';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { zoneSpec, sleepCorrelationSpec, hrProfileSpec, metricValue } from '../data/models';
+import { isWithheld } from '../progressPresentation';
+import { hrProfileTail, OBSERVED_MAX_LABEL } from '../data/hr-profile-line';
+import { zoneLegend } from '../../activities/data/cardio-view';
+import { timeInZoneRows, zoneCoverageNote, zoneWindowDays } from '../data/zone-rows';
 import { HealthMetricCard } from './HealthMetricCard';
 
-export function TimeInZoneCard() {
+function TimeInZoneCardImpl() {
   const { theme } = useTheme();
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const [window, setWindow] = useState<'day' | 'week' | 'month'>('week');
-  const state = useWorkoutResource(
-    zoneSpec(shiftDateStr(today, -(window === 'day' ? 0 : window === 'week' ? 6 : 29)), today),
-  );
+  const length = window === 'day' ? 1 : window === 'week' ? 7 : 30;
+  const state = useWorkoutResource(zoneSpec(shiftDateStr(today, 1 - length), today));
+  // Every day of the window gets a position; the server returns only days with heart rate.
+  const days = zoneWindowDays(today, length, state.data?.days ?? []);
   const zones = state.data ? computeHrZones(state.data.profile) : [];
   const sums = [0, 0, 0, 0, 0];
   for (const day of state.data?.days ?? []) {
@@ -37,7 +43,7 @@ export function TimeInZoneCard() {
       sums[index] += seconds;
     });
   }
-  const total = sums.reduce((sum, value) => sum + value, 0);
+  const rows = timeInZoneRows(zones, sums, theme.hrZoneColors);
   return (
     <Card>
       <HealthResourceHeader
@@ -75,7 +81,7 @@ export function TimeInZoneCard() {
             readable
             gridlines
             yAxis
-            bars={state.data.days.map((day, index) => ({
+            bars={days.map((day, index) => ({
               // Weekday names read at a glance; a month of bars would collide, so every
               // seventh bar carries its date and the rest stay blank.
               label:
@@ -92,22 +98,29 @@ export function TimeInZoneCard() {
             }))}
           />
         )}
+        {state.data && state.data.hasHrSource !== false && (
+          <Legend items={zoneLegend(theme.hrZoneColors)} />
+        )}
+        {state.data && state.data.hasHrSource !== false && zoneCoverageNote(days) && (
+          <AppText variant="caption" tone="muted">
+            {zoneCoverageNote(days)}
+          </AppText>
+        )}
         {state.data?.hasHrSource === false ? (
           <AppText variant="caption" tone="muted">
             No heart-rate source recorded for this profile.
           </AppText>
         ) : (
           state.data &&
-          zones.map((zone, index) => (
-            <Stack key={zone.id}>
+          rows.map((row) => (
+            <Stack key={row.id}>
               <Stack direction="row" justify="space-between">
                 <AppText variant="caption">
-                  {zone.name} · {zone.minBpm}–
-                  {Number.isFinite(zone.maxBpm) ? Math.round(zone.maxBpm) : 'max'} bpm
+                  {row.name} · {row.range}
                 </AppText>
-                <AppText variant="caption">{metricValue(sums[index] / 60, 'min')}</AppText>
+                <AppText variant="caption">{metricValue(row.minutes, 'min')}</AppText>
               </Stack>
-              <ProgressBar value={total ? sums[index] / total : 0} />
+              <ProgressBar value={row.fraction} color={row.color} />
             </Stack>
           ))
         )}
@@ -115,21 +128,29 @@ export function TimeInZoneCard() {
     </Card>
   );
 }
-export function SleepPerformanceCard() {
+function SleepPerformanceCardImpl() {
   const state = useWorkoutResource(sleepCorrelationSpec);
+  const withheld = isWithheld(state.data);
   if (state.data && !state.data.hasSufficientData) {
     return null;
   }
   return (
     <HealthMetricCard
       title="Sleep vs Performance"
-      points={state.data?.buckets.map((bucket) => ({
-        label: `${bucket.label} (n=${bucket.count})`,
-        value: bucket.avgPctChange,
-      }))}
+      caption={state.data && !withheld ? '% change against your own baseline' : undefined}
+      points={
+        withheld
+          ? undefined
+          : state.data?.buckets.map((bucket) => ({
+              label: `${bucket.label} (n=${bucket.count})`,
+              value: bucket.avgPctChange,
+            }))
+      }
+      chart={{ readable: true, gridlines: true, yAxis: true }}
       status={
         <ResourceStatus
           inline
+          whenActive
           label="Sleep vs Performance"
           state={state}
           refresh={state.refresh}
@@ -170,7 +191,7 @@ export function ObservedHeartCard() {
         <>
           <Grid columns={3}>
             <MetricTile
-              label="Max recorded"
+              label={OBSERVED_MAX_LABEL}
               emphasize
               value={metricValue(observed.max)}
               unit="bpm"
@@ -201,8 +222,7 @@ export function ObservedHeartCard() {
             <AppText variant="caption" tone="muted">
               Working max{' '}
               <AppText variant="caption">{metricValue(profile.workingMax, 'bpm')}</AppText> (
-              {maxNote.label}). Age estimate {metricValue(profile.estimatedMax)} · resting{' '}
-              {metricValue(profile.restingHr)}.
+              {maxNote.label}). {hrProfileTail(profile)}
             </AppText>
             {maxNote.detail && (
               <AppText variant="caption" style={warning}>
@@ -239,3 +259,5 @@ export function ObservedHeartCard() {
     </Card>
   );
 }
+export const TimeInZoneCard = memo(TimeInZoneCardImpl);
+export const SleepPerformanceCard = memo(SleepPerformanceCardImpl);

@@ -1,9 +1,12 @@
+import { clockLabel } from '../../activities/data/figure-labels';
+import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { useMemo, useState } from 'react';
 import { ActivityEditor } from '../../activities/components/ActivityEditor';
 import { useActivities, useActivityLogs } from '../../activities/data/ActivityProvider';
 import { dayTimeInstant } from '../data/manual-night';
 import { z } from 'zod';
-import { formatHoursMinutes } from '@trainingai/shared/format/units';
+import { formatDistanceKm, formatHoursMinutes } from '@trainingai/shared/format/units';
+import { formatPace } from '@trainingai/shared/health/vdot';
 import { decodeRoute } from '@trainingai/shared/activity/route-encoding';
 import {
   estimateDistanceKmAtTime,
@@ -24,8 +27,9 @@ import {
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { activityZoneModel } from '../data/activity-zones';
+import { activityHrPoints } from '../data/hr-trace';
 import { activityHistorySpec, hrProfileSpec, metricValue } from '../data/models';
 import { HealthResourceHeader } from './HealthResourceHeader';
 import { HealthViewReady } from './HealthViewReady';
@@ -44,11 +48,9 @@ export function activityFacts(log: HealthActivity) {
     .filter(([key]) => log[key] != null)
     .map(([key, label, unit]) => ({
       label,
-      value: metricValue(log[key], unit, key === 'distanceKm' ? 2 : 0),
+      value: key === 'distanceKm' ? formatDistanceKm(log[key]!) : metricValue(log[key], unit),
     }));
 }
-const pace = (v: number) =>
-  `${Math.floor(v / 60)}:${String(Math.round(v % 60)).padStart(2, '0')}/km`;
 export function ActivityDetails({ log: original }: { log: HealthActivity }) {
   const history = useWorkoutResource(activityHistorySpec);
   const entries = useActivityLogs(
@@ -57,7 +59,7 @@ export function ActivityDetails({ log: original }: { log: HealthActivity }) {
     original.date.replace(/\//g, '-'),
   );
   const log = entries.find((row) => row.id === original.id) ?? original;
-  const { timezone } = useHealthData();
+  const { timezone } = useHealthClock();
   const [editing, setEditing] = useState(false);
   const activity = useActivities();
   const { theme } = useTheme();
@@ -81,24 +83,10 @@ export function ActivityDetails({ log: original }: { log: HealthActivity }) {
     () => hr.data?.readings.slice().sort((a, b) => a.timestamp.localeCompare(b.timestamp)) ?? [],
     [hr.data],
   );
-  const points = readings.flatMap((p, i) => [
-    ...(i && Date.parse(p.timestamp) - Date.parse(readings[i - 1].timestamp) > 120000
-      ? [
-          {
-            x:
-              (Date.parse(p.timestamp) - (start ?? Date.parse(readings[0].timestamp))) / 60000 -
-              0.01,
-            label: 'Not recorded',
-            value: null,
-          },
-        ]
-      : []),
-    {
-      x: (Date.parse(p.timestamp) - (start ?? Date.parse(readings[0].timestamp))) / 60000,
-      label: p.timestamp,
-      value: p.bpm,
-    },
-  ]);
+  const points = useMemo(
+    () => activityHrPoints(readings, start, timezone),
+    [readings, start, timezone],
+  );
   const maxHr = profile.data?.workingMax ?? profile.data?.maxHr;
   const restingHr = profile.data?.restingHr;
   const routePoints = useMemo(
@@ -135,14 +123,17 @@ export function ActivityDetails({ log: original }: { log: HealthActivity }) {
   return (
     <HealthViewReady view="day" requests={[hrProfileSpec, ...(enabled ? [windowSpec] : [])]}>
       <AppText variant="caption" tone="muted">
-        {log.date} · {log.startTime ?? ''}
-        {log.endTime ? ` → ${log.endTime}` : ''}
+        {formatDateDisplay(log.date, 'short')} · {clockLabel(log.startTime)}
+        {log.endTime ? ` → ${clockLabel(log.endTime)}` : ''}
       </AppText>
       <Grid columns={3}>
         <MetricTile label="Duration" value={metricValue(log.durationMin, 'min')} />
-        <MetricTile label="Distance" value={metricValue(log.distanceKm, 'km', 2)} />
+        <MetricTile
+          label="Distance"
+          value={log.distanceKm == null ? '—' : formatDistanceKm(log.distanceKm)}
+        />
         {log.avgPaceSecPerKm != null && (
-          <MetricTile label="Average pace" value={pace(log.avgPaceSecPerKm)} />
+          <MetricTile label="Average pace" value={formatPace(log.avgPaceSecPerKm)} />
         )}
       </Grid>
       <KeyValueGrid rows={activityFacts(log)} />
@@ -185,6 +176,8 @@ export function ActivityDetails({ log: original }: { log: HealthActivity }) {
             onSelect={routePoints.length > 1 ? scrub : undefined}
             onRelease={routePoints.length > 1 ? () => setScrubPoint(null) : undefined}
             tone="heart"
+            gaps="connect"
+            dots="none"
             series={
               log.paceSeries?.length
                 ? [
@@ -245,7 +238,7 @@ export function ActivityDetails({ log: original }: { log: HealthActivity }) {
             points={log.splits.map((s) => ({ label: `Km ${s.km}`, value: s.paceSec }))}
           />
           <KeyValueGrid
-            rows={log.splits.map((s) => ({ label: `Km ${s.km}`, value: pace(s.paceSec) }))}
+            rows={log.splits.map((s) => ({ label: `Km ${s.km}`, value: formatPace(s.paceSec) }))}
           />
         </Card>
       )}

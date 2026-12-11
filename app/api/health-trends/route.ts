@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { READ } from '@trainingai/shared/health/read-names'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
@@ -6,13 +7,23 @@ import { DEFAULT_TZ, toAestDay, todayInTz, shiftDateStr, dateStrMidnightInTz } f
 import { bucketize, correlationInsight, buildExercise1rmBaseline, sessionMean1RmPct, type BucketDef, type CorrelationBucket, type CorrelationStats, type WithheldReason } from '@trainingai/shared/health/correlation'
 import { restAdherencePct, restAdherenceSets } from '@trainingai/shared/workout/rest-adherence'
 import { energyBalanceByDay } from '@trainingai/shared/health/energy-balance'
+import { countedIntakeKcal } from '@trainingai/shared/nutrition/counted-intake'
+import { countedEstimatesForRange, sharedEstimateReads } from '@/lib/health/energy-balance-service'
+import { foodLoggingCoverage } from '@/lib/nutrition/logging-completeness'
+import { liveReadinessByDayOnCurrentScale } from '@trainingai/shared/health/live-readiness'
+import { SCORE_BAND_MODERATE_MIN, SCORE_BAND_HIGH_MIN } from '@trainingai/shared/health/score-band'
+import { REST_DAY_RECOVERED_MIN } from '@trainingai/shared/health/readiness-decision-thresholds'
 import { median as medianOfValues } from '@trainingai/shared/stats'
 import { sorenessVsVolumePoints } from '@trainingai/shared/health/soreness-volume'
 import { nightSessions } from '@trainingai/shared/health/sleep-night'
+import { nightsWithDuration } from '@trainingai/shared/health/partial-night'
 import { answeredMorningScales } from '@trainingai/shared/health/self-report'
 import { minutesFromNoon } from '@trainingai/shared/health/sleep-consistency'
 import { sessionEffort, type SessionRpeSource } from '@trainingai/shared/workout/derive-session-rpe'
 import { isPlausibleSessionDuration } from '@trainingai/shared/health/workout-energy'
+import { sessionActiveMin } from '@trainingai/shared/workout/active-duration'
+import { rowsOfDeviceInUse } from '@trainingai/shared/health/per-device-normal'
+import { ouraTemperatureDeviations } from '@/lib/oura/cloud/readiness-signals-map'
 
 export interface TrendsResponse {
   view: string
@@ -34,13 +45,23 @@ export interface TrendsResponse {
    * the comment at the emit site.
    */
   restSets?: { plannedRestSec: number; restTimeSec: number }[]
+  /**
+   * `energy-balance` only (#4532). The reads this answer lost and fell back on, sorted; present only
+   * when one failed, so an unmarked answer is byte-for-byte what it was. The phone keeps a good saved
+   * copy of the view rather than a marked one.
+   */
+  degraded?: string[]
 }
 
+// Cut on the CURRENT readiness scale (v18, centre 75; #3778), read from that scale's own band
+// constants: the Moderate and High band floors (`SCORE_BAND_*`), plus the top cut-off, 80, which is
+// `REST_DAY_RECOVERED_MIN`, the rest-day "Recovered" threshold and not a band constant. The old
+// fixed 50/65/80 were v17 cut-offs.
 const RECOVERY_BUCKETS: BucketDef[] = [
-  { label: '<50',   min: 0,  max: 50  },
-  { label: '50–65', min: 50, max: 65  },
-  { label: '65–80', min: 65, max: 80  },
-  { label: '80+',   min: 80, max: 200 },
+  { label: `<${SCORE_BAND_MODERATE_MIN}`, min: 0, max: SCORE_BAND_MODERATE_MIN },
+  { label: `${SCORE_BAND_MODERATE_MIN}–${SCORE_BAND_HIGH_MIN}`, min: SCORE_BAND_MODERATE_MIN, max: SCORE_BAND_HIGH_MIN },
+  { label: `${SCORE_BAND_HIGH_MIN}–${REST_DAY_RECOVERED_MIN}`, min: SCORE_BAND_HIGH_MIN, max: REST_DAY_RECOVERED_MIN },
+  { label: `${REST_DAY_RECOVERED_MIN}+`, min: REST_DAY_RECOVERED_MIN, max: 200 },
 ]
 
 const REST_ADHERENCE_BUCKETS: BucketDef[] = [
@@ -129,8 +150,8 @@ export async function GET(req: Request) {
     ])
     // Our readiness only, matching /api/health/trends. Oura's readiness is never ours, so a day we
     // did not score drops out of the pairing rather than pairing on Oura's number (#3000).
-    const readinessByDate = new Map<string, number | null>()
-    for (const d of derivedDaily) if (d.readinessScore != null) readinessByDate.set(d.day, d.readinessScore)
+    // Every day on the current scale (#3824): a pre-v18 day is converted, one that cannot be is left out.
+    const readinessByDate = liveReadinessByDayOnCurrentScale(derivedDaily)
     // TN-57: `perceivedRecoveryTouched`, not just non-null. This is a user-facing correlation
     // against a series with a standard deviation of 0.286 across two distinct values, none of them
     // answered — a coefficient that cannot mean anything, presented as though it did.
@@ -142,7 +163,7 @@ export async function GET(req: Request) {
     const buckets = bucketize(points, RECOVERY_BUCKETS)
     const { insight, hasSufficientData, stats, withheld } = correlationInsight(
       buckets,
-      (best, worst) => `You feel most recovered (perceived recovery ${worst.avg}/5) after ${worst.label} readiness nights, vs ${best.avg}/5 after ${best.label} nights.`,
+      (best, worst) => `You feel most recovered (perceived recovery ${worst.avg}/5, 1 = best) after ${worst.label} readiness nights, vs ${best.avg}/5 after ${best.label} nights.`,
       undefined, undefined,
       { points, control: paired.map(pt => pt.d) },
     )
@@ -160,7 +181,8 @@ export async function GET(req: Request) {
       .map(ws => {
         const effort = sessionEffort(ws.sessionRpe, ws.exercises.flatMap(e => e.sets.map(set => set.rpe)))
         if (!effort) return null
-        const durationMin = (ws.completedAt!.getTime() - ws.startedAt.getTime()) / 60_000
+        // #3266: the active span, less any pause, as every other duration surface reads it.
+        const durationMin = sessionActiveMin(ws.startedAt, ws.completedAt!, ws.pausedSec)
         // LA-21, owner-decided: a session left running is culled from statistics rather than clamped.
         // `sessionLoad` is `rpe × durationMin`, so one 14-hour row is a 10× point in a series that
         // feeds the acute:chronic ratio — and a ratio distorted upward reads as "you are training far
@@ -257,8 +279,13 @@ export async function GET(req: Request) {
     ])
     // Percent-of-baseline, matching the sibling HRV view: a raw-ms bucket boundary is meaningless to
     // anyone but the user it was tuned on, and r is unchanged by the rescale.
-    const hrvByDate = new Map(bodyMetrics.filter(m => m.hrvMs != null).map(m => [m.date, m.hrvMs!]))
-    const hrvWindow = bodyMetrics.filter(m => m.date >= from28dIso && m.hrvMs != null).map(m => m.hrvMs!)
+    // #4275: the nights of the device in use, for the points and the baseline alike, so an earlier
+    // device's nights are not scored against the new device's normal in the month after a switch.
+    const hrvRows = rowsOfDeviceInUse(bodyMetrics, m => m.hrvMs, m => m.hrvSource)
+    const hrvByDate = new Map(hrvRows.map(m => [m.date, m.hrvMs!]))
+    // #4254: the normal of the device in use, never a pool of the ring's nights and Oura's, whose
+    // HRVs sit at different levels. The same rule the HRV card's baseline follows.
+    const hrvWindow = hrvRows.filter(m => m.date >= from28dIso).map(m => m.hrvMs!)
     const hrvBaseline = hrvWindow.length >= 5
       ? hrvWindow.reduce((a, v) => a + v, 0) / hrvWindow.length
       : null
@@ -294,10 +321,11 @@ export async function GET(req: Request) {
     result = { view, insight, buckets: toBucketResponse(buckets), hasSufficientData, stats, withheld }
 
   } else if (view === 'recovery-vs-strength') {
-    const [workoutSessions, bodyMetrics, ouraDaily] = await Promise.all([
+    const [workoutSessions, bodyMetrics, ouraDaily, ringSummaries] = await Promise.all([
       repo.getWorkoutSessionsFrom(userId, from90dDate),
       repo.listBodyMetrics(userId, from90dIso, todayIso),
       repo.getOuraDaily(userId, from90dIso, todayIso),
+      repo.getOuraDailySummary(userId, from90dIso, todayIso),
     ])
     const baseline = buildExercise1rmBaseline(workoutSessions)
 
@@ -310,7 +338,12 @@ export async function GET(req: Request) {
     let withheld: WithheldReason | undefined
 
     if (metric === 'temp') {
-      const tempByDate = new Map(ouraDaily.map(d => [d.date, d.temperatureDeviation ?? null]))
+      // #4254: the night's temperature in the generic shape, as readiness reads it: the ring's summary
+      // where it has one, else the cloud source's deviation (`DailyTemperatureDeviation`). It used to
+      // read `oura_daily` alone, which left the ring's nights out.
+      // The mix of ring and cloud deviations is intentional: the ring wins on a night with both, as in readiness.
+      const tempByDate = new Map<string, number>(ouraTemperatureDeviations(ouraDaily).filter(t => !t.superseded).map(t => [t.date, t.deviationC]))
+      for (const r of ringSummaries) if (r.tempDevC != null) tempByDate.set(r.date, r.tempDevC)
       for (const ws of workoutSessions) {
         const date = toAestDay(ws.startedAt, tz)
         const temp = tempByDate.get(date)
@@ -328,8 +361,13 @@ export async function GET(req: Request) {
       ))
     } else {
       const field = metric === 'rhr' ? 'restingHeartRate' : 'hrvMs'
-      const valueByDate = new Map(bodyMetrics.map(m => [m.date, m[field] ?? null]))
-      const baselineWindow = bodyMetrics.filter(m => m.date >= from28dIso && m[field] != null).map(m => m[field] as number)
+      // #4328: the nights of the device in use, as `hrv-volume` above does (#4254, #4275). Pooling
+      // devices put two insights on different HRV baselines in the month after a switch.
+      const deviceRows = metric === 'rhr'
+        ? rowsOfDeviceInUse(bodyMetrics, m => m.restingHeartRate, m => m.restingHeartRateSource)
+        : rowsOfDeviceInUse(bodyMetrics, m => m.hrvMs, m => m.hrvSource)
+      const valueByDate = new Map(deviceRows.map(m => [m.date, m[field] ?? null]))
+      const baselineWindow = deviceRows.filter(m => m.date >= from28dIso && m[field] != null).map(m => m[field] as number)
       const metricBaseline = baselineWindow.length >= 5
         ? baselineWindow.reduce((a, v) => a + v, 0) / baselineWindow.length
         : null
@@ -365,7 +403,7 @@ export async function GET(req: Request) {
     // Nights, not rows (Q-76) — an evening nap's `sleepStart` sits minutes after dinner and carries
     // its own efficiency, which is the single strongest way to manufacture a "late meal ruins your
     // sleep" gradient out of nothing.
-    for (const sleep of nightSessions(sleepSessions, tz)) {
+    for (const sleep of nightsWithDuration(nightSessions(sleepSessions, tz))) {
       if (sleep.efficiency == null) continue
       const prevDate = shiftDateStr(toAestDay(sleep.sleepStart, tz), -1)
       const candidates = [mealByDate.get(sleep.date), mealByDate.get(prevDate)].filter((d): d is Date => d != null)
@@ -400,7 +438,7 @@ export async function GET(req: Request) {
     const sleepSessions = await repo.listSleepSessions(userId, from90dIso, todayIso)
     const points: { x: number; y: number }[] = []
     const control: number[] = []
-    for (const night of nightSessions(sleepSessions, tz)) {
+    for (const night of nightsWithDuration(nightSessions(sleepSessions, tz))) {
       if (night.durationHours == null) continue
       points.push({ x: minutesFromNoon(night.sleepStart.toISOString(), tz), y: night.durationHours })
       control.push(dayIndex(night.date))
@@ -421,7 +459,38 @@ export async function GET(req: Request) {
       repo.listBodyMetrics(userId, from90dIso, todayIso),
     ])
     const baseline = buildExercise1rmBaseline(workoutSessions)
-    const balanceByDate = energyBalanceByDay(bodyMetrics)
+    // Counted intake (#2863) on days the user marked food logging finished, against a device active
+    // kcal reading. A day missing either is skipped, never read as zero.
+    const dates = bodyMetrics.map(m => m.date).sort()
+    // #4532. The reads below that fall back to a lesser answer when they fail, named so the answer can
+    // say so. A lost check-ins read changes which days count as finished, a lost estimate or
+    // completeness read changes what was eaten on them: the chart's median moves with no other sign.
+    // Every other read in this view is loud (a failure is a 500).
+    const failed = new Set<string>()
+    const [foodSummary, dayCheckins] = await Promise.all([
+      repo.listFoodLogsSummary(userId, from90dIso, todayIso),
+      repo.listDayCheckins(userId, from90dIso, todayIso, 'evening')
+        .catch(() => { failed.add(READ.checkIns); return [] as Awaited<ReturnType<typeof repo.listDayCheckins>> }),
+    ])
+    const loggedByDate = new Map(foodSummary.map(r => [r.date, r.calories]))
+    const allDates = [...new Set([...dates, ...loggedByDate.keys()])].sort()
+    const [estimatesByDate, { complete }] = await Promise.all([
+      countedEstimatesForRange(repo, userId, allDates, sharedEstimateReads(repo, userId), read => { failed.add(read) }),
+      foodLoggingCoverage(repo, userId, from90dIso, todayIso,
+        dayCheckins.filter(c => c.foodLoggingCompletedAt != null).map(c => c.logDate),
+        () => { failed.add(READ.loggingCompleteness) }),
+    ])
+    const balanceByDate = energyBalanceByDay(bodyMetrics.map(m => {
+      const logged = loggedByDate.get(m.date)
+      const estimates = estimatesByDate.get(m.date) ?? []
+      return {
+        date: m.date,
+        intakeKcal: logged == null && estimates.length === 0 ? null
+          : countedIntakeKcal({ loggedKcal: logged ?? 0, estimates }),
+        activeCalories: m.activeCalories,
+        loggingComplete: complete.has(m.date),
+      }
+    }))
     const median = medianOfValues([...balanceByDate.values()])
 
     const points: { x: number; y: number }[] = []
@@ -444,7 +513,7 @@ export async function GET(req: Request) {
       { insufficient: 'Log food and workouts on the same days to unlock this.' },
       { points, control },
     )
-    result = { view, insight, buckets: toBucketResponse(buckets), hasSufficientData, stats, withheld }
+    result = { view, insight, buckets: toBucketResponse(buckets), hasSufficientData, stats, withheld, ...(failed.size > 0 ? { degraded: [...failed].sort() } : {}) }
 
   } else if (view === 'soreness-volume') {
     const [workoutSessions, checkins] = await Promise.all([

@@ -19,16 +19,20 @@ const module = '../modules/home-widgets/android/src/main/';
 test('kcal left is Home\'s nutrition card: the budget alone, with no fall back to the calorie target', () => {
   const totals = { calories: 1260, proteinG: 98, carbsG: 132, fatG: 46 };
   const home = budgetEnergyModel({ totals, recordedIntake: null, budgetKcal: null });
-  const screen = nutritionEnergyModel({ totals, recordedIntake: null, budgetKcal: null, targetCalories: 2300, targets: {}, scaledTargets: null });
+  // #3670 ③: the Nutrition screen's model has no fallback either now, as the current app (#2071).
+  const screen = nutritionEnergyModel({ totals, recordedIntake: null, budgetKcal: null, targets: {}, scaledTargets: null });
   assert.equal(home.remaining, null);
-  assert.equal(screen.remaining, 1040);
+  assert.equal(screen.remaining, null);
   assert.deepEqual(remainingText(1040), { value: '1,040', label: 'kcal left' });
 });
 
 test('WidgetSync takes kcal from budgetEnergyModel and the macro targets from the Nutrition screen\'s model', async () => {
   const source = await read('../src/features/widgets/WidgetSync.tsx');
-  assert.match(source, /budgetEnergyModel\(\{[^}]*budgetKcal: energyData\?\.balance\?\.budgetKcal/s);
-  assert.match(source, /nutritionEnergyModel\(\{/);
+  // The two models are built together in widgetEnergyModels (tests/widget-marked-energy-4547.test.ts runs it).
+  assert.match(source, /widgetEnergyModels\(\{/);
+  const holder = await read('../src/features/widgets/energy-hold.ts');
+  assert.match(holder, /budgetEnergyModel\(\{[^}]*budgetKcal/s);
+  assert.match(holder, /nutritionEnergyModel\(\{/);
   assert.match(source, /\n\s+budget,\n/);
   const snapshot = await read('../src/features/widgets/snapshot.ts');
   assert.match(snapshot, /kcal: budget\?\.remaining == null/);
@@ -150,6 +154,7 @@ test('launch targets: the screens a widget can ask for, and nothing else', () =>
   assert.deepEqual(parseLaunchTarget('home'), { kind: 'home' });
   assert.deepEqual(parseLaunchTarget('workout'), { kind: 'workout' });
   assert.deepEqual(parseLaunchTarget('nutrition'), { kind: 'nutrition' });
+  assert.deepEqual(parseLaunchTarget('collection'), { kind: 'collection' });
   assert.deepEqual(parseLaunchTarget('train-instead'), { kind: 'train-instead' });
   assert.deepEqual(parseLaunchTarget('next-session:12'), { kind: 'session', id: '12' });
   assert.deepEqual(parseLaunchTarget('next-session:a:b'), { kind: 'session', id: 'a:b' });
@@ -187,7 +192,7 @@ test('every resource and id the Kotlin names exists, so a typo fails here and no
   for (const [, name] of kotlin.matchAll(/R\.color\.(\w+)/g)) assert.ok(names(colors, 'color').has(name!), `R.color.${name}`);
   for (const [, name] of kotlin.matchAll(/R\.layout\.(\w+)/g)) assert.ok(layoutFiles.has(name!), `R.layout.${name}`);
   // Resources the XML names: strings, colours and drawables.
-  const xmlFiles = [layouts, ...(await Promise.all(['xml/home_widget_today_info.xml', 'xml/home_widget_next_info.xml', 'xml/home_widget_nutrition_info.xml', 'drawable/home_widget_background.xml'].map((file) => read(`${module}res/${file}`))))].join('\n');
+  const xmlFiles = [layouts, ...(await Promise.all(['xml/home_widget_today_info.xml', 'xml/home_widget_next_info.xml', 'xml/home_widget_nutrition_info.xml', 'xml/home_widget_collection_info.xml', 'drawable/home_widget_background.xml'].map((file) => read(`${module}res/${file}`))))].join('\n');
   const drawables = new Set((await readdir(new URL('drawable/', res))).map((name) => name.replace('.xml', '')));
   for (const [, name] of xmlFiles.matchAll(/@string\/(\w+)/g)) assert.ok(names(strings, 'string').has(name!), `@string/${name}`);
   for (const [, name] of xmlFiles.matchAll(/@color\/(\w+)/g)) assert.ok(names(colors, 'color').has(name!), `@color/${name}`);
@@ -197,11 +202,11 @@ test('every resource and id the Kotlin names exists, so a typo fails here and no
 
 test('the manifest registers each widget and keeps every receiver private', async () => {
   const manifest = await read(`${module}AndroidManifest.xml`);
-  for (const provider of ['TodayWidgetProvider', 'NextWorkoutWidgetProvider', 'NutritionWidgetProvider', 'WaterTapReceiver', 'WidgetRefreshReceiver']) {
+  for (const provider of ['TodayWidgetProvider', 'NextWorkoutWidgetProvider', 'NutritionWidgetProvider', 'CollectionWidgetProvider', 'WaterTapReceiver', 'WidgetRefreshReceiver']) {
     assert.match(manifest, new RegExp(`android:name="expo\\.modules\\.homewidgets\\.${provider}"\\s+android:exported="false"`));
   }
   assert.doesNotMatch(manifest, /exported="true"|SCHEDULE_EXACT_ALARM|USE_EXACT_ALARM|RECEIVE_BOOT_COMPLETED/);
-  for (const name of ['today', 'next', 'nutrition']) {
+  for (const name of ['today', 'next', 'nutrition', 'collection']) {
     const info = await read(`${module}res/xml/home_widget_${name}_info.xml`);
     assert.match(info, /android:updatePeriodMillis="0"/, 'a timer would only redraw the same snapshot and wake the phone');
     assert.match(info, /android:widgetCategory="home_screen"/);
@@ -229,7 +234,7 @@ test('the widgets\' colours are the app\'s: values and values-night mirror the t
   assert.deepEqual([light.water, dark.water], [progressColors.light.goals.Water, progressColors.dark.goals.Water]);
   assert.deepEqual([light.good, dark.good], [statusColors.light.success, statusColors.dark.success]);
   assert.deepEqual([light.drained, dark.drained], [statusColors.light.danger, statusColors.dark.danger]);
-  assert.deepEqual([light.low, dark.low], [domainTones.light.checkin.foreground, domainTones.dark.checkin.foreground]);
+  assert.deepEqual([light.low, dark.low], [domainTones.light.checkin.foreground, statusColors.dark.warning]);
 });
 
 test('the rest-day card offers "Train instead", which Home answers with its own override', async () => {

@@ -1,7 +1,10 @@
-import { ApiError } from '../account/api/client.ts';
+import { ApiError, isAuthRefusal } from '../account/api/client.ts';
 import type { AccountReader } from '../account/session.ts';
 import type { ScopedStorage } from '../../core/storage/LocalStorage.ts';
 import { RefreshPolicy } from '../../core/sync/RefreshPolicy.ts';
+import { isMarked } from '../../core/sync/marked-answer.ts';
+import { toAestDay } from '@trainingai/shared/date-utils';
+import { HELD_COPY_MS } from './data/WorkoutResources.ts';
 import { failureNotice } from '../../core/reporting/index.ts';
 import {
   applyMuscleLibrary,
@@ -22,6 +25,9 @@ export type CatalogState = {
   notice: string | null;
 };
 const key = 'workout-catalog.v1';
+// When the person last wrote something this catalogue lists (the journal upload). A saved catalogue
+// from before it is shown but never held against a marked answer, also after a restart.
+const writeKey = 'workout-catalog.last-write.v1';
 
 export class WorkoutCatalogStore {
   private storage: ScopedStorage;
@@ -42,6 +48,12 @@ export class WorkoutCatalogStore {
   private refreshing: Promise<void> | null = null;
   private freshness: RefreshPolicy;
   private revision = 0;
+  /**
+   * The last catalogue built from an unmarked answer (#4547), with when and on which local day. A marked
+   * answer (a lost typed starting weight) does not replace it for up to HELD_COPY_MS of the same day.
+   */
+  private good: { catalog: WorkoutCatalog; at: number; day: string | null; fromDisk?: boolean } | null = null;
+  private lastWriteAt: number | null = null;
 
   constructor(
     storage: ScopedStorage,
@@ -52,6 +64,15 @@ export class WorkoutCatalogStore {
     this.reader = reader;
     this.freshness = new RefreshPolicy(now);
   }
+  /** The local day of an instant, or null when it cannot be told (an absurd time, a bad zone): never throws. */
+  private dayOf(at: number): string | null {
+    try {
+      const timezone = (this.reader as { timezone?: string | null }).timezone;
+      return toAestDay(new Date(at), timezone ?? undefined);
+    } catch {
+      return null;
+    }
+  }
   getSnapshot = () => this.current;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -61,6 +82,7 @@ export class WorkoutCatalogStore {
   };
   cancel() {
     this.generation++;
+    this.good = null;
     this.loading = null;
     this.refreshing = null;
     this.hydrated = false;
@@ -95,7 +117,15 @@ export class WorkoutCatalogStore {
       return;
     }
     this.hydrated = true;
-    if (catalog && this.revision === 0) {
+    // A saved catalogue built from a marked answer is shown but is read again at once (#4547). One
+    // saved before a write the person made in this run is shown too, but is not a good copy to hold:
+    // the next answer has their change in it, marked or not. A write from before a restart is checked
+    // when a marked answer arrives (`fromDisk`), so opening the app reads nothing more than it did.
+    const written = !!catalog && this.lastWriteAt !== null && this.lastWriteAt >= catalog.savedAt;
+    if (catalog && !catalog.partial && !written) {
+      this.good = { catalog, at: catalog.savedAt, day: this.dayOf(catalog.savedAt), fromDisk: true };
+    }
+    if (catalog && this.revision === 0 && !catalog.partial) {
       this.freshness.succeeded(catalog.savedAt);
     }
     this.publish({
@@ -116,8 +146,16 @@ export class WorkoutCatalogStore {
     }
     return this.requestRefresh(false);
   };
-  invalidate = (): Promise<void> => {
+  invalidate = ({ background = false }: { background?: boolean } = {}): Promise<void> => {
     this.revision++;
+    // The person's own write (the journal upload) expired this view: the next answer is shown even
+    // when it is marked, as on `main`. The held copy would hide the session they just finished. A
+    // background caller (a health import) expires the view too but keeps the held copy.
+    if (!background) {
+      this.good = null;
+      this.lastWriteAt = this.now();
+      this.storage.set(writeKey, String(this.lastWriteAt)).catch(() => undefined);
+    }
     this.freshness.invalidate();
     return this.requestRefresh(false);
   };
@@ -149,22 +187,88 @@ export class WorkoutCatalogStore {
     });
     return this.refreshing;
   }
+  /**
+   * The catalogue keeps only name and muscles, so it asks for just those. A server that predates
+   * `?fields=muscles` answers 400 or 404, or a body this cannot read: then it reads the full library,
+   * which is what every refresh did before, so the order the app and server update in does not matter.
+   */
+  private async readMuscleLibrary() {
+    let body: unknown;
+    try {
+      body = await this.reader.get('/api/exercise-library', { fields: 'muscles' });
+    } catch (error) {
+      if (!(error instanceof ApiError) || (error.status !== 400 && error.status !== 404)) {
+        throw error;
+      }
+      return readExerciseMuscles(await this.reader.get('/api/exercise-library'));
+    }
+    try {
+      return readExerciseMuscles(body);
+    } catch {
+      return readExerciseMuscles(await this.reader.get('/api/exercise-library'));
+    }
+  }
   private async fetch(generation: number, revision: number) {
     try {
-      const [meta, next] = await Promise.all([
-        this.reader.get('/api/workout-data', { tab: 'meta' }),
-        this.reader.get('/api/next-session'),
-      ]);
+      // `all` starts with the other two so the tab opens in one round, not two in series.
+      // Its failure is only read when a program exists; otherwise it is ignored.
+      const metaRequest = this.reader.get('/api/workout-data', { tab: 'meta' });
+      const nextRequest = this.reader.get('/api/next-session');
+      const allRequest = this.reader.get('/api/workout-data', { tab: 'all' });
+      allRequest.catch(() => undefined);
+      const [meta, next] = await Promise.all([metaRequest, nextRequest]);
       if (generation !== this.generation) {
         return;
       }
       const hasProgram =
         typeof meta === 'object' && meta !== null && 'program' in meta && !!meta.program;
-      const all = hasProgram ? await this.reader.get('/api/workout-data', { tab: 'all' }) : null;
+      const all = hasProgram ? await allRequest : null;
       if (generation !== this.generation) {
         return;
       }
       let catalog = buildCatalog(meta, next, all, this.reader, this.now());
+      // #4547. An answer that lost the typed starting weights shows lower or no suggested weights. It
+      // does not replace a good catalogue of the same day held for under half an hour, on screen or on
+      // disk; with none held it is built as before but marked, so it is not trusted as fresh.
+      const marked = isMarked(meta) || isMarked(all);
+      if (marked) {
+        // A good copy read back from disk may be older than the person's last write, made before a
+        // restart: then it is not held either. Looked up once, and only when it matters.
+        const fromDisk = this.good?.fromDisk ? this.good : null;
+        if (fromDisk) {
+          let writtenAt: number | null = null;
+          try {
+            const stored = Number(await this.storage.get(writeKey));
+            writtenAt = Number.isFinite(stored) && stored > 0 ? stored : null;
+          } catch {
+            // No record of a write: the saved catalogue is held as before.
+          }
+          if (generation !== this.generation) {
+            return;
+          }
+          if (this.good === fromDisk) {
+            if (writtenAt !== null && writtenAt >= fromDisk.at) this.good = null;
+            else fromDisk.fromDisk = false;
+          }
+        }
+        const held = this.good;
+        const age = held ? this.now() - held.at : -1;
+        const today = this.dayOf(this.now());
+        if (held && age >= 0 && age <= HELD_COPY_MS && held.day !== null && held.day === today) {
+          if (revision === this.revision) {
+            this.freshness.failed();
+          }
+          this.publish({
+            ...this.current,
+            status: 'ready',
+            catalog: held.catalog,
+            refreshing: false,
+            refreshingManually: false,
+          });
+          return;
+        }
+        catalog = { ...catalog, partial: true };
+      }
       if (!this.current.catalog) {
         this.publish({ ...this.current, status: 'ready', catalog, source: 'server', notice: null });
         catalog = {
@@ -179,7 +283,7 @@ export class WorkoutCatalogStore {
       }
       if (hasProgram) {
         const [library, recovery] = await Promise.allSettled([
-          this.reader.get('/api/exercise-library').then(readExerciseMuscles),
+          this.readMuscleLibrary(),
           this.reader.get('/api/muscle-recovery').then(readRecovery),
         ]);
         if (library.status === 'fulfilled') {
@@ -203,7 +307,14 @@ export class WorkoutCatalogStore {
         return;
       }
       if (revision === this.revision) {
-        this.freshness.succeeded(catalog.savedAt);
+        if (marked) {
+          this.freshness.failed();
+        } else {
+          this.freshness.succeeded(catalog.savedAt);
+        }
+      }
+      if (!marked && revision === this.revision) {
+        this.good = { catalog, at: catalog.savedAt, day: this.dayOf(catalog.savedAt) };
       }
       this.publish({
         cacheReady: true,
@@ -218,8 +329,7 @@ export class WorkoutCatalogStore {
       if (generation !== this.generation) {
         return;
       }
-      const unauthorized =
-        error instanceof ApiError && (error.status === 401 || error.status === 403);
+      const unauthorized = isAuthRefusal(error);
       const catalog = unauthorized ? null : this.current.catalog;
       if (revision === this.revision) {
         this.freshness.failed();

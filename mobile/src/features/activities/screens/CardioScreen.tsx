@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { openAfterClose, type AfterClose } from '../data/open-after-close';
+import { pickActivity } from '../data/pick-activity';
 import {
   zoneLabel,
-  ANY_ACTIVITY,
   CARD_TITLE,
   PROGRESS_LABEL,
   RATIONALE,
@@ -28,7 +29,7 @@ import {
   TouchSurface,
 } from '../../../shared/ui';
 import { useActivities, useMeasuredRunCompletion } from '../data/ActivityProvider';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import {
@@ -37,7 +38,16 @@ import {
   runningPlanSpec,
   type ActivityType,
 } from '../data/models';
-import { ActivityPicker } from '../components/ActivityPicker';
+import { StartActivitySheet } from '../components/StartActivitySheet';
+import { startActions } from '../data/cardio-start-actions';
+import {
+  startButtonTitle,
+  treadmillType,
+  type StartStep,
+  type TreadmillKind,
+} from '../data/cardio-start';
+import { floorLine, showWeekList } from '../data/cardio-week-view';
+import { InProgressSheet } from '../components/InProgressSheet';
 import {
   BaselinesRow,
   HeartProfileCard,
@@ -48,37 +58,55 @@ import {
 } from '../components/CardioCards';
 import { latestBaselines } from '../data/cardio-view';
 import { CardioTrends } from '../components/CardioTrends';
+import { WalkingTodayCard, WalkingWeekCard } from '../components/WalkingWeekCards';
+import { cardioPlanMode, showStepsQuotaCard } from '../data/cardio-plan-view';
 
 export function CardioScreen({
   onBack,
   openActivity,
-  openSettings,
+  openAccount,
   openRunning,
+  openPlanChoice,
   openWalk,
   openBaselines,
 }: {
   onBack: () => void;
   openActivity: () => void;
-  openSettings: () => void;
+  openAccount: () => void;
   openRunning: () => void;
+  openPlanChoice: () => void;
   openWalk: () => void;
   openBaselines: () => void;
 }) {
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const { theme } = useTheme();
   const week = useWorkoutResource(cardioWeekSpec(today)),
     running = useWorkoutResource(runningPlanSpec(today));
   const baselines = useWorkoutResource(baselinesSpec);
   const activity = useActivities();
-  const [picker, setPicker] = useState(false),
-    [timePicker, setTimePicker] = useState(false),
+  const [timePicker, setTimePicker] = useState(false),
     [minutes, setMinutes] = useState(30);
   const [error, setError] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
-    [choose, setChoose] = useState(false);
+    [startOpen, setStartOpen] = useState(false),
+    [startStep, setStartStep] = useState<StartStep>('root');
+  // Why the last start failed, shown in the chooser itself; `error` only reaches the header.
+  const [pickError, setPickError] = useState<string | null>(null);
+  // An activity is already open: null, the notice, or the notice already asking to discard.
+  const [inProgress, setInProgress] = useState<null | 'notice' | 'discard'>(null);
   const data = week.data,
     plan = running.data;
   useMeasuredRunCompletion(plan?.heartHealth?.days);
+  // #3779: no plan asks "walk or run" first (once per visit); a walking plan swaps the run cards for its week.
+  const mode = running.data ? cardioPlanMode(plan?.plan) : null;
+  const walking = mode === 'walking' ? plan?.walking : null;
+  const askedChoice = useRef(false);
+  useEffect(() => {
+    if (mode === 'choice' && week.connected && !askedChoice.current) {
+      askedChoice.current = true;
+      openPlanChoice();
+    }
+  }, [mode, week.connected, openPlanChoice]);
   const day = plan?.heartHealth?.days.find((day) => day.date.replace(/\//g, '-') === today);
   const runMin = plan?.run?.durationMin;
   const target = day?.targetMin ?? (runMin != null && runMin > 0 ? Math.round(runMin) : undefined);
@@ -111,22 +139,97 @@ export function CardioScreen({
         },
       })
     : null;
-  async function select(type: ActivityType) {
-    if (!activity.store || busy) {
-      return;
-    }
+  // One start at a time: `busy` is state and lags a second tap in the same frame, this does not.
+  const working = useRef(false);
+  // A sheet's close and the navigation it leads to are never in the same commit (#4099): the
+  // Modal has to finish closing before this screen is hidden behind the next one.
+  const later = useRef<AfterClose | null>(null);
+  // False while this screen is hidden behind another: nothing here navigates from a hidden screen.
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+      later.current?.cancel();
+    };
+  }, []);
+  function afterSheet(next: () => void, settled?: () => void) {
+    later.current?.cancel();
+    later.current = openAfterClose(next, undefined, undefined, settled, () => shown.current);
+  }
+  function openStart(step: StartStep = 'root') {
+    setError(null);
+    setPickError(null);
+    setStartStep(step);
+    setStartOpen(true);
+  }
+  const resumeOpen = () => {
+    afterSheet(openActivity);
+    setInProgress(null);
+  };
+  const select = (type: ActivityType) =>
+    pickActivity(
+      working,
+      {
+        store: activity.store,
+        hasSession: !!activity.session,
+        closeSheet: () => {
+          setStartOpen(false);
+        },
+        afterSheet,
+        openActivity,
+        inProgress: () => {
+          afterSheet(() => setInProgress('notice'));
+          setStartOpen(false);
+        },
+        setBusy,
+        setError: (message) => {
+          setError(message);
+          setPickError(message);
+        },
+      },
+      type,
+    );
+  // Logging a finished treadmill session: record it, then open it, once. The lock is held until
+  // the sheet has closed and the screen has navigated (#4099).
+  function recordTreadmill(minutes: number, kind: TreadmillKind) {
+    if (!activity.store || working.current) return;
+    working.current = true;
     setBusy(true);
     setError(null);
-    try {
-      await activity.store.start(type);
-      setPicker(false);
-      openActivity();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not start activity.');
-    } finally {
+    setPickError(null);
+    const release = () => {
+      working.current = false;
       setBusy(false);
-    }
+    };
+    void activity.store
+      .recordCompleted(treadmillType(kind), minutes)
+      .then(() => {
+        afterSheet(openActivity, release);
+        setStartOpen(false);
+      })
+      .catch((cause) => {
+        const message = cause instanceof Error ? cause.message : 'Could not open the activity.';
+        setError(message);
+        setPickError(message);
+        release();
+      });
   }
+  // What every start control does: the rule is in `startActions`, shared with its tests. One set
+  // per surface, because each closes the sheet it sits in (the card has none).
+  const startDeps = {
+    hasSession: !!activity.session,
+    select: (type: ActivityType) => void select(type),
+    recordTreadmill: (minutes: number, kind: TreadmillKind) => recordTreadmill(minutes, kind),
+    openWalk,
+    openRunning,
+    openStart,
+    showInProgress: () => setInProgress('notice'),
+    afterSheet: (next: () => void) => afterSheet(next),
+  };
+  const fromSheet = startActions(startDeps, () => setStartOpen(false));
+  const fromTimePicker = startActions(startDeps, () => setTimePicker(false));
+  const fromCard = startActions(startDeps);
   return (
     <PageLayout
       title="Cardio Hub"
@@ -148,25 +251,44 @@ export function CardioScreen({
       }
     >
       {activity.session && (
-        <HubCard
-          title={activity.session.mode === 'done' ? 'Review activity' : 'Resume activity'}
-          subtitle={activity.session.title || activity.session.type.label}
-          icon="timer"
-          onPress={openActivity}
-        />
+        <>
+          <HubCard
+            title={activity.session.mode === 'done' ? 'Review activity' : 'Resume activity'}
+            subtitle={activity.session.title || activity.session.type.label}
+            icon="timer"
+            onPress={openActivity}
+          />
+          <AppButton
+            title="Discard activity"
+            variant="secondary"
+            onPress={() => setInProgress('discard')}
+          />
+        </>
       )}
       {!week.connected ? (
         <StateCard
           title="Connect your account"
           message="Sign in to load your cardio week and log activities."
-          action="Account & settings"
-          onAction={openSettings}
+          action="Sign in"
+          onAction={openAccount}
         />
       ) : (
         <>
-          <StableContent minHeight={540} loading={!data && week.loading}>
+          <StableContent minHeight={540} releaseWhenLoaded loading={!data && week.loading}>
             {data ? (
               <>
+                {walking && (
+                  <>
+                    <WalkingWeekCard walking={walking} />
+                    <WalkingTodayCard
+                      walking={walking}
+                      busy={busy}
+                      onGuidedWalk={() => fromCard.kind('guided')}
+                      onOther={() => fromCard.startSheet('else')}
+                      onTreadmill={() => fromCard.startSheet('treadmill')}
+                    />
+                  </>
+                )}
                 <HeartProfileCard heart={data.heart} hasSource={data.quota.hasHrSource} />
                 <TouchSurface
                   accessibilityRole="button"
@@ -215,7 +337,7 @@ export function CardioScreen({
                     }
                   />
                 )}
-                <StepsQuotaCard steps={data.steps} />
+                {showStepsQuotaCard(walking) && <StepsQuotaCard steps={data.steps} />}
                 {plan?.run && (
                   <Card>
                     <Stack direction="row" align="center">
@@ -231,8 +353,13 @@ export function CardioScreen({
                       )}
                     </Stack>
                     <AppText variant="caption" tone="muted">
-                      {criterionLine(target ?? null)} · {ANY_ACTIVITY}
+                      {criterionLine(target ?? null)}
                     </AppText>
+                    {floorLine(plan.heartHealth?.floorBpm) && (
+                      <AppText variant="micro" tone="muted">
+                        {floorLine(plan.heartHealth?.floorBpm)}
+                      </AppText>
+                    )}
                     <AppText>{RATIONALE}</AppText>
                     <Stack direction="row" justify="space-between">
                       <AppText variant="caption">{PROGRESS_LABEL}</AppText>
@@ -263,83 +390,17 @@ export function CardioScreen({
                         No heart rate recorded during it, so it has no counted minutes yet.
                       </AppText>
                     )}
-                    {!day?.met && plan.run.status !== 'completed' && (
-                      <AppButton
-                        title={choose ? 'Back' : 'Start an activity'}
-                        variant="secondary"
-                        onPress={() => setChoose(!choose)}
-                      />
-                    )}
-                    {choose && (
-                      <>
-                        <HubCard
-                          title="Run"
-                          subtitle="Start a run"
-                          onPress={() =>
-                            activity.session
-                              ? openActivity()
-                              : void select({
-                                  id: 'run',
-                                  label: 'Run',
-                                  icon: 'PersonSimpleRun',
-                                  isDistanceBased: true,
-                                })
-                          }
-                          icon="legs"
-                        />
-                        <HubCard
-                          title="Guided walk"
-                          subtitle="Fast and easy intervals"
-                          onPress={openWalk}
-                          icon="legs"
-                        />
-                        <Card>
-                          <AppText variant="label">Treadmill walk</AppText>
-                          <Stack direction="row">
-                            {[20, 30, 45].map((minutes) => (
-                              <AppButton
-                                key={minutes}
-                                title={`${minutes} min`}
-                                variant="surface"
-                                disabled={busy || !!activity.session}
-                                style={{ flex: 1 }}
-                                onPress={() => {
-                                  setBusy(true);
-                                  void activity
-                                    .store!.recordCompleted(
-                                      {
-                                        id: 'treadmill',
-                                        label: 'Treadmill walk',
-                                        icon: 'PersonSimpleWalk',
-                                        isDistanceBased: false,
-                                      },
-                                      minutes,
-                                    )
-                                    .then(openActivity)
-                                    .catch((cause) =>
-                                      setError(
-                                        cause instanceof Error
-                                          ? cause.message
-                                          : 'Could not open the activity.',
-                                      ),
-                                    )
-                                    .finally(() => setBusy(false));
-                                }}
-                              />
-                            ))}
-                          </Stack>
-                        </Card>
-                        <HubCard
-                          title="Other activity"
-                          subtitle="Treadmill, cycle, anything logged"
-                          icon="activity"
-                          onPress={() => setPicker(true)}
-                        />
-                      </>
-                    )}
+                    <AppButton
+                      title={startButtonTitle(!!activity.session)}
+                      variant={met ? 'secondary' : 'primary'}
+                      disabled={!activity.ready && !activity.session}
+                      onPress={() => fromCard.startSheet('root')}
+                    />
                   </Card>
                 )}
-                <WeekList days={plan?.heartHealth?.days ?? []} today={today} />
+                {showWeekList(plan) && (
+                  <WeekList days={plan?.heartHealth?.days ?? []} today={today} />
+                )}
               </>
             ) : (
               <StateCard
@@ -353,7 +414,7 @@ export function CardioScreen({
           <AppText variant="eyebrow" tone="muted">
             What do you want to do?
           </AppText>
-          {!data?.hasRunningPlan && (
+          {!data?.hasRunningPlan && mode !== 'walking' && (
             <AppButton
               title="How much time do you have?"
               variant="surface"
@@ -361,47 +422,45 @@ export function CardioScreen({
               onPress={() => setTimePicker(true)}
             />
           )}
-          <HubCard
-            title="Run"
-            subtitle={data?.hasRunningPlan ? 'Your running plan' : 'Set up a running plan'}
-            badge={data?.hasRunningPlan ? 'Program' : undefined}
-            icon="legs"
-            tone="recovery"
-            onPress={openRunning}
-          />
-          <HubCard
-            title="Guided walk"
-            subtitle="Interval walk with fast and easy blocks"
-            icon="legs"
-            tone="brand"
-            onPress={openWalk}
-          />
-          <HubCard
-            title="Other activity"
-            subtitle="Treadmill, cycle, anything logged"
-            icon="activity"
-            tone="neutral"
-            onPress={
-              activity.ready && !activity.session
-                ? () => setPicker(true)
-                : activity.session
-                  ? openActivity
-                  : undefined
-            }
-          />
+          {mode === 'running' && data?.hasRunningPlan && (
+            <HubCard
+              title="Your running plan"
+              subtitle="Today's run and the weeks ahead"
+              badge="Program"
+              icon="legs"
+              tone="neutral"
+              onPress={openRunning}
+            />
+          )}
+          {mode && (
+            <HubCard
+              title="Change plan"
+              subtitle="Walking and heart health, or running"
+              icon="swap"
+              tone="neutral"
+              onPress={openPlanChoice}
+            />
+          )}
           <CardioTrends />
         </>
       )}
-      <ActivityPicker
-        visible={picker}
+      <StartActivitySheet
+        visible={startOpen}
+        initialStep={startStep}
         busy={busy}
-        onClose={() => setPicker(false)}
-        onSelect={(type) => void select(type)}
+        error={pickError}
+        onClose={() => setStartOpen(false)}
+        onDismiss={() => later.current?.closed()}
+        onKind={fromSheet.kind}
+        onTreadmillNow={fromSheet.treadmillNow}
+        onTreadmillLog={fromSheet.treadmillLog}
+        onType={fromSheet.type}
       />
       <Sheet
         visible={timePicker}
         title="How much time do you have?"
         onClose={() => setTimePicker(false)}
+        onDismiss={() => later.current?.closed()}
       >
         <ChoiceTiles
           label="Time available"
@@ -429,30 +488,32 @@ export function CardioScreen({
             style={{ flex: 1 }}
             title="Run"
             variant="surface"
-            onPress={() => {
-              setTimePicker(false);
-              openRunning();
-            }}
+            onPress={() => fromTimePicker.runningPlan()}
           />
           <AppButton
             style={{ flex: 1 }}
             title="Walk"
             variant="surface"
-            onPress={() => {
-              setTimePicker(false);
-              openWalk();
-            }}
+            onPress={() => fromTimePicker.kind('guided')}
           />
         </Stack>
         <AppButton
           title="Log activity"
-          disabled={!activity.ready || !!activity.session}
-          onPress={() => {
-            setTimePicker(false);
-            setPicker(true);
-          }}
+          disabled={!activity.ready}
+          onPress={() => fromTimePicker.startSheet('root')}
         />
       </Sheet>
+      <InProgressSheet
+        visible={inProgress !== null}
+        title={activity.session?.title || activity.session?.type.label || 'The activity'}
+        startConfirming={inProgress === 'discard'}
+        onClose={() => setInProgress(null)}
+        onDismiss={() => later.current?.closed()}
+        onResume={resumeOpen}
+        onDiscard={async () => {
+          await activity.store?.discard();
+        }}
+      />
     </PageLayout>
   );
 }

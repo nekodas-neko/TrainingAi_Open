@@ -1,3 +1,5 @@
+import { formatCount, formatKcal } from '@trainingai/shared/format/number';
+import { formatBpm, formatKg, formatMs } from '@trainingai/shared/format/units';
 import {
   requestHealthConnectPermissions,
   grantedHealthConnectTypes,
@@ -104,27 +106,27 @@ export async function readHealthSnapshot(timezone = DEFAULT_TZ): Promise<HealthS
       value: night ? formatHoursMinutes(night.durationHours * 60) : null,
       source: night?.sources[0]?.name,
     },
-    HeartRate: { value: heart ? `${Math.round(heart.bpm)} bpm` : null, source: heart?.source },
+    HeartRate: { value: heart ? formatBpm(heart.bpm) : null, source: heart?.source },
     RestingHeartRate: {
       value: latest('RestingHeartRate')
-        ? `${Math.round(latest('RestingHeartRate')!.value!)} bpm`
+        ? formatBpm(latest('RestingHeartRate')!.value!)
         : null,
       source: latest('RestingHeartRate')?.sourcePackage,
     },
     HeartRateVariabilityRmssd: {
-      value: projection.hrv ? `${projection.hrv.value.toFixed(1)} ms` : null,
+      value: projection.hrv ? formatMs(projection.hrv.value, { decimals: 1 }) : null,
       source: projection.hrv?.source,
     },
     Steps: {
-      value: today?.steps === undefined ? null : today.steps.toLocaleString(),
+      value: today?.steps === undefined ? null : formatCount(today.steps),
       source: latest('Steps')?.sourcePackage,
     },
     ActiveCaloriesBurned: {
-      value: today?.activeCalories === undefined ? null : `${today.activeCalories} kcal`,
+      value: today?.activeCalories === undefined ? null : formatKcal(today.activeCalories),
       source: latest('ActiveCaloriesBurned')?.sourcePackage,
     },
     Weight: {
-      value: latest('Weight') ? `${latest('Weight')!.value!.toFixed(1)} kg` : null,
+      value: latest('Weight') ? formatKg(latest('Weight')!.value!) : null,
       source: latest('Weight')?.sourcePackage,
     },
     ExerciseSession: {

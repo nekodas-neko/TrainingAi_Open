@@ -2,15 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getRepositoryAsync } from "@/lib/data";
 import { rateLimit } from "@/lib/rate-limit";
-import { DEFAULT_TZ, toAestDay, todayInTz, todayMidnightUtc } from "@trainingai/shared/date-utils";
+import { DEFAULT_TZ, shiftDateStr, todayInTz } from "@trainingai/shared/date-utils";
 import { z } from "zod";
 import { activityImplausibleReason, sleepImplausibleReason, MIN_PLAUSIBLE_BPM, MAX_PLAUSIBLE_BPM } from "@trainingai/shared/validation/plausibility";
 import { isPlausibleStepWindow } from "@trainingai/shared/health/step-estimate";
 import { isPlausibleCadence, MIN_PLAUSIBLE_SPM, MAX_PLAUSIBLE_SPM } from "@trainingai/shared/health/cadence";
 import { ingestDayRejection, INGEST_FUTURE_TOLERANCE_MS } from "@trainingai/shared/validation/ingest-clock";
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
-import { HR_UPLOAD_CHUNK, INTERVAL_UPLOAD_CHUNK, SYNC_DAYS_COLD, type ActivityInterval } from '@/lib/health-connect-sync'
-import { historyDayRejection, importPastToleranceStartMs } from '@/lib/health-connect-history-import'
+import { settleWalkingPlanSoon } from '@/lib/health/walking-plan-service';
+import {
+  HR_UPLOAD_CHUNK, INTERVAL_UPLOAD_CHUNK, SYNC_DAYS_COLD, type ActivityInterval,
+  historyDayRejection, importPastToleranceStartMs,
+} from '@trainingai/shared/health/health-connect-sync-limits'
 import type { HealthConnectIntervalRow } from '@/lib/data/repository'
 import { storeHealthConnectWorkouts, sweepWindow } from '@/lib/health/health-connect-workouts'
 
@@ -42,7 +45,7 @@ const MAX_ITEMS = 400;
 const DATE_RE = /^\d{4}[-/]\d{2}[-/]\d{2}$/;
 const HHMM_RE = /^\d{2}:\d{2}$/;
 
-// Field-level validation mirroring the health-connect/ingest bounds. The Capacitor JS
+// Field-level validation with generous, garbage-rejecting bounds. The Capacitor JS
 // aggregator sends real JSON numbers or omits a field, so numeric fields are validated
 // (a string in a numeric field is rejected, not coerced) and optional — matching the
 // SyncPayload TS shape (`number | undefined`), so downstream mappers are unchanged.
@@ -311,12 +314,12 @@ export async function POST(req: NextRequest) {
         // read that has one.
         rejected.push('exerciseWindow: no sessions came back, so none were swept')
       } else {
-        exercisesTombstoned = await repo.tombstoneHealthConnectActivityLogs(userId, { ...window, keep });
+        exercisesTombstoned = await repo.tombstoneHealthConnectActivityLogs(userId, { ...window, keep }, tz);
       }
     }
   }
 
-  const { revived: exercisesRevived } = await storeHealthConnectWorkouts(repo, userId, usableSessions, rejected);
+  const { revived: exercisesRevived } = await storeHealthConnectWorkouts(repo, userId, usableSessions, rejected, tz);
 
   // ── Sleep sessions (dedup handled by UNIQUE(user_id, sleep_start)) ────────
   const sleepRecords = usableRecords(body.sleepRecords, SleepRecordSchema, 'sleep', rejected);
@@ -409,11 +412,14 @@ export async function POST(req: NextRequest) {
   }
 
   // ── Enrichment candidates: recent activity logs missing HR/distance/calories ─
-  const from3d = toAestDay(new Date(todayMidnightUtc(tz).getTime() - 3 * 86_400_000), tz);
+  const from3d = shiftDateStr(todayInTz(tz), -3);
   const recent = await repo.listActivityLogs(userId, from3d, todayInTz(tz));
   const enrichmentCandidates = recent
     .filter(a => a.avgHr == null && a.distanceKm == null && a.caloriesBurned == null && a.startTime && a.endTime)
-    .map(a => ({ id: a.id, date: a.date, startTime: a.startTime, endTime: a.endTime }));
+    .map(a => ({ id: a.id, date: a.date, startTime: a.startTime, endTime: a.endTime, ...(a.durationMin != null ? { durationMin: a.durationMin } : {}) }));
+
+  // #3779: Health Connect's steps, workouts and heart rate may finish a walking-plan day.
+  settleWalkingPlanSoon(repo, userId, tz);
 
   return NextResponse.json({ ok: true, enrichmentCandidates, rejected, heartRateAccepted, intervalsAccepted, exercisesTombstoned, exercisesRevived });
 }

@@ -182,12 +182,12 @@ describe('LB-29 — an unacknowledged local change beats the server copy', () =>
     hangingFetch()
     savePreference('mealLabelStyle', 'deli')
 
-    const resend = vi.fn(() => Promise.resolve({ ok: true } as Response))
+    const resend = vi.fn((_url: RequestInfo | URL, _init?: RequestInit) => Promise.resolve({ ok: true } as Response))
     vi.stubGlobal('fetch', resend)
     hydrateUserPreferences({ mealLabelStyle: 'classic' })
 
     expect(resend).toHaveBeenCalledTimes(1)
-    expect(JSON.parse((resend.mock.calls[0][1] as RequestInit).body as string))
+    expect(JSON.parse(resend.mock.calls[0][1]!.body as string))
       .toEqual({ mealLabelStyle: 'deli' })
   })
 
@@ -221,11 +221,11 @@ describe('LB-29 — an unacknowledged local change beats the server copy', () =>
     hangingFetch()
     savePreferences({ weightLookback: 30, mealReminders: false, homeWidgets: ['steps'] })
 
-    const resend = vi.fn(() => Promise.resolve({ ok: true } as Response))
+    const resend = vi.fn((_url: RequestInfo | URL, _init?: RequestInit) => Promise.resolve({ ok: true } as Response))
     vi.stubGlobal('fetch', resend)
     hydrateUserPreferences({})
 
-    const body = JSON.parse((resend.mock.calls[0][1] as RequestInit).body as string)
+    const body = JSON.parse(resend.mock.calls[0][1]!.body as string)
     // Decoded back to real types — a re-send of `"30"` or `"false"` would fail the route's schema.
     expect(body).toEqual({ weightLookback: 30, mealReminders: false, homeWidgets: ['steps'] })
   })

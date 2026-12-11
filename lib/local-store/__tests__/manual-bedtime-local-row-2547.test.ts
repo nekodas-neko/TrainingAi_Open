@@ -30,6 +30,7 @@ const BEDTIME = '2026-10-05T13:15:00.000Z'
 beforeEach(() => {
   db.current = new DatabaseSync(':memory:')
   db.current.exec(`
+    CREATE TABLE sync_meta (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE mutations_outbox (id TEXT PRIMARY KEY, user_id TEXT, domain TEXT, date TEXT, payload TEXT);
     CREATE TABLE sleep_sessions (
       id TEXT PRIMARY KEY, date TEXT, duration_hours REAL, deep_sleep_hours REAL, rem_sleep_hours REAL,
@@ -38,6 +39,8 @@ beforeEach(() => {
       respiratory_rate REAL, sleep_phase_5_min TEXT, time_in_bed_hours REAL, manual_sleep_start TEXT,
       sleep_start TEXT, sleep_end TEXT, awake_hours REAL, manual_entry INTEGER NOT NULL DEFAULT 0, deleted_at TEXT,
       oura_sleep_type TEXT,
+      onset_at TEXT, final_wake_at TEXT, computed_awakenings INTEGER,
+      restless_min REAL, movement_measured_min REAL, recording_incomplete INTEGER, source_algorithm_version TEXT,
       updated_at TEXT, sync_status TEXT);
     INSERT INTO sleep_sessions (id, date, duration_hours, sleep_start, updated_at, sync_status)
       VALUES ('sl-1', '${NIGHT}', 7.5, '2026-10-05T14:00:00.000Z', '${MEASURED_AT}', 'synced');

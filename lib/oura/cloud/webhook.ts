@@ -6,7 +6,9 @@
 //   - Events: `POST <callback>` with `x-oura-signature` (HMAC-SHA256 of `x-oura-timestamp` followed by
 //     the JSON body, keyed with the app's client secret, upper-case hex) and a small body naming the
 //     document: `{ event_type, data_type, object_id, event_time, user_id }`.
-//   - Answer within 10 s. Oura retries a failed delivery about ten times over an hour, and a 410
+//   - Answer within 10 s. The document read gets `WEBHOOK_DOCUMENT_TIMEOUT_MS` of it (#3795 item 3):
+//     a slow read fails to a 503 and Oura's retry reads again, instead of a late answer that Oura
+//     retries anyway while the work repeats. Oura retries a failed delivery about ten times over an hour, and a 410
 //     CANCELS the subscription, so this module never asks the route for a 410.
 //
 // The route is public and unauthenticated, so everything here fails closed: no settings, no
@@ -18,13 +20,16 @@ import type { OuraOAuthConfig } from './config'
 import { OuraUnavailableError } from './client'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
-import { fetchOuraDocument, fetchOuraHeartRate, OuraForbiddenError, OuraUnauthorizedError } from './data'
-import { isOuraTypeShared, mapHeartRateRows, mapOuraDocuments, OURA_DELETE_TYPES, OURA_DOCUMENT_TYPES, type OuraDocumentType } from './documents'
+import { describeRefusal, fetchOuraDocument, fetchOuraHeartRate, fetchOuraRingBattery, OuraForbiddenError, OuraUnauthorizedError } from './data'
+import { isOuraTypeShared, mapHeartRateRows, mapOuraDocuments, mapRingBatteryRows, OURA_DELETE_TYPES, OURA_DOCUMENT_TYPES, type OuraDocumentType } from './documents'
 import { reportOuraCloudIssue } from './report'
-import { reattributeAfterHeartRate, refreshStillRhrAfterHeartRate, writeOuraCloudData, type OuraCloudWriteCounts, type OuraCloudWriter, type OuraWorkoutHrReattribute } from './ingest'
+import { isRingBatteryBackedOff, markRingBatteryRefused, resetRingBatteryBackoff } from './ring-battery-backoff'
+import { stampOuraData, stampOuraWebhook } from './freshness'
+import { reattributeAfterHeartRate, refreshStillRhrAfterHeartRate, writeOuraCloudData, type OuraBatteryStore, type OuraCloudWriteCounts, type OuraCloudWriter, type OuraWorkoutHrReattribute } from './ingest'
 import type { StillRhrRefresh } from './still-rhr'
-import { withNightRescore, type NightRescoreRepo } from '@/lib/health/rescore-nights'
+import { withNightRescore, type NightRescoreTarget } from '@/lib/health/rescore-nights'
 import { confirmOuraTokenRefused, getOuraAccessToken, getOuraGrantedScopes, OuraReauthRequiredError, type OuraRefusalVerdict, type OuraTokenStore } from './tokens'
+import { logWarn } from '@/lib/observability/log-error'
 
 /** The webhook settings, from the environment. `null` when any is missing: the route answers 503. */
 export interface OuraWebhookConfig {
@@ -121,20 +126,24 @@ export type OuraWebhookOutcome =
   | { result: 'ignored'; reason: string }
   /** Nobody here is connected to that Oura account (any more), or their connection cannot be used. */
   | { result: 'unknown_user' }
-  /** Oura no longer has the document, or it did not match the spec. */
+  /** Oura no longer has the document (404). */
   | { result: 'not_found' }
+  /** Oura sent the document and it did not match the spec's model; reported (#3795 item 2). */
+  | { result: 'invalid_document' }
   /** The connection needs the user to connect again; retrying will not help. */
   | { result: 'reauth' }
   /** Oura refused this data type for the user (membership or consent). */
   | { result: 'forbidden' }
 
 export type OuraWebhookDeps = {
-  repo: OuraCloudWriter & OuraTokenStore & OuraHeartRateReader & { getUserIdByOuraUserId(ouraUserId: string): Promise<string | null> }
+  repo: OuraCloudWriter & OuraTokenStore & OuraHeartRateReader & OuraBatteryStore & { getUserIdByOuraUserId(ouraUserId: string): Promise<string | null> }
   config: OuraOAuthConfig
   /** Starts the heart-rate catch-up for a user; replaceable for tests. Default: `startOuraCloudHeartRateCatchUp`. */
   heartRate?: (userId: string) => void
+  /** #3069: starts the ring-battery read for a user; replaceable for tests. Default: `startOuraCloudRingBatteryCatchUp`. */
+  ringBattery?: (userId: string) => void
   /** #3079: re-scores a recent night a sleep event changed or deleted (`rescore-nights.ts`). */
-  rescore?: NightRescoreRepo
+  rescore?: NightRescoreTarget
   /**
    * #3078: re-attributes completed workouts whose window the heart-rate catch-up just changed
    * (`workoutHrReattributor`). Without it the catch-up writes heart rate and nothing else.
@@ -142,7 +151,16 @@ export type OuraWebhookDeps = {
   workoutHr?: OuraWorkoutHrReattribute
   /** #2634: refreshes the still-period resting HR of the days a write could change (`stillRhrRefresher`). */
   stillRhr?: StillRhrRefresh
+  /** #3779: told after a document is written, so a walking-plan day its steps finish is marked done.
+   *  Fire-and-forget: it must not throw or delay the answer to Oura. */
+  afterWrite?: (userId: string) => void
 }
+
+/**
+ * How long the webhook waits for Oura's document (#3795 item 3). Oura wants an answer within 10 s, and
+ * the write and re-score come after the read; a read slower than this is answered 503 for a retry.
+ */
+export const WEBHOOK_DOCUMENT_TIMEOUT_MS = 4_000
 
 function isStoredType(t: string): t is OuraDocumentType {
   return Object.prototype.hasOwnProperty.call(OURA_DOCUMENT_TYPES, t)
@@ -156,6 +174,8 @@ export async function handleOuraWebhookEvent(deps: OuraWebhookDeps, event: OuraW
   if (!isStoredType(event.data_type)) return { result: 'ignored', reason: `data_type ${event.data_type} is not stored` }
   const userId = await deps.repo.getUserIdByOuraUserId(event.user_id)
   if (!userId) return { result: 'unknown_user' }
+  // #2861: the Devices status says when the feed last spoke, whatever the event turns out to be.
+  await stampOuraWebhook(deps.repo, userId)
 
   if (event.event_type === 'delete') {
     if (!OURA_DELETE_TYPES.includes(event.data_type)) return { result: 'ignored', reason: `delete of ${event.data_type} is not tracked` }
@@ -185,14 +205,31 @@ export async function handleOuraWebhookEvent(deps: OuraWebhookDeps, event: OuraW
   let token: string | null = null
   try {
     token = await getOuraAccessToken(deps.repo, deps.config, userId)
-    if (!token) return { result: 'unknown_user' }
-    const doc = await fetchOuraDocument(token, event.data_type, event.object_id)
-    if (!doc) return { result: 'not_found' }
+    if (!token) {
+      // #3795 item 5: the account is ours (the lookup above found it), so a null here is stored tokens
+      // that no longer open, as after `OURA_TOKEN_KEY` changes. Every event would be lost in silence.
+      // (A row gone since the lookup is a disconnect racing this event, and not reported.)
+      if (await deps.repo.getOuraCloudTokens(userId)) reportOuraCloudIssue('webhook:tokens-undecryptable', 'the stored Oura tokens do not decrypt under the current key; events are being dropped until the user connects again', { userId })
+      return { result: 'unknown_user' }
+    }
+    const read = await fetchOuraDocument(token, event.data_type, event.object_id, { timeoutMs: WEBHOOK_DOCUMENT_TIMEOUT_MS })
+    if (!read.doc) {
+      if (read.missing === 'not_found') return { result: 'not_found' }
+      // A field changed at Oura (as in #3033): a retry would get the same document. The type only, never the body.
+      reportOuraCloudIssue(`webhook:parse-failed:${event.data_type}`, `a ${event.data_type} document did not match the spec's model and was not stored`, { userId })
+      return { result: 'invalid_document' }
+    }
+    const doc = read.doc
     const counts = await writeOuraCloudData(deps.repo, userId, mapOuraDocuments([doc]), deps.rescore, deps.stillRhr)
+    await stampOuraData(deps.repo, userId)
+    deps.afterWrite?.(userId)
     if (HEART_RATE_TRIGGERS.has(event.data_type)) {
       if (isOuraTypeShared(granted, 'heartrate')) (deps.heartRate ?? (u => startOuraCloudHeartRateCatchUp(deps, u)))(userId)
       // The user's choice on Oura's consent page, not a failure: logged, never reported (as the backfill does).
       else console.info('[oura] heart-rate catch-up skipped: the user did not share heart rate')
+    }
+    if (RING_BATTERY_TRIGGERS.has(event.data_type) && isOuraTypeShared(granted, 'ring_battery')) {
+      (deps.ringBattery ?? (u => startOuraCloudRingBatteryCatchUp(deps, u)))(userId)
     }
     return { result: 'written', counts }
   } catch (err) {
@@ -287,6 +324,7 @@ export async function catchUpOuraCloudHeartRate(
     ? { offered: 0, changed: 0, changedFrom: null, changedTo: null }
     : await deps.repo.upsertOuraCloudHeartrate(userId, points, tz)
   const written = write.offered
+  if (written > 0) await stampOuraData(deps.repo, userId)
   await reattributeAfterHeartRate(deps.workoutHr, userId, write, tz, 'webhook-heartrate:workouts')
   await refreshStillRhrAfterHeartRate(deps.stillRhr, userId, write, tz)
   // The span with nothing stored yet: what an empty answer says Oura is missing.
@@ -315,8 +353,8 @@ export function startOuraCloudHeartRateCatchUp(deps: Pick<OuraWebhookDeps, 'repo
   heartRateLastRun.set(userId, now)
   catchUpOuraCloudHeartRate(deps, userId, now).catch(err => {
     // A refusal is final for this read, but it is why no heart rate lands, so it is reported (#2982).
-    const refused = err instanceof OuraUnauthorizedError ? 'Oura answered 401'
-      : err instanceof OuraForbiddenError ? 'Oura answered 403'
+    const refused = err instanceof OuraUnauthorizedError ? `Oura answered ${describeRefusal(401, err.reason)}`
+      : err instanceof OuraForbiddenError ? `Oura answered ${describeRefusal(403, err.reason)}`
       : err instanceof OuraReauthRequiredError ? 'the connection needs the user to connect again'
       : null
     if (refused) {
@@ -325,7 +363,7 @@ export function startOuraCloudHeartRateCatchUp(deps: Pick<OuraWebhookDeps, 'repo
       return
     }
     const message = err instanceof Error ? err.message : 'unknown'
-    console.warn(`[oura] heart-rate catch-up failed: ${message}`)
+    logWarn('[oura] heart-rate catch-up failed:', err)
     reportOuraCloudIssue('webhook-heartrate:failed', message, { userId })
   })
 }
@@ -333,4 +371,85 @@ export function startOuraCloudHeartRateCatchUp(deps: Pick<OuraWebhookDeps, 'repo
 /** Test seam: forget the per-user throttle. */
 export function resetOuraCloudHeartRateThrottle(): void {
   heartRateLastRun.clear()
+}
+
+// ── The ring's battery (#3069) ────────────────────────────────────────────────────────────────
+// Oura has no battery webhook either. The ring's battery reaches Oura with the same sync that
+// brings a sleep, daily activity or workout, so those events also read `ring_battery_level` from
+// the newest `oura_cloud` reading to now, after the answer and at most once per interval per user.
+// The readings go beside the Bluetooth polls in `oura_ble_battery_poll`, source `oura_cloud`.
+
+/** The events that start a ring-battery read: the same ones that start the heart-rate catch-up. */
+export const RING_BATTERY_TRIGGERS: ReadonlySet<string> = HEART_RATE_TRIGGERS
+/** The furthest back one read goes; the connect backfill reads further. */
+export const RING_BATTERY_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000
+export const RING_BATTERY_MIN_INTERVAL_MS = 5 * 60 * 1000
+export { RING_BATTERY_REFUSED_BACKOFF_MS } from './ring-battery-backoff'
+/** Oura uploads in batches, so each read starts behind the newest stored reading, as the heart-rate one does. */
+export const RING_BATTERY_OVERLAP_MS = HEART_RATE_OVERLAP_MS
+
+/**
+ * Reads the ring's battery from `RING_BATTERY_OVERLAP_MS` behind the newest stored `oura_cloud`
+ * reading (at most a week back) to now and stores it. Returns rows inserted, or `null` when the user
+ * has no usable connection. Reports carry counts, never a reading.
+ */
+export async function catchUpOuraCloudRingBattery(
+  deps: Pick<OuraWebhookDeps, 'repo' | 'config'>, userId: string, now = Date.now(),
+): Promise<number | null> {
+  const token = await getOuraAccessToken(deps.repo, deps.config, userId)
+  if (!token) return null
+  const floor = new Date(now - RING_BATTERY_LOOKBACK_MS)
+  const newest = await deps.repo.getLatestOuraCloudBatteryAt(userId, floor)
+  const from = newest ? new Date(Math.max(floor.getTime(), newest.getTime() - RING_BATTERY_OVERLAP_MS)) : floor
+  let got: Awaited<ReturnType<typeof fetchOuraRingBattery>>
+  try {
+    got = await fetchOuraRingBattery(token, from, new Date(now))
+  } catch (err) {
+    if (err instanceof OuraUnauthorizedError) {
+      await confirmOuraTokenRefused(deps.repo, deps.config, userId, token).catch((checkErr: unknown) =>
+        reportOuraCloudIssue('webhook-ring-battery:refusal-check', checkErr instanceof Error ? checkErr.message : 'unknown', { userId }))
+    }
+    throw err
+  }
+  const inserted = await deps.repo.insertOuraCloudBatteryReadings(userId, mapRingBatteryRows(got.rows))
+  console.info(`[oura] ring-battery read from ${from.toISOString()}: ${got.rows.length} read, ${inserted} new`)
+  if (got.dropped > 0) {
+    reportOuraCloudIssue('webhook-ring-battery:dropped', `${got.dropped} of ${got.rows.length + got.dropped} rows did not match the spec`, { userId })
+  }
+  return inserted
+}
+
+const ringBatteryLastRun = new Map<string, number>()
+// A persistent refusal (`OURA_SCOPE_FOR.ring_battery`, `ring_configuration`) would
+// otherwise re-run on every sync past the 5-minute throttle and report each time, so it backs off
+// (`ring-battery-backoff.ts`); connecting again or refreshing the token clears it.
+
+/** Starts `catchUpOuraCloudRingBattery` in the background, throttled per user. Never throws. */
+export function startOuraCloudRingBatteryCatchUp(deps: Pick<OuraWebhookDeps, 'repo' | 'config'>, userId: string, now = Date.now()): void {
+  const last = ringBatteryLastRun.get(userId)
+  if (last !== undefined && now - last < RING_BATTERY_MIN_INTERVAL_MS) return
+  if (isRingBatteryBackedOff(userId, now)) return
+  ringBatteryLastRun.set(userId, now)
+  catchUpOuraCloudRingBattery(deps, userId, now).catch(err => {
+    // A refusal of this read (`OURA_SCOPE_FOR.ring_battery`) is reported, never silent.
+    const refused = err instanceof OuraUnauthorizedError ? `Oura answered ${describeRefusal(401, err.reason)}`
+      : err instanceof OuraForbiddenError ? `Oura answered ${describeRefusal(403, err.reason)}`
+      : err instanceof OuraReauthRequiredError ? 'the connection needs the user to connect again'
+      : null
+    if (refused) {
+      markRingBatteryRefused(userId, now)
+      console.warn(`[oura] ring-battery read refused: ${refused}`)
+      reportOuraCloudIssue('webhook-ring-battery:refused', `the ring-battery read was refused: ${refused}`, { userId })
+      return
+    }
+    const message = err instanceof Error ? err.message : 'unknown'
+    logWarn('[oura] ring-battery read failed:', err)
+    reportOuraCloudIssue('webhook-ring-battery:failed', message, { userId })
+  })
+}
+
+/** Test seam: forget the per-user throttle. */
+export function resetOuraCloudRingBatteryThrottle(): void {
+  ringBatteryLastRun.clear()
+  resetRingBatteryBackoff()
 }

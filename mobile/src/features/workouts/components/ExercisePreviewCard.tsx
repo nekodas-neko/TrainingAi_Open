@@ -1,6 +1,9 @@
+import { plural } from '@trainingai/shared/format/plural';
 import { AppText, Badge, Card, Disclosure, Stack } from '../../../shared/ui';
 import type { ExercisePreview } from '../catalog';
-import { prescribedWeight } from '../logging/targets';
+import { plannedKg, prescribedWeight } from '../logging/targets';
+import { loadLabel, weightUnitOf } from '../logging/preferences';
+import { useWeightUnits } from '../logging/WorkoutJournalProvider';
 
 export function ExercisePreviewCard({
   exercise,
@@ -9,6 +12,7 @@ export function ExercisePreviewCard({
   exercise: ExercisePreview;
   position: number;
 }) {
+  const unit = weightUnitOf(useWeightUnits(), exercise.id);
   return (
     <Card>
       <AppText variant="eyebrow" tone="muted">
@@ -23,7 +27,7 @@ export function ExercisePreviewCard({
         </Stack>
       )}
       <AppText variant="label">
-        {exercise.setCount} sets{exercise.style ? ` · ${exercise.style}` : ''}
+        {plural(exercise.setCount, 'set', 'sets')}{exercise.style ? ` · ${exercise.style}` : ''}
       </AppText>
       {exercise.deloaded && <Badge label="Deload" />}
       {exercise.lastSetMode && (
@@ -33,13 +37,13 @@ export function ExercisePreviewCard({
         {exercise.sets.map((set) => (
           <Stack key={set.number} direction="row" justify="space-between" wrap>
             <AppText variant="caption">
-              Set {set.number}: {set.reps === 0 ? 'Reps unspecified' : `${set.reps} reps`}
+              Set {set.number}: {set.reps === 0 ? 'Reps unspecified' : plural(set.reps, 'rep', 'reps')}
               {exercise.exerciseType === 'weighted' && set.percent > 0
                 ? ` · ${set.percent}% 1RM`
                 : ''}
               {prescribedWeight(exercise, set) === null
                 ? ''
-                : ` · ${prescribedWeight(exercise, set)} kg`}
+                : ` · ${loadLabel(plannedKg(prescribedWeight(exercise, set)!, unit), unit)}`}
             </AppText>
             <AppText variant="caption" tone="muted">
               {set.restSeconds} sec rest

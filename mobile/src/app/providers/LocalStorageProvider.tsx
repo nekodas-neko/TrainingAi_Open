@@ -6,13 +6,14 @@ import type { LocalStorage } from '../../core/storage/LocalStorage';
 import { StorageUpgradeRequired } from '../../core/storage/migrations';
 import { StorageProvider } from '../../core/storage/StorageProvider';
 import { AppearancePreferences } from '../../features/settings/appearance';
-import { AppearanceProvider } from '../../features/settings/AppearanceProvider';
+import { AppearanceAccountSync, AppearanceProvider } from '../../features/settings/AppearanceProvider';
 import { WeatherProvider } from '../../features/weather/WeatherProvider';
 import { WeatherStore } from '../../features/weather/data/WeatherStore';
 import { fetchWeather } from '../../features/weather/data/open-meteo';
 import { weatherLocation } from '../../integrations/location/weather-location';
 import { ThemeProvider, useTheme } from '../../shared/theme/ThemeProvider';
 import { AppButton, AppText, LoadingIndicator, Notice, Screen } from '../../shared/ui';
+import { reportError } from '../../core/reporting/index';
 
 type ReadyStorage = {
   storage: LocalStorage;
@@ -69,12 +70,14 @@ export function LocalStorageProvider({ children }: PropsWithChildren) {
           if (!active) {
             return;
           }
+          // The developer detail goes to the error report; the screen says what the person can do.
+          reportError(reason);
           const message =
             reason instanceof StorageUpgradeRequired
               ? reason.message
               : reason instanceof Error &&
                   /Cannot find native module.*ExpoSQLite/.test(reason.message)
-                ? 'Install the latest development build to enable local storage.'
+                ? 'Your saved data could not be opened on this install. Update TrainingAi to the latest version. Existing data has not been cleared.'
                 : 'Your saved data could not be opened. Retry after unlocking your phone. Existing data has not been cleared.';
           setError(message);
         },
@@ -93,6 +96,7 @@ export function LocalStorageProvider({ children }: PropsWithChildren) {
   return (
     <StorageProvider storage={ready.storage}>
       <AppearanceProvider preferences={ready.preferences}>
+        <AppearanceAccountSync preferences={ready.preferences} />
         <WeatherProvider store={ready.weather}>{children}</WeatherProvider>
       </AppearanceProvider>
     </StorageProvider>

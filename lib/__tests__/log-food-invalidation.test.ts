@@ -52,7 +52,7 @@ describe('logFoodEntries / logMealItems — nutrition cache invalidation', () =>
     vi.stubGlobal('fetch', fetchMock)
 
     const meal: SavedMeal = {
-      id: 'meal-a', userId: 'u1', name: 'Saved Meal', createdAt: new Date(),
+      id: 'meal-a', userId: 'u1', name: 'Saved Meal', servings: 1, imageDataUri: null, mealTypeIds: [], createdAt: new Date(),
       items: [{
         id: 'smi-1', savedMealId: 'meal-a', foodItemId: 'item-2', quantityMultiplier: 1,
         foodItem: {

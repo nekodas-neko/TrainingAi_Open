@@ -1,4 +1,5 @@
 import { getPool } from './client'
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * Tell the `claude_readonly` role whose rows it may see (Q-456).
@@ -69,6 +70,6 @@ export async function bootstrapClaudeRoOwner(): Promise<void> {
   } catch (err) {
     // Never fatal. A database whose app user cannot ALTER ROLE still serves every request; only the
     // audit endpoint degrades, and it degrades closed.
-    console.error('[instrumentation] claude_ro owner bootstrap failed:', String(err).slice(0, 300))
+    logError('[instrumentation] claude_ro owner bootstrap failed:', err)
   }
 }

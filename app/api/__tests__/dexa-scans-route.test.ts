@@ -12,11 +12,12 @@
 // storage against a real Postgres.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
+import type { DexaScanInput } from '@/lib/data/repository'
 
 const authMock = vi.fn(async () => ({ user: { id: 'u1', timezone: 'Australia/Brisbane' } }) as unknown)
 vi.mock('@/auth', () => ({ auth: () => authMock() }))
 
-const saveDexaScan = vi.fn(async () => {})
+const saveDexaScan = vi.fn(async (_userId: string, _input: DexaScanInput) => {})
 const listDexaScans = vi.fn(async () => [])
 const repo = { saveDexaScan, listDexaScans }
 vi.mock('@/lib/data', () => ({

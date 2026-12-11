@@ -27,8 +27,10 @@ export interface ExerciseHistoryEntry {
   rpeDelta: number | null;
 }
 
+// #3666: an AI per-exercise deload (soreness, the user's Deload choice, a confirmed deload week)
+// sets only `exercise_deloaded`, with `phase_type` null, so it is a deload row too.
 function isDeloadRow(row: ExerciseHistoryLogRow): boolean {
-  return row.isEarlyDeload || row.phaseType === 'deload';
+  return row.isEarlyDeload || row.phaseType === 'deload' || row.exerciseDeloaded;
 }
 
 const HISTORY_LIMIT = 20;
@@ -44,11 +46,13 @@ export async function GET(req: NextRequest) {
 
   const tz = session.user.timezone ?? DEFAULT_TZ;
   const repo = await getRepository();
-  const [rows, library] = await Promise.all([
+  const [rows, nameTypes] = await Promise.all([
     repo.getExerciseHistoryRows(userId, name, HISTORY_LIMIT),
-    repo.listExerciseLibrary(),
+    repo.listExerciseNameTypes(),
   ]);
-  const exerciseType = library.find(e => e.name === name)?.exerciseType ?? 'weighted';
+  // An exact, case-sensitive match, as with the full catalogue read: `getExerciseType` matches without
+  // case, which would change the answer for a name that differs only in case (#3789 review).
+  const exerciseType = nameTypes.find(e => e.name === name)?.exerciseType ?? 'weighted';
 
   const entries: ExerciseHistoryEntry[] = rows.map(row => ({
     date: formatInTimeZone(row.loggedAt, tz, "yyyy/MM/dd HH:mm"),

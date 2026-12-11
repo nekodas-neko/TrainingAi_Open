@@ -36,6 +36,7 @@
     "expo-sqlite": "~57.0.4",
     "expo-status-bar": "~57.0.1",
     "expo-system-ui": "~57.0.4",
+    "expo-task-manager": "~57.0.21",
     "expo-web-browser": "~57.0.3",
     "lucide-react-native": "1.55.0",
     "qrcode": "1.5.4",
@@ -48,12 +49,17 @@
     "react-native-safe-area-context": "~5.7.0",
     "react-native-svg": "15.15.4",
     "react-native-web": "^0.21.2",
-    "zod": "4.1.3"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "^24.13.6",
     "@types/qrcode": "1.5.6",
     "@types/react": "~19.2.2",
+    "@typescript-eslint/eslint-plugin": "8.59.4",
+    "@typescript-eslint/parser": "8.59.4",
+    "eslint": "9.39.4",
+    "eslint-plugin-react-hooks": "5.2.0",
+    "jsdom": "^29.1.1",
     "tsx": "^4.20.6",
     "typescript": "~6.0.3"
   },
@@ -73,7 +79,15 @@
     "build:android": "node scripts/build-mobile.mjs --platform android",
     "android": "expo run:android",
     "verify:android": "node scripts/verify-android-upgrade.mjs",
-    "inspect:legacy": "node scripts/inspect-legacy-data.mjs"
+    "inspect:legacy": "node scripts/inspect-legacy-data.mjs",
+    "lint": "eslint . --max-warnings=0"
+  },
+  "pnpm": {
+    "overrides": {
+      "shell-quote@<1.11.0": ">=1.11.0 <2",
+      "node-forge@<1.4.3": ">=1.4.3 <2",
+      "source-map-js@<1.2.2": ">=1.2.2 <2"
+    }
   },
   "private": true,
   "packageManager": "pnpm@10.33.0",

@@ -19,7 +19,7 @@ function setRow(over: Partial<SetHrStatsRow>): SetHrStatsRow {
 function stubRepo(over: Partial<WorkoutRepository>): WorkoutRepository {
   return {
     getSetHrStatsSince: async () => [],
-    getOuraWorkouts: async () => [],
+    getSourceActivitySessions: async () => [],
     getUserById: async () => null,
     listBodyMetrics: async () => [],
     getHrForWindow: async () => [],
@@ -51,12 +51,11 @@ describe('computeHrRecoveryProfile', () => {
     ]
     const repo = stubRepo({
       getSetHrStatsSince: async () => [setRow({})],
-      getOuraWorkouts: async () => [{
-        id: 'wk1', day: '2026-05-15', activity: 'running',
-        startDatetime: workoutStart, endDatetime: workoutEnd,
-        calories: null, distanceM: null, intensity: null, source: 'oura', reviewed: false,
+      getSourceActivitySessions: async () => [{
+        day: '2026-05-15', activityType: 'run', start: workoutStart, end: workoutEnd,
+        distanceKm: null, dismissed: false, source: 'oura_cloud',
       }],
-      getHrForWindow: async () => readings,
+      getHrForWindow: async () => readings.map(r => ({ ...r, source: null })),
       getUserById: async () => ({ dateOfBirth: null } as never),
     })
     const { profile } = await computeHrRecoveryProfile(repo, 'u1', 'Australia/Brisbane', 180)
@@ -69,5 +68,25 @@ describe('computeHrRecoveryProfile', () => {
     const { profile, trend } = await computeHrRecoveryProfile(repo, 'u1', 'Australia/Brisbane', 180)
     expect(profile.totalEpisodes).toBe(0)
     expect(trend).toEqual([])
+  })
+})
+
+// The window starts at the user's local midnight `days` days ago, for sets and workouts alike. It used
+// to be `now − days × 24 h` for sets, which dropped a set logged early on the first day.
+describe('computeHrRecoveryProfile window (local midnight)', () => {
+  it('asks for sets from local midnight and workouts from the same day', async () => {
+    const tz = 'Australia/Brisbane'
+    let setsSince: Date | null = null
+    let workoutRange: { from: string; to: string } | null = null
+    const repo = stubRepo({
+      getSetHrStatsSince: async (_u: string, since: Date) => { setsSince = since; return [] },
+      getSourceActivitySessions: async (_u: string, range: { from: string; to: string }) => { workoutRange = range; return [] },
+    } as Partial<WorkoutRepository>)
+    await computeHrRecoveryProfile(repo, 'u1', tz, 30)
+    const { todayInTz, shiftDateStr } = await import('@trainingai/shared/date-utils')
+    const fromDay = shiftDateStr(todayInTz(tz), -30)
+    expect(workoutRange).toEqual({ from: fromDay, to: todayInTz(tz) })
+    // Midnight of that day in Brisbane is 14:00 UTC the day before.
+    expect(setsSince!.toISOString()).toBe(`${shiftDateStr(fromDay, -1)}T14:00:00.000Z`)
   })
 })

@@ -3,18 +3,27 @@ import { AppState, Platform } from 'react-native';
 import { inPictureInPicture } from '../feedback/beep';
 import { feedback, restFeedback } from '../feedback/haptics';
 import { restSoundSource } from '../feedback/rest-cue';
+import { ESTIMATE_ACTION_IDS } from '../../features/meal-plans/data/estimated-meals';
 import {
   ALERT_OWNER,
+  HEALTH_ALERT_TARGET,
+  isRoutableAlert,
+  isSchedulerAlert,
   alertSignature,
   type Alert,
 } from '../../features/platform/data/models';
-export function alertsAvailable() {
+import { removeOldAppChannels } from './old-app-channels';
+import { reportError } from '../../core/reporting/index';
+function alertsAvailable() {
   return !!requireOptionalNativeModule('ExpoNotificationScheduler');
 }
+const MEAL_ESTIMATE_CATEGORY = 'meal-estimate';
 let initialized: Promise<typeof import('expo-notifications')> | null = null;
 async function sdk() {
-  if (!alertsAvailable())
-    throw new Error('Install the latest development build to enable notifications.');
+  if (!alertsAvailable()) {
+    reportError(new Error('ExpoNotificationScheduler is missing from this install'));
+    throw new Error('Alerts are not available on this install. Update the app to the latest version.');
+  }
   return (initialized ??= (async () => {
     const notifications = await import('expo-notifications');
     if (Platform.OS === 'android') {
@@ -29,7 +38,36 @@ async function sdk() {
         importance: notifications.AndroidImportance.DEFAULT,
         sound: 'default',
       });
+      // The Capacitor app's channels, left behind by the install over it (#3728). Not awaited: a
+      // slow or failed delete must not hold up the rest and walk alarms.
+      void removeOldAppChannels({
+        applicationId: requireOptionalNativeModule<{ applicationId: string }>('ExpoApplication')
+          ?.applicationId,
+        list: () => notifications.getNotificationChannelsAsync(),
+        remove: (id) => notifications.deleteNotificationChannelAsync(id),
+      });
     }
+    // The three answers a meal reminder carries (#2123). They open the app: an action that does
+    // not is delivered only while the app's process is alive, and a tap on a dead one would be
+    // lost, so the answer is made as the app starts instead.
+    // A failure here must not take the rest and walk alarms down with it.
+    await notifications.setNotificationCategoryAsync(MEAL_ESTIMATE_CATEGORY, [
+      {
+        identifier: ESTIMATE_ACTION_IDS.ate,
+        buttonTitle: 'I ate this',
+        options: { opensAppToForeground: true },
+      },
+      {
+        identifier: ESTIMATE_ACTION_IDS.else,
+        buttonTitle: 'Something else',
+        options: { opensAppToForeground: true },
+      },
+      {
+        identifier: ESTIMATE_ACTION_IDS.skipped,
+        buttonTitle: 'Skipped',
+        options: { opensAppToForeground: true },
+      },
+    ]).catch(() => undefined);
     notifications.setNotificationHandler({
       handleNotification: async (notification) => {
         const ours = notification.request.content.data?.owner === ALERT_OWNER;
@@ -104,7 +142,7 @@ export const nativeAlerts = {
         .map((row) => row.request)
         .filter((row) => !pendingIds.has(row.identifier)),
     ]
-      .filter((row) => row.content.data?.owner === ALERT_OWNER)
+      .filter((row) => isSchedulerAlert(row.content.data))
       .map((row) => ({
         id: row.identifier,
         signature: String(row.content.data?.signature ?? ''),
@@ -119,7 +157,12 @@ export const nativeAlerts = {
   },
   async schedule(alert: Alert) {
     const notifications = await sdk();
-    const timer = 'at' in alert.trigger;
+    // A workout's or walk's timed cue is a timer; a dated reminder (a meal estimate, a supplement,
+    // a meal group, the day review) is a reminder, on the quieter channel (#3653).
+    const timer =
+      'at' in alert.trigger &&
+      !alert.mealEstimate &&
+      (alert.target === 'workout' || alert.target === 'walk');
     const channelId = timer ? 'training-timers' : 'training-reminders';
     if ('at' in alert.trigger && alert.trigger.at <= Date.now()) return;
     const trigger: import('expo-notifications').NotificationTriggerInput =
@@ -149,12 +192,14 @@ export const nativeAlerts = {
         title: alert.title,
         body: alert.body,
         sound: 'default',
+        ...(alert.mealEstimate ? { categoryIdentifier: MEAL_ESTIMATE_CATEGORY } : {}),
         data: {
           owner: ALERT_OWNER,
           scope: alert.scope,
           target: alert.target,
           recordId: alert.recordId ?? null,
           restCueId: alert.restCueId ?? null,
+          mealEstimate: alert.mealEstimate ?? null,
           signature: alertSignature(alert),
         },
       },
@@ -168,11 +213,11 @@ export async function observeAlerts(onOpen: (data: Record<string, unknown>) => v
   const opened = new Set<string>();
   function handle(response: import('expo-notifications').NotificationResponse | null) {
     const data = response?.notification.request.content.data;
-    if (!response || data?.owner !== ALERT_OWNER) return;
+    if (!response || !isRoutableAlert(data)) return;
     const id = `${response.notification.request.identifier}:${response.notification.date}`;
     if (opened.has(id)) return;
     opened.add(id);
-    onOpen({ ...data, responseId: id });
+    onOpen({ ...data, responseId: id, actionIdentifier: response.actionIdentifier });
     void notifications.clearLastNotificationResponseAsync().catch(() => {});
   }
   handle(await notifications.getLastNotificationResponseAsync());
@@ -196,4 +241,34 @@ export async function deviceAlert(title: string, body: string) {
     content: { title, body, sound: 'default' },
     trigger: Platform.OS === 'android' ? { channelId: 'device-alerts' } : null,
   });
+}
+
+/**
+ * A health anomaly alert (illness, high stress, low readiness), shown now (#2843). Not one of the
+ * scheduler's alerts, so reconciling the planned ones never cancels it. True once it was posted;
+ * false when notifications are off, so the caller does not count it as sent.
+ */
+export async function healthAlert(type: string, title: string, body: string, scope?: string) {
+  if (!(await alertPermission(false))) return false;
+  const notifications = await sdk();
+  if (Platform.OS === 'android')
+    await notifications.setNotificationChannelAsync('health-alerts', {
+      name: 'Health alerts',
+      importance: notifications.AndroidImportance.HIGH,
+      sound: 'default',
+      vibrationPattern: [0, 250, 150, 250],
+    });
+  await notifications.scheduleNotificationAsync({
+    content: {
+      title,
+      body,
+      sound: 'default',
+      // Deliberately no `owner`: `nativeAlerts.list()` returns every owned notification and the
+      // scheduler cancels what it did not plan. `healthAlert` routes the tap to `observeAlerts`,
+      // and `scope` lets it open only for the account that was signed in when it was posted.
+      data: { healthAlert: type, scope, target: HEALTH_ALERT_TARGET },
+    },
+    trigger: Platform.OS === 'android' ? { channelId: 'health-alerts' } : null,
+  });
+  return true;
 }

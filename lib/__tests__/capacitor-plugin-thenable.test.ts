@@ -27,7 +27,7 @@ const bridgeErrors: Error[] = []
 
 /** Stand-in for a plugin the native bridge exposes with a fixed set of methods. */
 function makePluginProxy(pluginName: string, nativeMethods: string[]) {
-  return new Proxy({} as Record<string, unknown>, {
+  return new Proxy({} as Record<string, (...args: unknown[]) => Promise<unknown>>, {
     get(_, prop) {
       switch (prop) {
         case '$$typeof': return undefined

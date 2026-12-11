@@ -173,7 +173,7 @@ describe('syncHealthConnect — per-interval movement', () => {
     hc.records.ActiveCaloriesBurned = [kcalRecord('k', t, 1, 3)]
     const result = await syncHealthConnect(TZ)
     expect(result).toMatchObject({ intervals: 2 })
-    expect(console.warn).toHaveBeenCalledWith('[health-connect] StepsCadenceSeries read failed:', expect.any(Error))
+    expect(console.warn).toHaveBeenCalledWith('[health-connect] StepsCadenceSeries read failed:', expect.stringContaining('StepsCadenceSeries unavailable'))
   })
 
   it('caps the requests per sync, sending the newest rows, and says what it left', async () => {

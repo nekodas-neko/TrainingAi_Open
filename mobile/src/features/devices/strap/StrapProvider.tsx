@@ -3,6 +3,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type PropsWithChildren,
@@ -10,21 +11,26 @@ import {
 import { AppState } from 'react-native';
 import { useAccountContext } from '../../account/AccountProvider';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
-import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../../workouts/logging/WorkoutJournalProvider';
+import { selectActiveWorkout } from '../../workouts/logging/journal-selectors';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { bleAdapter } from '../../../integrations/ble/platform';
 import { deviceAlert } from '../../../integrations/notifications/platform';
 import { HrOutbox } from './HrOutbox';
+import { useActivityServiceRunning } from '../../activities/data/background-recording';
+import { holdStrapForActivity } from './activity-hold';
+import { workoutStrapService } from '../../../integrations/activity-service/platform';
+import { holdWorkoutServiceUntilCutoff, workoutToHold } from './workout-hold';
 import { StrapSession, type StrapHold } from './StrapSession';
 
 const Context = createContext<StrapSession | null>(null);
 
-/** The chest strap, connected while a workout is active (#2844). */
+/** The chest strap, connected while a workout or an activity is active (#2844, #3527). */
 export function StrapProvider({ children }: PropsWithChildren) {
   const storage = useLocalStorage();
   const connection = useAccountContext().dataReader;
   const resources = useWorkoutResources();
-  const journal = useWorkoutJournal();
+  const openWorkout = useJournalSelector(selectActiveWorkout);
   const [session] = useState(
     () =>
       new StrapSession({
@@ -46,7 +52,7 @@ export function StrapProvider({ children }: PropsWithChildren) {
       connection
         ? new HrOutbox(storage.account(connection.origin, connection.userId), connection, () => {
             // The recap computes from these samples on read. During the workout nothing shows it.
-            if (!session.getSnapshot().recording) resources?.invalidate(['/api/oura/hr-data']);
+            if (!session.getSnapshot().recording) resources?.invalidate(['/api/oura/hr-data', '/api/oura/hr-window']);
           })
         : null,
     [storage, connection, resources, session],
@@ -68,11 +74,44 @@ export function StrapProvider({ children }: PropsWithChildren) {
       clearInterval(retry);
     };
   }, [session, outbox]);
-  const workoutActive = journal.data.workouts.some((workout) => workout.status === 'active');
+  const workoutActive = openWorkout !== null;
   useEffect(() => {
     session.hold('workout', workoutActive);
   }, [session, workoutActive]);
+  // The hold above keeps the link while the app runs; with the screen locked between sets Android
+  // would freeze the app and drop it. A paired strap holds the connected-device service for the
+  // workout (#3627), the same one an indoor activity holds, until finish, discard or sign-out.
+  const strapPaired = useSyncExternalStore(
+    session.subscribe,
+    () => !!session.getSnapshot().paired,
+    () => !!session.getSnapshot().paired,
+  );
+  // The workout whose hold reached the cutoff while it ran: it stays released.
+  const [agedOut, setAgedOut] = useState<string | null>(null);
+  const serviceWorkout = workoutToHold({
+    openWorkout,
+    agedOut,
+    signedIn: !!connection,
+    strapPaired,
+    now: Date.now(),
+  });
+  // The hold starts, and restarts its cutoff timer, only when the workout's id or start changes; a
+  // render that rebuilds the same workout leaves the running hold and timer alone.
+  const serviceWorkoutRef = useRef(serviceWorkout);
+  serviceWorkoutRef.current = serviceWorkout;
+  const holdId = serviceWorkout?.id,
+    holdStartedAt = serviceWorkout?.startedAt;
+  useEffect(() => {
+    const workout = serviceWorkoutRef.current;
+    if (!workout || !workoutStrapService) return;
+    return holdWorkoutServiceUntilCutoff(workoutStrapService, workout, setAgedOut);
+  }, [holdId, holdStartedAt]);
   return <Context.Provider value={session}>{children}</Context.Provider>;
+}
+
+/** The strap session where one is provided, else null: for features that use the strap only if present. */
+export function useStrapSession() {
+  return useContext(Context);
 }
 
 export function useStrap() {
@@ -80,6 +119,33 @@ export function useStrap() {
   if (!session) throw new Error('StrapProvider is required.');
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
   return { state, session };
+}
+
+/**
+ * Holds the strap link, and records its readings, for the whole of a walk, run or guided walk. It
+ * survives the app going to the background only while the recording service is running (see
+ * `activityHoldWanted`); without the service it is a foreground hold, as a screen's is.
+ */
+export function useActivityStrapHold(active: boolean) {
+  const session = useContext(Context);
+  const serviceRunning = useActivityServiceRunning();
+  const holdRef = useRef<ReturnType<typeof holdStrapForActivity> | null>(null);
+  const serviceRef = useRef(serviceRunning);
+  serviceRef.current = serviceRunning;
+  // Held for the walk only: the service starting or stopping goes through `update` below and must
+  // not release the hold, which would drop the link and reset the trace.
+  useEffect(() => {
+    if (!session || !active) return;
+    const hold = holdStrapForActivity(session, AppState, serviceRef.current);
+    holdRef.current = hold;
+    return () => {
+      holdRef.current = null;
+      hold.release();
+    };
+  }, [session, active]);
+  useEffect(() => {
+    holdRef.current?.update(serviceRunning);
+  }, [serviceRunning]);
 }
 
 /**

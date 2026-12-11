@@ -6,6 +6,7 @@
 // Driven through the real `buildReadinessPayload`, because the defect was the persist's day key.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { BASELINE_MIN_NIGHTS } from '@trainingai/shared/health/readiness-composite'
+import { currentSleepScore } from '@trainingai/shared/health/sleep-card-night'
 
 const repo = {
   listBodyMetrics: vi.fn(async (_u: string, _f: string, _t: string) => [] as unknown[]),
@@ -15,6 +16,16 @@ const repo = {
   getActiveProgram: vi.fn(async (_u: string) => null),
   getHrForWindow: vi.fn(async (_u: string, _f: Date, _t: Date) => [] as unknown[]),
   getOuraDailySummary: vi.fn(async (_u: string, _f: string, _t: string) => [] as unknown[]),
+  // #4548: the payload now names a swallowed read, so a fake repository has to answer it.
+  getRecoveryContributors: vi.fn(async () => []),
+  getOvernightRecoveryHours: vi.fn(async () => []),
+  getOuraCloudSwitchDay: vi.fn(async () => null),
+  getOuraCloudMetChangedAt: vi.fn(async () => []),
+  listDoseEvents: vi.fn(async () => []),
+  getPerMinuteMovementSeries: vi.fn(async () => []),
+  listActivityLogs: vi.fn(async () => []),
+  getObservedHrProfile: vi.fn(async () => ({ min: null, max: null, avg: null, sampleCount: 0, isReliable: false, outOfBandRejected: 0, highestPlausible: null })),
+  listFitnessTests: vi.fn(async () => []),
   getOuraDailyDerived: vi.fn(async (_u: string, _f: string, _t: string) => [] as unknown[]),
   getLatestOuraCloudVitals: vi.fn(async (_u: string) => null),
   getMoodLog: vi.fn(async (_u: string, _d: string) => null),
@@ -114,6 +125,51 @@ describe.each([
     // The Activity finalise (#2435) does store yesterday's activity-only row; nothing else may.
     const otherThanActivity = repo.upsertOuraDailyDerived.mock.calls.filter(([, , p]) => p.activityContributors === undefined)
     expect(otherThanActivity.map(([, day]) => day)).not.toContain(shiftDateStr(today, -1))
+  })
+
+  // #3667: the score carries the night it scored, so no surface shows an older night's as today's.
+  it('dates the sleep score by the night it scored', async () => {
+    for (const gap of [0, 1, 3]) {
+      const { today, sleep, body } = history(tz, BASELINE_MIN_NIGHTS + 8, gap)
+      repo.listSleepSessions.mockResolvedValue(sleep)
+      repo.listBodyMetrics.mockResolvedValue(body)
+      const out = await buildReadinessPayload('u1', tz)
+      expect(out.sleepScore, `gap ${gap}`).not.toBeNull()
+      expect(out.sleepScoreDate, `gap ${gap}`).toBe(shiftDateStr(today, -gap))
+      expect(currentSleepScore(out, today), `gap ${gap}`).toBe(gap <= 1 ? out.sleepScore : null)
+    }
+  })
+
+  // #4252: the readiness inputs' night is named too, whatever its age.
+  it('dates the readiness inputs by the night they came from', async () => {
+    for (const gap of [0, 1, 4]) {
+      const { today, sleep, body } = history(tz, BASELINE_MIN_NIGHTS + 8, gap)
+      repo.listSleepSessions.mockResolvedValue(sleep)
+      repo.listBodyMetrics.mockResolvedValue(body)
+      const out = await buildReadinessPayload('u1', tz)
+      expect(out.nightDate, `gap ${gap}`).toBe(shiftDateStr(today, -gap))
+    }
+  })
+
+  // #4252: a score built on a night older than yesterday is not served as today's, the way the sleep
+  // score is not. Last night's (gap 0 and 1) is unchanged.
+  it('serves no readiness score on a night older than yesterday', async () => {
+    for (const gap of [0, 1, 2, 4]) {
+      const { today, sleep, body } = history(tz, BASELINE_MIN_NIGHTS + 8, gap)
+      repo.listSleepSessions.mockResolvedValue(sleep)
+      repo.listBodyMetrics.mockResolvedValue(body)
+      const out = await buildReadinessPayload('u1', tz)
+      const current = gap <= 1
+      expect(out.readinessDisplayScore === null, `gap ${gap}`).toBe(!current)
+      expect(out.score === null, `gap ${gap}`).toBe(!current)
+      expect(out.nightDate, `gap ${gap}`).toBe(shiftDateStr(today, -gap))
+      expect(out.availability?.find(a => a.metric === 'readiness')?.state === 'present', `gap ${gap}`).toBe(current)
+      // The band label goes with the score, so no surface shows "Good" for a number it hides. The
+      // components stay: they explain the night's inputs.
+      expect(out.label === null, `gap ${gap}`).toBe(!current)
+      expect(out.availability?.find(a => a.metric === 'readiness')?.gap, `gap ${gap}`).toBe(current ? null : 'stale_night')
+      expect(out.components, `gap ${gap}`).toBeDefined()
+    }
   })
 
   it("after the sync: writes today's row, and only today's", async () => {

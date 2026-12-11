@@ -14,7 +14,8 @@ import { hapticLight } from '@/lib/haptics'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Footprints, CheckCircle2 } from 'lucide-react'
-import { PrescribedRunCard, type RunPrescription } from './prescribed-run-card'
+import { PrescribedRunCard } from './prescribed-run-card'
+import type { RunPrescription } from '@trainingai/shared/running/types'
 import { PlanSetupSheet } from './plan-setup-sheet'
 import { WeeklyZoneTargetsCard } from './weekly-zone-targets'
 import { RunningBestsCard } from './running-bests-card'
@@ -89,7 +90,7 @@ export function RunningPlanContent({ userId }: { userId: string }) {
     // miss instead of flashing stale today-data.
     cachedFetchToday<PlanResponse>('running-plan', '/api/running-plan', RUNNING_PLAN_TTL, (d) => {
       if (seq === requestSeqRef.current) setData(d)
-    }, { onError: () => setLoadError(true) }).catch(() => {})
+    }, { onError: () => setLoadError(true), shouldCache: (d) => !(d as { degraded?: boolean }).degraded }).catch(() => {})
   }, [])
 
   // Seed synchronously from cache, then revalidate.

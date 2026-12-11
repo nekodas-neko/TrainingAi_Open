@@ -10,6 +10,7 @@ import { buildReadinessAudit } from '../readiness'
 import { buildHeartRateAudit } from '../heart-rate'
 import type { SleepSession } from '@trainingai/shared/types/body'
 import type { OuraDailySummaryRow, OuraDailyDerivedRow } from '@/lib/data/repository'
+import { ouraRecoveryContributors } from '@/lib/oura/cloud/readiness-signals-map'
 
 const TZ = 'Australia/Brisbane'
 
@@ -197,7 +198,7 @@ describe('buildActivityAudit', () => {
 
 describe('buildReadinessAudit', () => {
   const common = {
-    date: '2026-07-24', sleepScore: 82, activityScore: 70, prevDayActivityScore: 65,
+    date: '2026-07-24', sleepScore: 82, activityScore: 70, 
     ouraDaily: null, derived: null,
   }
 
@@ -221,10 +222,11 @@ describe('buildReadinessAudit', () => {
   it('marks the four baseline-relative contributors provisional while baselines are cold', () => {
     const cold = summary({ nHistory: 3 })
     const audit = buildReadinessAudit({ ...common, summary: cold, priorSummary: summary({ date: '2026-07-23', nHistory: 2 }) })
-    for (const key of ['restingHeartRate', 'hrvBalance', 'temperature', 'sleepBalance']) {
+    // #3778: the centred three hold at their centre, 75; temperature at its neutral 50.
+    for (const [key, neutral] of [['restingHeartRate', 75], ['hrvBalance', 75], ['temperature', 50], ['sleepBalance', 75]] as const) {
       const c = audit.contributors.find(x => x.key === key)!
       expect(c.provisional).toBe(true)
-      expect(c.subScore).toBe(50)
+      expect(c.subScore).toBe(neutral)
     }
     expect(audit.gaps.join(' ')).toContain('3/14 nights')
   })
@@ -262,7 +264,7 @@ describe('buildReadinessAudit', () => {
     })
     const generic = {
       bodyMetrics: [...priorNights, { date: DAY, hrvMs: 44, restingHeartRate: 58, hrvSource: 'oura_cloud', restingHeartRateSource: 'oura_cloud' }],
-      nights: [], ouraDaily: [], ouraCloudContributors: [{ date: DAY, readinessContributors: { recovery_index: 70 } }],
+      nights: [], temperatureDeviations: [], recoveryContributors: ouraRecoveryContributors([{ date: DAY, readinessContributors: { recovery_index: 70 } }]),
     }
 
     it('reads resting HR and HRV from Oura, labelled by source, rather than a null ring row', () => {
@@ -354,15 +356,20 @@ describe('buildReadinessAudit', () => {
       const live = buildReadinessAudit(withPrior).persist!.contributors as Record<string, { score: number }>
       const oldWeights: Record<string, number> = {
         restingHeartRate: 0.15, previousNight: 0.16, hrvBalance: 0.15, temperature: 0.10,
-        sleepBalance: 0.10, prevDayActivity: 0.09, recoveryIndex: 0.09, activityBalance: 0.06,
+        sleepBalance: 0.10, recoveryIndex: 0.09, activityBalance: 0.06,
       }
-      const checkin = { score: 88, provisional: false, input: 88, gap: null }
+      // 40, not the 88 it was: under #3778's curve an 88 happened to land the old total exactly on the
+      // new one, which would make the weights change invisible in this one case.
+      const checkin = { score: 40, provisional: false, input: 40, gap: null }
+      // The row also carries `prevDayActivity`, which left the model in #3358 (v15).
+      const prevDayActivity = { score: 61, provisional: false, input: 61, gap: null }
       const oldScore = Math.round(
-        Object.entries(oldWeights).reduce((sum, [k, w]) => sum + live[k].score * w, 0) + checkin.score * 0.10)
+        Object.entries(oldWeights).reduce((sum, [k, w]) => sum + live[k].score * w, 0)
+          + prevDayActivity.score * 0.09 + checkin.score * 0.10)
       const derived = {
         day: '2026-07-24', readinessScore: oldScore, readinessSource: 'ble-derived',
         modelVersions: { readiness: 'v4:tail20:2026-09-23' },
-        readinessContributors: storedContributors({ checkin }),
+        readinessContributors: storedContributors({ checkin, prevDayActivity }),
       } as never
       const audit = buildReadinessAudit({ ...withPrior, derived })
       expect(audit.stored.rederived!.score).not.toBe(oldScore)

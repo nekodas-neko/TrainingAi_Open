@@ -2,6 +2,17 @@ import type { HrZone } from '@trainingai/shared/health/hr-zones'
 
 export type RunType = 'easy' | 'long' | 'interval' | 'tempo' | 'recovery'
 
+/** The prescribed run the plan card shows and the run screen's status chip reads. Lived in
+ *  `components/running/prescribed-run-card.tsx` until #3729, which moved it here so this package
+ *  no longer imports a client component. */
+export interface RunPrescription {
+  type: RunType
+  durationMin: number | null
+  distanceKm: number | null
+  targets: { zoneIds: number[]; hrLowBpm: number; hrHighBpm: number }
+  rationale: string
+}
+
 export interface FitnessSnapshot {
   maxHr: number
   restingHr: number
@@ -35,6 +46,7 @@ export type GoalKind =
   | 'heart_health'   // general cardiovascular health
   | 'recovery'       // improve heart-rate recovery / resting HR
   | 'intervals'      // Norwegian 4×4 — structured VO₂max interval protocol
+  | 'walking'        // #3779 — the walking and heart-health plan: steps + active minutes, never a run
   | 'cardio_health'  // legacy alias → heart_health-style
   | 'distance_event' // legacy alias → endurance-style
 export interface RunningGoal {

@@ -1,18 +1,23 @@
+import { deviceHealthName } from '../../../integrations/device-health/platform';
 import { useState } from 'react';
-import { HR_ZONE_META } from '@trainingai/shared/health/hr-zones';
+import { View } from 'react-native';
 import { zoneStacksUnmeasured } from '@trainingai/shared/health/cardio-trends';
 import {
   AppText,
   Card,
+  Legend,
   LineChart,
   SegmentedControl,
   StableContent,
   StackedBarChart,
   StatusIndicator,
 } from '../../../shared/ui';
+import { centredOverlayTop } from '../../../shared/ui/touchSlop';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { cardioTrendsSpec } from '../data/models';
+import { weeklyZoneBars, zoneLegend } from '../data/cardio-view';
+import { formatDateDisplay } from '@trainingai/shared/date-utils';
 export function CardioTrends() {
   const state = useWorkoutResource(cardioTrendsSpec),
     data = state.data;
@@ -24,14 +29,37 @@ export function CardioTrends() {
     minPace = Math.min(...paceValues);
   const hrPoints = efficiency.map((p, i) => ({
     x: i,
-    label: p.date.slice(5),
+    label: formatDateDisplay(p.date, 'short'),
     value: p.avgHr,
   }));
   return (
     <Card>
-      <AppText variant="eyebrow" tone="muted">
-        Trends
-      </AppText>
+      {/* The status is drawn over the heading line, not as a row of its own: an idle 48 px slot
+          under the chart was the empty band at the bottom of the card (#2934). */}
+      <View>
+        <AppText variant="eyebrow" tone="muted">
+          Trends
+        </AppText>
+        {(state.refreshing || state.error) && (
+          <View
+            style={{
+              position: 'absolute',
+              right: 0,
+              top: centredOverlayTop(
+                theme.typography.eyebrow.lineHeight ?? theme.sizes.touchTarget,
+                theme.sizes.touchTarget,
+              ),
+            }}
+          >
+            <StatusIndicator
+              label="Cardio trends"
+              error={state.error}
+              busy={state.refreshing}
+              onRetry={state.refresh}
+            />
+          </View>
+        )}
+      </View>
       <SegmentedControl
         label="Cardio trend"
         value={view}
@@ -42,8 +70,12 @@ export function CardioTrends() {
           { value: 'cadence', label: 'Cadence' },
         ]}
       />
+      {/* The current app's three views are each their own h-40 box, so one tab never keeps another's
+          height. Keyed by view, the reserve is measured afresh on each tab instead of holding the
+          tallest one seen, which left an empty band under the zone bars (#2934). */}
       <StableContent
-        minHeight={theme.sizes.hrChartHeight + theme.sizes.touchTarget}
+        key={view}
+        minHeight={theme.sizes.hrChartHeight}
         loading={!data && state.loading}
       >
         {!data ? (
@@ -57,25 +89,23 @@ export function CardioTrends() {
             data.hasHrSource,
           ) ? (
             <AppText variant="caption" tone="muted">
-              No heart-rate data yet. Connect Apple Health, then record a workout.
+              No heart-rate data yet. Connect {deviceHealthName}, then record a workout.
             </AppText>
           ) : data.weeklyZoneStacks.length ? (
+            <>
             <StackedBarChart
               label="Weekly zone minutes"
               unit="min"
               gridlines
               yAxis
-              height={theme.sizes.hrChartHeight}
+              compactAxisLabels
+              // zone-stack-chart.tsx is one h-40 box with its x ticks inside it.
+              height={theme.sizes.hrChartHeight - (theme.typography.axisTick.lineHeight ?? 0)}
               tickCount={4}
-              bars={data.weeklyZoneStacks.map((week) => ({
-                label: week.weekStart.slice(5),
-                segments: week.seconds.map((sec, index) => ({
-                  label: `Z${index + 1}`,
-                  value: sec / 60,
-                  color: theme.hrZoneColors[index] ?? HR_ZONE_META[index].color,
-                })),
-              }))}
+              bars={weeklyZoneBars(data.weeklyZoneStacks, theme.hrZoneColors)}
             />
+            <Legend items={zoneLegend(theme.hrZoneColors)} />
+            </>
           ) : (
             <AppText tone="muted">Not enough history yet — keep logging zone minutes.</AppText>
           )
@@ -114,7 +144,7 @@ export function CardioTrends() {
           <LineChart
             label="Run cadence (spm)"
             points={data.cadenceTrend.map((row) => ({
-              label: row.date.slice(5),
+              label: formatDateDisplay(row.date, 'short'),
               value: row.cadenceSpm,
             }))}
             interactive
@@ -129,12 +159,6 @@ export function CardioTrends() {
           <AppText tone="muted">No cadence readings yet.</AppText>
         )}
       </StableContent>
-      <StatusIndicator
-        label="Cardio trends"
-        error={state.error}
-        busy={state.refreshing}
-        onRetry={state.refresh}
-      />
     </Card>
   );
 }

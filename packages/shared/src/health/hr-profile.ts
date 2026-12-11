@@ -3,6 +3,7 @@ import { todayInTz, shiftDateStr, dateStrMidnightInTz, ageFromDob } from '@train
 import { hrMaxFromAge, zoneMaxFromTests, DEFAULT_RESTING_HR } from '@trainingai/shared/health/hr-zones'
 import { resolveMaxHr, EMPTY_OBSERVED_HR, type ObservedHrProfile } from '@trainingai/shared/health/observed-hr'
 import { meanRestingHr, restingHrWindow } from '@trainingai/shared/health/resting-hr-mean'
+import { nightAlgorithmVersion } from '@trainingai/shared/health/per-device-normal'
 
 /** Trailing window the observed max/min is corroborated over. */
 export const OBSERVED_WINDOW_DAYS = 90
@@ -51,6 +52,14 @@ export interface HrProfile {
   /** The fitness-test read FAILED and the ceiling fell back to the age estimate, so a Cooper test
    *  that exists is not in `maxHr`. */
   fitnessTestsUnread?: boolean
+  /** The user (date of birth) read FAILED, so `estimatedMax` is `hrMaxFromAge(null)`. Unlike
+   *  `maxHrSource`, this survives a Cooper blend or an observed max winning the ceiling, both of
+   *  which are still built on that estimate. */
+  userUnread?: boolean
+  /** The sleep read FAILED, so the resting mean is keyed by source only, without the algorithm
+   *  version. It does not touch `maxHr`, so `maxHrIsUnread` does not count it; a caller that stores
+   *  a value built on the resting HR checks it itself (#4546). */
+  sleepUnread?: boolean
 }
 
 /**
@@ -64,6 +73,7 @@ export function maxHrIsUnread(profile: HrProfile | null | undefined): boolean {
     || profile.maxHrSource === 'estimated-age-unread'
     || profile.observedUnread === true
     || profile.fitnessTestsUnread === true
+    || profile.userUnread === true
 }
 
 /**
@@ -85,6 +95,12 @@ export function maxHrIsUnread(profile: HrProfile | null | undefined): boolean {
  * query that was 51% of all database time. `getObservedHrProfile`'s own comment carries the
  * measurements and the equivalence argument; `observed-hr-sql-equivalence.test.ts` holds the two
  * paths to the same answer.
+ *
+ * **And the 90 days are merged once per local day, not once per call** (#3774). The window starts
+ * at a local midnight and ends at "now", so only today's readings can change it; passing `tz` lets
+ * the repository keep the part before today's midnight and read only the rest. Every caller of this
+ * resolver shares that one kept part. The answer is identical, not close: see
+ * `lib/data/postgres/observed-hr-day-cache.ts`.
  *
  * Resting HR is averaged over a FIXED 28-day window, deliberately not the caller's query
  * range — deriving it from a caller-controlled window shifts the zone boundaries with the
@@ -115,10 +131,18 @@ export async function resolveHrProfile(repo: WorkoutRepository, userId: string, 
     return null
   }
   let fitnessTestsUnread = false
-  const [user, bodyMetrics, observed, tests] = await Promise.all([
+  let sleepUnread = false
+  const [user, bodyMetrics, sleepSessions, observed, tests] = await Promise.all([
     repo.getUserById(userId).catch(failed('user')),
     repo.listBodyMetrics(userId, restingWindow.from, restingWindow.to).catch(failed('restingHr')),
-    repo.getObservedHrProfile(userId, observedFrom, observedTo).catch((err: unknown) => {
+    // #3612: the same window's sleep, for each reading's algorithm version. A failed read only loses the
+    // version keying: the mean is then per source, exactly as before this read existed.
+    Promise.resolve().then(() => repo.listSleepSessions(userId, restingWindow.from, restingWindow.to)).catch((err: unknown) => {
+      console.error('[hr-profile] sleep read failed, resting HR keyed by source only:', err)
+      sleepUnread = true
+      return []
+    }),
+    repo.getObservedHrProfile(userId, observedFrom, observedTo, tz).catch((err: unknown) => {
       failed('observed')(err)
       return EMPTY_OBSERVED_HR
     }),
@@ -131,7 +155,8 @@ export async function resolveHrProfile(repo: WorkoutRepository, userId: string, 
   ])
 
   // The same mean the running plan's zones are built from (#3216), so the two can't disagree.
-  const measuredRestingHr = meanRestingHr(bodyMetrics ?? [])
+  // #3612: of the newest (source, algorithm version) group, as Body Battery's (#3601).
+  const measuredRestingHr = meanRestingHr(bodyMetrics ?? [], nightAlgorithmVersion(sleepSessions))
   const restingHr = measuredRestingHr ?? DEFAULT_RESTING_HR
 
   const estimatedMax = hrMaxFromAge(ageFromDob(user?.dateOfBirth, new Date()))
@@ -157,6 +182,8 @@ export async function resolveHrProfile(repo: WorkoutRepository, userId: string, 
     observed,
     ...(unread.has('observed') ? { observedUnread: true } : {}),
     ...(fitnessTestsUnread ? { fitnessTestsUnread: true } : {}),
+    ...(unread.has('user') ? { userUnread: true } : {}),
+    ...(sleepUnread ? { sleepUnread: true } : {}),
   }
 }
 

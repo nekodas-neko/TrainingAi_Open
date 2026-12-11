@@ -1,3 +1,5 @@
+import { formatCount } from '@trainingai/shared/format/number';
+import { formatMs } from '@trainingai/shared/format/units';
 import {
   deviceHealthName,
   deviceHealthAvailable,
@@ -15,11 +17,15 @@ import {
 import { useHealthContext, useAppleImport } from '../HealthProvider';
 import { useReportsContext } from '../../../development/diagnostics/ReportsProvider';
 import { diagnosticsAvailable } from '../../../development/diagnostics/client';
+import { formatDayAndTime } from '@trainingai/shared/date-utils';
+import { useWorkoutContext } from '../../workouts/WorkoutProvider';
+import { importPermissionNote, importStatusError, importStatusLines } from '../data/device-import';
 
 export function DataScreen() {
   const health = useHealthContext();
   const imported = useAppleImport();
   const reports = useReportsContext();
+  const { timezone } = useWorkoutContext();
   const { snapshot, busy, error } = health;
   const { report, reportBusy, reportStatus, reportAutomatically, setReportAutomatically } =
     reports;
@@ -75,7 +81,7 @@ export function DataScreen() {
           <StatusIndicator
             label={`${deviceHealthName} sync`}
             busy={imported.busy}
-            error={imported.error}
+            error={importStatusError(imported)}
             onRetry={() => void imported.refresh()}
           />
         </Stack>
@@ -90,15 +96,21 @@ export function DataScreen() {
           calculations.
         </AppText>
         <AppText variant="caption" tone="muted">
-          {imported.completed
-            ? `Last synced ${new Date(imported.completed.completedAt).toLocaleString()} · ${imported.completed.nights} sleep nights`
-            : imported.store
-              ? 'Readings are saved before upload. Your dashboard updates after they sync.'
-              : 'Sign in to sync your health readings.'}
+          {importPermissionNote(imported, deviceHealthName) ??
+            (imported.completed
+              ? `Last synced ${formatDayAndTime(imported.completed.completedAt, timezone)} · ${imported.completed.nights} sleep nights`
+              : imported.store
+                ? 'Readings are saved before upload. Your dashboard updates after they sync.'
+                : 'Sign in to sync your health readings.')}
         </AppText>
+        {importStatusLines(imported).map((line) => (
+          <AppText key={line} variant="caption" tone="muted">
+            {line}
+          </AppText>
+        ))}
         {imported.completed?.hrv && (
           <AppText variant="caption">
-            HRV · {imported.completed.hrv.method}: {imported.completed.hrv.value.toFixed(1)} ms
+            HRV · {imported.completed.hrv.method}: {formatMs(imported.completed.hrv.value, { decimals: 1 })}
             · {imported.completed.hrv.source}
           </AppText>
         )}
@@ -139,8 +151,8 @@ export function DataScreen() {
           <Card>
             <AppText variant="heading">Readable records · last 7 days</AppText>
             <AppText tone="muted">
-              {new Date(snapshot.inspection.startAt).toLocaleString()} –{' '}
-              {new Date(snapshot.inspection.endAt).toLocaleString()}
+              {formatDayAndTime(snapshot.inspection.startAt, timezone)} –{' '}
+              {formatDayAndTime(snapshot.inspection.endAt, timezone)}
             </AppText>
             <AppText tone="muted">
               Latest samples, not daily totals. Each type returns up to{' '}
@@ -158,7 +170,7 @@ export function DataScreen() {
                 <AppText variant="label">{entry.label}</AppText>
                 <AppText variant="heading">
                   {entry.status === 'records'
-                    ? `${entry.limited ? 'At least ' : ''}${entry.count?.toLocaleString()} records`
+                    ? `${entry.limited ? 'At least ' : ''}${formatCount(entry.count)} records`
                     : entry.status === 'empty'
                       ? 'No readable records'
                       : entry.status === 'unsupported'
@@ -171,18 +183,18 @@ export function DataScreen() {
               )}
               {entry.latestStart && (
                 <AppText tone="muted">
-                  {new Date(entry.latestStart).toLocaleString()} –{' '}
-                  {new Date(entry.latestEnd!).toLocaleString()}
+                  {formatDayAndTime(entry.latestStart, timezone)} –{' '}
+                  {formatDayAndTime(entry.latestEnd!, timezone)}
                 </AppText>
               )}
               {entry.detail && <AppText tone="muted">{entry.detail}</AppText>}
               {entry.sources.map((source) => (
                 <Stack key={source.bundleIdentifier}>
                   <AppText variant="caption" tone="muted">
-                    {source.name} · {source.count.toLocaleString()} returned records
+                    {source.name} · {formatCount(source.count)} returned records
                   </AppText>
                   <AppText variant="caption" tone="muted">
-                    Latest: {new Date(source.latestAt).toLocaleString()}
+                    Latest: {formatDayAndTime(source.latestAt, timezone)}
                   </AppText>
                 </Stack>
               ))}

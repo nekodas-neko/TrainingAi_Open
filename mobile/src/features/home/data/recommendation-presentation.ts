@@ -1,15 +1,23 @@
+import { plural } from '@trainingai/shared/format/plural';
 import { daysBetweenDateStrs, formatDateDisplay } from '@trainingai/shared/date-utils';
+import { lastTrainedLabel as agoLabel } from '@trainingai/shared/ai-periodization/status-labels';
 import type { IconName } from '../../../shared/ui/Icon.tsx';
 
 export type SessionFact = { icon: IconName; text: string };
 
-/** recommendation-card.tsx lastSessionDay: "Today", "Yesterday", else the weekday, or a dash. */
-export function lastTrainedLabel(lastTrained: string | null | undefined, today: string) {
+/**
+ * recommendation-card.tsx lastSessionDay: "Today", "Yesterday", the weekday inside the last week (a
+ * weekday older than that would read as a different day), then the shared "25d ago" wording.
+ */
+export function lastSessionDayLabel(lastTrained: string | null | undefined, today: string) {
   if (!lastTrained) return '—';
   const days = daysBetweenDateStrs(lastTrained, today);
-  if (days === 0) return 'Today';
+  // A date that does not parse says nothing; one ahead of today (a clock or timezone step) is today.
+  if (!Number.isFinite(days)) return '—';
+  if (days <= 0) return 'Today';
   if (days === 1) return 'Yesterday';
-  return formatDateDisplay(lastTrained, 'weekday');
+  if (days > 1 && days < 7) return formatDateDisplay(lastTrained, 'weekday');
+  return agoLabel(days);
 }
 
 /**
@@ -27,10 +35,10 @@ export function sessionFacts(
   const facts: SessionFact[] = [];
   if (session.durationMinutes !== null)
     facts.push({ icon: 'history', text: `~${Math.round(session.durationMinutes)} min` });
-  facts.push({ icon: 'workout', text: `${session.exercises.length} exercises` });
+  facts.push({ icon: 'workout', text: plural(session.exercises.length, 'exercise', 'exercises') });
   facts.push({
     icon: 'calendarPlain',
-    text: `Last: ${lastTrainedLabel(session.lastTrained, today)}`,
+    text: `Last: ${lastSessionDayLabel(session.lastTrained, today)}`,
   });
   return facts;
 }

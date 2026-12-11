@@ -40,7 +40,8 @@ version is kept verbatim at [`docs/archive/CLAUDE-2026-10-05.md`](docs/archive/C
 - **Every change reaches `main` through a PR** with `Closes #N`. Five checks are required — Lint,
   Tests, Build, Migration Check, Custom Rules — and squash is the only merge method. Turn on
   auto-merge when you open the PR. Locally, `pnpm check:rules` runs the Custom Rules job (quote its
-  `Ran N of N`) and `pnpm test` the suite; neither alone is the gate.
+  `Ran N of N`), `pnpm test` the suite, and `pnpm typecheck:tests` the Build job's test-file type
+  check, which `pnpm typecheck` skips; none alone is the gate.
 - **A merge deploys nothing.** Production changes only through a release: a `v*` tag, deployed by
   `.github/workflows/release.yml` after the owner says "approve". Process and recovery:
   [`docs/owner-manual.md`](docs/owner-manual.md).
@@ -56,7 +57,9 @@ version is kept verbatim at [`docs/archive/CLAUDE-2026-10-05.md`](docs/archive/C
 
 ## The agents
 
-Three, plus one mode — full contract in [`docs/agents/README.md`](docs/agents/README.md):
+Three, plus one mode — full contract in [`docs/agents/README.md`](docs/agents/README.md); how the
+Orchestrator actually runs the loop (briefs, reviews, merges, releases, its helper scripts) is in
+[`docs/agents/orchestrator-playbook.md`](docs/agents/orchestrator-playbook.md):
 **🪐 Orchestrator** (cloud: triage, owner questions, release prep, merges) · **🪲 BugFix** (cloud:
 reports → issues, small fixes) · **🚧 Implementer** (the owner's machine: builds batches,
 device checks) ↳ **release-test mode**. Work out which you are first. One session per role, kept
@@ -103,13 +106,16 @@ state, for any agent. Titles end 🟢 while live, 🔴 when wrapped.
 
 **Oura** → [`docs/rules/oura-ble.md`](docs/rules/oura-ble.md) and
 [`docs/oura-ble-operations.md`](docs/oura-ble-operations.md)
-- The ring's source is moving to the Oura Cloud API (OAuth, per user; #2808). Only the connector
-  module `lib/oura/cloud/` calls Oura Cloud; its tokens are encrypted at rest with `OURA_TOKEN_KEY`.
-- Direct BLE until the switch: byte layouts come from the `open_oura` source, never memory.
-  Decoders never throw. The history cursor advances only once a batch is committed to the phone's
-  own `oura_raw.db`, and never skips a gap (the server POST is a backup). Never prune or mutate the
-  server raw BLE archive. Re-pairing the ring with the official Oura app is the owner's switch-over
-  step, never an agent's.
+- **Oura is one source, not the product** (owner, 3 Nov): features and scores read the generic shapes in
+  [`docs/data-source-connector-guide.md`](docs/data-source-connector-guide.md) §3, never an Oura
+  field or a source id, so a Fitbit could feed them the same way.
+- The ring's source has been the Oura Cloud API (OAuth, per user) since 17 Oct (#2808). Only the
+  connector module `lib/oura/cloud/` calls Oura Cloud; its tokens are encrypted at rest with
+  `OURA_TOKEN_KEY`.
+- Direct BLE ran until the switch, and its code is still in `lib/oura-ble/`: byte layouts came from
+  the `open_oura` source, never memory; decoders never throw; the history cursor never skipped a
+  gap. Never prune or mutate the server raw BLE archive. Re-pairing the ring with the official Oura
+  app, or going back to direct BLE, is the owner's call, never an agent's.
 
 **AI, security, integrations** → [`docs/rules/ai-security-and-integrations.md`](docs/rules/ai-security-and-integrations.md)
 - Structured LLM output uses a schema, never `JSON.parse` of text; no model-reported number gates
@@ -127,8 +133,13 @@ state, for any agent. Titles end 🟢 while live, 🔴 when wrapped.
 - Bottom-anchored controls use a floored safe-area utility (`pb-safe-action`), never bare `pb-safe`.
 - A repeat visit never flashes a skeleton: seed from cache synchronously, revalidate behind it.
 - The web build is a dev surface and stays logic-free; when they differ, the device wins.
-- **Never uninstall the app or install over it with a differently signed APK** — it destroys the
-  ring's BLE key, which cannot be recovered. **Never point the real app at a local server.**
+- `mobile/` (the native app) is bound by this file except its web-only lines (cache groups,
+  `lib/local-store/`, Capacitor, `pb-safe-action`); [`mobile/AGENTS.md`](mobile/AGENTS.md) has
+  the native equivalents.
+- **Never uninstall the app or install over it with a differently signed APK** — it wipes the
+  on-device store, and with it every change not yet synced to the server. (The ring's BLE key it
+  also held is no longer in use since the Oura Cloud switch.) **Never point the real app at a
+  local server.**
   [`docs/canonical-runtime-android.md`](docs/canonical-runtime-android.md).
 
 **Git, safety, packages** → [`docs/rules/git-safety-and-packages.md`](docs/rules/git-safety-and-packages.md)
@@ -154,7 +165,7 @@ state, for any agent. Titles end 🟢 while live, 🔴 when wrapped.
 
 ## Production reads
 
-At release prep (Orchestrator) and for the feedback inbox (BugFix):
+At release prep and for the feedback inbox, both the Orchestrator's (#2346):
 [`docs/session-start-reads.md`](docs/session-start-reads.md). Every `claude_ro` view is row-scoped
 to the owner — a zero means none of the owner's, never nobody's. `error_events` prunes at 30 days.
 

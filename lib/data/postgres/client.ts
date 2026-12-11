@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from 'fs'
 import { join } from 'path'
 import * as schema from './schema'
 import idempotentSqlstates from './idempotent-sqlstates.json'
+import { logError } from '@/lib/observability/log-error'
 
 let _pool: Pool | null = null
 let _db: ReturnType<typeof drizzle<typeof schema>> | null = null
@@ -46,7 +47,7 @@ export function getPool(): Pool {
     // surfaces as an unhandledRejection that crashes the process. Swallow and
     // log it instead — the pool replaces the dead client on the next acquire.
     _pool.on('error', (err) => {
-      console.error('[pg pool] idle client error:', (err as Error).message)
+      logError('[pg pool] idle client error:', err)
     })
   }
   return _pool
@@ -141,7 +142,7 @@ export async function ensureSchema(): Promise<void> {
       // is retried on every boot — which is why one of these can print forever and still be real.
       const code = (err as { code?: string }).code ?? 'no code'
       failed.push(`${file} [${code}]`)
-      console.error(`[ensureSchema] FAILED ${file} [${code}]:`, (err as Error).message?.slice(0, 200))
+      logError(`[ensureSchema] FAILED ${file} [${code}]:`, err)
     }
   }
 
@@ -201,8 +202,8 @@ export async function applyClaudeRoViews(
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {})
     const code = (err as { code?: string }).code ?? 'no code'
-    console.error(`[ensureSchema] claude_ro views DID NOT APPLY [${code}] — the previous views stand:`,
-      (err as Error).message?.slice(0, 200))
+    logError(`[ensureSchema] claude_ro views DID NOT APPLY [${code}] — the previous views stand:`,
+      err)
   } finally {
     client.release()
   }

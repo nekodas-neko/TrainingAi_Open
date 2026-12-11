@@ -13,7 +13,7 @@
 // `findNativeRefreshTokenByHash`: a presented refresh token is how the server learns WHO is asking,
 // so there is no user to scope by yet. The hash is the secret; the row it finds names the user,
 // and every later call for that request (rotate, revoke) takes that user id.
-import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
 import { randomUUID } from 'crypto'
 import type { getDb } from '../client'
 import * as s from '../schema'
@@ -56,6 +56,49 @@ async function lockFamily(tx: Pick<Db, 'execute'>, familyId: string) {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${familyId}::text))`)
 }
 
+/** #3429 / #3949 review N5: one sign-in at a time per (account, install). Two sign-ins from one
+ *  install at the same moment would each look for the install's older families before the other's
+ *  existed, and both survive; with this, the second waits, then finds and revokes the first. Its own
+ *  two-key lock space (`pg_advisory_xact_lock(int, int)`), apart from the one-key family locks. */
+async function lockInstall(tx: Pick<Db, 'execute'>, userId: string, deviceId: string) {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('native-install'), hashtext(${userId}::text || ':' || ${deviceId}::text))`)
+}
+
+/**
+ * #3949 review N1: the `created_at` a new row gets. The database clock, raised to the account's
+ * sign-in cut-off (as a whole second, rounded up) when that is later, so a row written after a
+ * cut-off is never below it, even within the same second. Its access token is stamped from it
+ * (`lib/auth/mobile/session.ts`), so both sides of every sign-in comparison come from this clock.
+ */
+const createdAtFor = (userId: string) => sql`GREATEST(
+  clock_timestamp(),
+  (SELECT to_timestamp(ceil(extract(epoch FROM ${s.users.signInsValidFrom}))) FROM ${s.users} WHERE ${s.users.id} = ${userId})
+)`
+
+/** Thrown by a rotation or regrant when the presented row was issued before the account's sign-in
+ *  cut-off. The throw rolls the transaction back, so nothing is written, and the caller refuses the
+ *  token as invalid (an ended sign-in, not reuse). */
+export class NativeSignInCutOffError extends Error {
+  constructor() {
+    super('native sign-in was issued before the account\'s sign-in cut-off')
+    this.name = 'NativeSignInCutOffError'
+  }
+}
+
+/**
+ * #3949 review S3: read, inside the caller's transaction and after its family lock, whether the
+ * presented row was issued before the account's sign-in cut-off (`issuedBeforeSignInCutoff`'s rule,
+ * in SQL). A sign-out holds the same lock while it writes the cut-off (`endSignInsBefore` in the
+ * adapter), so this reads it committed or not at all. An account with no cut-off reads false.
+ */
+async function issuedBeforeCutOff(tx: Pick<Db, 'select'>, userId: string, id: string): Promise<boolean> {
+  const [row] = await tx.select({
+    before: sql<boolean>`${t.createdAt} < to_timestamp(ceil(extract(epoch FROM ${s.users.signInsValidFrom})))`,
+  }).from(t).innerJoin(s.users, eq(s.users.id, t.userId))
+    .where(and(eq(t.id, id), eq(t.userId, userId))).limit(1)
+  return row?.before === true
+}
+
 export interface RegrantNativeRefreshTokenInput {
   userId: string
   /** The rotated row the presented token resolved to. */
@@ -96,19 +139,52 @@ const toToken = (r: Record<keyof typeof COLUMNS, unknown>): NativeRefreshToken =
 })
 
 /** A sign-in on a device: a new token in a new family. A family is never continued from here — only
- *  `rotateNativeRefreshToken` adds to one, so a caller cannot attach a token to someone else's. */
+ *  `rotateNativeRefreshToken` adds to one, so a caller cannot attach a token to someone else's.
+ *
+ *  #3429 item 2: an install that signs in again ends its older sign-in. When the app names its
+ *  install (`deviceId`), every family this account already has for that install is revoked
+ *  (`sign_out`: the old sign-in is over) in the same transaction as the insert, so a sign-in after
+ *  an offline sign-out does not leave the old one valid on the server and listed twice. Scoped to
+ *  the caller's user, so an install id sent from another account revokes nothing of this one's.
+ *  The families are locked first (in a fixed order), so a rotation of one running at the same
+ *  moment either commits before the revoke, whose UPDATE then sees its successor, or waits and finds
+ *  its row revoked. No `deviceId` (an app from before #3280) revokes nothing.
+ *
+ *  #3949 review N5: two sign-ins from one install at the same moment are serialised by a lock on
+ *  (account, install) taken before the search (`lockInstall`), so the second sees the first's family
+ *  and revokes it; without it both searched before either family existed, and both survived. */
 export async function createNativeRefreshToken(db: Db, input: CreateNativeRefreshTokenInput): Promise<NativeRefreshToken> {
-  const [row] = await db.insert(t)
-    .values({
-      userId: input.userId,
-      tokenHash: input.tokenHash,
-      familyId: randomUUID(),
-      deviceLabel: input.deviceLabel,
-      deviceId: input.deviceId ?? null,
-      expiresAt: input.expiresAt,
-    })
-    .returning(COLUMNS)
-  return toToken(row)
+  const deviceId = input.deviceId ?? null
+  return db.transaction(async tx => {
+    if (deviceId !== null) {
+      await lockInstall(tx, input.userId, deviceId)
+      const older = await tx.selectDistinct({ familyId: t.familyId }).from(t)
+        .where(and(eq(t.userId, input.userId), eq(t.deviceId, deviceId), isNull(t.revokedAt)))
+        .orderBy(t.familyId)
+      for (const f of older) await lockFamily(tx, f.familyId)
+      if (older.length) {
+        await tx.update(t)
+          .set({ revokedAt: sql`now()`, revokedReason: 'sign_out' })
+          .where(and(
+            eq(t.userId, input.userId),
+            inArray(t.familyId, older.map(f => f.familyId)),
+            isNull(t.revokedAt),
+          ))
+      }
+    }
+    const [row] = await tx.insert(t)
+      .values({
+        userId: input.userId,
+        tokenHash: input.tokenHash,
+        familyId: randomUUID(),
+        deviceLabel: input.deviceLabel,
+        deviceId,
+        expiresAt: input.expiresAt,
+        createdAt: createdAtFor(input.userId),
+      })
+      .returning(COLUMNS)
+    return toToken(row)
+  })
 }
 
 /** The row a presented token's hash names, whatever its state — rotated, revoked and expired rows
@@ -136,13 +212,16 @@ export async function findNativeRefreshTokenById(db: Db, userId: string, id: str
  * reach it, and only one matches `rotated_at IS NULL`. The loser gets `null`, which the refresh
  * route treats as reuse.
  */
-export async function rotateNativeRefreshToken(db: Db, input: RotateNativeRefreshTokenInput): Promise<NativeRefreshToken | null> {
+export async function rotateNativeRefreshToken(
+  db: Db, input: RotateNativeRefreshTokenInput,
+): Promise<NativeRefreshToken | null> {
   const { userId } = input
   return db.transaction(async tx => {
     const [row] = await tx.select({ familyId: t.familyId }).from(t)
       .where(and(eq(t.id, input.id), eq(t.userId, userId))).limit(1)
     if (!row) return null
     await lockFamily(tx, row.familyId)
+    if (await issuedBeforeCutOff(tx, userId, input.id)) throw new NativeSignInCutOffError()
     const [old] = await tx.update(t)
       .set({ rotatedAt: sql`now()`, lastUsedAt: sql`now()` })
       .where(and(
@@ -162,6 +241,7 @@ export async function rotateNativeRefreshToken(db: Db, input: RotateNativeRefres
         deviceLabel: old.deviceLabel,
         deviceId: old.deviceId,
         expiresAt: input.expiresAt,
+        createdAt: createdAtFor(userId),
       })
       .returning(COLUMNS)
     // By id alone: the UPDATE above, in this transaction, already proved the row is the caller's.
@@ -180,13 +260,16 @@ export async function rotateNativeRefreshToken(db: Db, input: RotateNativeRefres
  * takes its place in the family. Returns the new row, or `null` with nothing written when any
  * condition fails; the caller then treats the token as reused.
  */
-export async function regrantNativeRefreshToken(db: Db, input: RegrantNativeRefreshTokenInput): Promise<NativeRefreshToken | null> {
+export async function regrantNativeRefreshToken(
+  db: Db, input: RegrantNativeRefreshTokenInput,
+): Promise<NativeRefreshToken | null> {
   const { userId } = input
   return db.transaction(async tx => {
     const [row] = await tx.select({ familyId: t.familyId }).from(t)
       .where(and(eq(t.id, input.id), eq(t.userId, userId))).limit(1)
     if (!row) return null
     await lockFamily(tx, row.familyId)
+    if (await issuedBeforeCutOff(tx, userId, input.id)) throw new NativeSignInCutOffError()
     const [old] = await tx.select({ replacedBy: t.replacedBy, deviceLabel: t.deviceLabel, deviceId: t.deviceId })
       .from(t)
       .where(and(
@@ -215,6 +298,7 @@ export async function regrantNativeRefreshToken(db: Db, input: RegrantNativeRefr
         deviceLabel: old.deviceLabel,
         deviceId: old.deviceId,
         expiresAt: input.expiresAt,
+        createdAt: createdAtFor(userId),
       })
       .returning(COLUMNS)
     await tx.update(t)
@@ -252,6 +336,43 @@ export async function revokeNativeRefreshTokenFamily(
   })
 }
 
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
+
+/** #3797: take the family lock of every family the account has, in a fixed order. A caller that
+ *  will also lock the `users` row (linking an identity) takes these FIRST: a rotation holds its
+ *  family lock while its insert waits on the `users` row (the foreign-key check), so locking the
+ *  user first and a family second can deadlock with it. Advisory locks are re-entrant, so the
+ *  revocation below taking them again is free. */
+export async function lockEveryNativeFamily(tx: Tx, userId: string): Promise<void> {
+  const rows = await tx.selectDistinct({ familyId: t.familyId }).from(t)
+    .where(eq(t.userId, userId))
+    .orderBy(t.familyId)
+  for (const r of rows) await lockFamily(tx, r.familyId)
+}
+
+/**
+ * #3797: end every native sign-in the account has, inside the caller's transaction. Used when a
+ * password is cleared by linking a sign-in method onto the account: whoever signed in with that
+ * password, on any device, is signed out. Every row not yet revoked is revoked (rotated and expired
+ * ones too, so presenting one later reads as revoked rather than as reuse). The reason is
+ * `password_change`, the CHECK's value for exactly this; a new value would need a migration.
+ *
+ * Fails closed: after the UPDATE, a row still unrevoked (one a concurrent sign-in inserted that this
+ * statement could not see) throws, and the caller's transaction, the link included, rolls back.
+ * Returns how many rows it revoked.
+ */
+export async function revokeEveryNativeSignIn(tx: Tx, userId: string): Promise<number> {
+  await lockEveryNativeFamily(tx, userId)
+  const revoked = await tx.update(t)
+    .set({ revokedAt: sql`now()`, revokedReason: 'password_change' })
+    .where(and(eq(t.userId, userId), isNull(t.revokedAt)))
+    .returning({ id: t.id })
+  const [left] = await tx.select({ n: sql<number>`count(*)::int` }).from(t)
+    .where(and(eq(t.userId, userId), isNull(t.revokedAt)))
+  if ((left?.n ?? 0) !== 0) throw new Error('native sign-ins changed while they were being ended')
+  return revoked.length
+}
+
 /** The caller's live tokens — one per signed-in device: not rotated, not revoked, not expired.
  *  Newest first. Never carries a hash. */
 export async function listActiveNativeRefreshTokens(db: Db, userId: string): Promise<NativeRefreshToken[]> {
@@ -264,4 +385,34 @@ export async function listActiveNativeRefreshTokens(db: Db, userId: string): Pro
     ))
     .orderBy(desc(t.createdAt), desc(t.id))
   return rows.map(toToken)
+}
+
+/** A signed-in device, for the Signed-in devices screen (#3280). One per live family. */
+export interface NativeDevice {
+  familyId: string
+  deviceLabel: string
+  /** When the family's first token was issued: the sign-in, not the latest rotation. */
+  signedInAt: Date
+  /** The live token's last use, else when it was issued, which is the last refresh. */
+  lastUsedAt: Date
+}
+
+/** The caller's signed-in devices, newest sign-in first: one per family that still has a live token.
+ *  Carries no token id and no hash. */
+export async function listNativeDevices(db: Db, userId: string): Promise<NativeDevice[]> {
+  const live = await listActiveNativeRefreshTokens(db, userId)
+  if (live.length === 0) return []
+  const rows = await db.select({ familyId: t.familyId, signedInAt: sql<Date>`min(${t.createdAt})` })
+    .from(t)
+    .where(and(eq(t.userId, userId), inArray(t.familyId, live.map(r => r.familyId))))
+    .groupBy(t.familyId)
+  const first = new Map(rows.map(r => [r.familyId, new Date(r.signedInAt)]))
+  return live
+    .map(r => ({
+      familyId: r.familyId,
+      deviceLabel: r.deviceLabel,
+      signedInAt: first.get(r.familyId) ?? r.createdAt,
+      lastUsedAt: r.lastUsedAt ?? r.createdAt,
+    }))
+    .sort((a, b) => b.signedInAt.getTime() - a.signedInAt.getTime())
 }

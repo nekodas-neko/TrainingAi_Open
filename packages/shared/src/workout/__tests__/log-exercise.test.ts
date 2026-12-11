@@ -1,16 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import type { WorkoutRepository } from '@/lib/data/repository'
 
 const getActiveProgramWithPhases = vi.fn()
 const getActiveProgram           = vi.fn()
 const getExerciseType            = vi.fn(async () => 'barbell')
 const getDayLog                  = vi.fn(async () => [])
-const createWorkoutSession       = vi.fn(async () => ({ id: 'ws-1' }))
+const createWorkoutSession       = vi.fn(async (..._a: unknown[]) => ({ id: 'ws-1' }))
 const ensureWorkoutSession       = vi.fn()
 const setWorkoutSessionWarmupEnd = vi.fn(async () => {})
-const logExerciseAndSets         = vi.fn(async () => ({ exerciseLog: { id: 'el-1' } }))
+const logExerciseAndSets         = vi.fn(async (..._a: Parameters<WorkoutRepository['logExerciseAndSets']>) => ({ exerciseLog: { id: 'el-1' } }))
 const upsertPersonalRecordIfBetter = vi.fn(async () => true)
 const countAllSessionsSinceStart = vi.fn(async () => new Map())
-const getSessionPeriodization    = vi.fn(async () => null)
+const getSessionPeriodization    = vi.fn(async (..._a: unknown[]): Promise<{ phase: string } | null> => null)
 const getPrescriptionBasisBefore = vi.fn(async (): Promise<number | null> => null)
 // Newest-first, exactly as the real listBodyMetrics returns (ORDER BY date DESC). The ordering is
 // load-bearing: taking the last element instead of the first prices bodyweight volume at a weigh-in
@@ -36,6 +37,8 @@ vi.mock('@/lib/data', () => ({
     getSessionPeriodization,
     listBodyMetrics,
     getPrescriptionBasisBefore,
+    programSessionIdOwned: async () => true,
+    getProgramSessionContext: async () => ({ phaseMode: 'ai_dynamic' as const, workoutSessionExists: false }),
   }),
 }))
 
@@ -139,7 +142,7 @@ describe('logExerciseFromPayload — ai_dynamic deload PR gate (AI-8)', () => {
     expect(upsertPersonalRecordIfBetter).not.toHaveBeenCalled()
     expect(result.isPR).toBe(false)
     expect(createWorkoutSession).toHaveBeenCalledWith(
-      'u1', 'ps-1', 'Push', expect.any(Date), undefined, 'deload', false,
+      'u1', 'ps-1', 'Push', expect.any(Date), undefined, 'deload', false, null, false,
     )
   })
 
@@ -161,13 +164,13 @@ describe('logExerciseFromPayload — ai_dynamic deload PR gate (AI-8)', () => {
     getSessionPeriodization.mockResolvedValue({ phase: 'baseline', baselineComplete: false } as never)
     await logExerciseFromPayload('u1', basePayload, TZ)
     expect(createWorkoutSession).toHaveBeenLastCalledWith(
-      'u1', 'ps-1', 'Push', expect.any(Date), undefined, 'baseline', false,
+      'u1', 'ps-1', 'Push', expect.any(Date), undefined, 'baseline', false, null, false,
     )
 
     getSessionPeriodization.mockResolvedValue({ phase: 'baseline', baselineComplete: true } as never)
     await logExerciseFromPayload('u1', basePayload, TZ)
     expect(createWorkoutSession).toHaveBeenLastCalledWith(
-      'u1', 'ps-1', 'Push', expect.any(Date), undefined, undefined, false,
+      'u1', 'ps-1', 'Push', expect.any(Date), undefined, undefined, false, null, false,
     )
   })
 
@@ -179,6 +182,100 @@ describe('logExerciseFromPayload — ai_dynamic deload PR gate (AI-8)', () => {
 
     expect(getSessionPeriodization).not.toHaveBeenCalled()
     expect(upsertPersonalRecordIfBetter).toHaveBeenCalledTimes(1)
+  })
+  // #3671: a PR set at 21:00 that syncs the next morning is dated by the set, not by the upload.
+  it('dates the PR by the last set\'s end, which is the log\'s own loggedAt', async () => {
+    getActiveProgramWithPhases.mockResolvedValue(null)
+    getActiveProgram.mockResolvedValue({ id: 'p1', phaseMode: 'manual' })
+    const setEnd = Date.now() - 12 * 3_600_000
+    await logExerciseFromPayload('u1', { ...basePayload, setEndTimes: [setEnd] }, TZ)
+    expect(upsertPersonalRecordIfBetter).toHaveBeenCalledWith('u1', 'Bench Press', expect.any(Number), new Date(setEnd), 'el-1')
+  })
+})
+
+// #3877: a session the lifter overrode to full weight inside a deload phase is not a deload. Production
+// had one (26 Oct: phase deload, mode full, override on) that stored an estimate of 0 on every exercise.
+describe('logExerciseFromPayload — a deload overridden to full weight (#3877)', () => {
+  beforeEach(() => {
+    getActiveProgramWithPhases.mockResolvedValue(null)
+    getActiveProgram.mockResolvedValue({ id: 'p1', phaseMode: 'ai_dynamic' })
+    getSessionPeriodization.mockResolvedValue({ phase: 'deload' } as never)
+  })
+
+  it('estimates the 1RM, can set a record, and is not recorded as a deload', async () => {
+    const result = await logExerciseFromPayload('u1', { ...basePayload, intensityMode: 'full', wasOverride: true }, TZ)
+    expect(result.estimated1rm).toBeGreaterThan(0)
+    expect(result.isPR).toBe(true)
+    expect(createWorkoutSession).toHaveBeenCalledWith('u1', 'ps-1', 'Push', expect.any(Date), undefined, undefined, false, 'full', true)
+  })
+
+  // The three payload shapes that reach the server for an override to full weight: native sends
+  // `'full'`, the WebView omits the field (it sends `intensityMode` only for a deload), and an outbox
+  // replay of a full session carries null.
+  it.each([
+    ['native: intensityMode full', { intensityMode: 'full' as const }],
+    ['web: intensityMode omitted', {}],
+    ['outbox replay: intensityMode null', { intensityMode: null }],
+  ])('an override to full weight keeps its 1RM — %s', async (_label, mode) => {
+    const result = await logExerciseFromPayload('u1', { ...basePayload, ...mode, wasOverride: true } as never, TZ)
+    expect(result.estimated1rm).toBeGreaterThan(0)
+    expect(result.isPR).toBe(true)
+  })
+
+  it('no override and no mode (the web\'s plain deload session) is still the phase\'s deload', async () => {
+    const result = await logExerciseFromPayload('u1', { ...basePayload }, TZ)
+    expect(result.estimated1rm).toBe(0)
+    expect(result.isPR).toBe(false)
+  })
+
+  // #4097: what was trained decides. A workout that says it was trained at full weight is full whatever the stored
+  // phase is by the time it uploads; one that says nothing (an older build, the WebView's full weight) still
+  // takes the stored phase, as before.
+  it('an upload that says full weight is full, even when the stored phase has since become the deload', async () => {
+    const result = await logExerciseFromPayload('u1', { ...basePayload, intensityMode: 'full', wasOverride: false }, TZ)
+    expect(result.estimated1rm).toBeGreaterThan(0)
+    expect(createWorkoutSession).toHaveBeenCalledWith('u1', 'ps-1', 'Push', expect.any(Date), undefined, undefined, false, 'full', false)
+  })
+
+  it('an upload that says nothing about how it was trained is the stored phase\'s deload, as before', async () => {
+    const result = await logExerciseFromPayload('u1', { ...basePayload, intensityMode: undefined, wasOverride: false }, TZ)
+    expect(result.estimated1rm).toBe(0)
+    expect(result.isPR).toBe(false)
+  })
+
+  it('an upload that says deload is a deload whatever the stored phase is', async () => {
+    getSessionPeriodization.mockResolvedValue({ phase: 'accumulation', baselineComplete: true } as never)
+    const result = await logExerciseFromPayload('u1', { ...basePayload, intensityMode: 'deload', wasOverride: false }, TZ)
+    expect(result.estimated1rm).toBe(0)
+  })
+
+  // #3888: with no `workoutSessionId` and no open session of that name, the create branch stored
+  // neither field, so the session row read back as "no override" whatever the lifter chose.
+  it.each([
+    ['full, overridden', { intensityMode: 'full' as const, wasOverride: true }, 'full', true],
+    ['deload, overridden', { intensityMode: 'deload' as const, wasOverride: true }, 'deload', true],
+    ['deload, plan as given', { intensityMode: 'deload' as const, wasOverride: false }, 'deload', false],
+  ])('a session created without a client id stores the intensity mode and override — %s', async (_l, mode, wantMode, wantOverride) => {
+    await logExerciseFromPayload('u1', { ...basePayload, ...mode }, TZ)
+    expect(createWorkoutSession).toHaveBeenCalledTimes(1)
+    const call = createWorkoutSession.mock.calls[0]
+    expect(call[7]).toBe(wantMode)
+    expect(call[8]).toBe(wantOverride)
+  })
+
+  it('an override to the deload stays a deload', async () => {
+    const result = await logExerciseFromPayload('u1', { ...basePayload, intensityMode: 'deload', wasOverride: true }, TZ)
+    expect(result.estimated1rm).toBe(0)
+    expect(result.isPR).toBe(false)
+  })
+
+  it('a session already stored as a deload keeps its type: past rows are not rewritten', async () => {
+    ensureWorkoutSession.mockResolvedValue({ wasInserted: false, phaseId: undefined, phaseType: 'deload', isEarlyDeload: false })
+    const result = await logExerciseFromPayload('u1', {
+      ...basePayload, workoutSessionId: '00000000-0000-4000-8000-000000003877', intensityMode: 'full', wasOverride: true,
+    }, TZ)
+    expect(result.estimated1rm).toBe(0)
+    expect(result.isPR).toBe(false)
   })
 })
 

@@ -26,6 +26,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   MIN_DISTANCE_M,
+  MIN_AVG_SPEED_KMH,
   MIN_DURATION_SEC,
   MAX_DURATION_SEC,
 } from '@/lib/activity/detection-thresholds'
@@ -39,9 +40,11 @@ const listMealTypes = vi.fn(async (_u: string) => [] as Row[])
 const getOuraWorkouts = vi.fn(async (..._a: unknown[]) => [] as Row[])
 const getOuraDaily = vi.fn(async (..._a: unknown[]) => [] as Row[])
 const listActivityLogs = vi.fn(async (..._a: unknown[]) => [] as Row[])
-const listOuraTags = vi.fn(async (..._a: unknown[]) => [] as Row[])
 const listOuraSessions = vi.fn(async (..._a: unknown[]) => [] as Row[])
 const getOuraDailyDerived = vi.fn(async (..._a: unknown[]) => [] as Row[])
+const listTimedDoses = vi.fn(async (..._a: unknown[]) => [] as Row[])
+const listSupplementVials = vi.fn(async (..._a: unknown[]) => [] as Row[])
+const listDoseHistory = vi.fn(async (..._a: unknown[]) => ({ logs: [] as Row[], courses: [] as Row[] }))
 
 let sessionUser: { id: string; timezone?: string } | null = { id: 'u-1', timezone: 'Australia/Brisbane' }
 vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser } : null) }))
@@ -49,11 +52,16 @@ vi.mock('@/lib/data', () => {
   // Built inside the factory: `vi.mock` is hoisted above the consts above.
   const repo = async () => ({
     listSleepSessions, getWorkoutSessionsFrom, listFoodLogs, listMealTypes,
-    getOuraWorkouts, getOuraDaily, listActivityLogs, listOuraTags, listOuraSessions, getOuraDailyDerived,
+    // #3884: the route reads the generic session; these fixtures are still Oura's rows, mapped by the
+    // connector exactly as the repository does, so every expectation below is the pre-change number.
+    getSourceActivitySessions: async (...a: unknown[]) => ouraActivitySessions((await getOuraWorkouts(...a)) as never),
+    getOuraDaily, listActivityLogs, listOuraSessions, getOuraDailyDerived,
+    listTimedDoses, listSupplementVials, listDoseHistory,
   })
   return { getRepository: repo, getRepositoryAsync: repo }
 })
 
+import { ouraActivitySessions } from '@/lib/oura/cloud/activity-sessions-map'
 import { GET } from '@/app/api/day-timeline/route'
 
 const TZ = 'Australia/Brisbane'
@@ -101,9 +109,11 @@ beforeEach(() => {
   getOuraWorkouts.mockResolvedValue([])
   getOuraDaily.mockResolvedValue([])
   listActivityLogs.mockResolvedValue([])
-  listOuraTags.mockResolvedValue([])
   listOuraSessions.mockResolvedValue([])
   getOuraDailyDerived.mockResolvedValue([])
+  listTimedDoses.mockResolvedValue([])
+  listSupplementVials.mockResolvedValue([])
+  listDoseHistory.mockResolvedValue({ logs: [], courses: [] })
 })
 
 describe('/api/day-timeline — the guards', () => {
@@ -196,6 +206,41 @@ describe('/api/day-timeline — sleep', () => {
     expect(await eventsOf('wakeup')).toEqual([])
     expect(await eventsOf('sleep')).toEqual([])
   })
+
+  // #3662: the night is the one the Sleep score and the sleep card grade, whatever order the rows
+  // come back in. Every row carries a source id, so "the first row with one" was the first listed.
+  it('picks the overnight over a long daytime rest listed first', async () => {
+    listSleepSessions.mockResolvedValue([
+      sleep({ ouraId: 'rest', sleepStart: bne(DAY, '10:42'), sleepEnd: bne(DAY, '17:25'), durationHours: 6.17 }),
+      sleep({ ouraId: 'night', sleepStart: bne(YESTERDAY, '21:27'), sleepEnd: bne(DAY, '06:01'), durationHours: 7.92 }),
+    ])
+    const [wake] = (await eventsOf('wakeup')).filter((e: Row) => e.date === DAY)
+    expect(wake.timeMs).toBe(bne(DAY, '06:01').getTime())
+    expect(wake.sleepDurationH).toBeCloseTo(7.92, 5)
+    const [asleep] = await eventsOf('sleep')
+    expect(asleep.timeMs).toBe(bne(YESTERDAY, '21:27').getTime())
+  })
+
+  it('joins a split night, so it wakes at the end of the second half', async () => {
+    listSleepSessions.mockResolvedValue([
+      sleep({ ouraId: 'a', sleepStart: bne(YESTERDAY, '22:30'), sleepEnd: bne(DAY, '02:00'), durationHours: 3.5 }),
+      sleep({ ouraId: 'b', sleepStart: bne(DAY, '03:30'), sleepEnd: bne(DAY, '07:15'), durationHours: 3.75 }),
+    ])
+    const [wake] = (await eventsOf('wakeup')).filter((e: Row) => e.date === DAY)
+    expect(wake.timeMs).toBe(bne(DAY, '07:15').getTime())
+    expect(wake.sleepDurationH).toBeCloseTo(7.25, 5)
+    expect((await eventsOf('sleep'))[0].timeMs).toBe(bne(YESTERDAY, '22:30').getTime())
+  })
+
+  it("reads yesterday's night from the same rows, by its own date", async () => {
+    listSleepSessions.mockResolvedValue([
+      sleep({ date: YESTERDAY, ouraId: 'y', sleepStart: bne('2026-09-06', '22:00'), sleepEnd: bne(YESTERDAY, '06:30'), durationHours: 8.5 }),
+      sleep(),
+    ])
+    const wakes = await eventsOf('wakeup')
+    expect(wakes.map((e: Row) => e.date).sort()).toEqual([YESTERDAY, DAY])
+    expect(wakes.find((e: Row) => e.date === YESTERDAY).timeMs).toBe(bne(YESTERDAY, '06:30').getTime())
+  })
 })
 
 describe('/api/day-timeline — workouts', () => {
@@ -229,6 +274,12 @@ describe('/api/day-timeline — workouts', () => {
     expect(later.durationMin).toBeUndefined()
     expect(earlier).toMatchObject({ sets: 5, exerciseCount: 2, durationMin: 60 })
     expect(earlier.exerciseNames).toEqual(['Press', 'Row'])
+  })
+
+  it('reports active minutes, with a pause taken out', async () => {
+    getWorkoutSessionsFrom.mockResolvedValue([workout({ pausedSec: 1200 })])
+    const [ev] = await eventsOf('workout')
+    expect(ev.durationMin).toBe(40)
   })
 
   // The repository is asked from yesterday's start, so it can return older rows; the route's own
@@ -285,6 +336,58 @@ describe('/api/day-timeline — meals', () => {
     const [meal] = await eventsOf('meal')
     expect(meal.title).toBe('Meal')
   })
+})
+
+// #3884: the old reader took Oura's rows (metres, `activity: 'running'`); the new one takes the generic
+// session (kilometres, the app's `run`). This replays the old rules, copied as they were, over the same
+// rows and asserts the timeline holds exactly what they gave, edge distances included.
+describe('/api/day-timeline — walks: old rows and generic sessions agree (#3884)', () => {
+  const OLD = {
+    quality: (w: { start: Date; end: Date; distanceM: number | null }) => {
+      const sec = (w.end.getTime() - w.start.getTime()) / 1000
+      if (sec < MIN_DURATION_SEC || sec > MAX_DURATION_SEC) return false
+      if ((w.distanceM ?? 0) < MIN_DISTANCE_M) return false
+      return ((w.distanceM ?? 0) / 1000) / (sec / 3600) >= MIN_AVG_SPEED_KMH
+    },
+    km: (m: number | null) => (m ? parseFloat((m / 1000).toFixed(2)) : undefined),
+    cal: (c: number | null) => (c ? Math.round(c) : undefined),
+  }
+  const distances = [
+    null, 0, -5, 1, 749, 749.9999, MIN_DISTANCE_M - 1e-9, MIN_DISTANCE_M, MIN_DISTANCE_M + 1e-9, 750.5, 1234, 1999.5,
+    2000, 4999, 5000.4, 8123.456, ...Array.from({ length: 60 }, (_, i) => 700 + i * 1.37),
+  ]
+  const durations = [MIN_DURATION_SEC - 1, MIN_DURATION_SEC, 600, 1800, 3600, MAX_DURATION_SEC, MAX_DURATION_SEC + 1]
+
+  it('emits the same walks, titles, distances and calories as the old rules did', async () => {
+    let compared = 0
+    for (const activity of ['walking', 'running', 'cycling', 'houseWork']) {
+      for (const distanceM of distances) {
+        for (const sec of durations) {
+          for (const calories of [null, 0, 99.5, 250]) {
+            const row = ouraWalk({ activity, distanceM, calories, endDatetime: ends(sec) })
+            getOuraWorkouts.mockResolvedValue([row])
+            const got = await eventsOf('walk')
+            const old = { start: row.startDatetime, end: row.endDatetime as Date, distanceM: distanceM as number | null }
+            if (!OLD.quality(old)) {
+              expect(got, `${activity} ${distanceM} m ${sec}s`).toEqual([])
+            } else {
+              expect(got, `${activity} ${distanceM} m ${sec}s`).toHaveLength(1)
+              expect(got[0]).toMatchObject({
+                title: activity === 'running' ? 'Run' : 'Walk',
+                durationMin: Math.round(sec / 60),
+              })
+              expect(got[0].distanceKm).toBe(OLD.km(distanceM))
+              expect(got[0].calories).toBe(OLD.cal(calories))
+            }
+            compared++
+          }
+        }
+      }
+    }
+    expect(compared).toBeGreaterThan(5000)
+  })
+
+  const ends = (seconds: number) => new Date(bne(DAY, '12:00').getTime() + seconds * 1000)
 })
 
 describe('/api/day-timeline — walks', () => {
@@ -358,17 +461,16 @@ describe('/api/day-timeline — walks', () => {
 })
 
 describe('/api/day-timeline — tags and ordering', () => {
-  it('labels a known tag type, and falls back to its raw name', async () => {
-    listOuraTags.mockResolvedValue([
-      { startTime: bne(DAY, '10:00'), endTime: null, tagType: 'rest_mode', customName: null, comment: null, mood: null, source: 'oura' },
-      { startTime: bne(DAY, '11:00'), endTime: null, tagType: 'tag_generic_stress', customName: null, comment: null, mood: null, source: 'oura' },
-      { startTime: bne(DAY, '12:00'), endTime: null, tagType: 'nap', customName: 'Afternoon kip', comment: null, mood: null, source: 'oura' },
+  it('labels a known session type, and falls back to its raw name', async () => {
+    listOuraSessions.mockResolvedValue([
+      { ouraId: 't1', sessionType: 'rest_mode', mood: null, startDatetime: bne(DAY, '10:00'), endDatetime: null },
+      { ouraId: 't2', sessionType: 'breathing_exercise', mood: null, startDatetime: bne(DAY, '11:00'), endDatetime: null },
     ])
-    expect((await eventsOf('tag')).map((t: Row) => t.title)).toEqual(['Afternoon kip', 'Stress', 'Rest mode'])
+    expect((await eventsOf('tag')).map((t: Row) => t.title)).toEqual(['Breathing exercise', 'Rest mode'])
   })
 
-  // #3077: `oura_tags` has had no writer since the ring moved to the Oura API; its sessions arrive as
-  // Oura's `session` documents, and the timeline shows them the way it showed a tag.
+  // #3077: Oura's sessions arrive as its `session` documents, and the timeline shows them the way it
+  // showed a tag. `oura_tags` had no writer after the switch and is no longer read (#3875).
   it('shows Oura\'s sessions from the API as tag events, with Oura\'s type and mood', async () => {
     listOuraSessions.mockResolvedValue([
       { ouraId: 's1', sessionType: 'meditation', mood: 'good', startDatetime: bne(DAY, '12:00'), endDatetime: bne(DAY, '12:10') },
@@ -383,19 +485,12 @@ describe('/api/day-timeline — tags and ordering', () => {
     expect(listOuraSessions).toHaveBeenCalledWith(expect.any(String), '2026-09-07', DAY)
   })
 
-  it('skips a tag with no start time rather than sorting it to the epoch', async () => {
-    listOuraTags.mockResolvedValue([
-      { startTime: null, tagType: 'nap', customName: null, comment: null, mood: null, source: 'oura' },
-    ])
-    expect(await eventsOf('tag')).toEqual([])
-  })
-
   it('sorts every event newest first across all the domains it merges', async () => {
     listSleepSessions.mockResolvedValue([sleep()])
     getWorkoutSessionsFrom.mockResolvedValue([workout()])
     listActivityLogs.mockResolvedValue([activity()])
-    listOuraTags.mockResolvedValue([
-      { startTime: bne(DAY, '14:00'), endTime: null, tagType: 'nap', customName: null, comment: null, mood: null, source: 'oura' },
+    listOuraSessions.mockResolvedValue([
+      { ouraId: 's1', sessionType: 'nap', mood: null, startDatetime: bne(DAY, '14:00'), endDatetime: null },
     ])
 
     const { events } = await body()
@@ -403,5 +498,67 @@ describe('/api/day-timeline — tags and ordering', () => {
     expect([...times].sort((a, b) => b - a)).toEqual(times)
     expect(events[0].type).toBe('workout')   // 17:00, the latest
     expect(events[events.length - 1].type).toBe('sleep')  // 22:00 yesterday, the earliest
+  })
+})
+
+// #2185 option A: a dose is a row at the tick's stored time, with where it sat in its vial.
+describe('/api/day-timeline — doses', () => {
+  const tick = (over: Row = {}) => ({
+    supplementId: 'sup-1', date: DAY, amount: 2, unit: 'mg',
+    takenAt: bne(DAY, '08:15').toISOString(), ...over,
+  })
+
+  it('places the dose at its stored time with the vial week and doses left', async () => {
+    listTimedDoses.mockResolvedValue([tick()])
+    listSupplementVials.mockResolvedValue([{ id: 'v-1', strengthMg: 10, openedOn: '2026-08-04' }])
+    listDoseHistory.mockResolvedValue({
+      logs: [
+        { supplementId: 'sup-1', date: '2026-09-01', amount: 2, unit: 'mg', takenAt: null },
+        { supplementId: 'sup-1', date: DAY, amount: 2, unit: 'mg', takenAt: bne(DAY, '08:15').toISOString() },
+        { supplementId: 'other', date: DAY, amount: 2, unit: 'mg', takenAt: null },
+      ],
+      courses: [],
+    })
+    const [dose] = await eventsOf('dose')
+    expect(dose).toMatchObject({
+      time: '8:15 am', timeMs: bne(DAY, '08:15').getTime(), day: 'today', date: DAY,
+      title: 'Dose · 2 mg', subtitle: 'Week 6 of this vial · 3 doses left', supplementId: 'sup-1',
+    })
+    expect(listDoseHistory).toHaveBeenCalledWith(expect.any(String), '2026-08-04', DAY)
+  })
+
+  it('reads dose history from the dose\'s own vial, not the first vial ever opened', async () => {
+    listTimedDoses.mockResolvedValue([tick()])
+    listSupplementVials.mockResolvedValue([
+      { id: 'v-2', strengthMg: 10, openedOn: '2026-08-04' },
+      { id: 'v-1', strengthMg: 10, openedOn: '2026-03-01' },
+    ])
+    await eventsOf('dose')
+    expect(listDoseHistory).toHaveBeenCalledWith(expect.any(String), '2026-08-04', DAY)
+  })
+
+  it('shows the title alone when no vial covers the day', async () => {
+    listTimedDoses.mockResolvedValue([tick()])
+    const [dose] = await eventsOf('dose')
+    expect(dose.title).toBe('Dose · 2 mg')
+    expect(dose.subtitle).toBeUndefined()
+    expect(listDoseHistory).not.toHaveBeenCalled()
+  })
+
+  it('files yesterday\'s dose under yesterday and asks for none it will not draw', async () => {
+    listTimedDoses.mockResolvedValue([tick({ date: YESTERDAY, takenAt: bne(YESTERDAY, '21:00').toISOString() })])
+    const [dose] = await eventsOf('dose')
+    expect(dose).toMatchObject({ day: 'yesterday', date: YESTERDAY })
+    expect(listTimedDoses).toHaveBeenCalledWith(expect.any(String), YESTERDAY, DAY)
+  })
+
+  it('leaves a tick that is not milligram-dosed off', async () => {
+    listTimedDoses.mockResolvedValue([tick({ unit: 'capsules' }), tick({ unit: null })])
+    expect(await eventsOf('dose')).toEqual([])
+  })
+
+  it('draws nothing on a day with no dose', async () => {
+    expect(await eventsOf('dose')).toEqual([])
+    expect(listSupplementVials).not.toHaveBeenCalled()
   })
 })

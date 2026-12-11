@@ -13,11 +13,14 @@ import { todayInTz } from '@trainingai/shared/date-utils';
 import { useAccountContext } from '../../account/AccountProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
+import { latestMetric } from './models';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { HealthStore, emptyHealthState, overlayBody, overlaySleep } from './HealthStore';
-import { manualHealthWritePaths } from './manual-write-paths';
+import { healthChanged } from './health-changed';
 import { useAppleSleep } from '../HealthProvider';
 import { mergeAppleSleep } from '../../../integrations/apple-health/sleep-data';
+import { onResume } from '../../../core/sync/resume';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
 
 const Context = createContext<{
   store: HealthStore | null;
@@ -30,6 +33,7 @@ export function HealthDataProvider({ children }: PropsWithChildren) {
   const storage = useLocalStorage();
   const resources = useWorkoutResources();
   const workouts = useWorkoutContext();
+  const invalidateWorkouts = workouts.invalidate;
   const store = useMemo(
     () =>
       dataReader
@@ -37,20 +41,14 @@ export function HealthDataProvider({ children }: PropsWithChildren) {
             storage.account(dataReader.origin, dataReader.userId),
             dataReader,
             randomUUID,
-            () => {
-              resources?.invalidate(manualHealthWritePaths);
-              const day = todayInTz(
-                dataReader.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-              );
-              for (const section of ['sleep', 'readiness', 'activity', 'heart-rate']) {
-                void resources?.clearDraft(`health-insight:${section}:${day}`).catch(() => {});
-              }
-              void resources?.refreshVisible();
-              workouts.invalidate();
-            },
+            healthChanged(
+              resources,
+              () => dataReader.timezone ?? deviceTimezone(),
+              invalidateWorkouts,
+            ),
           )
         : null,
-    [dataReader, storage, resources, workouts.invalidate],
+    [dataReader, storage, resources, invalidateWorkouts],
   );
   useEffect(
     () =>
@@ -85,15 +83,15 @@ export function HealthStoreProvider({
   }, [timezone]);
   useEffect(() => {
     void store?.initialize().then(() => store.sync());
-    const listener = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        void store?.sync();
-        void store?.refresh();
-      }
+    const listener = onResume(() => {
+      void store?.sync();
+      void store?.refresh();
     });
     const retry = setInterval(() => {
       if (AppState.currentState === 'active') {
         void store?.sync();
+        // A marked body answer is read again through the backoff (#4528); a good one costs nothing.
+        void store?.retryMarked();
       }
     }, 60_000);
     return () => {
@@ -105,13 +103,26 @@ export function HealthStoreProvider({
   const context = useMemo(() => ({ store, timezone, today }), [store, timezone, today]);
   return <Context.Provider value={context}>{children}</Context.Provider>;
 }
-export function useHealthData() {
-  const apple = useAppleSleep();
+function useClockContext() {
   const context = useContext(Context);
   if (!context) {
     throw new Error('Health records provider is missing.');
   }
-  const { store, timezone, today } = context;
+  return context;
+}
+
+/**
+ * The store, the timezone and today's date, and nothing else: no store subscription and no
+ * overlays, so a store publish does not re-render the caller. `today` comes from the provider's
+ * context, so it still rolls over at midnight and on resume. Use it where only the date or the
+ * timezone is read; anything else needs `useHealthData`.
+ */
+export function useHealthClock() {
+  return useClockContext();
+}
+export function useHealthData() {
+  const apple = useAppleSleep();
+  const { store, timezone, today } = useClockContext();
   const state = useSyncExternalStore(
     store?.subscribe ?? noSubscribe,
     store?.getSnapshot ?? (() => emptyHealthState),
@@ -133,4 +144,14 @@ export function useHealthData() {
       void store?.refresh(true);
     },
   };
+}
+
+/**
+ * The latest weigh-in this phone holds, in kg, or null when there is none. Workout volume prices a
+ * bodyweight set by it (#4255), the same way the server does at upload.
+ */
+export function useLatestBodyweightKg(): number | null {
+  const { body } = useHealthData();
+  const kg = body?.latestWeightKg ?? latestMetric(body?.recent ?? [], 'weightKg')?.weightKg ?? null;
+  return typeof kg === 'number' && kg > 0 ? kg : null;
 }

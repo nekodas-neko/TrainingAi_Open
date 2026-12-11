@@ -22,8 +22,8 @@ key and make testing safer instead ([#2816](https://github.com/nekodas-neko/Trai
   it made none.
 - **The dev cap enforces it.** `lib/ai/dev-call-budget.ts` refuses a live request once a machine has
   made **100 in a rolling 24 hours** (`DevAiBudgetError`, before anything is sent). It counts model
-  *requests*: a retry is one, and **one Coach turn is up to 6** (`COACH_MAX_STEPS`), so the default is
-  roughly 16 Coach turns a day. It is on for `pnpm dev`, plain node scripts and `RUN_LIVE_AI_TESTS=1`
+  *requests*: a retry is one, and **one Coach turn is up to 7** (`COACH_LOOP_STEPS`, one more than
+  `COACH_MAX_STEPS`), so the default is roughly 14 Coach turns a day. It is on for `pnpm dev`, plain node scripts and `RUN_LIVE_AI_TESTS=1`
   runs; off in production (`NODE_ENV=production`, or any Railway environment variable) and in the
   ordinary test suite. It covers every call through `lib/ai/instrument.ts` and the direct
   `@google/genai` calls in `lib/exercise-image-gen.ts`.
@@ -31,6 +31,123 @@ key and make testing safer instead ([#2816](https://github.com/nekodas-neko/Trai
   stating how many requests and why. It is the owner's money and every user's AI.
 - **`AI_DEV_DAILY_CALL_LIMIT=0` gives a mocks-only session**: any code path that would call Gemini
   fails fast with `DevAiBudgetError` instead.
+- **The one-off measurement driver (#4504, run only on the owner's yes on #4505).**
+  `lib/ai/__tests__/live-measurement.live.test.ts` posts the twelve cases to the real routes in-process, in one
+  file and one fixed order, against a **local scratch database** seeded with a made-up account (`live-seed.ts`).
+  It refuses `trainingai_dev` (any case, slash or `?dbname=` form), a database named `railway`, any host that
+  is not this machine, and any database with a second user; the user count is a bare query made before any
+  migration runs. Full command (nothing else opens it):
+  `DATABASE_URL=<local scratch db> RUN_LIVE_AI_TESTS=1 LIVE_AI_APPROVED_BY_ISSUE=4505 AI_DEV_DAILY_CALL_LIMIT=50
+  GOOGLE_GENERATIVE_AI_API_KEY=… npx vitest run lib/ai/__tests__/live-measurement.live.test.ts`.
+  It also needs: no Railway variable and `NODE_ENV` not production, the cap's store empty, and the harness's
+  own count file absent (below). Anything missing skips every case with one line and builds nothing.
+  - **The ceiling is held at the wire, not by arithmetic.** `live-wire.ts` wraps `fetch` before any route is
+    imported and counts every *attempt* to any host but this machine (a refused connection and every SDK retry count).
+    At 49 it throws before sending and latches: nothing more leaves. It does not read the cap store,
+    `NODE_ENV` or any Railway variable. The count is in memory and in the harness's own file
+    (`LIVE_AI_COUNT_FILE`, default `trainingai-live-ai-wire-count.json` in the temp folder), written and read back
+    before the first request. **"Once" means once:** a file from a finished or part-finished run closes the gate.
+    To run again on purpose, delete that file (`rm "${TMPDIR:-/tmp}/trainingai-live-ai-wire-count.json"`) and
+    wait out or clear the cap's store. The dev cap at 50 is a second fuse beside it.
+  - **Order, and why later cases may not run.** One case of each feature first (`scan-text`, `coach-chart`,
+    `meal-plan-day`, `program-build`, `exercise-new`), then second cases. The worst cases add up to far more
+    than 49: a Coach turn is up to 21 (7 steps × the first try and 2 SDK retries each), a meal plan 8, a
+    re-rolled meal 4, the rest 2. Before each case the harness skips it if the requests used plus its worst
+    could pass 49 (a cheaper later case may still run); the wire stop is what guarantees the ceiling.
+  - **Stops.** A feature stops at Google's first non-rate-limit 4xx, or at a rate limit that fails a case. A
+    billing refusal (`lib/ai/provider-paused.ts`) stops the whole run.
+  - **Output is counts only**, on failure too: accepted, status, attempts, Google's statuses, tools by name,
+    chart outcome, steps, tokens, time, and how many log lines were withheld. The routes' own error logs (which
+    carry Google's message text) are silenced during a case. Never reply text, never a figure from the seed.
+  - **Cost.** At most 49 requests. The expected run is about 25 requests and 250,000 input tokens; the worst
+    is about 600,000 tokens (#4505). The price per request is not known here and is not estimated.
+  - `RECORD_AI_FIXTURES=1` keeps each *response* in a **temp folder outside the source tree** (the source-write
+    guard refuses any write under `lib/`, and is not bypassed). The folder's path is printed once at the start
+    (`trainingai-live-fixtures-<pid>-<time>` under the temp folder). **A person reviews those files and copies
+    them into `lib/ai/__fixtures__/live/` by hand**; nothing lands there by itself. A body is refused if it holds
+    the seed email, a uuid not in the seed, a key shape (`AIza…`, `AQ.…`, `sk-…`, a bearer token) or the exact
+    value of `GOOGLE_GENERATIVE_AI_API_KEY`; a CI test scans `lib/ai/__fixtures__/live/` with the same patterns.
+    A recorder that fails never aborts a paid run: the line says `fixture=error:<category>` (never the message)
+    and the run carries on. CI runs the same cases against the fake Gemini (`live-cases-fake-model.test.ts`)
+    and makes no call.
+  - **The wire counts every non-loopback host.** It does not name the model's host: any `fetch` attempt to a
+    host other than `localhost`, `127.0.0.1` or `::1` counts (a trailing dot, user-info, a regional or
+    `aiplatform` host, a bare IP, `http`, a `URL` or `Request` object included), and all are refused at 49.
+  - **A billing refusal in the middle of a Coach turn** latches the wire at once, so the SDK's own retries of
+    that turn send nothing more. Google refuses those requests anyway, so they cost nothing.
+  - **Once-only is a file in the temp folder, and the temp folder can be cleared.** `LIVE_AI_COUNT_FILE`, a
+    different `TMPDIR`, a temp clean-up or a reboot all reset it. The owner's yes on #4505 covers **one** run:
+    a reset is a second approval, not a convenience.
+  - **The scratch database keeps Google's error text.** `error_events` there holds the message of every failed
+    case. Drop the scratch database after the run and never copy it anywhere.
+
+---
+
+## One set of rules for every AI call (#3752)
+
+- **Settings live in one table.** `AI_SECTIONS` in `lib/ai/instrument.ts`, keyed by section name:
+  model, thinking level, SDK retries, time limit. A route names its `section:` and passes none of
+  them: the wrapper (`loggedGenerateObject`, `loggedGenerateText`, `loggedStreamText`) hands the call
+  its settings, and a route spreads them into the SDK options. A new AI call adds a row, not a
+  `maxRetries: 0`. There is **no temperature**: Google's guidance for these models is to leave it at
+  the default and newer ones ignore it, so a repeatable answer has to come from code deciding more.
+- **The model's confidence is not asked for.** The workout plan prompt used to ask for one and the
+  code threw it away in favour of `computeConfidence`. It is gone from the prompt and
+  `PrescriptionSchema`; an older answer that still carries the key parses and the key is dropped.
+- **A custom rule holds the line.** `node scripts/check-ai-call-sites.js` (a Custom Rules step, so
+  `pnpm check:rules`): `generateObject`, `generateText` and `streamText` are called only inside a
+  logged wrapper whose `section:` is a literal key of the table (also under an alias or a namespace
+  import, and `streamObject`, `embed`, `embedMany`, `ToolLoopAgent`); no SDK call carries its own
+  `model`, `maxRetries` or `providerOptions`; `@google/genai` (any subpath) is imported only by
+  `lib/exercise-image-gen.ts`; and `mobile/src` imports only the client chat plumbing from `ai`. The
+  script's header lists what it still cannot catch.
+- **The image tool logs.** `lib/exercise-image-gen.ts` spends from the same key and writes one
+  `ai_call_log` row per model request under section `exercise-image` (success, a reply with no image,
+  or a throw). It has no signed-in user in hand, so `user_id` is empty there. That makes those rows
+  invisible to the read-only views (`claude_ro.ai_call_log` keeps only the owner's rows, matched on
+  `user_id`); the admin AI-usage queries (`getAiCallUsageSummary`, no user filter) do show them.
+
+### One food reference for the AI food routes (#3749)
+
+- **The model names the food and its weight; code supplies the per-100 g numbers when it knows
+  them.** The scan, both meal-plan generators and the top-up share `ModelIngredientSchema` and pass
+  the reply through `resolveModelIngredients`: the user's own barcode-sourced saved food, then the
+  bundled USDA FoodData Central table, else the model's figure marked `estimated`. Exact folded
+  name only, never a near match. Map: [`docs/module-map.md`](../module-map.md).
+- **The table is generated, never typed.** `scripts/build-food-reference.mjs` reads the SR Legacy
+  download and writes `fdc-sr-legacy.ts`; every row carries its `fdcId`. Do not add a number by
+  hand: a made-up reference is worse than the model's guess, because the app shows it as fact.
+- **A food whose numbers depend on its state has no bare name**, in the table or from a saved
+  barcode food: `STATE_DEPENDENT_FOOD_KEYS` (`food-reference/state-dependent.ts`) is the one list,
+  and a test over the generated table fails when a bare name is pinned to one state of a food the
+  table holds in several.
+- **The scan's confidence badge is code's, by calories**: high when every ingredient matched, medium
+  when the matched ones carry at least half of the meal's calories, low otherwise or when
+  `sanitiseNutrition` corrected the totals (`matchConfidence`). The model is not asked for it.
+- **A top-up tries arithmetic first** (`planStapleTopUp`), and calls the model only when no staple of
+  the meal's style, clear of every recorded restriction, can close the gap in at most two additions
+  of 15 g or more without pushing calories or a macro over target.
+
+### What the person sees when the model is down
+
+Checked against the code on 2026-11-21. "Paused" means Google refused on billing
+(`aiPausedResponse`, a 503 `ai_paused` with a fixed message); any other failure is the route's own
+error.
+
+| Feature | When the model is down today | What it should offer instead (not built) |
+|---|---|---|
+| Workout plan (`prescription`) | The program as written, from rules, with its own reasoning line (a deload week as the program runs it, or the program's own sets). An error only when no exercise in the session has a progression style: there are no numbers to fall back to, so the route returns a 502 "AI generation failed". | Where the session has no progression styles, show its plain exercise list instead of the error. |
+| Workout recap | No model is involved: the route answers from the session's numbers (#3748), the same text every time. | Nothing to add. |
+| Coach (`coach`) | When the refusal is billing: the fixed "paused" sentence. Any other failure: a generic error line (`An error occurred.` in the stream, or a 500 `Coach failed`). | Say plainly it could not be reached, and link the screens that answer without it (today's plan, the log). |
+| Food scan (`nutrition-scan`) | An error: 502 "AI service unavailable. Please try again." (or paused). | Offer food **search** and **barcode** on the same screen, with the photo kept so it can be retried. |
+| Meal plan (`meal-plan-generate`) | An error (502, or paused), **except** slots the library fills and a plan that needs nothing from the model, which come back without one. Rerolling or rewriting one meal (`meal-plan-generate-meal`, `meal-plan-edit-meal`) is an error. | Fill every slot from the saved-meal library and offer the last plan again; say which slots could not be filled. |
+| Meal top-up (`meal-plan-top-up`) | The meal as scaled, with its gap shown. Never an error: the route swallows any failure of the call, a billing refusal included, and says nothing. | Nothing to add. |
+| Program builder (`generate-program`) and builder chat (`builder-chat`) | An error (502/500, or paused). | Offer to start from a saved program or a blank one in the program editor, and keep what the person typed. |
+| New exercise (`exercises-generate`) | A name the library already holds is answered from the library with no model call (#3751). Any other name is an error (500, or paused). | Offer the manual add form (name, muscles, equipment) and the library search. |
+
+The issue listed the recap as "the facts joined into a line" and the coach as "a paused message";
+both were corrected above: the recap no longer calls a model, and the coach shows the paused message
+only for a billing refusal.
 
 ---
 

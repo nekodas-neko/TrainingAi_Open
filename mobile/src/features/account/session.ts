@@ -1,6 +1,13 @@
 import { ApiError, backendOrigin, createApiClient, REFRESH_TOKEN_RE } from './api/client.ts';
-import type { AccountProfile, SessionToken } from './api/client.ts';
+import type { AccountProfile, DeviceInfo, SessionToken } from './api/client.ts';
 import { failureNotice } from '../../core/reporting/index.ts';
+import {
+  DEVICE_RECORD_KEY,
+  epochHeader,
+  parseDeviceRecord,
+  reconcileDevice,
+  type DeviceRecord,
+} from './device-record.ts';
 
 export const AUTH_CALLBACK = 'com.fitnessai.training:/auth/callback';
 export const MOBILE_CALLBACKS = {
@@ -40,7 +47,7 @@ export type AccountConnection = AccountReader & {
   coachStream?(body: unknown, signal?: AbortSignal | null): Promise<Response>;
   streamExport?(write: (bytes: Uint8Array) => Promise<void>): Promise<void>;
   readonly timezone: string | null;
-  post(path: string, body: unknown): Promise<unknown>;
+  post(path: string, body: unknown, query?: Record<string, string>): Promise<unknown>;
   put?(path: string, body: unknown): Promise<unknown>;
   patch?(path: string, body: unknown): Promise<unknown>;
   delete?(path: string, body: unknown, query?: Record<string, string>): Promise<unknown>;
@@ -74,6 +81,9 @@ export type AuthPlatform = {
   set(key: string, value: string): Promise<void>;
   remove(key: string): Promise<void>;
   random(): Promise<string>;
+  /** This install's label and random id, sent at sign-in so the account can list its devices
+   *  (#3280). Optional: without it the device is listed as "Native app". */
+  device?(): Promise<DeviceInfo>;
   challenge(verifier: string): Promise<string>;
   open(url: string): Promise<{ type: string; url?: string }>;
   appleSignIn?(
@@ -86,7 +96,19 @@ export type AuthPlatform = {
    * widget snapshot (#3279). Called whenever no account is signed in any more.
    */
   clearAccountData?(): void;
+  /**
+   * #3369. Wipes what the phone keeps in its local database for an account, queued writes included
+   * (a user id), or for every account (null). Without it the phone cannot honour an admin reset, so
+   * the session does not try.
+   */
+  wipeAccountData?(origin: string, userId: string | null): Promise<void>;
+  holdsOtherAccountData?(origin: string, userId: string): Promise<boolean>;
+  /** #3396: wipe every account scope except this user's. */
+  wipeOtherAccountData?(origin: string, userId: string): Promise<void>;
+  /** The phone's owner changed: reset device-scoped state that belonged to the previous owner. */
+  deviceOwnerChanged?(): Promise<void>;
 };
+const RESET_MESSAGE = 'Your account data was reset. Sign in again to start fresh.';
 
 export function parseAuthCallback(
   raw: string,
@@ -132,6 +154,8 @@ export class AccountSession {
   private session: SavedSession | null = null;
   private pending: Pending | null = null;
   private generation = 0;
+  /** #3806: bumped by every sign-out; a reader response started before one is discarded. */
+  private signOuts = 0;
   private browserTimeout: ReturnType<typeof setTimeout> | null = null;
   private staleTimeout: ReturnType<typeof setTimeout> | null = null;
   private returnTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -154,6 +178,9 @@ export class AccountSession {
   private profileRequest: { generation: number; promise: Promise<void> } | null = null;
   private renewal: Promise<Renewal> | null = null;
   private renewBackoffUntil = 0;
+  /** #3369: the account this phone's data belongs to and the admin reset it has wiped for. */
+  private device: DeviceRecord | null = null;
+  private staleRun: Promise<void> | null = null;
   constructor(origin: string, platform: AuthPlatform) {
     this.platform = platform;
     this.client = platform.client ?? 'ios';
@@ -164,7 +191,59 @@ export class AccountSession {
       () => this.accessToken(),
       platform.fetch,
       (stale) => this.renewedToken(stale),
+      this.epochOptions(),
     );
+  }
+  private epochOptions() {
+    return {
+      dataEpoch: () => epochHeader(this.device, this.origin, this.session?.userId ?? null),
+      onDataEpochStale: () => void this.dataEpochStale(),
+    };
+  }
+  private deviceDeps() {
+    const wipe = this.platform.wipeAccountData?.bind(this.platform);
+    return wipe
+      ? {
+          read: () => this.platform.get(DEVICE_RECORD_KEY),
+          write: (value: string) => this.platform.set(DEVICE_RECORD_KEY, value),
+          wipe,
+          holdsOtherAccounts: this.platform.holdsOtherAccountData?.bind(this.platform),
+          wipeOthers: this.platform.wipeOtherAccountData?.bind(this.platform),
+          ownerChanged: this.platform.deviceOwnerChanged?.bind(this.platform),
+        }
+      : null;
+  }
+  /**
+   * #3369. Settle this phone against the server's reset moment for the account that is signing in,
+   * before any of the account's stores can be opened (its user id is not on the session yet).
+   */
+  private async settleDevice(userId: string): Promise<'ok' | 'wiped'> {
+    const deps = this.deviceDeps();
+    if (!deps) return 'ok';
+    const result = await reconcileDevice(deps, this.origin, userId, await this.api.dataEpoch());
+    this.device = result.record;
+    return result.outcome;
+  }
+  /**
+   * The server refused a write because an admin reset this account after the phone last wiped.
+   * Ask again, and if the phone is behind, wipe it and sign out so the stores reopen empty. One at
+   * a time; a failure leaves the next 409 to try again.
+   */
+  private dataEpochStale(): Promise<void> {
+    if (this.staleRun) return this.staleRun;
+    const run = (async () => {
+      const userId = this.session?.userId;
+      if (!userId || !this.deviceDeps()) return;
+      try {
+        if ((await this.settleDevice(userId)) === 'wiped') await this.signOut(RESET_MESSAGE);
+      } catch (error) {
+        this.record('data_epoch_failed', error);
+      }
+    })().finally(() => {
+      this.staleRun = null;
+    });
+    this.staleRun = run;
+    return run;
   }
   /** A session can make requests while its access token is live, or while it can renew one. */
   private usable(session: SavedSession | null): session is SavedSession {
@@ -242,9 +321,12 @@ export class AccountSession {
       token = await this.api.refreshSession(presented);
     } catch (error) {
       this.record('renew_failed', error);
-      // Only the server saying no ends the session. Offline, a timeout, 429 or 5xx keep it.
+      // Only our own refresh route saying no ends the session: a 400, 401 or 403 carrying its JSON
+      // `{ error }` body (`validation`). Offline, a timeout, 429, 5xx, and a 4xx from a proxy or
+      // captive portal (an HTML or empty body) keep the session and retry after the backoff.
       if (
         error instanceof ApiError &&
+        error.validation &&
         [400, 401, 403].includes(error.status) &&
         this.session?.refreshToken === presented
       ) {
@@ -291,8 +373,25 @@ export class AccountSession {
       () => this.accessToken(userId),
       this.platform.fetch,
       (stale) => this.renewedToken(stale, userId),
+      this.epochOptions(),
     );
     const readTimezone = () => this.session?.timezone ?? null;
+    // #3806: a response is the account's only while the same sign-in is live. Comparing the user id
+    // alone let a response from before a sign-out through when the same account signed back in.
+    const begin = () => this.signOuts;
+    const ensure = (since: number) => {
+      if (this.session?.userId !== userId || this.signOuts !== since) {
+        throw new Error('The account changed during the request.');
+      }
+    };
+    const guarded =
+      <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
+      async (...args: A): Promise<R> => {
+        const since = begin();
+        const value = await call(...args);
+        ensure(since);
+        return value;
+      };
     this.reader = {
       origin: this.origin,
       userId,
@@ -300,66 +399,28 @@ export class AccountSession {
         return readTimezone();
       },
       streamExport: async (write) => {
+        const since = begin();
         await api.streamExport(async (bytes) => {
-          if (this.session?.userId !== userId) {
-            throw new Error('The account changed during the request.');
-          }
+          ensure(since);
           await write(bytes);
         });
-        if (this.session?.userId !== userId) {
-          throw new Error('The account changed during the request.');
-        }
+        ensure(since);
       },
       coachStream: async (body, signal) => {
+        const since = begin();
         const response = await api.coachStream(body, signal);
-        if (this.session?.userId !== userId) {
+        if (this.session?.userId !== userId || this.signOuts !== since) {
           await response.body?.cancel();
-          throw new Error('The account changed during the request.');
         }
+        ensure(since);
         return response;
       },
-      get: async (path, query) => {
-        const value = await api.get(path, query);
-        if (this.session?.userId !== userId) {
-          throw new Error('The account changed during the request.');
-        }
-        return value;
-      },
-      post: async (path, body) => {
-        const value = await api.post(path, body);
-        if (this.session?.userId !== userId) {
-          throw new Error('The account changed during the request.');
-        }
-        return value;
-      },
-      put: async (path, body) => {
-        const value = await api.put(path, body);
-        if (this.session?.userId !== userId) {
-          throw new Error('The account changed during the request.');
-        }
-        return value;
-      },
-      patch: async (path, body) => {
-        const value = await api.patch(path, body);
-        if (this.session?.userId !== userId) {
-          throw new Error('The account changed during the request.');
-        }
-        return value;
-      },
-      delete: async (path, body, query) => {
-        const value = await api.delete(path, body, query);
-        if (this.session?.userId !== userId) {
-          throw new Error('The account changed during the request.');
-        }
-        return value;
-      },
-      media: async (source) => {
-        const value = await api.media(source);
-        if (this.session?.userId !== userId) {
-          throw new Error('The account changed during the request.');
-        }
-        return value;
-      },
+      get: guarded((path: string, query?: Record<string, string>) => api.get(path, query)),
+      post: guarded((path: string, body: unknown, query?: Record<string, string>) => api.post(path, body, query)),
+      put: guarded((path: string, body: unknown) => api.put(path, body)),
+      patch: guarded((path: string, body: unknown) => api.patch(path, body)),
+      delete: guarded((path: string, body: unknown, query?: Record<string, string>) => api.delete(path, body, query)),
+      media: guarded((source: string) => api.media(source)),
     };
     return this.reader;
   }
@@ -440,10 +501,12 @@ export class AccountSession {
     );
     const generation = ++this.generation;
     try {
-      const [stored, savedPending] = await Promise.all([
+      const [stored, savedPending, savedDevice] = await Promise.all([
         this.platform.get(SESSION_KEY),
         this.platform.get(PENDING_KEY),
+        this.platform.get(DEVICE_RECORD_KEY),
       ]);
+      this.device = parseDeviceRecord(savedDevice);
       const raw = stored ? (JSON.parse(stored) as Partial<SavedSession>) : null;
       if (generation !== this.generation) {
         return;
@@ -505,7 +568,7 @@ export class AccountSession {
       this.publish(
         'signedOut',
         failureNotice(
-          'Could not read secure sign-in storage. Try again on an unlocked phone with the latest development build.',
+          'Could not read secure sign-in storage. Unlock your phone and try again; if it keeps happening, close and reopen the app.',
           failure,
         ),
       );
@@ -688,7 +751,9 @@ export class AccountSession {
         return;
       }
       this.record('exchange_started');
-      const token = await this.api.exchange(result.token, pending.verifier);
+      // A device the platform cannot name is still signed in; it just lists under the default.
+      const device = await this.platform.device?.().catch(() => undefined);
+      const token = await this.api.exchange(result.token, pending.verifier, device);
       this.record('exchange_succeeded');
       if (generation !== this.generation) {
         return;
@@ -739,6 +804,17 @@ export class AccountSession {
         await this.signOut('The account did not match the saved session. Sign in again.');
         return;
       }
+      // #3369: before the user id goes on the session, which is what opens the account's stores. A
+      // phone behind an admin reset, or last used by another account, is wiped here. If stores were
+      // already open (a saved session found at launch) they are not trusted: sign in again.
+      const storesOpen = this.session.userId !== null;
+      if ((await this.settleDevice(profile.id)) === 'wiped' && storesOpen) {
+        if (generation === this.generation) await this.signOut(RESET_MESSAGE);
+        return;
+      }
+      if (generation !== this.generation || !this.session) {
+        return;
+      }
       // Built inside the write queue from the session as it is then, so a renewal that finished
       // while the profile was loading is kept rather than overwritten with the spent token.
       await this.write(async () => {
@@ -761,7 +837,9 @@ export class AccountSession {
       if (generation !== this.generation) {
         return;
       }
-      if (error instanceof ApiError && error.status === 401) {
+      // Only our own JSON 401 (`{ error: 'Unauthorized' }`) ends the session; a proxy or captive
+      // portal answering 401 with an HTML or empty page does not.
+      if (error instanceof ApiError && error.status === 401 && error.validation) {
         await this.signOut('Your session ended. Sign in again.');
       } else {
         this.publish(
@@ -821,6 +899,7 @@ export class AccountSession {
   }
   async signOut(message: string | null = null) {
     const previous = this.session;
+    this.signOuts += 1;
     const generation = ++this.generation;
     this.session = null;
     this.pending = null;

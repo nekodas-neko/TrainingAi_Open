@@ -1,3 +1,4 @@
+import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { plural } from '@trainingai/shared/format/plural';
 import { useState } from 'react';
@@ -13,7 +14,13 @@ import {
   StatusIndicator,
 } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
+import { energySpec } from '../../health/data/models';
 import { adherenceSpec, weeklySpec } from '../data/models';
+import { useNutrition } from '../data/NutritionProvider';
+import { useRecordedIntake } from '../data/useRecordedIntake';
+import { WEEKLY_CHART_HEIGHT, adherenceBlockHeight } from '../data/reserved-heights';
+import { resourceWaiting } from '../../workouts/data/resource-wait';
+import { loggedAverage, weekWithToday } from '../data/weekly-today';
 const percent = (value: number | null | undefined) =>
   value == null ? '—' : Math.round(value * 100) + '%';
 export function WeeklyNutrition({
@@ -26,15 +33,29 @@ export function WeeklyNutrition({
 }) {
   const { theme } = useTheme();
   const state = useWorkoutResource(weeklySpec);
+  // Today's bar reads the phone's own figure, the one the energy card shows; see weekly-today.ts.
+  const n = useNutrition();
+  const energy = useWorkoutResource(energySpec(n.today));
+  const intake = useRecordedIntake(
+    n.today,
+    energy.data?.date === n.today ? energy.data.balance : null,
+  ).intake;
+  const days = state.data
+    ? weekWithToday(state.data, {
+        date: n.today,
+        intake,
+        totals: n.view.totals,
+        recorded:
+          n.view.logs.length > 0 ||
+          n.operations.some((op) => op.date === n.today && op.domain === 'food_logs'),
+      })
+    : undefined;
   const adherence = useWorkoutResource(adherenceSpec);
   const [metric, setMetric] = useState<'calories' | 'proteinG' | 'carbsG' | 'fatG'>('calories');
-  const logged = state.data?.filter((d) => d.logged !== false) ?? [];
-  const average = logged.length
-    ? Math.round(logged.reduce((sum, d) => sum + d.calories, 0) / logged.length)
-    : null;
+  const { days: loggedDays, average } = loggedAverage(days ?? [], metric);
   const target =
     metric === 'calories' && calorieTarget != null && calorieTarget > 0
-      ? { value: calorieTarget, label: `Target: ${Math.round(calorieTarget).toLocaleString()} kcal/day` }
+      ? { value: calorieTarget, label: `Target: ${formatKcal(calorieTarget)}/day` }
       : undefined;
   const color = {
     calories: theme.colors.brand,
@@ -66,7 +87,7 @@ export function WeeklyNutrition({
         ]}
         onChange={setMetric}
       />
-      {state.data ? (
+      {days ? (
         <StackedBarChart
           label="Seven days of nutrition"
           unit={metric === 'calories' ? 'kcal' : 'g'}
@@ -74,7 +95,7 @@ export function WeeklyNutrition({
           gridlines
           yAxis
           target={target}
-          bars={state.data.map((d) => ({
+          bars={days.map((d) => ({
             label: formatDateDisplay(d.date, 'weekday'),
             segments:
               d.logged === false
@@ -89,12 +110,12 @@ export function WeeklyNutrition({
           }))}
         />
       ) : (
-        <Skeleton style={{ height: theme.sizes.chartHeight + theme.spacing.xxl }} />
+        <Skeleton style={{ height: WEEKLY_CHART_HEIGHT }} />
       )}
       <AppText variant="caption" tone="muted">
         {average == null
           ? 'No food logged this week yet.'
-          : `${target ? `Target: ${Math.round(calorieTarget!).toLocaleString()} kcal/day · ` : ''}avg of ${plural(logged.length, 'logged day', 'logged days')}: ${average.toLocaleString()} kcal`}
+          : `${target ? `Target: ${formatKcal(calorieTarget!)}/day · ` : ''}avg of ${plural(loggedDays, 'logged day', 'logged days')}: ${formatCount(average)} ${metric === 'calories' ? 'kcal' : 'g'}`}
       </AppText>
       {adherence.data && adherence.data.requiredMealTypeCount > 0 && (
         <Stack gap="xs">
@@ -119,6 +140,9 @@ export function WeeklyNutrition({
           </AppText>
         </Stack>
       )}
+      {!adherence.data && resourceWaiting(adherence) && (
+        <Skeleton style={{ height: adherenceBlockHeight(theme) }} />
+      )}
       {adherence.error && (
         <StatusIndicator
           label="Meal adherence"
@@ -128,14 +152,14 @@ export function WeeklyNutrition({
         />
       )}
       <Disclosure title="View daily totals">
-        {state.data?.map((d) => (
+        {days?.map((d) => (
           <ListRow
             key={d.date}
             title={formatDateDisplay(d.date, 'short')}
             subtitle={
               d.logged === false
                 ? 'Not logged'
-                : `${Math.round(d.calories)} kcal · P ${Math.round(d.proteinG)} · C ${Math.round(d.carbsG)} · F ${Math.round(d.fatG)}`
+                : `${formatKcal(d.calories)} · P ${Math.round(d.proteinG)} · C ${Math.round(d.carbsG)} · F ${Math.round(d.fatG)}`
             }
             onPress={() => onDay(d.date)}
           />

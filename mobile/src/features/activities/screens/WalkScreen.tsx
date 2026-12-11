@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { View } from 'react-native';
 import { z } from 'zod';
 import { recommendWalkPattern } from '@trainingai/shared/walking/recommend-walk-pattern';
@@ -17,28 +17,19 @@ import {
   SwitchRow,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
 import { useActivities } from '../data/ActivityProvider';
 import { defaultWalk, walkConfigSchema, walkPlan } from '../data/guidance';
-import { cardioWeekSpec } from '../data/models';
+import { cardioWeekSpec, walkSegmentStatsSpec } from '../data/models';
 const schema = z.object({
   config: walkConfigSchema,
   custom: walkConfigSchema.nullable(),
   selected: z.string(),
 });
 const initial = { config: defaultWalk, custom: null, selected: 'Long' };
-const aggregate = z
-  .object({
-    count: z.number(),
-    avgHr: z.number().nullish(),
-    avgPaceSecPerKm: z.number().nullish(),
-    avgCadenceSpm: z.number().nullish(),
-    avgDistanceKm: z.number().nullish(),
-  })
-  .passthrough();
 export function WalkScreen({
   onBack,
   openActivity,
@@ -46,14 +37,10 @@ export function WalkScreen({
   onBack: () => void;
   openActivity: () => void;
 }) {
-  const { today } = useHealthData(),
+  const { today } = useHealthClock(),
     { theme } = useTheme();
   const week = useWorkoutResource(cardioWeekSpec(today));
-  const stats = useWorkoutResource({
-    path: '/api/guided-walk/segment-stats',
-    ttl: 900000,
-    schema: z.object({ fast: aggregate, slow: aggregate }),
-  });
+  const stats = useWorkoutResource(walkSegmentStatsSpec);
   const draft = useWorkoutDraft('walk-config', schema, initial),
     action = useWorkoutAction(),
     activity = useActivities();
@@ -96,10 +83,14 @@ export function WalkScreen({
       return { ...value, config: next, selected: id };
     });
   }
+  // The effect fires when the draft loads or the week's plan arrives; it reads the latest `rec`
+  // and `select` through this ref.
+  const latest = useRef({ rec, select });
+  latest.current = { rec, select };
   useEffect(() => {
-    if (draft.ready && rec && !applied.current && !touched.current) {
+    if (draft.ready && latest.current.rec && !applied.current && !touched.current) {
       applied.current = true;
-      select('Today');
+      latest.current.select('Today');
     }
   }, [draft.ready, week.data]);
   function edit(key: keyof typeof config, value: number | boolean) {
@@ -210,8 +201,8 @@ export function WalkScreen({
           />
         </Grid>
         <AppText variant="micro" tone="muted">
-          Targets guide the intervals. Live step-rate, speed and heart-rate pacing need the
-          deferred device integrations.
+          Targets guide the intervals. Pacing by live step rate, speed or heart rate is not
+          available yet.
         </AppText>
       </Card>
       <SwitchRow

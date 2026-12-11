@@ -17,6 +17,7 @@ import { ouraOAuthConfig } from './config'
 import { ensureOuraWebhookSubscriptions, type SubscriptionReport } from './subscriptions'
 import { reportOuraCloudIssue } from './report'
 import { ouraWebhookConfig } from './webhook'
+import { logError } from '@/lib/observability/log-error'
 
 export const RENEWAL_INTERVAL_MS = 12 * 60 * 60 * 1000
 /**
@@ -56,7 +57,7 @@ export async function withSessionLock<T>(
   let broken: Error | undefined
   const onError = (err: Error) => {
     broken = err
-    console.error(`[oura] ${label}: database connection error:`, err.message)
+    logError(`[oura] ${label}: database connection error:`, err)
   }
   client.on('error', onError)
   let locked = false
@@ -91,7 +92,7 @@ export function renewalPass(run: () => Promise<SubscriptionReport | null> = runO
     })
     .catch(err => {
       const message = err instanceof Error ? err.message : 'unknown'
-      console.error('[oura] webhook renewal failed:', message)
+      logError('[oura] webhook renewal failed:', message)
       reportOuraCloudIssue('webhook-renewal:error', message)
     })
 }

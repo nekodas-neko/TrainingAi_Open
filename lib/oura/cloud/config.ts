@@ -16,8 +16,17 @@ export const OURA_API_BASE = 'https://api.ouraring.com'
  * What we ask the user to share, by the spec's scope names. v1.34 spelled the SpO2 scope `spo2Daily`;
  * v1.42 spells it `spo2`, and Oura drops the old name without a word (#3026: the 18 Oct grant came
  * back with no SpO2 scope at all). `heart_health` is new in v1.42 and covers cardiovascular age and
- * VO2 max, which Oura refused under `daily`. `email` and `tag` are left out: nothing in #2808 reads
- * them. A change here reaches a user only on their next connect.
+ * VO2 max, which Oura refused under `daily`. `ring_configuration` is not in the spec at all: Oura's own
+ * 401 named it for `ring_battery_level` (#3578, #3565), so a grant stored before it was added lacks it
+ * and the ring battery reads as not shared until the user connects again. `stress` is not in the spec
+ * either: Oura refused `daily_resilience` under every scope we guessed (`daily`, then `heart_health`)
+ * with "Token is not authorized access stress scope", so it is asked for on the same precedent
+ * (#3873, owner yes 19 Nov). Whether Oura's consent screen accepts it is known only from a real
+ * connect; if it refuses, removing it restores the old list. A grant stored before it lacks it, and
+ * resilience is skipped as not shared, not reported. `email` and `tag` are asked for too (owner, 20 Nov:
+ * every permission Oura offers, so the one reconnect #3873 needs covers whatever is used later). Nothing
+ * reads either yet: tags and rest mode are fetched in a later batch, and the email is never read or stored.
+ * A change here reaches a user only on their next connect.
  *
  * `personal` is kept although nothing stores what it shares (age, sex, height, weight; #3081). The
  * one `personal_info` read we make, for the account `id` every webhook is routed by
@@ -25,7 +34,7 @@ export const OURA_API_BASE = 'https://api.ouraring.com'
  * Dropping it could make Oura refuse that read, which would leave every event `unknown_user`, and
  * only a real reconnect could show it does not. We read `id` alone and store nothing else from it.
  */
-export const OURA_SCOPES = ['personal', 'daily', 'heartrate', 'workout', 'session', 'spo2', 'heart_health'] as const
+export const OURA_SCOPES = ['email', 'personal', 'daily', 'heartrate', 'workout', 'tag', 'session', 'spo2', 'heart_health', 'ring_configuration', 'stress'] as const
 export type OuraScope = (typeof OURA_SCOPES)[number]
 
 /**
@@ -41,7 +50,8 @@ export type OuraScope = (typeof OURA_SCOPES)[number]
  *   - SpO2 from `daily_spo2` (`spo2`), heart rate from the series (`heartrate`), and exercise from
  *     `workout` (`workout`).
  * A type left out (weight, body fat, nutrition, cadence, total calories) is not something Oura Cloud
- * sends us, so the Oura app's copy of it is always kept.
+ * sends us, so the Oura app's copy of it is always kept. `HEALTH_CONNECT_TYPES_OURA_CLOUD_DOES_NOT_SEND`
+ * names the ones Preview reads, and a test fails a Preview type that is in neither list (#3645).
  */
 export const OURA_SCOPE_FOR_HEALTH_CONNECT_TYPE: Readonly<Record<string, OuraScope>> = {
   SleepSession: 'daily',
@@ -53,7 +63,13 @@ export const OURA_SCOPE_FOR_HEALTH_CONNECT_TYPE: Readonly<Record<string, OuraSco
   HeartRate: 'heartrate',
   HeartRateSeries: 'heartrate',
   ActivitySession: 'workout',
+  // #3645: Preview's name for the same exercise session the current app reads as `ActivitySession`.
+  ExerciseSession: 'workout',
 }
+
+/** #3645: the Preview Health Connect types (`healthConnectTypes`) Oura Cloud does not send, so the
+ *  Oura app's copy of them is kept. Every other Preview type needs a scope above. */
+export const HEALTH_CONNECT_TYPES_OURA_CLOUD_DOES_NOT_SEND: readonly string[] = ['Weight']
 
 /**
  * #3204: for each type in `OURA_SCOPE_FOR_HEALTH_CONNECT_TYPE`, whether Oura Cloud is delivering it

@@ -13,7 +13,7 @@ prescription coach, the cardio hub/trends/picker surfaces, and guided walk.
 | Area | Where |
 |---|---|
 | Running & walking | `packages/shared/src/running/`, `lib/walk/` |
-| GPS & routes | `packages/shared/src/activity/` (`route-metrics.ts`, `route-encoding.ts`, `route-summary.ts`, shared with Preview), `lib/activity/gps-tracking.ts`, `gps-watchdog.ts`, `route-hr-zones.ts`, `scrub.ts`, `treadmill-utils.ts`; Preview's recorder in `mobile/src/features/activities/data/route-recording.ts` |
+| GPS & routes | `packages/shared/src/activity/` (`route-metrics.ts`, `route-encoding.ts`, `route-summary.ts`, shared with Preview), `lib/activity/gps-tracking.ts`, `route-hr-zones.ts`, `scrub.ts`, `treadmill-utils.ts`; Preview's recorder in `mobile/src/features/activities/data/route-recording.ts` |
 | Cadence & gait | `lib/activity/cadence-tracker.ts`, `use-cadence-tracking.ts`, `gait-confirm.ts`, `packages/shared/src/health/cadence.ts`, `gait-classifier.ts` |
 | Fitness & load | `packages/shared/src/health/vo2max.ts`, `vdot.ts`, `training-stress.ts`, `cardio-trends.ts`, `session-picker.ts`, `fitness-tests.ts`, `packages/shared/src/fitness-tests/` |
 | UI | `app/cardio/`, `app/running/`, `app/baselines/`, `components/cardio/`, `components/running/`, `components/guided-walk/` |
@@ -37,7 +37,7 @@ day through `linkPrescribedRun`, the one client writer, which **always** carries
 by `POST /api/admin/backfill-heart-health` ([`docs/admin-actions.md`](../../admin-actions.md) §11).
 An activity with no start time, or no heart rate across it, has unknown zone minutes and counts
 nothing (this replaces RV-166's "estimated from logged minutes"). Device pass still owed —
-[`docs/overview/known-issues.md`](../../overview/known-issues.md).
+[`docs/archive/known-issues.md`](../../archive/known-issues.md).
 
 **ACWR has exactly one implementation** (`computeVolumeAcwr`, the 7:28 call of `loadRatio`; its acute
 window is 7 local days since issue 2194, and `computeBlockTrend` is the 28:90 call, issue 2340) and
@@ -85,10 +85,7 @@ clients render the route's
 
 ## Open issues
 
-```bash
-grep -n '^### .*\[cardio\]' projectOverview.md   # 36 entries today — the largest health pillar
-grep -n '\[cardio\]' docs/implementation-backlog.md   # 2 queue items today
-```
+Open issues are GitHub Issues labelled `area: cardio`.
 
 Live at the time of writing (2026-07-30):
 

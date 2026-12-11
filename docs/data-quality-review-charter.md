@@ -153,8 +153,8 @@ reference on 21 of 23 exercises (the 2 exceptions corroborate Q-5); `baseline_1r
 PRs as of their generation date; prescription `confidence` is deterministic, not LLM-reported (explicit
 guard in `lib/ai-periodization/confidence.ts`); `pending` status still drives load by design
 (`prescriptionDrivesLoad`); no NULL `style_id` and no expired prescriptions. **Two traps here too:**
-derive `sessions_in_phase` by joining **`ws.session_id`**, never `ws.program_session_id` (dead column,
-NULL on all 75 rows — joining on it makes every row look drifted to 0); and `ws.session_id` is NULL on
+derive `sessions_in_phase` by joining **`ws.session_id`**, never `ws.program_session_id` (a dead column,
+NULL on all 75 rows, dropped in #2412 — joining on it made every row look drifted to 0, and now fails); and `ws.session_id` is NULL on
 46 of 75 rows but **all of them are May/June** — every session since 2026-07-01 carries it.
 
 **Clean as of audit #2 — do not re-raise without new evidence:** FK integrity (0 orphans anywhere);
@@ -181,7 +181,7 @@ Every one of these turns raw data into a number the user sees. For each, ask: *w
 look like, and would anything currently catch it?*
 
 **Scores & composites** — `lib/health/`: `sleep-score.ts`, `readiness-composite.ts`, `activity-score.ts`,
-`score-band.ts`, `illness-radar.ts`, `stress-resilience.ts`, `chronic-stress-assembly.ts`,
+`score-band.ts`, `illness-radar.ts`, `stress-resilience.ts`,
 `recovery-index.ts`, `personal-baseline.ts` (EMA baselines — check maturity gates and units;
 temperature is centi-°C, breathing is rpm×10, and getting that wrong silently produces absurd z-scores).
 
@@ -189,7 +189,7 @@ temperature is centi-°C, breathing is rpm×10, and getting that wrong silently 
 `lib/health/training-stress.ts`, `workout-density.ts`, `workout-energy.ts`.
 
 **Cardio & HR** — `hr-zones.ts`, `zone-minutes.ts`, `observed-hr.ts`, `hr-recovery-profile.ts`,
-`vo2max.ts`, `vdot.ts`, `rmssd.ts`, `hrv-5min.ts`, `cadence.ts`.
+`vo2max.ts`, `vdot.ts`, `rmssd.ts`, `cadence.ts`.
 
 **Energy & nutrition** — `daily-energy.ts`, `daily-goals.ts`, `energy-balance.ts`,
 `body-composition.ts`, `step-estimate.ts`.

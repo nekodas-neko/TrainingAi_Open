@@ -132,7 +132,7 @@ describe.skipIf(!canRun)('backfill-derived-scores (F-2)', () => {
 
     await pool.query(`DELETE FROM oura_daily_derived WHERE user_id = $1`, [TEST_USER_ID])
     const { GET } = await import('@/app/api/readiness-score/route')
-    await GET(new Request('http://localhost/api/readiness-score') as never)
+    await GET()
     const live = (await pool.query(
       `SELECT sleep_score FROM oura_daily_derived WHERE user_id = $1 AND day = $2`, [TEST_USER_ID, today])).rows[0]
 

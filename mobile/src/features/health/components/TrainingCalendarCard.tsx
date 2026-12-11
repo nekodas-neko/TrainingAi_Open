@@ -4,24 +4,24 @@ import { Card, Legend, MonthCalendar } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { calendarSpec } from '../../workouts/data/models';
-import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider';
+import { useLocalOnlyWorkouts } from '../../workouts/data/useWorkoutView';
 import { ResourceStatus } from '../../workouts/components/ResourceStatus';
 import { useSessionColors } from '../../workouts/useSessionColors';
 import { useActivities } from '../../activities/data/ActivityProvider';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { calendarMarks } from '../data/training-view';
 
 // The training calendar: a dot per session in the session's colour (two dots on a two-session day),
 // a cyan dot for a logged activity, and a legend that names them.
 export function TrainingCalendarCard({ openDay }: { openDay: (date: string) => void }) {
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const { theme } = useTheme();
   const { sessions, color } = useSessionColors();
   const [month, setMonth] = useState(today.slice(0, 7));
   const [selected, setSelected] = useState<string | null>(null);
   const [year, number] = month.split('-').map(Number);
   const state = useWorkoutResource(calendarSpec(year, number));
-  const journal = useWorkoutJournal();
+  const localOnly = useLocalOnlyWorkouts();
   const activities = useActivities();
   const activityColor = theme.training.activity;
   const { markers, dots } = calendarMarks({
@@ -29,7 +29,8 @@ export function TrainingCalendarCard({ openDay }: { openDay: (date: string) => v
     trainedDays: state.data?.trainedDays ?? {},
     activityDays: state.data?.activityDays ?? {},
     activities: activities.rows.map((row) => row.payload),
-    workouts: journal.data.workouts,
+    // Only the phone's workouts the server doesn't list yet (#3880).
+    workouts: localOnly,
     sessionColor: color,
     activityColor,
   });
@@ -39,7 +40,7 @@ export function TrainingCalendarCard({ openDay }: { openDay: (date: string) => v
         title="Training Calendar"
         nativeStyle
         status={
-          <ResourceStatus inline label="Calendar records" state={state} refresh={state.refresh} />
+          <ResourceStatus inline whenActive label="Calendar records" state={state} refresh={state.refresh} />
         }
         today={today}
         month={month}

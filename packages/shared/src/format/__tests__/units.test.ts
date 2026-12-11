@@ -6,7 +6,7 @@
  * Home, `82.5 kg` on day detail and `82.45kg` — raw and without the space — in the week-day sheet.
  */
 import { describe, it, expect } from 'vitest'
-import { formatKg, formatLoadKg, formatMinutes, formatHoursMinutes } from '@trainingai/shared/format/units'
+import { formatKg, formatLoadKg, formatMinutes, formatHoursMinutes, formatDistanceKm, formatBpm, formatBreathingRate, formatMs } from '@trainingai/shared/format/units'
 import { formatPace, formatPaceValue } from '@trainingai/shared/health/vdot'
 
 describe('formatKg', () => {
@@ -144,5 +144,73 @@ describe('formatLoadKg (RV-208 ②)', () => {
   it('leaves formatKg padded unless asked', () => {
     expect(formatKg(80)).toBe('80.0 kg')
     expect(formatKg(80, { trim: true })).toBe('80 kg')
+  })
+})
+
+/** #3755: the same run read `5.2` on one native screen and `5.23` on another. */
+describe('formatDistanceKm', () => {
+  it('shows two decimals under 10 km', () => {
+    expect(formatDistanceKm(5.234)).toBe('5.23 km')
+    expect(formatDistanceKm(5)).toBe('5.00 km')
+    expect(formatDistanceKm(0)).toBe('0.00 km')
+  })
+
+  it('shows one decimal from 10 km', () => {
+    expect(formatDistanceKm(10)).toBe('10.0 km')
+    expect(formatDistanceKm(21.0975)).toBe('21.1 km')
+  })
+
+  it('picks the band on the rounded value, so it never reads 10.00', () => {
+    expect(formatDistanceKm(9.994)).toBe('9.99 km')
+    expect(formatDistanceKm(9.996)).toBe('10.0 km')
+  })
+
+  it('can drop the unit for a tile that draws its own', () => {
+    expect(formatDistanceKm(12.34, { unit: false })).toBe('12.3')
+  })
+})
+
+describe('formatPaceValue at the carry', () => {
+  it('reads 359.6 seconds as 6:00, never 5:60', () => {
+    expect(formatPaceValue(359.6)).toBe('6:00')
+    expect(formatPace(359.6)).toBe('6:00/km')
+  })
+})
+
+describe('formatBpm and formatBreathingRate (#4559)', () => {
+  it('spaces the unit and rounds beats to whole numbers', () => {
+    expect(formatBpm(48)).toBe('48 bpm')
+    expect(formatBpm(61.6)).toBe('62 bpm')
+    expect(formatBpm(0)).toBe('0 bpm')
+    expect(formatBpm(-0.2)).toBe('0 bpm')
+    expect(formatBpm(null)).toBe('—')
+  })
+  it('writes the breathing rate with /min, up to one place', () => {
+    expect(formatBreathingRate(13.2)).toBe('13.2 /min')
+    expect(formatBreathingRate(14)).toBe('14 /min')
+    expect(formatBreathingRate(1234.5)).toBe('1,234.5 /min')
+    expect(formatBreathingRate(0)).toBe('0 /min')
+    expect(formatBreathingRate(-0.04)).toBe('0 /min')
+    expect(formatBreathingRate(undefined)).toBe('—')
+  })
+})
+
+describe('formatMs (#4562)', () => {
+  it('spaces the unit and rounds to whole ms by default', () => {
+    expect(formatMs(64)).toBe('64 ms')
+    expect(formatMs(64.6)).toBe('65 ms')
+    expect(formatMs(0)).toBe('0 ms')
+    expect(formatMs(-0.2)).toBe('0 ms')
+  })
+  it('keeps the places a caller asks for, padded', () => {
+    expect(formatMs(64.3, { decimals: 1 })).toBe('64.3 ms')
+    expect(formatMs(64, { decimals: 1 })).toBe('64.0 ms')
+    expect(formatMs(-0.04, { decimals: 1 })).toBe('0.0 ms')
+  })
+  it('reads a dash for a missing or non-numeric value, never NaN', () => {
+    expect(formatMs(null)).toBe('—')
+    expect(formatMs(undefined)).toBe('—')
+    expect(formatMs(NaN)).toBe('—')
+    expect(formatMs('x' as unknown as number)).toBe('—')
   })
 })

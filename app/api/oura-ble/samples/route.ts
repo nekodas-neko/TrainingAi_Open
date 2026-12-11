@@ -5,6 +5,7 @@ import { requireAdmin, adminErrorResponse } from '@/lib/admin'
 import { getRepositoryAsync } from '@/lib/data'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { rateLimit } from '@/lib/rate-limit'
+import { withUserWriteBarrier, CUT_OFF } from '@/lib/data/postgres/user-write-barrier'
 import { historyEventFromHex } from '@/lib/oura-ble/decode'
 import { shouldDropRawEvent } from '@/lib/oura-ble/raw-storage'
 import { runRollupOffLoop } from '@/lib/oura-ble/rollup-worker'
@@ -13,6 +14,7 @@ import { reportServerError } from '@/lib/observability'
 import { reportRollupStepErrors } from '@/lib/oura-ble/report-step-errors'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import type { OuraRawSampleInput, OuraRawAggregateResult } from '@/lib/data/repository'
+import { logError } from '@/lib/observability/log-error'
 
 // Direct-BLE ingest: the native plugin forwards raw ring history-event frames
 // (hex) which we decode server-side and store in oura_raw_samples. Admin-gated
@@ -116,7 +118,9 @@ export async function POST(req: Request) {
   }
 
   const repo = await getRepositoryAsync()
-  const stored = await repo.insertOuraRawSamples(userId, rows)
+  // #3369 (e): see the barrier. The rollup below runs after it is released, over what was stored.
+  const stored = await withUserWriteBarrier(userId, session.signedInAt, () => repo.insertOuraRawSamples(userId, rows))
+  if (stored === CUT_OFF) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   // Roll new biometric samples up into the product tables (sleep_sessions /
   // body_metrics) so the health screens see BLE data without a separate step.
@@ -179,7 +183,7 @@ function startRollup(userId: string, tz: string): void {
           pendingSinceDs.set(userId, prev == null ? claimedSinceDs : Math.min(prev, claimedSinceDs))
         }
         const msg = err instanceof Error ? err.message : String(err)
-        console.error('[oura-ble] aggregation failed (samples still stored):', msg)
+        logError('[oura-ble] aggregation failed (samples still stored):', msg)
         // Surface it (K6): a repeating rollup failure otherwise only shows in Railway stdout while
         // raw rows pile up and health screens silently freeze (the BLE-3/4 symptom class).
         reportServerError(err, { userId, url: '/api/oura-ble/samples#aggregate' })

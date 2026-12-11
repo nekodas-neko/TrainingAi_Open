@@ -2,14 +2,15 @@ import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { activityRowText } from '@trainingai/shared/format/activity-row';
 import { formatActivityTitle } from '@trainingai/shared/format/activity-title';
 import { plural } from '@trainingai/shared/format/plural';
-import { phaseLabel, lastTrainedLabel } from '@trainingai/shared/ai-periodization/status-labels';
+import { phaseLongLabel, lastTrainedLabel } from '@trainingai/shared/ai-periodization/status-labels';
 import { PATTERN_LABEL, movementBalance } from '@trainingai/shared/health/movement-balance';
 import {
+  GENERIC_LEGEND,
   GENERIC_TARGET,
   MAX_TARGET,
-  VOLUME_BARS_KEY_NOTE,
   VOLUME_TARGET_LEGEND,
   VOLUME_UNTRAINED_LABEL,
+  type VolumeTone,
 } from '@trainingai/shared/health/volume-band';
 import { weekOverWeekChange } from '@trainingai/shared/health/trend-delta';
 import { seriesShape, trimLeadingGaps } from '@trainingai/shared/health/series-gaps';
@@ -31,6 +32,11 @@ type ActivityRowInput = {
 // "Activities this week": the log's own week, Monday on, whatever date separator it came with.
 export function weekActivities<T extends { date: string }>(logs: readonly T[], weekStart: string) {
   return logs.filter((log) => log.date.replace(/\//g, '-') >= weekStart);
+}
+
+/** The count beside "Activities This Week": "1 activity", never "session", which is the gym's word. */
+export function activityCountLabel(count: number) {
+  return plural(count, 'activity', 'activities');
 }
 
 // The figures come from the shared formatter the current app's history card uses.
@@ -57,22 +63,43 @@ export function muscleVolumeCaption(muscles: readonly { target: number | null }[
 }
 
 /**
- * The key above the body map, as muscle-heatmap.tsx prints it: the three bands (or a note that the
- * bars carry their own), then "Not trained" as an outlined square in the untrained grey.
+ * The line under the Muscle Volume title when the week's targets follow a training phase other than
+ * accumulation (a deload week's target is lower; the route says so in `phase.dominant`). Null
+ * otherwise. A sentence only: no number changes (#4436).
+ */
+export function muscleVolumePhaseLine(
+  phase: { scale?: number | null; dominant?: string | null } | null | undefined,
+) {
+  // Only when the targets really were scaled: a baseline week is named by the route but scales
+  // nothing, and a week of mixed phases is scaled without its most common phase being the cause.
+  const scale = phase?.scale;
+  if (typeof scale !== 'number' || scale >= 0.995) return null;
+  const dominant = phase?.dominant;
+  return dominant && LOWER_VOLUME_PHASES.has(dominant)
+    ? `Targets are lower this week for your ${phaseLongLabel(dominant)} sessions.`
+    : 'Targets are lower this week: some sessions are in a lighter phase.';
+}
+/** The phases whose sessions carry fewer sets than the plan's usual week. */
+const LOWER_VOLUME_PHASES = new Set(['intensification', 'realisation', 'deload']);
+
+/**
+ * The key above the body map, one square per band in the same colours the bars and the map use
+ * (`palette` is that one tone-to-colour mapping), then "Not trained" as an outlined square in the
+ * untrained grey. Each square carries its words, so colour is never the only cue.
  */
 export function muscleLegendItems(
   hasTargets: boolean,
-  colors: { bad: string; warn: string; good: string; untrained: string },
-): { label: string; color?: string; shape: 'square' | 'text'; outlined?: boolean }[] {
+  palette: Record<VolumeTone, string>,
+  untrained: string,
+): { label: string; color: string; shape: 'square'; outlined?: boolean }[] {
+  const bands = hasTargets ? VOLUME_TARGET_LEGEND : GENERIC_LEGEND;
   return [
-    ...(hasTargets
-      ? VOLUME_TARGET_LEGEND.map((band) => ({
-          label: band.label,
-          color: colors[band.tone as 'bad' | 'warn' | 'good'],
-          shape: 'square' as const,
-        }))
-      : [{ label: VOLUME_BARS_KEY_NOTE, shape: 'text' as const }]),
-    { label: VOLUME_UNTRAINED_LABEL, color: colors.untrained, shape: 'square', outlined: true },
+    ...bands.map((band) => ({
+      label: band.label,
+      color: palette[band.tone],
+      shape: 'square' as const,
+    })),
+    { label: VOLUME_UNTRAINED_LABEL, color: untrained, shape: 'square', outlined: true },
   ];
 }
 
@@ -88,15 +115,36 @@ export function periodizationRow(session: {
   const state = session.state;
   const phase = state?.phase ?? state?.currentPhase ?? 'baseline';
   const label = !state
-    ? 'No data'
+    ? session.lastTrainedDaysAgo === null
+      ? 'Not started yet'
+      : 'Baseline builds from next session'
     : phase === 'baseline' && !state.baselineComplete
       ? 'Baseline needed'
-      : `${phaseLabel(phase)} · ${plural(state.sessionsInPhase ?? 0, 'session', 'sessions')}`;
+      : `${phaseLongLabel(phase)} · ${plural(state.sessionsInPhase ?? 0, 'session', 'sessions')}`;
   return {
     phase,
     label,
-    recency: state ? lastTrainedLabel(session.lastTrainedDaysAgo) : null,
+    // The web card offers "Use prior data" on exactly this state.
+    needsBaseline: !!state && phase === 'baseline' && !state.baselineComplete,
+    // The workouts know when the session was last trained whether or not a plan state exists.
+    recency: lastTrainedLabel(session.lastTrainedDaysAgo),
   };
+}
+
+/** Under the AI Periodization title: what the rows are and what a baseline is, in plain words. */
+export const PERIODIZATION_CAPTION =
+  'Where each session is in your plan. A baseline is your starting strength, worked out from your logged sets.';
+
+/** The one-line question before "Use prior data" posts; the request it guards is unchanged. */
+export function applyPriorDataPrompt(sessionName: string) {
+  return `Finish the baseline for ${sessionName} from your earlier logs?`;
+}
+
+export const APPLY_PRIOR_DATA_PATH = '/api/ai-periodization/baseline/complete';
+export const APPLY_PRIOR_DATA_LABEL = 'Use prior data →';
+/** Body of `POST /api/ai-periodization/baseline/complete` (strict: the session id and nothing else). */
+export function applyPriorDataBody(sessionId: string) {
+  return { sessionId };
 }
 
 // Push / pull / legs / other: the bar is scaled to the biggest row so the shortest stays legible,
@@ -116,6 +164,14 @@ export function movementRows(muscles: { muscle: string; sets: number }[]) {
   };
 }
 
+// What each training trend measures, in plain words: the caption under its title, and the unit a
+// screen reader says after each reading. Density is kg lifted per active minute
+// (packages/shared/src/health/workout-density.ts).
+export const TREND_UNITS = {
+  duration: { caption: 'Minutes per session', spoken: 'minutes' },
+  density: { caption: 'Kg lifted per active minute', spoken: 'kg per active minute' },
+} as const;
+
 // A 14-day trend as a chart wants it: leading empty days trimmed, a three-letter weekday per day,
 // and the "3 days missing" note when some of the days drawn have no reading.
 export function trendSeries<T extends { date: string }>(
@@ -134,6 +190,11 @@ export function trendSeries<T extends { date: string }>(
     // Over every day fetched, as the current app's chip is, not only the days drawn.
     change: weekOverWeekChange(rows.map((row) => row.value)),
   };
+}
+
+/** The caption beside a 14-day trend's title: the time frame, then the missing-days note when there is one. */
+export function trendTitleCaption(missing: string | null | undefined) {
+  return missing ? `14 days · ${missing}` : '14 days';
 }
 
 type CalendarDays = Record<string, readonly string[]>;
@@ -176,4 +237,14 @@ export function calendarMarks(input: {
     ];
   }
   return { markers, dots };
+}
+
+export const TONNAGE_TREND_CAPTION = '6-wk tonnage (kg)';
+/** A muscle's weekly tonnage as the web card draws it: only with two or more weeks to join up. */
+export function muscleTonnageValues(
+  trend: { muscles: Record<string, number[]> } | null | undefined,
+  muscle: string,
+): number[] | null {
+  const values = trend?.muscles[muscle];
+  return values && values.length >= 2 ? values : null;
 }

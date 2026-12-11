@@ -1,3 +1,4 @@
+import { plural } from '@trainingai/shared/format/plural';
 import {
   expectedRpePrefill,
   expectedRpe as expectedSetRpe,
@@ -6,15 +7,19 @@ import { computeRpeAdjustment, loadCutPhase } from '@trainingai/shared/ai-period
 import {
   MAX_BAR_KG,
   barIsCapped,
+  droppedLoad,
+  LB_PLAN_STEP,
   initialSetWeight,
   mroundStep,
   mroundStepUp,
+  plannedLoad,
   prescribedBar,
   weightStepFor,
 } from '@trainingai/shared/workout/load-rounding';
+import { kgToLbs } from '@trainingai/shared/workout/units';
 import type { ExercisePreview, SetPreview } from '../catalog';
 import type { WorkoutExercise, WorkoutRecord, WorkoutSet } from './workout';
-import { displayLoad } from './preferences';
+import { loadLabel, oneRmTextIn } from './preferences';
 
 export function weightStep(equipment: string[] = []) {
   return weightStepFor(equipment);
@@ -43,6 +48,63 @@ export function initialWeight(
   return initialSetWeight(exercise, prescribedWeight(exercise, planned));
 }
 
+/** #4072: a planned or suggested weight (kg) as the lift's unit reads it: a pound lift rounds up to a
+ *  real 2.5 lb dumbbell, a kilogram lift is unchanged. Returns the kg it stands for. */
+export function plannedKg(kg: number, unit: 'kg' | 'lb' = 'kg') {
+  return plannedLoad(kg, unit).kg;
+}
+
+/** #4230: a suggested DROP (kg) as the lift's unit reads it: a pound lift rounds down to the next
+ *  lower 2.5 lb so a real cut always shows; a kilogram lift is unchanged. Returns the kg. */
+export function droppedKg(kg: number, unit: 'kg' | 'lb' = 'kg') {
+  return droppedLoad(kg, unit).kg;
+}
+
+/** The weight a set opens on for a lift logged in `unit` (#4072). */
+export function initialWeightIn(
+  exercise: Parameters<typeof initialWeight>[0],
+  planned: SetPreview | null,
+  unit: 'kg' | 'lb' = 'kg',
+) {
+  return plannedKg(initialWeight(exercise, planned), unit);
+}
+
+const sameLoad = (a: string, b: string) => Math.abs(Number(a) - Number(b)) < 1e-6;
+
+/**
+ * The exercise logged in `unit` (#4072): its sets that have not started and still hold the weight
+ * they were filled in with are filled in again from the plan in that unit. Once a set is recorded
+ * the unit only changes how loads read, never what a set is waiting on.
+ */
+export function withWeightUnit(exercise: WorkoutExercise, unit: 'kg' | 'lb'): WorkoutExercise {
+  if (exercise.sets.some((set) => set.completedAt !== null)) {
+    return { ...exercise, weightUnit: unit };
+  }
+  return {
+    ...exercise,
+    weightUnit: unit,
+    sets: exercise.sets.map((set) => {
+      if (set.filledWeight == null || !sameLoad(set.weight, set.filledWeight)) {
+        return set;
+      }
+      const weight = String(initialWeightIn(exercise, set.planned, unit));
+      return { ...set, weight, filledWeight: weight };
+    }),
+  };
+}
+
+/** The "% of 1RM" workings of a ramp-up row, in the lift's unit. */
+export function rampLoadLabel(
+  workingKg: number,
+  pct: number,
+  exercise: Pick<WorkoutExercise, 'equipment' | 'weightUnit'>,
+) {
+  const raw = roundLoad((workingKg * pct) / 100, weightStep(exercise.equipment));
+  return exercise.weightUnit === 'lb'
+    ? loadLabel(plannedKg((workingKg * pct) / 100, 'lb'), 'lb')
+    : `${raw} kg`;
+}
+
 export function expectedRpe(percent?: number, reps?: number) {
   return expectedRpePrefill(percent, reps);
 }
@@ -58,18 +120,61 @@ export function isAmrap(
   );
 }
 
-export function formatSetLoad(
+/** A bodyweight set with no load added or taken off: the card shows reps alone. */
+export function isUnloadedSet(
   exercise: Pick<WorkoutExercise, 'exerciseType'>,
+  set: Pick<WorkoutSet, 'weight'>,
+) {
+  return exercise.exerciseType === 'bodyweight' && Number(set.weight) === 0;
+}
+
+// "1 rep", "8 reps". A rep count still being typed (blank) keeps the old "<text> reps".
+function repsLabel(reps: string | number) {
+  const n = Number(reps);
+  return String(reps).trim() !== '' && Number.isFinite(n) ? plural(n, 'rep', 'reps') : `${reps} reps`;
+}
+
+export function formatSetLoad(
+  exercise: Pick<WorkoutExercise, 'exerciseType'> & Partial<Pick<WorkoutExercise, 'weightUnit'>>,
   set: Pick<WorkoutSet, 'weight' | 'reps'>,
 ) {
-  if (exercise.exerciseType === 'bodyweight' && Number(set.weight) === 0) {
-    return `${set.reps} reps`;
+  if (isUnloadedSet(exercise, set)) {
+    return repsLabel(set.reps);
   }
   const prefix =
     exercise.exerciseType === 'bodyweight' && Number(set.weight) > 0 ? '+' : '';
-  return `${prefix}${displayLoad(set.weight, 'kg')} kg × ${set.reps} reps`;
+  return `${prefix}${loadLabel(set.weight, exercise.weightUnit)} × ${repsLabel(set.reps)}`;
 }
 
+/**
+ * Last time's sets on one line (#4346): equal loads collapse to "68 kg × 8, 8, 7", so the unit is
+ * printed once. Loads that differ keep a load on every set.
+ */
+export function formatLastSets(
+  exercise: Pick<WorkoutExercise, 'exerciseType'> & Partial<Pick<WorkoutExercise, 'weightUnit'>>,
+  weights: readonly number[],
+  reps: readonly number[],
+) {
+  const sets = reps.map((r, index) => ({
+    weight: String(weights[index] ?? weights.at(-1) ?? 0),
+    reps: String(r),
+  }));
+  if (sets.length === 0) {
+    return '';
+  }
+  if (sets.every((set) => set.weight === sets[0].weight)) {
+    const counts = sets.map((set) => set.reps).join(', ');
+    if (isUnloadedSet(exercise, sets[0])) {
+      return `${counts} reps`;
+    }
+    const first = formatSetLoad(exercise, sets[0]);
+    return `${first.slice(0, first.lastIndexOf(' × '))} × ${counts}`;
+  }
+  return sets.map((set) => formatSetLoad(exercise, set)).join(', ');
+}
+
+// #4061: this only fires after a rated set. Preview's set card no longer has an RPE row, so for new
+// sets it does not appear; whether it should come back is #4068.
 export function loadSuggestion(
   workout: WorkoutRecord,
   exercise: WorkoutExercise,
@@ -109,10 +214,17 @@ export function loadSuggestion(
       band: { repMin: previous.planned.reps, repMax: previous.planned.reps },
     },
   );
-  const weightKg = roundLoad(
-    weight * adjustment.pctMultiplier,
-    weightStep(exercise.equipment),
-  );
+  // A drop that would reach 0 lb is no suggestion at all (#4230).
+  if (
+    exercise.weightUnit === 'lb' &&
+    kgToLbs(weight * adjustment.pctMultiplier) < LB_PLAN_STEP
+  ) {
+    return null;
+  }
+  const weightKg =
+    exercise.weightUnit === 'lb'
+      ? droppedKg(weight * adjustment.pctMultiplier, 'lb')
+      : roundLoad(weight * adjustment.pctMultiplier, weightStep(exercise.equipment));
   return adjustment.note && adjustment.pctMultiplier < 1 && weightKg < weight
     ? { weightKg, note: adjustment.note }
     : null;
@@ -133,14 +245,15 @@ export function loadBasis(exercise: WorkoutExercise, set: WorkoutSet) {
   if (exercise.exerciseType === 'bodyweight') {
     return 'Bodyweight reps; positive load is added weight and negative load is assistance. Strength is a rep-max estimate.';
   }
-  const step = weightStep(exercise.equipment);
+  const lb = exercise.weightUnit === 'lb';
+  const step = lb ? '2.5 lb' : `${weightStep(exercise.equipment)} kg`;
   const basis =
     set.plannedWeight !== null && exercise.estimated1rm !== null && set.planned
-      ? `Suggested from the previous strength estimate (${exercise.estimated1rm} kg), prescribed ${set.planned.percent}%, rounded up to ${step} kg increments.`
+      ? `Suggested from the previous strength estimate (${oneRmTextIn(exercise.estimated1rm, exercise.exerciseType, exercise.weightUnit)}), prescribed ${set.planned.percent}%, rounded up to ${step} increments.`
       : exercise.target80 !== null || exercise.estimated1rm !== null
-        ? `Suggested from the saved strength target, rounded to ${step} kg increments.`
+        ? `Suggested from the saved strength target, rounded to ${step} increments.`
         : exercise.latestWeight !== null
-          ? `Starting suggestion from the last saved load (${exercise.latestWeight} kg), rounded to equipment increments.`
+          ? `Starting suggestion from the last saved load (${loadLabel(exercise.latestWeight, exercise.weightUnit)}), rounded to ${lb ? '2.5 lb increments, rounded up' : 'equipment increments'}.`
           : 'Default starting load; no personalised strength or previous-load basis is available. Choose a suitable load.';
   return `${basis} Your edits change this workout's entered load; the original prescription stays saved.`;
 }

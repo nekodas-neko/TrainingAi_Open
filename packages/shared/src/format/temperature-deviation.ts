@@ -1,3 +1,5 @@
+import { formatCount } from './number'
+
 /**
  * Oura's night temperature, which it sends only as a difference from its own baseline (never a
  * reading in °C). `/api/day-log` returns `{ meanC: null, devC, source: 'oura_cloud' }` for it, and
@@ -13,6 +15,12 @@ export function formatTemperatureDeviation(devC: number | null | undefined): str
   // -0.001 rounds to "-0.00"; that is zero, so it carries no sign.
   const text = Number(fixed) === 0 ? '0.00' : fixed
   return `${Number(fixed) > 0 ? '+' : ''}${text} °C`
+}
+
+/** An absolute temperature to one place, "36.6 °C"; `—` when there is none. */
+export function formatTemperatureC(c: number | null | undefined): string {
+  if (c == null || !Number.isFinite(c)) return '—'
+  return `${formatCount(c, { decimals: 1 })} °C`
 }
 
 /**

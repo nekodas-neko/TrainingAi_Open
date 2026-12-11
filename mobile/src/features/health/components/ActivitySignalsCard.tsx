@@ -1,10 +1,10 @@
 import { volumeTargetKg } from '@trainingai/shared/health/activity-score';
 import { AppText, Card, ProgressBar, Stack } from '../../../shared/ui';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { readinessSpec, metricValue } from '../data/models';
 export function ActivitySignalsCard() {
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const { data } = useWorkoutResource(readinessSpec(today));
   const signals = data?.activitySignals;
   const goals = data?.activityGoals;

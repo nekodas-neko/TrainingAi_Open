@@ -1,23 +1,18 @@
 import { capitalize } from '@trainingai/shared/format/capitalize';
+import { READ } from '@trainingai/shared/health/read-names';
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
-import type { ProgramPhase } from "@trainingai/shared/types/program";
-import { todayInTz, shiftDateStr, DEFAULT_TZ } from "@trainingai/shared/date-utils";
-import { buildAutomaticPhaseStatus, isEarlyDeloadWeek } from "@trainingai/shared/phase-engine";
-import { getScheduledSessionsPerWeek } from "@trainingai/shared/schedule-utils";
+import { NO_PHASE_STATE } from "@/lib/data/repository";
+import { todayInTz, startOfWeekInTz, DEFAULT_TZ } from "@trainingai/shared/date-utils";
 import { prescriptionDrivesLoad } from "@trainingai/shared/ai-periodization/apply-prescription";
-import { reevaluatePrescriptionForToday, reevaluationKey, type ReevaluationSignals } from "@trainingai/shared/ai-periodization/reevaluate";
-import { rowNumbersMoved } from "@trainingai/shared/ai-periodization/prescription-figures";
-import { resolveSelfReportedSick, loadFigureSignals } from "@trainingai/shared/ai-periodization/signals";
+import { reevaluateStoredPlanForToday } from "@trainingai/shared/ai-periodization/reevaluate-for-today";
 import { normalizeStoredPrescription } from "@trainingai/shared/ai-periodization/reconcile-prescription";
-import { latestIllnessFromDerived } from "@trainingai/shared/health/illness-radar";
 import { isAiPrescriptionPending } from "@trainingai/shared/ai-periodization/prescription-pending";
-import { moodMuscleMatches } from "@trainingai/shared/muscles";
-import type { AiPrescription } from "@trainingai/shared/types/ai-periodization";
+import { programDeloadProbe, readProgramDeloadCheck, readProgramWeekCheck } from "@trainingai/shared/ai-periodization/program-phase";
+import type { AiPrescription, PeriodizationPhase } from "@trainingai/shared/types/ai-periodization";
 import {
   buildWorkoutExercises,
-  aiDynamicFallbackPhaseStatus,
   type WorkoutExercise,
   type PhaseStatus,
   type PerSessionPhaseStatus,
@@ -26,11 +21,19 @@ import { reportServerError } from "@/lib/observability";
 import { rateLimit } from "@/lib/rate-limit";
 import { estimateProgramSessionMin } from "@trainingai/shared/workout/program-session-duration";
 import { generatePrescriptionForSession } from "@trainingai/shared/ai-periodization/generate-prescription";
+import { fitStoredPlanToCheckinBudget } from "@trainingai/shared/ai-periodization/checkin-plan-budget";
+import { adoptPendingAiPlan } from "@trainingai/shared/ai-periodization/pending-plan-adoption";
+import { isSessionUnderWay, sessionUnderWayCheck } from "@trainingai/shared/ai-periodization/session-under-way";
+import { slotHoldsPlan } from "@trainingai/shared/ai-periodization/plan-status";
 import { regeneratePrescriptionInBackground as regeneratePrescriptionSingleFlight } from "@trainingai/shared/ai-periodization/regenerate-in-background";
+import { loadLiftPreferences } from "@trainingai/shared/ai-periodization/lift-preference-read";
+import { lostReads } from "@/lib/degraded-reads";
+import { readSessionFromStoredState, resolveSessionPhase, withProgramWeek } from "@trainingai/shared/workout/read-session";
 
 // Re-exported so existing type imports (e.g. `import('@/app/api/workout-data/route').PhaseStatus`)
 // keep resolving after the interfaces moved to lib/workout/session-data.ts.
 export type { WorkoutExercise, PhaseStatus, PerSessionPhaseStatus };
+
 
 export async function GET(req: NextRequest) {
   try {
@@ -83,15 +86,21 @@ async function handleWorkoutData(req: NextRequest) {
 
   const repo = await getRepository();
 
-  const [program, styles, library] = await Promise.all([
+  // The program-structure read (?tab=meta, or no tab) uses a library entry for its equipment alone;
+  // every other tab puts the whole entry (muscles, instructions, type) into the response, so it keeps
+  // the full read. Without this, each Workouts-tab open sent every exercise's instruction text for nothing.
+  const isMetaRead = !sessionParam || sessionParam === "meta";
+  const [program, styles, equipmentRows, library] = await Promise.all([
     repo.getActiveProgram(userId),
     repo.listProgressionStyles(userId),
-    repo.listExerciseLibrary(),
+    isMetaRead ? repo.listExerciseEquipment() : Promise.resolve([]),
+    isMetaRead ? Promise.resolve([]) : repo.listExerciseLibrary(),
   ]);
   if (!program) return NextResponse.json({ exercises: [], sessions: [] });
   const styleById = new Map(styles.map(s => [s.id, s.sets]));
   const styleByName = new Map(styles.map(s => [s.name, s.sets]));
   const libByName = new Map(library.map(e => [e.name.toLowerCase(), e]));
+  const equipmentByName = new Map(equipmentRows.map(e => [e.name.toLowerCase(), e.equipment]));
 
   // A poll is checking whether the regenerating prescription has landed, so it must NOT be
   // HTTP-cached: with max-age=30 the browser serves the first poll's `aiPrescriptionPending:true`
@@ -107,22 +116,18 @@ async function handleWorkoutData(req: NextRequest) {
     let phaseStatus: PhaseStatus | null = null
     let perSessionPhaseStatus: PerSessionPhaseStatus[] = []
     if (program.phaseMode === 'automatic') {
-      const phases = await repo.listProgramPhases(userId, program.id)
+      const { phases, sessionCounts } = await repo.getProgramPhaseState(userId, program.id)
       if (phases.length > 0) {
         const tz = session?.user?.timezone ?? DEFAULT_TZ
         const today = todayInTz(tz)
-        const sessionCounts = await repo.countAllSessionsSinceStart(userId, program.id)
-        const totalPerWeek = getScheduledSessionsPerWeek(program)
-        const numSessions = Math.max(1, program.sessions.length)
-        const sessionPerWeek = totalPerWeek / numSessions
 
-        perSessionPhaseStatus = program.sessions.map(sess => {
-          const count = sessionCounts.get(sess.id) ?? 0
-          return {
-            sessionId: sess.id,
-            sessionName: sess.name,
-            phaseStatus: buildAutomaticPhaseStatus(phases, count, program, today, sessionPerWeek),
-          }
+        // Each session's status comes from the one resolver the screen, the card and the Coach call (#4114).
+        perSessionPhaseStatus = program.sessions.flatMap(sess => {
+          const status = resolveSessionPhase({
+            program, todayStr: today, allPhases: phases,
+            thisSessionCount: sessionCounts.get(sess.id) ?? 0, periodization: null,
+          }).phaseStatus
+          return status ? [{ sessionId: sess.id, sessionName: sess.name, phaseStatus: status }] : []
         })
 
         // Leader = session furthest through the program (most completedCycles)
@@ -142,7 +147,7 @@ async function handleWorkoutData(req: NextRequest) {
       const min = estimateProgramSessionMin(
         sess.exercises.slice().sort((a, b) => a.position - b.position),
         styleById,
-        name => libByName.get(name.toLowerCase())?.equipment,
+        name => equipmentByName.get(name.toLowerCase()),
       )
       if (min !== null) estimatedMinBySession[sess.id] = min
     }
@@ -158,7 +163,9 @@ async function handleWorkoutData(req: NextRequest) {
   // seeds each per-session `workout-card:<id>` cache key from this; the authoritative single-tab
   // fetch on actual tab-open does the reevaluate/regenerate work.
   if (sessionParam === "all") {
+    // #4547: a lost typed-estimates read is named, so a lower suggested bar is not taken as settled.
     const tz = session?.user?.timezone ?? DEFAULT_TZ
+    const reads = lostReads({ userId, route: 'workout-data', tz })
     const todayStr = todayInTz(tz)
     const isAutomatic = program.phaseMode === 'automatic'
     const isAiDynamic = program.phaseMode === 'ai_dynamic'
@@ -168,14 +175,17 @@ async function handleWorkoutData(req: NextRequest) {
     // per-session calls the single-tab path makes — no partitioning needed (buildWorkoutExercises
     // only ever looks up its own session's exercise names).
     const unionNames = [...new Set(program.sessions.flatMap(s => s.exercises.map(ex => ex.exerciseName)))]
-    const [allPhases, prMap, todayExercises, sessionCounts, lastLogs, lastRealOneRm, estimates] = await Promise.all([
-      isAutomatic ? repo.listProgramPhases(userId, program.id) : Promise.resolve([] as ProgramPhase[]),
+    const [{ phases: allPhases, sessionCounts }, prMap, todayExercises, lastLogs, lastRealOneRm, estimates, liftPreferences] = await Promise.all([
+      // The phases and every session's count, in one query (#4050).
+      isAutomatic ? repo.getProgramPhaseState(userId, program.id) : Promise.resolve(NO_PHASE_STATE),
       repo.listPersonalRecords(userId),
       repo.getDayExerciseNames(userId, todayStr.replace(/-/g, '/'), tz),
-      isAutomatic ? repo.countAllSessionsSinceStart(userId, program.id) : Promise.resolve(new Map<string, number>()),
       repo.getLastExerciseLogsBatch(userId, unionNames),
       repo.getLastRealOneRmBatch(userId, unionNames),
-      repo.getExerciseEstimates(userId).catch(() => []),
+      reads.settle(READ.startingEstimates, repo.getExerciseEstimates(userId), [] as Awaited<ReturnType<typeof repo.getExerciseEstimates>>),
+      // #3896: the user's lift preferences, for a static style the AI plan is not driving, with this
+      // week's check-in hold (#3890) in the same read.
+      loadLiftPreferences(repo, userId, unionNames, { checkinWeekStart: startOfWeekInTz(tz) }),
       // Heals the stored sessions_in_phase before the periodization read below turns it into
       // completedCycles / phaseSessionNumber (SYNC-T2). Batched here rather than awaited
       // separately so it costs no extra round-trip; advisory, so a failure must not take the
@@ -184,20 +194,29 @@ async function handleWorkoutData(req: NextRequest) {
     ])
     const estimateMap = new Map(estimates.map(e => [e.exerciseName, e.estimated1rm]))
 
-    const totalPerWeek = getScheduledSessionsPerWeek(program)
-    const numSessions = Math.max(1, program.sessions.length)
-    const sessionPerWeek = totalPerWeek / numSessions
-
-    // A confirmed early-deload week is the only deload signal this batch path can see — it takes no
-    // `aiDeload` query param — and for ai_dynamic programs it reached nothing at all until Q-175.
-    const earlyDeloadWeek = isEarlyDeloadWeek(program, todayStr)
-
     // Per-session AI periodization state (ai_dynamic only) fetched in parallel.
     const periodizationBySession = new Map(
       await Promise.all(program.sessions.map(async (sess) =>
         [sess.id, isAiDynamic ? await repo.getSessionPeriodization(userId, sess.id) : null] as const,
       )),
     )
+    // #3876: an aligned program's deload ends at the program's cap, which every type shares, so one
+    // read covers them all. #4257: and so does the cap of any other phase, so any type with a phase will do.
+    // A failed read falls back to the type's count, and (#4579) the answer says so: `program deload`.
+    const programDeload = isAiDynamic
+      ? await reads.settle(READ.programDeload, () => readProgramDeloadCheck(repo, userId, program.id,
+          programDeloadProbe(periodizationBySession.values()), tz, undefined, program), null)
+      : null
+
+    // #4291: the week for the phase label. The check above is skipped when no plan is due, so read the
+    // program once more then (one read for every type: they share the phase). Label only.
+    const programWeek = isAiDynamic
+      ? programDeload ?? await readProgramWeekCheck(repo, userId, program.id,
+          [...periodizationBySession.values()].find(s => s?.phase != null && s.phase !== 'baseline'), tz, undefined, program).catch(() => null)
+      : null
+
+    // #3900 second review (1): a type with a workout under way keeps the plan it started with.
+    const underWayFor = isAiDynamic ? await sessionUnderWayCheck(repo, userId) : () => false
 
     const perSession: Record<string, {
       exercises: WorkoutExercise[]
@@ -207,124 +226,49 @@ async function handleWorkoutData(req: NextRequest) {
       dataDate: string
       aiPrescriptionPending: boolean
       prescriptionSource?: AiPrescription['source']
+      prescriptionGeneratedAt?: string
+      prescriptionPhase?: PeriodizationPhase
     }> = {}
 
     for (const programSession of program.sessions) {
       const aiPeriodizationState = periodizationBySession.get(programSession.id) ?? null
 
-      const loggedTodayInThisSession = new Set(
-        todayExercises
-          .filter(e => e.sessionId === programSession.id)
-          .map(e => e.exerciseName),
-      )
-
-      // Phase resolution — per-session count (same sessionCounts map the single-tab path derives).
-      let currentPhase: ProgramPhase | null = null
-      let sessionPhaseStatus: PhaseStatus | null = null
-      if (isAutomatic && allPhases.length > 0) {
-        const thisSessionCount = sessionCounts.get(programSession.id) ?? 0
-        sessionPhaseStatus = buildAutomaticPhaseStatus(allPhases, thisSessionCount, program, todayStr, sessionPerWeek)
-        currentPhase = sessionPhaseStatus.phase
-      }
-
-      // BF-148 — same two-term condition as the single-session path below; see the comment there
-      // for why the name-keyed `hasAnyPriorLog` term was removed rather than repaired.
-      const isAiDynamicBaseline = isAiDynamic
-        && aiPeriodizationState?.phase === 'baseline'
-        && !aiPeriodizationState?.baselineComplete
-
-      const isBaselinePhase = currentPhase?.phaseType === 'baseline' || isAiDynamicBaseline
-
-      if (isAiDynamicBaseline && !sessionPhaseStatus) {
-        sessionPhaseStatus = {
-          phase: { id: '', phaseSetId: '', position: 0, name: 'Baseline', durationCycles: 1, phaseType: 'baseline' } as ProgramPhase,
-          cycleInPhase: 1,
-          totalPhaseCycles: 1,
-          completedCycles: 0,
-          totalProgramCycles: 0,
-          sessionsPerCycle: 1,
-          sessionsInCurrentCycle: 0,
-          blockComplete: false,
-          approxWeeksRemaining: null,
-          isDeloadActive: false,
-          isBaseline: true,
-          openEnded: true,
-          phaseSessionNumber: 1,
-        }
-      }
-
-      if (earlyDeloadWeek && isAiDynamic && !sessionPhaseStatus) {
-        sessionPhaseStatus = {
-          phase: { id: '', phaseSetId: '', position: 0, name: 'Deload', durationCycles: 1, phaseType: 'deload' } as ProgramPhase,
-          cycleInPhase: 1,
-          totalPhaseCycles: 1,
-          completedCycles: 0,
-          totalProgramCycles: 0,
-          sessionsPerCycle: 1,
-          sessionsInCurrentCycle: 0,
-          blockComplete: false,
-          approxWeeksRemaining: null,
-          isDeloadActive: true,
-          isBaseline: false,
-          openEnded: true,
-          phaseSessionNumber: 1,
-        }
-      } else if (earlyDeloadWeek && isAiDynamic && sessionPhaseStatus) {
-        sessionPhaseStatus = { ...sessionPhaseStatus, isDeloadActive: true }
-      }
-
-      if (isAiDynamic && !sessionPhaseStatus && aiPeriodizationState) {
-        sessionPhaseStatus = aiDynamicFallbackPhaseStatus(aiPeriodizationState)
-      }
-
-      const aiPrescription = isAiDynamic && !isBaselinePhase && aiPeriodizationState?.prescription
-        ? normalizeStoredPrescription(
-            aiPeriodizationState.prescription, aiPeriodizationState.phase,
-            new Map(programSession.exercises.map(ex => [ex.id, ex.exerciseRole])),
-          )
-        : null
-      const aiDrivesLoad = aiPrescription != null && aiPeriodizationState != null
-        && prescriptionDrivesLoad(aiPrescription.phaseAction, aiPeriodizationState.prescriptionStatus)
-
-      const aiPhaseLabel = aiPrescription ? capitalize(aiPrescription.phase) : ''
-      const aiPrescriptionPending = isAiPrescriptionPending(aiPeriodizationState, { isAiDynamic, isBaselinePhase })
-      const droppedThisCycle = new Set(aiDrivesLoad ? (aiPrescription!.droppedExerciseIds ?? []) : [])
-
-      const exercises = buildWorkoutExercises(programSession, {
-        lastLogs,
-        lastRealOneRm,
-        prMap,
-        estimateMap,
-        styleById,
-        styleByName,
-        styles,
-        libByName,
-        currentPhase,
+      // The one read of a session from stored state, shared with the Next workout card (#4019).
+      const read = readSessionFromStoredState({
+        program,
+        programSession,
+        todayStr,
         allPhases,
-        isDeloadActive: sessionPhaseStatus?.isDeloadActive ?? false,
-        isBaselinePhase,
-        aiDrivesLoad,
-        aiPrescription,
-        aiPhaseLabel,
-        isAiDynamic,
-        aiDeload: false,
-        droppedThisCycle,
-        loggedTodayInThisSession,
-        trainingGoal: program.trainingGoal,
+        thisSessionCount: sessionCounts.get(programSession.id) ?? 0,
+        periodization: aiPeriodizationState,
+        programDeload,
+        programWeek,
+        underWay: underWayFor(programSession.id),
+        loggedTodayInThisSession: new Set(
+          todayExercises
+            .filter(e => e.sessionId === programSession.id)
+            .map(e => e.exerciseName),
+        ),
+        shared: { lastLogs, lastRealOneRm, prMap, estimateMap, styleById, styleByName, styles, libByName, liftPreferences },
       })
 
       perSession[programSession.id] = {
-        exercises,
+        exercises: read.exercises,
         program,
         session: programSession,
-        phaseStatus: sessionPhaseStatus,
+        phaseStatus: read.phaseStatus,
         dataDate: todayStr,
-        aiPrescriptionPending,
-        prescriptionSource: aiDrivesLoad ? aiPrescription!.source : undefined,
+        aiPrescriptionPending: read.aiPrescriptionPending,
+        prescriptionSource: read.aiDrivesLoad ? read.aiPrescription!.source : undefined,
+        // #4097: which plan drives the bar. The phone copies the plan at Start and echoes this with the
+        // finish, so the server can tell the plan a workout trained from one made after it started.
+        prescriptionGeneratedAt: read.aiDrivesLoad ? aiPeriodizationState?.prescriptionGeneratedAt?.toISOString() : undefined,
+        // The phase the plan was made for: the session's phase now (a move voids the plan, so a served plan is of it).
+        prescriptionPhase: read.aiDrivesLoad ? aiPeriodizationState?.phase : undefined,
       }
     }
 
-    return NextResponse.json({ perSession }, { headers: cacheHeaders });
+    return NextResponse.json({ perSession, ...reads.mark() }, { headers: cacheHeaders });
   }
 
   // Resolve strictly by session id (every caller passes the DB id — nav via ?session=<id>,
@@ -346,8 +290,10 @@ async function handleWorkoutData(req: NextRequest) {
   const tz = session?.user?.timezone ?? DEFAULT_TZ
   const todayStr = todayInTz(tz)
 
-  const [allPhases, lastLogs, lastRealOneRm, todayExercises, aiPeriodizationState, prMap, estimates] = await Promise.all([
-    isAutomatic ? repo.listProgramPhases(userId, program.id) : Promise.resolve([] as ProgramPhase[]),
+  const reads = lostReads({ userId, route: 'workout-data', tz })
+  const [{ phases: allPhases, sessionCounts }, lastLogs, lastRealOneRm, todayExercises, aiPeriodizationState, prMap, estimates, liftPreferences] = await Promise.all([
+    // The phases and every session's count, in one query (#4050).
+    isAutomatic ? repo.getProgramPhaseState(userId, program.id) : Promise.resolve(NO_PHASE_STATE),
     repo.getLastExerciseLogsBatch(userId, exerciseNames),
     repo.getLastRealOneRmBatch(userId, exerciseNames),
     repo.getDayExerciseNames(userId, todayStr.replace(/-/g, '/'), tz),
@@ -358,9 +304,19 @@ async function handleWorkoutData(req: NextRequest) {
       ? repo.reconcileSessionsInPhase(userId, program.id)
           .catch(() => {})
           .then(() => repo.getSessionPeriodization(userId, programSession.id))
+          // #3890: in the applies-to week, the weekly check-in's shorter session (no model call).
+          .then(state => state && fitStoredPlanToCheckinBudget(userId, programSession.id, repo, tz, state))
+          // #3900 review (H): a plan left `pending` from before the AI plan applied every plan by itself.
+          .then(state => state && adoptPendingAiPlan(userId, programSession.id, repo, tz, program, state, {
+            // #3900 second review (2): a poll only reads; it never fires generation (`isPoll`).
+            onRegenerate: isPoll ? undefined : () => regeneratePrescriptionInBackground(userId, programSession.id, repo, tz),
+          }))
       : Promise.resolve(null),
     repo.listPersonalRecords(userId),
-    repo.getExerciseEstimates(userId).catch(() => []),
+    reads.settle(READ.startingEstimates, repo.getExerciseEstimates(userId), [] as Awaited<ReturnType<typeof repo.getExerciseEstimates>>),
+    // #3896: the user's lift preferences, for a static style the AI plan is not driving, with this
+    // week's check-in hold (#3890) in the same read.
+    loadLiftPreferences(repo, userId, exerciseNames, { checkinWeekStart: startOfWeekInTz(tz) }),
   ]);
   const estimateMap = new Map(estimates.map(e => [e.exerciseName, e.estimated1rm]));
 
@@ -373,97 +329,14 @@ async function handleWorkoutData(req: NextRequest) {
       .map(e => e.exerciseName),
   );
 
-  // Phase resolution — per-session count for this specific session
-  let currentPhase: ProgramPhase | null = null
-  let sessionPhaseStatus: PhaseStatus | null = null
-  if (isAutomatic && allPhases.length > 0) {
-    const sessionCounts = await repo.countAllSessionsSinceStart(userId, program.id)
-    const thisSessionCount = sessionCounts.get(programSession.id) ?? 0
-    const totalPerWeek = getScheduledSessionsPerWeek(program)
-    const numSessions = Math.max(1, program.sessions.length)
-    const sessionPerWeek = totalPerWeek / numSessions
-    sessionPhaseStatus = buildAutomaticPhaseStatus(allPhases, thisSessionCount, program, todayStr, sessionPerWeek)
-    currentPhase = sessionPhaseStatus.phase
-  }
-
-  // AI Dynamic baseline: first session before baseline is marked complete = 1 AMRAP set per exercise.
-  //
-  // BF-148. This used to carry a third term, `!hasAnyPriorLog`, standing for "these exercise names
-  // have been logged in this program before, so the baseline must already be done and the
-  // completion call was merely missed". It was a proxy for stale periodization state, and it was
-  // both WRONG and no longer needed:
-  //  - Wrong, because it is keyed on exercise NAMES. Rebuilding a session inside an existing
-  //    program reuses the names, so a genuinely uncalibrated session read as already-calibrated:
-  //    the header said "Baseline · S1" from this same `aiPeriodizationState` while the set card
-  //    prescribed a normal 3x8. That is the owner's report, and the same name-keyed shape BF-143
-  //    and BF-144 already corrected in two other places.
-  //  - Not needed, because BF-143 made the stale state it guarded against unreachable: the
-  //    auto-heal now completes a baseline only on evidence that THIS session was interrupted, so a
-  //    row still reading `baseline && !baselineComplete` means what it says.
-  // `generate-prescription.ts` already trusts exactly this pair to refuse a prescription, and the
-  // header and pre-workout panel already render from it — so the set card now agrees with what the
-  // rest of the screen was saying rather than holding a second opinion.
-  const isAiDynamicBaseline = isAiDynamic
-    && aiPeriodizationState?.phase === 'baseline'
-    && !aiPeriodizationState?.baselineComplete
-
-  const isBaselinePhase = currentPhase?.phaseType === 'baseline' || isAiDynamicBaseline
-
-  // Surface isBaseline to the client for AI Dynamic programs so the active workout
-  // shows the AMRAP banner and labels sets as "AMRAP" instead of "Set N".
-  if (isAiDynamicBaseline && !sessionPhaseStatus) {
-    sessionPhaseStatus = {
-      phase: { id: '', phaseSetId: '', position: 0, name: 'Baseline', durationCycles: 1, phaseType: 'baseline' } as ProgramPhase,
-      cycleInPhase: 1,
-      totalPhaseCycles: 1,
-      completedCycles: 0,
-      totalProgramCycles: 0,
-      sessionsPerCycle: 1,
-      sessionsInCurrentCycle: 0,
-      blockComplete: false,
-      approxWeeksRemaining: null,
-      isDeloadActive: false,
-      isBaseline: true,
-      openEnded: true,
-      phaseSessionNumber: 1,
-    }
-  }
-
-  // The app has TWO deload-confirmation entry points and they must converge here: the pre-workout
-  // Full/Deload/Rest toggle (`?aiDeload=1`) and Home's "Take deload week now" card, which writes
-  // `programs.earlyDeloadWeekStart` and passes no query param at all. Q-109 wired the first into
-  // the AI-dynamic load; Q-175 is the second arriving a week late, having produced byte-identical
-  // full-intensity prescriptions for the whole confirmed week.
-  const aiDeloadNow = aiDeload || isEarlyDeloadWeek(program, todayStr)
-
-  // ai_dynamic deload: user chose deload from the home screen — surface isDeloadActive to workout
-  if (aiDeloadNow && isAiDynamic && !sessionPhaseStatus) {
-    sessionPhaseStatus = {
-      phase: { id: '', phaseSetId: '', position: 0, name: 'Deload', durationCycles: 1, phaseType: 'deload' } as ProgramPhase,
-      cycleInPhase: 1,
-      totalPhaseCycles: 1,
-      completedCycles: 0,
-      totalProgramCycles: 0,
-      sessionsPerCycle: 1,
-      sessionsInCurrentCycle: 0,
-      blockComplete: false,
-      approxWeeksRemaining: null,
-      isDeloadActive: true,
-      isBaseline: false,
-      openEnded: true,
-      phaseSessionNumber: 1,
-    }
-  } else if (aiDeloadNow && isAiDynamic && sessionPhaseStatus) {
-    sessionPhaseStatus = { ...sessionPhaseStatus, isDeloadActive: true }
-  }
-
-  // For AI dynamic programs not already handled above (not baseline, not a user-confirmed
-  // deload), still return a non-null phaseStatus with isBaseline:false so the client always
-  // receives an explicit signal and can clear any stale baseline state from cache. The
-  // engine-chosen `phase: 'deload'` lands here too — see aiDynamicFallbackPhaseStatus.
-  if (isAiDynamic && !sessionPhaseStatus && aiPeriodizationState) {
-    sessionPhaseStatus = aiDynamicFallbackPhaseStatus(aiPeriodizationState)
-  }
+  // Phase, baseline and a confirmed deload week: the one resolver the card and the `?tab=all` batch
+  // call too (#4019). The pre-workout toggle (`aiDeload`) is this read's own input.
+  const { currentPhase, phaseStatus: resolvedPhaseStatus, isBaselinePhase } = resolveSessionPhase({
+    program, todayStr, allPhases,
+    thisSessionCount: sessionCounts.get(programSession.id) ?? 0,
+    periodization: aiPeriodizationState,
+    aiDeload,
+  })
 
   // AI Dynamic: when a prescription is in effect (accepted/auto-applied, or a pending
   // "stay"), its per-exercise sets/reps/pct drive the loaded weights instead of the
@@ -474,115 +347,47 @@ async function handleWorkoutData(req: NextRequest) {
         new Map(programSession.exercises.map(ex => [ex.id, ex.exerciseRole])),
       )
     : null
-  const aiDrivesLoad = aiPrescription != null && aiPeriodizationState != null
+  // Computed before the load decision: an aged-out prescription (#3700) is regenerating, so it is
+  // not the plan. Serving it once more while the regeneration ran in the background put an expired
+  // rest-day plan on the bar, and nothing repainted the screen when the fresh one landed.
+  // #3876: an aligned program's deload ends at the program's cap, not the type's count, and the cap can
+  // be reached with no new session. A failed read falls back to the type's count.
+  const programDeload = isAiDynamic
+    ? await reads.settle(READ.programDeload, () => readProgramDeloadCheck(repo, userId, program.id, aiPeriodizationState, tz, undefined, program), null)
+    : null
+  // #4291: the week for the phase label; the check above is skipped when no plan is due, so read then. Label only.
+  const programWeek = isAiDynamic
+    ? programDeload ?? await readProgramWeekCheck(repo, userId, program.id, aiPeriodizationState, tz, undefined, program).catch(() => null)
+    : null
+  const sessionPhaseStatus = withProgramWeek(resolvedPhaseStatus, programWeek, aiPeriodizationState)
+  // #3900 second review (1): while a workout of this type is under way (`isSessionUnderWay`, the one
+  // definition generation uses), the plan it started with keeps driving the bar. It is not pending
+  // after its expiry or deload count passes, it does not fall back to the base numbers, and nothing
+  // regenerates it. A signal the person enters mid-workout (a sore, injury or sick check-in) still
+  // lightens the remaining rows exactly as on main (third review, 3, the Orchestrator's call): only
+  // time passing is held back, and a re-plan generation would refuse is done as a lightening instead.
+  const underWay = isAiDynamic && aiPeriodizationState != null && slotHoldsPlan(aiPeriodizationState)
+    ? await isSessionUnderWay(repo, userId, programSession.id)
+    : false
+  const aiPrescriptionPending = isAiPrescriptionPending(aiPeriodizationState, { isAiDynamic, isBaselinePhase, programDeload, underWay })
+  const aiDrivesLoad = aiPrescription != null && aiPeriodizationState != null && !aiPrescriptionPending
     && prescriptionDrivesLoad(aiPrescription.phaseAction, aiPeriodizationState.prescriptionStatus)
 
   if (aiDrivesLoad && aiPrescription && aiPeriodizationState) {
-    // Consumption-day re-evaluation (AI-2/AI-3) — re-derive per-exercise soreness/injury
-    // deloads against TODAY's signals without re-running the LLM.
-    //
-    // Two guards were removed here and replaced by one input fingerprint:
-    //  - "only if generated on an earlier day" made a prescription generated TODAY (what
-    //    the completion-time regeneration produces) never see soreness logged later the
-    //    same day — the case where a same-day check-in matters most;
-    //  - "only once per calendar date" was stamped by the FIRST read of the day, so a
-    //    check-in logged after that (the normal order: open the app, then log how you feel)
-    //    could never take effect either.
-    // The fingerprint below keeps the cheap skip on repeat fetches while re-running the
-    // moment the inputs actually change. All three reads here are cheap, indexed
-    // single-user lookups (injuries is a handful of rows at most); they buy skipping the
-    // three heavier queries below.
-    const [todayMoodLog, yesterdayMoodLog, todayMorningCheckin, injuries] = await Promise.all([
-      repo.getMoodLog(userId, todayStr),
-      repo.getMoodLog(userId, shiftDateStr(todayStr, -1)),
-      repo.getDayCheckin(userId, todayStr, 'morning'),
-      repo.listInjuries(userId),
-    ])
-    const inputsKey = reevaluationKey(todayStr, todayMoodLog ?? yesterdayMoodLog, todayMorningCheckin, injuries)
-    if (aiPrescription.reevaluatedInputsKey !== inputsKey) {
-      const [recentSessions, muscleAssignmentsMap, derivedRows] = await Promise.all([
-        repo.getRecentSessionsOfType(userId, programSession.id, 5),
-        repo.getExerciseMuscleAssignments(exerciseNames),
-        repo.getOuraDailyDerived(userId, shiftDateStr(todayStr, -1), todayStr),
-      ])
-
-      // Ignore a session that completed AFTER this prescription was generated — the same
-      // rule the generation path applies via excludeSessionId (W5 §4.2). Such a session is
-      // already baked into the prescription, and its ~0h gap would otherwise satisfy the
-      // emergency-deload "<36h and 3+ sore muscles" condition on the very next open. This
-      // matters now that same-day prescriptions re-evaluate at all (previously the
-      // generated-day guard made the case unreachable).
-      const generatedAt = aiPeriodizationState.prescriptionGeneratedAt
-      const lastCompleted = recentSessions.find(s =>
-        s.completedAt != null && (generatedAt == null || s.completedAt <= generatedAt))
-      const hoursSinceLastSession = lastCompleted?.completedAt
-        ? (Date.now() - lastCompleted.completedAt.getTime()) / 3_600_000
-        : null
-
-      const sessionMuscleGroups = programSession.exercises.flatMap(ex => ex.muscleGroups)
-      const activeInjuredMusclesInSession = [...new Set(
-        injuries
-          .filter(i => !i.resolvedDate)
-          .map(i => i.muscleName)
-          .filter(muscle => sessionMuscleGroups.some(mg => moodMuscleMatches(mg, muscle)))
-      )]
-      const moodLogToUse = todayMoodLog ?? yesterdayMoodLog
-      const soreMusclesInSession: string[] = []
-      if (moodLogToUse?.bodyState.includes('sore_muscles') && moodLogToUse.soreMuscles.length > 0) {
-        for (const soreMuscle of moodLogToUse.soreMuscles) {
-          if (sessionMuscleGroups.some(mg => moodMuscleMatches(mg, soreMuscle))) {
-            soreMusclesInSession.push(soreMuscle)
-          }
-        }
-      }
-
-      const reevalSignals: ReevaluationSignals = {
-          soreMusclesInSession,
-          hoursSinceLastSession,
-          activeInjuredMusclesInSession,
-          trainingGoal: program.trainingGoal,
-          illnessFlag: latestIllnessFromDerived(derivedRows)?.flag ?? null,
-          selfReportedSick: resolveSelfReportedSick(todayMoodLog?.bodyState, todayMorningCheckin?.illnessContext),
-          exercises: programSession.exercises.map(ex => ({
-            sessionExerciseId: ex.id,
-            name: ex.exerciseName,
-            // Same library→muscleGroups fallback as generation time (signals.ts): without it a
-            // custom/non-library exercise re-evaluates with zero assignments, so its per-exercise
-            // deload silently reverts to full load while the muscle is still sore (E2-2).
-            muscleAssignments: muscleAssignmentsMap[ex.exerciseName]?.length
-              ? muscleAssignmentsMap[ex.exerciseName]
-              : ex.muscleGroups.map(mg => ({ muscle: mg, role: 'main' as const })),
-          })),
-      }
-      const reevalState = {
-        phase: aiPeriodizationState.phase,
-        prescription: aiPeriodizationState.prescription,
-        prescriptionStatus: aiPeriodizationState.prescriptionStatus,
-        prescriptionExpiresAt: aiPeriodizationState.prescriptionExpiresAt,
-      }
-      let reevalResult = reevaluatePrescriptionForToday(aiPrescription, reevalSignals, reevalState)
-
-      // Issue 2592: a deload or revert moved rows, so the stored minutes and volume pills describe
-      // the old rows. Re-cost them through `prescriptionFigures` — the inputs it needs are loaded
-      // only now, when a row actually moved, and a failed load keeps the stored figures (the rows
-      // are still right; only the header would lag).
-      if (!reevalResult.needsRegenerate && reevalResult.changed
-        && rowNumbersMoved(aiPrescription.exercises, reevalResult.prescription.exercises)) {
-        try {
-          const figureSignals = await loadFigureSignals(repo, userId, programSession)
-          reevalResult = reevaluatePrescriptionForToday(aiPrescription, reevalSignals, reevalState, new Date(), figureSignals)
-        } catch (err) {
-          reportServerError(err, { userId, url: '/api/workout-data#recost' })
-        }
-      }
-
-      if (reevalResult.needsRegenerate) {
-        regeneratePrescriptionInBackground(userId, programSession.id, repo, tz)
-      } else {
-        const stamped: AiPrescription = { ...reevalResult.prescription, reevaluatedInputsKey: inputsKey }
-        aiPrescription = stamped
-        repo.updatePrescriptionExercisesCache(userId, programSession.id, stamped).catch(() => {})
-      }
+    // Consumption-day re-evaluation (AI-2/AI-3): `reevaluateStoredPlanForToday` returns what to do and stores
+    // nothing. This read then stores what it returns and fires the regeneration a stale plan needs. The Next
+    // workout card deliberately does not run it: it previews a future session (#4019 item 2).
+    const reeval = await reevaluateStoredPlanForToday({
+      repo, userId, tz, todayStr, program, programSession,
+      state: aiPeriodizationState, prescription: aiPrescription, programDeload, underWay,
+      liftPreferences, libByName, lastRealOneRm, estimateMap, prMap,
+      onError: err => reportServerError(err, { userId, url: '/api/workout-data#recost' }),
+    })
+    if (reeval.kind === 'regenerate') {
+      regeneratePrescriptionInBackground(userId, programSession.id, repo, tz)
+    } else if (reeval.kind === 'reevaluated') {
+      aiPrescription = reeval.prescription
+      repo.updatePrescriptionExercisesCache(userId, programSession.id, reeval.prescription).catch(() => {})
     }
   }
 
@@ -595,7 +400,6 @@ async function handleWorkoutData(req: NextRequest) {
   // phase transition, or a program edit) and the regeneration below hasn't landed yet. The
   // client uses this to show a "preparing your AI workout" state instead of painting the
   // base-program numbers the AI is about to replace.
-  const aiPrescriptionPending = isAiPrescriptionPending(aiPeriodizationState, { isAiDynamic, isBaselinePhase })
   if (aiPrescriptionPending && !isPoll) {
     regeneratePrescriptionInBackground(userId, programSession.id, repo, tz)
   }
@@ -627,12 +431,16 @@ async function handleWorkoutData(req: NextRequest) {
     droppedThisCycle,
     loggedTodayInThisSession,
     trainingGoal: program.trainingGoal,
+    liftPreferences,
   });
 
   // #2110: which engine built the numbers the bar carries, so the screen can say when they are the
   // program's own (`'rules'`, the model could not be reached) rather than a coached plan. Only
   // while the prescription drives load — one that does not is not what `exercises` shows.
   const prescriptionSource = aiDrivesLoad ? aiPrescription!.source : undefined
+  // #4097: the plan's identity, only while it drives the bar (absent otherwise, so other program kinds are unchanged).
+  const prescriptionGeneratedAt = aiDrivesLoad ? aiPeriodizationState?.prescriptionGeneratedAt?.toISOString() : undefined
+  const prescriptionPhase = aiDrivesLoad ? aiPeriodizationState?.phase : undefined
 
-  return NextResponse.json({ exercises, program, session: programSession, phaseStatus: sessionPhaseStatus, dataDate: todayStr, aiPrescriptionPending, prescriptionSource }, { headers: cacheHeaders });
+  return NextResponse.json({ exercises, program, session: programSession, phaseStatus: sessionPhaseStatus, dataDate: todayStr, aiPrescriptionPending, prescriptionSource, prescriptionGeneratedAt, prescriptionPhase, ...reads.mark() }, { headers: cacheHeaders });
 }

@@ -1,5 +1,5 @@
 import { capitalize } from '@trainingai/shared/format/capitalize';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { randomUUID } from 'expo-crypto';
 import { z } from 'zod';
 import { GeneratedProgramSchema } from '@trainingai/shared/validation/generated-program';
@@ -29,7 +29,16 @@ import {
 import { useWorkoutDraft } from '../workouts/data/useWorkoutDraft';
 import { useWorkoutAction } from '../workouts/data/useWorkoutAction';
 import { ProgramDraftSchema, programPayload } from './editor-model';
-import { BuilderInputSchema, builderSteps, generatedDraft, reviewedProgram } from './builder-model';
+import {
+  BuilderInputSchema,
+  GenerateProgramResponseSchema,
+  builderSteps,
+  generatedDraft,
+  estimateRequestBody,
+  reviewedProgram,
+  sortedWeekDays,
+  startingOneRmExercises,
+} from './builder-model';
 import { ProgramSessionList } from './ProgramSessionList';
 
 const schema = z.object({
@@ -41,6 +50,8 @@ const schema = z.object({
   includeBaseline: z.boolean(),
   clonedPhaseSetId: z.string().nullable(),
   phaseCycles: z.record(z.string(), z.number().int().min(1).max(52)).default({}),
+  checkNotes: z.array(z.string()).default([]),
+  startingOneRms: z.record(z.string(), z.string()).default({}),
 });
 const equipment = ['dumbbell', 'barbell', 'cable', 'kettlebell', 'full_gym'];
 const muscles = [
@@ -78,6 +89,16 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
   const library = useWorkoutResource(librarySpec);
   const injuries = useWorkoutResource(injurySpec);
   const action = useWorkoutAction();
+  // Set once the screen is closed: a request still queued then is not sent (#4463). An answer to a
+  // request that was sent is still saved to the draft, as before: the program was asked for and
+  // paid for, and is there when the builder is opened again.
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   const [message, setMessage] = useState('');
   const draft = useWorkoutDraft<z.infer<typeof schema>>('ai-program-builder', schema, {
     inputs: {
@@ -101,6 +122,8 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
     includeBaseline: false,
     clonedPhaseSetId: null,
     phaseCycles: {},
+    checkNotes: [],
+    startingOneRms: {},
   });
   const value = draft.value;
   const inputs = value.inputs;
@@ -120,12 +143,16 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
       if (!inputs.programName.trim() || !inputs.equipment.length || !inputs.musclesToFocus.length) {
         throw new Error('Choose a name, equipment and muscle focus.');
       }
-      const result = z
-        .object({ program: GeneratedProgramSchema })
-        .parse(await draft.resources.write('POST', '/api/generate-program', inputs));
+      const result = GenerateProgramResponseSchema.parse(
+        await draft.resources.write('POST', '/api/generate-program', {
+          ...inputs,
+          weeklyDays: sortedWeekDays(inputs.weeklyDays),
+        }, [], undefined, () => alive.current),
+      );
       const next = {
         ...value,
         generated: result.program,
+        checkNotes: result.notes,
         review: generatedDraft(result.program, inputs, randomUUID),
         step: 99,
         chat: [],
@@ -158,7 +185,7 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
           equipment: inputs.equipment,
           goal: inputs.goal,
           timePerSessionMinutes: inputs.timePerSessionMinutes,
-        }),
+        }, [], undefined, () => alive.current),
       );
       const next = {
         ...value,
@@ -215,6 +242,13 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
         { ...body.program, sessions: body.program.sessions! },
         { creating: true, clone, linkPhaseSetOwnership: !!value.clonedPhaseSetId },
       );
+      // Optional starting 1RMs seed the first loads; like the web, a failed save does not undo the program.
+      const estimates = estimateRequestBody(value.startingOneRms, startingOneRmExercises(review));
+      if (estimates) {
+        await resources
+          .write('POST', '/api/exercise-estimates', estimates)
+          .catch(() => undefined);
+      }
       await resources.clearDraft('ai-program-builder');
       onSaved();
     });
@@ -444,7 +478,7 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
               <WeekdayPicker value={inputs.weeklyDays} onToggle={(day) => input({
                 weeklyDays: inputs.weeklyDays.includes(day)
                   ? inputs.weeklyDays.filter((value) => value !== day)
-                  : [...inputs.weeklyDays, day],
+                  : sortedWeekDays([...inputs.weeklyDays, day]),
               })} />
           )}
         </>
@@ -467,6 +501,11 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
           {value.generated?.reasoning && (
             <Disclosure title="Why this program">
               <AppText>{value.generated.reasoning}</AppText>
+              {value.checkNotes.length > 0 && (
+                <AppText>
+                  {`Checked against your settings:\n${value.checkNotes.map((note) => `• ${note}`).join('\n')}`}
+                </AppText>
+              )}
             </Disclosure>
           )}
           {inputs.progressionMode === 'phase' && (
@@ -474,15 +513,6 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
               label="Add baseline test week"
               value={value.includeBaseline}
               onValueChange={(includeBaseline) => draft.setValue({ ...value, includeBaseline })}
-            />
-          )}
-          {inputs.progressionMode === 'ai' && (
-            <SwitchRow
-              label="Auto-apply AI changes"
-              value={value.review.autoApplyPrescriptions ?? false}
-              onValueChange={(autoApplyPrescriptions) =>
-                draft.setValue({ ...value, review: { ...value.review!, autoApplyPrescriptions } })
-              }
             />
           )}
           {inputs.progressionMode === 'phase' && value.generated?.phases.length ? (
@@ -515,6 +545,28 @@ export function AIProgramBuilder({ onBack, onSaved }: { onBack: () => void; onSa
             styles={styles.data?.styles ?? []}
             disabled={action.busy}
           />
+          <Disclosure title="Starting weights (optional)">
+            <AppText variant="caption" tone="muted">
+              Enter your 1RM for each main lift to pre-seed working weights. Leave blank for any lift:
+              it will be estimated from your first session.
+            </AppText>
+            {startingOneRmExercises(value.review).map((name) => (
+              <TextField
+                key={name}
+                label={`${name} (kg)`}
+                value={value.startingOneRms[name] ?? ''}
+                onChangeText={(text) =>
+                  draft.setValue({
+                    ...value,
+                    startingOneRms: { ...value.startingOneRms, [name]: text },
+                  })
+                }
+                keyboardType="decimal-pad"
+                placeholder="kg"
+                maxLength={7}
+              />
+            ))}
+          </Disclosure>
           <Card>
             <AppText variant="heading">Adjust with AI</AppText>
             {value.chat.map((entry, index) => (

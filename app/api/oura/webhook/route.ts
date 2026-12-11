@@ -10,6 +10,10 @@ import { hasOuraTokenKey } from '@/lib/oura/cloud/token-cipher'
 import { reportOuraCloudIssue } from '@/lib/oura/cloud/report'
 import { workoutHrReattributor } from '@/lib/workout/post-completion-hr'
 import { stillRhrRefresher } from '@/lib/oura/cloud/still-rhr'
+import { settleWalkingPlanSoon } from '@/lib/health/walking-plan-service'
+import { rescoreReadinessAfterAnswer } from '@/lib/health/rescore-nights'
+import { scoreTodayReadiness } from '@/lib/health/today-readiness-scorer'
+import { logWarn } from '@/lib/observability/log-error'
 import {
   OuraWebhookEvent, handleOuraWebhookEvent, isOurVerificationToken, isRetryableOuraError, ouraWebhookConfig, verifyOuraSignature,
 } from '@/lib/oura/cloud/webhook'
@@ -86,15 +90,17 @@ export async function POST(req: NextRequest) {
   try {
     const repo = await getRepositoryAsync()
     const outcome = await handleOuraWebhookEvent({
-      repo, config: config.oauth, rescore: repo,
+      // #3872 review: readiness is scored after the answer; Oura allows the webhook 10 s.
+      repo, config: config.oauth, rescore: rescoreReadinessAfterAnswer(repo, scoreTodayReadiness),
       workoutHr: workoutHrReattributor(repo),
       stillRhr: stillRhrRefresher(repo),
+      afterWrite: (u) => settleWalkingPlanSoon(repo, u),
     }, event.data)
     // Only the outcome's name goes back; no user id, no health data.
     return json({ received: true, result: outcome.result })
   } catch (err) {
     if (isRetryableOuraError(err)) {
-      console.warn(`[oura] webhook: Oura unavailable, asking for a retry: ${err instanceof Error ? err.message : 'unknown'}`)
+      logWarn('[oura] webhook: Oura unavailable, asking for a retry:', err)
       return json({ error: 'Temporarily unavailable' }, 503)
     }
     reportServerError(err, { url: '/api/oura/webhook' })

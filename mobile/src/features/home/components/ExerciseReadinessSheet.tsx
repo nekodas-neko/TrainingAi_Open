@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { suggestedSoreMuscles } from '@trainingai/shared/checkin/suggested-soreness';
+import {
+  soreTickProvenance,
+  suggestedSoreMuscles,
+} from '@trainingai/shared/checkin/suggested-soreness';
 import { computePerExerciseDeload } from '@trainingai/shared/ai-periodization/per-exercise-deload';
 import { moodMuscleMatches } from '@trainingai/shared/muscles';
 import {
@@ -7,6 +10,7 @@ import {
   AppText,
   ChoiceTiles,
   Disclosure,
+  EnergyBattery,
   MultiChoice,
   MuscleMap,
   Sheet,
@@ -14,7 +18,8 @@ import {
   StatusIndicator,
 } from '../../../shared/ui';
 import { useHome } from '../data/HomeProvider';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { readinessChips, readinessMarkCaption } from '../data/readiness-chips';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { recoverySpec } from '../../health/data/models';
 import type { Mood } from '../data/models';
@@ -37,7 +42,7 @@ export function ExerciseReadinessSheet({
   session?: SessionPreview;
 }) {
   const home = useHome();
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const recovery = useWorkoutResource(recoverySpec);
   const [energy, setEnergy] = useState<Mood['energyLevel'] | null>(
     home.mood?.energyLevel ?? null,
@@ -60,11 +65,12 @@ export function ExerciseReadinessSheet({
       ),
     [recovery.data],
   );
+  const hasMood = !!home.mood;
   useEffect(() => {
-    if (!home.mood && !touched) {
+    if (!hasMood && !touched) {
       setMuscles(suggestions);
     }
-  }, [suggestions, touched]);
+  }, [suggestions, touched, hasMood]);
   const assignments = useMemo(
     () => muscles.map((muscle) => ({ muscle, role: 'secondary' as const })),
     [muscles],
@@ -73,7 +79,16 @@ export function ExerciseReadinessSheet({
     session?.muscleActivations?.map((row) => row.muscle) ??
     session?.exercises.flatMap((row) => row.muscles) ??
     [];
-  const overlap = muscles.filter((muscle) =>
+  const markCaption = readinessMarkCaption(
+    readinessChips(
+      groups.flatMap((group) => group.muscles),
+      suggestions,
+      sessionMuscles,
+    ),
+  );
+  // #3764: only a tick the lifter put there lightens anything, so only those reach the preview.
+  const lifterReported = soreTickProvenance(muscles, suggestions).lifterReported;
+  const overlap = lifterReported.filter((muscle) =>
     sessionMuscles.some((target) => moodMuscleMatches(target, muscle)),
   );
   const deload = computePerExerciseDeload(
@@ -85,7 +100,7 @@ export function ExerciseReadinessSheet({
         role: 'main' as const,
       })),
     })) ?? [],
-    muscles,
+    lifterReported,
     'strength',
     'accumulation',
   );
@@ -136,11 +151,11 @@ export function ExerciseReadinessSheet({
         value={energy}
         onChange={setEnergy}
         options={[
-          { value: 'drained', label: 'Drained', emoji: '😴' },
-          { value: 'low', label: 'Low', emoji: '😑' },
-          { value: 'ok', label: 'OK', emoji: '😐' },
-          { value: 'good', label: 'Good', emoji: '😊' },
-          { value: 'pumped', label: 'Pumped', emoji: '⚡' },
+          { value: 'drained', label: 'Drained', glyph: (color) => <EnergyBattery level={1} color={color} /> },
+          { value: 'low', label: 'Low', glyph: (color) => <EnergyBattery level={2} color={color} /> },
+          { value: 'ok', label: 'OK', glyph: (color) => <EnergyBattery level={3} color={color} /> },
+          { value: 'good', label: 'Good', glyph: (color) => <EnergyBattery level={4} color={color} /> },
+          { value: 'pumped', label: 'Pumped', glyph: (color) => <EnergyBattery level={5} color={color} /> },
         ]}
       />
       <AppText variant="label">
@@ -156,10 +171,8 @@ export function ExerciseReadinessSheet({
               key={group.label}
               label={group.label}
               value={muscles}
-              options={group.muscles.map((value) => ({
-                value,
-                label: `${value}${suggestions.includes(value) ? ' ↻' : ''}${sessionMuscles.some((target) => moodMuscleMatches(target, value)) ? ' •' : ''}`,
-              }))}
+              options={readinessChips(group.muscles, suggestions, sessionMuscles)}
+              flagLabel="in today’s session"
               onChange={(next) => {
                 setTouched(true);
                 setMuscles(next);
@@ -168,6 +181,11 @@ export function ExerciseReadinessSheet({
           ))}
         </Stack>
       </Stack>
+      {markCaption && (
+        <AppText variant="caption" tone="muted">
+          {markCaption}
+        </AppText>
+      )}
       {suggestions.length > 0 && (
         <AppText variant="caption" tone="muted">
           Suggested from recent training: {suggestions.join(', ')}. Change anything that doesn’t

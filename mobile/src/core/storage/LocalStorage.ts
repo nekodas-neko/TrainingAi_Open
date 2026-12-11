@@ -1,4 +1,6 @@
 import { migrateDatabase, type StorageDatabase } from './migrations.ts';
+import { isAllowedLocalHttp } from '../network/local-backend.ts';
+import { noteWriteFailure } from './write-failure.ts';
 
 export type ScopedStorage = {
   get(key: string): Promise<string | null>;
@@ -13,7 +15,7 @@ export type ScopedStorage = {
 function accountScope(origin: string, accountId: string) {
   const url = new URL(origin);
   if (
-    url.protocol !== 'https:' ||
+    (url.protocol !== 'https:' && !isAllowedLocalHttp(url)) ||
     url.username ||
     url.password ||
     url.pathname !== '/' ||
@@ -29,6 +31,10 @@ function accountScope(origin: string, accountId: string) {
 export class LocalStorage {
   private database: StorageDatabase;
   private operations: Promise<unknown> = Promise.resolve();
+  // One object per scope, so `device()` and `account()` hand back the same storage every time. A
+  // component that keys an effect on it would otherwise re-run that effect on every render (#3366's
+  // battery card re-read its saved alert, parsed a fresh object and re-rendered without end).
+  private scopes = new Map<string, ScopedStorage>();
 
   constructor(database: StorageDatabase) {
     this.database = database;
@@ -48,13 +54,71 @@ export class LocalStorage {
     );
   }
 
+  /** #3369: every account's data on the phone, queued writes included. The device scope stays. */
+  clearAllAccounts() {
+    return this.run(() =>
+      this.database.runAsync('DELETE FROM local_values WHERE scope <> ?', JSON.stringify(['device'])),
+    );
+  }
+
+  /**
+   * #3396: every account's data except this one's. A phone with no device record may hold orphans of
+   * other accounts; the signed-in account's own scope, queued writes included, stays.
+   */
+  clearOtherAccounts(origin: string, accountId: string) {
+    const own = accountScope(origin, accountId);
+    return this.run(() =>
+      this.database.runAsync(
+        'DELETE FROM local_values WHERE scope <> ? AND scope <> ?',
+        JSON.stringify(['device']),
+        own,
+      ),
+    );
+  }
+
+  /**
+   * #3369: is any account's data on the phone other than this one's? A phone with no device record
+   * cannot say whose orphans these are, so the caller wipes them rather than leave them.
+   */
+  holdsOtherAccounts(origin: string, accountId: string) {
+    const own = accountScope(origin, accountId);
+    return this.run(async () => {
+      const row = await this.database.getFirstAsync<{ found: number }>(
+        'SELECT 1 AS found FROM local_values WHERE scope <> ? AND scope <> ? LIMIT 1',
+        JSON.stringify(['device']),
+        own,
+      );
+      return row !== null && row !== undefined;
+    });
+  }
+
   private run<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.operations.then(operation);
     this.operations = result.catch(() => undefined);
     return result;
   }
 
+  /** A write: the value it throws is noted as a failed write on this phone, and thrown unchanged. */
+  private write(operation: () => Promise<void>): Promise<void> {
+    return this.run(async () => {
+      try {
+        await operation();
+      } catch (error) {
+        throw noteWriteFailure(error);
+      }
+    });
+  }
+
   private scope(scope: string): ScopedStorage {
+    let storage = this.scopes.get(scope);
+    if (!storage) {
+      storage = this.build(scope);
+      this.scopes.set(scope, storage);
+    }
+    return storage;
+  }
+
+  private build(scope: string): ScopedStorage {
     return {
       get: (key) =>
         this.run(async () => {
@@ -66,7 +130,7 @@ export class LocalStorage {
           return row?.value ?? null;
         }),
       set: (key, value) =>
-        this.run(async () => {
+        this.write(async () => {
           await this.database.runAsync(
             `INSERT INTO local_values (scope, key, value) VALUES (?, ?, ?)
            ON CONFLICT (scope, key) DO UPDATE SET value = excluded.value`,
@@ -76,7 +140,7 @@ export class LocalStorage {
           );
         }),
       remove: (key) =>
-        this.run(async () => {
+        this.write(async () => {
           await this.database.runAsync(
             'DELETE FROM local_values WHERE scope = ? AND key = ?',
             scope,
@@ -94,7 +158,7 @@ export class LocalStorage {
           return rows.map((row) => row.key);
         }),
       setMany: (entries) =>
-        this.run(async () => {
+        this.write(async () => {
           await this.database.execAsync('BEGIN IMMEDIATE');
           try {
             for (const [key, value] of entries) {

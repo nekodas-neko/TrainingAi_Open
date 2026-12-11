@@ -14,14 +14,16 @@ import {
   domainTones,
   anatomyColors,
   statusColors,
+  deloadStrengthColors,
   macroColorsLight,
   hrZoneColorsLight,
+  sleepStageColorsLight,
+  offControlLight,
   sessionTones,
   sessionFills,
   scoreColors,
   weatherColors,
   homeCardColors,
-  effortColors,
   progressColors,
   friendColors,
   rewardColors,
@@ -39,15 +41,22 @@ export type ThemeColors = {
   brand: string;
   brandText: string;
   onBrand: string;
+  /** The current app's default button: --primary / --primary-foreground, a neutral that flips with the theme. */
+  primary: string;
+  onPrimary: string;
   brandSurface: string;
   brandBorder: string;
   text: string;
   muted: string;
+  /** Muted text inside an accented card, where the wash lowers it below 4.5:1 in light. Dark: the muted colour. */
+  mutedOnAccent: string;
   border: string;
   danger: string;
   disabled: string;
   scrim: string;
   onSignal: string;
+  /** Text drawn straight on a scene picture (the Collection pen): white in both modes, as text-white. */
+  onScene: string;
   /** The empty part of a progress bar. */
   track: string;
   /** Chart gridlines and axes. */
@@ -78,9 +87,23 @@ export type Theme = {
   tones: Record<Tone, TonePalette>;
   anatomy: typeof anatomyColors.dark & { high: string };
   status: typeof statusColors.dark;
+  deload: typeof deloadStrengthColors.dark;
   coachFab: { background: string; foreground: string };
+  /** Quiet small text. Dark keeps its fades; light has none, so the text reads on its own colour (#4354). */
+  fade: { noteOpacity: number; wordOpacity: number; wordColor: string };
+  /**
+   * The part of a control that shows it is off or unselected. Dark keeps what each control always
+   * drew; light uses one 3:1 grey (#4354).
+   */
+  off: {
+    track: string;
+    dot: string;
+    segmentEdge: string;
+    pillEdge: string;
+    dayEdge: string;
+    thumb: string | undefined;
+  };
   sessions: TonePalette[];
-  effort: Record<number, string>;
   sleepStages: typeof STAGE_COLOR;
   hrZoneColors: string[];
   progress: typeof progressColors.light;
@@ -107,7 +130,6 @@ export type ThemeOverrides = {
   tones?: Partial<Record<Tone, Partial<TonePalette>>>;
   anatomy?: Partial<Theme['anatomy']>;
   sessions?: TonePalette[];
-  effort?: Record<number, string>;
   sleepStages?: Partial<typeof STAGE_COLOR>;
   hrZoneColors?: string[];
   progress?: Partial<Omit<typeof progressColors.light, 'goals'>> & {
@@ -126,12 +148,17 @@ export function createTheme(
   const base = {
     ...palettes[brand][mode],
     text: mode === 'dark' ? '#fafafa' : '#121212',
+    // app/globals.css: oklch(0.922 0 0) on dark, oklch(0.205 0 0) on light, and the foreground the other way.
+    primary: mode === 'dark' ? '#e5e5e5' : '#171717',
+    onPrimary: mode === 'dark' ? '#171717' : '#fafafa',
     muted: mode === 'dark' ? '#b2b8b3' : '#666666',
+    mutedOnAccent: mode === 'dark' ? '#b2b8b3' : '#525252',
     border: mode === 'dark' ? '#ffffff18' : '#e8e8e8',
-    danger: mode === 'dark' ? '#ff8d86' : '#c62828',
+    danger: statusColors[mode].danger,
     disabled: mode === 'dark' ? '#809084' : '#717a73',
     scrim: '#00000088',
     onSignal: '#000000',
+    onScene: '#ffffff',
     grid: mode === 'dark' ? '#ffffff18' : '#d0d5d1',
     // The mockups' dark glass (12,14,20 at 42%) and, in light, white at 75%. D7 drew 70%, which
     // left the muted sub-text at 4.48:1 on a deep-night sky; 75% keeps it above 4.5:1 on every sky.
@@ -179,16 +206,41 @@ export function createTheme(
     icons: { ...icons, ...overrides.icons },
     anatomy: {
       ...anatomyColors[mode],
-      high: mode === 'dark' ? colors.brand : statusColors.light.info,
+      high: statusColors[mode].info,
       ...overrides.anatomy,
     },
     status: statusColors[mode],
+    deload: deloadStrengthColors[mode],
     coachFab:
       mode === 'dark'
         ? { background: colors.text, foreground: colors.background }
         : { background: colors.brand, foreground: colors.onBrand },
-    effort: { ...effortColors, ...overrides.effort },
-    sleepStages: { ...STAGE_COLOR, ...overrides.sleepStages },
+    fade:
+      mode === 'dark'
+        ? { noteOpacity: 0.7, wordOpacity: 0.4, wordColor: colors.text }
+        : { noteOpacity: 1, wordOpacity: 1, wordColor: colors.mutedOnAccent },
+    off:
+      mode === 'dark'
+        ? {
+            track: colors.raised,
+            dot: colors.border,
+            segmentEdge: colors.border,
+            pillEdge: 'transparent',
+            dayEdge: 'transparent',
+            thumb: undefined,
+          }
+        : {
+            track: offControlLight,
+            dot: offControlLight,
+            segmentEdge: offControlLight,
+            pillEdge: offControlLight,
+            dayEdge: offControlLight,
+            thumb: '#ffffff',
+          },
+    sleepStages: {
+      ...(mode === 'dark' ? STAGE_COLOR : sleepStageColorsLight),
+      ...overrides.sleepStages,
+    },
     hrZoneColors:
       overrides.hrZoneColors ??
       (mode === 'dark' ? HR_ZONE_META.map((zone) => zone.color) : hrZoneColorsLight),

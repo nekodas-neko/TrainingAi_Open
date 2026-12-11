@@ -1,12 +1,18 @@
+import { formatWaterMl } from '@trainingai/shared/format/number';
 import { formatTimeOfDay } from '@trainingai/shared/date-utils';
+import { capitalize } from '@trainingai/shared/format/capitalize';
+import { V2_LADDERS } from '@trainingai/shared/collection/ladder';
+import { LADDER_CLASS } from '@trainingai/shared/collection/sprites';
+import { FAUCET_ORDER, FAUCET_TITLE, nextMerge, type FaucetKey } from '@trainingai/shared/collection/summary';
 import { bodyBatteryBand } from '@trainingai/shared/health/body-battery-band';
 import { energyHero, type BodyBatteryEnergyInput } from '@trainingai/shared/health/body-battery-energy';
 import { scoreColors } from '../../shared/theme/tokens.ts';
 import { chipText, type ScoreChipModel } from '../home/data/score-chips.ts';
 import type { RecommendationModel } from '../home/data/recommendation-model.ts';
 import { remainingText, type EnergyModel } from '../nutrition/data/energy-model.ts';
-import { waterGoalText, waterText } from '../health/data/body-view.ts';
+import { waterGoalText } from '../health/data/body-view.ts';
 import { batterySummary } from '../health/data/battery-summary.ts';
+import type { Collections } from '../collection/data/models.ts';
 
 // What the home-screen widgets will draw: one snapshot built only from what the app already holds,
 // every value formatted here, so a widget never calls the server or works anything out itself.
@@ -70,16 +76,35 @@ export type WidgetNutrition = {
     steps: WidgetWaterStep[];
   };
 };
+/** One ladder on the Collection widget: where its next merge stands, as the collection screen words it. */
+export type WidgetLadder = {
+  key: FaucetKey;
+  /** "Workouts", "Health logging": the collection screen's heading. */
+  name: string;
+  /** "3 of 5": the cats held toward the next merge; null when the ladder has no merge to work toward. */
+  progress: string | null;
+  /** have / need, 0–1, for the bar. */
+  fraction: number | null;
+  /** The cat that merge makes, "Tank III". */
+  next: string | null;
+  /** Its bundled image, "tank-3" (collectionArtKey); the widget never fetches art. */
+  art: string | null;
+};
+export type WidgetCollection = { ladders: WidgetLadder[] };
 export type WidgetSnapshot = {
   v: typeof WIDGET_SNAPSHOT_VERSION;
   /** The signed-in account it was built for; a widget refuses a snapshot for anyone else. */
   user: string;
   /** The user's local date the snapshot describes. */
   date: string;
+  /** The profile's IANA zone that date is in; a widget judges "today" and midnight in it, not in the phone's zone. */
+  tz: string;
   updated: string;
   today: { scores: WidgetScore[]; battery: WidgetBattery | null };
   next: WidgetNext | null;
   nutrition: WidgetNutrition | null;
+  /** Null until the collection has loaded, so the widget asks to open the app rather than showing zeros. */
+  collection: WidgetCollection | null;
 };
 
 export type SnapshotInput = {
@@ -96,6 +121,8 @@ export type SnapshotInput = {
   /** "kcal left" as Home's nutrition card counts it: the energy balance's budget alone (budgetEnergyModel). */
   budget: EnergyModel | null;
   water: { ml: number | null; goalMl: number } | null;
+  /** The replayed collection (`/api/collection`) as the app holds it; null until it has loaded. */
+  collections?: Collections | null;
 };
 
 export function widgetSnapshot(input: SnapshotInput): WidgetSnapshot {
@@ -103,6 +130,7 @@ export function widgetSnapshot(input: SnapshotInput): WidgetSnapshot {
     v: WIDGET_SNAPSHOT_VERSION,
     user: input.user,
     date: input.date,
+    tz: input.timezone,
     updated: `Updated ${formatTimeOfDay(input.now, input.timezone)}`,
     today: {
       scores: (input.scores ?? []).map((chip) => ({
@@ -115,12 +143,34 @@ export function widgetSnapshot(input: SnapshotInput): WidgetSnapshot {
     },
     next: next(input.recommendation),
     nutrition: input.energy && input.water ? nutrition(input.energy, input.budget, input.water) : null,
+    collection: input.collections ? collection(input.collections) : null,
+  };
+}
+
+/** The key of a ladder cat's bundled image (modules/home-widgets, scripts/build-widget-cat-art.mjs): class and 1-based tier. */
+export const collectionArtKey = (faucet: FaucetKey, tier: number) => `${LADDER_CLASS[faucet]}-${tier + 1}`;
+
+/** The four ladders in the collection screen's order, each at the merge it is nearest to making. */
+function collection(collections: Collections): WidgetCollection {
+  return {
+    ladders: FAUCET_ORDER.map((key) => {
+      const merge = nextMerge(collections[key], V2_LADDERS[key]);
+      return {
+        key,
+        name: FAUCET_TITLE[key],
+        progress: merge ? `${merge.have} of ${merge.need}` : null,
+        fraction: merge ? Math.min(1, merge.have / merge.need) : null,
+        next: merge ? capitalize(merge.towardName) : null,
+        // The merge makes the tier above the one being accumulated.
+        art: merge ? collectionArtKey(key, merge.fromTier + 1) : null,
+      };
+    }),
   };
 }
 
 /** Whether a snapshot has anything to draw; an empty one never replaces the last, dated one. */
 export function hasContent(snapshot: WidgetSnapshot): boolean {
-  return snapshot.today.scores.length > 0 || snapshot.next !== null;
+  return snapshot.today.scores.length > 0 || snapshot.next !== null || snapshot.collection !== null;
 }
 
 /** Everything but the time, so the same numbers a minute later are not written again. */
@@ -180,7 +230,7 @@ function nutrition(
   water: { ml: number | null; goalMl: number },
 ): WidgetNutrition {
   const step = (ml: number | null): WidgetWaterStep => ({
-    text: waterText(ml) ?? '—',
+    text: formatWaterMl(ml),
     fraction: ml != null && water.goalMl > 0 ? Math.min(1, ml / water.goalMl) : null,
   });
   const steps = Array.from({ length: WIDGET_WATER_MAX_STEPS + 1 }, (_, taps) =>

@@ -1,5 +1,8 @@
 package expo.modules.homewidgets
 
+import java.time.DateTimeException
+import java.time.Instant
+import java.time.ZoneId
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -49,17 +52,35 @@ data class WidgetNutrition(
   val water: WidgetWater?,
 )
 
+/** One ladder on the Collection widget; every string arrives worded by the app. */
+data class WidgetLadder(
+  val name: String,
+  /** "3 of 5"; null when the ladder has no merge to work toward. */
+  val progress: String?,
+  val fraction: Double?,
+  /** The cat the merge makes, "Tank III". */
+  val next: String?,
+  /** Its bundled image's key, "tank-3". */
+  val art: String?,
+)
+
+data class WidgetCollection(val ladders: List<WidgetLadder>)
+
 data class Snapshot(
   /** The account it was built for. */
   val user: String,
   /** The user's local date the snapshot describes, `YYYY-MM-DD`. */
   val date: String,
+  /** The profile's zone id the date is in; null in a snapshot written before it was added. */
+  val tz: String?,
   /** "Updated 7:42 am", already in the user's time zone. */
   val updated: String,
   val scores: List<WidgetScore>,
   val battery: WidgetBattery?,
   val next: WidgetNext?,
   val nutrition: WidgetNutrition?,
+  /** Null until the app has loaded the collection. */
+  val collection: WidgetCollection? = null,
 )
 
 object WidgetSnapshot {
@@ -67,6 +88,8 @@ object WidgetSnapshot {
   /** The Today widget has room for four scores. */
   const val MAX_SCORES = 4
   const val MAX_MACROS = 3
+  /** The Collection widget has a column for each of the four ladders. */
+  const val MAX_LADDERS = 4
 
   /** Null for anything unreadable or from another version: the widget then asks to open the app. */
   fun parse(json: String?): Snapshot? {
@@ -80,16 +103,30 @@ object WidgetSnapshot {
       Snapshot(
         user = user,
         date = date,
+        tz = root.text("tz"),
         updated = root.optString("updated"),
         scores = today?.optJSONArray("scores").objects().mapNotNull(::score).take(MAX_SCORES),
         battery = today?.optJSONObject("battery")?.let(::battery),
         next = root.optJSONObject("next")?.let(::next),
         nutrition = root.optJSONObject("nutrition")?.let(::nutrition),
+        collection = root.optJSONObject("collection")?.let(::collection),
       )
     } catch (_: Exception) {
       null
     }
   }
+
+  /**
+   * The zone the snapshot's date is in: the profile's. The phone's zone only when the snapshot has
+   * none (an older one) or names one this phone does not know.
+   */
+  fun zoneOf(snapshot: Snapshot?): ZoneId =
+    snapshot?.tz?.let { id -> try { ZoneId.of(id) } catch (_: DateTimeException) { null } }
+      ?: ZoneId.systemDefault()
+
+  /** Today's date as the profile counts it, so it can be compared with the snapshot's date. */
+  fun today(snapshot: Snapshot?, now: Instant = Instant.now()): String =
+    now.atZone(zoneOf(snapshot)).toLocalDate().toString()
 
   /** A snapshot from an earlier day is never shown as today's numbers. */
   fun isStale(snapshot: Snapshot, localDate: String): Boolean = snapshot.date != localDate
@@ -135,6 +172,22 @@ object WidgetSnapshot {
       kcalLabel = kcal?.text("label"),
       macros = item.optJSONArray("macros").objects().mapNotNull(::macro).take(MAX_MACROS),
       water = item.optJSONObject("water")?.let(::water),
+    )
+  }
+
+  private fun collection(item: JSONObject): WidgetCollection? {
+    val ladders = item.optJSONArray("ladders").objects().mapNotNull(::ladder).take(MAX_LADDERS)
+    return if (ladders.isEmpty()) null else WidgetCollection(ladders)
+  }
+
+  private fun ladder(item: JSONObject): WidgetLadder? {
+    val name = item.text("name") ?: return null
+    return WidgetLadder(
+      name = name,
+      progress = item.text("progress"),
+      fraction = item.fraction("fraction"),
+      next = item.text("next"),
+      art = item.text("art"),
     )
   }
 

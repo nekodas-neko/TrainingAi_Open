@@ -212,18 +212,18 @@ describe('the chokepoint in instrument.ts honours the budget', () => {
     expect(stored()).toHaveLength(2)
   })
 
-  it('loggedStreamText refuses up front and counts each finished step', async () => {
+  // Counting itself is tested against a stub model in dev-call-count-4502.test.ts: it happens on the
+  // model's request, not on a step callback (#4502).
+  it('loggedStreamText refuses up front when the window is full, and runs the caller\'s step callback', async () => {
     vi.stubEnv('AI_DEV_DAILY_CALL_LIMIT', '10')
     const { loggedStreamText } = await import('../instrument')
     const callerStep = vi.fn()
     loggedStreamText({ section: 'coach' }, { prompt: 'hi', onStepFinish: callerStep } as never)
     const onStepFinish = streamed.params?.onStepFinish as (ev: unknown) => unknown
     onStepFinish({ n: 1 })
-    onStepFinish({ n: 2 })
-    expect(stored()).toHaveLength(2)
-    // The caller's own callback still runs, once per step.
-    expect(callerStep).toHaveBeenCalledTimes(2)
+    expect(callerStep).toHaveBeenCalledTimes(1)
 
+    fs.writeFileSync(store, JSON.stringify([Date.now() - 1000, Date.now() - 500]))
     vi.stubEnv('AI_DEV_DAILY_CALL_LIMIT', '2')
     streamed.params = undefined
     expect(() => loggedStreamText({ section: 'coach' }, { prompt: 'hi' } as never)).toThrow(DevAiBudgetError)

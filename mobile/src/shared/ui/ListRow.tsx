@@ -5,12 +5,15 @@ import { useTheme } from '../theme/ThemeProvider';
 import { AppText } from './AppText';
 import { Stack } from './Stack';
 import { Icon } from './Icon';
+import { PRESSED_OPACITY } from './pressFeedback';
 
 export function ListRow({
   title,
   titleTone,
   subtitle,
   subtitleColor,
+  warning,
+  accessibilityLabel,
   trailing,
   onPress,
   onLongPress,
@@ -25,6 +28,10 @@ export function ListRow({
   titleTone?: 'danger';
   subtitle?: string;
   subtitleColor?: string;
+  /** Spoken name when it must carry more than the title (it should still contain the visible words). */
+  accessibilityLabel?: string;
+  /** An amber caution line under the subtitle, with an icon so it is not colour alone. */
+  warning?: string;
   trailing?: ReactNode;
   onPress?: () => void;
   onLongPress?: () => void;
@@ -55,7 +62,7 @@ export function ListRow({
         <AppText variant="label" tone={titleTone}>
           {title}
         </AppText>
-        {subtitle && (
+        {!!subtitle && (
           <AppText
             variant="caption"
             tone="muted"
@@ -63,6 +70,14 @@ export function ListRow({
           >
             {subtitle}
           </AppText>
+        )}
+        {warning && (
+          <Stack direction="row" gap="xs" align="flex-start">
+            <Icon name="alert" color={theme.status.warning} size={12} />
+            <AppText variant="micro" style={{ flex: 1, color: theme.status.warning }}>
+              {warning}
+            </AppText>
+          </Stack>
         )}
       </Stack>
       {trailing ?? (!disabled && <Icon name="forward" tone="muted" size={theme.sizes.iconSmall} />)}
@@ -72,8 +87,8 @@ export function ListRow({
   return (
     <Pressable
       accessibilityRole={checked === undefined ? 'button' : 'checkbox'}
-      accessibilityLabel={title}
-      accessibilityHint={disabled ? 'Coming soon' : subtitle}
+      accessibilityLabel={accessibilityLabel ?? title}
+      accessibilityHint={disabled ? 'Coming soon' : [accessibilityLabel ? undefined : subtitle, warning].filter(Boolean).join('. ') || undefined}
       accessibilityState={{ disabled, checked }}
       disabled={disabled}
       onPress={() => {
@@ -92,7 +107,7 @@ export function ListRow({
       onAccessibilityAction={(event) => {
         if (!disabled && event.nativeEvent.actionName === 'longpress') onLongPress?.();
       }}
-      style={({ pressed }) => ({ ...rowStyle, opacity: pressed ? 0.75 : 1 })}
+      style={({ pressed }) => ({ ...rowStyle, opacity: pressed ? PRESSED_OPACITY : 1 })}
     >
       {content}
     </Pressable>

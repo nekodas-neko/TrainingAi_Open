@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { useAccountContext } from '../account/AccountProvider';
 import { useLocalStorage } from '../../core/storage/StorageProvider';
 import { useWorkoutResources } from '../workouts/data/WorkoutDataProvider';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
 import { AppleHealthImportStore, emptyAppleImport } from './data/AppleHealthImportStore';
+import { expireInBackground } from '../../core/sync/health-invalidation';
 import { readAppleImportPage } from '../../integrations/apple-health/importPage';
 const noSubscribe = () => () => {};
 export function useAppleHealthImport() {
@@ -12,6 +13,7 @@ export function useAppleHealthImport() {
   const storage = useLocalStorage();
   const resources = useWorkoutResources();
   const workouts = useWorkoutContext();
+  const invalidateWorkouts = workouts.invalidate;
   const store = useMemo(
     () =>
       dataReader
@@ -20,7 +22,7 @@ export function useAppleHealthImport() {
             dataReader,
             readAppleImportPage,
             () => {
-              resources?.invalidate([
+              expireInBackground(resources, [
                 '/api/readiness-score',
                 '/api/body-battery',
                 '/api/body-metadata',
@@ -34,23 +36,23 @@ export function useAppleHealthImport() {
                 '/api/next-session',
                 '/api/ai/health-insight',
               ]);
-              workouts.invalidate();
+              invalidateWorkouts({ background: true });
               void resources?.refreshVisible();
             },
           )
         : null,
-    [dataReader, storage, resources, workouts.invalidate],
+    [dataReader, storage, resources, invalidateWorkouts],
   );
   useEffect(() => {
     void store?.run();
     const listener = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        void store?.run(!!store.getSnapshot().pending);
+        void store?.run(store.owed());
       }
     });
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') {
-        void store?.run(!!store.getSnapshot().pending);
+        void store?.run(store.owed());
       }
     }, 60000);
     return () => {
@@ -64,5 +66,8 @@ export function useAppleHealthImport() {
     store?.getSnapshot ?? (() => emptyAppleImport),
     () => emptyAppleImport,
   );
-  return { ...state, store, refresh: () => store?.run(true) ?? Promise.resolve() };
+  const refresh = useCallback(() => store?.run(true) ?? Promise.resolve(), [store]);
+  // #4341: one object per import state, so ImportContext consumers re-render on an import tick and
+  // on nothing else.
+  return useMemo(() => ({ ...state, store, refresh }), [state, store, refresh]);
 }

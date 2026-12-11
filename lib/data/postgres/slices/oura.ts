@@ -1,10 +1,13 @@
-import { dropSparseHrHours, isDenseHrSpan, DENSITY_GATED_HR_SOURCES } from '@trainingai/shared/health/intraday-hr-contributors'
-import { eq, and, or, gte, lte, lt, asc, desc, isNotNull, isNull, inArray, sql, type SQL, type SQLWrapper } from 'drizzle-orm'
+import { dropSparseHrHours, DENSITY_GATED_HR_SOURCES } from '@trainingai/shared/health/intraday-hr-contributors'
+import { workoutHrSpanVerdict, type WorkoutHrSpan } from '@trainingai/shared/workout/workout-hr-density'
+import { eq, and, or, gte, lte, lt, asc, desc, isNotNull, isNull, inArray, sql, getTableColumns, type SQL, type SQLWrapper } from 'drizzle-orm'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import type { getDb } from '../client'
 import { getPool } from '../client'
 import * as s from '../schema'
-import { overnightHrvFromSeries } from '@trainingai/shared/health/oura-sleep-detail'
-import type { OuraCloudHeartrateWrite, OuraDailyRow, OuraSleepUpsertRow, OuraTagRow, OuraDailySummaryRow, OuraDailyDerivedRow, OuraDailyDerivedPatch, WorkoutHrStatsInput, WorkoutHrStatsRow, SetHrStatsRow, DaytimeHrvModelRow } from '../../repository'
+import { scrubErrorText, scrubErrorStack, scrubStringsDeep } from '@/lib/observability/scrub-params'
+import { overnightHrvFromSeries, overnightRecoveryIndexHoursFromSeries, sleepShapeFromHypnogram, type OuraSleepShape } from '@trainingai/shared/health/oura-sleep-detail'
+import type { OuraCloudHeartrateWrite, OuraDailyRow, OuraSleepUpsertRow, OuraDailySummaryRow, OuraDailyDerivedRow, OuraDailyDerivedPatch, WorkoutHrStatsInput, WorkoutHrStatsRow, SetHrStatsRow, DaytimeHrvModelRow } from '../../repository'
 import type { SetHrRow, RichSetMarker } from '@trainingai/shared/workout/set-hr-stats'
 import { WORKOUT_HR_PAD_MS } from '@trainingai/shared/workout/hr-summary'
 import { aestMidnight, todayInTz, DEFAULT_TZ, shiftDateStr } from '@trainingai/shared/date-utils'
@@ -15,11 +18,13 @@ import { collapseOnConflict, keepLatestNonNull } from '../collapse-conflicts'
 import { bodyCompSnapshot } from '@trainingai/shared/health/body-composition'
 import { correctBodyFatPct, type BodyFatCalibration } from '@trainingai/shared/health/body-fat-calibration'
 import { mergeSet, initialSourceMap, type HealthSource, type SourceColumn } from '@/lib/data/health-source'
-import { nightSourceRank, ringValueStands } from '@trainingai/shared/health/source-rank'
+import { nightSourceRank, beforeSourceSwitch } from '@trainingai/shared/health/source-rank'
 import { isNightWindow } from '@trainingai/shared/health/sleep-night'
 import { getOuraCloudSwitchDay } from './oura-cloud-tokens'
+import { createUserReadMemo, userReadMemosEnabled } from '../user-read-memo'
+import { dropSessionHrr } from '../session-hrr-memo'
 import { resolveDsToMs, LAG_PERCENTILE, type ClockAnchor, type ClockOffsets } from '@/lib/oura-ble/clock'
-import { CORROBORATION, MIN_RELIABLE_SAMPLES, PLAUSIBLE_MIN_BPM, PLAUSIBLE_MAX_BPM, type ObservedHrProfile } from '@trainingai/shared/health/observed-hr'
+import { CORROBORATION, MIN_RELIABLE_SAMPLES, PLAUSIBLE_MIN_BPM, PLAUSIBLE_MAX_BPM, observedHrFromCounts, type ObservedHrProfile } from '@trainingai/shared/health/observed-hr'
 import { redecodeJobKind, canFollowRunningRedecode } from '@/lib/oura-ble/redecode-job-kind'
 
 // Per-field provenance columns (migration 120) for the two multi-source Oura tables.
@@ -53,9 +58,15 @@ const OURA_SLEEP_SOURCE_COLS: SourceColumn[] = [
   { prop: 'sleepPhase5Min', col: 'sleep_phase_5_min' }, { prop: 'timeInBedHours', col: 'time_in_bed_hours' },
 ]
 import { mergeHrSources, isAggregatorHrSource, AGGREGATOR_HR_SOURCES, AGGREGATOR_COVER_MS } from '@trainingai/shared/health/hr-window-merge'
+import {
+  closedObservedCounts, dropObservedHrDay, observedHrDayCacheEnabled,
+  observedHrQueryCounts, splitObservedWindow,
+} from '../observed-hr-day-cache'
 import { computeHrZones } from '@trainingai/shared/health/hr-zones'
 import { accumulateZoneSeconds, type HrReading } from '@trainingai/shared/health/zone-minutes'
+import { activityHrWindows } from '@trainingai/shared/health/activity-hr-windows'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
+import { logError } from '@/lib/observability/log-error'
 
 type Db = ReturnType<typeof getDb>
 
@@ -70,13 +81,13 @@ type Db = ReturnType<typeof getDb>
  * database via `@/lib/data` and would make this slice import its own composition root.
  */
 export function recordPruneFailure(db: Db, table: string, err: unknown): void {
-  console.error(`[prune] ${table} failed:`, err)
-  const message = `[prune] ${table} retention DELETE failed: ${err instanceof Error ? err.message : String(err)}`
+  logError(`[prune] ${table} failed:`, err)
+  const message = `[prune] ${table} retention DELETE failed: ${scrubErrorText(err instanceof Error ? err.message : String(err))}`
   trackPendingWrite(db.insert(s.errorEvents).values({
     userId: null, source: 'server', message: message.slice(0, 2000),
-    stack: err instanceof Error ? (err.stack ?? null)?.slice(0, 8000) ?? null : null,
+    stack: err instanceof Error && err.stack ? scrubErrorStack(err.stack).slice(0, 8000) : null,
     url: `prune:${table}`, userAgent: null,
-  }).catch(e => console.error('[prune] could not record the failure either:', e)))
+  }).catch(e => logError('[prune] could not record the failure either:', e)))
 }
 
 // ── Daily Scores ───────────────────────────────────────────────────────────────
@@ -347,7 +358,8 @@ export async function finishRedecodeJob(
 ): Promise<void> {
   await db
     .update(s.ouraRedecodeJobs)
-    .set({ finishedAt: new Date(), result, error })
+    // #3673: the writer scrubs, so a caller that forgets cannot store a parameter or an echoed value.
+    .set({ finishedAt: new Date(), result: result === null ? null : scrubStringsDeep(result), error: error === null ? null : scrubErrorText(error) })
     .where(and(
       eq(s.ouraRedecodeJobs.id, id),
       // Open, or reaped-and-still-outcomeless. A job that genuinely finished and recorded a result
@@ -460,8 +472,10 @@ export async function hasOuraBleSamples(db: Db, userId: string): Promise<boolean
 /**
  * The recent-source facts behind `connectedSources` (issue 2613): existence checks, each a
  * `LIMIT 1` probe scoped by `user_id` and bounded by `since`. The ring fact is `hasOuraBleSamples`, so it is
- * not repeated here. `oura_heartrate`'s primary key leads `(user_id, timestamp)`, so the window is a
- * range scan on the user's own rows and each check stops at its first match.
+ * not repeated here. The two heart-rate probes use `oura_heartrate_user_source_ts_idx`
+ * `(user_id, source, timestamp)` (#3793, migration 202611150713): one descent per source value, and
+ * the first entry at or after `since` answers the check. On the primary key `(user_id, timestamp)`
+ * alone, a window with no match was read row by row, or the whole table seq-scanned.
  */
 export async function getRecentSourceFacts(db: Db, userId: string, since: Date) {
   const hr = s.ouraHeartrate
@@ -530,30 +544,6 @@ export async function getLatestOuraBleMeasuredAt(db: Db, userId: string): Promis
   }))
   const ms = resolveDsToMs(Math.max(...candidates), anchors)
   return ms != null ? new Date(ms) : null
-}
-
-export async function listOuraTags(db: Db, userId: string, startDay: string, endDay: string): Promise<OuraTagRow[]> {
-  const rows = await db
-    .select()
-    .from(s.ouraTags)
-    .where(and(
-      eq(s.ouraTags.userId, userId),
-      gte(s.ouraTags.startDay, startDay),
-      lte(s.ouraTags.startDay, endDay),
-    ))
-    .orderBy(asc(s.ouraTags.startTime))
-  return rows.map(r => ({
-    ouraId:     r.ouraId,
-    source:     r.source as OuraTagRow['source'],
-    tagType:    r.tagType,
-    customName: r.customName,
-    comment:    r.comment,
-    mood:       r.mood,
-    startDay:   r.startDay,
-    endDay:     r.endDay,
-    startTime:  r.startTime,
-    endTime:    r.endTime,
-  }))
 }
 
 // ── Sleep ──────────────────────────────────────────────────────────────────────
@@ -804,7 +794,7 @@ function storedNight(
   switchDay: string | null,
 ): { source: string | null; rank: number } {
   const ring = row.ouraId?.startsWith('ble:') === true && !row.manualEntry
-  if (ring && !ringValueStands(row.date, switchDay)) return { source: 'oura_ble', rank: -Infinity }
+  if (ring && !beforeSourceSwitch(row.date, switchDay)) return { source: 'oura_ble', rank: -Infinity }
   const source = ring ? 'oura_ble' : row.source ?? (row.ouraId != null ? 'oura_cloud' : null)
   return { source, rank: nightSourceRank(source, row.manualEntry) }
 }
@@ -908,6 +898,10 @@ export interface MainSleepPeriod {
   lowestHeartRate: number | null
   /** #3075: our overnight HRV from the period's stored 5-minute series, or null when it holds none. */
   overnightHrvMs: number | null
+  /** #3075 stage 2: recovery-index hours from the period's stored 5-minute heart-rate series, or null when it is missing or not usable. */
+  overnightRecoveryIndexHours: number | null
+  /** #3075 stage 3: the period's own onset, final wake, awakenings and WASO from its 30-second hypnogram, or null when it is missing or not usable. */
+  sleepShape: OuraSleepShape | null
 }
 
 /**
@@ -926,9 +920,10 @@ export async function getOuraMainSleepPeriods(
   const rows = await db.execute<{
     date: string; sleep_type: string; sleep_start: Date; sleep_end: Date; duration_hours: number | null
     average_hrv_ms: number | null; lowest_heart_rate: number | null; hrv_series: s.OuraSampleSeries | null
+    hr_series: s.OuraSampleSeries | null; sleep_phase_30_sec: string | null; bedtime_start: Date | null
   }>(sql`
     SELECT s.date::text AS date, p.sleep_type, s.sleep_start, s.sleep_end, s.duration_hours, s.average_hrv_ms, s.lowest_heart_rate,
-           p.hrv AS hrv_series
+           p.hrv AS hrv_series, p.heart_rate AS hr_series, p.sleep_phase_30_sec, p.bedtime_start
       FROM sleep_sessions s
       JOIN oura_cloud_sleep_periods p ON p.user_id = s.user_id AND p.oura_id = s.oura_id
      WHERE s.user_id = ${userId} AND s.deleted_at IS NULL AND NOT s.manual_entry
@@ -943,6 +938,8 @@ export async function getOuraMainSleepPeriods(
     out.set(r.date, {
       date: r.date, averageHrvMs: r.average_hrv_ms, lowestHeartRate: r.lowest_heart_rate,
       overnightHrvMs: overnightHrvFromSeries(r.hrv_series),
+      overnightRecoveryIndexHours: overnightRecoveryIndexHoursFromSeries(r.hr_series, window),
+      sleepShape: sleepShapeFromHypnogram(r.sleep_phase_30_sec, r.bedtime_start),
     })
   }
   return [...out.values()]
@@ -1082,17 +1079,27 @@ export async function tombstoneOuraWorkouts(db: Db, userId: string, ids: string[
 /**
  * #3087: tombstones this user's workouts on `from`..`to` (Oura's `day`) that are not in `keepIds`,
  * the full list Oura just returned for those days. The catch-up for a missed delete event: the
- * caller passes only days it read completely.
+ * caller passes only days it read completely. With `dryRun` it writes nothing and returns how many
+ * rows it would tombstone (#3389).
  */
 export async function tombstoneOuraWorkoutsAbsent(
-  db: Db, userId: string, range: { from: string; to: string; keepIds: string[] },
+  db: Db, userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean; readStartedAt?: Date },
 ): Promise<number> {
   const conditions = [
     eq(s.ouraWorkouts.userId, userId),
     gte(s.ouraWorkouts.day, range.from), lte(s.ouraWorkouts.day, range.to),
     isNull(s.ouraWorkouts.deletedAt),
   ]
+  // #4313: a row written after the list was read is not in `keepIds` only because the read was
+  // earlier. `oura_workouts` has no `updated_at` (no migration in this change), so `created_at` stands
+  // in: it covers a workout a webhook INSERTED mid-run, not one it revived, which is tracked in a
+  // follow-up issue that adds the column.
+  if (range.readStartedAt) conditions.push(lt(s.ouraWorkouts.createdAt, range.readStartedAt))
   if (range.keepIds.length > 0) conditions.push(sql`${s.ouraWorkouts.id} NOT IN (${sql.join(range.keepIds.map(id => sql`${id}`), sql`, `)})`)
+  if (range.dryRun) {
+    const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(s.ouraWorkouts).where(and(...conditions))
+    return row?.n ?? 0
+  }
   const rows = await db.update(s.ouraWorkouts)
     .set({ deletedAt: sql`NOW()` })
     .where(and(...conditions))
@@ -1230,7 +1237,7 @@ export async function upsertOuraCloudDaily(db: Db, userId: string, rows: OuraClo
 /**
  * #2985: Oura's per-minute MET series and 5-minute activity class for the days in `[from, to]`, as
  * stored. Oura's activity day starts at 4 a.m. local, so a local-midnight window needs the day
- * before it too; `ouraCloudMetGrid` places every item by its own timestamp.
+ * before it too; `perMinuteMovementGrid` places every item by its own timestamp.
  */
 export async function getOuraCloudActivitySeries(db: Db, userId: string, from: string, to: string): Promise<OuraCloudActivitySeries[]> {
   const t = s.ouraCloudDaily
@@ -1324,14 +1331,21 @@ export async function tombstoneOuraSessions(db: Db, userId: string, ids: string[
 /**
  * #3153: tombstones this user's sessions on `from`..`to` (Oura's `day`) that are not in `keepIds`,
  * the full list Oura just returned for those days: the catch-up for a missed delete event, the
- * same sweep as `tombstoneOuraWorkoutsAbsent`. The caller passes only days it read completely.
+ * same sweep as `tombstoneOuraWorkoutsAbsent`. The caller passes only days it read completely. With
+ * `dryRun` it writes nothing and returns how many rows it would tombstone (#3389).
  */
 export async function tombstoneOuraSessionsAbsent(
-  db: Db, userId: string, range: { from: string; to: string; keepIds: string[] },
+  db: Db, userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean; readStartedAt?: Date },
 ): Promise<number> {
   const t = s.ouraSessions
   const conditions = [eq(t.userId, userId), gte(t.day, range.from), lte(t.day, range.to), isNull(t.deletedAt)]
+  // #4313: a row a webhook wrote or revived after the list was read stays; the next reconcile decides it.
+  if (range.readStartedAt) conditions.push(lt(t.updatedAt, range.readStartedAt))
   if (range.keepIds.length > 0) conditions.push(sql`${t.ouraId} NOT IN (${sql.join(range.keepIds.map(id => sql`${id}`), sql`, `)})`)
+  if (range.dryRun) {
+    const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(t).where(and(...conditions))
+    return row?.n ?? 0
+  }
   const rows = await db.update(t)
     .set({ deletedAt: sql`NOW()`, updatedAt: sql`NOW()` })
     .where(and(...conditions))
@@ -1383,7 +1397,7 @@ export async function dropBleNightsOuraCloudHolds(
   if (!switchDay) return rows
   const kept: OuraSleepUpsertRow[] = []
   for (const r of rows) {
-    if (ringValueStands(r.date, switchDay)) { kept.push(r); continue }
+    if (beforeSourceSwitch(r.date, switchDay)) { kept.push(r); continue }
     const held = await db.execute(sql`
       SELECT 1 FROM sleep_sessions o
        WHERE o.user_id = ${userId} AND o.deleted_at IS NULL AND NOT o.manual_entry
@@ -1549,6 +1563,171 @@ export async function getLatestOuraCloudHeartrateAt(db: Db, userId: string, sinc
   return row?.timestamp ?? null
 }
 
+/** The `source` of a battery row read from Oura Cloud's `ring_battery_level` (#3069). A Bluetooth poll has none. */
+export const OURA_CLOUD_BATTERY_SOURCE = 'oura_cloud'
+
+/** The newest `oura_cloud` battery reading at or after `since`; where the next read starts. */
+export async function getLatestOuraCloudBatteryAt(db: Db, userId: string, since: Date): Promise<Date | null> {
+  const [row] = await db.select({ measuredAt: s.ouraBleBatteryPoll.measuredAt }).from(s.ouraBleBatteryPoll)
+    .where(and(
+      eq(s.ouraBleBatteryPoll.userId, userId),
+      gte(s.ouraBleBatteryPoll.measuredAt, since),
+      eq(s.ouraBleBatteryPoll.source, OURA_CLOUD_BATTERY_SOURCE),
+    ))
+    .orderBy(desc(s.ouraBleBatteryPoll.measuredAt))
+    .limit(1)
+  return row?.measuredAt ?? null
+}
+
+/**
+ * Stores Oura Cloud battery readings beside the Bluetooth polls. The table has no unique key on the
+ * reading, so a re-read is made idempotent here: a reading whose instant is already stored for this
+ * user as `oura_cloud` is skipped. Returns the rows inserted.
+ *
+ * The check and the insert run in one transaction under a per-user advisory lock. Without it two
+ * catch-ups started together (a webhook and a connect backfill, or two events a second apart on
+ * different instances) each read "nothing stored" and both inserted the same instants. A unique
+ * index would be the stronger fix but is a migration; the lock needs none.
+ */
+export async function insertOuraCloudBatteryReadings(
+  db: Db, userId: string, readings: { measuredAt: Date; percent: number; charging: boolean | null }[],
+): Promise<number> {
+  if (readings.length === 0) return 0
+  const times = readings.map(r => r.measuredAt.getTime())
+  return db.transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`oura-cloud-battery:${userId}`}, 0))`)
+    const have = await tx.select({ measuredAt: s.ouraBleBatteryPoll.measuredAt }).from(s.ouraBleBatteryPoll)
+      .where(and(
+        eq(s.ouraBleBatteryPoll.userId, userId),
+        eq(s.ouraBleBatteryPoll.source, OURA_CLOUD_BATTERY_SOURCE),
+        gte(s.ouraBleBatteryPoll.measuredAt, new Date(Math.min(...times))),
+        lte(s.ouraBleBatteryPoll.measuredAt, new Date(Math.max(...times))),
+      ))
+    const stored = new Set(have.map(r => r.measuredAt.getTime()))
+    const seen = new Set<number>()
+    const fresh = readings.filter(r => {
+      const t = r.measuredAt.getTime()
+      if (stored.has(t) || seen.has(t)) return false
+      seen.add(t)
+      return true
+    })
+    for (let i = 0; i < fresh.length; i += 1000) {
+      await tx.insert(s.ouraBleBatteryPoll).values(fresh.slice(i, i + 1000).map(r => ({
+        userId, measuredAt: r.measuredAt, percent: r.percent, charging: r.charging, source: OURA_CLOUD_BATTERY_SOURCE,
+      })))
+    }
+    return fresh.length
+  }).then(n => {
+    // #3793 ③: after the commit. These readings can be older than the kept part's edge.
+    if (n > 0) ringBatteryMemo.drop(userId)
+    return n
+  })
+}
+
+/** The last stretch of the battery read that keeps every reading; older than this is one per hour. */
+export const RING_BATTERY_DETAIL_MS = 2 * 86_400_000
+
+/**
+ * Battery readings in a window, Bluetooth and Oura Cloud together, oldest first, at a bounded size.
+ *
+ * The table holds a reading every few minutes (Bluetooth polls every 5 min while connected, Oura
+ * Cloud more sparsely) and the chart reads 120 days on each foreground, which unbounded is tens of
+ * thousands of rows. So the last `RING_BATTERY_DETAIL_MS` (2 days) come back in full, and anything
+ * older as one reading per UTC hour: the last level of the hour, reported as charging if any reading
+ * in that hour was. Detail is measured back from `to`, not from the clock, so a caller choosing its
+ * window gets a deterministic cut.
+ *
+ * The hourly part also keeps every row that marks a charge: a row reported as charging, a row whose
+ * level rose from the one before, and the row before a rise. The summary infers a charge session from
+ * the first reading before a rise to the last rise, so "last of the hour" alone pushed both ends
+ * outward (a 45-minute charge read as ~90). The charge time is therefore exact in the hourly part
+ * too; the cost is a few dozen extra rows per charge, and the drain maths (neighbours up to 8 h
+ * apart, falls only) is unaffected by finer neighbours. This was chosen over sending only a summary
+ * because the series, the client's own maths and the preview all read the same readings.
+ */
+export async function getRingBatteryReadings(
+  db: Db, userId: string, from: Date, to: Date,
+): Promise<Array<{ tsMs: number; percent: number; charging: boolean | null }>> {
+  const detailFrom = new Date(to.getTime() - RING_BATTERY_DETAIL_MS)
+  if (!userReadMemosEnabled()) return readRingBattery(db, userId, sql`${from.toISOString()}::timestamptz`, to, detailFrom, {})
+  // #3793 ③: 120 days were rebuilt on every call (321 calls, about 3,100 rows each); only the last
+  // two can change. The part before `cut`, a UTC hour at or before the detail cut, is kept per user
+  // for the window's start (the local day); each call reads the rest live.
+  //
+  // **Why the split is exact.** Whether a row is returned depends on its hour (`rn`, `hour_charging`),
+  // its two neighbours (`prev_percent`, `next_percent`) and whether it is in the detail part. `cut`
+  // is an hour boundary, so no hour spans it. A kept row is before every later call's detail cut
+  // too, because `to` only moves forward. Its neighbours: the live query also reads the one row
+  // before `cut`, so the first live row sees its real predecessor; and the last kept row's successor
+  // is `firstAfterCutMs`, which only a write before it can change. Bluetooth polls are stamped
+  // `now()`, after it; Oura Cloud's readings can be older, so their insert drops the entry. With no
+  // row after `cut` yet, the successor is unknown and nothing is kept.
+  const kept = await ringBatteryMemo.get(userId, String(from.getTime()), async () => {
+    const cutMs = Math.floor(detailFrom.getTime() / 3_600_000) * 3_600_000
+    const cut = new Date(cutMs)
+    const [older, [after]] = await Promise.all([
+      readRingBattery(db, userId, sql`${from.toISOString()}::timestamptz`, to, detailFrom, { before: cut }),
+      db.select({ at: sql<string | null>`min(${s.ouraBleBatteryPoll.measuredAt})` }).from(s.ouraBleBatteryPoll)
+        .where(and(eq(s.ouraBleBatteryPoll.userId, userId), gte(s.ouraBleBatteryPoll.measuredAt, cut), lte(s.ouraBleBatteryPoll.measuredAt, to))),
+    ])
+    return { cutMs, filledToMs: to.getTime(), firstAfterCutMs: after?.at == null ? null : new Date(after.at).getTime(), older }
+  })
+  if (kept.firstAfterCutMs == null || kept.cutMs > detailFrom.getTime() || kept.filledToMs > to.getTime()) {
+    ringBatteryMemo.drop(userId)
+    return readRingBattery(db, userId, sql`${from.toISOString()}::timestamptz`, to, detailFrom, {})
+  }
+  const cut = new Date(kept.cutMs)
+  const live = await readRingBattery(db, userId, sql`COALESCE((
+      SELECT max(p.measured_at) FROM oura_ble_battery_poll p
+       WHERE p.user_id = ${userId} AND p.measured_at >= ${from.toISOString()}::timestamptz
+         AND p.measured_at < ${cut.toISOString()}::timestamptz
+    ), ${cut.toISOString()}::timestamptz)`, to, detailFrom, { atOrAfter: cut })
+  return [...kept.older, ...live]
+}
+
+type RingBatteryRow = { tsMs: number; percent: number; charging: boolean | null }
+
+/** #3793 ③: per user, keyed on the window's start (a local midnight); dropped by an Oura Cloud
+ *  battery insert or an account erase, else at 6 hours. 16 users of about 3,000 rows each. */
+const ringBatteryMemo = createUserReadMemo<{ cutMs: number; filledToMs: number; firstAfterCutMs: number | null; older: RingBatteryRow[] }>(
+  'ring-battery-older', { maxEntries: 16, maxAgeMs: 6 * 3_600_000 })
+
+/** The battery query. Rows from `windowFrom` to `to` decide each other; `out` limits which are returned. */
+async function readRingBattery(
+  db: Db, userId: string, windowFrom: SQL, to: Date, detailFrom: Date, out: { before?: Date; atOrAfter?: Date },
+): Promise<RingBatteryRow[]> {
+  // The hour bucket is pinned to UTC so a session timezone with a half-hour offset cannot shift it.
+  const { rows } = await db.execute<{ measured_at: Date; percent: number; charging: boolean | null }>(sql`
+    SELECT measured_at, percent, charging FROM (
+    SELECT measured_at, percent,
+           CASE WHEN rn = 1 THEN hour_charging ELSE charging END AS charging
+      FROM (
+        SELECT measured_at, percent, charging, prev_percent, next_percent,
+               bool_or(charging) OVER (PARTITION BY hr) AS hour_charging,
+               row_number() OVER (PARTITION BY hr ORDER BY measured_at DESC) AS rn
+          FROM (
+            SELECT measured_at, percent, charging,
+                   date_trunc('hour', measured_at, 'UTC') AS hr,
+                   lag(percent) OVER (ORDER BY measured_at) AS prev_percent,
+                   lead(percent) OVER (ORDER BY measured_at) AS next_percent
+              FROM oura_ble_battery_poll
+             WHERE user_id = ${userId} AND measured_at >= ${windowFrom}
+               AND measured_at <= ${to.toISOString()}::timestamptz
+          ) w
+      ) x
+     WHERE measured_at >= ${detailFrom.toISOString()}::timestamptz
+        OR rn = 1
+        OR charging IS TRUE
+        OR percent > prev_percent
+        OR next_percent > percent
+    ) kept
+     WHERE TRUE
+       ${out.before ? sql`AND measured_at < ${out.before.toISOString()}::timestamptz` : sql``}
+       ${out.atOrAfter ? sql`AND measured_at >= ${out.atOrAfter.toISOString()}::timestamptz` : sql``}
+     ORDER BY measured_at ASC`)
+  return rows.map(r => ({ tsMs: new Date(r.measured_at).getTime(), percent: Number(r.percent), charging: r.charging }))
+}
+
 /** Writes the rows; returns the timestamps actually inserted or changed (a row the `setWhere` arm
  *  leaves alone is not returned), so a caller can tell new heart rate from a re-read (#3078). */
 async function writeHeartrateRows(
@@ -1580,6 +1759,10 @@ async function writeHeartrateRows(
       .returning({ timestamp: s.ouraHeartrate.timestamp })
     for (const r of written) changed.push(r.timestamp)
   }
+  // #3774: a row for an earlier day (a ring back in range, a strap upload) changes the kept part of
+  // the day's observed profile. This runs when the statement returns, which is after the commit
+  // for a caller on the pool; a caller inside its own transaction must report again once it commits.
+  dropObservedHrDayFor(userId, changed)
 
   const now = Date.now()
   if (shouldPrune(lastHeartrateStorePrune, now, HR_PRUNE_THROTTLE_MS)) {
@@ -1600,6 +1783,19 @@ export async function pruneHeartrate(db: Db | Tx): Promise<void> {
     await freezeWorkoutHrDensity(tx, cutoff)
     await tx.execute(sql`DELETE FROM oura_heartrate WHERE timestamp < ${cutoff}`)
   })
+  // #3774: no kept observed profile is dropped here, because none can hold a deleted row: the prune
+  // cuts at `HR_RETENTION_DAYS` and the longest observed window is 90 days.
+  // `observed-hr-day-cache.test.ts` fails if those two numbers ever meet.
+}
+
+/** Drop a user's kept observed-profile counts for the heart-rate rows just written or deleted. */
+export function dropObservedHrDayFor(userId: string, changed: readonly Date[]): void {
+  if (changed.length === 0) return
+  dropSessionHrr(userId)   // #4338: a finished workout's recovery reads these rows
+  let earliestMs = Infinity
+  let latestMs = -Infinity
+  for (const d of changed) { earliestMs = Math.min(earliestMs, d.getTime()); latestMs = Math.max(latestMs, d.getTime()) }
+  dropObservedHrDay(userId, { earliestMs, latestMs })
 }
 
 // ── Coarse trend buckets (RRD ladder) ─────────────────────────────────────────
@@ -1778,6 +1974,12 @@ async function pullKeyset<T>(
  * ```sql
  * CREATE INDEX IF NOT EXISTS oura_heartrate_user_updated ON oura_heartrate(user_id, updated_at, id);
  * ```
+ *
+ * **⚠ AND IT MUST NOT TRUST THE KEYSET AS ITS RESUME POINT (#3654).** The keyset is exact about ties,
+ * but `updated_at` is `now()`, a writer's transaction start, and a row is visible only at COMMIT. A
+ * row stamped before the last page's last row but committed after that page was read is behind the
+ * cursor for good. The shared delta pull fixed this with an overlap (`SYNC_PULL_OVERLAP_MS`); the
+ * driver must do the same, resuming a finished drain from a cursor that far back.
  */
 export async function getOuraTimeseriesDelta(
   userId: string,
@@ -1896,6 +2098,27 @@ export async function getHrForWindow(db: Db, userId: string, from: Date, to: Dat
  * microsecond would put the two paths a fraction apart.
  */
 export async function getOuraClockOffsets(db: Db, userId: string): Promise<ClockOffsets> {
+  if (!userReadMemosEnabled()) return computeOuraClockOffsets(db, userId)
+  // #3793 ①: the anchor log is insert-only, so the newest row names the whole set and its offsets
+  // (841 calls at 32 ms, unchanged since 17 Oct). One indexed row decides whether the kept answer
+  // still holds; the one insert (`insertOuraRawSamples`) also drops it, which covers a row committed
+  // out of `created_at` order.
+  const [newest] = await db.select({ id: s.ouraBleClockAnchors.id }).from(s.ouraBleClockAnchors)
+    .where(eq(s.ouraBleClockAnchors.userId, userId))
+    .orderBy(desc(s.ouraBleClockAnchors.createdAt), desc(s.ouraBleClockAnchors.id))
+    .limit(1)
+  const kept = await clockOffsetsMemo.get(userId, newest ? String(newest.id) : 'none', () => computeOuraClockOffsets(db, userId))
+  // A copy, so a caller that adds to its map cannot change the next caller's answer.
+  return { epoch: kept.epoch, offsets: new Map(kept.offsets) }
+}
+
+/** #3793 ①: one entry per user, cleared by a new anchor row (or the row id moving), else 6 hours. */
+const clockOffsetsMemo = createUserReadMemo<ClockOffsets>('oura-clock-offsets', { maxEntries: 64, maxAgeMs: 6 * 3_600_000 })
+
+/** Forget the user's kept clock offsets. Called after an anchor row is written. */
+export function dropOuraClockOffsets(userId: string): void { clockOffsetsMemo.drop(userId) }
+
+async function computeOuraClockOffsets(db: Db, userId: string): Promise<ClockOffsets> {
   const res = await db.execute<{ epoch: number; offset_ms: string | null }>(sql`
     WITH lags AS (
       SELECT epoch,
@@ -1925,22 +2148,15 @@ export async function getOuraClockOffsets(db: Db, userId: string): Promise<Clock
   return { epoch, offsets }
 }
 
-export async function getObservedHrProfile(
-  db: Db, userId: string, from: Date, to: Date,
-): Promise<ObservedHrProfile> {
-  const k = CORROBORATION
+/**
+ * Which rows of a window `mergeHrSources` reads, as the two conditions on `h`. Written once so the
+ * profile query and the per-bpm counts below cannot apply different rules. `from`/`to` bound the
+ * rows that may decide another row, which is the whole window whatever part of it `h` ranges over.
+ */
+function mergedHrRowIsRead(userId: string, from: Date, to: Date): SQL {
   const aggregators = sql.join(AGGREGATOR_HR_SOURCES.map(a => sql`${a}`), sql`, `)
   const coverSec = AGGREGATOR_COVER_MS / 1000
-  const rows = await db.execute<{
-    merged_count: number; sample_count: number
-    avg_bpm: string | null; highest: number | null; kth_max: number | null; kth_min: number | null
-  }>(sql`
-    WITH merged AS MATERIALIZED (
-      SELECT h.bpm
-      FROM oura_heartrate h
-      WHERE h.user_id = ${userId}
-        AND h.timestamp >= ${from} AND h.timestamp <= ${to}
-        AND (COALESCE(h.source, '') NOT IN (${aggregators}) OR NOT EXISTS (
+  return sql`(COALESCE(h.source, '') NOT IN (${aggregators}) OR NOT EXISTS (
           SELECT 1 FROM oura_heartrate dv
           WHERE dv.user_id = ${userId}
             AND COALESCE(dv.source, '') NOT IN (${aggregators})
@@ -1955,7 +2171,71 @@ export async function getObservedHrProfile(
             AND st.timestamp >= ${from} AND st.timestamp <= ${to}
             AND st.timestamp >= to_timestamp(floor(extract(epoch FROM h.timestamp) / 10) * 10)
             AND st.timestamp <  to_timestamp(floor(extract(epoch FROM h.timestamp) / 10) * 10 + 10)
-        ))
+        ))`
+}
+
+/** How many merged readings a slice of a window has at each bpm. `rows` is the slice `h` ranges
+ *  over (`before` exclusive, `through` inclusive); `window` bounds the rows that decide them. */
+async function getMergedHrCounts(
+  db: Db, userId: string, window: { from: Date; to: Date },
+  rows: { from: Date; before: Date } | { from: Date; through: Date },
+): Promise<Map<number, number>> {
+  const upper = 'before' in rows ? sql`h.timestamp < ${rows.before}` : sql`h.timestamp <= ${rows.through}`
+  const res = await db.execute<{ bpm: number; n: number }>(sql`
+    SELECT h.bpm, count(*)::int AS n
+    FROM oura_heartrate h
+    WHERE h.user_id = ${userId}
+      AND h.timestamp >= ${rows.from} AND ${upper}
+      AND ${mergedHrRowIsRead(userId, window.from, window.to)}
+    GROUP BY h.bpm
+  `)
+  const counts = new Map<number, number>()
+  for (const r of (res as unknown as { rows: { bpm: number; n: number }[] }).rows) counts.set(Number(r.bpm), Number(r.n))
+  return counts
+}
+
+/**
+ * `getObservedHrProfile` for a caller that knows the user's timezone: the same profile, with the
+ * part of the window before the user's local midnight worked out once a day (#3774).
+ *
+ * The split, and why it gives the identical answer rather than a close one, is in
+ * `observed-hr-day-cache.ts`; `observed-hr-day-cache.test.ts` runs this and the direct query over
+ * the same rows through a day and across midnight. A window that can't be split, and every call
+ * while the cache is off (under test), runs the direct query.
+ */
+export async function getObservedHrProfileForDay(
+  db: Db, userId: string, from: Date, to: Date, tz: string,
+): Promise<ObservedHrProfile> {
+  const split = observedHrDayCacheEnabled() ? splitObservedWindow(from, to, tz) : null
+  if (!split) return getObservedHrProfile(db, userId, from, to)
+  // The kept part reads the window as ending at midnight. No row before `closedEnd` is decided by a
+  // later one, so that is the same set the full window gives, and it does not move with `to`.
+  const closed = await closedObservedCounts(userId, from, split, () => {
+    observedHrQueryCounts.closedFill++
+    return getMergedHrCounts(db, userId, { from, to: split.midnight }, { from, before: split.closedEnd })
+  })
+  observedHrQueryCounts.todayOnly++
+  const today = await getMergedHrCounts(db, userId, { from, to }, { from: split.closedEnd, through: to })
+  const counts = new Map(closed)
+  for (const [bpm, n] of today) counts.set(bpm, (counts.get(bpm) ?? 0) + n)
+  return observedHrFromCounts(counts)
+}
+
+export async function getObservedHrProfile(
+  db: Db, userId: string, from: Date, to: Date,
+): Promise<ObservedHrProfile> {
+  const k = CORROBORATION
+  observedHrQueryCounts.direct++
+  const rows = await db.execute<{
+    merged_count: number; sample_count: number
+    avg_bpm: string | null; highest: number | null; kth_max: number | null; kth_min: number | null
+  }>(sql`
+    WITH merged AS MATERIALIZED (
+      SELECT h.bpm
+      FROM oura_heartrate h
+      WHERE h.user_id = ${userId}
+        AND h.timestamp >= ${from} AND h.timestamp <= ${to}
+        AND ${mergedHrRowIsRead(userId, from, to)}
     )
     SELECT
       (SELECT count(*) FROM merged)::int AS merged_count,
@@ -2014,7 +2294,36 @@ export async function computeDayZoneSeconds(
     bpm: r.bpm,
   }))
   const zones = computeHrZones(profile)
-  return accumulateZoneSeconds(readings, zones) as [number, number, number, number, number]
+  const windows = activityHrWindows(await dayActivityWindowInputs(db, userId, day, from, to), tz)
+  return accumulateZoneSeconds(readings, zones, { windows }) as [number, number, number, number, number]
+}
+
+/** The workouts and activity logs that can fall on a local day [from, to], for its heart-rate
+ *  windows (#3775): inside one, a gap counts up to 5½ min. Tombstoned rows are not workouts. A log
+ *  from the day before is read too, since one that starts before midnight runs into the day. */
+async function dayActivityWindowInputs(db: Db, userId: string, day: string, from: Date, to: Date) {
+  const [sessions, activityLogs] = await Promise.all([
+    db.select({ startedAt: s.workoutSessions.startedAt, completedAt: s.workoutSessions.completedAt })
+      .from(s.workoutSessions)
+      .where(and(
+        eq(s.workoutSessions.userId, userId),
+        isNull(s.workoutSessions.deletedAt),
+        lte(s.workoutSessions.startedAt, to),
+        gte(s.workoutSessions.completedAt, from),
+      )),
+    db.select({
+      date: s.activityLogs.date, startTime: s.activityLogs.startTime,
+      endTime: s.activityLogs.endTime, durationMin: s.activityLogs.durationMin,
+    })
+      .from(s.activityLogs)
+      .where(and(
+        eq(s.activityLogs.userId, userId),
+        isNull(s.activityLogs.deletedAt),
+        gte(s.activityLogs.date, shiftDateStr(day, -1)),
+        lte(s.activityLogs.date, day),
+      )),
+  ])
+  return { sessions, activityLogs }
 }
 
 // Inclusive YYYY-MM-DD day iterator using Date.UTC overflow normalisation (never string-splice
@@ -2040,40 +2349,221 @@ function eachDay(fromDay: string, toDay: string): string[] {
 const ZONE_HR_RETENTION_DAYS = HR_RETENTION_DAYS
 
 /** The first day whose zone split can still be recomputed from raw HR, given the user's local
- *  `today`. A cached day before it is the permanent record. The read and the delete below both use
- *  this, so they can't disagree about which days are frozen. */
+ *  `today`. A cached day before it is the permanent record. The read and the writers' invalidation
+ *  below both use this, so they can't disagree about which days are frozen.
+ *
+ *  It is `today − (retention − 1)`, not `today − retention` (#3862 item 2): the HR prune cuts at
+ *  `now() − 180 d`, a clock time, so by the time anyone reads it the day `today − 180` has already
+ *  lost its morning. A recompute there would count part of a day and stamp it as final, so that day
+ *  is treated as past retention too. */
 export function zoneRetentionCutoff(today: string): string {
-  return shiftDateStr(today, -ZONE_HR_RETENTION_DAYS)
+  return shiftDateStr(today, -(ZONE_HR_RETENTION_DAYS - 1))
 }
 
-/** Delete cached daily_zone_minutes rows for `userId` on/after `fromDay` (inclusive). Called by the
- *  BLE rollup after it delete-and-reinserts oura_heartrate across its window, and by the Health
- *  Connect and Oura Cloud HR writers, so those days are recomputed on the next read instead of
- *  serving the pre-rewrite (often partial) split forever (review J-1/C-5 — the owns-its-rows
- *  analogue of a cache-group invalidation).
+// ── Invalidation: a writer marks a day stale, it never deletes the row (#3862 item 1) ─────────────
+// A read loads the day's heart rate and workout windows, computes, then writes the row back. If a
+// writer DELETED the row in between, the read's upsert would find nothing to conflict with and cache
+// the stale value again. So a writer leaves a stale marker instead: the row stays (or is inserted, for
+// a day not cached yet) with `max_hr` NULL, which no profile matches, and a fresh `computed_at`. The
+// read only writes back over the exact row version it loaded (`computed_at` unchanged) or, if it
+// loaded none, only where none exists yet. Postgres serialises both on the row's lock and the
+// primary key, so this holds across every server process without a lock or a clock comparison, and
+// also when the writer runs inside its own transaction.
+//
+// A marker keeps the day's old seconds. A marked day that ages past retention before anyone reads it
+// is served as stored, the same as any frozen row; a marker inserted for an uncached day is all-zero,
+// which reads as missing (#3801).
+
+type ZoneMarkerDb = Pick<Db, 'insert'>
+
+/** Mark these local days stale, for the next read to recompute. Skips any day past HR retention
+ *  (#2828 N1: it could not be recomputed). Today is marked too, though a read never trusts it: a
+ *  row for it can exist after a timezone change, and must not be trusted once the day is past. */
+export async function markZoneMinutesStale(db: ZoneMarkerDb, userId: string, days: Iterable<string>, tz: string): Promise<void> {
+  const today = formatInTimeZone(new Date(), tz, 'yyyy-MM-dd')
+  const cutoff = zoneRetentionCutoff(today)
+  const keep = [...new Set(days)].filter(d => d >= cutoff).sort()
+  if (keep.length === 0) return
+  // clock_timestamp(), not now(): inside a transaction now() is the transaction's start, and two
+  // markers in one transaction must still differ from whatever a read loaded before it.
+  await db.insert(s.dailyZoneMinutes)
+    .values(keep.map(day => ({ userId, day, maxHr: null, restingHr: null, computedAt: sql`clock_timestamp()` })))
+    .onConflictDoUpdate({
+      target: [s.dailyZoneMinutes.userId, s.dailyZoneMinutes.day],
+      set: { maxHr: null, computedAt: sql`clock_timestamp()` },
+    })
+}
+
+/** Mark cached daily_zone_minutes days for `userId` stale on/after `fromDay` (inclusive), up to
+ *  today. Called by the BLE rollup after it delete-and-reinserts oura_heartrate across its
+ *  window, and by the Health Connect and Oura Cloud HR writers, so those days are recomputed on the
+ *  next read instead of serving the pre-rewrite (often partial) split forever (review J-1/C-5 — the
+ *  owns-its-rows analogue of a cache-group invalidation).
  *
  *  Never reaches past HR retention (#2828 N1). A cached day older than `zoneRetentionCutoff` can't
- *  be recomputed because its raw HR is already pruned, so deleting it would lose the day for good.
- *  A history import can start 3,650 days back, so `fromDay` is clamped here for every caller. */
+ *  be recomputed because its raw HR is already pruned. A history import can start 3,650 days back,
+ *  so `fromDay` is clamped here for every caller: at most 180 days are marked. */
 export async function deleteZoneMinutesFrom(db: Db, userId: string, fromDay: string, tz: string): Promise<void> {
-  const cutoff = zoneRetentionCutoff(formatInTimeZone(new Date(), tz, 'yyyy-MM-dd'))
-  await db.delete(s.dailyZoneMinutes).where(and(
-    eq(s.dailyZoneMinutes.userId, userId),
-    gte(s.dailyZoneMinutes.day, fromDay > cutoff ? fromDay : cutoff),
-  ))
+  const today = formatInTimeZone(new Date(), tz, 'yyyy-MM-dd')
+  const cutoff = zoneRetentionCutoff(today)
+  const first = fromDay > cutoff ? fromDay : cutoff
+  if (first > today) return
+  await markZoneMinutesStale(db, userId, eachDay(first, today), tz)
 }
+
+// ── #3850: the workout and activity writers' half of the same invalidation ────────────────
+// A day's split also depends on the workouts and activity logs that fall on it (#3775: inside one, a
+// heart-rate gap counts up to 5½ min). So a writer of either marks the days it can move, exactly the
+// days `dayActivityWindowInputs` would read the row for. Marking is the cheap direction: the next
+// read recomputes, and a day it marks for nothing just costs one recompute.
+
+/** The local days a completed workout session's windows fall on: every day its span touches. A
+ *  session that was never completed has no window (`dayActivityWindowInputs` needs `completed_at`),
+ *  so it moves no day. */
+export function zoneDaysOfSession(startedAt: Date, completedAt: Date | null, tz: string): string[] {
+  if (!completedAt) return []
+  const first = formatInTimeZone(startedAt, tz, 'yyyy-MM-dd')
+  const last = formatInTimeZone(completedAt, tz, 'yyyy-MM-dd')
+  return last < first ? [first] : eachDay(first, last)
+}
+
+/** The local days an activity log dated `date` is read for: its own day and the next, since a log
+ *  that starts before midnight runs into the day after (the reader looks one day back). */
+export function zoneDaysOfActivityDate(date: string): string[] {
+  return [date, shiftDateStr(date, 1)]
+}
+
+async function userZoneTz(db: Db, userId: string): Promise<string> {
+  const [u] = await db.select({ timezone: s.users.timezone }).from(s.users).where(eq(s.users.id, userId)).limit(1)
+  return u?.timezone ?? DEFAULT_TZ
+}
+
+type SessionSpan = { startedAt: Date; completedAt: Date | null }
+
+/** The drops one `batchZoneMinutesDrops` call has collected, flushed once when it ends. */
+interface ZoneDropBatch { userId: string; tz: string; sessionIds: Set<string>; spans: SessionSpan[]; activityDates: Set<string>; closed: boolean }
+
+// Module-level, not per adapter: a helper that fetches its own repository (the session delete, the
+// exercise-log delete) still lands in the batch of the push that called it.
+const zoneDropBatch = new AsyncLocalStorage<ZoneDropBatch>()
+
+function batchFor(userId: string): ZoneDropBatch | undefined {
+  const b = zoneDropBatch.getStore()
+  // A closed batch has flushed. Work started inside it but not awaited (the post-completion HR
+  // pipeline) still sees it as its context, and must write its own drops rather than join a flush
+  // that already ran.
+  return b && b.userId === userId && !b.closed ? b : undefined
+}
+
+/** Run `fn` with every workout and activity zone drop for `userId` collected and written once when
+ *  it ends (#3862 item 3), instead of a timezone read and a write per changed row. Marking later is
+ *  still safe under the race above: a read that cached between a write and the flush is overwritten
+ *  by the flush's marker. The flush runs even when `fn` throws. A failed flush is thrown when `fn`
+ *  succeeded, so the push fails and the device sends it again (every mutation replays idempotently,
+ *  and the replay marks the days); when `fn` already threw, its own error is the one kept. */
+export async function batchZoneMinutesDrops<T>(db: Db, userId: string, tz: string, fn: () => Promise<T>): Promise<T> {
+  if (batchFor(userId)) return fn()
+  const batch: ZoneDropBatch = { userId, tz, sessionIds: new Set(), spans: [], activityDates: new Set(), closed: false }
+  let threw = false
+  try {
+    return await zoneDropBatch.run(batch, fn)
+  } catch (err) {
+    threw = true
+    throw err
+  } finally {
+    batch.closed = true
+    try {
+      await markZoneMinutesForWorkoutSessions(db, userId, [...batch.sessionIds], batch.spans, tz)
+      await markZoneMinutesForActivityDates(db, userId, [...batch.activityDates], tz)
+    } catch (err) {
+      errorLog('[zone-minutes] batched invalidation failed', err)
+      // Before batching, a failed drop failed its own mutation and the device retried it. Keep that:
+      // a push whose writes landed but whose invalidation did not is reported as failed.
+      if (!threw) throw err
+    }
+  }
+}
+
+/** A workout session writer's invalidation. `spans` are spans the session no longer has (read before
+ *  a write that moves its times); `sessionIds` are read as stored now, tombstoned rows included,
+ *  since a tombstone takes its window off the days it covered. `tz` saves the user's timezone read
+ *  where the caller already has it. */
+export async function deleteZoneMinutesForWorkoutSessions(
+  db: Db, userId: string, sessionIds: readonly string[],
+  spans: readonly SessionSpan[] = [], tz?: string,
+): Promise<void> {
+  if (sessionIds.length === 0 && spans.length === 0) return
+  const batch = batchFor(userId)
+  if (batch) {
+    for (const id of sessionIds) batch.sessionIds.add(id)
+    batch.spans.push(...spans)
+    return
+  }
+  await markZoneMinutesForWorkoutSessions(db, userId, sessionIds, spans, tz)
+}
+
+async function markZoneMinutesForWorkoutSessions(
+  db: Db, userId: string, sessionIds: readonly string[], spans: readonly SessionSpan[], tz?: string,
+): Promise<void> {
+  if (sessionIds.length === 0 && spans.length === 0) return
+  const zone = tz ?? await userZoneTz(db, userId)
+  const rows = sessionIds.length === 0 ? [] : await db
+    .select({ startedAt: s.workoutSessions.startedAt, completedAt: s.workoutSessions.completedAt })
+    .from(s.workoutSessions)
+    .where(and(eq(s.workoutSessions.userId, userId), inArray(s.workoutSessions.id, [...sessionIds])))
+  const days = [...rows, ...spans].flatMap(r => zoneDaysOfSession(r.startedAt, r.completedAt, zone))
+  await markZoneMinutesStale(db, userId, days, zone)
+}
+
+/** An activity log writer's invalidation: pass every date the row had before and after the write. */
+export async function deleteZoneMinutesForActivityDates(
+  db: Db, userId: string, dates: readonly (string | null | undefined)[], tz?: string,
+): Promise<void> {
+  const real = dates.filter((d): d is string => typeof d === 'string' && d.length > 0)
+  if (real.length === 0) return
+  const batch = batchFor(userId)
+  if (batch) {
+    for (const d of real) batch.activityDates.add(d)
+    return
+  }
+  await markZoneMinutesForActivityDates(db, userId, real, tz)
+}
+
+async function markZoneMinutesForActivityDates(db: Db, userId: string, dates: readonly string[], tz?: string): Promise<void> {
+  if (dates.length === 0) return
+  const zone = tz ?? await userZoneTz(db, userId)
+  await markZoneMinutesStale(db, userId, dates.flatMap(zoneDaysOfActivityDate), zone)
+}
+
+/** When the current zone-minutes rule took effect (#3851: a heart-rate gap inside a workout or
+ *  activity window counts up to 5½ min). A cached row computed before it holds the old split, so a
+ *  day still inside HR retention is recomputed once and restamped; one past retention is the frozen
+ *  record and is served as stored. Moving this forward rebuilds every cached day in retention once,
+ *  so it moves only with a change to how a day's zone seconds are counted (#3850).
+ *
+ *  It must not be earlier than the deploy of the release that ships the rule: a row the old build
+ *  caches after this instant would be trusted for good. So it is set a little late, on purpose: until
+ *  it passes, a past day is recomputed on every read (the cold path, slower, never wrong). If the
+ *  release that carries #3851 deploys after this instant, move it to that deploy first. */
+export const ZONE_RULE_EFFECTIVE_AT = new Date('2026-11-20T00:00:00Z')
 
 /** Range of daily zone-seconds with reconcile-on-read caching. `today` (user-local) is always
  *  recomputed (partial day). A cached past day is trusted only when its stamped profile matches the
- *  caller's — a mismatch is recomputed for days still inside HR retention, else served as-is
- *  (frozen-profile record). Missing/stale days are computed concurrently. */
+ *  caller's and it was computed under the current rule (`ZONE_RULE_EFFECTIVE_AT`) — otherwise it is
+ *  recomputed for days still inside HR retention, else served as-is (frozen record). Missing/stale days are computed concurrently.
+ *  A recompute is written back only over the row version this read loaded (#3862), and never for a
+ *  day past retention (`zoneRetentionCutoff`, which already counts the partly pruned day as past). */
 export async function getZoneMinutesRange(
   db: Db, userId: string, fromDay: string, toDay: string, tz: string,
   profile: { maxHr: number; restingHr: number },
 ): Promise<DayZoneSeconds[]> {
   const today = formatInTimeZone(new Date(), tz, 'yyyy-MM-dd')
   const retentionCutoff = zoneRetentionCutoff(today)
-  const cached = await db.select().from(s.dailyZoneMinutes).where(and(
+  // `stamp` is `computed_at` exactly as stored (microseconds), for the conditional write-back below.
+  const cached = await db.select({
+    ...getTableColumns(s.dailyZoneMinutes),
+    stamp: sql<string>`${s.dailyZoneMinutes.computedAt}::text`,
+  }).from(s.dailyZoneMinutes).where(and(
     eq(s.dailyZoneMinutes.userId, userId),
     gte(s.dailyZoneMinutes.day, fromDay),
     lte(s.dailyZoneMinutes.day, toDay),
@@ -2082,6 +2572,9 @@ export async function getZoneMinutesRange(
 
   const profileMatches = (row: { maxHr: number | null; restingHr: number | null }) =>
     row.maxHr === profile.maxHr && row.restingHr === profile.restingHr
+  // #3850: a row computed before the current gap rule was split under the old one, so it is stale
+  // the same way a drifted profile is.
+  const ruleCurrent = (row: { computedAt: Date }) => row.computedAt.getTime() >= ZONE_RULE_EFFECTIVE_AT.getTime()
 
   const days = eachDay(fromDay, toDay)
   // Resolve each day concurrently (the cold path was a serial round-trip per day — C-5 perf face).
@@ -2091,9 +2584,12 @@ export async function getZoneMinutesRange(
       const cachedSeconds: DayZoneSeconds['seconds'] = [row.zone1Sec, row.zone2Sec, row.zone3Sec, row.zone4Sec, row.zone5Sec]
       // Trust the cache unless the profile drifted AND the day is still recomputable from HR. An
       // all-zero row may be one cached before a day without heart rate read as missing (#2985), so
-      // it is checked again while the HR is still there.
-      const recheckEmpty = cachedSeconds.every(v => v === 0) && day >= retentionCutoff
-      if ((profileMatches(row) || day < retentionCutoff) && !recheckEmpty) {
+      // it is checked again while the HR is still there. Past retention there is nothing left to
+      // check it against, and a day with no heart rate has no minutes to count, so it reads as
+      // missing at any age (#3801), never as a real zero. The row itself is left as it is.
+      const allZero = cachedSeconds.every(v => v === 0)
+      if (allZero && day < retentionCutoff) return null
+      if (((profileMatches(row) && ruleCurrent(row)) || day < retentionCutoff) && !allZero) {
         return { day, seconds: cachedSeconds }
       }
     }
@@ -2101,18 +2597,28 @@ export async function getZoneMinutesRange(
     // No heart rate: the day is left out, so a reader sees it missing (a week needing all seven
     // days drops out). Not cached, so HR that lands later is read on the next call.
     if (seconds == null) return null
-    if (day !== today) {
-      // Cache past days only (today is partial and re-derived each read). Stamp the profile so a
-      // later read under a drifted profile recomputes instead of trusting stale bands.
+    // Cache past days inside retention only: today is partial and re-derived each read, and a day
+    // past retention has lost some or all of its heart rate, so its split must never be stamped as
+    // final (#3862 item 2). Stamp the profile so a later read under a drifted profile recomputes.
+    if (day !== today && day >= retentionCutoff) {
       const cols = {
         zone1Sec: Math.round(seconds[0]), zone2Sec: Math.round(seconds[1]), zone3Sec: Math.round(seconds[2]),
         zone4Sec: Math.round(seconds[3]), zone5Sec: Math.round(seconds[4]),
         maxHr: profile.maxHr, restingHr: profile.restingHr,
       }
-      await db.insert(s.dailyZoneMinutes).values({ userId, day, ...cols }).onConflictDoUpdate({
-        target: [s.dailyZoneMinutes.userId, s.dailyZoneMinutes.day],
-        set: { ...cols, computedAt: new Date() },
-      })
+      // #3862: write back only over the row this read loaded. A writer that marked the day stale since
+      // then changed `computed_at` (or inserted the row), so this read's value, from windows loaded
+      // before that write, is dropped and the next read recomputes.
+      const insert = db.insert(s.dailyZoneMinutes).values({ userId, day, ...cols })
+      if (row) {
+        await insert.onConflictDoUpdate({
+          target: [s.dailyZoneMinutes.userId, s.dailyZoneMinutes.day],
+          set: { ...cols, computedAt: new Date() },
+          setWhere: sql`${s.dailyZoneMinutes.computedAt} = ${row.stamp}::timestamptz`,
+        })
+      } else {
+        await insert.onConflictDoNothing()
+      }
     }
     return { day, seconds }
   }))
@@ -2187,11 +2693,24 @@ export async function upsertDaytimeHrvModel(db: Db, userId: string, model: {
  *  later compute that gained a value (rr arrived, so workout_hrv_ms goes non-null) fills the gap
  *  without wiping fields it lost. */
 export async function upsertWorkoutHrStats(db: Db, userId: string, sessionId: string, stats: WorkoutHrStatsInput): Promise<void> {
+  // #3775: the density verdict is stored with the stats, not only at the 180-day prune, so a recap
+  // and anything downstream can tell a strap workout from a sparse one. Judged by the same query and
+  // rule the calorie gate reads live (`workoutHrSpanSql`, `workoutHrSpanVerdict`), so storing it
+  // changes no calorie figure: at the moment it is written it equals what the gate would decide.
+  // It rides the fuller-wins guard below, so a later, fuller compute (late Oura Cloud heart rate,
+  // `reattributeWorkoutsHrInWindow`) re-judges it and a partial one mid-prune never does.
+  const [spanRow] = await db
+    .select({ span: workoutHrSpanSql(userId) })
+    .from(s.workoutSessions)
+    .where(and(eq(s.workoutSessions.id, sessionId), eq(s.workoutSessions.userId, userId), isNotNull(s.workoutSessions.completedAt)))
+    .limit(1)
+  const hrDense = workoutHrSpanVerdict(spanRow?.span ?? null)
   await db.insert(s.workoutHrStats)
     .values({
       workoutSessionId: sessionId,
       userId,
       ...stats,
+      hrDense,
       // `workout_hrv_ms` is the only integer HRV column in the schema — every sibling
       // (sleep_sessions.average_hrv_ms, oura_daily_derived.hrv_rmssd_ms, …) is doublePrecision.
       // rmssdFromRr returns Math.sqrt(mean), so the value arrives fractional and node-postgres
@@ -2212,6 +2731,8 @@ export async function upsertWorkoutHrStats(db: Db, userId: string, sessionId: st
         workoutHrvMs:  sql`COALESCE(excluded.workout_hrv_ms, ${s.workoutHrStats.workoutHrvMs})`,
         readingsCount: sql`GREATEST(excluded.readings_count, ${s.workoutHrStats.readingsCount})`,
         source:        sql`COALESCE(excluded.source, ${s.workoutHrStats.source})`,
+        // Nothing to judge (no reading inside the session itself) keeps what is stored.
+        hrDense:       sql`COALESCE(excluded.hr_dense, ${s.workoutHrStats.hrDense})`,
         computedAt:    new Date(),
       },
       setWhere: sql`excluded.readings_count >= ${s.workoutHrStats.readingsCount}`,
@@ -2233,9 +2754,12 @@ export async function upsertWorkoutHrStats(db: Db, userId: string, sessionId: st
  * any reading from the ring's BLE or the strap keeps its average, as before; Oura Cloud is gated
  * since #3114, so an Oura-app workout's dense 5-second series keeps its average and a scattered
  * Oura-only session falls back to METs. Checked here, when the
- * estimate is made, so a snapshot computed before the rule is held to it too. Once the prune reaches
- * a session's series, the verdict stored just before it (`hr_dense`, `freezeWorkoutHrDensity`, #3150)
- * decides instead, so a sparse gated session stays on METs after its heart rate is gone. A session
+ * estimate is made, so a snapshot computed before the rule is held to it too. A stored verdict
+ * (`hr_dense`) decides instead of the live series from the moment it is written: by
+ * `upsertWorkoutHrStats` with every snapshot write (#3775), or by `freezeWorkoutHrDensity` just
+ * before the prune (#3150), so a sparse gated session stays on METs after its heart rate is gone.
+ * It is re-judged only by a write that passes the fuller-wins guard, so a series edited or deduped
+ * to fewer readings keeps the fuller series' verdict until then (#3839). A session
  * with neither (no reading ever, or pruned before the freeze existed) keeps its snapshot. Every
  * calorie surface reads `avg_bpm` through here, so the gate is in one place.
  */
@@ -2251,6 +2775,12 @@ export async function getAvgBpmBySession(db: Db, userId: string, sessionIds: str
     .where(and(
       eq(s.workoutHrStats.userId, userId),
       inArray(s.workoutHrStats.workoutSessionId, sessionIds),
+      // #3793 ②: the filter below discards these rows anyway, so leave them out here and the
+      // correlated span subquery is never run for them. Same result, fewer series judged.
+      isNotNull(s.workoutHrStats.avgBpm),
+      isNotNull(s.workoutSessions.completedAt),
+      // #3822: a deleted workout costs nothing, even when a caller passes its id (the energy route).
+      isNull(s.workoutSessions.deletedAt),
     ))
   // A frozen verdict wins: it was taken over the whole series, and what is left mid-prune is a part.
   // Nothing to judge, live or frozen: the snapshot stands.
@@ -2263,8 +2793,8 @@ export async function getAvgBpmBySession(db: Db, userId: string, sessionIds: str
  *  from a source #2437 does not gate, and the longest gap between consecutive ones. Correlated on
  *  `workout_sessions`; `userId` is a bound id or the session's own `user_id` column. The calorie gate
  *  and the prune-time freeze both read this one query (#3150). */
-type WorkoutHrSpan = { n: number; ungated: number; max_gap_ms: number | null }
-function workoutHrSpanSql(userId: string | SQLWrapper): SQL<WorkoutHrSpan | null> {
+/** Exported for `repeat-reads-unchanged-3793.test.ts`, which runs the calorie gate's previous query. */
+export function workoutHrSpanSql(userId: string | SQLWrapper): SQL<WorkoutHrSpan | null> {
   const gated = sql.join([...DENSITY_GATED_HR_SOURCES].map(g => sql`${g}`), sql`, `)
   return sql<WorkoutHrSpan | null>`(
     SELECT json_build_object('n', count(*), 'ungated', count(*) FILTER (WHERE g.source IS NULL OR g.source NOT IN (${gated})), 'max_gap_ms', max(g.gap_ms)) FROM (
@@ -2275,15 +2805,9 @@ function workoutHrSpanSql(userId: string | SQLWrapper): SQL<WorkoutHrSpan | null
     ) g)`
 }
 
-/** The calorie gate's verdict on one series (#3078): `null` with no reading to judge, `true` when any
- *  reading comes from a source #2437 does not gate, else `isDenseHrSpan`. Read live by
- *  `getAvgBpmBySession`, and stored by `freezeWorkoutHrDensity` before the prune deletes the series. */
-export function workoutHrSpanVerdict(span: WorkoutHrSpan | null): boolean | null {
-  const n = Number(span?.n ?? 0)
-  if (n === 0) return null
-  if (Number(span?.ungated ?? 0) > 0) return true
-  return isDenseHrSpan(n, span?.max_gap_ms == null ? null : Number(span.max_gap_ms))
-}
+/** The calorie gate's verdict on one series (#3078) lives in `@trainingai/shared/workout/workout-hr-density`
+ *  (#3775), so the recap's per-set gate reads the same rule. Re-exported for the callers here. */
+export { workoutHrSpanVerdict }
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
 
@@ -2323,9 +2847,27 @@ export async function getWorkoutHrStats(db: Db, userId: string, sessionId: strin
       source: s.workoutHrStats.source, computedAt: s.workoutHrStats.computedAt,
     })
     .from(s.workoutHrStats)
-    .where(and(eq(s.workoutHrStats.userId, userId), eq(s.workoutHrStats.workoutSessionId, sessionId)))
+    .where(and(eq(s.workoutHrStats.userId, userId), eq(s.workoutHrStats.workoutSessionId, sessionId), workoutHrStatsIsLive))
     .limit(1)
   return row ?? null
+}
+
+/** The density verdict for one completed session (#3775), decided as the calorie gate decides it:
+ *  the stored `hr_dense` when there is one, else the live series. `null` when there is nothing to
+ *  judge (no snapshot and no reading inside the session). The recap reads it to decide whether
+ *  per-set heart rate and one-minute recovery are shown. */
+export async function getWorkoutHrDensity(db: Db, userId: string, sessionId: string): Promise<boolean | null> {
+  const [row] = await db
+    .select({ stored: s.workoutHrStats.hrDense, span: workoutHrSpanSql(userId) })
+    .from(s.workoutSessions)
+    .leftJoin(s.workoutHrStats, eq(s.workoutHrStats.workoutSessionId, s.workoutSessions.id))
+    .where(and(
+      eq(s.workoutSessions.id, sessionId), eq(s.workoutSessions.userId, userId),
+      isNotNull(s.workoutSessions.completedAt), isNull(s.workoutSessions.deletedAt),
+    ))
+    .limit(1)
+  if (!row) return null
+  return row.stored ?? workoutHrSpanVerdict(row.span)
 }
 
 /** Completed sessions (inside the retention window) that still have no *usable* snapshot — the
@@ -2546,9 +3088,29 @@ function toSetHrStatsRow(r: typeof s.setHrStats.$inferSelect): SetHrStatsRow {
   }
 }
 
+/**
+ * #3822: the HR snapshots keep their rows when a workout, exercise or set is deleted — a delete is a
+ * `deleted_at` tombstone, so the `ON DELETE CASCADE` on their keys never fires. Every reader of
+ * `set_hr_stats` / `workout_hr_stats` that feeds a screen, the coach or a recompute keeps only rows
+ * whose set, exercise log and workout session are all live, through these two conditions. They are
+ * `EXISTS` on the primary keys, so they cost one index probe per row and need no join in the caller.
+ * Exported for the raw-SQL readers' tests and for any new reader: use these, don't hand-roll a third.
+ */
+export const setHrStatsIsLive: SQL = sql`EXISTS (
+  SELECT 1 FROM ${s.setLogs} sl
+    JOIN ${s.exerciseLogs} el ON el.id = sl.exercise_log_id
+    JOIN ${s.workoutSessions} ws ON ws.id = el.workout_session_id
+   WHERE sl.id = ${s.setHrStats.setLogId}
+     AND sl.deleted_at IS NULL AND el.deleted_at IS NULL AND ws.deleted_at IS NULL)`
+
+/** #3822: a `workout_hr_stats` row whose workout session is live. See `setHrStatsIsLive`. */
+export const workoutHrStatsIsLive: SQL = sql`EXISTS (
+  SELECT 1 FROM ${s.workoutSessions} ws
+   WHERE ws.id = ${s.workoutHrStats.workoutSessionId} AND ws.deleted_at IS NULL)`
+
 export async function getSetHrStatsForSession(db: Db, userId: string, workoutSessionId: string): Promise<SetHrStatsRow[]> {
   const rows = await db.select().from(s.setHrStats)
-    .where(and(eq(s.setHrStats.userId, userId), eq(s.setHrStats.workoutSessionId, workoutSessionId)))
+    .where(and(eq(s.setHrStats.userId, userId), eq(s.setHrStats.workoutSessionId, workoutSessionId), setHrStatsIsLive))
     .orderBy(asc(s.setHrStats.loggedAt), asc(s.setHrStats.setNumber))
   return rows.map(toSetHrStatsRow)
 }
@@ -2568,6 +3130,7 @@ export async function getSetHrStatsForExercise(
       eq(s.setHrStats.userId, userId),
       gte(s.setHrStats.loggedAt, opts.since),
       match,
+      setHrStatsIsLive,
     ))
     .orderBy(asc(s.setHrStats.loggedAt), asc(s.setHrStats.setNumber))
   return rows.map(toSetHrStatsRow)
@@ -2577,7 +3140,7 @@ export async function getSetHrStatsForExercise(
  *  AI chat groups by exercise. Bounded to keep the tool payload sane. */
 export async function getSetHrStatsSince(db: Db, userId: string, since: Date, limit = 5000): Promise<SetHrStatsRow[]> {
   const rows = await db.select().from(s.setHrStats)
-    .where(and(eq(s.setHrStats.userId, userId), gte(s.setHrStats.loggedAt, since)))
+    .where(and(eq(s.setHrStats.userId, userId), gte(s.setHrStats.loggedAt, since), setHrStatsIsLive))
     .orderBy(asc(s.setHrStats.loggedAt), asc(s.setHrStats.setNumber))
     .limit(limit)
   return rows.map(toSetHrStatsRow)
@@ -2595,7 +3158,8 @@ export async function listSetHrStatsForHrr1Backfill(db: Db, userId: string) {
     })
     .from(s.setHrStats)
     .innerJoin(s.setLogs, eq(s.setHrStats.setLogId, s.setLogs.id))
-    .where(eq(s.setHrStats.userId, userId))
+    // #3822: a deleted set is never read again, so re-measuring it is wasted work. No path restores one.
+    .where(and(eq(s.setHrStats.userId, userId), setHrStatsIsLive))
     .orderBy(asc(s.setHrStats.loggedAt), asc(s.setHrStats.setLogId))
 }
 
@@ -2689,16 +3253,6 @@ export async function getOuraWorkouts(db: Db, userId: string, opts: { unreviewed
   }))
 }
 
-// RV-48: returns whether a row was actually marked. `oura_workouts.id` is `text`, not `uuid`, so a
-// wrong id can never raise a cast error — a ghost id was indistinguishable from a real review.
-export async function markOuraWorkoutReviewed(db: Db, userId: string, id: string): Promise<boolean> {
-  const rows = await db.update(s.ouraWorkouts)
-    .set({ reviewed: true })
-    .where(and(eq(s.ouraWorkouts.userId, userId), eq(s.ouraWorkouts.id, id)))
-    .returning({ id: s.ouraWorkouts.id })
-  return rows.length > 0
-}
-
 // ── HR Sync (workout sessions) ─────────────────────────────────────────────────
 
 // Q-155. Same unscoped shape as `getSetDetailsForSession` above, and it needs the
@@ -2740,6 +3294,7 @@ export async function markHrSynced(db: Db, userId: string, workoutSessionId: str
     .update(s.workoutSessions)
     .set({ hrSyncedAt: new Date() })
     .where(and(eq(s.workoutSessions.id, workoutSessionId), eq(s.workoutSessions.userId, userId)))
+  dropSessionHrr(userId)   // #4338: its heart rate was just written back
 }
 
 // No production caller today — only the adapter wrapper, the repository interface and a test. Kept
@@ -2909,6 +3464,18 @@ export async function getLatestOuraDailySummaryBefore(db: Db, userId: string, da
   }
 }
 
+/**
+ * #3075 stage 2. The recovery-index hours of each wake date's main Oura Cloud period, from its stored
+ * 5-minute heart-rate series. Reads through `getOuraMainSleepPeriods`, so the period chosen is the
+ * one whose HRV stands for the night, and a date with no main period or no usable series is absent.
+ */
+export async function getOuraCloudRecoveryIndexHours(
+  db: Db, userId: string, dates: string[], tz: string,
+): Promise<{ date: string; hours: number }[]> {
+  const main = await getOuraMainSleepPeriods(db, userId, dates, tz)
+  return main.flatMap(m => m.overnightRecoveryIndexHours != null ? [{ date: m.date, hours: m.overnightRecoveryIndexHours }] : [])
+}
+
 export async function getOuraCloudReadinessContributors(db: Db, userId: string, from: string, to: string) {
   const rows = await db
     .select({ date: s.ouraCloudDaily.date, readinessContributors: s.ouraCloudDaily.readinessContributors })
@@ -3015,6 +3582,20 @@ export async function upsertOuraDailyDerived(db: Db, userId: string, day: string
 }
 
 /**
+ * The columns a readiness clear nulls: the score, the illness radar's fields stored beside it
+ * (#3086), and its provenance (#3872): the source label, the ACWR and the `readiness` key of
+ * `model_versions`, which are written in the same persist. Shared by every statement that clears a
+ * day's readiness, so none leaves a row claiming a score it no longer holds.
+ */
+export function readinessClearSet() {
+  return {
+    readinessScore: null, readinessContributors: null, illnessFlag: null, illnessScore: null, illnessBiomarkers: null,
+    readinessSource: null, acwr: null,
+    modelVersions: sql`${s.ouraDailyDerived.modelVersions} - 'readiness'`,
+  }
+}
+
+/**
  * #3079. Nulls a day's stored Sleep Score and/or readiness when the night they were scored from has
  * changed or gone (an Oura revision or delete). `upsertOuraDailyDerived` COALESCEs, so it can never
  * clear a column; this is the one statement that does, and only the named pillar's columns.
@@ -3033,10 +3614,16 @@ export async function clearNightDerivedScores(
   if (pillars.readiness) {
     // #3086: the illness radar's fields are stored beside readiness from the same night inputs, so
     // they go with it: a re-scored day must not keep a flag from the night it no longer has.
-    Object.assign(set, { readinessScore: null, readinessContributors: null, illnessFlag: null, illnessScore: null, illnessBiomarkers: null })
+    // #3872: and so does the score's provenance. The source label, the readiness model stamp and the
+    // ACWR are written in the same persist as the score; left behind, the row claimed a score it no
+    // longer held. Only the `readiness` key leaves `model_versions`: the other pillars' stamps, and a
+    // `readinessNightRevisedAt` mark, are not this score's.
+    Object.assign(set, readinessClearSet())
     present.push(
       isNotNull(s.ouraDailyDerived.readinessScore), isNotNull(s.ouraDailyDerived.readinessContributors),
       isNotNull(s.ouraDailyDerived.illnessFlag), isNotNull(s.ouraDailyDerived.illnessScore), isNotNull(s.ouraDailyDerived.illnessBiomarkers),
+      isNotNull(s.ouraDailyDerived.readinessSource), isNotNull(s.ouraDailyDerived.acwr),
+      sql`${s.ouraDailyDerived.modelVersions} ? 'readiness'`,
     )
   }
   if (present.length === 0) return false

@@ -43,6 +43,16 @@ describe('buildRecapFacts', () => {
     expect(facts.prCount).toBe(2)
   })
 
+  it('reports active duration: time spent paused is not part of it (#3266)', () => {
+    const facts = buildRecapFacts({
+      session: makeSession({ pausedSec: 20 * 60 }),
+      recentDurationsMin: [],
+      restSecByStyleSet: new Map(),
+      prCount: 0,
+    })
+    expect(facts.durationMin).toBe(40)
+  })
+
   it('computes durationVsMedianPct only with >= 3 recent sessions', () => {
     const withTwo = buildRecapFacts({
       session: makeSession(),
@@ -137,5 +147,27 @@ describe('buildRecapFacts', () => {
     expect(withRpe.sessionRpe).toBe(7)
     const withoutRpe = buildRecapFacts({ session: makeSession(), recentDurationsMin: [], restSecByStyleSet: new Map(), prCount: 0 })
     expect(withoutRpe.sessionRpe).toBeNull()
+  })
+})
+
+describe('the effort climb counts only efforts the lifter gave (#3893)', () => {
+  const climb = (sources: Array<SetLog['rpeSource']>) => buildRecapFacts({
+    session: makeSession({
+      exercises: [makeExercise({
+        sets: [makeSet({ setNumber: 1, rpe: 7, rpeSource: sources[0] }), makeSet({ setNumber: 2, rpe: 9, rpeSource: sources[1] })],
+      })],
+    }),
+    recentDurationsMin: [], restSecByStyleSet: new Map(), prCount: 0,
+  }).rpeDrift
+
+  it('two rated sets climb', () => {
+    expect(climb(['rated', 'rated'])).toBe(2)
+  })
+  it('a pre-filled effort is not an answer: one rated set is too few to show a climb', () => {
+    expect(climb(['expected', 'rated'])).toBeNull()
+    expect(climb(['expected', 'expected'])).toBeNull()
+  })
+  it('a set logged before the source existed is read as reported', () => {
+    expect(climb([undefined, 'rated'])).toBe(2)
   })
 })

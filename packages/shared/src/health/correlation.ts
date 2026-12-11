@@ -1,6 +1,8 @@
 // Generic bucketed-correlation engine, extracted from
 // app/api/sleep-performance-correlation/route.ts so all trend views share it.
 
+import { roundTo } from '@trainingai/shared/stats'
+
 export interface BucketDef { label: string; min: number; max: number } // [min, max)
 export interface CorrelationBucket { label: string; avg: number; count: number }
 
@@ -193,6 +195,9 @@ const DEFAULT_MIN_N = 20
 //
 // minCount default raised 3 → 5 on 2026-08-05: three observations in a bucket cannot support a
 // claim about someone's body, and the old default let a bucket of exactly three set the headline.
+/** The server's sentence when a view has too few paired days and no wording of its own. */
+export const GENERIC_INSUFFICIENT_INSIGHT = 'Not enough paired data yet.'
+
 export function correlationInsight(
   buckets: CorrelationBucket[],
   render: (best: CorrelationBucket, worst: CorrelationBucket) => string,
@@ -203,7 +208,7 @@ export function correlationInsight(
   const eligible = buckets.filter(b => b.count >= minCount)
   const hasSufficientData = eligible.length >= 2
   if (!hasSufficientData) {
-    return { insight: texts?.insufficient ?? 'Not enough paired data yet.', hasSufficientData }
+    return { insight: texts?.insufficient ?? GENERIC_INSUFFICIENT_INSIGHT, hasSufficientData }
   }
   const best = [...eligible].sort((a, b) => b.avg - a.avg)[0]
   const worst = [...eligible].sort((a, b) => a.avg - b.avg)[0]
@@ -222,7 +227,7 @@ export function correlationInsight(
   const n = points.length
   const r = pearson(points) ?? 0
   const p = pValueForR(r, n)
-  const stats: CorrelationStats = { n, r: round3(r), p: round3(p) }
+  const stats: CorrelationStats = { n, r: roundTo(r, 3), p: roundTo(p, 3) }
 
   if (n < minN) {
     return { insight: `Only ${n} paired days so far — not enough to say anything either way.`, hasSufficientData, stats, withheld: 'sample' }
@@ -237,8 +242,8 @@ export function correlationInsight(
     const pr = partialCorrelation(points.map((pt, i) => ({ ...pt, c: control[i] })))
     if (pr !== null) {
       const pp = pValueForR(pr, n)
-      stats.partialR = round3(pr)
-      stats.partialP = round3(pp)
+      stats.partialR = roundTo(pr, 3)
+      stats.partialP = roundTo(pp, 3)
       if (pp > alpha) {
         return {
           insight: `This pattern disappears once the calendar trend is removed — both measures have simply been drifting together over ${n} days.`,
@@ -309,6 +314,3 @@ export function sessionMean1RmPct(
   return pcts.reduce((a, v) => a + v, 0) / pcts.length
 }
 
-function round3(v: number): number {
-  return Math.round(v * 1000) / 1000
-}

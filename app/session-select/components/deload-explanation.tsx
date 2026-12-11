@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDownIcon, ThermometerIcon, HeartPulseIcon, MoonIcon, FlameIcon, BatteryLowIcon, CalendarClockIcon, ActivityIcon } from "lucide-react";
+import { ChevronDownIcon, ThermometerIcon, BatteryLowIcon, CalendarClockIcon, ActivityIcon, MoonIcon, DropletIcon } from "lucide-react";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
 import { cn } from "@trainingai/shared/utils";
 import type { NextSessionRecommendation } from "@trainingai/shared/types/program";
-import { TEMP_BASELINE_MIN_DAYS, DELOAD_READINESS_SOFT_MIN } from "@trainingai/shared/ai-periodization/deload-constants";
+import { TEMP_BASELINE_MIN_DAYS } from "@trainingai/shared/ai-periodization/deload-constants";
+import { deloadReasons, DELOAD_STRENGTH_HEADLINE, type DeloadReasonKind } from "@trainingai/shared/ai-periodization/deload-reasons";
 import { temperatureBaselineProgress } from "./temperature-baseline-progress";
 
 interface Signal {
@@ -13,65 +14,21 @@ interface Signal {
   text: string;
 }
 
+const REASON_ICON: Record<DeloadReasonKind, React.ReactNode> = {
+  temperature: <ThermometerIcon className="h-3.5 w-3.5" />,
+  readiness: <ActivityIcon className="h-3.5 w-3.5" />,
+  streak: <CalendarClockIcon className="h-3.5 w-3.5" />,
+  energy: <BatteryLowIcon className="h-3.5 w-3.5" />,
+  sleepAndHrv: <MoonIcon className="h-3.5 w-3.5" />,
+  spo2: <DropletIcon className="h-3.5 w-3.5" />,
+};
+
 // Turn the recommendation's raw signal fields into a plain-English list of *why* recovery is
 // being suggested — the home card only shows a one-line summary, which the owner found too thin.
-function buildSignals(rec: NextSessionRecommendation): Signal[] {
-  const out: Signal[] = [];
-  const s = rec.signals;
-
-  if (rec.temperatureAlert) {
-    const dev = s?.temperatureDeviation;
-    const threshold = s?.temperatureAlertThresholdC;
-    const nights = s?.temperatureBaselineDays;
-    const text = dev != null && threshold != null
-      ? `+${dev.toFixed(1)}°C above your baseline (threshold ${threshold.toFixed(1)}°C)${nights != null ? ` — based on ${nights} nights of history.` : "."} Often an early sign of illness, incomplete recovery, or heat/alcohol stress.`
-      : "Body temperature is above your baseline — often an early sign of illness, incomplete recovery, or heat/alcohol stress.";
-    out.push({ icon: <ThermometerIcon className="h-3.5 w-3.5" />, text });
-  }
-  if (s?.ouraReadiness != null && s.ouraReadiness < DELOAD_READINESS_SOFT_MIN) {
-    out.push({
-      icon: <ActivityIcon className="h-3.5 w-3.5" />,
-      text: `Readiness ${Math.round(s.ouraReadiness)} — below the ${DELOAD_READINESS_SOFT_MIN}+ range where hard training is well tolerated.`,
-    });
-  }
-  if (rec.hrvWarning || (s?.hrvTrend != null && s.hrvTrend < 0.85)) {
-    out.push({
-      icon: <HeartPulseIcon className="h-3.5 w-3.5" />,
-      text: "HRV is trending down versus your recent baseline — a reliable marker that your nervous system is still recovering.",
-    });
-  }
-  if (s?.sleepTrend != null && s.sleepTrend < 0.85) {
-    out.push({
-      icon: <MoonIcon className="h-3.5 w-3.5" />,
-      text: "Recent sleep is short of your typical amount, so recovery capacity is reduced today.",
-    });
-  }
-  if (rec.consecutiveTrainingDays != null && rec.consecutiveTrainingDays >= 3) {
-    out.push({
-      icon: <CalendarClockIcon className="h-3.5 w-3.5" />,
-      text: `${rec.consecutiveTrainingDays} training days in a row without a rest day — fatigue accumulates faster than it clears.`,
-    });
-  }
-  if (s?.energyLevel === "drained" || s?.energyLevel === "low") {
-    out.push({
-      icon: <BatteryLowIcon className="h-3.5 w-3.5" />,
-      text: `You checked in feeling ${s.energyLevel === "drained" ? "drained" : "low on energy"} this morning.`,
-    });
-  }
-  if (s?.soreMuscles && s.soreMuscles.length > 0) {
-    out.push({
-      icon: <FlameIcon className="h-3.5 w-3.5" />,
-      text: `Still sore: ${s.soreMuscles.join(", ")}.`,
-    });
-  }
-  return out;
+// The words are shared with Preview (`deloadReasons`, #3644).
+export function buildSignals(rec: NextSessionRecommendation): Signal[] {
+  return deloadReasons(rec).map((reason) => ({ icon: REASON_ICON[reason.kind], text: reason.text }));
 }
-
-const STRENGTH_HEADLINE: Record<NonNullable<NextSessionRecommendation["deloadStrength"]>, string> = {
-  soft: "A light nudge to ease off — your call.",
-  recommended: "Recovery is recommended today.",
-  strong: "Strong signal to back off today.",
-};
 
 export function DeloadExplanation({ recommendation }: { recommendation: NextSessionRecommendation }) {
   const [open, setOpen] = useState(false);
@@ -87,7 +44,7 @@ export function DeloadExplanation({ recommendation }: { recommendation: NextSess
       </CollapsibleTrigger>
       <CollapsibleContent>
         <div className="space-y-3 px-3 pb-3">
-          <p className="text-xs font-semibold text-foreground">{STRENGTH_HEADLINE[strength]}</p>
+          <p className="text-xs font-semibold text-foreground">{DELOAD_STRENGTH_HEADLINE[strength]}</p>
 
           {signals.length > 0 && (
             <ul className="space-y-2">
@@ -115,7 +72,7 @@ export function DeloadExplanation({ recommendation }: { recommendation: NextSess
             <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Your options</p>
             <Option color="#fbbf24" label="Deload" desc="Same session, lighter loads (~10–20% off). Keeps the movement and blood flow without adding fatigue." />
             <Option color="#818cf8" label="Rest" desc="Skip training. Full recovery — best when readiness is low or you feel run down." />
-            <Option color="#22c55e" label="Full" desc="Train as prescribed. Choose this if you feel good despite the signals above." />
+            <Option color="var(--accent-green)" label="Full" desc="Train as prescribed. Choose this if you feel good despite the signals above." />
           </div>
         </div>
       </CollapsibleContent>

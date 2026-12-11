@@ -43,8 +43,18 @@ export function strapLinkLabel(state: StrapState): string {
     case 'radioOff':
       return 'Bluetooth is off';
     default:
-      return 'Not connected — it connects during workouts';
+      return 'Not connected — it connects during workouts and activities';
   }
+}
+
+/** What the live-bpm line says while the strap has no reading to show, worded per link state. */
+export function liveBpmWaitingText(state: StrapState): string {
+  return state.link === 'connected' ? 'Waiting for a reading…' : strapLinkLabel(state);
+}
+
+/** The prescribed-run card's heart-rate hint: only when no strap is paired, so it never contradicts a live reading. */
+export function noStrapHint(state: StrapState): string | null {
+  return state.paired ? null : 'Pair a chest strap in Devices for live heart rate.';
 }
 
 /**
@@ -52,6 +62,26 @@ export function strapLinkLabel(state: StrapState): string {
  * the workout's plausible readings, a 3-sample rolling median, the last smoothed value as the big
  * number, and its zone. The last reading is held (dimmed) across gaps rather than blanked.
  */
+/** The last smoothed reading depends only on the final two samples of a 3-wide median; keep one spare. */
+const LATEST_TAIL_SAMPLES = 3;
+
+/**
+ * The same bpm, zone and liveness as `liveHrView` over the whole trace, for a caller that uses
+ * only the latest reading (the picture-in-picture feed): it smooths the tail, not 5,400 samples.
+ */
+export function latestHrView(
+  state: StrapState,
+  now: number,
+  profile: { maxHr: number; restingHr: number } | null,
+) {
+  return liveHrView(
+    { ...state, trace: state.trace.slice(-LATEST_TAIL_SAMPLES) },
+    now,
+    null,
+    profile,
+  );
+}
+
 export function liveHrView(
   state: StrapState,
   now: number,
@@ -68,7 +98,9 @@ export function liveHrView(
     state.bpm !== null && state.bpm >= HR_MIN_PLAUSIBLE && state.bpm <= HR_MAX_PLAUSIBLE
       ? state.bpm
       : null;
-  const bpm = smoothed.length ? smoothed[smoothed.length - 1] : raw;
+  // Whole beats: the median of three can land on a half, and no strap reading is that precise.
+  const median = smoothed.length ? smoothed[smoothed.length - 1] : raw;
+  const bpm = median === null ? null : Math.round(median);
   const live =
     bpm !== null &&
     state.bpmAt !== null &&
@@ -81,7 +113,7 @@ export function liveHrView(
     live,
     stale: bpm !== null && !live,
     zone,
-    points: samples.map((x, index) => ({ at: x.at, bpm: smoothed[index] })),
+    points: samples.map((x, index) => ({ at: x.at, bpm: Math.round(smoothed[index]) })),
     message: live ? 'Reading…' : bpm !== null ? 'Holding last reading…' : 'Waiting for your strap…',
   };
 }

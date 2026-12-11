@@ -6,12 +6,15 @@ import {
   type HealthConnectRecord,
 } from '@trainingai/shared/validation/health-connect-import';
 import { normalizeHealthConnectRecord } from './records';
+import { reportError } from '../../core/reporting/index';
 export function healthConnectAvailable() {
   return !isRunningInExpoGo() && !!TurboModuleRegistry.get('HealthConnect');
 }
 async function sdk() {
-  if (!healthConnectAvailable())
-    throw new Error('Install the Android development build with Health Connect support.');
+  if (!healthConnectAvailable()) {
+    reportError(new Error('HealthConnect is missing from this install'));
+    throw new Error('Health Connect is not available on this install. Update the app to the latest version.');
+  }
   const health = await import('react-native-health-connect');
   const status = await health.getSdkStatus();
   if (status === health.SdkAvailabilityStatus.SDK_UNAVAILABLE) {
@@ -42,6 +45,19 @@ export async function grantedHealthConnectTypes(): Promise<HealthConnectType[]> 
       (permission) => permission.accessType === 'read' && permission.recordType === type,
     ),
   );
+}
+/**
+ * Health Connect's own total of Steps over a window. It merges the phone's and the watch's
+ * overlapping records, which summing raw records cannot. Throws when it cannot read.
+ */
+export async function aggregateHealthConnectSteps(from: string, to: string): Promise<number> {
+  const result = await (
+    await sdk()
+  ).aggregateRecord({
+    recordType: 'Steps',
+    timeRangeFilter: { operator: 'between', startTime: from, endTime: to },
+  });
+  return result.COUNT_TOTAL;
 }
 export async function readHealthConnectPage(
   type: HealthConnectType,

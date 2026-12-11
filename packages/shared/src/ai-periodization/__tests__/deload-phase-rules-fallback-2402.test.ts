@@ -26,7 +26,7 @@ const exercise = (over: Partial<Ex> = {}): Ex => ({
 const signals = (over: Partial<PrescriptionSignals> = {}): PrescriptionSignals => ({
   trainingGoal: 'strength', autoApplyPrescriptions: false, effectiveTimeBudgetMin: 90,
   exercises: [exercise()], phase: 'deload', sessionsInPhase: 1, hoursSinceLastSession: 48,
-  consecutiveSessionDaysOfThisType: 0, soreMusclesInSession: [], soreMusclesOutOfSession: [],
+  consecutiveSessionDaysOfThisType: 0, soreMusclesInSession: [], recentlyTrainedMusclesInSession: [], soreMusclesOutOfSession: [],
   sorenessLogDate: 'none', activeInjuredMusclesInSession: [], morningCheckin: null, rpeTrend: null,
   repCompletionRate: null, weeklyTargets: {}, weeklyLogged: {}, volumeBudgetPerMuscleGroup: {},
   acwr: null, sleepTrend: null, hrvTrend: null, spo2Trend: null, illness: null,
@@ -71,7 +71,7 @@ describe('the fallback in a deload phase prescribes the deload the phase runs (#
   it('stays in the deload phase and does not re-offer a deload', () => {
     const p = build()
     expect(p.phase).toBe('deload')
-    // `deload_recommended` on a stored prescription is what the accept route flips the phase on.
+    // `deload_recommended` marks a one-day offer to accept (#3799).
     // The phase is already a deload; there is nothing to offer.
     expect(p.phaseAction).toBe('stay')
   })
@@ -102,7 +102,9 @@ describe('the call site names the plan for what it is', () => {
     const { readFileSync } = await import('node:fs')
     const { join } = await import('node:path')
     const src = readFileSync(join(__dirname, '..', 'generate-prescription.ts'), 'utf8')
-    expect(src).toMatch(/state\.phase === 'deload'\s*\?\s*'Your AI coach could not be reached, so this is your deload week/)
-    expect(src).toContain("so this is your program as written.'")
+    // #4548: the opening words depend on why the numbers are the program's own (model down, or week unread).
+    expect(src).toContain("'Your AI coach could not be reached'")
+    expect(src).toMatch(/state\.phase === 'deload'\s*\?\s*`\$\{cause\}, so this is your deload week/)
+    expect(src).toContain("`${cause}, so this is your program as written.`")
   })
 })

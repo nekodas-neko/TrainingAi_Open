@@ -1,13 +1,17 @@
 import { NextResponse } from 'next/server'
+import { READ } from '@trainingai/shared/health/read-names'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
-import { liveReadinessByDay } from '@trainingai/shared/health/live-readiness'
+import { liveReadinessByDay, liveReadinessByDayOnCurrentScale } from '@trainingai/shared/health/live-readiness'
 import { DEFAULT_TZ, todayInTz, ageFromDob, normalizeDateParamIso, shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 import { z } from 'zod'
 import { formatContributors, weakestContributor } from '@/lib/oura/contributors'
 import { scoreBand } from '@trainingai/shared/health/score-band'
 import { latestIllnessFromDerived } from '@trainingai/shared/health/illness-radar'
 import { strengthWindowEndingAt } from '@trainingai/shared/health/activity-score'
+import { dayStepCount } from '@trainingai/shared/health/activity-steps'
+import { readIndoorSteps } from '@/lib/health/indoor-steps'
+import { lostReads } from '@/lib/degraded-reads'
 import { buildReadinessPayload } from '@/lib/health/readiness-payload'
 import { getDailyGoals } from '@trainingai/shared/health/daily-goals'
 import { latestWeightKg } from '@trainingai/shared/health/latest-weight'
@@ -15,7 +19,8 @@ import { nightSessions, canonicalNightForDate, canonicalLatestNight } from '@tra
 import { metric, splitMeasured, type MetricLine } from './metrics'
 import { buildInsightText, type RecentComparison } from './insight-text'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
-import { ringValueStands } from '@trainingai/shared/health/source-rank'
+import { beforeSourceSwitch } from '@trainingai/shared/health/source-rank'
+import { ouraTemperatureDeviations } from '@/lib/oura/cloud/readiness-signals-map'
 
 // An enum, a date and a boolean.
 const MAX_BODY_BYTES = 4 * 1024
@@ -77,6 +82,9 @@ export async function POST(req: Request) {
   // it starts a day before that window — the slack covers a DST day in the 7 × 24 h span.
   const since7 = shiftDateStr(date, -7)
   const sessionsFrom = dateStrMidnightInTz(shiftDateStr(date, -7), tz)
+  // #4579: a goals read that fails is answered with no goals (the default step goal then stands in the
+  // Activity text), so it is named, and an Activity answer built on the stand-in is marked below.
+  const reads = lostReads({ userId, route: 'health-insight', tz })
   const [ouraRows, sleepRows, bodyMetrics, derivedRows, summaries, recentSessions, userProfile, userGoals, switchDay] = await Promise.all([
     repo.getOuraDaily(userId, since7, date),
     repo.listSleepSessions(userId, since7, date),
@@ -85,14 +93,14 @@ export async function POST(req: Request) {
     repo.getOuraDailySummary(userId, since7, date),
     repo.getWorkoutSessionsFrom(userId, sessionsFrom),
     repo.getUserById(userId),
-    repo.getUserGoals(userId).catch(() => null),
+    reads.settle(READ.goals, repo.getUserGoals(userId), null),
     repo.getOuraCloudSwitchDay(userId),
   ])
 
   const todayOura = ouraRows.find(r => r.date === date) ?? ouraRows[ouraRows.length - 1] ?? null
   // The ring's rollup stands only before the day the user switched to the Oura API (#2998): from
   // then its row is partial, and Oura's temperature is read instead.
-  const todaySummary = summaries.find(s => s.date === date && ringValueStands(s.date, switchDay)) ?? null
+  const todaySummary = summaries.find(s => s.date === date && beforeSourceSwitch(s.date, switchDay)) ?? null
   // todayOura can fall back to an older row — annotate so the model never reads a stale
   // day's Oura values as "today".
   const staleNote = todayOura && todayOura.date !== date
@@ -100,6 +108,14 @@ export async function POST(req: Request) {
     : null
 
   let entries: (MetricLine | string)[]
+  // #4548: the past day's treadmill-steps read failed. The day's steps are then not stated at all, the line
+  // says they could not be read (the device's count alone is a lower figure than the day's), and the answer is marked so neither client
+  // keeps it (the phone's `HealthInsight` and the web card both skip saving a `degraded` answer).
+  let stepsUnread = false
+  // #4579: the Activity figures stand on a read that was lost (the readiness payload's own `degraded`
+  // list for today; the goals read when its stand-in, the default goals, is what the text quotes).
+  // Marked the same way as unread steps: shown, never kept.
+  let figuresUnread = false
   // The three things the prompt used to ask the model to pick out. Computing them here rather
   // than describing them in English is the whole of RV-201.
   let headline: { label: string; value: string; band?: string | null } | null = null
@@ -120,11 +136,17 @@ export async function POST(req: Request) {
     weakest = weakestContributor(contributors)
     // Today is excluded from its own baseline, so "above the past week" cannot be satisfied by
     // today's own value sitting in the series it is compared against.
+    // #3824: today and the past week on one scale, so a week spanning #3778 is not read as a rise.
+    const onCurrentScale = liveReadinessByDayOnCurrentScale(derivedRows)
+    const todayDay = readinessMap.has(date) ? date : todayOura?.date ?? date
     recent = {
       noun: "the past week's scores",
-      values: ouraRows.filter(r => r.date !== date).map(r => readinessMap.get(r.date)).filter((v): v is number => v != null),
-      today: todayReadiness,
+      values: ouraRows.filter(r => r.date !== date).map(r => onCurrentScale.get(r.date)).filter((v): v is number => v != null),
+      today: todayReadiness == null ? null : onCurrentScale.get(todayDay) ?? null,
     }
+    // The source's own deviation through the generic shape (#3875), never its field name. The text the
+    // model reads is unchanged: Oura is the only source that fills it today.
+    const sourceTemp = todayOura ? ouraTemperatureDeviations([todayOura])[0] ?? null : null
     entries = [
       ...(todayReadiness == null ? [metric('Readiness score', null)] : []),
       `Contributors: ${formatContributors(contributors)}`,
@@ -132,8 +154,8 @@ export async function POST(req: Request) {
       // rollup has stopped, and the last ring row would otherwise stand for a week of nights.
       todaySummary?.tempDevC != null
         ? metric('Body temp deviation (vs personal ring baseline)', `${todaySummary.tempDevC > 0 ? '+' : ''}${todaySummary.tempDevC.toFixed(1)}°C`)
-        : metric('Body temp deviation', todayOura?.temperatureDeviation != null
-          ? `${todayOura.temperatureDeviation > 0 ? '+' : ''}${todayOura.temperatureDeviation.toFixed(1)}°C (Oura's reading)`
+        : metric('Body temp deviation', sourceTemp != null
+          ? `${sourceTemp.deviationC > 0 ? '+' : ''}${sourceTemp.deviationC.toFixed(1)}°C (Oura's reading)`
           : null),
       metric('Illness radar', latestIllness ? `${latestIllness.flag} (score ${latestIllness.score}/100, vs personal baseline)` : null),
     ]
@@ -155,13 +177,15 @@ export async function POST(req: Request) {
       headline = { label: 'Sleep duration', value: `${Math.round(todaySleep.durationHours * 60)} min`, band: null }
     }
     weakest = weakestContributor(sleepContributors)
+    const nightHrvMs = bodyMetrics.find(r => r.date === (todaySleep?.date ?? date))?.hrvMs ?? null
     entries = [
       ...(sleepScore == null ? [metric('Sleep score', null)] : []),
       ...(sleepScore != null
         ? [metric('Duration', todaySleep?.durationHours != null ? `${Math.round(todaySleep.durationHours * 60)} min` : null)]
         : []),
       metric('Efficiency', todaySleep?.efficiency != null ? `${todaySleep.efficiency}%` : null),
-      metric('Overnight HRV', todaySleep?.averageHrvMs != null ? `${Math.round(todaySleep.averageHrvMs)} ms` : null),
+      // #4254: the night's `body_metrics.hrv_ms`, the number the HRV card shows, not Oura's sleep-row average.
+      metric('Overnight HRV', nightHrvMs != null ? `${Math.round(nightHrvMs)} ms` : null),
       metric('Avg sleeping HR', todaySleep?.avgHeartRate != null ? `${Math.round(todaySleep.avgHeartRate)} bpm` : null),
       `Contributors: ${formatContributors(sleepContributors)}`,
     ]
@@ -194,6 +218,9 @@ export async function POST(req: Request) {
     // score that payload stored for that day (`oura_daily_derived.activity_score`, what the trends
     // and day views show) and the same shared strength window, at that day's local midnight.
     const todayBmForActivity = bodyMetrics.find(r => r.date === date) ?? null
+    // Only this section reads the goals: the others quote nothing from them, so a lost goals read leaves
+    // them exact and unmarked.
+    if (reads.names()?.includes(READ.goals)) figuresUnread = true
     const fallbackGoals = () => getDailyGoals({
       weightKg: latestWeightKg(bodyMetrics, date),
       heightCm: userProfile?.heightCm ?? null,
@@ -213,6 +240,7 @@ export async function POST(req: Request) {
     }
     if (date === todayInTz(tz)) {
       const page = await buildReadinessPayload(userId, tz)
+      if (page.degraded?.length) figuresUnread = true
       // `activitySignals` is null only when the page had nothing at all to score, which includes
       // no session in the window — so the zero below is the page's own count, not a default.
       activity = {
@@ -226,9 +254,13 @@ export async function POST(req: Request) {
       }
     } else {
       const window = strengthWindowEndingAt(recentSessions, date, tz)
+      // The day's step count as the screens show it, treadmill steps included (#3134).
+      const indoor = await readIndoorSteps(repo, userId, date, date)
+      stepsUnread = !indoor.ok
+      if (!indoor.ok) reads.lost(READ.treadmillSteps, indoor.error)
       activity = {
         score: derivedRows.find(r => r.day === date)?.activityScore ?? null,
-        steps: todayBmForActivity?.steps ?? null,
+        steps: dayStepCount(todayBmForActivity?.steps, indoor.logs),
         activeCalories: todayBmForActivity?.activeCalories ?? null,
         sessions7d: window.sessions7d,
         volume7dKg: window.volume7dKg,
@@ -244,7 +276,10 @@ export async function POST(req: Request) {
     }
     entries = [
       ...(activity.score == null ? [metric('Activity score', null)] : []),
-      metric('Steps', activity.steps != null ? `${activity.steps} (goal ${goals.stepGoal})` : null),
+      // A lost treadmill read is not "no reading was recorded": the line says it could not be read.
+      stepsUnread
+        ? 'Steps: could not be read just now'
+        : metric('Steps', activity.steps != null ? `${activity.steps} (goal ${goals.stepGoal})` : null),
       metric('Active calories', activity.activeCalories != null ? `${activity.activeCalories} kcal (goal ${goals.activeEnergyGoal} kcal)` : null),
       // Session count is a real count from our own history — zero sessions IS a measurement, not an
       // absent reading, so it stays a line rather than becoming "not measured".
@@ -267,6 +302,8 @@ export async function POST(req: Request) {
   // the model.
   if (dataLines.length === 0) {
     const insight = `No ${section.replace('-', ' ')} readings were recorded for ${date}, so there is nothing to interpret yet.`
+    // Not marked `degraded`: the unread steps are a line of their own below, so an activity answer always has
+    // data lines and never reaches here with them unread.
     return NextResponse.json({ insight })
   }
 
@@ -280,5 +317,5 @@ export async function POST(req: Request) {
   // the stored rows stay for history and nothing reads them on this path.
   const insight = buildInsightText({ headline, lines: dataLines, absent, weakest, recent, staleNote })
 
-  return NextResponse.json({ insight })
+  return NextResponse.json({ insight, ...(stepsUnread || figuresUnread ? { degraded: true } : {}) })
 }

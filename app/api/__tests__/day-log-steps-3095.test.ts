@@ -1,6 +1,6 @@
 // #3095: the day screen showed the ring's step count alone, so on a treadmill day it disagreed with
 // Home, which adds the session's steps. It now builds the figure with the same shared builder.
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 
 const TZ = 'Australia/Brisbane'
 
@@ -16,7 +16,9 @@ vi.mock('@/lib/observability', () => ({ reportServerError: vi.fn() }))
 vi.mock('@/lib/data', () => ({
   getRepository: async () => ({
     getDayLog: async () => [],
-    listBodyMetrics: async (_u: string, from: string) => [{ date: from, steps: repo.steps, weightKg: 80 }],
+    // The day's row, within whatever window is asked for (#3793: today's is read from a wider window).
+    listBodyMetrics: async (_u: string, from: string, to: string) =>
+      [{ date: todayInTz(TZ), steps: repo.steps, weightKg: 80 }].filter(m => m.date >= from && m.date <= to),
     getBodyFatCalibration: async () => null,
     listSleepSessions: async () => [],
     getDerivedScoresForDay: async () => null,
@@ -24,14 +26,20 @@ vi.mock('@/lib/data', () => ({
     listActivityLogs: async () => repo.activityLogs,
     getOuraDailySummary: async () => [],
     getOuraCloudSwitchDay: async () => null,
+    getOuraDaily: async () => [],   // #4338: read with the first batch, used only from the switch day
   }),
 }))
 
 import { NextRequest } from 'next/server'
 import { GET } from '@/app/api/day-log/route'
 import { todayInTz } from '@trainingai/shared/date-utils'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 
 const day = todayInTz(TZ)
+// #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
+// (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
+holdClockAtMiddayOf(day, TZ)
+afterAll(() => { vi.useRealTimers() })
 // Sessions start at local midday so the day cannot flip on a timezone edge.
 const activity = (activityType: string, steps: number) => ({
   id: activityType, userId: 'u1', date: day, activityType, title: activityType,

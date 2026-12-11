@@ -2,6 +2,7 @@
 // 28-day resting-HR mean, the value `resolveHrProfile` counts zone minutes with. Before, both read
 // the OLDEST reading in their window; the first cut of this fix read the newest single night.
 import { describe, it, expect } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { meanRestingHr, restingHrWindow, RESTING_HR_WINDOW_DAYS } from '../resting-hr-mean'
@@ -16,6 +17,9 @@ const row = (date: string, restingHeartRate: number | null) => ({ date, restingH
 
 // Days back from today, so no fixture pins one side of a rolling window.
 const today = todayInTz(TZ)
+// #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
+// (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
+holdClockAtMiddayOf(today, TZ)
 const daysAgo = (n: number) => shiftDateStr(today, -n)
 
 // date DESC, as `listBodyMetrics` returns it. Mean 55; newest 52, oldest 58.
@@ -29,6 +33,7 @@ function repoWith(metrics: unknown[]) {
     listBodyMetrics: async (_u: string, from: string, to: string) => { windows.push([from, to]); return metrics },
     getObservedHrProfile: async () => EMPTY_OBSERVED_HR,
     listFitnessTests: async () => [],
+    listSleepSessions: async () => [],
   } as never
   return { repo, windows }
 }
@@ -107,7 +112,7 @@ describe('no plan or cardio-week reader uses a single night (#3216)', () => {
 
   it('the plan snapshot reads the mean', () => {
     const src = read('packages/shared/src/running/assemble-plan-context.ts')
-    expect(src).toContain('meanRestingHr(metrics)')
+    expect(src).toContain('meanRestingHr(metrics, nightAlgorithmVersion(sleepSessions))')
     expect(src).not.toContain('latestRestingHr')
   })
 

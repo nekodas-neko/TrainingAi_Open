@@ -23,7 +23,7 @@
 //     one can reject a mutation queued by an older bundle, which dead-letters real data. The backlog
 //     entry flagged this for `sync/push`; it applies to EVERY schema the push path parses, which is
 //     a wider set than the entry named.
-//   * Routes with an external client — `health-connect/ingest` is fed by the owner's Tasker profile,
+//   * Routes with an external client — the retired `health-connect/ingest` was fed by the owner's Tasker profile,
 //     whose exact payload is not in this repo and cannot be checked from here. `scale-ble/samples`
 //     is the same shape for a different reason: its client is the APK's Kotlin service, and the APK
 //     does NOT update with a Railway deploy, so an old build can send a field a new schema does not
@@ -94,16 +94,22 @@
 //     plus `sync/push`. Tightening any of these can dead-letter a mutation queued by an older APK.
 //   * 7 external / native client — `oura-ble/{accel-chunks,live-steps,samples}`
 //     (4), `scale-ble/samples`, `hr-ingest` (its Kotlin clients are `PolarStrapService.kt` and
-//     `ScaleBleService.kt`), and `health-connect-ingest` (Tasker). The APK does not update with a
+//     `ScaleBleService.kt`) (the Tasker `health-connect-ingest` schema is retired). The APK does not update with a
 //     Railway deploy, so an old build can send a field a new schema does not name.
 //   * 1 third-party SDK wire format — `coach` (`DefaultChatTransport`).
-//   * 11 `generateObject` RESPONSE schemas — builder-chat 2, exercises/generate 1,
-//     generate-program 2, meal-plans/generate 2, meal-plans/generate/meal 2, nutrition/scan 2
+//   * 9 `generateObject` RESPONSE schemas — builder-chat 1, exercises/generate 1,
+//     generate-program 1 (11 until #3750 moved the shape those two share into
+//     `packages/shared/src/workout/model-program.ts`), meal-plans/generate 2, meal-plans/generate/meal 2, nutrition/scan 2
 //     (nutrition-goals/recommend left with its model call, #3286). These constrain the model's
 //     output, not a client's input.
 //
 // So the remaining count is a floor, not a debt. **The ratchet stays** — it is the mechanism that
 // keeps a NEW non-strict request schema out, which is what Q-464 was actually for.
+//
+// #4060: the six `generateObject` RESPONSE schemas above moved out of their route files into
+// `packages/shared/src/{workout,nutrition}/model-output-schemas.ts` (outside ROOTS: model output, never
+// a request) so the Gemini schema check can import them; those six routes reached zero and their rows
+// are gone.
 //
 // Reproduce the count: node scripts/check-strict-request-schemas.js --print
 'use strict';
@@ -126,22 +132,16 @@ const BASELINE = {
   // client sends an unread `confidence` (added to the schema, not exempted); builder-review.tsx
   // mints a `clientId` on every exercise in its live program state and sends it wholesale to
   // builder-chat (added to `GeneratedExerciseSchema` in generated-program.ts for the same reason).
-  'app/api/builder-chat/route.ts': 2,
+  // #3750: the exercise-and-session RESPONSE shape both program routes ask the model for moved to
+  // `packages/shared/src/workout/model-program.ts` (outside ROOTS: it is model output, never a
+  // request), so builder-chat and generate-program each drop from 2 to 1.
   'app/api/coach/route.ts': 1,
-  'app/api/exercises/generate/route.ts': 1,
-  'app/api/generate-program/route.ts': 2,
   'app/api/hr-ingest/route.ts': 1,
-  // Q-495 moved this schema out of the route so it could be unit-tested; the exemption moves with
-  // it, for the same reason as before — the Tasker payload's exact shape is not in this repo.
-  'packages/shared/src/validation/health-connect-ingest.ts': 1,
-  'app/api/nutrition/meal-plans/generate/meal/route.ts': 2,
-  'app/api/nutrition/meal-plans/generate/route.ts': 2,
   // BF-11b split the single-meal fields out into `CandidateSchema` so the route can return one
-  // entry per meal. All three here are `generateObject` RESPONSE schemas — the model's output, not
-  // a client's input — which is the exemption class this file's header describes and the reason the
-  // number was 2 rather than 0. The route parses no request schema at all; it reads `body.text`,
+  // entry per meal. Both here are `generateObject` RESPONSE schemas — the model's output, not a
+  // client's input — which is the exemption class this file's header describes. The third, the
+  // ingredient, moved to the shared `ModelIngredientSchema` (#3749). The route parses no request schema at all; it reads `body.text`,
   // `body.url` and `body.image` by hand with explicit type and size guards.
-  'app/api/nutrition/scan/route.ts': 3,
   // #2895 review, item 6: Oura's verification GET. Oura is the client and its query is not ours to
   // fix; a parameter it adds later would 400 every subscription's verification, so the schema
   // ignores unknown keys. The constant-time token compare is the check that matters.

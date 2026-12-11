@@ -1,3 +1,4 @@
+import type { EffortSource, EffortVsPlan } from '../workout/effort-vs-plan'
 import type { ProgramPhaseType } from './program'
 
 import type { RpeSource } from '../workout/rpe-source'
@@ -23,6 +24,9 @@ export interface SetLog {
   plannedWeightKg?: number
   /** #2450: whether `rpe` was tapped or left at the pre-fill (`set_logs.rpe_source`). */
   rpeSource?: RpeSource
+  /** #4159: how this set felt against the plan, and who chose it. Both or neither; stored, read by no decision. */
+  effortVsPlan?: EffortVsPlan | null
+  effortSource?: EffortSource | null
 }
 
 export interface ExerciseLog {
@@ -42,6 +46,9 @@ export interface ExerciseLog {
   interExerciseRestSec?: number
   prepTimeSec?: number
   exerciseDeloaded?: boolean
+  /** #3745: the after-the-last-set answer, -1 / 0 / +1 against the plan, and who chose it. */
+  effortVsPlan?: EffortVsPlan | null
+  effortSource?: EffortSource | null
   /** `exercise_library.exercise_type` via `exercise_id`, null when the log has none. Decides a
    *  display unit — see `isBodyweightType` in `1rm.ts` (RV-219). */
   exerciseType?: string | null
@@ -59,6 +66,8 @@ export interface ExerciseHistoryLogRow {
   volume?: number
   isEarlyDeload: boolean
   phaseType?: ProgramPhaseType
+  /** `exercise_logs.exercise_deloaded`: an AI per-exercise deload, stored with `estimated_1rm = 0` (#3666). */
+  exerciseDeloaded: boolean
   sets: Pick<SetLog, 'weightKg' | 'reps' | 'intensityPct' | 'rpe' | 'rpeSource'>[]
 }
 
@@ -76,4 +85,6 @@ export interface WorkoutSession {
   wasOverride: boolean
   intensityMode?: 'full' | 'deload' | null
   sessionRpe?: number | null
+  /** Whole seconds the workout was paused (#3266); null or absent means never paused. */
+  pausedSec?: number | null
 }

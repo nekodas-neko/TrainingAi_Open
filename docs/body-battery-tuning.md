@@ -157,6 +157,48 @@ time hrMax was re-estimated. The rates are unchanged; the stamp is `v7:rest+9bpm
   place (one row per user and day), so the snapshot is the only copy of the v6 values.
 - Not shared with the Activity score's move hours or the HR grade, which stay on 0.05 HRR (issue 2743).
 
+## ✅ v8 — goal-based exercise drain, 2026-11 (issue 3495)
+
+Owner sign-off 2026-11-03, with the condition that every source is interchangeable. The walk is
+v7's; on top of it `packages/shared/src/health/body-battery-exercise.ts` adds:
+
+- **Workouts:** each finished workout costs `WORKOUT_DRAIN_SHARE` (0.5) of the morning level per
+  session-volume goal of volume, drawn across the workout's own span.
+- **Steps:** the day's step count (`dayStepCount`) costs `STEP_DRAIN_SHARE` (0.45) of the morning
+  level per step goal, spread over the waking span (a day's total has no times).
+- Past the goal, up to `GOAL_RATIO_CAP` (1.5) times it.
+- **The gate is capability, never source or date:** a workout drains only when a per-minute
+  heart-rate series (readings ≤ 90 s apart) covers less than 80% of it; the steps only when one
+  covers less than 80% of the waking day. Where the walk can see the training it keeps it.
+- **Rest does not refill training** (the proposal's question 2): on a day with any exercise drain the
+  walk's level is held at or under the morning mark before the drain comes off. A day with no
+  exercise drain is v7 exactly.
+- **History:** the re-derive leaves every stored day before `BODY_BATTERY_RESCORE_SIGNED_OFF_FROM`
+  (2026-10-17) as it is, reported `before-sign-off`. Before the switch the ring's daytime heart rate
+  was not per-minute either, so the capability gate alone would have moved those days.
+- ⚠ The shares are set from the owner's 19 Aug checkpoints (everything hit ends near 0, a workout
+  alone keeps a reserve), not fitted. The proposal's pass tests are run on a replay before release.
+  Stamp: `v8:rest+9bpm:…:exw0.5:exs0.45:cap1.5:pm0.8`.
+
+## The replay harness (#3925)
+
+`scripts/tuning/body-battery-replay.cjs` replays the app's own finished-day recompute,
+`finishedBodyBatteryDay` (`lib/health/body-battery-replay.ts`), which `rederiveBodyBattery` writes
+through. It records the repository reads that function makes and replays the function on them, so
+it is on whatever model ships (v9 today: the v8 exercise drain, version-keyed baselines, the
+readiness anchor on the 75-centred scale) and holds no copy of a constant or a formula. Until
+#3925 it bundled the v7 walk alone, with the route's constants mirrored by hand.
+
+- `--capture FROM TO USER_ID` records from a database on this machine only (`LOCAL_DATABASE_URL`);
+  it refuses any other host and every repository method that is not a Body Battery read.
+- `--replay` and `--count` run the recompute on the recording. `--count` prints how many finished
+  days would change end value if finalised from the full day, by band, and how many have no row.
+- **Production, read-only:** the agent-key job `rederive-body-battery` with `dryRun: true` (no
+  approval needed) runs the same recompute on production and writes nothing. Save each 31-day
+  response and run `--count-report FILE...`: counts and bands only, safe for a public issue.
+- `lib/health/__tests__/body-battery-replay-3925.test.ts` holds the harness to the app: a fixture
+  day replays to exactly the row the re-derive writes.
+
 ## Open follow-up
 
 - **[ ] Re-run analysis #1 against v5 once ~2 weeks of v5 days exist.** It failed on v4

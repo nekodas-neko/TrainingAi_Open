@@ -1,5 +1,7 @@
-import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { useState, memo } from 'react';
+import { View } from 'react-native';
+import { Pressable } from '../../../shared/ui/Pressable';
+import { slopTo } from '../../../shared/ui/touchSlop';
 import {
   AppButton,
   AppText,
@@ -8,19 +10,34 @@ import {
   Skeleton,
   Stack,
   StatusIndicator,
+  SwipeReveal,
+  EnergyBattery,
+  ENERGY_LEVELS,
 } from '../../../shared/ui';
+import { readinessSpec } from '../../health/data/models';
+import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
+import {
+  deloadWhy,
+  recommendationControls,
+  recommendationStrip,
+  restDayCardModel,
+} from '../data/recommendation-reasons';
+import { DeloadStrip } from './DeloadStrip';
 import { useHome } from '../data/HomeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useJournalSelector } from '../../workouts/logging/WorkoutJournalProvider';
+import { selectActiveWorkout } from '../../workouts/logging/journal-selectors';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
+import { accentHeadingColor } from '../../../shared/theme/accent-heading';
 import type { SessionPreview } from '../../workouts/catalog';
 import { soreChipColor } from '../data/recommendation-presentation';
 import { homeRecommendationModel } from '../data/recommendation-model';
 import { SessionGlyph } from '../../workouts/components/SessionGlyph';
 import { failureNotice } from '../../../core/reporting/index.ts';
+import { ChangeTodayButton } from './ChangeTodayButton';
 
-export function HomeRecommendation({
+function HomeRecommendationImpl({
   trained,
   onReadiness,
   onStart,
@@ -37,21 +54,33 @@ export function HomeRecommendation({
 }) {
   const home = useHome();
   const { catalog, status, notice } = useWorkoutContext();
-  const { today } = useHealthData();
-  const journal = useWorkoutJournal();
+  const { today } = useHealthClock();
+  const activeWorkout = useJournalSelector(selectActiveWorkout);
   const { theme } = useTheme();
   const [error, setError] = useState<string | null>(null);
+  const [whyOpen, setWhyOpen] = useState(false);
+  const readiness = useWorkoutResource(readinessSpec(today));
   const rec = catalog?.recommendation;
   const model = homeRecommendationModel({
     catalog,
     catalogLoading: status === 'loading',
     trained,
-    active: journal.data.workouts.find((workout) => workout.status === 'active'),
+    active: activeWorkout ?? undefined,
     restChoice: home.restDays[today],
     mood: home.mood,
     moodFailed: !!home.errors[`mood:${today}`],
     today,
   });
+  const strip = recommendationStrip(rec, model);
+  const withStrip = (card: React.ReactElement) =>
+    strip ? (
+      <Stack gap="sm">
+        <DeloadStrip strip={strip} />
+        {card}
+      </Stack>
+    ) : (
+      card
+    );
   async function rest(value: boolean) {
     try {
       await home.store?.chooseRestDay(today, value);
@@ -70,7 +99,7 @@ export function HomeRecommendation({
   }
   if (model.kind === 'checkin' || !home.mood) {
     const session = model.kind === 'checkin' ? model.session : undefined;
-    return (
+    return withStrip(
       <Card tone="checkin">
         <AppText variant="eyebrow" style={{ color: theme.tones.checkin.foreground }}>
           Exercise Readiness
@@ -86,19 +115,53 @@ export function HomeRecommendation({
           </Stack>
         </Stack>
         <AppButton title="Log Readiness · ~15 sec" onPress={() => onReadiness(session)} />
-      </Card>
+      </Card>,
     );
   }
   if (model.kind === 'rest') {
+    // #3644: the current app's rest-day guidance, from the same shared `restDayGuidance`.
+    const guidance = restDayCardModel({
+      readiness: readiness.data,
+      soreMuscles: home.mood.soreMuscles,
+      consecutiveRestDays: rec?.consecutiveRestDays,
+      today,
+    });
     return (
       <Card tone="sleep">
         <Stack direction="row" align="center">
           <Icon name="moon" color={theme.tones.sleep.foreground} />
           <AppText variant="heading">Rest Day</AppText>
         </Stack>
-        <AppText variant="caption" tone="muted">
-          {model.reason}
+        <AppText variant="eyebrow" style={{ color: theme.tones.sleep.foreground }}>
+          {guidance.title}
         </AppText>
+        <AppText variant="caption" tone="muted">
+          {guidance.body}
+        </AppText>
+        {guidance.suggestions.length > 0 && (
+          <Stack gap="xs">
+            {guidance.suggestions.map((suggestion) => (
+              <Stack key={suggestion} direction="row" align="flex-start" gap="xs">
+                <AppText variant="caption" tone="muted">
+                  •
+                </AppText>
+                <AppText variant="caption" tone="muted" style={{ flex: 1 }}>
+                  {suggestion}
+                </AppText>
+              </Stack>
+            ))}
+          </Stack>
+        )}
+        {guidance.bedtime && (
+          <AppText variant="caption" style={{ fontWeight: '600' }}>
+            Recommended bedtime: {guidance.bedtime}
+          </AppText>
+        )}
+        {guidance.lowConfidence && (
+          <AppText variant="micro" tone="muted">
+            Based on limited data today.
+          </AppText>
+        )}
         <AppButton title="Train instead" variant="ghost" onPress={() => void rest(false)} />
         <StatusIndicator label="Rest day" error={error} />
       </Card>
@@ -119,8 +182,10 @@ export function HomeRecommendation({
   const done = model.state === 'done';
   const accent = home.preferences.cardColors?.recommendedToday ?? theme.homeCards.recommendedToday;
   const soreColor = soreChipColor(theme.mode, theme.status.warning);
-  const eyebrowColor = done ? theme.status.success : accent;
-  return (
+  const eyebrowColor = accentHeadingColor(done ? theme.status.success : accent, theme);
+  const controls = recommendationControls(model.action);
+  const why = rec && controls === 'rest-and-full' ? deloadWhy(rec) : null;
+  return withStrip(
     <Card tone="neutral" accent={done ? theme.status.success : accent} faint={!!done}>
       <Stack direction="row" align="center" justify="space-between">
         <AppText variant="eyebrow" style={{ color: eyebrowColor, fontWeight: '700' }}>
@@ -140,13 +205,12 @@ export function HomeRecommendation({
             gap: theme.spacing.xs,
           }}
         >
-          <AppText variant="heading">
-            {
-              { drained: '😴', low: '😑', ok: '😐', good: '😊', pumped: '⚡' }[
-                home.mood.energyLevel
-              ]
-            }
-          </AppText>
+          <View accessible accessibilityLabel={`Energy: ${home.mood.energyLevel}`}>
+            <EnergyBattery
+              level={ENERGY_LEVELS[home.mood.energyLevel]}
+              color={theme.colors.brandText}
+            />
+          </View>
           {home.mood.soreMuscles.length > 0 && (
             <View
               style={{
@@ -178,20 +242,32 @@ export function HomeRecommendation({
         <Stack style={{ flex: 1 }}>
           <AppText variant="hero">{model.name}</AppText>
           {!done && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Why this session?"
-              hitSlop={theme.spacing.sm}
-              onPress={() => openExplanation(session.id)}
-              style={{ alignSelf: 'flex-start' }}
-            >
-              <Stack direction="row" align="center" gap="xs">
-                <AppText variant="caption" tone="muted">
-                  Why this?
-                </AppText>
-                <Icon name="forward" size={theme.sizes.iconSmall} tone="muted" />
-              </Stack>
-            </Pressable>
+            <Stack direction="row" align="center" wrap gap="lg">
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Why this session?"
+                // One 20 dp line. The reach goes over the session name above and the gap below;
+                // neither is tappable (#3759).
+                hitSlop={{
+                  top: slopTo(theme.sizes.touchTarget, theme.sizes.iconSmall),
+                  bottom: slopTo(theme.sizes.touchTarget, theme.sizes.iconSmall),
+                  left: theme.spacing.sm,
+                  right: theme.spacing.sm,
+                }}
+                onPress={() => openExplanation(session.id)}
+                style={{ alignSelf: 'flex-start' }}
+              >
+                <Stack direction="row" align="center" gap="xs">
+                  <AppText variant="caption" tone="muted">
+                    Why this?
+                  </AppText>
+                  <Icon name="forward" size={theme.sizes.iconSmall} tone="muted" />
+                </Stack>
+              </Pressable>
+              {model.action !== 'resume' && model.action !== 'completed' && (
+                <ChangeTodayButton programSessionId={session.id} />
+              )}
+            </Stack>
           )}
         </Stack>
       </Stack>
@@ -235,11 +311,42 @@ export function HomeRecommendation({
             Completed Today
           </AppText>
         </Stack>
-      ) : model.action === 'deload' && rec ? (
+      ) : controls === 'rest-and-full' && why ? (
         <>
           <AppText variant="caption" tone="muted">
-            {rec.reason}
+            {why.cause ?? rec?.reason}
           </AppText>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Why this recommendation?"
+            accessibilityState={{ expanded: whyOpen }}
+            onPress={() => setWhyOpen(!whyOpen)}
+            style={{ minHeight: theme.sizes.touchTarget, justifyContent: 'center' }}
+          >
+            <Stack direction="row" align="center" gap="xs">
+              <AppText variant="caption" tone="brand" style={{ fontWeight: '600' }}>
+                Why this recommendation?
+              </AppText>
+              <Icon
+                name="expand"
+                size={theme.sizes.iconSmall}
+                tone="brand"
+                style={whyOpen ? { transform: [{ rotate: '180deg' }] } : undefined}
+              />
+            </Stack>
+          </Pressable>
+          {whyOpen && (
+            <Stack gap="xs">
+              <AppText variant="caption" style={{ fontWeight: '600' }}>
+                {why.headline}
+              </AppText>
+              {why.reasons.map((reason) => (
+                <AppText key={reason.kind} variant="caption" tone="muted">
+                  {reason.text}
+                </AppText>
+              ))}
+            </Stack>
+          )}
           <Stack direction="row">
             <AppButton
               title="Rest Day"
@@ -255,8 +362,37 @@ export function HomeRecommendation({
           </Stack>
         </>
       ) : (
-        <AppButton title="Start Workout" onPress={() => onStart(session.id)} />
+        // #2204: Start is the one control; a swipe left reveals Rest, which a second tap takes.
+        <SwipeReveal
+          radius={theme.radii.control}
+          rowBackground={theme.colors.brand}
+          actionWidth={theme.sizes.touchTarget * 2.5}
+          actions={[
+            {
+              key: 'rest',
+              label: 'Rest Day',
+              accessibilityLabel: 'Rest today instead',
+              icon: 'moon',
+              foreground: theme.tones.sleep.foreground,
+              background: theme.tones.sleep.background,
+              onPress: () => void rest(true),
+            },
+          ]}
+        >
+          <AppButton
+            title="Start Workout"
+            icon="swipeLeft"
+            accessibilityHint="Swipe left to rest today instead"
+            // The tray is hidden from a screen reader while closed, so Rest is also an action here.
+            accessibilityActions={[{ name: 'rest', label: 'Rest today instead' }]}
+            onAccessibilityAction={(event) => {
+              if (event.nativeEvent.actionName === 'rest') void rest(true);
+            }}
+            onPress={() => onStart(session.id)}
+          />
+        </SwipeReveal>
       )}
-    </Card>
+    </Card>,
   );
 }
+export const HomeRecommendation = memo(HomeRecommendationImpl);

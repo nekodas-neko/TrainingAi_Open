@@ -10,88 +10,65 @@ import org.junit.Test
 class PipPresenterTest {
   private val t0 = 1_792_000_000_000L
   private val resting = PipStatus(
-    exerciseName = "Bench press", phase = "resting", sets = 3, setsDone = 2,
+    exerciseName = "Bench press", phase = "resting", sets = 4, setsDone = 2, load = "80 kg × 8",
     restStartedAt = t0, restEndsAt = t0 + 90_000,
   )
   private val working = PipStatus(
-    exerciseName = "Bench press", phase = "working", sets = 3, setsDone = 1,
+    exerciseName = "Bench press", phase = "working", sets = 4, setsDone = 2,
     load = "80 kg × 8", setStartedAt = t0,
   )
-  private fun timer(frame: PipFrame) = frame as PipFrame.Timer
+  private val reading = PipHeartRate(128, "Aerobic", "#eab308", t0)
 
-  @Test fun `only an active workout phase opens the window`() {
-    for (phase in listOf("rest", "set", "complete", "summary")) assertTrue(phase, PipPolicy.isActivePhase(phase))
+  @Test fun `only an active workout phase opens the window, a pause included`() {
+    for (phase in listOf("ready", "rest", "set", "complete", "summary", "paused")) assertTrue(phase, PipPolicy.isActivePhase(phase))
     for (phase in listOf(PipPolicy.IDLE, "pre", "done", "", null)) assertFalse("$phase", PipPolicy.isActivePhase(phase))
   }
 
-  @Test fun `a rest counts up from its start against its target`() {
-    val frame = timer(PipPresenter.present("rest", resting, null, t0 + 45_500))
-    assertTrue(frame.rest)
-    assertEquals(t0, frame.countsFrom)
-    assertFalse(frame.overTime)
-    assertEquals("/ 1:30", frame.target)
-    assertEquals(0.5f, frame.fraction, 0.001f)
-    assertEquals("rest · 2/3", frame.label)
-    assertNull(frame.load)
+  @Test fun `leaving the app enters by hand only where the system does not enter on its own`() {
+    // Android 12 and later: a set, a rest and a pause auto-enter, so no manual entry.
+    for (phase in listOf("set", "ready", "rest", "paused")) assertFalse(phase, PipPolicy.entersOnLeave(phase, 34))
+    for (phase in listOf("complete", "summary")) assertTrue(phase, PipPolicy.entersOnLeave(phase, 34))
+    // Before Android 12 there is no auto-enter, so every active phase enters by hand.
+    for (phase in listOf("set", "ready", "rest", "paused", "complete", "summary")) assertTrue(phase, PipPolicy.entersOnLeave(phase, 30))
+    // No workout, no window.
+    assertFalse(PipPolicy.entersOnLeave(PipPolicy.IDLE, 34))
+    assertFalse(PipPolicy.entersOnLeave(null, 30))
   }
 
-  @Test fun `past its target the rest is over and its caption counts up from the rest's end`() {
-    val frame = timer(PipPresenter.present("rest", resting, null, t0 + 100_000))
-    assertTrue(frame.overTime)
-    assertEquals(t0 + 90_000, frame.overFrom)
-    assertEquals(1f, frame.fraction, 0f)
-    assertTrue(timer(PipPresenter.present("rest", resting, null, t0 + 90_000)).overTime)
-    assertFalse(timer(PipPresenter.present("rest", resting, null, t0 + 89_999)).overTime)
+  @Test fun `the system enters on its own only for a set, a rest, ready or a pause`() {
+    for (phase in listOf("set", "ready", "rest", "paused")) assertTrue(phase, PipPolicy.autoEnters(phase))
+    for (phase in listOf("complete", "summary", "pre", "done", PipPolicy.IDLE, "", null)) {
+      assertFalse("$phase", PipPolicy.autoEnters(phase))
+    }
   }
 
-  @Test fun `a rest with no target counts up from the last set, and with no start stands still`() {
-    val untimed = timer(PipPresenter.present("rest", resting.copy(restEndsAt = null), null, t0 + 30_000))
-    assertNull(untimed.target)
-    assertNull(untimed.overFrom)
-    assertEquals(0f, untimed.fraction, 0f)
-    assertEquals(t0, untimed.countsFrom)
-    val unanchored = timer(PipPresenter.present("rest", resting.copy(restStartedAt = null), null, t0 + 30_000))
-    assertNull(unanchored.countsFrom)
-    assertNull(unanchored.target)
-    assertEquals("done", timer(PipPresenter.present("complete", resting.copy(setsDone = 3), null, t0)).label)
+  @Test fun `the buttons per phase are at most three, the main one in the middle`() {
+    fun actions(phase: String, status: PipStatus? = null) = PipPresenter.buttons(phase, status, t0).map { it.action }
+    assertEquals(listOf("repsDown", "log", "repsUp"), actions("set"))
+    assertEquals(listOf("log", "pause"), actions("rest", resting))
+    assertEquals(listOf("log", "pause"), actions("rest", resting.copy(restEndsAt = null)))
+    assertEquals(listOf("log", "pause"), actions("ready", resting.copy(restStartedAt = null, restEndsAt = null)))
+    assertEquals(listOf("resume"), actions("paused"))
+    assertEquals(listOf("log"), actions("complete"))
+    assertEquals(listOf("log"), actions("summary"))
+    assertEquals(emptyList<String>(), actions("pre"))
+    assertEquals(emptyList<String>(), actions(PipPolicy.IDLE))
+    for (phase in listOf("set", "ready", "rest", "paused", "complete", "summary")) {
+      assertTrue(phase, PipPresenter.buttons(phase, resting, t0).size <= PipPolicy.MAX_ACTIONS)
+    }
+    assertEquals(listOf("Start set"), PipPresenter.buttons("rest", resting, t0).filter { it.action == "log" }.map { it.label })
   }
 
-  @Test fun `a set counts up to a three-minute arc in its colour, with its load`() {
-    val frame = timer(PipPresenter.present("set", working, "#a78bfa", t0 + 90_000))
-    assertFalse(frame.rest)
-    assertEquals(t0, frame.countsFrom)
-    assertEquals("set 2/3", frame.label)
-    assertEquals(0.5f, frame.fraction, 0.001f)
-    assertNull(frame.target)
-    assertEquals("80 kg × 8", frame.load)
-    assertEquals("#a78bfa", frame.setColor)
-    assertEquals(1f, timer(PipPresenter.present("set", working, null, t0 + 400_000)).fraction, 0f)
-  }
-
-  @Test fun `an unknown load shows nothing, never a made-up one`() {
-    assertNull(timer(PipPresenter.present("set", working.copy(load = null), null, t0)).load)
-    assertNull(PipPresenter.fromMap(mapOf("exerciseName" to "Squat", "phase" to "working", "load" to " "))?.load)
-    // A set with no start stands at 0:00 rather than guessing one.
-    val unstarted = timer(PipPresenter.present("set", working.copy(setStartedAt = null), null, t0 + 60_000))
-    assertNull(unstarted.countsFrom)
-    assertEquals(0f, unstarted.fraction, 0f)
-  }
-
-  @Test fun `the summary times its last-set rest, then shows the placeholder with Next`() {
-    val summaryRest = timer(PipPresenter.present("summary", resting.copy(setsDone = 3), null, t0 + 10_000))
-    assertEquals("done", summaryRest.label)
-    assertEquals(
-      PipFrame.Placeholder("Bench press", true),
-      PipPresenter.present("summary", resting.copy(phase = "ready", restEndsAt = null), null, t0),
-    )
-  }
-
-  @Test fun `the workout's end and a missing status show a placeholder without Next, never a blank window`() {
-    assertEquals(
-      PipFrame.Placeholder("Upper body", false),
-      PipPresenter.present("done", PipStatus("Upper body", "ready"), null, t0),
-    )
-    assertEquals(PipFrame.Placeholder("", false), PipPresenter.present("rest", null, null, t0))
+  @Test fun `the system is told the exercise and where the set is`() {
+    assertEquals("Bench press", PipPresenter.title(working))
+    assertNull(PipPresenter.title(null))
+    assertNull(PipPresenter.title(working.copy(exerciseName = " ")))
+    assertEquals("Set 3 of 4", PipPresenter.subtitle("set", working, t0))
+    assertEquals("Resting", PipPresenter.subtitle("rest", resting, t0))
+    assertEquals("Ready", PipPresenter.subtitle("ready", resting, t0))
+    assertEquals("Paused", PipPresenter.subtitle("paused", resting, t0))
+    assertNull(PipPresenter.subtitle("summary", resting, t0))
+    assertNull(PipPresenter.subtitle("set", null, t0))
   }
 
   @Test fun `wall time maps onto the chronometer's elapsed-realtime base`() {
@@ -113,17 +90,45 @@ class PipPresenterTest {
     val read = PipPresenter.fromMap(
       mapOf(
         "workoutId" to "w1", "sessionName" to "Upper body", "exerciseName" to "Bench press",
-        "phase" to "working", "nextSet" to 2.0, "sets" to 3.0, "setsDone" to 1.0, "load" to "80 kg × 8",
+        "phase" to "working", "nextSet" to 3.0, "sets" to 4.0, "setsDone" to 2.0, "load" to "80 kg × 8",
         "restEndsAt" to null, "label" to null, "startedAt" to t0.toDouble(), "setStartedAt" to t0.toDouble(),
-        "restStartedAt" to null, "nextUp" to null, "hr" to null,
+        "restStartedAt" to null, "nextUp" to null, "pausedAt" to null,
+        "hr" to mapOf("bpm" to 128.0, "zoneName" to "Aerobic", "zoneColor" to "#eab308", "at" to t0.toDouble()),
+        // #3734 and #3745.
+        "exerciseIndex" to 2.0, "exerciseCount" to 5.0, "workoutFrom" to (t0 - 600_000).toDouble(),
+        "nextUpIndex" to 3.0, "nextUpSets" to 3.0, "nextUpLoad" to "20 kg × 12",
+        "effortAsk" to mapOf("until" to (t0 + 20_000).toDouble(), "answer" to 0.0),
+        "accent" to "#00c84e",
       ),
     )
-    assertEquals(PipStatus("Bench press", "working", 3, 1, "80 kg × 8", t0, null, null), read)
+    assertEquals(
+      PipStatus(
+        "Bench press", "working", 4, 2, "80 kg × 8", t0, null, null, null, null, reading,
+        sessionName = "Upper body", exerciseIndex = 2, exerciseCount = 5, workoutFrom = t0 - 600_000,
+        nextUpIndex = 3, nextUpSets = 3, nextUpLoad = "20 kg × 12", effortUntil = t0 + 20_000,
+        effortAnswer = 0, accent = "#00c84e",
+      ),
+      read,
+    )
+    // An older app's payload, without the new keys, still reads.
+    val old = PipPresenter.fromMap(mapOf("exerciseName" to "Squat", "phase" to "resting"))!!
+    assertEquals(listOf(0, 0, null, null, null, null), listOf(old.exerciseIndex, old.exerciseCount, old.workoutFrom, old.effortUntil, old.effortAnswer, old.accent))
+    // An answer outside the three is not shown as one.
+    assertNull(PipPresenter.fromMap(mapOf("exerciseName" to "Squat", "phase" to "resting", "effortAsk" to mapOf("until" to 1.0, "answer" to 2.0)))!!.effortAnswer)
+    assertNull(PipPresenter.fromMap(mapOf("exerciseName" to "Squat", "phase" to "ready", "accent" to "green"))!!.accent)
     assertNull(PipPresenter.fromMap(null))
     assertNull(PipPresenter.fromMap(mapOf("phase" to "working")))
     assertNull(PipPresenter.fromMap(mapOf("exerciseName" to "x")))
     assertNull(PipPresenter.color("oklch(1 0 0)"))
     assertNull(PipPresenter.color(null))
     assertEquals("#a78bfa", PipPresenter.color("#a78bfa"))
+  }
+
+  @Test fun `a heart rate without a bpm or a time is dropped, not guessed`() {
+    val base = mapOf("exerciseName" to "Squat", "phase" to "working")
+    assertNull(PipPresenter.fromMap(base + ("hr" to mapOf("zoneName" to "Light", "at" to 1.0)))?.hr)
+    assertNull(PipPresenter.fromMap(base + ("hr" to mapOf("bpm" to 100.0)))?.hr)
+    assertNull(PipPresenter.fromMap(base + ("hr" to "128"))?.hr)
+    assertEquals(PipHeartRate(100, null, null, 1L), PipPresenter.fromMap(base + ("hr" to mapOf("bpm" to 100.0, "at" to 1.0)))?.hr)
   }
 }

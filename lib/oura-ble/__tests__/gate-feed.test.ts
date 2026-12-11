@@ -26,6 +26,11 @@ function frame(tag: number, ds: number, body: Uint8Array): OuraFrameEvent {
   return { tag, subOp: null, hex: tag.toString(16).padStart(2, '0') + len.toString(16).padStart(2, '0') + payloadHex }
 }
 
+const status = (state: OuraBleStatus['state']): OuraBleStatus => ({
+  state, battery: null, connectCount: 0, dropCount: 0, lastTimeToConnectMs: 0,
+  totalConnectedMs: 0, serviceUptimeMs: 0, consecutiveFailures: 0,
+})
+
 describe('gate-feed', () => {
   let events: GateFeedEvent[]
   const listener = (ev: GateFeedEvent) => events.push(ev)
@@ -64,14 +69,14 @@ describe('gate-feed', () => {
 
   it('emits disconnect on a terminal status', async () => {
     const unsub = await subscribeGateFeed(listener)
-    onStatus({ state: 'disconnected' } as OuraBleStatus)
+    onStatus(status('disconnected'))
     expect(events).toEqual([{ type: 'disconnect' }])
     unsub()
   })
 
   it('does not emit disconnect on a live status', async () => {
     const unsub = await subscribeGateFeed(listener)
-    onStatus({ state: 'connected' } as OuraBleStatus)
+    onStatus(status('ready'))
     expect(events).toHaveLength(0)
     unsub()
   })

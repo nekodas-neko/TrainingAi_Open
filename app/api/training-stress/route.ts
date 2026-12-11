@@ -10,9 +10,9 @@ import {
   ageFromDob,
   dateStrMidnightInTz,
   shiftDateStr,
-  localClockTimeToDate,
 } from '@trainingai/shared/date-utils';
 import { rateLimit } from '@/lib/rate-limit';
+import { activityLogWindow } from '@trainingai/shared/running/heart-health';
 import {
   computeTrainingStress,
   metGridFromDaytimeSamples,
@@ -29,13 +29,15 @@ import {
 } from '@trainingai/shared/health/training-stress-recheck';
 import { BASELINE_MIN_NIGHTS, storedReadinessLearning } from '@trainingai/shared/health/readiness-composite';
 import { isOwnReadinessSource } from '@trainingai/shared/health/live-readiness';
+import { readinessModelVersionOf } from '@trainingai/shared/health/readiness-decision-thresholds';
 import { resolveDayMetPerMinute } from '@trainingai/shared/health/met-input';
-import { ouraCloudMetGrid } from '@trainingai/shared/health/oura-cloud-met';
+import { perMinuteMovementGrid } from '@trainingai/shared/health/per-minute-movement';
 import { ouraIdForActivityType } from '@trainingai/shared/health/daily-energy';
 import { metForActivity, intensityFromRpe } from '@trainingai/shared/health/workout-energy';
 import type { ActivityLog } from '@trainingai/shared/types/body';
 import { resolveMinutes } from '@trainingai/shared/inputs/cascade';
 import { stepCandidates, MAX_KCAL_RECORD_MIN } from '@trainingai/shared/inputs/adapters';
+import { logError } from '@/lib/observability/log-error'
 
 /** #2115 v4: how far back rung 1b may reach for a weight to convert active calories with. */
 const KCAL_MET_WEIGHT_WINDOW_DAYS = 30;
@@ -95,7 +97,7 @@ export async function GET(req: Request) {
     void (async () => {
       for (const day of stale) {
         await evaluateTrainingStressDay(repo, userId, tz, day).catch((err) =>
-          console.error(`[training-stress] re-evaluating ${day} failed:`, err),
+          logError(`[training-stress] re-evaluating ${day} failed:`, err),
         );
       }
     })();
@@ -114,7 +116,8 @@ async function evaluateTrainingStressDay(
   date: string,
 ): Promise<TrainingStressResponse> {
   const dayStart = dateStrMidnightInTz(date, tz);
-  const dayEnd = new Date(dayStart.getTime() + 86_400_000);
+  // The next local midnight, not start + 24 h: a DST day is 23 or 25 hours long (#3388).
+  const dayEnd = dateStrMidnightInTz(shiftDateStr(date, 1), tz);
   const rhrWindowStart = shiftDateStr(date, -TRAINING_STRESS_RHR_WINDOW_DAYS);
   // #2115 v4: rung 1b converts active calories with the latest weight within 30 days.
   const weightWindowStart = shiftDateStr(date, -KCAL_MET_WEIGHT_WINDOW_DAYS);
@@ -131,7 +134,7 @@ async function evaluateTrainingStressDay(
     activityRows,
     kcalRows,
     stepRows,
-    cloudActivity,
+    movementSeries,
   ] = await Promise.all([
     repo.getOuraDailyDerived(userId, date, date),
     repo.getOuraDailySummary(userId, date, date),
@@ -147,13 +150,16 @@ async function evaluateTrainingStressDay(
     repo.listActivityLogs(userId, date, date),
     movementIntervals(repo, userId, 'active_kcal', intervalsFrom, dayEnd),
     movementIntervals(repo, userId, 'steps', intervalsFrom, dayEnd),
-    // #2985: Oura's activity day starts at 4 a.m., so the day before holds this day's first hours.
-    repo.getOuraCloudActivitySeries(userId, shiftDateStr(date, -1), date),
+    // #2985: a source's movement day may start before local midnight (Oura's at 4 a.m.), so the day
+    // before can hold this day's first hours.
+    repo.getPerMinuteMovementSeries(userId, shiftDateStr(date, -1), date),
   ]);
 
   const derived = derivedRows[0] ?? null;
   // Readiness must be our own composite, whatever device fed it (#2992), never Oura's own score.
   const readiness = isOwnReadinessSource(derived?.readinessSource) ? derived!.readinessScore : null;
+  // #3824: a stored row keeps the scale it was written on, so the readiness cut is chosen by its stamp.
+  const readinessModelVersion = readinessModelVersionOf(derived?.modelVersions);
   // #2992: learning is read from our stored composite's own contributors, so an Oura Cloud day (no
   // ring summary) is judged on its own normals. Rows that cannot say keep the ring-summary rule.
   const readinessProvisional =
@@ -170,14 +176,14 @@ async function evaluateTrainingStressDay(
 
   // #2115 v4: the day's `MET/min`, minute by minute from local midnight to the end of the day (or
   // now, for today), each minute from the best route that has it. The ring's own grid is rung 1 (J-6:
-  // keyed on each bin's wall-clock minute, so charger gaps stay gaps), then Oura's MET series where
-  // the ring has no minute (#2985); a minute nothing fills stays null, and `computeTrainingStress`
+  // keyed on each bin's wall-clock minute, so charger gaps stay gaps), then a connector's per-minute
+  // movement series where the ring has no minute (#2985); a minute nothing fills stays null, and `computeTrainingStress`
   // caps and renormalises over those.
   const grid = metGridFromDaytimeSamples(daytime.met);
   const met = resolveDayMetPerMinute(
     {
       ringGrid: grid,
-      cloudGrid: ouraCloudMetGrid(cloudActivity, dayStart.getTime(), dayEnd.getTime()),
+      movementGrid: perMinuteMovementGrid(movementSeries, dayStart.getTime(), dayEnd.getTime()),
       ringMotion: daytime.motion ?? [],
       ringStillFramesMs: daytime.still ?? [],
       sleepSessions: sleepRows.map((r) => ({
@@ -222,6 +228,7 @@ async function evaluateTrainingStressDay(
     sex: user?.sex ?? null,
     rhr: rhr?.value ?? null,
     readiness,
+    readinessModelVersion,
     readinessProvisional,
     vo2maxInputs: {
       restingHr: rhr?.value ?? null,
@@ -265,7 +272,7 @@ async function evaluateTrainingStressDay(
           },
     );
   } catch (err) {
-    console.error('[training-stress] persist failed (read still served):', err);
+    logError('[training-stress] persist failed (read still served):', err);
   }
   return rhr != null && rhr.day !== date ? { ...result, rhrFromDay: rhr.day } : result;
 }
@@ -276,18 +283,15 @@ function activityWindow(
   a: ActivityLog,
   tz: string,
 ): { startMs: number; endMs: number; met: number | null; source: string }[] {
-  const start = localClockTimeToDate(a.date, a.startTime, tz);
-  let end = localClockTimeToDate(a.date, a.endTime, tz);
-  if (!start) return [];
-  if (!end && a.durationMin != null && a.durationMin > 0)
-    end = new Date(start.getTime() + a.durationMin * 60_000);
-  if (!end) return [];
-  // An end before the start crossed midnight.
-  const endMs = end.getTime() <= start.getTime() ? end.getTime() + 86_400_000 : end.getTime();
+  // The one rule for placing a log (`activityLogWindow`): an end before the start crossed midnight,
+  // an end equal to the start is not a 24-hour interval, a duration-substituted span must be
+  // plausible. The old copy here turned a 15:50-15:50 log into a day-long movement interval.
+  const w = activityLogWindow(a, tz);
+  if (!w) return [];
   return [
     {
-      startMs: start.getTime(),
-      endMs,
+      startMs: w.from.getTime(),
+      endMs: w.to.getTime(),
       met: metForActivity(ouraIdForActivityType(a.activityType), intensityFromRpe(null)),
       source: 'activity_log',
     },

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from '../../../shared/ui/Pressable';
 import {
   AppButton,
   AppText,
@@ -58,7 +59,7 @@ export function AchievementsSection({
           <AppText variant="micro" tone="brand">
             {counts ? `${counts.unlocked} / ${counts.total}` : '— / —'}
           </AppText>
-          <DisclosureIcon expanded={expanded} />
+          <DisclosureIcon expanded={expanded} collapsed="right" size={theme.sizes.iconCompact} />
         </Stack>
       </Pressable>
       {loading && !rewards ? (

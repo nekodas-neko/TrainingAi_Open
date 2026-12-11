@@ -20,10 +20,10 @@ const getOuraDaily = vi.fn(async (_u: string, _f: string, _t: string) => [] as u
 const getOuraDailyDerived = vi.fn(async (_u: string, _f: string, _t: string) => [] as unknown[])
 const listRecentPersonalRecords = vi.fn(async (_u: string, _f: Date, _t: Date) => [] as unknown[])
 const listExerciseLibrary = vi.fn(async () => [] as unknown[])
+const listExerciseNameTypes = vi.fn(async () => [] as unknown[])
 const getExerciseMuscleAssignments = vi.fn(async (_n: string[]) => ({}) as Record<string, unknown[]>)
 const getFriendIds = vi.fn(async (_u: string) => [] as string[])
 const upsertAiHealthInsight = vi.fn(async () => undefined)
-const readFreshInsight = vi.fn(async (..._a: unknown[]) => null as string | null)
 const generateText = vi.fn(async (_o: unknown) => ({ text: '  the recap  ' }))
 
 const TZ = 'America/New_York'          // deliberately NOT DEFAULT_TZ — see the file header
@@ -33,24 +33,15 @@ vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser 
 // above the const declarations above, so touching them at factory time is a TDZ error.
 const repo = () => ({
   getWorkoutSessionsFrom, listBodyMetrics, listSleepSessions, getOuraDaily, getOuraDailyDerived,
-  listRecentPersonalRecords, listExerciseLibrary, getExerciseMuscleAssignments, getFriendIds,
+  listRecentPersonalRecords, listExerciseLibrary, listExerciseNameTypes, getExerciseMuscleAssignments, getFriendIds,
   upsertAiHealthInsight,
+  // #4547: the switch-day lookup is a named read now; a stub without it reads as a lost one.
+  getOuraCloudSwitchDay: async () => null,
 })
 vi.mock('@/lib/data', () => ({ getRepository: async () => repo(), getRepositoryAsync: async () => repo() }))
 vi.mock('ai', () => ({ generateText: (o: unknown) => generateText(o) }))
 vi.mock('@/lib/ai/instrument', () => ({
-  aiModel: () => ({}),
   loggedGenerateText: async (_m: unknown, run: () => Promise<{ text: string }>) => run(),
-}))
-vi.mock('@/lib/ai/insight-cache', () => ({
-  // Content-derived, not length-derived: the whole point of the hash is that a changed input
-  // invalidates a cached digest, and a length stub cannot tell 42 from 80.
-  hashInsightContext: (p: string) => {
-    let h = 5381
-    for (let i = 0; i < p.length; i++) h = ((h * 33) ^ p.charCodeAt(i)) >>> 0
-    return `h:${h.toString(16)}`
-  },
-  readFreshInsight: (...a: unknown[]) => readFreshInsight(...a),
 }))
 
 import { GET } from '@/app/api/weekly-digest/route'
@@ -68,15 +59,14 @@ const session = (startedAt: Date, volume: number) => ({
 
 beforeEach(() => {
   for (const m of [getWorkoutSessionsFrom, listBodyMetrics, listSleepSessions, getOuraDaily,
-                   getOuraDailyDerived, listRecentPersonalRecords, listExerciseLibrary,
+                   getOuraDailyDerived, listRecentPersonalRecords, listExerciseLibrary, listExerciseNameTypes,
                    getExerciseMuscleAssignments, getFriendIds, upsertAiHealthInsight,
-                   readFreshInsight, generateText]) m.mockClear()
+                   generateText]) m.mockClear()
   getWorkoutSessionsFrom.mockResolvedValue([])
   for (const m of [listBodyMetrics, listSleepSessions, getOuraDaily, getOuraDailyDerived,
-                   listRecentPersonalRecords, listExerciseLibrary]) m.mockResolvedValue([])
+                   listRecentPersonalRecords, listExerciseLibrary, listExerciseNameTypes]) m.mockResolvedValue([])
   getExerciseMuscleAssignments.mockResolvedValue({})
   getFriendIds.mockResolvedValue([])
-  readFreshInsight.mockResolvedValue(null)
   generateText.mockResolvedValue({ text: '  the recap  ' })
   freshUser()
 })
@@ -160,7 +150,6 @@ describe('the digest is recomputed, never cached or degraded (RV-201)', () => {
     await post()
     expect(generateText).not.toHaveBeenCalled()
     expect(upsertAiHealthInsight).not.toHaveBeenCalled()
-    expect(readFreshInsight).not.toHaveBeenCalled()
   })
 
   it('answers 200 with the metrics on every path — there is no longer one that does not', async () => {

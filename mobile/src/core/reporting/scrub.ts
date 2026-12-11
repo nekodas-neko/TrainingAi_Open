@@ -77,12 +77,17 @@ function schemaFailure(error: unknown): string | null {
     typeof issue.code === 'string' && /^[a-z_]{1,40}$/.test(issue.code) ? issue.code : 'invalid';
   return `unexpected data at ${path || 'root'} (${code})`;
 }
-function isNetworkFailure(error: unknown): boolean {
+export function isNetworkFailure(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   return (
     error.name === 'AbortError' ||
     error.name === 'TimeoutError' ||
-    /network request failed|failed to fetch|network error|aborted|timed? ?out/i.test(error.message)
+    // expo/fetch on Android words a dropped or cancelled request as "fetch failed: Fetch request has
+    // been canceled" or "fetch failed: java.net.SocketException: Socket closed" (12 Nov: five during
+    // one workout whose sets all synced on retry).
+    /network request failed|failed to fetch|fetch failed|network error|aborted|cancell?ed|socket ?(closed|exception)|timed? ?out/i.test(
+      error.message,
+    )
   );
 }
 

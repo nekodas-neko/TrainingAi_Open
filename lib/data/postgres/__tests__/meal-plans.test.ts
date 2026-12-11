@@ -18,7 +18,7 @@ describe.skipIf(!canRun)('meal plans — ownership and activation', () => {
   let pool: import('pg').Pool
   let repo: import('@/lib/data/repository').WorkoutRepository
 
-  const planInput = (name: string, activate = false) => ({
+  const planInput = (name: string, activate = false): import('@/lib/data/postgres/slices/meal-plans').CreateMealPlanInput => ({
     name,
     mealsPerDay: 3,
     targetCalories: 1800,

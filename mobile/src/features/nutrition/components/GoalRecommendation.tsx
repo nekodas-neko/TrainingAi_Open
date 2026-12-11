@@ -1,4 +1,9 @@
 import { ACTIVITY_LEVELS } from '@trainingai/shared/types/user';
+import { activityLevelLabel } from '../../settings/data/goal-labels';
+import {
+  goalShownForPeriod,
+  recommendationGoalsPatch,
+} from '@trainingai/shared/nutrition/goal-recommendation-apply';
 import { useState, useEffect, useRef } from 'react';
 import { z } from 'zod';
 import {
@@ -16,6 +21,7 @@ import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useNutrition } from '../data/NutritionProvider';
 import { goalReviewError } from '../data/goal-recommendation-error';
 import { failureNotice } from '../../../core/reporting/index.ts';
+import { saveErrorMessage } from '../data/food-values';
 const recSchema = z.object({
   id: z.string(),
   current: z
@@ -67,10 +73,14 @@ export function GoalRecommendation({
   const [error, setError] = useState<string | null>(null);
   const rec = draft.value.rec;
   const requested = useRef(false);
+  // The scheduled recommendation is requested once, when the draft is ready; the effect reads the
+  // latest generate so it never runs a stale closure, and `requested` stops any second request.
+  const generateRef = useRef(generate);
+  generateRef.current = generate;
   useEffect(() => {
     if (source && draft.ready && !requested.current) {
       requested.current = true;
-      void generate();
+      void generateRef.current();
     }
   }, [source, draft.ready]);
   async function generate() {
@@ -103,16 +113,12 @@ export function GoalRecommendation({
     }
     setBusy(true);
     const selected = new Set(draft.value.selected);
-    const goals: Record<string, number> = {};
+    // The stored goals are daily in both modes; weekly mode only shows them ×7 (#3643).
+    const goals = recommendationGoalsPatch(rec.recommended, {
+      steps: selected.has('steps'),
+      water: selected.has('water'),
+    });
     const targets: Record<string, number> = {};
-    if (selected.has('steps')) {
-      goals.stepsGoal =
-        rec.recommended.stepsGoal * (rec.current.stepsGoalType === 'weekly' ? 7 : 1);
-    }
-    if (selected.has('water')) {
-      goals.waterGoalMl =
-        rec.recommended.waterMl * (rec.current.waterGoalType === 'weekly' ? 7 : 1);
-    }
     for (const [choice, key] of [
       ['protein', 'proteinG'],
       ['carbs', 'carbsG'],
@@ -173,16 +179,18 @@ export function GoalRecommendation({
       });
       onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not apply the selected goals.');
+      setError(saveErrorMessage(cause, 'Could not apply the selected goals.'));
     } finally {
       setBusy(false);
     }
   }
+  const shown = (daily: number | null, period: string | null) =>
+    daily == null ? '—' : goalShownForPeriod(daily, period);
   const options = rec
     ? [
         {
           value: 'steps',
-          label: `Steps: ${rec.current.stepsGoal ?? '—'} → ${rec.recommended.stepsGoal * (rec.current.stepsGoalType === 'weekly' ? 7 : 1)} (${rec.current.stepsGoalType ?? 'daily'})`,
+          label: `Steps: ${shown(rec.current.stepsGoal, rec.current.stepsGoalType)} → ${goalShownForPeriod(rec.recommended.stepsGoal, rec.current.stepsGoalType)} (${rec.current.stepsGoalType ?? 'daily'})`,
         },
         {
           value: 'protein',
@@ -195,14 +203,14 @@ export function GoalRecommendation({
         { value: 'fat', label: `Fat: ${rec.current.fatG ?? '—'} → ${rec.recommended.fatG} g` },
         {
           value: 'water',
-          label: `Water: ${rec.current.waterGoalMl ?? '—'} → ${rec.recommended.waterMl * (rec.current.waterGoalType === 'weekly' ? 7 : 1)} ml (${rec.current.waterGoalType ?? 'daily'})`,
+          label: `Water: ${shown(rec.current.waterGoalMl, rec.current.waterGoalType)} → ${goalShownForPeriod(rec.recommended.waterMl, rec.current.waterGoalType)} ml (${rec.current.waterGoalType ?? 'daily'})`,
         },
         ...(rec.recommended.activityLevel &&
         rec.recommended.activityLevel !== rec.current.activityLevel
           ? [
               {
                 value: 'activity',
-                label: `Activity: ${rec.current.activityLevel ?? '—'} → ${rec.recommended.activityLevel}`,
+                label: `Activity: ${activityLevelLabel(rec.current.activityLevel)} → ${activityLevelLabel(rec.recommended.activityLevel)}`,
               },
             ]
           : []),

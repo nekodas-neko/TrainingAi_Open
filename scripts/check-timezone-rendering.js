@@ -53,7 +53,6 @@ const EXEMPT_PREFIXES = [
 const REVIEWED_BENIGN = new Set([
   // RV-179 triage of the device-clock getters (2026-10-07). Each was read; none is a rendering bug.
   'app/api/day-log/route.ts',                       // getHours() on `toZonedTime(startedAt, tz)` — the zoned-time idiom, already in the user's zone
-  'lib/day-review-reminders.ts',                    // getMinutes() is arithmetic on the Date it just set to the user's bedtime for a device notification; nothing is rendered
   'lib/oura-ble/continuous-capture.ts',             // the phone's own hour decides whether the ring's daytime capture runs — device-local is the point of that battery policy
   'packages/shared/src/utils.ts',                   // localDateString / localDatetimeString: device-local by name and by contract
   // The one LB-126 deliberately did NOT convert: this renders a MONTH and YEAR from
@@ -120,7 +119,8 @@ function findOffenderLines(content) {
   lines.forEach((line, i) => {
     // The option object can span lines; scan a small window for an explicit timeZone.
     const window = lines.slice(i, i + 6).join('\n');
-    const hasZone = /timeZone\s*:/.test(window);
+    // `timeZone,` / `timeZone }` is the shorthand property — the native app passes its zone that way.
+    const hasZone = /\btimeZone\s*(?::|,|\})/.test(window);
     if (PATTERN.test(line) && !hasZone) hit.push(i + 1);
     else if (LOCALE_STRING.test(line) && !hasZone && (NEW_DATE_RECEIVER.test(line) || DATE_OPTION.test(window))) hit.push(i + 1);
     else if (INTL_FORMAT.test(line) && !INTL_READS_ZONE.test(line) && !hasZone) hit.push(i + 1);
@@ -137,7 +137,9 @@ function scan(rel, content) {
 module.exports = { findOffenderLines };
 
 if (require.main === module) runMain(async () => {
-  for (const top of ['app', 'components', 'lib', 'packages']) {
+  // mobile/src: the native app (#3803). Its admin screens are NOT exempt — unlike the web admin console
+  // they render the user's own data, not device diagnostics.
+  for (const top of ['app', 'components', 'lib', 'packages', 'mobile/src']) {
     const dir = path.join(root, top);
     if (fs.existsSync(dir)) walk(dir);
   }

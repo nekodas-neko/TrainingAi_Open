@@ -14,15 +14,28 @@
 // of the move: every current consumer is DOM or SVG.
 export interface ScoreBand { label: 'High' | 'Moderate' | 'Low'; color: string }
 
-export const SCORE_BAND_COLOR = {
-  High: 'var(--accent-green)',
-  Moderate: 'var(--accent-amber)',
-  Low: 'var(--destructive)',
+/** The good / warning / bad triad, once (#2148). Every band in the app reads these three and no hex
+ *  spelling of them; `check-hex-literals` and `band-colours-read-the-token.test.ts` hold the line.
+ *  Preview maps them to its status colours with `bandColor()` (`mobile/src/shared/theme/tokens.ts`). */
+export const BAND_COLOR = {
+  good: 'var(--accent-green)',
+  warning: 'var(--accent-amber)',
+  bad: 'var(--destructive)',
 } as const
 
+export const SCORE_BAND_COLOR = {
+  High: BAND_COLOR.good,
+  Moderate: BAND_COLOR.warning,
+  Low: BAND_COLOR.bad,
+} as const
+
+/** The band floors on the current scale; the one spelling of 70 / 50. */
+export const SCORE_BAND_HIGH_MIN = 70
+export const SCORE_BAND_MODERATE_MIN = 50
+
 export function scoreBand(score: number): ScoreBand {
-  if (score >= 70) return { label: 'High', color: SCORE_BAND_COLOR.High }
-  if (score >= 50) return { label: 'Moderate', color: SCORE_BAND_COLOR.Moderate }
+  if (score >= SCORE_BAND_HIGH_MIN) return { label: 'High', color: SCORE_BAND_COLOR.High }
+  if (score >= SCORE_BAND_MODERATE_MIN) return { label: 'Moderate', color: SCORE_BAND_COLOR.Moderate }
   return { label: 'Low', color: SCORE_BAND_COLOR.Low }
 }
 

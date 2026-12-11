@@ -3,14 +3,22 @@ import { DEFAULT_TZ, toAestDay, isCalendarDate } from '@trainingai/shared/date-u
 import { LogExercisePayloadSchema } from '@trainingai/shared/workout/log-payload';
 import { CompleteWorkoutPayloadSchema } from '@trainingai/shared/workout/complete-payload';
 import { EditedAtSchema } from '@trainingai/shared/sync/edited-at';
+import {
+  EffortSourceSchema,
+  EffortVsPlanSchema,
+} from '@trainingai/shared/workout/effort-vs-plan';
 import type { PendingWrite } from '../../../core/sync/pushMutation.ts';
-import type { CatalogIdentity, SessionPreview } from '../catalog.ts';
+import { rejectionSchema } from '../../../core/sync/set-aside.ts';
+import { PLAN_PHASES, type CatalogIdentity, type SessionPreview } from '../catalog.ts';
+import { workoutFlow } from './flow.ts';
+import { dropOpenDefaults, dropUnseenDefaults, effortPayload } from './effort.ts';
 import { measuredExerciseTiming } from './timing.ts';
 import { expectedRpe, initialWeight, prescribedWeight } from './targets.ts';
 import {
   defaultTimers,
   defaultWorkoutPreferences,
   timerPreferencesSchema,
+  weightUnitsByName,
   workoutPreferencesSchema,
 } from './preferences.ts';
 import { warmupBudgetMin } from '@trainingai/shared/workout/duration-model';
@@ -35,6 +43,10 @@ const setSchema = z.object({
   rpe: z.number().int().min(5).max(10).nullable().default(null),
   rpeSource: z.enum(['expected', 'rated']).nullable().default(null),
   suggestionHandled: z.boolean().default(false),
+  // #4225: the weight this set was last filled in with (from the plan, or carried from the set
+  // before). A weight that differs from it was edited by hand or recorded. Absent in a workout saved
+  // before this build: such a set is never carried to.
+  filledWeight: z.string().max(20).nullable().optional(),
 });
 const exerciseSchema = z.object({
   id: z.uuid(),
@@ -42,6 +54,7 @@ const exerciseSchema = z.object({
   name: z.string().min(1).max(200),
   muscles: z.array(z.string()),
   style: z.string().nullable(),
+  styleId: z.string().nullable().default(null),
   instructions: z.string().nullable(),
   exerciseType: z.enum(['weighted', 'bodyweight']),
   exerciseRole: z.enum(['primary', 'secondary', 'accessory']).nullable().default(null),
@@ -49,6 +62,9 @@ const exerciseSchema = z.object({
   lastWeights: z.array(z.number().min(-100).max(500)),
   equipment: z.array(z.string()).default([]),
   estimated1rm: z.number().nonnegative().nullable().default(null),
+  // #3671. Carried from the catalog so the summary can say "New Personal Record" offline.
+  allTimePr1rm: z.number().positive().nullable().default(null),
+  prevFromBaseline: z.boolean().default(false),
   target80: z.number().min(-100).max(500).nullable().default(null),
   latestWeight: z.number().min(-100).max(500).nullable().default(null),
   lastSetMode: z.enum(['amrap', 'plus1']).nullable().default(null),
@@ -63,6 +79,16 @@ const exerciseSchema = z.object({
   relogOf: z.uuid().nullable().default(null),
   retired: z.boolean().default(false),
   skipped: z.boolean().default(false),
+  // #3745: the answer to "how did this exercise feel?" after its last set (logging/effort.ts).
+  // Null until the rest card asks; a workout saved before this build reads as never asked.
+  effortVsPlan: EffortVsPlanSchema.nullable().default(null),
+  effortSource: EffortSourceSchema.nullable().default(null),
+  // Whether the question was on screen, on the rest card or in the window. A default nobody saw
+  // is dropped when the rest card is left (dropUnseenDefaults). Kept on the phone, never uploaded.
+  effortShown: z.boolean().default(false),
+  // #3896 step 5: the one-shot this exercise's plan carried, echoed in its log (catalog.ts). A
+  // workout saved before this build reads as carrying none.
+  liftOneShotSetAt: z.string().datetime().max(40).nullable().default(null),
   sets: z.array(setSchema).min(1).max(20),
 });
 const reference = z.object({ exerciseId: z.uuid(), setId: z.uuid() });
@@ -80,13 +106,18 @@ const workoutSchema = z.object({
   phaseDetail: z.string().nullable().default(null),
   isBaseline: z.boolean(),
   fromSavedPlan: z.boolean(),
+  // #4097: the AI plan this workout was trained on (its `prescription_generated_at`), copied at Start and
+  // sent with the finish. A workout saved before this build reads as having none.
+  // Absent in a workout saved before this build: unknown, so the finish says nothing about it. `null` is a
+  // workout started on no AI plan, which the finish says.
+  planGeneratedAt: z.string().datetime().max(40).nullable().optional(),
+  planPhase: z.enum(PLAN_PHASES).nullable().optional(),
   startedAt: timestamp,
   warmupEndedAt: timestamp.nullable().default(null),
   warmupGoalSeconds: z.number().int().positive().default(600),
   warmupGoalSource: z.enum(['budget', 'default', 'selected']).default('default'),
   timers: timerPreferencesSchema.default(defaultTimers),
   restAnchor: reference.extend({ startedAt: timestamp }).nullable().default(null),
-  restAdjustmentSeconds: z.number().int().min(-86400).max(86400).default(0),
   soloExerciseId: z.uuid().nullable().default(null),
   hubReturnStage: z.enum(['warmup', 'exercise', 'summary']).nullable().default(null),
   intensityMode: z.enum(['full', 'deload']).default('full'),
@@ -97,6 +128,11 @@ const workoutSchema = z.object({
       exerciseId: z.uuid(),
     })
     .optional(),
+  // A pause (#3266): `pausedAt` is when the current one began, `pausedMs` the total of the ones
+  // already ended. Resuming moves the rest and running-set anchors forward by the pause, so every
+  // clock that reads "now minus an anchor" has stood still without being told about it.
+  pausedAt: timestamp.nullable().default(null),
+  pausedMs: z.number().int().min(0).max(86_400_000).default(0),
   completedAt: timestamp.nullable(),
   status: z.enum(['active', 'completed', 'discarded']),
   exercises: z.array(exerciseSchema).min(1),
@@ -111,18 +147,45 @@ const workoutSchema = z.object({
       id: z.uuid(),
       domain: z.enum(['workout_log', 'complete_workout']),
       exerciseId: z.uuid().optional(),
+      // #3638: the server's refusals of this write; set aside at MAX_MUTATION_ATTEMPTS.
+      rejected: rejectionSchema.optional(),
     }),
   ),
   syncedAt: timestamp.nullable(),
   syncError: z.string().nullable(),
 });
+// #3671. A saved workout this build cannot read, kept as it was saved rather than failing the whole
+// journal. Only one that may still hold unsent sets is kept: an uploaded or discarded one is dropped.
+// Sync health lists it; Retry reads it again (after an update that understands it), Discard drops it.
+const setAsideWorkoutSchema = z.object({
+  id: z.string(),
+  date: z.string(),
+  error: z.string(),
+  at: z.number(),
+  // .optional(): since zod 4.4 a bare z.unknown() key is required, and one entry without it would
+  // fail the whole journal read (#3815).
+  record: z.unknown().optional(),
+});
+export type SetAsideWorkout = z.infer<typeof setAsideWorkoutSchema>;
 const journalSchema = z.object({
   version: z.literal(1),
   origin: z.string(),
   userId: z.string(),
   workouts: z.array(workoutSchema),
   preferences: workoutPreferencesSchema.default(defaultWorkoutPreferences),
+  setAside: z.array(setAsideWorkoutSchema).default([]),
 });
+// The journal as saved, before each workout is read on its own.
+const savedJournalSchema = journalSchema.extend({ workouts: z.array(z.unknown()) });
+
+/**
+ * #3671. How long a finished workout stays on the phone once every write has uploaded, and a
+ * discarded one at all. The server has an uploaded workout; the phone keeps it two weeks so this
+ * week's and last week's cards, the session list and the done screen still find it. A workout with
+ * anything left to send is never pruned, however old.
+ */
+export const UPLOADED_WORKOUT_RETENTION_MS = 14 * 86_400_000;
+export const DISCARDED_WORKOUT_RETENTION_MS = 86_400_000;
 export type WorkoutRecord = z.infer<typeof workoutSchema>;
 export type WorkoutExercise = z.infer<typeof exerciseSchema>;
 export type WorkoutSet = z.infer<typeof setSchema>;
@@ -135,63 +198,185 @@ export function emptyJournal(identity: CatalogIdentity): WorkoutJournal {
     userId: identity.userId,
     workouts: [],
     preferences: defaultWorkoutPreferences(),
+    setAside: [],
   };
 }
 
 export function readJournal(
   raw: string | null,
   identity: CatalogIdentity,
+  now = Date.now(),
 ): WorkoutJournal {
+  return openJournal(raw, identity, now).journal;
+}
+
+/**
+ * The saved journal, read one workout at a time (#3671). A workout that fails to read no longer
+ * fails the journal, which left Start showing "Retry loading" for good: an uploaded or discarded
+ * one is dropped, and any other is set aside (`SetAsideWorkout`). Finished workouts past their
+ * retention are pruned. `rewrite` says the saved copy should be replaced with `journal`.
+ */
+export function openJournal(
+  raw: string | null,
+  identity: CatalogIdentity,
+  now = Date.now(),
+): { journal: WorkoutJournal; rewrite: boolean } {
   if (raw === null) {
-    return emptyJournal(identity);
+    return { journal: emptyJournal(identity), rewrite: false };
   }
-  const saved = journalSchema.parse(JSON.parse(raw));
+  const saved = savedJournalSchema.parse(JSON.parse(raw));
   if (saved.origin !== identity.origin || saved.userId !== identity.userId) {
     throw new Error('Workout storage belongs to a different account.');
   }
-  if (saved.workouts.filter((workout) => workout.status === 'active').length > 1) {
-    throw new Error('Multiple active workouts in storage.');
-  }
   const identities = new Set<string>();
-  for (const workout of saved.workouts) {
+  const workouts: WorkoutRecord[] = [];
+  const readAll: WorkoutRecord[] = [];
+  const setAside = [...saved.setAside];
+  let rewrite = false;
+  for (const value of saved.workouts) {
+    const read = readSavedWorkout(value, identities, workouts.some((w) => w.status === 'active'));
+    if (read.ok) {
+      readAll.push(read.workout);
+      if (!retained(read.workout, now)) {
+        rewrite = true;
+        continue;
+      }
+      workouts.push(read.workout);
+      continue;
+    }
+    rewrite = true;
+    if (!settled(value)) {
+      setAside.push(setAsideWorkout(value, read.error, now));
+    }
+  }
+  // Seed the durable per-lift unit map from every workout read, before the prune above can lose
+  // them (#4226). Names already in the map win, so a toggle is never overwritten.
+  const unitsByName = { ...weightUnitsByName(readAll), ...saved.preferences.unitsByName };
+  if (Object.keys(unitsByName).length !== Object.keys(saved.preferences.unitsByName).length) {
+    rewrite = true;
+  }
+  return {
+    journal: { ...saved, preferences: { ...saved.preferences, unitsByName }, workouts, setAside },
+    rewrite,
+  };
+}
+
+/** One set-aside workout read again: back into the journal if it now reads, else its new error. */
+export function rereadSetAside(
+  journal: WorkoutJournal,
+  id: string,
+  now: number,
+): WorkoutJournal {
+  const entry = journal.setAside.find((item) => item.id === id);
+  if (!entry) {
+    return journal;
+  }
+  const identities = new Set(
+    journal.workouts.flatMap((workout) => [workout.id, ...workoutIdentities(workout)]),
+  );
+  const read = readSavedWorkout(
+    entry.record,
+    identities,
+    journal.workouts.some((workout) => workout.status === 'active'),
+  );
+  return {
+    ...journal,
+    workouts: read.ok ? [...journal.workouts, read.workout] : journal.workouts,
+    setAside: read.ok
+      ? journal.setAside.filter((item) => item.id !== id)
+      : journal.setAside.map((item) =>
+          item.id === id ? { ...item, error: read.error, at: now } : item,
+        ),
+  };
+}
+
+function retained(workout: WorkoutRecord, now: number) {
+  if (workout.status === 'discarded') {
+    return now - workout.startedAt < DISCARDED_WORKOUT_RETENTION_MS;
+  }
+  return (
+    workout.status !== 'completed' ||
+    workout.pending.length > 0 ||
+    workout.syncedAt === null ||
+    now - workout.syncedAt < UPLOADED_WORKOUT_RETENTION_MS
+  );
+}
+
+// Nothing of a workout that reads as uploaded or discarded is lost by dropping it, whatever else
+// in it this build cannot read.
+function settled(value: unknown) {
+  if (!value || typeof value !== 'object') {
+    return true;
+  }
+  const row = value as Record<string, unknown>;
+  return (
+    row.status === 'discarded' ||
+    (row.status === 'completed' &&
+      typeof row.syncedAt === 'number' &&
+      Array.isArray(row.pending) &&
+      row.pending.length === 0)
+  );
+}
+
+function setAsideWorkout(value: unknown, error: string, now: number): SetAsideWorkout {
+  const row = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  return {
+    id: typeof row.id === 'string' && row.id ? row.id : `unreadable-${now}`,
+    date: typeof row.date === 'string' ? row.date : '',
+    error,
+    at: now,
+    record: value,
+  };
+}
+
+function workoutIdentities(workout: WorkoutRecord) {
+  return workout.exercises.flatMap((exercise) => [
+    exercise.logId,
+    ...exercise.sets.map((set) => set.id),
+  ]);
+}
+
+function readSavedWorkout(
+  value: unknown,
+  identities: Set<string>,
+  activeSeen: boolean,
+): { ok: true; workout: WorkoutRecord } | { ok: false; error: string } {
+  try {
+    const workout = workoutSchema.parse(value);
+    if (workout.status === 'active' && activeSeen) {
+      throw new Error('Multiple active workouts in storage.');
+    }
+    checkSavedWorkout(workout, identities);
+    return { ok: true, workout };
+  } catch (failure) {
+    return {
+      ok: false,
+      error:
+        failure instanceof z.ZodError
+          ? 'This saved workout could not be read by this version of the app.'
+          : failure instanceof Error
+            ? failure.message
+            : 'This saved workout could not be read.',
+    };
+  }
+}
+
+// One saved workout's own invariants. Its ids join `identities` only once it has passed them all.
+function checkSavedWorkout(workout: WorkoutRecord, identities: Set<string>) {
+  const own = [workout.id, ...workoutIdentities(workout)];
+  if (new Set(own).size !== own.length || own.some((id) => identities.has(id))) {
+    throw new Error('Duplicate workout log identity.');
+  }
+  {
     if (
       workout.flow &&
       !workout.exercises.some((exercise) => exercise.id === workout.flow!.exerciseId)
     ) {
       throw new Error('Missing saved workout exercise.');
     }
-    for (const id of [
-      workout.id,
-      ...workout.exercises.flatMap((exercise) => [
-        exercise.logId,
-        ...exercise.sets.map((set) => set.id),
-      ]),
-    ]) {
-      if (identities.has(id)) {
-        throw new Error('Duplicate workout log identity.');
-      }
-      identities.add(id);
-    }
     if (workout.status === 'completed') {
       if (workout.completedAt === null || workout.completedAt < workout.startedAt) {
         throw new Error('Invalid workout completion.');
-      }
-      workout.pending.forEach((item) => mutationFor(workout, item));
-      const expected = finishWorkout(
-        { ...workout, status: 'active', runningSet: null },
-        workout.completedAt,
-      ).pending;
-      const suffix = expected.slice(expected.length - workout.pending.length);
-      if (
-        workout.pending.length > expected.length ||
-        workout.pending.some(
-          (item, index) =>
-            item.id !== suffix[index]?.id ||
-            item.domain !== suffix[index]?.domain ||
-            item.exerciseId !== suffix[index]?.exerciseId,
-        )
-      ) {
-        throw new Error('Invalid saved upload order.');
       }
       if (
         (workout.pending.length === 0) !== (workout.syncedAt !== null) ||
@@ -199,6 +384,32 @@ export function readJournal(
         workout.rest
       ) {
         throw new Error('Invalid saved upload status.');
+      }
+      // Only a workout with writes still to send is replayed through the upload's own rules
+      // (#3671): an uploaded one has nothing left a later schema change could stop, and re-running
+      // every past workout's finish on each launch was both the cost and the risk.
+      if (workout.pending.length > 0) {
+        workout.pending.forEach((item) => mutationFor(workout, item));
+        const expected = finishWorkout(
+          { ...workout, status: 'active', runningSet: null },
+          workout.completedAt,
+        ).pending;
+        // What is left to upload keeps the finish order. It is a tail of it, unless a write was
+        // set aside (#3638) and the ones after it went up: then it is any in-order subset.
+        let at = 0;
+        for (const item of workout.pending) {
+          while (at < expected.length && expected[at].id !== item.id) {
+            at++;
+          }
+          if (
+            at === expected.length ||
+            item.domain !== expected[at].domain ||
+            item.exerciseId !== expected[at].exerciseId
+          ) {
+            throw new Error('Invalid saved upload order.');
+          }
+          at++;
+        }
       }
     } else if (workout.pending.length || workout.completedAt !== null) {
       throw new Error('Invalid pending workout writes.');
@@ -216,7 +427,7 @@ export function readJournal(
       }
     }
   }
-  return saved;
+  own.forEach((id) => identities.add(id));
 }
 
 export function createWorkout(
@@ -244,6 +455,8 @@ export function createWorkout(
     phaseDetail: session.phaseDetail ?? session.phase,
     isBaseline: session.isBaseline,
     fromSavedPlan,
+    planGeneratedAt: session.planGeneratedAt,
+    planPhase: session.planPhase,
     startedAt: now,
     warmupEndedAt: null,
     warmupGoalSeconds:
@@ -269,6 +482,7 @@ export function createWorkout(
         return {
           id: uuid(),
           weight: String(initialWeight(exercise, planned)),
+          filledWeight: String(initialWeight(exercise, planned)),
           reps: String(
             (planned?.reps ?? 8) +
               (exercise.lastSetMode && index === exercise.setCount - 1 ? 1 : 0),
@@ -341,6 +555,13 @@ export function mutationFor(
       payload: CompleteWorkoutPayloadSchema.parse({
         workoutSessionId: workout.id,
         completedAtMs: workout.completedAt,
+        // #4097: which plan the workout was trained on, since the server may have replaced it meanwhile.
+        // `null`: it trained no plan (the program as written, whatever was stored since). Left out when this
+        // workout was saved before the build knew to say.
+        ...(workout.planGeneratedAt !== undefined ? { planGeneratedAt: workout.planGeneratedAt } : {}),
+        ...(workout.planGeneratedAt && workout.planPhase ? { planPhase: workout.planPhase } : {}),
+        // Only a workout that was paused says so: the rest stay as they were before pause existed.
+        ...(workout.pausedMs > 0 ? { pausedSec: Math.round(workout.pausedMs / 1000) } : {}),
       }),
     };
   }
@@ -363,6 +584,7 @@ export function mutationFor(
   const rpeValues = prefix(sets, (set) => set.rpe);
   const plannedWeights = sets.map((set) => set.plannedWeight);
   const measured = measuredExerciseTiming(workout, exercise);
+  const effort = effortPayload(exercise);
   const payload = LogExercisePayloadSchema.parse({
     ...(exercise.supersetGroup == null
       ? {
@@ -411,8 +633,13 @@ export function mutationFor(
         }
       : {}),
     ...(exercise.style === null ? {} : { styleName: exercise.style }),
+    // #3663: as the current app sends it. The server keeps it only when the style is this user's.
+    ...(exercise.styleId === null ? {} : { styleId: exercise.styleId }),
     muscleGroups: exercise.muscles,
     exerciseDeloaded: exercise.deloaded,
+    // #3896 step 5: which one-shot this plan carried; the server only compares it, never stores it.
+    ...(exercise.liftOneShotSetAt ? { liftOneShotSetAt: exercise.liftOneShotSetAt } : {}),
+    ...(effort ? { effort } : {}),
     intensityMode: workout.intensityMode,
     wasOverride: workout.wasOverride,
     // A finished workout's sets no longer change, so finishing is its edit time (issue 2721).
@@ -423,9 +650,77 @@ export function mutationFor(
   return { id: item.id, domain: item.domain, date: workout.date, payload };
 }
 
+/**
+ * How long the workout has been under way: its span less the time it spent paused. Frozen while a
+ * pause is open, and the figure the Total clock, the energy estimate and the saved duration read.
+ */
+export function activeElapsedMs(workout: WorkoutRecord, now: number): number {
+  const end = workout.completedAt ?? workout.pausedAt ?? now;
+  return Math.max(0, end - workout.startedAt - workout.pausedMs);
+}
+
+/** Pauses the exercises: not the warm-up or the review, which have nothing to freeze (#3266). */
+export function pauseWorkout(workout: WorkoutRecord, now: number): WorkoutRecord {
+  if (workout.status !== 'active') {
+    throw new Error('This workout is already finished.');
+  }
+  if (workout.pausedAt !== null) {
+    throw new Error('This workout is already paused.');
+  }
+  const stage = workoutFlow(workout).stage;
+  if (stage === 'warmup' || stage === 'review') {
+    throw new Error('A workout can be paused during its exercises.');
+  }
+  return { ...workout, pausedAt: Math.max(now, workout.startedAt) };
+}
+
+/**
+ * Ends a pause. The rest, the running set and a waiting exercise's preparation each move forward
+ * by the pause, so what had elapsed when it began is what has elapsed now.
+ */
+export function resumeWorkout(workout: WorkoutRecord, now: number): WorkoutRecord {
+  if (workout.status !== 'active') {
+    throw new Error('This workout is already finished.');
+  }
+  if (workout.pausedAt === null) {
+    throw new Error('This workout is not paused.');
+  }
+  const length = Math.max(0, now - workout.pausedAt);
+  const later = (at: number) => at + length;
+  return {
+    ...workout,
+    pausedAt: null,
+    pausedMs: Math.min(86_400_000, workout.pausedMs + length),
+    rest: workout.rest
+      ? { ...workout.rest, startedAt: later(workout.rest.startedAt), endsAt: later(workout.rest.endsAt) }
+      : null,
+    restAnchor: workout.restAnchor
+      ? { ...workout.restAnchor, startedAt: later(workout.restAnchor.startedAt) }
+      : null,
+    exercises: workout.exercises.map((exercise) => {
+      const waiting =
+        exercise.readyStartedAt !== null &&
+        !exercise.sets.some((set) => set.startedAt !== null || set.completedAt !== null);
+      return {
+        ...exercise,
+        readyStartedAt: waiting ? later(exercise.readyStartedAt!) : exercise.readyStartedAt,
+        sets: exercise.sets.map((set) =>
+          set.id === workout.runningSet?.setId && set.startedAt !== null
+            ? { ...set, startedAt: later(set.startedAt) }
+            : set,
+        ),
+      };
+    }),
+  };
+}
+
 export function finishWorkout(workout: WorkoutRecord, now: number): WorkoutRecord {
   if (workout.status !== 'active') {
     throw new Error('This workout is already finished.');
+  }
+  // Finishing from a pause ends it at the finish, so the time stays out of the duration.
+  if (workout.pausedAt !== null) {
+    workout = resumeWorkout(workout, now);
   }
   if (workout.runningSet) {
     throw new Error('Record the running set before finishing.');
@@ -433,6 +728,8 @@ export function finishWorkout(workout: WorkoutRecord, now: number): WorkoutRecor
   if (!recordedSets(workout).length) {
     throw new Error('Record at least one set before finishing.');
   }
+  // #3745: finishing leaves the rest card, so a default nobody saw goes.
+  workout = dropUnseenDefaults(workout);
   const completed: WorkoutRecord = {
     ...endRest(workout, now),
     status: 'completed',
@@ -456,6 +753,77 @@ export function finishWorkout(workout: WorkoutRecord, now: number): WorkoutRecor
   };
   completed.pending.forEach((item) => mutationFor(completed, item));
   return completed;
+}
+
+/**
+ * The current app's age for an abandoned workout (`lib/stores/workout-store.ts`, E1-4: "Continue
+ * Workout resumed a days-old session"). It drops such a workout outright, which loses nothing there
+ * because each exercise uploaded when it was logged. Preview's sets are only on this phone until
+ * the workout finishes, so a stale one is offered to save or discard instead (#3664).
+ */
+export const STALE_WORKOUT_MS = 4 * 60 * 60 * 1000;
+
+/** The newest moment anything happened in a workout: its start, a set, a rest, a pause. */
+export function lastActivityAt(workout: WorkoutRecord): number {
+  const times = [
+    workout.startedAt,
+    workout.warmupEndedAt,
+    workout.pausedAt,
+    workout.rest?.startedAt,
+    workout.restAnchor?.startedAt,
+    ...workout.exercises.flatMap((exercise) => [
+      exercise.readyStartedAt,
+      ...exercise.sets.flatMap((set) => [set.startedAt, set.completedAt]),
+    ]),
+  ];
+  return Math.max(...times.filter((at): at is number => typeof at === 'number'));
+}
+
+/**
+ * An unfinished workout nobody has touched for over four hours. It is never resumed into today:
+ * its sets would upload under its old date and its duration would span the gap (#3664). Measured
+ * from its last activity, not its start, so a long session in progress never goes stale.
+ */
+export function isStaleWorkout(workout: WorkoutRecord, now: number): boolean {
+  return workout.status === 'active' && now - lastActivityAt(workout) > STALE_WORKOUT_MS;
+}
+
+/**
+ * The moment a workout's clocks read at `now`: a pause holds them where it began, and a stale
+ * workout's stop at its last activity (#3880), so a workout left overnight doesn't count the night.
+ */
+export function workoutClockAt(workout: WorkoutRecord, now: number): number {
+  return workout.pausedAt ?? (isStaleWorkout(workout, now) ? lastActivityAt(workout) : now);
+}
+
+/**
+ * Finishes a stale workout as it stood at its last recorded set: the set in progress, the rest
+ * and the pause that followed it are dropped, so neither the gap nor today lands in its duration.
+ */
+export function finishStaleWorkout(workout: WorkoutRecord): WorkoutRecord {
+  const recorded = recordedSets(workout);
+  if (!recorded.length) {
+    throw new Error('This workout has no recorded sets to save. Discard it instead.');
+  }
+  const endedAt = Math.max(...recorded.map((set) => set.completedAt!));
+  // #3745: a rest card left open was never moved on from, so its untouched answer goes too.
+  const left = dropOpenDefaults(workout);
+  return finishWorkout(
+    {
+      ...left,
+      pausedAt: null,
+      runningSet: null,
+      rest: null,
+      restAnchor: null,
+      exercises: left.exercises.map((exercise) => ({
+        ...exercise,
+        sets: exercise.sets.map((set) =>
+          set.completedAt === null ? { ...set, startedAt: null } : set,
+        ),
+      })),
+    },
+    endedAt,
+  );
 }
 
 export function endRest(

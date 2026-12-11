@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-import { Pressable } from 'react-native';
+import { formatRatio } from '@trainingai/shared/format/number';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable } from '../../../shared/ui/Pressable';
 import { useUndo } from '../../../shared/ui/undo/UndoProvider';
 import { useReducedMotion } from '../../../shared/ui/useReducedMotion';
 import { layoutMotion } from '../../../shared/ui/layoutMotion';
-import { shiftDateStr, weekStartForDay } from '@trainingai/shared/date-utils';
+import { formatTimeOfDay, shiftDateStr, weekStartForDay } from '@trainingai/shared/date-utils';
 import {
   AppButton,
   AppText,
@@ -24,13 +25,24 @@ import {
 import { digestSpec, readinessSpec, profileSpec } from '../../health/data/models';
 import {
   bannerTone,
+  type BannerType,
   goalsReviewDue,
   localHour,
   recapHasData,
   shouldOfferMorning,
 } from '../data/banner-data';
+import { useActivities } from '../../activities/data/ActivityProvider';
+import { DetectedWalkSheet } from './DetectedWalkSheet';
+import {
+  offeredToday,
+  recordedSpans,
+  visibleWalks,
+  walkCandidatesSpec,
+  type DetectedWalk,
+} from '../data/detected-walks';
 import { GoalRecommendation } from '../../nutrition/components/GoalRecommendation';
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
+import { updatesStripLabel } from '../data/updates-strip';
 
 export function HomeBanners({
   openWeek,
@@ -52,6 +64,32 @@ export function HomeBanners({
   const undo = useUndo();
   const reduced = useReducedMotion();
   const [goals, setGoals] = useState(false);
+  // The walk the sheet was opened on, held so a newer detection arriving mid-edit can't replace it.
+  const [reviewing, setReviewing] = useState<DetectedWalk | null>(null);
+  const activity = useActivities();
+  const candidates = useWorkoutResource(walkCandidatesSpec(health.today));
+  const session = activity.session;
+  // Today's offers, the latest answer's and the ones held from earlier answers until answered.
+  const offered = useMemo(
+    () => offeredToday(candidates.data, home.offeredWalks, health.today, health.timezone),
+    [candidates.data, home.offeredWalks, health.today, health.timezone],
+  );
+  useEffect(() => {
+    if (home.ready) void home.store?.holdWalks(offered).catch(reportError);
+  }, [home.ready, home.store, offered]);
+  // Offered walks minus the answered ones and any overlapping an activity this phone holds or is
+  // recording, so a walk saved here never comes back from a cached answer (#3625).
+  const detected = useMemo(
+    () =>
+      visibleWalks(offered, home.answeredWalks, [
+        ...recordedSpans(activity.rows, health.timezone),
+        ...(session?.startMs != null
+          ? [{ startMs: session.startMs, endMs: session.endMs ?? Date.now() }]
+          : []),
+      ]),
+    [offered, home.answeredWalks, activity.rows, health.timezone, session],
+  );
+  const newest = detected[0];
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -108,7 +146,28 @@ export function HomeBanners({
     goalsReviewDue(profile.data?.user) && !home.markers[`goals:${health.today}`];
   const weekReady = !!recap.data?.digest && recapHasData(recap.data.metrics);
   const showWeek = !home.markers[`week:${week}`] && (weekReady || !!recap.error);
-  const entries = [
+  const entries: {
+    key: string;
+    type: BannerType;
+    icon: 'legs' | 'target' | 'nutrition' | 'upper';
+    label: string;
+    subtitle: string;
+    open: () => void;
+    dismiss?: () => void;
+  }[] = [
+    ...(newest
+      ? [
+          {
+            key: `walk:${newest.startMs}`,
+            type: 'walk' as const,
+            icon: 'legs' as const,
+            label: 'Walk detected',
+            subtitle: `Looks like you walked ${formatTimeOfDay(newest.startMs, health.timezone)}–${formatTimeOfDay(newest.endMs, health.timezone)}. Save it?${detected.length > 1 ? ` +${detected.length - 1} more` : ''}`,
+            open: () => setReviewing(newest),
+            dismiss: () => dismissWalks(),
+          },
+        ]
+      : []),
     ...(showGoals
       ? [
           {
@@ -118,6 +177,9 @@ export function HomeBanners({
             label: 'Goals check-in',
             subtitle: 'Review your nutrition and activity goals',
             open: () => setGoals(true),
+            // The current app's "Remind later": the server's review date moves, so the 14-day gate
+            // closes on every device, not only today's marker on this phone (#3669 item 1).
+            dismiss: () => postponeGoals(),
           },
         ]
       : []),
@@ -146,6 +208,40 @@ export function HomeBanners({
         ]
       : []),
   ];
+  function dismissWalks() {
+    const store = home.store;
+    if (!store) return;
+    const starts = detected.map((walk) => walk.startMs);
+    void undo.perform({
+      key: 'walk-detected',
+      label: 'Walk dismissed',
+      apply: async () => {
+        layoutMotion(reduced);
+        for (const start of starts) await store.answerWalk(start);
+      },
+      revert: async () => {
+        layoutMotion(reduced);
+        for (const start of starts) await store.answerWalk(start, false);
+      },
+    });
+  }
+  function postponeGoals() {
+    const store = home.store;
+    if (!store) return;
+    const date = health.today;
+    void undo.perform({
+      key: `goals:${date}`,
+      label: 'Goals check-in postponed for 14 days',
+      apply: async () => {
+        layoutMotion(reduced);
+        await store.postponeGoals(date);
+      },
+      revert: async () => {
+        layoutMotion(reduced);
+        await store.cancelGoalsPostpone(date);
+      },
+    });
+  }
   function dismissReminder(key: string, label: string) {
     const store = home.store;
     if (!store) return;
@@ -205,8 +301,8 @@ export function HomeBanners({
                 {readiness.data.earlyDeload.scoreThreshold}, where recovery is not keeping up.
               </AppText>
               <AppText variant="caption" tone="muted">
-                Training load {readiness.data.earlyDeload.acwr.toFixed(2)} — above{' '}
-                {readiness.data.earlyDeload.acwrThreshold.toFixed(2)}. This week’s load compared
+                Training load {formatRatio(readiness.data.earlyDeload.acwr)} — above{' '}
+                {formatRatio(readiness.data.earlyDeload.acwrThreshold)}. This week’s load compared
                 with your four-week average.
               </AppText>
               <AppText variant="caption" tone="muted">
@@ -243,15 +339,14 @@ export function HomeBanners({
                 layoutMotion(reduced);
                 setExpanded((value) => !value);
               }}
-              style={({ pressed }) => ({
+              style={{
                 flex: 1,
                 minHeight: theme.sizes.touchTarget,
                 flexDirection: 'row',
                 alignItems: 'center',
                 gap: theme.spacing.sm,
                 padding: theme.spacing.md,
-                opacity: pressed ? 0.65 : 1,
-              })}
+              }}
             >
               {entries.map((entry) => (
                 <Icon
@@ -261,7 +356,7 @@ export function HomeBanners({
                 />
               ))}
               <AppText variant="label" style={{ flex: 1 }}>
-                {entries.length} ready
+                {updatesStripLabel(entries)}
               </AppText>
               <Icon
                 name={expanded ? 'expand' : 'forward'}
@@ -291,15 +386,14 @@ export function HomeBanners({
                   accessibilityRole="button"
                   accessibilityLabel={entry.label}
                   onPress={entry.open}
-                  style={({ pressed }) => ({
+                  style={{
                     flex: 1,
                     minHeight: theme.sizes.touchTarget,
                     flexDirection: 'row',
                     alignItems: 'center',
                     gap: theme.spacing.md,
                     padding: theme.spacing.md,
-                    opacity: pressed ? 0.65 : 1,
-                  })}
+                  }}
                 >
                   <Icon name={entry.icon} color={theme.tones[bannerTone[entry.type]].foreground} />
                   <Stack gap="xxs" style={{ flex: 1 }}>
@@ -313,11 +407,21 @@ export function HomeBanners({
                 <IconButton
                   icon="close"
                   label={`Dismiss ${entry.label}`}
-                  onPress={() => dismissReminder(entry.key, entry.label)}
+                  onPress={() =>
+                    entry.dismiss ? entry.dismiss() : dismissReminder(entry.key, entry.label)
+                  }
                 />
               </Stack>
             ))}
         </Card>
+      )}
+      {reviewing && (
+        <DetectedWalkSheet
+          key={reviewing.startMs}
+          walk={reviewing}
+          timezone={health.timezone}
+          onClose={() => setReviewing(null)}
+        />
       )}
       {goals && (
         <GoalRecommendation

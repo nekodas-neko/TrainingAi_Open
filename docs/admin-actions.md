@@ -151,6 +151,9 @@ follows the running job.
 |---|---|---|---|---|---|---|---|---|
 | Admin > users > **activate / deactivate icon** (UserCheck / UserX, no visible text; `aria-label` Activate / Deactivate) | `app/admin/admin-content.tsx` (`UserRow`) | `PATCH /api/admin/users {userId, action}` | Turns a user's `isActive` on or off. Deactivate opens a confirm naming the user; activate is one tap. | one user | yes | admin session | Fixed (#2383 item 3): the route refuses to deactivate the signed-in admin (`400 Cannot deactivate yourself`, the same shared check DELETE uses, before any write), and the admin's own row shows no deactivate icon. A deactivated user is sent to `/pending` (`auth.ts`) until an admin activates them. | Approving invitees. |
 | … > **delete icon** (Trash, Pending section only) | `app/admin/admin-content.tsx` (`UserRow`) | `DELETE /api/admin/users` | **Hard-deletes** a signup that never got in. Refused with **409** for any account that has data under it (issue 2695). | one user | no | admin session | **destructive**; fixed (issue 2651): opens a confirm naming the user ("permanently deletes their account and everything under it"); hidden on the signed-in admin's own row; the route still refuses self (400). **issue 2695: the server decides, not the screen.** `repo.deleteAccount(id, {onlyIfNoData: true})` checks inside its transaction after the row lock, over every table whose FK to `users` is `ON DELETE CASCADE` (read from the live schema, so a new table is covered), ignoring only what `upsertUser` seeds every signup with (progression styles, built-in phase sets). The Users tab splits inactive users: **Pending** (`hasData` false: Activate and Delete) and **Deactivated** (has data, or unknown: Activate only, no trash). A person's own Delete Account is unchanged | Rejecting a signup. |
+| … > **Make admin / Remove admin** (ShieldCheck / ShieldOff, active users; `aria-label` Make admin / Remove admin) | `app/admin/admin-content.tsx` (`UserRow`); Preview: More → Admin Console → Users | `PATCH /api/admin/users {userId, action: 'grant-admin' \| 'revoke-admin'}` → `setUserAdmin` (`lib/data/postgres/slices/admin-grants.ts`) | Sets `users.is_admin` on an active user. Both ask first. A grant that changes nothing (already admin, or yourself) answers ok and writes no audit row. | one user | yes | admin session | **auth change.** One transaction: both user rows locked in id order, the acting admin re-checked on the locked row, an active target required for a grant (400 otherwise), the row count checked, and an `agent_action_log` row (`admin-grant-admin` / `admin-revoke-admin`, actor `admin:<id>`, target, no email) written in the same transaction. **Only the owner removes admin** (`lib/admin-owner.ts`: the first of `CLAUDE_RO_OWNER_USER_ID`, `ADMIN_EXPORT_USER_ID`, `WEBHOOK_USER_ID` that is set, and it must name an existing, active admin, else the owner is unresolved and every removal is refused). Nobody removes their own admin (400, ids compared case-insensitively), so one admin always remains. Only the owner deactivates the owner or another admin. A refusal because the owner setting is unset, malformed or names no active admin says so ("The owner account is not configured…") and logs one `console.warn`, instead of the plain "Only the owner can…" a non-owner gets. 30 a minute per admin. **Refusals are not audited:** the log records changes, and a refused call changes nothing; an unaudited refusal is a 403 or 400 and a `console.warn` line without an email, so a non-owner admin cannot fill the append-only log by retrying. | Giving a trusted person the console, or taking it back. |
+| … > **Reset data** (Eraser icon, `aria-label` Reset data) | `app/admin/admin-content.tsx` (`UserRow`, `confirmReset`) | `POST /api/admin/users/reset-data {userId, confirmEmail}` | Erases everything the account holds and keeps the account: id, email, sign-in identities, password hash, `is_admin`, `is_active`, `created_at`, timezone. Profile, goals, preferences and friend code start over (the built-in progression styles and phase sets are put back). Friendships are removed too. The Oura grant is read first and revoked at Oura only after the reset commits. | one user | no | admin session; yourself or a non-admin only, and the owner's account only by the owner | **destructive; requested by the owner on 26 Oct 2026 (#3369), and awaiting the owner's review of the PR.** It runs the account-deletion cascade (`erase` in `lib/data/postgres/slices/account-deletion.ts`) and puts the users row and identities back under the same id in the same transaction, so it removes exactly what a deletion removes, and `account-reset.test.ts` reads the export map back as the oracle (every `EXPORTED` scope zero, soft-deleted rows included, the account still resolves by Google subject, Apple subject, email and password hash). Rows outside the cascade are treated as a deletion treats them. **Another admin's account is refused (403) in the transaction, after the row lock, and the owner's account is refused to everyone but the owner by id** (`resolveOwnerUserId()` in `lib/admin-owner.ts`: `CLAUDE_RO_OWNER_USER_ID`, else `ADMIN_EXPORT_USER_ID`, else `WEBHOOK_USER_ID`). Only the owner can remove admin from anyone (`PATCH /api/admin/users`), so no admin can demote the owner and then wipe him. If the owner cannot be resolved, every admin account is refused. The acting admin is re-checked on the row locked inside the transaction. The target's email is typed in the dialog and checked on the server; a wrong one is a 400 and nothing is revoked or removed. Rate limit 10 an hour per admin. **Devices:** `users.sessions_valid_from` is set to the commit time and every web session or native token signed in before it is refused (`lib/auth/session-cutoff.ts`, read where `auth()` and `bearerSession` already re-read the user row); the cascade deletes the native refresh tokens. A phone that signs in again with the old rows still on it compares `/api/account/data-epoch` with its own record and wipes before its first push or pull (`lib/local-store/data-epoch.ts`), and every write it makes carries the epoch it has wiped for: the server answers 409 to a write that does not (`middleware.ts`), which wipes and reloads the app. Preview wipes the account's own scope, queued writes included, before its stores open when the server's epoch is newer; a phone with no record that holds other accounts' scopes loses those scopes only (`mobile/src/features/account/device-record.ts`). See `docs/rules/offline-first-and-storage.md`. **What it cannot do (the dialog says so too, `packages/shared/src/admin-wipe-copy.ts`):** stop data coming back from outside sources. Health Connect's history window is imported again on the phone's next sync, events still undrained on the ring arrive when it next connects, and Oura Cloud returns its data if the person reconnects. Each is a fresh import into the empty account, not a restore. **Audit:** one `agent_action_log` row (`admin-reset-user-data`, actor `admin:<id>`, target, per-table counts) written in the same transaction, so a reset that cannot be recorded does not happen. **Refusals are not audited:** a refused reset changes nothing and answers 400 or 403, with no audit row. | Giving a tester a fresh start without a new signup. |
+| … > **Delete account and data** (Trash icon, `aria-label` Delete account and data) | `app/admin/admin-content.tsx` (`UserRow`, `confirmErase`) | `DELETE /api/admin/users {userId, confirmEmail}` | Deletes an account that holds data. With `confirmEmail` the 2695 no-data rule is lifted; without it the route behaves exactly as before. | one user | no | admin session; a non-admin who is not you | **destructive; requested by the owner on 26 Oct 2026 (#3369), and awaiting the owner's review of the PR.** Same transaction, same refusals (another admin 403, wrong email 400, yourself 400), Oura revoked after the commit, same audit row (`admin-delete-account`; the log's target link is SET NULL with the account, so the id is also in `parameters.targetUserId`, and the email is never recorded). Every device is signed out because the account no longer exists. **What it cannot do (the dialog says so too):** stop data coming back from outside sources. Health Connect's history window, events undrained on the ring and Oura Cloud can all refill an account the person signs up for again; see Reset data above. **Refusals are not audited**, same as a refused revoke: a refused delete changes nothing and answers 400 or 403, so a non-owner admin cannot fill the append-only log by retrying. | Removing a tester, or someone who wants to sign up again from scratch. |
 | Admin > invites > **+** / **trash icon** | `:214` / `:222` | `POST` / `DELETE /api/admin/invites` | Adds or removes an invite email. | one email | yes | admin session | low; the trash opens a confirm naming the email (issue 2651) | |
 | Admin > feedback > **Delete** → **Confirm delete** | `:340` → `:326` | `DELETE /api/admin/feedback/[id]` | Deletes a feedback report. The response is not checked: the row is removed from the UI even if the call failed. | one row | n/a | admin session | **destructive**: BugFix reads this inbox | After the report is triaged into an issue. |
 | Admin > devices > 2 rows | `:247–248` | navigation | Opens `/admin/oura-ble` or `/admin/data-capture`. | | | | none | |
@@ -163,6 +166,37 @@ follows the running job.
 | … > per-row **Trash icon** | `:716` (confirm) | `DELETE /api/admin/exercises?name=` | **Hard-deletes** a library row and its GIF cache. There is no `deleted_at` tombstone, which conflicts with the offline-first rule. | one exercise | no | admin session | **destructive** | Rarely. |
 | … > **Add** / form **Sparkles** / **Save** | `:609` / `:168` / `:211` | `POST /api/exercises/generate` (AI fills details) · `POST` or `PATCH /api/admin/exercises` | Creates or edits an exercise. A rename shows a warning (`:172`), because references are by name. | one | yes | admin session (generate: user session plus rate limit) | rename can orphan references by name | |
 | Admin > activities > **Add** / **Save** / **pencil** / **trash icon** | `components/admin/activity-type-manager.tsx:164` / `:86` / `:204` / `:212` | `POST`, `PATCH` or `DELETE /api/admin/activity-types` | Manages activity types. Delete opens a confirm naming the type (since #2693); it hard-deletes the global row and is refused while any activity log uses the type (409) and for `other`. | one | yes | admin session | delete: low (guarded), confirm and `aria-label` since #2693 | |
+
+### 7a. After a Reset data: what to check (#3435)
+
+The reset commits in one transaction, but two things outside it can still touch the account for a
+short while. Run through this after every reset, before telling the tester it is done.
+
+1. **Look for new Oura rows a few minutes after the reset.** A webhook, a catch-up or the backfill
+   that starts on connect may already hold an access token when the reset commits, and can land rows
+   seconds later. The reset revokes the Oura grant, so no new work starts, but work already in flight
+   is not stopped. A few minutes after, read the newest `updated_at` of the account's rows in the four
+   tables the Oura Cloud read writes: `oura_cloud_daily`, `oura_cloud_sleep_periods`, `oura_sessions`
+   and `oura_heartrate`. The `claude_ro` views are scoped to the owner's rows only, so for the owner's
+   own account use them, and for a tester's account ask the owner to run the one-off query. Anything
+   dated after the reset's `agent_action_log` row (`admin-reset-user-data`) is work that outran it:
+
+   ```sql
+   SELECT 'oura_cloud_daily' AS tbl, max(updated_at) AS newest FROM claude_ro.oura_cloud_daily
+   UNION ALL SELECT 'oura_cloud_sleep_periods', max(updated_at) FROM claude_ro.oura_cloud_sleep_periods
+   UNION ALL SELECT 'oura_sessions', max(updated_at) FROM claude_ro.oura_sessions
+   UNION ALL SELECT 'oura_heartrate', max(updated_at) FROM claude_ro.oura_heartrate;
+   ```
+
+   (For a tester, run the same against `public.<table>` with `WHERE user_id = '<their id>'`.) Run **Reset data** again
+   and re-check; the grant is already revoked, so nothing new starts.
+2. **The tester must be on a build that sends `X-Data-Epoch`.** Preview builds from before the
+   data-epoch change (#3369) never send it. For an account that has been reset, the middleware answers
+   **every write from such a build with 409**, and an old build has no handler for the 409: nothing
+   saves, and it does not wipe. Nothing is lost server-side, but the tester sees saves silently fail.
+   Ask them to update the app first, then sign in again; the new build wipes the old rows and re-reads.
+3. **Data from outside sources comes back by design** (Health Connect's window, ring events not yet
+   drained, Oura on reconnect). That is a fresh import, not a restore; see the Reset data row above.
 
 ## 8. `/more/settings/developer` (the six bare cards and the diagnostics rows)
 
@@ -203,6 +237,8 @@ Device pairing **Forget** buttons (`components/settings/{chest-strap,scale,colmi
 ## 11. Admin routes with NO button (scripts or curl only)
 
 `POST /api/admin/backfill-shadow-readiness` (issue 2636) replays the shadow readiness model over past days and writes **only** `shadow_readiness` (`computed_by = 'replay'`). Admin session (no bearer token), rate limit 4/min, `from` and `to` required and strict-validated, 31 days per call, never today (a range reaching today is cut to yesterday and says so), dry run unless `dryRun=false`. Nothing a user sees and no score is changed, so it is not tuning. A replay replaces a same-version row for the same day and never another version's; the dry run's `summary.wouldReplace` counts those. **Production run, by the owner, in this order:** (1) a verified snapshot (`scripts/local-db/snapshot.js`); (2) the dry run, `POST /api/admin/backfill-shadow-readiness?from=YYYY-MM-DD&to=YYYY-MM-DD`, reading `summary` (`scored`, `unscored`, `wouldReplace`); (3) the same request with `&dryRun=false`, once per 31-day page; (4) a read-only count over `claude_ro.shadow_readiness` to confirm. Repeating it is safe.
+
+`POST /api/admin/session-read-replay` (#3893) runs the session read (`packages/shared/src/ai-periodization/session-read.ts`, in shadow) over the admin's own workouts started in `from`–`to` and counts, per exercise name, how many next sessions would have had a different bar at that session's own first-set pct, and which way (`sameNextWeight`, `heavierNextWeight`, `lighterNextWeight`, with `notComparable` for bodyweight or no planned bar and `notReadable` for deloads, baselines and unfinished sessions). **Read only: it has no write**, and `dryRun=false` is a 400. Admin session, rate limit 4/min, `from` and `to` required and strict-validated, 31 days per call. Counts only: no weights, reps or heart-rate values in the answer. It is listed in Preview's admin console as dry-run only (`dryRunOnly`). No snapshot is needed, since nothing is written. The owner runs it, one 31-day page at a time, before deciding #3889 step 4.
 
 **Issue 2194 re-score (the 7-day ACWR acute window, owner-signed 2026-10-05).** No new route. Every live ACWR reading (Health card, chat tool, early-deload card, emergency deload, Activity taper, running gate) is computed on read for today, so it changes on release with nothing to run. The persisted history that reads ACWR is the shadow model, which this change moves to version 3. The persisted readiness score (`backfill-derived-scores`) does not read ACWR (the composite has no load term), so re-running it is not needed for this change. The stored `oura_daily_derived.acwr` and `activity_score` of a past day are the record of what the gate and the taper saw that day and are not rewritten. Run after the release that carries it, by the owner, in this order: (1) a verified snapshot (`scripts/local-db/snapshot.js`); (2) `POST /api/admin/backfill-shadow-readiness?from=YYYY-MM-DD&to=YYYY-MM-DD` (dry run), one 31-day page at a time, reading `summary`; (3) the same request with `&dryRun=false` per page. It writes version 3 rows beside the version 2 ones, never over them, and a second run replaces same-version rows with identical values.
 
@@ -245,12 +281,138 @@ Authorization: Bearer $AGENT_ACTIONS_SECRET
 | `reencode-bodyweight-one-rm` | #2760 | `reencodeBodyweightOneRm` (`POST /api/admin/reencode-bodyweight-one-rm`) | `dryRun` | when `dryRun` is false: it overwrites stored 1RMs | yes: a second run writes 0 |
 | `backfill-set-hrr1` | #2457, #2601, #2299 step 2 | `backfillSetHrr1` (`POST /api/admin/backfill-set-hrr1`) | `dryRun` | when `dryRun` is false: it rewrites stored `hrr1_bpm`, `rest_adequate` and the drop curve, null included (ring-only drops and verdicts clear) | yes: a second run writes 0 |
 | `recompute-hrr1-best` | #2601 | `recomputeHrr1Best` (`POST /api/admin/recompute-hrr1-best`) | `dryRun` | when `dryRun` is false: it overwrites `workout_hr_stats.hrr1_best` with the max of the session's HRR60; about 25 ring-only sessions go to null | yes: a second run writes 0 |
-| `oura-cloud-backfill` | #2859 | `backfillOuraCloud` in `lib/oura/cloud/backfill.ts` (the read a new Oura connection starts; no admin route) | `from?`, `to?` (default the last 90 days; at most 366), `heartRate?` (default true), `dryRun` | when `dryRun` is false: writes `oura_cloud` values, which replace stored values only where their source ranks at or below `oura_cloud` (Health Connect, legacy rows with no source); ring BLE and manual values never move | yes: the upserts are idempotent |
+| `oura-cloud-backfill` | #2859 | `backfillOuraCloud` in `lib/oura/cloud/backfill.ts` (the read a new Oura connection starts; no admin route) | `from?`, `to?` (default the last 90 days; at most 366), `heartRate?` (default true), `dryRun` | when `dryRun` is false: writes `oura_cloud` values, which replace stored values only where their source ranks at or below `oura_cloud` (Health Connect, legacy rows with no source); ring BLE and manual values never move. A write also tombstones stored Oura workouts and sessions that Oura no longer lists for the range (soft: sets `deleted_at`, and a later run that gets them back reverses it); the dry run reports how many as `workoutsTombstoned` / `sessionsTombstoned` | yes: the upserts are idempotent |
 | `oura-webhook-subscriptions` | #2859 | `runOuraWebhookRenewal` in `lib/oura/cloud/renewal.ts` (what the server runs every 12 hours) | `dryRun` | no: it changes only Oura's app-level subscriptions, no user data | yes: a second run renews and creates 0 |
+| `oura-force-refresh` | #3795 | `forceOuraTokenRefresh` in `lib/oura/cloud/tokens.ts`, which runs the refresh a near-expiry read runs (`refreshNow`: three save attempts, the `invalid_grant` handling, one refresh per user at a time; no admin route) | `dryRun` | when `dryRun` is false: **a refusal or a failed save ends the grant** until the owner connects again, so run it only while the owner can reconnect. The answer and the log never carry a token | no: each run spends a refresh token and stores a new one |
+| `merge-look-alike-foods` | #2417 | `mergeLookAlikeFoods` in `lib/nutrition/merge-look-alike-foods.ts`, planned by `planLookAlikeMerge` (no admin route) | `dryRun`, `keepers?` (`{groupKey: foodItemId}`, keys from the dry run), `only?` (`'exact'`: merge only the `automatic` groups) | when `dryRun` is false: **it rewrites food logs and saved-meal ingredients.** Every log of a look-alike food (same name and brand) is re-pointed to the keeper with its quantity rescaled so the grams eaten do not change, and the extras are tombstoned (`food_items.deleted_at`, never deleted). The grams never change. All eight nutrition fields are exactly unchanged only for the **automatic** groups: the identical ones, and the same-per-100 g ones where the dry run's `worstChange` (the largest change to any moved log, per field: kcal whole; macros, fibre, sugar, sodium and saturated fat to 0.1 g; a missing value counts as 0) is zero for every extra. A same-per-100 g group with any non-zero change, and a group that genuinely differs, are **owner review**; there the grams hold and the numbers become the keeper's. `only: 'exact'` merges just the automatic groups, so they can be approved without deciding the rest. The job also fills a keeper's **missing barcode and picture** from its extras (add-only: a value the keeper has is never replaced or nulled). **A verified snapshot comes first** (`scripts/local-db/snapshot.js`) because the old `food_logs.food_item_id` and `quantity_multiplier` are overwritten in place | yes: a second run finds 0 groups. A log an unsynced device pushes against a retired food later is swept to the keeper by the next run |
+| `reconcile-personal-records` | #3801 | `reconcilePersonalRecords` in `lib/workout/reconcile-personal-records.ts`, which compares each record with `repo.bestQualifyingPersonalRecord`, the query `reconcilePersonalRecord` itself runs (after a log edit or delete) | `dryRun`, `exercises?` (1 to 200 names; default every exercise the owner has logged or holds a record for) | no: a write only **adds** a missing record or **raises** one to its best qualifying log, through the only-higher upsert. A record the rule would lower (`wouldLower`) or remove (`wouldRemove`) is reported and left alone | yes: a second run writes 0 |
+| `rescore-heart-health` | #3801, #2093 | `heartHealthRescoreReport` in `lib/health/heart-health-rescore-report.ts` (`POST /api/admin/backfill-heart-health`), around `rescoreHeartHealth` | `from`, `to` (≤ 31 days, `-` or `/`; the range ends yesterday at the latest), `dryRun` | when `dryRun` is false: it sets `prescribed_runs.status` to `completed` and links the credited activity, only on a `pending` day the existing rule says is met. A completed day is never taken back and a skipped one never touched | yes: a second run completes 0 |
+| `clean-owner-history-3802` | #3802 | `cleanOwnerHistory3802` in `lib/workout/clean-owner-history-3802.ts`; sessions go through `tombstoneWorkoutSessionInTx` (`lib/workout/delete-session.ts`), the app's own session delete (no admin route) | `dryRun`, `digests?` (the dry run's `report.digests`; required when `dryRun` is false). `approval` must be the comment on issue #3802 that records the owner's yes (6885652396) | when `dryRun` is false: **it tombstones workouts (with their exercise and set logs) and seven activities, re-times 11 workouts, and deletes the all-zero `daily_zone_minutes` rows.** A verified snapshot comes first | no second write: once the rows are gone the plan no longer matches the spec's counts, so a second write is refused with `counts_unexpected`. A second dry run reports 0 in every group |
 
 `oura-cloud-backfill` with `dryRun: false` answers **202** and runs after the answer: read the
 outcome (`affected_rows`, `error`) from its `agent_action_log` row, which is finished when the run
 ends. A dry run answers 200 with the full report.
+
+`oura-force-refresh` (#3795): the rehearsal of the first real token refresh. A **dry run** answers
+`{ report: { dryRun: true, stored, reauthRequired, expiresAt, wouldRefresh } }` and asks Oura nothing.
+A real run answers `{ report: { dryRun: false, outcome, previousExpiresAt, expiresAt, detail } }`, where
+`outcome` is `refreshed` (200, logged `succeeded`, `expiresAt` is the new expiry), `refused` (Oura
+answered `invalid_grant`: the grant is marked as needing a reconnect), `save_failed` (Oura refreshed
+and the new pair could not be stored after three tries; reported as `refresh:save-failed`, and the
+grant is lost), `unavailable` (Oura could not be reached: the refresh token may or may not be spent;
+the next read tells) or `rejected` (another OAuth error, named in `detail`), each 200 and logged
+`failed`; `not_connected` and `reauth_required` answer 409, logged `refused`, without asking Oura.
+Post the outcome and the expiry dates on the issue.
+
+`merge-look-alike-foods` (#2417), in the order the owner runs it: (1) a verified snapshot; (2) a **dry
+run**, which writes nothing and lists every group with its `groupKey`, `kind` (`identical`,
+`same-per-100g` or `differs`), `automatic`, `worstChange`, keeper, extras and how many logs move per extra, with totals broken into `identical`, `sameExact` (same per 100 g, no change) and `needsReview`; (3) the
+owner approves the automatic groups (`only: 'exact'`) and names a different keeper for any of the `differs` groups on #2417, and the write passes those
+as `keepers` (a key that names no group, or a food that is not in it, refuses the whole run, dry or
+not); (4) the write, with the owner's approval link, and not while the owner's app is mid-sync (a pull that reads during the write's transaction can miss the tombstones; see #3484). A group the dry run flags `quantityOutOfRange` is one
+where a moved log or ingredient would be rescaled outside 0.01 to 100 (`QUANTITY_MULTIPLIER_MIN/MAX` in
+`packages/shared/src/nutrition/quantity-bounds.ts`): the write never touches it (its `result` is
+`skipped`; under `only: 'exact'` it is listed in `skipped` with that reason). Naming a different keeper
+for it can bring the rescale back inside the range, so check the extras' `quantityOutOfRange` flags on the
+next dry run. The most-logged row keeps by default, the newest
+on a tie. One transaction per group, so a failure rolls that group back and the rest run. **The report
+holds the owner's food history: post the counts on the issue, not the report.**
+The run record (`agent_action_log`) has no column for skipped groups: `finish` in `lib/agent-actions/jobs.ts`
+records `succeeded` with `affected_rows` and `days_moved` only, and a run that skipped groups still reads
+`succeeded`. Read `report.groups[].result.skipped` (and `report.skipped` under `only: 'exact'`) when
+posting a run's counts (#3486).
+
+**Rolling a merge back by hand (#3489).** Clearing `food_items.deleted_at` in SQL puts the food back on
+the server only. A device that already pulled the tombstone keeps the food hidden, and a stale day list
+can retire it again, until the food is re-sent live (a pull that carries it with `deletedAt: null`).
+Nothing in the app clears `deleted_at`, so this only arises from a manual rollback.
+
+`reconcile-personal-records` (#3801 item 3): the dry run's `summary` counts `add`, `raise`, `unchanged`,
+`wouldLower`, `wouldRemove` and `none`; `changes` names each exercise that is not unchanged, and
+`achievedOn` lists the local dates of the logs a write would take a record from. Post the counts on
+the issue. A `wouldLower` or `wouldRemove` is not a job for this key: it would lose a stored value.
+
+`rescore-heart-health` (#3801 item 4): the dry run's `days` gives, per prescribed day, `status`,
+`targetMin`, `countedMin`, `met` and `wouldComplete`, with each activity's `effortMin` (null when no
+heart rate covered it); `summary.wouldComplete` is the headline. A longer history is read in 31-day
+calls. Activity titles are in the report: post counts and dates on the issue, not the report.
+
+`clean-owner-history-3802` (#3802; the owner's yes is
+[comment 6885652396](https://github.com/nekodas-neko/TrainingAi_Open/issues/3802#issuecomment-6885652396),
+the row rules are [comment 6885759021](https://github.com/nekodas-neko/TrainingAi_Open/issues/3802#issuecomment-6885759021)).
+Every group is matched by its rule **and** the owner's id; nothing is written by id alone. Local
+times and dates are **Australia/Brisbane**, the spec's zone, whatever the account's stored zone is:
+
+| Group | Rule (all `deleted_at IS NULL`, the owner's) | Write | Production count, 15 Nov |
+|---|---|---|---|
+| `1` | `workout_sessions`, `completed_at IS NULL`, started more than a day ago, on a local date from 26 May to 3 Jul 2026 | tombstone (the app's session delete) | 14 |
+| `2` | `workout_sessions`, completed, no live `exercise_logs`, finished more than a day ago | tombstone | 3 |
+| `3a` | `workout_sessions`, `completed_at = started_at`, started at local midnight | tombstone | 4 |
+| `3b` | started at local midnight, longer than 6 h, at least one live log before `completed_at` | `started_at` := the first live `exercise_logs.logged_at` | 7 |
+| `3c` | longer than 10 h, not started at local midnight, at least one live log and every one at or before `completed_at - 10 h` | `completed_at` := `completed_at - 10 h` | 4 |
+| `4` | `activity_logs` with one of the seven ids in `ACTIVITY_IDS_3802` | tombstone, `deleted_reason = 'app'` (as `deleteActivityLog`) | 7 |
+| `5` | `daily_zone_minutes`, all five zones 0, days 3 to 21 Jun 2026 | delete (a server-derived cache, never synced) | 19 |
+
+The windows on 1 and 5 are the spec's. Group 2's day is not in the spec: a workout finished minutes
+ago can still have its logs in the phone's outbox, and tombstoning it would make the server refuse
+them. The production counts are in the code (`SPEC_COUNTS_3802`): **a write refuses any other plan.**
+The 3b and 3c updates run before the tombstones. A tombstoned session's exercise and set logs go
+with it, and one that was already tombstoned keeps its own `deleted_at`.
+Every write bumps `updated_at`, so the next delta pull carries the change and the tombstones to the
+phones; there, the `workouts` and `activity` pull flags run `invalidateWorkoutSummaries` and
+`invalidateActivityWrites` (`lib/cache-groups.ts`). On the server, the personal record of every
+exercise in a tombstoned session is reconciled after commit, as the app's delete does; a record left
+with no qualifying log is **removed**, and one whose best log was in a tombstoned session is
+**lowered**. `workout_hr_stats` and `set_hr_stats` are left as the app's delete leaves them, and a
+re-timed session's HR summary is not recomputed (its raw heart rate is past the 180-day prune). A
+`prescribed_runs` row that credits a tombstoned activity stays linked; the dry run lists any as
+`groups["4"].linkedPrescribedRunIds`.
+
+The **dry run** writes nothing (it runs in a read-only transaction) and answers
+`{ report: { dryRun: true, counts, digests, matchesSpec, groups, overlaps, childLogs, personalRecords, caches } }`:
+`counts` per group; `digests`, a sha256 per group of its sorted row ids (`"5"`: days; 3b and 3c: each
+id with its before and after time); `matchesSpec`, whether every count is the production column
+above; `groups` with the row ids (`"5"` lists days), and for 3b and 3c each row's time before and
+after; `childLogs`, the live exercise and set logs that go with the tombstoned sessions;
+`personalRecords`, how many of those sessions' exercises would have their record lowered, removed,
+left, added or raised. Ids, times and counts only, no titles, exercise names or values, so the report
+can be posted on the issue. **Ask for the write only when `matchesSpec` is true.**
+
+```
+POST /api/agent-actions
+Authorization: Bearer $AGENT_ACTIONS_SECRET
+{ "job": "clean-owner-history-3802", "actor": "orchestrator", "targetUserId": "<owner uuid>",
+  "params": { "dryRun": true } }
+```
+
+The **write** takes an approval link to a comment on issue #3802 (any other link is a 400) and the
+dry run's `digests`, verbatim:
+
+```
+{ "job": "clean-owner-history-3802", "actor": "orchestrator", "targetUserId": "<owner uuid>",
+  "approval": "https://github.com/nekodas-neko/TrainingAi_Open/issues/3802#issuecomment-6885652396",
+  "params": { "dryRun": false,
+              "digests": { "1": "<64 hex>", "2": "…", "3a": "…", "3b": "…", "3c": "…", "4": "…", "5": "…" } } }
+```
+
+It runs in one transaction: it locks the owner's live sessions, the seven activities and the zone
+rows and plans again. It answers **409**, logged `refused`, and writes nothing if any count is not
+the spec's (`counts_unexpected`, with `expected` and `found`) or any group's rows differ from the dry
+run's (`ids_changed`, with the `groups` that moved), even at the same count; dry-run again. Each
+statement must then touch exactly the planned rows, or the whole transaction rolls back (500, logged
+`failed`). A write answers 200 with the same report plus `written`, counted from what each statement
+touched: sessions re-timed and tombstoned, exercise and set logs tombstoned, phase counters
+decremented, activities, zone days, and `personalRecords` (`reconciled`, `lowered`, `removed`,
+`failed`). `affected_rows` is sessions + activities + zone days. A second run's dry run is all zeros,
+and its write is refused. Take a verified snapshot first, and not while the owner's app is mid-sync.
+
+**A record reconcile that throws after commit** does not undo the write and does not lose the report:
+the answer is still 200, each failure is listed in `written.personalRecords.failed` (an error code,
+no name), and the log row is `succeeded` with the error `N personal record reconcile(s) failed after
+commit`. To find the records it left, dry-run `reconcile-personal-records` with no `exercises`: each
+shows in `changes` as `lower` or `remove` (`summary.wouldLower`, `wouldRemove`). **That job's write
+only adds or raises, so it does not lower or remove them.** Until one is fixed, the stale record can
+still cite a tombstoned log; the next delete or edit of that exercise in the app reconciles it.
 
 `stress-backfill` answers **202** with a job id; poll `GET /api/agent-actions?job=stress-backfill&jobId=N`
 (same key). Its log row is finished when the job ends. The job slot rules hold: another kind
@@ -269,8 +431,8 @@ running is a **409**, logged as `refused`.
   link's shape, not who wrote the comment: the owner audits `approval_ref` in the log.
 
 **Not on the allow-list, deliberately:** every ring and key operation (they are native and go only
-through the Implementer's device harness), re-key, Pack, Fix lbs as kg, VACUUM, users, invites, feedback, exercise and activity deletes, and AI
-generation. A job is added by adding it to `AGENT_JOBS` with a test; the source-scan test
+through the Implementer's device harness), re-key, Pack, Fix lbs as kg, VACUUM, users, invites, feedback, exercise and activity deletes (the one exception is the fixed, owner-approved row set of
+`clean-owner-history-3802`), and AI generation. A job is added by adding it to `AGENT_JOBS` with a test; the source-scan test
 (`lib/agent-actions/__tests__/agent-key-source-scan.test.ts`) holds that the schema accepts exactly
 that list and that only the guard reads the secret.
 

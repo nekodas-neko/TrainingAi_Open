@@ -15,26 +15,41 @@ import { shiftDateStr } from '@trainingai/shared/date-utils'
 const listTrainedDayKeys = vi.fn(async () => [] as string[])
 const listRestDays = vi.fn(async () => [] as string[])
 const getActiveProgram = vi.fn(async () => null as unknown)
-// RV-63 — these were `listBodyMetrics`/`listSleepSessions` read in full and projected to `.date`.
+// RV-63 — step days now come from `listStepTotals` (one read, not two). The step and sleep reads
+// were `listBodyMetrics`/`listSleepSessions` read in full and projected to `.date`.
 // The `> 0` predicate moved into SQL with them, so the two cases below that used to prove it at
 // this layer now prove it in `lib/data/postgres/__tests__/rv63-collection-day-keys.test.ts`
 // against a real Postgres. The guarantee moved with the code rather than being dropped.
-const listStepDayKeys = vi.fn(async () => [] as string[])
 const listSleepDayKeys = vi.fn(async () => [] as string[])
 const listStepTotals = vi.fn(async () => [] as { date: string; steps: number }[])
 const listFoodLogDayKeys = vi.fn(async () => [] as string[])
 const listWeightDayKeys = vi.fn(async () => [] as string[])
 const listCardioSessionCounts = vi.fn(async () => [] as { date: string; sessions: number }[])
 
+// #4482: which ladders the fold was run over, to prove `?fields=v2` skips the three v1 replays.
+const replayed: unknown[] = []
+vi.mock('@trainingai/shared/collection/ladder', async (importActual) => {
+  const actual = await importActual<typeof import('@trainingai/shared/collection/ladder')>()
+  return {
+    ...actual,
+    replayCollection: (input: { ladder: unknown }) => {
+      replayed.push(input.ladder)
+      return actual.replayCollection(input as never)
+    },
+  }
+})
+
+// The route's own limit (30 a minute) is not what these pin, and the file now reads it more than 30 times.
+vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'u-1', timezone: 'Australia/Brisbane' } }) }))
 vi.mock('@/lib/data', () => ({
-  getRepository: async () => ({ listTrainedDayKeys, listRestDays, getActiveProgram, listStepDayKeys, listSleepDayKeys, listStepTotals, listFoodLogDayKeys, listWeightDayKeys, listCardioSessionCounts }),
+  getRepository: async () => ({ listTrainedDayKeys, listRestDays, getActiveProgram, listSleepDayKeys, listStepTotals, listFoodLogDayKeys, listWeightDayKeys, listCardioSessionCounts }),
 }))
 
 import { GET } from '@/app/api/collection/route'
 
 const body = async () => {
-  const res = await GET()
+  const res = await GET(new Request('http://x/api/collection'))
   expect(res.status).toBe(200)
   // Replayed from history on every read, so it must never be served stale (ladder.ts's versioning
   // note) — and the cache half of that is the header, not just the version field.
@@ -58,11 +73,11 @@ const runTo = (endExclusiveOffset: number, n: number, today: string) => {
 }
 
 beforeEach(() => {
-  for (const m of [listTrainedDayKeys, listRestDays, getActiveProgram, listStepDayKeys, listSleepDayKeys, listCardioSessionCounts]) m.mockClear()
+  for (const m of [listTrainedDayKeys, listRestDays, getActiveProgram, listSleepDayKeys, listCardioSessionCounts]) m.mockClear()
   listTrainedDayKeys.mockResolvedValue([])
   listRestDays.mockResolvedValue([])
   getActiveProgram.mockResolvedValue(null)
-  listStepDayKeys.mockResolvedValue([])
+  listStepTotals.mockResolvedValue([])
   listSleepDayKeys.mockResolvedValue([])
   listCardioSessionCounts.mockResolvedValue([])
 })
@@ -151,7 +166,7 @@ describe('GET /api/collection assembles what the fold needs', () => {
   it('spawns one cat per day it is given, with no threshold of its own', async () => {
     const today = (await body()).today
     const [d1, d2] = runTo(0, 2, today)
-    listStepDayKeys.mockResolvedValue([d1, d2])
+    listStepTotals.mockResolvedValue([d1, d2].map(date => ({ date, steps: 1 })))
     listSleepDayKeys.mockResolvedValue([d1, d2])
 
     const json = await body()
@@ -160,7 +175,7 @@ describe('GET /api/collection assembles what the fold needs', () => {
   })
 
   it('spawns nothing when the reads return no recorded days', async () => {
-    listStepDayKeys.mockResolvedValue([])
+    listStepTotals.mockResolvedValue([])
     listSleepDayKeys.mockResolvedValue([])
 
     const json = await body()
@@ -176,7 +191,7 @@ describe('GET /api/collection assembles what the fold needs', () => {
     const today = json0.today
     // A gap one wider than the allowance decays exactly once.
     const days = [runTo(0, 1, today)[0], runTo(STEPS_MAX_REST_GAP + 2, 1, today)[0]].sort()
-    listStepDayKeys.mockResolvedValue(days)
+    listStepTotals.mockResolvedValue(days.map(date => ({ date, steps: 1 })))
 
     const json = await body()
     expect(json.collections.steps.decayEvents).toBe(1)
@@ -235,5 +250,55 @@ describe('GET /api/collection feeds the v2 Rogue', () => {
     const json = await body()
     expect(Object.keys(json.v2.collections).sort()).toEqual(['cardio', 'health', 'steps', 'workout'])
     for (const state of Object.values(json.v2.collections)) expect(state?.stock).toHaveLength(6)
+  })
+})
+
+
+describe('GET /api/collection?fields=v2 (#4482)', () => {
+  const read = (url: string) => GET(new Request(url))
+
+  it('leaves out v1 collections, the scene titles and each cat\'s from list, and runs no v1 replay', async () => {
+    const { V2_LADDERS, LADDERS } = await import('@trainingai/shared/collection/ladder')
+    listTrainedDayKeys.mockResolvedValue(['2026-01-01', '2026-01-02', '2026-01-03'])
+    replayed.length = 0
+    const res = await read('http://x/api/collection?fields=v2')
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+    const json = await res.json()
+    expect(json).not.toHaveProperty('collections')
+    expect(json).not.toHaveProperty('rulesVersion')
+    expect(json.v2).not.toHaveProperty('titles')
+    expect(Object.keys(json.v2.collections).sort()).toEqual(['cardio', 'health', 'steps', 'workout'])
+    expect(json.v2.rulesVersion).toBeTypeOf('number')
+    expect(typeof json.today).toBe('string')
+    for (const state of Object.values(json.v2.collections) as { cats?: object[] }[])
+      for (const cat of state.cats ?? []) expect(cat).not.toHaveProperty('from')
+    const v1 = new Set<unknown>(Object.values(LADDERS))
+    expect(replayed.filter((ladder) => v1.has(ladder))).toEqual([])
+    expect(replayed).toContain(V2_LADDERS.workout)
+  })
+
+  it('carries the same v2 ladders as the full answer, less the from lists', async () => {
+    listTrainedDayKeys.mockResolvedValue(['2026-01-01', '2026-01-02', '2026-01-03'])
+    const full = await (await GET(new Request('http://x/api/collection'))).json()
+    const lean = await (await read('http://x/api/collection?fields=v2')).json()
+    const strip = (c: Record<string, { cats?: Record<string, unknown>[] }>) =>
+      JSON.parse(JSON.stringify(c, (k, v) => (k === 'from' ? undefined : v)))
+    expect(lean.v2.collections).toEqual(strip(full.v2.collections))
+    expect(lean.today).toBe(full.today)
+  })
+
+  it('answers in full without the parameter, whatever other query the request carries', async () => {
+    listTrainedDayKeys.mockResolvedValue(['2026-01-01'])
+    const a = await (await read('http://x/api/collection')).text()
+    const c = await (await read('http://x/api/collection?other=1')).text()
+    expect(c).toBe(a)
+    expect(JSON.parse(a)).toHaveProperty('collections')
+    expect(JSON.parse(a).v2).toHaveProperty('titles')
+  })
+
+  it('refuses any other value or extra key', async () => {
+    expect((await read('http://x/api/collection?fields=all')).status).toBe(400)
+    expect((await read('http://x/api/collection?fields=v2&x=1')).status).toBe(400)
   })
 })

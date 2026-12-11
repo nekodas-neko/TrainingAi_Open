@@ -1,0 +1,64 @@
+// #4449 item 2. The general scope's system prompt is the text `main` had, byte for byte; the nutrition one leaves
+// out the sections whose tools and domains it does not hold, and each omission is checked against the scope.
+// No model is called.
+import { describe, it, expect } from 'vitest'
+import { createHash } from 'node:crypto'
+import { COACH_SCOPES, withClientDomains, coachScope } from '../scopes'
+import { buildCoachSystemPrompt } from '../system-prompt'
+
+const sha = (s: string) => createHash('sha256').update(s).digest('hex')
+
+describe('the general scope', () => {
+  // Computed from `app/api/coach/route.ts` on main (ce2731916): its `SYSTEM` template with `PROSE_GUARDS` filled in,
+  // trimmed, `TODAY_ISO` still unreplaced. 10,681 characters. A change to the prompt, or to the shared prose guards
+  // inside it, is a decision: update this with the reason.
+  const MAIN_SHA256 = 'e6b5e6ab53db8c8a6cf8c79b187905d73c1c4a59224c30bed112da7209b8067e'
+
+  it('is the prompt main sent, byte for byte', () => {
+    const prompt = buildCoachSystemPrompt(COACH_SCOPES.general)
+    expect(prompt).toHaveLength(10681)
+    expect(sha(prompt)).toBe(MAIN_SHA256)
+  })
+
+  it('is the same for a client that declares a gated domain', () => {
+    expect(sha(buildCoachSystemPrompt(withClientDomains(coachScope('general'), ['lift_preference'])))).toBe(MAIN_SHA256)
+  })
+})
+
+describe('the nutrition scope', () => {
+  const scope = COACH_SCOPES.nutrition
+  const prompt = buildCoachSystemPrompt(scope)
+  const headings = (p: string) => [...p.matchAll(/^## (.+)$/gm)].map(m => m[1])
+
+  it('has none of what the left-out sections are about', () => {
+    // Swapping: needs the session_exercise domain, and the exercises / swap_candidates sources.
+    expect(scope.patchDomains).not.toContain('session_exercise')
+    expect(scope.choiceSources).not.toContain('swap_candidates')
+    expect(scope.choiceSources).not.toContain('exercises')
+    // Deloads and Pain and injuries: need early_deload and injury.
+    expect(scope.patchDomains).not.toContain('early_deload')
+    expect(scope.patchDomains).not.toContain('injury')
+    // The program-id lines: need the reads that return program and exercise ids.
+    for (const read of ['getProgramStructure', 'getExerciseContext', 'findSwapCandidates']) expect(scope.readTools).not.toContain(read)
+  })
+
+  it('leaves those sections out and keeps the rest', () => {
+    expect(headings(prompt)).toEqual(['Rendering UI', 'Charts', 'The meal plan', 'Voice', 'Honesty'])
+    expect(headings(buildCoachSystemPrompt(COACH_SCOPES.general))).toEqual(['Rendering UI', 'Swapping an exercise', 'Charts', 'The meal plan', 'Deloads', 'Pain and injuries', 'Voice', 'Honesty'])
+    for (const gone of ['getProgramStructure', 'getExerciseContext', 'swap_candidates', '"sessions"', 'early_deload', 'Where the user opened you']) {
+      expect(prompt, gone).not.toContain(gone)
+    }
+    expect(prompt).toContain('showMealPlan')
+    expect(prompt).toContain('"grocery_stores"')
+    expect(prompt).toContain('TODAY_ISO')
+  })
+
+  it('reads as one prompt: no run of blank lines, every kept bullet where it was', () => {
+    expect(prompt).not.toMatch(/\n\n\n/)
+    expect(prompt.match(/^- proposeChange/gm)).toHaveLength(1)
+  })
+
+  it('is about 3,000 characters shorter than the general prompt', () => {
+    expect(10681 - prompt.length).toBeGreaterThan(3000)
+  })
+})

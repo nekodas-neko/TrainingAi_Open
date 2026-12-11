@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { injurySafeAlternatives } from "../injury-substitution";
+import { excludeInjuredExercises, injurySafeAlternatives } from "../injury-substitution";
 
 const LIB = [
   { name: "Bench Press", muscles: [{ muscle: "chest", role: "main" }, { muscle: "triceps", role: "secondary" }], equipment: ["barbell"] },
@@ -26,3 +26,19 @@ describe("injurySafeAlternatives", () => {
     expect(alts.map(a => a.name)).toEqual(["Machine Chest Press"]);
   });
 });
+
+// #4426 fix round: the injured areas are matched by the one injury-area key, so a caller that hands over
+// raw stored names still matches.
+describe('injured areas are keyed by the injury-area key', () => {
+  const library = [
+    { name: 'Press', muscles: [{ muscle: 'chest', role: 'main' }], equipment: [] },
+    { name: 'Row', muscles: [{ muscle: 'upper back', role: 'main' }], equipment: [] },
+  ]
+  it.each(['chest ', ' Chest', 'chest  ', 'chest\t', 'CHEST'])('excludeInjuredExercises drops chest work for %j', (raw) => {
+    expect(excludeInjuredExercises(library, [raw]).map(e => e.name)).toEqual(['Row'])
+  })
+  it.each(['upper  back', 'upper back', ' Upper Back '])('injurySafeAlternatives keeps upper back work out for %j', (raw) => {
+    const alts = injurySafeAlternatives({ name: 'Other', mainMuscles: ['upper back', 'chest'] }, [raw], library)
+    expect(alts.map(e => e.name)).toEqual(['Press'])
+  })
+})

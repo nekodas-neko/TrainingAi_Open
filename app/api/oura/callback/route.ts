@@ -12,6 +12,7 @@ import { sealPendingGrant } from '@/lib/oura/cloud/pending-grant'
 import {
   CONNECT_NONCE_COOKIE, CONNECT_NONCE_COOKIE_PATH, connectReturnUrl, readConnectTicket, type ConnectOutcome,
 } from '@/lib/oura/cloud/connect-ticket'
+import { logError } from '@/lib/observability/log-error'
 
 // Where Oura sends the browser after the consent page (#2858). The URL is `OURA_REDIRECT_URI`,
 // registered with Oura; production's is https://trainingai-production.up.railway.app/api/oura/callback.
@@ -61,7 +62,14 @@ export async function GET(req: NextRequest) {
 
   const cookieNonce = req.cookies.get(CONNECT_NONCE_COOKIE)?.value
   if (!cookieNonce || !safeCompare(cookieNonce, ticket.nonce)) return finish({ status: 'error', error: 'expired' })
-  if (query.data.error || !query.data.code) return finish({ status: 'error', error: 'denied' })
+  if (query.data.error || !query.data.code) {
+    // The OAuth error code is a short public word (RFC 6749 §4.1.2.1), never a token. Logged so a
+    // refused permission (`invalid_scope`, e.g. a new scope Oura doesn't accept, #3873) can be told
+    // apart from the person tapping Deny, and shown as a failure rather than as their own choice.
+    const code = (query.data.error ?? 'missing_code').replace(/[^a-z_]/gi, '').slice(0, 64)
+    if (code !== 'access_denied') console.error('[oura] connect refused by Oura:', code)
+    return finish({ status: 'error', error: code === 'access_denied' ? 'denied' : 'failed' })
+  }
 
   const sessionUserId = (await auth().catch(() => null))?.user?.id ?? null
   if (ticket.client === 'web') {
@@ -85,7 +93,7 @@ export async function GET(req: NextRequest) {
   } catch (err) {
     if (err instanceof OuraAccountInUseError) return finish({ status: 'error', error: 'in_use' })
     // The message names the failure class only; no token or code is in it.
-    console.error('[oura] connect failed:', err instanceof Error ? `${err.name}: ${err.message}` : 'unknown')
+    logError('[oura] connect failed:', err)
     return finish({ status: 'error', error: 'failed' })
   }
 }

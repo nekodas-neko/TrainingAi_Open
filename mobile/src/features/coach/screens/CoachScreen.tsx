@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ScrollView, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { AccessibilityInfo, ScrollView, View } from 'react-native';
 import { useChat } from '@ai-sdk/react';
 import {
   AppButton,
   AppText,
   Card,
-  ChatComposer,
   HoldButton,
   Icon,
   IconButton,
@@ -14,15 +13,38 @@ import {
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useCoach } from '../CoachProvider';
-import { coachError, type CoachScope, type previewSchema } from '../data/models';
-import type { ChangePreviewArgs } from '../data/widgets';
+import { EMPTY_STATE_LINE } from '../data/emptyState';
+import { replyIsEmpty, COACH_EMPTY_TEXT } from '../data/emptyReply';
+import { coachAnnouncement, type CoachSpoken } from '../data/announcements';
+import {
+  COACH_INTERRUPTED_TEXT,
+  COACH_STOPPED_TEXT,
+  coachError, stripToolCitations, type CoachScope, type previewSchema } from '../data/models';
+import type { ChangePreviewArgs, WidgetResult } from '../data/widgets';
 import type { z } from 'zod';
 import { CoachMessage } from '../components/CoachMessage';
+import { bubbleHandlers } from '../data/bubble-handlers';
+import { CoachComposer } from '../components/CoachComposer';
 import { CoachHistory } from '../components/CoachHistory';
 import { ChangeRows, Consequences } from '../components/CoachChanges';
 import type { Destination } from '../components/CoachWidget';
 import type { CoachConversation } from '../data/CoachConversation';
+import {
+  applyUnavailable,
+  cardOutcome,
+  recordedAtOnce,
+  uncertainResult,
+  type CardOutcome,
+} from '../data/changeOutcome';
 import { failureNotice } from '../../../core/reporting/index.ts';
+import {
+  CoachAboutLine,
+  CoachChips,
+  CoachContextGone,
+  useCoachAbout,
+  useDropGoneContext,
+  usePendingChip,
+} from '../components/CoachStart';
 export function CoachScreen({
   scope,
   onBack,
@@ -37,6 +59,7 @@ export function CoachScreen({
     <Conversation
       key={scope}
       conversation={coach.conversations[scope]}
+      scope={scope}
       onBack={onBack}
       onNavigate={onNavigate}
     />
@@ -50,10 +73,12 @@ export function CoachScreen({
 }
 function Conversation({
   conversation,
+  scope,
   onBack,
   onNavigate,
 }: {
   conversation: CoachConversation;
+  scope: CoachScope;
   onBack: () => void;
   onNavigate: (destination: Destination) => void;
 }) {
@@ -65,13 +90,64 @@ function Conversation({
   const scroll = useRef<ScrollView>(null),
     nearBottom = useRef(true);
   const busy = chat.status === 'submitted' || chat.status === 'streaming';
+  const navigateRef = useRef(onNavigate);
+  navigateRef.current = onNavigate;
+  const handlers = useMemo(
+    () =>
+      bubbleHandlers(
+        conversation,
+        (id, args) => setReview({ id, args }),
+        () => navigateRef.current,
+      ),
+    [conversation],
+  );
   useEffect(() => {
     conversation.enter();
     return () => conversation.leave();
   }, [conversation]);
   const lastAssistant = chat.messages.findLastIndex((m) => m.role === 'assistant');
+  const empty = replyIsEmpty(chat.messages, busy);
+  const errorText = chat.error
+    ? coachError(chat.error)
+    : state.stopped
+      ? state.interrupted
+        ? COACH_INTERRUPTED_TEXT
+        : COACH_STOPPED_TEXT
+      : empty
+        ? COACH_EMPTY_TEXT
+        : null;
+  // Say a finished reply and a new error aloud; the first render stays quiet.
+  const spoken = useRef<CoachSpoken | undefined>(undefined);
+  const replyText =
+    lastAssistant >= 0
+      ? stripToolCitations(
+          (chat.messages[lastAssistant].parts as { type: string; text?: string }[])
+            .filter((p) => p.type === 'text' && typeof p.text === 'string')
+            .map((p) => p.text)
+            .join(''),
+        )
+      : null;
+  useEffect(() => {
+    const now = { busy, error: errorText, reply: replyText };
+    const said = coachAnnouncement(spoken.current, now);
+    spoken.current = now;
+    if (said) AccessibilityInfo.announceForAccessibility(said);
+  }, [busy, errorText, replyText]);
+  // #3896 steps 6-7: the context line and the buttons, chosen by the server for this context.
+  const about = useCoachAbout(scope, state.context);
+  const chips = about.data?.chips;
+  useDropGoneContext(conversation, about.notFound === true, state.context);
+  usePendingChip(
+    chips,
+    state.pendingChip,
+    state.ready && !busy && chat.messages.length === 0,
+    conversation.takePendingChip,
+    (chip) => {
+      void conversation.send(chip.message, chip.intent);
+    },
+  );
   function leave() {
-    conversation.stop();
+    conversation.leave();
     onBack();
   }
   if (review)
@@ -79,6 +155,10 @@ function Conversation({
       <ReviewChange
         args={review.args}
         onBack={() => setReview(null)}
+        onUncertain={(result) => {
+          conversation.resolve(review.id, result);
+          setReview(null);
+        }}
         onApplied={(summary) => {
           conversation.resolve(review.id, { status: 'applied', summary });
           setReview(null);
@@ -99,15 +179,12 @@ function Conversation({
       }
       footer={
         !history ? (
-          <ChatComposer
-            value={state.input}
-            onChange={(value) => conversation.input(value)}
+          <CoachComposer
+            conversation={conversation}
+            initial={state.input}
+            revision={state.inputRevision}
             disabled={!state.ready || state.opening}
             busy={busy}
-            onStop={() => conversation.stop()}
-            onSend={() => {
-              void conversation.send();
-            }}
           />
         ) : undefined
       }
@@ -123,7 +200,9 @@ function Conversation({
         }}
         scrollEventThrottle={100}
         onContentSizeChange={() => {
-          if (!history && nearBottom.current) scroll.current?.scrollToEnd({ animated: false });
+          // An empty chat stays at the top, so the context line and the first buttons show.
+          if (!history && nearBottom.current && chat.messages.length > 0)
+            scroll.current?.scrollToEnd({ animated: false });
         }}
       >
         {history ? (
@@ -149,6 +228,10 @@ function Conversation({
           />
         ) : (
           <>
+            {state.context && (
+              <CoachAboutLine line={about.data?.about?.line} loading={!about.data && !about.error} />
+            )}
+            {state.contextGone && <CoachContextGone />}
             {chat.messages.length === 0 && (
               <Stack align="center" gap="md" style={{ paddingTop: theme.spacing.xl * 2 }}>
                 <Icon name="coach" color={theme.tones.sleep.foreground} />
@@ -160,47 +243,32 @@ function Conversation({
                   tone="muted"
                   style={{ textAlign: 'center', maxWidth: 265 }}
                 >
-                  I can look at your data, explain something, or change your program — nothing
-                  changes without you confirming it.
+                  {EMPTY_STATE_LINE[scope]}
                 </AppText>
-                <Stack style={{ alignSelf: 'stretch', paddingTop: theme.spacing.lg }}>
-                  {[
-                    'Change my workout',
-                    'What can I eat instead of rice',
-                    'What’s lagging?',
-                  ].map((s) => (
-                    <AppButton
-                      key={s}
-                      title={s}
-                      variant="surface"
-                      disabled={!state.ready}
-                      style={{ alignItems: 'flex-start' }}
-                      onPress={() => {
-                        void conversation.send(s);
-                      }}
-                    />
-                  ))}
-                </Stack>
+                <CoachChips
+                  chips={chips}
+                  expected={state.context?.origin === 'exercise' ? 6 : scope === 'nutrition' ? 1 : 4}
+                  disabled={!state.ready}
+                  error={about.error}
+                  onRetry={about.refresh}
+                  onPress={(chip) => {
+                    void conversation.send(chip.message, chip.intent);
+                  }}
+                />
               </Stack>
             )}
-            <Stack style={{ opacity: state.input.trim() ? 0.6 : 1 }}>
+            <Stack>
               {chat.messages.map((message, i) => (
                 <CoachMessage
                   key={message.id}
                   message={message}
                   live={i === lastAssistant && !busy}
-                  onResult={(id, result) => conversation.resolve(id, result)}
-                  onReopen={(id) => conversation.reopen(id)}
-                  onReview={(id, args) => setReview({ id, args })}
-                  onNavigate={(destination) => {
-                    conversation.stop();
-                    onNavigate(destination);
-                  }}
+                  {...handlers}
                 />
               ))}
             </Stack>
             {busy && (
-              <AppText variant="caption" tone="muted">
+              <AppText variant="caption" tone="muted" accessibilityLiveRegion="polite">
                 Thinking…
               </AppText>
             )}
@@ -213,13 +281,9 @@ function Conversation({
                 />
               </Card>
             )}
-            {(chat.error || state.stopped) && (
-              <Card tone="heart">
-                <AppText>
-                  {chat.error
-                    ? coachError(chat.error)
-                    : 'This reply was stopped. Retry to get the rest of the answer.'}
-                </AppText>
+            {(chat.error || state.stopped || empty) && (
+              <Card tone="heart" accessibilityRole="alert">
+                <AppText>{errorText}</AppText>
                 <AppButton
                   title="Retry reply"
                   disabled={busy}
@@ -265,17 +329,31 @@ function ReviewChange({
   args,
   onBack,
   onApplied,
+  onUncertain,
 }: {
   args: ChangePreviewArgs;
   onBack: () => void;
   onApplied: (summary: string) => void;
+  /** Leaving with a change that may be, or partly is, written: told to the Coach as it is (#4404). */
+  onUncertain: (result: WidgetResult) => void;
 }) {
   const coach = useCoach(),
     [preview, setPreview] = useState<z.infer<typeof previewSchema> | null>(null),
     [error, setError] = useState<string | null>(null),
     [busy, setBusy] = useState(false),
-    [retry, setRetry] = useState(0);
-  const guard = useRef(false);
+    [retry, setRetry] = useState(0),
+    [outcome, setOutcome] = useState<CardOutcome>(null);
+  const guard = useRef(false),
+    settled = useRef(false);
+  settled.current = outcome !== null;
+  const unsure = outcome === 'unknown';
+  const partial = applyUnavailable(outcome);
+  // Leaving a card whose outcome is not settled never says "cancelled".
+  function close() {
+    const result = uncertainResult(outcome, error);
+    if (result) onUncertain(result);
+    else onBack();
+  }
   useEffect(() => {
     let current = true;
     void coach?.actions
@@ -283,7 +361,8 @@ function ReviewChange({
       .then((p) => {
         if (current) {
           setPreview(p);
-          setError(null);
+          // A verdict stays until the next tap.
+          if (!settled.current) setError(null);
         }
       })
       .catch((failure) => {
@@ -297,17 +376,24 @@ function ReviewChange({
     };
   }, [coach, args.patch, retry]);
   async function apply() {
-    if (guard.current || !coach || !preview || preview.drift.length) return;
+    if (guard.current || !coach || !preview || preview.drift.length || partial) return;
     guard.current = true;
     setBusy(true);
     try {
-      const result = await coach.actions.apply(
-        args.patch,
-        args.patch.changes.map((c) => c.id),
-      );
+      const ids = args.patch.changes.map((c) => c.id);
+      const result = unsure
+        ? await coach.actions.check(args.patch, ids)
+        : await coach.actions.apply(args.patch, ids);
       if (result) onApplied(result.summary);
     } catch (cause) {
-      setError(coachError(cause, 'apply this change'));
+      const next = cardOutcome(cause);
+      const verdict = coachError(cause, 'apply this change');
+      setOutcome(next);
+      setError(verdict);
+      if (recordedAtOnce(next)) {
+        const recorded = uncertainResult(next, verdict);
+        if (recorded) onUncertain(recorded);
+      }
     } finally {
       guard.current = false;
       setBusy(false);
@@ -317,7 +403,7 @@ function ReviewChange({
     <PageLayout
       title="Review change"
       subtitle="This affects your whole block"
-      onBack={!busy ? onBack : undefined}
+      onBack={!busy ? close : undefined}
       scroll
       footer={
         <Stack>
@@ -327,12 +413,12 @@ function ReviewChange({
               variant="surface"
               disabled={busy}
               style={{ flex: 1 }}
-              onPress={onBack}
+              onPress={close}
             />
             <View style={{ flex: 1.6 }}>
               <HoldButton
-                title={busy ? 'Applying…' : 'Hold to apply'}
-                disabled={busy || !preview || !!preview.drift.length}
+                title={busy ? (unsure ? 'Checking…' : 'Applying…') : unsure ? 'Hold to check again' : 'Hold to apply'}
+                disabled={busy || !preview || partial || !!preview.drift.length}
                 onConfirm={() => {
                   void apply();
                 }}

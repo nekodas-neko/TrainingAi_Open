@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
-import { DEFAULT_TZ, toAestDay, todayInTz, todayMidnightUtc } from '@trainingai/shared/date-utils'
+import { DEFAULT_TZ, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 import { z } from 'zod'
 import { ActivityLogBody, deriveEndTime } from '@trainingai/shared/validation/activity-log'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
   const days = Math.min(parseInt(searchParams.get('days') ?? '14', 10) || 14, 90)
 
   const today = todayInTz(tz)
-  const from = toAestDay(new Date(todayMidnightUtc(tz).getTime() - (days - 1) * 86_400_000), tz)
+  const from = shiftDateStr(today, -(days - 1))
 
   const repo = await getRepository()
   const activityLogs = await repo.listActivityLogs(session.user.id, from, today)
@@ -42,7 +42,9 @@ export async function POST(req: NextRequest) {
   const endTime = deriveEndTime(startTime, durationMin, providedEndTime)
 
   const repo = await getRepository()
-  const activityLog = await repo.saveActivityLog(session.user.id, { ...body.data, endTime })
+  // The session's timezone saves the zone-minutes drop its own read of it (#3862).
+  const tz = session.user.timezone
+  const activityLog = await repo.saveActivityLog(session.user.id, { ...body.data, endTime }, tz ? { tz } : undefined)
   return NextResponse.json({ activityLog }, { status: 201 })
 }
 

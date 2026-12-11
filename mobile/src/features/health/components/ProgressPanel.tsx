@@ -16,6 +16,7 @@ import {
 } from '../../../shared/ui';
 import { StrengthScreen } from '../../progress/StrengthScreen';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
+import { useWeightUnitsByName } from '../../workouts/logging/WorkoutJournalProvider';
 import { useHealthData } from '../data/HealthDataProvider';
 import {
   correlationSpec,
@@ -24,19 +25,28 @@ import {
   progressSpec,
   weightsSpec,
 } from '../data/models';
-import { TREND_VIEW_NOTE } from '@trainingai/shared/health/trend-view-notes';
+import { formatDateDisplay } from '@trainingai/shared/date-utils';
+import { TREND_VIEW_DESCRIPTION, TREND_VIEW_NOTE } from '@trainingai/shared/health/trend-view-notes';
 import { HealthMetricCard } from './HealthMetricCard';
 import { RestPrescriptionSummary } from './RestPrescriptionSummary';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import {
+  STRENGTH_BAR_LABELLED_MARKERS,
   STRENGTH_BAR_MARKERS,
   STRENGTH_BAR_WIDTH,
   STRENGTH_MARKER_LABEL_WIDTH,
   goalCountText,
+  goalRowLabel,
+  goalsHint,
   lastTrainedSession,
   strengthDelta,
+  strengthBarCaption,
+  strengthBarColor,
   strengthFillPct,
   strengthGroups,
+  isWithheld,
+  trendEmptyLine,
+  effortBarDescription,
   type GoalKey,
 } from '../progressPresentation';
 
@@ -58,7 +68,9 @@ function TrendsCard() {
   const data = state.data;
   const label = views.find((option) => option.value === view)?.label ?? 'Trend';
   const series = data?.series ?? [];
-  const sufficient = data !== null && (data.hasSufficientData || series.length > 0);
+  const withheld = isWithheld(data);
+  const sufficient = data !== null && !withheld && (data.hasSufficientData || series.length > 0);
+  const framed = data === null || sufficient;
   return (
     <Card accent={theme.progress.trends}>
       <HealthResourceHeader title={'Trends'} state={state} refresh={state.refresh} />
@@ -71,18 +83,30 @@ function TrendsCard() {
         value={view}
         onChange={(next) => next && setView(next)}
       />
+      {TREND_VIEW_DESCRIPTION[view] && (
+        <AppText variant="caption" tone="muted">
+          {TREND_VIEW_DESCRIPTION[view]}
+        </AppText>
+      )}
+      {/* The frame is sized for a chart only while there is one (or while it is still unknown);
+          "Not enough data yet" takes its own height. Keyed so a view's earlier height is not kept. */}
       <StableContent
+        key={framed ? 'chart' : 'empty'}
         loading={data === null && state.loading}
         frameHeight={
-          theme.sizes.chartHeight + theme.sizes.touchTarget * 3 + theme.spacing.md * 3
+          framed
+            ? theme.sizes.chartHeight + theme.sizes.touchTarget * 3 + theme.spacing.md * 3
+            : undefined
         }
       >
         {data && !sufficient && (
           <>
-            <AppText variant="heading">Not enough data yet</AppText>
-            <AppText variant="caption" tone="muted">
-              Keep logging to unlock this trend
-            </AppText>
+            {!withheld && <AppText variant="heading">Not enough data yet</AppText>}
+            {trendEmptyLine(data.insight) && (
+              <AppText variant="caption" tone="muted">
+                {trendEmptyLine(data.insight)}
+              </AppText>
+            )}
           </>
         )}
         {data && sufficient && (
@@ -94,14 +118,15 @@ function TrendsCard() {
               <SeriesBarChart
                 label={label}
                 bars={series.map((point) => ({
-                  label: point.date.slice(5),
+                  label: formatDateDisplay(point.date, 'short'),
                   value: point.sessionLoad,
-                  description: `${point.date}: RPE ${point.sessionRpe}/10, effort load ${point.sessionLoad}`,
+                  description: effortBarDescription(point),
                 }))}
               />
             ) : (
               <HealthMetricCard
                 title={label}
+                chart={{ readable: true, gridlines: true, yAxis: true }}
                 points={data.buckets.map((bucket) => ({
                   label: `${bucket.label} (n=${bucket.count})`,
                   value: bucket.avg,
@@ -140,7 +165,7 @@ function StrengthBar({ pct, color }: { pct: number; color: string }) {
   return (
     <View style={{ width: STRENGTH_BAR_WIDTH }}>
       <View style={{ height: theme.sizes.strengthMarkerRow }}>
-        {STRENGTH_BAR_MARKERS.map((marker) => (
+        {STRENGTH_BAR_LABELLED_MARKERS.map((marker) => (
           <AppText
             key={marker}
             variant="strengthMarker"
@@ -209,7 +234,8 @@ function StrengthWorkingCard() {
   const [mode, setMode] = useState<StrengthMode>('working');
   const state = useWorkoutResource(weightsSpec);
   const exercises = state.data?.exercises ?? [];
-  const groups = strengthGroups(exercises, mode);
+  const unitOfLift = useWeightUnitsByName();
+  const groups = strengthGroups(exercises, mode, (exercise) => unitOfLift(exercise.exercise));
   const lastSession = lastTrainedSession(exercises);
   return (
     <Card accent={theme.progress.strength}>
@@ -249,31 +275,50 @@ function StrengthWorkingCard() {
           )}
         </Stack>
       )}
+      {groups.length > 0 && (
+        <AppText variant="micro" tone="muted">
+          {strengthBarCaption(mode)}
+        </AppText>
+      )}
+      {/* strength-progress-card.tsx: groups space-y-5 (xl), heading mb-3 (md), rows space-y-4 (lg). */}
+      <Stack gap="xl">
       {groups.map(({ session, rows }) => (
-        <Stack key={session}>
+        <Stack key={session} gap="md">
           <AppText
             variant="micro"
             style={{ color: theme.progress.strength, textTransform: 'uppercase', letterSpacing: 0.6 }}
           >
             {session}
           </AppText>
+          <Stack gap="lg">
           {rows.map(({ exercise, metric }) => {
             const delta = strengthDelta(metric, {
               trendUp: theme.progress.trendUp,
               trendDown: theme.progress.trendDown,
             });
             return (
-              <Stack key={exercise.exercise} direction="row" align="center">
-                <AppText variant="caption" numberOfLines={1} style={{ flex: 1 }}>
-                  {exercise.exercise}
-                </AppText>
-                <StrengthBar pct={metric.pct} color={metric.color} />
+              <Stack key={exercise.exercise} direction="row" align="center" gap="md">
+                <Stack gap="none" style={{ flex: 1, minWidth: 0 }}>
+                  <AppText variant="caption" numberOfLines={1}>
+                    {exercise.exercise}
+                  </AppText>
+                  {exercise.date ? (
+                    <AppText variant="micro" tone="muted" numberOfLines={1}>
+                      {formatDateDisplay(exercise.date, 'short')}
+                    </AppText>
+                  ) : null}
+                </Stack>
+                <StrengthBar pct={metric.pct} color={strengthBarColor(metric.color, theme)} />
                 <View style={{ width: theme.sizes.touchTarget + theme.spacing.lg, alignItems: 'flex-end' }}>
-                  <AppText variant="label" style={{ fontVariant: ['tabular-nums'] }}>
+                  {/* strength-progress-card.tsx: text-xs font-bold leading-tight over a text-[9px] font-semibold delta. */}
+                  <AppText variant="strengthRowValue" style={{ fontVariant: ['tabular-nums'] }}>
                     {metric.label}
                   </AppText>
                   {delta && (
-                    <AppText variant="micro" style={{ color: delta.color }}>
+                    <AppText
+                      variant="strengthRowDelta"
+                      style={{ color: delta.color, fontVariant: ['tabular-nums'] }}
+                    >
                       {delta.text}
                     </AppText>
                   )}
@@ -281,8 +326,10 @@ function StrengthWorkingCard() {
               </Stack>
             );
           })}
+          </Stack>
         </Stack>
       ))}
+      </Stack>
       {state.data && !groups.length && (
         <AppText variant="caption" tone="muted">
           No strength readings yet
@@ -303,13 +350,17 @@ function GoalsCard() {
   const rows = [
     {
       label: 'Steps' as GoalKey,
+      // Not recorded only once the source has answered, so a loading row never flashes it.
+      ready: !!health.body,
       icon: 'legs' as const,
       value: weekly ? health.body?.weekToDate?.steps : health.body?.today?.steps,
       goal: goals.data?.stepsGoal != null ? goals.data.stepsGoal * factor : null,
     },
     {
       label: 'Calories' as GoalKey,
-      icon: 'flame' as const,
+      // Not recorded only once the source has answered, so a loading row never flashes it.
+      ready: !!health.body,
+      icon: 'nutrition' as const,
       value: weekly ? health.body?.weekToDate?.calories : health.body?.today?.calories,
       goal:
         energy.data?.balance?.budgetKcal != null
@@ -318,18 +369,24 @@ function GoalsCard() {
     },
     {
       label: 'Water' as GoalKey,
+      // Not recorded only once the source has answered, so a loading row never flashes it.
+      ready: !!health.body,
       icon: 'water' as const,
       value: weekly ? health.body?.weekToDate?.waterMl : health.body?.today?.waterMl,
       goal: goals.data?.waterGoalMl != null ? goals.data.waterGoalMl * factor : null,
     },
     {
       label: 'Sleep' as GoalKey,
+      // Not recorded only once the source has answered, so a loading row never flashes it.
+      ready: !!progress.data,
       icon: 'moon' as const,
       value: weekly ? progress.data?.sleep.thisWeekHours : progress.data?.sleep.lastNightHours,
       goal: goals.data?.sleepGoalHours != null ? goals.data.sleepGoalHours * factor : null,
     },
     {
       label: 'Workouts' as GoalKey,
+      // Not recorded only once the source has answered, so a loading row never flashes it.
+      ready: !!progress.data,
       icon: 'workout' as const,
       value: progress.data
         ? weekly
@@ -341,7 +398,10 @@ function GoalsCard() {
       goal: progress.data ? (weekly ? progress.data.workouts.scheduledThisWeek : 1) : null,
     },
   ];
-  const visible = rows.filter((row) => row.value != null && row.goal != null && row.goal > 0);
+  const visible = rows.filter((row) => row.ready && row.goal != null && row.goal > 0);
+  const hint = rows.every((row) => row.ready)
+    ? goalsHint(rows.filter((row) => !visible.includes(row)).map((row) => row.label))
+    : null;
   return (
     <Card accent={theme.progress.goals.Steps}>
       <HealthResourceHeader
@@ -375,14 +435,19 @@ function GoalsCard() {
         <Stack key={row.label} gap="xs">
           <Stack direction="row" align="center" gap="sm">
             <Icon name={row.icon} size={14} color={theme.progress.goals[row.label]} />
-            <AppText variant="label">{row.label}</AppText>
+            <AppText variant="label">{goalRowLabel(row.label)}</AppText>
           </Stack>
-          <ProgressBar value={row.value! / row.goal!} color={theme.progress.goals[row.label]} />
+          <ProgressBar value={row.value != null ? row.value / row.goal! : 0} color={theme.progress.goals[row.label]} />
           <AppText variant="micro" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
-            {goalCountText(row.value!, row.goal!, weekly)}
+            {goalCountText(row.label, row.value ?? null, row.goal!)}
           </AppText>
         </Stack>
       ))}
+      {hint && (
+        <AppText variant="micro" tone="muted">
+          {hint}
+        </AppText>
+      )}
       {!visible.length &&
         goals.data &&
         progress.data &&
@@ -391,7 +456,7 @@ function GoalsCard() {
         !goals.error &&
         !progress.error && (
           <AppText variant="caption" tone="muted">
-            No configured goals with recorded data {weekly ? 'this week' : 'today'}.
+            No goals configured.
           </AppText>
         )}
     </Card>
@@ -400,7 +465,7 @@ function GoalsCard() {
 export function ProgressPanel() {
   return (
     <>
-      <StrengthScreen embedded section="trend" onBack={() => {}} />
+      <StrengthScreen section="trend" />
       <TrendsCard />
       <StrengthWorkingCard />
       <GoalsCard />

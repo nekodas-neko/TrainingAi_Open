@@ -22,6 +22,7 @@ function makeMealType(overrides: Partial<MealType> = {}): MealType {
     timeStartHour: 6,
     timeEndHour: 10,
     remindersEnabled: true,
+    required: false,
     createdAt: new Date(),
     ...overrides,
   }

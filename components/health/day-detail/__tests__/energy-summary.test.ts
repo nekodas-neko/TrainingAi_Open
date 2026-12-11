@@ -13,19 +13,23 @@ import type { EnergyBalanceResponse } from '@/app/api/nutrition/energy-balance/r
 function response(over: {
   intakeKcal?: number; expenditureKcal?: number; restingBaseKcal?: number; netKcal?: number
   workoutKcal?: number; activityKcal?: number; stepsKcal?: number
-  bySession?: { id: string; kcal: number }[]
+  bySession?: { id: string; kcal: number; source?: 'hr' | 'met' }[]
   balanceNull?: boolean
 }): EnergyBalanceResponse {
   return {
     date: '2026-08-15',
     balance: over.balanceNull ? null : {
       intakeKcal: over.intakeKcal ?? 0,
+      loggedIntakeKcal: over.intakeKcal ?? 0,
+      estimatedKcal: 0,
       expenditureKcal: over.expenditureKcal ?? 2389,
       restingBaseKcal: over.restingBaseKcal ?? 2197,
+      restingRateKcal: null,
       activeKcal: 192, netKcal: over.netKcal ?? -2389, targetNetKcal: 0, deviationKcal: 0,
       remainingKcal: 0, projectedWeeklyKg: 0, zone: 'z', zoneLabel: 'z', zoneColor: 'z',
     },
     maintenance: null,
+    macroTargets: null,
     target: { recommendedKcal: null, currentKcal: null, driftsFromRecommendation: false },
     activeBreakdown: {
       workoutKcal: over.workoutKcal ?? 0,
@@ -37,7 +41,7 @@ function response(over: {
     },
     goal: null,
     missingProfileFields: [],
-  } as EnergyBalanceResponse
+  }
 }
 
 describe('energyDaySummary (Q-247)', () => {

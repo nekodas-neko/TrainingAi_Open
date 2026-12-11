@@ -12,11 +12,14 @@ import {
   Skeleton,
   Stack,
   StatusIndicator,
+  BodyStatus,
   TextField,
 } from '../../../shared/ui';
 import { useAccountContext } from '../../account/AccountProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
+import { overviewRowsByDate } from '../data/overview-rows';
+import { formatKg } from '@trainingai/shared/format/units';
 import { profileSpec, metricValue, bodyOverviewSpec } from '../../health/data/models';
 import { useHealthData } from '../../health/data/HealthDataProvider';
 import { ProfileOverview } from '../components/ProfileOverview';
@@ -39,16 +42,19 @@ const schema = z.object({
 });
 export function ProfileDetailsScreen({
   onBack,
+  openAccount,
   openClinical,
   openBaselines,
   openHealthBody,
 }: {
   onBack: () => void;
+  openAccount: () => void;
   openClinical: () => void;
   openBaselines: () => void;
   openHealthBody: () => void;
 }) {
   const state = useWorkoutResource(profileSpec);
+  const [form, setForm] = useState<FormStatus>(IDLE_FORM);
   return (
     <PageLayout
       title="Profile details"
@@ -57,14 +63,18 @@ export function ProfileDetailsScreen({
       actions={
         <StatusIndicator
           label="Profile"
-          busy={state.refreshing}
+          busy={state.refreshing || form.busy}
           error={state.error}
+          message={form.saved ? 'Saved' : null}
           onRetry={state.refresh}
         />
       }
     >
       {!state.connected ? (
-        <AppText>Sign in from Account & settings to view and edit your profile.</AppText>
+        <>
+          <AppText>Sign in to view and edit your profile.</AppText>
+          <AppButton title="Sign in" onPress={openAccount} />
+        </>
       ) : state.data ? (
         <ProfileDetailsForm
           key={`${state.resources?.connection.origin}:${state.resources?.connection.userId}`}
@@ -72,6 +82,7 @@ export function ProfileDetailsScreen({
           openClinical={openClinical}
           openBaselines={openBaselines}
           openHealthBody={openHealthBody}
+          onStatus={setForm}
         />
       ) : (
         <Skeleton style={{ flex: 1 }} />
@@ -79,12 +90,16 @@ export function ProfileDetailsScreen({
     </PageLayout>
   );
 }
+type FormStatus = { busy: boolean; saved: boolean };
+const IDLE_FORM: FormStatus = { busy: false, saved: false };
 function ProfileDetailsForm({
   user,
   openClinical,
   openBaselines,
   openHealthBody,
+  onStatus,
 }: {
+  onStatus: (status: FormStatus) => void;
   user: z.infer<typeof profileSpec.schema>['user'];
   openClinical: () => void;
   openBaselines: () => void;
@@ -102,6 +117,11 @@ function ProfileDetailsForm({
   const [saving, setSaving] = useState(0),
     [error, setError] = useState<string | null>(null),
     [saved, setSaved] = useState(false);
+  // Busy and Saved show in the screen header, which keeps a fixed box; a row in the body would push
+  // the field being typed in (mobile/AGENTS.md: status must not insert or remove rows).
+  useEffect(() => {
+    onStatus({ busy: saving > 0, saved });
+  }, [onStatus, saving, saved]);
   const current = useRef(draft.value);
   current.current = draft.value;
   const setDraft = draft.setValue;
@@ -165,8 +185,7 @@ function ProfileDetailsForm({
     }
   }
   const overview = useWorkoutResource(bodyOverviewSpec(health.today));
-  const byDate = new Map((overview.data?.measuredOverview ?? []).map((x) => [x.date, x]));
-  for (const row of health.body?.recent ?? []) byDate.set(row.date, row);
+  const byDate = overviewRowsByDate(overview.data?.measuredLatest, health.body?.recent ?? []);
   const rows = [...byDate.values()].sort((a, b) => b.date.localeCompare(a.date));
   const { value: fat } = latestDisplayedBodyFat(rows);
   const fatDate = rows.find((x) => latestDisplayedBodyFat([x]).value != null)?.date;
@@ -186,13 +205,9 @@ function ProfileDetailsForm({
         <AppText variant="caption" tone="muted">
           Text fields save when you finish editing. Choices save immediately.
         </AppText>
-        <StatusIndicator
+        <BodyStatus
           label="Profile details"
-          busy={saving > 0}
           error={error ?? draft.error}
-          message={
-            saved ? 'Saved' : draft.value.dirty.length ? 'Edits saved on this phone' : null
-          }
           onRetry={() => void save()}
         />
         <TextField
@@ -234,13 +249,13 @@ function ProfileDetailsForm({
           editable={draft.ready}
           value={f.heightCm}
           placeholder="175"
-          keyboardType="decimal-pad"
+          keyboardType="number-pad"
           onChangeText={(value) => change('heightCm', value)}
           onBlur={() => saveIfDirty('heightCm')}
         />
         <MeasurementRow
           label="Weight"
-          value={weight == null ? null : metricValue(weight, 'kg', 1)}
+          value={weight == null ? null : formatKg(weight)}
           when={weightDate ? dayLabel(weightDate, health.today) : null}
           emptyLabel="No weigh-ins yet"
           action="Log a weigh-in"

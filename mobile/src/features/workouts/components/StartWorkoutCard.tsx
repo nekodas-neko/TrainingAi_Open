@@ -2,8 +2,10 @@ import { AppButton, Card, Stack, StateCard } from '../../../shared/ui';
 import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
 import type { SessionPreview } from '../catalog';
 import { WorkoutSaveNotice } from './WorkoutSaveNotice';
+import { StaleWorkoutCard, useStaleWorkout } from './StaleWorkoutCard';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import type { SessionStartOptions } from '../logging/session-options';
+import { resumeLabel } from '../data/plan-start';
 
 export function StartWorkoutCard({
   session,
@@ -31,6 +33,7 @@ export function StartWorkoutCard({
   const journal = useWorkoutJournal();
   const { theme } = useTheme();
   const active = journal.data.workouts.find((workout) => workout.status === 'active');
+  const stale = useStaleWorkout(active);
   async function start(useSaved = false) {
     const id = await journal.controller?.start(session, programId, useSaved, options);
     if (id) {
@@ -55,6 +58,14 @@ export function StartWorkoutCard({
       />
     );
   }
+  if (active && stale) {
+    return (
+      <>
+        <StaleWorkoutCard workout={active} />
+        <WorkoutSaveNotice />
+      </>
+    );
+  }
   const Wrapper = inline ? Stack : Card;
   return (
     <>
@@ -62,9 +73,7 @@ export function StartWorkoutCard({
         <AppButton
           title={
             active
-              ? active.sessionId === session.id
-                ? 'Resume workout'
-                : `Resume ${active.sessionName}`
+              ? resumeLabel(active, session.id)
               : completed
                 ? 'Start Again'
                 : (actionLabel ?? 'Start Workout')

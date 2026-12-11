@@ -1,4 +1,4 @@
-export { BAR_WEIGHT_KG, PLATE_PAIRS_KG, plateBreakdown } from '@trainingai/shared/workout/plate-loading';
+export { plateBreakdown } from '@trainingai/shared/workout/plate-loading';
 import { expectedRpePrefill } from "@trainingai/shared/ai-periodization/expected-rpe";
 import type { ExerciseType } from "@trainingai/shared/types/program";
 import type { PhaseStatus } from "@trainingai/shared/workout/session-data";
@@ -51,15 +51,8 @@ export function mround125(value: number): number {
   return Math.max(5, Math.min(250, Math.round(value / 1.25) * 1.25));
 }
 
-// Ceiling version: rounds UP to the nearest 1.25 kg.
-// Used for prescription weights so that following the recommendation never
-// drives the estimated 1RM downward — slight overload is better than underload.
-export function mround125Up(value: number): number {
-  return Math.max(5, Math.min(250, Math.ceil(value / 1.25) * 1.25));
-}
-
 export {
-  BARBELL_WEIGHT_STEP_KG, DEFAULT_WEIGHT_STEP_KG, MIN_BAR_KG, MAX_BAR_KG,
+  MAX_BAR_KG,
   weightStepFor, mroundStep, mroundStepUp, barIsCapped,
 } from "@trainingai/shared/workout/load-rounding";
 
@@ -139,6 +132,35 @@ export { VOICE_LOG_EXAMPLE, parseVoice, clampVoiceLogResult } from "@trainingai/
  */
 export function isFullOverride(chosen: boolean, prescribedDeload: boolean | undefined, deload: boolean): boolean {
   return chosen && prescribedDeload === true && deload === false
+}
+
+/**
+ * The session-level intensity fields a log carries, and whether this screen scores it as a deload.
+ *
+ * #3877(a). The server records a full-weight override inside an AI deload phase as full
+ * (`log-exercise.ts`, `wasOverride === true && intensityMode !== 'deload'`), but the WebView only
+ * ever sent `wasOverride` from the `?wasOverride=1` URL param, which Session Select sets only when
+ * readiness recommends a deload or rest. The in-screen Full toggle — the main way to override a
+ * planned deload — never reached the payload, so that session still stored a 1RM of 0 and no record.
+ * Either source of the override counts, and a session the user switched back to Deload is a deload.
+ *
+ * `isAnyDeload` mirrors the server so the local estimate and the optimistic record agree with what
+ * gets stored: an override drops the AI deload phase's contribution (only an AI-dynamic session has
+ * that branch on the server; a static program's deload phase still counts).
+ */
+export function sessionIntensityForLog(a: {
+  deload: boolean
+  urlOverride: boolean
+  overrideFull: boolean
+  phaseDeloadActive: boolean
+  isAiDynamic: boolean
+}): { fields: { intensityMode?: 'deload'; wasOverride?: true }; isAnyDeload: boolean } {
+  const overriddenToFull = !a.deload && (a.urlOverride || a.overrideFull)
+  const fields: { intensityMode?: 'deload'; wasOverride?: true } = {}
+  if (a.deload) fields.intensityMode = 'deload'
+  if (a.urlOverride || overriddenToFull) fields.wasOverride = true
+  const phaseCounts = a.phaseDeloadActive && !(overriddenToFull && a.isAiDynamic)
+  return { fields, isAnyDeload: a.deload || phaseCounts }
 }
 
 /**

@@ -1,10 +1,11 @@
 import type { WorkoutRepository, BodyBatteryDailyRow } from '@/lib/data/repository'
+import { READ } from '@trainingai/shared/health/read-names'
 import { shiftDateStr, ageFromDob, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 import { reportServerError } from '@/lib/observability'
 import { tryEnsureServerOuraConstants } from '@/lib/oura-models/constants-inject'
 import { hrMaxFromAge, hrReserve } from '@trainingai/shared/health/hr-zones'
 import { meanRestingHr } from '@trainingai/shared/health/resting-hr-mean'
-import { perDeviceNormal, normalOrCarriedOver } from '@trainingai/shared/health/per-device-normal'
+import { perDeviceNormal, normalOrCarriedOver, nightAlgorithmVersion } from '@trainingai/shared/health/per-device-normal'
 import { BASELINE_MIN_NIGHTS } from '@trainingai/shared/health/readiness-composite'
 import { computeObservedHr } from '@trainingai/shared/health/observed-hr'
 import { resolveBatteryHrMax, batteryConfidence, HR_PEAK_WINDOW_DAYS, type BatteryConfidence } from '@trainingai/shared/health/body-battery-inputs'
@@ -12,11 +13,22 @@ import { computeSleepScore, sleepScoreBaselines } from '@trainingai/shared/healt
 import { bodyBatteryLabelFor, type BodyBatteryLabel } from '@trainingai/shared/health/body-battery-band'
 import { nightSessions, nightWokenFrom } from '@trainingai/shared/health/sleep-night'
 import { walkBodyBattery, restThresholdFromOffset } from '@trainingai/shared/health/body-battery-walk'
-import { ringValueStands } from '@trainingai/shared/health/source-rank'
+import { beforeSourceSwitch } from '@trainingai/shared/health/source-rank'
 import { buildDaytimeStressSeriesFromModel, summarizeStressDay, type StressPoint, type DhrvBaselines } from '@/lib/health/daytime-stress'
 import { resolveAnchor, type AnchorSource } from '@/lib/health/body-battery-anchor'
+import { ouraDaytimeHighStress } from '@/lib/oura/cloud/readiness-signals-map'
 import { buildReadinessPayload } from '@/lib/health/readiness-payload'
+import { STORED_ROW_READS } from '@trainingai/shared/health/stored-row-reads'
 import { metricAvailability, type MetricAvailability } from '@/lib/health/score-availability'
+import { getDailyGoals } from '@trainingai/shared/health/daily-goals'
+import { dayStepCount } from '@trainingai/shared/health/activity-steps'
+import {
+  exerciseDrain, levelWithExerciseDrain, shownBatteryTotals,
+  WORKOUT_DRAIN_SHARE, STEP_DRAIN_SHARE, GOAL_RATIO_CAP, PER_MINUTE_COVERAGE_MIN,
+} from '@trainingai/shared/health/body-battery-exercise'
+import { logError } from '@/lib/observability/log-error'
+import { lostReads } from '@/lib/degraded-reads'
+import { readIndoorSteps, TREADMILL_STEPS_READ } from '@/lib/health/indoor-steps'
 
 /**
  * One day of Body Battery, computed from stored inputs. Extracted from `/api/body-battery` for TN-72
@@ -39,8 +51,8 @@ export interface BodyBatteryResponse {
    *  curve is real, but the level it starts from is not settled — the UI says so rather than
    *  presenting a number that will move on its own. */
   anchorProvisional: boolean
-  charged: number   // total points gained since wake
-  drained: number   // total points lost since wake
+  charged: number   // points gained since wake that reached the level: anchor + charged − drained = current (#3658)
+  drained: number   // points lost since wake that reached the level
   wakeTime: number | null   // epoch ms
   series: BodyBatteryPoint[]
   hasData: boolean          // true when real HR drove the arc
@@ -64,6 +76,26 @@ export interface BodyBatteryResponse {
    * surface says nothing rather than guessing.
    */
   availability?: MetricAvailability[]
+  /**
+   * The exercise drain (#3495, v8): training and steps the heart-rate walk could not see, measured
+   * against the user's goals. Already inside `current` and `drained`. Optional: a cached payload
+   * from before v8 has none.
+   */
+  exercise?: {
+    drained: number
+    workoutDrained: number
+    stepDrained: number
+    workoutsCounted: number
+    workoutsSeenByHr: number
+    stepsCounted: boolean
+  }
+  /**
+   * The reads this answer lost (#4548): sorted plain names, present only when a read failed and was
+   * answered with its empty value. The number is then built on less than the day holds (no exercise
+   * drain, the sleep-score anchor, no stress drain), so it reads higher than the truth and is not
+   * stored. Absent on a healthy answer, which is byte-for-byte what it was.
+   */
+  degraded?: string[]
 }
 
 // ── Tuning constants ─────────────────────────────────────────────────────────
@@ -121,7 +153,16 @@ const STRESS_DRAIN_RATE = 0.020 // battery points per minute at a full (100%) be
 // `rest+9bpm` replaces `rest0.05` so a reader can tell the two boundary forms apart from the stamp.
 // `oura-stress` (#2985): the stress drain can come from Oura's `stress_high`, and Oura's scores no
 // longer anchor the day.
-export const BODY_BATTERY_MODEL_VERSION = `v7:rest+${WAKING_REST_OFFSET_BPM}bpm:chg${CHARGE_RATE}:drn${DRAIN_RATE}:str${STRESS_DRAIN_RATE}:hrmax-observed:oura-rule:oura-stress`
+// v8 (#3495, owner sign-off 2026-11-03): the goal-based exercise drain
+// (`body-battery-exercise.ts`) — finished workouts against the session-volume goal and steps
+// against the step goal, wherever a per-minute heart-rate series does not cover them. `exw`/`exs`
+// are the workout and step shares of the morning level, `cap` the goal-ratio cap, `pm` the per-minute
+// coverage the walk needs to see a span. The walk's own constants are v7's.
+// v9 (#3601, approved with #3075 stage 5): the resting-HR mean and the daytime-HRV baseline are keyed
+// by (source, the source's algorithm version), so a source that changes its algorithm restarts them
+// and the previous version's normal carries over meanwhile. `algv` marks the keying. No day moves
+// until a source sends a second version; v8 rows stay as written.
+export const BODY_BATTERY_MODEL_VERSION = `v9:rest+${WAKING_REST_OFFSET_BPM}bpm:chg${CHARGE_RATE}:drn${DRAIN_RATE}:str${STRESS_DRAIN_RATE}:hrmax-observed:oura-rule:oura-stress:exw${WORKOUT_DRAIN_SHARE}:exs${STEP_DRAIN_SHARE}:cap${GOAL_RATIO_CAP}:pm${PER_MINUTE_COVERAGE_MIN}:algv`
 
 export interface BodyBatteryDayInput {
   repo: WorkoutRepository
@@ -142,6 +183,11 @@ export interface BodyBatteryDay {
   snapshot: BodyBatteryDailyRow
   /** Whether the day already had a persisted anchor — the re-derive refuses to invent one. */
   hadPersistedAnchor: boolean
+  /**
+   * The reads the day lost, the same list the response carries. Every one of them feeds `snapshot`
+   * (the level, the drain, or the anchor), so a caller that STORES must not store when it is set.
+   */
+  degraded?: string[]
 }
 
 export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise<BodyBatteryDay> {
@@ -150,8 +196,9 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
   const dayMid = dateStrMidnightInTz(date, tz)
   const from28dIso = shiftDateStr(date, -28)
   const fromPeakWindowIso = shiftDateStr(date, -HR_PEAK_WINDOW_DAYS)
+  const reads = lostReads()
 
-  const [ouraRows, derivedRows, bodyMetrics, sleepSessions, hrRows, user, daytimeSignals, snapshotHistory, ouraCloudFrom] = await Promise.all([
+  const [ouraRows, derivedRows, bodyMetrics, sleepSessions, hrRows, user, daytimeSignals, snapshotHistory, ouraCloudFrom, daySessions, userGoals, indoorSteps] = await Promise.all([
     repo.getOuraDaily(userId, date, date),
     repo.getOuraDailyDerived(userId, date, date),
     repo.listBodyMetrics(userId, from28dIso, date),
@@ -163,15 +210,28 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
     // AND the daily HR peaks the reserve is now resolved from.
     repo.getBodyBatteryHistory(userId, fromPeakWindowIso, date),
     repo.getOuraCloudSwitchDay(userId),
+    // #3495: the exercise drain's inputs. A failed read costs that input only, so the day falls back
+    // to the walk alone (v7's arithmetic) rather than failing the card. #4548: the answer says which
+    // input it lost, and the route does not store that day's row from it.
+    reads.settle(READ.workouts, async () => repo.getWorkoutSessionsFrom(userId, dayMid), []),
+    reads.settle(READ.goals, async () => repo.getUserGoals(userId), null),
+    readIndoorSteps(repo, userId, date, date),
   ])
+  const dayActivityLogs = indoorSteps.logs
+  if (!indoorSteps.ok) reads.lost(TREADMILL_STEPS_READ)
 
   const ouraDay = ouraRows[0] ?? null
+  // #3616: the day's high-stress minutes as the connector maps them (the Oura Cloud mapper here).
+  const daytimeHighStress = ouraDaytimeHighStress(ouraRows)
   const derivedDay = derivedRows[0] ?? null
 
   // ── Resting HR baseline + HRmax (for HR reserve) ──────────────────────────
   // #3001: the mean of the device that measured the newest night (the ring's until Oura has the
   // nights), through the one resting-HR mean the HR zones use, so the two cannot disagree.
-  const restingHr = meanRestingHr(bodyMetrics) ?? 60
+  // #3601: and of that device's newest algorithm version, by the same night's sleep, so a source that
+  // changes how it measures restarts the mean instead of pooling the two rulers.
+  const versionOn = nightAlgorithmVersion(sleepSessions)
+  const restingHr = meanRestingHr(bodyMetrics, versionOn) ?? 60
   const age = ageFromDob(user?.dateOfBirth, now)
   // The reserve is resolved from what this body has actually reached, not 220 − age. On the owner's
   // data the estimate reads 190 against a real 90-day peak of 168, and an inflated ceiling makes
@@ -197,7 +257,8 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
   const nights = nightSessions(sleepSessions, tz)
   const daySleep = nightWokenFrom(nights, date, tz) ?? undefined
   const firstHrTime = hrRows.length ? hrRows[0].timestamp.getTime() : null
-  const rawWakeTime = daySleep?.sleepEnd?.getTime()
+  // #3075 stage 3: where the night has a usable hypnogram, the wake is when sleep ended, not when the bed window closed.
+  const rawWakeTime = (daySleep?.finalWakeAt ?? daySleep?.sleepEnd)?.getTime()
     ?? firstHrTime
     ?? (dayMid.getTime() + 7 * 3_600_000)   // default 07:00
   // A wake time in the future (the route runs before the night's recorded end — the ring stamps a
@@ -239,7 +300,13 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
   const readinessPlausible = ouraDay != null || ownSleepScore != null || bodyMetrics.length > 0
   if (computeReadinessIfMissing && derivedReadiness == null && !daySnapshot && readinessPlausible) {
     try {
-      await buildReadinessPayload(userId, tz, ouraCloudFrom)
+      const built = await buildReadinessPayload(userId, tz, ouraCloudFrom)
+      // #4548: the payload answers instead of throwing when a read behind a stored readiness row is lost,
+      // and then stores no row. Taking the re-read below as a clean "no row" would anchor on the sleep
+      // score (provisional) and store that. A lost read the readiness row is built on is this card's own lost
+      // `readiness` read: the answer is marked and nothing is stored, and the next clean open anchors on
+      // readiness like a pass that never failed.
+      if (built?.degraded?.some(name => STORED_ROW_READS.readiness.includes(name))) reads.lost(READ.readiness)
       // Deliberately re-read rather than using the returned `score`. The builder persists only when
       // it formed a real composite; with thin data it still returns a number, and treating that as
       // an anchor would replace an honest `default`/`sleep` with a confident-looking wrong one.
@@ -249,7 +316,8 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
     } catch (err) {
       // Best-effort: a readiness failure must not take Body Battery down with it. Falling through
       // leaves the pre-Q-42 behaviour — the provisional sleep-score anchor.
-      console.error('[body-battery] on-demand readiness failed (anchoring on sleep instead):', err)
+      logError('[body-battery] on-demand readiness failed (anchoring on sleep instead):', err)
+      reads.lost(READ.readiness)
     }
   }
 
@@ -269,7 +337,7 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
   // #3001: per device, like the resting HR above. Oura's overnight HRV is an average and the ring's a
   // median of gated rMSSD, so the stress series is never read against a pooled mean of the two.
   const dhrvBaseline = normalOrCarriedOver(perDeviceNormal(
-    bodyMetrics.map(m => ({ date: m.date, value: m.hrvMs != null && m.hrvMs > 0 ? m.hrvMs : null, source: m.hrvSource })),
+    bodyMetrics.map(m => ({ date: m.date, value: m.hrvMs != null && m.hrvMs > 0 ? m.hrvMs : null, source: m.hrvSource, algorithmVersion: versionOn(m.date, m.hrvSource) })),
     { minNights: BASELINE_MIN_NIGHTS },
   ))
   // #2985: the Oura API has no per-minute skin temperature, so after the switch the only temperatures
@@ -322,26 +390,29 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
       //    waiting on exactly that count. A hardening change that turns a loud failure into a quiet
       //    degradation also removes the evidence a separate investigation was relying on; the card
       //    must still degrade, what changes is that the degradation leaves a trace.
-      console.error('[body-battery] daytime stress series failed, continuing without it:', err)
+      logError('[body-battery] daytime stress series failed, continuing without it:', err)
       reportServerError(err, { userId, url: '/api/body-battery#stress' })
+      reads.lost(READ.daytimeStress)
     }
   }
-  // #2985: where the dHRV series is absent, Oura's `stress_high` for the day drives the stress drain,
-  // from the day the user switched to the Oura API (an older day keeps what it had). It is a day's
-  // total with no times, so it is spread evenly over the waking span: the level is the share of the
-  // span Oura counted as high stress, and a full-deviation minute drains at STRESS_DRAIN_RATE,
+  // #2985: where the dHRV series is absent, the source's own high-stress minutes for the day drive the
+  // stress drain, from the day the user switched to that source (an older day keeps what it had). It is
+  // a day's total with no times, so it is spread evenly over the waking span: the level is the share of
+  // the span the source counted as high stress, and a full-deviation minute drains at STRESS_DRAIN_RATE,
   // so the day's stress drain comes to about STRESS_DRAIN_RATE per high-stress minute.
-  const ouraStressHighMin = stressSeries.length === 0 && !ringValueStands(date, ouraCloudFrom)
-    && ouraDay?.stressHigh != null && ouraDay.stressHigh >= 0
-    ? Math.round(ouraDay.stressHigh / 60)
+  // #3616: read through the generic `DaytimeHighStress` shape the connector maps, never a field of its own.
+  const dayHighStress = daytimeHighStress.find(s => s.date === date) ?? null
+  const sourceStressHighMin = stressSeries.length === 0 && !beforeSourceSwitch(date, ouraCloudFrom)
+    && dayHighStress != null && dayHighStress.minutes >= 0
+    ? Math.round(dayHighStress.minutes)
     : null
   const wakingSpanMin = Math.max(0, (now.getTime() - wakeTime) / 60_000)
-  const ouraStressLevel = ouraStressHighMin != null && wakingSpanMin > 0
-    ? -Math.min(1, ouraStressHighMin / wakingSpanMin)
+  const sourceStressLevel = sourceStressHighMin != null && wakingSpanMin > 0
+    ? -Math.min(1, sourceStressHighMin / wakingSpanMin)
     : null
   // Step lookup: stressLevel (∈[−1,1]) of the most recent bucket at/under a time (30-min, held forward).
   const stressAt = (ms: number): number | null => {
-    if (ouraStressLevel != null) return ouraStressLevel
+    if (sourceStressLevel != null) return sourceStressLevel
     let v: number | null = null
     for (const p of stressSeries) { if (p.t <= ms) v = p.stressLevel; else break }
     return v
@@ -366,11 +437,36 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
       stressAt,
     },
   )
-  const battery = walk.battery
+  // ── Exercise drain (#3495, v8) ────────────────────────────────────────────
+  // Finished workouts against the session-volume goal and the day's steps against the step goal,
+  // wherever the heart-rate series is too thin for the walk above to have seen them. The goals and
+  // the step count come through the same helpers the Activity score uses.
+  const goals = getDailyGoals({ activityLevel: user?.activityLevel ?? null, stepsGoal: userGoals?.stepsGoal ?? null })
+  const dayMetrics = bodyMetrics.find(m => m.date === date) ?? null
+  const exercise = exerciseDrain({
+    anchor, wakeTime, until: now.getTime(),
+    hrTimes: hrRows.map(r => r.timestamp.getTime()),
+    workouts: daySessions
+      .filter(ws => ws.completedAt != null && new Date(ws.startedAt).getTime() >= dayMid.getTime())
+      .map(ws => ({
+        startMs: new Date(ws.startedAt).getTime(),
+        endMs: new Date(ws.completedAt!).getTime(),
+        volumeKg: ws.exercises.reduce((s, ex) => s + (ex.volume ?? 0), 0),
+      })),
+    steps: dayStepCount(dayMetrics?.steps, dayActivityLogs.filter(a => a.date === date)),
+    goals,
+  })
+  const exerciseDrained = exercise.workoutDrained + exercise.stepDrained
+  const hasExerciseDrain = exerciseDrained > 0
+  const battery = levelWithExerciseDrain(walk.battery, anchor, exerciseDrained, hasExerciseDrain)
   const charged = walk.charged
-  const drained = walk.drained
+  const drained = walk.drained + exerciseDrained
+  // What the cards print: only the charge and drain that reached the level (#3658).
+  const shown = shownBatteryTotals(anchor, battery, charged, drained)
   const stressDrained = walk.stressDrained
-  const series: BodyBatteryPoint[] = walk.series
+  const series: BodyBatteryPoint[] = hasExerciseDrain
+    ? walk.series.map(p => ({ t: p.t, v: Math.round(levelWithExerciseDrain(p.v, anchor, exercise.drainedBy(p.t), true)) }))
+    : walk.series
   const wakingRowCount = walk.sampleCount
 
   const hasData = wakingRowCount > 0
@@ -429,8 +525,8 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
     anchor: Math.round(anchor),
     anchorSource,
     anchorProvisional,
-    charged: Math.round(charged),
-    drained: Math.round(drained),
+    charged: shown.charged,
+    drained: shown.drained,
     // The anchor the curve was actually walked from — re-deriving it here let the reported wake
     // time disagree with the one the series starts at.
     wakeTime,
@@ -443,14 +539,14 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
       observedPeak: hrMaxResolved.observedPeak,
       peakDays: hrMaxResolved.peakDays,
     },
-    stress: ouraStressHighMin != null
+    stress: sourceStressHighMin != null
       ? {
-          // Oura's figure is a day's total: no moment-to-moment level, so no current reading or curve.
+          // The source's figure is a day's total: no moment-to-moment level, so no current reading or curve.
           current: null,
           draining: false,
           extraDrained: Math.round(stressDrained * 10) / 10,
           series: [],
-          highMinutes: ouraStressHighMin,
+          highMinutes: sourceStressHighMin,
         }
       : stressSeries.length
       ? {
@@ -461,8 +557,17 @@ export async function computeBodyBatteryDay(input: BodyBatteryDayInput): Promise
           highMinutes: stressSummary?.stressHighMinutes ?? null,
         }
       : null,
-    availability: [metricAvailability('daytimeStress', stressSeries.length > 0 ? stressSeries.length : ouraStressHighMin)],
+    availability: [metricAvailability('daytimeStress', stressSeries.length > 0 ? stressSeries.length : sourceStressHighMin)],
+    exercise: {
+      drained: Math.round(exerciseDrained),
+      workoutDrained: Math.round(exercise.workoutDrained),
+      stepDrained: Math.round(exercise.stepDrained),
+      workoutsCounted: exercise.workoutsCounted,
+      workoutsSeenByHr: exercise.workoutsSeenByHr,
+      stepsCounted: exercise.stepsCounted,
+    },
+    ...reads.mark(),
   }
 
-  return { response, snapshot, hadPersistedAnchor: daySnapshot != null }
+  return { response, snapshot, hadPersistedAnchor: daySnapshot != null, ...reads.mark() }
 }

@@ -18,7 +18,7 @@ const OTHER = '00000000-0000-4000-8000-000000391002'
 
 describe.skipIf(!canRun)('saved meals, most-recently-eaten first (BF-39 follow-up)', () => {
   let pool: import('pg').Pool
-  let repo: import('@/lib/data/repository').Repository
+  let repo: import('@/lib/data/repository').WorkoutRepository
   let mealTypeId: string
   let foodItemId: string
 

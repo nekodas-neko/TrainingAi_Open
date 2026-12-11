@@ -1,3 +1,4 @@
+import { plural } from '@trainingai/shared/format/plural';
 import { View } from 'react-native';
 import {
   AppText,
@@ -9,7 +10,7 @@ import {
   Icon,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
+import { useLocalOnlyWorkouts } from '../data/useWorkoutView';
 import type { SessionPreview, WorkoutCatalog } from '../catalog';
 import { sessionTrainingStatus } from '../catalog';
 import { SessionGlyph } from './SessionGlyph';
@@ -32,10 +33,11 @@ export function SessionSelectionCard({
   active?: boolean;
 }) {
   const { theme } = useTheme();
-  const journal = useWorkoutJournal();
+  const localOnly = useLocalOnlyWorkouts();
   const palette = theme.sessions[session.position % theme.sessions.length];
-  const completedDates = journal.data.workouts
-    .filter((workout) => workout.sessionId === session.id && workout.status === 'completed')
+  // The server's done date, plus this phone's finished workouts it doesn't have yet (#3880).
+  const completedDates = localOnly
+    .filter((workout) => workout.sessionId === session.id)
     .map((workout) => workout.date);
   const { completed, lastTrained } = sessionTrainingStatus(session, completedDates, timezone);
   const assignments =
@@ -79,7 +81,7 @@ export function SessionSelectionCard({
         <Stack direction="row" align="center" gap="xs">
           <Icon name="workout" tone="muted" size={theme.sizes.iconSmall} />
           <AppText variant="caption" tone="muted">
-            {session.exercises.length} exercises
+            {plural(session.exercises.length, 'exercise', 'exercises')}
           </AppText>
         </Stack>
         {session.durationMinutes !== null && (

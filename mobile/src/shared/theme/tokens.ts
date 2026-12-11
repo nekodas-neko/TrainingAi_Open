@@ -1,5 +1,4 @@
 import type { TextStyle } from 'react-native';
-import { TREND_COLOR } from '@trainingai/shared/health/strength-progress';
 
 export const spacing = {
   none: 0,
@@ -90,6 +89,9 @@ export const sizes = {
   zonePeriodToggle: 160,
   // calendar-widget.tsx: the month between the arrows is w-24.
   calendarMonthLabel: 96,
+  // calendar-widget.tsx: each month arrow is a 14 px chevron in p-1, so about 22 px wide. Drawn at
+  // 28 here; the control carries hitSlop up to touchTarget (#2948).
+  calendarArrow: 28,
   // muscle-heatmap.tsx KeyItem: a w-2.5 h-2.5 rounded-[2px] swatch.
   legendSwatch: 10,
   // collection chain (#2088): a 34 px cat on a 38 px rung, so six rungs and five links fit at 384 dp.
@@ -131,6 +133,8 @@ export const typography = {
   },
   // text-sm: body copy and descriptions.
   body: { fontSize: 14, lineHeight: 20 },
+  // text-sm leading-relaxed: a flowed paragraph, 1.625 x 14 px (the "Your week" digest).
+  bodyRelaxed: { fontSize: 14, lineHeight: 22.75 },
   // Typed text: the current app forces 16 px on every input (globals.css) so focusing never zooms.
   input: { fontSize: 16, lineHeight: 24 },
   // text-sm: a row or list label, at regular weight as the current app draws it.
@@ -148,12 +152,19 @@ export const typography = {
     textTransform: 'uppercase',
   },
   metric: { fontSize: 24, lineHeight: 30, fontWeight: '700' },
+  // energy-card.tsx: the calorie ring's centre, text-[22px] font-bold leading-none tracking-tight over
+  // a text-[9.5px] uppercase tracking-wider caption.
+  energyRingValue: { fontSize: 22, lineHeight: 22, fontWeight: '700', letterSpacing: -0.55 },
+  energyRingCaption: {
+    fontSize: 9.5,
+    lineHeight: 14.25,
+    letterSpacing: 0.475,
+    textTransform: 'uppercase',
+  },
   // bottom-nav.tsx: text-[10px] font-medium.
   tab: { fontSize: 10, lineHeight: 15, fontWeight: '500' },
-  // screen-header.tsx: text-xl font-bold, the title of every tab page.
+  // screen-header.tsx: text-xl font-bold, the title of every page and all five tabs (#3760).
   pageTitle: { fontSize: 20, lineHeight: 28, fontWeight: '700' },
-  // nutrition-content.tsx: the Nutrition tab's own title, text-[26px] font-semibold leading-none.
-  nutritionTitle: { fontSize: 26, lineHeight: 26, fontWeight: '600', letterSpacing: -0.52 },
   // calendar-widget.tsx: text-xs font-medium, the day digits and the month name.
   calendarDay: { fontSize: 12, lineHeight: 16, fontWeight: '500' },
   // calendar-widget.tsx: text-[10px] font-medium, the weekday row.
@@ -185,6 +196,34 @@ export const typography = {
   factorLabel: { fontSize: 11, lineHeight: 13.75 },
   factorValue: { fontSize: 11, lineHeight: 16.5, fontWeight: '600' },
   statUnit: { fontSize: 9, lineHeight: 13.5 },
+  // strength-progress-card.tsx: a row's value is text-xs font-bold leading-tight over a
+  // text-[9px] font-semibold leading-tight delta.
+  strengthRowValue: { fontSize: 12, lineHeight: 15, fontWeight: '700' },
+  strengthRowDelta: { fontSize: 9, lineHeight: 11.25, fontWeight: '600' },
+  // strength-trend-card.tsx: the exercise's current 1RM, text-lg font-black.
+  trendValue: { fontSize: 18, lineHeight: 28, fontWeight: '900' },
+  // contributor-detail.tsx: a text-[10px] font-semibold uppercase tracking-wider sub-heading
+  // (What it measures, Measured against, How to improve it) over text-[11px] leading-snug body.
+  explainerLabel: {
+    fontSize: 10,
+    lineHeight: 13.75,
+    fontWeight: '600',
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+  },
+  explainerBody: { fontSize: 11, lineHeight: 15.125 },
+  // readiness-breakdown.tsx: the weight footer, text-[10px].
+  explainerFooter: { fontSize: 10, lineHeight: 15 },
+  // contributor-details.tsx: the factor badge, text-[10px] font-bold uppercase tracking-wide.
+  explainerBadge: {
+    fontSize: 10,
+    lineHeight: 15,
+    fontWeight: '700',
+    letterSpacing: 0.25,
+    textTransform: 'uppercase',
+  },
+  // zone-gauge.tsx: the Needs work / Optimal labels under the gauge, text-[9px].
+  gaugeLabel: { fontSize: 9, lineHeight: 13.5 },
   // home-nutrition-card.tsx: the ring's centre, text-[9px] font-extrabold over a text-[7px] word.
   ringValue: { fontSize: 9, lineHeight: 9, fontWeight: '800' },
   ringWord: { fontSize: 7, lineHeight: 7 },
@@ -246,13 +285,29 @@ export const typography = {
 } satisfies Record<string, TextStyle>;
 export type Space = keyof typeof spacing;
 export type TextVariant = keyof typeof typography;
-// The four status colours. Dark values are the ones the app has always drawn (Tailwind 500 steps);
-// the light ones are darker steps that reach 4.5:1 for text on every light card background
-// (tests/light-contrast.test.ts). `info` is the cool step for a state that is neither good nor bad.
+// The four status colours. The first three are the current app's good / warning / bad tokens
+// (`--accent-green`, `--accent-amber`, `--destructive` in app/globals.css) as sRGB, so a band reads
+// the same in both apps (#2148). The light ones are darker steps that reach 4.5:1 for text on every
+// light card background (tests/light-contrast.test.ts); the web's light tokens miss that on the
+// tinted cards, so light keeps its own step. `info` is the cool step for a state that is neither good nor bad.
 export const statusColors = {
   light: { success: '#177a3c', warning: '#b04e06', danger: '#b91c1c', info: '#1d4ed8' },
-  dark: { success: '#22c55e', warning: '#f59e0b', danger: '#ef4444', info: '#60a5fa' },
+  dark: { success: '#56ee66', warning: '#efaf00', danger: '#ff6b6e', info: '#60a5fa' },
 };
+// The shared band modules (`acwr.ts`, `calorie-balance.ts`, `strength-progress.ts`, `score-band.ts`)
+// return the web tokens as `var(--…)`, which React Native cannot paint. This maps them to the status
+// colours for the theme in use and passes any other colour through untouched.
+const BAND_TOKEN = {
+  'var(--accent-green)': 'success',
+  'var(--accent-amber)': 'warning',
+  'var(--destructive)': 'danger',
+} as const;
+export function bandColor(color: string, status: typeof statusColors.dark): string;
+export function bandColor(color: string | undefined, status: typeof statusColors.dark): string | undefined;
+export function bandColor(color: string | undefined, status: typeof statusColors.dark) {
+  const key = color ? BAND_TOKEN[color as keyof typeof BAND_TOKEN] : undefined;
+  return key ? status[key] : color;
+}
 // home-day-timeline.tsx TYPE_ICON_COLOR: the 400 steps of indigo, blue, orange and green on a dark
 // card; a light card takes the darker steps so an icon stays readable.
 export const timelineHues = {
@@ -277,21 +332,13 @@ export const anatomyColors = {
     outline: 'rgba(128,128,128,0.3)',
   },
   dark: {
-    main: '#22c55e',
-    secondary: '#f59e0b',
-    injured: '#ef4444',
+    main: statusColors.dark.success,
+    secondary: statusColors.dark.warning,
+    injured: statusColors.dark.danger,
     untrained: '#3f3f3f',
     head: '#bebebe',
     outline: 'rgba(128,128,128,0.3)',
   },
-};
-export const effortColors: Record<number, string> = {
-  5: '#22c55e',
-  6: '#84cc16',
-  7: '#eab308',
-  8: '#f59e0b',
-  9: '#f97316',
-  10: '#ef4444',
 };
 export const sessionTones = {
   light: ['#b45309', '#15803d', '#4338ca', '#1d4ed8', '#7e22ce', '#b91c1c'],
@@ -314,6 +361,12 @@ export const scoreColors = {
   },
   dark: { readiness: '#60a5fa', heart: '#f87171', sleep: '#a78bfa', activity: '#f97316' },
 };
+// home-card-widget.tsx's sleep goal bar: an indigo-to-violet fill, squeezed into the filled part,
+// on a violet track at 15% (rgba(139,92,246,0.15)); the same in both modes.
+export const sleepGoalBar = {
+  gradient: ['#6366f1', '#a78bfa'],
+  track: '#8b5cf626',
+} as const;
 export const weatherColors = {
   light: {
     uvLow: statusColors.light.success,
@@ -339,6 +392,23 @@ export const macroColorsLight = {
 };
 // Heart-rate zones 1 to 5 in light, a darker step of each. Dark is the shared HR_ZONE_META.
 export const hrZoneColorsLight = ['#1d4ed8', '#177a3c', '#8a5a00', '#c2410c', '#b91c1c'];
+// Sleep stages in light: the shared STAGE_COLOR (hypnogram.ts) is pale for a dark page, awake at 1.4:1 on
+// white. Each step here is 3:1 or better on a light card, the floor for a filled shape (#4354).
+export const sleepStageColorsLight = {
+  deep: '#1e3a70',
+  light: '#3f7dc9',
+  rem: '#1d8f9f',
+  awake: '#c2722c',
+};
+// The off switch track, inactive page dot and selected-cell outline in light: 3:1 on every light card
+// colour, the floor for the part of a control that shows its state (#4354).
+export const offControlLight = '#80877f';
+// hr-day-chart.tsx windowDefs: the workout window is orange-500 (249,115,22), the sleep window
+// indigo-500 (99,102,241). The estimated bridge is teal at 60%: 400 on dark, 600 on light.
+export const hrDayChartColors = {
+  workoutBand: '#f97316',
+  estimated: { dark: '#2dd4bf', light: '#0d9488' },
+};
 export const homeCardColors = {
   weightSparkline: '#00d4ff',
   nutritionDonut: '#bf5fff',
@@ -354,6 +424,19 @@ export const homeCardColors = {
   energyBalanceWidget: '#22c55e',
   collectionWidget: '#fb923c',
 };
+// The swatches the owner picks a card or tile colour from.
+export const colorChoices = [
+  '#00d4ff',
+  '#06b6d4',
+  '#2dd4bf',
+  '#22c55e',
+  '#f97316',
+  '#fbbf24',
+  '#8b5cf6',
+  '#bf5fff',
+  '#f87171',
+  'transparent',
+];
 // Health > Body. health-sections.tsx accentCardStyle(...) on each card; the same in both modes.
 export const bodyCardColors = {
   weight: '#00d4ff',
@@ -366,29 +449,29 @@ export const bodyCardColors = {
 };
 export const domainTones = {
   light: {
-    checkin: { foreground: '#a16207', background: '#fffbeb', border: '#fcd34d' },
+    checkin: { foreground: '#9e6007', background: '#fffbeb', border: '#fcd34d' },
     sleep: {
-      foreground: '#7e54e0',
+      foreground: '#7d53df',
       background: '#f7f4fe',
       border: '#e1d5fd',
     },
     heart: {
-      foreground: '#cb3a3a',
+      foreground: '#ca3a3a',
       background: '#fef2f2',
       border: '#fbcece',
     },
     activity: {
-      foreground: '#1b8175',
+      foreground: '#1a7c71',
       background: '#f0fcfb',
       border: '#c8f4ee',
     },
     nutrition: {
-      foreground: '#994ccc',
+      foreground: '#974bca',
       background: '#fbf4ff',
       border: '#eed5ff',
     },
     recovery: {
-      foreground: '#047c90',
+      foreground: '#047a8e',
       background: '#eefafc',
       border: '#beecf4',
     },
@@ -421,6 +504,13 @@ export const domainTones = {
       border: '#0c555c',
     },
   },
+};
+// The strip over Home's recommendation card, by how strongly the daily check suggests rest (#3644):
+// the current app's deload banner. Soft is the warning amber, strong the danger red; the middle
+// grade is its orange-500 on dark and orange-700 on light.
+export const deloadStrengthColors = {
+  light: { soft: statusColors.light.warning, recommended: '#c2410c', strong: statusColors.light.danger },
+  dark: { soft: statusColors.dark.warning, recommended: '#f97316', strong: statusColors.dark.danger },
 };
 // Friends feed and leaderboard glyphs: a gold trophy and a purple trending arrow. Dark values are
 // the current app's (Tailwind yellow-400, purple-400); the light ones are darker steps, each at
@@ -473,8 +563,8 @@ export const rewardColors = {
 export const progressColors = {
   light: {
     strength: '#7e22ce',
-    trendUp: '#166534',
-    trendDown: '#b91c1c',
+    trendUp: statusColors.light.success,
+    trendDown: statusColors.light.danger,
     // trends-section.tsx accentCardStyle('#8b5cf6'): the Trends card's tint.
     trends: '#8b5cf6',
     goals: {
@@ -487,8 +577,8 @@ export const progressColors = {
   },
   dark: {
     strength: '#bf5fff',
-    trendUp: TREND_COLOR.up,
-    trendDown: TREND_COLOR.down,
+    trendUp: statusColors.dark.success,
+    trendDown: statusColors.dark.danger,
     trends: '#8b5cf6',
     goals: {
       Steps: '#22c55e',

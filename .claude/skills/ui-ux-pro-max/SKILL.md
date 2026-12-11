@@ -130,7 +130,7 @@ These are grep rules in `.github/workflows/ci.yml`. They fail the build, not the
 
 24. **Check `components/ui/` before writing any primitive.** Currently available:
 
-    `avatar` · `bottom-action-bar` · `button` · `collapsible` · `collapsible-section` ·
+    `avatar` · `button` · `collapsible` · `collapsible-section` ·
     `color-swatch-picker` · `confirm-dialog` · `dialog` · `dismissible-banner` · `empty-state` ·
     `input` · `label` · `meteors` · `popover` · `scroll-area` · `segmented-tabs` · `select` ·
     `sheet` · `skeleton` · `sonner` (toast) · `sparkline` · `sparkline-chart` · `swipe-carousel` ·

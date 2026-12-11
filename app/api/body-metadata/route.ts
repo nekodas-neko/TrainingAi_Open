@@ -1,18 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
+import { READ } from '@trainingai/shared/health/read-names';
+import { dailyProteinG } from '@trainingai/shared/health/daily-protein';
 import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
 import { formatInTimeZone, toZonedTime, fromZonedTime } from "date-fns-tz";
 import { DEFAULT_TZ, startOfWeekInTz, ageFromDob, shiftDateStr } from "@trainingai/shared/date-utils";
-import { BodyMetadataPostSchema } from "@trainingai/shared/validation/body-metrics";
+import { BodyMetadataPostSchema, WeightTrendDaysQuerySchema } from "@trainingai/shared/validation/body-metrics";
 import { ingestDayRejection } from "@trainingai/shared/validation/ingest-clock";
-import { type Sex } from "@trainingai/shared/health/workout-energy";
+import { sessionActiveMin, type Sex } from "@trainingai/shared/health/workout-energy";
 import { computeActiveEnergy } from "@trainingai/shared/health/daily-energy";
 import { activityStepsForDayCount, withIndoorSteps } from "@trainingai/shared/health/activity-steps";
-import { weightTrendWindowStart } from "@trainingai/shared/health/long-term-goal-progress";
+import { weightTrendWindowStart, WEIGHT_TREND_WINDOW_DAYS } from "@trainingai/shared/health/long-term-goal-progress";
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { correctBodyFatPct, type BodyFatCalibration } from '@trainingai/shared/health/body-fat-calibration'
 import { invalidBodyResponse } from '@/lib/api/route-errors'
+import { measuredLatest, type MetricRow } from '@trainingai/shared/profile/measured-overview'
 import { bodyRecentFromDay, BODY_RECENT_DAYS } from '@trainingai/shared/health/body-recent-window'
+import { latestWeightKg as latestWeightOnOrBefore } from '@trainingai/shared/health/latest-weight'
 import { countedIntakeKcal } from '@trainingai/shared/nutrition/counted-intake';
 import { countedEstimatesForRange, sharedEstimateReads } from '@/lib/health/energy-balance-service'
 import { budgetMovement } from "@/lib/health/oura-budget-activities";
@@ -155,8 +159,19 @@ export async function GET(req: NextRequest) {
   // Wider window purely to recover the LAST-KNOWN weight when nothing was logged in the last
   // 7 days — the card used to show "—" (7-day window) even though an older reading exists.
   // The same read supplies the Weight Trend slope's 30 days (#2480) — a subset, so no extra query.
-  const includeOverview = req?.nextUrl.searchParams.get('overview') === '1';
-  const from180 = shiftDateStr(today, includeOverview ? -366 : -180);
+  // `overview=1` keeps the year of rows for the frozen web app; `overview=latest` (the phone) asks for
+  // the newest value per metric instead (#4481). Both widen the read to 366 days.
+  const overviewParam = req?.nextUrl.searchParams.get('overview');
+  const includeOverview = overviewParam === '1' || overviewParam === 'latest';
+  // `?days=N` widens only the `weightTrend` series (#2179); absent keeps today's 30.
+  const daysParam = req?.nextUrl.searchParams.get('days') ?? null;
+  const parsedDays = daysParam === null ? null : WeightTrendDaysQuerySchema.safeParse(daysParam);
+  if (parsedDays && !parsedDays.success) {
+    return NextResponse.json({ error: "days must be a whole number of at least 1" }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
+  }
+  const trendDays = parsedDays?.success ? parsedDays.data : WEIGHT_TREND_WINDOW_DAYS;
+  const trendFrom = weightTrendWindowStart(today, trendDays);
+  const from180 = [shiftDateStr(today, includeOverview ? -366 : -180), trendFrom].sort()[0];
 
   // Start of today in the user's timezone (UTC instant) — for today's completed workouts.
   const todayStartZoned = toZonedTime(now, tz);
@@ -166,15 +181,20 @@ export async function GET(req: NextRequest) {
   const repo = await getRepository();
   const weekStartForFetch = startOfWeekInTz(tz);
   let weightHistoryFailed = false;
+  // #4517. The reads this route answers with an empty value when they fail. Each is named in
+  // `degraded` so the phone can tell a lower figure from a settled one; the figures themselves are
+  // unchanged. A name is added once however many times it fails.
+  const failed = new Set<string>();
+  const soft = <T,>(read: string, empty: T) => (): T => { failed.add(read); return empty };
   const [metrics, foodLogs, activityLogs, weekFoodSummary, weightHistory, todayWorkouts, bodyFatCalibration] = await Promise.all([
     repo.listBodyMetrics(userId, from, today),
-    repo.listFoodLogs(userId, today).catch(() => []),
+    repo.listFoodLogs(userId, today).catch(soft(READ.food, [] as Awaited<ReturnType<typeof repo.listFoodLogs>>)),
     // From the earlier of the week's start and the 7-day `recent` window: both fold indoor steps (#3095).
-    repo.listActivityLogs(userId, [weekStartForFetch, from].sort()[0], today).catch(() => []),
-    repo.listFoodLogsSummary(userId, weekStartForFetch, today).catch(() => []),
-    repo.listBodyMetrics(userId, from180, today).catch(() => { weightHistoryFailed = true; return []; }),
-    repo.getWorkoutSessionsFrom(userId, todayStartUtc).catch(() => []),
-    repo.getBodyFatCalibration(userId).catch(() => null),
+    repo.listActivityLogs(userId, [weekStartForFetch, from].sort()[0], today).catch(soft(READ.activity, [] as Awaited<ReturnType<typeof repo.listActivityLogs>>)),
+    repo.listFoodLogsSummary(userId, weekStartForFetch, today).catch(soft(READ.weeklyFood, [] as Awaited<ReturnType<typeof repo.listFoodLogsSummary>>)),
+    repo.listBodyMetrics(userId, from180, today).catch(() => { weightHistoryFailed = true; failed.add(READ.weightHistory); return [] as Awaited<ReturnType<typeof repo.listBodyMetrics>>; }),
+    repo.getWorkoutSessionsFrom(userId, todayStartUtc).catch(soft(READ.workouts, [] as Awaited<ReturnType<typeof repo.getWorkoutSessionsFrom>>)),
+    repo.getBodyFatCalibration(userId).catch(soft(READ.bodyFat, null as Awaited<ReturnType<typeof repo.getBodyFatCalibration>>)),
   ]);
   // #2863. The plan meals counted as estimated, per day of the week so far, so today's Calories and
   // the week's total add the same estimates the Nutrition ring and the energy balance do. One
@@ -183,7 +203,7 @@ export async function GET(req: NextRequest) {
   const weekDates: string[] = [];
   for (let d = weekStartForFetch; d <= today; d = shiftDateStr(d, 1)) weekDates.push(d);
   const shared = sharedEstimateReads(repo, userId, d => (d === today ? Promise.resolve(foodLogs) : undefined));
-  const estimatesByDate = await countedEstimatesForRange(repo, userId, weekDates, shared);
+  const estimatesByDate = await countedEstimatesForRange(repo, userId, weekDates, shared, read => { failed.add(read) });
   const todayEstimates = estimatesByDate.get(today) ?? [];
 
   // Newest row (by date) that actually carries a weight — the last-known value, however old.
@@ -195,12 +215,12 @@ export async function GET(req: NextRequest) {
 
   // Null, not [], when the read failed: an empty array says "no weigh-ins this month" and the card
   // would print "Need more data" over a history that exists. Null tells the client to fall back.
-  const trendFrom = weightTrendWindowStart(today);
   const weightTrend: WeightTrendPoint[] | null = weightHistoryFailed ? null : weightHistory
     .flatMap(m => (m.weightKg != null && m.date >= trendFrom ? [{ date: m.date, weightKg: m.weightKg }] : []));
 
   // Profile inputs for the active-energy estimator (below, after today's activity logs are in scope).
-  const bodyWeightForEnergy = latestWeightKg ?? metrics.find(m => m.weightKg != null)?.weightKg ?? null;
+  // The fallback (the 180-day read failed) picks by date too, not by the order `metrics` arrives in (#3771).
+  const bodyWeightForEnergy = latestWeightKg ?? latestWeightOnOrBefore(metrics, today);
   const ageYears = ageFromDob(session.user.dateOfBirth ?? null, now);
   const userSex = (session.user.sex === 'male' || session.user.sex === 'female') ? session.user.sex as Sex : null;
 
@@ -227,13 +247,13 @@ export async function GET(req: NextRequest) {
   // stands in for that session.
   const avgBpmBySession = await repo
     .getAvgBpmBySession(userId, todayWorkouts.filter(w => w.completedAt != null).map(w => w.id))
-    .catch(() => new Map<string, number>());
+    .catch(soft(READ.heartRate, new Map<string, number>()));
 
   // #3044: a Health Connect copy of an in-app workout is not paid twice, and #3087: Oura's own
   // workouts the app did not log count too. Every loaded log is offered for both checks, not only
   // today's: a 23:30-00:30 log is yesterday's, and must still keep out a copy of it that starts after
   // midnight.
-  const movement = await budgetMovement(repo, userId, today, today, tz, { activityLogs, sessions: todayWorkouts });
+  const movement = await budgetMovement(repo, userId, today, today, tz, { activityLogs, sessions: todayWorkouts }, () => { failed.add(READ.movement) });
   const activeEnergy = computeActiveEnergy({
     profile: { ageYears, weightKg: bodyWeightForEnergy, sex: userSex },
     strengthSessions: todayWorkouts
@@ -241,7 +261,7 @@ export async function GET(req: NextRequest) {
       // Q-419: the session's own RPE decides the intensity tier, matching the done screen. Without it
       // this route reported a different burn for the same workout than the screen that logged it.
       // Q-421: and `avgBpm` takes precedence over the tier where the strap was worn.
-      .map(ws => ({ durationMin: (ws.completedAt!.getTime() - ws.startedAt.getTime()) / 60000, rpe: ws.sessionRpe ?? null, avgBpm: avgBpmBySession.get(ws.id) ?? null })),
+      .map(ws => ({ durationMin: sessionActiveMin(ws.startedAt, ws.completedAt!, ws.pausedSec), rpe: ws.sessionRpe ?? null, avgBpm: avgBpmBySession.get(ws.id) ?? null })),
     activities: [
       ...movement.logs.filter(a => a.date === today).map(a => ({ activityType: a.activityType, durationMin: a.durationMin ?? null, distanceKm: a.distanceKm ?? null, steps: a.steps ?? null })),
       ...movement.oura,
@@ -276,7 +296,7 @@ export async function GET(req: NextRequest) {
       // #2863. Logged food plus the counted estimates — the ring's figure, from the shared rule.
       // Macros stay logged-only: an estimate carries calories, and nothing reads its macros here.
       calories: countedIntakeKcal({ loggedKcal: totals.calories, estimates: todayEstimates }),
-      protein:  Math.round(totals.protein  * 10) / 10,
+      protein:  dailyProteinG(totals.protein, null),
       carb:     Math.round(totals.carb     * 10) / 10,
       fat:      Math.round(totals.fat      * 10) / 10,
     };
@@ -332,13 +352,16 @@ export async function GET(req: NextRequest) {
     {
       today: todayRow, recent, weekToDate, activeEnergyKcalToday,
       latestWeightKg, latestWeightDate, weightTrend,
-      ...(includeOverview ? { measuredOverview: weightHistoryFailed ? null : weightHistory.map(m => toRow(m, bodyFatCalibration)) } : {}),
+      ...(includeOverview && overviewParam === '1' ? { measuredOverview: weightHistoryFailed ? null : weightHistory.map(m => toRow(m, bodyFatCalibration)) } : {}),
+      ...(overviewParam === 'latest' ? { measuredLatest: weightHistoryFailed ? null : measuredLatest(weightHistory.map(m => toRow(m, bodyFatCalibration)) as unknown as MetricRow[], from) } : {}),
       // The owner asked to be shown the offset, not just its effect. `pairCount` is what says how
       // much to trust it: at one pair an offset and a ratio are the same number, so the UI must not
       // present it as a settled calibration.
       bodyFatCalibration: bodyFatCalibration
         ? { offsetPct: bodyFatCalibration.offsetPct, pairCount: bodyFatCalibration.pairs.length, source: bodyFatCalibration.source }
         : null,
+      // Only when a read failed, so an answer with nothing missing is byte-for-byte what it was.
+      ...(failed.size > 0 ? { degraded: [...failed].sort() } : {}),
     },
     { headers: { "Cache-Control": "private, no-store" } },
   );

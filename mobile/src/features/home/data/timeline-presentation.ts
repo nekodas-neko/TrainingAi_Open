@@ -1,4 +1,5 @@
-import { formatHoursMinutes } from '@trainingai/shared/format/units';
+import { formatCount, formatKcal } from '@trainingai/shared/format/number';
+import { formatDistanceKm, formatHoursMinutes } from '@trainingai/shared/format/units';
 import { formatTimeOfDay, shiftDateStr } from '@trainingai/shared/date-utils';
 import type { SleepRow } from '../../health/data/models.ts';
 import type { TimelineEvent } from './timeline.ts';
@@ -23,15 +24,15 @@ export function timelineMetrics(event: TimelineEvent, compact = false) {
   const bedtime = ['sleep', 'bedtime'].includes(event.type);
   if (event.durationMin != null && (!compact || !bedtime))
     values.push({ label: 'Duration', value: formatHoursMinutes(event.durationMin) });
-  if (event.sets != null) values.push({ label: 'Sets', value: event.sets.toLocaleString() });
+  if (event.sets != null) values.push({ label: 'Sets', value: formatCount(event.sets) });
   if (event.exerciseCount != null)
-    values.push({ label: 'Exercises', value: event.exerciseCount.toLocaleString() });
+    values.push({ label: 'Exercises', value: formatCount(event.exerciseCount) });
   if (event.distanceKm != null)
-    values.push({ label: 'Distance', value: `${event.distanceKm.toFixed(2)} km` });
+    values.push({ label: 'Distance', value: formatDistanceKm(event.distanceKm) });
   if (event.calories != null)
     values.push({
       label: 'Calories',
-      value: `${Math.round(event.calories).toLocaleString()} kcal`,
+      value: formatKcal(event.calories),
     });
   if (event.sleepDurationH != null && (!compact || !bedtime)) {
     values.push({ label: 'Time asleep', value: formatHoursMinutes(event.sleepDurationH * 60) });
@@ -94,8 +95,10 @@ export type TimelineCardContent = {
   metrics: TimelineCardMetric[];
 };
 
-const plural = (count: number, one: string, many: string) =>
-  `${count.toLocaleString()} ${count === 1 ? one : many}`;
+// A count with its noun, thousands separated: "1,200 sets", "1 set". The shared `plural` prints the
+// bare number, so this stays local (#4090 pins the separators).
+const countWithNoun = (count: number, one: string, many: string) =>
+  `${formatCount(count)} ${count === 1 ? one : many}`;
 
 /**
  * What one timeline event's card says, per type, as components/home-day-timeline.tsx draws it:
@@ -133,9 +136,9 @@ export function timelineCardContent(event: TimelineEvent): TimelineCardContent {
     case 'workout':
       duration();
       if (event.sets != null)
-        metrics.push({ icon: 'workout', text: plural(event.sets, 'set', 'sets') });
+        metrics.push({ icon: 'workout', text: countWithNoun(event.sets, 'set', 'sets') });
       if (event.exerciseCount != null)
-        metrics.push({ text: plural(event.exerciseCount, 'exercise', 'exercises') });
+        metrics.push({ text: countWithNoun(event.exerciseCount, 'exercise', 'exercises') });
       break;
     case 'meal': {
       const parts = subtitle?.split(' · ') ?? [];
@@ -143,7 +146,7 @@ export function timelineCardContent(event: TimelineEvent): TimelineCardContent {
         parts.length === 2
           ? parts[0]
           : event.calories != null
-            ? `${Math.round(event.calories).toLocaleString()} kcal`
+            ? formatKcal(event.calories)
             : null;
       const window = parts.length === 2 ? parts[1] : parts[0];
       if (calories) metrics.push({ icon: 'flame', text: calories });
@@ -156,6 +159,10 @@ export function timelineCardContent(event: TimelineEvent): TimelineCardContent {
     case 'bedtime':
       break;
     case 'tag':
+      if (subtitle) metrics.push({ text: subtitle });
+      break;
+    case 'dose':
+      // #2185 option A: "Week 6 of this vial · 3 doses left", or the title alone.
       if (subtitle) metrics.push({ text: subtitle });
       break;
     default: {
@@ -173,7 +180,7 @@ export function timelineCardContent(event: TimelineEvent): TimelineCardContent {
       if (event.calories != null)
         metrics.push({
           icon: 'flame',
-          text: `${Math.round(event.calories).toLocaleString()} kcal`,
+          text: formatKcal(event.calories),
         });
       if (subtitle) metrics.push({ text: subtitle });
     }
@@ -181,7 +188,7 @@ export function timelineCardContent(event: TimelineEvent): TimelineCardContent {
   return {
     title,
     titleTime: event.type === 'wakeup',
-    tight: ['meal', 'sleep', 'tag'].includes(event.type),
+    tight: ['meal', 'sleep', 'tag', 'dose'].includes(event.type),
     metrics,
   };
 }

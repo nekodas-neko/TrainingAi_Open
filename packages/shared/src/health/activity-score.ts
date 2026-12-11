@@ -16,6 +16,7 @@
 import { ACWR_THRESHOLDS } from '@trainingai/shared/ai-periodization/acwr'
 import type { DailyGoals } from '@trainingai/shared/health/daily-goals'
 import { dateStrMidnightInTz, shiftDateStr } from '@trainingai/shared/date-utils'
+import { interp } from '@trainingai/shared/stats'
 
 // Lane weights (renormalised over whichever components have data). Daily-movement ≈ 55, strength ≈ 45.
 const W_STEPS         = 18
@@ -50,24 +51,27 @@ export function volumeTargetKg(goals: Pick<DailyGoals, 'sessionVolumeGoalKg' | '
   return Math.max(goals.sessionVolumeGoalKg, 1) * Math.max(goals.strengthFreqGoal, 1)
 }
 
-/** Piecewise-linear interpolation over ascending (x, y) anchors, clamped at both ends. */
-function interp(x: number, pts: readonly (readonly [number, number])[]): number {
-  if (x <= pts[0][0]) return pts[0][1]
-  const last = pts[pts.length - 1]
-  if (x >= last[0]) return last[1]
-  for (let i = 1; i < pts.length; i++) {
-    const [x0, y0] = pts[i - 1]
-    const [x1, y1] = pts[i]
-    if (x <= x1) return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0)
-  }
-  return last[1]
-}
-
 // Rolling-7-day session frequency as a ratio to the user's goal → sub-score. Hitting the goal scores
 // 100; training beyond it saturates (never penalised here — over-reach is handled by the ACWR taper);
 // below the goal is graded so 2 of a 3-goal still scores well but under a full 3. Ratio-based so it
 // scales with each user's `strengthFreqGoal` rather than a fixed session count.
 const STRENGTH_FREQ_CURVE = [[0, 0], [0.34, 50], [0.67, 80], [1.0, 100], [1.5, 100]] as const
+
+/**
+ * Stamped on every stored (finalised) Activity score as `oura_daily_derived.model_versions.activity`,
+ * the way Sleep and readiness stamp theirs (#3388). A row with no `activity` key was scored before
+ * the stamp. Change it whenever a weight, curve, gate or the rule behind an input changes.
+ * 2026-11-03 (#3388): the move lane no longer waits for a resting HR, and the zone lane reads the
+ * one resting-HR rule the HR zones and Body Battery share.
+ * 2026-11-04 (#3612, approved with #3075 stage 5): that resting HR is keyed by (source, the source's
+ * algorithm version), so a source that changes its algorithm restarts the zone lane's resting HR with
+ * the HR zones and Body Battery. No day moves until a source sends a second version; stored v2 rows
+ * stay as written.
+ * 2026-11-16 (#3775 item 3, signed by the owner): inside a workout or activity window a heart-rate gap
+ * counts up to 5½ min toward zone minutes, all-day time up to 2 (`creditedGapSec`). Stored v3 rows
+ * stay as written; the moved-day count is `scripts/tuning/activity-window-hr-gaps-3775.sql`.
+ */
+export const ACTIVITY_MODEL_VERSION = 'v4:activity-window-hr-gaps:2026-11-16'
 
 /**
  * The Activity Score model in serialisable form — lane weights, the over-exertion taper constants
@@ -186,7 +190,9 @@ export function computeActivityScore(input: ActivityScoreInput): ActivityScoreRe
  * happened yet.
  *
  * Shared rather than inlined twice because the two call sites are the same computation, and this
- * entry exists because they drifted from their own intent in identical ways.
+ * entry exists because they drifted from their own intent in identical ways. #3358 retired that
+ * readiness contributor (readiness reads yesterday's finished score instead); the day scorer and the
+ * health insight still read the window through here.
  */
 export function strengthWindowEndingAt(
   sessions: { startedAt: string | Date; exercises: { volume?: number | null }[] }[],

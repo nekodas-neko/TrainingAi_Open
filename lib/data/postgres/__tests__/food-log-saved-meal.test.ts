@@ -19,7 +19,7 @@ const OTHER = '00000000-0000-4000-8000-000000390002'
 
 describe.skipIf(!canRun)('food_logs.saved_meal_id / meal_group_id (BF-39)', () => {
   let pool: import('pg').Pool
-  let repo: import('@/lib/data/repository').Repository
+  let repo: import('@/lib/data/repository').WorkoutRepository
   let mealTypeId: string
   let foodItemId: string
   let savedMealId: string
@@ -144,7 +144,7 @@ describe.skipIf(!canRun)('food_logs.saved_meal_id / meal_group_id (BF-39)', () =
     const mealGroupId = randomUUID()
     await log({ savedMealId, mealGroupId })
     const delta = await repo.getSyncDelta(USER, new Date(0))
-    const row = (delta.foodLogs ?? []).find(r => r.mealGroupId === mealGroupId)
+    const row = (delta.foodLogs as { mealGroupId?: string; savedMealId?: string }[]).find(r => r.mealGroupId === mealGroupId)
     expect(row).toBeDefined()
     expect(row!.savedMealId).toBe(savedMealId)
   })

@@ -19,6 +19,8 @@ const repo = {
   getUserIdByOuraUserId: vi.fn(async (id: string) => (id === OURA_USER && row ? USER : null)),
   getOuraCloudTokens: vi.fn(async (id: string) => (row?.userId === id ? row : null)),
   saveOuraCloudTokens: vi.fn(async () => {}),
+  touchOuraCloudWebhook: vi.fn(async () => {}),
+  touchOuraCloudData: vi.fn(async () => {}),
   deleteOuraCloudTokens: vi.fn(async () => true),
   upsertOuraDaily: vi.fn(async (_u: string, rows: { date: string }[]) => { written.push(...rows.map(r => `daily:${r.date}`)) }),
   upsertBodyMetrics: vi.fn(async () => {}),
@@ -79,7 +81,7 @@ describe('/api/oura/webhook (#2859)', () => {
       userId: USER,
       accessToken: encryptOuraToken('acc', USER, 'access_token'),
       refreshToken: encryptOuraToken('ref', USER, 'refresh_token'),
-      expiresAt: new Date(Date.now() + 86_400_000), scope: 'daily', ouraUserId: OURA_USER, updatedAt: new Date(), reauthRequiredAt: null,
+      expiresAt: new Date(Date.now() + 86_400_000), scope: 'daily', ouraUserId: OURA_USER, updatedAt: new Date(), reauthRequiredAt: null, lastWebhookAt: null, lastDataAt: null,
     }
     written.length = 0
     rateLimit.mockReturnValue(true)
@@ -183,6 +185,23 @@ describe('/api/oura/webhook (#2859)', () => {
       const res = await POST(eventReq(EVENT))
       expect(res.status).toBe(503)
       expect(reportServerError).not.toHaveBeenCalled()
+    })
+
+    // #3795 item 3: a document read past 4 s is a clean 503, and Oura's retry reads again.
+    it('answers 503 when the document read times out, and records nothing as a failure', async () => {
+      const timeout = vi.spyOn(AbortSignal, 'timeout')
+      try {
+        fetchMock.mockRejectedValueOnce(new DOMException('The operation was aborted due to timeout', 'TimeoutError'))
+        const res = await POST(eventReq(EVENT))
+        expect(res.status).toBe(503)
+        expect(await res.json()).toEqual({ error: 'Temporarily unavailable' })
+        expect(timeout).toHaveBeenCalledWith(4_000)
+        expect(written).toEqual([])
+        await settle()
+        expect(reportServerError).not.toHaveBeenCalled()
+      } finally {
+        timeout.mockRestore()
+      }
     })
 
     it('answers 503 and records a database failure', async () => {

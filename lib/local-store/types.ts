@@ -57,49 +57,9 @@ export interface LocalMoodLog {
   syncStatus:   'pending' | 'synced';
 }
 
-export interface LocalSleepSession {
-  id:              string;
-  date:            string;
-  durationHours:   number | null;
-  deepSleepHours:  number | null;
-  remSleepHours:   number | null;
-  lightSleepHours: number | null;
-  /** #2414 (v50): the session's own window and awake time, as the server stores them. Null on
-   *  every row pulled before v50 until the server re-sends it — and a reader must treat a null
-   *  window as "cannot place this row", never as a zero-length night. `awakHours` keeps the
-   *  server's spelling (`sleep_sessions.awake_hours` → Drizzle `awakHours`) so the row reads as
-   *  the API's `SleepRow` without renaming. */
-  sleepStart:      string | null;
-  sleepEnd:        string | null;
-  awakHours:       number | null;
-  // Oura columns (v18, added via RECONCILE) — carried through pull/restore so a
-  // wiped device gets HRV/stages back, not sleep stripped to stage hours (review R6).
-  ouraId:          string | null;
-  efficiency:      number | null;
-  onsetLatencySec: number | null;
-  averageHrvMs:    number | null;
-  avgHeartRate:    number | null;
-  lowestHeartRate: number | null;
-  restlessPeriods: number | null;
-  sleepScore:      number | null;
-  respiratoryRate: number | null;
-  sleepPhase5Min:  string | null;
-  timeInBedHours:  number | null;
-  /** Q-519 — the bedtime the user remembers for a night the ring did not observe. Read only by the
-   *  bedtime estimate; never by anything deriving a window, duration or efficiency. */
-  manualSleepStart: string | null;
-  /** #2338 (v51) — a night the user entered by hand, not one a device measured. `getSleepSessions`
-   *  never returns one that a device night covers (`preferDeviceNights`). */
-  manualEntry:     boolean;
-  /** Issue 2606 (v52) — set on a manual night the user removed. Carried by the pull (the tombstone
-   *  channel); `getSleepSessions` never returns a removed row, so a reader always sees null/absent. */
-  deletedAt?:      string | null;
-  /** #3060 (v53) — Oura's period type, from the server's Cloud period table. Null for any other
-   *  source; `localSleepRowsAsNights` feeds it to the same nap rule the server's card applies. */
-  ouraSleepType?:  string | null;
-  syncStatus:      'pending' | 'synced';
-  updatedAt:       string;
-}
+// #3729: moved to the shared package so the server's sleep merge (`lib/sleep/merge-sessions.ts`)
+// no longer imports the local store. Re-exported here for the local store and its readers.
+export type { LocalSleepSession } from '@trainingai/shared/types/local-sleep-session';
 
 /** #2338 — what the device writes for a night the user entered: its window and what follows from
  *  it (`manualNightFromWindow`). Nothing measured — no stages, efficiency, heart rate or awake time. */
@@ -516,6 +476,11 @@ export interface LocalFoodItem {
   /** BF-35. The capped thumbnail, mirrored so a food row draws its picture with no network. */
   imageDataUri: string | null;
   updatedAt:    string;
+  /**
+   * #2417. Set on a PULLED row the server merged into a keeper. It is never stored: the pull drops
+   * the row once no local log or saved meal points at it. There is no local column for it.
+   */
+  deletedAt?:   string | null;
 }
 
 // Meal Plan (Q-186). Names and macros live on the row so the Nutrition section renders offline —

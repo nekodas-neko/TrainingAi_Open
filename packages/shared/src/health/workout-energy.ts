@@ -15,7 +15,8 @@
 import { getEnergyFeatureSpec } from '@/lib/oura-models/constants'
 import { DEFAULT_ACTIVITY_ID } from '@trainingai/shared/health/workout-activities'
 
-export type Sex = 'male' | 'female'
+import type { Sex } from './hr-energy'
+export type { Sex }
 export type Intensity = 'easy' | 'moderate' | 'hard'
 
 export { DEFAULT_ACTIVITY_ID }
@@ -76,14 +77,16 @@ export function bmrPerMinute(ageYears: number, weightKg: number, sex: Sex): numb
 }
 
 /**
- * The MET-table id whose name is this Oura activity string, or null when the table has none.
+ * The MET-table id whose name is this source-recorded activity name, or null when the table has none.
  *
- * Oura's API spells activities camelCase (`houseWork`, `strengthTraining`, `crossCountrySkiing`) and
- * the table names them in words (`house work`, `strength training`), so the match splits the case
- * and compares lowercased. #3087: an Oura workout costs at its own activity's MET rather than the
- * generic 6-MET fallback, and an activity the table does not name earns nothing rather than a guess.
+ * The name arrives in the generic vocabulary of `SourceActivitySession.unmappedActivity` (lowercase
+ * words, `house work`; each connector maps its own spelling at its boundary, Oura's camelCase is
+ * `lib/oura/cloud/activity-sessions-map.ts`). The match still splits any case and separators it is
+ * handed and compares lowercased. #3087: a source-recorded workout costs at its own activity's MET
+ * rather than the generic 6-MET fallback, and an activity the table does not name earns nothing
+ * rather than a guess.
  */
-export function metIdForOuraActivity(activity: string): number | null {
+export function metIdForActivityName(activity: string): number | null {
   const want = activity.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim().toLowerCase()
   if (!want) return null
   for (const [id, row] of Object.entries(activityMetTable())) {
@@ -93,14 +96,15 @@ export function metIdForOuraActivity(activity: string): number | null {
 }
 
 /**
- * Oura activities done on foot, beyond walk/run/hike (which map to the app's own types): their steps
- * are already in Oura's daily step count, so the energy model takes them back out of the passive step
- * term at duration × walking cadence, as #3082 does for a walk with no distance (#3087). Walking
- * cadence under-reads a court sport's steps, so this errs toward subtracting too little.
+ * Source-recorded activities done on foot, beyond walk/run/hike (which map to the app's own types),
+ * in the generic vocabulary of `SourceActivitySession.unmappedActivity`: their steps are already in
+ * the source's daily step count, so the energy model takes them back out of the passive step term at
+ * duration × walking cadence, as #3082 does for a walk with no distance (#3087). Walking cadence
+ * under-reads a court sport's steps, so this errs toward subtracting too little.
  */
-export const OURA_ON_FOOT_ACTIVITIES: readonly string[] = [
-  'houseWork', 'yardwork', 'tennis', 'soccer', 'basketball', 'dancing', 'golf', 'badminton', 'squash',
-  'volleyball', 'handball', 'pickleball', 'padel', 'racquetball', 'nordicWalking', 'orienteering', 'stairExercise',
+export const ON_FOOT_ACTIVITIES: readonly string[] = [
+  'house work', 'yardwork', 'tennis', 'soccer', 'basketball', 'dancing', 'golf', 'badminton', 'squash',
+  'volleyball', 'handball', 'pickleball', 'padel', 'racquetball', 'nordic walking', 'orienteering', 'stair exercise',
 ]
 
 /** MET for an activity at a given intensity tier, or null if the activity id is unknown. */
@@ -118,30 +122,23 @@ export function intensityFromRpe(rpe: number | null | undefined): Intensity {
   return 'moderate'
 }
 
-/**
- * The longest a single workout session can plausibly be (LA-21).
- *
- * **Owner-decided 2026-08-24: sessions above this are the app having been left running, and they are
- * to be culled from statistics** — not clamped to the bound, which would keep a number that is partly
- * fiction. Their exercise and set logs are untouched and their VOLUME is real; it is the clock that
- * is wrong, so only the duration-derived figures go.
- *
- * **Measured in production, and the data is unusually clean about it.** Of 81 completed sessions, 11
- * span **534–845 minutes** and **nothing at all sits between 92 and 534** — p50 is 56 minutes. A gap
- * that wide is not the tail of a distribution, so the bound does not have to be a judgement call
- * about how long a hard session might run.
- *
- * **240 is not a fresh number.** `lib/stores/workout-store.ts` already treats a session whose start
- * anchor is over four hours old as abandoned and drops its identity on rehydrate. A *completed*
- * session claiming more than four hours is therefore one the app itself would have refused to resume
- * — reusing that threshold keeps one definition of "too long to be one session" rather than two.
- */
-export const MAX_PLAUSIBLE_SESSION_MIN = 4 * 60
+import { isPlausibleSessionDuration, MAX_PLAUSIBLE_SESSION_MIN } from './session-plausibility'
+export { isPlausibleSessionDuration, MAX_PLAUSIBLE_SESSION_MIN }
 
-/** Whether a session's duration can support a duration-derived number at all. */
-export function isPlausibleSessionDuration(durationMin: number | null | undefined): boolean {
-  return typeof durationMin === 'number' && Number.isFinite(durationMin)
-    && durationMin > 0 && durationMin <= MAX_PLAUSIBLE_SESSION_MIN
+import { sessionActiveMin } from '../workout/active-duration'
+export { sessionActiveMin }
+
+/**
+ * A completed session's active minutes when its clock can be believed, otherwise null (#3801). The
+ * one definition of "a span we may count" for every total built from `completedAt − startedAt`:
+ * `weekly-stats` (which falls back to the exercise-log span on null) and the year review (which
+ * counts nothing for it). A span over `MAX_PLAUSIBLE_SESSION_MIN` is a wrongly stored start or end,
+ * and is excluded rather than clamped, for the reason given on the bound above.
+ */
+export function plausibleSessionActiveMin(startedAt: Date, completedAt: Date | null | undefined, pausedSec?: number | null): number | null {
+  if (completedAt == null) return null
+  const min = sessionActiveMin(startedAt, completedAt, pausedSec)
+  return isPlausibleSessionDuration(min) ? min : null
 }
 
 export interface WorkoutEnergyInput {
@@ -169,46 +166,9 @@ export function estWorkoutKcal(input: WorkoutEnergyInput): number | null {
 
 // ── Heart-rate-based estimate (Q-421) ────────────────────────────────────────────────────────────
 
-/**
- * Calories from average heart rate, the Keytel et al. (2005) regression.
- *
- * **Why this exists beside the MET path rather than replacing it.** `estWorkoutKcal` above is
- * explicitly Oura's `has_enough_motion === false` FALLBACK — duration × a flat MET tier. It cannot
- * tell a 49-minute session that moved 2,364 kg from one that moved 800 kg, because load, volume and
- * reps are not inputs; only the clock and an RPE-derived tier are. Heart rate is the first input the
- * app already stores that actually responds to effort.
- *
- * **Coverage is partial and that is permanent, not a migration state.** Measured on production
- * 2026-08-19: **42 of 78** completed sessions carry an `avg_bpm` — the strap is not always worn. So
- * this returns `null` when it has no usable HR and the caller falls back to the MET path, rather than
- * this guessing a heart rate.
- *
- * **The coefficients are the published regression, sex-specific**, in kJ/min:
- *   male:   −55.0969 + 0.6309·HR + 0.1988·kg + 0.2017·age
- *   female: −20.4022 + 0.4472·HR − 0.1263·kg + 0.0740·age
- * divided by 4.184 to reach kcal/min, then multiplied by duration.
- *
- * **Two guards worth knowing about.** The regression was fitted on *exercising* subjects, so at the
- * bottom of the range it can go negative — **for a light, young profile**: a 20-year-old 50 kg male
- * at 60 bpm computes −0.78 kcal/min, crossing back above zero around 65 bpm. (It does NOT go negative
- * for every profile — a 33-year-old at 80 kg is still +1.27 kcal/min at 60 bpm, which is why the
- * floor is a real guard rather than dead code, and why an example had to be computed rather than
- * assumed.) The result is floored at 0.
- *
- * And it is only meaningful inside the range it was fitted over, so an `avgBpm` outside
- * `[HR_MIN_PLAUSIBLE, HR_MAX_PLAUSIBLE]` returns `null` and defers to MET rather than extrapolating.
- */
-export const HR_MIN_PLAUSIBLE = 60
-export const HR_MAX_PLAUSIBLE = 220
-const KJ_PER_KCAL = 4.184
-
-export interface HrEnergyInput {
-  durationMin: number
-  avgBpm: number | null | undefined
-  ageYears: number | null | undefined
-  weightKg: number | null | undefined
-  sex: Sex | null | undefined
-}
+import { HR_MIN_PLAUSIBLE, HR_MAX_PLAUSIBLE, estWorkoutKcalFromHr, type HrEnergyInput } from './hr-energy'
+export { HR_MIN_PLAUSIBLE, HR_MAX_PLAUSIBLE, estWorkoutKcalFromHr }
+export type { HrEnergyInput }
 
 // ── One session, one estimate (Q-331) ────────────────────────────────────────────────────────────
 
@@ -262,19 +222,4 @@ export function estSessionKcal(input: SessionEnergyInput): SessionEnergyResult {
     met: metForActivity(activityId, intensity),
     activityId,
   }
-}
-
-/** kcal for a session from its average HR, or `null` when the inputs cannot support an estimate. */
-export function estWorkoutKcalFromHr(input: HrEnergyInput): number | null {
-  const { durationMin, avgBpm, ageYears, weightKg, sex } = input
-  if (sex !== 'male' && sex !== 'female') return null
-  if (![durationMin, avgBpm, ageYears, weightKg].every(v => typeof v === 'number' && Number.isFinite(v))) return null
-  if (!isPlausibleSessionDuration(durationMin) || ageYears! <= 0 || weightKg! <= 0) return null
-  if (avgBpm! < HR_MIN_PLAUSIBLE || avgBpm! > HR_MAX_PLAUSIBLE) return null
-
-  const kjPerMin = sex === 'male'
-    ? -55.0969 + 0.6309 * avgBpm! + 0.1988 * weightKg! + 0.2017 * ageYears!
-    : -20.4022 + 0.4472 * avgBpm! - 0.1263 * weightKg! + 0.0740 * ageYears!
-
-  return Math.max(0, (kjPerMin / KJ_PER_KCAL) * durationMin)
 }

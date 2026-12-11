@@ -10,6 +10,9 @@ import {
   validStepsOrNull,
   STEPS_MAX,
   validDistanceKmOrNull,
+  validWaterMlDeltaOrNull,
+  validWaterMlAddOrNull,
+  WATER_ML_DELTA_MAX,
 } from '@trainingai/shared/validation/body-metrics'
 
 describe('validWeightKgOrNull', () => {
@@ -139,5 +142,37 @@ describe('BodyMetadataPostSchema', () => {
       const r = BodyMetadataPostSchema.safeParse({ localDate: '2026-08-18', [field]: value })
       expect(r.success, `${field} must remain accepted`).toBe(true)
     }
+  })
+})
+
+// A water correction is a signed delta. The bounds stay tight both ways: an unbounded, unsigned
+// delta once drove a day's water to minus a billion.
+describe('validWaterMlDeltaOrNull (signed correction)', () => {
+  it('accepts a whole, non-zero amount in either direction up to the bound', () => {
+    expect(validWaterMlDeltaOrNull(250)).toBe(250)
+    expect(validWaterMlDeltaOrNull(-250)).toBe(-250)
+    expect(validWaterMlDeltaOrNull(WATER_ML_DELTA_MAX)).toBe(WATER_ML_DELTA_MAX)
+    expect(validWaterMlDeltaOrNull(-WATER_ML_DELTA_MAX)).toBe(-WATER_ML_DELTA_MAX)
+    expect(validWaterMlDeltaOrNull(-250.4)).toBe(-250)
+  })
+  it('refuses zero, non-finite and out-of-range values', () => {
+    expect(validWaterMlDeltaOrNull(0)).toBeNull()
+    expect(validWaterMlDeltaOrNull(-0.4)).toBeNull()
+    expect(validWaterMlDeltaOrNull(Number.NaN)).toBeNull()
+    expect(validWaterMlDeltaOrNull(Number.POSITIVE_INFINITY)).toBeNull()
+    expect(validWaterMlDeltaOrNull(Number.NEGATIVE_INFINITY)).toBeNull()
+    expect(validWaterMlDeltaOrNull(WATER_ML_DELTA_MAX + 1)).toBeNull()
+    expect(validWaterMlDeltaOrNull(-WATER_ML_DELTA_MAX - 1)).toBeNull()
+    expect(validWaterMlDeltaOrNull(-1e9)).toBeNull()
+  })
+})
+
+describe('validWaterMlAddOrNull (the frozen web app: adds only)', () => {
+  it('refuses every negative amount and keeps the old positive behaviour', () => {
+    expect(validWaterMlAddOrNull(-250)).toBeNull()
+    expect(validWaterMlAddOrNull(0)).toBeNull()
+    expect(validWaterMlAddOrNull(250)).toBe(250)
+    expect(validWaterMlAddOrNull(WATER_ML_DELTA_MAX)).toBe(WATER_ML_DELTA_MAX)
+    expect(validWaterMlAddOrNull(WATER_ML_DELTA_MAX + 1)).toBeNull()
   })
 })

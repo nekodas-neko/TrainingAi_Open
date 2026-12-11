@@ -13,7 +13,8 @@ import type { HeartHealthActivity, HeartHealthDayOutcome } from './heart-health'
 
 export const CARD_TITLE = 'Heart-health activity'
 export const ANY_ACTIVITY = 'Any activity counts'
-export const RATIONALE = 'Aerobic time to build your base. A walk, a ride or anything else counts for its minutes at moderate effort or above.'
+/** The card names the effort rule once, in `criterionLine`; this says only why, and that any activity counts. */
+export const RATIONALE = 'Aerobic time to build your base. A walk, a ride or anything else counts.'
 export const PROGRESS_LABEL = 'Moderate-effort minutes today'
 
 /** "Zone 2" · "Zones 2–3" · "Zones 1, 3 and 4" — ranges only when the ids are contiguous. */

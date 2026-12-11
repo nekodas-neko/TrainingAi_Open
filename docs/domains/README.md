@@ -45,9 +45,8 @@ indexes are the subject-based view over them.
 
 Domain tags are written as bracketed slugs and are **greppable** — that is the whole point.
 
-- **`projectOverview.md` Known Issues** — every `###` heading carries its tags:
-  `### [sleep][devices] 🟠 Sleep/HRV/breathing metrics changed scale at the BLE re-key`.
-  To get every issue for a pillar: `grep -n '^### .*\[sleep\]' projectOverview.md`.
+- **GitHub Issues** — the pillar is the `area: <pillar>` label (`.github/labels.yml`); filter the
+  issue list by it. The bracketed tags in the archived `projectOverview.md` Known Issues are history.
 - **Handoff docs** — the domain is in the filename:
   `docs/handoffs/handoff-YYYY-MM-DD-<domain>-<title>.md`. To get every sleep handoff:
   `ls docs/handoffs/handoff-*-sleep-*.md`. A handoff spanning several pillars uses its **primary**
@@ -59,8 +58,8 @@ Domain tags are written as bracketed slugs and are **greppable** — that is the
 
 - **New reference doc for a pillar** → link it from that pillar's index in the same PR. The
   index is only useful while it is complete.
-- **New pillar-specific finding** → a `projectOverview.md` Known-Issues row with the domain tag
-  (per CLAUDE.md's "No orphaned findings"), or a backlog entry.
+- **New pillar-specific finding** → a GitHub issue labelled `area: <pillar>` (a finding you do not
+  fix becomes an issue, per `CLAUDE.md`).
 - **New shared module** → still gets its `docs/module-map.md` row; the pillar index points at
   module-map rather than restating it, so there is one authority for "where does this live".
 - **Do not copy content into an index.** These files are maps. A map that restates the
@@ -70,9 +69,9 @@ Domain tags are written as bracketed slugs and are **greppable** — that is the
 
 `projectOverview.md` (status + known issues) · [`docs/module-map.md`](../module-map.md) (what
 exists and where) · [`docs/implementation-backlog.md`](../archive/implementation-backlog-2026-10-05.md) (the queue)
-· [`docs/planned_upgrades.md`](../planned_upgrades.md) (open ideas) ·
+· [`docs/archive/planned_upgrades.md`](../archive/planned_upgrades.md) (archived) ·
 [`docs/device-smoke-checklist.md`](../device-smoke-checklist.md) (the on-device merge gate) ·
-[`docs/owner-action-required.md`](../owner-action-required.md) ·
+[`docs/archive/owner-action-required.md`](../archive/owner-action-required.md) (archived) ·
 [`docs/public-launch-checklist.md`](../public-launch-checklist.md) ·
 [`docs/overview/entries/`](../overview/entries/) (session journal) ·
 [`docs/runbooks/`](../runbooks/) (ops).

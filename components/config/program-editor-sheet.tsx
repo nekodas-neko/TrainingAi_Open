@@ -25,7 +25,6 @@ import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-
 import { roleForSelectedExercise, musclesForSelectedExercise } from "./recommended-exercise-role";
 import { defaultStyleIdForSlot } from '@/components/config/default-exercise-style';
 
-export interface EditableSet { pct: number; reps: number; restSec?: number; useFor1rm?: boolean }
 export interface EditableExercise {
   key: string;
   // The DB session_exercises id, round-tripped through the editor so a save keeps it instead
@@ -698,7 +697,7 @@ export function ProgramEditorSheet({
                               data={{ type: 'exercise', sessionKey: sess.key }}
                               className={cn(
                                 "flex gap-2 items-start rounded-xl p-2 bg-background",
-                                styleIsMissing ? "border border-amber-400" : "",
+                                styleIsMissing ? "border border-accent-amber" : "",
                                 group != null ? "border-l-4 border-l-brand" : "",
                               )}
                             >
@@ -780,7 +779,7 @@ export function ProgramEditorSheet({
                                           ))}
                                         </select>
                                         {styleIsMissing && (
-                                          <p className="text-xs text-amber-600 dark:text-amber-400">
+                                          <p className="text-xs text-accent-amber">
                                             Style &ldquo;{ex.styleName}&rdquo; not found — please reassign
                                           </p>
                                         )}

@@ -213,6 +213,8 @@ export async function invalidateGoalRecommendations(): Promise<void> {
     // The key belongs to this group rather than one of its own because saving an RMR is a goal
     // input, not a separate domain — the same reason `body-metadata` is here.
     invalidateCache('measured-rmr'),
+    // #3495: the step goal is what Body Battery's exercise drain measures the day's steps against.
+    invalidateCache('body-battery'),
   ])
 }
 
@@ -268,8 +270,6 @@ export async function invalidateOuraSync(): Promise<void> {
     invalidateCache('health-trends:'),
     // wear-time/HRV F6 sparklines (bare key, distinct from the health-trends: family)
     invalidateCache('health-trends-summary'),
-    // exercise-detected-card's unreviewed-Oura-workouts list
-    invalidateCache('oura-unreviewed-workouts'),
     invalidateCache('sleep-performance-correlation'),
     // B3/B4/B5: a drain brings new HR/MET/RHR → OTS, body battery, and the HR profile.
     invalidateCache('training-stress'),
@@ -322,6 +322,9 @@ export async function invalidateActivityWrites(): Promise<void> {
     // treadmill steps fold into the day/week step totals (body-metadata)
     invalidateCache('body-metadata'),
     invalidateCache('day-log:'),
+    // the Activity score's step input and the Steps gauge read activity_logs (treadmill steps); the
+    // Activity screen caches both under this key (#3351)
+    invalidateCache('readiness-score'),
     // walks/runs feed the training-load ACWR + the F6 health-trends sparkline
     invalidateCache('training-load'),
     invalidateCache('health-trends-summary'),
@@ -434,6 +437,15 @@ export async function invalidateUserProfile(): Promise<void> {
     // someone ELSE's profile, which nothing on this device can change; the case this covers is
     // viewing your own through a shared link after editing it. Prefix-invalidated, one entry per
     // viewed user.
+    invalidateCache('public-profile:'),
+  ])
+}
+
+/** The pinned trophies were saved. Friends see them on `/profile/[userId]`, so the viewed-profile
+ *  entries go too (the same own-profile-through-a-shared-link case as `invalidateUserProfile`). */
+export async function invalidateTrophyPins(): Promise<void> {
+  await Promise.all([
+    invalidateCache('trophy-pins'),
     invalidateCache('public-profile:'),
   ])
 }
@@ -688,13 +700,6 @@ export async function invalidateFoodItems(): Promise<void> {
 /** Saved-meal definitions changed (create/update/delete in the saved-meals sheet). */
 export async function invalidateSavedMeals(): Promise<void> {
   await invalidateCache('saved-meals')
-}
-
-/** A detected-workout suggestion was marked reviewed or dismissed (exercise-detected-card,
- *  exercise-review-sheet). Distinct from invalidateOuraSync — that's a full BLE/Cloud sync
- *  bringing new data; this is just clearing one dismissed/reviewed suggestion off the list. */
-export async function invalidateOuraWorkoutReview(): Promise<void> {
-  await invalidateCache('oura-unreviewed-workouts')
 }
 
 /** The Home header's manual "Refresh" button. Narrower than invalidateWorkoutSummaries() (which

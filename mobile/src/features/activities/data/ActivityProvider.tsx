@@ -12,15 +12,28 @@ import { AppState } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { useAccountContext } from '../../account/AccountProvider';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
-import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
+import { useActivityStrapHold, useStrapSession } from '../../devices/strap/StrapProvider';
+import { speedTargetsFromHistory } from '@trainingai/shared/walking/walk-pacer';
+import { walkPlan } from './guidance';
+import { PaceTicker, pacerHrTargets } from './walk-pace';
+import { useWorkoutResource, useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { useHistoryQueue } from '../../workouts/data/HistoryQueueProvider';
-import { healthReadPaths } from '../../../core/sync/health-invalidation';
-import { ActivityStore, emptyActivity, sameActivityValue } from './ActivityStore';
-import { activityHistorySpec } from '../../health/data/models';
-import { overlayCalories } from './models';
+import { activityChanged } from './activity-changed';
+import {
+  ActivityStore,
+  activityServiceNotification,
+  elapsedMs,
+  emptyActivity,
+  logsCadence,
+  sameActivityValue,
+} from './ActivityStore';
+import { activityServiceHost } from '../../../integrations/activity-service/platform';
+import { activityHistorySpec, hrProfileSpec } from '../../health/data/models';
+import { overlayCalories, walkSegmentStatsSpec } from './models';
 import { failedItems, waitingCount } from './sync-health';
 import type { HealthActivity } from '../../health/components/ActivityDetails';
+import { onResume } from '../../../core/sync/resume';
 
 const Context = createContext<ActivityStore | null>(null);
 const noSubscribe = () => () => {};
@@ -29,6 +42,7 @@ export function ActivityProvider({ children }: PropsWithChildren) {
   const storage = useLocalStorage(),
     resources = useWorkoutResources(),
     workouts = useWorkoutContext();
+  const invalidateWorkouts = workouts.invalidate;
   const store = useMemo(
     () =>
       dataReader
@@ -36,26 +50,10 @@ export function ActivityProvider({ children }: PropsWithChildren) {
             storage.account(dataReader.origin, dataReader.userId),
             dataReader,
             randomUUID,
-            () => {
-              resources?.invalidate([
-                ...healthReadPaths,
-                '/api/day-log',
-                '/api/calendar-data',
-                '/api/streak-data',
-                '/api/cardio-week',
-                '/api/cardio-trends',
-                '/api/running-plan',
-                '/api/fitness-tests',
-                '/api/running-bests',
-                '/api/running-plan/run-type-stats',
-                '/api/guided-walk/segment-stats',
-              ]);
-              void resources?.refreshVisible();
-              workouts.invalidate();
-            },
+            activityChanged(resources, invalidateWorkouts),
           )
         : null,
-    [dataReader, storage, resources, workouts.invalidate],
+    [dataReader, storage, resources, invalidateWorkouts],
   );
   return <ActivityStateProvider store={store}>{children}</ActivityStateProvider>;
 }
@@ -65,10 +63,8 @@ export function ActivityStateProvider({
 }: PropsWithChildren<{ store: ActivityStore | null }>) {
   useEffect(() => {
     void store?.initialize();
-    const listener = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        void store?.sync();
-      }
+    const listener = onResume(() => {
+      void store?.sync();
     });
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') {
@@ -81,7 +77,128 @@ export function ActivityStateProvider({
       store?.cancel();
     };
   }, [store]);
-  return <Context.Provider value={store}>{children}</Context.Provider>;
+  return (
+    <Context.Provider value={store}>
+      <ActivityStrapHold />
+      <ActivityServiceClock />
+      {children}
+    </Context.Provider>
+  );
+}
+/**
+ * The activity notification's live clock (#3626), from Start to Finish or Discard, frozen while
+ * paused. It sits here, not on the screen, so it follows the activity rather than the route shown.
+ */
+function ActivityServiceClock() {
+  const { session } = useActivities();
+  const notification = session ? activityServiceNotification(session) : null;
+  // Changes only on start, pause, resume and end: the chronometer does the counting.
+  // A change replaces what it shows, never clears it first, which would flicker.
+  const key = notification ? JSON.stringify(notification) : null;
+  const latest = useRef(notification);
+  latest.current = notification;
+  useEffect(() => {
+    activityServiceHost?.notify('activity', key ? latest.current : null);
+  }, [key]);
+  useEffect(() => () => activityServiceHost?.notify('activity', null), []);
+  return null;
+}
+/** The chest strap is held, and its heart rate saved, from the activity's start to its end (#3527). */
+function ActivityStrapHold() {
+  const { session, store } = useActivities();
+  const strap = useStrapSession();
+  useActivityStrapHold(session?.mode === 'active');
+  // A guided walk also streams the strap's accelerometer for live cadence, for the walk only
+  // (#3525). It lives here, not on the screen, so leaving the screen does not lose readings.
+  const startMs = session?.mode === 'active' && session.guidance?.kind === 'walk' ? session.startMs : null;
+  // The pacer's fallback rungs (#3549). Speed is paced against the walker's own past blocks, heart
+  // rate against a band off their reachable anchor, as the current app's walk does (#3649). Both stay
+  // off until they are known, and neither is fetched unless a guided walk is running.
+  const stats = useWorkoutResource(walkSegmentStatsSpec, startMs !== null).data;
+  const hrProfile = useWorkoutResource(hrProfileSpec, startMs !== null).data;
+  const speedTargets = useMemo(() => speedTargetsFromHistory(stats), [stats]);
+  // Only the two numbers the pacer reads rebuild the targets, not every refetch of the profile.
+  const anchorMax = hrProfile?.targetAnchorMax;
+  const restingHr = hrProfile?.restingHr;
+  const hrTargets = useMemo(
+    () => pacerHrTargets({ targetAnchorMax: anchorMax, restingHr }),
+    [anchorMax, restingHr],
+  );
+  const targets = useRef({ speed: speedTargets, hr: hrTargets });
+  targets.current = { speed: speedTargets, hr: hrTargets };
+  useEffect(() => {
+    store?.pace?.setTargets({ speed: speedTargets, hr: hrTargets });
+  }, [store, startMs, speedTargets, hrTargets]);
+  useEffect(() => {
+    if (!strap || !store || startMs === null) return;
+    const current = store.getSnapshot().session;
+    const pace = current ? store.paceFor(current) : null;
+    if (!pace || current?.guidance?.kind !== 'walk') return;
+    const config = current.guidance.config;
+    const segments = walkPlan(config).segments;
+    pace.setTargets(targets.current);
+    // One tick per wall-clock second, from its own timer (see `WalkPace.tick`).
+    const ticker = new PaceTicker();
+    const timer = setInterval(() => {
+      const at = Date.now();
+      const running = store.getSnapshot().session;
+      const seconds = running ? elapsedMs(running, at) / 1000 : 0;
+      const counted = ticker.step({
+        pace,
+        paused: running?.pauseStartMs != null,
+        at,
+        segment: segments.find((block) => seconds >= block.startSec && seconds < block.endSec),
+        route: store.getSnapshot().route,
+        treadmill: config.treadmill,
+        strap: strap.getSnapshot(),
+        lastUsableMs: store.lastUsableMs,
+      });
+      // The tally goes to the checkpoint, so a kill keeps this walk's adherence (#3549).
+      if (counted) store.pacerUpdated();
+    }, 1000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [strap, store, startMs]);
+  // The pacer's own request for the accelerometer stream, given back while the walk is paused so
+  // the strap and phone are not drained for readings nothing counts. A resume drops the old window
+  // so the gap is not read as steps. The strap session counts holders, so the cadence readout on
+  // the walk screen asks for the same stream without the two switching each other off.
+  const paused = session?.pauseStartMs != null;
+  useEffect(() => {
+    if (!strap || !store || startMs === null || paused) return;
+    const current = store.getSnapshot().session;
+    const pace = current ? store.paceFor(current) : null;
+    if (!pace || current?.guidance?.kind !== 'walk') return;
+    pace.resetCadence();
+    const release = strap.holdAccelerometer();
+    const stop = strap.onAccelerometer((batch) => pace.onBatch(batch));
+    return () => {
+      stop();
+      release();
+    };
+  }, [strap, store, startMs, paused]);
+  // A free walk, run, hike or treadmill keeps the strap's cadence too, and saves it as the current
+  // app does (#3648). The same counted stream as the live readout, released while paused, and each
+  // reading goes to the checkpoint so a kill keeps it.
+  const freeStartMs = session?.mode === 'active' && logsCadence(session) ? session.startMs : null;
+  useEffect(() => {
+    if (!strap || !store || freeStartMs === null || paused) return;
+    const current = store.getSnapshot().session;
+    const log = current ? store.cadenceFor(current) : null;
+    if (!log) return;
+    log.reset();
+    const release = strap.holdAccelerometer();
+    const stop = strap.onAccelerometer((batch) => {
+      log.onBatch(batch);
+      store.pacerUpdated();
+    });
+    return () => {
+      stop();
+      release();
+    };
+  }, [strap, store, freeStartMs, paused]);
+  return null;
 }
 export function useActivities() {
   const store = useContext(Context);

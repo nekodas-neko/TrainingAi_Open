@@ -2,10 +2,12 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { isSigningOut } from "@/lib/sign-out-fence";
 import { TriangleAlertIcon, WifiOffIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BottomNav } from "@/components/shell/bottom-nav";
 import { isChunkLoadError } from "@/lib/chunk-load-error";
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * One automatic retry per page life, for a chunk that failed to arrive.
@@ -50,8 +52,10 @@ export default function RootError({
     }
     // Only report genuine (online) errors — an offline chunk-load failure is
     // expected, and the report fetch would fail anyway.
-    if (!isOffline) {
-      console.error("Root error boundary caught:", error);
+    // #3854: no beacon while a sign-out runs: it bypasses the fence, and its response would re-set
+    // the cleared session cookie.
+    if (!isOffline && !isSigningOut()) {
+      logError("Root error boundary caught:", error);
       const body = JSON.stringify({ message: error.message, stack: error.stack, url: window.location.href });
       if (navigator.sendBeacon) {
         navigator.sendBeacon("/api/client-error", new Blob([body], { type: "application/json" }));
@@ -83,13 +87,13 @@ export default function RootError({
           </>
         ) : (
           <>
-            <TriangleAlertIcon className="h-12 w-12 text-amber-500" />
+            <TriangleAlertIcon className="h-12 w-12 text-accent-amber" />
             <div>
               <h2 className="text-xl font-bold">Something went wrong</h2>
               <p className="mt-2 text-sm text-muted-foreground">
                 Your data is safe. Tap below to reload this screen.
               </p>
-              <p className="mt-3 max-w-xs break-all font-mono text-xs text-red-400">{error?.message}</p>
+              <p className="mt-3 max-w-xs break-all font-mono text-xs text-destructive">{error?.message}</p>
             </div>
             <Button className="bg-brand text-brand-foreground hover:opacity-90" onClick={reset}>
               Try again

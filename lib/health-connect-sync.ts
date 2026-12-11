@@ -9,8 +9,19 @@ import type { HealthConnectPlugin } from '@devmaxime/capacitor-health-connect';
 import { intervalsToPhase5Min, type SleepStage, type StageInterval } from '@trainingai/shared/health/hypnogram';
 import { msToHHMMInTz, toAestDay, shiftDateStr, dateStrMidnightInTz, daysBetweenDateStrs, isCalendarDate, todayInTz, DEFAULT_TZ } from '@trainingai/shared/date-utils';
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz';
+import { activityLogWindow } from '@trainingai/shared/running/heart-health';
 import { capitalize } from '@trainingai/shared/format/capitalize';
 import { FirstHandFilter, firstHandSkipsLapsed, knownFirstHandSources, type FirstHandSources } from '@trainingai/shared/health/health-connect-origin';
+import {
+  SYNC_DAYS_COLD, HR_UPLOAD_CHUNK, INTERVAL_UPLOAD_CHUNK, type ActivityInterval,
+} from '@trainingai/shared/health/health-connect-sync-limits';
+// #3729: moved to the shared package so the server stops importing this Capacitor module.
+export {
+  SYNC_DAYS_COLD, HR_UPLOAD_CHUNK, INTERVAL_UPLOAD_CHUNK,
+  type ActivityInterval, type ActivityIntervalKind,
+} from '@trainingai/shared/health/health-connect-sync-limits';
+import { safeErrorText } from '@/lib/observability/scrub-params'
+import { logWarn } from '@/lib/observability/log-error'
 
 // Verified against the pinned plugin source (RecordConverter.kt:390-400, v1.1.0) — those seven
 // strings are the complete set it can emit. SLEEPING and UNKNOWN are deliberately absent: they
@@ -26,7 +37,6 @@ const HC_STAGE_TO_SLEEP_STAGE: Record<string, SleepStage> = {
 };
 
 export const LAST_SYNC_KEY  = 'ta_hc_last_sync';
-export const SYNC_DAYS_COLD = 30;  // days on first install
 const SYNC_DAYS_HOT  = 7;   // days on subsequent opens
 
 // Canonical read-type lists. Both requestPermissions and canRead.has() checks
@@ -149,8 +159,6 @@ export interface SyncPayload {
 /** One intraday heart-rate reading, at the source's own resolution. `at` is epoch ms. */
 export interface HeartRateSample { at: number; bpm: number }
 
-/** One request's share of the heart-rate series. `/api/sync-health` imports it as its own cap. */
-export const HR_UPLOAD_CHUNK = 10_000
 /** Heart-rate requests per sync. The route allows 60 a minute, so a dense 30-day cold sync is
  *  bounded rather than run into a 429 halfway; newest samples go first, so a cap drops the oldest. */
 export const HR_UPLOAD_MAX_CHUNKS = 20
@@ -215,7 +223,7 @@ async function uploadSeries<T>(
       })
       if (!res.ok) return { sent, requests, failed: true, note: `${label} stopped at sync-health ${res.status}` }
     } catch (err) {
-      return { sent, requests, failed: true, note: `${label} stopped: ${err instanceof Error ? err.message : String(err)}` }
+      return { sent, requests, failed: true, note: `${label} stopped: ${safeErrorText(err)}` }
     }
     sent += chunk.length
   }
@@ -227,25 +235,6 @@ async function uploadSeries<T>(
 
 /** What `health_connect_intervals.kind` holds: a step count or active kcal over [startMs, endMs],
  *  or a cadence sample in steps/min at startMs (= endMs). */
-export type ActivityIntervalKind = 'steps' | 'active_kcal' | 'cadence_spm'
-
-/** One row for `/api/sync-health`'s `activityIntervals`. `recordId` is Health Connect's own record
- *  id (`metadata.id`), which the server keys on so a re-read window is idempotent. */
-export interface ActivityInterval {
-  kind: ActivityIntervalKind
-  startMs: number
-  endMs: number
-  value: number
-  recordId: string
-  /** The writing app's package (`metadata.dataOrigin`). */
-  origin?: string
-  /** `metadata.device.type` as the plugin spells it, e.g. TYPE_WATCH. */
-  device?: string
-}
-
-/** One request's share of the interval rows. ~170 bytes a row as JSON, so a chunk is ~700 KB, under
- *  the route's 1 MB body cap. `/api/sync-health` imports it as its own array cap. */
-export const INTERVAL_UPLOAD_CHUNK = 4_000
 /** Interval requests per sync. With the heart-rate cap (20) and the daily post this stays under the
  *  route's 60 a minute; newest rows go first, so a cap drops the oldest. */
 export const INTERVAL_UPLOAD_MAX_CHUNKS = 20
@@ -439,6 +428,24 @@ export interface EnrichmentCandidate {
   date: string;
   startTime?: string; // "HH:MM", local time
   endTime?: string;   // "HH:MM", local time
+  /** The log's stored duration. It places a log whose end equals its start, and confirms or
+   *  overrides an overnight end (see `activityLogWindow`). Absent from an older server's reply. */
+  durationMin?: number;
+}
+
+/**
+ * The Health Connect read window for one enrichment candidate, as ISO instants; `null` when the
+ * log cannot be placed and so must not be read. Placed by `activityLogWindow`, the one home for
+ * turning a log's clock times into a window (#3998): this used to roll the end a day when it was
+ * not after the start, so an end equal to start (a 12-second treadmill log) asked Health Connect
+ * for 24 hours and PATCHed whatever it found onto that log.
+ */
+export function enrichmentWindowIso(c: EnrichmentCandidate, tz: string): { start: string; end: string } | null {
+  const window = activityLogWindow(
+    { date: c.date, startTime: c.startTime, endTime: c.endTime, durationMin: c.durationMin },
+    tz,
+  );
+  return window ? { start: window.from.toISOString(), end: window.to.toISOString() } : null;
 }
 
 /**
@@ -519,9 +526,9 @@ export async function enrichActivityLogs(
 
   for (const c of candidates) {
     if (!c.startTime || !c.endTime) continue;
-    const start = localDateTimeToIso(c.date, c.startTime, tz);
-    const end = localDateTimeToIso(c.date, c.endTime, tz, c.endTime <= c.startTime ? 1 : 0);
-    const metrics = await getSessionMetrics(HealthConnect, canRead, start, end, filter);
+    const window = enrichmentWindowIso(c, tz);
+    if (!window) continue;
+    const metrics = await getSessionMetrics(HealthConnect, canRead, window.start, window.end, filter);
     if (!Object.keys(metrics).length) continue;
 
     try {
@@ -912,7 +919,7 @@ export async function syncWindow(
       const records = await read('HeartRateSeries');
       heartRateSamples = flattenHeartRateRecords(records);
     } catch (err) {
-      console.warn('[health-connect] HeartRateSeries read failed:', err);
+      logWarn('[health-connect] HeartRateSeries read failed:', err);
     }
   }
 
@@ -928,7 +935,7 @@ export async function syncWindow(
         ? flattenCadenceRecords(records)
         : flattenIntervalRecords(type === 'Steps' ? 'steps' : 'active_kcal', records)));
     } catch (err) {
-      console.warn(`[health-connect] ${type} read failed:`, err);
+      logWarn(`[health-connect] ${type} read failed:`, err);
     }
   };
   if (canRead.has('Steps')) {

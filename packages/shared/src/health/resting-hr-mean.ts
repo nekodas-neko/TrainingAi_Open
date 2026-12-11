@@ -34,13 +34,38 @@ export function restingHrWindow(todayIso: string): { from: string; to: string } 
  */
 export function meanRestingHr(
   rows: readonly { date?: string; restingHeartRate?: number | null; restingHeartRateSource?: string | null }[],
+  /**
+   * #3601: a reading's algorithm version (`nightAlgorithmVersion` over the same days' sleep), so the
+   * mean is of one (source, version) group, the way `perDeviceNormal` keys it. Left out: per source.
+   */
+  versionOn?: (date: string, source: string | null | undefined) => string | null,
 ): number | null {
   const readings = rows.map((r, i) => ({
     // A row with no date keeps its place in the list, so a caller without dates reads as one device.
     date: r.date ?? String(i).padStart(6, '0'),
     value: r.restingHeartRate != null && r.restingHeartRate > 0 ? r.restingHeartRate : null,
     source: r.restingHeartRateSource,
+    algorithmVersion: versionOn && r.date != null ? versionOn(r.date, r.restingHeartRateSource) : null,
   }))
   const mean = normalOrCarriedOver(perDeviceNormal(readings, { minNights: BASELINE_MIN_NIGHTS }))
   return mean == null ? null : Math.round(mean)
+}
+
+/**
+ * The resting HR for one local day: `meanRestingHr` over the window `restingHrWindow(date)` ends
+ * on, rows after `date` left out so a finished day never reads a later night. This is the number
+ * the Activity zone lane, the HR zones and Body Battery all draw their boundaries from (#3388), so
+ * the same day's zone minutes agree on every screen, and a device switch steps them all at once
+ * (after `BASELINE_MIN_NIGHTS` of the new device's nights, not before). Null with no reading.
+ * #3612: every caller passes `nightAlgorithmVersion` over the same window's sleep, so a source that
+ * changes its algorithm steps the zone lane, the HR zones and Body Battery together, as a device does.
+ */
+export function restingHrOnDay(
+  rows: readonly { date: string; restingHeartRate?: number | null; restingHeartRateSource?: string | null }[],
+  date: string,
+  /** #3612: as {@link meanRestingHr}'s, over the same days' sleep. Left out: per source. */
+  versionOn?: (date: string, source: string | null | undefined) => string | null,
+): number | null {
+  const { from, to } = restingHrWindow(date)
+  return meanRestingHr(rows.filter(r => r.date >= from && r.date <= to), versionOn)
 }

@@ -10,8 +10,10 @@ import { NutritionProvider } from '../../features/nutrition/data/NutritionProvid
 import { HistoryDownloadProvider } from '../../features/settings/data/HistoryDownloadProvider';
 import { ActivityProvider } from '../../features/activities/data/ActivityProvider';
 import { HomeProvider } from '../../features/home/data/HomeProvider';
+import { HealthAlerts } from '../../features/health/HealthAlerts';
 import { PlatformProvider } from '../../features/platform/PlatformProvider';
 import { OuraHandoffProvider } from '../../features/health/OuraHandoffProvider';
+import { OuraFeedProvider } from '../../features/devices/OuraFeedProvider';
 import { DevicesProvider } from '../../features/devices/DevicesProvider';
 import { WidgetSync } from '../../features/widgets/WidgetSync';
 import { homeWidgets } from '../../integrations/widgets/platform';
@@ -25,22 +27,25 @@ export function AppProvider({ children }: PropsWithChildren) {
             <DevicesProvider>
               <HealthProvider>
                 <HealthDataProvider>
-                  <NutritionProvider>
-                    <HistoryDownloadProvider>
-                      <HomeProvider>
+                  <HomeProvider>
+                    <NutritionProvider>
+                      <HistoryDownloadProvider>
                         <ActivityProvider>
                           <PlatformProvider>
                             <OuraHandoffProvider>
-                              <ReportsProvider>
-                                {homeWidgets && <WidgetSync />}
-                                {children}
-                              </ReportsProvider>
+                              <OuraFeedProvider>
+                                <ReportsProvider>
+                                  {homeWidgets && <WidgetSync />}
+                                  <HealthAlerts />
+                                  {children}
+                                </ReportsProvider>
+                              </OuraFeedProvider>
                             </OuraHandoffProvider>
                           </PlatformProvider>
                         </ActivityProvider>
-                      </HomeProvider>
-                    </HistoryDownloadProvider>
-                  </NutritionProvider>
+                      </HistoryDownloadProvider>
+                    </NutritionProvider>
+                  </HomeProvider>
                 </HealthDataProvider>
               </HealthProvider>
             </DevicesProvider>

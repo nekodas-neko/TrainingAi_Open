@@ -44,8 +44,11 @@ on:
         type: boolean
         default: false
 
+# #3673 item 2: read-only by default. Only `tag` writes (the tag and the release notes), and `apk`
+# uploads onto the release; each says so itself. `verify` and `deploy`, which holds the production
+# token, have no write access to the repository.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
@@ -125,6 +128,18 @@ jobs:
             exit 1
           fi
 
+          # #4051. GitHub refuses to let this workflow's token create a tag at a commit whose
+          # `.github/workflows` files differ from main's ("without `workflows` permission"). That
+          # refusal only arrives at the tag step, after the deploy, which left release 1.531.0 live
+          # with no tag. So ask now, while stopping is still free. A release of main's head, or of a
+          # commit with no workflow change since, passes. A hotfix branch can differ from main by
+          # design and a hotfix ships when production is broken, so there it is a loud warning and
+          # the owner makes the tag. The comparison and the messages are in the script.
+          # This is a SNAPSHOT of main taken now. A workflow change that merges to main after this
+          # step and before the tag job is caught again by the tag job, but only after the deploy,
+          # so merge nothing under `.github/workflows/` while a release run is in progress.
+          node scripts/release-guards.js drift "$SHA" "$MODE"
+
           echo "mode=$MODE" >> "$GITHUB_OUTPUT"
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "$MODE of v$VERSION from $SHA"
@@ -159,7 +174,23 @@ jobs:
           ref: ${{ needs.verify.outputs.sha }}
 
       - name: Install the Railway CLI
-        run: npm i -g @railway/cli
+        # #3673 item 2: an exact release, checked against a pinned checksum, with no install script.
+        # `npm i -g @railway/cli` installed whatever version npm served that minute and ran its
+        # postinstall right before this job hands the CLI the production token. The binary is the
+        # same file that postinstall downloads (railwayapp/cli's release asset for this version), so
+        # nothing about the deploy changes. To move the version: change both lines, with the new
+        # asset's sha256 (`sha256sum` of the downloaded .tar.gz), in a reviewed PR.
+        env:
+          RAILWAY_CLI_VERSION: 5.71.0
+          RAILWAY_CLI_SHA256: 2e682fd2ddf8d6fdf9e46d9d99d99646ff0022a6abb0c2bca93011348a269fb9
+        run: |
+          set -euo pipefail
+          url="https://github.com/railwayapp/cli/releases/download/v${RAILWAY_CLI_VERSION}/railway-v${RAILWAY_CLI_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/railway.tar.gz" "$url"
+          echo "${RAILWAY_CLI_SHA256}  $RUNNER_TEMP/railway.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/railway-cli"
+          tar -xzf "$RUNNER_TEMP/railway.tar.gz" -C "$RUNNER_TEMP/railway-cli" railway
+          "$RUNNER_TEMP/railway-cli/railway" --version
 
       - name: Deploy the released commit
         env:
@@ -182,7 +213,8 @@ jobs:
           # Without this file the app reports no commit and the next job can never see the deploy
           # land (lib/build-sha.ts). Not committed and not gitignored — the upload must include it.
           git rev-parse HEAD > BUILD_SHA
-          railway up --ci --detach --service "$RAILWAY_SERVICE"
+          # By its full path: the checked binary from the step above, not whatever PATH finds.
+          "$RUNNER_TEMP/railway-cli/railway" up --ci --detach --service "$RAILWAY_SERVICE"
 
   confirm:
     name: Production serves this commit
@@ -201,6 +233,9 @@ jobs:
     if: needs.verify.outputs.mode != 'rollback'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # The one job that writes: it pushes the tag and creates the release.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
         with:
@@ -213,10 +248,19 @@ jobs:
         # Created only now, once production is confirmed serving this commit. The ruleset blocks
         # updates and deletions, so this is permanent — which is the point: redeploying a tag is
         # the rollback, and it must always mean the same commit.
-        run: |
-          set -euo pipefail
-          git tag "v$VERSION" "$SHA"
-          git push origin "v$VERSION"
+        #
+        # Safe to re-run (#4051). If the tag is already on the remote at exactly this commit (the
+        # owner made it by hand after the push was refused) the step skips it and the job goes on
+        # to the notes. At any other commit it fails and nothing is moved. `verify` still refuses
+        # an existing tag on a FRESH run, and on "Re-run all jobs", which re-runs `verify`. A
+        # "Re-run failed jobs" does not re-run `verify`, so only that path reaches an existing tag.
+        # A tag already at this commit is answered first. Otherwise the push is always attempted:
+        # production is already live, so not trying protects nothing, and in hotfix mode the
+        # workflow files differ from main's by design. If the files differ, a warning is printed
+        # first. If the push fails, the script fetches main again: with differing files it says
+        # production is live, the tag was not created and how to make it; without, it reports git's
+        # own error. Git's message is quoted either way.
+        run: node scripts/release-guards.js tag "$VERSION" "$SHA"
 
       - name: Publish the release notes
         env:
@@ -231,8 +275,19 @@ jobs:
         # over 125,000 characters. That left a tag with no release, because the tag is pushed
         # first and cannot be withdrawn. With no previous v* tag there is nothing to diff against,
         # so the first release gets a fixed note instead.
+        #
+        # Safe to re-run (#4051): a release that already exists is left alone, so finishing a
+        # release by hand and then re-running the failed jobs goes straight on to the APK. Only gh's
+        # own "release not found" counts as absent; any other failure stops the step.
         run: |
           set -euo pipefail
+          rc=0
+          node scripts/release-guards.js release-exists "v$VERSION" || rc=$?
+          if [ "$rc" -eq 0 ]; then
+            exit 0
+          elif [ "$rc" -ne 1 ]; then
+            exit "$rc"
+          fi
           git fetch --quiet --tags origin
           PREV="$(git tag -l 'v*' --sort=-v:refname | grep -vx "v$VERSION" | head -1 || true)"
           if [ -n "$PREV" ]; then

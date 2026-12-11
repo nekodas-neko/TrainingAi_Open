@@ -10,7 +10,7 @@ function row(over: Partial<SetHrStatsRow>): SetHrStatsRow {
     peakBpm: 170, avgBpm: 150, bpmAtEnd: 165, drop30s: 20, drop60s: 30, drop90s: 40, drop120s: 45,
     troughBpm: 120, secToPreset: 55, recoveredPreset: true, secToResting: null, recoveredResting: false,
     pctHrrAtRestEnd: 60, secToHrr50: 25, restAdequate: true, readingsCount: 40, coverageOk: true,
-    computedAt: new Date(), ...over,
+    hrr1Bpm: null, plannedReps: null, source: null, computedAt: new Date(), ...over,
   }
 }
 
@@ -22,10 +22,14 @@ const rows: SetHrStatsRow[] = [
 
 const repo = { getSetHrStatsSince: async () => rows } as unknown as WorkoutRepository
 
+// `execute` is typed as returning a value or a stream; these tools return a plain value.
+const plain = async <T>(out: T | AsyncIterable<T> | PromiseLike<T | AsyncIterable<T>>) => (await out) as T
+
 describe('getWorkoutHrTrends chat tool', () => {
   it('overview: one row per exercise, newest-trained first', async () => {
     const tools = buildChatTools(repo, 'u1', 'Australia/Brisbane', '2026-07-20')
-    const out = await tools.getWorkoutHrTrends.execute!({ exerciseName: null, days: null }, { toolCallId: 't', messages: [] })
+    const out = await plain(tools.getWorkoutHrTrends.execute!({ exerciseName: null, days: null }, { toolCallId: 't', messages: [] }))
+    if (!out.byExercise) throw new Error('expected the overview shape')
     expect(out.byExercise).toHaveLength(2)
     expect(out.byExercise[0].exerciseName).toBe('Barbell Bench Press') // last trained 07-17
     const squat = out.byExercise.find((e: { exerciseName: string }) => e.exerciseName === 'Back Squat')!
@@ -34,7 +38,8 @@ describe('getWorkoutHrTrends chat tool', () => {
 
   it('detailed: fuzzy name match → per-session + intensity breakdown', async () => {
     const tools = buildChatTools(repo, 'u1', 'Australia/Brisbane', '2026-07-20')
-    const out = await tools.getWorkoutHrTrends.execute!({ exerciseName: 'bench', days: null }, { toolCallId: 't', messages: [] })
+    const out = await plain(tools.getWorkoutHrTrends.execute!({ exerciseName: 'bench', days: null }, { toolCallId: 't', messages: [] }))
+    if (!('sessions' in out)) throw new Error('expected the detailed shape')
     expect(out.exercise).toBe('bench')
     expect(out.sessions).toHaveLength(2)
     expect(out.byIntensity.some((b: { label: string }) => b.label === '90+')).toBe(true)

@@ -1,11 +1,14 @@
+import { SleepStageKey } from './SleepStageKey';
+import { useState } from 'react';
+import { View } from 'react-native';
 import Svg, { Rect } from 'react-native-svg';
 import { formatTimeOfDay } from '@trainingai/shared/date-utils';
 import { formatHoursMinutes } from '@trainingai/shared/format/units';
 import { stageValue } from '../data/stage-value';
+import { nightHrv, sleepWokeEnd } from '../data/body-view';
 import {
   hypnogramSegments,
   STAGE_LEVEL,
-  type SleepStage,
 } from '@trainingai/shared/health/hypnogram';
 import {
   AppText,
@@ -14,11 +17,21 @@ import {
   Grid,
   MetricTile,
   KeyValueGrid,
+  Notice,
   Stack,
+  SwitchRow,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useHealthData } from '../data/HealthDataProvider';
 import { metricValue, type SleepRow } from '../data/models';
+import {
+  canMarkPartial,
+  isPartialNight,
+  partialSwitchState,
+  PARTIAL_COPY,
+  PARTIAL_DIMMED_FIELDS,
+  partialErrorMessage,
+} from '../data/partial-night-view';
 
 export function SleepNight({
   night,
@@ -29,11 +42,37 @@ export function SleepNight({
   compact?: boolean;
   stagesOnly?: boolean;
 }) {
-  const { timezone } = useHealthData();
+  const { timezone, store } = useHealthData();
   const { theme } = useTheme();
+  const [saving, setSaving] = useState(false);
+  const [partialError, setPartialError] = useState<string | null>(null);
+  const partial = isPartialNight(night);
+  const partialSwitch = partialSwitchState(night);
+  // The mark is offered on the full night card only, and only for a measured night.
+  const markable = !compact && !!store && canMarkPartial(night);
+  async function setPartial(next: boolean) {
+    if (!store || !night.id || saving) {
+      return;
+    }
+    setSaving(true);
+    setPartialError(null);
+    try {
+      await store.markNightPartial(night.id, next);
+    } catch (error) {
+      setPartialError(partialErrorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  }
+  // #4254: the night's HRV the HRV card shows, else the source's own average labelled as the source's.
+  const hrv = nightHrv(night);
+  const shown = { ...night, overnightHrvMs: hrv?.ms ?? null };
   const segments = night.sleepPhase5Min ? hypnogramSegments(night.sleepPhase5Min) : [];
   const phaseStart = night.phaseWindowStart ?? night.sleepStart;
   const phaseEnd = night.phaseWindowEnd ?? night.sleepEnd;
+  // The range ends when you woke; the stage minutes and the ribbon keep the recorded window (#2830).
+  const woke = sleepWokeEnd(night);
+  const windowEnd = woke && phaseEnd && Date.parse(phaseEnd) - Date.parse(woke) >= 60_000 ? phaseEnd : null;
   const duration = Math.max(
     1,
     phaseStart && phaseEnd
@@ -61,13 +100,7 @@ export function SleepNight({
               />
             ))}
           </Svg>
-          <Stack direction="row" wrap>
-            {(['awake', 'rem', 'light', 'deep'] as SleepStage[]).map((stage) => (
-              <AppText key={stage} variant="micro" style={{ color: theme.sleepStages[stage] }}>
-                {stage.toUpperCase()}
-              </AppText>
-            ))}
-          </Stack>
+          <SleepStageKey stages={['awake', 'rem', 'light', 'deep']} />
         </>
       )}
     </Stack>
@@ -94,6 +127,7 @@ export function SleepNight({
         <AppText variant="eyebrow" tone="muted">
           {compact ? 'Sleep' : night.date}
         </AppText>
+        {partial && <Badge label={PARTIAL_COPY.badge} tone="sleep" />}
         {night.manualEntry && <Badge label="Logged by hand" tone="sleep" />}
         {night.provisional && <Badge label="Still updating" tone="sleep" />}
       </Stack>
@@ -107,11 +141,18 @@ export function SleepNight({
       )}
       <AppText variant="title">
         {night.durationHours === null ? '—' : formatHoursMinutes(night.durationHours * 60)}
+        {partial && night.durationHours !== null ? ' recorded' : ''}
       </AppText>
       {night.sleepStart && night.sleepEnd && (
         <AppText variant="caption" tone="muted">
           {formatTimeOfDay(night.sleepStart, timezone)} →{' '}
-          {formatTimeOfDay(night.sleepEnd, timezone)}
+          {formatTimeOfDay(woke ?? night.sleepEnd, timezone)}
+          {windowEnd ? ` · window to ${formatTimeOfDay(windowEnd, timezone)}` : ''}
+        </AppText>
+      )}
+      {partial && (
+        <AppText variant="caption" tone="muted">
+          {PARTIAL_COPY.reason}
         </AppText>
       )}
       {chart}
@@ -124,16 +165,16 @@ export function SleepNight({
               ['lightSleepHours', 'Light', 'h'],
               ['awakHours', 'Awake', 'h'],
               ['efficiency', 'Efficiency', '%'],
-              ['averageHrvMs', 'HRV (overnight)', 'ms'],
+              ['overnightHrvMs', hrv?.label ?? 'HRV (overnight)', 'ms'],
               ['avgHeartRate', 'Average HR', 'bpm'],
               ['lowestHeartRate', 'Lowest HR', 'bpm'],
-              ['respiratoryRate', 'Breathing rate', 'br/min'],
+              ['respiratoryRate', 'Breathing rate', '/min'],
             ] as const
           )
-            .filter(([field]) => night[field] != null)
+            .filter(([field]) => shown[field] != null)
             .map(([field, label, unit]) => ({
               label,
-              value: stageValue(night[field], unit),
+              value: stageValue(shown[field], unit),
             }))}
         />
       ) : (
@@ -145,25 +186,29 @@ export function SleepNight({
               ['lightSleepHours', 'Light', 'h'],
               ['awakHours', 'Awake', 'h'],
               ['efficiency', 'Efficiency', '%'],
-              ['averageHrvMs', 'HRV (overnight)', 'ms'],
+              ['overnightHrvMs', hrv?.label ?? 'HRV (overnight)', 'ms'],
               ['avgHeartRate', 'Average HR', 'bpm'],
               ['lowestHeartRate', 'Lowest HR', 'bpm'],
-              ['respiratoryRate', 'Breathing rate', 'br/min'],
+              ['respiratoryRate', 'Breathing rate', '/min'],
             ] as const
           )
-            .filter(([field]) => night[field] !== null)
+            .filter(([field]) => shown[field] != null)
             .map(([field, label, unit]) => (
-              <MetricTile
+              <View
                 key={field}
-                label={label}
-                value={stageValue(night[field], unit)}
-                tone="sleep"
-              />
+                style={{ opacity: partial && PARTIAL_DIMMED_FIELDS.has(field) ? 0.4 : 1 }}
+              >
+                <MetricTile label={label} value={stageValue(shown[field], unit)} tone="sleep" />
+              </View>
             ))}
         </Grid>
       )}
       {night.onsetLatencySec != null && (
-        <AppText variant="caption" tone="muted">
+        <AppText
+          variant="caption"
+          tone="muted"
+          style={partial ? { opacity: 0.4 } : undefined}
+        >
           Time to fall asleep · {metricValue(night.onsetLatencySec / 60, 'min')}
         </AppText>
       )}
@@ -171,6 +216,33 @@ export function SleepNight({
         <AppText variant="caption" tone="muted">
           Sleep stages, efficiency and heart metrics weren’t measured for this entry.
         </AppText>
+      )}
+      {markable && (
+        <View
+          style={{
+            borderTopWidth: 1,
+            borderTopColor: theme.colors.border,
+            paddingTop: theme.spacing.md,
+            gap: theme.spacing.xs,
+          }}
+        >
+          <SwitchRow
+            label={PARTIAL_COPY.label}
+            value={partialSwitch.value}
+            disabled={saving || partialSwitch.locked}
+            onValueChange={(next) => {
+              void setPartial(next);
+            }}
+          />
+          <AppText variant="caption" tone="muted">
+            {partialSwitch.locked
+              ? PARTIAL_COPY.hintSourceFlagged
+              : partialSwitch.value
+                ? PARTIAL_COPY.hintOn
+                : PARTIAL_COPY.hintOff}
+          </AppText>
+          {partialError && <Notice title="Partial night" message={partialError} error />}
+        </View>
       )}
     </Card>
   );

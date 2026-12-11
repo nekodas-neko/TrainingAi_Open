@@ -7,7 +7,7 @@
 // chosen, and the route's own shape (Promise.allSettled over three optional sources) is not the part
 // under test.
 import { describe, it, expect } from 'vitest'
-import { nightSessions } from '@trainingai/shared/health/sleep-night'
+import { nightSessions, type AggregatableSleep } from '@trainingai/shared/health/sleep-night'
 
 const TZ = 'Australia/Brisbane'
 // Brisbane is UTC+10 and never observes DST, so these offsets are stable.
@@ -18,8 +18,8 @@ const row = (start: Date, end: Date, durationHours: number, tag: string) => ({
 })
 
 /** What the route now does: aggregate to nights, then take the longest. */
-const pick = <T extends { durationHours?: number | null }>(rows: T[]) => {
-  const nights = nightSessions(rows as never, TZ) as T[]
+const pick = <T extends AggregatableSleep>(rows: T[]) => {
+  const nights = nightSessions(rows, TZ)
   return nights.length
     ? nights.reduce((best, n) => ((n.durationHours ?? 0) > (best.durationHours ?? 0) ? n : best))
     : undefined

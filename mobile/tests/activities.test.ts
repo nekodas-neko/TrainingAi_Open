@@ -201,7 +201,6 @@ test('finishing while paused excludes the final pause, and missing sensors stay 
 
 import {
   defaultWalk,
-  walkPlan,
   fitnessResult,
 } from '../src/features/activities/data/guidance.ts';
 test('guided walk saves actual segments once across summary reopening', async () => {
@@ -478,11 +477,6 @@ async function rejecting(
   await store.saveRecord(record(second, '12:30'));
   return { f, store, refused: () => refused, offline: (value: boolean) => (down = value) };
 }
-const pendingIds = (store: ActivityStore) =>
-  store
-    .getSnapshot()
-    .rows.filter((row) => row.pending)
-    .map((row) => row.payload.id);
 test('a rejected first activity does not block the one behind it', async () => {
   const { store } = await rejecting(id);
   await store.sync();
@@ -580,8 +574,9 @@ function runFixture(patch: (path: string, body: unknown) => Promise<unknown>) {
 const accepted = async (_: string, body: unknown) => ({
   run: { ...(body as object), activityLogId: null, completedAs: null },
 });
-const failing = (status: number) => async () => {
-  throw new ApiError(status);
+// `json` is whether the body was our own `{ error }`; an HTML page from a proxy is not.
+const failing = (status: number, json = true) => async () => {
+  throw new ApiError(status, undefined, undefined, undefined, json);
 };
 const runRow = (store: ActivityStore, runId: string) =>
   store.getSnapshot().runs.find((row) => row.payload.id === runId)!;
@@ -640,6 +635,38 @@ test('a run that answers 404, or fails its readback, is counted and the next run
     assert.equal(runRow(store, runB).pending, false);
   }
 });
+test('a proxy HTML 400 or 404 on a run PATCH is retried without counting', async () => {
+  for (const status of [400, 404]) {
+    const { f, store, patched } = runFixture(async (path, body) =>
+      (body as { id: string }).id === runA ? failing(status, false)() : accepted(path, body),
+    );
+    await store.initialize();
+    await store.completeRun('2026-10-12', runBody(runA));
+    await store.completeRun('2026-10-12', runBody(runB));
+    for (let i = 0; i < 7; i++) {
+      await store.sync();
+      f.advance(2 * HOUR);
+    }
+    assert.equal(runRow(store, runA).rejected, undefined);
+    assert.equal(deadLettered(runRow(store, runA)), false);
+    assert.equal(runRow(store, runA).pending, true);
+    assert.equal(runRow(store, runB).pending, false);
+    assert.equal(patched.filter((runId) => runId === runA).length >= 7, true);
+  }
+});
+test('a JSON 400 on a run PATCH is counted against the item', async () => {
+  const { f, store } = runFixture(async (path, body) =>
+    (body as { id: string }).id === runA ? failing(400)() : accepted(path, body),
+  );
+  await store.initialize();
+  await store.completeRun('2026-10-12', runBody(runA));
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    await store.sync();
+    f.advance(2 * HOUR);
+  }
+  assert.equal(runRow(store, runA).rejected!.attempts, 5);
+  assert.equal(deadLettered(runRow(store, runA)), true);
+});
 test('a run PATCH answering 429 or 503, or a lost connection, is not counted', async () => {
   for (const bad of [
     failing(429),
@@ -673,7 +700,7 @@ test('a run completes while an activity backs off', async () => {
 });
 
 // A push the server answers with a non-200 status.
-async function refusedWith(status: number) {
+async function refusedWith(status: number, json = true) {
   const f = fixture();
   f.online();
   let calls = 0;
@@ -684,7 +711,7 @@ async function refusedWith(status: number) {
       return accept(path, body);
     }
     calls++;
-    throw new ApiError(status);
+    throw new ApiError(status, undefined, undefined, undefined, json);
   };
   const store = f.create();
   await store.initialize();
@@ -699,6 +726,29 @@ test('a 400 push is counted against the item and the next one uploads', async ()
   assert.equal(rows.find((row) => row.payload.id === id)!.rejected!.attempts, 1);
   assert.match(rows.find((row) => row.payload.id === id)!.rejected!.error, /HTTP 400/);
   assert.equal(rows.find((row) => row.payload.id === second)!.pending, false);
+});
+test('every status our push route answers in JSON, except the sign-in gate, is counted against the item', async () => {
+  for (const status of [400, 404, 413]) {
+    const { store, calls } = await refusedWith(status);
+    const attempts = () => store.getSnapshot().rows.find((row) => row.payload.id === id)!;
+    assert.equal(attempts().rejected!.attempts, 1);
+    assert.equal(calls(), 1);
+  }
+});
+test('a proxy 4xx on a push is not counted and retries', async () => {
+  for (const status of [400, 404]) {
+    const { store, calls } = await refusedWith(status, false);
+    const row = () => store.getSnapshot().rows.find((r) => r.payload.id === id)!;
+    assert.equal(row().rejected, undefined);
+    assert.equal(row().pending, true);
+    const before = calls();
+    for (let i = 0; i < 7; i++) {
+      await store.sync();
+    }
+    assert.equal(row().rejected, undefined);
+    assert.equal(deadLettered(row()), false);
+    assert.equal(calls() >= before + 7, true);
+  }
 });
 test('a 429 or a 5xx push is not counted and retries', async () => {
   for (const status of [429, 503]) {
@@ -788,4 +838,90 @@ test('a blob stored before rejections existed, without `rejected`, loads and upl
   await reopened.sync();
   assert.equal(reopened.getSnapshot().rows[0].pending, false);
   assert.equal(runRow(reopened, runA).pending, false);
+});
+test('each pause is kept as a range, and a reopened app keeps them (#4253)', async () => {
+  const f = fixture(),
+    store = f.create();
+  await store.initialize();
+  await store.start(type);
+  await store.begin();
+  const startMs = f.now();
+  f.advance(60_000);
+  await store.pause();
+  const pausedAt = f.now();
+  f.advance(180_000);
+  const reopened = f.create();
+  await reopened.initialize();
+  // Killed and reopened mid-pause: the open pause is still open, the earlier ones are kept.
+  assert.deepEqual(reopened.getSnapshot().session!.pausedRanges, []);
+  assert.equal(reopened.getSnapshot().session!.pauseStartMs, pausedAt);
+  await reopened.pause();
+  const resumedAt = f.now();
+  f.advance(60_000);
+  await reopened.pause();
+  f.advance(30_000);
+  await reopened.pause();
+  f.advance(60_000);
+  await reopened.finish();
+  const done = reopened.getSnapshot().session!;
+  assert.deepEqual(done.pausedRanges, [
+    { startMs: pausedAt, endMs: resumedAt },
+    { startMs: resumedAt + 60_000, endMs: resumedAt + 90_000 },
+  ]);
+  assert.equal(done.pausedMs, 180_000 + 30_000);
+  assert.ok(startMs < pausedAt);
+});
+
+// A sign-in refusal says nothing about the activity (#4350): every change would fail alike.
+test('a JSON 401 on the activity push five times leaves the row queued, a JSON 422 is set aside', async () => {
+  for (const [status, counted] of [
+    [401, false],
+    [403, false],
+    [422, true],
+  ] as const) {
+    const f = fixture();
+    f.online();
+    let posts = 0;
+    f.connection.post = async () => {
+      posts++;
+      throw new ApiError(status, undefined, undefined, undefined, true);
+    };
+    const store = f.create();
+    await store.initialize();
+    await store.saveRecord(record(id, '12:00'));
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      await store.sync();
+      f.advance(2 * HOUR);
+    }
+    const row = store.getSnapshot().rows[0];
+    assert.equal(posts >= 5, true);
+    if (counted) {
+      assert.equal(row.rejected!.attempts, 5);
+      assert.equal(row.rejected!.error, `push rejected: HTTP ${status}`);
+      assert.equal(deadLettered(row), true);
+    } else {
+      assert.equal(row.rejected, undefined);
+      assert.equal(row.pending, true);
+    }
+  }
+});
+test('a JSON 401 on a run PATCH five times leaves the run queued, a 422 is set aside', async () => {
+  for (const [status, counted] of [
+    [401, false],
+    [422, true],
+  ] as const) {
+    const { f, store } = runFixture(failing(status));
+    await store.initialize();
+    await store.completeRun('2026-10-12', runBody(runA));
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      await store.sync();
+      f.advance(2 * HOUR);
+    }
+    if (counted) {
+      assert.equal(runRow(store, runA).rejected!.attempts, 5);
+    } else {
+      assert.equal(runRow(store, runA).rejected, undefined);
+      assert.equal(runRow(store, runA).pending, true);
+    }
+  }
 });

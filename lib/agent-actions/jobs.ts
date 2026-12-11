@@ -15,8 +15,15 @@ import type { FinishAgentActionInput } from '@/lib/data/postgres/slices/agent-ac
 import { ouraOAuthConfig } from '@/lib/oura/cloud/config'
 import { backfillOuraCloud, CONNECT_BACKFILL_DAYS, validBackfillRange, type OuraBackfillResult } from '@/lib/oura/cloud/backfill'
 import { stillRhrRefresher } from '@/lib/oura/cloud/still-rhr'
+import { rescoreWithTodayReadiness } from '@/lib/health/today-readiness-scorer'
 import { runOuraWebhookRenewal } from '@/lib/oura/cloud/renewal'
+import { forceOuraTokenRefresh } from '@/lib/oura/cloud/tokens'
 import { shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
+import { getDb } from '@/lib/data/postgres/client'
+import { mergeLookAlikeFoods } from '@/lib/nutrition/merge-look-alike-foods'
+import { reconcilePersonalRecords } from '@/lib/workout/reconcile-personal-records'
+import { heartHealthRescoreReport } from '@/lib/health/heart-health-rescore-report'
+import { cleanOwnerHistory3802 } from '@/lib/workout/clean-owner-history-3802'
 
 /**
  * The agent key's allow-list (issue 2381, part b). A job is reachable with the key only if it is
@@ -74,6 +81,37 @@ const OuraCloudBackfillParams = z.object({
   heartRate: z.boolean().optional(),
   dryRun: z.boolean(),
 }).strict()
+
+const MergeLookAlikeFoodsParams = z.object({
+  dryRun: z.boolean(),
+  /** `{groupKey: foodItemId}`: the owner's pick of keeper for a group, from the dry run's `groupKey`. */
+  keepers: z.record(z.string().max(300), z.string().uuid()).refine(m => Object.keys(m).length <= 100, 'at most 100 keepers').optional(),
+  /** `'exact'`: merge only the groups that leave every moved log's calories and macros unchanged. */
+  only: z.literal('exact').optional(),
+}).strict()
+
+const ReconcilePersonalRecordsParams = z.object({
+  dryRun: z.boolean(),
+  /** Exercise names to reconcile; omitted, every exercise the owner has logged or holds a record for. */
+  exercises: z.array(z.string().min(1).max(200)).min(1).max(200).optional(),
+}).strict()
+
+const RescoreHeartHealthParams = z.object({
+  from: DateParam,
+  to: DateParam,
+  dryRun: z.boolean(),
+}).strict()
+
+const GroupDigest = z.string().regex(/^[0-9a-f]{64}$/, 'a sha256 from the dry run\'s report.digests')
+const CleanOwnerHistoryParams = z.object({
+  dryRun: z.boolean(),
+  /** The per-group digests the dry run reported (`report.digests`). A write refuses unless its own plan's are the same. */
+  digests: z.object({
+    '1': GroupDigest, '2': GroupDigest, '3a': GroupDigest, '3b': GroupDigest, '3c': GroupDigest, '4': GroupDigest, '5': GroupDigest,
+  }).strict().optional(),
+}).strict().refine(p => p.dryRun || p.digests != null, {
+  message: 'a write needs digests: the report.digests its dry run returned', path: ['digests'],
+})
 
 export const AGENT_JOBS = {
   /**
@@ -253,6 +291,11 @@ export const AGENT_JOBS = {
    * `backfillOuraCloud`, the code a new connection runs. Idempotent. A write can replace a stored
    * value whose source ranks at or below `oura_cloud` (a legacy row with no source, Health Connect),
    * so it needs an approval; the ring's BLE values and manual entries outrank it and never move.
+   * It also tombstones stored workouts and sessions Oura's list no longer has over the range, as the
+   * daily reconcile does for 3 days (#3389), under the same guard: only days read whole, never after
+   * a 404, a dropped document or a refusal. A dry run reports `workoutsTombstoned` and
+   * `sessionsTombstoned` as would-be counts and writes nothing. A tombstone is reversible: a session
+   * Oura sends again clears it.
    */
   'oura-cloud-backfill': {
     params: OuraCloudBackfillParams,
@@ -264,13 +307,14 @@ export const AGENT_JOBS = {
       const from = p.from ? normalizeDateParamIso(p.from) : to && shiftDateStr(to, -(CONNECT_BACKFILL_DAYS - 1))
       if (!from || !to) return { status: 400, body: { error: 'Invalid date' }, finish: { outcome: 'refused', error: 'invalid date' } }
       if (!validBackfillRange(from, to)) return { status: 400, body: { error: 'invalid_range' }, finish: { outcome: 'refused', error: 'invalid_range' } }
-      const run = backfillOuraCloud({ repo: ctx.repo, config, rescore: ctx.repo, workoutHr: workoutHrReattributor(ctx.repo), stillRhr: stillRhrRefresher(ctx.repo) }, ctx.userId, {
-        from, to, dryRun: p.dryRun, heartRate: p.heartRate ?? true, tz: ctx.tz,
+      const run = backfillOuraCloud({ repo: ctx.repo, config, rescore: rescoreWithTodayReadiness(ctx.repo), workoutHr: workoutHrReattributor(ctx.repo), stillRhr: stillRhrRefresher(ctx.repo) }, ctx.userId, {
+        from, to, dryRun: p.dryRun, heartRate: p.heartRate ?? true, tz: ctx.tz, tombstoneAbsent: true, stampData: false,
       })
       const finish = (result: OuraBackfillResult): FinishAgentActionInput => {
         if (!result.ok) return { outcome: 'refused', error: result.error }
         const { counts, stoppedEarly } = result.report
-        const written = p.dryRun ? 0 : counts.dailyRows + counts.bodyRows + counts.sleepWritten + counts.sleepTombstoned + counts.workouts + counts.heartRatePoints
+        const written = p.dryRun ? 0 : counts.dailyRows + counts.bodyRows + counts.sleepWritten + counts.sleepTombstoned + counts.workouts + counts.heartRatePoints +
+          result.report.workoutsTombstoned + result.report.sessionsTombstoned
         return { outcome: stoppedEarly ? 'failed' : 'succeeded', affectedRows: written, daysMoved: p.dryRun ? 0 : counts.dailyRows, error: stoppedEarly }
       }
       // A write can take tens of Oura requests (#2895 review, nit 10), so it runs after the answer
@@ -312,6 +356,153 @@ export const AGENT_JOBS = {
       }
     },
   } satisfies AgentJobDef<z.infer<typeof DryRunOnly>>,
+
+  /**
+   * #3795. Forces one refresh of the owner's Oura grant, whatever its expiry, through the path a
+   * near-expiry read takes (`forceOuraTokenRefresh` → `refreshNow`: the save retries, the
+   * `invalid_grant` handling, single-flight). It reports the outcome and the new expiry, never a
+   * token. A refusal or a failed save ends the grant until the owner connects again, so a real run
+   * needs an approval; a dry run reports the stored expiry and whether a refresh would be asked for,
+   * and calls nothing at Oura.
+   */
+  'oura-force-refresh': {
+    params: DryRunOnly,
+    losesData: p => !p.dryRun,
+    run: async (ctx, p) => {
+      const config = ouraOAuthConfig()
+      if (!config) return { status: 503, body: { error: 'Oura is not configured on this server' }, finish: { outcome: 'refused', error: 'oura not configured' } }
+      const report = await forceOuraTokenRefresh(ctx.repo, config, ctx.userId, p.dryRun)
+      if (report.dryRun) return { status: 200, body: { report }, finish: { outcome: 'succeeded', affectedRows: 0, daysMoved: 0, error: null } }
+      if (report.outcome === 'not_connected' || report.outcome === 'reauth_required') {
+        return { status: 409, body: { report }, finish: { outcome: 'refused', error: report.outcome } }
+      }
+      const ok = report.outcome === 'refreshed'
+      return {
+        status: 200,
+        body: { report },
+        finish: { outcome: ok ? 'succeeded' : 'failed', affectedRows: ok ? 1 : 0, daysMoved: 0, error: ok ? null : `${report.outcome}${report.detail ? `: ${report.detail}` : ''}`.slice(0, 200) },
+      }
+    },
+  } satisfies AgentJobDef<z.infer<typeof DryRunOnly>>,
+
+  /**
+   * #2417. Merges look-alike `food_items` (same name and brand) into one keeper: the most-logged row,
+   * or the one the owner names in `keepers`. A write re-points the extras' food logs and saved-meal
+   * ingredients to the keeper with the quantity rescaled so the grams eaten do not change, then
+   * tombstones the extras (`deleted_at`, never a delete). Grams never change; calories and macros
+   * stay exactly as they were only for the groups the dry run marks `automatic` (`only: 'exact'`
+   * merges just those). A group with any non-zero change, or whose foods differ, is the owner's
+   * review. It also fills a keeper's missing barcode and picture from its extras (add-only). It rewrites what the owner ate, so a write
+   * needs an approval, and a verified snapshot comes first. Idempotent: a second run finds nothing.
+   * A dry run writes nothing and lists every group.
+   */
+  'merge-look-alike-foods': {
+    params: MergeLookAlikeFoodsParams,
+    losesData: p => !p.dryRun,
+    run: async (ctx, p) => {
+      const result = await mergeLookAlikeFoods(getDb(), ctx.userId, { dryRun: p.dryRun, keepers: p.keepers, only: p.only })
+      if (!result.ok) return { status: 400, body: { error: result.error }, finish: { outcome: 'refused', error: result.error } }
+      const { report } = result
+      const t = report.totals
+      const moved = report.groups.reduce((n, g) => n + (g.result && 'logsMoved' in g.result ? g.result.logsMoved + g.result.mealItemsMoved + g.result.tombstoned : 0), 0)
+      return {
+        status: 200,
+        body: { report },
+        finish: { outcome: report.failedGroups > 0 ? 'failed' : 'succeeded', affectedRows: p.dryRun ? 0 : moved, daysMoved: p.dryRun ? 0 : report.datesTouched.length,
+          error: report.failedGroups > 0 ? `${report.failedGroups} of ${t.groups} group(s) rolled back` : null },
+      }
+    },
+  } satisfies AgentJobDef<z.infer<typeof MergeLookAlikeFoodsParams>>,
+
+  /**
+   * #3801 item 3. Reconciles personal records with the owner's own logs under the rule
+   * `reconcilePersonalRecord` applies (`reconcilePersonalRecords` in
+   * `lib/workout/reconcile-personal-records.ts`). A write only adds a missing record or raises one to
+   * its best qualifying log, through the only-higher upsert; a record the rule would lower or remove
+   * is reported and left as it is. So it never loses data, and a second run writes 0.
+   */
+  'reconcile-personal-records': {
+    params: ReconcilePersonalRecordsParams,
+    losesData: () => false,
+    run: async (ctx, p) => {
+      const report = await reconcilePersonalRecords(ctx.repo, ctx.userId, ctx.tz, { dryRun: p.dryRun, exercises: p.exercises })
+      return {
+        status: 200,
+        body: { report },
+        finish: { outcome: 'succeeded', affectedRows: report.summary.written, daysMoved: p.dryRun ? 0 : report.achievedOn.length },
+      }
+    },
+  } satisfies AgentJobDef<z.infer<typeof ReconcilePersonalRecordsParams>>,
+
+  /**
+   * #3801 item 4. Re-scores the owner's prescribed cardio days in `from`..`to` (at most 31 days,
+   * ending yesterday at the latest) through `heartHealthRescoreReport`, the code
+   * `POST /api/admin/backfill-heart-health` runs. A dry run lists, per day, the target, the counted
+   * minutes, whether it is met and whether a write would complete it. A write completes only the
+   * pending days the existing rule says are met and links the credited activity; it changes a stored
+   * status, so it needs an approval. Idempotent: a completed day is never taken back or re-written.
+   */
+  'rescore-heart-health': {
+    params: RescoreHeartHealthParams,
+    losesData: p => !p.dryRun,
+    run: async (ctx, p) => {
+      const result = await heartHealthRescoreReport(ctx.repo, ctx.userId, ctx.tz, p.from, p.to, p.dryRun)
+      if (!result.ok) return { status: 400, body: { error: result.error }, finish: { outcome: 'refused', error: result.error } }
+      const { report } = result
+      return {
+        status: 200,
+        body: { report },
+        finish: { outcome: 'succeeded', affectedRows: report.summary.written, daysMoved: report.summary.written },
+      }
+    },
+  } satisfies AgentJobDef<z.infer<typeof RescoreHeartHealthParams>>,
+
+  /**
+   * #3802 (owner's yes, 15 Nov). The one-off clean-up of the owner's old bad rows, groups 1 to 5 of
+   * the spec comment: tombstones dead, empty and zero-length workouts (through the app's own session
+   * delete, with their logs) and seven named duplicate or stub activities, re-times 11 early
+   * workouts, and deletes the all-zero `daily_zone_minutes` cache rows (`cleanOwnerHistory3802`).
+   * A dry run reports each group's count, row ids and digest, and writes nothing. A write tombstones
+   * and deletes, so it needs an approval on issue #3802 and the dry run's `digests`; it refuses,
+   * writing nothing, unless every count is the spec's and every group's rows are the dry run's.
+   * Local times are the spec's Australia/Brisbane, not the account's zone.
+   */
+  'clean-owner-history-3802': {
+    params: CleanOwnerHistoryParams,
+    losesData: p => !p.dryRun,
+    run: async (ctx, p) => {
+      const result = await cleanOwnerHistory3802(
+        {
+          connect: () => getPool().connect(),
+          reconcilePersonalRecord: (u, n) => ctx.repo.reconcilePersonalRecord(u, n),
+          bestQualifyingPersonalRecord: (u, n, o) => ctx.repo.bestQualifyingPersonalRecord(u, n, o),
+          dropZoneMinutes: async (u, t) => {
+            await ctx.repo.dropZoneMinutesForWorkoutSessions(u, t.sessionIds, t.spans)
+            await ctx.repo.dropZoneMinutesForActivityDates(u, t.activityDates)
+          },
+        },
+        ctx.userId,
+        p.dryRun ? { dryRun: true } : { dryRun: false, digests: p.digests! },
+      )
+      if (!result.ok) {
+        const error = result.error === 'counts_unexpected'
+          ? 'The plan\'s counts are not the spec\'s; nothing was written.'
+          : 'A group\'s rows differ from the dry run\'s; nothing was written. Dry-run again.'
+        const { ok: _ok, ...detail } = result
+        return { status: 409, body: { ...detail, message: error }, finish: { outcome: 'refused', error: result.error } }
+      }
+      const failed = result.report.written?.personalRecords.failed.length ?? 0
+      return {
+        status: 200,
+        body: { report: result.report },
+        finish: {
+          outcome: 'succeeded', affectedRows: result.affectedRows, daysMoved: result.daysMoved,
+          // The rows are written either way; a reconcile that threw after commit is named here.
+          error: failed > 0 ? `${failed} personal record reconcile(s) failed after commit` : null,
+        },
+      }
+    },
+  } satisfies AgentJobDef<z.infer<typeof CleanOwnerHistoryParams>>,
 } as const
 
 export type AgentJobId = keyof typeof AGENT_JOBS
@@ -335,16 +526,24 @@ export const ApprovalRef = z.string().max(500)
   .regex(/^https:\/\/github\.com\/nekodas-neko\/TrainingAi_Open\/(issues|pull)\/\d+#issuecomment-\d+$/,
     'approval must link to one comment on this repository')
 
+/**
+ * #3802's clean-up: the approval is the one comment on issue #3802 that records the owner's yes
+ * (15 Nov). Any other comment there, including an agent's own, is refused.
+ */
+const ApprovalRef3802 = z.literal('https://github.com/nekodas-neko/TrainingAi_Open/issues/3802#issuecomment-6885652396', {
+  message: 'approval must link to the comment on issue #3802 that records the owner\'s yes (6885652396)',
+})
+
 /** An agent's name: lower-case words, e.g. `orchestrator`, `bugfix`, `implementer`. */
 const Actor = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/, 'actor is the agent name, lower-case')
 
-function requestSchema<J extends AgentJobId>(job: J) {
+function requestSchema<J extends AgentJobId>(job: J, approval: z.ZodType<string> = ApprovalRef) {
   return z.object({
     job: z.literal(job),
     actor: Actor,
     /** Must be the owner's account: the request says which account it acts on, and the route checks it. */
     targetUserId: z.string().uuid(),
-    approval: ApprovalRef.optional(),
+    approval: approval.optional(),
     params: AGENT_JOBS[job].params,
   }).strict()
 }
@@ -359,6 +558,11 @@ export const AgentActionRequest = z.discriminatedUnion('job', [
   requestSchema('recompute-hrr1-best'),
   requestSchema('oura-cloud-backfill'),
   requestSchema('oura-webhook-subscriptions'),
+  requestSchema('oura-force-refresh'),
+  requestSchema('merge-look-alike-foods'),
+  requestSchema('reconcile-personal-records'),
+  requestSchema('rescore-heart-health'),
+  requestSchema('clean-owner-history-3802', ApprovalRef3802),
 ])
 export type AgentActionRequest = z.infer<typeof AgentActionRequest>
 

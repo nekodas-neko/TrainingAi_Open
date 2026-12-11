@@ -34,7 +34,7 @@ function meal(name: string, servings: number, items: [string, string | null, num
     id: '3f2504e0-4f89-41d3-9a0c-0305e82c3301', userId: 'u', name, servings, createdAt: new Date(),
     items: items.map(([n, brand, g, kcal, p, c, f], i) => ({
       id: `i${i}`, savedMealId: 'm', foodItemId: `f${i}`, quantityMultiplier: 1,
-      foodItem: food({ id: `f${i}`, name: n, brand, servingSizeG: g, calories: kcal, proteinG: p, carbsG: c, fatG: f }),
+      foodItem: food({ id: `f${i}`, name: n, brand: brand ?? undefined, servingSizeG: g, calories: kcal, proteinG: p, carbsG: c, fatG: f }),
     })),
     totals: items.reduce((a, [, , , kcal, p, c, f]) => ({
       calories: a.calories + kcal, proteinG: a.proteinG + p, carbsG: a.carbsG + c, fatG: a.fatG + f,

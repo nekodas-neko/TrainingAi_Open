@@ -36,6 +36,6 @@ describe('settleAccessory', () => {
 
   it('is the path the accessory branch of generation takes', () => {
     const src = readFileSync(join(__dirname, '..', 'generate-prescription.ts'), 'utf8')
-    expect(src).toMatch(/const settled = settleAccessory\(signals\.trainingGoal, a\.reps\)\s*\n\s*ex\.reps = settled\.reps/)
+    expect(src).toMatch(/const settled = settleAccessory\(signals\.trainingGoal, a\.reps\)\s*\n\s*return \{ reps: settled\.reps/)
   })
 })

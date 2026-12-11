@@ -5,8 +5,11 @@ import { generateObject } from 'ai'
 import { userTextBlock, USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
-import { aiModel, loggedGenerateObject, contentKey } from '@/lib/ai/instrument'
+import { loggedGenerateObject, contentKey } from '@/lib/ai/instrument'
+import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
+import { errorLog } from '@trainingai/shared/logger'
+import { isPersonLeaving, personLeftResponse } from '@/lib/ai/person-left'
 import { rateLimit } from '@/lib/rate-limit'
 import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
 import { computeEnergyBalance } from '@/lib/health/energy-balance-service'
@@ -26,6 +29,8 @@ import { NutritionIngredientsSchema } from '@trainingai/shared/validators/nutrit
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { invalidBodyResponse } from '@/lib/api/route-errors'
 import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
+import { DraftSchema } from '@trainingai/shared/nutrition/model-output-schemas'
+import { resolveModelIngredients } from '@/lib/nutrition/ingredient-densities'
 
 // The schema's own caps total well under 100 KB (200 excluded foods x 80 chars is the largest
 // array). 256 KB is generous past that.
@@ -73,31 +78,6 @@ const RequestSchema = z.object({
   }).strict()).max(6).optional(),
 }).strict()
 
-/**
- * What the model returns. Ingredients use the SAME shape as the food scan (`IngredientSchema` in
- * app/api/nutrition/scan): a weight plus per-100g densities. That is reference data, not
- * arithmetic — every total below is summed in code by `sumIngredients`, with its Atwater
- * cross-check, exactly as a scanned photo is. The model still never states a meal total.
- */
-const IngredientSchema = z.object({
-  name: z.string().describe('Ingredient as you would find it in a supermarket'),
-  weightG: z.number().describe('Grams of this ingredient in the meal'),
-  caloriesPer100g: z.number(),
-  proteinPer100g: z.number(),
-  carbsPer100g: z.number(),
-  fatPer100g: z.number(),
-})
-
-const DraftSchema = z.object({
-  planName: z.string().describe('Short, plain name for this plan'),
-  meals: z.array(z.object({
-    name: z.string().describe('Meal name, e.g. "Greek yoghurt with berries and oats"'),
-    ingredients: z.array(IngredientSchema),
-    notes: z.string().describe('One short line: prep time, swaps, or where to buy it'),
-  })),
-  restDayAdjustment: z.string().describe('One line on what changes on a rest day, or "" if not applicable'),
-})
-
 export async function POST(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
@@ -122,8 +102,11 @@ export async function POST(req: Request) {
 
   const tz = session.user?.timezone ?? DEFAULT_TZ
   const repo = await getRepository()
+  // A balance that lost a read gives a lower budget, and that figure would be stored as the plan's
+  // target (#4516). The names stay in the server log; the client gets one plain sentence.
+  const failedReads = new Set<string>()
   const [balance, targets, restrictions, currentWeightKg, savedMeals, mealTypes] = await Promise.all([
-    computeEnergyBalance(repo, userId, tz, todayInTz(tz)),
+    computeEnergyBalance(repo, userId, tz, todayInTz(tz), read => { failedReads.add(read) }),
     repo.getNutritionTargets(userId),
     repo.listUserDietaryRestrictions(userId),
     // CURRENT weight, not `users.weight_goal_kg` — the meal-count suggestion is protein per kg of
@@ -138,6 +121,14 @@ export async function POST(req: Request) {
     // definition of "which meal is this".
     input.useLibrary ? repo.listMealTypes(userId) : Promise.resolve([]),
   ])
+
+  if (failedReads.size > 0) {
+    errorLog(new Error('meal plan refused: energy balance lost a read'), 'API /nutrition/meal-plans/generate', { reads: [...failedReads].sort() })
+    return NextResponse.json(
+      { error: 'Could not work out your calorie target right now. Try again in a moment.' },
+      { status: 503, headers: { 'Cache-Control': 'private, no-store' } },
+    )
+  }
 
   // Meals the user already eats, converted to the same ingredient shape the model produces so the
   // portion scaler treats them identically. Ownership comes from listSavedMeals being user-scoped —
@@ -238,6 +229,7 @@ export async function POST(req: Request) {
     const result = await loggedGenerateObject(
       {
         section: 'meal-plan-generate',
+        abortSignal: req.signal,
         userId,
         // `mealCount:dayTypes` is stable across a regenerate with different constraints, so two
         // genuinely different plans fingerprinted alike (Q-471). The kept meals matter most —
@@ -253,10 +245,9 @@ export async function POST(req: Request) {
           excluded: contentKey(...(input.excludedFoods ?? [])),
         },
       },
-      signal => generateObject({
-        model: aiModel(),
+      (signal, settings) => generateObject({
+        ...settings,
         schema: DraftSchema,
-        maxRetries: 0,
         abortSignal: signal,
         prompt: [
           'You are a practical sports nutritionist. Design one day of eating.',
@@ -315,15 +306,30 @@ export async function POST(req: Request) {
     try {
       draft = await askModel()
     } catch (err) {
+      if (isPersonLeaving(err, req.signal)) return personLeftResponse()
       // Every generateText/generateObject call is wrapped and returns a JSON error, never a throw
       // that reaches the client as an opaque 500.
+      // #4500. And reported, as every sibling AI route does: this catch only answered, so a plan that
+      // failed for a reason retry.ts does not report (a reply the SDK could not read, a billing 429)
+      // left nothing in `error_events`.
+      reportAiFailure(err, { userId, url: '/api/nutrition/meal-plans/generate' })
       return aiPausedResponse(err) ?? NextResponse.json({ error: 'Could not generate a plan right now. Try again shortly.' }, { status: 502 })
     }
   }
 
   // The model may return the wrong number of meals however firmly it was asked. Pad or trim rather
   // than failing — a plan with one meal missing is recoverable, a 500 is not.
-  const generated = draft.meals.slice(0, generatedNeeded)
+  //
+  // #3749. The model's meals only: kept and library meals are the user's own and keep their numbers.
+  // One saved-food read for every generated ingredient, split back per meal.
+  const modelMeals = draft.meals.slice(0, generatedNeeded)
+  const resolvedAll = await resolveModelIngredients(userId, modelMeals.flatMap(m => m.ingredients))
+  let cursor = 0
+  const generated = modelMeals.map(m => {
+    const ingredients = resolvedAll.ingredients.slice(cursor, cursor + m.ingredients.length)
+    cursor += m.ingredients.length
+    return { ...m, ingredients }
+  })
   while (generated.length < generatedNeeded) {
     generated.push({ name: `Meal ${kept.length + generated.length + 1}`, ingredients: [], notes: '' })
   }
@@ -386,6 +392,7 @@ export async function POST(req: Request) {
           {
             userId, mealName: names[i].name, allergies, avoid,
             stores: input.stores, excludedFoods: input.excludedFoods,
+            abortSignal: req.signal,
           },
         )
         // What the listed food ACTUALLY comes to, summed in code. Reported alongside the target

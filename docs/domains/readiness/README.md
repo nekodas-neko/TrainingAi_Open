@@ -13,7 +13,7 @@ inputs — a bug in an input belongs to that input's pillar.
 |---|---|
 | Composite & bands | `packages/shared/src/health/readiness-composite.ts`, `live-readiness.ts`, `recovery-band.ts`, `recovery-index.ts`, `score-band.ts` |
 | Is today unusual? (#2105) | `packages/shared/src/health/readiness-verdict.ts` + `GET/POST /api/readiness-verdict` + table `readiness_verdicts`. Judges the **stored** score against the 28 scored days before it (median ± IQR) and freezes score, band and contributors beside the verdict; it never computes or writes readiness. The band mixes model versions and records how many baseline days match. **⚠ Multiplier copied from sleep, not yet calibrated: #2430.** The rating prompt that asks on it is LB-193 (surface) |
-| Stress | `lib/health/daytime-stress.ts`, `daytime-stress-thresholds.ts`, `stress-resilience.ts`, `chronic-stress-assembly.ts` |
+| Stress | `lib/health/daytime-stress.ts`, `daytime-stress-thresholds.ts`, `stress-resilience.ts`, `stress-day.ts` (the chart's reader), `packages/shared/src/health/still-hr-stress.ts` |
 | Stress series — reading a DAY back | `GET /api/body-battery/stress-day?date=` (LB-102) over `oura_daytime_stress_buckets`, which the rollup writes and nothing published until now. **⚠ It is NOT the same series `/api/body-battery` computes live**: the rollup builds from `latest.rhrLowBpm` + `nightHrvMs`, the live route from `restingHr` + a 28-day HRV mean, and TN-3a stores only the rollup's because *"persisting both would put two numbers behind one metric"*. So this route serves EVERY day from storage, today included — one chart, one baseline. Today's stored series ends at the last rollup, which `throughMs` reports. Which source the chart reads for today is **LA-104**. |
 | Temperature | `packages/shared/src/health/temperature-baseline.ts`, `intraday-temp.ts` |
 | Illness & baselines | `packages/shared/src/health/illness-radar.ts`, `personal-baseline.ts`, `wear-confidence.ts` |
@@ -270,10 +270,7 @@ as post-dose only from the day AFTER one. It annotates and never corrects; no sc
 
 ## Open issues
 
-```bash
-grep -n '^### .*\[readiness\]' projectOverview.md   # 9 entries today
-grep -n '\[readiness\]' docs/implementation-backlog.md   # 3 queue items today
-```
+Open issues are GitHub Issues labelled `area: readiness`.
 
 Live at the time of writing (2026-07-30):
 
@@ -395,6 +392,19 @@ Live at the time of writing (2026-07-30):
 
 ## Gotchas specific to this domain
 
+- **⚑ From model v18 (#3778, owner direction A, 15 Nov) a reading at baseline scores 75, not 50,** on
+  resting HR, HRV balance and sleep balance, and those three fall back to 75 when unscored. The TN-60
+  shape is unchanged in σ (`baselineContributorCurve`); only its halves are rescaled. **Every cut that
+  acts on the score moved with it** in `readiness-decision-thresholds.ts`; the band labels did not, on
+  purpose. Stored rows were not rewritten, so history before the release is on the 50-centred scale.
+  **Two rules follow (#3824):** a stored score is compared with a cut only through
+  `cutFor(key, modelVersion)`, which picks the old cut for an old-scale row; and anything that
+  averages or differences readiness across days converts each day first with
+  `toCurrentReadinessScale` (`readiness-scale.ts`, the same arithmetic as the production SQL), leaving
+  out an old row with no contributor map. The verdict, the 14-day chip, the weekly digest, the chat's
+  7-day average, the health insight and the shadow days-moved measure all do. The resilience port reads
+  the exact pre-#3778 sub-score from the stored z (`preCentreContributorScore`). Sparklines still plot
+  each day as stored.
 - **`readiness_contributors` is stored in TWO shapes under one name, and reading the wrong one is
   silent.** `oura_daily.readiness_contributors` holds Oura's `{ hrv_balance: 90 }`;
   `oura_daily_derived.readiness_contributors` — what the app writes, and what every reader prefers

@@ -1,7 +1,8 @@
 import { fromZonedTime } from 'date-fns-tz'
 import { shiftDateStr } from '../date-utils'
 import { moderateIntensityBpm } from '../health/hr-zones'
-import { DEFAULT_MAX_GAP_SEC, type HrReading } from '../health/zone-minutes'
+import { isPlausibleSessionDuration } from '../health/session-plausibility'
+import { forEachCreditedInterval, type GapOptions, type HrReading } from '../health/zone-minutes'
 
 /**
  * Issue 2093. The day's prescription is a heart-health activity, and this file is the ONE place
@@ -29,18 +30,19 @@ export function heartHealthFloorBpm(profile: { maxHr: number; restingHr: number 
 
 /** Whole minutes at or above `floorBpm` across a heart-rate series. Counted minute by minute, so a
  *  walk earns its brisk stretches and not its slow ones. Each interval belongs to its EARLIER
- *  reading and is capped at `maxGapSec`, the same accounting as `accumulateZoneSeconds`, so a gap
- *  in the data never inflates the count. A reading exactly at the floor counts. */
+ *  reading and is credited by the same gap rule as `accumulateZoneSeconds` (`creditGap`), so a gap
+ *  in the data never inflates the count. A series that is one activity's own readings passes
+ *  `{ windows: 'all' }`: its gaps count up to 5½ min, not 2 (#3775). A reading exactly at the floor
+ *  counts. */
 export function heartHealthMinutes(
   readings: readonly HrReading[],
   floorBpm: number,
-  maxGapSec = DEFAULT_MAX_GAP_SEC,
+  options: GapOptions = {},
 ): number {
   let sec = 0
-  for (let i = 0; i + 1 < readings.length; i++) {
-    const dt = Math.min((readings[i + 1].timestamp - readings[i].timestamp) / 1000, maxGapSec)
-    if (dt > 0 && readings[i].bpm >= floorBpm) sec += dt
-  }
+  forEachCreditedInterval(readings, options, (r, dt) => {
+    if (r.bpm >= floorBpm) sec += dt
+  })
   return Math.round(sec / 60)
 }
 
@@ -133,11 +135,24 @@ export function completedAsForActivity(activityType: string | null): 'run' | 'wa
   return activityType === 'run' ? 'run' : 'walk'
 }
 
+/** How far a rolled-over end may sit from the log's stored duration before the duration wins. */
+const ROLLED_SPAN_TOLERANCE_MS = 60 * 60_000
+
 /**
- * The instant window an activity log covers, from its local date and "HH:MM[:SS]" clock times.
+ * The instant window an activity log covers, from its local date and "HH:MM[:SS]" clock times. The
+ * ONE place a log's clock times become a window (heart-health, walking plan, stress day, the
+ * training-stress input, detected walks, the energy budget, the phone's recorded spans).
+ *
  * Null without a start time: a log with only a duration cannot be placed against the heart-rate
- * series, so its minutes are unknown rather than guessed. An end before the start crossed
- * midnight.
+ * series, so its minutes are unknown rather than guessed. Then:
+ * - end after start: that span, as stored.
+ * - end equal to start: a zero-length entry (a 12-second treadmill log), never a 24-hour one. With a
+ *   plausible `durationMin` the window is start + duration; without one, no window.
+ * - end before start: crossed midnight, the next local day's clock time. If `durationMin` is more
+ *   than an hour off that span, the end was mistyped and start + duration is used, but only when
+ *   the duration is plausible (`MAX_PLAUSIBLE_SESSION_MIN`, 4 h); otherwise no window. With no
+ *   duration to confirm it, a rolled span is accepted only up to that same bound.
+ * - no end: start + `durationMin`.
  */
 export function activityLogWindow(
   log: { date: string; startTime?: string | null; endTime?: string | null; durationMin?: number | null },
@@ -146,16 +161,29 @@ export function activityLogWindow(
   if (!log.startTime) return null
   const from = fromZonedTime(`${log.date}T${log.startTime.slice(0, 5)}:00`, tz)
   if (!Number.isFinite(from.getTime())) return null
-  let to: Date | null = null
-  if (log.endTime) {
-    const hhmm = log.endTime.slice(0, 5)
-    let end = fromZonedTime(`${log.date}T${hhmm}:00`, tz)
-    // The next local day's clock time, not +24 h: a DST night is not 24 hours long.
-    if (end.getTime() <= from.getTime()) end = fromZonedTime(`${shiftDateStr(log.date, 1)}T${hhmm}:00`, tz)
-    if (Number.isFinite(end.getTime())) to = end
+  const hasDuration = log.durationMin != null && log.durationMin > 0
+  const byDuration = () =>
+    hasDuration && isPlausibleSessionDuration(log.durationMin)
+      ? { from, to: new Date(from.getTime() + log.durationMin! * 60_000) }
+      : null
+  if (!log.endTime) {
+    const to = hasDuration ? new Date(from.getTime() + log.durationMin! * 60_000) : null
+    return to != null && Number.isFinite(to.getTime()) ? { from, to } : null
   }
-  if (to == null && log.durationMin != null && log.durationMin > 0) {
-    to = new Date(from.getTime() + log.durationMin * 60_000)
+  const hhmm = log.endTime.slice(0, 5)
+  let end = fromZonedTime(`${log.date}T${hhmm}:00`, tz)
+  if (!Number.isFinite(end.getTime())) return byDuration()
+  if (end.getTime() === from.getTime()) return byDuration()
+  if (end.getTime() > from.getTime()) return { from, to: end }
+  // Only an end strictly before the start crossed midnight. The next local day's clock time, not
+  // +24 h: a DST night is not 24 hours long.
+  end = fromZonedTime(`${shiftDateStr(log.date, 1)}T${hhmm}:00`, tz)
+  if (!Number.isFinite(end.getTime())) return byDuration()
+  const spanMs = end.getTime() - from.getTime()
+  if (hasDuration) {
+    // More than an hour off the stored duration: a mistyped end, the duration is the better witness.
+    return Math.abs(spanMs - log.durationMin! * 60_000) > ROLLED_SPAN_TOLERANCE_MS ? byDuration() : { from, to: end }
   }
-  return to != null && to.getTime() > from.getTime() ? { from, to } : null
+  // Nothing confirms the rolled span: believe it only as far as one session can be.
+  return isPlausibleSessionDuration(spanMs / 60_000) ? { from, to: end } : null
 }

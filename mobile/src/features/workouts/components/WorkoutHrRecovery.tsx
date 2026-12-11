@@ -1,3 +1,5 @@
+import { plural } from '@trainingai/shared/format/plural';
+import { formatMs } from '@trainingai/shared/format/units';
 import { AppText, Disclosure, LineChart, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { formatDuration } from '../../../shared/hooks/useClock';
@@ -6,6 +8,13 @@ import {
   formatRecoveryRate,
 } from '@trainingai/shared/health/hr-recovery-by-exercise';
 import { workoutHrSpec } from '../data/models';
+import {
+  exercisesWithoutRest,
+  REST_NOT_MEASURED,
+  setHrLine,
+  sparseWorkoutHrNote,
+  workoutHrFiguresShown,
+} from '../data/hr-rest';
 import { ResourceCard } from './ResourceCard';
 import type { WorkoutRecord } from '../logging/workout';
 
@@ -56,6 +65,7 @@ export function WorkoutHrRecovery({ workout }: { workout: WorkoutRecord }) {
                 },
               ],
         );
+        const sparse = sparseWorkoutHrNote(data.hrDense, readings.length, data.setStats);
         return (
           <Stack>
             <AppText variant="caption" tone="muted">
@@ -68,18 +78,19 @@ export function WorkoutHrRecovery({ workout }: { workout: WorkoutRecord }) {
                 ? 'saved summary; full trace unavailable'
                 : `${readings.length} recorded readings`}
             </AppText>
-            {data.summary && (
+            {data.summary && workoutHrFiguresShown(data.summary.readingsCount) && (
               <AppText variant="caption">
                 Mean {data.summary.avgBpm ?? '—'} bpm · Peak {data.summary.peakBpm ?? '—'}{' '}
                 bpm
                 {data.workoutHrvMs == null
                   ? ''
-                  : ` · Rest HRV ${Math.round(data.workoutHrvMs)} ms`}
+                  : ` · Rest HRV ${formatMs(data.workoutHrvMs)}`}
               </AppText>
             )}
             {points.length > 0 ? (
               <LineChart
                 label="Recorded workout heart rate"
+                unit="bpm"
                 points={points}
                 bands={bands}
                 interactive
@@ -90,31 +101,51 @@ export function WorkoutHrRecovery({ workout }: { workout: WorkoutRecord }) {
                 No recorded HR trace is available for this workout.
               </AppText>
             )}
+            {sparse && (
+              <AppText variant="caption" tone="muted">
+                {sparse}
+              </AppText>
+            )}
             {aggregateHrRecoveryByExercise(data.setStats).map((x) => (
               <AppText key={x.exerciseName} variant="caption">
                 {x.exerciseName} · {formatRecoveryRate(x.medianHrr1)} · {x.sampleCount}/
-                {x.totalSets} sets measured
+                {plural(x.totalSets, 'set', 'sets')} measured
               </AppText>
             ))}
-            {data.setStats.map((x, index) => (
-              <Disclosure key={index} title={`${x.exerciseName} · set ${x.setNumber}`}>
-                <AppText variant="caption">
-                  Peak {x.peakBpm ?? '—'} bpm · End {x.bpmAtLog ?? '—'} bpm · HRR60{' '}
-                  {x.hrr1 === null ? 'unavailable' : `${x.hrr1} bpm`}
-                </AppText>
-                <AppText variant="micro" tone="muted">
-                  {x.setStartMs === null
-                    ? 'Start time unavailable'
-                    : `Start ${formatDuration((x.setStartMs - origin) / 1000)}`}{' '}
-                  ·{' '}
-                  {x.setEndMs === null
-                    ? 'End time unavailable'
-                    : `End ${formatDuration((x.setEndMs - origin) / 1000)}`}
-                  . Set shading identifies effort, including superset partners. Gaps stay
-                  disconnected.
-                </AppText>
-              </Disclosure>
+            {(sparse ? [] : exercisesWithoutRest(data.setStats)).map((name) => (
+              <AppText key={name} variant="caption" tone="muted">
+                {name} · {REST_NOT_MEASURED}
+              </AppText>
             ))}
+            {data.setStats.map((x, index) => {
+              const line = setHrLine(data.hrDense, x, readings.length);
+              return (
+                <Disclosure key={index} title={`${x.exerciseName} · set ${x.setNumber}`}>
+                  {line.kind === 'figures' && <AppText variant="caption">{line.text}</AppText>}
+                  {line.kind === 'note' && (
+                    <AppText variant="caption" tone="muted">
+                      {line.text}
+                    </AppText>
+                  )}
+                  {line.kind === 'figures' && x.hrr1 === null && (
+                    <AppText variant="micro" tone="muted">
+                      {REST_NOT_MEASURED}
+                    </AppText>
+                  )}
+                  <AppText variant="micro" tone="muted">
+                    {x.setStartMs === null
+                      ? 'Start time unavailable'
+                      : `Start ${formatDuration((x.setStartMs - origin) / 1000)}`}{' '}
+                    ·{' '}
+                    {x.setEndMs === null
+                      ? 'End time unavailable'
+                      : `End ${formatDuration((x.setEndMs - origin) / 1000)}`}
+                    . Set shading identifies effort, including superset partners. Gaps stay
+                    disconnected.
+                  </AppText>
+                </Disclosure>
+              );
+            })}
           </Stack>
         );
       }}

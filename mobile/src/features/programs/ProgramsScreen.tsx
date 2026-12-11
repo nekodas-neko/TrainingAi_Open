@@ -1,11 +1,23 @@
+import { activateProgramAction } from './activation';
+import {
+  INJURIES_ROW_TITLE,
+  deleteItemMessage,
+  deleteProgramMessage,
+  injuriesRowLabel,
+  injuriesSubtitle,
+} from './delete-copy';
+import { plural } from '@trainingai/shared/format/plural';
 import { useEffect, useState } from 'react';
+import { useUndo } from '../../shared/ui/undo/UndoProvider';
 import {
   AppButton,
   AppText,
   Card,
   ConfirmationCard,
   Disclosure,
+  Icon,
   IconButton,
+  ListRow,
   Notice,
   Sheet,
   Stack,
@@ -18,9 +30,7 @@ import {
   programSpec,
   stylesSpec,
   phaseSetsSpec,
-  type SavedProgram,
-  type SavedStyle,
-  type SavedPhaseSet,
+  injurySpec,
 } from '../workouts/data/models';
 import { useWorkoutAction } from '../workouts/data/useWorkoutAction';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
@@ -29,21 +39,26 @@ import { ProgramEditor } from './ProgramEditor';
 import { StyleEditor } from './StyleEditor';
 import { PhaseEditor } from './PhaseEditor';
 import { ProgramCard } from './ProgramCard';
-import { InjuryManager } from '../workouts/components/InjuryManager';
 
 export function ProgramsScreen({
   onBack,
   openBuilder,
+  openInjuries,
 }: {
   onBack: () => void;
   openBuilder: () => void;
+  /** Opens Health › Body, where injuries are added and resolved. */
+  openInjuries: () => void;
 }) {
+  const injuries = useWorkoutResource(injurySpec);
   const programs = useWorkoutResource(programSpec);
+  const activeInjuries = injuries.data?.filter((injury) => !injury.resolvedDate).length;
   const styles = useWorkoutResource(stylesSpec);
   const phases = useWorkoutResource(phaseSetsSpec);
   const action = useWorkoutAction();
   const workouts = useWorkoutContext();
   const sync = useTrainingSync();
+  const undo = useUndo();
   const [reviewId, setReviewId] = useState<string | null>(null);
   const [editor, setEditor] = useState<{
     kind: 'program' | 'style' | 'phase';
@@ -75,8 +90,21 @@ export function ProgramsScreen({
         throw new Error('Sign in to delete this item.');
       }
       if (deleting.kind === 'program') {
-        await resources.changes.deleteProgram(deleting.id);
-        setDeleting(null);
+        // #4145: the server keeps a deleted program, so the delete offers the app's usual Undo.
+        const id = deleting.id;
+        const snapshot = programs.data?.programs.find((program) => program.id === id);
+        if (!snapshot) {
+          await resources.changes.deleteProgram(id);
+          setDeleting(null);
+          return;
+        }
+        const done = await undo.perform({
+          key: `program-delete:${id}`,
+          label: `Deleted ${deleting.name}`,
+          apply: () => resources.changes.deleteProgram(id),
+          revert: () => resources.changes.restoreProgram(snapshot),
+        });
+        if (done) setDeleting(null);
         return;
       }
       const path =
@@ -171,8 +199,14 @@ export function ProgramsScreen({
               busy={action.busy}
               onEdit={() => setEditor({ kind: 'program', id: program.id })}
               onActivate={() => {
+                const changes = programs.resources?.changes;
+                if (!changes) return;
                 void action.run(async () => {
-                  await programs.resources?.changes.saveProgram({ ...program, isActive: true });
+                  await undo.perform(
+                    activateProgramAction(programs.data?.programs ?? [], program, async (item) => {
+                      await changes.saveProgram(item);
+                    }),
+                  );
                 });
               }}
               onDelete={() => setDeleting({ kind: 'program', id: program.id, name: program.name })}
@@ -194,7 +228,7 @@ export function ProgramsScreen({
               <AppText variant="heading">{style.name}</AppText>
               <AppText variant="caption" tone="muted">
                 {style.sets
-                  .map((set) => `${set.reps} reps @ ${set.pct}% · ${set.restSec}s`)
+                  .map((set) => `${plural(set.reps, 'rep', 'reps')} @ ${set.pct}% · ${set.restSec}s`)
                   .join(' / ')}
               </AppText>
               <Stack direction="row">
@@ -265,9 +299,17 @@ export function ProgramsScreen({
           ))}
         </Disclosure>
       </Disclosure>
-      <Disclosure compact title="Recorded injuries">
-        <InjuryManager showSync={false} />
-      </Disclosure>
+      {/* One place manages injuries: Health › Body (#4143). This row only points there. */}
+      <Card padded={false}>
+        <ListRow
+          title={INJURIES_ROW_TITLE}
+          subtitle={injuriesSubtitle(activeInjuries)}
+          accessibilityLabel={injuriesRowLabel(activeInjuries)}
+          trailing={<Icon name="forward" tone="muted" />}
+          onPress={openInjuries}
+          divider={false}
+        />
+      </Card>
       {reviewId && (
         <WorkoutReviewSheet
           key={`${programs.resources?.connection.userId}:${reviewId}`}
@@ -280,7 +322,13 @@ export function ProgramsScreen({
         {deleting && (
           <ConfirmationCard
             title={`Delete ${deleting.name}?`}
-            message="This removes the selected item from your account."
+            message={
+              deleting.kind === 'program'
+                ? deleteProgramMessage(
+                    programs.data?.programs.some((program) => program.id === deleting.id) ?? false,
+                  )
+                : deleteItemMessage()
+            }
             confirmLabel="Delete"
             cancelLabel="Cancel"
             danger

@@ -1,10 +1,12 @@
+import { memo } from 'react';
 import { formatHoursMinutes } from '@trainingai/shared/format/units';
-import { pickSleepCardNight } from '@trainingai/shared/health/sleep-card-night';
+import { currentSleepScore, pickSleepCardNight } from '@trainingai/shared/health/sleep-card-night';
 import { sleepCoverageNote } from '@trainingai/shared/health/sleep-coverage-note';
 import { AppButton, AppText, Badge, Stack } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useHealthData } from '../data/HealthDataProvider';
 import { readinessSpec } from '../data/models';
+import { OuraStaleNote } from '../../devices/components/OuraStaleNote';
 import { sleepChips, sleepTimeRange } from '../data/body-view';
 import type { HealthDetail } from '../screens/HealthDetailScreen';
 import { HealthMetricCard } from './HealthMetricCard';
@@ -15,7 +17,7 @@ import { bodyCardColors } from '../../../shared/theme/tokens';
  * Health > Body > Sleep: duration and bed-to-wake range, the score badge, the stage chips and the
  * efficiency, onset, overnight HRV, lowest heart rate and breathing chips, as the current app's card.
  */
-export function BodySleepCard({ openDetail }: { openDetail: (detail: HealthDetail) => void }) {
+function BodySleepCardImpl({ openDetail }: { openDetail: (detail: HealthDetail) => void }) {
   const cueColor = useCueColor();
   const health = useHealthData();
   const readiness = useWorkoutResource(readinessSpec(health.today));
@@ -23,8 +25,8 @@ export function BodySleepCard({ openDetail }: { openDetail: (detail: HealthDetai
   // dated today or yesterday, with its date named.
   const { night: lastNight, label: nightLabel } = pickSleepCardNight(health.sleep, health.today, health.timezone);
   // Our computed score, the number Home shows, and nothing else: a night's stored `sleepScore` could
-  // only be Oura's (#3011).
-  const score = readiness.data?.sleepScore ?? null;
+  // only be Oura's (#3011). #3667: and only when the night it scored may be shown as last night.
+  const score = currentSleepScore(readiness.data, health.today);
   const note = score !== null ? sleepCoverageNote(readiness.data?.sleepScoreCoverage) : null;
   const range = sleepTimeRange(lastNight ?? undefined, health.timezone);
   const chips = lastNight ? sleepChips(lastNight) : null;
@@ -47,6 +49,7 @@ export function BodySleepCard({ openDetail }: { openDetail: (detail: HealthDetai
               {range}
             </AppText>
           )}
+          <OuraStaleNote />
         </Stack>
         <Stack direction="row" align="center" gap="xs">
           {lastNight?.provisional && <Badge label="Still syncing" tone="checkin" />}
@@ -86,3 +89,4 @@ export function BodySleepCard({ openDetail }: { openDetail: (detail: HealthDetai
     </HealthMetricCard>
   );
 }
+export const BodySleepCard = memo(BodySleepCardImpl);

@@ -1,7 +1,9 @@
+import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import { useRecordedIntake } from '../data/useRecordedIntake';
 import { balanceZone, barProgress } from '@trainingai/shared/nutrition/calorie-balance';
 import { useState } from 'react';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
+import { bandColor } from '../../../shared/theme/tokens';
 import {
   AppButton,
   AppText,
@@ -12,12 +14,16 @@ import {
   MetricTile,
   ProgressBar,
   SegmentRing,
+  Skeleton,
   Stack,
+  StableContent,
   StatusIndicator,
 } from '../../../shared/ui';
 import { energySpec } from '../../health/data/models';
+import { resourceWaitingFor } from '../../workouts/data/resource-wait';
+import { energyDetailHeight } from '../data/reserved-heights';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
-import { balanceProvenance, budgetLine } from '../data/budget-line';
+import { balanceProvenance, budgetLine, earnedChipText } from '../data/budget-line';
 import { useNutrition } from '../data/NutritionProvider';
 import { macroShares } from '@trainingai/shared/nutrition/macro-energy';
 import { nutritionEnergyModel, remainingText } from '../data/energy-model';
@@ -28,13 +34,13 @@ export function NutritionEnergyCard({ date, onGoals }: { date: string; onGoals: 
   const state = useWorkoutResource(energySpec(date));
   const data = state.data?.date === date ? state.data : null;
   const b = data?.balance;
+  const waiting = resourceWaitingFor(state, (d) => d.date === date);
   const resolved = useRecordedIntake(date, b);
   const scaled = data?.macroTargets;
   const { total, goal, remaining, targets } = nutritionEnergyModel({
     totals: n.view.totals,
     recordedIntake: resolved.intake,
     budgetKcal: b?.budgetKcal,
-    targetCalories: n.view.targets.calories,
     targets: n.view.targets,
     scaledTargets: scaled?.scaled,
   });
@@ -43,6 +49,7 @@ export function NutritionEnergyCard({ date, onGoals }: { date: string; onGoals: 
   const colors = [theme.macros.protein, theme.macros.carbs, theme.macros.fat];
   const fraction = total && goal && goal > 0 ? Math.min(1, total.calories / goal) : 0;
   const provenance = balanceProvenance(b);
+  const earnedChip = earnedChipText(b);
   // The band's own colour, always with its label beside it (colour is never the only signal).
   const zone =
     total && goal != null
@@ -60,36 +67,47 @@ export function NutritionEnergyCard({ date, onGoals }: { date: string; onGoals: 
               : [{ share: 1, color: theme.colors.brand }]
           }
         >
-          <AppText variant="metric">
-            {total ? Math.round(total.calories).toLocaleString() : '—'}
+          <AppText variant="energyRingValue">
+            {total ? formatCount(total.calories) : '—'}
           </AppText>
-          <AppText variant="micro" tone="muted">
-            {goal != null ? `of ${Math.round(goal).toLocaleString()}` : 'kcal'}
+          <AppText variant="energyRingCaption" tone="muted">
+            {goal != null ? `of ${formatCount(goal)}` : 'kcal'}
           </AppText>
         </SegmentRing>
         <Stack gap="md" style={{ flex: 1, minWidth: 0 }}>
-          <Stack direction="row" align="center" gap="xs">
-            {remaining == null ? (
-              <AppText variant="caption" tone="muted" style={{ flex: 1 }}>
-                Set a calorie goal to see what’s left
-              </AppText>
-            ) : (
-              <>
-                <AppText variant="remainingValue" style={{ fontVariant: ['tabular-nums'] }}>
-                  {remainingText(remaining).value}
-                </AppText>
+          <Stack gap="none">
+            <Stack direction="row" align="center" gap="xs">
+              {remaining == null && waiting ? (
+                <Skeleton style={{ flex: 1, height: theme.typography.caption.lineHeight }} />
+              ) : remaining == null ? (
                 <AppText variant="caption" tone="muted" style={{ flex: 1 }}>
-                  {remainingText(remaining).label}
+                  Set a calorie goal to see what’s left
                 </AppText>
-              </>
+              ) : (
+                <>
+                  <AppText variant="remainingValue" style={{ fontVariant: ['tabular-nums'] }}>
+                    {remainingText(remaining).value}
+                  </AppText>
+                  <AppText variant="caption" tone="muted" style={{ flex: 1 }}>
+                    {remainingText(remaining).label}
+                  </AppText>
+                </>
+              )}
+              <StatusIndicator
+                label="Calorie budget"
+                busy={state.loading || state.refreshing}
+                error={state.error}
+                message={pending ? 'Budget is saved from before this upload.' : null}
+                onRetry={state.refresh}
+              />
+            </Stack>
+            {/* The slot beside "kcal left" is full at 384 dp (its status indicator keeps a touch target),
+                so the current app's chip sits on the line under it. */}
+            {earnedChip && (
+              <AppText variant="caption" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
+                {earnedChip}
+              </AppText>
             )}
-            <StatusIndicator
-              label="Calorie budget"
-              busy={state.loading || state.refreshing}
-              error={state.error}
-              message={pending ? 'Budget is saved from before this upload.' : null}
-              onRetry={state.refresh}
-            />
           </Stack>
           {/* Plain columns, as the current app draws them (energy-card.tsx MacroColumn): the share
               in the macro's colour, grams over target, then the name. */}
@@ -124,13 +142,15 @@ export function NutritionEnergyCard({ date, onGoals }: { date: string; onGoals: 
           ? 'All meals recorded or skipped.'
           : 'Recorded intake so far · unrecorded meals are excluded.'}
       </AppText>
+      {(waiting || b) && (
+      <StableContent loading={waiting} minHeight={energyDetailHeight(theme)} releaseWhenLoaded>
       {b && (
         <>
           <Stack direction="row" align="center" justify="space-between">
             <AppText
               variant="caption"
               tone={pending ? 'muted' : undefined}
-              style={pending ? undefined : { color: zone.color, fontWeight: '600' }}
+              style={pending ? undefined : { color: bandColor(zone.color, theme.status), fontWeight: '600' }}
             >
               {pending ? 'Budget awaiting upload' : zone.label}
               {date === n.today ? ' so far' : ''}
@@ -144,7 +164,7 @@ export function NutritionEnergyCard({ date, onGoals }: { date: string; onGoals: 
           <CalorieProgress intake={total?.calories ?? null} budget={goal} />
           {provenance && (
             <AppText variant="micro" tone="muted">
-              {budgetLine(provenance, b)}
+              {budgetLine(provenance, b, data?.activeBreakdown)}
             </AppText>
           )}
           {info && (
@@ -152,26 +172,26 @@ export function NutritionEnergyCard({ date, onGoals }: { date: string; onGoals: 
               <Grid columns={3}>
                 <MetricTile
                   label="Eaten"
-                  value={total ? Math.round(total.calories) + ' kcal' : null}
+                  value={total ? formatKcal(total.calories) : null}
                 />
                 <MetricTile
                   label="Burned"
                   value={
-                    b.expenditureKcal == null ? null : Math.round(b.expenditureKcal) + ' kcal'
+                    b.expenditureKcal == null ? null : formatKcal(b.expenditureKcal)
                   }
                 />
                 <MetricTile
                   label="Net"
                   value={
                     total && b.expenditureKcal != null
-                      ? Math.round(total.calories - b.expenditureKcal) + ' kcal'
+                      ? formatKcal(total.calories - b.expenditureKcal)
                       : null
                   }
                 />
               </Grid>
               <AppText variant="caption" tone="muted">
-                Resting {b.restingBaseKcal == null ? '—' : Math.round(b.restingBaseKcal)} kcal ·
-                activity {b.activeKcal == null ? '—' : Math.round(b.activeKcal)} kcal. The
+                Resting {formatKcal(b.restingBaseKcal)} ·
+                activity {formatKcal(b.activeKcal)}. The
                 budget comes from the backend’s energy model.
               </AppText>
               {data?.maintenance && (
@@ -180,7 +200,7 @@ export function NutritionEnergyCard({ date, onGoals }: { date: string; onGoals: 
                     {data.maintenance.source === 'calibrated'
                       ? 'Measured maintenance'
                       : 'Estimated maintenance'}{' '}
-                    · {Math.round(data.maintenance.kcal)} kcal
+                    · {formatKcal(data.maintenance.kcal)}
                   </AppText>
                   <AppText variant="caption" tone="muted">
                     {data.maintenance.source === 'calibrated'
@@ -213,6 +233,8 @@ export function NutritionEnergyCard({ date, onGoals }: { date: string; onGoals: 
             </Stack>
           )}
         </>
+      )}
+      </StableContent>
       )}
       {!b && data && data.missingProfileFields.length > 0 && (
         <AppText tone="muted">

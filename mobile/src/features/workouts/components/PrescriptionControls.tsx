@@ -1,64 +1,113 @@
-import { capitalize } from '@trainingai/shared/format/capitalize';
-import { useState } from 'react';
 import {
   sessionTimeLimitOptions,
   budgetForPreset,
   timeLimitLabel,
   readDurationPreset,
 } from '@trainingai/shared/workout/duration-model';
-import {
-  AppButton,
-  AppText,
-  Badge,
-  Card,
-  ConfirmationCard,
-  Notice,
-  Picker,
-  Sheet,
-  Stack,
-} from '../../../shared/ui';
-import { useWorkoutAction } from '../data/useWorkoutAction';
+import { todayInTz } from '@trainingai/shared/date-utils';
+import { AppButton, AppText, Card, Notice, Picker, Stack } from '../../../shared/ui';
 import { useSessionPreparation } from '../data/useSessionPreparation';
+import type { PlanStartModel } from '../data/plan-start';
+import { useWorkoutContext } from '../WorkoutProvider';
+import { dailyCheckStrip } from '../../home/data/recommendation-reasons';
+import { DeloadStrip } from '../../home/components/DeloadStrip';
+import { useHomeState } from '../../home/data/HomeProvider';
+import { PlanStartCard } from './PlanStartCard';
+import { failureNotice } from '../../../core/reporting/index.ts';
+import { useState } from 'react';
 
+/**
+ * The AI program's pre-workout body (#3900, mockup 1A): the day's plan and, above it, a rest or swap
+ * suggestion with its own button. Start and "Deload today instead" are in the screen footer. Accept,
+ * Dismiss, Regenerate, the phase picker and the Full / Deload switch are gone: the plan is applied, and
+ * a manual phase change is on the Program screen.
+ */
 export function PrescriptionControls({
   preparation,
+  model,
+  onSelect,
 }: {
   preparation: ReturnType<typeof useSessionPreparation>;
+  model: PlanStartModel;
+  onSelect: (id: string) => void;
 }) {
   const action = preparation.action;
-  const [confirm, setConfirm] = useState<string | null>(null);
-  const state = preparation.state.data?.state;
-  const prescription = state?.prescription;
-  const blocked =
-    preparation.session?.exercises
-      .filter((exercise) => exercise.deloaded && !exercise.preDeloadStyle?.length)
-      .map((exercise) => exercise.name) ?? [];
+  const workout = useWorkoutContext();
+  const home = useHomeState();
+  const [restError, setRestError] = useState<string | null>(null);
+  const [restRecorded, setRestRecorded] = useState(false);
+  const rest = (resting: boolean) =>
+    home.store
+      ?.chooseRestDay(todayInTz(workout.timezone), resting)
+      .then(() => {
+        setRestError(null);
+        setRestRecorded(resting);
+      })
+      .catch((failure) =>
+        setRestError(
+          failureNotice(
+            resting
+              ? 'Could not save your rest-day choice. Try again.'
+              : 'Could not undo your rest-day choice. Try again.',
+            failure,
+          ),
+        ),
+      );
+  const prescription = preparation.prescribedState?.prescription;
+  // Today's rest-or-lighter call is the app's daily check, the one Home's strip shows.
+  const strip = dailyCheckStrip(workout.catalog?.recommendation);
+  const suggestion = model.suggestion;
   return (
     <>
-      <AppText variant="eyebrow" tone="muted">
-        Intensity today
-      </AppText>
-      <Stack direction="row">
-        <AppButton
-          title={`Full${prescription?.deload ? ' · Override' : ' · As prescribed'}`}
-          variant={!preparation.deload ? 'primary' : 'surface'}
-          busy={action.busy}
-          onPress={() => {
-            preparation.chooseDeload(false);
-            if (blocked.length) {
-              void action.run(preparation.regenerate);
-            }
-          }}
-          style={{ flex: 1 }}
-        />
-        <AppButton
-          title={`Deload${prescription?.deload ? ' · As prescribed' : ' · Lighter loads'}`}
-          variant={preparation.deload ? 'primary' : 'surface'}
-          onPress={() => preparation.chooseDeload(true)}
-          disabled={action.busy}
-          style={{ flex: 1 }}
-        />
-      </Stack>
+      {strip && <DeloadStrip strip={strip} />}
+      {restRecorded && (
+        <Card tone="brand">
+          <AppText variant="label">Rest day recorded</AppText>
+          <AppText variant="caption" tone="muted">
+            Today is marked as a rest day. Start still works if you change your mind.
+          </AppText>
+          <Stack direction="row">
+            <AppButton
+              variant="secondary"
+              title="Undo rest day"
+              onPress={() => {
+                void rest(false);
+              }}
+            />
+          </Stack>
+        </Card>
+      )}
+      {suggestion && !restRecorded && (
+        <Card tone="brand">
+          <AppText variant="label">{suggestion.title}</AppText>
+          <AppText variant="caption" tone="muted">
+            {suggestion.message}
+          </AppText>
+          {suggestion.action && (
+            <Stack direction="row">
+              <AppButton
+                variant="secondary"
+                title={suggestion.action.label}
+                busy={action.busy}
+                onPress={() => {
+                  if (suggestion.action?.kind === 'accept') {
+                    void action.run(() => preparation.respond('accept'));
+                    return;
+                  }
+                  void rest(true);
+                }}
+              />
+            </Stack>
+          )}
+        </Card>
+      )}
+      {restError && <Notice title="Rest day" message={restError} error />}
+      {preparation.parseError && <Notice title="Session" message={preparation.parseError} />}
+      {action.error && <Notice title="Prescription" message={action.error} />}
+      {preparation.state.error && (
+        <Notice title="Prescription unavailable" message={preparation.state.error} />
+      )}
+      <PlanStartCard model={model} onSelect={onSelect} />
       <Picker
         label="Time limit today"
         value={String(
@@ -76,134 +125,6 @@ export function PrescriptionControls({
           void action.run(() => preparation.setDuration(Number(value)));
         }}
       />
-      {preparation.parseError && <Notice title="Session" message={preparation.parseError} />}
-      {action.error && <Notice title="Prescription" message={action.error} />}
-      {preparation.state.error && (
-        <Notice title="Prescription unavailable" message={preparation.state.error} />
-      )}
-      {!prescription ? (
-        <Card tone="brand">
-          <AppText variant="heading">
-            {preparation.session?.isBaseline ? 'AMRAP baseline' : 'Your prescription'}
-          </AppText>
-          <AppText variant="caption" tone="muted">
-            {preparation.session?.isBaseline
-              ? 'Complete the baseline exercises to establish your working weights.'
-              : 'Generate the current session prescription.'}
-          </AppText>
-          {!preparation.session?.isBaseline && (
-            <AppButton
-              title="Generate prescription"
-              busy={action.busy}
-              onPress={() => {
-                void action.run(preparation.regenerate);
-              }}
-            />
-          )}
-        </Card>
-      ) : (
-        <Card tone="brand">
-          <Stack direction="row" justify="space-between">
-            <AppText variant="heading">
-              {prescription.deload
-                ? 'Deload session'
-                : prescription.phase[0]?.toUpperCase() + prescription.phase.slice(1)}
-            </AppText>
-            <Badge label={(state?.prescriptionStatus ?? '').replace(/_/g, ' ')} />
-          </Stack>
-          <AppText variant="caption" tone="muted">
-            {prescription.reasoning}
-          </AppText>
-          <AppText variant="caption">
-            Working time · ~
-            {Math.round(
-              preparation.options.fullOverride && prescription.fullSession
-                ? prescription.fullSession.estimatedSessionDurationMin
-                : prescription.estimatedSessionDurationMin,
-            )}{' '}
-            min
-          </AppText>
-          {state?.prescriptionStatus === 'pending' && (
-            <Stack direction="row">
-              <AppButton
-                title="Accept"
-                busy={action.busy}
-                onPress={() => {
-                  void action.run(() => preparation.respond('accept'));
-                }}
-              />
-              <AppButton
-                title="Dismiss"
-                variant="surface"
-                disabled={action.busy}
-                onPress={() => {
-                  void action.run(() => preparation.respond('dismiss'));
-                }}
-              />
-            </Stack>
-          )}
-          {['transition_recommended', 'deload_recommended'].includes(prescription.phaseAction) && (
-            <AppButton
-              title={`Move to ${prescription.phase}`}
-              variant="secondary"
-              onPress={() => setConfirm(prescription.phase)}
-            />
-          )}
-          <AppButton
-            title="Regenerate"
-            variant="ghost"
-            busy={action.busy}
-            onPress={() => {
-              void action.run(preparation.regenerate);
-            }}
-          />
-          <Picker
-            label="Advance phase"
-            value=""
-            options={['baseline', 'accumulation', 'intensification', 'realisation', 'deload'].map(
-              (value) => ({ value, label: capitalize(value) }),
-            )}
-            disabled={action.busy}
-            onChange={setConfirm}
-          />
-        </Card>
-      )}
-      {preparation.options.fullOverride && blocked.length > 0 && (
-        <Notice
-          title="Some exercises remain deloaded"
-          message={`${blocked.join(', ')}: full numbers were not recorded. Regenerate or keep these prescribed loads.`}
-        />
-      )}
-      <Sheet visible={confirm !== null} title="Change phase" onClose={() => setConfirm(null)}>
-        {action.error && <Notice title="Prescription" message={action.error} />}
-        {confirm && (
-          <ConfirmationCard
-            title={`Move to ${confirm}?`}
-            message="This changes the session's training phase and regenerates its prescription."
-            confirmLabel="Change phase"
-            cancelLabel="Cancel"
-            busy={action.busy}
-            onConfirm={() => {
-              void action
-                .run(() =>
-                  preparation.transition(
-                    confirm,
-                    prescription?.phase !== confirm ||
-                      !['transition_recommended', 'deload_recommended'].includes(
-                        prescription?.phaseAction ?? '',
-                      ),
-                  ),
-                )
-                .then((saved) => {
-                  if (saved) {
-                    setConfirm(null);
-                  }
-                });
-            }}
-            onCancel={() => setConfirm(null)}
-          />
-        )}
-      </Sheet>
     </>
   );
 }

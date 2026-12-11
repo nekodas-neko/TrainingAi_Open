@@ -3,10 +3,13 @@ import { MoodFieldsSchema, type MoodFields } from '@trainingai/shared/validation
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import { RefreshPolicy } from '../../../core/sync/RefreshPolicy.ts';
 import type { AccountConnection } from '../../account/session.ts';
-import { ApiError, isRejectedForGood } from '../../account/api/client.ts';
+import { UploadRejected, isAuthRefusal, isRejectedForGood } from '../../account/api/client.ts';
+import { readPushAnswer } from '../../../core/sync/push-answer.ts';
 import { isCalendarDate } from '@trainingai/shared/date-utils';
+import { dropSharedRead, sharedGet } from '../../../core/sync/SharedRead.ts';
 import { moodSchema, preferencesSchema, type HomePreferences, type Mood } from './models.ts';
-import { failureNotice } from '../../../core/reporting/index.ts';
+import { failureNotice, reportError } from '../../../core/reporting/index.ts';
+import { rememberAnswered, sameWalks, type DetectedWalk } from './detected-walks.ts';
 
 const dateSchema = z
   .string()
@@ -18,6 +21,8 @@ const operationSchema = z.discriminatedUnion('kind', [
     id: z.uuid(),
     date: dateSchema,
     payload: MoodFieldsSchema,
+    /** Server refusals of this push so far; set aside once they reach MAX_MUTATION_ATTEMPTS. */
+    attempts: z.number().int().positive().optional(),
   }),
   z.object({ kind: z.literal('preferences'), id: z.uuid(), payload: preferencesSchema }),
   z.object({ kind: z.literal('rest'), id: z.uuid(), date: dateSchema, resting: z.boolean() }),
@@ -33,6 +38,17 @@ const diskSchema = z.object({
   savedAt: z.record(z.string(), z.number()),
   restDays: z.record(z.string(), z.boolean()).default({}),
   markers: z.record(z.string(), z.boolean()).default({}),
+  setAside: z.string().nullable().default(null),
+  answeredWalks: z.array(z.number()).default([]),
+  offeredWalks: z
+    .array(
+      z.object({
+        startMs: z.number().finite(),
+        endMs: z.number().finite(),
+        durationMin: z.number().finite(),
+      }),
+    )
+    .default([]),
 });
 type Operation = z.infer<typeof operationSchema>;
 export type HomeChange = Operation['kind'];
@@ -49,6 +65,12 @@ export type HomeState = {
   error: string | null;
   restDays: Record<string, boolean>;
   markers: Record<string, boolean>;
+  /** The set-aside notice, kept on disk until the person has seen it (acknowledgeSetAside). */
+  setAside: string | null;
+  /** Start times of detected walks the person saved or dismissed, kept three days (#3625). */
+  answeredWalks: number[];
+  /** Today's detected walks as last offered, held until answered as the current app does (#3625). */
+  offeredWalks: DetectedWalk[];
 };
 export const emptyHome: HomeState = {
   ready: false,
@@ -63,6 +85,9 @@ export const emptyHome: HomeState = {
   error: null,
   restDays: {},
   markers: {},
+  setAside: null,
+  answeredWalks: [],
+  offeredWalks: [],
 };
 function sameFields(actual: Record<string, unknown>, expected: Record<string, unknown>) {
   return Object.entries(expected).every(
@@ -74,7 +99,11 @@ export class HomeStore {
   private listeners = new Set<() => void>();
   private initializing: Promise<void> | null = null;
   private writes: Promise<unknown> = Promise.resolve();
+  // Writes begun and not yet settled. An enqueue publishes only after its write, so while this is
+  // above zero a queue that looks empty may be about to fill (#4356).
+  private unsettled = 0;
   private flushing: Promise<void> | null = null;
+  private confirmedKinds = new Set<HomeChange>();
   private requests = new Map<string, Promise<void>>();
   private policies = new Map<string, RefreshPolicy>();
   private generation = 0;
@@ -115,7 +144,7 @@ export class HomeStore {
             throw new Error('Wrong account cache.');
           }
           if (generation === this.generation) {
-            this.publish({ ...(saved ?? {}), ready: true });
+            this.publish({ ...(saved ?? {}), ready: true, error: null });
           }
         } catch (failure) {
           if (generation === this.generation) {
@@ -133,6 +162,7 @@ export class HomeStore {
   }
   private write(update: (state: HomeState) => Partial<HomeState>) {
     const generation = this.generation;
+    this.unsettled++;
     const work = this.writes.then(async () => {
       if (generation !== this.generation || !this.current.ready) {
         return;
@@ -153,6 +183,8 @@ export class HomeStore {
       if (generation === this.generation) {
         this.publish(patch);
       }
+    }).finally(() => {
+      this.unsettled--;
     });
     this.writes = work.catch(() => {});
     return work;
@@ -209,6 +241,37 @@ export class HomeStore {
     this.guard();
     await this.write((state) => ({ markers: { ...state.markers, [key]: marked } }));
   }
+  /**
+   * Sets `key` and removes every other marker that starts with `prefix`, so a per-day marker does not
+   * pile up. `marked = false` takes `key` back out entirely.
+   */
+  async markOnly(prefix: string, key: string, marked = true) {
+    this.guard();
+    await this.write((state) => {
+      const markers = Object.fromEntries(
+        Object.entries(state.markers).filter(([k]) => !k.startsWith(prefix) && k !== key),
+      );
+      return { markers: marked ? { ...markers, [key]: true } : markers };
+    });
+  }
+  /** A detected walk was saved or dismissed; `answered = false` takes it back (an undone dismissal). */
+  async answerWalk(startMs: number, answered = true) {
+    this.guard();
+    await this.write((state) => ({
+      answeredWalks: answered
+        ? rememberAnswered(state.answeredWalks, startMs, this.now())
+        : state.answeredWalks.filter((t) => t !== startMs),
+    }));
+  }
+  /** Remembers today's offered walks (`offeredToday`); nothing is written while they are unchanged. */
+  async holdWalks(walks: readonly DetectedWalk[]) {
+    if (!this.current.ready || this.current.denied || sameWalks(walks, this.current.offeredWalks)) {
+      return;
+    }
+    await this.write((state) =>
+      sameWalks(walks, state.offeredWalks) ? {} : { offeredWalks: walks.map((walk) => ({ ...walk })) },
+    );
+  }
   async postponeGoals(date: string) {
     this.guard();
     const op = operationSchema.parse({ kind: 'goal-review', id: this.uuid() });
@@ -217,6 +280,21 @@ export class HomeStore {
       operations: [...state.operations, op],
     }));
     void this.sync();
+  }
+  /**
+   * Takes back a postpone (its undo). A still-queued `goal-review` op is dropped with the marker;
+   * one already sent stands, because the server has no way to un-touch a review date. The op at the
+   * head of the queue may be in flight, so only the ones behind it are dropped.
+   */
+  async cancelGoalsPostpone(date: string) {
+    this.guard();
+    await this.write((state) => {
+      const head = this.flushing ? state.operations[0]?.id : undefined;
+      return {
+        markers: { ...state.markers, [`goals:${date}`]: false },
+        operations: state.operations.filter((op) => op.kind !== 'goal-review' || op.id === head),
+      };
+    });
   }
   refresh(kind: 'preferences' | 'mood', date: string, manual = false): Promise<void> {
     const key = kind === 'preferences' ? kind : `${kind}:${date}`;
@@ -248,7 +326,7 @@ export class HomeStore {
         const response =
           kind === 'mood'
             ? moodSchema.nullable().parse(await this.connection.get('/api/mood', { date }))
-            : preferencesSchema.parse(await this.connection.get('/api/user/preferences'));
+            : preferencesSchema.parse(await sharedGet(this.connection, '/api/user/preferences', 0));
         if (
           kind === 'mood' &&
           response &&
@@ -287,7 +365,7 @@ export class HomeStore {
       } catch (cause) {
         if (generation === this.generation) {
           policy.failed();
-          const denied = cause instanceof ApiError && [401, 403].includes(cause.status);
+          const denied = isAuthRefusal(cause);
           if (denied) {
             this.denialRevision++;
           }
@@ -312,9 +390,27 @@ export class HomeStore {
     void work.finally(() => this.requests.delete(key));
     return work;
   }
+  /** The person has seen the set-aside notice; it no longer comes back after a sync or a restart. */
+  async acknowledgeSetAside() {
+    if (!this.current.setAside) {
+      return;
+    }
+    await this.write(() => ({
+      setAside: null,
+    }));
+  }
   sync(): Promise<void> {
     if (this.flushing) {
       return this.flushing;
+    }
+    // Loaded, nothing queued and no error to clear: a sync would only publish "syncing" twice.
+    if (
+      this.current.ready &&
+      !this.current.error &&
+      !this.current.operations.length
+    ) {
+      // A write still in flight may be the change about to be queued: wait for it, then decide.
+      return this.unsettled ? this.writes.then(() => this.sync()) : Promise.resolve();
     }
     const generation = this.generation;
     this.flushing = (async () => {
@@ -323,11 +419,11 @@ export class HomeStore {
         return;
       }
       this.publish({ syncing: true });
-      let setAside: string | null = null;
       try {
         while (this.current.operations.length && generation === this.generation) {
           const op = this.current.operations[0];
           let accepted = true;
+          let notice: string | null = null;
           try {
             if (op.kind === 'mood') {
               const result = z
@@ -344,8 +440,24 @@ export class HomeStore {
                     ],
                   }),
                 );
-              if (result.processed !== 1 || result.errors?.length) {
-                throw new Error('Upload not accepted.');
+              const verdict = readPushAnswer(
+                { id: op.id, domain: 'mood_logs', date: op.date, attempts: op.attempts },
+                result,
+              );
+              if (verdict.kind === 'hold') {
+                throw new Error(verdict.error);
+              }
+              if (verdict.kind === 'refused') {
+                if (verdict.final) {
+                  throw new UploadRejected();
+                }
+                // Counted and kept; the next sync tries it again (the queue waits behind it).
+                await this.write((state) => ({
+                  operations: state.operations.map((x) =>
+                    x.id === op.id && x.kind === 'mood' ? { ...x, attempts: verdict.attempts } : x,
+                  ),
+                }));
+                throw new Error(verdict.error);
               }
               const row = moodSchema
                 .nullable()
@@ -383,7 +495,9 @@ export class HomeStore {
                 throw new Error('Preference writes unavailable.');
               }
               const response = preferencesSchema.parse(
-                await this.connection.patch('/api/user/preferences', op.payload),
+                await this.connection.patch('/api/user/preferences', op.payload).finally(() =>
+                  dropSharedRead(this.connection, '/api/user/preferences'),
+                ),
               );
               if (!sameFields(response, op.payload)) {
                 throw new Error('Readback not confirmed.');
@@ -408,7 +522,7 @@ export class HomeStore {
               return;
             }
             accepted = false;
-            setAside = failureNotice(
+            notice = failureNotice(
               'One change was kept on this phone only; the server did not accept it.',
               cause,
             );
@@ -416,18 +530,23 @@ export class HomeStore {
           if (generation !== this.generation) {
             return;
           }
+          // The notice is saved in the write that drops the op, so a later op failing cannot lose it.
           await this.write((state) => ({
             operations: state.operations.filter((x) => x.id !== op.id),
+            ...(notice ? { setAside: notice } : {}),
             error: null,
           }));
           if (accepted) {
-            this.changed(op.kind);
+            this.confirmedKinds.add(op.kind);
           }
         }
-        this.publish({ error: setAside });
+        if (generation === this.generation) {
+          // The set-aside notice has its own field and outlasts the sync; `error` is for live failures.
+          this.publish({ error: null });
+        }
       } catch (cause) {
         if (generation === this.generation) {
-          const denied = cause instanceof ApiError && [401, 403].includes(cause.status);
+          const denied = isAuthRefusal(cause);
           if (denied) {
             this.denialRevision++;
           }
@@ -438,9 +557,22 @@ export class HomeStore {
         }
       }
     })().finally(() => {
+      const kinds = [...this.confirmedKinds];
+      this.confirmedKinds.clear();
       if (generation === this.generation) {
         this.flushing = null;
         this.publish({ syncing: false });
+      }
+      // #4469: once per kind when the run ends, also one that stopped half way, not once per change.
+      // After the queue is released, and caught per kind: a listener that throws must not leave the
+      // store syncing for ever, nor stop the other kinds being announced. Not for a cancelled run
+      // (sign-out, clear account): that account is not read again.
+      for (const kind of generation === this.generation ? kinds : []) {
+        try {
+          this.changed(kind);
+        } catch (failure) {
+          reportError(failure);
+        }
       }
     });
     return this.flushing;

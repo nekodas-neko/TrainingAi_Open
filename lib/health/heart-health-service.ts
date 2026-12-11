@@ -1,10 +1,13 @@
 import type { WorkoutRepository } from '@/lib/data/repository'
+import { READ } from '@trainingai/shared/health/read-names'
 import { resolveHrProfile } from '@trainingai/shared/health/hr-profile'
 import {
   activityLogWindow, heartHealthDayOutcome, heartHealthFloorBpm, heartHealthMinutes, heartHealthRescore, heartHealthVerdict,
   type HeartHealthActivity, type HeartHealthDayOutcome,
 } from '@trainingai/shared/running/heart-health'
 import { todayInTz } from '@trainingai/shared/date-utils'
+import { budgetActivityLogs, HEALTH_CONNECT_SOURCE } from '@trainingai/shared/health/health-connect-workouts'
+import { readEveningBefore } from '@/lib/health/oura-budget-activities'
 
 /**
  * Issue 2093. Server half of the heart-health activity: measures each logged activity's minutes at
@@ -32,47 +35,71 @@ export interface HeartHealthDay {
 
 type Profile = { maxHr: number; restingHr: number }
 
+/** #4546: told which read failed (and why) when a day is measured from less than it should be. Only the
+ *  running-plan answer passes one, to mark itself degraded; nothing is stored from a day either way. */
+export type HeartHealthOnDegraded = (read: string, err?: unknown) => void
+
 /** Minutes at or above the heart-health floor inside one activity's window, or null when it cannot
  *  be placed or nothing recorded a heart rate across it. */
 async function activityEffortMin(
   repo: WorkoutRepository, userId: string, tz: string, floorBpm: number,
   log: { date: string; startTime?: string | null; endTime?: string | null; durationMin?: number | null },
+  onDegraded?: HeartHealthOnDegraded,
 ): Promise<number | null> {
   const window = activityLogWindow(log, tz)
   if (!window) return null
-  const rows = await repo.getHrForWindow(userId, window.from, window.to)
-  if (rows.length < 2) return null
+  const rows = await repo.getHrForWindow(userId, window.from, window.to).catch((err: unknown) => {
+    // A failed read is not "no heart rate recorded": still no minutes, but the caller is told.
+    if (!onDegraded) throw err
+    onDegraded(READ.activityHeartRate, err)
+    return null
+  })
+  if (!rows || rows.length < 2) return null
   const readings = rows.map((r) => ({
     timestamp: (r.timestamp instanceof Date ? r.timestamp : new Date(r.timestamp)).getTime(),
     bpm: r.bpm,
   }))
-  return heartHealthMinutes(readings, floorBpm)
+  // The readings are this activity's own window, so every gap is inside it (#3775).
+  return heartHealthMinutes(readings, floorBpm, { windows: 'all' })
 }
 
 /** Every prescription day in [from, to] with its activities, their counted minutes and the verdict. */
 export async function heartHealthDays(
   repo: WorkoutRepository, userId: string, tz: string, from: string, to: string,
   profile?: Profile,
+  onDegraded?: HeartHealthOnDegraded,
 ): Promise<HeartHealthDay[]> {
-  const [runs, logs, resolved] = await Promise.all([
+  const [allRuns, logs, resolved] = await Promise.all([
     repo.getPrescribedRuns(userId, from, to),
     repo.listActivityLogs(userId, from, to),
     profile ? Promise.resolve(profile) : resolveHrProfile(repo, userId, tz),
   ])
+  // #3779: a walking plan's day (`run_type = 'walk'`) is judged by the walking plan's own rules,
+  // on the server (`walking-plan-service.ts`), never by this one.
+  const runs = allRuns.filter((r) => r.runType !== 'walk')
   if (runs.length === 0) return []
   const floorBpm = heartHealthFloorBpm({ maxHr: resolved.maxHr, restingHr: resolved.restingHr })
   const runDates = new Set(runs.map((r) => r.date))
   const today = todayInTz(tz)
 
+  // #3646: a Health Connect copy of an in-app log is the same workout, so it is measured once, by the
+  // energy budget's rule (`budgetActivityLogs`: the two share half the shorter window). Matched
+  // against logs only: strength sessions are not heart-health activities, so a watch's copy of a gym
+  // session still counts here, as it did.
+  const eveningBefore = logs.some((l) => l.externalSource === HEALTH_CONNECT_SOURCE)
+    ? await readEveningBefore(repo, userId, from, onDegraded ? () => onDegraded(READ.eveningBefore, new Error('evening before read lost')) : undefined)
+    : []
+  const counted = budgetActivityLogs(logs, [], tz, eveningBefore)
+
   // Only the days that carry a prescription need their activities measured.
-  const measured = await Promise.all(logs.filter((l) => runDates.has(l.date)).map(async (l): Promise<[string, HeartHealthActivity]> => [
+  const measured = await Promise.all(counted.filter((l) => runDates.has(l.date)).map(async (l): Promise<[string, HeartHealthActivity]> => [
     l.date,
     {
       id: l.id,
       title: l.title,
       activityType: l.activityType,
       durationMin: l.durationMin ?? null,
-      effortMin: await activityEffortMin(repo, userId, tz, floorBpm, l).catch(() => null),
+      effortMin: await activityEffortMin(repo, userId, tz, floorBpm, l, onDegraded).catch(() => null),
     },
   ]))
   const byDate = new Map<string, HeartHealthActivity[]>()

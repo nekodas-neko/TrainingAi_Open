@@ -2,6 +2,8 @@ import { AppearancePanel } from '../components/AppearancePanel';
 import { BackgroundSettings } from '../../weather/components/BackgroundSettings';
 import { WeatherSettings } from '../../weather/components/WeatherSettings';
 import { IntegrationSettings } from '../../platform/components/IntegrationSettings';
+import { HealthAlertsSetting } from '../../health/components/HealthAlertsSetting';
+import { ReminderPreferenceSwitch } from '../../platform/components/ReminderPreferenceSwitch';
 import { OuraMorningSyncSetting } from '../../health/components/OuraMorningSyncSetting';
 import { AppText, AppButton, Card } from '../../../shared/ui';
 import { useAccountContext } from '../../account/AccountProvider';
@@ -10,7 +12,6 @@ import { diagnosticsAvailable } from '../../../development/diagnostics/client';
 import { AccountPanel } from '../../account/components/AccountPanel';
 import { useState } from 'react';
 import { HomeLayoutSheet } from '../../home/components/HomeLayoutSheet';
-import { FeatureRow } from '../../../shared/ui';
 
 export function SettingsScreen() {
   const account = useAccountContext();
@@ -34,14 +35,11 @@ export function SettingsScreen() {
       </Card>
       <Card>
         <AppText variant="heading">Preferences</AppText>
-        <FeatureRow
-          title="Health anomaly alerts"
-          subtitle="Notification scheduling is deferred"
-        />
-        <FeatureRow
-          title="Live workout & activity status"
-          subtitle="Lock-screen status remains deferred"
-        />
+        <ReminderPreferenceSwitch name="dayReviewReminders" />
+        <HealthAlertsSetting />
+        <AppText variant="caption" tone="muted">
+          Live workout status: shown as an Android Live Update while a workout runs.
+        </AppText>
       </Card>
       <AccountPanel />
       {diagnosticsAvailable && (

@@ -1,20 +1,23 @@
 import { DEFAULT_TZ, dateStrMidnightInTz, shiftDateStr, ageFromDob } from '@trainingai/shared/date-utils'
+import { READ } from '../read-names'
+import { mean } from '@trainingai/shared/stats'
 import { latestWeightKg } from '@trainingai/shared/health/latest-weight'
-import { computeActivityScore, strengthWindowEndingAt } from '@trainingai/shared/health/activity-score'
 import { finalisedPreTaper } from '@trainingai/shared/health/activity-day'
 import { loadActivityDay } from '@trainingai/shared/health/activity-day-load'
-import { excludeLowWearDays, toOuraByDate, isLowWearDay } from '@trainingai/shared/health/wear-confidence'
+import { excludeLowWearDays, wearByDate, isLowWearDay } from '@trainingai/shared/health/wear-confidence'
 import { BASELINE_MIN_NIGHTS } from '@trainingai/shared/health/readiness-composite'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { sleepFeelLabel } from '@trainingai/shared/health/sleep-feel-calibration'
-import { nightSessions } from '@trainingai/shared/health/sleep-night'
-import { canonicalNightsByDate } from '@/lib/health/readiness-night-inputs'
+import { nightSessions, canonicalNightsByDate } from '@trainingai/shared/health/sleep-night'
+import { ouraDailyWear, ouraTemperatureDeviations } from '@/lib/oura/cloud/readiness-signals-map'
 import { buildSleepAudit } from './sleep'
 import { buildReadinessAudit } from './readiness'
 import { buildActivityAudit } from './activity'
 import { buildHeartRateAudit } from './heart-rate'
 import type { DayAudit, PillarAudit } from './types'
 import { answeredMorningScales } from '../self-report'
+import { readSwitchDay, SWITCH_DAY_READ } from '../switch-day-read'
+import { stopsAStoredRow } from '../stored-row-reads'
 
 /** Trailing history fetched so the 28-day baselines and the ACWR chronic window are complete. */
 export const AUDIT_HISTORY_DAYS = 28
@@ -28,6 +31,14 @@ export interface BuildDayAuditOptions {
   /** Local day to audit, YYYY-MM-DD. */
   date: string
   tz?: string
+  /**
+   * #4548: what to do with a read that fails. Left out, a failed read that a stored row is built on
+   * (`STORED_ROW_READS`) FAILS the audit (as the rest of the batch does), so a caller that stores from it (`scoreFinishedDayReadiness`, the admin backfill)
+   * never stores a night built on an empty stand-in: the day waits for a clean pass. A caller that only
+   * displays passes this and keeps answering: each lost read is named to it, the stand-in is used as
+   * before, and `DayAudit.degraded` lists them.
+   */
+  onDegraded?: (name: string) => void
 }
 
 /**
@@ -39,8 +50,20 @@ export interface BuildDayAuditOptions {
  * date, it does not re-implement any formula. Where a recompute disagrees with the value persisted
  * for that day, the pillar reports `storedMatchesRecompute: false` rather than silently picking one.
  */
-export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ }: BuildDayAuditOptions): Promise<DayAudit> {
+export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ, onDegraded }: BuildDayAuditOptions): Promise<DayAudit> {
   const warnings: string[] = []
+  const lostNames = new Set<string>()
+  // A read that fails: fail the audit (no `onDegraded`), or name it and use its stand-in (display).
+  // #4548: a storing caller (no `onDegraded`) fails only on a read the payload's own table says a stored
+  // row is built on (`STORED_ROW_READS`); the others (movement, goals, treadmill steps, doses, the heart
+  // rate profile) feed only served figures, so they are named, as in a display audit.
+  const lose = (name: string, cause?: unknown): void => {
+    if (!onDegraded && stopsAStoredRow(name)) throw cause ?? new Error(`[day-audit] ${name} could not be read for ${date}`)
+    lostNames.add(name)
+    onDegraded?.(name)
+  }
+  const settle = <T>(name: string, read: Promise<T>, empty: T): Promise<T> =>
+    read.catch(cause => { lose(name, cause); return empty })
 
   const dayMid = dateStrMidnightInTz(date, tz)
   const nextMid = dateStrMidnightInTz(shiftDateStr(date, 1), tz)
@@ -50,11 +73,12 @@ export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ }: Bui
 
   const [
     bodyMetrics, sleepSessions, workoutSessions, ouraRows,
-    hrRows, summaries, derivedRows, mood, user, activityLogs, nutrition, morningCheckin, userGoals,
-    ouraCloudContributors, switchDay,
+    hrRows, summaries, derivedRows, mood, user, activityLogsTwoDays, nutrition, morningCheckin, userGoals,
+    recoveryContributors, switchDayRead, recoveryHours,
   ] = await Promise.all([
     repo.listBodyMetrics(userId, fromIso, date),
-    repo.listSleepSessions(userId, fromIso, date),
+    // #4548: the nights' own device lookup is a switch-day read too.
+    repo.listSleepSessions(userId, fromIso, date, { onSwitchDayUnread: () => lose(SWITCH_DAY_READ) }),
     // ACWR needs the full chronic window ending at the audited day, not at today.
     repo.getWorkoutSessionsFrom(userId, dateStrMidnightInTz(fromIso, tz)),
     repo.getOuraDaily(userId, fromIso, date),
@@ -63,39 +87,45 @@ export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ }: Bui
     repo.getOuraDailyDerived(userId, fromIso, date),
     repo.getMoodLog(userId, date),
     repo.getUserById(userId),
-    repo.listActivityLogs(userId, date, date),
+    // The audited day and the one before it: yesterday's treadmill steps feed the prev-day contributor (#3134).
+    repo.listActivityLogs(userId, yesterdayIso, date),
     repo.listFoodLogsSummary(userId, date, date),
     // The morning check-in's own sleep rating. Deliberately NOT a scoring input (owner decision,
     // finding Q-16) — it sits in the audit context so "what the model said" and "what it felt
     // like" are readable side by side on the same day.
     repo.getDayCheckin(userId, date, 'morning'),
     // Q-524: the audit must score steps against the same goal the live route does.
-    repo.getUserGoals(userId).catch(() => null),
-    // #3077: Oura's recovery-index contributor, the one input Oura sends no value for (as the live score reads it).
-    repo.getOuraCloudReadinessContributors(userId, fromIso, date).catch(() => []),
-    // A failed lookup reads as no switch, so the ring's value stands (as the live payload does).
-    repo.getOuraCloudSwitchDay(userId).catch(() => null),
+    settle(READ.goals, repo.getUserGoals(userId), null),
+    // #3077: a source's own recovery contributor, the one input with no underlying value (as the live score reads it).
+    settle(READ.recoveryContributors, repo.getRecoveryContributors(userId, fromIso, date), [] as Awaited<ReturnType<typeof repo.getRecoveryContributors>>),
+    // A failed lookup still reads as no switch (as the live payload does); #4548: it fails a storing audit.
+    readSwitchDay(repo, userId),
+    // #3075 stage 2: the live score's own-hours input, so the audit explains the same recovery index.
+    settle(READ.overnightRecovery, repo.getOvernightRecoveryHours(userId, Array.from({ length: 8 }, (_, i) => shiftDateStr(date, -i)), tz), [] as Awaited<ReturnType<typeof repo.getOvernightRecoveryHours>>),
   ])
 
+  if (!switchDayRead.ok) lose(SWITCH_DAY_READ)
+  const switchDay = switchDayRead.day
+
   // Everything below is scoped to the audited day, never "today".
+  const activityLogs = activityLogsTwoDays.filter(a => a.date === date)
   const sessionsUpToDay = workoutSessions.filter(ws => new Date(ws.startedAt).getTime() < nextMid.getTime())
-  const ouraByDate = toOuraByDate(ouraRows)
+  // #3668: wear in the generic shape the connector maps, as the live route reads it.
+  const wear = wearByDate(ouraDailyWear(ouraRows))
   const ouraToday = ouraRows.find(r => r.date === date) ?? null
   const derivedForDay = derivedRows.find(r => r.day === date) ?? null
   const dayMetrics = bodyMetrics.find(m => m.date === date) ?? null
-  const yesterdayMetrics = bodyMetrics.find(m => m.date === yesterdayIso) ?? null
 
   const summariesUpToDay = summaries.filter(s => s.date <= date)
   const summary = summariesUpToDay.find(s => s.date === date) ?? null
   const priorSummary = [...summariesUpToDay].reverse().find(s => s.date < date) ?? null
 
   // ── Personal baselines (28-day, low-wear days excluded — the live route's rule) ──
-  const hrvRows = excludeLowWearDays(bodyMetrics.filter(m => m.hrvMs != null && m.hrvMs > 0), ouraByDate)
-  const rhrRows = excludeLowWearDays(bodyMetrics.filter(m => m.restingHeartRate != null && m.restingHeartRate > 0), ouraByDate)
+  const hrvRows = excludeLowWearDays(bodyMetrics.filter(m => m.hrvMs != null && m.hrvMs > 0), wear)
+  const rhrRows = excludeLowWearDays(bodyMetrics.filter(m => m.restingHeartRate != null && m.restingHeartRate > 0), wear)
   const recentHrvRows = bodyMetrics.filter(m => m.date >= from7dIso && m.date <= date && m.hrvMs != null && m.hrvMs > 0)
   const recentRhrRows = bodyMetrics.filter(m => m.date >= from7dIso && m.date <= date && m.restingHeartRate != null && m.restingHeartRate > 0)
 
-  const mean = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null)
   const baselineHrv = hrvRows.length >= BASELINE_MIN_SAMPLE_DAYS ? mean(hrvRows.map(m => m.hrvMs!)) : null
   const baselineRhr = rhrRows.length >= BASELINE_MIN_SAMPLE_DAYS ? mean(rhrRows.map(m => m.restingHeartRate!)) : null
   const recentHrv = mean(recentHrvRows.map(m => m.hrvMs!))
@@ -116,7 +146,12 @@ export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ }: Bui
   // The Activity pillar's inputs are the shared scorer's own (#2435): the audited day is scored by
   // `loadActivityDay`, the function the live screen and the finalise use, so `storedMatchesRecompute`
   // cannot disagree with them. The HR profile is resolved there too.
-  const activityDay = await loadActivityDay(repo, userId, tz, date)
+  // #4548: today's live path swallows its lost reads; they are named here (a display audit answers
+  // marked, a storing one fails like the reads above). A finished day throws on them instead, except a
+  // lost switch-day lookup for a display audit: that answers (as it did before this PR) and names `switch day`;
+  // a storing audit (no `onDegraded`) still fails on it.
+  const activityDay = await loadActivityDay(repo, userId, tz, date, { onDegraded: name => lose(name), allowLostSwitchDay: onDegraded !== undefined })
+  if (activityDay.switchDayLost) lose(SWITCH_DAY_READ)
   const { load, signals } = activityDay
   const acwr = activityDay.acwr
   const acwrExcludedReason = acwr == null && load.acwr != null
@@ -148,7 +183,8 @@ export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ }: Bui
 
   const activityInput = {
     date, goals, goalProfile,
-    steps: dayMetrics?.steps ?? null,
+    // The score's own step count, treadmill steps included (#3134).
+    steps: signals.steps,
     activeCalories: dayMetrics?.activeCalories ?? null,
     zoneMinutes: signals.zoneMinutes, moveHours: signals.moveHours, moveHoursGoal: signals.moveHoursGoal,
     strengthSessionToday: signals.strengthSessionToday,
@@ -159,24 +195,18 @@ export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ }: Bui
     derived: derivedForDay,
   }
 
-  // TN-77(a): the audit shares readiness's defect, so it shares the fix — yesterday's contributor
-  // is scored on yesterday's window, not the day being audited.
-  const prevWindow = strengthWindowEndingAt(sessionsUpToDay, yesterdayIso, tz)
-  const prevDayActivityScore = (yesterdayMetrics || prevWindow.sessions7d > 0)
-    ? computeActivityScore({
-        steps: yesterdayMetrics?.steps ?? null,
-        activeCalories: yesterdayMetrics?.activeCalories ?? null,
-        sessions7d: prevWindow.sessions7d, volume7dKg: prevWindow.volume7dKg, goals,
-      })?.preTaperScore ?? null
-    : null
-
   // #2435: readiness's activity balance is the previous COMPLETED day's score, as the live payload
   // reads it: the stored final value when that day was finalised, else that day scored from its own
   // inputs by the same loader the finalise stores from.
   const prevCompletedDayActivity = finalisedPreTaper(derivedRows.find(r => r.day === yesterdayIso)?.activityContributors)
-    ?? (await loadActivityDay(repo, userId, tz, yesterdayIso).catch(err => {
+    ?? (await loadActivityDay(repo, userId, tz, yesterdayIso, { allowLostSwitchDay: true }).catch(err => {
+      lose("yesterday's activity", err)
       warnings.push(`Previous day's activity could not be scored: ${err instanceof Error ? err.message : String(err)}`)
       return null
+    }).then(d => {
+      // #4548: the figure stands (it is what the audit always showed); a storing caller fails on the loss.
+      if (d?.switchDayLost) lose(SWITCH_DAY_READ)
+      return d
     }))?.result?.preTaperScore
     ?? null
 
@@ -185,15 +215,15 @@ export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ }: Bui
     date, summary, priorSummary,
     sleepScore: sleep?.score ?? null,
     activityScore: prevCompletedDayActivity,
-    prevDayActivityScore,
     ouraDaily: ouraToday,
     derived: derivedForDay,
     switchDay,
     generic: {
       bodyMetrics,
       nights: canonicalNightsByDate(nightsAll, tz),
-      ouraDaily: ouraRows,
-      ouraCloudContributors,
+      temperatureDeviations: ouraTemperatureDeviations(ouraRows),
+      recoveryContributors,
+      recoveryHours,
     },
   }))
 
@@ -277,11 +307,12 @@ export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ }: Bui
         hrvBaselineDays: { value: hrvRows.length, unit: 'days', note: `≥${BASELINE_MIN_SAMPLE_DAYS} required for a 28-day HRV baseline.` },
         rhrBaselineDays: { value: rhrRows.length, unit: 'days', note: `≥${BASELINE_MIN_SAMPLE_DAYS} required for a 28-day resting-HR baseline.` },
         intradayHrSamples: { value: hrRows.length, unit: 'samples', note: 'Drives zone-minutes, move-hours and the HR card.' },
-        isLowWearDay: { value: isLowWearDay(ouraToday?.nonWearTimeSec), note: 'Low-wear days are excluded from baselines and skew same-day readings.' },
+        isLowWearDay: { value: isLowWearDay(wear.get(date)?.nonWearSec), note: 'Low-wear days are excluded from baselines and skew same-day readings.' },
         sleepNightsInWindow: { value: sleepSessions.length, unit: 'nights' },
         hasDailySummary: { value: summary != null, note: 'Without an oura_daily_summary row the readiness composite cannot run at all.' },
       },
     },
     warnings,
+    ...(lostNames.size > 0 ? { degraded: [...lostNames].sort() } : {}),
   }
 }

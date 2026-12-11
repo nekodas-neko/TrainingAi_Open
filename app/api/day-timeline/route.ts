@@ -8,10 +8,13 @@ import { fromZonedTime } from 'date-fns-tz'
 import {
   MIN_DISTANCE_M, MIN_AVG_SPEED_KMH, MIN_DURATION_SEC, MAX_DURATION_SEC,
 } from '@/lib/activity/detection-thresholds'
+import type { SourceActivitySession } from '@trainingai/shared/health/activity-sessions'
 import type { SleepSession } from '@trainingai/shared/types/body'
-import { pickPrimarySleep } from '@/lib/sleep/primary-sleep'
+import { gradedNightForDate } from '@trainingai/shared/health/sleep-night'
+import { sessionActiveMin } from '@trainingai/shared/workout/active-duration'
+import { doseTimelineText, isMilligramDosed, vialStanding } from '@trainingai/shared/nutrition/vial-plan'
 
-export type TimelineEventType = 'wakeup' | 'sleep' | 'workout' | 'meal' | 'walk' | 'bedtime' | 'tag'
+export type TimelineEventType = 'wakeup' | 'sleep' | 'workout' | 'meal' | 'walk' | 'bedtime' | 'tag' | 'dose'
 
 export interface TimelineEvent {
   type: TimelineEventType
@@ -37,6 +40,10 @@ export interface TimelineEvent {
   sleepScore?: number
   latencyMin?: number
   tagSource?: string
+  /** A dose row's supplement, so a tap opens that supplement's vial sheet (#2185). */
+  supplementId?: string
+  /** The day the dose was logged against, which the phone matches an unsynced change on. */
+  logDate?: string
 }
 
 // Through the one formatter every other clock time uses (RV-208 ①). This route formatted `h:mm a`
@@ -45,20 +52,13 @@ function fmtTime(d: Date, tz: string): string {
   return formatTimeOfDay(d, tz)
 }
 
-interface WalkLike {
-  day: string
-  startDatetime: Date
-  endDatetime: Date
-  distanceM: number | null
-  calories: number | null
-  activity: string
-}
-
-function isQualityWalk(w: WalkLike): boolean {
-  const durationSec = (w.endDatetime.getTime() - w.startDatetime.getTime()) / 1000
+// A source-recorded session in the generic shape (#3884), whichever source recorded it.
+function isQualityWalk(w: SourceActivitySession): boolean {
+  const durationSec = (w.end.getTime() - w.start.getTime()) / 1000
   if (durationSec < MIN_DURATION_SEC || durationSec > MAX_DURATION_SEC) return false
-  if ((w.distanceM ?? 0) < MIN_DISTANCE_M) return false
-  const avgSpeedKmh = ((w.distanceM ?? 0) / 1000) / (durationSec / 3600)
+  // Kilometres, as the session carries them (a source's zero reads null): the same bar as metres.
+  if ((w.distanceKm ?? 0) < MIN_DISTANCE_M / 1000) return false
+  const avgSpeedKmh = (w.distanceKm ?? 0) / (durationSec / 3600)
   return avgSpeedKmh >= MIN_AVG_SPEED_KMH
 }
 
@@ -81,17 +81,18 @@ export async function GET(req: Request) {
 
   const repo = await getRepository()
 
-  const [sleepRows, ySleepRows, workoutSessions, foodLogs, mealTypes, ouraWorkouts, activityLogs, ouraTags, ouraSessions, derivedRows] = await Promise.all([
-    repo.listSleepSessions(userId, date, date),
-    repo.listSleepSessions(userId, yesterday, yesterday),
+  const [sleepRows, workoutSessions, foodLogs, mealTypes, sourceSessions, activityLogs, ouraSessions, derivedRows, doseRows] = await Promise.all([
+    // From the day before yesterday: a night is grouped by its windows, and a fragment that ended
+    // before midnight carries the earlier date.
+    repo.listSleepSessions(userId, shiftDateStr(yesterday, -1), date),
     repo.getWorkoutSessionsFrom(userId, yDayStart),
     repo.listFoodLogs(userId, date),
     repo.listMealTypes(userId),
-    repo.getOuraWorkouts(userId, { from: yesterday, to: date }),
+    repo.getSourceActivitySessions(userId, { from: yesterday, to: date }),
     repo.listActivityLogs(userId, yesterday, date),
-    repo.listOuraTags(userId, yesterday, date),
     repo.listOuraSessions(userId, yesterday, date),
     repo.getOuraDailyDerived(userId, yesterday, date),
+    repo.listTimedDoses(userId, yesterday, date),
   ])
 
   const events: TimelineEvent[] = []
@@ -100,9 +101,10 @@ export async function GET(req: Request) {
   const derivedByDate = new Map(derivedRows.map(r => [r.day, r]))
 
   // ── Wakeups (today + yesterday) ──────────────────────────────────────────
-  // listSleepSessions filters by wake-up date, so any returned row belongs on that day.
-  const todaySleep = pickPrimarySleep(sleepRows)
-  const yesterdaySleep = pickPrimarySleep(ySleepRows)
+  // Each date's graded night: the one the Sleep score and the sleep card use, so "Woke up" and
+  // "Fell asleep" never come from a daytime rest or half of a split night (#3662).
+  const todaySleep = gradedNightForDate(sleepRows, date, tz)
+  const yesterdaySleep = gradedNightForDate(sleepRows, yesterday, tz)
 
   function pushWakeup(sleep: SleepSession | null, dayStr: string) {
     if (!sleep?.sleepEnd) return
@@ -154,8 +156,9 @@ export async function GET(req: Request) {
     // with no logged exercises has nothing to show.
     if (ws.exercises.length === 0) continue
     const sets = ws.exercises.reduce((n, ex) => n + ex.sets.length, 0)
+    // Active minutes, as the day log and the phone's own timeline count them: a pause comes out.
     const durationMin = ws.completedAt
-      ? Math.round((ws.completedAt.getTime() - t) / 60_000)
+      ? Math.round(sessionActiveMin(ws.startedAt, ws.completedAt, ws.pausedSec))
       : undefined
     events.push({
       type: 'workout',
@@ -251,24 +254,24 @@ export async function GET(req: Request) {
     })
   }
 
-  // ── Oura walks/runs (today + yesterday) — skip any that overlap a saved log ──
-  const walks = ouraWorkouts.filter(w =>
+  // ── Source-recorded walks/runs (today + yesterday) — skip any that overlap a saved log ──
+  const walks = sourceSessions.filter(w =>
     (w.day === date || w.day === yesterday) && isQualityWalk(w) &&
-    !activityWindows.some(([s, e]) => w.startDatetime.getTime() < e && w.endDatetime.getTime() > s),
+    !activityWindows.some(([s, e]) => w.start.getTime() < e && w.end.getTime() > s),
   )
   for (const w of walks) {
-    const t = w.startDatetime.getTime()
-    const durationSec = (w.endDatetime.getTime() - t) / 1000
+    const t = w.start.getTime()
+    const durationSec = (w.end.getTime() - t) / 1000
     events.push({
       type: 'walk',
-      time: fmtTime(w.startDatetime, tz),
-      endTime: fmtTime(w.endDatetime, tz),
+      time: fmtTime(w.start, tz),
+      endTime: fmtTime(w.end, tz),
       timeMs: t,
-      title: w.activity === 'running' ? 'Run' : 'Walk',
+      title: w.activityType === 'run' ? 'Run' : 'Walk',
       icon: 'Footprints',
       day: 'today',  // recomputed below from timeMs
       durationMin: Math.round(durationSec / 60),
-      distanceKm: w.distanceM ? parseFloat((w.distanceM / 1000).toFixed(2)) : undefined,
+      distanceKm: w.distanceKm ? parseFloat(w.distanceKm.toFixed(2)) : undefined,
       calories: w.calories ? Math.round(w.calories) : undefined,
     })
   }
@@ -278,8 +281,8 @@ export async function GET(req: Request) {
     rest_mode: 'Rest mode', nap: 'Nap', meditation: 'Meditation', breathing: 'Breathing',
     relaxation: 'Relaxation', rest: 'Rest', body_status: 'Body status',
   }
-  // #3077: Oura's sessions come from the API's `session` collection now; `oura_tags` has had no
-  // writer since the ring moved to the Oura API. Same event as a tag, so the timeline reads the same.
+  // #3077: Oura's sessions come from the API's `session` collection now. `oura_tags` had no writer
+  // after the ring moved to the Oura API, and its read was removed (#3875).
   for (const ses of ouraSessions) {
     const startMs = ses.startDatetime?.getTime()
     if (startMs == null || !Number.isFinite(startMs)) continue
@@ -296,23 +299,44 @@ export async function GET(req: Request) {
       tagSource: 'oura_cloud',
     })
   }
-  for (const t of ouraTags) {
-    const startMs = t.startTime?.getTime()
-    if (startMs == null || !Number.isFinite(startMs)) continue
-    const label = t.customName
-      ?? TAG_LABEL[t.tagType ?? '']
-      ?? (t.tagType ? t.tagType.replace(/^tag_(generic_)?/, '').replace(/_/g, ' ') : 'Tag')
-    events.push({
-      type: 'tag',
-      time: fmtTime(new Date(startMs), tz),
-      endTime: t.endTime ? fmtTime(t.endTime, tz) : undefined,
-      timeMs: startMs,
-      title: capitalize(label),
-      subtitle: t.comment ?? (t.mood ? `mood: ${t.mood}` : undefined),
-      icon: 'Tag',
-      day: 'today',  // recomputed below from timeMs
-      tagSource: t.source,
-    })
+
+  // ── Doses (#2185, option A) ──────────────────────────────────────────────
+  // A row at the tick's stored time: the amount, and where it sat in its vial. A logged fact,
+  // never linked to any other figure on the day. Milligram-dosed only, the rule the syringe control
+  // and Preview's own overlay of an unsynced tick use, so a capsule never becomes a row.
+  const doses = doseRows.filter(isMilligramDosed)
+  if (doses.length > 0) {
+    const ids = [...new Set(doses.map(d => d.supplementId))]
+    const vialsById = new Map(await Promise.all(
+      ids.map(async id => [id, await repo.listSupplementVials(userId, id)] as const),
+    ))
+    // A dose's standing reads its own vial, the newest opened on or before the dose's day
+    // (`vialStanding`). So the history reaches back to the oldest of those vials, not to the first
+    // vial ever opened: a retired vial would make every Home load read every tick since it.
+    const doseVialOpened = doses
+      .map(d => (vialsById.get(d.supplementId) ?? []).map(v => v.openedOn).filter(o => o <= d.date).sort().at(-1))
+      .filter((o): o is string => o != null)
+      .sort()
+    const history = doseVialOpened.length > 0 ? (await repo.listDoseHistory(userId, doseVialOpened[0], date)).logs : []
+    for (const dose of doses) {
+      const t = Date.parse(dose.takenAt)
+      if (!Number.isFinite(t) || t < yDayStart.getTime() || t > dayEnd.getTime()) continue
+      const standing = vialStanding(
+        dose,
+        vialsById.get(dose.supplementId) ?? [],
+        history.filter(l => l.supplementId === dose.supplementId),
+      )
+      events.push({
+        type: 'dose',
+        time: fmtTime(new Date(t), tz),
+        timeMs: t,
+        ...doseTimelineText(dose, standing),
+        icon: 'Syringe',
+        day: 'today',  // recomputed below from timeMs
+        supplementId: dose.supplementId,
+        logDate: dose.date,
+      })
+    }
   }
 
   // Assign the day group from each event's timestamp (handles a "fell asleep" after

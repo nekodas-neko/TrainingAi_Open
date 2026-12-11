@@ -12,6 +12,7 @@ export function HealthResourceHeader({
   iconColor,
   caption,
   trailing,
+  status = 'when-active',
 }: {
   title: string;
   /** A brand-coloured glyph before the title, as the current app's AI Periodization card has. */
@@ -23,6 +24,8 @@ export function HealthResourceHeader({
   trailing?: ReactNode;
   state: ResourceState & { connected?: boolean };
   refresh: () => void;
+  /** 'when-active' (the default) keeps the status's 48 px slot out of the row until it is loading or has failed; the current app's card headers have none. */
+  status?: 'always' | 'when-active';
 }) {
   const { theme } = useTheme();
   return (
@@ -44,7 +47,13 @@ export function HealthResourceHeader({
         </AppText>
       )}
       {trailing}
-      <ResourceStatus inline label={title} state={state} refresh={refresh} />
+      <ResourceStatus
+        inline
+        whenActive={status !== 'always'}
+        label={title}
+        state={state}
+        refresh={refresh}
+      />
     </Stack>
   );
 }

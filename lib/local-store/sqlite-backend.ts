@@ -1,6 +1,7 @@
 import { runSQL, querySQL, withTransaction, type SQLTransaction } from '@/lib/sqlite/sqlite-service';
 import { MAX_MUTATION_ATTEMPTS, nextRetryDelayMs } from './sync-helpers';
 import type { LocalStore, LocalWorkoutHistory } from './index';
+import { HELD_FILL_COLUMNS, HELD_TABLE_KEYS, type HeldRow, type HeldTable } from './held-tables';
 import type {
   LocalBodyMetric, LocalMoodLog, LocalSleepSession, LocalManualSleepNight, LocalWorkoutSession,
   LocalActivityLog, LocalFitnessTest, LocalPrescribedRun, LocalProgram, LocalProgressionStyle, PendingMutation,
@@ -121,6 +122,9 @@ function mapSupplementLogRow(r: Record<string, unknown>): LocalSupplementLog {
   };
 }
 
+/** `sync_meta` key: JSON array of food ids the server merged away that this device still holds a row for (#3459). */
+const RETIRED_FOOD_IDS_KEY = 'retiredFoodIds';
+
 export class SQLiteLocalStore implements LocalStore {
   async getBodyMetrics(cutoffDate: string): Promise<LocalBodyMetric[]> {
     const rows = await querySQL<Record<string, unknown>>(
@@ -219,6 +223,13 @@ export class SQLiteLocalStore implements LocalStore {
       manualSleepStart: (r.manual_sleep_start as string) ?? null,
       manualEntry:     Number(r.manual_entry ?? 0) === 1,
       ouraSleepType:   (r.oura_sleep_type as string) ?? null,
+      onsetAt:         (r.onset_at as string) ?? null,
+      finalWakeAt:     (r.final_wake_at as string) ?? null,
+      computedAwakenings: (r.computed_awakenings as number) ?? null,
+      restlessMin:     (r.restless_min as number) ?? null,
+      movementMeasuredMin: (r.movement_measured_min as number) ?? null,
+      recordingIncomplete: r.recording_incomplete == null ? null : Number(r.recording_incomplete) === 1,
+      sourceAlgorithmVersion: (r.source_algorithm_version as string) ?? null,
       syncStatus:      (r.sync_status as 'pending' | 'synced') ?? 'synced',
       updatedAt:       String(r.updated_at),
     })));
@@ -1457,8 +1468,118 @@ export class SQLiteLocalStore implements LocalStore {
     return removed
   }
 
+  async heldUpdatedAt(table: HeldTable, keys: string[]): Promise<Map<string, HeldRow>> {
+    const out = new Map<string, HeldRow>()
+    const keyExpr = HELD_TABLE_KEYS[table]
+    if (!keyExpr) throw new Error(`heldUpdatedAt: unknown table ${table}`)
+    const fills = HELD_FILL_COLUMNS[table] ?? []
+    const fillCols = fills.map(([col], i) => `, ${col} IS NULL AS f${i}`).join('')
+    const unique = [...new Set(keys)]
+    // Chunked under SQLite's bound-parameter limit.
+    for (let i = 0; i < unique.length; i += 500) {
+      const chunk = unique.slice(i, i + 500)
+      const rows = await querySQL<Record<string, unknown>>(
+        `SELECT ${keyExpr} AS k, updated_at AS u${fillCols} FROM ${table}
+          WHERE ${keyExpr} IN (${chunk.map(() => '?').join(',')})`,
+        chunk,
+      )
+      for (const r of rows) {
+        out.set(String(r.k), {
+          updatedAt: r.u == null ? null : String(r.u),
+          emptyFields: fills.filter((_, j) => Number(r[`f${j}`]) === 1).map(([, field]) => field),
+        })
+      }
+    }
+    return out
+  }
+
   async applyDelta(delta: Parameters<LocalStore['applyDelta']>[0]): Promise<void> {
+    // #3459. A pulled tombstone is remembered BEFORE the transaction, so a crash between the two
+    // cannot lose it; the sweep after it drops whatever is no longer referenced and forgets those ids.
+    // #3468. The reverse: a pull that carries the food live again (`deletedAt` explicitly null) forgets
+    // it, or a revived food would stay hidden. Only `=== null` counts. The day-list hydrate
+    // (`toLocalFoodItems`) sends foods with no `deletedAt` at all, and that is not the server saying
+    // the food is live, so it neither remembers nor forgets. Within one delta the last word on an id wins.
+    const retire = new Set<string>();
+    const revive = new Set<string>();
+    for (const r of delta.foodItems ?? []) {
+      if (r.deletedAt) { retire.add(r.id); revive.delete(r.id); }
+      else if (r.deletedAt === null) { revive.add(r.id); retire.delete(r.id); }
+    }
+    if (retire.size || revive.size) await this.updateRetiredFoods([...retire], [...revive]);
     await withTransaction(tx => this.applyDeltaBody(delta, tx));
+    await this.sweepRetiredFoods();
+  }
+
+  // #3459. A merged-away food that a local log or saved-meal ingredient still points at keeps its row
+  // (a log whose food is missing is not drawn). The server later re-points that log, but the delta
+  // cursor is past the tombstone and nothing would look at the row again. So the ids are kept here,
+  // in `sync_meta` (no local schema change): hidden from the catalog reads at once, and the guarded
+  // DELETE is re-run after each pull and each saved-meals hydrate until the row is gone.
+  // The sweep runs after the pull's transaction rather than inside `applyDeltaBody` because a
+  // `SQLTransaction` can only write; it needs to read, and it then sees the pulled logs as committed.
+  async getRetiredFoodIds(): Promise<string[]> {
+    const raw = await this.getSyncMeta(RETIRED_FOOD_IDS_KEY);
+    if (!raw) return [];
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
+    } catch { return []; }
+  }
+
+  // #3489. The retired list is one JSON value, so every change to it is a read-modify-write, and the
+  // pull (under the sync apply lock) and the day-list hydrate (not under it) both change it. Two
+  // overlapping updates each read the old list and the later write dropped the other's id, which
+  // leaves a retired food in search for good. The mutex lives here, around only the read and the write,
+  // so no caller can skip it and it never waits on anything but its own two statements: it cannot
+  // deadlock with the sync lock. Instance-level on purpose: one store is the one writer of its table.
+  private retiredListTail: Promise<void> = Promise.resolve();
+
+  private async updateRetiredFoods(add: string[], forget: string[]): Promise<void> {
+    const previous = this.retiredListTail;
+    let release!: () => void;
+    this.retiredListTail = new Promise<void>(resolve => { release = resolve; });
+    await previous;
+    try {
+      const all = new Set([...await this.getRetiredFoodIds(), ...add]);
+      for (const id of forget) all.delete(id);
+      const next = JSON.stringify([...all]);
+      // A pull with live foods that were never retired changes nothing: skip the write. Comparing the
+      // stored text also rewrites a malformed value.
+      if (next === await this.getSyncMeta(RETIRED_FOOD_IDS_KEY)) return;
+      await this.setSyncMeta(RETIRED_FOOD_IDS_KEY, next);
+    } finally {
+      release();
+    }
+  }
+
+  /** Re-runs the guarded DELETE for every remembered id and forgets the ones whose row is gone. */
+  private async sweepRetiredFoods(): Promise<void> {
+    const ids = await this.getRetiredFoodIds();
+    if (!ids.length) return;
+    for (const id of ids) {
+      await runSQL(
+        `DELETE FROM food_items
+          WHERE id = ?
+            AND NOT EXISTS (SELECT 1 FROM food_logs WHERE food_item_id = food_items.id AND deleted_at IS NULL)
+            AND NOT EXISTS (SELECT 1 FROM saved_meal_items WHERE food_item_id = food_items.id)`,
+        [id],
+      );
+    }
+    const left = await querySQL<{ id: string }>(
+      `SELECT id FROM food_items WHERE id IN (${ids.map(() => '?').join(',')})`, ids,
+    );
+    const still = new Set(left.map(r => String(r.id)));
+    // Forgotten through the same locked update, not by writing back the list read above: an id added
+    // since that read must survive (#3489).
+    const gone = ids.filter(id => !still.has(id));
+    if (gone.length) await this.updateRetiredFoods([], gone);
+  }
+
+  /** `AND <col> NOT IN (...)` for the catalog reads; empty when nothing is retired. */
+  private async excludeRetiredFoods(col: string): Promise<{ sql: string; params: string[] }> {
+    const ids = await this.getRetiredFoodIds();
+    return ids.length ? { sql: ` AND ${col} NOT IN (${ids.map(() => '?').join(',')})`, params: ids } : { sql: '', params: [] };
   }
 
   private async applyDeltaBody(delta: Parameters<LocalStore['applyDelta']>[0], tx: SQLTransaction): Promise<void> {
@@ -1637,6 +1758,14 @@ export class SQLiteLocalStore implements LocalStore {
       // pulled before v53 has no type, and a re-send at an EQUAL updated_at (Restore from cloud) fills
       // it. Never from an older copy, which would revert the rest of the row. A changed type always
       // arrives at a newer updated_at (the period upsert bumps the row).
+      //
+      // #3600 (v55): the four recording fields are replaced with the row; a synced row pulled before v55
+      // is filled by an equal-updated_at re-send keyed on `source_algorithm_version` (every night a source
+      // gives any of the four also gives its version). Never from an older copy.
+      //
+      // #3582 (v54): `onset_at` rides the same guard and the same exception. A synced row pulled
+      // before v54 has none, and a re-send at an equal updated_at (Restore from cloud) fills it, never
+      // from an older copy. The derived values change only when the night's row does.
       await tx.run(
         `INSERT INTO sleep_sessions
            (id, date, duration_hours, deep_sleep_hours, rem_sleep_hours,
@@ -1644,8 +1773,10 @@ export class SQLiteLocalStore implements LocalStore {
             avg_heart_rate, lowest_heart_rate, restless_periods, sleep_score,
             respiratory_rate, sleep_phase_5_min, time_in_bed_hours, manual_sleep_start,
             sleep_start, sleep_end, awake_hours, manual_entry, deleted_at, oura_sleep_type,
+            onset_at, final_wake_at, computed_awakenings,
+            restless_min, movement_measured_min, recording_incomplete, source_algorithm_version,
             updated_at, sync_status)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'synced')
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'synced')
          ON CONFLICT(id) DO UPDATE SET
            date=excluded.date, duration_hours=excluded.duration_hours,
            deep_sleep_hours=excluded.deep_sleep_hours,
@@ -1661,18 +1792,31 @@ export class SQLiteLocalStore implements LocalStore {
            sleep_start=excluded.sleep_start, sleep_end=excluded.sleep_end,
            awake_hours=excluded.awake_hours, manual_entry=excluded.manual_entry,
            deleted_at=excluded.deleted_at, oura_sleep_type=excluded.oura_sleep_type,
+           onset_at=excluded.onset_at, final_wake_at=excluded.final_wake_at,
+           computed_awakenings=excluded.computed_awakenings,
+           restless_min=excluded.restless_min, movement_measured_min=excluded.movement_measured_min,
+           recording_incomplete=excluded.recording_incomplete,
+           source_algorithm_version=excluded.source_algorithm_version,
            updated_at=excluded.updated_at, sync_status='synced'
          WHERE sleep_sessions.sync_status='synced'
            AND (excluded.updated_at > sleep_sessions.updated_at
                 OR (sleep_sessions.sleep_start IS NULL AND excluded.sleep_start IS NOT NULL)
                 OR (sleep_sessions.oura_sleep_type IS NULL AND excluded.oura_sleep_type IS NOT NULL
+                    AND excluded.updated_at >= sleep_sessions.updated_at)
+                OR (sleep_sessions.onset_at IS NULL AND excluded.onset_at IS NOT NULL
+                    AND excluded.updated_at >= sleep_sessions.updated_at)
+                OR (sleep_sessions.source_algorithm_version IS NULL AND excluded.source_algorithm_version IS NOT NULL
                     AND excluded.updated_at >= sleep_sessions.updated_at))`,
         [r.id, r.date, r.durationHours, r.deepSleepHours, r.remSleepHours, r.lightSleepHours,
          r.ouraId, r.efficiency, r.onsetLatencySec, r.averageHrvMs, r.avgHeartRate,
          r.lowestHeartRate, r.restlessPeriods, r.sleepScore, r.respiratoryRate,
          r.sleepPhase5Min, r.timeInBedHours, r.manualSleepStart,
          r.sleepStart ?? null, r.sleepEnd ?? null, r.awakHours ?? null, r.manualEntry ? 1 : 0,
-         r.deletedAt ?? null, r.ouraSleepType ?? null, r.updatedAt],
+         r.deletedAt ?? null, r.ouraSleepType ?? null,
+         r.onsetAt ?? null, r.finalWakeAt ?? null, r.computedAwakenings ?? null,
+         r.restlessMin ?? null, r.movementMeasuredMin ?? null,
+         r.recordingIncomplete == null ? null : (r.recordingIncomplete ? 1 : 0), r.sourceAlgorithmVersion ?? null,
+         r.updatedAt],
       );
     }
 
@@ -2143,8 +2287,16 @@ export class SQLiteLocalStore implements LocalStore {
       );
     }
 
+    // #2417. A food the server merged into a keeper arrives with `deletedAt`. It is written like any
+    // other row first, because a log in this same delta (or one still waiting to push) may point at
+    // it and a log whose food is missing is not drawn. It is dropped after the logs below, and only
+    // if nothing local still points at it.
+    // The last word on an id wins, as in `applyDelta`: a food that ends the loop live is not dropped.
+    const mergedAwayFoodIds = new Set<string>();
     for (const r of delta.foodItems ?? []) {
       await this.upsertFoodItemWith(tx.run, r);
+      if (r.deletedAt) mergedAwayFoodIds.add(r.id);
+      else mergedAwayFoodIds.delete(r.id);
     }
 
     for (const r of delta.foodLogs ?? []) {
@@ -2193,6 +2345,16 @@ export class SQLiteLocalStore implements LocalStore {
            r.loggedAt, r.updatedAt, r.deletedAt],
         );
       }
+    }
+
+    for (const id of mergedAwayFoodIds) {
+      await tx.run(
+        `DELETE FROM food_items
+          WHERE id = ?
+            AND NOT EXISTS (SELECT 1 FROM food_logs WHERE food_item_id = food_items.id AND deleted_at IS NULL)
+            AND NOT EXISTS (SELECT 1 FROM saved_meal_items WHERE food_item_id = food_items.id)`,
+        [id],
+      );
     }
 
     for (const r of delta.supplements ?? []) {
@@ -2689,15 +2851,16 @@ export class SQLiteLocalStore implements LocalStore {
   // Empty query returns the most-recent items (the "browse all" path).
   async searchFoodItems(query: string): Promise<FoodItem[]> {
     const q = query.trim().toLowerCase();
+    const hide = await this.excludeRetiredFoods('id');
     const rows = q
       ? await querySQL<Record<string, unknown>>(
-          `SELECT * FROM food_items WHERE lower(name) LIKE ? ESCAPE '\\'
+          `SELECT * FROM food_items WHERE lower(name) LIKE ? ESCAPE '\\'${hide.sql}
             ORDER BY updated_at DESC LIMIT 20`,
-          [`%${q.replace(/%/g, '\\%').replace(/_/g, '\\_')}%`],
+          [`%${q.replace(/%/g, '\\%').replace(/_/g, '\\_')}%`, ...hide.params],
         )
       : await querySQL<Record<string, unknown>>(
-          `SELECT * FROM food_items ORDER BY updated_at DESC LIMIT 20`,
-          [],
+          `SELECT * FROM food_items WHERE 1=1${hide.sql} ORDER BY updated_at DESC LIMIT 20`,
+          hide.params,
         );
     return rows.map(foodItemRowToItem);
   }
@@ -2710,9 +2873,10 @@ export class SQLiteLocalStore implements LocalStore {
   async getFoodItemByBarcode(barcode: string): Promise<FoodItem | null> {
     const code = barcode.trim();
     if (!code) return null;
+    const hide = await this.excludeRetiredFoods('id');
     const rows = await querySQL<Record<string, unknown>>(
-      `SELECT * FROM food_items WHERE barcode = ? ORDER BY updated_at DESC LIMIT 1`,
-      [code],
+      `SELECT * FROM food_items WHERE barcode = ?${hide.sql} ORDER BY updated_at DESC LIMIT 1`,
+      [code, ...hide.params],
     );
     return rows.length ? foodItemRowToItem(rows[0]) : null;
   }
@@ -2727,9 +2891,10 @@ export class SQLiteLocalStore implements LocalStore {
   // which would make the check silently weaker on the device than on the web. Unbounded here on
   // purpose — the whole table is a few hundred rows and a calorie match is a handful of them.
   async findFoodItemsByCalories(calories: number): Promise<FoodItem[]> {
+    const hide = await this.excludeRetiredFoods('id');
     const rows = await querySQL<Record<string, unknown>>(
-      `SELECT * FROM food_items WHERE calories = ? ORDER BY updated_at ASC`,
-      [Math.round(calories)],
+      `SELECT * FROM food_items WHERE calories = ?${hide.sql} ORDER BY updated_at ASC`,
+      [Math.round(calories), ...hide.params],
     );
     return rows.map(foodItemRowToItem);
   }
@@ -2753,15 +2918,16 @@ export class SQLiteLocalStore implements LocalStore {
   /** One body for both, so the de-duplication and the 100-row window cannot drift from the
    *  server's. Mirrors `recentFoodItems` in `slices/nutrition.ts`. */
   private async recentFoodItems(limit: number, mealTypeId?: string): Promise<FoodItem[]> {
+    const hide = await this.excludeRetiredFoods('fi.id');
     const rows = await querySQL<Record<string, unknown>>(
       `SELECT fi.id, fi.name, fi.brand, fi.serving_size_g, fi.calories, fi.protein_g,
               fi.carbs_g, fi.fat_g, fi.fiber_g, fi.sugar_g, fi.sodium_mg, fi.sat_fat_g,
               fi.source, fi.image_data_uri, fi.updated_at
          FROM food_logs fl
          JOIN food_items fi ON fi.id = fl.food_item_id
-        WHERE ${mealTypeId ? 'fl.meal_type_id = ? AND ' : ''}fl.deleted_at IS NULL
+        WHERE ${mealTypeId ? 'fl.meal_type_id = ? AND ' : ''}fl.deleted_at IS NULL${hide.sql}
         ORDER BY fl.logged_at DESC LIMIT 100`,
-      mealTypeId ? [mealTypeId] : [],
+      [...(mealTypeId ? [mealTypeId] : []), ...hide.params],
     );
     const seen = new Set<string>();
     const items: FoodItem[] = [];
@@ -3081,6 +3247,8 @@ export class SQLiteLocalStore implements LocalStore {
         await runSQL(`DELETE FROM saved_meals WHERE id=?`, [row.id]);
       }
     }
+    // #3459. The ingredients above now point at the keeper, so a retired food they held can go.
+    await this.sweepRetiredFoods();
   }
 
   async getSupplements(): Promise<LocalSupplement[]> {
