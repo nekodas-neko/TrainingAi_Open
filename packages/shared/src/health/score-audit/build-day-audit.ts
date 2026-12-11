@@ -141,7 +141,9 @@ export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ, onDeg
   // The Activity pillar's inputs are the shared scorer's own (#2435): the audited day is scored by
   // `loadActivityDay`, the function the live screen and the finalise use, so `storedMatchesRecompute`
   // cannot disagree with them. The HR profile is resolved there too.
-  const activityDay = await loadActivityDay(repo, userId, tz, date)
+  // #4548: today's live path swallows its lost reads; they are named here (a display audit answers
+  // marked, a storing one fails like the reads above). A finished day throws on them instead.
+  const activityDay = await loadActivityDay(repo, userId, tz, date, { onDegraded: name => lose(name) })
   const { load, signals } = activityDay
   const acwr = activityDay.acwr
   const acwrExcludedReason = acwr == null && load.acwr != null

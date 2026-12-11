@@ -7,6 +7,7 @@
 // (WRITE_GOLDEN_4548=<path> writes the file there; the source tree is write-guarded under test.)
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { resolve } from 'node:path'
 import { shiftDateStr } from '@trainingai/shared/date-utils'
 // One fixed local day for the whole file: nothing here reads the real clock, so the golden and the
@@ -186,9 +187,26 @@ describe.skipIf(!canRun)('the readiness payload withholds a row built on a lost 
     await reset(ids.full)
     const { getRepository } = await import('@/lib/data')
     await getRepository()
-    vi.spyOn(fail.real as { getOuraCloudSwitchDay: () => Promise<string | null> }, 'getOuraCloudSwitchDay')
-      .mockRejectedValueOnce(new Error('connection terminated unexpectedly'))
+    // The lookup is also made by other reads of the same pass (the heart rate profile's sleep read), and
+    // whichever reached it first used to take the one rejection. Reject it only for the payload's own
+    // nights read: that call carries the hook, and its async context says so.
+    type Real = {
+      getOuraCloudSwitchDay: (u: string) => Promise<string | null>
+      listSleepSessions: (...a: unknown[]) => Promise<unknown>
+    }
+    const real = fail.real as Real
+    const fromPayload = new AsyncLocalStorage<boolean>()
+    const listSleep = real.listSleepSessions.bind(real)
+    const switchDay = real.getOuraCloudSwitchDay.bind(real)
+    let rejected = false
+    vi.spyOn(real, 'listSleepSessions').mockImplementation((...a: unknown[]) =>
+      (a[3] as { onSwitchDayUnread?: () => void } | undefined)?.onSwitchDayUnread ? fromPayload.run(true, () => listSleep(...a)) : listSleep(...a))
+    vi.spyOn(real, 'getOuraCloudSwitchDay').mockImplementation(async (u: string) => {
+      if (fromPayload.getStore() && !rejected) { rejected = true; throw new Error('connection terminated unexpectedly') }
+      return switchDay(u)
+    })
     const lost = await pass(ids.full, null)
+    expect(rejected).toBe(true)
     expect(lost.response.degraded).toEqual(['switch day'])
     expect(rowOn(lost.rows, today)?.readiness_score ?? null).toBeNull()
     expect(rowOn(lost.rows, today)?.sleep_score ?? null).toBeNull()

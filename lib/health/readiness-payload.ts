@@ -369,6 +369,8 @@ export interface ReadinessScoreResponse {
  *   stored by this payload (#2435); a finished day's score is stored by the finalise, which throws on
  *   a lost read of its own (`activity-day-load.ts`) and refuses a stand-in max HR (`maxHrIsUnread`).
  *   Today's `acwr`, which the readiness row does store, is read from sessions and the program only.
+ * - 'resting heart rate', 'resting heart rate version': the profile resolver's own marks (an unreadable resting heart
+ *   rate, a lost sleep read behind its version key); they shape today's live Activity score only.
  * - 'doses': context in the illness advisory, never an input to a score.
  * - 'activity re-check': only which finished days are scored again behind this read.
  * They are named in `degraded` so the phone keeps its good copy, and do not stop a write.
@@ -377,8 +379,10 @@ export const STORED_ROW_READS: Record<'readiness' | 'sleep', readonly string[]> 
   // The night's recovery index inputs, the device of each night, the previous night's Sleep Score
   // (baselines from older nights), and the previous finished day's Activity score (activity balance).
   readiness: ['recovery contributors', 'overnight recovery', SWITCH_DAY_READ, 'older sleep', "yesterday's activity"],
-  // The Sleep Score's baselines: older nights and the device each night is credited to.
-  sleep: ['older sleep', SWITCH_DAY_READ],
+  // The Sleep Score's baselines come from the nights before the scored night, and the device each night is
+  // credited to. The row is stored only when the scored night is today's (below), and then the 28-day load
+  // already holds its whole baseline window, so the separate 'older sleep' read is never made for it.
+  sleep: [SWITCH_DAY_READ],
 }
 
 /**
@@ -604,6 +608,11 @@ export async function buildReadinessPayload(
   const hrProfile = await hrProfileP
   // The resolver names a stand-in max HR (`maxHrIsUnread`); a missing profile counts as unread too.
   if (maxHrIsUnread(hrProfile)) reads.lost('heart rate profile')
+  // #4548: the resolver's other two marks. A resting heart rate it could not read is the default's, and a
+  // sleep read it lost keys the resting mean without its algorithm version: today's live Activity score
+  // is then built on a stand-in, and the answer says so. Neither feeds a row this payload stores.
+  if (hrProfile?.restingHrSource === 'unavailable') reads.lost('resting heart rate')
+  if (hrProfile?.sleepUnread) reads.lost('resting heart rate version')
   const activityToday = scoreActivityForDay({
     date: todayIso,
     tz,

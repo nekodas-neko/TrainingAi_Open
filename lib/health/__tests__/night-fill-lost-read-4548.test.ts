@@ -119,4 +119,55 @@ describe.skipIf(!canRun)('the night-arrival fill and the day audit with a lost r
     expect(await fill()).toBe(true)
     expect(await rowsOf()).toEqual(healthy)
   }, 120_000)
+
+  // ── The audit's own hooks, one at a time ─────────────────────────────────────────────────────
+  type Hooked = { listSleepSessions: (...a: unknown[]) => Promise<unknown> }
+  const auditWith = async (onDegraded?: (n: string) => void, date = day) => {
+    const { getRepository } = await import('@/lib/data')
+    const { buildDayAudit } = await import('@trainingai/shared/health/score-audit/build-day-audit')
+    return buildDayAudit({ repo: await getRepository(), userId: U, date, tz: TZ, onDegraded })
+  }
+
+  it("the audit's own nights read telling it the switch-day lookup was lost is named alone, and fails a storing audit", async () => {
+    const { getRepository } = await import('@/lib/data')
+    const real = (await getRepository(), fail.real) as Hooked
+    const orig = real.listSleepSessions.bind(real)
+    // Only the audit's own nights read (the first one that carries the hook) is told; the switch-day lookup itself works.
+    let told = false
+    vi.spyOn(real, 'listSleepSessions').mockImplementation(async (...a: unknown[]) => {
+      const rows = await orig(...a)
+      const hook = (a[3] as { onSwitchDayUnread?: () => void } | undefined)?.onSwitchDayUnread
+      if (hook && !told) { told = true; hook() }
+      return rows
+    })
+    const lost: string[] = []
+    const audit = await auditWith(n => lost.push(n))
+    expect(told).toBe(true)
+    expect(audit.degraded).toEqual(['switch day'])
+    expect(lost).toEqual(['switch day'])
+    told = false
+    await expect(auditWith()).rejects.toThrow(/switch day/)
+  }, 60_000)
+
+  it("two lost reads name both, sorted, whichever was lost first", async () => {
+    const { getRepository } = await import('@/lib/data')
+    const real = (await getRepository(), fail.real) as Record<string, (...a: unknown[]) => Promise<unknown>>
+    // 'recovery contributors' is read before 'overnight recovery'; sorted, the later one comes first.
+    vi.spyOn(real, 'getRecoveryContributors').mockRejectedValueOnce(new Error('x'))
+    vi.spyOn(real, 'getOvernightRecoveryHours').mockRejectedValueOnce(new Error('x'))
+    const lost: string[] = []
+    const audit = await auditWith(n => lost.push(n))
+    expect(audit.degraded).toEqual(['overnight recovery', 'recovery contributors'])
+  }, 60_000)
+
+  it("a display audit of TODAY names the live path's lost reads; a storing audit of today fails on them", async () => {
+    // The audit's own `listActivityLogs` is call 1; the live activity load's is call 2 (today's path answers an empty list).
+    fail.method = 'listActivityLogs'; fail.nth = 2; fail.calls = 0
+    const lost: string[] = []
+    const audit = await auditWith(n => lost.push(n), today)
+    expect(fail.hits).toBe(1)
+    expect(audit.degraded).toEqual(['treadmill steps'])
+    fail.method = 'listActivityLogs'; fail.nth = 2; fail.calls = 0
+    await expect(auditWith(undefined, today)).rejects.toThrow()
+  }, 60_000)
 })
