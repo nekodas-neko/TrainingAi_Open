@@ -47,6 +47,7 @@ async function catalogue(t: { after: (f: () => void) => void }) {
   let mark = 100;
   let names: string[] | null = null;
   let where: 'all' | 'meta' = 'all';
+  let gate: Promise<void> | null = null;
   const get = async (path: string, query?: Record<string, string>) => {
     if (path === '/api/workout-data' && query?.tab === 'meta' && where === 'meta' && names) {
       return { ...((await f.reader.get(path, query)) as object), degraded: names };
@@ -55,13 +56,17 @@ async function catalogue(t: { after: (f: () => void) => void }) {
       reads++;
       const row = f.all.perSession['session-one'].exercises[0] as Record<string, unknown>;
       row.estimated1rm = mark;
-      return { ...f.all, ...(names && where === 'all' ? { degraded: names } : {}) };
+      // What the server held when it was asked; a gate lets the test move on while this read is out.
+      const answered = { ...f.all, ...(names && where === 'all' ? { degraded: names } : {}) };
+      if (gate) await gate;
+      return answered;
     }
     return f.reader.get(path, query);
   };
   const reader = { ...f.reader, get };
   return {
     reads: () => reads,
+    hold: (promise: Promise<void> | null) => (gate = promise),
     advance: (ms: number) => (clock += ms),
     set: (next: number, lostReads: string[] | null, on: 'all' | 'meta' = 'all') => ((mark = next), (names = lostReads), (where = on)),
     storage: scope,
@@ -169,6 +174,27 @@ test('#4547 program: a background invalidation (a health import) expires the cat
   const restarted = c.open();
   await restarted.initialize();
   assert.equal(c.markOf(restarted), 100, 'and is still the saved one');
+});
+
+test('#4547 program: a good answer that was still in flight when the person wrote is not the good copy', async (t) => {
+  const c = await catalogue(t);
+  const store = c.open();
+  await store.initialize();
+  // A refresh is out with a good, pre-write answer ...
+  let release!: () => void;
+  c.hold(new Promise<void>((resolve) => (release = resolve)));
+  c.advance(60_000);
+  const refreshing = store.refresh();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  // ... the journal uploads (the person's write) while it is out, and the next answer is marked.
+  const written = store.invalidate();
+  c.set(0, lost);
+  c.hold(null);
+  release();
+  await Promise.all([refreshing, written]);
+  c.advance(5 * 60_000);
+  await store.refresh();
+  assert.equal(c.markOf(store), 0, 'the pre-write answer did not become the copy that is held');
 });
 
 test('#4547 program: a good answer after a write is held again', async (t) => {
