@@ -24,7 +24,7 @@ export async function GET() {
   const from = shiftDateStr(today, -RUN_LOOKBACK_DAYS)
 
   // #4547: a lost read is named, not shown as "no runs".
-  const reads = lostReads()
+  const reads = lostReads({ userId, route: 'running-bests', tz })
   const logs = await reads.settle('runs', repo.listActivityLogs(userId, from, today), [] as Awaited<ReturnType<typeof repo.listActivityLogs>>)
   const runLogs = logs.filter((l) => l.activityType === 'run')
 

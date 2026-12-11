@@ -54,7 +54,7 @@ export async function GET() {
   // approximate at the boundaries. Both ends stay inclusive, so a reading landing exactly on
   // `observedFrom` counts in BOTH windows — as it did before.
   // #4547: each read that is caught and answered empty is named, so a lower figure is marked.
-  const reads = lostReads()
+  const reads = lostReads({ userId, route: 'cardio-week', tz })
   const [profile, observed, observedPrior] = await Promise.all([
     resolveHrProfile(repo, userId, tz),
     // Guarded, because they used to be: both windows came out of the profile's one row fetch,

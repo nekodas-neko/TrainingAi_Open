@@ -265,7 +265,7 @@ export async function GET(req: NextRequest) {
   cloudDayRead.catch(() => {});
 
   // #4547: the settled reads below answer absence on a failure ("no night", no scores); the loss is named.
-  const reads = lostReads();
+  const reads = lostReads({ userId, route: 'day-log', tz: session.user.timezone ?? DEFAULT_TZ });
   // Body metadata from Postgres
   let bodyMeta: DayBodyMeta | null = null;
   try {
@@ -304,7 +304,7 @@ export async function GET(req: NextRequest) {
         spo2Pct:            m.spo2Pct            ?? null,
       };
     }
-  } catch { reads.lost('body metrics'); /* no body metrics for this date */ }
+  } catch (e) { reads.lost('body metrics', e); /* no body metrics for this date */ }
 
   const tz = session.user.timezone ?? DEFAULT_TZ;
 
@@ -335,9 +335,9 @@ export async function GET(req: NextRequest) {
     liveRead,
   ]);
 
-  if (sleepRes.status === 'rejected') reads.lost('sleep');
-  if (scoresRes.status === 'rejected') reads.lost('scores');
-  if (hrRes.status === 'rejected') reads.lost('heart rate');
+  if (sleepRes.status === 'rejected') reads.lost('sleep', sleepRes.reason);
+  if (scoresRes.status === 'rejected') reads.lost('scores', scoresRes.reason);
+  if (hrRes.status === 'rejected') reads.lost('heart rate', hrRes.reason);
 
   // Q-274: this was `sleepRes.value[0]`. `listSleepSessions` orders by DATE only, so within a date
   // the row order is whatever Postgres returns — and 15 dates in production carry two rows, a

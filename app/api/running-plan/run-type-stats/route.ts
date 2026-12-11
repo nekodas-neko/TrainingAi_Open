@@ -30,7 +30,7 @@ export async function GET() {
   // #4547: a lost read is not shown as "no runs of this type". This answer is a record of objects
   // the installed phone parses whole (`RunningScreen.tsx` statsSpec), so it cannot carry a `degraded`
   // key: a lost read is a retryable 503 instead.
-  const reads = lostReads()
+  const reads = lostReads({ userId, route: 'run-type-stats', tz })
   const [prescribedRuns, logs] = await Promise.all([
     reads.settle('prescribed runs', repo.getPrescribedRuns(userId, from, today), [] as Awaited<ReturnType<typeof repo.getPrescribedRuns>>),
     reads.settle('runs', repo.listActivityLogs(userId, from, today), [] as Awaited<ReturnType<typeof repo.listActivityLogs>>),

@@ -89,7 +89,7 @@ export async function GET() {
   const isAiDynamic = program.phaseMode === 'ai_dynamic';
   const todayStr = todayInTz(tz);
 
-  const reads = lostReads();
+  const reads = lostReads({ userId, route: 'next-session-prescription', tz });
   const [phaseState, lastLogs, lastRealOneRm, prMap, periodization, estimates, liftPreferences] = await Promise.all([
     // The phase a static program's session is in, read as /api/workout-data reads it: its phases and
     // its sessions' counts in one query (#4050).

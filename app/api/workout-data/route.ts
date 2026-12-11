@@ -163,8 +163,8 @@ async function handleWorkoutData(req: NextRequest) {
   // fetch on actual tab-open does the reevaluate/regenerate work.
   if (sessionParam === "all") {
     // #4547: a lost typed-estimates read is named, so a lower suggested bar is not taken as settled.
-    const reads = lostReads()
     const tz = session?.user?.timezone ?? DEFAULT_TZ
+    const reads = lostReads({ userId, route: 'workout-data', tz })
     const todayStr = todayInTz(tz)
     const isAutomatic = program.phaseMode === 'automatic'
     const isAiDynamic = program.phaseMode === 'ai_dynamic'
@@ -289,7 +289,7 @@ async function handleWorkoutData(req: NextRequest) {
   const tz = session?.user?.timezone ?? DEFAULT_TZ
   const todayStr = todayInTz(tz)
 
-  const reads = lostReads()
+  const reads = lostReads({ userId, route: 'workout-data', tz })
   const [{ phases: allPhases, sessionCounts }, lastLogs, lastRealOneRm, todayExercises, aiPeriodizationState, prMap, estimates, liftPreferences] = await Promise.all([
     // The phases and every session's count, in one query (#4050).
     isAutomatic ? repo.getProgramPhaseState(userId, program.id) : Promise.resolve(NO_PHASE_STATE),

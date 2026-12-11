@@ -8,31 +8,40 @@
 // words ("steps", "treadmill steps"), never a table or function name.
 //
 // A read that legitimately returns nothing resolves; it is never named.
+//
+// A route that tells `lostReads` who it is answering (`lostReads({ userId, route, tz })`) also leaves one
+// `error_events` row per person, local day and name when a read is lost (#4579, `lib/lost-read-report.ts`).
+// A healthy request does no extra work: nothing runs until a read rejects.
+import { reportLostReadOnce, type LostReadContext } from '@/lib/lost-read-report'
 
 export interface LostReads {
   /** Await `read`; if it rejects, remember `name` and answer `empty`. */
   settle<T>(name: string, read: PromiseLike<T> | (() => PromiseLike<T>), empty: T): Promise<T>
-  /** Remember a loss found some other way (a collaborator's `onDegraded` callback). */
-  lost(name: string): void
+  /** Remember a loss found some other way (a collaborator's `onDegraded` callback); `err`, when the caller has it, is reported. */
+  lost(name: string, err?: unknown): void
   /** The sorted, de-duplicated names, or `undefined` when nothing failed. */
   names(): string[] | undefined
   /** Spread into the answer: `{ degraded: [...] }` when a read failed, else `{}`. */
   mark(): { degraded?: string[] }
 }
 
-export function lostReads(): LostReads {
+export function lostReads(who?: LostReadContext): LostReads {
   const failed = new Set<string>()
   const names = () => (failed.size > 0 ? [...failed].sort() : undefined)
   return {
     settle: async (name, read, empty) => {
       try {
         return await (typeof read === 'function' ? read() : read)
-      } catch {
+      } catch (err) {
         failed.add(name)
+        if (who) reportLostReadOnce(who, name, err)
         return empty
       }
     },
-    lost: name => { failed.add(name) },
+    lost: (name, err) => {
+      failed.add(name)
+      if (who && err !== undefined) reportLostReadOnce(who, name, err)
+    },
     names,
     mark: () => {
       const list = names()

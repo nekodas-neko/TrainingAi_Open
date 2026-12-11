@@ -59,7 +59,7 @@ export async function GET() {
   const from14dIso = shiftDateStr(todayIso, -14)
   const from14dDate = dateStrMidnightInTz(from14dIso, tz)
 
-  const reads = lostReads()
+  const reads = lostReads({ userId, route: 'health-trends', tz })
   const [ouraRows, derivedRows, bodyRows, workoutSessions, indoor, foodRows] = await Promise.all([
     repo.getOuraDaily(userId, from14dIso, todayIso),
     repo.getOuraDailyDerived(userId, from14dIso, todayIso),

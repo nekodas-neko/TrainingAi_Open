@@ -28,7 +28,7 @@ export async function GET() {
   const profile = await resolveHrProfile(repo, userId, tz)
 
   // #4547: a lost read is named on the answer rather than drawn as empty weeks and no run charts.
-  const reads = lostReads()
+  const reads = lostReads({ userId, route: 'cardio-trends', tz })
   const [days, logs] = await Promise.all([
     reads.settle('zone minutes', repo.getZoneMinutesRange(userId, zoneFrom, today, tz, profile), [] as Awaited<ReturnType<typeof repo.getZoneMinutesRange>>),
     reads.settle('runs', repo.listActivityLogs(userId, runFrom, today), [] as Awaited<ReturnType<typeof repo.listActivityLogs>>),

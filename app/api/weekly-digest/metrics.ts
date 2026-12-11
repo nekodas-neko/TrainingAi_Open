@@ -64,7 +64,7 @@ export async function computeWeeklyDigestMetrics(
   const from14dIso = priorWeekStartStr
 
   // #4547: wear and the switch day were answered empty on a failed read; the loss is named on the answer.
-  const reads = lostReads()
+  const reads = lostReads({ userId, route: 'weekly-digest', tz })
   const [sessions, bodyMetrics, sleepSessions, weekPrs, derivedRows, exerciseLibrary, ouraRows, switchDay] = await Promise.all([
     repo.getWorkoutSessionsFrom(userId, priorWeekStart),
     repo.listBodyMetrics(userId, from14dIso, recapWeekEndIso),

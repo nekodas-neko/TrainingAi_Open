@@ -83,7 +83,7 @@ export async function POST(req: Request) {
   const sessionsFrom = dateStrMidnightInTz(shiftDateStr(date, -7), tz)
   // #4579: a goals read that fails is answered with no goals (the default step goal then stands in the
   // Activity text), so it is named, and an Activity answer built on the stand-in is marked below.
-  const reads = lostReads()
+  const reads = lostReads({ userId, route: 'health-insight', tz })
   const [ouraRows, sleepRows, bodyMetrics, derivedRows, summaries, recentSessions, userProfile, userGoals, switchDay] = await Promise.all([
     repo.getOuraDaily(userId, since7, date),
     repo.listSleepSessions(userId, since7, date),

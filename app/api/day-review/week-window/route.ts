@@ -55,7 +55,7 @@ export async function GET(req: Request) {
   const from = shiftDateStr(date, -7)
   const repo = await getRepository()
 
-  const reads = lostReads()
+  const reads = lostReads({ userId, route: 'week-window', tz })
   const [metrics, sessions, indoor] = await Promise.all([
     repo.listBodyMetrics(userId, from, date),
     // Anchored at the window's own local midnight, never `Date.now() - N × 86_400_000` — an

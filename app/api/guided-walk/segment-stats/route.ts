@@ -24,7 +24,7 @@ export async function GET() {
   const from = shiftDateStr(today, -WALK_LOOKBACK_DAYS)
 
   // #4547: a lost read is named, not shown as "no walks yet".
-  const reads = lostReads()
+  const reads = lostReads({ userId, route: 'segment-stats', tz })
   const logs = await reads.settle('walks', repo.listActivityLogs(userId, from, today), [] as Awaited<ReturnType<typeof repo.listActivityLogs>>)
   // Treadmill interval walks count too (Q-66). They are the same workout done indoors, and
   // `aggregateSegmentsByKind` already filters nulls per field — so a treadmill segment contributes
