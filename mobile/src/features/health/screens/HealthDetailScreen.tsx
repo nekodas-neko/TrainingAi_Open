@@ -1,3 +1,4 @@
+import { formatTemperatureDeviation } from '@trainingai/shared/format/temperature-deviation';
 import { useEffect } from 'react';
 import { currentReadinessScore } from '@trainingai/shared/health/sleep-card-night';
 import { scoreBand } from '@trainingai/shared/health/score-band';
@@ -265,7 +266,7 @@ export function HealthDetailScreen({
                     hrvBalance: `Recent 7-day HRV ${metricValue(state.data.recentHrv, 'ms')} · baseline ${metricValue(state.data.baselineHrv, 'ms')}`,
                     ...(state.data.temperatureDeviation != null
                       ? {
-                          temperature: `${state.data.temperatureDeviation > 0 ? '+' : ''}${state.data.temperatureDeviation.toFixed(1)}°C vs your baseline`,
+                          temperature: `${formatTemperatureDeviation(state.data.temperatureDeviation)} vs your baseline`,
                         }
                       : {}),
                   }}

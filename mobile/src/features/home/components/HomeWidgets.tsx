@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
-import { formatCount, waterParts } from '@trainingai/shared/format/number';
+import { formatCount, formatFixed, formatKcal, formatRatio, waterParts } from '@trainingai/shared/format/number';
 import { balanceProvenance, budgetLine } from '../../nutrition/data/budget-line';
 import { useRecordedIntake } from '../../nutrition/data/useRecordedIntake';
 import { sleepStageLegend, SLEEP_LEGEND_MIN_FONT_SCALE } from '../data/sleep-legend';
@@ -55,7 +55,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { bandColor, sleepGoalBar } from '../../../shared/theme/tokens';
 import { shiftDateStr, formatTimeOfDay } from '@trainingai/shared/date-utils';
 import { DEFAULT_SLEEP_GOAL_HOURS } from '@trainingai/shared/health/daily-goals';
-import { formatHoursMinutes } from '@trainingai/shared/format/units'
+import { formatHoursMinutes, formatKg } from '@trainingai/shared/format/units'
 import { answeredSleepFeelDisplay } from '../../health/data/morning-scale';
 
 /**
@@ -155,7 +155,7 @@ function HomeMetricTilesImpl({
             label={metricLabels[key as keyof typeof metricLabels]}
             value={
               water?.value ??
-              metricValue(value.value, '', key === 'weightKg' || key === 'distanceKm' ? 1 : 0)
+              key === 'weightKg' ? formatFixed(value.value, 1) : metricValue(value.value, '', key === 'distanceKm' ? 1 : 0)
             }
             unit={water?.unit ?? value.unit}
             icon={value.icon}
@@ -322,7 +322,7 @@ function HomeWidgetBody({
                 <AppText variant="caption" tone="muted" style={{ flexShrink: 1 }}>
                   {goal === null
                     ? ''
-                    : `${formatCount(eaten ?? 0)} / ${formatCount(goal)} kcal`}
+                    : `${formatCount(eaten ?? 0)} / ${formatKcal(goal)}`}
                 </AppText>
               </Stack>
               <ProgressBar value={eaten !== null && goal ? eaten / goal : 0} />
@@ -438,7 +438,7 @@ function HomeWidgetBody({
           <Stack direction="row" align="center">
             <Stack style={{ flex: 1 }} gap="xs">
               {title('Body Weight')}
-              <AppText variant="hero">{metricValue(health.body?.latestWeightKg, 'kg', 1)}</AppText>
+              <AppText variant="hero">{Number.isFinite(health.body?.latestWeightKg) ? formatKg(health.body!.latestWeightKg!) : '—'}</AppText>
               <AppText variant="micro" tone="muted">
                 Last {days} days
               </AppText>
@@ -733,7 +733,7 @@ function HomeWidgetBody({
         <Card accent={accent}>
           {title('ACWR')}
           <Stack direction="row" align="center">
-            <AppText variant="hero">{metricValue(data?.acwr, '', 2)}</AppText>
+            <AppText variant="hero">{formatRatio(data?.acwr)}</AppText>
             <AppText variant="caption" tone="muted">
               {band?.label ?? (data ? 'Need more data' : '—')}
             </AppText>

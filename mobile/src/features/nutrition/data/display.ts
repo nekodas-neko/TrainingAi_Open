@@ -1,4 +1,4 @@
-import { formatCount } from '@trainingai/shared/format/number';
+import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import { plural } from "@trainingai/shared/format/plural";
 import { budgetEnergyModel } from "./energy-model";
 
@@ -17,13 +17,13 @@ export function foodLine(
   servingSizeG: number,
   calories: number,
 ) {
-  return [brand?.trim(), `${servingSizeG} g`, `${formatCount(calories)} kcal`]
+  return [brand?.trim(), `${servingSizeG} g`, formatKcal(calories)]
     .filter(Boolean)
     .join(" · ");
 }
 
 export function portionKcalLine(servings: number, totalKcal: number) {
-  return `${plural(servings, "portion", "portions")} · ${formatCount(totalKcal / servings)} kcal per portion`;
+  return `${plural(servings, "portion", "portions")} · ${formatKcal(totalKcal / servings)} per portion`;
 }
 
 export function recipeCountLine(ingredients: number, servings: number) {

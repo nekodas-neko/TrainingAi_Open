@@ -1,4 +1,4 @@
-import { formatCount } from '@trainingai/shared/format/number';
+import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import type { BodyBatteryLabel } from "@trainingai/shared/health/body-battery-band";
 import { useTheme } from "../../../shared/theme/ThemeProvider";
 import { AppText, ProgressBar, Stack } from "../../../shared/ui";
@@ -54,7 +54,7 @@ export function DayTotals({
             {formatCount(calories)}
             <AppText variant="caption" tone="muted">
               {budget != null
-                ? ` / ${formatCount(budget)} kcal`
+                ? ` / ${formatKcal(budget)}`
                 : " kcal"}
             </AppText>
           </AppText>

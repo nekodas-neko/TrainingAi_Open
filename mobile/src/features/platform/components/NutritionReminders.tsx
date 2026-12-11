@@ -3,6 +3,7 @@ import { randomUUID } from 'expo-crypto';
 import { AppButton, AppText, IconButton, ListRow, Stack } from '../../../shared/ui';
 import { ReminderEditor } from './IntegrationSettings';
 import { usePlatformIntegrations } from '../PlatformProvider';
+import { reminderSubtitle } from '../data/reminder-text';
 import { reminderLabels, type Reminder } from '../data/models';
 export function NutritionReminders({ kind }: { kind: 'meal' | 'supplement' }) {
   const { store, state, enableAlerts, refresh } = usePlatformIntegrations();
@@ -41,7 +42,7 @@ export function NutritionReminders({ kind }: { kind: 'meal' | 'supplement' }) {
             <Stack style={{ flex: 1 }}>
               <ListRow
                 title={reminder.title}
-                subtitle={`${reminder.time} · ${reminder.days.length === 7 ? 'Every day' : 'Selected days'}${reminder.enabled ? '' : ' · Off'}`}
+                subtitle={reminderSubtitle(reminder)}
                 density="compact"
                 onPress={() => setEditing(reminder)}
               />

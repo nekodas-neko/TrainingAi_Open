@@ -24,6 +24,7 @@ import { aiFailureText } from '../../account/api/client';
 import { ingredientsToEntries } from '@trainingai/shared/nutrition/food-source';
 import { splitLoggableIngredients } from '@trainingai/shared/nutrition/quantity-bounds';
 import { failureNotice } from '../../../core/reporting/index.ts';
+import { formatKcal } from '@trainingai/shared/format/number';
 export function DayReviewTrends({ date }: { date: string }) {
   const state = useWorkoutResource(weekWindowSpec(date));
   const data = state.data?.date === date ? state.data : null;
@@ -143,7 +144,7 @@ export function MealBackfill({
                 <AppText variant="caption" tone="muted">
                   {l.foodItem.name}
                 </AppText>
-                <AppText variant="caption">{Math.round(l.calories)} kcal</AppText>
+                <AppText variant="caption">{formatKcal(l.calories)}</AppText>
               </Stack>
             ))}
             {n.view.mealStatuses[mt.id] !== 'skipped' && (

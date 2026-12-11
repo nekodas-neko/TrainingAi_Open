@@ -1,4 +1,4 @@
-import { formatCount } from '@trainingai/shared/format/number';
+import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import { useRecordedIntake } from '../data/useRecordedIntake';
 import { balanceZone, barProgress } from '@trainingai/shared/nutrition/calorie-balance';
 import { useState } from 'react';
@@ -172,26 +172,26 @@ export function NutritionEnergyCard({ date, onGoals }: { date: string; onGoals: 
               <Grid columns={3}>
                 <MetricTile
                   label="Eaten"
-                  value={total ? Math.round(total.calories) + ' kcal' : null}
+                  value={total ? formatKcal(total.calories) : null}
                 />
                 <MetricTile
                   label="Burned"
                   value={
-                    b.expenditureKcal == null ? null : Math.round(b.expenditureKcal) + ' kcal'
+                    b.expenditureKcal == null ? null : formatKcal(b.expenditureKcal)
                   }
                 />
                 <MetricTile
                   label="Net"
                   value={
                     total && b.expenditureKcal != null
-                      ? Math.round(total.calories - b.expenditureKcal) + ' kcal'
+                      ? formatKcal(total.calories - b.expenditureKcal)
                       : null
                   }
                 />
               </Grid>
               <AppText variant="caption" tone="muted">
-                Resting {b.restingBaseKcal == null ? '—' : Math.round(b.restingBaseKcal)} kcal ·
-                activity {b.activeKcal == null ? '—' : Math.round(b.activeKcal)} kcal. The
+                Resting {formatKcal(b.restingBaseKcal)} ·
+                activity {formatKcal(b.activeKcal)}. The
                 budget comes from the backend’s energy model.
               </AppText>
               {data?.maintenance && (
@@ -200,7 +200,7 @@ export function NutritionEnergyCard({ date, onGoals }: { date: string; onGoals: 
                     {data.maintenance.source === 'calibrated'
                       ? 'Measured maintenance'
                       : 'Estimated maintenance'}{' '}
-                    · {Math.round(data.maintenance.kcal)} kcal
+                    · {formatKcal(data.maintenance.kcal)}
                   </AppText>
                   <AppText variant="caption" tone="muted">
                     {data.maintenance.source === 'calibrated'

@@ -28,7 +28,7 @@ import { rmrSpec, dexaSpec } from '../../health/data/clinical';
 import { baselinesSpec } from '../../activities/data/models';
 import { useActivities } from '../../activities/data/ActivityProvider';
 import { StrengthScreen } from '../../progress/StrengthScreen';
-import { formatHoursMinutes } from '@trainingai/shared/format/units'
+import { formatBreathingRate, formatHoursMinutes } from '@trainingai/shared/format/units'
 import { isPartialNight } from '@trainingai/shared/health/partial-night'
 export function ReadingCards({ groups }: { groups: ReadingGroup[] }) {
   return (
@@ -167,7 +167,7 @@ export function ProfileOverview({
             ],
             [
               'Breathing rate',
-              sleep.respiratoryRate == null ? null : metricValue(sleep.respiratoryRate, '/min', 1),
+              sleep.respiratoryRate == null ? null : formatBreathingRate(sleep.respiratoryRate),
             ],
           ]
             .filter(([, value]) => value != null)

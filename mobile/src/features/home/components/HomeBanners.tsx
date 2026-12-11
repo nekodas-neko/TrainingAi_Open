@@ -1,3 +1,4 @@
+import { formatRatio } from '@trainingai/shared/format/number';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { useUndo } from '../../../shared/ui/undo/UndoProvider';
@@ -300,8 +301,8 @@ export function HomeBanners({
                 {readiness.data.earlyDeload.scoreThreshold}, where recovery is not keeping up.
               </AppText>
               <AppText variant="caption" tone="muted">
-                Training load {readiness.data.earlyDeload.acwr.toFixed(2)} — above{' '}
-                {readiness.data.earlyDeload.acwrThreshold.toFixed(2)}. This week’s load compared
+                Training load {formatRatio(readiness.data.earlyDeload.acwr)} — above{' '}
+                {formatRatio(readiness.data.earlyDeload.acwrThreshold)}. This week’s load compared
                 with your four-week average.
               </AppText>
               <AppText variant="caption" tone="muted">

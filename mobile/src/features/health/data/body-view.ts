@@ -1,6 +1,6 @@
-import { formatWaterMl } from '@trainingai/shared/format/number';
+import { formatFixed, formatWaterMl } from '@trainingai/shared/format/number';
 import { formatDateDisplay, formatTimeOfDay, shiftDateStr, weekStartForDay } from '@trainingai/shared/date-utils';
-import { formatHoursMinutes } from '@trainingai/shared/format/units';
+import { formatBpm, formatBreathingRate, formatHoursMinutes, formatKg } from '@trainingai/shared/format/units';
 import { actualSleepWindow, wokeTime } from '@trainingai/shared/health/actual-sleep-window';
 import { evaluateWeightRateVsGoalBand } from '@trainingai/shared/health/long-term-goal-progress';
 import { hrvBaselineBand as sharedHrvBand } from '@trainingai/shared/health/hrv-baseline';
@@ -88,12 +88,12 @@ export function sleepChips(row: SleepRow): { stages: SleepChip[]; vitals: SleepC
       ...vital('hrv', hrvChipLabel(row), 'heart'),
       ...vital(
         'hr',
-        row.lowestHeartRate === null ? null : `Lowest HR ${row.lowestHeartRate}bpm`,
+        row.lowestHeartRate === null ? null : `Lowest HR ${formatBpm(row.lowestHeartRate)}`,
         'heart',
       ),
       ...vital(
         'br',
-        row.respiratoryRate === null ? null : `${row.respiratoryRate.toFixed(1)} br/m`,
+        row.respiratoryRate === null ? null : formatBreathingRate(row.respiratoryRate),
         'recovery',
       ),
     ],
@@ -287,10 +287,29 @@ export function titleCaseWords(text: string): string {
   return text.replace(/\b\p{L}/gu, (c) => c.toUpperCase());
 }
 
-/** "82.0 → 79.5 kg": both ends of a goal line to one decimal, as the figure above prints them. */
+/**
+ * A body figure in a history list. Body weight always reads to one decimal ("82.0 kg"), as on Home and
+ * the scale card (#4559); every other figure reads as its card does.
+ */
+export function bodyMetricText(
+  field: string,
+  shown: number | null | undefined,
+  unit: string,
+  decimals: number,
+): string {
+  return field === 'weightKg' && typeof shown === 'number' && Number.isFinite(shown)
+    ? formatKg(shown)
+    : metricValue(shown, unit, decimals);
+}
+
+/**
+ * "82.0 → 79.5 kg": a weight goal line to one decimal at both ends, as the figure above prints it. A
+ * body-fat line reads as the Body Fat card does ("21.3% → 18%"), which trims a trailing zero.
+ */
 export function goalPairText(from: number, to: number, unit: string): string {
-  const one = (value: number) => metricValue(value, '', 1);
-  return unit === '%' ? `${one(from)}% → ${one(to)}%` : `${one(from)} → ${one(to)} ${unit}`;
+  if (unit === '%') return `${metricValue(from, '', 1)}% → ${metricValue(to, '', 1)}%`;
+  const one = (value: number) => formatFixed(value, 1);
+  return `${one(from)} → ${one(to)} ${unit}`;
 }
 
 /** The weight card's caption: the chart's window, plus the last weigh-in when it was not today. */
