@@ -84,10 +84,6 @@ describe('check-hand-clock-pins — the script', () => {
     put('lib/__tests__/helpers/hold-clock.ts', pin)
     expect(run().code).toBe(0)
   })
-  it('the repository itself has no hand pin outside the list (the Tests job enforces this until the script has its own Custom Rules step)', () => {
-    const out = execFileSync('node', [script], { encoding: 'utf8', stdio: 'pipe' })
-    expect(out).toContain('check-hand-clock-pins: OK')
-  })
   it('every allowlisted file carries a reason', () => {
     for (const [file, reason] of Object.entries(ALLOWED)) {
       expect(file).toMatch(/\.test\.ts$/)

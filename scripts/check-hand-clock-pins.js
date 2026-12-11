@@ -33,6 +33,7 @@ const MIDDAY = /T12:00|\b12\s*\*\s*3_?600_?000\b/;
 
 // Files with a hand pin the helper cannot replace as it stands. One reason each, one line.
 const SHARED_HOOK = 'the pin sits inside a larger beforeAll that also seeds the database; the helper registers its own hook first, which changes the order';
+const PER_TEST_HOOK = 'the pin is a beforeEach/afterEach pair (a per-test pin), not the once-per-file beforeAll the helper registers';
 const ALLOWED = {
   'app/api/__tests__/real-degraded-reads-4547.test.ts': SHARED_HOOK,
   'app/api/coach/__tests__/other-person-4534.test.ts': SHARED_HOOK,
@@ -46,6 +47,16 @@ const ALLOWED = {
   'lib/coach/__tests__/real-starting-estimates-4547.test.ts': SHARED_HOOK,
   'lib/health/__tests__/shadow-readiness-lost-read-4531.test.ts': SHARED_HOOK,
   'lib/health/__tests__/walking-plan-lost-read-4546.test.ts': SHARED_HOOK,
+  'app/api/__tests__/admin-day-review-lost-lookup-4548.test.ts': SHARED_HOOK,
+  'app/api/__tests__/switch-day-degraded-4548.test.ts': SHARED_HOOK,
+  'app/api/admin/backfill-derived-scores/__tests__/backfill-lost-reads-4548.test.ts': SHARED_HOOK,
+  'lib/health/__tests__/night-fill-lost-read-4548.test.ts': SHARED_HOOK,
+  'lib/health/__tests__/readiness-lost-read-4548.test.ts': SHARED_HOOK,
+  'lib/health/__tests__/readiness-lost-read-sweep-4548.test.ts': SHARED_HOOK,
+  'lib/health/__tests__/readiness-older-sleep-4548.test.ts': PER_TEST_HOOK,
+  'lib/health/__tests__/rescore-nights-lost-lookup-real-4548.test.ts': SHARED_HOOK,
+  'lib/health/__tests__/rescore-nights-lost-switch-day-4548.test.ts': PER_TEST_HOOK,
+  'packages/shared/src/health/__tests__/activity-day-load-degraded-4548.test.ts': PER_TEST_HOOK,
   'lib/home/__tests__/rest-day-write.test.ts': 'the day is worked out from the real clock inside the hook, then pinned; there is no fixed day to hand the helper',
 };
 
