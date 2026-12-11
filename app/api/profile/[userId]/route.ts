@@ -67,5 +67,6 @@ export async function GET(_req: Request, { params }: { params: Promise<{ userId:
     trophyCase,
     unlockedAchievementIds,
     achievements: achievementsResult.achievements,
+    ...(achievementsResult.degraded ? { degraded: achievementsResult.degraded } : {}),
   }, { headers: { 'Cache-Control': 'private, no-store' } })
 }
