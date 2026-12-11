@@ -197,6 +197,25 @@ export class WorkoutResources {
   state<T>(spec: ResourceSpec<T>): ResourceState<T> {
     return (this.entries.get(resourceKey(spec))?.state ?? empty) as ResourceState<T>;
   }
+  /**
+   * The good copy this view is showing, for a caller that must build on the same figures the screen
+   * shows (Start, #4557). Null unless the copy is unmarked, taken the same local day, under HELD_COPY_MS
+   * old, and not older than the person's last write to the view. Never reads the network or the disk.
+   */
+  heldGoodCopy<T>(spec: ResourceSpec<T>): T | null {
+    try {
+      const entry = this.entries.get(resourceKey(spec));
+      if (!entry || !entry.degraded || entry.state.data === null || entry.goodAt === null) return null;
+      if (entry.degraded(entry.state.data)) return null;
+      if (entry.writeEndsHold && entry.goodHoldRevision !== entry.holdRevision) return null;
+      const age = this.now() - entry.goodAt;
+      if (age < 0 || age > HELD_COPY_MS) return null;
+      if (entry.holdWithinDay && !this.sameLocalDay(entry.goodAt, this.now())) return null;
+      return entry.state.data as T;
+    } catch {
+      return null;
+    }
+  }
   private entry<T>(spec: ResourceSpec<T>) {
     const key = resourceKey(spec);
     let entry = this.entries.get(key);
