@@ -85,9 +85,18 @@ export async function logExerciseWithRepo(
   // phase state, so it must name a session in one of the caller's own programs. Dropped to null
   // rather than refused, for the reason given at the `styleId` check below: this runs for queued
   // outbox pushes too, and a refusal would quarantine a whole logged workout over one link column.
-  const sessionId = payloadSessionId && (await repo.programSessionIdOwned(userId, payloadSessionId))
-    ? payloadSessionId
-    : undefined;
+  // #4581: the same ownership check, which also says what kind of program the session belongs to and whether
+  // this workout's row is already stored. Both decide below whether the periodization read is made at all.
+  const sessionContext = payloadSessionId
+    ? await repo.getProgramSessionContext(userId, payloadSessionId, workoutSessionId)
+    : null;
+  const sessionId = payloadSessionId && sessionContext ? payloadSessionId : undefined;
+
+  const norm = normalizeDateParam(localDate ?? todayInTz(tz));
+  const rawDate = norm ?? todayInTz(tz).replace(/-/g, '/');
+  // The day's sessions, read ahead of the periodization read only for a log with no workout id (#4581); the
+  // session lookup below reuses them, so that path makes the same queries as before.
+  let todaySessions: Awaited<ReturnType<typeof repo.getDayLog>> | undefined;
 
   // Resolve phase context for automatic-mode programs
   let currentPhaseId: string | undefined;
@@ -118,7 +127,7 @@ export async function logExerciseWithRepo(
         sessionIsEarlyDeload = phaseStatus.isDeloadActive;
       }
     }
-  } else if (activeProgram?.phaseMode === 'ai_dynamic' && sessionId) {
+  } else if (activeProgram?.phaseMode === 'ai_dynamic' && sessionId && sessionContext?.phaseMode === 'ai_dynamic') {
     // getActiveProgramWithPhases only resolves for 'automatic' programs, so it's always null
     // here for ai_dynamic — their deload state lives in session_periodization instead. Without
     // this, a card-initiated deload session never sets currentPhaseType, so
@@ -130,8 +139,20 @@ export async function logExerciseWithRepo(
     // a normal one by one dropped connection could never be corrected by the retry. Thrown before anything is
     // written; the outbox holds the set on the phone and sends it again. A log that says it was a deload never
     // uses the state (below), so it is not read, and cannot be refused for it.
+    //
+    // #4581 (round 1): and it is read only when this write decides the phase. When the workout's session row is
+    // already stored (every exercise after the first, a re-sync), `ensureWorkoutSession` hands back the stored
+    // phase and the answer read here is thrown away, so a lost read could only have refused a set it did not
+    // need. The same when the day log already holds an open session of this name (the branch with no workout
+    // id). Whether the PROGRAM is AI-planned is decided from the session's own program (above), not from the
+    // person's active one.
     let periodizationState: Awaited<ReturnType<typeof repo.getSessionPeriodization>> = null;
-    if (intensityMode !== 'deload') {
+    let storedRowDecides = workoutSessionId ? sessionContext.workoutSessionExists : false;
+    if (!workoutSessionId) {
+      todaySessions = await repo.getDayLog(userId, rawDate, tz);
+      storedRowDecides = todaySessions.some(ws => ws.sessionName === sessionName && !ws.completedAt);
+    }
+    if (intensityMode !== 'deload' && !storedRowDecides) {
       try {
         periodizationState = await repo.getSessionPeriodization(userId, sessionId);
       } catch (err) {
@@ -175,8 +196,6 @@ export async function logExerciseWithRepo(
     effectiveWeights = weights.map(w => Math.max(1, BW_REF + w));
   }
 
-  const norm = normalizeDateParam(localDate ?? todayInTz(tz));
-  const rawDate = norm ?? todayInTz(tz).replace(/-/g, '/');
   const [y, m, d] = rawDate.split('/').map(Number);
   const startOfDay = aestMidnight(y, m, d, tz);
   /**
@@ -221,7 +240,7 @@ export async function logExerciseWithRepo(
       sessionIsEarlyDeload = ensured.isEarlyDeload;
     }
   } else {
-    const todaySessions = await repo.getDayLog(userId, rawDate, tz);
+    todaySessions ??= await repo.getDayLog(userId, rawDate, tz);
     const existing = todaySessions.find(ws => ws.sessionName === sessionName && !ws.completedAt);
     if (existing) {
       wsId = existing.id;

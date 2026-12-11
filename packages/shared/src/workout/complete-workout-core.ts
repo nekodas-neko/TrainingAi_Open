@@ -142,9 +142,14 @@ export async function completeWorkoutWithRepo(
     try {
       periodizationState = await repo.getSessionPeriodization(userId, programSessionId)
     } catch (err) {
+      // Whether the state matters is decided by the program THIS workout belongs to, not the active one (a
+      // workout of a fixed program finished while an AI-planned one is active has no state to lose). If that
+      // lookup is lost too the kind is unknown, and the finish is refused: held and sent again, never stored
+      // half done.
       let aiDynamic = true
       try {
-        aiDynamic = (await repo.getActiveProgram(userId))?.phaseMode === 'ai_dynamic'
+        const context = await repo.getProgramSessionContext(userId, programSessionId)
+        aiDynamic = context?.phaseMode === 'ai_dynamic'
       } catch { /* the program is unreadable too: refuse below */ }
       if (aiDynamic) throw new LostReadError('The session periodization', err)
     }

@@ -751,6 +751,13 @@ export interface WorkoutRepository {
   listProgressionStyles(userId: string): Promise<ProgressionStyle[]>
   /** True when `id` names a session of one of the caller's own programs. A malformed id is false. */
   programSessionIdOwned(userId: string, id: string): Promise<boolean>
+  /**
+   * #4581: what a write needs to know about a program session in ONE statement (it replaces the ownership
+   * check): the kind of the program the session belongs to, and whether the workout named by
+   * `workoutSessionId` already has a stored row for this person. Null when `id` is not a session of one of
+   * the caller's own programs (or is malformed), exactly where `programSessionIdOwned` is false.
+   */
+  getProgramSessionContext(userId: string, id: string, workoutSessionId?: string): Promise<{ phaseMode: 'manual' | 'automatic' | 'ai_dynamic'; workoutSessionExists: boolean } | null>
   /** True when `id` is empty or names one of the caller's own phase sets. A malformed id is false. */
   phaseSetIdOwned(userId: string, id: string | null | undefined): Promise<boolean>
   /** True when every id supplied belongs to `userId` (RV-32). A malformed id is false, not a throw. */

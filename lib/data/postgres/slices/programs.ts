@@ -637,6 +637,32 @@ export async function programSessionIdOwned(db: Db, userId: string, id: string):
   return !!row
 }
 
+/**
+ * #4581: the kind of the program a session belongs to, and whether a workout row for it already exists, in
+ * one statement. It stands where `programSessionIdOwned` stood in the log write, so that write asks the
+ * database no more than it did: ownership, the program's kind (decided from the session's OWN program, not
+ * the person's active one) and whether the stored workout row will decide the phase. Null for a session
+ * that is not one of the caller's own (live or tombstoned), or a malformed id.
+ */
+export async function getProgramSessionContext(
+  db: Db, userId: string, id: string, workoutSessionId?: string,
+): Promise<{ phaseMode: 'manual' | 'automatic' | 'ai_dynamic'; workoutSessionExists: boolean } | null> {
+  if (!isUuid(id)) return null
+  const wsId = workoutSessionId && isUuid(workoutSessionId) ? workoutSessionId : null
+  const [row] = await db.select({
+    phaseMode: s.programs.phaseMode,
+    workoutSessionExists: wsId
+      ? sql<boolean>`EXISTS (SELECT 1 FROM workout_sessions w WHERE w.id = ${wsId} AND w.user_id = ${userId} AND w.deleted_at IS NULL)`
+      : sql<boolean>`false`,
+  })
+    .from(s.programSessions)
+    .innerJoin(s.programs, eq(s.programs.id, s.programSessions.programId))
+    .where(and(eq(s.programSessions.id, id), eq(s.programs.userId, userId)))
+    .limit(1)
+  if (!row) return null
+  return { phaseMode: row.phaseMode as 'manual' | 'automatic' | 'ai_dynamic', workoutSessionExists: row.workoutSessionExists === true }
+}
+
 export async function listPhaseSets(db: Db, userId: string): Promise<PhaseSetWithPhases[]> {
   const sets = await db
     .select()
