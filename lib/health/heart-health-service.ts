@@ -1,4 +1,5 @@
 import type { WorkoutRepository } from '@/lib/data/repository'
+import { READ } from '@trainingai/shared/health/read-names'
 import { resolveHrProfile } from '@trainingai/shared/health/hr-profile'
 import {
   activityLogWindow, heartHealthDayOutcome, heartHealthFloorBpm, heartHealthMinutes, heartHealthRescore, heartHealthVerdict,
@@ -50,7 +51,7 @@ async function activityEffortMin(
   const rows = await repo.getHrForWindow(userId, window.from, window.to).catch((err: unknown) => {
     // A failed read is not "no heart rate recorded": still no minutes, but the caller is told.
     if (!onDegraded) throw err
-    onDegraded('activity heart rate', err)
+    onDegraded(READ.activityHeartRate, err)
     return null
   })
   if (!rows || rows.length < 2) return null
@@ -86,7 +87,7 @@ export async function heartHealthDays(
   // against logs only: strength sessions are not heart-health activities, so a watch's copy of a gym
   // session still counts here, as it did.
   const eveningBefore = logs.some((l) => l.externalSource === HEALTH_CONNECT_SOURCE)
-    ? await readEveningBefore(repo, userId, from, onDegraded ? () => onDegraded('evening before', new Error('evening before read lost')) : undefined)
+    ? await readEveningBefore(repo, userId, from, onDegraded ? () => onDegraded(READ.eveningBefore, new Error('evening before read lost')) : undefined)
     : []
   const counted = budgetActivityLogs(logs, [], tz, eveningBefore)
 

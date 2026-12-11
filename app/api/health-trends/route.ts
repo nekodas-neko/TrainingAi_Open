@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { READ } from '@trainingai/shared/health/read-names'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
@@ -469,7 +470,7 @@ export async function GET(req: Request) {
     const [foodSummary, dayCheckins] = await Promise.all([
       repo.listFoodLogsSummary(userId, from90dIso, todayIso),
       repo.listDayCheckins(userId, from90dIso, todayIso, 'evening')
-        .catch(() => { failed.add('check-ins'); return [] as Awaited<ReturnType<typeof repo.listDayCheckins>> }),
+        .catch(() => { failed.add(READ.checkIns); return [] as Awaited<ReturnType<typeof repo.listDayCheckins>> }),
     ])
     const loggedByDate = new Map(foodSummary.map(r => [r.date, r.calories]))
     const allDates = [...new Set([...dates, ...loggedByDate.keys()])].sort()
@@ -477,7 +478,7 @@ export async function GET(req: Request) {
       countedEstimatesForRange(repo, userId, allDates, sharedEstimateReads(repo, userId), read => { failed.add(read) }),
       foodLoggingCoverage(repo, userId, from90dIso, todayIso,
         dayCheckins.filter(c => c.foodLoggingCompletedAt != null).map(c => c.logDate),
-        () => { failed.add('logging completeness') }),
+        () => { failed.add(READ.loggingCompleteness) }),
     ])
     const balanceByDate = energyBalanceByDay(bodyMetrics.map(m => {
       const logged = loggedByDate.get(m.date)

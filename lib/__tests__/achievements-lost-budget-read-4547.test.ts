@@ -43,7 +43,7 @@ describe('pastDayCalorieBudgets names a lost read', () => {
     ['listBudgetBodyMetrics', 'calorie budgets'],
     ['getBudgetWorkoutsFrom', 'calorie budgets'],
     ['listActivityLogs', 'calorie budgets'],
-    ['getBodyFatCalibration', 'body-fat calibration'],
+    ['getBodyFatCalibration', 'body fat'],
     ['listMeasuredRmr', 'measured RMR'],
   ])('%s failing once is reported as %s', async (name, expected) => {
     repo[name] = vi.fn(async () => { throw new Error('boom') })
@@ -57,7 +57,7 @@ describe('pastDayCalorieBudgets names a lost read', () => {
     repo.getAvgBpmBySession = vi.fn(async () => { throw new Error('boom') })
     const lost: string[] = []
     await pastDayCalorieBudgets(U, 'Australia/Brisbane', DAYS, r => lost.push(r))
-    expect(lost).toEqual(['workout heart rates'])
+    expect(lost).toEqual(['heart rate'])
   })
 })
 

@@ -4,6 +4,7 @@
  * it for a previous day that has not been finalised, so the two cannot disagree.
  */
 import type { WorkoutRepository } from '@/lib/data/repository'
+import { READ } from './read-names'
 import { dateStrMidnightInTz, shiftDateStr, todayInTz } from '../date-utils'
 import { resolveHrProfile, maxHrIsUnread, type HrProfile } from './hr-profile'
 import { perMinuteMovementGrid } from './per-minute-movement'
@@ -81,13 +82,13 @@ export async function loadActivityDay(
     // #3612: the same window's sleep, for each resting-HR reading's algorithm version. Thrown for a
     // finished day like the reads below, so a day is never stored final on a mean keyed differently from
     // the HR zones'; today only loses the version keying (per source, as before).
-    finished ? repo.listSleepSessions(userId, fromIso, date, { onSwitchDayUnread }) : repo.listSleepSessions(userId, fromIso, date, { onSwitchDayUnread }).catch(() => { options.onDegraded?.('sleep'); return [] }),
+    finished ? repo.listSleepSessions(userId, fromIso, date, { onSwitchDayUnread }) : repo.listSleepSessions(userId, fromIso, date, { onSwitchDayUnread }).catch(() => { options.onDegraded?.(READ.sleep); return [] }),
     repo.getWorkoutSessionsFrom(userId, dateStrMidnightInTz(fromIso, tz)),
     options.hrRows ?? repo.getHrForWindow(userId, dayMid, nextMid),
     repo.getActiveProgram(userId),
     repo.getUserById(userId),
     // A swallowed goals read would score the day against the default step goal.
-    finished ? repo.getUserGoals(userId) : repo.getUserGoals(userId).catch(lostToday('goals')),
+    finished ? repo.getUserGoals(userId) : repo.getUserGoals(userId).catch(lostToday(READ.goals)),
     // #3114: the per-minute movement series decides the move lane; a source's day may start before
     // local midnight (Oura's at 4 a.m.), hence the day before. Not caught for a finished day: a
     // swallowed failure would be stored as the final value (the 24 h grace then makes it permanent),
@@ -95,7 +96,7 @@ export async function loadActivityDay(
     // through here) only loses its move lane, as the readiness payload's live read does.
     repo.getPerMinuteMovementSeries(userId, shiftDateStr(date, -1), date).catch((cause: unknown) => {
       if (finished) throw cause
-      options.onDegraded?.('movement')
+      options.onDegraded?.(READ.movement)
       return []
     }),
     // The day's treadmill steps join its step count (#3134). Thrown for a finished day like the reads
@@ -104,12 +105,12 @@ export async function loadActivityDay(
       // From the day before as well (#3775): an activity that started before midnight still covers
       // this day's first minutes, as the live score reads it. Steps count only this date's logs.
       const logs = options.activityLogs ?? repo.listActivityLogs(userId, shiftDateStr(date, -1), date)
-      return finished ? logs : Promise.resolve(logs).catch(() => { options.onDegraded?.('treadmill steps'); return [] })
+      return finished ? logs : Promise.resolve(logs).catch(() => { options.onDegraded?.(READ.treadmillSteps); return [] })
     })(),
     // #2182: the same zone ceiling the live score uses.
     options.maxHr !== undefined
       ? Promise.resolve({ maxHr: options.maxHr })
-      : resolveHrProfile(repo as WorkoutRepository, userId, tz).catch(lostToday('heart rate profile')),
+      : resolveHrProfile(repo as WorkoutRepository, userId, tz).catch(lostToday(READ.heartRateProfile)),
   ])
   if (switchDayLost) {
     if (finished && !options.allowLostSwitchDay) throw new Error(`[activity-day-load] the switch-day lookup for ${date} could not be read; not scoring a finished day on nights credited to the wrong device`)

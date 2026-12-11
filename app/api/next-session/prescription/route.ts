@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { READ } from '@trainingai/shared/health/read-names';
 import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
 import { DEFAULT_TZ, startOfWeekInTz, todayInTz } from "@trainingai/shared/date-utils";
@@ -104,7 +105,7 @@ export async function GET() {
           // #3900 review (H): a plan left `pending` from before the AI plan applied every plan by itself.
           .then(st => st && adoptPendingAiPlan(userId, programSession.id, repo, tz, program, st))
       : Promise.resolve(null),
-    reads.settle('starting estimates', repo.getExerciseEstimates(userId), [] as Awaited<ReturnType<typeof repo.getExerciseEstimates>>),
+    reads.settle(READ.startingEstimates, repo.getExerciseEstimates(userId), [] as Awaited<ReturnType<typeof repo.getExerciseEstimates>>),
     // #4019 / #3890: the lift preferences and this week's check-in hold, as the session screen reads them.
     loadLiftPreferences(repo, userId, exerciseNames, { checkinWeekStart: startOfWeekInTz(tz) }),
   ]);
@@ -112,7 +113,7 @@ export async function GET() {
 
   // #3876: an aligned program's deload ends at the program's cap, not the type's count.
   const programDeload = isAiDynamic
-    ? await reads.settle('program deload', () => readProgramDeloadCheck(repo, userId, program.id, periodization, tz, undefined, program), null)
+    ? await reads.settle(READ.programDeload, () => readProgramDeloadCheck(repo, userId, program.id, periodization, tz, undefined, program), null)
     : null;
 
   // #4019: the card takes every lift's sets, reps and bar from the same function the session screen's

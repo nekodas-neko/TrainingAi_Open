@@ -55,7 +55,7 @@ describe('cardio-week degraded (#4547)', () => {
   const named: [string, string, string][] = [
     ['zone minutes', 'getZoneMinutesRange', 'zone minutes'],
     ['the profile', 'getUserById', 'profile'],
-    ['the body metrics', 'listBodyMetrics', 'steps'],
+    ['the body metrics', 'listBodyMetrics', 'body metrics'],
     ['the running plan', 'getActiveRunningPlan', 'running plan'],
     ["today's workouts", 'getDayExerciseNames', "today's workouts"],
     ['the treadmill logs', 'listActivityLogs', 'treadmill steps'],
@@ -84,7 +84,7 @@ describe('cardio-week degraded (#4547)', () => {
       failNth = { method: 'getObservedHrProfile', n }
       const { res, body } = await week()
       expect(res.status).toBe(200)
-      expect(body.degraded).toEqual(['heart rate'])
+      expect(body.degraded).toEqual(['observed heart rate'])
       expect(body.steps).toEqual(healthy.steps)
     })
   }

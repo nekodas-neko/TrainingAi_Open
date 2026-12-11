@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { READ } from '@trainingai/shared/health/read-names'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { DEFAULT_TZ, todayInTz, toAestDay, secondsSinceLocalMidnight, shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
@@ -72,11 +73,11 @@ export async function GET() {
     // failed read leaves the card on the imported figure rather than failing the route, and says so.
     Promise.resolve().then(() => repo.listFoodLogsSummary(userId, from14dIso, todayIso)).catch((err: unknown) => {
       logWarn('[health/trends] food log read failed; protein falls back to body metrics', err)
-      reads.lost('food log')
+      reads.lost(READ.food)
       return []
     }),
   ])
-  if (!indoor.ok) reads.lost('treadmill steps')
+  if (!indoor.ok) reads.lost(READ.treadmillSteps)
   const activityLogs = indoor.logs
   const foodProteinByDate = new Map(foodRows.map(r => [r.date, r.proteinG]))
 

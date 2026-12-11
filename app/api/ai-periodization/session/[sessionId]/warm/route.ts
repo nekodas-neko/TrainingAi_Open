@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { READ } from '@trainingai/shared/health/read-names'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
@@ -73,7 +74,7 @@ export async function POST(
   // #4579: a lost read still falls back to the type's count (no plan changes); the warm answers a status the phone
   // does not read as figures, so there is no answer to mark here: the loss is reported once instead.
   const programDeload = isAiDynamic
-    ? await lostReads({ userId, route: 'ai-periodization-warm', tz }).settle('program deload', () => readProgramDeloadCheck(repo, userId, program.id, state, tz, undefined, program), null)
+    ? await lostReads({ userId, route: 'ai-periodization-warm', tz }).settle(READ.programDeload, () => readProgramDeloadCheck(repo, userId, program.id, state, tz, undefined, program), null)
     : null
   // #3900 second review (1): a workout under way keeps the plan it started with; nothing warms over it.
   const underWay = isAiDynamic && state != null && slotHoldsPlan(state)

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { READ } from '@trainingai/shared/health/read-names'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { describePersonalRecord } from '@trainingai/shared/1rm'
@@ -53,8 +54,7 @@ export async function POST(_req: Request) {
   const reads = lostReads({ userId, route: 'daily-digest', tz })
   const hasEstimatedAnswer = foodLogs.length > 0
     ? false
-    : await reads.settle(
-      'plan meal answers',
+    : await reads.settle(READ.planMealAnswers,
       () => repo.listPlanMealAnswers(userId, todayIso).then(rows => rows.some(a => a.answer === 'estimated')),
       false,
     )
@@ -65,7 +65,7 @@ export async function POST(_req: Request) {
   const balanceLost = new Set<string>()
   const energy = foodLogs.length > 0 || hasEstimatedAnswer
     ? await computeEnergyBalance(repo, userId, tz, todayIso, read => { balanceLost.add(read); reads.lost(read) })
-      .catch(err => { reads.lost('energy balance', err); return null })
+      .catch(err => { reads.lost(READ.energyBalance, err); return null })
     : null
   const budgetLost = balanceLost.size > 0
   const intake = INTAKE_READS.some(read => balanceLost.has(read)) ? null : energy?.balance ?? null
@@ -80,7 +80,7 @@ export async function POST(_req: Request) {
   const hasEstimate = (intake?.estimatedKcal ?? 0) > 0 || countedEstimateTotal(fallbackEstimates) > 0
 
   // A day that reads as empty only because the plan-meal answers could not be read is not an empty day.
-  const answersLost = reads.names()?.includes('plan meal answers') ?? false
+  const answersLost = reads.names()?.includes(READ.planMealAnswers) ?? false
   if (sessionsToday.length === 0 && foodLogs.length === 0 && !hasEstimate && !morningCheckin) {
     if (answersLost) return unreadResponse('Could not read the day’s summary just now', reads.names())
     return NextResponse.json({ digest: null, date: todayIso, cached: false })
@@ -139,7 +139,7 @@ export async function POST(_req: Request) {
   const indoor = userGoals.stepsGoal != null
     ? await readIndoorSteps(repo, userId, startOfWeekInTz(tz), todayIso)
     : { logs: [], ok: true }
-  if (!indoor.ok) reads.lost('treadmill steps')
+  if (!indoor.ok) reads.lost(READ.treadmillSteps)
   const stepActivities = indoor.logs
   const todaySteps = dayStepCount(bodyMetricsToday[0]?.steps, stepActivities.filter(a => a.date === todayIso))
   if (userGoals.stepsGoal != null && todaySteps != null) {

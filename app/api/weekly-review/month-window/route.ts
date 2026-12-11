@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { READ } from '@trainingai/shared/health/read-names'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
@@ -91,7 +92,7 @@ export async function GET(req: Request) {
     // #3095: indoor (treadmill) steps join each day's count, as on every other surface.
     readIndoorSteps(repo, userId, from, to),
   ])
-  if (!indoor.ok) reads.lost('treadmill steps')
+  if (!indoor.ok) reads.lost(READ.treadmillSteps)
   const activities = indoor.logs
 
   const weekKeys = Array.from({ length: WEEKS }, (_, i) => shiftDateStr(from, i * 7))

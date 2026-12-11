@@ -25,6 +25,7 @@
  * window, "until the next workout started after the change", is the undo route's.
  */
 import { safeErrorText } from '@/lib/observability/scrub-params'
+import { READ } from '@trainingai/shared/health/read-names'
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
 import * as s from '@/lib/data/postgres/schema'
@@ -579,7 +580,7 @@ export async function staticNextExercise(
   const [programDeload, underWay] = isAiDynamic && periodization
     ? await Promise.all([
         // #4579: a lost read still falls back to the type's count; the Coach has no answer to mark, so the loss is reported once.
-        lostReads({ userId, route: 'coach-lift-preference', tz }).settle('program deload', () => readProgramDeloadCheck(reads, userId, program.id, periodization, tz, undefined, program), null),
+        lostReads({ userId, route: 'coach-lift-preference', tz }).settle(READ.programDeload, () => readProgramDeloadCheck(reads, userId, program.id, periodization, tz, undefined, program), null),
         slotHoldsPlan(periodization) ? isSessionUnderWay(reads, userId, programSession.id).catch(() => false) : Promise.resolve(false),
       ])
     : [null, false]

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { READ } from '@trainingai/shared/health/read-names';
 import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
 import { fmtAest, DEFAULT_TZ, normalizeDateParam, dateStrMidnightInTz, shiftDateStr, todayInTz, wallClockMinuteReader } from "@trainingai/shared/date-utils";
@@ -273,7 +274,7 @@ export async function GET(req: NextRequest) {
       sharedBodyMetrics
         ? sharedBodyMetrics.then(rows => metricsInDateRange(rows, pgDate, pgDate))
         : repo.listBodyMetrics(userId, pgDate, pgDate),
-      reads.settle('body fat', repo.getBodyFatCalibration(userId), null),
+      reads.settle(READ.bodyFat, repo.getBodyFatCalibration(userId), null),
     ]);
     if (metricRows.length > 0) {
       const m = metricRows[0];
@@ -304,7 +305,7 @@ export async function GET(req: NextRequest) {
         spo2Pct:            m.spo2Pct            ?? null,
       };
     }
-  } catch (e) { reads.lost('body metrics', e); /* no body metrics for this date */ }
+  } catch (e) { reads.lost(READ.bodyMetrics, e); /* no body metrics for this date */ }
 
   const tz = session.user.timezone ?? DEFAULT_TZ;
 
@@ -322,7 +323,7 @@ export async function GET(req: NextRequest) {
     ? loadActivityDay(repo, userId, tz, pgDate, { hrRows: hrRead, activityLogs: sharedActivityLogs, bodyMetrics: sharedBodyMetrics, onDegraded: name => reads.lost(name) }).then(d => d.result?.score ?? null).catch(e => {
         // A failed live score falls back to the stored value, but must leave an error_events row.
         reportServerError(e, { userId, url: '/api/day-log' })
-        reads.lost('activity score')
+        reads.lost(READ.activityScore)
         return null
       })
     : Promise.resolve(null);
@@ -335,9 +336,9 @@ export async function GET(req: NextRequest) {
     liveRead,
   ]);
 
-  if (sleepRes.status === 'rejected') reads.lost('sleep', sleepRes.reason);
-  if (scoresRes.status === 'rejected') reads.lost('scores', scoresRes.reason);
-  if (hrRes.status === 'rejected') reads.lost('heart rate', hrRes.reason);
+  if (sleepRes.status === 'rejected') reads.lost(READ.sleep, sleepRes.reason);
+  if (scoresRes.status === 'rejected') reads.lost(READ.scores, scoresRes.reason);
+  if (hrRes.status === 'rejected') reads.lost(READ.heartRateTrace, hrRes.reason);
 
   // Q-274: this was `sleepRes.value[0]`. `listSleepSessions` orders by DATE only, so within a date
   // the row order is whatever Postgres returns — and 15 dates in production carry two rows, a

@@ -3,6 +3,7 @@
 // the two cannot disagree about which lost read stops a write.
 //
 import { SWITCH_DAY_READ } from './switch-day-read'
+import { READ } from './read-names'
 
 /**
  * Which reads each stored row of this payload is built on (#4548). A read that failed in a pass and
@@ -25,7 +26,7 @@ import { SWITCH_DAY_READ } from './switch-day-read'
 export const STORED_ROW_READS: Record<'readiness' | 'sleep', readonly string[]> = {
   // The night's recovery index inputs, the device of each night, the previous night's Sleep Score
   // (baselines from older nights), and the previous finished day's Activity score (activity balance).
-  readiness: ['recovery contributors', 'overnight recovery', SWITCH_DAY_READ, 'older sleep', "yesterday's activity"],
+  readiness: [READ.recoveryContributors, READ.overnightRecovery, SWITCH_DAY_READ, READ.olderSleep, READ.yesterdaysActivity],
   // The Sleep Score's baselines come from the nights before the scored night, and the device each night is
   // credited to. The row is stored only when the scored night is today's (below), and then the 28-day load
   // already holds its whole baseline window, so the separate 'older sleep' read is never made for it.

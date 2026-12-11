@@ -2,6 +2,7 @@
 // and POST `/api/running-plan/override`) — extracted so the override route can reuse the exact
 // same recovery-gate inputs/fitness-snapshot resolution instead of drifting a second copy.
 import { completedAsRun } from './run-completion'
+import { READ } from '../health/read-names'
 import { getRepository } from '@/lib/data'
 import {
   todayInTz, todayMidnightUtc, toAestDay, startOfWeekInTz, shiftDateStr, dateStrMidnightInTz, ageFromDob, localClockTimeToDate,
@@ -158,7 +159,7 @@ export async function assembleInputs(
       // the run, but not a value to store as the day's plan, so it is reported (#4546).
       ? await repo.getActivityLogById(userId, lastHardRun.activityLogId).catch(err => {
         if (!onDegraded) throw err
-        onDegraded('last hard run activity', err)
+        onDegraded(READ.lastHardRunActivity, err)
         return null
       })
       : null
@@ -217,7 +218,7 @@ export async function resolveSnapshot(
     // it. A failed read keys the mean by source only, as before this read existed.
     Promise.resolve().then(() => repo.listSleepSessions(userId, restingWindow.from, restingWindow.to)).catch(err => {
       if (!onDegraded) throw err
-      onDegraded('sleep sessions', err)
+      onDegraded(READ.sleep, err)
       return []
     }),
   ])
@@ -242,7 +243,7 @@ export async function resolveSnapshot(
     if (cooper || vo2) baseline = { vo2max: vo2?.vo2maxEst ?? null, maxHr: cooper?.maxHr ?? null, thresholdHr: null, weeklyBaseMinutes: null }
   } catch (err) {
     if (!onDegraded) throw err
-    onDegraded('fitness tests', err)
+    onDegraded(READ.fitnessTests, err)
     baseline = null
   }
   return resolveFitnessSnapshot({ age: ageFromDob(user?.dateOfBirth, todayMidnightUtc(tz)), restingHr, baseline })

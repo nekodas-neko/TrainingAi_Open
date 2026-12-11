@@ -1,4 +1,5 @@
 import { getDb } from '@/lib/data/postgres/client'
+import { READ } from '@trainingai/shared/health/read-names'
 import { sql } from 'drizzle-orm'
 import { todayInTz, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 import type { AchievementResult } from '@trainingai/shared/types/achievement'
@@ -80,17 +81,17 @@ export async function pastDayCalorieBudgets(
       repo.getUserById(userId),
       repo.getUserGoals(userId),
       repo.listBudgetBodyMetrics(userId, budgetMetricsStart(first), last),
-      repo.getBodyFatCalibration(userId).catch(() => { onDegraded?.('body-fat calibration'); return null }),
-      repo.listMeasuredRmr(userId).catch(() => { onDegraded?.('measured RMR'); return [] }),
+      repo.getBodyFatCalibration(userId).catch(() => { onDegraded?.(READ.bodyFat); return null }),
+      repo.listMeasuredRmr(userId).catch(() => { onDegraded?.(READ.measuredRmr); return [] }),
       repo.getBudgetWorkoutsFrom(userId, dateStrMidnightInTz(first, tz)),
       repo.listActivityLogs(userId, first, last),
     ])
     // #3087: Oura's own workouts the app did not log count too.
     // #3044: a Health Connect copy of an in-app workout is not paid twice.
-    const movement = await budgetMovement(repo, userId, first, last, tz, { activityLogs: activities, sessions: workouts }, () => onDegraded?.('budget activities'))
+    const movement = await budgetMovement(repo, userId, first, last, tz, { activityLogs: activities, sessions: workouts }, () => onDegraded?.(READ.movement))
     const avgBpmBySession = await repo
       .getAvgBpmBySession(userId, workouts.filter(w => w.completedAt != null).map(w => w.id))
-      .catch(() => { onDegraded?.('workout heart rates'); return new Map<string, number>() })
+      .catch(() => { onDegraded?.(READ.heartRate); return new Map<string, number>() })
     return calorieBudgetsByDay({
       days: sorted, tz, metrics, bodyFatCalibration: calibration,
       measuredRmrs: rmrs,
@@ -104,7 +105,7 @@ export async function pastDayCalorieBudgets(
       activities: [...movement.logs, ...movement.oura],
     })
   } catch {
-    onDegraded?.('calorie budgets')
+    onDegraded?.(READ.calorieBudgets)
     return new Map()
   }
 }

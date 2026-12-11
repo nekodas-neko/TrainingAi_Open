@@ -7,11 +7,12 @@
 // No treadmill session, no wearable, or a new account is a read that answers nothing, not a failure:
 // `ok` is false only when the read rejected.
 import type { WorkoutRepository } from '@/lib/data'
+import { READ } from '@trainingai/shared/health/read-names'
 
 type Repo = Pick<WorkoutRepository, 'listActivityLogs'>
 export type ActivityLogsRead = Awaited<ReturnType<WorkoutRepository['listActivityLogs']>>
 
-export const TREADMILL_STEPS_READ = 'treadmill steps'
+export const TREADMILL_STEPS_READ = READ.treadmillSteps
 
 export async function readIndoorSteps(
   repo: Repo,

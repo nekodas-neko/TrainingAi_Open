@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { READ } from '@trainingai/shared/health/read-names'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { liveReadinessByDay, liveReadinessByDayOnCurrentScale } from '@trainingai/shared/health/live-readiness'
@@ -92,7 +93,7 @@ export async function POST(req: Request) {
     repo.getOuraDailySummary(userId, since7, date),
     repo.getWorkoutSessionsFrom(userId, sessionsFrom),
     repo.getUserById(userId),
-    reads.settle('goals', repo.getUserGoals(userId), null),
+    reads.settle(READ.goals, repo.getUserGoals(userId), null),
     repo.getOuraCloudSwitchDay(userId),
   ])
 
@@ -219,7 +220,7 @@ export async function POST(req: Request) {
     const todayBmForActivity = bodyMetrics.find(r => r.date === date) ?? null
     // Only this section reads the goals: the others quote nothing from them, so a lost goals read leaves
     // them exact and unmarked.
-    if (reads.names()?.includes('goals')) figuresUnread = true
+    if (reads.names()?.includes(READ.goals)) figuresUnread = true
     const fallbackGoals = () => getDailyGoals({
       weightKg: latestWeightKg(bodyMetrics, date),
       heightCm: userProfile?.heightCm ?? null,

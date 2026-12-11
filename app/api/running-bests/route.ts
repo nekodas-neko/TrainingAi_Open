@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { READ } from '@trainingai/shared/health/read-names'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
@@ -25,7 +26,7 @@ export async function GET() {
 
   // #4547: a lost read is named, not shown as "no runs".
   const reads = lostReads({ userId, route: 'running-bests', tz })
-  const logs = await reads.settle('runs', repo.listActivityLogs(userId, from, today), [] as Awaited<ReturnType<typeof repo.listActivityLogs>>)
+  const logs = await reads.settle(READ.runs, repo.listActivityLogs(userId, from, today), [] as Awaited<ReturnType<typeof repo.listActivityLogs>>)
   const runLogs = logs.filter((l) => l.activityType === 'run')
 
   return NextResponse.json({ ...computeRunningBests(runLogs), ...reads.mark() }, {

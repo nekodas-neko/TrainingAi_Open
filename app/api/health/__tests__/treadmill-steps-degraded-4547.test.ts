@@ -80,7 +80,7 @@ for (const [label, call, stepsOf] of windows) {
 describe('health/trends food log (#4547)', () => {
   it('names "food log" with the protein fallback when that read fails', async () => {
     failing = new Set(['listFoodLogsSummary'])
-    expect((await (await healthTrends()).json()).degraded).toEqual(['food log'])
+    expect((await (await healthTrends()).json()).degraded).toEqual(['food'])
   })
 })
 

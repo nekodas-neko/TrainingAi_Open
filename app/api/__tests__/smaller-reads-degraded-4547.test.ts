@@ -117,7 +117,7 @@ describe('day-log (#4547)', () => {
     expect('degraded' in body).toBe(false)
     expect(res.headers.get('Cache-Control')).toBe('private, no-store')
   })
-  for (const [method, name] of [['listSleepSessions', 'sleep'], ['getDerivedScoresForDay', 'scores'], ['getHrForWindow', 'heart rate']] as const) {
+  for (const [method, name] of [['listSleepSessions', 'sleep'], ['getDerivedScoresForDay', 'scores'], ['getHrForWindow', 'heart rate trace']] as const) {
     it(`names "${name}" when ${method} fails once and keeps the rest`, async () => {
       const healthy = (await json(await call())).body
       failing = new Set([method])

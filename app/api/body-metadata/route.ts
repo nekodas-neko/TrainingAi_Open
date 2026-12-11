@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { READ } from '@trainingai/shared/health/read-names';
 import { dailyProteinG } from '@trainingai/shared/health/daily-protein';
 import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
@@ -187,13 +188,13 @@ export async function GET(req: NextRequest) {
   const soft = <T,>(read: string, empty: T) => (): T => { failed.add(read); return empty };
   const [metrics, foodLogs, activityLogs, weekFoodSummary, weightHistory, todayWorkouts, bodyFatCalibration] = await Promise.all([
     repo.listBodyMetrics(userId, from, today),
-    repo.listFoodLogs(userId, today).catch(soft('food', [] as Awaited<ReturnType<typeof repo.listFoodLogs>>)),
+    repo.listFoodLogs(userId, today).catch(soft(READ.food, [] as Awaited<ReturnType<typeof repo.listFoodLogs>>)),
     // From the earlier of the week's start and the 7-day `recent` window: both fold indoor steps (#3095).
-    repo.listActivityLogs(userId, [weekStartForFetch, from].sort()[0], today).catch(soft('activity', [] as Awaited<ReturnType<typeof repo.listActivityLogs>>)),
-    repo.listFoodLogsSummary(userId, weekStartForFetch, today).catch(soft('weekly food', [] as Awaited<ReturnType<typeof repo.listFoodLogsSummary>>)),
-    repo.listBodyMetrics(userId, from180, today).catch(() => { weightHistoryFailed = true; failed.add('weight history'); return [] as Awaited<ReturnType<typeof repo.listBodyMetrics>>; }),
-    repo.getWorkoutSessionsFrom(userId, todayStartUtc).catch(soft('workouts', [] as Awaited<ReturnType<typeof repo.getWorkoutSessionsFrom>>)),
-    repo.getBodyFatCalibration(userId).catch(soft('body fat', null as Awaited<ReturnType<typeof repo.getBodyFatCalibration>>)),
+    repo.listActivityLogs(userId, [weekStartForFetch, from].sort()[0], today).catch(soft(READ.activity, [] as Awaited<ReturnType<typeof repo.listActivityLogs>>)),
+    repo.listFoodLogsSummary(userId, weekStartForFetch, today).catch(soft(READ.weeklyFood, [] as Awaited<ReturnType<typeof repo.listFoodLogsSummary>>)),
+    repo.listBodyMetrics(userId, from180, today).catch(() => { weightHistoryFailed = true; failed.add(READ.weightHistory); return [] as Awaited<ReturnType<typeof repo.listBodyMetrics>>; }),
+    repo.getWorkoutSessionsFrom(userId, todayStartUtc).catch(soft(READ.workouts, [] as Awaited<ReturnType<typeof repo.getWorkoutSessionsFrom>>)),
+    repo.getBodyFatCalibration(userId).catch(soft(READ.bodyFat, null as Awaited<ReturnType<typeof repo.getBodyFatCalibration>>)),
   ]);
   // #2863. The plan meals counted as estimated, per day of the week so far, so today's Calories and
   // the week's total add the same estimates the Nutrition ring and the energy balance do. One
@@ -246,13 +247,13 @@ export async function GET(req: NextRequest) {
   // stands in for that session.
   const avgBpmBySession = await repo
     .getAvgBpmBySession(userId, todayWorkouts.filter(w => w.completedAt != null).map(w => w.id))
-    .catch(soft('heart rate', new Map<string, number>()));
+    .catch(soft(READ.heartRate, new Map<string, number>()));
 
   // #3044: a Health Connect copy of an in-app workout is not paid twice, and #3087: Oura's own
   // workouts the app did not log count too. Every loaded log is offered for both checks, not only
   // today's: a 23:30-00:30 log is yesterday's, and must still keep out a copy of it that starts after
   // midnight.
-  const movement = await budgetMovement(repo, userId, today, today, tz, { activityLogs, sessions: todayWorkouts }, () => { failed.add('movement') });
+  const movement = await budgetMovement(repo, userId, today, today, tz, { activityLogs, sessions: todayWorkouts }, () => { failed.add(READ.movement) });
   const activeEnergy = computeActiveEnergy({
     profile: { ageYears, weightKg: bodyWeightForEnergy, sex: userSex },
     strengthSessions: todayWorkouts

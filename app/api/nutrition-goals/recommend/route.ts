@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { READ } from '@trainingai/shared/health/read-names'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
@@ -80,7 +81,7 @@ export async function POST(req: Request) {
     repo.getActiveProgram(userId),
     // #3134: a treadmill session's steps join that day's count, as on every screen. The count's
     // average is quoted in the stored explanation, so a lost read refuses (#4546).
-    repo.listActivityLogs(userId, fromIso, todayIso).catch(lostRead('activity logs')),
+    repo.listActivityLogs(userId, fromIso, todayIso).catch(lostRead(READ.activity)),
   ])
 
   // By date, not by position: `listBodyMetrics` happens to return newest first, and the calorie and
@@ -96,7 +97,7 @@ export async function POST(req: Request) {
   // the DEXA — so an uncorrected scale number puts the two sides on different instruments.
   const latestBodyFatRow = bodyMetrics.find(m => m.bodyFatPct != null) ?? null
   // No calibration row is a null from the repository, not an error, so only a thrown read is a lost one.
-  const bodyFatCalibration = await repo.getBodyFatCalibration(userId).catch(lostRead('body fat calibration'))
+  const bodyFatCalibration = await repo.getBodyFatCalibration(userId).catch(lostRead(READ.bodyFat))
   if (lostReads.size > 0) {
     return NextResponse.json(
       { error: 'Could not work out your targets right now. Try again in a moment.' },

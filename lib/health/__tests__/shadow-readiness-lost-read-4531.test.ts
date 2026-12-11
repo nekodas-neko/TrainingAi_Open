@@ -76,7 +76,7 @@ describe.skipIf(!canRun)('shadow readiness: a day that lost a read is not writte
     ['the food summary', 'listFoodLogsSummary', 'food'],
     ['the active program', 'getActiveProgram', 'program'],
     ['the recovery contributors', 'getRecoveryContributors', 'recovery contributors'],
-    ['the overnight recovery hours', 'getOvernightRecoveryHours', 'recovery hours'],
+    ['the overnight recovery hours', 'getOvernightRecoveryHours', 'overnight recovery'],
     ['the meal-logging completeness', 'listMealLoggingCompleteness', 'meal logging'],
   ]
   for (const [label, method, lost] of CASES) {

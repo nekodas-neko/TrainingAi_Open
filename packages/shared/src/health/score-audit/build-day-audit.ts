@@ -1,4 +1,5 @@
 import { DEFAULT_TZ, dateStrMidnightInTz, shiftDateStr, ageFromDob } from '@trainingai/shared/date-utils'
+import { READ } from '../read-names'
 import { mean } from '@trainingai/shared/stats'
 import { latestWeightKg } from '@trainingai/shared/health/latest-weight'
 import { finalisedPreTaper } from '@trainingai/shared/health/activity-day'
@@ -94,13 +95,13 @@ export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ, onDeg
     // like" are readable side by side on the same day.
     repo.getDayCheckin(userId, date, 'morning'),
     // Q-524: the audit must score steps against the same goal the live route does.
-    settle('goals', repo.getUserGoals(userId), null),
+    settle(READ.goals, repo.getUserGoals(userId), null),
     // #3077: a source's own recovery contributor, the one input with no underlying value (as the live score reads it).
-    settle('recovery contributors', repo.getRecoveryContributors(userId, fromIso, date), [] as Awaited<ReturnType<typeof repo.getRecoveryContributors>>),
+    settle(READ.recoveryContributors, repo.getRecoveryContributors(userId, fromIso, date), [] as Awaited<ReturnType<typeof repo.getRecoveryContributors>>),
     // A failed lookup still reads as no switch (as the live payload does); #4548: it fails a storing audit.
     readSwitchDay(repo, userId),
     // #3075 stage 2: the live score's own-hours input, so the audit explains the same recovery index.
-    settle('overnight recovery', repo.getOvernightRecoveryHours(userId, Array.from({ length: 8 }, (_, i) => shiftDateStr(date, -i)), tz), [] as Awaited<ReturnType<typeof repo.getOvernightRecoveryHours>>),
+    settle(READ.overnightRecovery, repo.getOvernightRecoveryHours(userId, Array.from({ length: 8 }, (_, i) => shiftDateStr(date, -i)), tz), [] as Awaited<ReturnType<typeof repo.getOvernightRecoveryHours>>),
   ])
 
   if (!switchDayRead.ok) lose(SWITCH_DAY_READ)
