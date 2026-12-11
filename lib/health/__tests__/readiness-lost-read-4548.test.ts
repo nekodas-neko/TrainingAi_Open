@@ -8,7 +8,10 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
+import { shiftDateStr } from '@trainingai/shared/date-utils'
+// One fixed local day for the whole file: nothing here reads the real clock, so the golden and the
+// seeded history never age (the clock is faked at this day's local midday before anything runs).
+const PINNED_DAY = '2026-11-18'
 import { expectPhoneReadsMarked } from '@/lib/__tests__/helpers/phone-schemas'
 
 const fail = vi.hoisted(() => ({ method: null as string | null, nth: 1, calls: 0, hits: 0, real: null as unknown }))
@@ -44,7 +47,7 @@ const GOLDEN = resolve(__dirname, 'fixtures/readiness-healthy-4548.golden.json')
 
 describe.skipIf(!canRun)('the readiness payload withholds a row built on a lost read (#4548)', () => {
   let pool: import('pg').Pool
-  const today = todayInTz(TZ)
+  const today = PINNED_DAY
   const yesterday = shiftDateStr(today, -1)
   const MIDDAY = new Date(`${today}T12:00:00+10:00`)
 

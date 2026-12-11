@@ -123,7 +123,7 @@
   },
   "rows": [
    {
-    "day": "2026-12-04",
+    "day": "2026-11-11",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -154,7 +154,7 @@
      "trained": 0,
      "preTaper": null,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -172,7 +172,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-05",
+    "day": "2026-11-12",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -203,7 +203,7 @@
      "trained": 0,
      "preTaper": null,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -221,7 +221,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-06",
+    "day": "2026-11-13",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -252,7 +252,7 @@
      "trained": 0,
      "preTaper": null,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -270,7 +270,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-07",
+    "day": "2026-11-14",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -301,7 +301,7 @@
      "trained": 0,
      "preTaper": null,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -319,7 +319,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-08",
+    "day": "2026-11-15",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -350,7 +350,7 @@
      "trained": 0,
      "preTaper": null,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -368,7 +368,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-09",
+    "day": "2026-11-16",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -399,7 +399,7 @@
      "trained": 0,
      "preTaper": null,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -417,7 +417,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-10",
+    "day": "2026-11-17",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -448,7 +448,7 @@
      "trained": 0,
      "preTaper": null,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -534,8 +534,8 @@
    "temperatureDeviationSource": "ble",
    "readinessDisplayScore": 81,
    "sleepScore": 53,
-   "sleepScoreDate": "2026-12-11",
-   "nightDate": "2026-12-11",
+   "sleepScoreDate": "2026-11-18",
+   "nightDate": "2026-11-18",
    "sleepScoreCoverage": {
     "ratio": 0.56,
     "missing": [
@@ -650,7 +650,7 @@
    "restingHr": 54,
    "restingHrBaseline": 54,
    "restingHrLastNight": 51,
-   "restingHrLastNightDate": "2026-12-11",
+   "restingHrLastNightDate": "2026-11-18",
    "illnessFlag": "normal",
    "illnessScore": 10,
    "illnessBiomarkers": {
@@ -688,7 +688,7 @@
   },
   "rows": [
    {
-    "day": "2026-12-04",
+    "day": "2026-11-11",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -720,7 +720,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -738,7 +738,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-05",
+    "day": "2026-11-12",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -770,7 +770,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -788,7 +788,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-06",
+    "day": "2026-11-13",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -820,7 +820,7 @@
      "trained": 0,
      "preTaper": 76,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -838,7 +838,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-07",
+    "day": "2026-11-14",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -870,7 +870,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -888,7 +888,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-08",
+    "day": "2026-11-15",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -920,7 +920,7 @@
      "trained": 0,
      "preTaper": 75,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -938,7 +938,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-09",
+    "day": "2026-11-16",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -970,7 +970,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -988,7 +988,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-10",
+    "day": "2026-11-17",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -1020,7 +1020,7 @@
      "trained": 0,
      "preTaper": 98,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -1038,7 +1038,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-11",
+    "day": "2026-11-18",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -1228,7 +1228,7 @@
    "readinessDisplayScore": 67,
    "sleepScore": null,
    "sleepScoreDate": null,
-   "nightDate": "2026-12-11",
+   "nightDate": "2026-11-18",
    "sleepScoreCoverage": null,
    "activityScore": 69,
    "activityBlend": {
@@ -1327,7 +1327,7 @@
    "restingHr": 55,
    "restingHrBaseline": 54,
    "restingHrLastNight": 54,
-   "restingHrLastNightDate": "2026-12-11",
+   "restingHrLastNightDate": "2026-11-18",
    "illnessFlag": "normal",
    "illnessScore": 5,
    "illnessBiomarkers": {
@@ -1365,7 +1365,7 @@
   },
   "rows": [
    {
-    "day": "2026-12-04",
+    "day": "2026-11-11",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -1397,7 +1397,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -1415,7 +1415,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-05",
+    "day": "2026-11-12",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -1447,7 +1447,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -1465,7 +1465,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-06",
+    "day": "2026-11-13",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -1497,7 +1497,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -1515,7 +1515,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-07",
+    "day": "2026-11-14",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -1547,7 +1547,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -1565,7 +1565,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-08",
+    "day": "2026-11-15",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -1597,7 +1597,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -1615,7 +1615,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-09",
+    "day": "2026-11-16",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -1647,7 +1647,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -1665,7 +1665,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-10",
+    "day": "2026-11-17",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -1697,7 +1697,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -1715,7 +1715,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-11",
+    "day": "2026-11-18",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -1890,8 +1890,8 @@
    "temperatureDeviationSource": "ble",
    "readinessDisplayScore": 81,
    "sleepScore": 53,
-   "sleepScoreDate": "2026-12-11",
-   "nightDate": "2026-12-11",
+   "sleepScoreDate": "2026-11-18",
+   "nightDate": "2026-11-18",
    "sleepScoreCoverage": {
     "ratio": 0.56,
     "missing": [
@@ -2006,7 +2006,7 @@
    "restingHr": 54,
    "restingHrBaseline": 54,
    "restingHrLastNight": 51,
-   "restingHrLastNightDate": "2026-12-11",
+   "restingHrLastNightDate": "2026-11-18",
    "illnessFlag": "normal",
    "illnessScore": 10,
    "illnessBiomarkers": {
@@ -2044,7 +2044,7 @@
   },
   "rows": [
    {
-    "day": "2026-12-04",
+    "day": "2026-11-11",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -2076,7 +2076,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -2094,7 +2094,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-05",
+    "day": "2026-11-12",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -2126,7 +2126,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -2144,7 +2144,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-06",
+    "day": "2026-11-13",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -2176,7 +2176,7 @@
      "trained": 0,
      "preTaper": 76,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -2194,7 +2194,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-07",
+    "day": "2026-11-14",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -2226,7 +2226,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -2244,7 +2244,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-08",
+    "day": "2026-11-15",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -2276,7 +2276,7 @@
      "trained": 0,
      "preTaper": 75,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -2294,7 +2294,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-09",
+    "day": "2026-11-16",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -2326,7 +2326,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -2344,7 +2344,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-10",
+    "day": "2026-11-17",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -2376,7 +2376,7 @@
      "trained": 0,
      "preTaper": 98,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -2394,7 +2394,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-11",
+    "day": "2026-11-18",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -2577,8 +2577,8 @@
    "temperatureDeviationSource": "ble",
    "readinessDisplayScore": 81,
    "sleepScore": 53,
-   "sleepScoreDate": "2026-12-11",
-   "nightDate": "2026-12-11",
+   "sleepScoreDate": "2026-11-18",
+   "nightDate": "2026-11-18",
    "sleepScoreCoverage": {
     "ratio": 0.56,
     "missing": [
@@ -2693,7 +2693,7 @@
    "restingHr": 54,
    "restingHrBaseline": 54,
    "restingHrLastNight": 51,
-   "restingHrLastNightDate": "2026-12-11",
+   "restingHrLastNightDate": "2026-11-18",
    "illnessFlag": "normal",
    "illnessScore": 10,
    "illnessBiomarkers": {
@@ -2731,7 +2731,7 @@
   },
   "rows": [
    {
-    "day": "2026-12-04",
+    "day": "2026-11-11",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -2763,7 +2763,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -2781,7 +2781,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-05",
+    "day": "2026-11-12",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -2813,7 +2813,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -2831,7 +2831,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-06",
+    "day": "2026-11-13",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -2863,7 +2863,7 @@
      "trained": 0,
      "preTaper": 76,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -2881,7 +2881,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-07",
+    "day": "2026-11-14",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -2913,7 +2913,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -2931,7 +2931,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-08",
+    "day": "2026-11-15",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -2963,7 +2963,7 @@
      "trained": 0,
      "preTaper": 75,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -2981,7 +2981,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-09",
+    "day": "2026-11-16",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -3013,7 +3013,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -3031,7 +3031,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-10",
+    "day": "2026-11-17",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -3063,7 +3063,7 @@
      "trained": 0,
      "preTaper": 98,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -3081,7 +3081,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-11",
+    "day": "2026-11-18",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -3265,8 +3265,8 @@
    "temperatureDeviationSource": "ble",
    "readinessDisplayScore": 63,
    "sleepScore": 64,
-   "sleepScoreDate": "2026-12-10",
-   "nightDate": "2026-12-10",
+   "sleepScoreDate": "2026-11-17",
+   "nightDate": "2026-11-17",
    "sleepScoreCoverage": {
     "ratio": 0.56,
     "missing": [
@@ -3365,7 +3365,7 @@
    "restingHr": 52,
    "restingHrBaseline": 53,
    "restingHrLastNight": 55,
-   "restingHrLastNightDate": "2026-12-10",
+   "restingHrLastNightDate": "2026-11-17",
    "illnessFlag": "normal",
    "illnessScore": 7,
    "illnessBiomarkers": {
@@ -3403,7 +3403,7 @@
   },
   "rows": [
    {
-    "day": "2026-12-04",
+    "day": "2026-11-11",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -3435,7 +3435,7 @@
      "trained": 0,
      "preTaper": 73,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -3453,7 +3453,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-05",
+    "day": "2026-11-12",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -3485,7 +3485,7 @@
      "trained": 0,
      "preTaper": 76,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -3503,7 +3503,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-06",
+    "day": "2026-11-13",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -3535,7 +3535,7 @@
      "trained": 0,
      "preTaper": 86,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -3553,7 +3553,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-07",
+    "day": "2026-11-14",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -3585,7 +3585,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -3603,7 +3603,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-08",
+    "day": "2026-11-15",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -3635,7 +3635,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -3653,7 +3653,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-09",
+    "day": "2026-11-16",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -3685,7 +3685,7 @@
      "trained": 0,
      "preTaper": 100,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,
@@ -3703,7 +3703,7 @@
     "resilience_daily_restorative_time": null
    },
    {
-    "day": "2026-12-10",
+    "day": "2026-11-17",
     "acwr": null,
     "source": null,
     "body_comp": null,
@@ -3735,7 +3735,7 @@
      "trained": 0,
      "preTaper": 80,
      "adjustment": 0,
-     "finalisedAt": 1796954400000
+     "finalisedAt": 1794967200000
     },
     "daytime_stress_scaled": null,
     "night_hrv_baseline_ms": null,

@@ -4,7 +4,10 @@
 // Real Postgres (skips without DATABASE_URL), made-up account, clock held at local midday, no model call.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import { NextRequest } from 'next/server'
-import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
+import { shiftDateStr } from '@trainingai/shared/date-utils'
+// One fixed local day for the whole file: nothing here reads the real clock, so the golden and the
+// seeded history never age (the clock is faked at this day's local midday before anything runs).
+const PINNED_DAY = '2026-11-18'
 import { expectPhoneReadsMarked } from '@/lib/__tests__/helpers/phone-schemas'
 
 const fail = vi.hoisted(() => ({ method: null as string | null, hits: 0 }))
@@ -33,7 +36,7 @@ const U = '00000000-0000-4000-8000-000000454820'
 
 describe.skipIf(!canRun)('display routes name a lost switch-day lookup (#4548)', () => {
   let pool: import('pg').Pool
-  const today = todayInTz(TZ)
+  const today = PINNED_DAY
   const MIDDAY = new Date(`${today}T12:00:00+10:00`)
   const SUP = '00000000-0000-4000-8000-000000454821'
 

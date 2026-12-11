@@ -3,7 +3,10 @@
 // pass fills exactly what a never-failed fill does. A display-only audit keeps answering, marked.
 // Real Postgres (skips without DATABASE_URL), made-up account, clock held at local midday, no model call.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
-import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
+import { shiftDateStr } from '@trainingai/shared/date-utils'
+// One fixed local day for the whole file: nothing here reads the real clock, so the golden and the
+// seeded history never age (the clock is faked at this day's local midday before anything runs).
+const PINNED_DAY = '2026-11-18'
 
 const fail = vi.hoisted(() => ({ method: null as string | null, nth: 1, calls: 0, hits: 0, real: null as unknown }))
 vi.mock('@/lib/data', async importOriginal => {
@@ -31,7 +34,7 @@ const U = '00000000-0000-4000-8000-000000454810'
 
 describe.skipIf(!canRun)('the night-arrival fill and the day audit with a lost read (#4548)', () => {
   let pool: import('pg').Pool
-  const today = todayInTz(TZ)
+  const today = PINNED_DAY
   const day = shiftDateStr(today, -1)
   const MIDDAY = new Date(`${today}T12:00:00+10:00`)
   const rowsOf = async () => (await pool.query(
