@@ -10,6 +10,7 @@ import { perMinuteMovementGrid } from './per-minute-movement'
 import { scoreActivityForDay, type ActivityDay } from './activity-day'
 import { restingHrOnDay } from './resting-hr-mean'
 import { nightAlgorithmVersion } from './per-device-normal'
+import { SWITCH_DAY_READ } from './switch-day-read'
 
 /** The history a day's score reads: the 28-day resting-HR window and the ACWR chronic window. */
 const HISTORY_DAYS = 28
@@ -64,12 +65,16 @@ export async function loadActivityDay(
   // the input for this read.
   const finished = date < todayInTz(tz)
   const lostToday = (name: string) => () => { options.onDegraded?.(name); return null }
+  // #4548: the sleep read names each night's device through the switch-day lookup. A lost lookup keys
+  // the resting-HR version differently, so a finished day refuses (below) like its other lost reads.
+  let switchDayLost = false
+  const onSwitchDayUnread = () => { switchDayLost = true }
   const [bodyMetrics, sleepSessions, sessions, hrRows, program, user, userGoals, movementSeries, activityLogs, hrProfile] = await Promise.all([
     options.bodyMetrics ?? repo.listBodyMetrics(userId, ...activityDayBodyMetricsWindow(date)),
     // #3612: the same window's sleep, for each resting-HR reading's algorithm version. Thrown for a
     // finished day like the reads below, so a day is never stored final on a mean keyed differently from
     // the HR zones'; today only loses the version keying (per source, as before).
-    finished ? repo.listSleepSessions(userId, fromIso, date) : repo.listSleepSessions(userId, fromIso, date).catch(() => { options.onDegraded?.('sleep'); return [] }),
+    finished ? repo.listSleepSessions(userId, fromIso, date, { onSwitchDayUnread }) : repo.listSleepSessions(userId, fromIso, date, { onSwitchDayUnread }).catch(() => { options.onDegraded?.('sleep'); return [] }),
     repo.getWorkoutSessionsFrom(userId, dateStrMidnightInTz(fromIso, tz)),
     options.hrRows ?? repo.getHrForWindow(userId, dayMid, nextMid),
     repo.getActiveProgram(userId),
@@ -99,6 +104,10 @@ export async function loadActivityDay(
       ? Promise.resolve({ maxHr: options.maxHr })
       : resolveHrProfile(repo as WorkoutRepository, userId, tz).catch(lostToday('heart rate profile')),
   ])
+  if (switchDayLost) {
+    if (finished) throw new Error(`[activity-day-load] the switch-day lookup for ${date} could not be read; not scoring a finished day on nights credited to the wrong device`)
+    options.onDegraded?.(SWITCH_DAY_READ)
+  }
   const hrUnread = options.maxHr !== undefined ? options.maxHrUnread === true : maxHrIsUnread(hrProfile as HrProfile | null)
   if (finished && hrUnread) {
     throw new Error(`[activity-day-load] max heart rate for ${date} could not be read; not scoring a finished day on a stand-in ceiling`)

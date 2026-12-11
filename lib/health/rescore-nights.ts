@@ -77,6 +77,7 @@ import { sleepComponentsToContributors } from '@trainingai/shared/health/sleep-s
 import { scoreSleepForDate, SLEEP_SCORE_HISTORY_DAYS } from '@trainingai/shared/health/sleep-score-for-date'
 import { scoreFinishedDayReadiness, readinessFilledOnArrival } from '@/lib/health/night-readiness'
 import { logError } from '@/lib/observability/log-error'
+import { SWITCH_DAY_READ } from '@trainingai/shared/health/switch-day-read'
 
 /** How many days back a changed night is re-scored. Matches the training-stress look-back. */
 export const RESCORE_WINDOW_DAYS = 7
@@ -250,6 +251,42 @@ export function unpackRescoreTarget(target: NightRescoreTarget): { repo: NightRe
     : { repo: target, scoring: {} }
 }
 
+/**
+ * #4548: wake days whose Sleep Score a pass did not store because the switch-day lookup that names each
+ * night's device was lost, by user. The fingerprints a pass compares are taken fresh before every write
+ * (`watchNights`), so a night a withheld pass skipped would look unchanged to the next write and keep
+ * its stale score; the next pass for the user re-scores these days as well as the changed ones, and
+ * only a pass that stores them clears them. In memory: a restart forgets them, and a day then waits for
+ * the night to change again (today's is also stored by the next clean readiness read).
+ */
+const owedSleepRescore = new Map<string, Set<string>>()
+
+const reportedWithheld = new Set<string>()
+
+/**
+ * One `error_events` row per person and day for a withheld sleep re-score, written through the
+ * repository this pass already holds: `withheld-write-report.ts` reaches the data layer back through
+ * `@/lib/observability`, and this module is reached from the data layer. Best effort, never throws.
+ */
+function reportWithheldSleepRescore(repo: NightRescoreRepo, userId: string, day: string): void {
+  const key = `${userId}:${day}`
+  if (reportedWithheld.has(key)) return
+  if (reportedWithheld.size >= 2000) reportedWithheld.clear()
+  reportedWithheld.add(key)
+  void Promise.resolve()
+    .then(() => repo.insertErrorEvent({
+      userId, source: 'server', url: 'sleep-rescore:lost-read',
+      message: `Sleep re-score not stored for ${day}: a read it is built on failed (${SWITCH_DAY_READ})`,
+    }))
+    .catch(() => undefined)
+}
+
+/** Test hook: forget the days owed a re-score, and which were reported. */
+export function resetOwedSleepRescore(): void {
+  owedSleepRescore.clear()
+  reportedWithheld.clear()
+}
+
 /** After the write: re-scores every recent day whose night changed. See the file header for what each pillar gets. */
 export async function rescoreChangedNights(
   repo: NightRescoreRepo, watch: NightWatch, now: Date = new Date(), ownerChanged: readonly string[] = [],
@@ -261,11 +298,20 @@ export async function rescoreChangedNights(
   const from = windowFrom(today)
   const ownerDates = ownerChanged.filter(d => d <= today)
   const earliest = [from, ...ownerDates].reduce((a, b) => (a < b ? a : b))
-  const sessions = await repo.listSleepSessions(userId, shiftDateStr(earliest, -SLEEP_SCORE_HISTORY_DAYS), today)
+  // #4548: the nights' device lookup is lost: the scores below would be built on it, and nothing here
+  // would store them again, so a lost lookup stores nothing this pass (see `owedSleepRescore`).
+  let switchDayLost = false
+  const sessions = await repo.listSleepSessions(userId, shiftDateStr(earliest, -SLEEP_SCORE_HISTORY_DAYS), today, { onSwitchDayUnread: () => { switchDayLost = true } })
   const after = nightFingerprints(sessions, tz, from, today)
-  const changed = [...new Set([...changedNightDates(watch.before, after), ...ownerDates])].sort()
+  const owed = [...(owedSleepRescore.get(userId) ?? [])].filter(d => d >= from && d <= today)
+  const changed = [...new Set([...changedNightDates(watch.before, after), ...ownerDates, ...owed])].sort()
   const out: RescoreOutcome = { changed, sleepRescored: [], sleepCleared: [], readinessCleared: [], readinessScored: [], readinessMarked: [], batteryReleased: [] }
   if (changed.length === 0) return out
+  if (switchDayLost) {
+    owedSleepRescore.set(userId, new Set([...(owedSleepRescore.get(userId) ?? []), ...changed]))
+    reportWithheldSleepRescore(repo, userId, today)
+    return out
+  }
 
   // The readiness read decides "today" on its own clock. A write that began before local midnight
   // and re-scores after it must treat the watched day as finished: cleared, the read would score the
@@ -295,6 +341,7 @@ export async function rescoreChangedNights(
       if ((arrived || ownerMarked) && await repo.releaseBodyBatteryAnchor(userId, day)) out.batteryReleased.push(day)
     }
   }
+  owedSleepRescore.delete(userId)
 
   // #3872: readiness for each changed day, after its night's own scores, decided on the state the
   // job finds when it runs (so a deferred job that runs after a later write still scores right).
