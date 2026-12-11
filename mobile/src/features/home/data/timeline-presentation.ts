@@ -1,5 +1,5 @@
 import { formatCount, formatKcal } from '@trainingai/shared/format/number';
-import { formatHoursMinutes } from '@trainingai/shared/format/units';
+import { formatDistanceKm, formatHoursMinutes } from '@trainingai/shared/format/units';
 import { formatTimeOfDay, shiftDateStr } from '@trainingai/shared/date-utils';
 import type { SleepRow } from '../../health/data/models.ts';
 import type { TimelineEvent } from './timeline.ts';
@@ -28,7 +28,7 @@ export function timelineMetrics(event: TimelineEvent, compact = false) {
   if (event.exerciseCount != null)
     values.push({ label: 'Exercises', value: formatCount(event.exerciseCount) });
   if (event.distanceKm != null)
-    values.push({ label: 'Distance', value: `${event.distanceKm.toFixed(2)} km` });
+    values.push({ label: 'Distance', value: formatDistanceKm(event.distanceKm) });
   if (event.calories != null)
     values.push({
       label: 'Calories',
