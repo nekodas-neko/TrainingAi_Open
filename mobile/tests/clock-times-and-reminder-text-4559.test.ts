@@ -10,6 +10,10 @@ test('#4559: a meal time reads in the 12-hour form', () => {
   assert.equal(mealTimeText(null), '');
   assert.equal(mealTimeText(undefined), '');
   assert.equal(mealTimeText(''), '');
+  // An hour or a minute out of range is not a time: nothing is printed, never an invented one.
+  assert.equal(mealTimeText('25:61'), '');
+  assert.equal(mealTimeText('24:00'), '');
+  assert.equal(mealTimeText('23:59'), '11:59 pm');
 });
 
 test('#4559: a missing time leaves no separator', () => {

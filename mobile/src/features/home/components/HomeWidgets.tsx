@@ -438,7 +438,7 @@ function HomeWidgetBody({
           <Stack direction="row" align="center">
             <Stack style={{ flex: 1 }} gap="xs">
               {title('Body Weight')}
-              <AppText variant="hero">{health.body?.latestWeightKg == null ? '—' : formatKg(health.body.latestWeightKg)}</AppText>
+              <AppText variant="hero">{Number.isFinite(health.body?.latestWeightKg) ? formatKg(health.body!.latestWeightKg!) : '—'}</AppText>
               <AppText variant="micro" tone="muted">
                 Last {days} days
               </AppText>

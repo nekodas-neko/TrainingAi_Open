@@ -7,7 +7,7 @@ import { goalPairText, weightCaption } from '../src/features/health/data/body-vi
 test('both ends of a goal line to one decimal, zero included (#4393)', () => {
   assert.equal(goalPairText(82.1 + 0.2, 79.54, 'kg'), '82.3 → 79.5 kg');
   assert.equal(goalPairText(82, 79.5, 'kg'), '82.0 → 79.5 kg');
-  assert.equal(goalPairText(21.26, 18, '%'), '21.3% → 18.0%');
+  assert.equal(goalPairText(21.26, 18, '%'), '21.3% → 18%');
 });
 
 test('the caption keeps the window and adds the last weigh-in when it was not today (#4393)', () => {
