@@ -5,6 +5,7 @@ import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
 import { rateLimit } from '@/lib/rate-limit'
 import { reportServerError } from '@/lib/observability'
 import { computeBodyBatteryDay } from '@/lib/health/body-battery-day'
+import { reportWithheldOnce } from '@/lib/health/withheld-write-report'
 
 export type { BodyBatteryPoint, BodyBatteryResponse } from '@/lib/health/body-battery-day'
 
@@ -19,8 +20,9 @@ export async function GET() {
   try {
     const tz = session.user?.timezone ?? DEFAULT_TZ
     const repo = await getRepository()
+    const date = todayInTz(tz)
     const { response, snapshot, degraded } = await computeBodyBatteryDay({
-      repo, userId, tz, date: todayInTz(tz), until: new Date(), computeReadinessIfMissing: true,
+      repo, userId, tz, date, until: new Date(), computeReadinessIfMissing: true,
     })
     // Write-through: every read updates today's row, so the last read of the day captures the
     // end-of-day value. Fire-and-forget so the read never waits on it (the 499 path under the
@@ -33,6 +35,10 @@ export async function GET() {
       repo.upsertBodyBatteryDaily(userId, snapshot).catch(err => {
         reportServerError(err, { userId, url: '/api/body-battery#store' }) // best-effort: never fail the read
       })
+    } else {
+      // A lasting fault would otherwise turn every new day into a day with no row without a trace. Once
+      // per person and day, so a read that keeps failing leaves one report, not one per open of the app.
+      reportWithheldOnce(userId, date, 'body-battery', degraded)
     }
     return NextResponse.json(response, { headers: { "Cache-Control": "private, no-store" } })
   } catch (err) {

@@ -148,6 +148,7 @@ describe.skipIf(!canRun)('Body Battery is not stored from a lost read (#4548)', 
     stress.throwOnce = false; readiness.throwOnce = false
     await pool.query(`DELETE FROM body_battery_daily WHERE user_id = ANY($1)`, [[U, U_EMPTY]])
     await pool.query(`DELETE FROM error_events WHERE user_id = ANY($1)`, [[U, U_EMPTY]])
+    ;(await import('@/lib/health/withheld-write-report')).resetWithheldWriteReports()
   })
 
   // The answer and the row with the day's absolute times made relative to local midnight, so the
@@ -227,6 +228,34 @@ describe.skipIf(!canRun)('Body Battery is not stored from a lost read (#4548)', 
     const body = await read()
     expect(body.degraded).toEqual(['daytime stress', 'workouts'])
     expect(await storedRows()).toEqual([])
+  })
+
+  it('a withheld write leaves one report per person and day, naming the lost reads; a clean pass leaves none', async () => {
+    const { flushPendingReports } = await import('@/lib/observability')
+    const reports = async () => {
+      await flushPendingReports()
+      return (await pool.query(`SELECT message FROM error_events WHERE user_id = $1 AND url = 'body-battery:lost-read'`, [U])).rows as { message: string }[]
+    }
+    // A lasting fault: three passes in a row lose the workouts read.
+    for (let i = 0; i < 3; i++) {
+      failOnce.method = 'getWorkoutSessionsFrom'
+      expect((await read()).degraded).toEqual(['workouts'])
+    }
+    expect(await storedRows()).toEqual([])
+    const lost = await reports()
+    expect(lost).toHaveLength(1)
+    expect(lost[0].message).toContain('body-battery not stored for ' + today)
+    expect(lost[0].message).toContain('workouts')
+    // The next clean pass stores, and reports nothing more.
+    expect('degraded' in (await read())).toBe(false)
+    expect(await storedRows()).toHaveLength(1)
+    expect(await reports()).toHaveLength(1)
+    // A never-failed day reports nothing at all.
+    await pool.query(`DELETE FROM error_events WHERE user_id = $1`, [U])
+    await pool.query(`DELETE FROM body_battery_daily WHERE user_id = $1`, [U])
+    ;(await import('@/lib/health/withheld-write-report')).resetWithheldWriteReports()
+    await read()
+    expect(await reports()).toEqual([])
   })
 
   it('a person with no workouts, goals or treadmill logs is never marked and always stores', async () => {
