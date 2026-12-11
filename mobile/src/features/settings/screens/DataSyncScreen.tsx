@@ -1,5 +1,6 @@
 import { plural } from '@trainingai/shared/format/plural';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { syncNowShared } from '../data/sync-now-state';
 import { SyncHealthCard } from '../components/SyncHealthCard';
 import {
   AppButton,
@@ -19,10 +20,10 @@ import { useAppleImport } from '../../health/HealthProvider';
 import { shareAccountExport } from '../../../integrations/sharing/account-export';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { deviceHealthName } from '../../../integrations/device-health/platform';
-import { dateStrMidnightInTz, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils';
+import { dateStrMidnightInTz, formatDayAndTime, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils';
 import { HISTORY_DOWNLOAD_DAYS } from '../data/history-domains';
 import { HISTORY_WINDOW_DAYS } from '@trainingai/shared/health/health-connect-sync-limits';
-import { dataSyncCopy, importCaption } from '../data/data-sync-copy';
+import { dataSyncCopy, importCaption, lastSyncedLine } from '../data/data-sync-copy';
 import { useHistoryDownload } from '../data/HistoryDownloadProvider';
 import { importPermissionNote, importStatusError, permissionAnswer } from '../../health/data/device-import';
 import { IMPORT_NEEDS_PERMISSION } from '../../health/data/HealthConnectImportStore';
@@ -36,6 +37,11 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
   const timezone =
     account.dataReader?.timezone ?? deviceTimezone();
   const today = todayInTz(timezone);
+  // The result text lasts for one visit: cleared on entering and on leaving (a run still going keeps it).
+  useEffect(() => {
+    syncNowShared.clearResult();
+    return () => syncNowShared.clearResult();
+  }, []);
   const [restore, setRestore] = useState(false),
     [days, setDays] = useState('30'),
     [range, setRange] = useState('90'),
@@ -112,6 +118,11 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
             <AppText variant="caption" tone="muted">
               {actions.error ?? actions.message ?? dataSyncCopy.sync.caption}
             </AppText>
+            {actions.finishedAt !== null && (
+              <AppText variant="caption" tone="muted">
+                {lastSyncedLine(formatDayAndTime(actions.finishedAt, timezone))}
+              </AppText>
+            )}
             <AppText>
               {actions.pending
                 ? `${plural(actions.pending, 'change', 'changes')} waiting to upload`

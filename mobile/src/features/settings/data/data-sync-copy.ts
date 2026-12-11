@@ -17,3 +17,6 @@ export const dataSyncCopy = {
 export function importCaption(deviceHealthName: string) {
   return `Pull older ${deviceHealthName} data, ${HISTORY_WINDOW_DAYS} days at a time`;
 }
+
+/** Under the Sync now caption, once a run has finished in this app session. */
+export const lastSyncedLine = (when: string) => `Last synced ${when}`;

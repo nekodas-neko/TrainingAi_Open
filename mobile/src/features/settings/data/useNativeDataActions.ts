@@ -29,7 +29,7 @@ export function useNativeDataActions() {
     resources = useWorkoutResources(),
     storage = useLocalStorage(),
     account = useAccountContext();
-  const { busy, error, message } = useSyncExternalStore(
+  const { busy, error, message, finishedAt } = useSyncExternalStore(
     syncNowShared.subscribe,
     syncNowShared.getSnapshot,
     syncNowShared.getSnapshot,
@@ -99,5 +99,5 @@ export function useNativeDataActions() {
     resources?.cancel();
     await storage.clearAccount(connection.origin, connection.userId);
   }
-  return { pending, strapRefused, busy, error, message, sync, clearAccount };
+  return { pending, strapRefused, busy, error, message, finishedAt, sync, clearAccount };
 }

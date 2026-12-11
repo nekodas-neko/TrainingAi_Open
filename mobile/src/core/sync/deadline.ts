@@ -213,6 +213,8 @@ type SyncNowView = {
   setBusy: (busy: boolean) => void;
   setError: (error: string | null) => void;
   setMessage: (message: string | null) => void;
+  /** Called with the clock time each time the run's own result lands as finished. */
+  setFinishedAt?: (at: number) => void;
 };
 
 /**
@@ -270,6 +272,7 @@ export function syncNowRunner(
     started.then(
       (message) => {
         finished = message;
+        view.setFinishedAt?.(Date.now());
         if (over) show();
       },
       () => {},
@@ -278,6 +281,7 @@ export function syncNowRunner(
       .then(
         (message) => {
           finished = message;
+          view.setFinishedAt?.(Date.now());
         },
         (cause: unknown) => {
           failure = cause instanceof Error ? cause.message : null;
