@@ -18,6 +18,22 @@ export function reportWithheldOnce(userId: string, day: string, what: string, re
   )
 }
 
+/**
+ * #4581: the other half. A write that WAS stored, without a read it is built on, because that read fails the
+ * same way every time (a refusal would be set aside after five tries and the person's work never stored).
+ * One report per person and day, so a read that stays broken leaves a row a day, not one per set.
+ */
+export function reportStoredWithoutReadOnce(userId: string, day: string, what: string, reads: readonly string[]): void {
+  const key = `stored-without-read:${what}:${userId}:${day}`
+  if (reported.has(key)) return
+  if (reported.size >= CAP) reported.clear()
+  reported.add(key)
+  reportServerError(
+    new Error(`${what} stored for ${day} without a read it is built on, which keeps failing (${[...reads].sort().join(', ')})`),
+    { userId, url: `${what}:stored-without-read` },
+  )
+}
+
 /** Test hook: forget which withheld writes were reported. */
 export function resetWithheldWriteReports(): void {
   reported.clear()

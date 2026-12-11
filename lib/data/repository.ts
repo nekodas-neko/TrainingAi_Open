@@ -751,6 +751,14 @@ export interface WorkoutRepository {
   listProgressionStyles(userId: string): Promise<ProgressionStyle[]>
   /** True when `id` names a session of one of the caller's own programs. A malformed id is false. */
   programSessionIdOwned(userId: string, id: string): Promise<boolean>
+  /**
+   * #4581: what a write needs to know about a program session in ONE statement (it replaces the ownership
+   * check): the kind of the program the session belongs to, and whether the workout named by
+   * `workoutSessionId` already has a stored row for this person. Null when `id` is not a session of one of
+   * the caller's own programs (or is malformed), exactly where `programSessionIdOwned` is false.
+   * `workoutFinishedInBaseline`: that workout is this session's, already finished and stored as a baseline one.
+   */
+  getProgramSessionContext(userId: string, id: string, workoutSessionId?: string): Promise<{ phaseMode: 'manual' | 'automatic' | 'ai_dynamic'; workoutSessionExists: boolean; workoutFinishedInBaseline?: boolean } | null>
   /** True when `id` is empty or names one of the caller's own phase sets. A malformed id is false. */
   phaseSetIdOwned(userId: string, id: string | null | undefined): Promise<boolean>
   /** True when every id supplied belongs to `userId` (RV-32). A malformed id is false, not a throw. */
@@ -1491,7 +1499,7 @@ export interface WorkoutRepository {
   /** BF-131 — the per-exercise 1RM a completed session already wrote, for the baseline hop. */
   getSessionExercise1rms(userId: string, workoutSessionId: string): Promise<{ exerciseName: string; estimated1rm: number }[]>
   /** BF-131 — merge measured anchors in, completing the phase only when every exercise has one. */
-  recordBaselineAnchors(userId: string, programSessionId: string, anchors: Record<string, Baseline1rmEntry>, complete: boolean): Promise<SessionPeriodization | null>
+  recordBaselineAnchors(userId: string, programSessionId: string, anchors: Record<string, Baseline1rmEntry>, complete: boolean, keepStored?: boolean): Promise<SessionPeriodization | null>
   /** BF-143: undo a baseline auto-completed from personal records. Null when nothing matched. */
   revertAutoAdoptedBaseline(userId: string, programSessionId: string): Promise<SessionPeriodization | null>
   advancePhase(userId: string, programSessionId: string, newPhase: PeriodizationPhase): Promise<SessionPeriodization>

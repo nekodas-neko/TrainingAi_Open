@@ -103,3 +103,35 @@ export class BusyError extends UserFacingError {
 export function isBusyError(err: unknown): err is BusyError {
   return err instanceof BusyError || (typeof err === 'object' && err !== null && (err as { __busy?: unknown }).__busy === BUSY_MARKER)
 }
+
+/**
+ * #4581: a write that needs a read to decide what to store, and that read was lost. Nothing was
+ * written; the same write sent again stores what a write that never failed would have. Thrown only
+ * when the read failed for a reason that passes (a dropped connection, a timeout): the typed error
+ * itself carries no retry mark, so `isRetryableWriteError` classes it by its CAUSE, and a read that
+ * fails the same way every time is refused like any other error (counted, set aside after the
+ * existing five attempts) instead of being held for ever. The cores do not throw it for such a cause
+ * at all: they store the write without the state, as before this change, and report it.
+ * Marker property for the same reason as the errors above: two bundles can hold two copies of the class.
+ */
+const LOST_READ_MARKER = 'trainingai/lost-read'
+/** The tail of its message: a per-mutation push answer carries only text, and the route recognises this one by it. */
+export const LOST_READ_TEXT = ' could not be read; nothing was stored. Try again in a moment.'
+/** The `warnings` entry of a push whose write was stored without a read it could not make (a deterministic failure). */
+export const STORED_WITHOUT_READ_WARNING = 'stored without a read it could not make'
+
+export class LostReadError extends Error {
+  readonly __lostRead = LOST_READ_MARKER
+  /** The read that failed, for the server error report (never a value). */
+  readonly read: string
+
+  constructor(read: string, cause?: unknown) {
+    super(`${read}${LOST_READ_TEXT}`, cause === undefined ? undefined : { cause })
+    this.name = 'LostReadError'
+    this.read = read
+  }
+}
+
+export function isLostReadError(err: unknown): err is LostReadError {
+  return err instanceof LostReadError || (typeof err === 'object' && err !== null && (err as { __lostRead?: unknown }).__lostRead === LOST_READ_MARKER)
+}

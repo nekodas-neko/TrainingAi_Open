@@ -13,7 +13,7 @@ import { randomUUID } from 'crypto'
 import { rejectMealImage, mealImageRejectionMessage, FOOD_ITEM_IMAGE_MAX_BYTES } from '@trainingai/shared/nutrition/meal-image'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
 import { QUANTITY_MULTIPLIER_MIN, QUANTITY_MULTIPLIER_MAX, quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds'
-import { NotFoundError, UserFacingError, isBusyError } from '@trainingai/shared/errors'
+import { NotFoundError, UserFacingError, isBusyError, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors'
 import { eq, and, or, inArray, notInArray, gt, gte, lt, lte, asc, desc, sql, ne, isNotNull, isNull, getTableColumns } from 'drizzle-orm'
 import { getDb, getPool } from './client'
 import { repointStoredExerciseNames, lockCollidingLiftWrites } from './exercise-name-tables'
@@ -562,6 +562,15 @@ function rowToAnalyte(r: {
 function libraryNameTaken(err: unknown, name: string): unknown {
   const code = (err as { code?: string }).code ?? (err as { cause?: { code?: string } }).cause?.code
   return code === '23505' ? new UserFacingError(`An exercise named "${name}" already exists`, 409) : err
+}
+
+/** The answer for a workout item held behind an earlier item of the same workout that was held (#4581). */
+const HELD_BEHIND_TEXT = 'An earlier set of this workout is waiting to be saved, so this one waits behind it. Try again in a moment.'
+
+function workoutSessionIdOf(payload: unknown): string | null {
+  const id = (payload as { workoutSessionId?: unknown } | null | undefined)?.workoutSessionId
+  // Lower-cased: the schema takes a uuid in either case and the database folds it, so two spellings are one workout.
+  return typeof id === 'string' && id.length > 0 ? id.toLowerCase() : null
 }
 
 export class PostgresWorkoutRepository implements WorkoutRepository {
@@ -1244,6 +1253,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   // ── Progression Styles ────────────────────────────────────────────────────
   async listProgressionStyles(userId: string): Promise<ProgressionStyle[]> { return prog.listProgressionStyles(this.db, userId) }
   async programSessionIdOwned(userId: string, id: string): Promise<boolean> { return prog.programSessionIdOwned(this.db, userId, id) }
+  async getProgramSessionContext(userId: string, id: string, workoutSessionId?: string) { return prog.getProgramSessionContext(this.db, userId, id, workoutSessionId) }
   async phaseSetIdOwned(userId: string, id: string | null | undefined): Promise<boolean> { return prog.phaseSetIdOwned(this.db, userId, id) }
   async progressionStyleIdsOwned(userId: string, ids: (string | null | undefined)[]): Promise<boolean> { return prog.progressionStyleIdsOwned(this.db, userId, ids) }
   async saveProgressionStyle(userId: string, style: ProgressionStyle): Promise<ProgressionStyle> { return prog.saveProgressionStyle(this.db, userId, style) }
@@ -6429,7 +6439,20 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       }
     }
 
+    // #4581: the workouts that already had a set or a finish answered with a retryable hold in this push. The
+    // items of one workout are one story (the finish counts what the sets stored, the baseline step reads
+    // every set's estimate), so once one of them is held the rest of that workout's items in this push are held
+    // too, unrun, with the same answer: the phone sends them again in order, and a finish can never run
+    // without a set the server just refused. Items of other workouts and other domains go on untouched.
+    const heldWorkouts = new Set<string>()
+
     for (const mut of mutations) {
+      const workoutKey = mut.domain === 'workout_log' || mut.domain === 'complete_workout'
+        ? workoutSessionIdOf(mut.payload) : null
+      if (workoutKey && heldWorkouts.has(workoutKey)) {
+        errors.push({ id: mut.id, domain: mut.domain, date: mut.date, error: HELD_BEHIND_TEXT, retryable: true })
+        continue
+      }
       try {
         const { syncStatus, updatedAt, deletedAt, ...clean } = mut.payload as Record<string, unknown>
         void syncStatus; void updatedAt; void deletedAt
@@ -6981,6 +7004,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           // carries a warning that says it was applied.
           if (stamp.kind === 'unstamped') warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: UNSTAMPED_WARNING })
           if (logged.superseded) warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: SUPERSEDED_WARNING })
+          if (logged.phaseReadSkipped) warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: STORED_WITHOUT_READ_WARNING })
           processed++
         } else if (mut.domain === 'exercise_log_edit') {
           // RV-175. The same write PATCH /api/workout-entry runs, given this repository (#3916).
@@ -7054,7 +7078,8 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             errors.push({ id: mut.id, domain: mut.domain, date: mut.date, error: 'Invalid complete_workout payload' })
             continue
           }
-          await completeWorkoutWithRepo(this, userId, parsed.data)
+          const completed = await completeWorkoutWithRepo(this, userId, parsed.data)
+          if (completed.periodizationReadSkipped) warnings.push({ id: mut.id, domain: mut.domain, date: mut.date, warning: STORED_WITHOUT_READ_WARNING })
           // Same post-completion HR pipeline the web route runs — sync the Oura window, then
           // attribute it to the workout and its sets. This branch used to fire only the sync
           // half, and only when `ctx` carried an origin+cookie, so an offline-completed workout
@@ -7415,6 +7440,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           id: mut.id, domain: mut.domain, date: mut.date, error: scrubErrorText(String(err)),
           ...(isRetryableWriteError(err) ? { retryable: true } : {}),
         })
+        if (workoutKey && isRetryableWriteError(err)) heldWorkouts.add(workoutKey)
       }
     }
 
@@ -9129,7 +9155,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async ensureSessionPeriodization(userId: string, programSessionId: string, mode?: { read?: boolean }) { return period.ensureSessionPeriodization(this.db, userId, programSessionId, mode) }
   async setBaselineComplete(userId: string, programSessionId: string, baseline1rm: Record<string, Baseline1rmEntry>, mode?: { read?: boolean }) { return period.setBaselineComplete(this.db, userId, programSessionId, baseline1rm, mode) }
   async getSessionExercise1rms(userId: string, workoutSessionId: string) { return period.getSessionExercise1rms(this.db, userId, workoutSessionId) }
-  async recordBaselineAnchors(userId: string, programSessionId: string, anchors: Record<string, Baseline1rmEntry>, complete: boolean) { return period.recordBaselineAnchors(this.db, userId, programSessionId, anchors, complete) }
+  async recordBaselineAnchors(userId: string, programSessionId: string, anchors: Record<string, Baseline1rmEntry>, complete: boolean, keepStored?: boolean) { return period.recordBaselineAnchors(this.db, userId, programSessionId, anchors, complete, keepStored) }
   async revertAutoAdoptedBaseline(userId: string, programSessionId: string) { return period.revertAutoAdoptedBaseline(this.db, userId, programSessionId) }
   async advancePhase(userId: string, programSessionId: string, newPhase: PeriodizationPhase) { return period.advancePhase(this.db, userId, programSessionId, newPhase) }
   async exitDeload(userId: string, programSessionId: string, newPhase: PeriodizationPhase, deloadStartedAt: Date) { return period.exitDeload(this.db, userId, programSessionId, newPhase, deloadStartedAt) }
