@@ -48,6 +48,8 @@ export function ScaleCard() {
   const pending = waiting.data?.pending ?? [];
   const declined = waiting.data?.dismissed ?? [];
   const readings = today.data?.readings ?? [];
+  // A failed read of the weigh-ins that need an answer is stated, with a retry; saved copies still show.
+  const readError = waiting.error ?? today.error;
 
   async function answer(row: WaitingWeighIn, verb: 'confirm' | 'dismiss' | 'claim') {
     if (!resources) return;
@@ -188,6 +190,16 @@ export function ScaleCard() {
           {error}
         </AppText>
       )}
+      {readError && (
+        <BodyStatus
+          label="Weigh-ins"
+          error={readError}
+          onRetry={() => {
+            waiting.refresh();
+            today.refresh();
+          }}
+        />
+      )}
       {readings.length > 0 && (
         <Stack>
           <AppText variant="eyebrow" tone="muted">
@@ -219,6 +231,10 @@ export function ScaleCard() {
             <Stack key={row.id} direction="row" align="center">
               <AppText style={{ flex: 1 }}>
                 {row.weightKg !== null ? formatKg(row.weightKg) : 'Unknown weight'}
+                {'  '}
+                <AppText variant="caption" tone="muted">
+                  {formatTimeOfDay(row.measuredAt, timezone)}
+                </AppText>
               </AppText>
               <AppButton
                 title="Not me"
