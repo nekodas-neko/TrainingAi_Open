@@ -43,7 +43,25 @@ export const PLAN_CHOICE_TILES: readonly {
 ];
 export const PLAN_CHOICE_EYEBROW = 'What do you want from cardio?';
 export const PLAN_CHOICE_NOTE = 'You can switch at any time. Your history is kept for both.';
-export function planChoiceButton(choice: PlanChoice): string {
+export const CURRENT_PLAN_LABEL = 'Current plan';
+export const KEEP_PLAN_BUTTON = 'Keep this plan';
+/** The tile the person is on now, or null with no plan yet (the choice screen). */
+export function currentPlanChoice(mode: CardioPlanMode): PlanChoice | null {
+  return mode === 'choice' ? null : mode;
+}
+/**
+ * False until the plan read has answered (an answer with no plan counts). Before that the screen
+ * cannot tell a runner from someone with no plan, so its button must not start anything.
+ */
+export function planChoiceReady(data: unknown): boolean {
+  return data !== null && data !== undefined;
+}
+/**
+ * The button under the tiles. On the plan you already have it only goes back: replacing a plan is
+ * the other tile's button, tapped on purpose.
+ */
+export function planChoiceButton(choice: PlanChoice, current: PlanChoice | null = null): string {
+  if (choice === current) return KEEP_PLAN_BUTTON;
   return choice === 'walking' ? 'Start walking plan' : 'Choose a running goal';
 }
 
@@ -140,7 +158,7 @@ export function walkingBehindLine(walking: WalkingBlock): string | null {
   const chances = left.filter((date) => date > today || !rows.get(date)?.stepsMet).length;
   const minutes = counted.reduce((sum, date) => sum + (rows.get(date)?.activeMinutes ?? 0), 0);
   const parts: string[] = [];
-  if (stepDaysMet + chances < needed) parts.push(`${stepDaysMet} of ${needed} step days`);
+  if (stepDaysMet + chances < needed) parts.push(`${stepDaysMet} of ${needed} days with enough steps`);
   if (targets.activeMinutesPerWeek - minutes > left.length * targets.activeMinutesPerDay) {
     parts.push(`${commas(minutes)} of ${commas(targets.activeMinutesPerWeek)} active minutes`);
   }

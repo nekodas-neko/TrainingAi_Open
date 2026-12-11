@@ -10,6 +10,7 @@ import {
   DateField,
   TextField,
 } from '../../../shared/ui';
+import { numericKeyboard } from '../../../shared/numeric-keyboard';
 import { WorkoutLayout } from '../../workouts/components/WorkoutLayout';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
@@ -23,6 +24,7 @@ import {
   rmrSchema,
   dexaSchema,
 } from '../data/clinical';
+import { CLINICAL_FIELD_FALLBACK, clinicalFieldProblem, requiredLine } from '../data/clinical-ranges';
 import { metricValue } from '../data/models';
 import { dexaCaption, rmrCaption } from '../data/clinical-lines';
 import { HealthViewReady } from '../components/HealthViewReady';
@@ -49,6 +51,7 @@ function ClinicalForm({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [issues, setIssues] = useState<Record<string, string>>({});
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
   const set = (key: string, value: string) => {
     setSaved(false);
     draft.setValue((fields) => ({ ...fields, [key]: value }));
@@ -56,12 +59,18 @@ function ClinicalForm({
   const field = (field: ClinicalField) => (
     <TextField
       key={field.key}
-      label={`${field.label}${field.unit ? ` (${field.unit})` : ''}`}
+      label={`${field.label}${field.unit ? ` (${field.unit})` : ''}${field.required ? ', required' : ''}`}
       hint={field.hint}
       value={draft.value[field.key] ?? ''}
-      error={issues[field.key]}
+      error={
+        issues[field.key] ??
+        (touched[field.key]
+          ? (clinicalFieldProblem(kind, field.key, draft.value[field.key] ?? '') ?? undefined)
+          : undefined)
+      }
       onChangeText={(value) => set(field.key, value)}
-      keyboardType={field.text ? 'default' : 'numbers-and-punctuation'}
+      onBlur={() => setTouched((t) => ({ ...t, [field.key]: true }))}
+      keyboardType={field.text ? 'default' : numericKeyboard(field)}
       editable={draft.ready && !saving}
       multiline={field.key === 'notes'}
     />
@@ -107,7 +116,11 @@ function ClinicalForm({
       if (cause instanceof z.ZodError) {
         setIssues(
           Object.fromEntries(
-            cause.issues.map((issue) => [String(issue.path[0]), issue.message]),
+            cause.issues.map((issue) => {
+              const key = String(issue.path[0]);
+              // Never the validator's own words: the box's sentence, or one plain line.
+              return [key, clinicalFieldProblem(kind, key, draft.value[key] ?? '') ?? CLINICAL_FIELD_FALLBACK];
+            }),
           ),
         );
         setError('Check the highlighted fields.');
@@ -168,6 +181,11 @@ function ClinicalForm({
         disabled={!draft.ready || !requiredValid}
         onPress={() => void save()}
       />
+      {!requiredValid && (
+        <AppText variant="caption" tone="muted">
+          {requiredLine(kind)}
+        </AppText>
+      )}
     </Stack>
   );
 }

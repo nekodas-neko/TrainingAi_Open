@@ -1,3 +1,4 @@
+import { RunCardPill } from '../components/RunCardPill';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { z } from 'zod';
@@ -297,11 +298,7 @@ export function RunningScreen({
                           const targets = fitness ? targetsForRunType(item.id, fitness) : null;
                           return (
                             <Stack align="center" justify="center" style={{ flex: 1 }}>
-                              <Badge
-                                label={
-                                  recommended?.type === item.id ? 'Recommended' : label[item.id]
-                                }
-                              />
+                              <RunCardPill recommended={recommended?.type === item.id} />
                               <AppText variant="hero">{label[item.id]}</AppText>
                               <AppText tone="muted" variant="caption">
                                 {blurb[item.id]}
