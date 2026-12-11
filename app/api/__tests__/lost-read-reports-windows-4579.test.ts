@@ -4,7 +4,7 @@
 // read leaves exactly one `error_events` row for the person and day, and a healthy request leaves none.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import { failRead, healRead } from '@/lib/__tests__/helpers/fail-once-repo'
-import { todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
+import { shiftDateStr, todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
@@ -46,6 +46,12 @@ describe.skipIf(!canRun)('the window routes report the read they name as lost, r
     await pool.query(`INSERT INTO users (id, email, password_hash, timezone, steps_goal) VALUES ($1,$2,'x',$3,9000)`, [U, `windows-4579-${U}@example.com`, TZ])
     await pool.query(`INSERT INTO body_metrics (user_id, date, steps, weight_kg) VALUES ($1,$2,4100,80)`, [U, today])
     await pool.query(`INSERT INTO activity_logs (user_id, date, activity_type, title, duration_min, steps) VALUES ($1,$2,'treadmill','Made up walk',30,5200)`, [U, today])
+    // For the two routes below: a finished session today, so the digest has a day to summarise, and a
+    // past day with steps, which is the only day the insight reads the treadmill steps for.
+    const id = (await pool.query(
+      `INSERT INTO workout_sessions (user_id, session_name, started_at, completed_at) VALUES ($1,'Made up session', now() - interval '50 minutes', now() - interval '10 minutes') RETURNING id`, [U])).rows[0].id as string
+    await pool.query(`INSERT INTO exercise_logs (workout_session_id, exercise_name, logged_at) VALUES ($1,'Made up press', now() - interval '40 minutes')`, [id])
+    await pool.query(`INSERT INTO body_metrics (user_id, date, steps, weight_kg) VALUES ($1,$2,7300,80)`, [U, shiftDateStr(today, -1)])
   })
   afterAll(async () => {
     await pool?.query(`DELETE FROM error_events WHERE user_id = $1`, [U])
@@ -82,4 +88,44 @@ describe.skipIf(!canRun)('the window routes report the read they name as lost, r
       expect(JSON.stringify(rows)).not.toMatch(/4100|5200|9000/)
     })
   }
+
+  // Round 2: the same loss on the two other routes that name it. Their answers have their own shapes
+  // (the digest answers to a POST; the insight marks with a boolean), so they are driven on their own.
+  it('daily-digest: treadmill steps lost on two requests is named both times and reported once', async () => {
+    const digest = async () => {
+      const res = await (await import('../daily-digest/route')).POST(new Request('http://localhost/api/daily-digest', { method: 'POST' }))
+      expect(res.status).toBe(200)
+      return await res.json() as { degraded?: string[] }
+    }
+    expect('degraded' in (await digest())).toBe(false)
+    expect(await reports()).toEqual([])
+    failRead(plan, 'listActivityLogs', Infinity)
+    const first = await digest()
+    const second = await digest()
+    expect(first.degraded).toContain('treadmill steps')
+    expect(second.degraded).toEqual(first.degraded)
+    const rows = (await reports()).filter(r => r.url === 'daily-digest:lost-read')
+    expect(rows.map(r => r.message)).toEqual(['read lost: treadmill steps (Error: connection terminated unexpectedly)'])
+    expect(JSON.stringify(rows)).not.toMatch(/4100|5200|7300|9000/)
+  })
+
+  it('health-insight: treadmill steps lost for a past day is marked both times and reported once', async () => {
+    const insight = async () => {
+      const res = await (await import('../ai/health-insight/route')).POST(new Request('http://localhost/api/ai/health-insight', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ section: 'activity', date: shiftDateStr(today, -1) }),
+      }))
+      expect(res.status).toBe(200)
+      return await res.json() as { insight: string; degraded?: boolean }
+    }
+    expect('degraded' in (await insight())).toBe(false)
+    expect(await reports()).toEqual([])
+    failRead(plan, 'listActivityLogs', Infinity)
+    const first = await insight()
+    const second = await insight()
+    expect(first.degraded).toBe(true)
+    expect(second).toEqual(first)
+    const rows = (await reports()).filter(r => r.url === 'health-insight:lost-read')
+    expect(rows.map(r => r.message)).toEqual(['read lost: treadmill steps (Error: connection terminated unexpectedly)'])
+    expect(JSON.stringify(rows)).not.toMatch(/4100|5200|7300|9000/)
+  })
 })
