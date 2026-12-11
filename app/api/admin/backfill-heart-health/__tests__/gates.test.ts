@@ -1,8 +1,9 @@
 // Issue 2093 — the gates on the heart-health re-score route, without a database: admin only,
 // strict Zod query, 31-day cap, rate limit, dry run unless `dryRun=false`, and today is never
 // re-scored. The rule and the write are the service's (lib/health/__tests__/heart-health-service.test.ts).
-import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest'
-import { todayInTz, shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
+import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 
 const TZ = 'Australia/Brisbane'
 const session = vi.hoisted(() => ({ value: null as null | { user: { id: string; timezone: string; isAdmin: boolean } } }))
@@ -26,7 +27,7 @@ describe('POST /api/admin/backfill-heart-health (issue 2093)', () => {
   const today = todayInTz(TZ)
   // #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
   // (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
-  beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(dateStrMidnightInTz(today, TZ).getTime() + 12 * 3_600_000) }) })
+  holdClockAtMiddayOf(today, TZ)
   afterAll(() => { vi.useRealTimers() })
   const yesterday = shiftDateStr(today, -1)
   const d = (n: number) => shiftDateStr(today, n)
