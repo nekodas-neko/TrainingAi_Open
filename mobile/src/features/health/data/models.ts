@@ -165,6 +165,9 @@ export const batterySpec = (date: string) => ({
   path: '/api/body-battery',
   partition: date,
   ttl: 300_000,
+  // #4548: an answer built while a read failed names it; a figure view, so the good copy is kept through
+  // the person's own writes too (no `writeEndsHold`).
+  degraded: isMarked,
   schema: z
     .object({
       current: z.number().finite(),
@@ -176,6 +179,7 @@ export const batterySpec = (date: string) => ({
       charged: z.number().finite(),
       drained: z.number().finite(),
       hasData: z.boolean(),
+      degraded: z.array(z.string()).optional(),
       series: z.array(z.object({ t: z.number().finite(), v: z.number().finite() })),
       confidence: z
         .object({ sufficient: z.boolean(), sampleCount: n, samplesPerHour: n })
@@ -208,8 +212,11 @@ export const readinessSpec = (date: string) => ({
   path: '/api/readiness-score',
   partition: date,
   ttl: 300_000,
+  // #4548: as the battery view. "No row yet" is a null score, not a marked answer.
+  degraded: isMarked,
   schema: z
     .object({
+      degraded: z.array(z.string()).optional(),
       ...numericFields([
         'readinessDisplayScore',
         'sleepScore',
