@@ -9,8 +9,11 @@
 // An answer the branch does NOT mark must also have stored exactly what `main` stored.
 //
 // The call index of a read is its position among that method's calls in one pass, so two calls of the
-// same method (the switch-day lookup is made by six reads) are both swept. Made-up accounts; the clock
-// is faked at one fixed local midday so the golden never ages.
+// same method (the switch-day lookup is made by six reads) are both swept. To make that position the same
+// on every run, the repository's reads are run one at a time, in the order they were asked for (see
+// `lanes` below): the answer to an earlier read can then never come back after a later one and reorder
+// the calls that follow. The sync row mappers (`rowTo*`) are not reads and are not swept.
+// Made-up accounts; the clock is faked at one fixed local midday so the golden never ages.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -19,24 +22,44 @@ import { shiftDateStr } from '@trainingai/shared/date-utils'
 
 const PINNED_DAY = '2026-11-18'
 
-// The background finalise runs beside the payload, so two passes can interleave their calls differently under
-// load. Calls made inside it are counted on their own ('name@bg'), which keeps every call index stable.
-const inBackground = await vi.hoisted(async () => {
+// The background finalise runs beside the payload. Calls made inside it are counted on their own ('name@bg')
+// and queued on their own lane, so the foreground pass keeps the same call indices whatever the background
+// pass is doing. `bg.pending` is how the test waits for it: it works on `main`, which has no way to ask.
+const ctx = await vi.hoisted(async () => {
   const { AsyncLocalStorage } = await import('node:async_hooks')
-  return new AsyncLocalStorage<boolean>()
+  return { inBackground: new AsyncLocalStorage<boolean>(), inRepoCall: new AsyncLocalStorage<boolean>() }
 })
+const bg = vi.hoisted(() => ({ pending: new Map<string, Promise<void>>() }))
 vi.mock('@/lib/health/activity-finalise', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/health/activity-finalise')>()
-  return { ...actual, runBackgroundFinalise: (userId: string, pass: () => Promise<void>) => actual.runBackgroundFinalise(userId, () => inBackground.run(true, pass)) }
+  return {
+    ...actual,
+    runBackgroundFinalise: (userId: string, pass: () => Promise<void>) => {
+      let done!: () => void
+      const finished = new Promise<void>(r => { done = r })
+      const started = actual.runBackgroundFinalise(userId, async () => {
+        try { await ctx.inBackground.run(true, pass) } finally { done() }
+      })
+      if (started) bg.pending.set(userId, finished)
+      return started
+    },
+  }
 })
 const sweep = vi.hoisted(() => ({
   method: null as string | null, nth: 1, calls: {} as Record<string, number>, hits: 0,
   /** When not undefined, what the switch-day lookup answers (a made-up account past its switch day). */
   switchDay: undefined as string | null | undefined,
+  /** One first-in-first-out queue per lane ('fg' and 'bg'): the tail of the calls asked for so far. */
+  lanes: { fg: Promise.resolve(), bg: Promise.resolve() } as Record<'fg' | 'bg', Promise<unknown>>,
 }))
 // The real repository's own methods are replaced on the instance, so a read one method makes of another
 // (`listSleepSessions` looks the switch day up through `this`) is counted and failed too: a Proxy around the
 // repository would only see the payload's own calls.
+//
+// Every top-level call goes through its lane's queue, so the answers come back in the order the calls were
+// asked for and a call's index never depends on which database read happened to finish first. A call made
+// from inside another repository call (marked by `inRepoCall`) runs straight away: queueing it would wait
+// on its own caller. The injected failure rejects when its turn comes, not when it is asked for.
 vi.mock('@/lib/data', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/data')>()
   const patched = new WeakSet<object>()
@@ -46,19 +69,29 @@ vi.mock('@/lib/data', async importOriginal => {
     const proto = Object.getPrototypeOf(repo) as object
     for (const name of Object.getOwnPropertyNames(proto)) {
       const original = (repo as Record<string, unknown>)[name]
-      if (name === 'constructor' || typeof original !== 'function') continue
+      // The sync row mappers are not reads: they run when a row arrives, and counting them put the index of
+      // every read after them at the mercy of which read came back first.
+      if (name === 'constructor' || /^rowTo/.test(name) || typeof original !== 'function') continue
       Object.defineProperty(repo, name, {
         configurable: true, writable: true,
         value: (...args: unknown[]) => {
-          const label = inBackground.getStore() ? `${name}@bg` : name
-          sweep.calls[label] = (sweep.calls[label] ?? 0) + 1
-          if (sweep.method === label && sweep.calls[label] === sweep.nth) {
-            sweep.method = null
-            sweep.hits++
-            return Promise.reject(new Error('connection terminated unexpectedly'))
+          const background = !!ctx.inBackground.getStore()
+          const label = background ? `${name}@bg` : name
+          const turn = () => {
+            sweep.calls[label] = (sweep.calls[label] ?? 0) + 1
+            if (sweep.method === label && sweep.calls[label] === sweep.nth) {
+              sweep.method = null
+              sweep.hits++
+              return Promise.reject(new Error('connection terminated unexpectedly'))
+            }
+            if (name === 'getOuraCloudSwitchDay' && sweep.switchDay !== undefined) return Promise.resolve(sweep.switchDay)
+            return ctx.inRepoCall.run(true, () => (original as (...a: unknown[]) => unknown).apply(repo, args))
           }
-          if (name === 'getOuraCloudSwitchDay' && sweep.switchDay !== undefined) return Promise.resolve(sweep.switchDay)
-          return (original as (...a: unknown[]) => unknown).apply(repo, args)
+          if (ctx.inRepoCall.getStore()) return turn()
+          const lane = background ? 'bg' : 'fg'
+          const result = sweep.lanes[lane].then(turn)
+          sweep.lanes[lane] = result.then(() => undefined, () => undefined)
+          return result
         },
       })
     }
@@ -94,10 +127,13 @@ describe.skipIf(!canRun)('a lost read serves what main serves (#4548)', () => {
        FROM oura_daily_derived d WHERE user_id = $1 ORDER BY day`, [user])).rows.map(x => x.r as Record<string, unknown>)
   const reset = async (user: string) => { await pool.query(`DELETE FROM oura_daily_derived WHERE user_id = $1`, [user]) }
 
+  /** Waits for every background finalise pass the test's own pass started (`main` has no way to ask). */
   const settle = async (user: string) => {
-    const mod = await import('../activity-finalise') as { whenBackgroundFinaliseIdle?: (u: string) => Promise<void> }
-    if (mod.whenBackgroundFinaliseIdle) await mod.whenBackgroundFinaliseIdle(user)
-    else await new Promise(r => setTimeout(r, 1200)) // `main` has no way to wait for it
+    while (bg.pending.has(user)) {
+      const running = bg.pending.get(user)!
+      bg.pending.delete(user)
+      await running
+    }
   }
   const pass = async (user: string) => {
     const { buildReadinessPayload } = await import('../readiness-payload')
@@ -131,6 +167,7 @@ describe.skipIf(!canRun)('a lost read serves what main serves (#4548)', () => {
 
   beforeEach(async () => {
     sweep.method = null; sweep.nth = 1; sweep.calls = {}; sweep.hits = 0; sweep.switchDay = undefined
+    bg.pending.clear()
     const mod = await import('../withheld-write-report').catch(() => null)
     mod?.resetWithheldWriteReports()
     for (const id of Object.values(ids)) await reset(id)
@@ -142,6 +179,9 @@ describe.skipIf(!canRun)('a lost read serves what main serves (#4548)', () => {
     { name: 'a finished day awaiting its night', user: ids.awaiting, switchDay: null },
   ]
 
+  // The least a real recording of each shape holds (measured, then set well under it). Checked when recording,
+  // against the golden, and against what a run sweeps.
+  const MIN_ENTRIES: Record<string, number> = Object.fromEntries(SHAPES.map(x => [x.name, 90]))
   const recorded: Record<string, Record<string, Entry>> = {}
   for (const shape of SHAPES) {
     it(`${shape.name}: every read failed once, at every call index`, async () => {
@@ -179,9 +219,13 @@ describe.skipIf(!canRun)('a lost read serves what main serves (#4548)', () => {
         if (!r.degraded && !onlyOlderDaysMissing) unmarked.add(key)
       }
       recorded[shape.name] = got
+      // A recording that swept next to nothing proves nothing: it fails here, and is never written (below).
+      expect(Object.keys(got).length, `reads swept for ${shape.name}`).toBeGreaterThanOrEqual(MIN_ENTRIES[shape.name])
       if (writing) return
 
-      const want = golden()?.[shape.name] ?? {}
+      // A golden that cannot be read, or has too little in it for this shape, fails the test.
+      const want = golden()[shape.name] ?? {}
+      expect(Object.keys(want).length, `entries in the golden for ${shape.name}`).toBeGreaterThanOrEqual(MIN_ENTRIES[shape.name])
       const differs = Object.keys(got).filter(k => want[k] && got[k].resp !== want[k].resp)
         .map(k => `${k}: served ${JSON.stringify(got[k].head)}, main served ${JSON.stringify(want[k].head)}`)
       expect(differs, 'figures served on a lost read that differ from main').toEqual([])
@@ -193,11 +237,16 @@ describe.skipIf(!canRun)('a lost read serves what main serves (#4548)', () => {
     }, 600_000)
   }
 
-  const golden = (): Record<string, Record<string, Entry>> | null => {
-    try { return JSON.parse(readFileSync(GOLDEN, 'utf8')) } catch { return null }
-  }
+  const golden = (): Record<string, Record<string, Entry>> => JSON.parse(readFileSync(GOLDEN, 'utf8'))
 
   afterAll(() => {
-    if (process.env.WRITE_GOLDEN_4548_SWEEP) writeFileSync(process.env.WRITE_GOLDEN_4548_SWEEP, JSON.stringify(recorded, null, 1) + '\n')
+    const out = process.env.WRITE_GOLDEN_4548_SWEEP
+    if (!out) return
+    // Never write a golden with an empty shape in it: that is the file that once let this test pass over nothing.
+    for (const shape of SHAPES) {
+      const n = Object.keys(recorded[shape.name] ?? {}).length
+      if (n < MIN_ENTRIES[shape.name]) throw new Error(`refusing to write ${out}: "${shape.name}" recorded ${n} entries, needs ${MIN_ENTRIES[shape.name]}`)
+    }
+    writeFileSync(out, JSON.stringify(recorded, null, 1) + '\n')
   })
 })
