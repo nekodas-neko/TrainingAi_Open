@@ -6,6 +6,7 @@ import { readinessVerdictSpec } from '../../health/data/checkin';
 import { readinessSpec } from '../../health/data/models';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { failureNotice } from '../../../core/reporting/index.ts';
+import { isMarked } from '../../../core/sync/marked-answer.ts';
 import { useHome } from './HomeProvider';
 import {
   feelCheckin,
@@ -38,7 +39,9 @@ export function useReadinessQuestion() {
   const prompt = readinessPrompt(
     verdict.data?.verdict,
     feelAnswered || respondedToday(health.readinessResponses, health.today),
-    currentReadinessScore(readiness.data, health.today),
+    // #4580: a marked answer's score can read lower than the truth; the question is then put on the
+    // verdict's own score instead, so a lost read does not ask the person about a number that is wrong.
+    isMarked(readiness.data) ? null : currentReadinessScore(readiness.data, health.today),
   );
   const dismissedToday = !!home.markers[readinessQuestionDismissKey(health.today)];
   async function answer(feel: Feel) {
