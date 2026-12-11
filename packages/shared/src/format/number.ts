@@ -28,6 +28,15 @@ export function formatCount(n: number | null | undefined, opts?: { decimals?: nu
   return value.toLocaleString(LOCALE, { maximumFractionDigits: decimals })
 }
 
+/**
+ * Energy: `2,153 kcal`. Rounds like `formatCount`, so `2,153.6` reads `2,154 kcal` as the hand-written
+ * `Math.round(x) + ' kcal'` did, with the separator the other screens already had. Absent reads `— kcal`,
+ * the way the one sentence that already named a missing figure wrote it, never `0 kcal`.
+ */
+export function formatKcal(kcal: number | null | undefined): string {
+  return `${isNumber(kcal) ? formatCount(kcal) : ABSENT} kcal`
+}
+
 /** Experience points: `12,345 XP`. */
 export function formatXp(xp: number | null | undefined): string {
   return isNumber(xp) ? `${formatCount(xp)} XP` : ABSENT

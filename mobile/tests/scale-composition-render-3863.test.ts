@@ -88,7 +88,7 @@ test('#3863: opening the row shows the grid of estimates', () => {
   assert.equal(held.value, true);
   const html = render();
   assert.match(html, /<i>v<\/i>/);
-  for (const label of ['Skeletal Muscle: 40%', 'BMR: 1750 kcal', 'Metabolic Age: 30 yrs'])
+  for (const label of ['Skeletal Muscle: 40%', 'BMR: 1,750 kcal', 'Metabolic Age: 30 yrs'])
     assert.ok(html.includes(label), label);
 });
 

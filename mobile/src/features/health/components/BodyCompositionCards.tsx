@@ -21,6 +21,7 @@ import { isCorrectedReading } from '@trainingai/shared/health/body-fat-display';
 import { displayFat, latestMetric, type BodyRow } from '../data/models';
 import { useCueColor } from './RangeBar';
 import { scaleEstimates, weighInDay } from '../data/scale-composition';
+import { formatKcal } from '@trainingai/shared/format/number';
 
 const round1 = (x: number) => parseFloat(x.toFixed(1));
 /** A scale weigh-in is the row that carries the scale's own figures. */
@@ -69,7 +70,7 @@ export function LeanMassCard({ rows }: { rows: readonly BodyRow[] }) {
         <MetricTile label="Fat Mass" value={`${round1(latest.fatMassKg)} kg`} />
         <MetricTile
           label="BMR"
-          value={`${Math.round(latest.bmrKcal)} kcal`}
+          value={formatKcal(latest.bmrKcal)}
           caption="calculated from lean mass"
         />
       </Grid>

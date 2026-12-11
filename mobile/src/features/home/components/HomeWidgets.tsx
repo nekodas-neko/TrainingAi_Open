@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
-import { formatCount, waterParts } from '@trainingai/shared/format/number';
+import { formatCount, formatKcal, waterParts } from '@trainingai/shared/format/number';
 import { balanceProvenance, budgetLine } from '../../nutrition/data/budget-line';
 import { useRecordedIntake } from '../../nutrition/data/useRecordedIntake';
 import { sleepStageLegend, SLEEP_LEGEND_MIN_FONT_SCALE } from '../data/sleep-legend';
@@ -322,7 +322,7 @@ function HomeWidgetBody({
                 <AppText variant="caption" tone="muted" style={{ flexShrink: 1 }}>
                   {goal === null
                     ? ''
-                    : `${formatCount(eaten ?? 0)} / ${formatCount(goal)} kcal`}
+                    : `${formatCount(eaten ?? 0)} / ${formatKcal(goal)}`}
                 </AppText>
               </Stack>
               <ProgressBar value={eaten !== null && goal ? eaten / goal : 0} />

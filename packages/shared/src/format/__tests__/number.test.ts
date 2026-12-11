@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   formatCount,
+  formatKcal,
   formatLifetimeDistance,
   formatLifetimeVolume,
   formatVolumeKg,
@@ -120,5 +121,27 @@ describe('formatLifetimeDistance', () => {
     expect(formatLifetimeDistance(-3)).toBe('—')
     expect(formatLifetimeDistance(null)).toBe('—')
     expect(formatLifetimeDistance(undefined)).toBe('—')
+  })
+})
+
+describe('formatKcal', () => {
+  it('writes a normal value with its unit', () => {
+    expect(formatKcal(640)).toBe('640 kcal')
+  })
+  it('groups thousands and rounds half up', () => {
+    expect(formatKcal(2153.6)).toBe('2,154 kcal')
+    expect(formatKcal(2400)).toBe('2,400 kcal')
+  })
+  it('writes zero and a small negative without a negative zero', () => {
+    expect(formatKcal(0)).toBe('0 kcal')
+    expect(formatKcal(-0.2)).toBe('0 kcal')
+  })
+  it('keeps the sign of a real deficit', () => {
+    expect(formatKcal(-1234.4)).toBe('-1,234 kcal')
+  })
+  it('reads a missing value as an em dash, never 0 kcal', () => {
+    expect(formatKcal(null)).toBe('— kcal')
+    expect(formatKcal(undefined)).toBe('— kcal')
+    expect(formatKcal(Number.NaN)).toBe('— kcal')
   })
 })

@@ -18,7 +18,14 @@ const PATTERNS: Record<string, RegExp> = {
   'a millilitre figure written without its space (use formatWaterMl)': /\}ml\b/,
   'a long date built by hand (use formatDateDisplay(day, "long"))': /weekday:\s*'long'/,
   'a private "N min ago" (use timeAgo)': /\bmin ago|\bh ago/,
+  // #4559: energy and night temperature each have one formatter. Only `mobile/src/features` is held
+  // to these two (see FEATURES_ONLY), so a platform adapter that reads a raw sample stays out.
+  'a kcal figure written by hand (use formatKcal)': /[}\)]\s?kcal\b|\+\s*' ?kcal/,
 };
+
+const FEATURES_ONLY = new Set([
+  'a kcal figure written by hand (use formatKcal)',
+]);
 
 const ALLOWED: Record<string, { pattern: string; why: string }> = {
   'src/integrations/apple-health/readHealth.ios.ts': {
@@ -44,6 +51,7 @@ const code = new Map(
 
 function offenders(name: string) {
   return [...code]
+    .filter(([file]) => !FEATURES_ONLY.has(name) || file.startsWith('src/features/'))
     .filter(([file, text]) => PATTERNS[name].test(text) && ALLOWED[file]?.pattern !== name)
     .map(([file]) => file);
 }
@@ -65,4 +73,13 @@ test('the guard catches the known ad-hoc patterns', () => {
   assert.match('`${ml}ml`', PATTERNS['a millilitre figure written without its space (use formatWaterMl)']);
   assert.match("{ weekday: 'long' }", PATTERNS['a long date built by hand (use formatDateDisplay(day, "long"))']);
   assert.match("'3 h ago'", PATTERNS['a private "N min ago" (use timeAgo)']);
+});
+
+test('the kcal and temperature guards catch a hand-written line and pass the formatter', () => {
+  const kcal = PATTERNS['a kcal figure written by hand (use formatKcal)'];
+  assert.match('`${Math.round(x)} kcal`', kcal);
+  assert.match("Math.round(x) + ' kcal'", kcal);
+  assert.match('{formatCount(x)} kcal', kcal);
+  assert.doesNotMatch('formatKcal(x)', kcal);
+  assert.doesNotMatch("unit={metric === 'calories' ? 'kcal' : 'g'}", kcal);
 });

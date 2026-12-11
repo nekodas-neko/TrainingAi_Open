@@ -77,6 +77,7 @@ import { librarySearch, phoneThenServerRecent, resolveBarcode } from '../data/fo
 import { MacroLine, NutritionFieldsForm, foodFields, macroKeys } from './NutritionElements';
 import { OpenSettingsButton } from './OpenSettingsButton';
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
+import { formatKcal } from '@trainingai/shared/format/number';
 const draftSchema = z.object({
   step: z.enum(['capture', 'review', 'assign']),
   recipeServings: z.number().default(1),
@@ -1016,7 +1017,7 @@ export function FoodLogger({
                   <Card>
                     <AppText variant="caption">Today after logging</AppText>
                     <AppText>
-                      {after} / {Math.round(energy.data.balance.budgetKcal)} kcal
+                      {after} / {formatKcal(energy.data.balance.budgetKcal)}
                     </AppText>
                     <ProgressBar
                       value={after / energy.data.balance.budgetKcal}

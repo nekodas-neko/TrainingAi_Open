@@ -1,4 +1,4 @@
-import { formatCount } from '@trainingai/shared/format/number';
+import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import { plannedMealRecorded } from '../data/recorded-meals';
 import { logPlanMeal as logPlan } from '../data/log-plan-meal';
 import { EstimatedMeals } from './EstimatedMeals';
@@ -200,7 +200,7 @@ export function ActiveMealPlan({
             {energy.data?.target?.recommendedKcal == null
               ? 'Current target advice is unavailable; review whether the meals still suit you.'
               : Math.abs(energy.data.target.recommendedKcal - plan.targetCalories) > 100
-                ? `Rebuilding would use ${formatCount(energy.data.target.recommendedKcal)} kcal/day, ${energy.data.target.recommendedKcal > plan.targetCalories ? 'up' : 'down'} from ${formatCount(plan.targetCalories)}.`
+                ? `Rebuilding would use ${formatKcal(energy.data.target.recommendedKcal)}/day, ${energy.data.target.recommendedKcal > plan.targetCalories ? 'up' : 'down'} from ${formatCount(plan.targetCalories)}.`
                 : 'The target has not moved much. Rebuild if the meals no longer suit you.'}
           </AppText>
           <Stack direction="row">
@@ -304,12 +304,12 @@ export function ActiveMealPlan({
                     {adjusted ? (
                       <>
                         <AppText variant="caption" tone="brand" style={{ fontWeight: '600' }}>
-                          {formatCount(adjusted.calories)} kcal
+                          {formatKcal(adjusted.calories)}
                         </AppText>{' '}
                         (planned {formatCount(m.targetCalories)})
                       </>
                     ) : (
-                      `${formatCount(m.targetCalories)} kcal target`
+                      `${formatKcal(m.targetCalories)} target`
                     )}
                   </AppText>
                   {adjusted && (
