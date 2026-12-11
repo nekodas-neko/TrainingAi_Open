@@ -146,8 +146,11 @@ export async function buildDayAudit({ repo, userId, date, tz = DEFAULT_TZ, onDeg
   // `loadActivityDay`, the function the live screen and the finalise use, so `storedMatchesRecompute`
   // cannot disagree with them. The HR profile is resolved there too.
   // #4548: today's live path swallows its lost reads; they are named here (a display audit answers
-  // marked, a storing one fails like the reads above). A finished day throws on them instead.
-  const activityDay = await loadActivityDay(repo, userId, tz, date, { onDegraded: name => lose(name) })
+  // marked, a storing one fails like the reads above). A finished day throws on them instead, except a
+  // lost switch-day lookup for a display audit: that answers (as it did before this PR) and names `switch day`;
+  // a storing audit (no `onDegraded`) still fails on it.
+  const activityDay = await loadActivityDay(repo, userId, tz, date, { onDegraded: name => lose(name), allowLostSwitchDay: onDegraded !== undefined })
+  if (activityDay.switchDayLost) lose(SWITCH_DAY_READ)
   const { load, signals } = activityDay
   const acwr = activityDay.acwr
   const acwrExcludedReason = acwr == null && load.acwr != null
