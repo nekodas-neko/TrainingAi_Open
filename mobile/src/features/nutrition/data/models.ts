@@ -2,12 +2,15 @@ import {
   DayCheckinExtrasSchema,
   DayCheckinScalesSchema,
 } from '@trainingai/shared/validation/day-checkin';
+import { sumMacroTotals } from '@trainingai/shared/nutrition/meal-macro-fit';
 import { FoodItemPushSchema } from '@trainingai/shared/validation/food-item';
-import { goalBoundSchema } from '@trainingai/shared/validation/goal-bounds';
+import { goalBoundSchema, wholeCalorieTarget } from '@trainingai/shared/validation/goal-bounds';
 import { SupplementCreateSchema } from '@trainingai/shared/validation/supplement';
 import { NutritionIngredientsSchema } from '@trainingai/shared/validators/nutrition-ingredient';
 import { SavedMealSchema } from '@trainingai/shared/validators/saved-meal';
 import { z } from 'zod';
+import { HELD_COPY_MS } from '../../workouts/data/WorkoutResources.ts';
+import { isMarked } from '../../../core/sync/marked-answer.ts';
 import { rewardViewPaths } from '../../rewards/data/dependencies.ts';
 const n = z.number().finite();
 const optionalNumber = n.nullish();
@@ -150,6 +153,16 @@ export const targetsBody = z
     fiberG: goalBoundSchema('fiberG').nullish(),
   })
   .strict();
+/**
+ * #3670 ②. A targets body as the server stores it: whole kcal, as the current app's form sends
+ * (`parseInt`). Applied when the request is queued, and again when it is sent and read back, so a
+ * decimal queued by an earlier build neither answers 500 nor fails its read-back forever.
+ */
+export function wholeTargets<T extends Record<string, unknown>>(body: T): T {
+  return typeof body.calories === 'number'
+    ? { ...body, calories: wholeCalorieTarget(body.calories) }
+    : body;
+}
 export const eveningSchema = DayCheckinScalesSchema.merge(DayCheckinExtrasSchema)
   .extend({ phase: z.literal('evening') })
   .strict();
@@ -295,7 +308,6 @@ export const draftPlanSchema = planSchema
   })
   .extend({ planName: z.string(), allergies: z.array(z.string()).default([]) })
   .passthrough();
-export type PlanDraft = z.infer<typeof draftPlanSchema>;
 export const scanSchema = z
   .object({
     name: z.string(),
@@ -336,18 +348,21 @@ export const nutritionPaths = [
   '/api/supplements',
   '/api/next-session',
 ];
+/**
+ * #4427. What a logged food leaves alone: the answer to a food search (`food-search`, a
+ * `food-items?q=` library search) does not change when a log is added. A change to the library
+ * itself invalidates these too, so a `keep` is passed only for a log.
+ */
+export function isFoodSearch(spec: { path: string; query?: Record<string, string> }) {
+  return (
+    spec.path.startsWith('/api/nutrition/food-search') ||
+    (spec.path === '/api/nutrition/food-items' && Object.keys(spec.query ?? {}).length > 0)
+  );
+}
 export function totals(
   rows: readonly Pick<Food, 'calories' | 'proteinG' | 'carbsG' | 'fatG'>[],
 ) {
-  return rows.reduce(
-    (sum, row) => ({
-      calories: sum.calories + row.calories,
-      proteinG: sum.proteinG + row.proteinG,
-      carbsG: sum.carbsG + row.carbsG,
-      fatG: sum.fatG + row.fatG,
-    }),
-    { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 },
-  );
+  return sumMacroTotals(rows);
 }
 export function scaledLog(
   food: Food,
@@ -385,3 +400,128 @@ export function scaleFood(food: Food, q: number) {
   };
 }
 export { FoodItemPushSchema, SavedMealSchema, SupplementCreateSchema };
+
+const weekWindowValues = z.object({
+  restingHeartRate: z.number().nullable(),
+  steps: z.number().nullable(),
+  sessionVolumeKg: z.number().nullable(),
+  weightKg: z.number().nullable(),
+});
+/** "Against the last week" on the day review: the day's figures beside the seven-day averages. */
+export const weekWindowSpec = (date: string) => ({
+  path: '/api/day-review/week-window',
+  query: { date },
+  ttl: 300000,
+  // The server names the reads it lost, treadmill steps among them (#4547).
+  degraded: isMarked,
+  schema: z.object({
+    date: z.string(),
+    degraded: z.array(z.string()).optional(),
+    days: z.array(weekWindowValues.extend({ date: z.string() })),
+    sevenDayAverages: weekWindowValues,
+  }),
+});
+
+/**
+ * The end-of-day summary (`POST /api/daily-digest`), kept as a draft per day rather than as a saved
+ * view. `savedAt` says when the copy was a good answer; a copy without it (kept before #4547) is not held.
+ * `holdEpoch` is the count of the person's own writes when it was kept: a meal logged since (any write)
+ * moves that count, so the kept copy, which cannot include the meal, is no longer held.
+ */
+export const dailyDigestSchema = z.object({
+  digest: z.string().nullable(),
+  date: z.string(),
+  degraded: z.array(z.string()).optional(),
+  savedAt: z.number().optional(),
+  holdEpoch: z.number().optional(),
+});
+export type DailyDigest = z.infer<typeof dailyDigestSchema>;
+export const dailyDigestSpec = { path: '/api/daily-digest', schema: dailyDigestSchema };
+/**
+ * What the end-of-day sheet shows and keeps once the server has answered, given the copy kept for this
+ * day. A marked answer (it quotes a lower step figure) never replaces a good kept copy of the same day
+ * that is under half an hour old, on screen or on disk; with none, it is shown and kept as before.
+ * A clock set back gives a negative age, which is not held, and neither is a copy kept before the
+ * person's last write (`holdEpoch`): the summary it holds cannot include what they logged since.
+ */
+export function digestAfterAnswer(
+  kept: DailyDigest | null,
+  answer: DailyDigest,
+  now: number,
+  holdEpoch = 0,
+): { shown: DailyDigest; keep: DailyDigest | null } {
+  const good =
+    kept &&
+    kept.date === answer.date &&
+    !isMarked(kept) &&
+    (kept.holdEpoch ?? 0) === holdEpoch &&
+    typeof kept.savedAt === 'number' &&
+    now - kept.savedAt >= 0 &&
+    now - kept.savedAt <= HELD_COPY_MS;
+  if (isMarked(answer) && good) return { shown: kept, keep: null };
+  return { shown: answer, keep: isMarked(answer) ? answer : { ...answer, savedAt: now, holdEpoch } };
+}
+
+/**
+ * The end-of-day summary read: the kept draft is shown first (`onKept`), the server is asked, a marked
+ * answer is held against a good kept copy of the day, and only what the rule says is kept is saved.
+ * Returns what is shown, or null when the server answered another day.
+ */
+export async function readDayDigest(
+  resources: {
+    draft(key: string, schema: typeof dailyDigestSchema): Promise<DailyDigest | null>;
+    saveDraft(key: string, value: unknown): unknown;
+    /** How many writes the person has made (see `WorkoutResources.writeCount`). */
+    writeCount(): Promise<number>;
+    connection: { post(path: string, body: unknown): Promise<unknown> };
+  },
+  date: string,
+  now: () => number,
+  onKept: (kept: DailyDigest) => void,
+): Promise<DailyDigest | null> {
+  const draftKey = `nutrition-day-digest:${date}`;
+  const cached = await resources.draft(draftKey, dailyDigestSchema);
+  if (cached) onKept(cached);
+  // Counted before the question is asked, so a meal logged while it is out is not folded into this copy.
+  const writes = await resources.writeCount();
+  const response = dailyDigestSchema.parse(await resources.connection.post(dailyDigestSpec.path, {}));
+  if (response.date !== date) return null;
+  const { shown, keep } = digestAfterAnswer(cached, response, now(), writes);
+  if (keep) await resources.saveDraft(draftKey, keep);
+  return shown;
+}
+
+/**
+ * The vial sheet's heart-response card: the doses logged for one supplement beside the nights around them.
+ * The server names a lost read (`degraded`, #4548: the lookup of when the ring source switched), and such
+ * an answer never replaces a good copy held for under half an hour (#4580). It lists the person's own dose
+ * log, so a write they make (a dose logged invalidates `/api/supplements`) ends the hold: the new dose shows
+ * at once, as `daySpec` does.
+ */
+export const heartResponseSpec = (supplementId: string) => ({
+  path: `/api/supplements/${supplementId}/heart-response`,
+  ttl: 300_000,
+  degraded: isMarked,
+  writeEndsHold: true,
+  schema: z.object({
+    degraded: z.array(z.string()).optional(),
+    doses: z.array(
+      z.object({
+        supplementId: z.string(),
+        supplementName: z.string(),
+        date: z.string(),
+        amount: z.number().nullable(),
+        unit: z.string().nullable(),
+        doseText: z.string().nullable(),
+        takenAt: z.string().nullable(),
+      }),
+    ),
+    nights: z.array(
+      z.object({
+        date: z.string(),
+        restingHr: z.number().nullable(),
+        hrvMs: z.number().nullable(),
+      }),
+    ),
+  }),
+});

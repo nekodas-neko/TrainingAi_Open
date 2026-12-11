@@ -26,19 +26,20 @@ web build exists solely as a dev/QA surface (`pnpm dev` pre-merge testing) and m
 (pure fetch → render pass-through, no defaults/derivations/write semantics the device path lacks).
 **When behaviour must diverge, the device wins** — never add web-only product features. Full
 signing/release mechanics, the local Gradle build fallback, and — most importantly — the
-uninstall/ring-key recovery warning (an uninstall destroys the Oura ring's BLE key, which is **not**
-recoverable from this repo, the server, or any log) now live in
+uninstall warning (an uninstall wipes the on-device store and every change not yet synced to the
+server; it also destroys the Oura ring's BLE key, unused since the Oura Cloud switch on 17 Oct) now live in
 [`docs/canonical-runtime-android.md`](../canonical-runtime-android.md) — **read it before any
 uninstall, and before touching `android/**`, `capacitor.config.ts`, or cutting a release.**
 
 **Most changes need no APK at all.** The APK is a WebView loading the app from Railway
 (`capacitor.config.ts` `server.url`), so JS/TypeScript/server changes under `lib/`, `app/`,
-`components/`, `packages/` reach the device through a normal Railway deploy — merging *is* the
-delivery. Only `android/**` (Kotlin), `capacitor.config.ts`, or a dependency change needs a new
+`components/`, `packages/` reach the device through a Railway deploy. **A merge deploys nothing:**
+`.github/workflows/release.yml` deploys on a `v*` tag, after the owner's "approve"
+([`docs/owner-manual.md`](../owner-manual.md)). Only `android/**` (Kotlin), `capacitor.config.ts`, or a dependency change needs a new
 APK; when one does, download the CI-published rolling release (see the doc) rather than building
 locally.
 
 **Green `pnpm dev` is necessary, never sufficient.** For any change touching an offline-first
 domain, a native plugin, safe-area, gestures, or notifications, the merge gate is the on-device
-smoke run (`docs/device-smoke-checklist.md`) — or, when no device is available in-session, an
-explicit Known-Issues row in `docs/overview/known-issues.md` marking the change NOT verified on device.
+smoke run (`docs/device-smoke-checklist.md`) — or, when no device is available in-session, a
+plain statement on the PR and its issue that the change has NOT been verified on device.

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import { createTheme } from '../src/shared/theme/theme';
 import { batteryColor } from '../src/shared/battery-color';
+import { bodyCardColors, colorChoices, homeCardColors } from '../src/shared/theme/tokens';
+import { accentHeadingColor, accentWash, blendHex } from '../src/shared/theme/accent-heading';
 import { palettes, type Brand } from '../src/shared/theme/palettes';
 
 function luminance(hex: string) {
@@ -69,6 +71,19 @@ test('the light muscle map has no near-black parts and the 15+ colour differs fr
   assert.notEqual(theme.anatomy.high, theme.anatomy.main);
 });
 
+// #4399: in dark the 15+ band was the brand green, which read as the 10-14 green; the caption says Blue.
+test('the 15+ muscle volume band is the info blue and differs from the 10-14 band in both themes', () => {
+  for (const mode of ['light', 'dark'] as const) {
+    for (const brand of brands) {
+      const theme = createTheme(mode, brand);
+      assert.equal(theme.anatomy.high, theme.status.info);
+      assert.notEqual(theme.anatomy.high, theme.anatomy.main);
+    }
+  }
+  const dark = createTheme('dark', 'green');
+  assert.ok(contrast(dark.anatomy.high, dark.colors.surface) >= 4.5, 'blue vanishes on the dark card');
+});
+
 test('light progress tracks, gridlines and the coach button are visible and not black', () => {
   for (const brand of brands) {
     const theme = createTheme('light', brand);
@@ -80,22 +95,23 @@ test('light progress tracks, gridlines and the coach button are visible and not 
 });
 
 // The dark theme is the shipped look; #3019 changes Light only.
+// #2148: the good / warning / bad colours are the current app's bright tokens; everything else stays.
 test('dark theme colour tokens are unchanged', () => {
   const theme = createTheme('dark', 'green');
   assert.deepEqual(theme.status, {
-    success: '#22c55e',
-    warning: '#f59e0b',
-    danger: '#ef4444',
+    success: '#56ee66',
+    warning: '#efaf00',
+    danger: '#ff6b6e',
     info: '#60a5fa',
   });
   assert.deepEqual(theme.anatomy, {
-    main: '#22c55e',
-    secondary: '#f59e0b',
-    injured: '#ef4444',
+    main: '#56ee66',
+    secondary: '#efaf00',
+    injured: '#ff6b6e',
     untrained: '#3f3f3f',
     head: '#bebebe',
     outline: 'rgba(128,128,128,0.3)',
-    high: theme.colors.brand,
+    high: '#60a5fa',
   });
   assert.deepEqual(theme.weatherColors, {
     uvLow: '#22c55e',
@@ -109,11 +125,11 @@ test('dark theme colour tokens are unchanged', () => {
   assert.equal(theme.colors.track, theme.colors.brandSurface);
   assert.equal(theme.colors.grid, '#ffffff18');
   assert.deepEqual(theme.coachFab, { background: '#fafafa', foreground: theme.colors.background });
-  assert.equal(theme.colors.danger, '#ff8d86');
+  assert.equal(theme.colors.danger, theme.status.danger);
   for (const brand of brands) {
     const dark = createTheme('dark', brand);
     assert.equal(dark.colors.track, palettes[brand].dark.brandSurface);
-    assert.equal(dark.anatomy.high, palettes[brand].dark.brand);
+    assert.equal(dark.anatomy.high, dark.status.info);
   }
 });
 
@@ -136,5 +152,205 @@ test('the Body Battery good colour reaches 4.5:1 on every card colour in both th
         assert.ok(ratio >= 4.5, `${mode} ${brand} ${color} on ${background}: ${ratio.toFixed(2)}:1`);
       }
     }
+  }
+});
+
+// #2148: the shared band modules hand back the web tokens; native paints the status colours instead.
+test('bandColor maps the web band tokens to the theme status colours and leaves other colours alone', async () => {
+  const { bandColor, statusColors } = await import('../src/shared/theme/tokens');
+  for (const mode of ['light', 'dark'] as const) {
+    const s = statusColors[mode];
+    assert.equal(bandColor('var(--accent-green)', s), s.success);
+    assert.equal(bandColor('var(--accent-amber)', s), s.warning);
+    assert.equal(bandColor('var(--destructive)', s), s.danger);
+  }
+  assert.equal(bandColor('#f97316', statusColors.dark), '#f97316');
+  assert.equal(bandColor(undefined, statusColors.dark), undefined);
+});
+
+// #2148: GradientProgressBar hands every stop to react-native-svg, which skips a `var(--…)` colour.
+test('no CSS variable survives mapping the calorie bar stops through bandColor', async () => {
+  const { bandColor, statusColors } = await import('../src/shared/theme/tokens');
+  const { barProgress } = await import('@trainingai/shared/nutrition/calorie-balance');
+  for (const mode of ['light', 'dark'] as const) {
+    for (const intakeKcal of [0, 800, 1600, 2000, 2400, 3200]) {
+      const { stops } = barProgress({ intakeKcal, budgetKcal: 2000 });
+      assert.ok(stops.length > 0);
+      for (const stop of stops) {
+        assert.ok(!bandColor(stop.color, statusColors[mode]).includes('var('), `${mode} ${stop.color}`);
+      }
+    }
+  }
+});
+
+// #4354: a card heading drawn in the card's accent was 1.7 to 2.3:1 on its own wash in Light.
+// Every accent a card can take: the Body and Home tables, and the swatch list the owner picks from.
+const cardAccents = [
+  ...Object.values(bodyCardColors),
+  ...Object.values(homeCardColors),
+  ...colorChoices,
+].filter((color) => /^#[\da-f]{6}$/i.test(color));
+
+test('a card heading reaches 4.5:1 on its strongest wash in Light, for every accent and brand', () => {
+  let faint = 0;
+  for (const brand of brands) {
+    const light = createTheme('light', brand);
+    for (const accent of cardAccents) {
+      const wash = accentWash(accent, light.colors);
+      const heading = accentHeadingColor(accent, light);
+      const ratio = contrast(heading, wash);
+      assert.ok(ratio >= 4.5, `${brand} ${accent} -> ${heading} on ${wash}: ${ratio.toFixed(2)}:1`);
+      if (contrast(accent, wash) < 4.5) faint += 1;
+    }
+  }
+  assert.ok(faint > 0, 'the raw accents are the faint ones');
+});
+
+test('a darkened heading keeps its accent when the accent already reads, and its hue otherwise', () => {
+  const light = createTheme('light', 'green');
+  assert.equal(accentHeadingColor('#000000', light), '#000000');
+  const heading = accentHeadingColor('#00d4ff', light);
+  const [r, g, b] = [1, 3, 5].map((at) => parseInt(heading.slice(at, at + 2), 16));
+  assert.ok(r < g && g <= b + 1 && b > r, `${heading} stays cyan`);
+});
+
+test('Dark keeps the accent as the heading', () => {
+  const dark = createTheme('dark', 'green');
+  for (const accent of [...cardAccents, 'transparent']) {
+    assert.equal(accentHeadingColor(accent, dark), accent);
+  }
+});
+
+test('the Body Weight and Sleep headings reach 4.5:1 without a special case', () => {
+  for (const brand of brands) {
+    const light = createTheme('light', brand);
+    for (const key of ['weight', 'sleep'] as const) {
+      const wash = blendHex(bodyCardColors[key], blendHex(light.colors.raised, light.colors.background, 0.88), 0.3);
+      const ratio = contrast(accentHeadingColor(bodyCardColors[key], light), wash);
+      assert.ok(ratio >= 4.5, `${brand} ${key}: ${ratio.toFixed(2)}:1`);
+    }
+  }
+});
+
+// #4354: the sleep stage colours were the same pale set in both themes, awake at 1.4:1 on white.
+test('every sleep stage fill is 3:1 on every light card colour, and each stage is its own colour', () => {
+  for (const brand of brands) {
+    const light = createTheme('light', brand);
+    for (const [stage, color] of Object.entries(light.sleepStages)) {
+      for (const background of lightBackgrounds(brand)) {
+        const ratio = contrast(color, background);
+        assert.ok(ratio >= 3, `${brand} ${stage} ${color} on ${background}: ${ratio.toFixed(2)}:1`);
+      }
+    }
+    assert.equal(new Set(Object.values(light.sleepStages)).size, 4);
+  }
+});
+
+test('Dark keeps the shared sleep stage colours', async () => {
+  const { STAGE_COLOR } = await import('@trainingai/shared/health/hypnogram');
+  assert.deepEqual(createTheme('dark', 'green').sleepStages, STAGE_COLOR);
+});
+
+// #4354: an off switch, an inactive page dot and a selected tab or day were 1.0 to 1.25:1 tints in Light.
+test('the off token is 3:1 on every light surface it is drawn on', () => {
+  for (const brand of brands) {
+    const light = createTheme('light', brand);
+    for (const [name, color] of Object.entries(light.off)) {
+      if (!color) continue;
+      for (const background of lightBackgrounds(brand)) {
+        const bar = name === 'thumb' ? 0 : 3;
+        assert.ok(contrast(color, background) >= bar, `${brand} off.${name} on ${background}`);
+      }
+    }
+    assert.ok(contrast(light.off.thumb!, light.off.track) >= 3, `${brand} the thumb shows on the track`);
+  }
+});
+
+test('Dark keeps what each off control always drew', () => {
+  for (const brand of brands) {
+    const dark = createTheme('dark', brand);
+    assert.deepEqual(dark.off, {
+      track: dark.colors.raised,
+      dot: dark.colors.border,
+      segmentEdge: dark.colors.border,
+      pillEdge: 'transparent',
+      dayEdge: 'transparent',
+      thumb: undefined,
+    });
+  }
+});
+
+// #4354: the muted grey was 3.6 to 4.4:1 on the strongest accent washes in Light.
+test('muted text inside an accented card reaches 4.5:1 on every accent wash in Light', () => {
+  for (const brand of brands) {
+    const light = createTheme('light', brand);
+    for (const accent of [...cardAccents, light.status.success]) {
+      const wash = accentWash(accent, light.colors);
+      const ratio = contrast(light.colors.mutedOnAccent, wash);
+      assert.ok(ratio >= 4.5, `${brand} ${accent} wash ${wash}: ${ratio.toFixed(2)}:1`);
+    }
+  }
+});
+
+test('Dark keeps the muted colour inside an accented card', () => {
+  const dark = createTheme('dark', 'green');
+  assert.equal(dark.colors.mutedOnAccent, dark.colors.muted);
+});
+
+// #4354: the Nutrition ring word was 7 px at 40% and the card label notes 12 px at 70%.
+test('Light has no fade on small text, and its colours read on every accent wash', () => {
+  for (const brand of brands) {
+    const light = createTheme('light', brand);
+    assert.deepEqual(
+      [light.fade.noteOpacity, light.fade.wordOpacity],
+      [1, 1],
+    );
+    for (const accent of cardAccents) {
+      const wash = accentWash(accent, light.colors);
+      assert.ok(contrast(light.fade.wordColor, wash) >= 4.5, `${brand} ring word on ${accent}`);
+    }
+  }
+});
+
+test('Dark keeps its fades', () => {
+  const dark = createTheme('dark', 'green');
+  assert.deepEqual(dark.fade, { noteOpacity: 0.7, wordOpacity: 0.4, wordColor: dark.colors.text });
+});
+
+// #4353 item 8: every tone's text colour reaches 4.5:1 on the surfaces it is drawn on.
+// A tone's foreground is drawn on the page, a card, a raised chip and its own tint; in Light also on
+// the other tints, which a card sits beside and inside. Dark's cross-tone pairs (a heart red on the
+// activity green tint) are not pairings a screen makes; they are held above a 3.5 floor instead.
+describe('tone foregrounds on every surface (#4353)', () => {
+  const DARK_CROSS_TONE_FLOOR = 3.5;
+  for (const mode of ['light', 'dark'] as const) {
+    test(`${mode}: each tone foreground reaches 4.5:1 on its surfaces, and danger on every tint`, () => {
+      const failures: string[] = [];
+      for (const brand of brands) {
+        const theme = createTheme(mode, brand);
+        const plain: Record<string, string> = {
+          background: theme.colors.background,
+          surface: theme.colors.surface,
+          raised: theme.colors.raised,
+        };
+        const tints = Object.entries(theme.tones).map(([name, tone]) => [name, tone.background] as const);
+        const check = (what: string, color: string, on: string, onName: string, minimum: number) => {
+          const ratio = contrast(color, on);
+          if (ratio < minimum)
+            failures.push(`${mode} ${brand} ${what} ${color} on ${onName} ${on}: ${ratio.toFixed(2)} (< ${minimum})`);
+        };
+        for (const [tone, palette] of Object.entries(theme.tones)) {
+          for (const [name, color] of Object.entries(plain))
+            check(`tones.${tone}.foreground`, palette.foreground, color, name, 4.5);
+          for (const [tint, color] of tints) {
+            const minimum = mode === 'light' || tint === tone ? 4.5 : DARK_CROSS_TONE_FLOOR;
+            check(`tones.${tone}.foreground`, palette.foreground, color, `tones.${tint}.background`, minimum);
+          }
+        }
+        for (const [name, color] of Object.entries(plain)) check('colors.danger', theme.colors.danger, color, name, 4.5);
+        for (const [tint, color] of tints) check('colors.danger', theme.colors.danger, color, `tones.${tint}.background`, 4.5);
+      }
+      assert.deepEqual(failures, []);
+    });
   }
 });

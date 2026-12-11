@@ -7,7 +7,7 @@ export type WorkoutStatusPayload = {
   sessionName: string;
   /** The exercise on screen, or the session's name in the warm-up and the review. */
   exerciseName: string;
-  /** "ready" is between sets with no timer. "paused" is reserved: the journal has no pause yet. */
+  /** "ready" is between sets with no timer. "paused" is a pause the workout is held in (#3255). */
   phase: 'working' | 'resting' | 'ready' | 'paused';
   /** The set in progress or next, 1-based; 0 when there is none to name. */
   nextSet: number;
@@ -28,8 +28,38 @@ export type WorkoutStatusPayload = {
   setsDone: number;
   /** The exercise Next moves to, from the exercise summary; null when Next ends the workout. */
   nextUp: string | null;
-  /** The strap's latest reading. Nothing fills it yet: the window shows no heart rate. */
-  hr: { bpm: number; zoneColor: string; at: number } | null;
+  /** When the current pause began; null unless `phase` is "paused". */
+  pausedAt: number | null;
+  // #3734: where the lifter is in the session, and the clock when nothing else runs.
+  /** The exercise's place among the session's, 1-based, and how many there are; 0 with none. */
+  exerciseIndex: number;
+  exerciseCount: number;
+  /** `startedAt` moved on by the pauses already ended: now minus this is the workout's time. */
+  workoutFrom: number;
+  /** The exercise Next moves to: its place, set count and first set's load; 0 / null with none. */
+  nextUpIndex: number;
+  nextUpSets: number;
+  nextUpLoad: string | null;
+  /**
+   * #3745, the window's copy alone, like `hr`: the answer buttons are offered until `until`, and
+   * `answer` is the one the question stands on. Null when the window doesn't ask.
+   */
+  effortAsk: { until: number; answer: -1 | 0 | 1 } | null;
+  /** The app's accent as `#rrggbb` for the always-dark window; the window's copy alone. */
+  accent: string | null;
+  /** The heart-rate red as `#rrggbb` for the window's heart; the window's copy alone. */
+  heartColor: string | null;
+  /**
+   * The load / warm-up step's countdown, as the preparation screen shows it: when it began and how
+   * long it is. Null when that screen shows none; only the "ready" phase reads it.
+   */
+  readyStartedAt: number | null;
+  readySeconds: number | null;
+  /**
+   * The strap's latest reading, for the window only: the notification never reads it, and
+   * `workoutStatusFor` leaves it null so a reading every second is not a status change.
+   */
+  hr: { bpm: number; zoneName: string | null; zoneColor: string | null; at: number } | null;
 };
 
 /** What the system did with the notification, read back from it (Kotlin's promotionReport). */
@@ -47,7 +77,13 @@ export type WorkoutStatusModule = {
   update(status: WorkoutStatusPayload): boolean;
   clear(): void;
   promotion(): PromotionReport;
-  /** The workout a tap on the notification started the app for, once; null otherwise. */
-  takeOpenRequest(): string | null;
-  addListener(event: 'onOpen', listener: (event: { workoutId: string }) => void): Subscription;
+  /**
+   * The workout a tap on the notification started the app for, once; null otherwise. `resume` is
+   * set when the tap was on the paused notification's Resume button.
+   */
+  takeOpenRequest(): { workoutId: string; resume: boolean } | null;
+  addListener(
+    event: 'onOpen',
+    listener: (event: { workoutId: string; resume: boolean }) => void,
+  ): Subscription;
 };

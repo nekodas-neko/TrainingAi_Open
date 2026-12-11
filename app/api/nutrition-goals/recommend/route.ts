@@ -1,14 +1,18 @@
 import { NextResponse } from 'next/server'
+import { READ } from '@trainingai/shared/health/read-names'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { reportServerError } from '@/lib/observability'
+import { errorLog } from '@trainingai/shared/logger'
 import { DEFAULT_TZ, todayInTz, dateStrMidnightInTz, shiftDateStr, ageFromDob } from '@trainingai/shared/date-utils'
 import { calculateBaseline, clampRecommendation } from '@trainingai/shared/nutrition/goal-recommendation'
 import { buildGoalExplanation, suggestActivityLevel, RECOMMENDATION_WINDOW_DAYS } from '@trainingai/shared/nutrition/goal-recommendation-text'
 import { getCurrentPhase } from '@trainingai/shared/phase-engine'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { correctBodyFatPct } from '@trainingai/shared/health/body-fat-calibration'
+import { latestWeightKg } from '@trainingai/shared/health/latest-weight'
+import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
 
 // An optional source marker; the body is normally absent.
 const MAX_BODY_BYTES = 4 * 1024
@@ -57,16 +61,32 @@ export async function POST(req: Request) {
   const fromIso = shiftDateStr(todayIso, -(RECOMMENDATION_WINDOW_DAYS - 1))
   const windowStart = dateStrMidnightInTz(fromIso, tz)
 
-  const [bodyMetrics, workoutSessions, personalRecords, userGoals, nutritionTargets, program] = await Promise.all([
+  // #4546: a read that fails must not become a stored recommendation. The two reads below used to
+  // fall back to an empty value, and what was built on that was saved to `goal_recommendations`
+  // with no sign. They are noted here and the request is refused before anything is built or stored.
+  // The names go to the server log only. Every other read in this route throws, so it fails loud.
+  const lostReads = new Set<string>()
+  const lostRead = (name: string) => (err: unknown) => {
+    lostReads.add(name)
+    errorLog(err instanceof Error ? err : new Error(String(err)), 'API /nutrition-goals/recommend', { read: name })
+    return undefined
+  }
+
+  const [bodyMetrics, workoutSessions, personalRecords, userGoals, nutritionTargets, program, activityLogs] = await Promise.all([
     repo.listBodyMetrics(userId, fromIso, todayIso),
     repo.getWorkoutSessionsFrom(userId, windowStart),
     repo.listRecentPersonalRecords(userId, windowStart, new Date()),
     repo.getUserGoals(userId),
     repo.getNutritionTargets(userId),
     repo.getActiveProgram(userId),
+    // #3134: a treadmill session's steps join that day's count, as on every screen. The count's
+    // average is quoted in the stored explanation, so a lost read refuses (#4546).
+    repo.listActivityLogs(userId, fromIso, todayIso).catch(lostRead(READ.activity)),
   ])
 
-  const latestWeight = bodyMetrics.find(m => m.weightKg != null)?.weightKg
+  // By date, not by position: `listBodyMetrics` happens to return newest first, and the calorie and
+  // macro targets must not depend on that (#3771).
+  const latestWeight = latestWeightKg(bodyMetrics, todayIso)
   if (latestWeight == null) {
     return NextResponse.json({ error: 'no_weight_data' }, { status: 400 })
   }
@@ -76,11 +96,18 @@ export async function POST(req: Request) {
   // it re-scales a measured RMR's residual onto today's lean mass, and `ffm_kg_at_test` came from
   // the DEXA — so an uncorrected scale number puts the two sides on different instruments.
   const latestBodyFatRow = bodyMetrics.find(m => m.bodyFatPct != null) ?? null
-  const bodyFatCalibration = await repo.getBodyFatCalibration(userId).catch(() => null)
+  // No calibration row is a null from the repository, not an error, so only a thrown read is a lost one.
+  const bodyFatCalibration = await repo.getBodyFatCalibration(userId).catch(lostRead(READ.bodyFat))
+  if (lostReads.size > 0) {
+    return NextResponse.json(
+      { error: 'Could not work out your targets right now. Try again in a moment.' },
+      { status: 503, headers: { 'Cache-Control': 'private, no-store' } },
+    )
+  }
   const latestBodyFatPct = correctBodyFatPct(
     latestBodyFatRow?.bodyFatPct ?? null,
     latestBodyFatRow?.bodyFatSource ?? null,
-    bodyFatCalibration,
+    bodyFatCalibration ?? null,
   )?.pct ?? undefined
 
   let phaseInfo: { name: string; phaseType: string } | null = null
@@ -153,7 +180,7 @@ export async function POST(req: Request) {
 
   const weighIns = bodyMetrics.filter(m => m.weightKg != null).sort((a, b) => a.date.localeCompare(b.date))
   const bfReadings = bodyMetrics.filter(m => m.bodyFatPct != null).sort((a, b) => a.date.localeCompare(b.date))
-  const stepsValues = bodyMetrics.filter(m => m.steps != null).map(m => m.steps!)
+  const stepsValues = [...dayStepCountsByDate(bodyMetrics, activityLogs ?? []).values()]
   const explanation = buildGoalExplanation({
     baseline: {
       ...clampBaseline,

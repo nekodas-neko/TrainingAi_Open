@@ -58,12 +58,13 @@ test('the heart figure carries bpm wherever it is drawn, so it never reads as a 
   assert.deepEqual(chipFigure(none), { text: '—' });
 });
 
-test("Slim's sleep-hours fallback carries its h; a sleep score carries no unit", () => {
+test('a sleep score carries no unit, and no score is a dash, as in the current app (#3667)', () => {
   const night = [{ date: today, durationHours: 7.4 }];
-  const hours = homePillars({ hrCurrent: 61 }, night, today)[0]!;
-  assert.deepEqual(chipFigure(hours), { text: '7.4', unit: 'h' });
   const scored = homePillars({ sleepScore: 84 }, night, today)[0]!;
   assert.deepEqual(chipFigure(scored), { text: '84' });
+  // An unscored night (a night marked partial has no score by design) shows no hours in its place.
+  const unscored = homePillars({ hrCurrent: 61 }, night, today)[0]!;
+  assert.deepEqual([unscored.label, chipFigure(unscored)], ['Sleep', { text: '—' }]);
 });
 
 test('the widget still reads the full four-chip model', () => {
@@ -82,4 +83,13 @@ test('Full and Compact chips take their unit from chipFigure, and a dash never c
   const chip = await readFile(new URL('../src/shared/ui/ScoreChip.tsx', import.meta.url), 'utf8');
   assert.match(chip, /shownUnit = unit && \(display != null \|\| value !== null\) \? unit : undefined/);
   assert.doesNotMatch(chip, /\{unit\}/);
+});
+
+test('only Home’s Energy hero asks for the waiting state (#3502); the widget keeps its old rule', async () => {
+  const read = (path: string) => readFile(new URL(path, import.meta.url), 'utf8');
+  assert.match(
+    await read('../src/features/home/components/HomeEnergy.tsx'),
+    /energyHero\(state\.data, \{ waitingForRing: true \}\)/,
+  );
+  assert.match(await read('../src/features/widgets/snapshot.ts'), /energyHero\(data\);/);
 });

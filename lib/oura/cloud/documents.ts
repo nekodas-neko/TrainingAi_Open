@@ -269,6 +269,18 @@ export const HeartRateRow = z.object({
   source: added(z.enum(['awake', 'workout', 'rest', 'sleep', 'live', 'session'])),
 })
 
+/**
+ * `PublicRingBatteryLevelRow` (spec v1.42): one battery sample. `charging` and `in_charger` are
+ * `boolean | null`; `level` is an integer in [0, 100]. A row outside that range is dropped.
+ */
+export const RingBatteryRow = z.object({
+  timestamp: Instant,
+  level: z.number().int().min(0).max(100),
+  charging: added(z.boolean()),
+  in_charger: added(z.boolean()),
+})
+export type RingBatteryRow = z.infer<typeof RingBatteryRow>
+
 export type DailyReadinessDoc = z.infer<typeof DailyReadinessDoc>
 export type DailySleepDoc = z.infer<typeof DailySleepDoc>
 export type DailyActivityDoc = z.infer<typeof DailyActivityDoc>
@@ -320,17 +332,23 @@ export const OURA_DELETE_TYPES: readonly OuraDocumentType[] = ['sleep', 'workout
  * collection whose scope the user did not grant, the same status as a dead token, so the callers
  * check the grant first. The spec (v1.42) maps no route to a scope; these follow its scope
  * descriptions and what Oura refused (#3026). It names no scope for stress; `daily` has been
- * accepted for it.
+ * accepted for it, and resilience needs Oura's own `stress` scope (#3873).
  */
-export const OURA_SCOPE_FOR: Record<OuraDocumentType | 'heartrate', OuraScope> = {
+/** The time series read by a time window, not a day range, that are not documents. */
+export type OuraSeriesType = 'heartrate' | 'ring_battery'
+
+export const OURA_SCOPE_FOR: Record<OuraDocumentType | OuraSeriesType, OuraScope> = {
   daily_readiness: 'daily',
   daily_sleep: 'daily',
   daily_activity: 'daily',
   daily_spo2: 'spo2',
   daily_stress: 'daily',
-  // A guess. The spec names no scope for resilience; Oura refused it under `daily` while it took
-  // stress, and `heart_health` is the only scope left that could cover it (#3026).
-  daily_resilience: 'heart_health',
+  // Named by Oura itself, not the spec (which lists no `stress` scope). The first guess was `daily`,
+  // refused while it took stress; the second, `heart_health` (#3026), was refused on every day from
+  // the switch with "Token is not authorized access stress scope" (#3212, #3873), the way Oura named
+  // `ring_configuration` for the battery below. A grant stored before `stress` was requested lacks
+  // it, so resilience is skipped as not shared (backfill `notShared`) until the user connects again.
+  daily_resilience: 'stress',
   daily_cardiovascular_age: 'heart_health',
   vo2_max: 'heart_health',
   // A guess, as for resilience: the spec names no scope for it, and it is a sleep product.
@@ -339,10 +357,15 @@ export const OURA_SCOPE_FOR: Record<OuraDocumentType | 'heartrate', OuraScope> =
   workout: 'workout',
   session: 'session',
   heartrate: 'heartrate',
+  // Named by Oura itself, not the spec (which lists none for `ring_battery_level`): on 2026-11-03
+  // production logged `Oura answered 401: Token is not authorized access ring_configuration scope.`
+  // (#3565, #3069, #3578). A grant stored before this scope was requested lacks it, so the battery
+  // reads as not shared (backfill `notShared`) until the user connects again.
+  ring_battery: 'ring_configuration',
 }
 
 /** True when the grant covers `type`. A `null` grant (no scope string stored) covers everything. */
-export function isOuraTypeShared(granted: ReadonlySet<string> | null, type: OuraDocumentType | 'heartrate'): boolean {
+export function isOuraTypeShared(granted: ReadonlySet<string> | null, type: OuraDocumentType | OuraSeriesType): boolean {
   return granted === null || granted.has(OURA_SCOPE_FOR[type])
 }
 
@@ -627,6 +650,18 @@ export function mapOuraDocuments(docs: readonly OuraDocument[]): OuraCloudWrites
     sessions: [...sessions.values()],
     unknownValues,
   }
+}
+
+/** A battery sample ready to store. */
+export interface OuraBatteryReading { measuredAt: Date; percent: number; charging: boolean | null }
+
+/** Rows to readings. `charging` is true when Oura says the ring is charging or sits in the charger. */
+export function mapRingBatteryRows(rows: readonly RingBatteryRow[]): OuraBatteryReading[] {
+  return rows.map(r => ({
+    measuredAt: new Date(r.timestamp),
+    percent: r.level,
+    charging: r.charging == null && r.in_charger == null ? null : r.charging === true || r.in_charger === true,
+  }))
 }
 
 export interface OuraHeartRatePoint { timestamp: Date; bpm: number; context: string | null }

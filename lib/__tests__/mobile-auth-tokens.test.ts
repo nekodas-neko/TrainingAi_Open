@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createMobileAuthToken, consumeMobileAuthToken } from '../auth/mobile/tokens';
 vi.mock('@/lib/data', () => ({
   getRepositoryAsync: async () => ({
-    createNativeRefreshToken: async () => ({ id: 'synthetic-session', expiresAt: new Date(Date.now() + 86_400_000) }),
+    createNativeRefreshToken: async () => ({ id: 'synthetic-session', createdAt: new Date(), expiresAt: new Date(Date.now() + 86_400_000) }),
   }),
 }));
 
@@ -61,6 +61,10 @@ describe('Apple identity proof', () => {
     expect(await verifyAppleIdentityToken(await sign(), hash, async () => publicKey)).toEqual({
       subject: 'apple-subject',
       email: 'hidden@privaterelay.appleid.com',
+      // #3830: the claims the invite rule reads. No `is_private_email` claim reads as false; the
+      // relay domain is caught by `appleEmailIsAuthoritative` instead.
+      emailVerified: true,
+      privateRelay: false,
     });
     await expect(
       verifyAppleIdentityToken(

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { useHealthData } from '../../health/data/HealthDataProvider';
 import { useHome } from '../../home/data/HomeProvider';
 import { useNutrition } from '../../nutrition/data/NutritionProvider';
@@ -12,6 +12,12 @@ import { refreshAccountViews } from './refreshAccountViews';
 import { useActivities } from '../../activities/data/ActivityProvider';
 import { useHistoryQueue } from '../../workouts/data/HistoryQueueProvider';
 import { useHistoryDownload } from './HistoryDownloadProvider';
+import { useStrapSession } from '../../devices/strap/StrapProvider';
+import { useScaleSession } from '../../devices/scale/ScaleProvider';
+import { pendingChanges, refusedSamplesNote, useQueued, useDroppedSamples } from './device-uploads';
+import { deviceHealthName } from '../../../integrations/device-health/platform';
+import { runSyncNow } from './sync-now-steps';
+import { syncNowShared } from './sync-now-state';
 export function useNativeDataActions() {
   const health = useHealthData(),
     home = useHome(),
@@ -23,76 +29,59 @@ export function useNativeDataActions() {
     resources = useWorkoutResources(),
     storage = useLocalStorage(),
     account = useAccountContext();
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState<string | null>(null),
-    [message, setMessage] = useState<string | null>(null);
+  const { busy, error, message, finishedAt } = useSyncExternalStore(
+    syncNowShared.subscribe,
+    syncNowShared.getSnapshot,
+    syncNowShared.getSnapshot,
+  );
   const activities = useActivities(),
     history = useHistoryQueue(),
     download = useHistoryDownload().download;
-  const pending =
-    health.operations.length +
-    home.operations.length +
-    nutrition.operations.length +
-    nutrition.http.length +
-    training.operations.length +
-    journal.data.workouts.reduce((sum, row) => sum + row.pending.length, 0) +
-    imported.pending +
-    activities.pending +
-    history.operations.length;
+  const strap = useStrapSession(),
+    scale = useScaleSession();
+  const strapSamples = useQueued(strap),
+    scaleReadings = useQueued(scale);
+  const dropped = useDroppedSamples(strap);
+  const strapRefused = refusedSamplesNote(dropped.refused, dropped.cut);
+  const pending = pendingChanges({
+    health,
+    home,
+    nutrition,
+    training,
+    journal,
+    imported,
+    activities,
+    history,
+    devices: { strapSamples, scaleReadings },
+  });
   async function sync(restore = false) {
-    if (busy || !resources) {
+    if (!resources) {
       return;
     }
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-    try {
-      await Promise.all([
-        health.store?.sync(),
-        home.store?.sync(),
-        nutrition.store?.sync(),
-        training.store?.sync(),
-        journal.controller?.sync(),
-        imported.refresh(),
-        activities.store?.sync(),
-        history.queue?.sync(),
-      ]);
-      await Promise.all([
-        health.store?.refresh(true),
-        home.store?.refresh('preferences', health.today, true),
-        home.store?.refresh('mood', health.today, true),
-      ]);
-      if (restore) {
-        await Promise.all(
-          (['mealTypes', 'foods', 'meals', 'supplements', 'targets', 'logs'] as const).map(
-            (kind) => nutrition.store?.refresh(kind, health.today, true),
-          ),
-        );
-      }
-      workouts.refresh();
-      await refreshAccountViews(resources, restore);
-      const failure =
-        health.store?.getSnapshot().error ??
-        home.store?.getSnapshot().error ??
-        nutrition.store?.getSnapshot().error ??
-        imported.store?.getSnapshot().error ??
-        activities.store?.getSnapshot().error ??
-        history.queue?.getSnapshot().error;
-      if (failure) {
-        throw new Error(failure);
-      }
-      setMessage(
-        restore
-          ? 'Account data refreshed. Your history is now saving to this phone for offline use.'
-          : 'Sync finished. Any changes still waiting to upload remain saved on this phone.',
-      );
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : 'Could not sync. Your saved records are kept.',
-      );
-    } finally {
-      setBusy(false);
-    }
+    // Live reads, never this render's copies: the run outlives the render that started it.
+    await syncNowShared.run((board) =>
+      runSyncNow(
+        board,
+        {
+          health: health.store,
+          home: home.store,
+          nutrition: nutrition.store,
+          training: training.store,
+          journal: journal.controller,
+          imported,
+          activities: activities.store,
+          history: history.queue,
+          strap,
+          scale,
+          download,
+          today: health.today,
+          deviceHealthName,
+          refreshWorkouts: workouts.refresh,
+          refreshAccountViews: (restoring) => refreshAccountViews(resources, restoring),
+        },
+        restore,
+      ),
+    );
   }
   async function clearAccount() {
     const connection = account.dataReader;
@@ -111,5 +100,5 @@ export function useNativeDataActions() {
     resources?.cancel();
     await storage.clearAccount(connection.origin, connection.userId);
   }
-  return { pending, busy, error, message, sync, clearAccount };
+  return { pending, strapRefused, busy, error, message, finishedAt, sync, clearAccount };
 }

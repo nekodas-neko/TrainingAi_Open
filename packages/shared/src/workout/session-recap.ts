@@ -1,6 +1,8 @@
 import type { WorkoutSession } from '@trainingai/shared/types/log'
 import { restAdherencePct, restAdherenceSets } from './rest-adherence'
 import { median } from './time-audit'
+import { sessionActiveMin } from './active-duration'
+import { isReportedRpe } from './rpe-source'
 
 export interface RecapFacts {
   durationMin: number | null
@@ -27,7 +29,7 @@ const MIN_RECENT_FOR_MEDIAN = 3
 
 export function buildRecapFacts({ session, recentDurationsMin, restSecByStyleSet, prCount }: BuildRecapFactsInput): RecapFacts {
   const durationMin = session.completedAt
-    ? Math.round((session.completedAt.getTime() - session.startedAt.getTime()) / 60_000)
+    ? Math.round(sessionActiveMin(session.startedAt, session.completedAt, session.pausedSec))
     : null
 
   let durationVsMedianPct: number | null = null
@@ -43,9 +45,12 @@ export function buildRecapFacts({ session, recentDurationsMin, restSecByStyleSet
     ),
   )
 
+  // #4061: Preview's set card has no RPE row, so its new sets are never rated and this drift is null
+  // for them. The tapped end-of-lift answer is not read here (#4068).
   const rpeDeltas: number[] = []
   for (const ex of session.exercises) {
-    const rated = ex.sets.filter(s => s.rpe != null).sort((a, b) => a.setNumber - b.setNumber)
+    // #3893: a pre-filled effort is not an answer, so an untouched picker cannot read as "no climb".
+    const rated = ex.sets.filter(s => s.rpe != null && isReportedRpe(s.rpeSource)).sort((a, b) => a.setNumber - b.setNumber)
     if (rated.length >= 2) {
       rpeDeltas.push(rated[rated.length - 1].rpe! - rated[0].rpe!)
     }

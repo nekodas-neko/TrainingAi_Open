@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { webReference } from './web-reference.ts';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { sizes, typography } from '../src/shared/theme/tokens';
+import { headerMetrics } from '../src/shared/ui/headerMetrics.ts';
 
 // #2994. Preview restores the current app's look, so its type tokens are pinned to what the current
 // app's components draw at 384 px, measured in its dark theme (one CSS px is one dp on the S25
@@ -20,13 +22,6 @@ const currentApp: Record<string, Expected> = {
     lineHeight: 28,
     fontWeight: '700',
     source: 'shell/screen-header.tsx h1, text-xl font-bold',
-  },
-  nutritionTitle: {
-    fontSize: 26,
-    lineHeight: 26,
-    fontWeight: '600',
-    letterSpacing: -0.52,
-    source: 'nutrition-content.tsx h1, text-[26px] font-semibold leading-none tracking-[-0.02em]',
   },
   heading: {
     fontSize: 16,
@@ -117,6 +112,12 @@ const currentApp: Record<string, Expected> = {
     source: 'text-[10px] font-semibold uppercase tracking-widest (more-row.tsx group labels)',
   },
   body: { fontSize: 14, lineHeight: 20, fontWeight: undefined, source: 'text-sm' },
+  bodyRelaxed: {
+    fontSize: 14,
+    lineHeight: 22.75,
+    fontWeight: undefined,
+    source: 'week-detail-content.tsx Your week paragraph, text-sm leading-relaxed',
+  },
   label: { fontSize: 14, lineHeight: 20, fontWeight: '400', source: 'more-row.tsx row label, text-sm' },
   button: {
     fontSize: 14,
@@ -175,6 +176,45 @@ const currentApp: Record<string, Expected> = {
     fontWeight: '700',
     source: 'week-metric-card.tsx value, text-xl font-bold',
   },
+  energyRingValue: {
+    fontSize: 22,
+    lineHeight: 22,
+    fontWeight: '700',
+    letterSpacing: -0.55,
+    source: 'energy-card.tsx ring value, text-[22px] font-bold leading-none tracking-tight',
+  },
+  energyRingCaption: {
+    fontSize: 9.5,
+    lineHeight: 14.25,
+    letterSpacing: 0.475,
+    uppercase: true,
+    fontWeight: undefined,
+    source: 'energy-card.tsx ring caption, text-[9.5px] uppercase tracking-wider',
+  },
+  explainerFooter: {
+    fontSize: 10,
+    lineHeight: 15,
+    fontWeight: undefined,
+    source: 'readiness-breakdown.tsx footer, text-[10px]',
+  },
+  strengthRowValue: {
+    fontSize: 12,
+    lineHeight: 15,
+    fontWeight: '700',
+    source: 'strength-progress-card.tsx row value, text-xs font-bold leading-tight',
+  },
+  strengthRowDelta: {
+    fontSize: 9,
+    lineHeight: 11.25,
+    fontWeight: '600',
+    source: 'strength-progress-card.tsx row delta, text-[9px] font-semibold leading-tight',
+  },
+  trendValue: {
+    fontSize: 18,
+    lineHeight: 28,
+    fontWeight: '900',
+    source: 'strength-trend-card.tsx current 1RM, text-lg font-black',
+  },
   weekTileDelta: {
     fontSize: 11,
     lineHeight: 16.5,
@@ -193,6 +233,28 @@ const currentApp: Record<string, Expected> = {
     fontWeight: '600',
     source: 'contributor-chart.tsx FactorBar value, text-[11px] font-semibold',
   },
+  explainerLabel: {
+    fontSize: 10,
+    lineHeight: 13.75,
+    fontWeight: '600',
+    letterSpacing: 0.5,
+    uppercase: true,
+    source: 'contributor-detail.tsx Field label, text-[10px] font-semibold uppercase tracking-wider leading-snug',
+  },
+  explainerBody: {
+    fontSize: 11,
+    lineHeight: 15.125,
+    source: 'contributor-detail.tsx body, text-[11px] leading-snug',
+  },
+  explainerBadge: {
+    fontSize: 10,
+    lineHeight: 15,
+    fontWeight: '700',
+    letterSpacing: 0.25,
+    uppercase: true,
+    source: 'contributor-details.tsx badge, text-[10px] font-bold uppercase tracking-wide',
+  },
+  gaugeLabel: { fontSize: 9, lineHeight: 13.5, source: 'zone-gauge.tsx labels, text-[9px]' },
   input: { fontSize: 16, lineHeight: 24, source: 'globals.css forces 16 px on input, textarea, select' },
 };
 
@@ -224,13 +286,14 @@ test('page titles use the page title tokens, never the large value token', async
   const files = new Map((await sources()).map(({ file, text }) => [file, text]));
   const layout = files.get('shared/ui/PageLayout.tsx') ?? '';
   const screen = files.get('shared/ui/Screen.tsx') ?? '';
-  assert.match(layout, /titleVariant = 'pageTitle'/);
+  assert.doesNotMatch(layout, /titleVariant/, 'a page picks no title size of its own (#3760)');
+  assert.equal(headerMetrics.titleVariant, 'pageTitle');
   assert.doesNotMatch(layout, /'title'/, 'PageLayout draws a page title with the 28 px value token');
   assert.doesNotMatch(screen, /'title'/, 'Screen draws a page title with the 28 px value token');
 });
 
 test('the tap target and input size follow the current app stylesheet', async () => {
-  const css = await readFile(new URL('../../app/globals.css', import.meta.url), 'utf8');
+  const css = webReference('app/globals.css');
   const floor = /button,\s*\[role="button"\]\s*\{\s*min-height:\s*(\d+)px/.exec(css);
   assert.ok(floor, 'tap-target floor not found in app/globals.css');
   assert.equal(sizes.touchTarget, Number(floor[1]));

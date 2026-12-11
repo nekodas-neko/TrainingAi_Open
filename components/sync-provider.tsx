@@ -2,6 +2,8 @@
 
 import { useEffect } from 'react';
 import { useUserTimezone } from "@/components/shell/user-timezone-provider";
+import { installDataEpochFetchGuard } from '@/lib/data-epoch-fetch';
+import { installSignOutFence } from '@/lib/sign-out-fence';
 import { initSQLite } from '@/lib/sqlite/sqlite-service';
 import { MIGRATIONS } from '@/lib/sqlite/migrations';
 import { getCached, mirrorToSessionCache, cachedFetch, cachedFetchToday } from '@/lib/sqlite/cache';
@@ -12,6 +14,7 @@ import { reconcileSupplementReminders } from '@/lib/supplement-reminders';
 import { localSupplementsToStatus } from '@/lib/supplements/local-status';
 import type { SupplementWithStatus } from '@trainingai/shared/types/supplement';
 import { reconcileHealthAlerts } from '@/lib/health-alerts';
+import { healthAlertInput } from '@trainingai/shared/health/health-alerts';
 import type { ReadinessScoreResponse } from '@/app/api/readiness-score/route';
 import type { BodyBatteryResponse } from '@/app/api/body-battery/route';
 import { todayInTz } from '@trainingai/shared/date-utils';
@@ -30,6 +33,11 @@ import { getOuraBle } from '@/lib/oura-ble/plugin';
 import { readRollupState, announceOuraSynced, syncOuraRingIfStale } from '@/lib/oura-ble/sync';
 import { reportRingLinkStats, LINK_STATS_PERIOD_MS } from '@/lib/oura-ble/link-stats';
 import { waitForRollup, type RollupState } from '@/lib/oura-ble/rollup-wait';
+
+// Module scope, not an effect: installed once per page load, before any upload can fire; a no-op off the browser.
+installDataEpochFetchGuard();
+// #3806: every request on the page is one a sign-out can abort (`lib/sign-out-fence.ts`).
+installSignOutFence();
 
 interface CacheTask {
   key: string;
@@ -125,6 +133,7 @@ interface SyncProviderProps {
 
 export function SyncProvider({ userId }: SyncProviderProps) {
   const tz = useUserTimezone();
+  // #3369: a write the server refuses because an admin reset this account wipes the device and reloads.
   useEffect(() => {
     let cancelled = false;
 
@@ -322,8 +331,8 @@ export function SyncProvider({ userId }: SyncProviderProps) {
       }
 
       if (localStorage.getItem('ta_pref_day_review_reminders') !== 'false') {
-        await scheduleEveningReminder();
-        await scheduleWeeklyRecapReminder();
+        await scheduleEveningReminder(tz);
+        await scheduleWeeklyRecapReminder(tz);
       }
     }
 
@@ -441,14 +450,7 @@ export function SyncProvider({ userId }: SyncProviderProps) {
           cachedFetchToday<BodyBatteryResponse>('body-battery', '/api/body-battery', BODY_BATTERY_TTL, d => { box.battery = d; }).catch(() => {}),
         ]);
         if (!box.readiness && !box.battery) return; // no cache, no network — retry next open/resume
-        await reconcileHealthAlerts({
-          illnessFlag: box.readiness?.illnessFlag ?? null,
-          illnessAdvisory: box.readiness?.illnessAdvisory ?? null,
-          readinessLabel: box.readiness?.label ?? null,
-          readinessHasData: box.readiness?.hasSufficientData ?? false,
-          stressHighMinutes: box.battery?.stress?.highMinutes ?? null,
-          stressCurrent: box.battery?.stress?.current ?? null,
-        });
+        await reconcileHealthAlerts(healthAlertInput({ readiness: box.readiness, battery: box.battery }));
       } catch {
         // Network unavailable — skip
       }

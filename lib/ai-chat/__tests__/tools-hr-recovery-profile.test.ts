@@ -17,23 +17,26 @@ function setRow(over: Partial<SetHrStatsRow>): SetHrStatsRow {
 
 const repo = {
   getSetHrStatsSince: async () => [setRow({}), setRow({ loggedAt: new Date('2026-06-10T00:00:00Z'), drop120s: 50 })],
-  getOuraWorkouts: async () => [],
+  getSourceActivitySessions: async () => [],
   getHrForWindow: async () => [],
   getObservedHrProfile: async () => computeObservedHr([]),
   getUserById: async () => null,
   listBodyMetrics: async () => [],
 } as unknown as WorkoutRepository
 
+// `execute` is typed as returning a value or a stream; these tools return a plain value.
+const plain = async <T>(out: T | AsyncIterable<T> | PromiseLike<T | AsyncIterable<T>>) => (await out) as T
+
 describe('getHrRecoveryProfile chat tool', () => {
   it('returns bands and a per-band month-over-month trend', async () => {
     const tools = buildChatTools(repo, 'u1', 'Australia/Brisbane', '2026-07-20')
-    const out = await tools.getHrRecoveryProfile.execute!({ days: null }, { toolCallId: 't', messages: [] })
+    const out = await plain(tools.getHrRecoveryProfile.execute!({ days: null }, { toolCallId: 't', messages: [] }))
     const band = out.bands.find((b: { label: string }) => b.label === '120–149')
     expect(band).toBeDefined()
-    expect(band.n).toBe(2)
+    expect(band!.n).toBe(2)
     const trendBand = out.trend.find((t: { label: string }) => t.label === '120–149')
-    expect(trendBand.points.length).toBe(2)
-    expect(trendBand.points[0].period).toBe('2026-05')
-    expect(trendBand.points[1].period).toBe('2026-06')
+    expect(trendBand!.points.length).toBe(2)
+    expect(trendBand!.points[0].period).toBe('2026-05')
+    expect(trendBand!.points[1].period).toBe('2026-06')
   })
 })

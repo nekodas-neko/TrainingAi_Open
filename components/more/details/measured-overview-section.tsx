@@ -14,6 +14,7 @@ import {
 import { ReadingGroupCard } from "./reading-group-card";
 import { sleepReplyWithPending } from "@/lib/sleep/manual-night-view";
 import { formatHoursMinutes } from '@trainingai/shared/format/units'
+import { isPartialNight } from '@trainingai/shared/health/partial-night'
 
 interface Props {
   userId?: string
@@ -63,7 +64,7 @@ export function MeasuredOverviewSection({ userId, serverRecent }: Props) {
   // rather than a latest reading, so it is built beside the groups rather than inside them.
   // RV-150: without `onError` a failed load is indistinguishable from "nothing measured yet", and
   // the section's empty branch is `return null` — so on a cold start with the route down the whole
-  // of "What the app has measured" was simply absent, with nothing anywhere saying why.
+  // of "What the app has recorded" was simply absent, with nothing anywhere saying why.
   const [failed, setFailed] = useState(false)
   const serverNights = useCachedValue<SleepNight[]>('sleep-sessions', '/api/sleep-sessions', TTL_MEDIUM,
     { onError: () => setFailed(true) })
@@ -80,7 +81,8 @@ export function MeasuredOverviewSection({ userId, serverRecent }: Props) {
   const bedtime = Array.isArray(nights)
     // The minutes-of-day are computed in the USER's zone before the circular mean, not the device's
     // — a bare `getHours()` here renders a Brisbane bedtime as a New York one.
-    ? circularMeanMinutes(nights.map(n => n.sleepStart), iso => {
+    // #2265: a marked night's bedtime is when the ring went on, not when the owner went to bed.
+    ? circularMeanMinutes(nights.filter(n => !isPartialNight(n)).map(n => n.onsetAt ?? n.sleepStart), iso => {
         const hhmm = formatInTimeZone(new Date(iso), tz, 'HH:mm')
         const [h, m] = hhmm.split(':').map(Number)
         return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null
@@ -103,7 +105,7 @@ export function MeasuredOverviewSection({ userId, serverRecent }: Props) {
     if (!failed) return null
     return (
       <section className="space-y-1">
-        <h2 className="text-sm font-semibold">What the app has measured</h2>
+        <h2 className="text-sm font-semibold">What the app has recorded</h2>
         <p className="text-xs text-muted-foreground">
           Couldn&rsquo;t load your readings. Check your connection and reopen this screen.
         </p>
@@ -114,7 +116,8 @@ export function MeasuredOverviewSection({ userId, serverRecent }: Props) {
   return (
     <section className="space-y-4">
       <div className="space-y-1">
-        <h2 className="text-sm font-semibold">What the app has measured</h2>
+        {/* "Recorded", not "measured": the scale's estimates sit in this section (#3770). */}
+        <h2 className="text-sm font-semibold">What the app has recorded</h2>
         <p className="text-xs text-muted-foreground">
           The most recent reading of each, and when it was taken. Nothing here is editable — these
           come from your scale, ring and phone.

@@ -6,11 +6,20 @@ open: **given the goal of not being locked to one ring, what does a new data sou
 into — what shape does it send, which table does it land in, which calculation reads it, and what
 happens when it can't supply something?** That doc states the tiers and the invariants; this one is
 the contract a new integration is checked against. No code in this repo implements a formal
-`DataSourceConnector` interface yet — §10 proposes one and files the implementation as a backlog
-entry rather than building it inline, per `CLAUDE.md`'s backlog-driven-implementation rule.
+`DataSourceConnector` interface yet — §10 proposes one. Since 2026-10-17 the ring reads through the
+Oura Cloud adapter in `lib/oura/cloud/` (#2808), which maps Oura's fields into the §3 shapes.
 Everything else here (the tables, the formula inputs, the normalize-layer pattern, the backfill
 mechanisms) is described from the current code, not aspirationally — every claim below was checked
 against the source, not summarized from memory.
+
+> **The owner's rule (2026-11-03): Oura is one source, not the product.** In the owner's words: "As long
+> as the changes are using the oura data as interchangeable (i.e it would work with say a fitbit or so)
+> we are not building for oura - its just a source." So every feature and score reads the normalized
+> shapes in §3, never an Oura field name, and never branches on `oura_cloud` or any other source id.
+> A gate is on what the data can show (coverage, capability), never on which source or which date it
+> came from. Source-specific knowledge stops at the connector: the Oura Cloud adapter in
+> `lib/oura/cloud/` maps Oura's fields into the §3 shapes, and a Fitbit or Health Connect adapter maps
+> its own. When a feature needs a shape §3 lacks, add the generic shape and have each source fill it.
 
 ---
 
@@ -76,12 +85,11 @@ same table.
 
 | Category | What it is | Today | Auth |
 |---|---|---|---|
-| **Direct BLE (raw)** | App/native code talks GATT straight to the device; we own the decoder | Oura Ring 5 (`lib/oura-ble/`), Renpho scale (`lib/scale-ble/`), Polar H10 (`lib/polar-ble/`) | Session (or admin, for the raw Oura ingest route) |
+| **Direct BLE (raw)** | App/native code talks GATT straight to the device; we own the decoder | Oura Ring 5 (`lib/oura-ble/`, until the 2026-10-17 switch to the Cloud API), Renpho scale (`lib/scale-ble/`), Polar H10 (`lib/polar-ble/`) | Session (or admin, for the raw Oura ingest route) |
 | **Direct BLE (learning mode)** | Same transport, but writes are isolated until trusted | Colmi R09 (`lib/colmi*` — see `docs/superpowers/plans/2026-08-26-alternative-ring-colmi-testing.md`) | Session |
 | **Platform aggregator (computed)** | OS-level health store that already merged whatever the user wears | Android Health Connect (`lib/health-connect-sync.ts`) | Session, via `/api/sync-health` |
-| **Platform aggregator, secret-gated** | Same idea, driven by an external automation (Tasker) rather than the in-app client | Health Connect via `/api/health-connect/ingest` | Shared secret, no session — **not currently multi-tenant** (single hardcoded `WEBHOOK_USER_ID`) |
 | **Manual entry** | User types a number | Body metadata form | Session |
-| **Cloud API (retired)** | Vendor's OAuth'd REST API, webhook-pushed or polled | Oura Cloud — **removed 2026-08-13, never re-add** (§ "Oura Ring — the Cloud integration is GONE" in `CLAUDE.md`) | — |
+| **Cloud API** | Vendor's OAuth'd REST API, webhook-pushed, with a backfill on connect | Oura Cloud (`lib/oura/cloud/`) — the ring's live source since 2026-10-17 (#2808). It was removed on 2026-08-13 and rebuilt as a connector | Per-user OAuth, tokens encrypted with `OURA_TOKEN_KEY`; webhooks signed with the client secret |
 
 **Apple HealthKit is not implemented and there is no iOS build.** The canonical runtime is the S25
 Ultra APK (`CLAUDE.md` "Canonical Runtime"). If iOS ever becomes a target, HealthKit is a **computed
@@ -168,6 +176,20 @@ provenance bug before it was made required).
   through this same function.
 - **If your source only has stage *durations*, no interval boundaries**, omit `sleepPhase5Min`
   entirely rather than fabricating a flat/guessed hypnogram.
+- **What the source says about its own recording of the night** (#3075 stages 4 and 5), in the
+  generic shapes of `packages/shared/src/health/sleep-recording.ts`, each optional, each computed on
+  read by the source's reader and never stored by us:
+  - a `MovementSeries` (`{ epochSec, startAt, levels }`, our 0-3 scale, `null` for an unmeasured
+    epoch), which `restlessnessFromMovement` turns into `restlessMin` / `movementMeasuredMin` on the
+    night for the Sleep Score's restlessness penalty. Oura maps `movement_30_sec`; Fitbit's per-minute
+    sleep levels (`restless`, `awake`) or any accelerometer epoch count would map the same way;
+  - `recordingIncomplete: true` when the source says it did not record the whole night (Oura maps
+    `low_battery_alert`). The night is partial through `isPartialNight`, exactly as the owner's mark;
+  - `sourceAlgorithmVersion`, the label of the source's own sleep algorithm (Oura maps
+    `sleep_algorithm_version`). Normals are keyed by (source, version), so a source that changes its
+    algorithm restarts its normals (`per-device-normal.ts`).
+  The Oura mapping is `lib/oura/cloud/sleep-recording-map.ts`; a source that sends none of them
+  leaves its nights exactly as they were.
 
 ### 3c. Daily body/activity scalars — **one row per user per day, sparse columns**
 
@@ -184,6 +206,11 @@ provenance bug before it was made required).
 - **Table:** `body_metrics`, unique on `(userId, date)`, `sourceMap: jsonb` stamps per-field
   provenance so a scale can win `weightKg` while a ring wins `steps` on the same day.
 - **Write path:** `repo.upsertBodyMetrics(userId, metrics[], source: HealthSource)`.
+- **Night HRV method (#3376):** a source that sends a night's HRV series writes its median; one that
+  sends only its own nightly figure writes that. Either way the connector picks through
+  `chooseNightHrv` and stamps the method with `stampNightHrvMethod` (`source_map` key
+  `hrv_ms:series_median` or `hrv_ms:source_average`), so a normal can tell the rulers apart
+  (`BodyMetrics.hrvMethod`).
 - **Cumulative-field gotcha:** a source reporting "today's" steps/calories mid-day is reporting a
   **partial day** — never compare a same-day cumulative read against a completed day's total.
 
@@ -201,6 +228,14 @@ provenance bug before it was made required).
   in `lib/health-connect-sync.ts` is the reference) — every new source needs its own, vendors don't
   share a vocabulary. Unmapped types fall through to `'other'` server-side.
 - **Table:** `activity_logs`, via `saveActivityLog`.
+- **A session the source recorded itself** (Oura's workouts, #3875) is read as a
+  `SourceActivitySession` (`packages/shared/src/health/activity-sessions.ts`: day, app activity type
+  or the source's unmapped name, start, end, distance, `dismissed`, source) through
+  `repo.getSourceActivitySessions`, one reader per connector in
+  `lib/data/postgres/slices/activity-sessions.ts`. The energy budget, the heart-rate recovery
+  profile, the day timeline's walks and the walk offer read only that (#3884: `unmappedActivity` is
+  the generic lowercase-words name, `house work`, which the connector converts to; `calories` is
+  optional); Oura's mapping is `lib/oura/cloud/activity-sessions-map.ts`.
 - Distinct from **workout sessions** — structured strength-training data the app's own UI writes. A
   source cannot populate a workout, only enrich one after the fact.
 
@@ -217,6 +252,121 @@ provenance bug before it was made required).
 - A background rollup turns the raw archive into the generic shapes in §3a–3d. This rollup **is**
   the normalize layer — see §5.
 
+### 3f. Readiness inputs a source calculates for itself — **one value per day, each carrying its source**
+
+```ts
+// packages/shared/src/health/readiness-signals.ts
+DailyTemperatureDeviation { date, deviationC, source, superseded? }  // °C from the source's own baseline
+RecoveryContributor       { date, score /* 0-100 */, source, provenance }
+OvernightRecoveryHours    { date, hours, source, provenance }       // our hours from its overnight HR series
+DaytimeHighStress         { date, minutes, source }
+DaytimeHighRecovery       { date, minutes, source }               // display only (#3616)
+DailyResilienceLevel      { date, level /* the source's word */, source }  // coach tool only (#3884)
+```
+
+- **Read by** the readiness night inputs (`lib/health/readiness-night-inputs.ts`), shadow readiness
+  (`shadow-readiness/assemble.ts`) and the readiness score audit; daytime stress also by Body
+  Battery's stress-drain fallback (`body-battery-day.ts`), and stress and recovery by the readiness
+  payload's display (`readiness-payload.ts`, #3616); a source's resilience word by the coach's
+  recovery tool (`lib/ai-chat/tools.ts`, #3884). None of them reads a device's field
+  names (#3610). Every normal a value joins is keyed on the `source` it carries, so two sources'
+  values never share a baseline.
+- **`superseded`** marks a value the source no longer stands behind (Oura: the history before the
+  account was re-keyed). It is still tonight's reading for display; the live composite never scores
+  it or learns from it.
+- **`provenance`** is words for the score audit ("where this came from"). Display only; nothing
+  branches on it.
+- **Oura's mapping** is `lib/oura/cloud/readiness-signals-map.ts`: `daily_readiness.temperature_deviation`,
+  the `recovery_index` readiness contributor, `daily_stress.stress_high` and `recovery_high` (seconds →
+  minutes), `daily_resilience.level`, and our
+  hours from each night's 5-minute heart-rate series. The recovery contributor and the series hours
+  are read through `repo.getRecoveryContributors` / `repo.getOvernightRecoveryHours`
+  (`lib/data/postgres/slices/readiness-signals.ts`, one reader per connector id); the temperature and
+  stress come from the `oura_daily` rows the caller already reads.
+- **Who else could fill them:** Fitbit's nightly skin-temperature deviation or Health Connect's
+  `SkinTemperatureRecord` deltas (temperature); Garmin's or Fitbit's overnight recovery sub-scores
+  (contributor); any overnight heart-rate series, Fitbit intraday or Health Connect `HeartRateRecord`
+  (hours, through the same ring-era function); Garmin's or Fitbit's high-stress minutes (stress);
+  Garmin's rest minutes (recovery).
+  A source that fills none of them leaves those inputs missing, exactly as today.
+
+### 3g. Daytime stress series — **half-hour levels, each series carrying its method** (#2860 F1)
+
+```ts
+// lib/health/stress-day.ts (served by GET /api/body-battery/stress-day)
+StressDaySeries { series: { t /* bucket midpoint, ms */, level /* −1..+1, negative = stressed */ }[], method: 'ring_dhrv' | 'still_hr' | null }
+```
+
+- **Computed on read, never stored, never filled by a connector.** `still_hr` is ours, from two shapes
+  any wearable sends: the heart-rate series (§3a, `getHrForWindow`, every source merged) and the
+  per-minute movement series (`MovementIntervalSeries`, `getPerMinuteMovementSeries`). For each waking
+  half hour, the median heart rate of its still readings (the still gate of `still-rhr.ts`; a dense
+  source such as a chest strap counts once a minute) is set against the person's still-time normal, the median of up to 14 prior days' stored still resting heart
+  rate (`packages/shared/src/health/still-hr-stress.ts`).
+- **`ring_dhrv`** is the ring-era series in `oura_daytime_stress_buckets` (estimated daytime HRV), served
+  as stored for the days that have it. The two are different rulers: a day carries one method, and a
+  chart never joins them.
+- **Display only.** Read by the "When the day ran stressed" chart in both apps, the stress band on the
+  heart-rate day chart and the stress beside the day's events. **No score reads it** (Body Battery,
+  readiness, resilience), pinned by `lib/health/__tests__/still-hr-stress-no-score-2860.test.ts`. Making
+  it an input is a tuning sign-off of its own.
+- **Who else could fill it:** the series itself is source-agnostic, but two of its inputs are not yet,
+  so a non-Oura source does **not** get it today:
+  - the day it starts from is `getOuraCloudSwitchDay` (`lib/health/stress-day.ts`), which is null with
+    no Oura Cloud connection, and the reader then returns nothing;
+  - the still-time normal reads `stillRhrBpm`, which only the Oura Cloud path writes
+    (`lib/oura/cloud/still-rhr.ts`).
+  Both need a generic form before a second wearable gets the chart.
+
+### 3h. Rest periods — **a span the person marked as resting or ill** (#3898; stored, no reader yet)
+
+```ts
+// table source_rest_periods (lib/data/postgres/schema.ts: sourceRestPeriods) — no TS shape yet, nothing reads it
+{ source, sourceRecordId, startDay, endDay | null, startAt | null, endAt | null,
+  episodes: { at, tags: string[] }[], deletedAt | null }
+```
+
+- **One row per (user, source, source record id)**, so a re-fetch is an upsert. `source` is the connector id
+  the other generic tables carry. `startDay` / `endDay` are the source's own local days; `endDay` is null
+  while the period is still on. `startAt` / `endAt` are instants where the source gives them.
+- **`episodes`** are the notes the source logged inside the span, as it sent them (an instant and the tag
+  codes picked). Kept whole; nothing parses them yet.
+- **`deletedAt`** is the tombstone for a period the source deleted. The writer sets it; nothing hard-deletes.
+- **Stored, no reader yet.** The owner keeps all data (20 Nov) but uses the app's own check-in as the rest
+  and illness signal (#3902), so no score, baseline or screen reads this table. A use is its own
+  `type: tuning` proposal. Not to be confused with `rest_days`, the app's own rest days.
+- **Oura's mapping** (step 2 of #3898 writes it; the table only makes room): `rest_mode_period` →
+  `id` → `sourceRecordId`, `start_day`/`end_day`/`start_time`/`end_time` → `startDay`/`endDay`/`startAt`/`endAt`,
+  `episodes` → `episodes`.
+- **Who else could fill it:** any source with an "ill", "rest" or "recovery" mode the person turns on.
+
+### 3i. Day tags — **a tag or note at an instant or over a span** (#3898; stored, no reader yet)
+
+```ts
+// table source_day_tags (lib/data/postgres/schema.ts: sourceDayTags) — no TS shape yet, nothing reads it
+{ source, sourceRecordId, startDay, endDay | null, startAt, endAt | null,
+  tagCodes: string[], customName | null, comment | null, deletedAt | null }
+```
+
+- **One row per (user, source, source record id).** `endAt` / `endDay` are null for a tag at one instant.
+  `tagCodes` holds the source's standard codes picked for the entry, and is empty for a text-only note.
+  A custom tag keeps the source's own marker for it in `tagCodes` and its name in `customName`.
+  `comment` is the free text.
+- **One shape holds both generations of Oura's tag**, so neither loses a field: the newer `enhanced_tag`
+  (one code, an optional duration, a custom name, a comment) and the older `tag` (a day, one timestamp,
+  free text, a list of codes). `tagCodes` is a list so the older tag's several codes fit.
+- **Ids are not guaranteed distinct across the two Oura collections.** The writer (step 2) must keep the
+  two from colliding on `sourceRecordId` (the newer tag supersedes the older one, so it wins a clash) and
+  must not rely on this table to tell them apart.
+- **`deletedAt`** is the tombstone: Oura can delete a tag. The writer sets it; nothing hard-deletes.
+- **Stored, no reader yet.** The tags would feed "what stressed me" (#2177) later, as its own proposal.
+  `oura_tags` is the BLE-era, Oura-shaped table with no writer; it is left alone here.
+- **Oura's mapping:** `enhanced_tag` → `id` → `sourceRecordId`; `start_day`/`end_day`/`start_time`/`end_time`
+  → `startDay`/`endDay`/`startAt`/`endAt`; `tag_type_code` → `tagCodes` (one element, none when null);
+  `custom_name` → `customName`; `comment` → `comment`. Legacy `tag` → `id`; `day` → `startDay`;
+  `timestamp` → `startAt`; `tags` → `tagCodes`; `text` → `comment`.
+- **Who else could fill it:** any source where the person logs lifestyle tags or notes against a day.
+
 ---
 
 ## 4. Calculation inputs — what each score actually needs, and what it does without it
@@ -229,12 +379,12 @@ table it reads.
 |---|---|---|---|---|
 | **Readiness composite** | `packages/shared/src/health/readiness-composite.ts` + `lib/health/readiness-payload.ts` | none — always returns a score | RHR z-score, HRV-balance z-score, sleep-duration z-score, previous-night Sleep Score, previous/today Activity Score, recovery-index hours, daily check-in energy — each missing input → neutral 50, not a blank card | **temperature contributor** (0.10 weight) — generic path passes `tempZ: null` always, never approximated; **recovery-index** needs a continuous overnight HR series (ring/strap only) |
 | **Sleep score** | `packages/shared/src/health/sleep-score.ts` | `durationHours` (returns `null` without it) | restfulness, efficiency, REM, deep, latency, schedule, HRV, HR — each conditionally added and the blend **renormalizes over whichever weights are present** | none — genuinely source-agnostic by design; REM/deep/HRV/HR are all suppliable by Health Connect's own record types |
-| **Chronic/daytime stress, resilience, daytime-HRV** | `packages/shared/src/health/chronic-stress-assembly.ts`, `lib/health/stress-resilience.ts`, `packages/shared/src/health/daytime-hrv-model.ts` | — | — | **all of it.** 30-sec hypnogram array, per-5-min HRV/HR, raw skin-temp samples, raw MET events — every input reads `getOuraDaytimeSignals` → raw BLE frame tables (`readRawFrames`, tags `0x46`/`0x69`/`0x50`). Returns empty arrays with no ring anchor; **zero fallback branches anywhere in the call chain** |
+| **Chronic/daytime stress, resilience, daytime-HRV** | `lib/health/stress-resilience.ts`, `packages/shared/src/health/daytime-hrv-model.ts` (the chronic-stress model was retired in #2860: it never produced a value) | — | — | **all of it.** 30-sec hypnogram array, per-5-min HRV/HR, raw skin-temp samples, raw MET events — every input reads `getOuraDaytimeSignals` → raw BLE frame tables (`readRawFrames`, tags `0x46`/`0x69`/`0x50`). Returns empty arrays with no ring anchor; **zero fallback branches anywhere in the call chain** |
 | **Body Battery** | `packages/shared/src/health/body-battery-walk.ts` + `app/api/body-battery/route.ts` | — | — | continuous intraday HR (`oura_heartrate`), resolved HR-max, and the stress model above — **no generic/fallback branch in the route** |
 | **Illness radar** | `packages/shared/src/health/illness-radar.ts` | — | temperature (0.40), breathing (0.25), RHR (0.20), HRV-balance (0.15) — each optional, formula renormalizes over what's present | **not a formula limitation — a wiring gap.** The formula itself degrades gracefully, but its only caller (`readiness-payload.ts`) computes it *only if* an `oura_daily_summary` row exists — a Health-Connect-only user gets no illness computation at all, degraded or otherwise. Filed as PS-42 below |
 | **Training load / ACWR** | `packages/shared/src/ai-periodization/acwr.ts` (`computeVolumeAcwr`) | logged workout volume (`AcwrSession[]`, user-entered tonnage) | — | none — entirely source-agnostic, doesn't touch wearable data at all |
 | **OTS training stress score** | `packages/shared/src/health/training-stress.ts` + `lib/oura-models/inference/ots.ts` | — | — | full-day 1-min MET grid from raw ring events, persisted non-provisional `oura_daily_derived.readiness_score`, derived VO2max — **hard Oura-only, distinct from ACWR above** which is the source-agnostic training-load signal |
-| **Activity Score** | `packages/shared/src/health/activity-score.ts` | — | steps (18%) and activeCalories (15%) from `body_metrics` — **Health-Connect-writable**; strength-frequency/volume (45% combined) from logged workouts — source-agnostic | **zoneMinutes (10%) and moveHours (12%)** — both derived from intraday `oura_heartrate`. Health Connect's series reaches it since #2168 (§3a), ranked below any ring or strap row covering the same minutes, so a HC-only user now has them. Not device-verified, and a sparse series is not floored (§3a) |
+| **Activity Score** | `packages/shared/src/health/activity-score.ts` | — | steps (18%) and activeCalories (15%) from `body_metrics` — **Health-Connect-writable**; strength-frequency/volume (45% combined) from logged workouts — source-agnostic | **zoneMinutes (10%) and moveHours (12%)** — both derived from intraday `oura_heartrate`. Since #3388 moveHours also runs from any source's per-minute movement (MET) series with no resting HR; only zoneMinutes waits for one. Health Connect's series reaches it since #2168 (§3a), ranked below any ring or strap row covering the same minutes, so a HC-only user now has them. Not device-verified, and a sparse series is not floored (§3a) |
 
 **Reading this table:** `device-agnostic-source-architecture.md` §5's claim — that sleep staging
 beyond totals, daytime-HRV→stress→resilience, readiness's temperature term, illness detection,
@@ -405,7 +555,7 @@ ourselves." Verified against the decode/model code directly (`lib/oura-ble/decod
 | **Respiratory rate** | **We compute it**, from the ring's IBI. | `breathingFromIbi` per 5-min epoch, night figure = median of per-epoch breaths/min — our algorithm on the ring's beat-interval output |
 | **RHR** | **We compute it** — an aggregation over our own bpm-from-IBI values. | `nightlyHeartRate()`: lowest 5-min *bin average*, MET-gated, never the raw per-beat minimum. No RHR scalar is ever transmitted by the ring |
 | **SpO2** | **We compute it, and it's uncalibrated.** | The Ring 5 "never emits the firmware-calibrated `spo2_event` over BLE" (confirmed overnight, per code comment) — only raw R ratio-of-ratios + perfusion index (`0x8b`), run through a borrowed-coefficient quadratic explicitly flagged `calibrated: false`. Worth knowing this is already weak for Oura, not a regression a new device would introduce |
-| **Chronic/daytime stress, resilience, daytime-HRV** | **Our own models — but fed by ring-computed intermediates, not raw PPG/accelerometer.** | `cumulative-stress.ts`, `stress-resilience.ts`, `daytime-hrv-model.ts` all consume the ring's own per-epoch outputs: `0x5d` HRV samples, `0x46`/`0x69` temp samples, `0x50` MET bins — never raw waveform data directly. The daytime-HRV replacement is explicit about this: `HRV_TAG = 0x5d`, `TEMP_TAGS = [0x46, 0x69]`, fit by OLS against the ring's own paired samples |
+| **Chronic/daytime stress, resilience, daytime-HRV** | **Our own models — but fed by ring-computed intermediates, not raw PPG/accelerometer.** | `stress-resilience.ts` and `daytime-hrv-model.ts` (and `cumulative-stress.ts`, retired in #2860) all consume the ring's own per-epoch outputs: `0x5d` HRV samples, `0x46`/`0x69` temp samples, `0x50` MET bins — never raw waveform data directly. The daytime-HRV replacement is explicit about this: `HRV_TAG = 0x5d`, `TEMP_TAGS = [0x46, 0x69]`, fit by OLS against the ring's own paired samples |
 | **Body Battery** | **Entirely our own model.** No BLE tag carries a Body Battery figure — inputs are our own derived HR/RHR values (above) plus the stress model |
 | **Training Stress Score (OTS)** | **Our own algorithm, on a ring-computed input.** | `runTrainingStressScore` is our port of a vendored formula, run over the ring's own `0x50` MET series (`decodeActivityInfo` — ring firmware computes MET per bin) plus RHR/readiness/profile |
 
@@ -528,7 +678,7 @@ the only ground-truth HR source in this app — see `docs/multi-device-compariso
 ## 8. The ingestion route pattern
 
 Every current ingest route (`/api/oura-ble/samples`, `/api/scale-ble/samples`, `/api/hr-ingest`,
-`/api/colmi/samples`, `/api/sync-health`, `/api/health-connect/ingest`) follows the same shape:
+`/api/colmi/samples`, `/api/sync-health`) follows the same shape:
 
 1. **Auth** — session cookie, or a shared secret with no session — never a `userId` from the body.
 2. **Rate limit** — per user/IP, matching a sibling route.
@@ -745,5 +895,5 @@ Connect / a future HealthKit connector), not a rewrite of any formula in §4.
 - `lib/data/health-source.ts`, `packages/shared/src/health/source-rank.ts` — the provenance
   mechanism in code.
 - `packages/shared/src/health/readiness-composite.ts`, `sleep-score.ts`, `activity-score.ts`,
-  `chronic-stress-assembly.ts`, `illness-radar.ts`, `body-battery-walk.ts`,
+  `illness-radar.ts`, `body-battery-walk.ts`,
   `ai-periodization/acwr.ts`, `training-stress.ts` — the calculation source files behind §4.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { latestReading, readingGroups, METRIC_GROUPS, type MetricRow } from '../measured-overview'
+import { latestReading, readingGroups, METRIC_GROUPS, ESTIMATED_GROUP_TITLE, type MetricRow } from '../measured-overview'
 
 const rows: MetricRow[] = [
   { date: '2026-09-01', weightKg: 90.4, bodyFatPct: 22.1, steps: 8000, waistCm: null },
@@ -51,7 +51,7 @@ describe('readingGroups — BF-133', () => {
     expect(titles).toContain('Daily movement')
     // Nothing in `rows` carries a vital or a metabolic figure.
     expect(titles).not.toContain('Vitals')
-    expect(titles).not.toContain('Metabolism')
+    expect(titles).not.toContain(ESTIMATED_GROUP_TITLE)
   })
 
   it('drops the absent metrics inside a group it keeps', () => {
@@ -61,6 +61,16 @@ describe('readingGroups — BF-133', () => {
 
   it('returns nothing at all when there are no rows', () => {
     expect(readingGroups([])).toEqual([])
+  })
+
+  it('never lists a scale estimate under the measured body composition group (#3770)', () => {
+    const measured = METRIC_GROUPS.find(g => g.title === 'Body composition')!
+    expect(measured.specs.map(s => s.field)).toEqual(['weightKg', 'bodyFatPct'])
+    const estimated = METRIC_GROUPS.find(g => g.title === ESTIMATED_GROUP_TITLE)!
+    expect(estimated.specs.map(s => s.field)).toEqual([
+      'skeletalMusclePct', 'muscleMassKg', 'fatFreeMassKg', 'bodyWaterPct', 'boneMassKg',
+      'proteinPct', 'subcutaneousFatPct', 'visceralFatIndex', 'bmrKcal', 'metabolicAge',
+    ])
   })
 
   it('says which resting rate the scale one is, since the app holds two', () => {
@@ -127,5 +137,26 @@ describe('sleepAverages — BF-133', () => {
 
   it('has nothing to say with no nights at all', () => {
     expect(sleepAverages([])).toBeNull()
+  })
+})
+
+describe('readingGroups default figures — pinned before the formatter option (#4362)', () => {
+  it('sets every figure exactly as the web always has', () => {
+    const rows: MetricRow[] = [
+      { date: '2026-12-01', weightKg: 80, bodyFatPct: 18, restingHeartRate: 52.4, steps: 8123, bmrKcal: 1650.4 },
+      { date: '2026-12-03', weightKg: 79.46, bodyFatPct: 17.96 },
+    ]
+    const flat = readingGroups(rows).map(g => [g.title, g.readings.map(r => `${r.label}=${r.value}@${r.asOf}`)])
+    expect(flat).toEqual([
+      ['Body composition', ['Weight=79.5 kg@2026-12-03', 'Body fat=18.0 %@2026-12-03']],
+      ['Vitals', ['Resting heart rate=52 bpm@2026-12-01']],
+      ['Estimated from weight, height, age and sex', ['Resting rate=1,650 kcal@2026-12-01']],
+      ['Daily movement', ['Steps=8,123@2026-12-01']],
+    ])
+  })
+  it('uses a formatter passed in', () => {
+    const rows: MetricRow[] = [{ date: '2026-12-03', bodyFatPct: 17.96 }]
+    const [g] = readingGroups(rows, METRIC_GROUPS, (v, s) => `${Math.round(v)} ${s.unit}`)
+    expect(g.readings[0].value).toBe('18 %')
   })
 })

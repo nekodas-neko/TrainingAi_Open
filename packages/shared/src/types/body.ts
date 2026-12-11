@@ -1,3 +1,5 @@
+import type { NightHrvMethod } from '../health/night-hrv-method'
+
 export interface BodyMetrics {
   id: string
   userId: string
@@ -51,6 +53,9 @@ export interface BodyMetrics {
    * the same reason as `bodyFatSource`.
    */
   hrvSource?: string
+  /** #3376. READ-ONLY: how `hrvMs` was reached — the median of a series, or the source's own nightly
+   *  average when it sent no usable series (`night-hrv-method.ts`). Undefined when unmarked. Never written. */
+  hrvMethod?: NightHrvMethod
   restingHeartRateSource?: string
   /** #2825. READ-ONLY provenance for `steps` and `spo2Pct` (`source_map->>'steps'`,
    *  `source_map->>'spo2_pct'`), for the same per-device normal. Never written. */
@@ -273,10 +278,46 @@ export interface SleepSession {
    */
   manualEntry?: boolean
   /**
+   * #2265 — when the owner marked this night partial (the ring came off or went on late). Non-null
+   * keeps the night's physiology in the scores and normals and takes its duration-derived metrics
+   * out; see `packages/shared/src/health/partial-night.ts`. Null or absent: not marked.
+   */
+  partialNightAt?: Date | null
+  /**
    * #3057 — Oura Cloud's type for this period (`oura_cloud_sleep_periods.sleep_type`, joined on
    * `oura_id`): `long_sleep`, `sleep`, `late_nap`. Null on every row that is not from the Cloud feed.
    * Read only by `ouraSecondaryPeriods`, which keeps a non-`long_sleep` period beside a `long_sleep` out of
    * the night.
    */
   ouraSleepType?: string | null
+  /**
+   * #3075 stage 3 — READ-ONLY, computed on read, never stored. When sleep began and ended on an Oura
+   * Cloud night, from its 30-second hypnogram (first and last non-awake epoch); `sleepStart` and
+   * `sleepEnd` stay the bed window, which is what the row's unique key and the night grouping use.
+   * Absent on every row without a usable hypnogram, which keeps the bed window.
+   */
+  onsetAt?: Date
+  finalWakeAt?: Date
+  /** #3075 stage 3 — awake runs between onset and final wake, computed from the same hypnogram. Absent likewise. */
+  computedAwakenings?: number
+  /**
+   * #3075 stage 4 — READ-ONLY, computed on read, never stored. The night's restlessness from the
+   * source's per-epoch movement series (`restlessnessFromMovement`, `health/sleep-recording.ts`):
+   * minutes moving and minutes measured inside the sleep window. Absent on every row whose source
+   * sent no usable series; such a night has no restlessness term.
+   */
+  restlessMin?: number
+  movementMeasuredMin?: number
+  /**
+   * #3075 stage 5 — READ-ONLY, from the source, never stored by us. True when the source says its own
+   * recording of the night is incomplete (the device's battery ran low, the recording was cut). The
+   * night reads as partial through `isPartialNight`, exactly as the owner's mark does. Absent or false: complete.
+   */
+  recordingIncomplete?: boolean
+  /**
+   * #3075 stage 5 — READ-ONLY, from the source. The label of the source's own algorithm that produced
+   * the night. Normals are keyed by (source, this), so a source that changes its algorithm restarts
+   * its normals (`per-device-normal.ts`). Absent when the source does not say.
+   */
+  sourceAlgorithmVersion?: string
 }

@@ -244,6 +244,15 @@ export function repMaxFromAmrapOneRm(oneRm: number, addedKg = 0): number {
   return best
 }
 
+/**
+ * Whether a stored 1RM is a real estimate. A deload log stores 0 (`estimateOneRm` with
+ * `deloaded`), so a trend or a "latest 1RM" reading it as a value dives to 0 at every deload
+ * (#3666). Both apps' exercise history read this.
+ */
+export function isEstimatedOneRm(value: number | null | undefined): value is number {
+  return value != null && value > 0
+}
+
 export type OneRmUnit = 'kg' | 'RM'
 
 export function isBodyweightType(exerciseType?: string | null): boolean {
@@ -281,6 +290,19 @@ export function displayOneRm(
   return { value: kg, unit: 'kg', text: `${kg} kg` }
 }
 
+/**
+ * The text a screen draws under `oneRmLabel`, or null when there is no estimate to show: a missing
+ * one, or one of 0 or less (a bodyweight lift, a deload row; #4071). Screens show what they show for
+ * null, a dash or no line, instead of "0 RM". A real estimate reads as `displayOneRm` does.
+ */
+export function oneRmText(
+  oneRm: number | null | undefined,
+  exerciseType?: string | null,
+  addedKg = 0,
+): string | null {
+  return isEstimatedOneRm(oneRm) ? displayOneRm(oneRm, exerciseType, addedKg).text : null
+}
+
 
 export function barShareOfOneRm(weightKg: number | null | undefined, oneRm: number | null | undefined): number | null {
   if (weightKg == null || oneRm == null) return null
@@ -307,6 +329,22 @@ export function displayOneRmDelta(
   return { value: diff, unit, text }
 }
 
+/**
+ * Whether this session's estimate is a new personal record, as the exercise summary and the done
+ * screen say it (E1-7, #3671). The bar is the ALL-TIME record, not last session: an off-day before
+ * a recovery day made every normal session flash a record the app then never stored. With no
+ * record yet (a new exercise) the last session's estimate is the bar, and with neither any
+ * estimate is one. 0.1 absorbs rounding. Both apps decide it here.
+ */
+export function beatsPersonalRecord(
+  newEst1rm: number | null | undefined,
+  allTimePr1rm: number | null | undefined,
+  prevEst1rm: number | null | undefined,
+): boolean {
+  if (newEst1rm == null || !(newEst1rm > 0)) return false
+  const bar = allTimePr1rm ?? prevEst1rm ?? null
+  return bar == null || newEst1rm > bar + 0.1
+}
 
 export function describePersonalRecord(
   exerciseName: string,
@@ -315,7 +353,7 @@ export function describePersonalRecord(
 ): string {
   return isBodyweightType(exerciseType)
     ? `${exerciseName} ${displayOneRm(oneRm, exerciseType).text}`
-    : `${exerciseName} ${Math.round(oneRm)}kg est. 1RM`
+    : `${exerciseName} ${Math.round(oneRm)} kg est. 1RM`
 }
 
 

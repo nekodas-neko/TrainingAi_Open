@@ -4,6 +4,7 @@
 import { vi } from 'vitest'
 import { dateStrMidnightInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { EMPTY_OBSERVED_HR } from '@trainingai/shared/health/observed-hr'
+import { ouraActivityMovementSeries } from '@/lib/oura/cloud/activity-movement'
 
 export interface FixtureMetric {
   date: string
@@ -30,6 +31,8 @@ export interface ActivityFixture {
   metChangedAt?: { date: string; changedAt: Date }[]
   /** Reads the finalise must not swallow on a finished day: each throws, as a database error would. */
   failReads?: { goals?: boolean; user?: boolean; observedHr?: boolean; fitnessTests?: boolean }
+  /** Logged activities, for the treadmill steps that join a day's count (#3134). */
+  activityLogs?: { date: string; activityType: string; steps?: number | null }[]
 }
 
 /** A repository over the fixture. Upserts land in `fixture.derived` with the real COALESCE rule. */
@@ -53,6 +56,11 @@ export function fixtureRepo(fx: ActivityFixture) {
     getOuraCloudActivitySeries: vi.fn(async (_u: string, from: string, to: string) => {
       if (fx.cloudActivityFails) throw new Error('oura_cloud_daily read failed')
       return (fx.cloudActivity ?? []).filter(r => r.date >= from && r.date <= to)
+    }),
+    // #3597: the generic read scoring makes, mapped from the fixture's Oura rows by the connector's own mapping.
+    getPerMinuteMovementSeries: vi.fn(async (_u: string, from: string, to: string) => {
+      if (fx.cloudActivityFails) throw new Error('oura_cloud_daily read failed')
+      return ouraActivityMovementSeries((fx.cloudActivity ?? []).filter(r => r.date >= from && r.date <= to))
     }),
     getActiveProgram: vi.fn(async () => fx.program),
     getHrForWindow: vi.fn(async (_u: string, from: Date, to: Date) =>
@@ -80,7 +88,13 @@ export function fixtureRepo(fx: ActivityFixture) {
       if (fx.failReads?.goals) throw new Error('goals read failed')
       return { stepsGoal: null }
     }),
+    listActivityLogs: vi.fn(async (_u: string, from: string, to: string) =>
+      (fx.activityLogs ?? []).filter(a => a.date >= from && a.date <= to)),
     listDoseEvents: vi.fn(async () => [] as unknown[]),
+    // #4548: the payload names a swallowed read, so the fake answers the ones it used to lose silently.
+    getRecoveryContributors: vi.fn(async () => [] as unknown[]),
+    getOvernightRecoveryHours: vi.fn(async () => [] as unknown[]),
+    getOuraCloudSwitchDay: vi.fn(async () => null),
     listProgramPhases: vi.fn(async () => [] as unknown[]),
     countSessionsSinceStart: vi.fn(async () => 0),
     upsertOuraDailyDerived: vi.fn(coalesceUpsert),

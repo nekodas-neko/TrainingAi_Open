@@ -1,12 +1,13 @@
 import { formatTimeOfDay } from '@trainingai/shared/date-utils';
-import { calibrationProgress } from '@trainingai/shared/nutrition/calibration-progress';
-import { useState } from 'react';
+import { calibrationProgress, markedDayNote } from '@trainingai/shared/nutrition/calibration-progress';
+import { useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { AppButton, AppText, Card, Icon, Stack } from '../../../shared/ui';
+import { AppButton, AppText, Card, Icon, Skeleton, Stack } from '../../../shared/ui';
 import { feedback } from '../../../integrations/feedback/haptics';
 import { useNutrition } from '../data/NutritionProvider';
 import { failureNotice } from '../../../core/reporting/index.ts';
+import { loggingProgressHeight } from '../data/reserved-heights';
 
 // The server's timestamp once synced; 'pending' while the mark waits in the outbox.
 function markedAt(checkin: unknown): string | null | undefined {
@@ -21,12 +22,15 @@ export function FoodLoggingComplete({
   daysLogged,
   calibrated,
   gapMessage,
+  progressPending = false,
 }: {
   date: string;
   isToday: boolean;
   daysLogged: number | null;
   calibrated: boolean;
   gapMessage: string | null;
+  /** The energy read that supplies the calibration line is still in flight. */
+  progressPending?: boolean;
 }) {
   const n = useNutrition(date);
   const { theme } = useTheme();
@@ -42,7 +46,11 @@ export function FoodLoggingComplete({
       ? formatTimeOfDay(completedAt, n.timezone)
       : null;
   const progress = calibrationProgress(daysLogged, calibrated, undefined, gapMessage);
+  // #4431: a ref, because two taps in one frame both see `busy` as false.
+  const setting = useRef(false);
   async function set(next: boolean) {
+    if (setting.current) return;
+    setting.current = true;
     setBusy(true);
     try {
       await n.store?.queueHttp('complete', date, { date, complete: next });
@@ -53,6 +61,7 @@ export function FoodLoggingComplete({
         failureNotice(next ? 'Could not mark the day complete.' : 'Could not undo.', failure),
       );
     } finally {
+      setting.current = false;
       setBusy(false);
     }
   }
@@ -60,11 +69,11 @@ export function FoodLoggingComplete({
     <Card>
       {complete ? (
         <Stack direction="row" align="center">
-          <Icon name="check" color={theme.colors.brand} />
+          <Icon name="check" color={theme.colors.brand} size={theme.sizes.iconSmall} />
           <Stack gap="xs" style={{ flex: 1 }}>
-            <AppText variant="label">Logging finished{isToday ? ' for today' : ''}</AppText>
-            <AppText variant="caption" tone="muted">
-              This day counts toward your maintenance estimate
+            <AppText variant="subheading">Logging finished{isToday ? ' for today' : ''}</AppText>
+            <AppText variant="explainerBody" tone="muted">
+              {markedDayNote(isToday)}
               {time ? ` · marked ${time}` : ''}
             </AppText>
           </Stack>
@@ -73,12 +82,12 @@ export function FoodLoggingComplete({
       ) : (
         <>
           <Stack direction="row" align="flex-start">
-            <Icon name="sets" tone="muted" />
+            <Icon name="sets" tone="muted" size={theme.sizes.iconSmall} />
             <Stack gap="xs" style={{ flex: 1 }}>
-              <AppText variant="label">
+              <AppText variant="subheading">
                 Finished logging{isToday ? ' for today' : ' this day'}?
               </AppText>
-              <AppText variant="caption" tone="muted">
+              <AppText variant="explainerBody" tone="muted">
                 Only days you mark are used to work out what you burn. A day you stop logging
                 halfway through would otherwise look like a light day and drag the estimate down.
               </AppText>
@@ -86,6 +95,7 @@ export function FoodLoggingComplete({
           </Stack>
           <AppButton
             title={loaded ? 'I’ve finished logging' : ''}
+            variant="neutral"
             busy={busy || !loaded}
             onPress={() => void set(true)}
           />
@@ -96,6 +106,11 @@ export function FoodLoggingComplete({
           {error}
         </AppText>
       )}
+      {!progress && progressPending && (
+        <Skeleton
+          style={{ height: loggingProgressHeight(theme), marginTop: theme.spacing.sm }}
+        />
+      )}
       {progress && (
         <View
           style={{
@@ -104,9 +119,9 @@ export function FoodLoggingComplete({
             paddingTop: theme.spacing.sm,
           }}
         >
-          <AppText variant="caption" tone="muted">
+          <AppText variant="explainerBody" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
             <AppText
-              variant="caption"
+              variant="explainerBody"
               style={{ fontWeight: theme.typography.subheading.fontWeight }}
             >
               {progress.count}

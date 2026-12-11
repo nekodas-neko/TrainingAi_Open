@@ -1,3 +1,8 @@
+import { activityHoldWanted, holdStrapForActivity } from '../src/features/devices/strap/activity-hold.ts';
+import {
+  isActivityServiceRunning,
+  runActivityService,
+} from '../src/features/activities/data/background-recording.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -18,8 +23,11 @@ import {
   UPLOAD_BATCH,
   type StrapSample,
 } from '../src/features/devices/strap/HrOutbox.ts';
+import { liveBpmWaitingText, noStrapHint, strapLinkLabel } from '../src/features/devices/strap/labels.ts';
 import { StrapSession } from '../src/features/devices/strap/StrapSession.ts';
 import { ApiError } from '../src/features/account/api/client.ts';
+import { errorReporter } from '../src/core/reporting/index.ts';
+import { refusedSamplesNote } from '../src/features/settings/data/device-uploads.ts';
 import type {
   BleAdapter,
   BlePermission,
@@ -231,11 +239,11 @@ test('the outbox survives a restart, keeps to its own account and drops only una
     ...account,
     post: async () => Promise.reject(new Error('offline')),
   }).append(samples(2));
-  const statuses = [429, 400];
+  const failures = [new ApiError(429), new ApiError(400, undefined, undefined, undefined, true)];
   const reopened = new HrOutbox(storage, {
     ...account,
     post: async () => {
-      throw new ApiError(statuses.shift()!);
+      throw failures.shift()!;
     },
   });
   await reopened.sync();
@@ -254,6 +262,104 @@ test('the outbox survives a restart, keeps to its own account and drops only una
   });
   await other.sync();
   assert.equal(other.pending(), 0);
+});
+
+test('a batch the server refuses for good is dropped and counted, a retryable one is not (#4350)', async () => {
+  const failures = [
+    new ApiError(400, undefined, undefined, undefined, true),
+    new ApiError(413, undefined, undefined, undefined, true),
+  ];
+  const outbox = new HrOutbox(memoryStorage(), {
+    origin: 'https://example.test',
+    userId: 'u1',
+    post: async () => {
+      if (failures.length) throw failures.shift()!;
+      return {};
+    },
+  });
+  await outbox.append(samples(UPLOAD_BATCH + 7));
+  await outbox.sync();
+  assert.equal(outbox.pending(), 0);
+  assert.equal(outbox.refusedSamples(), UPLOAD_BATCH + 7);
+  const retry = new HrOutbox(memoryStorage(), {
+    origin: 'https://example.test',
+    userId: 'u1',
+    post: async () => Promise.reject(new ApiError(429)),
+  });
+  await retry.append(samples(4));
+  await retry.sync();
+  assert.equal(retry.pending(), 4);
+  assert.equal(retry.refusedSamples(), 0);
+});
+
+test('a save that fails after a drop is reported, not swallowed (#4350)', async () => {
+  const reported: unknown[] = [];
+  const original = errorReporter.report.bind(errorReporter);
+  errorReporter.report = (error) => void reported.push(error);
+  try {
+    const storage = memoryStorage();
+    const outbox = new HrOutbox(storage, {
+      origin: 'https://example.test',
+      userId: 'u1',
+      post: async () => Promise.reject(new ApiError(400, undefined, undefined, undefined, true)),
+    });
+    await outbox.append(samples(3));
+    storage.set = async () => {
+      throw new Error('disk full');
+    };
+    await outbox.sync();
+    assert.equal(outbox.refusedSamples(), 3);
+    assert.equal(reported.length, 1);
+    assert.match(String(reported[0]), /disk full/);
+  } finally {
+    errorReporter.report = original;
+  }
+});
+
+test('the strap session publishes the refused count and Data & Sync words it', async () => {
+  const clock = fakeTimers();
+  const session = new StrapSession({
+    ble: fakeBle().adapter,
+    storage: memoryStorage(),
+    now: clock.now,
+    timers: clock.timers,
+  });
+  const outbox = new HrOutbox(memoryStorage(), {
+    origin: 'https://example.test',
+    userId: 'u1',
+    post: async () => Promise.reject(new ApiError(400, undefined, undefined, undefined, true)),
+  });
+  await outbox.append(samples(3));
+  session.setOutbox(outbox);
+  await settle();
+  assert.equal(session.getSnapshot().refused, 3);
+  session.setOutbox(null);
+  assert.equal(session.getSnapshot().refused, 0);
+  assert.equal(refusedSamplesNote(0), null);
+  assert.equal(
+    refusedSamplesNote(1),
+    "1 heart-rate sample from your strap couldn't be uploaded and was dropped.",
+  );
+  assert.match(refusedSamplesNote(3)!, /^3 heart-rate samples from your strap/);
+});
+
+test('a 400 that is not our JSON error (a proxy page) keeps the batch for retry', async () => {
+  const storage = memoryStorage();
+  let html = true;
+  const outbox = new HrOutbox(storage, {
+    origin: 'https://example.test',
+    userId: 'u1',
+    post: async () => {
+      if (html) throw new ApiError(400);
+      return {};
+    },
+  });
+  await outbox.append(samples(2));
+  await outbox.sync();
+  assert.equal(outbox.pending(), 2);
+  html = false;
+  await outbox.sync();
+  assert.equal(outbox.pending(), 0);
 });
 
 test('the outbox caps what it keeps through a long outage', async () => {
@@ -301,10 +407,18 @@ function fakeTimers() {
 }
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-type FakeOptions = { battery?: number; firmware?: string; permission?: BlePermission };
+type FakeOptions = {
+  battery?: number;
+  firmware?: string;
+  permission?: BlePermission;
+  /** False: the strap has no PMD service, so the accelerometer cannot start. */
+  noPmd?: boolean;
+};
 function fakeBle(options: FakeOptions = {}) {
   let permission: BlePermission = options.permission ?? 'granted';
   let hrFailed: (() => void) | null = null;
+  let accel: ((frame: Uint8Array) => void) | null = null;
+  let accelFailed: (() => void) | null = null;
   let radioListener: ((radio: BleRadio) => void) | null = null;
   const log: string[] = [];
   let fail = 0;
@@ -342,6 +456,16 @@ function fakeBle(options: FakeOptions = {}) {
           options.firmware === undefined
             ? null
             : new Uint8Array([...options.firmware].map((c) => c.charCodeAt(0)).concat([0, 0])),
+        startAccelerometer: async (listener, onFailed) => {
+          if (options.noPmd) throw new Error('no PMD service');
+          log.push('acc start');
+          accel = listener;
+          accelFailed = onFailed;
+          return () => {
+            log.push('acc stop');
+            accel = null;
+          };
+        },
         disconnect: async () => {
           log.push('disconnect');
         },
@@ -365,6 +489,8 @@ function fakeBle(options: FakeOptions = {}) {
       permission = next;
     },
     failNotifications: () => hrFailed?.(),
+    accelFrame: (frame: Uint8Array) => accel?.(frame),
+    failAccelerometer: () => accelFailed?.(),
   };
 }
 
@@ -416,6 +542,47 @@ test('a workout connects the paired strap, shows live bpm and uploads what it re
   await settle();
   assert.equal(session.getSnapshot().link, 'idle');
   assert.ok(ble.log.includes('disconnect'));
+});
+
+test('an activity connects the strap, records its readings and releases at the end (#3527)', async () => {
+  const { session, ble, clock, posts } = await pairedSession();
+  session.hold('activity', true);
+  await settle();
+  assert.equal(session.getSnapshot().link, 'connected');
+  assert.equal(session.getSnapshot().recording, true);
+  ble.beat(bytes(0x16, 101, 0x00, 0x02));
+  assert.equal(session.getSnapshot().bpm, 101);
+  await clock.advance(10_000);
+  assert.deepEqual(posts, [[{ at: 0, bpm: 101, rr: [500] }]]);
+  // Readings between the last flush and the end are saved when the activity ends.
+  ble.beat(bytes(0x06, 104));
+  session.hold('activity', false);
+  await settle();
+  assert.equal(session.getSnapshot().recording, false);
+  assert.equal(session.getSnapshot().link, 'idle');
+  assert.ok(ble.log.includes('disconnect'));
+  assert.deepEqual(
+    posts.map((batch) => batch.map((x) => x.bpm)),
+    [[101], [104]],
+  );
+});
+
+test('a workout and an activity share one recording; the link stays until both end', async () => {
+  const { session, ble, clock } = await pairedSession();
+  session.hold('workout', true);
+  await settle();
+  ble.beat(bytes(0x06, 90));
+  session.hold('activity', true);
+  // The workout's trace is not cleared by an activity starting inside it.
+  assert.equal(session.getSnapshot().trace.length, 1);
+  session.hold('workout', false);
+  assert.equal(session.getSnapshot().recording, true);
+  assert.equal(session.getSnapshot().link, 'connected');
+  session.hold('activity', false);
+  await settle();
+  assert.equal(session.getSnapshot().recording, false);
+  assert.equal(session.getSnapshot().link, 'idle');
+  await clock.advance(1);
 });
 
 test('the Devices screen holds the link without recording', async () => {
@@ -521,7 +688,7 @@ test('Bluetooth turned off during a workout waits, then reconnects', async () =>
 
 test('the strap card and workout readout name what blocks the link', async () => {
   const { strapBlocker, strapLinkLabel } = await import('../src/features/devices/strap/labels.ts');
-  const { session, ble, clock } = await pairedSession();
+  const { session } = await pairedSession();
   const base = session.getSnapshot();
   assert.equal(strapBlocker(base), null);
   assert.equal(strapBlocker({ ...base, available: false })?.title, 'Update TrainingAi Preview');
@@ -642,4 +809,417 @@ test('the firmware revision is recorded once, after pairing', async () => {
   await clock.advance(1);
   assert.equal(session.getSnapshot().paired?.firmware, '3.0.35');
   assert.equal(JSON.parse(storage.values.get('paired-hr-strap.v1')!).firmware, '3.0.35');
+});
+
+test('the live-bpm line words each link state, never "connecting" for a Bluetooth or permission fault', async () => {
+  const { session } = await pairedSession();
+  const base = session.getSnapshot();
+  const labels = (['connected', 'connecting', 'waiting', 'radioOff', 'idle'] as const).map((link) =>
+    liveBpmWaitingText({ ...base, link }),
+  );
+  assert.equal(labels[0], 'Waiting for a reading…');
+  assert.equal(labels[3], 'Bluetooth is off');
+  assert.equal(labels[2], 'Strap not reachable — retrying');
+  for (const [i, link] of (['connecting', 'waiting', 'radioOff', 'idle'] as const).entries())
+    assert.equal(labels[i + 1], strapLinkLabel({ ...base, link }));
+  assert.equal(new Set(labels).size, 5);
+});
+
+test('the prescribed-run card hints at pairing only when no strap is paired', async () => {
+  const { session } = await pairedSession();
+  const base = session.getSnapshot();
+  assert.ok(base.paired);
+  assert.equal(noStrapHint(base), null);
+  assert.match(noStrapHint({ ...base, paired: null })!, /Pair a chest strap/);
+});
+
+// A raw PMD ACC frame (type 0x00): 10-byte header, then n samples of int16 LE x, y, z. Every sample
+// is (0, 0, `mg`), so its magnitude is `mg`.
+function accFrame(count: number, mg = 1000) {
+  const out = [0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0x00];
+  for (let i = 0; i < count; i++) out.push(0, 0, 0, 0, mg & 0xff, (mg >> 8) & 0xff);
+  return new Uint8Array(out);
+}
+
+test('the accelerometer starts on a guided walk, batches a second of magnitudes and stops after (#3525)', async () => {
+  const { session, ble, clock } = await pairedSession();
+  const batches: { magnitudes: number[]; sampleRate: number; at: number }[] = [];
+  session.onAccelerometer((batch) => batches.push(batch));
+  session.hold('activity', true);
+  await settle();
+  assert.equal(session.getSnapshot().accel, 'off');
+  session.setAccelerometer(true);
+  await settle();
+  assert.deepEqual(ble.log.filter((x) => x.startsWith('acc')), ['acc start']);
+  assert.equal(session.getSnapshot().accel, 'starting', 'asked for, no frame yet');
+  ble.accelFrame(accFrame(36));
+  assert.equal(session.getSnapshot().accel, 'streaming');
+  assert.equal(batches.length, 0, 'under a second of samples is held back');
+  await clock.advance(700);
+  ble.accelFrame(accFrame(36));
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].magnitudes.length, 72);
+  assert.deepEqual(batches[0].magnitudes.slice(0, 2), [1000, 1000]);
+  assert.equal(batches[0].sampleRate, 50);
+  assert.equal(batches[0].at, 700);
+  session.setAccelerometer(false);
+  assert.deepEqual(ble.log.filter((x) => x.startsWith('acc')), ['acc start', 'acc stop']);
+  assert.equal(session.getSnapshot().accel, 'off');
+  ble.accelFrame(accFrame(60));
+  assert.equal(batches.length, 1, 'nothing after the walk');
+  // The heart-rate hold carries on: the activity is not over.
+  assert.equal(session.getSnapshot().link, 'connected');
+});
+
+test('the accelerometer is reference-counted: the last release stops it, an early one does not (#3594)', async () => {
+  const { session, ble } = await pairedSession();
+  session.hold('activity', true);
+  await settle();
+  const pacer = session.holdAccelerometer();
+  const readout = session.holdAccelerometer();
+  await settle();
+  assert.deepEqual(ble.log.filter((x) => x.startsWith('acc')), ['acc start'], 'one stream for two readers');
+  pacer();
+  pacer(); // a second release of the same hold counts for nothing
+  assert.equal(session.getSnapshot().accel, 'starting', 'the readout still holds it');
+  assert.deepEqual(ble.log.filter((x) => x.startsWith('acc')), ['acc start']);
+  readout();
+  assert.equal(session.getSnapshot().accel, 'off');
+  assert.deepEqual(ble.log.filter((x) => x.startsWith('acc')), ['acc start', 'acc stop']);
+  // A fresh hold after the last release starts it again.
+  const again = session.holdAccelerometer();
+  await settle();
+  assert.deepEqual(ble.log.filter((x) => x.startsWith('acc')), ['acc start', 'acc stop', 'acc start']);
+  again();
+});
+
+test('the accelerometer waits for the link and restarts after a drop', async () => {
+  const { session, ble, clock } = await pairedSession();
+  session.setAccelerometer(true);
+  assert.equal(session.getSnapshot().accel, 'starting');
+  assert.deepEqual(ble.log.filter((x) => x.startsWith('acc')), [], 'no link yet');
+  session.hold('activity', true);
+  await settle();
+  assert.deepEqual(ble.log.filter((x) => x.startsWith('acc')), ['acc start']);
+  ble.drop();
+  assert.equal(session.getSnapshot().accel, 'starting', 'still wanted, waiting for the new link');
+  await clock.advance(2_000);
+  await settle();
+  assert.deepEqual(
+    ble.log.filter((x) => x.startsWith('acc')),
+    ['acc start', 'acc stop', 'acc start'],
+  );
+  ble.accelFrame(accFrame(20));
+  assert.equal(session.getSnapshot().accel, 'streaming');
+});
+
+test('a strap without PMD, or a stream that fails, reports the accelerometer unavailable', async () => {
+  const none = await pairedSession({ noPmd: true });
+  none.session.hold('activity', true);
+  await settle();
+  none.session.setAccelerometer(true);
+  await settle();
+  assert.equal(none.session.getSnapshot().accel, 'unavailable');
+  assert.equal(none.session.getSnapshot().link, 'connected', 'heart rate is unaffected');
+  none.session.setAccelerometer(false);
+  assert.equal(none.session.getSnapshot().accel, 'off');
+
+  const failing = await pairedSession();
+  failing.session.hold('activity', true);
+  await settle();
+  failing.session.setAccelerometer(true);
+  await settle();
+  failing.ble.failAccelerometer();
+  assert.equal(failing.session.getSnapshot().accel, 'unavailable');
+  assert.ok(failing.ble.log.includes('acc stop'));
+});
+
+test('a stream error that beats the disconnect does not leave "unavailable" up after the reconnect (#3541)', async () => {
+  const { session, ble, clock } = await pairedSession();
+  session.hold('activity', true);
+  await settle();
+  session.setAccelerometer(true);
+  await settle();
+  ble.failAccelerometer();
+  assert.equal(session.getSnapshot().accel, 'unavailable');
+  ble.drop();
+  assert.equal(session.getSnapshot().accel, 'unavailable', 'kept while the link is down');
+  await clock.advance(2_000);
+  await settle();
+  assert.equal(session.getSnapshot().accel, 'starting', 'cleared once the new link restarts the stream');
+});
+
+test('a malformed frame is ignored and releasing the walk stops the stream', async () => {
+  const { session, ble } = await pairedSession();
+  session.hold('activity', true);
+  await settle();
+  session.setAccelerometer(true);
+  await settle();
+  ble.accelFrame(new Uint8Array([0x02, 1, 2]));
+  assert.equal(session.getSnapshot().accel, 'starting');
+  session.dispose();
+  assert.ok(ble.log.includes('acc stop'));
+});
+
+test('an activity holds the strap in the background only while the recording service runs (#3541)', () => {
+  assert.equal(activityHoldWanted(true, 'background'), true);
+  assert.equal(activityHoldWanted(true, 'active'), true);
+  assert.equal(activityHoldWanted(false, 'active'), true);
+  assert.equal(activityHoldWanted(false, 'background'), false);
+  assert.equal(activityHoldWanted(false, 'inactive'), false);
+});
+
+test('the recording service starting mid-walk keeps the link and the trace (#3541)', async () => {
+  const { session, ble } = await pairedSession();
+  let state = 'active';
+  const appListeners = new Set<(s: string) => void>();
+  const appState = {
+    get currentState() {
+      return state;
+    },
+    addEventListener: (_t: 'change', l: (s: string) => void) => {
+      appListeners.add(l);
+      return { remove: () => appListeners.delete(l) };
+    },
+  };
+  const hold = holdStrapForActivity(session, appState, false);
+  await settle();
+  ble.beat(bytes(0x16, 120, 0x00, 0x02));
+  const before = session.getSnapshot();
+  assert.equal(before.recording, true);
+  assert.equal(before.trace.length > 0, true);
+  const disconnects = ble.log.filter((x) => x === 'disconnect').length;
+  hold.update(true);
+  await settle();
+  assert.equal(session.getSnapshot().link, 'connected');
+  assert.equal(session.getSnapshot().recording, true);
+  assert.deepEqual(session.getSnapshot().trace, before.trace);
+  assert.equal(ble.log.filter((x) => x === 'disconnect').length, disconnects);
+  // With the service running, backgrounding keeps the hold; the walk ending releases it.
+  state = 'background';
+  appListeners.forEach((l) => l(state));
+  assert.equal(session.getSnapshot().recording, true);
+  hold.release();
+  await settle();
+  assert.equal(session.getSnapshot().recording, false);
+  assert.equal(session.getSnapshot().link, 'idle');
+  assert.equal(appListeners.size, 0);
+});
+
+test('an indoor activity with its service running keeps the strap through the background (#3595)', async () => {
+  for (const answer of ['on', 'failed'] as const) {
+    const { session, ble } = await pairedSession();
+    let state = 'active';
+    const appListeners = new Set<(s: string) => void>();
+    const appState = {
+      get currentState() {
+        return state;
+      },
+      addEventListener: (_t: 'change', l: (s: string) => void) => {
+        appListeners.add(l);
+        return { remove: () => appListeners.delete(l) };
+      },
+    };
+    // As ActivityProvider and useRouteRecording wire it: the hold starts with the walk, the
+    // connected-device service a moment later.
+    const hold = holdStrapForActivity(session, appState, isActivityServiceRunning());
+    const stop = runActivityService(
+      {
+        start: async () =>
+          answer === 'on' ? { result: 'on', stop: async () => {} } : { result: 'failed' },
+      },
+      { title: 'TrainingAI · Activity', body: 'Tracking your treadmill' },
+      () => hold.update(isActivityServiceRunning()),
+    );
+    await settle();
+    ble.beat(bytes(0x16, 120, 0x00, 0x02));
+    const disconnects = ble.log.filter((x) => x === 'disconnect').length;
+    state = 'background';
+    appListeners.forEach((l) => l(state));
+    await settle();
+    if (answer === 'on') {
+      assert.equal(session.getSnapshot().recording, true, 'the screen going off keeps the hold');
+      assert.equal(session.getSnapshot().link, 'connected');
+      assert.equal(ble.log.filter((x) => x === 'disconnect').length, disconnects);
+      const trace = session.getSnapshot().trace.length;
+      ble.beat(bytes(0x16, 121, 0x00, 0x02));
+      assert.equal(session.getSnapshot().trace.length > trace, true, 'beats keep landing while locked');
+    } else {
+      // Refused: the hold is foreground-only, as before, and the screen shows the notice.
+      assert.equal(session.getSnapshot().recording, false);
+    }
+    stop();
+    hold.release();
+    await settle();
+    assert.equal(isActivityServiceRunning(), false);
+    assert.equal(session.getSnapshot().link, 'idle');
+  }
+});
+
+test('holding the activity twice does not reset the recording (#3541)', async () => {
+  const { session, ble } = await pairedSession();
+  session.hold('activity', true);
+  await settle();
+  ble.beat(bytes(0x16, 120, 0x00, 0x02));
+  const trace = session.getSnapshot().trace;
+  session.hold('activity', true);
+  assert.deepEqual(session.getSnapshot().trace, trace);
+});
+
+test('the strap publishes how many samples wait to upload, for Data & Sync to count (#3655)', async () => {
+  const { session, ble, clock } = await pairedSession({ noOutbox: true });
+  let online = false;
+  session.setOutbox(
+    new HrOutbox(memoryStorage(), {
+      origin: 'https://example.test',
+      userId: 'u1',
+      post: async () => {
+        if (!online) throw new Error('Offline');
+        return { ok: true };
+      },
+    }),
+  );
+  await settle();
+  assert.equal(session.getSnapshot().queued, 0);
+  session.hold('workout', true);
+  await settle();
+  for (let i = 0; i < 3; i++) {
+    ble.beat(bytes(0x06, 120));
+    await clock.advance(1_000);
+  }
+  await clock.advance(10_000);
+  await settle();
+  assert.ok(session.getSnapshot().queued > 0, 'kept on the phone while offline');
+  online = true;
+  session.sync();
+  await settle();
+  await settle();
+  assert.equal(session.getSnapshot().queued, 0);
+  session.setOutbox(null);
+  assert.equal(session.getSnapshot().queued, 0);
+});
+
+// #4373: the dropped-sample line is the signed-in account's own, and it goes away after a clean upload.
+const refusing = () => Promise.reject(new ApiError(400, undefined, undefined, undefined, true));
+
+test('switching account publishes the new outbox\'s own dropped count at once (#4373)', async () => {
+  const clock = fakeTimers();
+  const session = new StrapSession({
+    ble: fakeBle().adapter,
+    storage: memoryStorage(),
+    now: clock.now,
+    timers: clock.timers,
+  });
+  const a = new HrOutbox(memoryStorage(), { origin: 'https://example.test', userId: 'a', post: refusing });
+  await a.append(samples(3));
+  session.setOutbox(a);
+  await settle();
+  assert.equal(session.getSnapshot().refused, 3);
+  const b = new HrOutbox(memoryStorage(), {
+    origin: 'https://example.test',
+    userId: 'b',
+    post: () => new Promise(() => {}),
+  });
+  await b.append(samples(2));
+  session.setOutbox(b);
+  assert.equal(session.getSnapshot().refused, 0);
+  assert.equal(session.getSnapshot().queued, 2);
+});
+
+test('a clean upload after a drop clears the dropped count (#4373)', async () => {
+  let fail = true;
+  const outbox = new HrOutbox(memoryStorage(), {
+    origin: 'https://example.test',
+    userId: 'u1',
+    post: async () => (fail ? refusing() : { ok: true }),
+  });
+  await outbox.append(samples(3));
+  await outbox.sync();
+  assert.equal(outbox.refusedSamples(), 3);
+  await outbox.sync(); // nothing to send: the line stays until something uploads
+  assert.equal(outbox.refusedSamples(), 3);
+  fail = false;
+  await outbox.append(samples(2));
+  await outbox.sync();
+  assert.equal(outbox.refusedSamples(), 0);
+});
+
+test('a pass that drops again, or stops on a retryable failure, keeps the count (#4373)', async () => {
+  let mode: 'refuse' | 'retry' = 'refuse';
+  const outbox = new HrOutbox(memoryStorage(), {
+    origin: 'https://example.test',
+    userId: 'u1',
+    post: async () => (mode === 'refuse' ? refusing() : Promise.reject(new ApiError(429))),
+  });
+  await outbox.append(samples(3));
+  await outbox.sync();
+  mode = 'retry';
+  await outbox.append(samples(2));
+  await outbox.sync();
+  assert.equal(outbox.refusedSamples(), 3);
+});
+
+// #4565 item 5: what the four-hour cap cuts is counted, saved with the queue, and said in the note.
+test('the cap counts what it cuts, and the count survives a restart', async () => {
+  const storage = memoryStorage();
+  const connection = { origin: 'https://example.test', userId: 'u1', post: () => Promise.reject(new ApiError(503)) };
+  const outbox = new HrOutbox(storage, connection);
+  await outbox.append(samples(14_900));
+  assert.equal(outbox.pending(), 14_400);
+  assert.equal(outbox.refusedSamples(), 0);
+  assert.equal(outbox.cutSamples(), 500);
+  const reopened = new HrOutbox(storage, connection);
+  await reopened.append(samples(10));
+  assert.equal(reopened.cutSamples(), 510);
+});
+
+test('another account does not inherit the cut count', async () => {
+  const storage = memoryStorage();
+  const post = () => Promise.reject(new ApiError(503));
+  await new HrOutbox(storage, { origin: 'https://example.test', userId: 'a', post }).append(samples(14_500));
+  const b = new HrOutbox(storage, { origin: 'https://example.test', userId: 'b', post });
+  await b.append(samples(1));
+  assert.equal(b.cutSamples(), 0);
+});
+
+test('a clean upload that empties the queue clears the cut count, a failed one keeps it', async () => {
+  let fail = true;
+  const storage = memoryStorage();
+  const connection = {
+    origin: 'https://example.test',
+    userId: 'u1',
+    post: async () => (fail ? Promise.reject(new ApiError(503)) : { ok: true }),
+  };
+  const outbox = new HrOutbox(storage, connection);
+  await outbox.append(samples(14_500));
+  await outbox.sync();
+  assert.equal(outbox.cutSamples(), 100);
+  fail = false;
+  await outbox.sync();
+  assert.equal(outbox.pending(), 0);
+  assert.equal(outbox.cutSamples(), 0);
+  assert.equal(new HrOutbox(storage, connection).cutSamples(), 0);
+});
+
+test('the note names both causes in one line', () => {
+  assert.equal(refusedSamplesNote(0, 0), null);
+  assert.equal(
+    refusedSamplesNote(0, 500),
+    '500 heart-rate samples from your strap were dropped after more than four hours without a connection.',
+  );
+  assert.equal(
+    refusedSamplesNote(3, 500),
+    "503 heart-rate samples from your strap were dropped: 3 couldn't be uploaded, and 500 were dropped after more than four hours without a connection.",
+  );
+  assert.equal(refusedSamplesNote(3), "3 heart-rate samples from your strap couldn't be uploaded and were dropped.");
+});
+
+test('the session publishes the cut count', async () => {
+  const clock = fakeTimers();
+  const session = new StrapSession({ ble: fakeBle().adapter, storage: memoryStorage(), now: clock.now, timers: clock.timers });
+  const outbox = new HrOutbox(memoryStorage(), { origin: 'https://example.test', userId: 'u1', post: () => new Promise(() => {}) });
+  await outbox.append(samples(14_450));
+  session.setOutbox(outbox);
+  await settle();
+  assert.equal(session.getSnapshot().cut, 50);
 });

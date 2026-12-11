@@ -14,7 +14,7 @@ import { logMealItems } from '../log-meal'
 
 function mealOf(names: string[]): SavedMeal {
   return {
-    id: 'meal-x', userId: 'u1', name: 'Fallback Meal', createdAt: new Date(),
+    id: 'meal-x', userId: 'u1', name: 'Fallback Meal', servings: 1, imageDataUri: null, mealTypeIds: [], createdAt: new Date(),
     items: names.map((name, i) => ({
       id: `smi-${i}`, savedMealId: 'meal-x', foodItemId: `item-${i}`, quantityMultiplier: 1,
       foodItem: {

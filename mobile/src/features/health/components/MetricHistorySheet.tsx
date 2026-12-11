@@ -1,6 +1,8 @@
+import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { useState } from 'react';
 import { AppText, Badge, Card, LineChart, ListRow, Sheet, Stack } from '../../../shared/ui';
 import { useHealthData } from '../data/HealthDataProvider';
+import { bodyMetricText } from '../data/body-view';
 import { displayFat, metricValue, type BodyRow } from '../data/models';
 export const metricDefinitions = {
   weightKg: { label: 'Body Weight', unit: 'kg', decimals: 1 },
@@ -24,6 +26,8 @@ export function MetricHistorySheet({
   const [selected, setSelected] = useState<BodyRow | null>(null);
   const rows = health.body?.recent ?? [];
   const value = (row: BodyRow) => (field === 'bodyFat' ? displayFat(row) : row[field]);
+  const text = (shown: number | null | undefined) =>
+    bodyMetricText(field, shown, definition.unit, definition.decimals);
   return (
     <Sheet visible title={definition.label} onClose={onClose}>
       {health.bodyError && <AppText tone="muted">{health.bodyError}</AppText>}
@@ -44,21 +48,21 @@ export function MetricHistorySheet({
         .map((row) => (
           <ListRow
             key={row.date}
-            title={row.date}
-            subtitle={metricValue(value(row), definition.unit, definition.decimals)}
+            title={formatDateDisplay(row.date, 'short')}
+            subtitle={text(value(row))}
             onPress={() => setSelected(row)}
           />
         ))}
       {selected && (
         <Card>
           <Stack direction="row" justify="space-between">
-            <AppText variant="heading">{selected.date}</AppText>
+            <AppText variant="heading">{formatDateDisplay(selected.date, 'short')}</AppText>
             {field === 'bodyFat' && selected.bodyFatIsCorrected && (
               <Badge label="DEXA corrected" />
             )}
           </Stack>
           <AppText variant="title">
-            {metricValue(value(selected), definition.unit, definition.decimals)}
+            {text(value(selected))}
           </AppText>
           {field === 'bodyFat' && selected.bodyFatIsCorrected && (
             <AppText variant="caption" tone="muted">

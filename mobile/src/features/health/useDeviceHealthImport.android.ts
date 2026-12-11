@@ -5,7 +5,7 @@ import { useAccountContext } from '../account/AccountProvider';
 import { useLocalStorage } from '../../core/storage/StorageProvider';
 import { useWorkoutResources } from '../workouts/data/WorkoutDataProvider';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
-import { healthReadPaths } from '../../core/sync/health-invalidation';
+import { expireInBackground, healthReadPaths } from '../../core/sync/health-invalidation';
 import {
   HealthConnectImportStore,
   emptyHealthConnectImport,
@@ -40,8 +40,8 @@ export function useDeviceHealthImport(): DeviceImportState {
               hasHistoryPermission: hasHealthConnectHistoryPermission,
             },
             () => {
-              resources?.invalidate(healthReadPaths);
-              invalidate();
+              expireInBackground(resources, healthReadPaths);
+              invalidate({ background: true });
               void resources?.refreshVisible();
             },
             undefined,
@@ -55,10 +55,11 @@ export function useDeviceHealthImport(): DeviceImportState {
   useEffect(() => {
     void store?.run();
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void store?.run(!!store.getSnapshot().pending);
+      // Back from Health Connect's own settings, a permission granted there reads at once.
+      if (state === 'active') void store?.run(store.owed() || store.awaitingFirstRead());
     });
     const timer = setInterval(() => {
-      if (AppState.currentState === 'active') void store?.run(!!store.getSnapshot().pending);
+      if (AppState.currentState === 'active') void store?.run(store.owed());
     }, 60000);
     return () => {
       clearInterval(timer);
@@ -71,5 +72,5 @@ export function useDeviceHealthImport(): DeviceImportState {
     store?.getSnapshot ?? (() => emptyHealthConnectImport),
     () => emptyHealthConnectImport,
   );
-  return { ...state, store, refresh: () => store?.run(true) ?? Promise.resolve() };
+  return { ...state, store, refresh: (options) => store?.run(true, options) ?? Promise.resolve() };
 }

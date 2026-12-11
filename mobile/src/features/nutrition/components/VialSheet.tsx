@@ -1,5 +1,6 @@
-import { isCalendarDate } from '@trainingai/shared/date-utils';
-import { useEffect, useMemo, useState } from 'react';
+import { plural } from '@trainingai/shared/format/plural';
+import { daysBetweenDateStrs, isCalendarDate } from '@trainingai/shared/date-utils';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { z } from 'zod';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import {
@@ -16,9 +17,11 @@ import {
   Stack,
   NumericStepper,
   StatusIndicator,
+  DateField,
   TextField,
 } from '../../../shared/ui';
 import { useHealthData } from '../../health/data/HealthDataProvider';
+import { bodyTrendSpec } from '../../health/data/models';
 import {
   useWorkoutResource,
   useWorkoutResources,
@@ -27,7 +30,7 @@ import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useNutrition } from '../data/NutritionProvider';
 import { confirmedCreate, UnconfirmedCreate } from '../data/confirmed-create';
 import { heartCardView } from '@trainingai/shared/nutrition/heart-response-view';
-import { type Supplement } from '../data/models';
+import { heartResponseSpec, type Supplement } from '../data/models';
 import { openedOnProblem } from '@trainingai/shared/nutrition/vial-date';
 import { concentrationWorking, doseWorking, planDose } from '@trainingai/shared/nutrition/vial-plan';
 import {
@@ -101,11 +104,17 @@ export function VialSheet({
     },
   );
   const d = draft.value;
+  const setDraftValue = draft.setValue;
+  // The seed runs once per draft, when it is ready and the vials are loaded; it reads the draft
+  // through a ref so a keystroke does not re-evaluate it.
+  const latestDraft = useRef(d);
+  latestDraft.current = d;
   useEffect(() => {
     if (draft.ready && !d.seeded && state.data) {
-      draft.setValue({
-        ...d,
-        ...(!edit && current && !d.strengthMg.trim() && !d.waterMl.trim()
+      const cur = latestDraft.current;
+      setDraftValue({
+        ...cur,
+        ...(!edit && current && !cur.strengthMg.trim() && !cur.waterMl.trim()
           ? {
               strengthMg: String(current.strengthMg),
               waterMl: String(current.waterMl),
@@ -115,7 +124,7 @@ export function VialSheet({
         seeded: true,
       });
     }
-  }, [draft.ready, d.seeded, state.data, edit]);
+  }, [draft.ready, d.seeded, setDraftValue, current, state.data, edit]);
   const mixture = {
     strengthMg: Number(d.strengthMg),
     waterMl: Number(d.waterMl),
@@ -231,10 +240,11 @@ export function VialSheet({
           keyboardType="decimal-pad"
           onChangeText={(syringeUnitsPerMl) => draft.setValue({ ...d, syringeUnitsPerMl })}
         />
-        <TextField
-          label="Opened on (YYYY-MM-DD)"
+        <DateField
+          label="Opened on"
           value={d.openedOn}
-          onChangeText={(openedOn) => draft.setValue({ ...d, openedOn })}
+          onChange={(openedOn) => draft.setValue({ ...d, openedOn })}
+          timezone={n.timezone}
         />
         <AppText variant="caption" tone={problem ? 'danger' : 'muted'}>
           {problem ??
@@ -272,7 +282,7 @@ export function VialSheet({
             </AppText>
           )}
           {plan?.dosesInVial != null && (
-            <AppText variant="caption">{plan.dosesInVial} doses this size in the vial.</AppText>
+            <AppText variant="caption">{plural(plan.dosesInVial, 'dose', 'doses')} this size in the vial.</AppText>
           )}
         </Card>
         <VialResponses supplement={supplement} since={current?.openedOn ?? null} />
@@ -347,26 +357,6 @@ export function VialSheet({
     </>
   );
 }
-const inputsSchema = z.object({
-  doses: z.array(
-    z.object({
-      supplementId: z.string(),
-      supplementName: z.string(),
-      date: z.string(),
-      amount: z.number().nullable(),
-      unit: z.string().nullable(),
-      doseText: z.string().nullable(),
-      takenAt: z.string().nullable(),
-    }),
-  ),
-  nights: z.array(
-    z.object({
-      date: z.string(),
-      restingHr: z.number().nullable(),
-      hrvMs: z.number().nullable(),
-    }),
-  ),
-});
 function VialResponses({
   supplement,
   since,
@@ -407,13 +397,12 @@ function VialResponses({
   }
   const draftBand = editBand ? { lo: Number(editBand.lo), hi: Number(editBand.hi) } : null;
   const draftValid = WeightBandSchema.safeParse(draftBand).success;
-  const heart = useWorkoutResource({
-    path: `/api/supplements/${supplement.id}/heart-response`,
-    ttl: 300000,
-    schema: inputsSchema,
-  });
+  const heart = useWorkoutResource(heartResponseSpec(supplement.id));
+  // The shared `weightTrend` covers 30 days; a vial can be older, so ask for its whole period (#2179).
+  const vialDays = since ? Math.max(30, daysBetweenDateStrs(since, health.today) + 1) : 30;
+  const trend = useWorkoutResource(bodyTrendSpec(health.today, vialDays));
   const result = weightResponse({
-    points: (health.body?.weightTrend ?? health.body?.recent ?? []).filter(
+    points: (trend.data?.weightTrend ?? health.body?.weightTrend ?? health.body?.recent ?? []).filter(
       (p) => since && p.date >= since,
     ),
     bandPctPerWeek: band,
@@ -456,7 +445,8 @@ function VialResponses({
         {result && (
           <AppText variant="caption" tone="muted">
             Your band is {result.bandLoKgPerWeek.toFixed(2)}–{result.bandHiKgPerWeek.toFixed(2)}{' '}
-            kg/wk. {result.weighIns} weigh-ins over {Math.round(result.spanDays)} days. A range
+            kg/wk. {plural(result.weighIns, 'weigh-in', 'weigh-ins')} over{' '}
+            {plural(Math.round(result.spanDays), 'day', 'days')}. A range
             crossing a boundary is not called either way.
           </AppText>
         )}

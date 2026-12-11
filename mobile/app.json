@@ -5,7 +5,15 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
     "scheme": "com.fitnessai.training",
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      }
+    },
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.fitnessai.training",
@@ -40,7 +48,14 @@
       ],
       "./src/integrations/notifications/local-only.cjs",
       "./src/integrations/notifications/exact-alarms.cjs",
-      ["expo-notifications", { "enableBackgroundRemoteNotifications": false }],
+      [
+        "expo-notifications",
+        {
+          "enableBackgroundRemoteNotifications": false,
+          "icon": "./assets/notification-icon.png",
+          "color": "#00c84e"
+        }
+      ],
       [
         "expo-calendar",
         {
@@ -50,10 +65,10 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "TrainingAi uses your location to show local weather and to record the route of a walk or run while the app is open.",
+          "locationWhenInUsePermission": "TrainingAi uses your location to show local weather and to record the route of a walk or run.",
           "isIosBackgroundLocationEnabled": false,
           "isAndroidBackgroundLocationEnabled": false,
-          "isAndroidForegroundServiceEnabled": false
+          "isAndroidForegroundServiceEnabled": true
         }
       ],
       [

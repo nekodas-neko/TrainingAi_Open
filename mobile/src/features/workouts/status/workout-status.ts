@@ -1,11 +1,12 @@
+import { plural } from '@trainingai/shared/format/plural';
 import type {
-  PromotionReport,
   WorkoutStatusModule,
   WorkoutStatusPayload,
 } from '../../../integrations/workout-status/types.ts';
-import { displayLoad } from '../logging/preferences.ts';
-import { pipPhaseFor } from '../pip/pip.ts';
+import { loadLabel } from '../logging/preferences.ts';
+import { pipPhaseFor, workoutPhaseOf } from '../pip/pip.ts';
 import { nextExerciseFlow, workoutFlow } from '../logging/flow.ts';
+import { readyTimer } from '../logging/ready-timer.ts';
 import type { WorkoutExercise, WorkoutRecord } from '../logging/workout.ts';
 
 // The Android ongoing notification / Live Update (#3249): a view of the active workout, derived
@@ -24,9 +25,9 @@ export function knownLoad(exercise: WorkoutExercise, set: WorkoutSet | undefined
   const weight = exercise.exerciseType === 'bodyweight' ? null : (numberIn(set.weight) ?? set.plannedWeight);
   const typed = numberIn(set.reps);
   const reps = typed !== null && Number.isInteger(typed) ? typed : (set.planned?.reps ?? null);
-  const weightText = weight === null ? null : `${displayLoad(weight, exercise.weightUnit)} ${exercise.weightUnit}`;
+  const weightText = weight === null ? null : loadLabel(weight, exercise.weightUnit);
   if (weightText && reps !== null) return `${weightText} × ${reps}`;
-  return weightText ?? (reps !== null ? `${reps} reps` : null);
+  return weightText ?? (reps !== null ? plural(reps, 'rep', 'reps') : null);
 }
 
 /**
@@ -34,8 +35,17 @@ export function knownLoad(exercise: WorkoutExercise, set: WorkoutSet | undefined
  * there is none open. One payload for both, so they can never disagree.
  */
 export function workoutStatusFor(workout: WorkoutRecord | null): WorkoutStatusPayload | null {
+  const status = statusWhileRunning(workout);
+  // A pause holds the screen it interrupted: the exercise, its set and the rest all stay in the
+  // payload, so the window can say what is waiting, and only the phase changes (#3255).
+  return status && workout && pipPhaseFor(workout) === 'paused'
+    ? { ...status, phase: 'paused', pausedAt: workout.pausedAt }
+    : status;
+}
+
+function statusWhileRunning(workout: WorkoutRecord | null): WorkoutStatusPayload | null {
   if (!workout || workout.status !== 'active') return null;
-  const phase = pipPhaseFor(workout);
+  const phase = workoutPhaseOf(workout);
   const base = {
     workoutId: workout.id,
     sessionName: workout.sessionName,
@@ -50,7 +60,19 @@ export function workoutStatusFor(workout: WorkoutRecord | null): WorkoutStatusPa
     restStartedAt: null,
     setsDone: 0,
     nextUp: null,
+    pausedAt: null,
     hr: null,
+    exerciseIndex: 0,
+    exerciseCount: 0,
+    workoutFrom: workout.startedAt + workout.pausedMs,
+    nextUpIndex: 0,
+    nextUpSets: 0,
+    nextUpLoad: null,
+    effortAsk: null,
+    accent: null,
+    heartColor: null,
+    readyStartedAt: null,
+    readySeconds: null,
   };
   if (phase === 'idle') return null;
   if (phase === 'pre') return { ...base, phase: 'ready', label: 'Warm-up' };
@@ -58,8 +80,10 @@ export function workoutStatusFor(workout: WorkoutRecord | null): WorkoutStatusPa
   const flow = workoutFlow(workout);
   const exercise = workout.exercises.find((x) => x.id === flow.exerciseId);
   if (!exercise) return { ...base, phase: 'ready' };
+  const place = sessionPlace(workout, exercise);
   const named = {
     ...base,
+    ...place,
     exerciseName: exercise.name,
     sets: exercise.sets.length,
     setsDone: exercise.sets.filter((set) => set.completedAt !== null).length,
@@ -79,20 +103,38 @@ export function workoutStatusFor(workout: WorkoutRecord | null): WorkoutStatusPa
   const finished = next === -1;
   const resting = workout.rest !== null;
   const after = phase === 'summary' && !workout.soloExerciseId ? nextExerciseFlow(workout) : null;
+  const upNext =
+    after && after.stage !== 'review'
+      ? workout.exercises.find((x) => x.id === after.exerciseId)
+      : undefined;
+  const prep = phase === 'ready' ? readyTimer(workout, exercise) : null;
   return {
     ...named,
     phase: resting ? 'resting' : 'ready',
+    readyStartedAt: prep?.startedAt ?? null,
+    readySeconds: prep?.seconds ?? null,
     nextSet: finished ? 0 : next + 1,
     load: finished ? null : knownLoad(exercise, exercise.sets[next]),
     restEndsAt: workout.rest?.endsAt ?? null,
     label: finished ? 'Exercise done' : null,
     // With no rest timed, the window counts up from the last set (the current app's rest anchor).
     restStartedAt: workout.rest?.startedAt ?? workout.restAnchor?.startedAt ?? null,
-    nextUp:
-      after && after.stage !== 'review'
-        ? (workout.exercises.find((x) => x.id === after.exerciseId)?.name ?? null)
-        : null,
+    nextUp: upNext?.name ?? null,
+    nextUpIndex: upNext ? sessionPlace(workout, upNext).exerciseIndex : 0,
+    nextUpSets: upNext?.sets.length ?? 0,
+    nextUpLoad: upNext ? knownLoad(upNext, upNext.sets[0]) : null,
   };
+}
+
+/** "Exercise 2 of 5", counted as the workout screen counts: re-logs and swapped-out ones aside. */
+/** "Exercise n of m": a re-log takes the place of the exercise it repeats, and is not one more. */
+export function sessionPlace(
+  workout: WorkoutRecord,
+  exercise: Pick<WorkoutRecord['exercises'][number], 'id' | 'relogOf'>,
+) {
+  const listed = workout.exercises.filter((x) => !x.retired && !x.relogOf);
+  const index = listed.findIndex((x) => x.id === (exercise.relogOf ?? exercise.id));
+  return { exerciseIndex: index + 1, exerciseCount: listed.length };
 }
 
 /** Never throws: a missing notification must never break the workout that asked for it. */
@@ -144,15 +186,4 @@ export function createWorkoutStatusReporter(
 /** Removes the notification whoever posted it, such as an earlier process of the old account. */
 export function clearWorkoutStatus(native: Pick<WorkoutStatusModule, 'clear'> | null) {
   safely(() => native?.clear());
-}
-
-/**
- * The one line sent to the error reporter once per app start, so the phone check has ground truth
- * on whether Android promoted the notification. Booleans and a named platform level only: the
- * reporter scrubs every digit, and no exercise or weight belongs in it.
- */
-export function promotionDiagnostic(report: PromotionReport) {
-  const level =
-    report.sdkFull >= 3_600_001 ? 'baklava-later' : report.sdkFull >= 3_600_000 ? 'baklava' : 'older';
-  return `Workout status promotion: promoted=${report.promoted} posted=${report.posted} level=${level} canpost=${report.canPostPromoted}`;
 }

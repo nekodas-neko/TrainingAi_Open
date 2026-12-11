@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import type { ScopedStorage } from '../storage/LocalStorage.ts';
+import { withDeadline } from './deadline.ts';
+import { isLocalWriteFailure } from '../storage/write-failure.ts';
 
 // One kind of history, downloaded one key (a date, a month or a view name) at a time. `keys` is
 // ordered newest first, so an interrupted download has already saved the most useful days.
@@ -14,13 +16,23 @@ export type HistoryDomain = {
 // Thrown by a domain whose source is briefly busy: the download stops and carries on later
 // rather than skipping the key.
 export class RetryLater extends Error {}
-type Failure = 'offline' | 'account' | 'busy' | 'unreadable';
-// An HTTP status or a reply that does not parse comes from the server; anything else thrown by a
-// read (a fetch that never connected) is the phone being offline.
-function classify(error: unknown): Failure {
+// One request (a day, a month, a view) that gets no answer, and a run that has gone on this long,
+// each stop the download in a resumable state instead of leaving it "running" for good (#3906).
+export const HISTORY_REQUEST_MS = 40_000;
+export const HISTORY_RUN_MS = 10 * 60_000;
+export class NoAnswer extends Error {}
+class RunLong extends Error {}
+export type Failure = 'offline' | 'account' | 'busy' | 'unreadable' | 'slow' | 'long' | 'local';
+// A write this phone's storage refused is the phone's own (#4565). An HTTP status or a reply that
+// does not parse comes from the server; anything else thrown by a read (a fetch that never connected,
+// a session that could not be renewed, a reply cut off part way) is the phone being offline.
+export function classify(error: unknown): Failure {
+  if (isLocalWriteFailure(error)) return 'local';
   if (error instanceof RetryLater) {
     return 'busy';
   }
+  if (error instanceof NoAnswer) return 'slow';
+  if (error instanceof RunLong) return 'long';
   const status =
     error && typeof error === 'object' && 'status' in error && typeof error.status === 'number'
       ? error.status
@@ -37,14 +49,21 @@ function classify(error: unknown): Failure {
   return 'offline';
 }
 const failureText: Record<Exclude<Failure, 'unreadable'>, string> = {
+  slow: 'History download paused: a request got no answer. It carries on from where it stopped.',
+  long: 'History download paused to rest. It carries on from where it stopped.',
   offline:
     'History download paused: no connection. It carries on from where it stopped once you are online.',
   account: 'History download paused: check your account, then tap Resume.',
   busy: 'History download paused: TrainingAi is busy. It carries on from where it stopped.',
+  local: 'History download paused: could not save to this phone. Free some space, then tap Resume.',
 };
 // A key the server keeps failing to serve is skipped after this many reads, so one bad day cannot
 // hold back every older one. Skipped keys are counted and shown when the download ends.
 const ATTEMPTS = 3;
+// #4483: the cursors are written every this many keys, and whenever the run stops for any reason, so
+// a kill re-reads at most this many keys. A key is saved by its own read before its cursor moves, and
+// reading it again overwrites the same keyed copy.
+export const CURSOR_BATCH = 10;
 // The anchor day is fixed when a download starts, so a resume after midnight walks the same keys.
 export type HistoryPlan = { anchor: string; days: number };
 export type HistoryDownloadStatus = 'idle' | 'running' | 'paused' | 'failed' | 'complete';
@@ -96,6 +115,8 @@ export class HistoryDownload {
   private cursors: Record<string, string | null> = {};
   private skipped: Record<string, string[]> = {};
   private running: Promise<void> | null = null;
+  // Why the last run stopped, in memory only: a phone-side failure is not retried on every foreground.
+  private stoppedFor: Failure | null = null;
   private initializing: Promise<void> | null = null;
   constructor(
     private storage: ScopedStorage,
@@ -174,7 +195,11 @@ export class HistoryDownload {
   // cursors. One the user cancelled waits for them.
   async resumeIfInterrupted() {
     await this.initialize();
-    if (!this.running && (this.current.status === 'running' || this.current.status === 'failed')) {
+    if (
+      !this.running &&
+      this.stoppedFor !== 'local' &&
+      (this.current.status === 'running' || this.current.status === 'failed')
+    ) {
       await this.resume();
     }
   }
@@ -212,6 +237,7 @@ export class HistoryDownload {
   }
   private go() {
     const generation = ++this.generation;
+    this.stoppedFor = null;
     this.publish({ status: 'running', error: null });
     this.running = this.run(generation).finally(() => {
       if (generation === this.generation) {
@@ -221,6 +247,8 @@ export class HistoryDownload {
     return this.running;
   }
   private async run(generation: number) {
+    const startedAt = Date.now();
+    let unwritten = 0;
     try {
       await this.save('running');
       for (const domain of this.domains) {
@@ -228,6 +256,7 @@ export class HistoryDownload {
           if (generation !== this.generation) {
             return;
           }
+          if (Date.now() - startedAt > HISTORY_RUN_MS) throw new RunLong();
           const item = domain.keys[index];
           const fetched = await this.fetch(domain, item, generation);
           if (generation !== this.generation) {
@@ -240,7 +269,10 @@ export class HistoryDownload {
             };
           }
           this.cursors = { ...this.cursors, [domain.id]: item };
-          await this.save('running');
+          if (++unwritten >= CURSOR_BATCH) {
+            await this.save('running');
+            unwritten = 0;
+          }
           this.publish({});
         }
       }
@@ -253,6 +285,7 @@ export class HistoryDownload {
         return;
       }
       const failure = classify(error);
+      this.stoppedFor = failure;
       this.publish({
         status: 'failed',
         error: failureText[failure === 'unreadable' ? 'offline' : failure],
@@ -265,7 +298,17 @@ export class HistoryDownload {
   private async fetch(domain: HistoryDomain, key: string, generation: number) {
     for (let attempt = 1; ; attempt++) {
       try {
-        await domain.fetch(key);
+        // The read itself is not stopped; the cursor stays on this key, and a late save of it only
+        // overwrites the same keyed copy.
+        await withDeadline(
+          Promise.resolve().then(() => domain.fetch(key)),
+          HISTORY_REQUEST_MS,
+          'no answer',
+        ).catch((error: unknown) => {
+          throw error instanceof Error && error.message === 'no answer' && !(error instanceof RetryLater)
+            ? new NoAnswer('no answer')
+            : error;
+        });
         return true;
       } catch (error) {
         if (classify(error) !== 'unreadable' || generation !== this.generation) {

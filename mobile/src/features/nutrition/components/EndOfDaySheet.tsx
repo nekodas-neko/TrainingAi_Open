@@ -1,9 +1,10 @@
 import { prefillEveningScales } from '@trainingai/shared/nutrition/day-checkin-prefill';
 import { buildTodayInsight } from '@trainingai/shared/nutrition/day-insight';
 import { EVENING_SCALES } from '@trainingai/shared/types/day-checkin';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView } from 'react-native';
 import { z } from 'zod';
+import { readDayDigest } from '../data/models';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import {
   AppButton,
@@ -16,6 +17,7 @@ import {
   Stack,
   StatusIndicator,
   TextField,
+  SheetFooter,
 } from '../../../shared/ui';
 import { HealthViewReady } from '../../health/components/HealthViewReady';
 import { useHealthData } from '../../health/data/HealthDataProvider';
@@ -39,6 +41,8 @@ import { DayReviewTrends, MealBackfill } from './DayReviewDetails';
 import { FoodLogger } from './FoodLogger';
 import { DayTotals } from './DayTotals';
 import { aiFailureText } from '../../account/api/client';
+import { digestCardText } from '../data/day-digest';
+import { eveningBatteryLabel } from '../data/evening-battery-label';
 import { failureNotice } from '../../../core/reporting/index.ts';
 const scalesSchema = z.object({
   physicalTiredness: z.number().min(1).max(5),
@@ -77,9 +81,11 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
   const [index, setIndex] = useState(0);
   const [logger, setLogger] = useState<string | null>(null);
   const [digest, setDigest] = useState<string | null>(null);
+  const [digestAnswered, setDigestAnswered] = useState(false);
   const [digestError, setDigestError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const setDraftValue = draft.setValue;
   const steps = visibleReviewSteps({
     mealTypes: n.view.mealTypes,
     loggedMealTypeIds: Object.entries(n.view.mealStatuses)
@@ -113,14 +119,12 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
       .passthrough()
       .safeParse(n.view.checkin);
     const body = health.body?.recent.find((row) => row.date === date);
-    draft.setValue({
+    setDraftValue({
       seeded: true,
       scales: raw.success
         ? raw.data
         : prefillEveningScales({
-            batteryLabel: battery.data?.hasData
-              ? (battery.data.label as 'Charged' | 'Good' | 'Low' | 'Drained')
-              : null,
+            batteryLabel: eveningBatteryLabel(battery.data),
             steps: body?.steps,
             waterMl: body?.waterMl,
           }),
@@ -131,48 +135,68 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
   }, [
     draft.ready,
     draft.value.seeded,
+    draft.value.edited,
+    setDraftValue,
+    date,
+    n.today,
     n.view.checkin,
     n.loaded,
     n.errors,
     battery.data,
     battery.loading,
     battery.error,
+    health.connected,
     health.body,
+    health.bodyError,
+    health.error,
   ]);
+  // The digest is one request (no model call since #3286). `n.today` is a dependency so the effect notices midnight, but a
+  // re-render with the same day must not call the route again: this holds the date last requested.
+  const digestRequestedFor = useRef<string | null>(null);
+  const mounted = useRef(true);
+  const shownDate = useRef(date);
+  shownDate.current = date;
   useEffect(() => {
-    if (!resources || date !== n.today) {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!resources || date !== n.today || digestRequestedFor.current === date) {
       return;
     }
-    let active = true;
+    digestRequestedFor.current = date;
+    const active = () => mounted.current && shownDate.current === date;
     void (async () => {
       try {
-        const schema = z.object({ digest: z.string().nullable(), date: z.string() });
-        const cached = await resources.draft(`nutrition-day-digest:${date}`, schema);
-        if (active && cached) {
+        const shown = await readDayDigest(resources, date, Date.now, (cached) => {
+          if (!active()) return;
           setDigest(cached.digest);
-        }
-        const response = schema.parse(await resources.connection.post('/api/daily-digest', {}));
-        if (response.date !== date) {
-          return;
-        }
-        await resources.saveDraft(`nutrition-day-digest:${date}`, response);
-        if (active) {
-          setDigest(response.digest);
+          // A cached summary is a real answer; a cached empty one may be stale (a meal logged
+          // since), so only the server's reply may say there is nothing to summarise.
+          if (cached.digest) setDigestAnswered(true);
+        });
+        // #4547. A marked answer quotes a lower step figure: it never replaces a good copy of this day
+        // kept under half an hour, on screen or on disk.
+        if (shown && active()) {
+          setDigest(shown.digest);
+          setDigestAnswered(true);
         }
       } catch (cause) {
-        if (active) {
+        if (active()) {
           setDigestError(aiFailureText(cause, 'Could not load the day’s summary.'));
         }
       }
     })();
-    return () => {
-      active = false;
-    };
-  }, [resources, date]);
+  }, [resources, date, n.today]);
+  // #4431: a ref, because two taps in one frame both see `busy` as false.
+  const saving = useRef(false);
   async function save() {
-    if (!n.store || busy) {
+    if (!n.store || busy || saving.current) {
       return;
     }
+    saving.current = true;
     setBusy(true);
     try {
       await n.store.enqueue([
@@ -192,6 +216,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
     } catch (failure) {
       setError(failureNotice('Could not save the review. Your draft is still here.', failure));
     } finally {
+      saving.current = false;
       setBusy(false);
     }
   }
@@ -201,6 +226,12 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
     batteryDrained: battery.data?.hasData ? battery.data.drained : null,
     scales: input.scales,
     soreMuscles: input.soreMuscles,
+  });
+  const digestLine = digestCardText({
+    isToday: date === n.today,
+    answered: digestAnswered,
+    digest,
+    error: digestError,
   });
   return (
     <>
@@ -217,16 +248,14 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
           />
         }
         footer={
-          <Stack direction="row">
-            {position > 0 && (
-              <AppButton
-                title="Previous"
-                variant="secondary"
-                onPress={() => setIndex((i) => Math.max(0, i - 1))}
-              />
-            )}
+          <SheetFooter
+            back={
+              position > 0
+                ? { title: 'Previous', onPress: () => setIndex((i) => Math.max(0, i - 1)) }
+                : undefined
+            }
+          >
             <AppButton
-              style={{ flex: 1 }}
               title={position === steps.length - 1 ? 'Save' : 'Next'}
               disabled={!draft.ready}
               busy={busy}
@@ -238,7 +267,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
                 }
               }}
             />
-          </Stack>
+          </SheetFooter>
         }
       >
         {step === 'day' ? (
@@ -248,14 +277,10 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
                 Your day
               </AppText>
               <ScrollView nestedScrollEnabled style={{ flex: 1 }}>
-                {digest ? (
-                  <MarkdownText>{digest}</MarkdownText>
+                {digestLine === null ? (
+                  <MarkdownText>{digest ?? ''}</MarkdownText>
                 ) : (
-                  <AppText tone="muted">
-                    {date !== n.today
-                      ? 'The daily digest is available for today.'
-                      : (digestError ?? 'Preparing your day’s summary…')}
-                  </AppText>
+                  <AppText tone="muted">{digestLine}</AppText>
                 )}
               </ScrollView>
             </Card>

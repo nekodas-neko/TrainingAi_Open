@@ -11,6 +11,7 @@ import {
   coverTicks,
   niceTicks,
   tickLabels,
+  withAxisUnit,
   yPixel,
   type ChartTarget,
 } from './chartScale';
@@ -35,6 +36,9 @@ export function BarChart({
   target: targetProp,
   tickCount,
   formatTick,
+  axisUnit,
+  labelGap = 0,
+  labelWeight,
 }: {
   label: string;
   height?: number;
@@ -51,6 +55,12 @@ export function BarChart({
   tickCount?: number;
   /** Writes a y label; the default is `tickLabels`' full numbers. */
   formatTick?: (value: number) => string;
+  /** Named once on the axis, after the top label. Unset leaves the axis as it was; the spoken label always uses `unit`. */
+  axisUnit?: string;
+  /** Space between the bars and their labels (chart.js pads its x ticks by a few px). */
+  labelGap?: number;
+  /** Weight of the bar labels; unset keeps the text variant's own. */
+  labelWeight?: '400' | '500' | '600' | '700';
   bars: readonly {
     label: string;
     /** What a screen reader says for this bar when the visible label is not enough ("M" → "Monday"). */
@@ -73,7 +83,7 @@ export function BarChart({
       ? niceTicks(0, wanted)
       : coverTicks(niceTicks(0, wanted, tickCount), wanted) : [];
   const top = ticks.length ? Math.max(wanted, ticks[ticks.length - 1]) : wanted;
-  const tickTexts = formatTick ? ticks.map(formatTick) : tickLabels(ticks);
+  const tickTexts = withAxisUnit(formatTick ? ticks.map(formatTick) : tickLabels(ticks), axisUnit);
   const toY = (v: number) => yPixel(v, 0, top, plotHeight);
   const row = (
     <Stack
@@ -141,9 +151,12 @@ export function BarChart({
               )}
             </Svg>
             <AppText
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.7}
               variant={readable ? 'caption' : 'micro'}
               tone={bar.selected ? 'brand' : readable ? 'text' : 'muted'}
-              style={{ textAlign: 'center' }}
+              style={{ textAlign: 'center', marginTop: labelGap, ...(labelWeight ? { fontWeight: labelWeight } : null) }}
             >
               {bar.label}
               {bar.annotation ? ` (${bar.annotation})` : ''}
@@ -163,12 +176,11 @@ export function BarChart({
         />
       )}
       <View style={{ flex: 1 }}>
+        <ChartGuides part="grid" height={plotHeight} gridYs={gridlines || yAxis ? ticks.map(toY) : []} />
         {row}
-        <ChartGuides
-          height={plotHeight}
-          gridYs={gridlines || yAxis ? ticks.map(toY) : []}
-          target={target ? { y: toY(target.value), label: target.label } : undefined}
-        />
+        {target && (
+          <ChartGuides part="target" height={plotHeight} target={{ y: toY(target.value), label: target.label }} />
+        )}
       </View>
     </View>
   );

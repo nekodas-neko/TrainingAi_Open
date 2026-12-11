@@ -17,7 +17,7 @@ const TEST_USER_ID = '00000000-0000-4000-8000-00000000d019'
 const ANCHOR_DS = 1_000_000
 const ANCHOR_UTC = new Date('2026-07-29T00:00:00.000Z')
 
-const upsertStepLiveWindow = vi.fn(async () => ({}))
+const upsertStepLiveWindow = vi.fn(async (_userId: string, _window: { startDs: number; endDs: number }) => ({}))
 
 vi.mock('@/auth', () => ({
   auth: vi.fn(async () => ({ user: { id: TEST_USER_ID, timezone: 'Australia/Brisbane' } })),
@@ -50,7 +50,7 @@ const post = async (body: unknown) => {
 /** ds span of the window the route wrote, in seconds. */
 const writtenSpanSec = (): number => {
   expect(upsertStepLiveWindow).toHaveBeenCalled()
-  const w = upsertStepLiveWindow.mock.calls.at(-1)![1] as { startDs: number; endDs: number }
+  const w = upsertStepLiveWindow.mock.calls.at(-1)![1]
   return (w.endDs - w.startDs) / 10
 }
 

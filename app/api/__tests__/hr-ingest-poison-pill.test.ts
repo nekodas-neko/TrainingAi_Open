@@ -6,8 +6,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 vi.mock('@/auth', () => ({
   auth: vi.fn(async () => ({ user: { id: 'u1', timezone: 'Australia/Brisbane' } })),
 }))
-const upsertOuraHeartrate = vi.fn(async () => {})
-const insertRrIntervals = vi.fn(async () => {})
+const upsertOuraHeartrate = vi.fn(async (_userId: string, _rows: { timestamp: Date; bpm: number; source: string | null }[]) => {})
+const insertRrIntervals = vi.fn(async (_userId: string, _rows: { at: Date; rrMs: number }[]) => {})
 vi.mock('@/lib/data', () => ({
   getRepositoryAsync: vi.fn(async () => ({ upsertOuraHeartrate, insertRrIntervals, dropZoneMinutesFrom: async () => {} })),
 }))
@@ -35,7 +35,7 @@ describe('POST /api/hr-ingest — per-sample tolerance (G-2)', () => {
     const body = await res.json()
     expect(body.stored).toBe(2)
     const stored = upsertOuraHeartrate.mock.calls[0][1]
-    expect(stored.map((s: { bpm: number }) => s.bpm)).toEqual([132, 134])
+    expect(stored.map((s) => s.bpm)).toEqual([132, 134])
   })
 
   it('drops an RR artifact but keeps the plausible beats in the same sample', async () => {
@@ -46,7 +46,7 @@ describe('POST /api/hr-ingest — per-sample tolerance (G-2)', () => {
     const body = await res.json()
     expect(body.rrStored).toBe(2)
     const rows = insertRrIntervals.mock.calls[0][1]
-    expect(rows.map((r: { rrMs: number }) => r.rrMs).sort()).toEqual([900, 950])
+    expect(rows.map((r) => r.rrMs).sort()).toEqual([900, 950])
   })
 
   it('still 400s on a structurally invalid payload', async () => {
@@ -70,7 +70,7 @@ describe('POST /api/hr-ingest — per-sample tolerance (G-2)', () => {
     expect(res.status).toBe(200)
     const body = await res.json()
     expect(body.stored).toBe(1)
-    expect(upsertOuraHeartrate.mock.calls[0][1].map((s: { bpm: number }) => s.bpm)).toEqual([120])
+    expect(upsertOuraHeartrate.mock.calls[0][1].map((s) => s.bpm)).toEqual([120])
   })
 
   it('SEC-I1: 400s on an absurd (Invalid-Date) epoch that would 500 the driver', async () => {

@@ -1,9 +1,10 @@
 import { randomUUID } from 'expo-crypto';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { SortableStack } from '../../shared/ui';
+import { useUndo } from '../../shared/ui/undo/UndoProvider';
 import type { LibraryExercise, SavedStyle } from '../workouts/data/models';
 import type { ProgramDraft } from './editor-model';
-import { identifyProgramDraft, reorderSessions } from './reorder-model';
+import { identifyProgramDraft, reorderSessions, withoutSession, withSession } from './reorder-model';
 import { SessionEditor } from './SessionEditor';
 
 export function ProgramSessionList({
@@ -13,6 +14,7 @@ export function ProgramSessionList({
   styles,
   removable = false,
   disabled = false,
+  savedLifts,
 }: {
   draft: ProgramDraft;
   onChange: (draft: ProgramDraft) => void;
@@ -20,8 +22,13 @@ export function ProgramSessionList({
   styles: SavedStyle[];
   removable?: boolean;
   disabled?: boolean;
+  savedLifts?: ReadonlyMap<string, string>;
 }) {
   const value = useMemo(() => identifyProgramDraft(draft, randomUUID), [draft]);
+  const undo = useUndo();
+  // An undo runs later, so it restores into the draft as it is then, not as it was when removed.
+  const latest = useRef(value);
+  latest.current = value;
   useEffect(() => {
     if (value !== draft) onChange(value);
   }, [value, draft, onChange]);
@@ -42,13 +49,20 @@ export function ProgramSessionList({
             styles={styles}
             handle={handle}
             disabled={disabled}
+            savedLifts={savedLifts}
             onRemove={
               removable
-                ? () =>
-                    onChange({
-                      ...value,
-                      sessions: value.sessions.filter((session) => session.id !== id),
-                    })
+                ? () => {
+                    const removed = withoutSession(latest.current, id);
+                    if (!removed) return;
+                    void undo.perform({
+                      key: `session-remove:${id}`,
+                      label: `Removed ${removed.session.name || 'session'}`,
+                      apply: async () => onChange(removed.next),
+                      revert: async () =>
+                        onChange(withSession(latest.current, removed.session, removed.index)),
+                    });
+                  }
                 : undefined
             }
           />

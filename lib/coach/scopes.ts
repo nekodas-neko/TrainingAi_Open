@@ -1,5 +1,6 @@
 import { CHOICE_SOURCES, WIDGET_TOOL_NAMES, type ChoiceSource, type WidgetToolName } from './widgets'
-import { COACH_PATCH_DOMAINS, type CoachPatchDomain } from './patch'
+import { TREND_METRICS, NUTRITION_TREND_METRICS, type TrendMetric } from '@/lib/ai-chat/trend-series'
+import { COACH_PATCH_DOMAINS, GATED_PATCH_DOMAINS, type CoachPatchDomain } from './patch'
 
 /**
  * A named Coach scope — what this conversation is about, expressed as what it can reach (LA-47).
@@ -21,6 +22,8 @@ import { COACH_PATCH_DOMAINS, type CoachPatchDomain } from './patch'
 export interface CoachScope {
   /** Read tools (`lib/ai-chat/tools.ts`) this scope may call. `null` means every one of them. */
   readTools: readonly string[] | null
+  /** Metrics `getTrendSeries` may read. Narrowing the enum makes an out-of-scope metric a schema error, as for `choiceSources`. */
+  trendMetrics: readonly TrendMetric[]
   /** Widget tools this scope may render. */
   widgetTools: readonly WidgetToolName[]
   /** Sources `renderChoiceList` may name. Narrowing the enum makes an out-of-scope source a
@@ -29,6 +32,10 @@ export interface CoachScope {
   /** Patch domains this scope may propose against. The apply path already refuses a field outside
    *  its domain; this refuses the domain itself. */
   patchDomains: readonly CoachPatchDomain[]
+  /** #3896 step 5: gated domains (`GATED_PATCH_DOMAINS`) this scope may offer, only to a client that
+   *  names them (`withClientDomains`). Not in `patchDomains` until then, so a caller that never
+   *  declares anything — an older build, the web app, a test — cannot be offered one. */
+  gatedPatchDomains?: readonly CoachPatchDomain[]
   /** Appended to the system prompt. Says what this conversation is for, never what it may not do —
    *  the fields above already answer that, and a list of prohibitions reads as a challenge. */
   systemSection: string
@@ -40,6 +47,8 @@ const NUTRITION_READ_TOOLS = [
   'getMealPlan',
   'getDayCheckins',
   'getMilestones',
+  // Weekly nutrition series: the other nutrition tools are one date per call.
+  'getTrendSeries',
 ] as const
 
 /**
@@ -54,13 +63,18 @@ const NUTRITION_READ_TOOLS = [
 export const COACH_SCOPES = {
   general: {
     readTools: null,
+    trendMetrics: TREND_METRICS,
     widgetTools: Object.keys(WIDGET_TOOL_NAMES) as WidgetToolName[],
     choiceSources: CHOICE_SOURCES,
-    patchDomains: COACH_PATCH_DOMAINS,
+    patchDomains: COACH_PATCH_DOMAINS.filter(d => !GATED_PATCH_DOMAINS.includes(d)),
+    gatedPatchDomains: GATED_PATCH_DOMAINS,
     systemSection: '',
   },
   nutrition: {
     readTools: NUTRITION_READ_TOOLS,
+    // Food only: the weight, sleep and training series belong to the general conversation, which the
+    // nutrition one already hands off to.
+    trendMetrics: NUTRITION_TREND_METRICS,
     widgetTools: ['renderChoiceList', 'proposeChange', 'handOff', 'askForNumber', 'renderChart', 'showMealPlan'],
     choiceSources: ['grocery_stores', 'proteins', 'carbs', 'fats', 'vegetables', 'dietary_restrictions'],
     patchDomains: ['nutrition_targets', 'user_goals'],
@@ -102,4 +116,17 @@ export function pickTools<T extends Record<string, unknown>>(
   if (allowed == null) return tools
   const set = new Set(allowed)
   return Object.fromEntries(Object.entries(tools).filter(([name]) => set.has(name))) as Partial<T>
+}
+
+/**
+ * #3896 step 5: the scope with only the patch domains this client can render. A gated domain
+ * (`GATED_PATCH_DOMAINS`) is withheld unless the client named it in the request's `patchDomains`, so
+ * an older Preview build or the web app, which parse proposals against their own copy of the patch
+ * schema, never receive a proposal they would fail to parse. Withholding, as for every other scope
+ * boundary: the domain leaves the `proposeChange` enum, so the model cannot name it.
+ */
+export function withClientDomains(scope: CoachScope, declared: readonly string[] | undefined): CoachScope {
+  const named = new Set(declared ?? [])
+  const offered = (scope.gatedPatchDomains ?? []).filter(d => named.has(d) && !scope.patchDomains.includes(d))
+  return offered.length === 0 ? scope : { ...scope, patchDomains: [...scope.patchDomains, ...offered] }
 }

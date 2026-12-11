@@ -2,22 +2,34 @@ import { tool } from 'ai'
 import { z } from 'zod'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { ChoiceListSchema, ChangePreviewSchema, HandoffSchema, NumberDialSchema, ChartSchema, PlanCardSchema } from './widgets'
-import { CoachPatchSchema } from './patch'
+import { CoachPatchSchema, patchChangeSchemaForDomains } from './patch'
 import { COACH_SCOPES, pickTools, type CoachScope } from './scopes'
 import { ownTargetFromGoals } from '@trainingai/shared/nutrition/calorie-budget'
 import { injurySafeAlternatives } from '@trainingai/shared/workout/injury-substitution'
+import { activeInjuries, activeInjuredMuscles } from '@trainingai/shared/workout/injury-context'
+import { USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
+
+/** Most injuries the lookup lists: the same cap as the always-on injury context (`lib/ai-chat/context.ts`). */
+const MAX_TOOL_INJURIES = 8
+import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
+import { earlyDeloadApplies } from '@trainingai/shared/phase-engine'
+import { getDb, ensureSchema } from '@/lib/data/postgres/client'
+import { ExerciseContextSchema, readExerciseContext } from './context'
+import { checkChart, refusedChartsThisTurn } from './chart-check'
+import { CHART_LIMIT_ERROR, COACH_MAX_REFUSED_CHARTS } from './step-limit'
 
 /**
  * The widget tools, plus the one read tool they cannot work without.
  *
- * Neither widget tool has an `execute`. That is the whole mechanism: a tool without `execute` is a
+ * Except `renderChart` (#4406), no widget tool has an `execute`. That is the whole mechanism: a tool without `execute` is a
  * **client-side tool** — the SDK validates the model's arguments against the schema (retrying the
  * model on a mismatch), streams the call to the client, and suspends the conversation until the
  * client supplies a result via `addToolResult`. Typed payload out, the user's answer back in.
  *
- * Do not give either of them an `execute` to "make it work server-side". An `execute` would feed
- * the result back to the model and the turn would continue without ever pausing for the user,
- * which is the opposite of a widget.
+ * Do not give a widget that asks the user something an `execute` to "make it work server-side". An
+ * `execute` would feed the result back to the model and the turn would continue without ever
+ * pausing for the user, which is the opposite of a widget. `renderChart` asks nothing, so it is the
+ * one that runs on the server: it checks the model's numbers before the phone draws them.
  */
 /**
  * The scope's narrowed schemas (LA-47).
@@ -32,22 +44,52 @@ function scopedSchemas(scope: CoachScope) {
   const choiceList = ChoiceListSchema.extend({
     source: z.enum(scope.choiceSources as [string, ...string[]]).optional(),
   })
-  const patch = CoachPatchSchema.extend({
-    domain: z.enum(scope.patchDomains as [string, ...string[]]),
-  })
+  // #3896 step 5: the lift_preference variants join the union only when this scope offers the domain,
+  // so a client that never declares it sends the model the tool JSON it always did.
+  // #4449: and a scope's change tools carry only the variants of its own domains (a nutrition chat holds
+  // no exercise, deload or injury variant), the dial only the numeric ones.
+  const patchFor = (numericOnly: boolean) =>
+    CoachPatchSchema.extend({
+      domain: z.enum(scope.patchDomains as [string, ...string[]]),
+      changes: z.array(patchChangeSchemaForDomains(scope.patchDomains, { numericOnly })).min(1).max(8),
+    })
   return {
     choiceList,
-    changePreview: ChangePreviewSchema.extend({ patch }),
-    numberDial: NumberDialSchema.extend({ patch }),
+    changePreview: ChangePreviewSchema.extend({ patch: patchFor(false) }),
+    numberDial: NumberDialSchema.extend({ patch: patchFor(true) }),
   }
 }
+
+/**
+ * #3896 step 5. What the model may say about a lift: which lift (an id) and which enumerated change.
+ * It never writes a weight, a percentage or a set count; the app works those out and shows them.
+ * Offered only when the client renders the domain.
+ */
+const LIFT_PREFERENCE_DESCRIPTION = [
+  '· "lift_preference" — how ONE lift is prescribed, in every session it is in. Use it when the user',
+  '  asks to change a lift\'s reps, weight, sets or rest. `targetId` is the session EXERCISE id (from',
+  '  the context the app gave you, getProgramStructure or getExerciseContext). Fields:',
+  '  "repRange" — `to` is the range the user said as "low-high" ("12-15"), or "more_reps" /',
+  '  "fewer_reps" when they gave no numbers (the app works the range out; "higher reps, lower weight"',
+  '  is "more_reps"). Lasts until changed.',
+  '  "restSec" — `to` is the rest the user said, in whole seconds. Lasts until changed.',
+  '  "nextLoadStep" — `to` "lighter" or "heavier": one plate, for the next workout of this lift only.',
+  '  "setsDelta" — `to` 1 or -1: one set more or fewer, for the next workout only.',
+  '  `from` is the current value from getExerciseContext\'s `preference` (null when none).',
+  '  Never put a weight, a percentage or a number of sets in a change: the app computes the new',
+  '  weight and shows it on the card. Propose one only when the user asked for it.',
+]
 
 export function buildWidgetTools(
   repo: WorkoutRepository,
   userId: string,
   scope: CoachScope = COACH_SCOPES.general,
+  tz: string = DEFAULT_TZ,
 ) {
   const scoped = scopedSchemas(scope)
+  // #3896 step 5: only for a client that renders it (`withClientDomains`). Without it, every
+  // description below is exactly what it was.
+  const liftPreference = scope.patchDomains.includes('lift_preference')
   const all = {
     /**
      * Why this exists: without it the model has no source of real ids and **invents them**.
@@ -66,10 +108,15 @@ export function buildWidgetTools(
       async execute() {
         const program = await repo.getActiveProgram(userId)
         if (!program) return { program: null, note: 'No active program.' }
+        // #3895: under the AI plan an exercise's progression style reaches nothing, so it is not
+        // offered — no styleId to propose from, and a note saying why.
+        const aiPlan = program.phaseMode === 'ai_dynamic'
         return {
+          ...(aiPlan ? { note: 'The AI plan sets the sets and loads, so progression styles are not used and cannot be changed.' } : {}),
           program: {
             id: program.id,
             name: program.name,
+            phaseMode: program.phaseMode,
             sessions: program.sessions
               .slice()
               .sort((a, b) => a.position - b.position)
@@ -83,7 +130,7 @@ export function buildWidgetTools(
                     id: e.id,
                     name: e.exerciseName,
                     position: e.position,
-                    styleId: e.styleId ?? null,
+                    ...(aiPlan ? {} : { styleId: e.styleId ?? null }),
                     muscleGroups: e.muscleGroups,
                   })),
               })),
@@ -113,7 +160,7 @@ export function buildWidgetTools(
         ])
         return {
           /** The `from` side of an `early_deload` patch. */
-          deloadRunning: program?.earlyDeloadWeekStart != null,
+          deloadRunning: program?.earlyDeloadWeekStart != null && earlyDeloadApplies(program.phaseMode),
           goals: {
             stepsGoal: goals.stepsGoal,
             // Issue 2622. The user's OWN calorie target, or null when the worked-out budget rules.
@@ -124,9 +171,12 @@ export function buildWidgetTools(
           macroTargets: targets
             ? { calories: targets.calories ?? null, proteinG: targets.proteinG ?? null, carbsG: targets.carbsG ?? null, fatG: targets.fatG ?? null }
             : null,
-          activeInjuries: injuries
-            .filter(i => !i.resolvedDate)
-            .map(i => ({ id: i.id, muscleName: i.muscleName, severity: i.severity, since: i.startedDate })),
+          // At most eight, as the always-on injury context lists them. The note stays whole: the model
+          // has to give the stored note as `from`. It is the person's own text, so it is marked as such.
+          activeInjuries: activeInjuries(injuries)
+            .slice(0, MAX_TOOL_INJURIES)
+            .map(i => ({ id: i.id, muscleName: i.muscleName, severity: i.severity, notes: i.notes ?? null, since: i.startedDate })),
+          activeInjuriesNote: USER_TEXT_NOTE,
         }
       },
     }),
@@ -164,7 +214,7 @@ export function buildWidgetTools(
         const mainMuscles = entry
           ? entry.muscles.filter(m => m.role === 'main').map(m => m.muscle)
           : current.muscleGroups
-        const injured = injuries.filter(i => !i.resolvedDate).map(i => i.muscleName)
+        const injured = activeInjuredMuscles(injuries)
 
         const matches = injurySafeAlternatives(
           { name: current.exerciseName, mainMuscles },
@@ -188,6 +238,32 @@ export function buildWidgetTools(
       },
     }),
 
+    /**
+     * #3896 step 2: one lift's facts, so "too heavy" is judged from what was planned and done rather
+     * than inferred from weights alone. Read-only. The id is the model's, so it is ownership-checked
+     * by the same join the apply path uses (`loadTarget`) before anything reads by it; a foreign or
+     * unknown id gets the same answer as a missing one. The result is checked against
+     * `ExerciseContextSchema` on the way out, and every number in it is a stored one — none of it
+     * gates anything; a change still goes through proposeChange and the server's own preview.
+     */
+    getExerciseContext: tool({
+      description:
+        "One exercise in the user's program: its stored next plan (sets, reps, % of 1RM, rest, and the bar weight that gives), and its last two logs with what was planned against what was done and the rest before each set. Pass the session exercise id from getProgramStructure or from the context the app gave you. Call this before discussing whether a lift is too heavy or too light, or before proposing a change to one. Read-only.",
+      inputSchema: z.object({ sessionExerciseId: z.string().min(1).max(64) }),
+      outputSchema: z.union([
+        z.object({ found: z.literal(true), exercise: ExerciseContextSchema }),
+        z.object({ found: z.literal(false), note: z.string() }),
+      ]),
+      async execute({ sessionExerciseId }) {
+        const missing = { found: false as const, note: 'No such exercise in the user\'s program.' }
+        // Not a uuid cannot be a row, and Postgres would throw on the cast rather than match nothing.
+        if (!z.uuid().safeParse(sessionExerciseId).success) return missing
+        await ensureSchema()
+        const exercise = await readExerciseContext(getDb(), repo, userId, sessionExerciseId, tz, undefined, { preference: liftPreference })
+        return exercise ? { found: true as const, exercise: ExerciseContextSchema.parse(exercise) } : missing
+      },
+    }),
+
     renderChoiceList: tool({
       description: [
         'Show the user a list to pick from instead of asking them to type a name.',
@@ -197,7 +273,9 @@ export function buildWidgetTools(
         '· source "sessions" — every session in the program. No sourceId.',
         '· source "exercises" — exercises to choose between. sourceId = a session id to limit it to',
         '  that session; omit sourceId for every exercise in the program, which is what you want',
-        '  when the user said "change an exercise" without naming a day.',
+        '  when the user said "change an exercise" without naming a day. Add `query` with the words',
+        '  the user used ("pulldown") to show only the exercises whose name contains them — use it',
+        '  when the name they gave matches more than one.',
         '· source "swap_candidates" — replacements for an exercise. sourceId = the session exercise',
         '  id. Same matching as findSwapCandidates, so you do NOT need to call that tool first when',
         'you are only going to show the list.',
@@ -225,8 +303,25 @@ export function buildWidgetTools(
         'one short sentence naming what the picture shows. Do NOT also list the same numbers in',
         'text, and do NOT follow it with a choice list of the same items unless the user actually',
         'has to pick one of them.',
+        '',
+        'The app checks every value against the tool results of this reply and refuses a chart with',
+        'a number it cannot find, with the numbers listed. A sum, average or percentage you worked out',
+        'yourself is such a number: read a tool that returns it, or say it in words. A chart must be one field',
+        "of one result (for example every `weightKg`) labelled with those rows' dates or names, or a few single",
+        'figures labelled by their field or subject name. A day with no value is skipped in every series, and its label too.',
       ].join(' '),
       inputSchema: ChartSchema,
+      // #4406: runs here, not on the phone. `messages` is the conversation plus every step of this
+      // reply so far, so the read results the chart must come from are in it.
+      async execute(chart, { messages }) {
+        // Two refusals end the charts of this reply: the model is told to answer in words, and a call it
+        // makes anyway is refused here without running the check again.
+        if (refusedChartsThisTurn(messages) >= COACH_MAX_REFUSED_CHARTS)
+          throw new Error(`${CHART_LIMIT_ERROR} Two charts were refused. Answer in words from the tool results.`)
+        const verdict = checkChart(chart, messages)
+        if (!verdict.ok) throw new Error(verdict.message)
+        return verdict.output
+      },
     }),
 
     showMealPlan: tool({
@@ -274,8 +369,13 @@ export function buildWidgetTools(
         '',
         'Pick the `domain` and use only its fields:',
         '· "session_exercise" — fields "exerciseName", "styleId", "position", "removed".',
-        '  `targetId` is the session EXERCISE id from getProgramStructure. There is NO field for',
-        '  sets, reps, percentage or rest — those are not stored on the exercise.',
+        ...(liftPreference
+          ? ['  `targetId` is the session EXERCISE id from getProgramStructure. Reps, sets, load and rest',
+             '  are changed through "lift_preference" below, never here.']
+          : ['  `targetId` is the session EXERCISE id from getProgramStructure. There is NO field for',
+             '  sets, reps, percentage or rest — those are not stored on the exercise.']),
+        '  Never propose "styleId" when getProgramStructure gives phaseMode "ai_dynamic": the AI plan',
+        '  replaces the progression style there, and the app refuses the change.',
         '  If the user names a replacement that findSwapCandidates did NOT return and that is not',
         '  in the catalogue at all (say "Jefferson curl"), you can still swap to it: add a second',
         '  change with field "newExerciseMuscles" whose `to` is the MAIN muscles it trains, comma',
@@ -293,12 +393,14 @@ export function buildWidgetTools(
         '  Never use it to "fix" the budget: that follows their goal, weight and movement.',
         '· "injury" — fields "muscleName", "severity" ("mild"/"moderate"/"severe"), "notes",',
         '  "resolved". `targetId` is null when logging a new one, and the injury id from',
-        '  getGoalsAndInjuries when marking one recovered.',
+        '  getGoalsAndInjuries when marking one recovered. To change an injury already logged, give its',
+        '  stored area, severity and notes from getGoalsAndInjuries as `from`.',
         '· "early_deload" — one field, "deloadNow". `targetId` is null. `to` true starts a deload',
         '  week today, false cancels one already running; `from` is `deloadRunning` from',
         '  getGoalsAndInjuries. You do NOT choose the date — the app stamps today in the user\'s own',
         '  timezone. Use this when they say they are beaten up, need a lighter week, or ask to',
         '  deload now.',
+        ...(liftPreference ? LIFT_PREFERENCE_DESCRIPTION : []),
         '· "program_phase" — fields "phaseSetId", "sessionsPerCycle", "phaseMode". `targetId` is',
         '  null. This one is heavier than the others: it can move the user backwards through a',
         '  block they have already earned, so it gets its own confirmation screen. Propose it only',

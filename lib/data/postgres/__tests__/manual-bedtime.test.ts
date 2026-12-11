@@ -22,7 +22,7 @@ const REMEMBERED     = new Date('2026-08-18T13:00:00.000Z')  // 23:00 the night 
 
 describe.skipIf(!canRun)('manual bedtime (Q-519)', () => {
   let pool: import('pg').Pool
-  let repo: import('@/lib/data/repository').Repository
+  let repo: import('@/lib/data/repository').WorkoutRepository
 
   const seedNight = async (userId: string, date = DATE, start = MEASURED_START) => {
     await pool.query(

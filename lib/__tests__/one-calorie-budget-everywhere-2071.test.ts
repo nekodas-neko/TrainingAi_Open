@@ -11,17 +11,22 @@
  *
  * It also pins the retirement: the typed `calorie_goal` (1,660 here, the owner's) moves none of them.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { NextRequest } from 'next/server'
 import { todayInTz } from '@trainingai/shared/date-utils'
 import { budgetProvenance } from '@trainingai/shared/nutrition/calorie-balance'
 import { calorieBudget, goalDeficitKcal } from '@trainingai/shared/nutrition/calorie-budget'
 import { computeTrendWeightKg } from '@trainingai/shared/health/long-term-goal-progress'
 import { shiftDateStr } from '@trainingai/shared/date-utils'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 
 const USER_ID = '00000000-0000-4000-8000-000000002071'
 const TZ = 'Australia/Brisbane'
 const TODAY = todayInTz(TZ)
+// #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
+// (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
+holdClockAtMiddayOf(TODAY, TZ)
+afterAll(() => { vi.useRealTimers() })
 
 let weightKg = 70.3
 /** Extra weigh-ins before today, for the trend-weight tests. */
@@ -37,6 +42,14 @@ vi.mock('@/auth', () => ({
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 
 const repo = {
+  // The day's plan-meal estimates: none here. The Coach's food tools answer an error when this read
+  // fails (#4445), so the mock has to answer it like the real repository does.
+  listMealLoggingStatuses: async () => [],
+  listPlanMealAnswers: async () => [],
+  listMealLoggingStatusesRange: async () => [],
+  listPlanMealAnswersRange: async () => [],
+  // Oura's own workouts for the budget's movement: none here.
+  getSourceActivitySessions: async () => [],
   // energy balance
   listBodyMetrics: async () => [...history, { date: TODAY, weightKg, steps: 7000 }],
   listFoodLogsSummary: async () => [{ date: TODAY, calories: 900, proteinG: 70, carbsG: 80, fatG: 30 }],
@@ -64,8 +77,7 @@ const repo = {
   getActiveProgram: async () => null,
   getDayCheckin: async () => null,
   listExerciseLibrary: async () => [],
-  getAiHealthInsightWithHash: async () => null,
-  listAiHealthInsightsForDate: async () => [],
+  listExerciseNameTypes: async () => [],
   upsertAiHealthInsight: async () => {},
 }
 vi.mock('@/lib/data', () => ({ getRepository: async () => repo }))

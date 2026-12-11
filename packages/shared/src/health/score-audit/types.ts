@@ -114,4 +114,6 @@ export interface DayAudit {
   context: DayContext
   /** Non-fatal problems hit while assembling (one pillar failing never blanks the rest). */
   warnings: string[]
+  /** #4548: the reads a display-only audit lost and answered empty; sorted, present only then. */
+  degraded?: string[]
 }

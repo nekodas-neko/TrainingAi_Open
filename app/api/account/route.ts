@@ -2,41 +2,29 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
-import { rateLimit, settleRateLimitFlushes } from '@/lib/rate-limit'
+import { rateLimit, peekRateLimit, refundRateLimit, settleRateLimitFlushes } from '@/lib/rate-limit'
 import { reportServerError } from '@/lib/observability'
-import { disconnectOuraAccount } from '@/lib/oura/cloud/tokens'
+import { readOuraGrantBestEffort, revokeOuraGrantAfterCommit } from '@/lib/account/revoke-oura-grant'
+import { clearSessionCookies } from '@/lib/auth/clear-session-cookies'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { ACCOUNT_DELETION_PHRASE } from '@trainingai/shared/user/account-deletion'
+import { logError } from '@/lib/observability/log-error'
+import { isBusyError } from '@trainingai/shared/errors'
 
 // One short string. Anything bigger is not this request.
 const MAX_BODY_BYTES = 1024
+const DELETE_LIMIT = 3
+const DELETE_WINDOW_MS = 60 * 60 * 1000
+const DELETE_LIMIT_KEY = (userId: string) => `account-delete:${userId}`
+// A busy answer holds a pool connection for the lock wait (~4 s) and gives its delete attempt back, so
+// it needs a cap of its own or a locked user could loop it forever (review of #4192, #4194).
+const BUSY_LIMIT = 10
+const BUSY_LIMIT_KEY = (userId: string) => `account-delete-busy:${userId}`
 
 // `.strict()` is the cross-user guard as much as the phrase check: the account deleted is ALWAYS the
 // session's own, and a body that tries to name another one (`userId`, `id`, …) is refused rather
 // than ignored, so a caller can never believe they deleted someone else.
 const BodySchema = z.object({ confirm: z.literal(ACCOUNT_DELETION_PHRASE) }).strict()
-
-// Every name the session cookie can carry: `__Secure-` in production, and Auth.js splits a large JWT
-// into `.0`, `.1`, … chunks.
-const SESSION_COOKIE = /^(__Secure-)?authjs\.session-token(\.\d+)?$/
-const CANONICAL_SESSION_COOKIE = process.env.NODE_ENV === 'production'
-  ? '__Secure-authjs.session-token'
-  : 'authjs.session-token'
-
-/**
- * #2892 — the delete removes the stored Oura tokens through the `users` cascade, but the grant at
- * Oura stays, and TrainingAI would keep showing in the user's connected apps. Revoke it first.
- * Best effort and never in the delete's way: whatever goes wrong here is logged and the delete
- * carries on. Only the error is reported, never a token.
- */
-async function revokeOuraGrantBestEffort(repo: Awaited<ReturnType<typeof getRepository>>, userId: string, url: string) {
-  try {
-    await disconnectOuraAccount(repo, userId)
-  } catch (err) {
-    console.error('[account] Oura revoke failed, deleting anyway', err instanceof Error ? err.name : 'unknown')
-    reportServerError(err, { userId, url })
-  }
-}
 
 /**
  * #2120 — delete the signed-in user's own account, immediately and irreversibly.
@@ -53,8 +41,14 @@ export async function DELETE(req: NextRequest) {
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
+  // The busy cap is already spent: refuse before anything holds a pool connection for the lock wait, and
+  // without spending a delete attempt (review of #4195).
+  if (!peekRateLimit(BUSY_LIMIT_KEY(userId), BUSY_LIMIT)) {
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+  }
+
   // Generous for a typo or a dropped connection, tight enough that it is never a loop.
-  if (!rateLimit(`account-delete:${userId}`, 3, 60 * 60 * 1000)) {
+  if (!rateLimit(DELETE_LIMIT_KEY(userId), DELETE_LIMIT, DELETE_WINDOW_MS)) {
     return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
   }
 
@@ -78,12 +72,25 @@ export async function DELETE(req: NextRequest) {
   await settleRateLimitFlushes()
 
   let result
+  let ouraToken: string | null = null
   try {
     const repo = await getRepository()
-    await revokeOuraGrantBestEffort(repo, userId, req.nextUrl.pathname)
+    // Read the Oura token now, revoke it only once the deletion has committed.
+    ouraToken = await readOuraGrantBestEffort(repo, userId, req.nextUrl.pathname)
     result = await repo.deleteAccount(userId)
   } catch (err) {
-    console.error('[account] deletion failed', err)
+    // #4162: the deletion gave up waiting for a lock. It rolled back whole, so nothing was deleted.
+    if (isBusyError(err)) {
+      // Spend the busy key first. Only while under its cap is the delete attempt given back (it was not the
+      // person's doing, so three busy answers do not end in "Try again in an hour"); past it the attempt stays
+      // spent, so the three-an-hour limit still bounds the loop.
+      if (!rateLimit(BUSY_LIMIT_KEY(userId), BUSY_LIMIT, DELETE_WINDOW_MS)) {
+        return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+      }
+      refundRateLimit(DELETE_LIMIT_KEY(userId), DELETE_WINDOW_MS)
+      return NextResponse.json({ error: err.message, busy: true }, { status: 409, headers: { 'Cache-Control': 'private, no-store' } })
+    }
+    logError('[account] deletion failed', err)
     reportServerError(err, { userId, url: req.nextUrl.pathname })
     return NextResponse.json(
       { error: 'Your account could not be deleted, and nothing was removed. Try again.' },
@@ -91,18 +98,12 @@ export async function DELETE(req: NextRequest) {
     )
   }
   if (!result.deleted) return NextResponse.json({ error: 'Account not found' }, { status: 404 })
+  await revokeOuraGrantAfterCommit(ouraToken, userId, new URL(req.url).pathname)
 
   const res = NextResponse.json(
     { ok: true, deleted: true, signedOut: true, anonymised: result.anonymised, purged: result.purged },
     { headers: { 'Cache-Control': 'private, no-store' } },
   )
-  const names = new Set([CANONICAL_SESSION_COOKIE, ...req.cookies.getAll().map(c => c.name).filter(n => SESSION_COOKIE.test(n))])
-  for (const name of names) {
-    // A `__Secure-` cookie can only be overwritten by a Secure Set-Cookie; anything else is ignored.
-    res.cookies.set(name, '', {
-      httpOnly: true, sameSite: 'lax', path: '/', maxAge: 0,
-      secure: name.startsWith('__Secure-') || process.env.NODE_ENV === 'production',
-    })
-  }
+  clearSessionCookies(req, res)
   return res
 }

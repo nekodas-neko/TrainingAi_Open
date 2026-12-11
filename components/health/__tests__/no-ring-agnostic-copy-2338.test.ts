@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { HR_SOURCES, noHrDataCopy, type NoHrDataContext } from '../hr-source-copy'
-import { hrEmptyMessage } from '@trainingai/shared/workout/hr-session-state'
 
 const CONTEXTS: NoHrDataContext[] = ['workout', 'window', 'range', 'day']
 const root = join(__dirname, '..', '..', '..')
@@ -40,10 +39,6 @@ describe('heart-rate empty states do not assume a ring', () => {
     expect(noHrDataCopy(true, 'window')).toMatch(/in this window/)
     expect(noHrDataCopy(true, 'range')).toMatch(/Still learning your range/)
     expect(noHrDataCopy(true, 'day')).toMatch(/today/)
-  })
-
-  it('the workout recovery empty state names no device', () => {
-    expect(hrEmptyMessage('none')).toBe('No HR data for this workout yet')
   })
 })
 

@@ -7,6 +7,7 @@ const sessionTokenFrom = vi.fn(async () => ({ userId: 'u-1', exp: Math.floor(Dat
 
 const getUserCredentials = vi.fn(async (_e: string) => userRow() as Row | null)
 const updateUserPassword = vi.fn(async (_u: string, _h: string) => undefined)
+const signInStampFor = vi.fn(async (_u: string) => 1_800_000_000)
 const updateUserProfile = vi.fn(async (_u: string, _p: Row) => ({ id: 'u-1', displayName: 'Sam' }) as Row)
 const updateUserAvatar = vi.fn(async (_u: string, _a: string) => ({ avatar: 'stored.png' }) as Row)
 const countWorkoutSessions = vi.fn(async (_u: string) => 42)
@@ -18,11 +19,15 @@ const bcryptCompare = vi.fn(async (_p: string, _h: string) => true)
 const bcryptHash = vi.fn(async (_p: string, _r: number) => 'hashed:' + _r)
 
 let sessionUser: { id: string; email?: string } | null = { id: 'u-1', email: 'me@example.com' }
-vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser } : null) }))
+// #3797: when the session's sign-in happened; a first password needs a recent one.
+let signedInAt: number | undefined
+const getLatestIdentityLinkedAt = vi.fn(async (_u: string) => null as Date | null)
+vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser, signedInAt } : null) }))
 vi.mock('@/lib/data', () => {
   const repo = async () => ({
-    getUserCredentials, getUserById, updateUserPassword, updateUserProfile, updateUserAvatar,
+    getUserCredentials, getUserById, updateUserPassword, signInStampFor, updateUserProfile, updateUserAvatar,
     countWorkoutSessions, getUserPreferences, updateUserPreferences, getUserProviders: async () => ['google'],
+    getLatestIdentityLinkedAt,
   })
   return { getRepository: repo, getRepositoryAsync: repo }
 })
@@ -77,6 +82,8 @@ const freshIp = () => ({ 'x-forwarded-for': `10.0.0.${++ipSeq}` })
 beforeEach(() => {
   vi.clearAllMocks()
   freshUser()
+  signedInAt = Math.floor(Date.now() / 1000) - 60
+  getLatestIdentityLinkedAt.mockResolvedValue(null)
   getUserById.mockResolvedValue({ isActive: true, isAdmin: false })
   sessionTokenFrom.mockResolvedValue({ userId: 'u-1', exp: Math.floor(Date.now() / 1000) + 3600 })
   getUserCredentials.mockResolvedValue(userRow())
@@ -156,6 +163,49 @@ describe('PATCH /api/user/password', () => {
     expect((await password({ newPassword: 'longenough' })).status).toBe(200)
     expect(bcryptCompare).not.toHaveBeenCalled()
     expect(updateUserPassword).toHaveBeenCalledTimes(1)
+  })
+
+  // #3797: a first password needs a sign-in from the last ten minutes, made no earlier than the
+  // newest linked sign-in method (`lib/auth/fresh-sign-in.ts`).
+  it('refuses a first password from a stale sign-in, and writes nothing', async () => {
+    getUserCredentials.mockResolvedValue(userRow({ passwordHash: null }))
+    signedInAt = Math.floor(Date.now() / 1000) - 11 * 60
+    const res = await password({ newPassword: 'longenough' })
+    expect(res.status).toBe(403)
+    expect(await res.json()).toMatchObject({ code: 'reauth_required' })
+    expect(updateUserPassword).not.toHaveBeenCalled()
+  })
+  it('refuses a first password from a session with no sign-in stamp', async () => {
+    getUserCredentials.mockResolvedValue(userRow({ passwordHash: null }))
+    signedInAt = undefined
+    expect((await password({ newPassword: 'longenough' })).status).toBe(403)
+    expect(updateUserPassword).not.toHaveBeenCalled()
+  })
+  it('refuses a first password from a recent sign-in made before Google was linked (the cleared password\'s)', async () => {
+    getUserCredentials.mockResolvedValue(userRow({ passwordHash: null }))
+    signedInAt = Math.floor(Date.now() / 1000) - 120
+    getLatestIdentityLinkedAt.mockResolvedValue(new Date(Date.now() - 60_000))
+    expect((await password({ newPassword: 'longenough' })).status).toBe(403)
+    expect(getLatestIdentityLinkedAt).toHaveBeenCalledWith(me())
+    expect(updateUserPassword).not.toHaveBeenCalled()
+  })
+  it('accepts a first password from the sign-in that made the link', async () => {
+    getUserCredentials.mockResolvedValue(userRow({ passwordHash: null }))
+    signedInAt = Math.floor(Date.now() / 1000) - 30
+    getLatestIdentityLinkedAt.mockResolvedValue(new Date(Date.now() - 31_000))
+    expect((await password({ newPassword: 'longenough' })).status).toBe(200)
+    expect(updateUserPassword).toHaveBeenCalledTimes(1)
+  })
+  it('refuses a first password over a native bearer token, whose stamp is not a sign-in time', async () => {
+    getUserCredentials.mockResolvedValue(userRow({ passwordHash: null }))
+    const res = await send(changePassword as never, '/api/user/password', 'PATCH', { newPassword: 'longenough' }, { authorization: 'Bearer x.y.z' })
+    expect(res.status).toBe(403)
+    expect(updateUserPassword).not.toHaveBeenCalled()
+  })
+  it('does not ask an existing password\'s change for a fresh sign-in (the current password is the proof)', async () => {
+    signedInAt = undefined
+    expect((await password({ currentPassword: 'right', newPassword: 'longenough' })).status).toBe(200)
+    expect(getLatestIdentityLinkedAt).not.toHaveBeenCalled()
   })
 
   it('stores a hash for the session user, never the plaintext', async () => {
@@ -330,11 +380,29 @@ describe('POST /api/user/avatar', () => {
     expect(updateUserAvatar).not.toHaveBeenCalled()
   })
 
-  it('rejects a decoded image over the size cap', async () => {
-    const big = 'data:image/png;base64,' + 'A'.repeat(7_100_000)
-    const res = await avatar({ avatar: big })
+  // #3796: an avatar is sent to every friend who sees it, so it is capped at 200 KB decoded.
+  // `iVBORw0KGgoAAAAN` is 16 base64 characters (12 bytes), so each padding block of 4 adds 3 bytes.
+  const pngOfBytes = (bytes: number) =>
+    'data:image/png;base64,iVBORw0KGgoAAAAN' + 'AAAA'.repeat(Math.ceil((bytes - 12) / 3))
+
+  it('accepts an image just under the 200 KB cap', async () => {
+    expect((await avatar({ avatar: pngOfBytes(199 * 1024) })).status).toBe(200)
+    expect(updateUserAvatar).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects a decoded image over the 200 KB cap, saying what the cap is', async () => {
+    const res = await avatar({ avatar: pngOfBytes(201 * 1024) })
     expect(res.status).toBe(400)
-    expect((await res.json()).error).toContain('too large')
+    const { error } = await res.json()
+    expect(error).toContain('too large')
+    expect(error).toContain('200 KB')
+    expect(updateUserAvatar).not.toHaveBeenCalled()
+  })
+
+  it('refuses a body far over the cap before decoding it', async () => {
+    const res = await avatar({ avatar: pngOfBytes(5 * 1024 * 1024) })
+    expect(res.status).toBe(413)
+    expect((await res.json()).error).toContain('200 KB')
     expect(updateUserAvatar).not.toHaveBeenCalled()
   })
 

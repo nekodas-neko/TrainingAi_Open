@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { readHealthSnapshot } from '../../integrations/device-health/readHealth';
 import { sampleSnapshot } from './sample';
 import type { HealthSnapshot } from './types';
@@ -7,9 +7,11 @@ export function useHealthReadings(timezone?: string) {
   const [snapshot, setSnapshot] = useState<HealthSnapshot | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  async function connect(
+  // #4341: stable between renders (they change only with the timezone), so the provider's context
+  // value can be memoised on them.
+  const connect = useCallback(async (
     afterRead?: (snapshot: HealthSnapshot | null, error: string | null) => Promise<void>,
-  ) {
+  ) => {
     setBusy(true);
     setError(null);
     try {
@@ -26,14 +28,17 @@ export function useHealthReadings(timezone?: string) {
     } finally {
       setBusy(false);
     }
-  }
-  function clear() {
+  }, [timezone]);
+  const clear = useCallback(() => {
     setSnapshot(null);
     setError(null);
-  }
-  function loadSample() {
+  }, []);
+  const loadSample = useCallback(() => {
     setSnapshot(sampleSnapshot());
     setError(null);
-  }
-  return { snapshot, busy, error, connect, clear, loadSample };
+  }, []);
+  return useMemo(
+    () => ({ snapshot, busy, error, connect, clear, loadSample }),
+    [snapshot, busy, error, connect, clear, loadSample],
+  );
 }

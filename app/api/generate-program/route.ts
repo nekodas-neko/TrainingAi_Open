@@ -5,16 +5,21 @@ import { rateLimit } from '@/lib/rate-limit'
 import { generateObject } from 'ai'
 import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
 import { USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
-import { aiModel, loggedGenerateObject } from '@/lib/ai/instrument'
+import { loggedGenerateObject } from '@/lib/ai/instrument'
+import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
+import { isPersonLeaving, personLeftResponse } from '@/lib/ai/person-left'
 import { z } from 'zod'
-import type { GeneratedProgram, GeneratedExercise } from '@trainingai/shared/types/builder'
+import type { GeneratedProgram } from '@trainingai/shared/types/builder'
 import { KNOWN_STYLES, GOAL_STYLE_RULES } from '@trainingai/shared/workout/known-styles'
 import { buildEquipmentSet, equipmentEligible } from '@trainingai/shared/workout/equipment'
-import { buildExerciseNameResolver, resolveAgainstLibrary } from '@trainingai/shared/workout/exercise-name-resolver'
+import { buildExerciseNameResolver } from '@trainingai/shared/workout/exercise-name-resolver'
+import { cleanModelProgram } from '@trainingai/shared/workout/model-program'
+import { GeneratedProgramModelSchema } from '@trainingai/shared/workout/model-output-schemas'
+import { splitForDays } from '@trainingai/shared/workout/program-split'
+import { checkGeneratedProgram } from '@trainingai/shared/workout/program-check'
 import { activeInjuries, activeInjuredMuscles, formatInjuryContext } from '@trainingai/shared/workout/injury-context'
 import { excludeInjuredExercises } from '@trainingai/shared/workout/injury-substitution'
-import { capPrimariesPerSession } from '@trainingai/shared/workout/exercise-role'
 import { todayInTz, DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import {
   styleWorkSec, workingBudgetMin,
@@ -22,6 +27,7 @@ import {
 } from '@trainingai/shared/workout/duration-model'
 import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { logError } from '@/lib/observability/log-error'
 
 // Thirteen mostly-scalar fields — but `equipment` and `musclesToFocus` are `z.array(z.string())`
 // with a `.min(1)` and **no `.max()`**, so the schema alone bounds neither their count nor their
@@ -79,30 +85,6 @@ const GOAL_PHASE_SET_MAP: Record<string, string> = {
   strength:               'Strength Progression',
 }
 
-// RV-76: no mainMuscles/secondaryMuscles. `resolveAgainstLibrary` below overwrites both with the
-// library's assignments for every exercise it keeps, and drops the ones it cannot resolve — so
-// asking the model for them bought two string arrays per exercise that were discarded a few lines
-// later, on the slowest call in the app. It was also a field the model is known to get wrong (the
-// comment at the prompt cites Glutes as main for squats).
-//
-// This is the MODEL-OUTPUT schema. The same two fields stay in the request-side
-// `GeneratedExerciseSchema` in packages/shared/src/validation/generated-program.ts, which is
-// `.strict()` and validates the program the builder client posts back — that state carries them.
-const GeneratedExerciseSchema = z.object({
-  name: z.string(),
-  exerciseRole: z.enum(['primary', 'secondary', 'accessory']),
-  progressionStyleName: z.string(),
-})
-
-const GeneratedProgramSchema = z.object({
-  name: z.string(),
-  sessions: z.array(z.object({
-    name: z.string(),
-    icon: z.string(),
-    exercises: z.array(GeneratedExerciseSchema),
-  })),
-  reasoning: z.string(),
-})
 export async function POST(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -182,6 +164,8 @@ export async function POST(req: Request) {
       { status: 400 },
     )
   }
+
+  const split = splitForDays(inputs.sessionsPerWeek)
 
   const exerciseList = filteredExercises.map(ex =>
     `${ex.name}|${ex.muscles.map(m => `${m.muscle}(${m.role})`).join(',')}|${ex.equipment.map(e => EQUIPMENT_LABEL[e.toLowerCase()] ?? e).join(',')}`)
@@ -310,20 +294,15 @@ Style assignment (informational — the server enforces styles by role for this 
 - primary compounds get "${GOAL_STYLE_RULES[inputs.goal].primary}", secondary compounds "${GOAL_STYLE_RULES[inputs.goal].secondary}", accessories "${GOAL_STYLE_RULES[inputs.goal].accessory}".
 - Set progressionStyleName accordingly and use those styles' time estimates when fitting the session time budget.
 
-RECOMMENDED SPLITS BY FREQUENCY:
-- 1 day  → Full Body
-- 2 days → Full Body / Full Body  (hit every muscle twice)
-- 3 days → Push / Pull / Legs
-- 4 days → Upper / Lower / Upper / Lower  (or Push / Pull / Legs / Upper)
-- 5 days → Push / Pull / Legs / Upper / Lower  (each major muscle hit twice/week)
-- 6 days → Push / Pull / Legs / Push / Pull / Legs
-- 7 days → PPL × 2 + 1 Full Body (or add dedicated arms/shoulders day)
+SESSIONS — return exactly ${split.length}, in this order, one per line below. The names are already
+decided; fill each one with exercises for its focus:
+${split.map((s, i) => `${i + 1}. ${s.name}: ${s.focus}`).join('\n')}
 
 Each major muscle should appear in 2 different sessions per week to achieve optimal weekly volume.
 Each minor muscle (biceps, triceps, calves, core) gets sufficient volume from compound carry + 1 direct session.
 
 Rules:
-1. Use the recommended split for the given frequency above.
+1. Return the sessions in the order listed under SESSIONS above, one entry per session.
 2. Use ONLY exercises from the list below. Match exercise names exactly.
 3. Assign each exercise a role: "primary" (main compound), "secondary" (secondary compound), or "accessory" (isolation/single-joint).
 4. Assign each exercise a progressionStyleName from the available styles listed above. Use the exact style name string.
@@ -335,30 +314,20 @@ Rules:
    c. If the time budget runs out, cut small-muscle isolation exercises first. Never cut large-muscle compounds.
 8. Large muscles (chest, back, quads, hamstrings, glutes): aim for the UPPER end of their set range. They are the priority.
 9. Small muscles (biceps, triceps, calves, core): 6–10 direct sets/week is sufficient — compound carry counts toward this.
-10. SESSION NAMES — use SHORT standard names only. Do NOT include muscle lists or parenthetical annotations in any form.
-    - 3-day: "Push", "Pull", "Legs"
-    - 4-day Upper/Lower: "Upper Push", "Upper Pull", "Lower Squat", "Lower Hinge"
-    - 4-day PPL+Upper: "Push", "Pull", "Legs", "Upper"
-    - 5-day: "Push", "Pull", "Legs", "Upper", "Lower"
-    - 6-day: "Push A", "Push B", "Pull A", "Pull B", "Legs A", "Legs B"
-    - 1-day or 2-day: "Full Body", "Full Body A", "Full Body B"
-    - NEVER generate names like "Push Day (Chest/Shoulders/Triceps)" or "Upper Body Push" — 1–2 words maximum.
-11. Pick a session icon emoji matching the session focus.
-12. MUSCLE RECOVERY (critical for rolling rotation): Sessions that run on consecutive training days must NOT share primary muscle groups. The session ORDER in your output determines the training day sequence — adjacent sessions in the list will be trained back-to-back. Ensure each consecutive pair of sessions targets different primary muscles (e.g. Push then Pull is fine; Push then Upper Push is not).
-13. Before finalising: tally sets per large muscle across all sessions. Confirm each large muscle hits its target. Confirm time budget is met. Confirm no consecutive sessions share primary muscles.
+10. Pick a session icon emoji matching the session focus.
+11. MUSCLE RECOVERY: the sessions are trained in the order they are given above, so keep each session's main lifts to its own focus; neighbouring sessions should not lead with the same primary muscles. (Weekly sets, session time and neighbouring muscles are checked in code after you answer.)
 
 Available exercises (name|muscles|equipment):
 ${exerciseList}${injuryBlock}${referenceBlock}`
 
   try {
     const { object: raw } = await loggedGenerateObject(
-      { section: 'generate-program', userId, fingerprint: userPrompt },
-      signal => generateObject({
-        model: aiModel(),
-        schema: GeneratedProgramSchema,
+      { section: 'generate-program', abortSignal: req.signal, userId, fingerprint: userPrompt },
+      (signal, settings) => generateObject({
+        ...settings,
+        schema: GeneratedProgramModelSchema,
         system: `${systemPrompt}\n\n${PROSE_FIELD_GUARDS}`,
         prompt: userPrompt,
-        maxRetries: 0,
         abortSignal: signal,
       }),
     )
@@ -366,20 +335,26 @@ ${exerciseList}${injuryBlock}${referenceBlock}`
     // Rule 2 of the prompt asks for exact names from the list; the model paraphrases anyway. An
     // exact-match filter used to DROP every paraphrase silently, so a session came back short of
     // the volume target the time budget was computed from, with nothing saying why. Resolving
-    // first means "Barbell Bench Press" is recognised as the library's "Bench Press" and the
+    // first means "bench press" or "Press, Bench" is recognised as the library's "Bench Press"
+    // (case, punctuation, plurals and word order; not an added word such as "Barbell") and the
     // exercise is kept — under the LIBRARY's name, because `personal_records` and
     // `exercise_estimates` are unique on `(user_id, exercise_name)`, so a paraphrase that survived
     // would start that lift's history from zero.
     //
-    // RV-76: the resolved exercises are kept in their OWN array rather than written back over
-    // `sess.exercises`. The model no longer emits muscles, so the schema's type has none, and
-    // assigning back would have thrown the library's assignments away in the type system while
-    // keeping them at runtime — the sort of gap that compiles and then reads `undefined`.
-    const unresolved: string[] = []
-    const resolvedSessions = raw.sessions.map(sess => {
-      const outcome = resolveAgainstLibrary(sess.exercises, nameResolver)
-      unresolved.push(...outcome.unresolved)
-      return { ...sess, exercises: outcome.resolved }
+    // Resolution, the primary cap, the style by role and the icon fallback are one function shared
+    // with `/api/builder-chat` (#3750), so the two routes cannot treat the same answer differently.
+    // #3751: the names are code's. A session the model did not return comes back empty and is
+    // refused below like any other emptied session; one past the split is ignored.
+    const named = split.map((s, i) => ({
+      name: s.name,
+      icon: raw.sessions[i]?.icon ?? '',
+      exercises: raw.sessions[i]?.exercises ?? [],
+    }))
+    const { sessions: resolvedSessions, dropped: unresolved } = cleanModelProgram(named, {
+      resolver: nameResolver,
+      goal: inputs.goal,
+      styleIdByName: new Map(userStyles.map(s => [s.name, s.id])),
+      fallbackIcon: true,
     })
 
     if (unresolved.length > 0) {
@@ -402,8 +377,22 @@ ${exerciseList}${injuryBlock}${referenceBlock}`
       )
     }
 
-    // Map progressionStyleName → progressionStyleId using the user's actual styles
-    const styleByName = new Map(userStyles.map(s => [s.name, s.id]))
+    // #3751: check what the prompt asked the model to confirm for itself, and trim what is over the
+    // time budget. What cannot be repaired comes back as `notes`; the model is not asked again.
+    const equipmentByName = new Map(filteredExercises.map(ex => [ex.name, ex.equipment]))
+    const check = checkGeneratedProgram({
+      sessions: resolvedSessions,
+      goal: inputs.goal,
+      timePerSessionMinutes: inputs.timePerSessionMinutes,
+      schedule: inputs.scheduleType === 'rotation'
+        ? { type: 'rotation', restAfterN: inputs.rotationRestAfterN }
+        : { type: 'weekly', days: inputs.weeklyDays },
+      styleSetsById: new Map(userStyles.map(s => [s.id, s.sets])),
+      equipmentOf: name => equipmentByName.get(name),
+      focusMuscles: focusSet,
+      fullBodySplit: split.every(s => s.fullBody),
+    })
+
     const styleById = new Map(userStyles.map(s => [s.id, s.name]))
 
     type PhaseSet = Awaited<ReturnType<typeof repo.listPhaseSets>>[number]
@@ -421,50 +410,9 @@ ${exerciseList}${injuryBlock}${referenceBlock}`
       }
     }
 
-    const SESSION_EMOJI: Record<string, string> = {
-      push: '🫸', pull: '🫷', legs: '🦵', upper: '💪', lower: '🦵',
-      'full body': '🏋️', cardio: '🏃', core: '🔥', arms: '💪',
-      back: '🔙', chest: '🫁', shoulders: '🙆', glutes: '🍑',
-    }
-
     const programJson: GeneratedProgram = {
       name: raw.name,
-      sessions: resolvedSessions.map(s => {
-        const hasEmoji = /\p{Emoji_Presentation}|\p{Extended_Pictographic}/u.test(s.icon ?? '')
-        const icon = hasEmoji
-          ? s.icon
-          : (SESSION_EMOJI[s.name.toLowerCase()] ?? SESSION_EMOJI[s.name.toLowerCase().split(' ')[0]] ?? '🏋️')
-        return {
-          name: s.name,
-          icon,
-          // BF-126: cap before the role is read, because the role below picks the style.
-          exercises: capPrimariesPerSession(s.exercises).map(ex => {
-            const role = ex.exerciseRole as GeneratedExercise['exerciseRole']
-            const aiStyleName = ex.progressionStyleName
-            const goalRules = GOAL_STYLE_RULES[inputs.goal]
-            let styleName = aiStyleName
-            if (goalRules) {
-              const enforced = goalRules[role as keyof typeof goalRules] ?? goalRules.accessory
-              if (role === 'primary' || role === 'secondary') {
-                // Always enforce — never fall back to AI choice for primary/secondary
-                styleName = enforced
-              } else {
-                // For accessories accept AI's choice if valid, otherwise use enforced default
-                styleName = styleByName.has(aiStyleName) ? aiStyleName : enforced
-              }
-            }
-            const styleId = styleByName.get(styleName)
-            return {
-              name: ex.name,
-              exerciseRole: role,
-              progressionStyleName: styleName || undefined,
-              progressionStyleId: styleId,
-              mainMuscles: ex.mainMuscles,
-              secondaryMuscles: ex.secondaryMuscles,
-            }
-          }),
-        }
-      }),
+      sessions: check.sessions,
       reasoning: raw.reasoning,
       phaseStructureName: inputs.progressionMode === 'linear' ? 'Linear Progression' : inputs.progressionMode === 'ai' ? 'AI Dynamic' : phaseSet!.name,
       phaseSetId: inputs.progressionMode === 'phase' ? phaseSet!.id : '',
@@ -481,10 +429,11 @@ ${exerciseList}${injuryBlock}${referenceBlock}`
         : [],
     }
 
-    return NextResponse.json({ program: programJson })
+    return NextResponse.json({ program: programJson, notes: check.notes })
   } catch (err) {
-    reportServerError(err, { userId, url: '/api/generate-program' })
-    console.error('[generate-program] Gemini error:', err)
+    if (isPersonLeaving(err, req.signal)) return personLeftResponse()
+    reportAiFailure(err, { userId, url: '/api/generate-program' })
+    logError('[generate-program] Gemini error:', err)
     return aiPausedResponse(err) ?? NextResponse.json({ error: 'Failed to generate program. Please try again.' }, { status: 500 })
   }
 }

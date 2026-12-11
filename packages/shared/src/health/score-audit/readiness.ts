@@ -2,6 +2,7 @@ import {
   computeReadinessComposite,
   rederiveReadinessFromStored,
   READINESS_MODEL,
+  READINESS_BASELINE_CENTRE,
   READINESS_WEIGHTS,
   BASELINE_MIN_NIGHTS,
 } from '@trainingai/shared/health/readiness-composite'
@@ -24,8 +25,6 @@ export interface ReadinessAuditInput {
   sleepScore: number | null
   /** The activity-balance input: the previous completed day's finalised PRE-taper score (#2435). */
   activityScore: number | null
-  /** The prev-day contributor: the day before, scored on steps, energy and its strength window. */
-  prevDayActivityScore: number | null
   ouraDaily: OuraDailyRow | null
   derived: OuraDailyDerivedRow | null
   /**
@@ -34,7 +33,7 @@ export interface ReadinessAuditInput {
    */
   /** The user's Oura API switch day, for the source label a backfill writes (`readinessSourceLabel`). */
   switchDay?: string | null
-  generic?: Pick<NightInputSources, 'bodyMetrics' | 'nights' | 'ouraDaily' | 'ouraCloudContributors'>
+  generic?: Pick<NightInputSources, 'bodyMetrics' | 'nights' | 'temperatureDeviations' | 'recoveryContributors' | 'recoveryHours'>
 }
 
 const r3 = (n: number | null) => (n == null ? null : Math.round(n * 1000) / 1000)
@@ -43,7 +42,7 @@ const BASELINE_RELATIVE_WEIGHT = READINESS_WEIGHTS.restingHeartRate + READINESS_
   + READINESS_WEIGHTS.temperature + READINESS_WEIGHTS.sleepBalance
 
 export function buildReadinessAudit(input: ReadinessAuditInput): PillarAudit {
-  const { switchDay = null, date, summary, priorSummary, sleepScore, activityScore, prevDayActivityScore, ouraDaily, derived } = input
+  const { switchDay = null, date, summary, priorSummary, sleepScore, activityScore, ouraDaily, derived } = input
 
   const gaps: string[] = []
   const notes: string[] = []
@@ -51,7 +50,7 @@ export function buildReadinessAudit(input: ReadinessAuditInput): PillarAudit {
   // #3077: the same per-input, per-device choice the live score makes (`resolveReadinessNightInputs`),
   // so the audit explains today's model, not the ring-only v7 path. An audit, not a score: nothing
   // here is stored.
-  const generic = input.generic ?? { bodyMetrics: [], nights: [], ouraDaily: [], ouraCloudContributors: [] }
+  const generic = input.generic ?? { bodyMetrics: [], nights: [], temperatureDeviations: [], recoveryContributors: [] }
   const night = resolveReadinessNightInputs({
     today: date,
     summaries: [priorSummary, summary].filter((r): r is NonNullable<typeof r> => r != null),
@@ -74,9 +73,21 @@ export function buildReadinessAudit(input: ReadinessAuditInput): PillarAudit {
     }
     const m = generic.bodyMetrics.find(r => r.date === generic$)
     const n = generic.nights.find(r => r.date === generic$)
-    const o = generic.ouraDaily.find(r => r.date === generic$)
+    const t = generic.temperatureDeviations.find(r => r.date === generic$)
     return key === 'restingHeartRate' ? m?.restingHeartRate ?? null : key === 'hrvBalance' ? m?.hrvMs ?? null
-      : key === 'temperature' ? o?.temperatureDeviation ?? null : key === 'sleepBalance' ? n?.durationHours ?? null : null
+      : key === 'temperature' ? t?.deviationC ?? null : key === 'sleepBalance' ? n?.durationHours ?? null : null
+  }
+  // #3610: the recovery index's wording comes from the shape that supplied it (its own provenance),
+  // never from which source it was. The ring summary's hours name the ring's column.
+  const ri = night.recoveryIndex
+  const recoveryIndexSource = (): string => {
+    if (ri == null || ri.source === RING_SUMMARY_SOURCE) return 'oura_daily_summary.recovery_index_hours'
+    if ('contributor' in ri) {
+      const shape = generic.recoveryContributors.find(r => r.date === night.nightDate && r.source === ri.source)
+      return `${shape?.provenance ?? `${ri.source} recovery contributor`} = ${ri.contributor} (no hours)`
+    }
+    const shape = (generic.recoveryHours ?? []).find(r => r.date === night.nightDate && r.source === ri.source)
+    return shape?.provenance ?? `our hours from ${ri.source}'s heart-rate series`
   }
 
   const latestSummary = summary ?? priorSummary
@@ -96,7 +107,6 @@ export function buildReadinessAudit(input: ReadinessAuditInput): PillarAudit {
   const composite = auditedNight && (latestSummary || hasGenericRecoverySignal) ? computeReadinessComposite({
     ...compositeNightFields(night),
     previousNightScore: sleepScore,
-    prevDayActivityScore,
     activityBalanceScore: activityScore,
     nHistory,
   }) : null
@@ -124,7 +134,7 @@ export function buildReadinessAudit(input: ReadinessAuditInput): PillarAudit {
     gaps.push(
       `Baselines are still cold (${nHistory}/${BASELINE_MIN_NIGHTS} nights). All four baseline-relative ` +
       `contributors — resting HR, HRV balance, temperature, sleep balance (${pct(BASELINE_RELATIVE_WEIGHT)} of the total weight) — are ` +
-      'pinned to a neutral 50, so the score is driven almost entirely by the sleep and activity terms.',
+      `held at their neutral (${READINESS_BASELINE_CENTRE} for resting HR, HRV and sleep balance, 50 for temperature), so the score is driven almost entirely by the sleep and activity terms.`,
     )
   }
   if (night.recoveryIndex == null) gaps.push('No Recovery Index (needs an overnight HR series) — contributor neutral at 50.')
@@ -157,7 +167,7 @@ export function buildReadinessAudit(input: ReadinessAuditInput): PillarAudit {
         note: `z = ${r3(rhrZ) ?? '—'} vs the prior night's baseline; lower-is-better.`,
       },
       subScore: c.restingHeartRate.score, provisional: c.restingHeartRate.provisional,
-      excludedReason: nHistory < BASELINE_MIN_NIGHTS ? `baseline cold (${nHistory}/${BASELINE_MIN_NIGHTS} nights) → neutral 50` : 'no reading → neutral 50',
+      excludedReason: nHistory < BASELINE_MIN_NIGHTS ? `baseline cold (${nHistory}/${BASELINE_MIN_NIGHTS} nights) → neutral ${READINESS_BASELINE_CENTRE}` : `no reading → neutral ${READINESS_BASELINE_CENTRE}`,
     },
     {
       key: 'previousNight', label: "Previous night's sleep score",
@@ -172,7 +182,7 @@ export function buildReadinessAudit(input: ReadinessAuditInput): PillarAudit {
         note: `z = ${r3(hrvZ) ?? '—'}; higher-is-better.`,
       },
       subScore: c.hrvBalance.score, provisional: c.hrvBalance.provisional,
-      excludedReason: nHistory < BASELINE_MIN_NIGHTS ? `baseline cold (${nHistory}/${BASELINE_MIN_NIGHTS} nights) → neutral 50` : 'no reading → neutral 50',
+      excludedReason: nHistory < BASELINE_MIN_NIGHTS ? `baseline cold (${nHistory}/${BASELINE_MIN_NIGHTS} nights) → neutral ${READINESS_BASELINE_CENTRE}` : `no reading → neutral ${READINESS_BASELINE_CENTRE}`,
     },
     {
       key: 'temperature', label: 'Skin temperature vs baseline',
@@ -190,21 +200,13 @@ export function buildReadinessAudit(input: ReadinessAuditInput): PillarAudit {
         note: `z = ${r3(sleepBalanceZ) ?? '—'} vs the prior night's sleep baseline; higher-is-better.`,
       },
       subScore: c.sleepBalance.score, provisional: c.sleepBalance.provisional,
-      excludedReason: nHistory < BASELINE_MIN_NIGHTS ? `baseline cold (${nHistory}/${BASELINE_MIN_NIGHTS} nights) → neutral 50` : 'no prior sleep baseline → neutral 50',
-    },
-    {
-      key: 'prevDayActivity', label: "Previous day's activity",
-      input: { value: prevDayActivityScore, unit: '0-100', source: 'computeActivityScore for the prior day' },
-      subScore: c.prevDayActivity.score, provisional: c.prevDayActivity.provisional,
-      excludedReason: 'no activity data for the prior day → neutral 50',
+      excludedReason: nHistory < BASELINE_MIN_NIGHTS ? `baseline cold (${nHistory}/${BASELINE_MIN_NIGHTS} nights) → neutral ${READINESS_BASELINE_CENTRE}` : `no prior sleep baseline → neutral ${READINESS_BASELINE_CENTRE}`,
     },
     {
       key: 'recoveryIndex', label: 'Recovery index',
       input: {
         value: night.recoveryIndex && 'hours' in night.recoveryIndex ? night.recoveryIndex.hours : null, unit: 'h',
-        source: night.recoveryIndex && 'contributor' in night.recoveryIndex
-          ? `oura_cloud readiness contributor recovery_index = ${night.recoveryIndex.contributor} (no hours)`
-          : 'oura_daily_summary.recovery_index_hours',
+        source: recoveryIndexSource(),
         note: `Hours from the overnight HR minimum to wake; linear to 100 at ${READINESS_MODEL.recoveryIndexOptimalHours} h. Approximation — always flagged provisional.`,
       },
       subScore: c.recoveryIndex.score, provisional: c.recoveryIndex.provisional,
@@ -248,7 +250,8 @@ export function buildReadinessAudit(input: ReadinessAuditInput): PillarAudit {
       // until #2224 took `checkin` out of the model.
       notes.push(
         `The stored contributors do not include ${rederived.missing.join(', ')} at all, so this row ` +
-        'cannot be checked against its own inputs in full. The re-derivation assumes the neutral 50 ' +
+        'cannot be checked against its own inputs in full. The re-derivation assumes the neutral ' +
+        `(${READINESS_BASELINE_CENTRE} for resting HR, HRV and sleep balance, 50 otherwise) ` +
         'the model itself uses for a contributor with no input, which is the closest the row ' +
         `supports — it gives ${rederived.score} against a stored ${storedScore}. Treat any ` +
         'difference here as unexplained rather than as the model having moved.',

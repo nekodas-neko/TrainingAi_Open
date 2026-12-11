@@ -40,6 +40,8 @@ async function del(body: unknown, cookies = '') {
   }))
 }
 
+const revokeNone = () => deleteOuraCloudTokens.mock.calls.length === 0
+
 vi.spyOn(console, 'error').mockImplementation(() => {})
 
 describe('DELETE /api/account (#2120)', () => {
@@ -119,6 +121,65 @@ describe('DELETE /api/account (#2120)', () => {
     expect(reportServerError).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ userId: sessionUser }))
   })
 
+  it('answers a busy deletion as 409 busy, keeps the session, revokes nothing, and reports no fault (#4162)', async () => {
+    const { BusyError } = await import('@trainingai/shared/errors')
+    deleteAccount.mockRejectedValueOnce(new BusyError('Nothing was deleted; try again in a moment.'))
+    const res = await del({ confirm: 'DELETE' }, 'authjs.session-token=a')
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: 'Nothing was deleted; try again in a moment.', busy: true })
+    expect(res.headers.getSetCookie()).toEqual([])
+    expect(reportServerError).not.toHaveBeenCalled()
+  })
+
+  it('a busy answer gives its attempt back: five in a row, then the deletion still goes through (review of #4192)', async () => {
+    const { BusyError } = await import('@trainingai/shared/errors')
+    for (let i = 0; i < 5; i++) {
+      deleteAccount.mockRejectedValueOnce(new BusyError('Nothing was deleted; try again in a moment.'))
+      expect((await del({ confirm: 'DELETE' }, 'authjs.session-token=a')).status).toBe(409)
+    }
+    expect((await del({ confirm: 'DELETE' }, 'authjs.session-token=a')).status).toBe(200)
+  })
+
+  it('caps busy answers at ten an hour: eleven busy calls are ten 409s then a 429, and a real deletion works once the window ends (#4194)', async () => {
+    const { BusyError } = await import('@trainingai/shared/errors')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const statuses: number[] = []
+      for (let i = 0; i < 11; i++) {
+        deleteAccount.mockRejectedValueOnce(new BusyError('Nothing was deleted; try again in a moment.'))
+        statuses.push((await del({ confirm: 'DELETE' }, 'authjs.session-token=a')).status)
+      }
+      expect(statuses).toEqual([...Array(10).fill(409), 429])
+      // The eleventh was refused before the database: only ten reached the deletion, and nothing was removed.
+      expect(deleteAccount).toHaveBeenCalledTimes(10)
+      expect(revokeNone()).toBe(true)
+      // The lock is released (the eleventh queued failure was never consumed); a new window opens.
+      deleteAccount.mockReset().mockResolvedValue(DELETED)
+      vi.setSystemTime(Date.now() + 61 * 60 * 1000)
+      expect((await del({ confirm: 'DELETE' }, 'authjs.session-token=a')).status).toBe(200)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('twenty busy calls in a row: at most 13 reach the deletion, the rest are refused untouched (review of #4195)', async () => {
+    const { BusyError } = await import('@trainingai/shared/errors')
+    deleteAccount.mockRejectedValue(new BusyError('Nothing was deleted; try again in a moment.'))
+    const statuses: number[] = []
+    for (let i = 0; i < 20; i++) statuses.push((await del({ confirm: 'DELETE' }, 'authjs.session-token=a')).status)
+    expect(deleteAccount.mock.calls.length).toBeLessThanOrEqual(13)
+    expect(deleteAccount).toHaveBeenCalledTimes(10)
+    expect(statuses.slice(0, 10)).toEqual(Array(10).fill(409))
+    expect(statuses.slice(10)).toEqual(Array(10).fill(429))
+    expect(revokeNone()).toBe(true)
+  })
+
+  it('a failure that is not busy still spends its attempt: the fourth in an hour is 429', async () => {
+    deleteAccount.mockRejectedValue(new Error('boom'))
+    for (let i = 0; i < 3; i++) expect((await del({ confirm: 'DELETE' }, 'authjs.session-token=a')).status).toBe(500)
+    expect((await del({ confirm: 'DELETE' }, 'authjs.session-token=a')).status).toBe(429)
+  })
+
   it('answers 404, keeping the session, when no account matched', async () => {
     deleteAccount.mockResolvedValueOnce({ ...DELETED, deleted: false })
     const res = await del({ confirm: 'DELETE' }, 'authjs.session-token=a')
@@ -151,13 +212,14 @@ describe('DELETE /api/account (#2120)', () => {
       })
     }
 
-    it('revokes a connected user\'s grant once, then deletes the account', async () => {
+    it('deletes the account, then revokes a connected user\'s grant once', async () => {
       connected()
       const res = await del({ confirm: 'DELETE' })
       expect(res.status).toBe(200)
       expect(fetchMock).toHaveBeenCalledTimes(1)
       expect(String(fetchMock.mock.calls[0][0])).toContain('/oauth/revoke')
-      expect(fetchMock.mock.invocationCallOrder[0]).toBeLessThan(deleteAccount.mock.invocationCallOrder[0])
+      // Revoked only after the deletion committed, so a failed deletion leaves Oura connected.
+      expect(deleteAccount.mock.invocationCallOrder[0]).toBeLessThan(fetchMock.mock.invocationCallOrder[0])
       expect(deleteAccount).toHaveBeenCalledWith(sessionUser)
     })
 
@@ -179,7 +241,7 @@ describe('DELETE /api/account (#2120)', () => {
 
     it('still deletes when the token store throws, and logs no token', async () => {
       connected()
-      deleteOuraCloudTokens.mockRejectedValue(new Error('connection terminated'))
+      getOuraCloudTokens.mockRejectedValue(new Error('connection terminated'))
       const logged = vi.mocked(console.error).mock.calls.length
       const res = await del({ confirm: 'DELETE' })
       expect(res.status).toBe(200)
@@ -187,6 +249,15 @@ describe('DELETE /api/account (#2120)', () => {
       expect(reportServerError).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ userId: sessionUser }))
       const lines = vi.mocked(console.error).mock.calls.slice(logged).flat().map(String).join(' ')
       expect(lines).not.toContain(ACCESS)
+    })
+
+    it('a failed deletion leaves the Oura grant alone: no revoke, tokens not touched', async () => {
+      connected()
+      deleteAccount.mockRejectedValueOnce(new Error('deadlock detected'))
+      const res = await del({ confirm: 'DELETE' })
+      expect(res.status).toBe(500)
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(deleteOuraCloudTokens).not.toHaveBeenCalled()
     })
 
     it('makes no call to Oura for a user with no grant', async () => {

@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { todayInTz } from '@trainingai/shared/date-utils'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 
 // Q-303: the digest was giving corrective nutrition advice ("focus on bumping that protein")
 // off a single logged day drawn from a mostly-unlogged fortnight. Since #3286 the digest is a
@@ -8,6 +9,10 @@ import { todayInTz } from '@trainingai/shared/date-utils'
 
 const USER_ID = '00000000-0000-4000-8000-000000000420'
 const TODAY = todayInTz('Australia/Brisbane')
+// #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
+// (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
+holdClockAtMiddayOf(TODAY, 'Australia/Brisbane')
+afterAll(() => { vi.useRealTimers() })
 
 let foodLogsSummaryWindow: { from: string; to: string } | null = null
 
@@ -31,9 +36,8 @@ vi.mock('@/lib/data', () => ({
     getUserGoals: async () => ({ stepsGoal: null, stepsGoalType: 'daily' }),
     listBodyMetrics: async () => [],
     listExerciseLibrary: async () => [],
+    listExerciseNameTypes: async () => [],
     getWorkoutSessionsFrom: async () => [],
-    getAiHealthInsightWithHash: async () => null,
-    listAiHealthInsightsForDate: async () => [],
     upsertAiHealthInsight: async () => {},
     listFoodLogsSummary: async (_userId: string, from: string, to: string) => {
       foodLogsSummaryWindow = { from, to }

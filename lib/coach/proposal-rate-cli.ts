@@ -5,6 +5,7 @@
 import { Client } from 'pg'
 import { coachProposalRate, type StoredCoachMessage } from '@/lib/coach/proposal-rate'
 import { normalizeDateParamIso } from '@trainingai/shared/date-utils'
+import { logError } from '@/lib/observability/log-error'
 
 async function main() {
   const args = process.argv.slice(2)
@@ -29,4 +30,4 @@ async function main() {
   }
 }
 
-main().catch(err => { console.error(err instanceof Error ? err.message : err); process.exit(1) })
+main().catch(err => { logError('proposal-rate failed:', err); process.exit(1) })

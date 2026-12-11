@@ -1,6 +1,7 @@
+import { memo } from 'react';
 import { Linking, View } from 'react-native';
 import type { UIMessage } from 'ai';
-import { AppButton, AppText, Card, MarkdownText, Stack } from '../../../shared/ui';
+import { AppButton, AppText, Card, Icon, MarkdownText, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import {
   isWidgetToolName,
@@ -9,7 +10,9 @@ import {
   type WidgetResult,
 } from '../data/widgets';
 import { stripToolCitations } from '../data/models';
+import { userLabel } from '../data/speaker';
 import { CoachWidget, type Destination } from './CoachWidget';
+import { ChartPart } from './CoachChartPart';
 type Part = {
   type: string;
   text?: string;
@@ -20,10 +23,11 @@ type Part = {
   url?: string;
   title?: string;
 };
-export function CoachMessage({
+function CoachMessageView({
   message,
   live,
   onResult,
+  onOpen,
   onReopen,
   onReview,
   onNavigate,
@@ -31,6 +35,7 @@ export function CoachMessage({
   message: UIMessage;
   live: boolean;
   onResult: (id: string, result: WidgetResult) => void;
+  onOpen: (id: string, result: WidgetResult | null) => void;
   onReopen: (id: string) => void;
   onReview: (id: string, args: ChangePreviewArgs) => void;
   onNavigate: (destination: Destination) => void;
@@ -71,7 +76,17 @@ export function CoachMessage({
         }
         if (!p.toolCallId || !p.type.startsWith('tool-') || !isWidgetToolName(p.type.slice(5)))
           return null;
-        if (p.type !== 'tool-renderChart' && p.state === 'output-available' && p.output) {
+        if (p.type === 'tool-renderChart')
+          return (
+            <ChartPart
+              key={p.toolCallId}
+              part={p}
+              live={live}
+              onResult={(result) => onResult(p.toolCallId!, result)}
+              onNavigate={onNavigate}
+            />
+          );
+        if (p.state === 'output-available' && p.output) {
           const parsed = WidgetResultSchema.safeParse(p.output);
           if (!parsed.success)
             return (
@@ -84,7 +99,8 @@ export function CoachMessage({
             return (
               <View key={i} style={{ alignSelf: 'flex-end', maxWidth: '86%' }}>
                 <AppButton
-                  title={`${output.label} ↶`}
+                  title={output.label}
+                  icon="undo"
                   variant="surface"
                   onPress={() => onReopen(p.toolCallId!)}
                 />
@@ -93,7 +109,10 @@ export function CoachMessage({
           if (output.status === 'applied')
             return (
               <Card key={i} tone="recovery">
-                <AppText>✓ {output.summary}</AppText>
+                <Stack direction="row" align="center" gap="xs">
+                  <Icon name="check" />
+                  <AppText style={{ flexShrink: 1 }}>{output.summary}</AppText>
+                </Stack>
               </Card>
             );
           return (
@@ -116,6 +135,7 @@ export function CoachMessage({
                 ? (result) => onResult(p.toolCallId!, result)
                 : undefined
             }
+            onOpen={(result) => onOpen(p.toolCallId!, result)}
             onReview={(args) => onReview(p.toolCallId!, args)}
             onNavigate={onNavigate}
           />
@@ -124,11 +144,15 @@ export function CoachMessage({
     </Stack>
   );
 }
+/** A bubble is redrawn only when its message, whether it is live, or one of its handlers changed. */
+export const CoachMessage = memo(CoachMessageView);
 function Bubble({ user = false, children }: { user?: boolean; children: string }) {
   const { theme } = useTheme();
   if (!children.trim()) return null;
   return (
     <View
+      accessible={user}
+      accessibilityLabel={user ? userLabel(children) : undefined}
       style={{
         alignSelf: user ? 'flex-end' : 'flex-start',
         maxWidth: user ? '86%' : '92%',
@@ -142,7 +166,9 @@ function Bubble({ user = false, children }: { user?: boolean; children: string }
           {children}
         </AppText>
       ) : (
-        <MarkdownText>{children}</MarkdownText>
+        <MarkdownText selectable speaker="Coach">
+          {children}
+        </MarkdownText>
       )}
     </View>
   );

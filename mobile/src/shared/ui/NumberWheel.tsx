@@ -1,11 +1,15 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, View } from 'react-native';
+import { feedback } from '../../integrations/feedback/haptics';
 import { AppText } from './AppText';
 import { AppButton } from './AppButton';
 import { NumericStepper } from './NumericStepper';
 import { Sheet } from './Sheet';
 import { useTheme } from '../theme/ThemeProvider';
 import { useNestedScrollGesture } from './NestedScrollGesture';
+
+/** Rows built each side of the centre row; the wheel shows three, the rest is fling headroom. */
+const WINDOW_RADIUS = 8;
 
 export const NumberWheel = memo(function NumberWheel({
   label,
@@ -18,6 +22,7 @@ export const NumberWheel = memo(function NumberWheel({
   rowHeight,
   gesturePaddingStart = 0,
   gesturePaddingEnd = 0,
+  pad = 0,
 }: {
   label: string;
   value: string;
@@ -29,6 +34,8 @@ export const NumberWheel = memo(function NumberWheel({
   rowHeight?: number;
   gesturePaddingStart?: number;
   gesturePaddingEnd?: number;
+  /** Show each value with leading zeros up to this many digits (a clock's minutes: 05). */
+  pad?: number;
 }) {
   const { theme } = useTheme();
   const parentScroll = useNestedScrollGesture();
@@ -69,6 +76,16 @@ export const NumberWheel = memo(function NumberWheel({
   const row = rowHeight ?? theme.sizes.wheelRow;
   const index = Math.max(0, values.indexOf(selected));
   const initialOffset = useRef({ x: 0, y: index * row });
+  // Which row the window is built around while the scroll is somewhere else than the value says
+  // (a fling). It is only trusted for the value index it was recorded against.
+  const [scrolled, setScrolled] = useState({ center: index, forIndex: index });
+  const lastRow = values.length - 1;
+  const center = Math.min(
+    lastRow,
+    Math.max(0, scrolled.forIndex === index ? scrolled.center : index),
+  );
+  const first = Math.max(0, center - WINDOW_RADIUS);
+  const final = Math.min(lastRow, center + WINDOW_RADIUS);
   const alignSelection = useCallback(() => {
     if (
       !moving.current &&
@@ -115,6 +132,7 @@ export const NumberWheel = memo(function NumberWheel({
     const text = String(value);
     if (text !== last.current) {
       last.current = text;
+      feedback();
       onChange(text);
     }
   }
@@ -304,6 +322,12 @@ export const NumberWheel = memo(function NumberWheel({
           onScroll={(event) => {
             const nextOffset = event.nativeEvent.contentOffset.y;
             offset.current = nextOffset;
+            const scrolledTo = Math.round(nextOffset / row);
+            setScrolled((previous) =>
+              previous.center === scrolledTo && previous.forIndex === index
+                ? previous
+                : { center: scrolledTo, forIndex: index },
+            );
             if (
               !interacting.current &&
               !editing &&
@@ -332,7 +356,9 @@ export const NumberWheel = memo(function NumberWheel({
             }
           }}
         >
-          {values.map((number, numberIndex) => {
+          {first > 0 ? <View style={{ height: first * row }} /> : null}
+          {values.slice(first, final + 1).map((number, windowIndex) => {
+            const numberIndex = first + windowIndex;
             const current = numberIndex === index;
             const visible = Math.abs(numberIndex - index) <= 1;
             return (
@@ -367,11 +393,12 @@ export const NumberWheel = memo(function NumberWheel({
                     includeFontPadding: false,
                   }}
                 >
-                  {current && !Number.isFinite(selected) ? '—' : number}
+                  {current && !Number.isFinite(selected) ? '—' : String(number).padStart(pad, '0')}
                 </AppText>
               </Pressable>
             );
           })}
+          {final < lastRow ? <View style={{ height: (lastRow - final) * row }} /> : null}
         </ScrollView>
       </View>
       <Sheet visible={editing} title={label} onClose={() => setEditing(false)}>

@@ -18,7 +18,7 @@ function u32(n: number): number[] {
 }
 
 /** A structurally valid PNG: signature, IHDR, IDAT, IEND. The pixel data is not decoded here. */
-function minimalPng(extraAfterIhdr: number[] = []): Uint8Array {
+function minimalPng(extraAfterIhdr: number[] = []): Uint8Array<ArrayBuffer> {
   const ihdrData = [...u32(1), ...u32(1), 8, 6, 0, 0, 0]  // 1×1, 8-bit RGBA
   const ihdr = [...u32(ihdrData.length), 0x49, 0x48, 0x44, 0x52, ...ihdrData, ...u32(0)]
   const idat = [...u32(0), 0x49, 0x44, 0x41, 0x54, ...u32(0)]

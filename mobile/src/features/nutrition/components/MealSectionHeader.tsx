@@ -1,7 +1,8 @@
+import { formatKcal } from '@trainingai/shared/format/number';
 import type { MealLoggingStatus } from '@trainingai/shared/nutrition/meal-logging-status';
 import { useRef, useState } from 'react';
-import { Pressable } from 'react-native';
-import { AppText, DisclosureIcon, IconButton, Stack } from '../../../shared/ui';
+import { Pressable } from '../../../shared/ui/Pressable';
+import { AppButton, AppText, DisclosureIcon, IconButton, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { mealStatusLabels } from './MealLoggingStatus';
 
@@ -25,7 +26,7 @@ export function MealSectionHeader({
   const { theme } = useTheme();
   const [busy, setBusy] = useState(false);
   const changing = useRef(false);
-  const summary = `${mealStatusLabels[status]}${calories == null ? '' : ` · ${Math.round(calories).toLocaleString()} kcal`}`;
+  const summary = `${mealStatusLabels[status]}${calories == null ? '' : ` · ${formatKcal(calories)}`}`;
   async function skip() {
     if (changing.current) return;
     changing.current = true;
@@ -67,13 +68,12 @@ export function MealSectionHeader({
           accessibilityState={{ expanded }}
           accessibilityHint={expanded ? 'Collapse recorded food' : 'Expand recorded food'}
           onPress={onToggle}
-          style={({ pressed }) => ({
+          style={{
             flex: 1,
             minWidth: 0,
             minHeight: theme.sizes.touchTarget,
             justifyContent: 'center',
-            opacity: pressed ? 0.65 : 1,
-          })}
+          }}
         >
           {label}
         </Pressable>
@@ -91,16 +91,21 @@ export function MealSectionHeader({
           >
             <DisclosureIcon expanded={expanded} />
           </IconButton>
-        ) : status !== 'recorded' ? (
+        ) : status === 'skipped' ? (
           <IconButton
-            icon={status === 'skipped' ? 'undo' : 'skip'}
-            tone={status === 'skipped' ? 'brand' : 'muted'}
-            label={status === 'skipped' ? `Undo skipped ${name}` : `Skip ${name}`}
-            hint={
-              status === 'skipped'
-                ? 'Mark this meal as not recorded'
-                : 'I did not eat this meal'
-            }
+            icon="undo"
+            tone="brand"
+            label={`Undo skipped ${name}`}
+            hint="Mark this meal as not recorded"
+            busy={busy}
+            onPress={() => void skip()}
+          />
+        ) : status !== 'recorded' ? (
+          <AppButton
+            title="Skip"
+            variant="ghost"
+            accessibilityLabel={`Skip ${name}`}
+            accessibilityHint="I did not eat this meal"
             busy={busy}
             onPress={() => void skip()}
           />

@@ -1,16 +1,51 @@
-import { CATEGORICAL_PALETTE, categoricalColor } from '@trainingai/shared/chart-colors';
 import { workoutFlow } from '../logging/flow.ts';
 import type { WorkoutExercise, WorkoutRecord } from '../logging/workout.ts';
+import type { EffortVsPlan } from '@trainingai/shared/workout/effort-vs-plan';
+import { effortQuestionWindow } from '../logging/effort.ts';
 
 // Picture-in-picture for the workout screen (#3064), ported from the current app:
 // lib/workout/pip-phase.ts (the phase reported to the shell) and the PiP buttons wired in
 // components/workout-screen.tsx. What the window shows is the workout status payload, drawn natively
 // by modules/picture-in-picture.
 
-/** Only the four active phases open the window on leave; the shell starts in, and returns to, idle. */
-export type PipPhase = 'idle' | 'pre' | 'set' | 'rest' | 'complete' | 'summary' | 'done';
-export const ACTIVE_PIP_PHASES: readonly PipPhase[] = ['set', 'rest', 'complete', 'summary'];
-export type PipAction = 'repsDown' | 'repsUp' | 'log';
+/**
+ * Only the active phases open the window on leave; the shell starts in, and returns to, idle. A
+ * paused workout keeps a window of its own (#3255), with one button: Resume.
+ */
+export type PipPhase =
+  | 'idle'
+  | 'pre'
+  | 'ready'
+  | 'set'
+  | 'rest'
+  | 'complete'
+  | 'summary'
+  | 'done'
+  | 'paused';
+/** `ready` is an exercise before its first set (#3734): no rest to count, the workout's clock. */
+export const ACTIVE_PIP_PHASES: readonly PipPhase[] = [
+  'ready',
+  'set',
+  'rest',
+  'complete',
+  'summary',
+  'paused',
+];
+/** The three `effort*` actions answer "how did it feel?" in the window (#3745). */
+export type PipAction =
+  | 'repsDown'
+  | 'repsUp'
+  | 'log'
+  | 'pause'
+  | 'resume'
+  | 'effortEasier'
+  | 'effortAsExpected'
+  | 'effortHarder';
+export const PIP_EFFORT_ACTIONS = {
+  effortEasier: -1,
+  effortAsExpected: 0,
+  effortHarder: 1,
+} as const satisfies Partial<Record<PipAction, EffortVsPlan>>;
 
 export function allowsPip(phase: PipPhase) {
   return ACTIVE_PIP_PHASES.includes(phase);
@@ -26,13 +61,23 @@ const done = (exercise: WorkoutExercise) =>
 
 /** The phase of the workout on screen; null (nothing open) is idle. */
 export function pipPhaseFor(workout: WorkoutRecord | null): PipPhase {
+  const phase = workoutPhaseOf(workout);
+  return workout?.pausedAt != null && ACTIVE_PIP_PHASES.includes(phase) ? 'paused' : phase;
+}
+
+/** What the workout is doing, pause aside: the screen a pause interrupted, and returns to. */
+export function workoutPhaseOf(workout: WorkoutRecord | null): PipPhase {
   if (!workout || workout.status !== 'active') return 'idle';
   const { flow, exercise } = current(workout);
   if (flow.stage === 'review') return 'done';
   if (flow.stage === 'summary') return 'summary';
   if (flow.stage === 'warmup' || !exercise) return 'pre';
   if (workout.runningSet) return 'set';
-  return done(exercise) >= exercise.sets.length ? 'complete' : 'rest';
+  if (done(exercise) >= exercise.sets.length) return 'complete';
+  // Before the exercise's first set there is no rest: the window says Ready and shows the
+  // workout's clock, where it once stood at a rest of 0:00 (#3734).
+  const untouched = !exercise.sets.some((set) => set.startedAt !== null || set.completedAt !== null);
+  return untouched && !workout.rest ? 'ready' : 'rest';
 }
 
 type WorkoutSet = WorkoutExercise['sets'][number];
@@ -47,34 +92,42 @@ function repsOf(set: WorkoutSet, first?: WorkoutSet) {
   return set.planned?.reps ?? (firstReps !== null && Number.isInteger(firstReps) ? firstReps : 10);
 }
 
-/**
- * The running set's arc colour, as the current app's setColor(currentSet); null outside a set.
- * Everything else the window draws comes from the workout status payload (workoutStatusFor), the
- * same one the notification reads (#3266).
- */
-export function pipSetColor(workout: WorkoutRecord | null): string | null {
-  if (!workout || pipPhaseFor(workout) !== 'set') return null;
-  const { exercise } = current(workout);
-  if (!exercise) return null;
-  const color = categoricalColor(done(exercise));
-  // Past the six-colour table the palette is oklch, which Android cannot parse.
-  return /^#[\da-f]{6}$/i.test(color)
-    ? color
-    : CATEGORICAL_PALETTE[done(exercise) % CATEGORICAL_PALETTE.length];
-}
-
 export type PipCommand =
+  | { type: 'pause' }
+  | { type: 'resume' }
   | { type: 'reps'; exerciseId: string; setId: string; value: string }
   | { type: 'record'; exerciseId: string; setId: string }
   | { type: 'start'; exerciseId: string; setId: string }
-  | { type: 'advance' };
+  | { type: 'advance' }
+  | { type: 'session' }
+  | { type: 'effort'; exerciseId: string; value: EffortVsPlan };
 
 /** What a window button does, as the current app's usePipActions handlers. */
-export function pipCommand(workout: WorkoutRecord | null, action: PipAction): PipCommand | null {
+export function pipCommand(
+  workout: WorkoutRecord | null,
+  action: PipAction,
+  now: number = Date.now(),
+): PipCommand | null {
   const phase = pipPhaseFor(workout);
   if (!workout || !allowsPip(phase)) return null;
+  // A paused workout answers to Resume alone; the rest of its buttons are waiting behind it.
+  if (phase === 'paused') return action === 'resume' ? { type: 'resume' } : null;
+  if (action === 'resume') return null;
+  if (action in PIP_EFFORT_ACTIONS) {
+    // Only while the window offers the question, so a late tap cannot answer it.
+    const asked = effortQuestionWindow(workout, now);
+    return asked
+      ? {
+          type: 'effort',
+          exerciseId: asked.exerciseId,
+          value: PIP_EFFORT_ACTIONS[action as keyof typeof PIP_EFFORT_ACTIONS],
+        }
+      : null;
+  }
   const { exercise } = current(workout);
   if (!exercise) return null;
+  if (action === 'pause')
+    return phase === 'set' || phase === 'rest' || phase === 'ready' ? { type: 'pause' } : null;
   if (phase === 'set') {
     const set = exercise.sets.find((x) => x.id === workout.runningSet?.setId);
     if (!set) return null;
@@ -84,10 +137,11 @@ export function pipCommand(workout: WorkoutRecord | null, action: PipAction): Pi
     return { type: 'reps', exerciseId: exercise.id, setId: set.id, value: String(value) };
   }
   if (action !== 'log') return null;
-  if (phase === 'rest') {
+  if (phase === 'rest' || phase === 'ready') {
     const next = exercise.sets.find((set) => set.completedAt === null);
     return next ? { type: 'start', exerciseId: exercise.id, setId: next.id } : null;
   }
-  // "Complete" and "Next" both move on from a finished exercise.
-  return { type: 'advance' };
+  // "Complete" and "Next" both move on from a finished exercise. A re-logged exercise goes back to
+  // the session, as its summary's own button does (#3880).
+  return workout.soloExerciseId ? { type: 'session' } : { type: 'advance' };
 }

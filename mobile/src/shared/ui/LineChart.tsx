@@ -1,7 +1,18 @@
-import { useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { View } from 'react-native';
-import Svg, { Circle, Path, Polygon, Polyline, Rect, Line } from 'react-native-svg';
+import Svg, {
+  Circle,
+  Defs,
+  LinearGradient,
+  Path,
+  Polygon,
+  Polyline,
+  Rect,
+  Line,
+  Stop,
+} from 'react-native-svg';
 import { AppText } from './AppText';
+import { lineChartSpokenLabel } from './chart-spoken';
 import { Stack } from './Stack';
 import { ChartGuides, YAxisLabels, yAxisColumnWidth } from './ChartGuides';
 import {
@@ -20,8 +31,10 @@ import {
   meetBox,
   pointCentreX,
   niceTicks,
+  boundedTicks,
   smoothPath,
-  DENSE_AXIS_POINTS,
+  isDenseAxis,
+  FADE_FILL_OPACITY,
   tickLabels,
   type ChartTarget,
 } from './chartScale';
@@ -40,10 +53,11 @@ import type { Tone } from '../theme/theme';
 //              responsive Sparkline (Strength Trend); no side inset, so the line meets both edges
 // Weekday labels: pass `axisLabels` with one label per point and '' for the ones to skip; each
 // non-blank label is centred under its own point. Any other length is spread across the row.
-const AXIS_LABEL_WIDTH = 40;
+const AXIS_LABEL_WIDTH = 48;
 export function LineChart({
   points,
   label,
+  unit,
   showLabels = true,
   fill = false,
   height,
@@ -51,6 +65,7 @@ export function LineChart({
   domain,
   xDomain,
   bands = [],
+  boundedAxis = false,
   series = [],
   markers = [],
   interactive = false,
@@ -59,6 +74,7 @@ export function LineChart({
   axisLabels,
   color: accent,
   fillColor,
+  fadeFill = false,
   readable = false,
   gridlines = false,
   yAxis = false,
@@ -66,22 +82,30 @@ export function LineChart({
   dots = 'all',
   gaps = 'break',
   compactAxisLabels = false,
+  denseAxis: denseProp = false,
   tickCount,
   dotRadius = 3,
   niceBounds = false,
   stretch = false,
   smooth = false,
+  tension,
   zone,
+  areas = [],
+  strip = [],
 }: {
   points: readonly { label: string; value: number | null; x?: number }[];
   label: string;
+  /** The unit spoken after each value ("bpm"); not drawn. */
+  unit?: string;
   showLabels?: boolean;
   fill?: boolean;
   height?: number;
   tone?: Tone;
   domain?: readonly [number, number];
   xDomain?: readonly [number, number];
-  bands?: readonly { from: number; to: number; label: string; color: string }[];
+  bands?: readonly { from: number; to: number; label: string; color: string; opacity?: number }[];
+  /** With a fixed `domain`: label both ends of it, as chart.js does with `min` and `max` set. */
+  boundedAxis?: boolean;
   series?: readonly {
     label: string;
     color: string;
@@ -99,6 +123,8 @@ export function LineChart({
   axisLabels?: readonly string[];
   color?: string;
   fillColor?: string;
+  /** The area under the line fades from the line's colour to transparent (the web Sparkline's `fill`). */
+  fadeFill?: boolean;
   readable?: boolean;
   gridlines?: boolean;
   yAxis?: boolean;
@@ -107,6 +133,8 @@ export function LineChart({
   /** 'break' (default) leaves a gap where a day has no reading; 'connect' draws the line across it. */
   gaps?: GapMode;
   compactAxisLabels?: boolean;
+  /** Take the dense axis style (9 px ticks, at most four y ticks) although few labels are drawn: a dated fortnight. */
+  denseAxis?: boolean;
   /** About how many gridlines / y labels to aim for on a fixed domain; 3 unless a chart asks for more. */
   tickCount?: number;
   /** Radius of a reading's dot in viewBox units; the newest reading of a connected line is larger. */
@@ -115,10 +143,17 @@ export function LineChart({
   stretch?: boolean;
   /** Curve the line through its readings (chart.js tension 0.4), as the current app's 14-day charts do. */
   smooth?: boolean;
+  /** Curve the line at this chart.js tension (the week-in-review sparklines use 0.3); implies `smooth`. */
+  tension?: number;
   /** A shaded horizontal band between two values, each edge a gridline named in a left column. */
   zone?: { from: number; to: number; fromLabel: string; toLabel: string };
+  /** Filled polygons in data coordinates on the main scale (the stress chart's elevated stretches). */
+  areas?: readonly { color: string; points: readonly { x: number; value: number }[] }[];
+  /** A thin strip under the plot marking x spans (the stress chart's moving / asleep), clipped to the x range. */
+  strip?: readonly { from: number; to: number; color: string }[];
 }) {
   const { theme } = useTheme();
+  const gradientId = useId().replace(/:/g, '');
   const [selection, setSelection] = useState<number | null>(null);
   const [width, setWidth] = useState(1);
   const labelVariant = readable ? 'caption' : 'micro';
@@ -126,12 +161,14 @@ export function LineChart({
   // Three-letter weekdays do not fit 14 columns at the readable size, so the x axis can drop to 10 px.
   // A label on every day of a fortnight does not fit at 12 px either, so a dense axis takes the
   // current app's 9 px ticks whether or not the caller asked.
-  const denseAxis =
-    (axisLabels?.filter((text) => text !== '').length ?? 0) >= DENSE_AXIS_POINTS;
+  const denseAxis = isDenseAxis(axisLabels, denseProp);
   const axisVariant = compactAxisLabels || denseAxis ? 'axisTick' : labelVariant;
   const plotHeight = height ?? theme.sizes.chartHeight;
   const target = drawableTarget(targetProp);
+  const curve = tension ?? (smooth ? 0.4 : undefined);
   const guides = gridlines || yAxis || zone !== undefined || target !== undefined;
+  // Built once per data change: a heart-rate trace is thousands of points.
+  const spokenLabel = useMemo(() => lineChartSpokenLabel(label, points, unit), [label, points, unit]);
   const valid = points.filter(
     (point): point is typeof point & { value: number } =>
       point.value !== null && Number.isFinite(point.value),
@@ -180,7 +217,11 @@ export function LineChart({
   const xs = points.map((point, index) => point.x ?? index);
   const xMin = xDomain?.[0] ?? Math.min(...xs);
   const xMax = xDomain?.[1] ?? Math.max(...xs);
-  const ticks = gridlines || yAxis ? (scale ? scale.ticks : niceTicks(min, max, tickCount)) : [];
+  const ticks = gridlines || yAxis ? (scale
+      ? scale.ticks
+      : boundedAxis && domain
+        ? boundedTicks(min, max, tickCount)
+        : niceTicks(min, max, tickCount)) : [];
   const tickTexts = tickLabels(ticks);
   // The plot sits right of the y-axis column; overlays are absolute so the Svg and the touch
   // responder below keep their existing layout (locationX is relative to the root View).
@@ -211,6 +252,7 @@ export function LineChart({
   // its ticks, else the edge of the box.
   const floorY = scale ? yy(min) : vbHeight;
   const color = accent ?? theme.tones[tone].foreground;
+  const areaFill = fadeFill ? `url(#${gradientId})` : (fillColor ?? theme.tones[tone].background);
   const readings = coords.map((point) => (point ? 1 : null));
   const showDot = dotMask(readings, dots);
   // A connected line has no gaps to explain, so its newest reading is the one dot made larger.
@@ -248,7 +290,8 @@ export function LineChart({
       onResponderRelease={() => onRelease?.()}
       onResponderTerminate={() => onRelease?.()}
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-      accessibilityLabel={`${label}: ${valid.map((point) => `${point.label}: ${point.value}`).join('; ')}${guides ? guideSummary(min, max, target) : ''}`}
+      accessible
+      accessibilityLabel={`${spokenLabel}${guides ? guideSummary(min, max, target) : ''}`}
     >
       {(yAxis || zone) && width <= 1 ? (
         // Held until measured: before layout the plot would be 1 px wide.
@@ -279,7 +322,7 @@ export function LineChart({
               width={Math.max(0, xx(Math.min(xMax, band.to)) - xx(Math.max(xMin, band.from)))}
               height={vbHeight}
               fill={band.color}
-              opacity={0.15}
+              opacity={band.opacity ?? 0.15}
             />
           ))}
           {markers.map((marker, index) => (
@@ -291,6 +334,13 @@ export function LineChart({
               y2={vbHeight}
               stroke={marker.color}
               strokeDasharray="3 3"
+            />
+          ))}
+          {areas.map((area, index) => (
+            <Polygon
+              key={`area${index}`}
+              points={area.points.map((p) => `${xx(p.x)},${yy(p.value)}`).join(' ')}
+              fill={area.color}
             />
           ))}
           {series.flatMap((s, index) => {
@@ -315,21 +365,29 @@ export function LineChart({
                 />
               ));
           })}
+          {fill && fadeFill && (
+            <Defs>
+              <LinearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor={fillColor ?? color} stopOpacity={FADE_FILL_OPACITY[0]} />
+                <Stop offset="1" stopColor={fillColor ?? color} stopOpacity={FADE_FILL_OPACITY[1]} />
+              </LinearGradient>
+            </Defs>
+          )}
           {segments
             .filter((segment) => segment.length > 1)
             .map((segment, index) =>
               fill ? (
-                smooth ? (
+                curve !== undefined ? (
                   <Path
                     key={'fill' + index}
-                    d={`M${segment[0].x},${floorY} L${smoothPath(segment).slice(1)} L${segment.at(-1)!.x},${floorY} Z`}
-                    fill={fillColor ?? theme.tones[tone].background}
+                    d={`M${segment[0].x},${floorY} L${smoothPath(segment, curve).slice(1)} L${segment.at(-1)!.x},${floorY} Z`}
+                    fill={areaFill}
                   />
                 ) : (
                   <Polygon
                     key={'fill' + index}
                     points={`${segment[0].x},${floorY} ${segment.map((point) => `${point.x},${point.y}`).join(' ')} ${segment.at(-1)!.x},${floorY}`}
-                    fill={fillColor ?? theme.tones[tone].background}
+                    fill={areaFill}
                   />
                 )
               ) : null,
@@ -337,10 +395,10 @@ export function LineChart({
           {segments
             .filter((segment) => segment.length > 1)
             .map((segment, index) =>
-              smooth ? (
+              curve !== undefined ? (
                 <Path
                   key={index}
-                  d={smoothPath(segment)}
+                  d={smoothPath(segment, curve)}
                   fill="none"
                   stroke={color}
                   strokeWidth={2}
@@ -391,6 +449,25 @@ export function LineChart({
           )}
         </>
       )}
+      {strip.length > 0 && width > 1 && (
+        <Svg
+          viewBox="0 0 320 1"
+          width={leftInset ? plotWidth : '100%'}
+          height={theme.spacing.xs}
+          preserveAspectRatio="none"
+          style={{ marginLeft: leftInset || undefined, marginTop: theme.spacing.xs }}
+          pointerEvents="none"
+        >
+          <Rect x={0} y={0} width={320} height={1} fill={theme.colors.raised} />
+          {strip.map((span, index) => {
+            const from = xx(Math.max(xMin, span.from));
+            const to = xx(Math.min(xMax, span.to));
+            return to > from ? (
+              <Rect key={`strip${index}`} x={from} y={0} width={to - from} height={1} fill={span.color} />
+            ) : null;
+          })}
+        </Svg>
+      )}
       {interactive && (
         <View style={{ height: theme.sizes.touchTarget, justifyContent: 'center' }}>
           <AppText variant={labelVariant} tone={labelTone}>
@@ -398,10 +475,12 @@ export function LineChart({
               ? 'Tap the chart to inspect a reading'
               : (() => {
                   const p = valid.find((p) => (p.x ?? points.indexOf(p)) === selection) ?? valid[0];
-                  return `${p.label}: ${p.value} · ${bands
-                    .filter((b) => selection >= b.from && selection <= b.to)
-                    .map((b) => b.label)
-                    .join(' · ')}`;
+                  return [
+                    `${p.label}: ${p.value}`,
+                    ...bands
+                      .filter((b) => selection >= b.from && selection <= b.to)
+                      .map((b) => b.label),
+                  ].join(' · ');
                 })()}
           </AppText>
         </View>

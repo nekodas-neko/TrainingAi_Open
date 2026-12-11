@@ -20,6 +20,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 type Row = Record<string, unknown>
 
 const listExerciseLibrary = vi.fn(async () => [] as Row[])
+const listExerciseMuscleMap = vi.fn(async () => [] as Row[])
 const listActivityTypes = vi.fn(async () => [] as Row[])
 const loggedGenerateObject = vi.fn(async (_meta: unknown, run: () => Promise<unknown>) => run())
 const generateObject = vi.fn(async (..._a: unknown[]) => ({ object: {} }) as Row)
@@ -30,18 +31,19 @@ vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser 
 vi.mock('@/lib/observability', () => ({ reportServerError: (...a: unknown[]) => reportServerError(...a) }))
 vi.mock('ai', () => ({ generateObject: (...a: unknown[]) => generateObject(...a) }))
 vi.mock('@/lib/ai/instrument', () => ({
-  aiModel: () => 'test-model',
   loggedGenerateObject: (meta: unknown, run: () => Promise<unknown>) => loggedGenerateObject(meta, run),
 }))
 vi.mock('@/lib/data', () => {
   // Built inside the factory: `vi.mock` is hoisted above the consts above.
-  const repo = async () => ({ listExerciseLibrary, listActivityTypes })
+  const repo = async () => ({ listExerciseLibrary, listExerciseMuscleMap, listActivityTypes })
   return { getRepository: repo, getRepositoryAsync: repo }
 })
 
 import { GET as getLibrary } from '@/app/api/exercise-library/route'
 import { GET as getActivityTypes } from '@/app/api/activity-types/route'
 import { POST as postGenerate } from '@/app/api/exercises/generate/route'
+
+const libraryWith = (query: string) => getLibrary(new Request(`http://localhost/api/exercise-library${query}`))
 
 const generate = (body: unknown) =>
   postGenerate(Object.assign(new Request('http://localhost/api/exercises/generate', {
@@ -70,7 +72,7 @@ beforeEach(() => {
 describe('the two catalogue lists', () => {
   it('refuse an anonymous caller, even though the catalogue is not user-scoped', async () => {
     sessionUser = null
-    expect((await getLibrary()).status).toBe(401)
+    expect((await libraryWith('')).status).toBe(401)
     expect((await getActivityTypes()).status).toBe(401)
     expect(listExerciseLibrary).not.toHaveBeenCalled()
     expect(listActivityTypes).not.toHaveBeenCalled()
@@ -79,7 +81,7 @@ describe('the two catalogue lists', () => {
   // Shared catalogues: taking a userId would imply a per-user list that does not exist, and the
   // repository signature says so by not having one.
   it('read the shared catalogue without a user', async () => {
-    await getLibrary()
+    await libraryWith('')
     await getActivityTypes()
     expect(listExerciseLibrary).toHaveBeenCalledWith()
     expect(listActivityTypes).toHaveBeenCalledWith()
@@ -89,13 +91,72 @@ describe('the two catalogue lists', () => {
     listExerciseLibrary.mockResolvedValue([{ name: 'Bench Press' }])
     listActivityTypes.mockResolvedValue([{ name: 'Run' }])
 
-    const lib = await getLibrary()
+    const lib = await libraryWith('')
     expect(await lib.json()).toEqual({ exercises: [{ name: 'Bench Press' }] })
     expect(lib.headers.get('Cache-Control')).toBe('private, no-store')
 
     const types = await getActivityTypes()
     expect(await types.json()).toEqual({ activityTypes: [{ name: 'Run' }] })
     expect(types.headers.get('Cache-Control')).toBe('private, no-store')
+  })
+})
+
+describe('/api/exercise-library?fields=muscles (#4389)', () => {
+  const rows = [
+    { name: 'Test Press', muscles: [{ muscle: 'chest', role: 'main' }, { muscle: 'triceps', role: 'secondary' }] },
+    { name: 'Test Row', muscles: [{ muscle: 'back', role: 'main' }] },
+  ]
+
+  it('answers name and muscles only, read fresh, uncacheable', async () => {
+    listExerciseMuscleMap.mockResolvedValue(rows)
+    const res = await libraryWith('?fields=muscles')
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ exercises: rows })
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(listExerciseLibrary).not.toHaveBeenCalled()
+  })
+
+  it('shows an exercise added a moment ago in the next response', async () => {
+    listExerciseMuscleMap.mockResolvedValueOnce([rows[0]]).mockResolvedValueOnce(rows)
+    expect(((await (await libraryWith('?fields=muscles')).json()) as { exercises: Row[] }).exercises).toHaveLength(1)
+    expect(((await (await libraryWith('?fields=muscles')).json()) as { exercises: Row[] }).exercises).toHaveLength(2)
+  })
+
+  it('refuses an anonymous caller', async () => {
+    sessionUser = null
+    expect((await libraryWith('?fields=muscles')).status).toBe(401)
+    expect(listExerciseMuscleMap).not.toHaveBeenCalled()
+  })
+
+  it('refuses any other fields value or extra key with a 400', async () => {
+    for (const q of ['?fields=instructions', '?fields=', '?fields=muscles&fields=x', '?fields=muscles&userId=u-2']) {
+      expect((await libraryWith(q)).status).toBe(400)
+    }
+    expect(listExerciseMuscleMap).not.toHaveBeenCalled()
+    expect(listExerciseLibrary).not.toHaveBeenCalled()
+  })
+
+  it('is rate limited per person', async () => {
+    let last = 200
+    for (let i = 0; i < 61; i++) last = (await libraryWith('?fields=muscles')).status
+    expect(last).toBe(429)
+  })
+
+  it('leaves the full response without the query as it was', async () => {
+    listExerciseLibrary.mockResolvedValue([{ name: 'Bench Press', instructions: 'x' }])
+    const res = await libraryWith('')
+    expect(await res.json()).toEqual({ exercises: [{ name: 'Bench Press', instructions: 'x' }] })
+    expect(listExerciseMuscleMap).not.toHaveBeenCalled()
+  })
+
+  it('still answers the full library to a request with some other query, as it always did', async () => {
+    listExerciseLibrary.mockResolvedValue([{ name: 'Bench Press', instructions: 'x' }])
+    for (const q of ['?x=1', '?t=1765238400', '?userId=u-2']) {
+      const res = await libraryWith(q)
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ exercises: [{ name: 'Bench Press', instructions: 'x' }] })
+    }
+    expect(listExerciseMuscleMap).not.toHaveBeenCalled()
   })
 })
 

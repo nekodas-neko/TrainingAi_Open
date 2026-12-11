@@ -1,5 +1,6 @@
+import { clockLabel } from '../../activities/data/figure-labels';
 import { useState } from 'react';
-import { Pressable } from 'react-native';
+import { Pressable } from '../../../shared/ui/Pressable';
 import {
   activityFacts as facts,
   ActivityDetails,
@@ -16,7 +17,6 @@ import {
   Stack,
   StatusIndicator,
 } from '../../../shared/ui';
-import { activityHistorySpec, metricValue } from '../data/models';
 import { useHistoryQueue } from '../../workouts/data/HistoryQueueProvider';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
 import { useActivities, useActivityLogs } from '../../activities/data/ActivityProvider';
@@ -53,14 +53,15 @@ export function ActivityDay({ logs, date }: { logs: Activity[]; date: string }) 
         <Card key={log.id}>
           <Stack direction="row" align="center">
             <Pressable
-              style={{ flex: 1 }}
+              // Fills the row's height, which the 48 dp delete button sets (#3759).
+              style={{ flex: 1, alignSelf: 'stretch', justifyContent: 'center' }}
               accessibilityRole="button"
               accessibilityLabel={`${log.title ?? log.activityType} detail`}
               onPress={() => setSelected(log)}
             >
               <AppText variant="label">{log.title ?? log.activityType}</AppText>
               <AppText variant="micro" tone="muted">
-                {log.startTime ?? ''}
+                {clockLabel(log.startTime)}
               </AppText>
             </Pressable>
             <AppText variant="caption">

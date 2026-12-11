@@ -29,22 +29,24 @@ vi.mock('@/lib/sqlite/sqlite-service', () => ({
 }))
 
 import { SQLiteLocalStore } from '../sqlite-backend'
+import type { LocalActivityLog, LocalBodyMetric, LocalWorkoutSession } from '../types'
 
 const store = new SQLiteLocalStore()
 
-const workoutSession = {
+const workoutSession: LocalWorkoutSession = {
   id: 'ws-1', sessionName: 'Session A', startedAt: '2026-07-01T08:00:00.000Z',
-  completedAt: null, updatedAt: '2026-07-01T09:00:00.000Z', deletedAt: null,
-  syncStatus: 'synced' as const,
+  completedAt: null, sessionRpe: null, updatedAt: '2026-07-01T09:00:00.000Z', deletedAt: null,
+  syncStatus: 'synced',
 }
-const activityLog = {
+const activityLog: LocalActivityLog = {
   id: 'al-1', date: '2026-07-01', activityType: 'run', title: 'Morning run',
   durationMin: 30, distanceKm: 5, steps: null, avgHr: 150, maxHr: 170,
   caloriesBurned: 320, startTime: '07:15', endTime: null, notes: null,
   routePolyline: null, splits: null, bestEfforts: null, paceSeries: null,
   avgPaceSecPerKm: null, elevationGainM: null, elevationLossM: null,
+  elevationProfile: null, cadenceSpm: null, cadenceSeries: null, cadenceSource: null, segments: null,
   updatedAt: '2026-07-01T09:00:00.000Z', deletedAt: null,
-  syncStatus: 'synced' as const,
+  syncStatus: 'synced',
 }
 
 const sleepSession = {
@@ -416,11 +418,16 @@ describe('applyDelta pull-clobber guards', () => {
   })
 })
 
-const bodyMetric = {
+const bodyMetric: LocalBodyMetric = {
   date: '2026-07-01', weightKg: 82.5, bodyFatPct: null, steps: 9000, calories: null,
   proteinG: null, carbsG: null, fatG: null, waterMl: 1500, restingHeartRate: null,
-  hrvMs: null, spo2Pct: null, distanceKm: null, updatedAt: '2026-07-01T09:00:00.000Z',
-  deletedAt: null, syncStatus: 'synced' as const,
+  hrvMs: null, spo2Pct: null, distanceKm: null,
+  waistCm: null, chestCm: null, armCm: null, thighCm: null, hipCm: null, neckCm: null,
+  skeletalMusclePct: null, fatFreeMassKg: null, subcutaneousFatPct: null, visceralFatIndex: null,
+  bodyWaterPct: null, muscleMassKg: null, boneMassKg: null, proteinPct: null, bmrKcal: null,
+  metabolicAge: null,
+  updatedAt: '2026-07-01T09:00:00.000Z',
+  deletedAt: null, syncStatus: 'synced',
 }
 const personalRecord = {
   exerciseName: 'Bench Press', exerciseId: null, estimated1rm: 100,
@@ -499,9 +506,8 @@ describe('upsertBodyMetric read-merge', () => {
       deleted_at: null, sync_status: 'synced',
     }])
     await store.upsertBodyMetric({
-      date: '2026-07-01', weightKg: 82.5, bodyFatPct: null, steps: null, calories: null,
-      proteinG: null, carbsG: null, fatG: null, waterMl: null, restingHeartRate: null,
-      hrvMs: null, spo2Pct: null, distanceKm: null,
+      ...bodyMetric,
+      date: '2026-07-01', weightKg: 82.5, steps: null, waterMl: null,
       updatedAt: '2026-07-01T20:00:00.000Z', deletedAt: null, syncStatus: 'pending',
     })
     const params = runSQL.mock.calls.find(c => String(c[0]).includes('INTO body_metrics'))![1] as unknown[]
@@ -517,9 +523,8 @@ describe('upsertBodyMetric read-merge', () => {
   it('has no existing row: unspecified fields stay null (first log of the day)', async () => {
     querySQL.mockResolvedValueOnce([])
     await store.upsertBodyMetric({
-      date: '2026-07-02', weightKg: 80, bodyFatPct: null, steps: null, calories: null,
-      proteinG: null, carbsG: null, fatG: null, waterMl: null, restingHeartRate: null,
-      hrvMs: null, spo2Pct: null, distanceKm: null,
+      ...bodyMetric,
+      date: '2026-07-02', weightKg: 80, steps: null, waterMl: null,
       updatedAt: '2026-07-02T08:00:00.000Z', deletedAt: null, syncStatus: 'pending',
     })
     const params = runSQL.mock.calls.find(c => String(c[0]).includes('INTO body_metrics'))![1] as unknown[]
@@ -539,6 +544,8 @@ describe('upsertActivityLog GPS fields', () => {
       routePolyline: 'enc123', splits: [{ km: 1, paceSec: 300 }],
       bestEfforts: { '1k': 290 }, paceSeries: [{ tSec: 0, paceSec: 300 }],
       avgPaceSecPerKm: 300, elevationGainM: 50, elevationLossM: 45,
+      elevationProfile: null, cadenceSpm: null, cadenceSeries: null, cadenceSource: null, segments: null,
+      deletedAt: null,
       updatedAt: '2026-07-01T08:00:00.000Z', syncStatus: 'pending',
     })
     const stmt = sqlCalls().find(s => s.includes('INTO activity_logs'))!

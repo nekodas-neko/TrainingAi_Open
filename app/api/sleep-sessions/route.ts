@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getRepositoryAsync } from "@/lib/data";
 import { formatInTimeZone } from "date-fns-tz";
-import { DEFAULT_TZ } from "@trainingai/shared/date-utils";
+import { DEFAULT_TZ, shiftDateStr } from "@trainingai/shared/date-utils";
 import { mergeByDate } from "@/lib/sleep/merge-sessions";
 import { isNightProvisional, isRingRollupNight } from "@/lib/sleep/provisional";
 
@@ -13,14 +13,18 @@ export async function GET() {
   const tz = session.user.timezone ?? DEFAULT_TZ;
   const now = new Date();
   const to   = formatInTimeZone(now, tz, "yyyy-MM-dd");
-  const from = formatInTimeZone(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000), tz, "yyyy-MM-dd");
+  const from = shiftDateStr(to, -30);
 
   const repo = await getRepositoryAsync();
-  const [rows, dailyRows, coverageEnd] = await Promise.all([
+  const [rows, dailyRows, coverageEnd, bodyRows] = await Promise.all([
     repo.listSleepSessions(session.user.id, from, to),
     repo.getOuraDaily(session.user.id, from, to),
     repo.getSleepCoverageEnd(session.user.id),
-  ]);
+    repo.listBodyMetrics(session.user.id, from, to),
+  ])
+  // #4254: the night's HRV the HRV card shows (`body_metrics.hrv_ms`). `averageHrvMs` on the row below
+  // stays the source's own average (#3075) and the screens label it as such when this is absent.
+  const nightHrvByDate = new Map(bodyRows.filter(b => b.hrvMs != null).map(b => [b.date, b.hrvMs!]));
   const sleepTimeRecommendationByDate = new Map(
     dailyRows.filter(d => d.sleepTimeRecommendation != null).map(d => [d.date, d.sleepTimeRecommendation]),
   );
@@ -40,7 +44,9 @@ export async function GET() {
     averageHrvMs:    r.averageHrvMs    ?? null,
     avgHeartRate:    r.avgHeartRate    ?? null,
     lowestHeartRate: r.lowestHeartRate ?? null,
-    restlessPeriods: r.restlessPeriods ?? null,
+    // #3075 stage 3: an Oura Cloud night counts awakenings from its own hypnogram (the ring-era rule);
+    // Oura's restlessness value stays on the row and is the fallback. A ring night has no computed count.
+    restlessPeriods: r.computedAwakenings ?? r.restlessPeriods ?? null,
     respiratoryRate: r.respiratoryRate ?? null,
     sleepPhase5Min:  r.sleepPhase5Min  ?? null,
     sleepStart:      r.sleepStart.toISOString(),
@@ -53,9 +59,19 @@ export async function GET() {
     manualSleepStart: r.manualSleepStart ? r.manualSleepStart.toISOString() : null,
     // #2338. Only true on a night no device recorded — `listSleepSessions` already dropped the rest.
     manualEntry: r.manualEntry ?? false,
+    // #2265. The owner's partial-night mark, so a screen can show it and an average can leave the night out.
+    partialNightAt: r.partialNightAt ? r.partialNightAt.toISOString() : null,
     // #3057. `mergeByDate` keeps an Oura period beside a `long_sleep` out of the night. Since #3080 it
     // returns the night the Sleep Score scores, so the card and the score describe the same night.
     ouraSleepType: r.ouraSleepType ?? null,
+    // #3582. When sleep really began and ended on an Oura Cloud night; the bed window above is unchanged.
+    onsetAt:      r.onsetAt ? r.onsetAt.toISOString() : null,
+    finalWakeAt:  r.finalWakeAt ? r.finalWakeAt.toISOString() : null,
+    // #3600. The generic recording fields `listSleepSessions` derives; null for a source that sent none.
+    restlessMin:  r.restlessMin ?? null,
+    movementMeasuredMin: r.movementMeasuredMin ?? null,
+    recordingIncomplete: r.recordingIncomplete === true ? true : null,
+    sourceAlgorithmVersion: r.sourceAlgorithmVersion ?? null,
   })), tz);
 
   // A night the rollup has not yet derived past is still growing, and saying so is the whole of
@@ -74,6 +90,7 @@ export async function GET() {
     ...r,
     // A merged row without an end is not a night whose end can still move — `mergeByDate` only
     // drops the field when no cluster survived, and there is nothing to badge.
+    overnightHrvMs: nightHrvByDate.get(r.date) ?? null,
     provisional: ringDates.has(r.date) && r.sleepEnd != null && isNightProvisional(new Date(r.sleepEnd).getTime(), coverageEndMs),
   }));
 

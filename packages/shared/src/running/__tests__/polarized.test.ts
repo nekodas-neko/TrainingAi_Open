@@ -6,7 +6,7 @@ const fitness: FitnessSnapshot = {
   maxHr: 190, restingHr: 50, vo2max: 50, thresholdHr: 168,
   weeklyBaseMinutes: 100, source: 'baseline',
 }
-const goal: RunningGoal = { kind: 'cardio_health', targetDistanceKm: null, targetDate: null }
+const goal: RunningGoal = { kind: 'cardio_health', targetDistanceKm: null, targetDate: null, timePerSessionMinutes: null }
 
 describe('polarized 80/20 framework', () => {
   const fw = getFramework('polarized-80-20')

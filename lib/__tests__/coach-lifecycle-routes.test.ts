@@ -39,8 +39,9 @@ const undoCoachChange = vi.fn(async (..._a: unknown[]) => ({ ok: true, summary: 
 const previewPatch = vi.fn(async (..._a: unknown[]) => ({ target: { id: 't-1' }, consequences: [] }) as Row)
 const listThreads = vi.fn(async (..._a: unknown[]) => [] as Row[])
 const listAppliedChanges = vi.fn(async (..._a: unknown[]) => [] as Row[])
-const saveThread = vi.fn(async (..._a: unknown[]) => 'thread-1')
-const loadThread = vi.fn(async (..._a: unknown[]) => null as Row[] | null)
+const saveThread = vi.fn(async (..._a: unknown[]) => ({ id: 'thread-1', revision: 'rev-1' }))
+const saveThreadDelta = vi.fn(async (..._a: unknown[]) => null as { id: string; revision: string } | null)
+const loadThread = vi.fn(async (..._a: unknown[]) => null as { messages: Row[]; revision: string } | null)
 
 /** What the undo route's two inline queries return, in order: the change row, then the
  *  trained-since row. `undefined` is "no row", which is what the route branches on. */
@@ -72,8 +73,9 @@ vi.mock('@/lib/coach/consequences', () => ({ previewPatch: (...a: unknown[]) => 
 vi.mock('@/lib/coach/threads', () => ({
   listThreads: (...a: unknown[]) => listThreads(...a),
   listAppliedChanges: (...a: unknown[]) => listAppliedChanges(...a),
-  saveThread: (...a: unknown[]) => saveThread(...a),
-  loadThread: (...a: unknown[]) => loadThread(...a),
+  saveThreadState: (...a: unknown[]) => saveThread(...a),
+  saveThreadDelta: (...a: unknown[]) => saveThreadDelta(...a),
+  loadThreadState: (...a: unknown[]) => loadThread(...a),
 }))
 
 import { POST as postApply } from '@/app/api/coach/apply/route'
@@ -124,7 +126,7 @@ beforeEach(() => {
   listThreads.mockResolvedValue([])
   listAppliedChanges.mockResolvedValue([])
   loadThread.mockResolvedValue(null)
-  saveThread.mockResolvedValue('thread-1')
+  saveThread.mockResolvedValue({ id: 'thread-1', revision: 'rev-1' })
 })
 
 describe('/api/coach/preview', () => {
@@ -313,6 +315,17 @@ describe('/api/coach/apply/[id]/undo', () => {
     expect(undoCoachChange).toHaveBeenCalledWith(expect.anything(), sessionUser!.id, CHANGE)
   })
 
+  // #4082: the lift-write lock was held past the wait, or a deadlock was broken against this undo. It is its own
+  // answer, not "can no longer be undone" (400) and not "a later change is in effect": nothing moved, try again.
+  it('answers 409 busy, not 400, when the undo gave up waiting for a lock', async () => {
+    undoRows({ appliedAt: APPLIED_AT, undoneAt: null }, undefined)
+    undoCoachChange.mockResolvedValue({ ok: false, reason: 'busy' })
+    const res = await undo(CHANGE)
+
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: expect.stringContaining('try again'), busy: true })
+  })
+
   // Q-468: a later change written over this one. Same 409 as apply, and the message says what to
   // do about it rather than only that it failed.
   it('answers 409 when a later change is the one in effect', async () => {
@@ -371,16 +384,16 @@ describe('/api/coach/threads', () => {
   })
 
   it('loads one thread\'s messages when asked for it by id', async () => {
-    loadThread.mockResolvedValue([{ role: 'user', parts: [] }])
+    loadThread.mockResolvedValue({ messages: [{ role: 'user', parts: [] }], revision: 'rev-1' })
     const res = await threads(`?threadId=${CHANGE}`)
-    expect(await res.json()).toEqual({ messages: [{ role: 'user', parts: [] }] })
+    expect(await res.json()).toEqual({ messages: [{ role: 'user', parts: [] }], revision: 'rev-1' })
     expect(listThreads).not.toHaveBeenCalled()
   })
 
   // An empty thread is a real save — it is how a conversation that was cleared is persisted.
   it('saves a thread and answers with the id it was stored under', async () => {
     const res = await saveThreadReq({ threadId: null, messages: [{ role: 'user', parts: [{ text: 'hi' }] }] })
-    expect(await res.json()).toEqual({ threadId: 'thread-1' })
+    expect(await res.json()).toEqual({ threadId: 'thread-1', revision: 'rev-1' })
     expect(saveThread).toHaveBeenCalledWith(expect.anything(), sessionUser!.id, null, [{ role: 'user', parts: [{ text: 'hi' }] }])
   })
 

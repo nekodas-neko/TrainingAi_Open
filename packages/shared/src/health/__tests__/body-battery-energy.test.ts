@@ -12,7 +12,7 @@ const battery = (over: Partial<BodyBatteryEnergyInput> = {}): BodyBatteryEnergyI
 })
 
 describe('energyHero', () => {
-  it("shows the day's low with the morning mark and how far it has fallen", () => {
+  it('shows the current level with the morning mark and how far it has fallen', () => {
     const hero = energyHero(battery())
     if (!hero.hasData) throw new Error('expected data')
     expect(hero.level).toBe(46)
@@ -23,11 +23,13 @@ describe('energyHero', () => {
     expect(hero.origin).toBe('set from sleep')
   })
 
-  it("never rises: a recharge leaves the number at the day's low", () => {
+  it('rises with a recharge, not held at the day\'s low', () => {
     const hero = energyHero(battery({ current: 58, series: [{ v: 76 }, { v: 40 }, { v: 58 }] }))
     if (!hero.hasData) throw new Error('expected data')
-    expect(hero.level).toBe(40)
-    expect(hero.label).toBe('Low')
+    expect(hero.level).toBe(58)
+    expect(hero.drained).toBe(18)
+    expect(hero.label).toBe('Good')
+    expect(hero.sub).toBe('woke at 76 · drained 18')
   })
 
   it('never sits above the morning mark', () => {
@@ -63,5 +65,49 @@ describe('energyHero', () => {
     const hero = energyHero(battery({ confidence: { sufficient: false } }))
     if (!hero.hasData) throw new Error('expected data')
     expect(hero.limited).toBe(true)
+  })
+
+  describe('before the ring\'s first upload (#3502)', () => {
+    const waiting = (over: Partial<BodyBatteryEnergyInput> = {}) =>
+      battery({ hasData: false, current: 0, series: [], ...over })
+
+    it('keeps the old "no data" result for every reader that did not opt in', () => {
+      expect(energyHero(waiting())).toEqual({ hasData: false })
+      expect(energyHero(waiting(), {})).toEqual({ hasData: false })
+      expect(energyHero(waiting(), { waitingForRing: false })).toEqual({ hasData: false })
+    })
+
+    it('shows the morning level, its label and "woke at N" when opted in', () => {
+      const hero = energyHero(waiting({ anchor: 76 }), { waitingForRing: true })
+      if (!hero.hasData) throw new Error('expected the morning level')
+      expect(hero.waiting).toBe(true)
+      expect(hero.level).toBe(76)
+      expect(hero.morning).toBe(76)
+      expect(hero.drained).toBe(0)
+      expect(hero.label).toBe('Charged')
+      expect(hero.sub).toBe('woke at 76')
+      expect(hero.origin).toBe('set from sleep')
+    })
+
+    it('says nothing is known when there is no payload or only the fallback anchor', () => {
+      expect(energyHero(null, { waitingForRing: true })).toEqual({ hasData: false })
+      expect(energyHero(undefined, { waitingForRing: true })).toEqual({ hasData: false })
+      expect(
+        energyHero(waiting({ anchorSource: 'default' }), { waitingForRing: true }),
+      ).toEqual({ hasData: false })
+      expect(
+        energyHero(waiting({ anchor: Number.NaN }), { waitingForRing: true }),
+      ).toEqual({ hasData: false })
+    })
+
+    it('is not waiting once a reading has arrived, whether or not the caller opted in', () => {
+      for (const options of [undefined, { waitingForRing: true }]) {
+        const hero = energyHero(battery(), options)
+        if (!hero.hasData) throw new Error('expected data')
+        expect(hero.waiting).toBe(false)
+        expect(hero.level).toBe(46)
+        expect(hero.sub).toBe('woke at 76 · drained 30')
+      }
+    })
   })
 })

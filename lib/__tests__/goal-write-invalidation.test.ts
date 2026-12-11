@@ -40,7 +40,7 @@ function isGoalWriter(src: string): boolean {
   // PATCH somewhere" test flagged `health-content.tsx`, which only *reads* this endpoint through
   // `cachedFetch` and happens to PATCH other things a few hundred lines away — the guard would have
   // shipped demanding an invalidation from a pure read site.
-  const patchesGoals = /\/api\/user\/goals['"`][^)]{0,200}?['"]PATCH['"]/s.test(src)
+  const patchesGoals = /\/api\/user\/goals['"`][^)]{0,200}?['"]PATCH['"]/.test(src)
   // Coach applies goals through its own endpoint, so the URL rule cannot see it. Keyed on
   // `GOAL_LOCAL_STORAGE_KEYS` because that marker is in these files *independently of this fix* —
   // the first version of this guard matched the string `user_goals`, which `number-dial.tsx` did

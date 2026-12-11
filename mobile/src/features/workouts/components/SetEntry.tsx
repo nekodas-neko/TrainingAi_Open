@@ -1,6 +1,7 @@
 import { feedback } from '../../../integrations/feedback/haptics';
 import { useCallback, useState } from 'react';
-import { View } from 'react-native';
+import { AccessibilityInfo, View } from 'react-native';
+import { effectiveRestSec } from '@trainingai/shared/workout/rest-target';
 import {
   AppButton,
   Disclosure,
@@ -12,9 +13,9 @@ import {
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import type { WorkoutExercise, WorkoutRecord, WorkoutSet } from '../logging/workout';
 import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
-import { isAmrap, weightStep } from '../logging/targets';
-import { displayLoad, storedLoad } from '../logging/preferences';
-import { EffortPicker } from './EffortPicker';
+import { isAmrap, isUnloadedSet, weightStep } from '../logging/targets';
+import { displayLoad, loadLabel, storedLoad } from '../logging/preferences';
+import { setLoggedAnnouncement, setNotLoggedAnnouncement } from '../logging/set-announcements';
 import { VoiceLogButton } from './VoiceLogButton';
 import { applyHeardSet } from '../voice/voice';
 import { useVoiceEngine } from '../voice/useVoiceEngine';
@@ -58,16 +59,13 @@ export function SetEntry({
     minimumRow * 3 +
     theme.spacing.sm +
     (bodyweight ? assistanceHeight : theme.sizes.touchTarget + theme.spacing.xs * 2) +
-    theme.sizes.loggingControl +
-    theme.typography.caption.lineHeight! * textScale +
-    theme.spacing.sm +
     (voiceEngine
       ? theme.spacing.md +
         theme.sizes.touchTarget +
         theme.spacing.xs +
         theme.typography.caption.lineHeight! * textScale
       : 0) +
-    theme.spacing.md * 2;
+    theme.spacing.md;
   const columnStyle =
     columnWidth === undefined
       ? { flex: 1, flexBasis: 0, minWidth: 0 }
@@ -171,7 +169,7 @@ export function SetEntry({
             title={
               Number(set.weight) === 0
                 ? 'Add load / assistance'
-                : `${Number(set.weight) > 0 ? '+' : ''}${displayLoad(set.weight, unit)} ${unit} load / assistance`
+                : `${Number(set.weight) > 0 ? '+' : ''}${loadLabel(set.weight, unit)} load / assistance`
             }
           >
             {units}
@@ -180,15 +178,13 @@ export function SetEntry({
         </View>
       )}
       {voiceEngine && (
-        <VoiceLogButton engine={voiceEngine} onResult={applyVoice} disabled={journal.busy} />
+        <VoiceLogButton
+          engine={voiceEngine}
+          onResult={applyVoice}
+          disabled={journal.busy}
+          unloaded={isUnloadedSet(exercise, set)}
+        />
       )}
-      <EffortPicker
-        set={set}
-        disabled={journal.busy}
-        onChange={(rpe) => {
-          void journal.controller?.rateSet(workout.id, exercise.id, set.id, rpe);
-        }}
-      />
     </Stack>
   );
 }
@@ -215,7 +211,16 @@ export function SetActions({
             ? journal.controller?.recordSet(workout.id, exercise.id, set.id)
             : journal.controller?.startSet(workout.id, exercise.id, set.id)
         )?.then((saved) => {
-          if (saved && running) feedback('success');
+          if (!running) return;
+          if (saved) {
+            feedback('success');
+            // After the save resolved, with the same rest the store started (90 s unless the plan sets one).
+            AccessibilityInfo.announceForAccessibility(
+              setLoggedAnnouncement(index + 1, effectiveRestSec(set.planned?.restSeconds ?? 0)),
+            );
+          } else {
+            AccessibilityInfo.announceForAccessibility(setNotLoggedAnnouncement(index + 1));
+          }
         });
       }}
     />

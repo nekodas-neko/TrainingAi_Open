@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest'
-import { formatInTimeZone } from 'date-fns-tz'
-import { isCalendarDate, shiftDateStr, aestMidnight, toAestDay, normalizeDateParam, normalizeDateParamIso, dateStrMidnightInTz, ageFromDob, weekStartForDay, formatDateDisplay, formatDayShort, dayKeyInTz, midnightDaysAgoInTz } from '../date-utils'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
+import { isCalendarDate, shiftDateStr, aestMidnight, toAestDay, normalizeDateParam, normalizeDateParamIso, dateStrMidnightInTz, todayMidnightUtc, todayInTz, ageFromDob, weekStartForDay, formatDateDisplay, formatDayShort, dayKeyInTz, midnightDaysAgoInTz, clockSkipOnDay, closeClockSkip, wallClockMinuteReader, formatDayAndTime } from '../date-utils'
 
 describe('ageFromDob', () => {
   const today = new Date('2026-07-22T00:00:00Z')
@@ -204,6 +204,23 @@ describe('formatDateDisplay (Q-130)', () => {
     expect(formatDateDisplay('2026-07-06', 'long')).toBe('Monday 6 July')
   })
 
+  // #4223. The cause on the phone is not confirmed: the input is already a bare day, and a Node
+  // run with real Intl passes with or without the fallback. This pins the fallback itself, with the
+  // formatter stubbed to what a runtime without working Intl returns; the phone check pins the cause.
+  it('spells the date out when the runtime formatter returns digits or throws', () => {
+    const spy = vi.spyOn(Date.prototype, 'toLocaleDateString')
+    try {
+      spy.mockReturnValue('2026-11-23')
+      expect(formatDateDisplay('2026-11-23', 'short')).toBe('23 Nov')
+      spy.mockImplementation(() => { throw new RangeError('Incorrect locale information provided') })
+      expect(formatDateDisplay('2026/09/15', 'long')).toBe('Tuesday 15 September')
+      expect(formatDateDisplay('2026-09-15', 'weekday-date')).toBe('Tue, 15 Sep')
+      expect(formatDateDisplay('2026-09-15', 'weekday')).toBe('Tue')
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   // LB-125. Every style's exact output, so the doc comment above the function can be checked
   // against something that runs. A comment that gets quoted as evidence is worse than none, and
   // that is precisely what happened to the old one.
@@ -293,6 +310,54 @@ describe('user-local week window boundaries (AEST)', () => {
     const almostNextMonday = new Date('2026-07-19T13:59:00Z') // one minute before Mon 00:00 AEST
 
     expect(almostNextMonday.getTime() < weekEndNextTz.getTime()).toBe(true)
+  })
+})
+
+describe('dateStrMidnightInTz in far-east zones and across a daylight-saving change (#3445)', () => {
+  // A noon-UTC probe is already the next day at UTC+12..+14.
+  it('is the start of the named day in Pacific/Auckland (UTC+13 in summer)', () => {
+    expect(dateStrMidnightInTz('2026-12-15', 'Pacific/Auckland').toISOString()).toBe('2026-12-14T11:00:00.000Z')
+  })
+
+  it('is the start of the named day in Pacific/Kiritimati (UTC+14)', () => {
+    expect(dateStrMidnightInTz('2026-12-15', 'Pacific/Kiritimati').toISOString()).toBe('2026-12-14T10:00:00.000Z')
+  })
+
+  it('bounds the 23 h spring-forward day in Sydney', () => {
+    const ms = dateStrMidnightInTz('2026-10-05', 'Australia/Sydney').getTime() - dateStrMidnightInTz('2026-10-04', 'Australia/Sydney').getTime()
+    expect(ms).toBe(23 * 3_600_000)
+  })
+})
+
+describe('dateStrMidnightInTz where local midnight does not exist (#4268)', () => {
+  const day = (iso: Date, tz: string) => formatInTimeZone(iso, tz, 'yyyy-MM-dd')
+  it('is the first instant of the day in Cairo on its change day, not the evening before', () => {
+    const d = dateStrMidnightInTz('2026-04-24', 'Africa/Cairo')
+    expect(day(d, 'Africa/Cairo')).toBe('2026-04-24')
+    expect(formatInTimeZone(d, 'Africa/Cairo', 'HH:mm')).toBe('01:00')
+    expect(d.toISOString()).toBe('2026-04-23T22:00:00.000Z')
+    expect(day(new Date(d.getTime() - 1), 'Africa/Cairo')).toBe('2026-04-23')
+  })
+  it('is the first instant of the day in Havana on its change day', () => {
+    const d = dateStrMidnightInTz('2026-03-08', 'America/Havana')
+    expect(day(d, 'America/Havana')).toBe('2026-03-08')
+    expect(d.toISOString()).toBe('2026-03-08T05:00:00.000Z')
+    expect(day(new Date(d.getTime() - 1), 'America/Havana')).toBe('2026-03-07')
+  })
+  it('still starts the days around a gap at 00:00', () => {
+    expect(formatInTimeZone(dateStrMidnightInTz('2026-04-23', 'Africa/Cairo'), 'Africa/Cairo', 'HH:mm')).toBe('00:00')
+    expect(formatInTimeZone(dateStrMidnightInTz('2026-04-25', 'Africa/Cairo'), 'Africa/Cairo', 'HH:mm')).toBe('00:00')
+  })
+  it('leaves Brisbane, New York and Sydney unchanged, DST days included', () => {
+    const cases: Array<[string, string, string]> = [
+      ['2026-03-08', 'Australia/Brisbane', '2026-03-07T14:00:00.000Z'],
+      ['2026-03-08', 'America/New_York', '2026-03-08T05:00:00.000Z'],
+      ['2026-11-01', 'America/New_York', '2026-11-01T04:00:00.000Z'],
+      ['2026-10-04', 'Australia/Sydney', '2026-10-03T14:00:00.000Z'],
+      ['2026-10-05', 'Australia/Sydney', '2026-10-04T13:00:00.000Z'],
+      ['2027-04-04', 'Australia/Sydney', '2027-04-03T13:00:00.000Z'],
+    ]
+    for (const [d, tz, iso] of cases) expect(dateStrMidnightInTz(d, tz).toISOString()).toBe(iso)
   })
 })
 
@@ -389,5 +454,110 @@ describe('midnightDaysAgoInTz (#3117)', () => {
     const at = new Date('2026-10-05T02:00:00Z') // 13:00 AEDT, 5 Oct
     // 28 Sept is AEST (UTC+10): midnight is 14:00Z the day before. A 7×24h subtraction would land at 01:00.
     expect(midnightDaysAgoInTz('Australia/Sydney', 7, at).toISOString()).toBe('2026-09-27T14:00:00.000Z')
+  })
+})
+
+describe('clockSkipOnDay / closeClockSkip (#3445)', () => {
+  const start = (day: string, tz: string) => dateStrMidnightInTz(day, tz).getTime()
+  it('names the hour a spring-forward day skips', () => {
+    expect(clockSkipOnDay(start('2026-10-04', 'Australia/Sydney'), 'Australia/Sydney')).toEqual({ fromMin: 120, toMin: 180 })
+  })
+  it('is null on an ordinary day, a fall-back day and a zone with no daylight saving', () => {
+    expect(clockSkipOnDay(start('2026-10-05', 'Australia/Sydney'), 'Australia/Sydney')).toBeNull()
+    expect(clockSkipOnDay(start('2027-04-04', 'Australia/Sydney'), 'Australia/Sydney')).toBeNull()
+    expect(clockSkipOnDay(start('2026-10-04', 'Australia/Brisbane'), 'Australia/Brisbane')).toBeNull()
+  })
+  it('names the first hour as the skip where the change falls at midnight (Havana, #3466)', () => {
+    expect(clockSkipOnDay(start('2026-03-08', 'America/Havana'), 'America/Havana')).toEqual({ fromMin: 0, toMin: 60 })
+    expect(clockSkipOnDay(start('2026-03-09', 'America/Havana'), 'America/Havana')).toBeNull()
+  })
+  it('names Cairo\'s first hour on its change day (#4268)', () => {
+    expect(clockSkipOnDay(start('2026-04-24', 'Africa/Cairo'), 'Africa/Cairo')).toEqual({ fromMin: 0, toMin: 60 })
+    expect(clockSkipOnDay(start('2026-04-25', 'Africa/Cairo'), 'Africa/Cairo')).toBeNull()
+  })
+  it('finds the half-hour skip of Lord Howe', () => {
+    expect(clockSkipOnDay(start('2026-10-04', 'Australia/Lord_Howe'), 'Australia/Lord_Howe')).toEqual({ fromMin: 120, toMin: 150 })
+  })
+  it('takes the skipped hour out of minutes after it', () => {
+    const skip = { fromMin: 120, toMin: 180 }
+    expect(closeClockSkip(105, skip)).toBe(105)
+    expect(closeClockSkip(180, skip) - closeClockSkip(105, skip)).toBe(15)
+    expect(closeClockSkip(500, null)).toBe(500)
+  })
+})
+
+describe('wallClockMinuteReader anchor (#3470)', () => {
+  const start = (day: string, tz: string) => dateStrMidnightInTz(day, tz).getTime()
+  const read = (day: string, tz: string, iso: string) => wallClockMinuteReader(start(day, tz), tz)(Date.parse(iso))
+
+  it('reads 01:00 on the clock as minute 60 where the change falls at midnight (Havana)', () => {
+    // The day starts at 05:00Z, the first instant it reads the 8th (01:00); 04:00Z is 23:00 on the 7th.
+    expect(read('2026-03-08', 'America/Havana', '2026-03-08T04:00:00Z')).toBe(-60)
+    expect(read('2026-03-08', 'America/Havana', '2026-03-08T05:00:00Z')).toBe(60)
+    expect(read('2026-03-08', 'America/Havana', '2026-03-08T16:00:00Z')).toBe(12 * 60) // noon (UTC-4)
+  })
+  it('still takes the skip out of elapsed time in Havana (#3469)', () => {
+    const tz = 'America/Havana'
+    const skip = clockSkipOnDay(start('2026-03-08', tz), tz)
+    const a = closeClockSkip(read('2026-03-08', tz, '2026-03-08T04:30:00Z'), skip)
+    const b = closeClockSkip(read('2026-03-08', tz, '2026-03-08T05:00:00Z'), skip)
+    expect(b - a).toBe(30)
+  })
+  it('leaves an ordinary Brisbane day unchanged', () => {
+    expect(read('2026-03-08', 'Australia/Brisbane', '2026-03-07T14:00:00Z')).toBe(0)
+    expect(read('2026-03-08', 'Australia/Brisbane', '2026-03-08T02:00:00Z')).toBe(12 * 60)
+  })
+  it('leaves an ordinary 02:00 spring-forward unchanged (New York)', () => {
+    const tz = 'America/New_York'
+    expect(read('2026-03-08', tz, '2026-03-08T05:00:00Z')).toBe(0)
+    expect(read('2026-03-08', tz, '2026-03-08T06:59:00Z')).toBe(119) // 01:59 EST
+    expect(read('2026-03-08', tz, '2026-03-08T07:00:00Z')).toBe(180) // 03:00 EDT
+  })
+  it('leaves a fall-back day unchanged (Sydney, April)', () => {
+    const tz = 'Australia/Sydney'
+    expect(read('2027-04-04', tz, '2027-04-03T13:00:00Z')).toBe(0)
+    expect(read('2027-04-04', tz, '2027-04-03T15:30:00Z')).toBe(150) // 02:30 AEDT, first pass
+    expect(read('2027-04-04', tz, '2027-04-03T16:30:00Z')).toBe(150) // 02:30 AEST, repeated hour
+    expect(read('2027-04-04', tz, '2027-04-03T17:30:00Z')).toBe(210) // 03:30 AEST
+    expect(read('2027-04-04', tz, '2027-04-04T02:00:00Z')).toBe(12 * 60)
+  })
+})
+
+describe('formatDayAndTime', () => {
+  // 21:30 UTC on 14 Sept is 07:30 on 15 Sept in Brisbane and 17:30 on 14 Sept in New York — the
+  // day and the time both come from the zone passed, never the device's.
+  const at = '2026-09-14T21:30:00Z'
+  it('renders the day and the time in the zone given', () => {
+    expect(formatDayAndTime(at, 'Australia/Brisbane')).toBe(`${formatDateDisplay('2026-09-15')}, 7:30 am`)
+    expect(formatDayAndTime(at, 'America/New_York')).toBe(`${formatDateDisplay('2026-09-14')}, 5:30 pm`)
+  })
+  it('returns empty for an unparseable input', () => {
+    expect(formatDayAndTime('not a date')).toBe('')
+  })
+})
+
+describe('todayMidnightUtc (#4287)', () => {
+  const at = (iso: string) => { vi.useFakeTimers(); vi.setSystemTime(new Date(iso)) }
+  afterEach(() => vi.useRealTimers())
+
+  it('matches the plain 00:00 conversion on every ordinary day of a year', () => {
+    for (const tz of ['Australia/Brisbane', 'Australia/Sydney', 'America/New_York']) {
+      for (let d = 0; d < 365; d++) {
+        for (const hour of [1, 9, 17, 23]) {
+          const now = new Date(Date.UTC(2026, 0, 1 + d, hour, 30))
+          vi.useFakeTimers(); vi.setSystemTime(now)
+          const expected = fromZonedTime(formatInTimeZone(now, tz, 'yyyy-MM-dd') + 'T00:00:00', tz)
+          expect(todayMidnightUtc(tz).getTime(), `${tz} ${now.toISOString()}`).toBe(expected.getTime())
+        }
+      }
+    }
+  })
+
+  it('reads the asked date on a midnight-gap day (Cairo, 24 Apr 2026)', () => {
+    at('2026-04-24T10:00:00Z') // 13:00 in Cairo
+    const mid = todayMidnightUtc('Africa/Cairo')
+    expect(formatInTimeZone(mid, 'Africa/Cairo', 'yyyy-MM-dd')).toBe('2026-04-24')
+    expect(formatInTimeZone(new Date(mid.getTime() - 1), 'Africa/Cairo', 'yyyy-MM-dd')).toBe('2026-04-23')
+    expect(mid.getTime()).toBe(dateStrMidnightInTz(todayInTz('Africa/Cairo'), 'Africa/Cairo').getTime())
   })
 })

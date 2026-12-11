@@ -1,3 +1,4 @@
+import { plural } from '@trainingai/shared/format/plural';
 import { deviceHealthName } from '../../../integrations/device-health/platform';
 import { useEffect } from 'react';
 import { displayBodyFat } from '@trainingai/shared/health/body-fat-display';
@@ -8,7 +9,6 @@ import {
   msToHHMMInTz,
 } from '@trainingai/shared/date-utils';
 import {
-  readingGroups,
   sleepAverages,
   circularMeanMinutes,
   clockFromMinutes,
@@ -16,16 +16,20 @@ import {
   type ReadingGroup,
 } from '@trainingai/shared/profile/measured-overview';
 import { performanceGroups } from '@trainingai/shared/profile/performance-overview';
-import { AppButton, AppText, Card, ListRow, Stack, StatusIndicator } from '../../../shared/ui';
+import { AppButton, AppText, Card, ListRow, Stack, BodyStatus } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
-import { bodyOverviewSpec } from '../../health/data/models';
+import { overviewRowsByDate } from '../data/overview-rows';
+import { bodyOverviewSpec, metricValue } from '../../health/data/models';
+import { METRIC_GROUPS, readingGroups } from '@trainingai/shared/profile/measured-overview';
+import { profileFigure } from '../data/profile';
 import { useHealthData } from '../../health/data/HealthDataProvider';
 import { useAppleImport } from '../../health/HealthProvider';
 import { rmrSpec, dexaSpec } from '../../health/data/clinical';
 import { baselinesSpec } from '../../activities/data/models';
 import { useActivities } from '../../activities/data/ActivityProvider';
 import { StrengthScreen } from '../../progress/StrengthScreen';
-import { formatHoursMinutes } from '@trainingai/shared/format/units'
+import { formatBreathingRate, formatHoursMinutes } from '@trainingai/shared/format/units'
+import { isPartialNight } from '@trainingai/shared/health/partial-night'
 export function ReadingCards({ groups }: { groups: ReadingGroup[] }) {
   return (
     <>
@@ -74,10 +78,11 @@ export function ProfileOverview({
   const rmr = useWorkoutResource(rmrSpec),
     dexa = useWorkoutResource(dexaSpec),
     tests = useWorkoutResource(baselinesSpec);
-  const rows = new Map(
-    (history.data?.measuredOverview ?? history.data?.recent ?? []).map((x) => [x.date, x]),
+  const rows = overviewRowsByDate(
+    history.data?.measuredLatest,
+    health.body?.recent ?? [],
+    history.data?.recent ?? [],
   );
-  for (const row of health.body?.recent ?? []) rows.set(row.date, row);
   const groups = readingGroups(
     [...rows.values()]
       .filter((x) => x.date >= shiftDateStr(health.today, -366))
@@ -85,6 +90,8 @@ export function ProfileOverview({
         ...x,
         bodyFatPct: displayBodyFat(x),
       })) as unknown as MetricRow[],
+    METRIC_GROUPS,
+    profileFigure,
   );
   const hrv = apple.completed?.hrv;
   if (hrv)
@@ -93,7 +100,7 @@ export function ProfileOverview({
       readings: [
         {
           label: `HRV · ${hrv.method}`,
-          value: `${hrv.value.toFixed(1)} ms`,
+          value: metricValue(hrv.value, 'ms', 1),
           asOf: toAestDay(new Date(hrv.at), health.timezone),
         },
       ],
@@ -101,7 +108,7 @@ export function ProfileOverview({
   const nights = health.sleep.filter((x) => !x.provisional);
   const sleep = sleepAverages(nights);
   const bedtime = circularMeanMinutes(
-    nights.map((x) => x.sleepStart),
+    nights.filter((x) => !isPartialNight(x)).map((x) => x.onsetAt ?? x.sleepStart),
     (iso) => {
       const [h, m] = msToHHMMInTz(iso, health.timezone).split(':').map(Number);
       return h * 60 + m;
@@ -117,23 +124,23 @@ export function ProfileOverview({
   });
   return (
     <>
-      <AppText variant="subheading">What the app has measured</AppText>
+      <AppText variant="subheading">What the app has recorded</AppText>
       <AppText variant="caption" tone="muted">
         The latest reading of each metric and when it was taken.
       </AppText>
-      <StatusIndicator
-        label="Measured readings"
+      <BodyStatus
+        label="Recorded readings"
         busy={history.refreshing}
         error={history.error}
         onRetry={history.refresh}
       />
       <ReadingCards groups={groups} />
-      {history.data && history.data.measuredOverview == null && (
+      {history.data && history.data.measuredLatest == null && (
         <AppText variant="caption" tone="muted">
           Showing recent saved readings. Older history couldn’t be loaded.
         </AppText>
       )}
-      <StatusIndicator
+      <BodyStatus
         label="Sleep readings"
         busy={health.refreshing}
         error={health.sleepError}
@@ -142,7 +149,7 @@ export function ProfileOverview({
       {sleep && (
         <Card>
           <AppText variant="eyebrow" tone="muted">
-            Sleep · average of {sleep.nights} nights
+            Sleep · average of {plural(sleep.nights, 'night', 'nights')}
           </AppText>
           {[
             [
@@ -152,15 +159,15 @@ export function ProfileOverview({
             ['Bedtime', bedtime == null ? null : clockFromMinutes(bedtime)],
             [
               'Efficiency',
-              sleep.efficiency == null ? null : `${Math.round(sleep.efficiency)}%`,
+              sleep.efficiency == null ? null : metricValue(sleep.efficiency, '%'),
             ],
             [
               'Lowest heart rate overnight',
-              sleep.lowestHeartRate == null ? null : `${Math.round(sleep.lowestHeartRate)} bpm`,
+              sleep.lowestHeartRate == null ? null : metricValue(sleep.lowestHeartRate, 'bpm'),
             ],
             [
               'Breathing rate',
-              sleep.respiratoryRate == null ? null : `${sleep.respiratoryRate.toFixed(1)} /min`,
+              sleep.respiratoryRate == null ? null : formatBreathingRate(sleep.respiratoryRate),
             ],
           ]
             .filter(([, value]) => value != null)
@@ -170,7 +177,7 @@ export function ProfileOverview({
         </Card>
       )}
       <AppText variant="subheading">Tests and scans</AppText>
-      <StatusIndicator
+      <BodyStatus
         label="Tests and scans"
         busy={rmr.refreshing || dexa.refreshing || tests.refreshing}
         error={rmr.error ?? dexa.error ?? tests.error}
@@ -188,7 +195,7 @@ export function ProfileOverview({
         <AppButton title="Fitness baselines" variant="ghost" onPress={openBaselines} />
       )}
       <AppText variant="subheading">Lifting</AppText>
-      <StrengthScreen embedded section="records" onBack={() => {}} />
+      <StrengthScreen section="records" />
     </>
   );
 }

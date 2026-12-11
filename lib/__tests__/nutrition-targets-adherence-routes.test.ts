@@ -10,7 +10,7 @@
  *   · **Saving a calorie target mirrors it into the denormalised `users.calorie_goal`** the Health
  *     tab and Home tiles read — converted back to the user's chosen daily/weekly unit, so the
  *     mirror never flips their display preference or writes a daily number into a weekly field.
- *   · **A `null` calorie target means "leave it alone", not "clear it"** — it reaches the upsert as
+ *   · **A `null` calorie target clears it (#4317); an absent one is "leave it alone"** — it reaches the upsert as
  *     `undefined` and skips the mirror entirely, which is why the two can never disagree.
  *   · **Zero required meal types is no signal, not zero adherence** — the ratio is `null`, because
  *     a user who configured no required meals has not failed to log them.
@@ -131,13 +131,20 @@ describe('/api/nutrition/targets', () => {
     expect(updateUserGoals).toHaveBeenCalledWith(sessionUser!.id, { calorieGoal: 14_000 })
   })
 
-  // `null` is "leave it alone", which is why it can never desynchronise the mirror.
-  it('treats a null calorie target as untouched rather than cleared', async () => {
+  // #4317: `null` clears the target and its mirror; an absent key leaves both alone.
+  it('treats a null calorie target as cleared, and mirrors the clear', async () => {
     await put({ calories: null, proteinG: 150 })
+    expect(upsertNutritionTargets).toHaveBeenCalledWith(sessionUser!.id, {
+      calories: null, proteinG: 150, carbsG: undefined, fatG: undefined, fiberG: undefined,
+    })
+    expect(updateUserGoals).toHaveBeenCalledWith(sessionUser!.id, { calorieGoal: null })
+  })
+
+  it('leaves the calorie target and its mirror alone when the key is absent', async () => {
+    await put({ proteinG: 150 })
     expect(upsertNutritionTargets).toHaveBeenCalledWith(sessionUser!.id, {
       calories: undefined, proteinG: 150, carbsG: undefined, fatG: undefined, fiberG: undefined,
     })
-    expect(getUserGoals).not.toHaveBeenCalled()
     expect(updateUserGoals).not.toHaveBeenCalled()
   })
 
@@ -146,6 +153,16 @@ describe('/api/nutrition/targets', () => {
     expect(res.status).toBe(200)
     expect(updateUserGoals).not.toHaveBeenCalled()
     expect((await res.json()).proteinG).toBe(160)
+  })
+  // #3670 ②: `nutrition_targets.calories` is an integer, so "2150.5" reached Postgres and answered 500.
+  it('stores a decimal calorie target as the whole kcal, as the current app\'s form sends it', async () => {
+    getUserGoals.mockResolvedValue({ calorieGoalType: 'daily' })
+    const res = await put({ calories: 2150.5, proteinG: 150.5 })
+    expect(res.status).toBe(200)
+    expect(upsertNutritionTargets).toHaveBeenCalledWith(sessionUser!.id, {
+      calories: 2150, proteinG: 150.5, carbsG: undefined, fatG: undefined, fiberG: undefined,
+    })
+    expect(updateUserGoals).toHaveBeenCalledWith(sessionUser!.id, { calorieGoal: 2150 })
   })
 })
 

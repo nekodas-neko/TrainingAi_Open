@@ -8,8 +8,8 @@ import { NextRequest } from 'next/server'
 
 const TEST_USER_ID = 'user-1'
 
-const getSyncDelta = vi.fn(async () => ({ bodyMetrics: [], syncedAt: '1970-01-01T00:00:00.000Z', hasMore: false }))
-const rateLimit = vi.fn(() => true)
+const getSyncDelta = vi.fn(async (_userId: string, _since: Date, _windowDays?: number | null, _pageLimit?: number) => ({ bodyMetrics: [], syncedAt: '1970-01-01T00:00:00.000Z', hasMore: false }))
+const rateLimit = vi.fn((..._args: unknown[]) => true)
 const authMock = vi.fn(async () => ({ user: { id: TEST_USER_ID, timezone: 'Australia/Brisbane' } }))
 
 vi.mock('@/auth', () => ({ auth: () => authMock() }))

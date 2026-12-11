@@ -11,7 +11,7 @@ function legacyWeb(week: number | null, priorWeek: number | null, unit: string, 
   const good = delta == null || flat ? null : rose === higherIsBetter
   const text =
     delta == null
-      ? priorWeek == null ? 'No week before this one' : 'Not measured this week'
+      ? week == null ? 'Not measured this week' : 'No week before this one'
       : `${flat ? 'Level with' : `${rose ? '↑' : '↓'} ${Math.abs(delta).toFixed(decimals)}${unit} on`} ${fmt(priorWeek)}`
   return { text, cue: delta == null ? null : flat ? 'same' : good ? 'good' : 'bad' }
 }
@@ -24,7 +24,7 @@ describe('weekDelta', () => {
     expect(weekDelta(60, 60)).toEqual({ text: 'Level with 60', cue: 'same' })
     expect(weekDelta(60, null)).toEqual({ text: 'No week before this one', cue: null })
     expect(weekDelta(null, 60)).toEqual({ text: 'Not measured this week', cue: null })
-    expect(weekDelta(null, null).text).toBe('No week before this one')
+    expect(weekDelta(null, null).text).toBe('Not measured this week')
   })
 
   it('is flat only at an exact zero, so a small change keeps its arrow', () => {

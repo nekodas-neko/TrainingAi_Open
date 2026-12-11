@@ -1,3 +1,5 @@
+import { plural } from '@trainingai/shared/format/plural';
+import { formatKcal } from '@trainingai/shared/format/number';
 import {
   CARB_STAPLES,
   FAT_STAPLES,
@@ -7,8 +9,9 @@ import {
 } from '@trainingai/shared/nutrition/grocery-catalogue';
 import { savedMealToIngredients } from '@trainingai/shared/nutrition/saved-meal-ingredients';
 import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals';
+import { sumMacroTotals } from '@trainingai/shared/nutrition/meal-macro-fit';
 import { NutritionIngredientsSchema } from '@trainingai/shared/validators/nutrition-ingredient';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import {
   AppButton,
@@ -19,6 +22,7 @@ import {
   Disclosure,
   ListRow,
   MultiChoice,
+  DecimalStepper,
   NumericStepper,
   Picker,
   SegmentedControl,
@@ -27,9 +31,13 @@ import {
   StatusIndicator,
   SwitchRow,
   TextField,
+  TimeField,
+  SheetFooter,
 } from '../../../shared/ui';
 import { MacroComparison, MacroLine } from '../../nutrition/components/NutritionElements';
+import { joinParts, mealTimeText } from '../data/meal-line';
 import { useNutrition } from '../../nutrition/data/NutritionProvider';
+import { scanIfOpen } from '../../nutrition/data/analysis-guards';
 import { confirmedCreate, UnconfirmedCreate } from '../../nutrition/data/confirmed-create';
 import { libraryMealForSlot, usedSavedMealIds } from '@trainingai/shared/nutrition/library-swap';
 import {
@@ -146,9 +154,19 @@ export function MealPlansSheet({
   const [draftInstruction, setDraftInstruction] = useState('');
   const f = form.value;
   const set = (patch: Partial<typeof f>) => form.setValue({ ...f, ...patch });
+  const setRef = useRef(set);
+  setRef.current = set;
+  // Set once the sheet is closed: a plan being prepared then starts no model call (#4463).
+  const abandoned = useRef(false);
+  useEffect(() => {
+    abandoned.current = false;
+    return () => {
+      abandoned.current = true;
+    };
+  }, []);
   useEffect(() => {
     if (form.ready && !f.restrictionsLoaded && dietary.data) {
-      set({
+      setRef.current({
         restrictionsLoaded: true,
         restrictions: dietary.data.mine.map((x) => ({
           restrictionId: x.restrictionId,
@@ -156,7 +174,7 @@ export function MealPlansSheet({
         })),
       });
     }
-  }, [form.ready, dietary.data]);
+  }, [form.ready, f.restrictionsLoaded, dietary.data]);
   const pins: Pin[] = [
     ...f.keepSavedMealIds.map((key) => ({
       key,
@@ -225,27 +243,34 @@ export function MealPlansSheet({
       if (n.store.getSnapshot().http.some((op) => op.kind === 'restrictions')) {
         throw new Error('Restrictions not confirmed.');
       }
-      const draft = draftPlanSchema.parse(
-        await resources.connection.post('/api/nutrition/meal-plans/generate', {
-          mealCount: Number(f.mealCount),
-          stores: f.stores,
-          excludedFoods: f.excludedFoods,
-          trainingTime: f.trainingTime || null,
-          splitTrainingRest: f.splitDays,
-          useLibrary: f.useLibrary,
-          keepSavedMealIds: f.keepSavedMealIds,
-          keepMeals: f.typedMeals
-            .filter((m) => m.keep)
-            .map((m) => ({ name: m.text, ingredients: m.ingredients })),
-          usualMeals: [
-            ...f.typedMeals.map((m) => m.text),
-            ...f.usualMeals
-              .split('\n')
-              .map((x) => x.trim())
-              .filter(Boolean),
-          ],
-        }),
-      );
+      // Saving the restrictions and syncing come first and can outlast the sheet: a closed one
+      // asks the model for nothing, and a plan that arrives after the close is dropped.
+      const draft = await scanIfOpen({
+        scan: async () =>
+          draftPlanSchema.parse(
+            await resources.connection.post('/api/nutrition/meal-plans/generate', {
+              mealCount: Number(f.mealCount),
+              stores: f.stores,
+              excludedFoods: f.excludedFoods,
+              trainingTime: f.trainingTime || null,
+              splitTrainingRest: f.splitDays,
+              useLibrary: f.useLibrary,
+              keepSavedMealIds: f.keepSavedMealIds,
+              keepMeals: f.typedMeals
+                .filter((m) => m.keep)
+                .map((m) => ({ name: m.text, ingredients: m.ingredients })),
+              usualMeals: [
+                ...f.typedMeals.map((m) => m.text),
+                ...f.usualMeals
+                  .split('\n')
+                  .map((x) => x.trim())
+                  .filter(Boolean),
+              ],
+            }),
+          ),
+        abandoned: () => abandoned.current,
+      });
+      if (!draft) return;
       set({
         draft,
         step: 6,
@@ -386,12 +411,12 @@ export function MealPlansSheet({
         }
         footer={
           setup ? (
-            <Stack direction="row">
-              <AppButton
-                title="Previous"
-                variant="secondary"
-                onPress={() => set({ step: Math.max(0, f.step - 1) })}
-              />
+            <SheetFooter
+              back={{
+                title: 'Previous',
+                onPress: () => set({ step: Math.max(0, f.step - 1) }),
+              }}
+            >
               <AppButton
                 title={f.step === 6 ? (f.draft ? 'Save plan' : 'Generate plan') : 'Next'}
                 busy={busy}
@@ -408,7 +433,7 @@ export function MealPlansSheet({
                   }
                 }}
               />
-            </Stack>
+            </SheetFooter>
           ) : undefined
         }
       >
@@ -509,7 +534,7 @@ export function MealPlansSheet({
                   }}
                 />
                 <AppText variant="caption" tone="muted">
-                  Keep at most {Math.max(0, Number(f.mealCount) - 1)} meals, leaving a slot for
+                  Keep at most {plural(Math.max(0, Number(f.mealCount) - 1), 'meal', 'meals')}, leaving a slot for
                   a suggestion.
                 </AppText>
                 <TextField
@@ -560,10 +585,12 @@ export function MealPlansSheet({
               </>
             ) : f.step === 5 ? (
               <>
-                <TextField
-                  label="Usual training time (HH:MM, optional)"
+                <TimeField
+                  label="Usual training time (optional)"
                   value={f.trainingTime}
-                  onChangeText={(trainingTime) => set({ trainingTime })}
+                  optional
+                  timezone={n.timezone}
+                  onChange={(trainingTime) => set({ trainingTime })}
                 />
                 <SwitchRow
                   label="Separate training and rest days"
@@ -638,15 +665,7 @@ export function MealPlansSheet({
                         target={v}
                         actual={
                           v.meals.some((m) => m.actual != null)
-                            ? v.meals.reduce(
-                                (sum, m) => ({
-                                  calories: sum.calories + (m.actual?.calories ?? 0),
-                                  proteinG: sum.proteinG + (m.actual?.proteinG ?? 0),
-                                  carbsG: sum.carbsG + (m.actual?.carbsG ?? 0),
-                                  fatG: sum.fatG + (m.actual?.fatG ?? 0),
-                                }),
-                                { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 },
-                              )
+                            ? sumMacroTotals(v.meals.map((m) => m.actual))
                             : null
                         }
                       />
@@ -655,7 +674,7 @@ export function MealPlansSheet({
                           <AppText variant="heading">{m.name}</AppText>
                           <Badge label={m.source ?? 'Generated'} />
                           <AppText variant="caption" tone="muted">
-                            {m.suggestedTime} · target {Math.round(m.targetCalories)} kcal
+                            {joinParts([mealTimeText(m.suggestedTime), `target ${formatKcal(m.targetCalories)}`])}
                           </AppText>
                           <MacroComparison
                             label={m.name + ' versus targets'}
@@ -674,14 +693,15 @@ export function MealPlansSheet({
                           ))}
                           <Disclosure title="Edit ingredients">
                             {m.ingredients.map((ing, index) => (
-                              <NumericStepper
+                              <DecimalStepper
                                 key={index}
                                 label={ing.name + ' (g)'}
-                                value={String(ing.weightG)}
+                                value={ing.weightG}
                                 min={0.1}
                                 max={5000}
                                 step={5}
-                                onChange={(weight) => {
+                                onValue={(weight) => {
+                                  if (weight == null) return;
                                   const draft = {
                                     ...f.draft!,
                                     variants: f.draft!.variants.map((variant) => ({
@@ -692,7 +712,7 @@ export function MealPlansSheet({
                                         }
                                         const ingredients = meal.ingredients.map((item, i) =>
                                           i === index
-                                            ? { ...item, weightG: Number(weight) }
+                                            ? { ...item, weightG: weight }
                                             : item,
                                         );
                                         return {
@@ -768,7 +788,7 @@ export function MealPlansSheet({
                 )}
                 <AppText>Review your choices and generate a draft.</AppText>
                 <AppText variant="caption" tone="muted">
-                  {f.mealCount} meals · {f.stores.join(', ') || 'Any store'} ·{' '}
+                  {plural(Number(f.mealCount), 'meal', 'meals')} · {f.stores.join(', ') || 'Any store'} ·{' '}
                   {f.splitDays ? 'Training/rest split' : 'Same plan each day'}
                 </AppText>
               </>
@@ -806,8 +826,9 @@ export function MealPlansSheet({
             {variant.meals.map((m) => (
               <Card key={m.id}>
                 <ListRow
+                  divider={false}
                   title={m.name}
-                  subtitle={`${m.suggestedTime ?? ''} · ${m.targetCalories} kcal`}
+                  subtitle={joinParts([mealTimeText(m.suggestedTime), formatKcal(m.targetCalories)])}
                   onPress={() => {
                     setEdit({ plan: current, meal: m });
                     setInstruction('');
@@ -872,7 +893,7 @@ export function MealPlansSheet({
               <ListRow
                 key={plan.id}
                 title={plan.name}
-                subtitle={`${plan.isActive ? 'Active · ' : ''}${plan.mealsPerDay} meals · ${plan.targetCalories} kcal`}
+                subtitle={`${plan.isActive ? 'Active · ' : ''}${plural(plan.mealsPerDay, 'meal', 'meals')} · ${formatKcal(plan.targetCalories)}`}
                 onPress={() => {
                   setSelected(plan);
                   setDay(plan.variants[0]?.dayType ?? 'all');
@@ -1013,7 +1034,7 @@ export function MealPlansSheet({
         {reduction && (
           <>
             <AppText>
-              Keep at most {Math.max(0, reduction.count - 1)} meals, leaving room for a
+              Keep at most {plural(Math.max(0, reduction.count - 1), 'meal', 'meals')}, leaving room for a
               suggestion.
             </AppText>
             <MultiChoice
@@ -1083,10 +1104,12 @@ export function MealPlansSheet({
                 setEdit({ ...edit, meal: { ...edit.meal, mealTypeId: mealTypeId || null } })
               }
             />
-            <TextField
-              label="Suggested time (HH:MM)"
+            <TimeField
+              label="Suggested time"
               value={edit.meal.suggestedTime ?? ''}
-              onChangeText={(suggestedTime) =>
+              optional
+              timezone={n.timezone}
+              onChange={(suggestedTime) =>
                 setEdit({
                   ...edit,
                   meal: { ...edit.meal, suggestedTime: suggestedTime || null },
@@ -1094,20 +1117,21 @@ export function MealPlansSheet({
               }
             />
             {edit.meal.ingredients.map((ing, index) => (
-              <NumericStepper
+              <DecimalStepper
                 key={index}
                 label={ing.name + ' (g)'}
-                value={String(ing.weightG)}
+                value={ing.weightG}
                 min={0.1}
                 max={5000}
                 step={5}
-                onChange={(weight) =>
+                onValue={(weight) =>
+                  weight != null &&
                   setEdit({
                     ...edit,
                     meal: {
                       ...edit.meal,
                       ingredients: edit.meal.ingredients.map((x, i) =>
-                        i === index ? { ...x, weightG: Number(weight) } : x,
+                        i === index ? { ...x, weightG: weight } : x,
                       ),
                     },
                   })

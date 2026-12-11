@@ -3,6 +3,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useSyncExternalStore,
   type PropsWithChildren,
 } from 'react';
@@ -18,6 +19,7 @@ import {
   resourceKey,
   type ResourceSpec,
 } from './WorkoutResources';
+import { onResume, useConnectivityProbe } from '../../../core/sync/resume';
 
 const Context = createContext<WorkoutResources | null>(null);
 const noSubscribe = () => () => {};
@@ -39,6 +41,7 @@ export function WorkoutDataProvider({ children }: PropsWithChildren) {
         : null,
     [storage, connection, workouts.invalidate],
   );
+  useConnectivityProbe(connection);
   return <WorkoutResourcesProvider resources={resources}>{children}</WorkoutResourcesProvider>;
 }
 export function WorkoutResourcesProvider({
@@ -47,15 +50,14 @@ export function WorkoutResourcesProvider({
 }: PropsWithChildren<{ resources: WorkoutResources | null }>) {
   useEffect(() => {
     void resources?.changes.initialize().catch(() => {});
-    const listener = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        void resources?.changes.sync();
-        void resources?.refreshVisible();
-      }
+    const listener = onResume(() => {
+      void resources?.changes.sync();
+      void resources?.refreshVisible();
     });
     const retry = setInterval(() => {
       if (AppState.currentState === 'active') {
         void resources?.changes.sync();
+        void resources?.retryFailed();
       }
     }, 60_000);
     return () => {
@@ -84,6 +86,11 @@ export function useTrainingSync() {
 /** What is already loaded for `spec`, kept current; it never loads or requests anything itself. */
 export function usePassiveResource<T>(spec: ResourceSpec<T>) {
   const resources = useWorkoutResources();
+  const key = resourceKey(spec);
+  const specRef = useRef(spec);
+  specRef.current = spec;
+  // A passive reader still shows the view, so it counts as one for `refreshVisible` (#4427).
+  useEffect(() => resources?.watch(specRef.current), [resources, key]);
   return useSyncExternalStore(
     resources?.subscribe ?? noSubscribe,
     () => resources?.state(spec) ?? emptyResource<T>(),
@@ -94,8 +101,11 @@ export function useWorkoutResource<T>(spec: ResourceSpec<T>, enabled = true) {
   const resources = useWorkoutResources();
   const key = resourceKey(spec);
   const state = usePassiveResource(spec);
+  // `spec` is rebuilt every render; its key names it, so the load fires on the key and reads the latest spec.
+  const specRef = useRef(spec);
+  specRef.current = spec;
   useEffect(() => {
-    void resources?.load(spec, false, !enabled);
+    void resources?.load(specRef.current, false, !enabled);
   }, [resources, key, enabled]);
   return {
     ...state,

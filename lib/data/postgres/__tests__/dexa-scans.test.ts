@@ -79,7 +79,7 @@ const REGIONS = [
 
 describe.skipIf(!canRun)('DEXA scan storage (BF-41 / BF-2)', () => {
   let pool: import('pg').Pool
-  let repo: import('@/lib/data/repository').Repository
+  let repo: import('@/lib/data/repository').WorkoutRepository
 
   beforeAll(async () => {
     const { getPool } = await import('@/lib/data/postgres/client')

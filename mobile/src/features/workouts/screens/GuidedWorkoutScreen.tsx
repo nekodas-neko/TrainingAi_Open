@@ -1,10 +1,15 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { CONFIRMATION_COPY, type ConfirmationKind } from '../logging/confirmation-copy';
+import { lastSetsLine, oneRmLine, setsRemain, skipExerciseMessage, skipGoesTo } from '../logging/logger-copy';
+import { plural } from '@trainingai/shared/format/plural';
+import { formatDateDisplay } from '@trainingai/shared/date-utils';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import {
   barShareOfOneRm,
   calc1RM,
   displayOneRm,
   oneRmLabel,
+  oneRmText,
 } from '@trainingai/shared/1rm';
 import {
   AppButton,
@@ -21,18 +26,26 @@ import {
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
 import { workoutFlow } from '../logging/flow';
+import { workoutBack } from '../logging/back';
 import { recordedSets, type WorkoutRecord } from '../logging/workout';
 import { SetEntry, SetActions } from '../components/SetEntry';
-import { RestCard } from '../components/WorkoutClocks';
+import { PausedBanner, RestCard, canPauseWorkout } from '../components/WorkoutClocks';
+import { PipHeartRate } from '../components/PipHeartRate';
 import { LiveHrCard } from '../components/LiveHrCard';
 import { useWorkoutPip } from '../pip/usePictureInPicture';
+import { pipAccent } from '../pip/pip-accent';
+import { usePipSourceRect } from '../pip/usePipSourceRect';
+import { useOnScreen } from '../pip/useOnScreen';
+import { unseenEffortQuestions } from '../logging/effort';
 import { useWorkoutResource } from '../data/WorkoutDataProvider';
 import { hrProfileSpec } from '../../health/data/models';
 import { WorkoutSaveNotice } from '../components/WorkoutSaveNotice';
 import { ExerciseReady } from '../components/ExerciseReady';
 import { LoadSuggestion } from '../components/LoadSuggestion';
 import { ExerciseSummary } from '../components/ExerciseSummary';
-import { exerciseResult } from '../logging/summary';
+import { exerciseResult, newPersonalRecord } from '../logging/summary';
+import { PersonalRecordBadge } from '../components/PersonalRecordBadge';
+import { feedback } from '../../../integrations/feedback/haptics';
 import { WarmupContent } from '../components/WarmupContent';
 import { WorkoutLayout } from '../components/WorkoutLayout';
 import { SetRecapGrid } from '../components/SetRecapGrid';
@@ -41,8 +54,8 @@ import { WorkoutTimerControls } from '../components/WorkoutTimerOptions';
 import { ExerciseDetails } from '../components/ExerciseDetails';
 import { ExerciseHistory } from '../components/ExerciseHistory';
 import { InjuryControls } from '../components/InjuryControls';
+import { oneRmTextIn } from '../logging/preferences';
 
-type ConfirmationKind = 'finish' | 'discard' | 'leave' | 'skip';
 type WorkoutPanel =
   | ConfirmationKind
   | 'options'
@@ -62,8 +75,16 @@ export function GuidedWorkoutScreen({
 }) {
   const journal = useWorkoutJournal();
   const controller = journal.controller!;
-  useWorkoutPip(workout, controller);
-  const { theme } = useTheme();
+  const { theme, brand, customHue } = useTheme();
+  const pip = useWorkoutPip(workout, controller, pipAccent(brand, customHue));
+  const setSource = usePipSourceRect();
+  // #3745: a rest card's question counts as asked only once it is on screen, not while the app
+  // sits in the window, which asks about one exercise of a superset.
+  const onScreen = useOnScreen();
+  const unseenEffort = unseenEffortQuestions(workout).join(',');
+  useEffect(() => {
+    if (onScreen && unseenEffort) void controller.showEffort(workout.id, unseenEffort.split(','));
+  }, [controller, onScreen, unseenEffort, workout.id]);
   // Read once for the screen, not per rest, as the current app does for its Live HR card (RV-64).
   const hrProfile = useWorkoutResource(hrProfileSpec).data;
   const zoneProfile =
@@ -110,6 +131,11 @@ export function GuidedWorkoutScreen({
     ? exercise.sets.find((set) => set.id === workout.runningSet!.setId)
     : exercise.sets[setIndex];
   const resting = flow.stage === 'exercise' && !!workout.rest && !workout.runningSet;
+  // #3671: the summary says "New Personal Record!" and buzzes once, as the current app does.
+  const summaryRecord = flow.stage === 'summary' && newPersonalRecord(workout, exercise);
+  useEffect(() => {
+    if (summaryRecord) feedback('success', true);
+  }, [exercise.id, summaryRecord]);
   const ready =
     flow.stage === 'exercise' &&
     setIndex === 0 &&
@@ -151,6 +177,16 @@ export function GuidedWorkoutScreen({
       await controller.advanceExercise(workout.id);
     }
   }
+  function goBack(source: 'header' | 'system') {
+    const action = workoutBack(flow.stage, ready, source, last);
+    if (action === 'next') {
+      void next();
+    } else if (action === 'session') {
+      void controller.showSession(workout.id);
+    } else {
+      setPanel('leave');
+    }
+  }
   async function confirm(decision: ConfirmationKind) {
     let saved = false;
     if (decision === 'discard') {
@@ -161,10 +197,8 @@ export function GuidedWorkoutScreen({
     } else if (decision === 'finish') {
       saved = await controller.finish(workout.id);
     } else if (decision === 'skip') {
+      // Skipping the last exercise lands on the session hub, where Finish is a choice (#4070).
       saved = await controller.skipExercise(workout.id);
-      if (saved && last && !workout.soloExerciseId && count > 0) {
-        saved = await controller.finish(workout.id);
-      }
     } else if (flow.stage === 'review') {
       closeWorkout();
       saved = true;
@@ -175,8 +209,18 @@ export function GuidedWorkoutScreen({
       setPanel(decision);
     }
   }
-  const action =
-    flow.stage === 'summary' ? (
+  const paused = workout.pausedAt !== null;
+  const action = paused ? (
+    <AppButton
+      title="Resume"
+      icon="play"
+      variant="warning"
+      busy={journal.busy}
+      onPress={() => {
+        void controller.resume(workout.id);
+      }}
+    />
+  ) : flow.stage === 'summary' ? (
       <AppButton
         title={
           workout.soloExerciseId
@@ -193,10 +237,10 @@ export function GuidedWorkoutScreen({
     ) : (
       <Stack direction="row" gap="md">
         <AppButton
-          title=""
+          title="Skip exercise"
           icon="skip"
           variant="surface"
-          accessibilityLabel="Skip exercise"
+          accessibilityLabel={`Skip ${exercise.name}`}
           disabled={journal.busy}
           onPress={() => setPanel('skip')}
         />
@@ -223,53 +267,30 @@ export function GuidedWorkoutScreen({
         }}
         onOptions={() => setPanel('options')}
         onMinimize={closeWorkout}
-        onMuscles={() => setPanel('muscles')}
       />
     );
   } else {
     screen = (
       <WorkoutLayout
-        title={
-          flow.stage === 'warmup'
-            ? `${workout.sessionName} — Warm Up`
-            : flow.stage === 'summary'
-              ? exercise.name
-              : workout.sessionName
-        }
+        title={flow.stage === 'summary' ? exercise.name : workout.sessionName}
+        subtitleNode={summaryRecord ? <PersonalRecordBadge /> : undefined}
         subtitle={
           flow.stage === 'summary'
             ? 'Set summary'
             : flow.stage === 'warmup'
-              ? undefined
+              ? 'Warm up'
               : `${(workout.phaseDetail ?? workout.phase) ? `${workout.phaseDetail ?? workout.phase} · ` : ''}${workout.soloExerciseId ? 'Solo' : `Ex ${visibleIndex + 1}/${visibleExercises.length}`}`
         }
         workout={workout}
-        ring={flow.stage === 'exercise'}
         fillBottom={flow.stage === 'exercise' && !ready && !resting}
-        onBack={
-          flow.stage === 'summary'
-            ? () => {
-                void next();
-              }
-            : flow.stage === 'warmup' || ready
-              ? () => {
-                  void controller.showSession(workout.id);
-                }
-              : () => setPanel('leave')
-        }
-        backIcon={flow.stage === 'summary' ? 'forward' : 'back'}
+        onBack={() => goBack('header')}
+        onSystemBack={() => goBack('system')}
+        backIcon={flow.stage === 'summary' && !last ? 'forward' : 'back'}
         backLabel={
-          flow.stage === 'summary' ? 'Continue to next exercise' : 'Back to session'
-        }
-        titleAction={
-          <IconButton
-            icon="muscles"
-            label="Muscles worked"
-            onPress={() => setPanel('muscles')}
-          />
+          flow.stage === 'summary' && !last ? 'Continue to next exercise' : 'Back to session'
         }
         actions={
-          <Stack direction="row" gap="xs">
+          <Stack direction="row" gap="sm">
             <IconButton
               icon="more"
               label="Workout options"
@@ -294,6 +315,7 @@ export function GuidedWorkoutScreen({
         }
       >
         <WorkoutSaveNotice />
+        <PausedBanner workout={workout} />
         {workout.fromSavedPlan && <Badge label="Saved session" />}
         {flow.stage === 'warmup' ? (
           <WarmupContent workout={workout} />
@@ -303,6 +325,10 @@ export function GuidedWorkoutScreen({
             exercise={exercise}
             next={nextExercise}
             onEdit={openEdit}
+            busy={journal.busy}
+            onEffort={(exerciseId, value) => {
+              void controller.answerEffort(workout.id, exerciseId, value);
+            }}
           />
         ) : ready && set ? (
           <>
@@ -324,21 +350,20 @@ export function GuidedWorkoutScreen({
             <Stack direction="row" align="center" gap="sm">
               <View style={{ flex: 1, minWidth: 0 }}>
                 <AppText variant="pageTitle">{exercise.name}</AppText>
-                {exercise.lastDate && (
-                  <AppText variant="micro" tone="muted">
-                    Last: {exercise.lastReps.join(', ')} reps · {exercise.lastDate}
+                {exercise.lastDate && exercise.lastReps.length > 0 && (
+                  <AppText variant="caption" tone="muted">
+                    {lastSetsLine(exercise, formatDateDisplay(exercise.lastDate, 'short'))}
                   </AppText>
                 )}
                 <AppText variant="caption" tone="brand">
-                  {oneRmLabel(exercise.exerciseType)}:{' '}
-                  {exercise.estimated1rm === null
-                    ? 'Unavailable'
-                    : displayOneRm(exercise.estimated1rm, exercise.exerciseType).text}
-                  {exercise.exerciseType === 'weighted' &&
-                  set &&
-                  barShareOfOneRm(Number(set.weight), exercise.estimated1rm) !== null
-                    ? ` - Load ${barShareOfOneRm(Number(set.weight), exercise.estimated1rm)}%`
-                    : ''}
+                  {oneRmLine(
+                    `${oneRmLabel(exercise.exerciseType)}: ${
+                      oneRmTextIn(exercise.estimated1rm, exercise.exerciseType, exercise.weightUnit) ?? 'Unavailable'
+                    }`,
+                    exercise.exerciseType === 'weighted' && set
+                      ? barShareOfOneRm(Number(set.weight), exercise.estimated1rm)
+                      : null,
+                  )}
                 </AppText>
               </View>
               <IconButton
@@ -384,32 +409,39 @@ export function GuidedWorkoutScreen({
                   />
                   <LiveHrCard sinceMs={workout.rest?.startedAt ?? null} profile={zoneProfile} />
                   {exercise.exerciseType !== 'bodyweight' &&
-                    exerciseResult(workout, exercise).estimate !== null && (
+                    oneRmText(exerciseResult(workout, exercise).estimate, exercise.exerciseType) !==
+                      null && (
                       <AppText
                         variant="caption"
                         tone="brand"
                         style={{ textAlign: 'center' }}
                       >
                         Live 1RM ·{' '}
-                        {
-                          displayOneRm(
-                            exerciseResult(workout, exercise).estimate!,
-                            exercise.exerciseType,
-                          ).text
-                        }
+                        {oneRmTextIn(
+                          exerciseResult(workout, exercise).estimate,
+                          exercise.exerciseType,
+                          exercise.weightUnit,
+                        )}
                       </AppText>
                     )}
                 </>
               ) : set ? (
-                <Card tone="brand" style={{ flex: 1, padding: theme.spacing.md }}>
-                  <SetEntry
-                    fill
-                    workout={workout}
-                    exercise={exercise}
-                    set={set}
-                    index={exercise.sets.indexOf(set)}
-                  />
-                </Card>
+                <View
+                  ref={setSource.ref}
+                  onLayout={setSource.onLayout}
+                  collapsable={false}
+                  style={{ flex: 1 }}
+                >
+                  <Card tone="brand" style={{ flex: 1, padding: theme.spacing.md }}>
+                    <SetEntry
+                      fill
+                      workout={workout}
+                      exercise={exercise}
+                      set={set}
+                      index={exercise.sets.indexOf(set)}
+                    />
+                  </Card>
+                </View>
               ) : null}
             </View>
           </>
@@ -418,13 +450,7 @@ export function GuidedWorkoutScreen({
     );
   }
   const sheetTitle = confirmation
-    ? confirmation === 'skip'
-      ? 'Skip this exercise?'
-      : confirmation === 'leave'
-        ? 'Leave this exercise?'
-        : confirmation === 'discard'
-          ? 'Discard workout?'
-          : 'Finish workout?'
+    ? CONFIRMATION_COPY[confirmation].title
     : {
         options: 'Workout options',
         timers: 'Workout timers',
@@ -437,6 +463,7 @@ export function GuidedWorkoutScreen({
   return (
     <>
       {screen}
+      <PipHeartRate reporter={pip} profile={zoneProfile} />
       <Sheet
         visible={panel !== null}
         title={sheetTitle}
@@ -460,31 +487,16 @@ export function GuidedWorkoutScreen({
           <>
             <WorkoutSaveNotice />
             <ConfirmationCard
-              title={
-                confirmation === 'skip'
-                  ? 'Skip this exercise?'
-                  : confirmation === 'leave'
-                    ? 'Return to session?'
-                    : confirmation === 'discard'
-                      ? 'Discard this workout?'
-                      : 'Finish this workout?'
-              }
               message={
                 confirmation === 'discard'
-                  ? 'Discard this unfinished workout? It cannot be resumed and will not upload.'
-                  : confirmation === 'finish'
-                    ? `${count} sets recorded. Save these sets and finish?`
+                  ? 'This workout cannot be resumed once discarded, and it will not upload.'
+                  : confirmation === 'skip'
+                    ? skipExerciseMessage(exercise.name, skipGoesTo(workout))
+                    : confirmation === 'finish'
+                    ? `${plural(count, 'set', 'sets')} recorded. Your logged sets are saved and the workout ends.`
                     : 'Your recorded progress stays saved on this phone.'
               }
-              confirmLabel={
-                confirmation === 'skip'
-                  ? 'Skip'
-                  : confirmation === 'leave'
-                    ? 'Leave'
-                    : confirmation === 'discard'
-                      ? 'Discard workout'
-                      : 'Save finished workout'
-              }
+              confirmLabel={CONFIRMATION_COPY[confirmation].confirmLabel}
               danger={confirmation === 'discard'}
               busy={journal.busy}
               onConfirm={() =>
@@ -497,6 +509,12 @@ export function GuidedWorkoutScreen({
           </>
         ) : shownPanel === 'options' ? (
           <>
+            <AppButton
+              title="Muscles worked"
+              icon="muscles"
+              variant="surface"
+              onPress={() => setPanel('muscles')}
+            />
             {flow.stage !== 'review' && flow.stage !== 'warmup' && (
               <AppButton
                 title="Exercise details"
@@ -505,19 +523,32 @@ export function GuidedWorkoutScreen({
                 onPress={() => setPanel('details')}
               />
             )}
+            {canPauseWorkout(workout) && (
+              <AppButton
+                title={paused ? 'Resume workout' : 'Pause workout'}
+                icon={paused ? 'play' : 'pause'}
+                variant="surface"
+                busy={journal.busy}
+                onPress={() => {
+                  void (paused ? controller.resume(workout.id) : controller.pause(workout.id));
+                  setPanel(null);
+                }}
+              />
+            )}
             <AppButton
               title="Timer preferences"
               variant="surface"
               onPress={() => setPanel('timers')}
             />
             <AppButton
-              title="Minimise workout"
+              title="Minimize workout"
               variant="surface"
               disabled={journal.saveStatus !== 'saved' || journal.busy}
               onPress={() => afterDismiss(closeWorkout)}
             />
             <AppButton
               title="Finish early"
+              variant={setsRemain(workout) ? 'surface' : 'primary'}
               disabled={count === 0 || !!workout.runningSet}
               onPress={() => setPanel('finish')}
             />
@@ -547,7 +578,7 @@ export function GuidedWorkoutScreen({
             }}
           />
         ) : shownPanel === 'history' ? (
-          <ExerciseHistory name={exercise.name} />
+          <ExerciseHistory name={exercise.name} sessionExerciseId={exercise.relogOf ?? exercise.id} />
         ) : shownPanel === 'muscles' ? (
           <>
             <AppText variant="heading">
@@ -593,11 +624,11 @@ export function GuidedWorkoutScreen({
               max={30}
             />
             <AppText variant="heading" tone="brand">
-              Estimated 1RM �{' '}
+              Estimated 1RM ·{' '}
               {Number(calcWeight) > 0 && Number(calcReps) > 0
                 ? displayOneRm(calc1RM(Number(calcWeight), Number(calcReps)), 'weighted')
                     .text
-                : '�'}
+                : '—'}
             </AppText>
           </>
         ) : null}

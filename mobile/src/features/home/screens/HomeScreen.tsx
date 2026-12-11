@@ -4,7 +4,9 @@ import { useActivities } from '../../activities/data/ActivityProvider';
 import { HomeSection, HiddenHomeSections } from '../components/HomeSection';
 import { HomeHeader } from '../components/HomeHeader';
 import { HomeEnergy } from '../components/HomeEnergy';
-import { useEffect, useState } from 'react';
+import { UnusualDayCard } from '../components/UnusualDayCard';
+import { WeeklyCheckin } from '../components/WeeklyCheckin';
+import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { getScheduledSessionsPerWeek } from '@trainingai/shared/schedule-utils';
 import type { Program } from '@trainingai/shared/types/program';
@@ -21,7 +23,9 @@ import {
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useHome } from '../data/HomeProvider';
 import { homeSections, sectionLabels } from '../data/models';
+import { pullHome } from '../data/pull-refresh';
 import { useTrainingDays } from '../data/useTrainingDays';
+import { setAsideShown, storeHeaderMessages } from '../data/set-aside-seen';
 import { useHealthData } from '../../health/data/HealthDataProvider';
 import { readinessSpec, profileSpec } from '../../health/data/models';
 import type { HealthDetail } from '../../health/screens/HealthDetailScreen';
@@ -33,7 +37,7 @@ import {
   useWorkoutResources,
 } from '../../workouts/data/WorkoutDataProvider';
 import { programSpec } from '../../workouts/data/models';
-import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../../workouts/logging/WorkoutJournalProvider';
 import type { SessionPreview } from '../../workouts/catalog';
 import { useNutrition } from '../../nutrition/data/NutritionProvider';
 import { HomeRecommendation } from '../components/HomeRecommendation';
@@ -43,6 +47,7 @@ import { HomeTimeline } from '../components/HomeTimeline';
 import { ExerciseReadinessSheet } from '../components/ExerciseReadinessSheet';
 import { HomeLayoutSheet } from '../components/HomeLayoutSheet';
 import { useAdminPending } from '../data/admin-pending';
+import { profileDestination } from '../data/admin-pending-counts';
 import { HomeBanners } from '../components/HomeBanners';
 import { useAppleImport } from '../../health/HealthProvider';
 import { CoachFab } from '../../coach/components/CoachFab';
@@ -59,11 +64,16 @@ export type HomeNavigation = {
   openSession: (id: string, fullOverride?: boolean) => void;
   openWorkout: (id: string) => void;
   openMore: () => void;
+  openAccount: () => void;
+  openAdmin: () => void;
   openPrograms: () => void;
   openStats: () => void;
   openCollection: () => void;
   openExplanation: (id: string) => void;
 };
+
+const noSessions: string[] = [];
+
 export function HomeScreen(navigation: HomeNavigation) {
   const { theme } = useTheme();
   const home = useHome();
@@ -71,7 +81,7 @@ export function HomeScreen(navigation: HomeNavigation) {
   const apple = useAppleImport();
   const workout = useWorkoutContext();
   const { refreshIfStale } = workout;
-  const journal = useWorkoutJournal();
+  const journalController = useJournalSelector((_, controller) => controller);
   const activity = useActivities();
   const nutrition = useNutrition();
   const resources = useWorkoutResources();
@@ -100,7 +110,7 @@ export function HomeScreen(navigation: HomeNavigation) {
     workout.refresh();
     try {
       await Promise.all([
-        resources?.refreshVisible(true),
+        pullHome(resources),
         health.store?.refresh(true),
         health.appleSleep.refresh(true),
         home.store?.refresh('mood', health.today, true),
@@ -109,16 +119,19 @@ export function HomeScreen(navigation: HomeNavigation) {
         nutrition.store?.refresh('targets', health.today, true),
         home.store?.sync(),
         nutrition.store?.sync(),
-        journal.controller?.sync(),
+        journalController?.sync(),
       ]);
     } finally {
       setManual(false);
     }
   }
-  function openReadiness(session?: SessionPreview) {
+  const openReadiness = useCallback((session?: SessionPreview) => {
     setSelectedSession(session);
     setModal('readiness');
-  }
+  }, []);
+  // The same function every render, so the section components that take it can skip a render.
+  const { openNutrition } = navigation;
+  const openNutritionToday = useCallback(() => openNutrition(), [openNutrition]);
   const program = programs.data?.programs.find((p) => p.id === workout.catalog?.program?.id);
   const schedule = program?.schedule ?? null;
   const target = program ? getScheduledSessionsPerWeek(program as Program) : null;
@@ -126,14 +139,11 @@ export function HomeScreen(navigation: HomeNavigation) {
   const pending =
     home.operations.length ||
     health.operations.length ||
-    nutrition.operations.length ||
-    nutrition.http.length;
+    nutrition.waiting;
   const allPending = pending || apple.pending || activity.pending;
   const error =
     [
-      home.error,
-      ...Object.values(home.errors),
-      health.error,
+      ...storeHeaderMessages(home, health),
       health.bodyError,
       health.sleepError,
       health.appleSleep.error,
@@ -153,6 +163,18 @@ export function HomeScreen(navigation: HomeNavigation) {
     (key) => !home.preferences.homeHiddenSections?.includes(key),
   );
   const showHome = workout.signedIn && !health.denied && !home.denied;
+  // The header lists each store's set-aside notice beside its errors, behind its status icon. The
+  // notice is seen once the owner has opened those details and closed them, and only the store that
+  // showed one is acknowledged. A timer on the icon used to clear it unread (#3669 item 7).
+  const shown = setAsideShown(showHome, home, health);
+  const acknowledgeSetAside = () => {
+    if (shown.home) {
+      home.store?.acknowledgeSetAside().catch(() => {});
+    }
+    if (shown.health) {
+      health.store?.acknowledgeSetAside().catch(() => {});
+    }
+  };
   const { signups: adminSignups } = useAdminPending();
   return (
     <PageLayout
@@ -167,10 +189,10 @@ export function HomeScreen(navigation: HomeNavigation) {
             title="Connect your account"
             message="Sign in to see your training, health and nutrition together."
           />
-          <AppButton title="Account settings" onPress={navigation.openMore} />
+          <AppButton title="Sign in" onPress={navigation.openAccount} />
         </View>
       ) : (
-        <TabPanel refreshing={manual} onRefresh={() => void refresh()}>
+        <TabPanel refreshing={manual} onRefresh={() => void refresh()} trackScroll={editing}>
           <Stack
             style={{
               paddingHorizontal: theme.spacing.lg,
@@ -190,9 +212,11 @@ export function HomeScreen(navigation: HomeNavigation) {
               onRefresh={() => void refresh()}
               onLayout={() => setEditing((value) => !value)}
               editing={editing}
-              onProfile={navigation.openMore}
+              onProfile={profileDestination(adminSignups) === 'admin' ? navigation.openAdmin : navigation.openMore}
+              onDetailsSeen={acknowledgeSetAside}
               badge={adminSignups}
             />
+            <UnusualDayCard />
             <HomeEnergy onOpen={navigation.openHealthDetail} />
             {scores?.illnessAdvisory && scores.illnessFlag === 'watch' && (
               <AppText variant="micro" tone="muted">
@@ -225,6 +249,7 @@ export function HomeScreen(navigation: HomeNavigation) {
               openWeek={navigation.openWeek}
               openReview={() => navigation.openNutrition(true)}
             />
+            <WeeklyCheckin />
             <SortableStack
               order={sections}
               enabled={editing}
@@ -255,7 +280,7 @@ export function HomeScreen(navigation: HomeNavigation) {
                   {key === 'recommendation' ? (
                     <HomeRecommendation
                       key={key}
-                      trained={days[health.today] ?? []}
+                      trained={days[health.today] ?? noSessions}
                       onReadiness={openReadiness}
                       onStart={navigation.openSession}
                       onResume={navigation.openWorkout}
@@ -287,7 +312,7 @@ export function HomeScreen(navigation: HomeNavigation) {
                     <HomeMetricTiles
                       key={key}
                       openBody={navigation.openHealthBody}
-                      openNutrition={() => navigation.openNutrition()}
+                      openNutrition={openNutritionToday}
                       log={setMetric}
                     />
                   ) : (

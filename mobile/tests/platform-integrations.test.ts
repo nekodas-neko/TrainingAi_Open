@@ -14,7 +14,14 @@ import {
   type Alert,
 } from '../src/features/platform/data/models.ts';
 import { PlatformStore } from '../src/features/platform/data/PlatformStore.ts';
-import { planAlerts } from '../src/features/platform/data/alert-plan.ts';
+import {
+  anyMealReminderOn,
+  notificationsBlocked,
+  notificationsRow,
+  planAlerts,
+  restAlarmRow,
+  wantsNotifications,
+} from '../src/features/platform/data/alert-plan.ts';
 import { AlertScheduler } from '../src/features/platform/data/AlertScheduler.ts';
 import {
   CalendarStore,
@@ -48,7 +55,6 @@ function completed() {
 function settings(extra = {}) {
   return platformSchema.parse({
     scope: 'account-one',
-    restAlerts: true,
     walkCues: true,
     ...extra,
   });
@@ -99,26 +105,10 @@ test('rest deadlines reschedule one stable alert, and finished/skipped rests lea
     endsAt: now + 60000,
   };
   const first = planAlerts(settings(), [value], null, now);
-  assert.equal(
-    planAlerts(settings({ restAlerts: false }), [value], null, now, true).length,
-    1,
-  );
-  const background = planAlerts(
-    settings({ restAlerts: false }),
-    [value],
-    null,
-    now,
-    false,
-  );
-  assert.equal(background.length, 1);
-  assert.equal(alertSignature(background[0]), alertSignature(first[0]));
+  assert.equal(planAlerts(settings(), [value], null, now).length, 1);
+  assert.equal(alertSignature(planAlerts(settings(), [value], null, now)[0]), alertSignature(first[0]));
   value.timers.restCues = false;
-  assert.deepEqual(
-    planAlerts(settings({ restAlerts: false }), [value], null, now, false),
-    [],
-  );
-  assert.deepEqual(planAlerts(settings(), [value], null, now, true), []);
-  assert.equal(planAlerts(settings(), [value], null, now, false).length, 1);
+  assert.deepEqual(planAlerts(settings(), [value], null, now), [], 'the rest cue alone controls the alarm');
   value.timers.restCues = true;
   value.rest.endsAt += 30000;
   const next = planAlerts(settings(), [value], null, now);
@@ -146,9 +136,8 @@ test('a rest alarm fires at its end, follows length changes and is cleared by th
     };
     return value;
   };
-  for (const foreground of [true, false]) {
-    const quiet = settings({ restAlerts: false });
-    const [alert] = planAlerts(quiet, [resting()], null, now, foreground);
+  {
+    const [alert] = planAlerts(settings(), [resting()], null, now);
     assert.deepEqual(alert.trigger, { at: now + 90000 });
     assert.equal(alert.title, 'Rest complete');
     // The current app's wording: the set after the one just logged (#3142).
@@ -224,7 +213,7 @@ test('fitness-test phases and prescribed activity targets use paused deadlines w
   assert.equal(target.length, 1);
   assert.equal((target[0].trigger as { at: number }).at, now + 610000);
 });
-test('daily reminders collapse weekdays, weekly reminders retain exact weekdays and disabled reminders disappear', () => {
+test('fixed-time reminders are dated instants for today and tomorrow, weekly ones only on their days, disabled ones gone', () => {
   const reminder = {
     id: 'one',
     kind: 'meal',
@@ -233,23 +222,38 @@ test('daily reminders collapse weekdays, weekly reminders retain exact weekdays 
     days: [0, 1, 2, 3, 4, 5, 6],
     enabled: true,
   };
-  assert.equal(planAlerts(settings({ reminders: [reminder] }), [], null, now).length, 1);
+  // Tuesday 13 Oct 2026 in Brisbane (UTC+10, no DST).
+  const clock = { today: '2026-10-13', tz: 'Australia/Brisbane' };
+  const daily = planAlerts(settings({ reminders: [reminder] }), [], null, now, [], null, clock);
+  assert.deepEqual(
+    daily.map((row) => [row.id, row.trigger]),
+    [
+      ['account-one:reminder:one:2026-10-13', { at: Date.UTC(2026, 9, 13, 2, 30) }],
+      ['account-one:reminder:one:2026-10-14', { at: Date.UTC(2026, 9, 14, 2, 30) }],
+    ],
+  );
+  assert.ok(daily.every((row) => !('zone' in row)));
+  // Sunday (0) and Wednesday (3): only tomorrow, Wednesday, matches.
   const weekly = planAlerts(
     settings({ reminders: [{ ...reminder, days: [0, 3] }] }),
     [],
     null,
     now,
-  );
-  assert.equal(weekly.length, 2);
-  assert.deepEqual(
-    weekly.map((row) => row.trigger),
-    [
-      { hour: 12, minute: 30, weekday: 0 },
-      { hour: 12, minute: 30, weekday: 3 },
-    ],
+    [],
+    null,
+    clock,
   );
   assert.deepEqual(
-    planAlerts(settings({ reminders: [{ ...reminder, enabled: false }] }), [], null, now),
+    weekly.map((row) => [row.id, row.trigger]),
+    [['account-one:reminder:one:2026-10-14', { at: Date.UTC(2026, 9, 14, 2, 30) }]],
+  );
+  // Sunday only: neither Tuesday nor Wednesday, so nothing until the app plans Saturday's tomorrow.
+  assert.deepEqual(
+    planAlerts(settings({ reminders: [{ ...reminder, days: [0] }] }), [], null, now, [], null, clock),
+    [],
+  );
+  assert.deepEqual(
+    planAlerts(settings({ reminders: [{ ...reminder, enabled: false }] }), [], null, now, [], null, clock),
     [],
   );
   assert.equal(
@@ -259,6 +263,68 @@ test('daily reminders collapse weekdays, weekly reminders retain exact weekdays 
     }).success,
     false,
   );
+});
+test('a fixed-time reminder fires on the profile clock when the phone is in another zone (#3683)', () => {
+  const reminder = { id: 'r', kind: 'workout', title: 'Train', time: '08:00', days: [0, 1, 2, 3, 4, 5, 6], enabled: true };
+  const clock = { today: '2026-10-13', tz: 'Australia/Brisbane' };
+  const previous = process.env.TZ;
+  try {
+    process.env.TZ = 'Australia/Brisbane';
+    const home = planAlerts(settings({ reminders: [reminder] }), [], null, now, [], null, clock);
+    process.env.TZ = 'America/Los_Angeles';
+    assert.notEqual(new Date(now).getHours(), 10); // the process really is elsewhere now
+    const away = planAlerts(settings({ reminders: [reminder] }), [], null, now, [], null, clock);
+    assert.deepEqual(away, home);
+    // 08:00 Brisbane is 22:00 UTC the day before.
+    assert.deepEqual(away[0].trigger, { at: Date.UTC(2026, 9, 12, 22, 0) });
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
+});
+test('across a DST change a fixed-time reminder keeps its local time', () => {
+  const reminder = { id: 'r', kind: 'review', title: 'Review', time: '08:00', days: [0, 1, 2, 3, 4, 5, 6], enabled: true };
+  // Sydney moves to daylight time early on Sunday 4 Oct 2026.
+  const tz = 'Australia/Sydney';
+  const [sat, sun] = planAlerts(settings({ reminders: [reminder] }), [], null, now, [], null, {
+    today: '2026-10-03',
+    tz,
+  }).map((row) => ('at' in row.trigger ? row.trigger.at : 0));
+  const local = (at: number) =>
+    new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
+  assert.equal(local(sat), '08:00');
+  assert.equal(local(sun), '08:00');
+  assert.equal(sun - sat, 23 * 3600_000);
+});
+test('the scheduler leaves an unchanged reminder alone and cancels a changed or removed one', async () => {
+  const saved = new Map<string, string>(),
+    scheduled: string[] = [],
+    cancelled: string[] = [];
+  const scheduler = new AlertScheduler({
+    list: async () => [...saved].map(([id, signature]) => ({ id, signature })),
+    schedule: async (alert) => {
+      scheduled.push(alert.id);
+      saved.set(alert.id, alertSignature(alert));
+    },
+    cancel: async (id) => {
+      cancelled.push(id);
+      saved.delete(id);
+    },
+  });
+  const reminder = { id: 'r', kind: 'meal', title: 'Lunch', time: '12:30', days: [0, 1, 2, 3, 4, 5, 6], enabled: true };
+  const plan = (rows: (typeof reminder)[]) =>
+    planAlerts(settings({ reminders: rows }), [], null, now, [], null, { today: '2026-10-13', tz: 'Australia/Brisbane' });
+  await scheduler.reconcile(plan([reminder]));
+  assert.equal(scheduled.length, 2);
+  // Re-planned later the same day: nothing is scheduled twice.
+  await scheduler.reconcile(plan([reminder]));
+  assert.equal(scheduled.length, 2);
+  assert.deepEqual(cancelled, []);
+  await scheduler.reconcile(plan([{ ...reminder, time: '13:00' }]));
+  assert.deepEqual(cancelled.sort(), ['account-one:reminder:r:2026-10-13', 'account-one:reminder:r:2026-10-14']);
+  assert.equal(scheduled.length, 4);
+  await scheduler.reconcile(plan([]));
+  assert.equal(saved.size, 0);
 });
 test('notification budget refuses excess repeat days instead of silently losing alerts', () => {
   const reminders = Array.from({ length: 6 }, (_, i) => ({
@@ -352,27 +418,27 @@ test('integration preferences persist per account and disk failures preserve the
     storage = await createLocalStorage(db.database);
   const account = storage.account('https://example.com', 'one');
   const store = new PlatformStore(account, () => 'one-scope');
-  await store.configure({ restAlerts: true, keepAwake: false });
+  await store.configure({ walkCues: false, keepAwake: false });
   const restored = new PlatformStore(account, () => 'unused-scope');
   await restored.initialize();
   assert.equal(restored.getSnapshot().settings.scope, 'one-scope');
-  assert.equal(restored.getSnapshot().settings.restAlerts, true);
+  assert.equal(restored.getSnapshot().settings.walkCues, false, 'a switch-off saved since #3647 sticks');
   const other = new PlatformStore(
     storage.account('https://example.com', 'two'),
     () => 'two-scope',
   );
   await other.initialize();
-  assert.equal(other.getSnapshot().settings.restAlerts, false);
+  assert.equal(other.getSnapshot().settings.walkCues, true, 'cues are on by default (#3647)');
   const disk = memory(),
     unsaved = new PlatformStore(disk, () => 'scope');
   await unsaved.initialize();
   disk.fail(true);
-  await assert.rejects(unsaved.configure({ restAlerts: true }));
-  assert.equal(unsaved.getSnapshot().settings.restAlerts, false);
+  await assert.rejects(unsaved.configure({ walkCues: false }));
+  assert.equal(unsaved.getSnapshot().settings.walkCues, true);
   disk.fail(false);
   await unsaved.retry();
   assert.equal(unsaved.getSnapshot().error, null);
-  assert.equal(unsaved.getSnapshot().settings.restAlerts, false);
+  assert.equal(unsaved.getSnapshot().settings.walkCues, true);
   db.connection.close();
 });
 function calendarFixture() {
@@ -502,4 +568,49 @@ test('automatic calendar sync starts at opt-in time and cancellation stops queue
   f.store.cancel();
   await pending;
   assert.equal(f.events.size, 0);
+});
+
+test('notification permission is wanted whenever the rest cue, a walk cue or a reminder is on', () => {
+  const quiet = settings({ walkCues: false });
+  assert.equal(wantsNotifications(quiet, false), false);
+  assert.equal(wantsNotifications(quiet, true), true, 'the rest cue alone is enough');
+  assert.equal(wantsNotifications(settings({ walkCues: true }), false), true);
+});
+
+test('the Rest timer alarm row keeps its rest-only caption and no longer carries the Blocked notice', () => {
+  assert.equal(restAlarmRow.title, 'Rest timer alarm');
+  assert.equal(
+    restAlarmRow.caption,
+    "Follows each workout's rest cue. Turn the cue on in the workout to get the alarm.",
+  );
+  assert.equal('blockedCaption' in restAlarmRow, false);
+});
+
+test('the Blocked notice has its own row with the approved neutral wording (#3434)', () => {
+  assert.equal(notificationsRow.blockedLabel, 'Blocked');
+  assert.equal(
+    notificationsRow.blockedCaption,
+    "Android has notifications turned off for this app, so alerts can't sound with the screen off.",
+  );
+  const quiet = settings({ walkCues: false });
+  assert.equal(notificationsBlocked(quiet, true, false), true, 'cue on, permission refused');
+  assert.equal(notificationsBlocked(quiet, true, true), false, 'permission granted');
+  assert.equal(notificationsBlocked(quiet, false, false), false, 'nothing needs notifications');
+});
+
+test('meal reminders and the ring battery alert also make notification permission wanted (#3434)', () => {
+  const quiet = settings({ walkCues: false });
+  assert.equal(wantsNotifications(quiet, false, { mealRemindersOn: true }), true);
+  assert.equal(wantsNotifications(quiet, false, { ringBatteryAlertOn: true }), true);
+  assert.equal(wantsNotifications(quiet, false, { dailyRemindersOn: true }), true);
+  assert.equal(wantsNotifications(quiet, false, {}), false);
+  assert.equal(notificationsBlocked(quiet, false, false, { mealRemindersOn: true }), true);
+  assert.equal(notificationsBlocked(quiet, false, false, { ringBatteryAlertOn: true }), true);
+  assert.equal(notificationsBlocked(quiet, false, true, { mealRemindersOn: true }), false);
+});
+
+test('any meal group with reminders on counts; none does not', () => {
+  assert.equal(anyMealReminderOn([]), false);
+  assert.equal(anyMealReminderOn([{ remindersEnabled: false }, {}]), false);
+  assert.equal(anyMealReminderOn([{ remindersEnabled: false }, { remindersEnabled: true }]), true);
 });

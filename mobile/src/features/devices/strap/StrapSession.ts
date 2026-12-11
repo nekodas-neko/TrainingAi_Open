@@ -6,6 +6,12 @@ import {
 } from '@trainingai/shared/devices/heart-rate-measurement';
 import { decideLowBatteryAlert } from '@trainingai/shared/devices/low-battery';
 import { isPlausibleHrSample } from '@trainingai/shared/health/hr-smoothing';
+import {
+  ACC_EMIT_AT_COUNT,
+  ACC_SAMPLE_RATE_HZ,
+  accMagnitudes,
+  parseAccFrame,
+} from '@trainingai/shared/devices/polar-pmd';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import type {
   BleAdapter,
@@ -25,8 +31,8 @@ import {
 import { MAX_SAVED_SAMPLES, type HrOutbox, type StrapSample } from './HrOutbox.ts';
 
 // One chest strap per phone, reached over the standard Heart Rate Service. The link is held only
-// while something wants it: an active workout (which also records) or the Devices screen (which
-// shows the link and battery). The current app's equivalents are `lib/live-hr/chest-strap-source.ts`
+// while something wants it: an active workout or activity (which also record) or the Devices
+// screen (which shows the link and battery). The current app's equivalents are `lib/live-hr/chest-strap-source.ts`
 // and `PolarStrapService.kt`; the timings below match them.
 const PAIRED_KEY = 'paired-hr-strap.v1';
 const BATTERY_ALERT_KEY = 'strap-battery-alert.v1';
@@ -50,7 +56,16 @@ const pairedSchema = z.object({
   firmware: z.string().nullable().default(null),
 });
 export type PairedStrap = z.infer<typeof pairedSchema>;
-export type StrapHold = 'workout' | 'settings';
+export type StrapHold = 'workout' | 'activity' | 'settings';
+/** The holds that save the strap's readings: a gym workout, or a walk, run or guided walk (#3527). */
+const RECORDING_HOLDS: StrapHold[] = ['workout', 'activity'];
+/**
+ * The accelerometer stream behind live cadence: off, asked for and waiting (no link yet, or no
+ * frame yet), delivering frames, or not possible on this strap (no PMD service, or it refused).
+ */
+export type AccelPhase = 'off' | 'starting' | 'streaming' | 'unavailable';
+/** About a second of magnitudes, as the current app's bridge batches them. */
+export type AccelBatch = { magnitudes: number[]; sampleRate: number; at: number };
 export type StrapState = {
   ready: boolean;
   available: boolean;
@@ -65,6 +80,7 @@ export type StrapState = {
   /** False once the strap has reported no chest contact for the grace period. */
   worn: boolean;
   recording: boolean;
+  accel: AccelPhase;
   /** This workout's plausible readings, for the rest-screen trace. Cleared when a workout starts. */
   trace: { at: number; bpm: number }[];
   scanning: boolean;
@@ -72,6 +88,15 @@ export type StrapState = {
   scanned: boolean;
   found: FoundDevice[];
   scanError: string | null;
+  /**
+   * Heart-rate samples saved on this phone and not yet uploaded, from the account's `HrOutbox`.
+   * Data & Sync's "waiting to upload" count reads it, as it reads the scale's `queued` (#3655).
+   */
+  queued: number;
+  /** Samples the server refused for good and the outbox dropped (#4350); Data & Sync says so. */
+  refused: number;
+  /** Samples the outbox's four-hour cap cut while offline (#4565); Data & Sync says so too. */
+  cut: number;
 };
 type Timers = { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
 export type StrapDeps = {
@@ -91,6 +116,12 @@ export class StrapSession {
   private generation = 0;
   private link: StrapLink | null = null;
   private stopHr: Unsubscribe | null = null;
+  private stopAccel: Unsubscribe | null = null;
+  private accelWanted = false;
+  private accelHolders = 0;
+  private accelStarting = false;
+  private accelBuffer: number[] = [];
+  private accelListeners = new Set<(batch: AccelBatch) => void>();
   private stopRadio: Unsubscribe | null = null;
   private stopScan: Unsubscribe | null = null;
   private waitTimer: unknown = null;
@@ -125,11 +156,15 @@ export class StrapSession {
       bpmAt: null,
       worn: true,
       recording: false,
+      accel: 'off',
       trace: [],
       scanning: false,
       scanned: false,
       found: [],
       scanError: null,
+      queued: 0,
+      refused: 0,
+      cut: 0,
     };
   }
 
@@ -191,20 +226,147 @@ export class StrapSession {
       this.bufferAccount = outbox.account;
       this.flush();
     }
-    void outbox?.sync();
+    this.publishQueued(outbox ? outbox.sync() : null);
   }
 
   /** Uploads whatever is saved. The provider calls it on a timer and when the app returns. */
   sync() {
-    void this.outbox?.sync();
+    if (this.outbox) this.publishQueued(this.outbox.sync());
+  }
+
+  /** Publishes what the outbox still holds once `after` settles; zero with no account. */
+  private publishQueued(after: Promise<unknown> | null) {
+    const outbox = this.outbox;
+    if (!outbox) {
+      if (this.current.queued !== 0 || this.current.refused !== 0 || this.current.cut !== 0)
+        this.publish({ queued: 0, refused: 0, cut: 0 });
+      return;
+    }
+    const update = () => {
+      // Only the outbox still in use: an account change meanwhile has published its own count.
+      if (outbox !== this.outbox) return;
+      const queued = outbox.pending();
+      const refused = outbox.refusedSamples();
+      const cut = outbox.cutSamples();
+      if (queued !== this.current.queued || refused !== this.current.refused || cut !== this.current.cut)
+        this.publish({ queued, refused, cut });
+    };
+    // At once, so a new account never shows the previous account's count while its upload runs.
+    update();
+    void (after ?? Promise.resolve()).then(update, update);
   }
 
   hold(reason: StrapHold, on: boolean) {
     if (on === this.holds.has(reason)) return;
     if (on) this.holds.add(reason);
     else this.holds.delete(reason);
-    if (reason === 'workout') this.setRecording(on);
+    const recording = RECORDING_HOLDS.some((hold) => this.holds.has(hold));
+    // A workout inside an activity (or the reverse) keeps one trace and one flush timer running.
+    if (recording !== this.current.recording) this.setRecording(recording);
     this.updateWanted();
+  }
+
+  /**
+   * Asks for the accelerometer stream on behalf of one reader, and returns the function that gives
+   * the request back. The stream runs while anyone holds it and stops with the last release, so a
+   * guided walk's pacer and the live cadence readout can both ask without one switching the other
+   * off. Releasing twice is harmless.
+   */
+  holdAccelerometer(): () => void {
+    let held = true;
+    this.accelHolders += 1;
+    this.setAccelerometer(true);
+    return () => {
+      if (!held) return;
+      held = false;
+      this.accelHolders = Math.max(0, this.accelHolders - 1);
+      if (this.accelHolders === 0) this.setAccelerometer(false);
+    };
+  }
+
+  /**
+   * Switches the PMD accelerometer stream, over the link a hold keeps open. Readers go through
+   * `holdAccelerometer`, which counts them; they release when the activity pauses or ends, because
+   * left running the stream drains the strap and the phone. A link that drops and comes back
+   * restarts it.
+   */
+  setAccelerometer(on: boolean) {
+    if (on === this.accelWanted) return;
+    this.accelWanted = on;
+    this.accelBuffer = [];
+    if (on) {
+      this.publish({ accel: 'starting' });
+      this.startAccelerometer();
+      return;
+    }
+    this.endAccelerometer();
+    this.publish({ accel: 'off' });
+  }
+
+  /** Magnitude batches of about a second, for as long as the stream runs. */
+  onAccelerometer(listener: (batch: AccelBatch) => void): Unsubscribe {
+    this.accelListeners.add(listener);
+    return () => {
+      this.accelListeners.delete(listener);
+    };
+  }
+
+  private startAccelerometer() {
+    const link = this.link;
+    if (!this.accelWanted || !link || this.stopAccel || this.accelStarting) return;
+    const generation = this.generation;
+    // A new link starts the stream afresh. If the old stream's error beat the disconnect callback,
+    // `unavailable` is still showing; clear it so the card does not say the stream could not start
+    // until the first frame (#3541). A strap that cannot stream says so again when this attempt fails.
+    if (this.current.accel === 'unavailable') this.publish({ accel: 'starting' });
+    this.accelStarting = true;
+    link
+      .startAccelerometer(
+        (frame) => this.onAccelFrame(frame, generation),
+        () => {
+          // A stream that fails mid-walk is not retried: the walk shows cadence as unavailable.
+          if (generation !== this.generation) return;
+          this.endAccelerometer();
+          this.publish({ accel: 'unavailable' });
+        },
+      )
+      .then((stop) => {
+        this.accelStarting = false;
+        if (generation !== this.generation || !this.accelWanted || this.link !== link) {
+          stop();
+          return;
+        }
+        this.stopAccel = stop;
+      })
+      .catch(() => {
+        this.accelStarting = false;
+        if (generation === this.generation && this.accelWanted)
+          this.publish({ accel: 'unavailable' });
+      });
+  }
+
+  private endAccelerometer() {
+    const stop = this.stopAccel;
+    this.stopAccel = null;
+    this.accelBuffer = [];
+    try {
+      stop?.();
+    } catch {}
+  }
+
+  private onAccelFrame(frame: Uint8Array, generation: number) {
+    if (generation !== this.generation || !this.accelWanted) return;
+    const decoded = parseAccFrame(frame);
+    if (!decoded) return;
+    this.accelBuffer.push(...accMagnitudes(decoded));
+    if (this.current.accel !== 'streaming') this.publish({ accel: 'streaming' });
+    if (this.accelBuffer.length < ACC_EMIT_AT_COUNT) return;
+    const batch = {
+      magnitudes: this.accelBuffer.splice(0),
+      sampleRate: ACC_SAMPLE_RATE_HZ,
+      at: this.now(),
+    };
+    this.accelListeners.forEach((listener) => listener(batch));
   }
 
   private setRecording(on: boolean) {
@@ -230,10 +392,10 @@ export class StrapSession {
     // With no account to save to (signed out, session expired) the samples wait here.
     if (!this.buffer.length || !outbox) return;
     const samples = this.buffer.splice(0);
-    void outbox
-      .append(samples)
-      .then(() => outbox.sync())
-      .catch(() => {});
+    const appended = outbox.append(samples);
+    // Counted as soon as they are saved, and again once the upload has tried.
+    this.publishQueued(appended);
+    this.publishQueued(appended.then(() => outbox.sync()));
   }
 
   private updateWanted() {
@@ -319,6 +481,7 @@ export class StrapSession {
         this.step({ type: 'connected' });
         if (this.link !== link) return;
         this.pollBattery(link, generation);
+        this.startAccelerometer();
         if (this.current.paired?.firmware === null) void this.readFirmware(link, generation);
       })
       .catch(() => {
@@ -329,6 +492,12 @@ export class StrapSession {
   private detach() {
     this.stopHr?.();
     this.stopHr = null;
+    // The stream belongs to the link: stopping it over a dead link is best effort, and a new link
+    // restarts it.
+    this.endAccelerometer();
+    this.accelStarting = false;
+    if (this.accelWanted && this.current.accel !== 'unavailable')
+      this.publish({ accel: 'starting' });
     this.link = null;
     if (this.batteryTimer !== null) this.timers.clear(this.batteryTimer);
     this.batteryTimer = null;
@@ -477,6 +646,9 @@ export class StrapSession {
     this.endScan();
     this.holds.clear();
     this.setRecording(false);
+    this.accelWanted = false;
+    this.accelHolders = 0;
+    this.accelListeners.clear();
     this.step({ type: 'unwant' });
     this.release();
     this.stopRadio?.();

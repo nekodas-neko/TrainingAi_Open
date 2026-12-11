@@ -8,13 +8,31 @@ export function monthGrid(month: string) {
   return { first, count, cells, rows: cells / 7 };
 }
 
-/**
- * The title and the month controls share a row until text grows past this: at 384 px the controls
- * (two 48 px arrows, the w-24 month and the status slot) leave the title about 78 px, which holds
- * "TRAINING" and "CALENDAR" on two lines only up to about this scale.
- */
-export const STACK_CALENDAR_TITLE_ABOVE = 1.1;
+export interface CalendarTitleFit {
+  /** Width of the whole calendar block. */
+  rowWidth: number;
+  /** Width of the month controls plus the status slot. */
+  controlsWidth: number;
+  /** Width the title takes on one line. */
+  titleWidth: number;
+  /** Breathing room kept between the title and the controls. */
+  gap: number;
+}
 
-export function stackCalendarTitle(scale: number): boolean {
-  return scale > STACK_CALENDAR_TITLE_ABOVE;
+/**
+ * Stack the title above the controls whenever the controls leave it less than its one-line width,
+ * so "TRAINING CALENDAR" is never cut or broken mid-word, at any text scale or phone width.
+ */
+export function stackCalendarTitleToFit(fit: CalendarTitleFit): boolean {
+  return fit.rowWidth - fit.controlsWidth - fit.gap < fit.titleWidth;
+}
+
+/**
+ * Whether the title sits above the controls. Until the block, the controls and the title are all
+ * measured it shares the row, which is where a phone at normal text size ends up (#2948): the
+ * controls are 160 px, leaving a 384 px phone's title 152 px. A larger text size stacks it once
+ * measured.
+ */
+export function calendarTitleStacked(fit: CalendarTitleFit | null): boolean {
+  return fit !== null && stackCalendarTitleToFit(fit);
 }

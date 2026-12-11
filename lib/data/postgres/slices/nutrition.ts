@@ -1,16 +1,19 @@
-import { eq, and, inArray, gte, lte, asc, desc, sql, isNull, or } from 'drizzle-orm'
+import { eq, and, inArray, gt, gte, lte, asc, desc, sql, isNull, or } from 'drizzle-orm'
 import { NotFoundError, UserFacingError } from '@trainingai/shared/errors'
 import { resolveEatenAt } from '@trainingai/shared/nutrition/eaten-at'
-import { findDuplicateFoodItem, identityCalories } from '@trainingai/shared/nutrition/food-item-identity'
+import { findDuplicateFoodItem, identityCalories, text as foldText } from '@trainingai/shared/nutrition/food-item-identity'
+import { lookAlikeFactor, lookAlikeKey } from '@trainingai/shared/nutrition/food-merge'
+import { quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds'
+import { wholeCalorieTarget } from '@trainingai/shared/validation/goal-bounds'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { summariseSupplementDay } from '@trainingai/shared/nutrition/supplement-day-totals'
-import type { SupplementDayLog, SupplementDayContributionRow } from '@trainingai/shared/types/supplement'
+import type { SupplementDayLog, SupplementDayContributionRow, SupplementLogReadbackRow } from '@trainingai/shared/types/supplement'
 import { randomUUID } from 'node:crypto'
 import type { getDb } from '../client'
 import * as s from '../schema'
 import type {
   MealType, FoodItem, FoodLog, FoodLogWithItem,
-  SavedMeal, SavedMealItem, NutritionTargets,
+  SavedMeal, SavedMealItem, NutritionTargets, NutritionTargetsInput,
 } from '@trainingai/shared/types/nutrition'
 
 type Db = ReturnType<typeof getDb>
@@ -324,7 +327,10 @@ export async function createFoodItem(
     // normalisation in SQL would be the same formula in two languages, drifting from the day it
     // was written. `findDuplicateFoodItem` is the only thing that decides.
     const sameCalories = await db.select().from(s.foodItems)
-      .where(and(eq(s.foodItems.userId, userId), eq(s.foodItems.calories, identityCalories(rest.calories))))
+      // #2417: a food merged into its keeper is no longer a candidate, or a fresh scan of it would
+      // resolve to the retired row and the merge would have to be done again.
+      .where(and(eq(s.foodItems.userId, userId), isNull(s.foodItems.deletedAt),
+        eq(s.foodItems.calories, identityCalories(rest.calories))))
       .orderBy(asc(s.foodItems.createdAt))
     const duplicate = findDuplicateFoodItem(rest, sameCalories.map(rowToFoodItem))
     if (duplicate) {
@@ -374,6 +380,7 @@ export async function searchFoodItems(db: Db, userId: string, query: string): Pr
   const rows = await db.select().from(s.foodItems)
     .where(and(
       eq(s.foodItems.userId, userId),
+      isNull(s.foodItems.deletedAt),   // #2417: My Foods lists live rows only
       sql`lower(${s.foodItems.name}) like ${'%' + query.toLowerCase().replace(/%/g, '\\%').replace(/_/g, '\\_') + '%'} escape '\\'`,
     ))
     .orderBy(desc(s.foodItems.createdAt))
@@ -382,16 +389,134 @@ export async function searchFoodItems(db: Db, userId: string, query: string): Pr
 }
 
 /**
+ * #3651. The user's live food carrying this exact barcode, newest first, as the current app's
+ * local `getFoodItemByBarcode` reads it (live rows only, so a food the look-alike merge retired
+ * resolves to its keeper, which the merge gave the barcode). TrainingAi Preview caches only part of
+ * the library, so a re-scan checks here before Open Food Facts instead of saving a second row.
+ * Trimmed, not normalised: a code is what the scanner read.
+ */
+export async function findFoodItemsByBarcode(db: Db, userId: string, barcode: string): Promise<FoodItem[]> {
+  const code = barcode.trim()
+  if (!code) return []
+  const rows = await db.select().from(s.foodItems)
+    .where(and(
+      eq(s.foodItems.userId, userId),
+      isNull(s.foodItems.deletedAt),
+      eq(s.foodItems.barcode, code),
+    ))
+    .orderBy(desc(s.foodItems.createdAt))
+    .limit(1)
+  return rows.map(rowToFoodItem)
+}
+
+/**
+ * #3749. The user's live foods whose name, folded for case and whitespace exactly as `text()` in
+ * food-item-identity.ts folds it, is one of `names`. Every source is returned: which origins are
+ * trusted is `resolveIngredientDensity`'s decision, made in shared code where it is tested. Scoped on
+ * `userId` in the WHERE, so another user's food is never read.
+ */
+export async function listFoodItemsByNames(db: Db, userId: string, names: readonly string[]): Promise<FoodItem[]> {
+  const folded = [...new Set(names.map(foldText).filter(Boolean))].slice(0, 200)
+  if (folded.length === 0) return []
+  const rows = await db.select().from(s.foodItems)
+    .where(and(
+      eq(s.foodItems.userId, userId),
+      isNull(s.foodItems.deletedAt),
+      inArray(sql`regexp_replace(lower(btrim(${s.foodItems.name})), '[[:space:]]+', ' ', 'g')`, folded),
+    ))
+    .orderBy(desc(s.foodItems.createdAt))
+    .limit(500)
+  return rows.map(rowToFoodItem)
+}
+
+/**
  * One food item by id, for the native client to read back what it uploaded under a client-minted
  * id. Scoped on `userId` in the WHERE, so another user's id and an unknown id are the same empty
- * result — the caller answers both 404 and ownership does not leak. `food_items` has no
- * `deleted_at` (a food is hard-deleted), so there is no tombstone to report.
+ * result — the caller answers both 404 and ownership does not leak. A food merged into its keeper
+ * (#2417) IS returned, still carrying its own values: this is a read by id, not a catalog listing,
+ * and a log that points at the retired row has to keep rendering from it.
  */
 export async function getFoodItemById(db: Db, userId: string, id: string): Promise<FoodItem | null> {
   const [row] = await db.select().from(s.foodItems)
     .where(and(eq(s.foodItems.id, id), eq(s.foodItems.userId, userId)))
     .limit(1)
   return row ? rowToFoodItem(row) : null
+}
+
+/**
+ * #3476. The ids of the user's live foods that share a look-alike key with any of `retired`: the
+ * keepers the look-alike merge (#2417) re-pointed those rows to. The merge fills a keeper's missing
+ * barcode and picture in the same transaction that tombstones its extras, but `food_items` has no
+ * `updated_at`, so the keeper's new values carry no clock a device can read. The extra's
+ * `deleted_at` is that clock, and the keeper is always a live row with the extra's key
+ * (`planLookAlikeMerge` picks it from the group), so re-sending the group's live rows carries the
+ * fill. More than one live row can share a key (a look-alike created after the merge); re-sending
+ * one of those is harmless.
+ */
+export async function lookAlikeKeeperIds(
+  db: Db, userId: string, retired: { name: string; brand: string | null }[],
+): Promise<string[]> {
+  if (retired.length === 0) return []
+  const keys = new Set(retired.map(lookAlikeKey))
+  // Names and brands only: the picture bytes are read once, by the caller, for the rows that match.
+  const live = await db.select({ id: s.foodItems.id, name: s.foodItems.name, brand: s.foodItems.brand })
+    .from(s.foodItems)
+    .where(and(eq(s.foodItems.userId, userId), isNull(s.foodItems.deletedAt)))
+  return live.filter(f => keys.has(lookAlikeKey(f))).map(f => f.id)
+}
+
+/**
+ * #3476. What a device that caches the food library needs after a look-alike merge: the foods
+ * retired since `since`, to drop, and fresh copies of their keepers, which may have gained a barcode
+ * or picture. Empty unless a merge ran. `since` is the device's last answer's `at`.
+ */
+export async function listRetiredFoodItems(
+  db: Db, userId: string, since: Date,
+): Promise<{ retired: { id: string; deletedAt: string }[]; keepers: FoodItem[] }> {
+  const rows = await db.select({
+    id: s.foodItems.id, name: s.foodItems.name, brand: s.foodItems.brand, deletedAt: s.foodItems.deletedAt,
+  }).from(s.foodItems)
+    .where(and(eq(s.foodItems.userId, userId), gt(s.foodItems.deletedAt, since)))
+  if (rows.length === 0) return { retired: [], keepers: [] }
+  const keeperIds = await lookAlikeKeeperIds(db, userId, rows)
+  const keepers = keeperIds.length
+    ? await db.select().from(s.foodItems)
+      .where(and(eq(s.foodItems.userId, userId), inArray(s.foodItems.id, keeperIds)))
+    : []
+  return {
+    retired: rows.map(r => ({ id: r.id, deletedAt: r.deletedAt!.toISOString() })),
+    keepers: keepers.map(rowToFoodItem),
+  }
+}
+
+/**
+ * #4339 — one supplement's log rows over a date range, tombstones included, for the phone to confirm an
+ * edited or deleted past dose without paging the whole sync delta. Owner-scoped: a supplement that is not
+ * the caller's or does not exist throws `NotFoundError`; a tombstoned definition is still read, because an
+ * offline dose can be uploaded and read back after the definition is deleted. Row shape and date form match
+ * what `/api/sync/pull` sends for `supplementLogs`, so one matching rule serves both.
+ */
+export async function listSupplementLogsInRange(
+  db: Db, userId: string, supplementId: string, from: string, to: string,
+): Promise<SupplementLogReadbackRow[]> {
+  const [sup] = await db.select({ id: s.supplements.id })
+    .from(s.supplements)
+    .where(and(eq(s.supplements.id, supplementId), eq(s.supplements.userId, userId)))
+    .limit(1)
+  if (!sup) throw new NotFoundError('Supplement')
+  const rows = await db.select({
+    id: s.supplementLogs.id, supplementId: s.supplementLogs.supplementId,
+    logDate: s.supplementLogs.logDate, source: s.supplementLogs.source,
+    amount: s.supplementLogs.amount, unit: s.supplementLogs.unit, doseText: s.supplementLogs.doseText,
+    deletedAt: s.supplementLogs.deletedAt,
+  }).from(s.supplementLogs)
+    .where(and(
+      eq(s.supplementLogs.supplementId, supplementId),
+      gte(s.supplementLogs.logDate, from),
+      lte(s.supplementLogs.logDate, to),
+    ))
+    .orderBy(asc(s.supplementLogs.logDate), asc(s.supplementLogs.createdAt), asc(s.supplementLogs.id))
+  return rows.map(r => ({ ...r, deletedAt: r.deletedAt ? r.deletedAt.toISOString() : null }))
 }
 
 /**
@@ -465,7 +590,9 @@ export async function listFoodLogs(db: Db, userId: string, date: string): Promis
       // BF-97. A scan's group is named from here rather than from a saved meal it does not have.
       mealGroupName: mealGroupName ?? null,
       quantityMultiplier: logQty, loggedAt,
-      foodItem,
+      // #3486. Lets a second device's hydrate skip a food the server has retired, whether or not
+      // that device still remembers the id.
+      foodItem: { ...foodItem, deletedAt: item.deletedAt ?? null },
       ...computeLogMacros(foodItem, logQty),
     }
   })
@@ -516,6 +643,38 @@ async function resolveLogEatenAt(db: Db, userId: string, mealTypeId: string, dat
   })
 }
 
+/**
+ * An edit pushed against a food the look-alike merge has since retired (#3670 ①).
+ *
+ * The conflict arm below keeps the stored `food_item_id`, so once the merge has moved a log to its
+ * keeper, an edit from a device that still shows the old food (or one queued offline before the
+ * merge) carries a quantity in the OLD food's servings. Written as-is onto the keeper it changes the
+ * grams: 2 × a 170 g serving became 2 × 100 g. Convert it with the merge's own factor, exactly as
+ * Preview does when it logs a stale copy (#3682), so the grams are what the user typed.
+ *
+ * Only a retired look-alike of the stored food is converted. When the rescaled quantity would fall
+ * outside the push range (the merge itself refuses such a group), the log takes the client's food
+ * and quantity instead: the grams still hold, and the retired row still renders.
+ */
+async function resolveEditAgainstMergedFood(
+  db: Db, userId: string, logId: string, foodItemId: string, quantityMultiplier: number,
+): Promise<{ foodItemId: string; quantityMultiplier: number; takeClientFood: boolean } | null> {
+  const [stored] = await db.select({ foodItemId: s.foodLogs.foodItemId }).from(s.foodLogs)
+    .where(and(eq(s.foodLogs.id, logId), eq(s.foodLogs.userId, userId))).limit(1)
+  if (!stored || stored.foodItemId === foodItemId) return null
+  const foods = await db.select({
+    id: s.foodItems.id, name: s.foodItems.name, brand: s.foodItems.brand,
+    servingSizeG: s.foodItems.servingSizeG, deletedAt: s.foodItems.deletedAt,
+  }).from(s.foodItems)
+    .where(and(eq(s.foodItems.userId, userId), inArray(s.foodItems.id, [stored.foodItemId, foodItemId])))
+  const sent = foods.find((f) => f.id === foodItemId)
+  const keeper = foods.find((f) => f.id === stored.foodItemId)
+  if (!sent || !keeper || sent.deletedAt == null || lookAlikeKey(sent) !== lookAlikeKey(keeper)) return null
+  const moved = quantityMultiplier * lookAlikeFactor({ servingSizeG: Number(sent.servingSizeG) }, { servingSizeG: Number(keeper.servingSizeG) })
+  if (!quantityMultiplierInRange(moved)) return { foodItemId, quantityMultiplier, takeClientFood: true }
+  return { foodItemId: keeper.id, quantityMultiplier: moved, takeClientFood: false }
+}
+
 export async function createFoodLog(
   db: Db,
   userId: string,
@@ -523,6 +682,11 @@ export async function createFoodLog(
     & { id?: string; loggedAt?: Date; savedMealId?: string | null; mealGroupId?: string | null; mealGroupName?: string | null },
 ): Promise<FoodLog> {
   const { id, loggedAt, ...rest } = data
+  const merged = id ? await resolveEditAgainstMergedFood(db, userId, id, rest.foodItemId, rest.quantityMultiplier) : null
+  if (merged) {
+    rest.foodItemId = merged.foodItemId
+    rest.quantityMultiplier = merged.quantityMultiplier
+  }
   // The client's `loggedAt` is a CANDIDATE, not an answer — an offline replay carries the instant
   // the button was pressed, which is the very thing Q-413 exists to stop storing unexamined.
   const eatenAt = await resolveLogEatenAt(db, userId, rest.mealTypeId, rest.date, loggedAt ?? new Date())
@@ -548,6 +712,7 @@ export async function createFoodLog(
       // UPDATE (CLAUDE.md, write-path ownership).
       set: {
         quantityMultiplier: rest.quantityMultiplier,
+        ...(merged?.takeClientFood ? { foodItemId: rest.foodItemId } : {}),
         mealTypeId: rest.mealTypeId,
         date: rest.date,
         loggedAt: sql`CASE WHEN ${s.foodLogs.mealTypeId} IS DISTINCT FROM excluded.meal_type_id OR ${s.foodLogs.date} IS DISTINCT FROM excluded.date THEN excluded.logged_at ELSE ${s.foodLogs.loggedAt} END`,
@@ -571,6 +736,8 @@ export async function foodLogRefsValid(
   const [mt] = await db.select({ id: s.mealTypes.id }).from(s.mealTypes)
     .where(and(eq(s.mealTypes.id, mealTypeId), eq(s.mealTypes.userId, userId), isNull(s.mealTypes.deletedAt))).limit(1)
   if (!mt) return false
+  // No `deletedAt` filter, on purpose (#2417): a device that has not yet pulled a merge still logs
+  // against the retired row, and refusing that would drop the log. The merge job re-points it.
   const [fi] = await db.select({ id: s.foodItems.id }).from(s.foodItems)
     .where(and(eq(s.foodItems.id, foodItemId), eq(s.foodItems.userId, userId))).limit(1)
   if (!fi) return false
@@ -690,6 +857,9 @@ async function recentFoodItems(db: Db, userId: string, limit: number, mealTypeId
       eq(s.foodLogs.userId, userId),
       mealTypeId ? eq(s.foodLogs.mealTypeId, mealTypeId) : undefined,
       isNull(s.foodLogs.deletedAt),
+      // #2417: a suggestion list, so a merged-away food is not offered. The diary reads above keep
+      // joining it, so a log that still points there is not dropped.
+      isNull(s.foodItems.deletedAt),
     ))
     .orderBy(desc(s.foodLogs.loggedAt))
     .limit(100)
@@ -904,7 +1074,9 @@ export async function getNutritionTargets(db: Db, userId: string): Promise<Nutri
   }
 }
 
-export async function upsertNutritionTargets(db: Db, userId: string, data: Omit<NutritionTargets, 'id' | 'userId' | 'updatedAt'>): Promise<NutritionTargets> {
+export async function upsertNutritionTargets(db: Db, userId: string, input: NutritionTargetsInput): Promise<NutritionTargets> {
+  // #3670 ②: the column is an integer, so a decimal is a 500 unless it is made whole here.
+  const data = input.calories === undefined ? input : { ...input, calories: wholeCalorieTarget(input.calories) }
   const [r] = await db.insert(s.nutritionTargets)
     .values({ userId, ...data, updatedAt: new Date() })
     .onConflictDoUpdate({

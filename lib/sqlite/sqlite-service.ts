@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { RECONCILE_COLUMNS, RECONCILE_TABLES } from './migrations';
+import { logError, logWarn } from '@/lib/observability/log-error'
 
 export interface UpgradeStatement {
   toVersion: number;
@@ -70,7 +71,7 @@ export async function initSQLite(upgrades: UpgradeStatement[]): Promise<void> {
       try {
         await conn.checkConnectionsConsistency();
       } catch (e) {
-        console.warn('[initSQLite] could not check native connections:', e);
+        logWarn('[initSQLite] could not check native connections:', e);
       }
 
       let usedFallback = false;
@@ -89,7 +90,7 @@ export async function initSQLite(upgrades: UpgradeStatement[]): Promise<void> {
         // reconcileSchema() below then brings the schema current — creating any
         // missing table (e.g. food_items) or column via CREATE IF NOT EXISTS /
         // guarded ADD COLUMN. The store stays usable instead of half-broken.
-        console.error('[initSQLite] version upgrade failed — reopening without upgrade + reconciling:', upgradeErr);
+        logError('[initSQLite] version upgrade failed — reopening without upgrade + reconciling:', upgradeErr);
         usedFallback = true;
         try { await conn.closeConnection(DB_NAME, false); } catch { /* not registered/open — fine */ }
         _db = await conn.createConnection(DB_NAME, false, 'no-encryption', 1, false);
@@ -107,7 +108,7 @@ export async function initSQLite(upgrades: UpgradeStatement[]): Promise<void> {
           console.warn('[initSQLite] journal_mode is', mode, '— WAL not active');
         }
       } catch (e) {
-        console.warn('[initSQLite] could not enable WAL mode:', e);
+        logWarn('[initSQLite] could not enable WAL mode:', e);
       }
       const reconciled = await reconcileSchema(_db);
 
@@ -123,14 +124,14 @@ export async function initSQLite(upgrades: UpgradeStatement[]): Promise<void> {
           await _db.execute(`PRAGMA user_version = ${dbVersion};`, false);
           console.warn('[initSQLite] schema reconciled — stamped user_version to', dbVersion);
         } catch (e) {
-          console.error('[initSQLite] could not stamp user_version:', e);
+          logError('[initSQLite] could not stamp user_version:', e);
         }
       }
       _initFailed = false; // a retry after a prior failure recovered
     } catch (err) {
       // Surface the real failure in device logs — the version upgrade can fail
       // silently and leave the local store unusable (e.g. missing sync_status).
-      console.error('[initSQLite] failed to open/upgrade local DB:', err);
+      logError('[initSQLite] failed to open/upgrade local DB:', err);
       _db = null;
       _initFailed = true;  // K4: mark the store dead so getLocalStore returns null
       _initPromise = null; // allow a retry on the next call instead of caching the rejection
@@ -155,7 +156,7 @@ async function reconcileSchema(db: SQLiteDBConnection): Promise<boolean> {
       await db.execute(stmt);
     } catch (err) {
       ok = false;
-      console.error('[reconcileSchema] failed to ensure table:', err);
+      logError('[reconcileSchema] failed to ensure table:', err);
     }
   }
   for (const { table, column, ddl } of RECONCILE_COLUMNS) {
@@ -168,7 +169,7 @@ async function reconcileSchema(db: SQLiteDBConnection): Promise<boolean> {
       console.warn(`[reconcileSchema] added missing column ${table}.${column}`);
     } catch (err) {
       ok = false;
-      console.error(`[reconcileSchema] failed to reconcile ${table}.${column}:`, err);
+      logError(`[reconcileSchema] failed to reconcile ${table}.${column}:`, err);
     }
   }
   return ok;
@@ -203,7 +204,8 @@ async function reconcileSchema(db: SQLiteDBConnection): Promise<boolean> {
  * `_db`-null check below turns it into the thrown error the write sites catch.
  */
 async function awaitOpen(): Promise<void> {
-  if (_db || !_initPromise) return;
+  // Not `_db ||`: `_db` is assigned at createConnection, before `open()` has finished.
+  if (!_initPromise) return;
   try { await _initPromise; } catch { /* init failed; handled by the _db check at the call site */ }
 }
 
@@ -369,6 +371,32 @@ export async function withTransaction<T>(fn: (tx: SQLTransaction) => Promise<T>)
       throw err;
     }
   }, 'withTransaction');
+}
+
+// How long `querySQLOpen` waits for `initSQLite` to be called at all (#3445). On a first launch the
+// store-owner check can ask before `SyncProvider` has started init; refusing then closes the store for
+// the whole backoff. Only "init has not begun" waits: a failed open, or init that never starts, still throws.
+const INIT_START_GRACE_MS = 3000;
+const INIT_START_POLL_MS = 50;
+
+async function awaitInitStarted(): Promise<void> {
+  for (let waited = 0; !_db && !_initPromise && !_initFailed && waited < INIT_START_GRACE_MS; waited += INIT_START_POLL_MS) {
+    await new Promise<void>(resolve => setTimeout(resolve, INIT_START_POLL_MS));
+  }
+}
+
+/** A read that must see the real database: throws when it is not open, where `querySQL` answers `[]`.
+ *  For a caller that treats "no rows" as an answer (`deviceHasLocalData`: empty means safe to keep).
+ *  Waits up to 3 s for init to begin, then throws: not knowing is never "empty". */
+export async function querySQLOpen<T = Record<string, unknown>>(
+  sql: string,
+  values?: unknown[],
+): Promise<T[]> {
+  await awaitInitStarted();
+  await awaitOpen();
+  if (!_db) throw new Error('The local database is not open');
+  const result = await _db.query(sql, values ?? []);
+  return (result.values ?? []) as T[];
 }
 
 export async function querySQL<T = Record<string, unknown>>(

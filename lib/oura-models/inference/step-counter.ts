@@ -8,6 +8,7 @@
  * server-only (onnxruntime-node); returns null on any inference failure so callers can fall back.
  */
 import type { ModelRuntime } from './runtime'
+import { logWarn } from '@/lib/observability/log-error'
 
 const MODEL_FILE = 'step_counter_1_3_0_core.onnx'
 // Vendored model constants (step_counter_1_3_0.pt attributes).
@@ -70,7 +71,7 @@ async function runCore(merged: number[][], runtime: ModelRuntime): Promise<numbe
     const out = await session.run({ merged_features: session.float32(flat, [n, f]) })
     return Array.from(out.steps.data as Float32Array)
   } catch (err) {
-    console.warn('[step-counter] inference failed:', err)
+    logWarn('[step-counter] inference failed:', err)
     return null
   }
 }

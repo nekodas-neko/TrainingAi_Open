@@ -1,11 +1,14 @@
-import { ACWR_THRESHOLDS } from '@trainingai/shared/ai-periodization/acwr'
+import { ACWR_THRESHOLDS, MONOTONY_HIGH } from '@trainingai/shared/ai-periodization/acwr'
 import { targetsForRunType } from './hr-targets'
+import { cutFor } from '@trainingai/shared/health/readiness-decision-thresholds'
 import type { FitnessSnapshot, Prescription, RunType } from './types'
 
 export type GateAction = 'proceed' | 'soften' | 'rest'
 
 export interface RecoveryGateInputs {
   readiness: number | null              // oura_daily_derived.readiness_score (0-100)
+  /** `model_versions.readiness` on the same row, so the cuts match the score's scale (#3824). */
+  readinessModelVersion: string | null
   readinessProvisional: boolean         // true while composite baseline still learning (n_history < 14)
   hoursSinceLowerBodyStrength: number | null  // most recent heavy lower-body strength session
   lastLowerBodyVolumeKg: number         // its volume load (0 if none / not heavy)
@@ -24,14 +27,13 @@ export interface RecoveryGateResult {
 // Thresholds — this module's calibration constants (deterministic, documented).
 const HEAVY_LEG_VOLUME_KG = 3000        // a session above this counts as a "heavy" leg day
 const LEG_INTERFERENCE_HOURS = 24       // hard running within 24h of heavy legs is downgraded
-const READINESS_REST = 50               // below this → rest
-const READINESS_SOFTEN = 65             // below this → soften
+// Readiness: rest below `runningRest`, soften below `runningSoften` (`readiness-decision-thresholds.ts`).
+// #3778 moved them 50 → 57 and 65 → 72; #3824 chooses each by the score's own model version.
 const SHORT_SLEEP_HOURS = 5.5
 // Foster training monotony (mean/SD of the week's daily load). >2.0 is the documented "high
 // monotony" band (Foster 1998) associated with elevated overtraining/illness risk — a portable,
 // scale-free flag (raw strain = load×monotony is in kg and not comparable across users, so the
 // gate reads monotony, not strain).
-const HIGH_MONOTONY = 2.0
 // A second hard run inside this window of the last completed quality session breaks 80/20 polarity.
 const HARD_RUN_SPACING_HOURS = 24
 
@@ -50,7 +52,7 @@ export function applyRecoveryGate(p: Prescription, i: RecoveryGateInputs): Recov
   const escalate = (to: number) => { if (to > level) level = to }
 
   // Hard signals → rest.
-  if (i.readiness != null && i.readiness < READINESS_REST) {
+  if (i.readiness != null && i.readiness < cutFor('runningRest', i.readinessModelVersion)) {
     escalate(REST); reasons.push(`Readiness is low (${i.readiness}/100) — an easy recovery day helps more than a hard run.`)
   }
 
@@ -67,7 +69,7 @@ export function applyRecoveryGate(p: Prescription, i: RecoveryGateInputs): Recov
 
   if (i.readinessProvisional) {
     escalate(SOFTEN); reasons.push('Your readiness baseline is still learning (provisional) — keeping today easy until it is trustworthy.')
-  } else if (i.readiness != null && i.readiness < READINESS_SOFTEN) {
+  } else if (i.readiness != null && i.readiness < cutFor('runningSoften', i.readinessModelVersion)) {
     escalate(SOFTEN); reasons.push(`Readiness is a little down (${i.readiness}/100) — dialing today back.`)
   }
   if (i.acwr != null && i.acwr > ACWR_THRESHOLDS.optimalMax) {
@@ -75,7 +77,7 @@ export function applyRecoveryGate(p: Prescription, i: RecoveryGateInputs): Recov
   }
   // Foster monotony: a week of same-every-day load carries overtraining/illness risk even when the
   // acute:chronic ratio looks fine — dial a hard run back until the week has more variation.
-  if (HARD.has(p.type) && i.monotony != null && i.monotony > HIGH_MONOTONY) {
+  if (HARD.has(p.type) && i.monotony != null && i.monotony > MONOTONY_HIGH) {
     escalate(SOFTEN); reasons.push('Your training load has been very samey day-to-day (high monotony) — an easy run adds the variation that keeps that from tipping into overtraining.')
   }
   // Polarity: no back-to-back quality days — a second hard run within a day of the last completed

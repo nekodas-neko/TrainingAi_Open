@@ -12,7 +12,7 @@ function food(over: Partial<FoodItem> = {}): FoodItem {
 
 function meal(servings: number, qty = 2): SavedMeal {
   return {
-    id: 'm1', userId: 'u', name: 'Ninja Creami', servings, createdAt: new Date(),
+    id: 'm1', userId: 'u', name: 'Ninja Creami', servings, imageDataUri: null, mealTypeIds: [], createdAt: new Date(),
     items: [{ id: 'i1', savedMealId: 'm1', foodItemId: 'f1', quantityMultiplier: qty, foodItem: food() }],
     totals: { calories: 240, proteinG: 50, carbsG: 4, fatG: 2 },
   }

@@ -18,7 +18,7 @@ const OTHER = '00000000-0000-4000-8000-00000000b504'
 
 describe.skipIf(!canRun)('the dose is stamped on the log (BF-3)', () => {
   let pool: import('pg').Pool
-  let repo: import('@/lib/data/repository').Repository
+  let repo: import('@/lib/data/repository').WorkoutRepository
 
   beforeAll(async () => {
     const { getPool } = await import('@/lib/data/postgres/client')

@@ -15,6 +15,7 @@ import { MetricLogSheet, type LogMetric } from './MetricLogSheet';
 import { MetricHistorySheet, type MetricKind } from './MetricHistorySheet';
 import { HrDayCard } from './HrDayCard';
 import type { HealthDetail } from '../screens/HealthDetailScreen';
+import { PlanProgressEntry } from './PlanProgressEntry';
 import { HrRecoveryProfileCard } from './HrRecoveryProfileCard';
 import { TimeInZoneCard, SleepPerformanceCard } from './RecordedHealthCards';
 import { useAppleImport } from '../HealthProvider';
@@ -33,7 +34,15 @@ function GroupTitle({ children }: { children: string }) {
     </AppText>
   );
 }
-export function BodyPanel({ openDetail }: { openDetail: (detail: HealthDetail) => void }) {
+export function BodyPanel({
+  openDetail,
+  openPlanProgress,
+  openDevices,
+}: {
+  openDetail: (detail: HealthDetail) => void;
+  openPlanProgress: () => void;
+  openDevices: () => void;
+}) {
   const health = useHealthData();
   const imported = useAppleImport();
   const goals = useWorkoutResource(goalsSpec);
@@ -61,19 +70,24 @@ export function BodyPanel({ openDetail }: { openDetail: (detail: HealthDetail) =
   return (
     <>
       <MuscleStatusCard />
+      <PlanProgressEntry onOpen={openPlanProgress} />
       <GroupTitle>Body</GroupTitle>
       <BodyWeightCard
         rows={rows}
+        weightSeries={health.body?.weightTrend}
         today={health.today}
         weight={weight}
         weightDate={weightDate ?? undefined}
         targetWeightKg={targetWeightKg}
+        startWeightKg={progress.data?.bodyBaseline.weightKg ?? null}
         weightRateKgPerWeek={progress.data?.weightRateKgPerWeek ?? null}
         onLog={() => setLog('weightKg')}
         onOpen={() => setMetric('weightKg')}
       />
       <WeightTrendCard
         rows={rows}
+        weightSeries={health.body?.weightTrend}
+        today={health.today}
         slope={slope}
         weight={weight}
         fat={fat}
@@ -85,12 +99,13 @@ export function BodyPanel({ openDetail }: { openDetail: (detail: HealthDetail) =
       <BodyFatCard
         rows={rows}
         targetBfPct={targetBfPct}
+        startBfPct={progress.data?.bodyBaseline.bodyFatPct ?? null}
         calibration={health.body?.bodyFatCalibration}
         onOpen={() => setMetric('bodyFat')}
         onLog={() => setLog('bodyFat')}
       />
       <LeanMassCard rows={rows} />
-      <ScaleCompositionCard rows={rows} />
+      <ScaleCompositionCard rows={rows} today={health.today} />
       <Grid columns={2}>
         <HealthMetricCard
           compact
@@ -140,7 +155,7 @@ export function BodyPanel({ openDetail }: { openDetail: (detail: HealthDetail) =
           Measure heart rate
         </AppText>
         <AppText variant="caption" tone="muted">
-          Live device measurement is deferred. Recorded heart-rate history is available below.
+          You cannot measure heart rate live here yet. Recorded heart-rate history is below.
         </AppText>
       </Card>
       <HrDayCard />
@@ -156,6 +171,8 @@ export function BodyPanel({ openDetail }: { openDetail: (detail: HealthDetail) =
           compact
           title="Steps"
           value={today?.steps ?? null}
+          answered={health.body !== null}
+          unit="steps"
           tone="activity"
           onOpen={() => setMetric('steps')}
           onLog={() => setLog('steps')}
@@ -165,14 +182,18 @@ export function BodyPanel({ openDetail }: { openDetail: (detail: HealthDetail) =
           compact
           title="Distance"
           value={today?.distanceKm ?? null}
+          answered={health.body !== null}
           unit="km"
           decimals={1}
           tone="activity"
+          onOpen={() => setMetric('steps')}
+          openLabel="View Steps history"
           caption="Today"
         />
       </Grid>
       <WaterCard
         waterMl={today?.waterMl ?? null}
+        answered={health.body !== null}
         goalMl={goals.data?.waterGoalMl ?? null}
         onOpen={() => setMetric('waterMl')}
         onLog={() => setLog('waterMl')}
@@ -180,8 +201,9 @@ export function BodyPanel({ openDetail }: { openDetail: (detail: HealthDetail) =
       <ActivityTrendCharts />
       <RingCards openDetail={openDetail} />
       <FeatureRow
-        title="Devices & integrations"
-        subtitle="Direct ring connections remain deferred"
+        title="Connected devices"
+        subtitle="Oura account, heart-rate strap"
+        onPress={openDevices}
       />
       {log && (
         <MetricLogSheet

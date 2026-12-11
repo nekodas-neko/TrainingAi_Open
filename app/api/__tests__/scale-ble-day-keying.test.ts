@@ -5,8 +5,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { formatInTimeZone } from 'date-fns-tz'
 
-const upsertBodyMetrics = vi.fn()
-const getConfirmedScaleTrendForDate = vi.fn(async (): Promise<{ weightKg: number } | null> => null)
+const upsertBodyMetrics = vi.fn(async (_userId: string, _metrics: { date: string }[], _source: string) => {})
+const getConfirmedScaleTrendForDate = vi.fn(async (_userId: string, _date: string): Promise<{ weightKg: number } | null> => null)
 
 vi.mock('@/auth', () => ({
   auth: vi.fn(async () => ({ user: { id: 'u1', timezone: 'Australia/Brisbane' } })),

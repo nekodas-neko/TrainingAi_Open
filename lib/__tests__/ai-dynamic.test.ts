@@ -7,6 +7,7 @@ import {
   type SessionHistory,
 } from '@trainingai/shared/ai-periodization/ai-dynamic'
 import type { ProgramSession } from '@trainingai/shared/types/program'
+import { READINESS_MODEL_VERSION } from '@trainingai/shared/health/readiness-composite'
 
 const makeSession = (name: string, position: number): ProgramSession => ({
   id: `id-${name}`,
@@ -49,6 +50,7 @@ const baseInput: AiDynamicInput = {
   history: [],
   soreMuscles: [],
   readinessScore: 80,
+  readinessModelVersion: READINESS_MODEL_VERSION,
   temperatureDeviation: null,
   timezone: 'Australia/Brisbane',
   reminderEnabled: false,
@@ -82,9 +84,10 @@ describe('computeAiDynamicNextSession', () => {
     expect(result.deloadOrRestRecommended).toBe(false)
   })
 
+  // #3778: "high" readiness for this grading is ≥ 76 since the centre moved to 75 (it was ≥ 70).
   it('flags soft deload at 3 consecutive days with high readiness', () => {
     const history = makeHistory(['Push', 'Pull', 'Legs'], [1, 2, 3])
-    const result = computeAiDynamicNextSession({ ...baseInput, history, readinessScore: 75 })
+    const result = computeAiDynamicNextSession({ ...baseInput, history, readinessScore: 80 })
     expect(result.consecutiveTrainingDays).toBe(3)
     expect(result.deloadOrRestRecommended).toBe(true)
     expect(result.deloadStrength).toBe('soft')
@@ -198,7 +201,7 @@ describe('computeAiDynamicNextSession', () => {
       { muscle: 'pull', pct: 50, hoursAgo: 30 },
       { muscle: 'legs', pct: 100, hoursAgo: 48 },
     ]
-    const muscleAssignments: Record<string, import('../types/program').MuscleAssignment[]> = {
+    const muscleAssignments: Record<string, import('@trainingai/shared/types/program').MuscleAssignment[]> = {
       'Push exercise': [{ muscle: 'push', role: 'main' }],
       'Pull exercise': [{ muscle: 'pull', role: 'main' }],
       'Legs exercise': [{ muscle: 'legs', role: 'main' }],
@@ -215,7 +218,7 @@ describe('computeAiDynamicNextSession', () => {
   it('avoids session with sore primary muscles even if most overdue', () => {
     // Legs most overdue (3 days ago), but legs muscle is sore — caps recovery at 40%
     const history = makeHistory(['Push', 'Pull', 'Legs'], [1, 2, 3])
-    const muscleAssignments: Record<string, import('../types/program').MuscleAssignment[]> = {
+    const muscleAssignments: Record<string, import('@trainingai/shared/types/program').MuscleAssignment[]> = {
       'Push exercise': [{ muscle: 'push', role: 'main' }],
       'Pull exercise': [{ muscle: 'pull', role: 'main' }],
       'Legs exercise': [{ muscle: 'legs', role: 'main' }],
@@ -243,7 +246,7 @@ describe('computeAiDynamicNextSession', () => {
     // Low-readiness weights (recovery 0.55): Push wins because recovery dominates.
     const twoSessions = [push, legs]
     const history = makeHistory(['Push', 'Legs'], [1, 7])
-    const muscleAssignments: Record<string, import('../types/program').MuscleAssignment[]> = {
+    const muscleAssignments: Record<string, import('@trainingai/shared/types/program').MuscleAssignment[]> = {
       'Push exercise': [{ muscle: 'push', role: 'main' }],
       'Legs exercise': [{ muscle: 'legs', role: 'main' }],
     }
@@ -264,11 +267,53 @@ describe('computeAiDynamicNextSession', () => {
     expect(lowReadiness.session?.name).toBe('Push')
   })
 
+  // #3824: every readiness cut is chosen by the model version of the score it reads.
+  describe('readiness cuts follow the score\'s own scale (#3824)', () => {
+    const twoSessions = [push, legs]
+    const pickFor = (readinessScore: number, readinessModelVersion: string | null) => computeAiDynamicNextSession({
+      ...baseInput, sessions: twoSessions, history: makeHistory(['Push', 'Legs'], [1, 7]),
+      muscleAssignments: {
+        'Push exercise': [{ muscle: 'push', role: 'main' }],
+        'Legs exercise': [{ muscle: 'legs', role: 'main' }],
+      },
+      muscleRecovery: [{ muscle: 'push', pct: 95, hoursAgo: 24 }, { muscle: 'legs', pct: 20, hoursAgo: 168 }],
+      readinessScore, readinessModelVersion,
+    }).session?.name
+    const gradeFor = (readinessScore: number, readinessModelVersion: string | null) => computeAiDynamicNextSession({
+      ...baseInput, history: makeHistory(['Push', 'Pull', 'Legs'], [1, 2, 3]), readinessScore, readinessModelVersion,
+    }).deloadStrength
+
+    it('session pick: a v18 score is low under 67', () => {
+      expect(pickFor(66, READINESS_MODEL_VERSION)).toBe('Push')
+      expect(pickFor(67, READINESS_MODEL_VERSION)).toBe('Legs')
+    })
+
+    it('session pick: a stored pre-release score is judged at 60, as it was written', () => {
+      expect(pickFor(62, 'v17:version-keyed-baselines:2026-11-04')).toBe('Legs')
+      expect(pickFor(59, 'v17:version-keyed-baselines:2026-11-04')).toBe('Push')
+      expect(pickFor(62, null)).toBe('Legs')
+    })
+
+    it('deload grade: v18 is strong under 56, recommended under 76, soft from 76', () => {
+      expect(gradeFor(55, READINESS_MODEL_VERSION)).toBe('strong')
+      expect(gradeFor(56, READINESS_MODEL_VERSION)).toBe('recommended')
+      expect(gradeFor(75, READINESS_MODEL_VERSION)).toBe('recommended')
+      expect(gradeFor(76, READINESS_MODEL_VERSION)).toBe('soft')
+    })
+
+    it('deload grade: a pre-release score keeps the 50 / 70 grading', () => {
+      const v17 = 'v17:version-keyed-baselines:2026-11-04'
+      expect(gradeFor(52, v17)).toBe('recommended')
+      expect(gradeFor(72, v17)).toBe('soft')
+      expect(gradeFor(49, v17)).toBe('strong')
+    })
+  })
+
   it('shifts recovery weight when sleepTrend is below 0.85', () => {
     // Same 2-session setup: Legs wins normally; poor sleep flips to Push via recovery weight.
     const twoSessions = [push, legs]
     const history = makeHistory(['Push', 'Legs'], [1, 7])
-    const muscleAssignments: Record<string, import('../types/program').MuscleAssignment[]> = {
+    const muscleAssignments: Record<string, import('@trainingai/shared/types/program').MuscleAssignment[]> = {
       'Push exercise': [{ muscle: 'push', role: 'main' }],
       'Legs exercise': [{ muscle: 'legs', role: 'main' }],
     }
@@ -300,7 +345,7 @@ describe('computeAiDynamicNextSession', () => {
     // 4 consecutive days + high readiness → 'soft'; energy 'low' bumps to 'recommended'
     const history = makeHistory(['Push', 'Pull', 'Legs', 'Push'], [1, 2, 3, 4])
     const result = computeAiDynamicNextSession({
-      ...baseInput, history, readinessScore: 75, energyLevel: 'low',
+      ...baseInput, history, readinessScore: 80, energyLevel: 'low',
     })
     expect(result.deloadStrength).toBe('recommended')
   })

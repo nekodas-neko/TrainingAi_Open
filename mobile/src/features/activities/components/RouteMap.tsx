@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Image, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import type { LatLng } from '@trainingai/shared/activity/scrub';
@@ -32,16 +32,19 @@ export function RouteMap({
   const tiles = useMemo(() => (frame ? tilesFor(frame, width, HEIGHT) : []), [frame, width]);
   const [loaded, setLoaded] = useState<{ key: string; uris: string[] } | null>(null);
   const tilesKey = tiles.map((t) => `${t.z}/${t.x}/${t.y}`).join(',');
+  const tilesRef = useRef(tiles);
+  tilesRef.current = tiles;
   useEffect(() => {
-    if (!tiles.length) return;
+    const current = tilesRef.current;
+    if (!current.length) return;
     const controller = new AbortController();
-    void Promise.all(tiles.map((t) => loadTile(t, controller.signal))).then((uris) => {
+    void Promise.all(current.map((t) => loadTile(t, controller.signal))).then((uris) => {
       // All or nothing: a map with holes in it is worse than the plain panel.
       if (!controller.signal.aborted && uris.every((uri) => uri))
         setLoaded({ key: tilesKey, uris: uris as string[] });
     });
     return () => controller.abort();
-    // tilesKey names the tile set; tiles itself changes identity with every layout.
+    // tilesKey names the tile set; tiles itself changes identity with every layout, so the effect reads it through a ref.
   }, [tilesKey]);
   const mapUris = loaded?.key === tilesKey ? loaded.uris : null;
   // The shared builder names the brand colour the CSS way for a reading-less run.

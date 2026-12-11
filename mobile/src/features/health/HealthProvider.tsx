@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, type PropsWithChildren } from 'react';
+import { createContext, useCallback, useContext, useMemo, type PropsWithChildren } from 'react';
 import { useHealthReadings } from './useHealthReadings';
 import { useAppleSleepReadings, emptyAppleSleep } from './useAppleSleepReadings';
 import { useLocalStorage } from '../../core/storage/StorageProvider';
@@ -22,25 +22,32 @@ export function HealthProvider({ children }: PropsWithChildren) {
   );
   const sleep = useAppleSleepReadings(scope, timezone);
   const imported = useDeviceHealthImport();
+  const { connect: connectReadings, snapshot, busy, error, clear, loadSample } = value;
+  const refreshSleep = sleep.refresh;
+  const importStore = imported.store;
+  const refreshImport = imported.refresh;
+  const connect = useCallback<typeof connectReadings>(
+    async (afterRead) => {
+      const readings = await connectReadings(afterRead);
+      await refreshSleep(true);
+      if (readings) {
+        await importStore?.setEnabled(true).catch(() => {});
+        await refreshImport();
+      }
+      return readings;
+    },
+    [connectReadings, refreshSleep, importStore, refreshImport],
+  );
+  // #4341: the readings context changes only with the readings, never with an import tick (which
+  // re-renders this component, because it holds the import hook, but not the context's consumers).
+  const readings = useMemo(
+    () => ({ snapshot, busy, error, clear, loadSample, connect }),
+    [snapshot, busy, error, clear, loadSample, connect],
+  );
   return (
     <ImportContext.Provider value={imported}>
       <SleepContext.Provider value={sleep}>
-        <Context.Provider
-          value={{
-            ...value,
-            connect: async (afterRead) => {
-              const readings = await value.connect(afterRead);
-              await sleep.refresh(true);
-              if (readings) {
-                await imported.store?.setEnabled(true).catch(() => {});
-                await imported.refresh();
-              }
-              return readings;
-            },
-          }}
-        >
-          {children}
-        </Context.Provider>
+        <Context.Provider value={readings}>{children}</Context.Provider>
       </SleepContext.Provider>
     </ImportContext.Provider>
   );
@@ -52,12 +59,6 @@ export function useAppleImport() {
 }
 export function useAppleSleep() {
   return useContext(SleepContext) ?? { ...emptyAppleSleep, refresh: async () => {} };
-}
-export function AppleSleepProvider({
-  value,
-  children,
-}: PropsWithChildren<{ value: ReturnType<typeof useAppleSleepReadings> }>) {
-  return <SleepContext.Provider value={value}>{children}</SleepContext.Provider>;
 }
 export function useHealthContext() {
   const value = useContext(Context);

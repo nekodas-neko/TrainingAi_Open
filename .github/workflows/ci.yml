@@ -168,6 +168,10 @@ jobs:
           - 5432:5432
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/trainingai_ci
+      # #3803: shard 1 runs in the owner's zone, the rest in the runner's UTC. A test that reads the
+      # device clock against a UTC-built date passes in UTC and fails for part of a day in Brisbane
+      # (goal-baseline.test.ts failed every 15 June before 10:00), so one shard has to sit there.
+      TZ: ${{ matrix.shard == 1 && 'Australia/Brisbane' || 'UTC' }}
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
@@ -264,7 +268,6 @@ jobs:
       GOOGLE_CLIENT_SECRET: placeholder
       GOOGLE_REDIRECT_URI: http://localhost:3000/api/auth/callback/google
       GOOGLE_GENERATIVE_AI_API_KEY: placeholder
-      HEALTH_CONNECT_INGEST_SECRET: placeholder
       WEBHOOK_USER_ID: placeholder
     steps:
       - uses: actions/checkout@v5
@@ -338,7 +341,7 @@ jobs:
           FOUND=$(grep -rn --include='*.ts' --include='*.tsx' \
             -e '\.toISOString()\.slice(0' \
             -e "\.toISOString()\.split('T')" \
-            app/ lib/ components/ packages/ hooks/ types/ 2>/dev/null \
+            app/ lib/ components/ packages/ hooks/ types/ mobile/src/ 2>/dev/null \
             | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*|\{?/\*)' \
             | grep -v 'lib/date-utils.ts' \
             | grep -v 'packages/shared/src/date-utils.ts' || true)
@@ -452,6 +455,11 @@ jobs:
       - name: No JSON.parse of free-text LLM output in files that call a model
         run: node scripts/check-llm-json-parse.js
 
+      # #3752: a model call outside the logged wrapper gets no log row, no dev budget and no pause
+      # switch. The script reads the section table from lib/ai/instrument.ts and has a test.
+      - name: Every model call goes through the logged wrapper under a section from the table
+        run: node scripts/check-ai-call-sites.js
+
       - name: No hand-rolled invalidateCache outside lib/cache-groups.ts
         run: |
           FOUND=$(grep -rn 'invalidateCache(' app/ components/ lib/ packages/ --include='*.ts' --include='*.tsx' 2>/dev/null \
@@ -485,6 +493,9 @@ jobs:
 
       - name: No device-local date/time rendering
         run: node scripts/check-timezone-rendering.js
+
+      - name: No caught error printed bare (query values stay out of the log, #4148)
+        run: node scripts/check-printed-errors.js
 
       - name: Theme tokens meet WCAG AA contrast
         run: node scripts/check-contrast.js
@@ -521,6 +532,9 @@ jobs:
 
       - name: API responses stay out of the browser HTTP cache
         run: node scripts/check-api-no-store.js
+
+      - name: A test that inserts into exercise_library also deletes from it (#4040)
+        run: node scripts/check-test-exercise-library-cleanup.js
 
       - name: An e2e /api stub blocks the service worker
         run: node scripts/check-e2e-api-stub-sw.js
@@ -600,6 +614,9 @@ jobs:
       - name: A click-toggled disclosure declares its ARIA state
         run: node scripts/check-toggle-aria.js
 
+      - name: Native feature code uses the shared Pressable
+        run: node scripts/check-mobile-shared-pressable.js
+
       - name: memo() call sites pass stable props
         run: node scripts/check-memo-prop-stability.js
 
@@ -644,6 +661,11 @@ jobs:
       # only ever caught by someone asking why a production table was empty.
       - name: No dead repository methods
         run: node scripts/check-dead-repo-methods.js
+
+      # #3768. A source file nothing imports is seen by no other guard; fifteen were found at once.
+      # The baseline is shrink-only (scripts/unused-files-baseline.json).
+      - name: No unimported source files
+        run: node scripts/check-unused-files.js
 
       # LA-32: two test files hardcoding the same user UUID, where one DELETEs it, is a time bomb —
       # parallel vitest workers share one local Postgres, so B's cleanup can land inside A's run and
@@ -694,6 +716,17 @@ jobs:
 
       - name: Every workflow job declares a timeout
         run: node scripts/check-workflow-job-timeouts.js
+
+      # #3729. The web screens and their Capacitor plumbing are retired after the native switch;
+      # nothing that outlives them may import them.
+      - name: Server, shared and native code import no client code
+        run: node scripts/check-import-boundary.js
+
+      # #4549. A test that pins "today" at a local midday by hand instead of calling
+      # holdClockAtMiddayOf. Lives here, not in a unit test, so a pin that lands by another route
+      # fails this job and not an unrelated PR's Tests job.
+      - name: No hand-written midday clock pin in a test
+        run: node scripts/check-hand-clock-pins.js
 
   migrations:
     # LB-31: the nightly verifies `main`'s test suite only — see the `schedule` trigger.
@@ -778,6 +811,83 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/trainingai_ci
         run: node scripts/check-catalogue-equipment.js
+
+  # #3919. A signed-in GET of the main pages and read routes against a running dev server, on every
+  # PR that changes code, server-only changes included. #3883 made /api/readiness-score answer 500
+  # on the dev server and merged green: the unit tests mock around the module graph, and the E2E
+  # shards are skipped by design when no browser-reached file changes (`scripts/e2e-ui-touched.js`).
+  # This job is that gap's floor, not a second E2E: no browser, ~22 requests, and a scan of the
+  # server log for the errors a 200 can hide (`/api/body-battery` answered 200 while its readiness
+  # read threw). Same Postgres service, migrations, seed and AUTH_SECRET as the E2E shards.
+  #
+  # 0 Gemini calls: the key is blank and the dev call budget is 0 (`lib/ai/dev-call-budget.ts`).
+  # Not a required check yet; adding it to branch protection is the owner's call.
+  route-smoke:
+    name: Route smoke
+    needs: changes
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: trainingai_ci
+        # `-U postgres` is load-bearing (LB-54, see the E2E shards), and this comment must stay above
+        # `options: >-`: a `#` line inside the folded scalar becomes part of the docker arguments.
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/trainingai_ci
+      # The same throwaway signing key as the E2E shards (Q-311): it signs cookies for a server and a
+      # database that are both destroyed with the runner.
+      AUTH_SECRET: e2e-ci-secret-not-used-outside-this-job
+      GOOGLE_GENERATIVE_AI_API_KEY: ''
+      AI_DEV_DAILY_CALL_LIMIT: '0'
+      PORT: '3100'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+        with:
+          version: 10.33.0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - name: Apply all migrations
+        run: node scripts/local-db/migrate.js
+      - name: Seed the test user and program
+        run: psql "$DATABASE_URL" -f scripts/local-db/seed.sql
+      # `pnpm dev`, as the E2E shards run it (playwright.config.ts explains why not `next start`:
+      # a production server turns pool SSL on and cannot reach this Postgres).
+      - name: Start the dev server
+        run: |
+          nohup pnpm dev --port "$PORT" > "$RUNNER_TEMP/server.log" 2>&1 &
+          started=$(date +%s)
+          for _ in $(seq 1 90); do
+            if curl -sf -o /dev/null --max-time 120 "http://localhost:$PORT/api/version"; then
+              echo "dev server answered /api/version after $(( $(date +%s) - started ))s"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "dev server did not answer /api/version within 3 minutes"
+          tail -50 "$RUNNER_TEMP/server.log"
+          exit 1
+      - name: Smoke the main pages and read routes
+        run: |
+          BASE_URL="http://localhost:$PORT" SERVER_LOG="$RUNNER_TEMP/server.log" \
+            node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci/route-smoke.mjs
+      - name: The server's log, on failure
+        if: ${{ failure() }}
+        run: tail -200 "$RUNNER_TEMP/server.log"
 
   # LB-166. Split out of the E2E job so the UI-paths diff is computed ONCE rather than four times:
   # it needs `fetch-depth: 0`, and four full clones to answer the same question is the cheapest part

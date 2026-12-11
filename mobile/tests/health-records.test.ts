@@ -265,13 +265,30 @@ test('denied accounts cannot write and retain their pending records for recovery
   await store.logMetric('steps', 1000, date);
   await store.sync();
   f.connection.get = async () => {
-    throw new ApiError(403);
+    throw new ApiError(403, undefined, undefined, undefined, true);
   };
   await store.refresh(true);
   assert.equal(store.getSnapshot().denied, true);
   assert.equal(store.getSnapshot().operations.length, 1);
   await assert.rejects(store.logMetric('steps', 2000, date));
 });
+for (const status of [401, 403]) {
+  test(`a proxy's HTML ${status} does not deny health, and the pending record stays`, async () => {
+    const f = fixture();
+    const store = f.store();
+    await store.refresh();
+    f.setOnline(false);
+    await store.logMetric('steps', 1000, date);
+    await store.sync();
+    f.connection.get = async () => {
+      throw new ApiError(status);
+    };
+    await store.refresh(true);
+    assert.equal(store.getSnapshot().denied, false);
+    assert.equal(store.getSnapshot().operations.length, 1);
+    await store.logMetric('steps', 2000, date);
+  });
+}
 test('health records cannot be hydrated through another account scope', async () => {
   const f = fixture();
   const first = f.store();
@@ -304,6 +321,40 @@ test('remembered bedtime changes only its own field and survives an offline save
   assert.equal(night.sleepStart, measured.sleepStart);
   assert.equal(night.durationHours, 7);
   assert.equal(night.avgHeartRate, 58);
+});
+test('a partial-night mark shows at once, survives offline, and leaves the measurements alone', async () => {
+  const f = fixture();
+  const get = f.connection.get;
+  const measured = sleepSchema.parse({
+    id: id(21),
+    date,
+    sleepStart: '2026-10-09T18:40:00Z',
+    sleepEnd: '2026-10-09T21:55:00Z',
+    durationHours: 3.25,
+    averageHrvMs: 47,
+    manualEntry: false,
+  });
+  const typed = sleepSchema.parse({ id: id(22), date: '2026-10-09', durationHours: 8, manualEntry: true });
+  f.connection.get = async (path) =>
+    path === '/api/sleep-sessions' ? [measured, typed] : get(path);
+  const store = f.store();
+  await store.refresh();
+  f.setOnline(false);
+  await store.markNightPartial(id(21), true);
+  await store.sync();
+  const read = () => overlaySleep(store.getSnapshot().sleep!, store.getSnapshot().operations);
+  const marked = read().find((row) => row.id === id(21))!;
+  assert.notEqual(marked.partialNightAt, null);
+  assert.equal(marked.durationHours, 3.25);
+  assert.equal(marked.averageHrvMs, 47);
+  assert.equal(read().find((row) => row.id === id(22))!.partialNightAt ?? null, null);
+  assert.equal(store.getSnapshot().operations.length, 1);
+  // The queued mutation is keyed by the night's own date, which the overlay matches rows by.
+  assert.equal(store.getSnapshot().operations[0].date, date);
+  await store.markNightPartial(id(21), false);
+  assert.equal(read().find((row) => row.id === id(21))!.partialNightAt, null);
+  await assert.rejects(store.markNightPartial(id(22), true));
+  await assert.rejects(store.markNightPartial(id(99), true));
 });
 test('closing an account stops pending health uploads without discarding them', async () => {
   const f = fixture();
@@ -377,7 +428,7 @@ test('a denied account cannot respond to a sleep verdict', async () => {
   const store = f.store();
   await store.refresh();
   f.connection.get = async () => {
-    throw new ApiError(403);
+    throw new ApiError(403, undefined, undefined, undefined, true);
   };
   await store.refresh(true);
   await assert.rejects(store.respondToVerdict(date, 'corrected'));
@@ -409,7 +460,7 @@ test('a readiness answer the server rejects with a 400 is set aside, a 500 holds
   await store.respondToReadiness(date, 'rated');
   f.setOnline(true);
   const post = f.connection.post;
-  f.connection.post = async (path: string, body: unknown) => {
+  (f.connection as { post: unknown }).post = async (path: string, body: unknown) => {
     if (path === '/api/sleep-verdict') {
       throw new ApiError(500);
     }
@@ -418,9 +469,9 @@ test('a readiness answer the server rejects with a 400 is set aside, a 500 holds
   await store.sync();
   assert.equal(store.getSnapshot().verdictResponses.length, 1);
   assert.equal(store.getSnapshot().readinessResponses.length, 1);
-  f.connection.post = async (path: string, body: unknown) => {
+  (f.connection as { post: unknown }).post = async (path: string, body: unknown) => {
     if (path === '/api/sleep-verdict') {
-      throw new ApiError(400);
+      throw new ApiError(400, undefined, undefined, undefined, true);
     }
     return post(path, body);
   };
@@ -428,5 +479,429 @@ test('a readiness answer the server rejects with a 400 is set aside, a 500 holds
   assert.equal(store.getSnapshot().verdictResponses.length, 0);
   assert.equal(store.getSnapshot().readinessResponses.length, 0);
   assert.deepEqual(f.readinessAnswers, [{ date, state: 'rated' }]);
-  assert.match(store.getSnapshot().error ?? '', /kept on this phone only/);
+  assert.match(store.getSnapshot().setAside ?? '', /kept on this phone only/);
+});
+
+test('a readiness answer rejected with a 400 is set aside even when the sleep answer ahead of it posts fine (#3392)', async () => {
+  const f = fixture();
+  const store = f.store();
+  await store.refresh();
+  f.setOnline(false);
+  await store.respondToVerdict(date, 'corrected');
+  await store.respondToReadiness(date, 'rated');
+  await store.sync(); // let the offline attempt the answer started settle
+  f.setOnline(true);
+  const post = f.connection.post;
+  (f.connection as { post: unknown }).post = async (path: string, body: unknown) => {
+    if (path === '/api/readiness-verdict') {
+      throw new ApiError(400, undefined, undefined, undefined, true);
+    }
+    return post(path, body);
+  };
+  await store.sync();
+  assert.equal(store.getSnapshot().verdictResponses.length, 0);
+  assert.equal(store.getSnapshot().readinessResponses.length, 0);
+  assert.match(store.getSnapshot().setAside ?? '', /kept on this phone only/);
+});
+
+const rejection = (m: { id: string }, retryable: boolean) => ({
+  processed: 0,
+  errors: [
+    { id: m.id, domain: 'body_metrics', date, error: 'Rejected by the sync schema at payload: invalid', retryable },
+  ],
+});
+
+test('a Health push answered 200 with a rejected item sets it aside and the accepted ones go through (#3392)', async () => {
+  const f = fixture();
+  const store = f.store();
+  await store.refresh();
+  f.setOnline(false);
+  await store.logMetric('weightKg', 81, date);
+  await store.addWater(250, date);
+  await store.sync(); // let the offline attempts settle
+  f.setOnline(true);
+  const post = f.connection.post;
+  let pushes = 0;
+  (f.connection as { post: unknown }).post = async (path: string, body: unknown) => {
+    if (path === '/api/sync/push' && pushes++ < 5) {
+      return rejection((body as { mutations: { id: string }[] }).mutations[0], false);
+    }
+    return post(path, body);
+  };
+  // Each refusal counts; the queue waits behind it until the fifth, then the rest go through.
+  for (let attempt = 1; attempt < 5; attempt++) {
+    await store.sync();
+    assert.equal(store.getSnapshot().operations.length, 2);
+    assert.equal(store.getSnapshot().setAside, null);
+  }
+  await store.sync();
+  const state = store.getSnapshot();
+  assert.equal(state.operations.length, 0);
+  assert.equal(pushes, 6);
+  assert.match(state.setAside ?? '', /kept on this phone only/);
+});
+
+test('a set-aside weight stays what the person logged until the next refresh replaces it (#3392)', async () => {
+  const f = fixture();
+  const store = f.store();
+  await store.refresh();
+  f.setOnline(false);
+  await store.logMetric('weightKg', 81, date);
+  await store.sync();
+  f.setOnline(true);
+  (f.connection as { post: unknown }).post = async (_path: string, body: unknown) =>
+    rejection((body as { mutations: { id: string }[] }).mutations[0], false);
+  const shown = () => {
+    const state = store.getSnapshot();
+    return overlayBody(state.body, state.operations, date)?.latestWeightKg;
+  };
+  assert.equal(shown(), 81);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await store.sync();
+  }
+  assert.equal(store.getSnapshot().operations.length, 0);
+  assert.equal(shown(), 81);
+  // It survives a restart, and the next refresh puts the server's value back.
+  const reopened = f.store();
+  await reopened.initialize();
+  assert.equal(overlayBody(reopened.getSnapshot().body, [], date)?.latestWeightKg, 81);
+  await store.refresh(true);
+  assert.equal(shown(), 80);
+});
+
+test('a rejected change followed by a transient failure keeps the notice through a reopen (#3392)', async () => {
+  const f = fixture();
+  const store = f.store();
+  await store.refresh();
+  f.setOnline(false);
+  await store.logMetric('weightKg', 81, date);
+  await store.addWater(250, date);
+  await store.sync();
+  f.setOnline(true);
+  let pushes = 0;
+  (f.connection as { post: unknown }).post = async (_path: string, body: unknown) => {
+    const m = (body as { mutations: { id: string }[] }).mutations[0];
+    if (pushes++ < 5) {
+      return rejection(m, false);
+    }
+    throw new Error('server unavailable');
+  };
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await store.sync();
+  }
+  await store.sync(); // the weight is set aside, then the water push fails
+  assert.equal(store.getSnapshot().operations.length, 1);
+  assert.match(store.getSnapshot().setAside ?? '', /kept on this phone only/);
+  const reopened = f.store();
+  await reopened.initialize();
+  assert.match(reopened.getSnapshot().setAside ?? '', /kept on this phone only/);
+});
+
+test('a rejected change with a refusal that is not final is counted and kept (#3392)', async () => {
+  const f = fixture();
+  const store = f.store();
+  await store.refresh();
+  f.setOnline(false);
+  await store.addWater(250, date);
+  await store.sync();
+  f.setOnline(true);
+  (f.connection as { post: unknown }).post = async (_path: string, body: unknown) =>
+    rejection((body as { mutations: { id: string }[] }).mutations[0], false);
+  await store.sync();
+  await store.sync();
+  assert.equal(store.getSnapshot().operations[0].attempts, 2);
+  const reopened = f.store();
+  await reopened.initialize();
+  assert.equal(reopened.getSnapshot().operations[0].attempts, 2);
+});
+
+test('a Health push answered 200 with a retryable error holds the queue (#3392)', async () => {
+  const f = fixture();
+  const store = f.store();
+  await store.refresh();
+  f.setOnline(false);
+  await store.addWater(250, date);
+  await store.sync();
+  f.setOnline(true);
+  (f.connection as { post: unknown }).post = async (_path: string, body: unknown) =>
+    rejection((body as { mutations: { id: string }[] }).mutations[0], true);
+  await store.sync();
+  assert.equal(store.getSnapshot().operations.length, 1);
+  assert.match(store.getSnapshot().error ?? '', /Saved on this phone/);
+  assert.equal(store.getSnapshot().setAside, null);
+});
+
+test('the Health set-aside notice survives a sync and a restart, and clears once shown (#3392)', async () => {
+  const f = fixture();
+  const store = f.store();
+  await store.refresh();
+  f.setOnline(false);
+  await store.addWater(250, date);
+  await store.sync();
+  f.setOnline(true);
+  (f.connection as { post: unknown }).post = async (_path: string, body: unknown) =>
+    rejection((body as { mutations: { id: string }[] }).mutations[0], false);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await store.sync();
+  }
+  const notice = store.getSnapshot().setAside;
+  assert.equal(store.getSnapshot().error, null); // a saved notice is not a live failure
+  assert.match(notice ?? '', /kept on this phone only/);
+  await store.sync();
+  assert.equal(store.getSnapshot().setAside, notice);
+  assert.equal(store.getSnapshot().error, null);
+  const reopened = f.store();
+  await reopened.initialize();
+  assert.equal(reopened.getSnapshot().setAside, notice);
+  assert.equal(reopened.getSnapshot().error, null);
+  await reopened.sync();
+  assert.equal(reopened.getSnapshot().setAside, notice);
+  assert.equal(reopened.getSnapshot().error, null);
+  await reopened.acknowledgeSetAside();
+  assert.equal(reopened.getSnapshot().setAside, null);
+  const again = f.store();
+  await again.initialize();
+  assert.equal(again.getSnapshot().setAside, null);
+  assert.equal(again.getSnapshot().error, null);
+});
+
+for (const status of [401, 403]) {
+  test(`a ${status} keeps every queued Health write, sleep answer and readiness answer queued (#3392)`, async () => {
+    const f = fixture();
+    const store = f.store();
+    await store.refresh();
+    f.setOnline(false);
+    await store.addWater(250, date);
+    await store.respondToVerdict(date, 'corrected');
+    await store.respondToReadiness(date, 'rated');
+    await store.sync();
+    f.setOnline(true);
+    (f.connection as { post: unknown }).post = async () => {
+      throw new ApiError(status);
+    };
+    await store.sync();
+    let state = store.getSnapshot();
+    assert.equal(state.operations.length, 1);
+    assert.match(state.error ?? '', /Saved on this phone/);
+    // The two answers sit behind the stuck write; take it out of the way to reach their loops.
+    (f.connection as { post: unknown }).post = async (path: string) => {
+      if (path === '/api/sync/push') {
+        return { processed: 1, errors: [] };
+      }
+      throw new ApiError(status);
+    };
+    await store.sync();
+    state = store.getSnapshot();
+    assert.equal(state.verdictResponses.length, 1);
+    assert.equal(state.readinessResponses.length, 1);
+    assert.doesNotMatch(state.setAside ?? '', /kept on this phone only/);
+  });
+}
+
+for (const route of ['/api/sleep-verdict', '/api/readiness-verdict']) {
+  test(`a ${route} answer the server's own 404 says has nothing to answer is dropped without a notice (#3392)`, async () => {
+    const f = fixture();
+    const store = f.store();
+    await store.refresh();
+    f.setOnline(false);
+    await store.respondToVerdict(date, 'corrected');
+    await store.respondToReadiness(date, 'rated');
+    await store.sync();
+    f.setOnline(true);
+    const post = f.connection.post;
+    (f.connection as { post: unknown }).post = async (path: string, body: unknown) => {
+      if (path === route) {
+        throw new ApiError(404, undefined, undefined, undefined, true);
+      }
+      return post(path, body);
+    };
+    await store.sync();
+    assert.equal(store.getSnapshot().verdictResponses.length, 0);
+    assert.equal(store.getSnapshot().readinessResponses.length, 0);
+    assert.equal(store.getSnapshot().setAside, null);
+    assert.doesNotMatch(store.getSnapshot().setAside ?? '', /kept on this phone only/);
+  });
+
+  test(`a ${route} 404 that is not the server's JSON (a proxy page, or no route) holds the answer (#3392)`, async () => {
+    const f = fixture();
+    const store = f.store();
+    await store.refresh();
+    f.setOnline(false);
+    await store.respondToVerdict(date, 'corrected');
+    await store.respondToReadiness(date, 'rated');
+    await store.sync();
+    f.setOnline(true);
+    const post = f.connection.post;
+    (f.connection as { post: unknown }).post = async (path: string, body: unknown) => {
+      if (path === route) {
+        throw new ApiError(404);
+      }
+      return post(path, body);
+    };
+    await store.sync();
+    const held =
+      route === '/api/sleep-verdict'
+        ? store.getSnapshot().verdictResponses
+        : store.getSnapshot().readinessResponses;
+    assert.equal(held.length, 1);
+    assert.equal(store.getSnapshot().setAside, null);
+  });
+}
+
+test('a saved Health set-aside notice opens as a ready store with no live error, and a live failure beside it keeps both (#3477)', async () => {
+  const f = fixture();
+  const store = f.store();
+  await store.refresh();
+  f.setOnline(false);
+  await store.addWater(250, date);
+  await store.sync();
+  f.setOnline(true);
+  const post = (f.connection as { post: (path: string, body: unknown) => Promise<unknown> }).post;
+  (f.connection as { post: unknown }).post = async (_path: string, body: unknown) =>
+    rejection((body as { mutations: { id: string }[] }).mutations[0], false);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await store.sync();
+  }
+  const notice = store.getSnapshot().setAside;
+  assert.match(notice ?? '', /kept on this phone only/);
+
+  const reopened = f.store();
+  await reopened.initialize();
+  const opened = reopened.getSnapshot();
+  assert.equal(opened.ready, true);
+  assert.equal(opened.setAside, notice);
+  assert.equal(opened.error, null);
+
+  // A later live failure sits in `error`; the notice is untouched, and acknowledging it leaves the failure.
+  f.setOnline(false);
+  await reopened.addWater(250, date);
+  (f.connection as { post: unknown }).post = post;
+  await reopened.sync();
+  const live = reopened.getSnapshot();
+  assert.equal(live.setAside, notice);
+  await reopened.acknowledgeSetAside();
+  assert.equal(reopened.getSnapshot().setAside, null);
+  assert.equal(reopened.getSnapshot().error, live.error);
+});
+test('a queued water correction is accepted, and never shows the day below zero', async () => {
+  const f = fixture();
+  const store = f.store();
+  await store.refresh();
+  // The fixture's day holds 1000 ml. Undo a 250 log, then a correction larger than what is left.
+  await store.addWater(-250, date);
+  assert.equal(store.getSnapshot().operations[0].payload.waterMlDelta, -250);
+  const shown = () =>
+    overlayBody(store.getSnapshot().body, store.getSnapshot().operations, date)!.today!.waterMl;
+  assert.equal(shown(), 750);
+  await store.addWater(-900, date);
+  assert.equal(shown(), null);
+  await assert.rejects(() => store.addWater(0, date));
+  await assert.rejects(() => store.addWater(-5001, date));
+});
+
+const waterOp = (n: number, delta: number) => ({
+  id: id(900 + n),
+  domain: 'body_metrics' as const,
+  date,
+  payload: { waterMlDelta: delta },
+  acknowledged: false,
+  attempted: false,
+});
+const emptyDay = () =>
+  bodySpec(date).schema.parse({
+    today: { date },
+    recent: [{ date }],
+    latestWeightKg: null,
+    latestWeightDate: null,
+  });
+
+test('undoing the only log leaves the day not logged, not 0', () => {
+  const shown = (ops: ReturnType<typeof waterOp>[]) =>
+    overlayBody(emptyDay(), ops, date)!.today!.waterMl;
+  assert.equal(shown([waterOp(1, 750)]), 750);
+  assert.equal(shown([waterOp(1, 750), waterOp(2, -750)]), null);
+  // A correction larger than what is there also lands on nothing, and a lone one changes nothing.
+  assert.equal(shown([waterOp(1, 300), waterOp(2, -750)]), null);
+  assert.equal(shown([waterOp(1, -250)]), null);
+});
+
+test('an undo that leaves some water keeps it', () => {
+  const ops = [waterOp(1, 750), waterOp(2, 250), waterOp(3, -250)];
+  assert.equal(overlayBody(emptyDay(), ops, date)!.today!.waterMl, 750);
+});
+
+test('a log the server never takes sets its queued undo aside too (#4371)', async () => {
+  const f = fixture();
+  const store = f.store();
+  await store.refresh();
+  f.setOnline(false);
+  const logged = await store.addWater(250, date);
+  await store.addWater(-250, date, undefined, logged);
+  f.setOnline(true);
+  const sent: number[] = [];
+  (f.connection as { post: unknown }).post = async (_path: string, body: unknown) => {
+    const m = (body as { mutations: { id: string; payload: { waterMlDelta: number } }[] })
+      .mutations[0];
+    sent.push(m.payload.waterMlDelta);
+    return rejection(m, false);
+  };
+  for (let attempt = 0; attempt < 8 && store.getSnapshot().operations.length; attempt++) {
+    await store.sync();
+  }
+  // Only the log was ever sent; both are gone and the day reads as it did.
+  assert.ok(sent.length >= 2);
+  assert.ok(sent.every((delta) => delta === 250));
+  assert.equal(store.getSnapshot().operations.length, 0);
+  assert.match(store.getSnapshot().setAside ?? '', /kept on this phone only/);
+  assert.equal(
+    overlayBody(store.getSnapshot().body, store.getSnapshot().operations, date)!.today!.waterMl,
+    1000,
+  );
+});
+
+test('an older server refusing a negative water change is explained in plain words', async () => {
+  const f = fixture();
+  const store = f.store();
+  await store.refresh();
+  f.setOnline(false);
+  await store.addWater(-250, date);
+  f.setOnline(true);
+  (f.connection as { post: unknown }).post = async (_path: string, body: unknown) => {
+    const m = (body as { mutations: { id: string }[] }).mutations[0];
+    return {
+      processed: 0,
+      errors: [
+        {
+          id: m.id,
+          domain: 'body_metrics',
+          date,
+          error: 'body_metrics: implausible waterMlDelta -250',
+          retryable: false,
+        },
+      ],
+    };
+  };
+  await store.sync();
+  const shown = store.getSnapshot().error ?? '';
+  assert.match(shown, /Update TrainingAi/);
+  assert.doesNotMatch(shown, /implausible|waterMlDelta/);
+});
+
+test('an undo of a log the server set aside queues nothing and says the log was not saved', async () => {
+  const f = fixture();
+  const store = f.store();
+  await store.refresh();
+  f.setOnline(false);
+  const logged = await store.addWater(250, date);
+  await store.sync();
+  f.setOnline(true);
+  (f.connection as { post: unknown }).post = async (_path: string, body: unknown) =>
+    rejection((body as { mutations: { id: string }[] }).mutations[0], false);
+  for (let attempt = 0; attempt < 5; attempt++) await store.sync();
+  assert.equal(store.getSnapshot().operations.length, 0);
+  await assert.rejects(
+    () => store.addWater(-250, date, undefined, logged),
+    /not saved, so there is nothing to undo/,
+  );
+  assert.equal(store.getSnapshot().operations.length, 0);
 });

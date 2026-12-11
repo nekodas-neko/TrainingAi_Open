@@ -1,7 +1,9 @@
 import { formatInTimeZone } from 'date-fns-tz'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import type { SleepSession } from '@trainingai/shared/types/body'
-import { perDeviceNormal, deviceOf } from '@trainingai/shared/health/per-device-normal'
+import { perDeviceNormal, deviceOf, rowsInNormalGroup } from '@trainingai/shared/health/per-device-normal'
+import { isPartialNight } from '@trainingai/shared/health/partial-night'
+import { interp } from '@trainingai/shared/stats'
 
 // Our own 0–100 Sleep Score. The weights are the ecore combiner weights recovered by
 // open_health (`Th0rgal/open_health`, docs/algorithms/score-weights.md) by regressing an
@@ -34,19 +36,6 @@ export const SLEEP_WEIGHTS = {
   /** Overnight average HR vs the sleeper's own baseline. */
   hr: 14,
 } as const
-
-/** Piecewise-linear interpolation over ascending (x, y) anchor points, clamped at both ends. */
-function interp(x: number, pts: readonly (readonly [number, number])[]): number {
-  if (x <= pts[0][0]) return pts[0][1]
-  const last = pts[pts.length - 1]
-  if (x >= last[0]) return last[1]
-  for (let i = 1; i < pts.length; i++) {
-    const [x0, y0] = pts[i - 1]
-    const [x1, y1] = pts[i]
-    if (x <= x1) return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0)
-  }
-  return last[1]
-}
 
 // Curves recalibrated 2026-07-22 (core-cards overhaul) so a *genuinely excellent* night can reach
 // ~100 while a normal-good night still stays under 90 (the session-245 intent — a very-good-but-normal
@@ -109,6 +98,27 @@ const SCHEDULE_DEV = [[0, 100], [0.4, 92], [0.8, 82], [1.2, 70], [1.8, 55], [2.5
 //
 // Awake fraction of the sleep window → penalty subtracted from the restfulness base.
 const AWAKE_PENALTY = [[0, 0], [0.05, 4], [0.1, 10], [0.2, 22], [0.35, 38]] as const
+
+// #3075 stage 4: the restlessness term comes back, in a unit we own. `restlessPeriods` stays unread
+// (the note above still holds for it). The night's restlessness is now the share of the measured
+// sleep window spent moving, from any source's per-epoch movement series
+// (`restlessnessFromMovement`, `health/sleep-recording.ts`), so a 30-second Oura epoch and a
+// one-minute epoch from another device land on the same scale, and a long night is not more
+// restless than a short one for being long. A night without a usable series has no penalty, which
+// is the behaviour before this stage. Like the awake fraction, the share is subtracted from the
+// restfulness base, never a term of its own, so the weights do not move.
+//
+// The anchors are a first calibration, set to leave ordinary movement alone: nothing up to a fifth
+// of the window, then a gentle rise to 18 points at 60%, below the awake penalty's top because a
+// movement epoch is a weaker sign of broken sleep than an awake one. Retuning them is a `tuning:` call.
+const RESTLESS_PENALTY = [[0, 0], [0.2, 0], [0.3, 3], [0.4, 8], [0.6, 18]] as const
+
+/** #3075 stage 4: the night's share of its measured sleep window spent moving, or null without a usable series. */
+export function restlessFractionOf(s: { restlessMin?: number | null; movementMeasuredMin?: number | null }): number | null {
+  return s.restlessMin != null && s.movementMeasuredMin != null && s.movementMeasuredMin > 0
+    ? s.restlessMin / s.movementMeasuredMin
+    : null
+}
 
 // Awake-time fragmentation cap (2026-08-06, owner-directed — a night with repeated work-call
 // wake-ups scored 89 "High" despite fragmented sleep, because normal duration/HRV/HR/timing
@@ -265,17 +275,23 @@ export const MAIN_SLEEP_MIN_HOURS = 4
  * weight, curve, baseline rule or the choice of which periods make the night changes.
  * 2026-10-26 (#3001): each baseline is learned from the device that measured the night, so an Oura
  * night re-scored per device no longer carries the stamp of its pooled score.
+ * 2026-11-03 (#3075 stage 3): on an Oura Cloud night with a usable hypnogram the `timing` and `schedule`
+ * terms and the habitual bed and wake hours read when sleep began and ended, not the bed window.
+ * 2026-11-04 (#3075 stages 4 and 5): restfulness takes a restlessness penalty from the source's
+ * movement series; a night its source recorded incompletely is partial and has no score; and each
+ * normal is learned from one (device, algorithm version), not one device.
  */
-export const SLEEP_SCORE_MODEL_VERSION = 'v1:per-device-baselines:2026-10-26'
+export const SLEEP_SCORE_MODEL_VERSION = 'v1:per-device-baselines:own-sleep-onset-wake:restlessness-recording-flags:2026-11-04'
 
 /**
  * The stamp for each calibration (#2237): `v1` is the stamp above, `v2` the even-gain curve on the
  * same night definition. `sleepScoreCalibrationFor` picks by wake date, so the stamp always names
- * the curve that produced the stored score.
+ * the curve that produced the stored score. Both normals-learning rules apply to both curves, so
+ * `v2` carries the per-device mark too (#3387); no V2 row exists while `SLEEP_SCORE_V2_FROM` is null.
  */
 export const SLEEP_SCORE_MODEL_VERSIONS = {
   v1: SLEEP_SCORE_MODEL_VERSION,
-  v2: 'v2:even-gain:oura-long-sleep-night',
+  v2: 'v2:even-gain:per-device-baselines:own-sleep-onset-wake:restlessness-recording-flags:2026-11-04',
 } as const
 
 /**
@@ -301,6 +317,7 @@ export const SLEEP_MODEL = {
     hrRatioToBaseline: HR_RATIO,
     scheduleWorstEndpointDeviationHours: SCHEDULE_DEV,
     awakeFractionPenalty: AWAKE_PENALTY,
+    restlessFractionPenalty: RESTLESS_PENALTY,
     awakeFractionFragmentationCapByPersonalSd: AWAKE_FRAGMENTATION_CAP,
     /** The curve scoring new nights now (#2237): V1 until `scoreCalibrationFrom` is set, V2 from that
      *  wake date on. `sleepScoreCalibrationFor(date)` picks. */
@@ -338,6 +355,13 @@ function midpointHourOf(at: Date, tz: string): number {
   const [h, m] = formatInTimeZone(at, tz, 'HH:mm').split(':').map(Number)
   return h + m / 60
 }
+
+/**
+ * #3075 stage 3. The night's bed and wake instants as the timing and schedule terms read them: when
+ * sleep began and ended where Oura's hypnogram says so, else the bed window.
+ */
+const bedAt = (s: { sleepStart: Date; onsetAt?: Date | null }) => s.onsetAt ?? s.sleepStart
+const wakeAt = (s: { sleepEnd: Date; finalWakeAt?: Date | null }) => s.finalWakeAt ?? s.sleepEnd
 
 /** Local hour-of-day (0–24, fractional) of the sleep midpoint, in the user's timezone. */
 function midpointHour(start: Date, end: Date, tz: string): number {
@@ -442,6 +466,9 @@ export interface SleepScoreBaselines {
 export interface BaselineSessionInput {
   sleepStart: Date
   sleepEnd: Date
+  /** #3075 stage 3: when sleep really began and ended, where the night has a usable hypnogram. */
+  onsetAt?: Date | null
+  finalWakeAt?: Date | null
   durationHours?: number | null
   averageHrvMs?: number | null
   avgHeartRate?: number | null
@@ -450,10 +477,16 @@ export interface BaselineSessionInput {
   durationSource?: string | null
   hrvSource?: string | null
   avgHeartRateSource?: string | null
+  /** #3075 stage 5: the source's algorithm version for the night; a normal is learned per (device, version). */
+  sourceAlgorithmVersion?: string | null
+  /** #2265: set when the owner marked the night partial; see `partial-night.ts`. */
+  partialNightAt?: Date | string | null
+  /** #3075 stage 5: set when the source said its recording of the night is incomplete; partial likewise. */
+  recordingIncomplete?: boolean | null
 }
 
-/** The night being scored, as far as `sleepScoreBaselines` needs it: which devices measured it. */
-export type ScoredNightDevices = Pick<BaselineSessionInput, 'durationSource' | 'hrvSource' | 'avgHeartRateSource'>
+/** The night being scored, as far as `sleepScoreBaselines` needs it: which devices measured it, under which algorithm. */
+export type ScoredNightDevices = Pick<BaselineSessionInput, 'durationSource' | 'hrvSource' | 'avgHeartRateSource' | 'sourceAlgorithmVersion'>
 
 /** Mean of a set of clock hours, taken on the circle so 23:50 and 00:10 average to midnight. */
 function circularMeanHour(hours: number[]): number {
@@ -479,7 +512,10 @@ export function sleepScoreBaselines(
   tz: string = DEFAULT_TZ,
   scored?: ScoredNightDevices,
 ): SleepScoreBaselines {
-  const allNights = priorSessions.filter(s => (s.durationHours ?? 0) >= MAIN_SLEEP_MIN_HOURS)
+  // #2265: a night the owner marked partial is a night by their word, however short the ring saw it,
+  // so it joins the autonomic normals (HRV and heart rate are real measurements). It never joins the
+  // schedule or awake-fraction normals below, whose inputs are the hours and clock times it lacks.
+  const allNights = priorSessions.filter(s => isPartialNight(s) || (s.durationHours ?? 0) >= MAIN_SLEEP_MIN_HOURS)
   const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
 
   // #3001: each normal is learned from the device that measured the night being scored (the same
@@ -492,8 +528,14 @@ export function sleepScoreBaselines(
     ? allNights.reduce((a, b) => (b.sleepEnd.getTime() >= a.sleepEnd.getTime() ? b : a))
     : null
   const nightDevice = scored ? deviceOf(scored.durationSource) : newestNight ? deviceOf(newestNight.durationSource) : null
+  // #3075 stage 5: and the source's algorithm version for that night, so a source that changed its
+  // algorithm starts these normals again (`per-device-normal.ts`). Absent: the newest it has sent.
+  const nightVersion = scored ? scored.sourceAlgorithmVersion ?? null : newestNight?.sourceAlgorithmVersion ?? null
   // Schedule and awake-fraction baselines are the nights of the device that measured the window.
-  const nights = nightDevice == null ? allNights : allNights.filter(s => deviceOf(s.durationSource) === nightDevice)
+  const nights = (nightDevice == null
+    ? allNights
+    : rowsInNormalGroup(allNights, s => s.durationSource, s => s.sourceAlgorithmVersion, { source: nightDevice, algorithmVersion: nightVersion }))
+    .filter(s => !isPartialNight(s))
 
   // Trailing window, newest last — see SLEEP_AUTONOMIC_BASELINE_WINDOW_NIGHTS for why these two
   // are not an all-time mean. The min-nights gates still count the windowed sample. The order is the
@@ -504,8 +546,13 @@ export function sleepScoreBaselines(
     given: string | null | undefined,
     minNights: number,
   ) => perDeviceNormal(
-    allNights.map((s, i) => ({ date: String(i).padStart(6, '0'), value: (pick(s) ?? 0) > 0 ? pick(s) : null, source: sourceOf(s) })),
-    { minNights, aggregate: 'median', window: SLEEP_AUTONOMIC_BASELINE_WINDOW_NIGHTS, device: scored ? deviceOf(given) : undefined },
+    allNights.map((s, i) => ({
+      date: String(i).padStart(6, '0'), value: (pick(s) ?? 0) > 0 ? pick(s) : null, source: sourceOf(s), algorithmVersion: s.sourceAlgorithmVersion,
+    })),
+    {
+      minNights, aggregate: 'median', window: SLEEP_AUTONOMIC_BASELINE_WINDOW_NIGHTS,
+      device: scored ? deviceOf(given) : undefined, algorithmVersion: scored ? scored.sourceAlgorithmVersion : undefined,
+    },
   ).value
   const localHour = (d: Date) => {
     const [h, m] = formatInTimeZone(d, tz, 'HH:mm').split(':').map(Number)
@@ -524,8 +571,8 @@ export function sleepScoreBaselines(
   return {
     hrvBaselineMs: autonomic(s => s.averageHrvMs, s => s.hrvSource, scored?.hrvSource, SLEEP_HRV_BASELINE_MIN_NIGHTS),
     hrBaselineBpm: autonomic(s => s.avgHeartRate, s => s.avgHeartRateSource, scored?.avgHeartRateSource, SLEEP_HR_BASELINE_MIN_NIGHTS),
-    habitualBedHour: nights.length >= SLEEP_SCHEDULE_MIN_NIGHTS ? circularMeanHour(nights.map(s => localHour(s.sleepStart))) : null,
-    habitualWakeHour: nights.length >= SLEEP_SCHEDULE_MIN_NIGHTS ? circularMeanHour(nights.map(s => localHour(s.sleepEnd))) : null,
+    habitualBedHour: nights.length >= SLEEP_SCHEDULE_MIN_NIGHTS ? circularMeanHour(nights.map(s => localHour(bedAt(s)))) : null,
+    habitualWakeHour: nights.length >= SLEEP_SCHEDULE_MIN_NIGHTS ? circularMeanHour(nights.map(s => localHour(wakeAt(s)))) : null,
     awakeFractionBaselineMean,
     awakeFractionBaselineSd,
   }
@@ -541,6 +588,9 @@ export function computeSleepScore(
   tz: string = DEFAULT_TZ,
   opts: SleepScoreOptions = {},
 ): SleepScoreResult | null {
+  // #2265: a night the owner marked partial has no sleep to score, only physiology. Its own score
+  // would be built from HRV and heart rate alone, which is not a sleep score.
+  if (isPartialNight(session)) return null
   const duration = session.durationHours
   if (duration == null || duration <= 0) return null
 
@@ -554,7 +604,7 @@ export function computeSleepScore(
   if (session.deepSleepHours != null) add('deep', SLEEP_WEIGHTS.deep, interp(session.deepSleepHours, DEEP))
   if (session.onsetLatencySec != null) add('latency', SLEEP_WEIGHTS.latency, interp(session.onsetLatencySec / 60, LATENCY))
 
-  add('timing', SLEEP_WEIGHTS.timing, interp(circularDist(midpointHour(session.sleepStart, session.sleepEnd, tz), IDEAL_MIDPOINT_HOUR), TIMING))
+  add('timing', SLEEP_WEIGHTS.timing, interp(circularDist(midpointHour(bedAt(session), wakeAt(session), tz), IDEAL_MIDPOINT_HOUR), TIMING))
 
   // Overnight HRV vs the personal baseline — the strongest recovery signal, opt-in via a supplied
   // baseline so it never fabricates a value for callers/nights that lack one.
@@ -572,20 +622,23 @@ export function computeSleepScore(
   // the early awakening that a duration-only view hides (7.00 h looks fine; waking at 05:19 against a
   // 06:35 habit does not). Circular distance, so a post-midnight bedtime doesn't read as ~24 h off.
   if (opts.habitualBedHour != null && opts.habitualWakeHour != null) {
-    const lateBed = signedHourDelta(midpointHourOf(session.sleepStart, tz), opts.habitualBedHour)
-    const earlyWake = -signedHourDelta(midpointHourOf(session.sleepEnd, tz), opts.habitualWakeHour)
+    const lateBed = signedHourDelta(midpointHourOf(bedAt(session), tz), opts.habitualBedHour)
+    const earlyWake = -signedHourDelta(midpointHourOf(wakeAt(session), tz), opts.habitualWakeHour)
     add('schedule', SLEEP_WEIGHTS.schedule, interp(Math.max(0, lateBed, earlyWake), SCHEDULE_DEV))
   }
 
-  // Restfulness — efficiency, less time spent awake inside the window. `restlessPeriods` is not
-  // read here: see the note on AWAKE_PENALTY above (finding Q-3).
+  // Restfulness — efficiency, less time spent awake inside the window, less time spent moving in it
+  // (#3075 stage 4, from the source's movement series). `restlessPeriods` is not read here: see the
+  // note on AWAKE_PENALTY above (finding Q-3).
   const awakeFrac = session.awakHours != null && session.awakHours >= 0
     ? session.awakHours / (duration + session.awakHours)
     : null
-  if (session.efficiency != null || session.awakHours != null) {
+  const restlessFrac = restlessFractionOf(session)
+  if (session.efficiency != null || session.awakHours != null || restlessFrac != null) {
     const base = session.efficiency ?? RESTFULNESS_FALLBACK_BASE
     const awakePenalty = awakeFrac != null ? interp(awakeFrac, AWAKE_PENALTY) : 0
-    add('restfulness', SLEEP_WEIGHTS.restfulness, base - awakePenalty)
+    const restlessPenalty = restlessFrac != null ? interp(restlessFrac, RESTLESS_PENALTY) : 0
+    add('restfulness', SLEEP_WEIGHTS.restfulness, base - awakePenalty - restlessPenalty)
   }
 
   const totalWeight = parts.reduce((s, p) => s + p.weight, 0)

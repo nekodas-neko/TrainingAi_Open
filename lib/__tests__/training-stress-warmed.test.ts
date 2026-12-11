@@ -15,7 +15,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 
 const SRC = readFileSync('components/sync-provider.tsx', 'utf8')
-const ENTRY = /\{\s*key:\s*'training-stress'[^}]*\}/s
+const ENTRY = /\{\s*key:\s*'training-stress'[^}]*\}/
 
 describe('training-stress is warmed on launch (Q-270)', () => {
   it('has a warm-list entry at all — the line that populates the column', () => {

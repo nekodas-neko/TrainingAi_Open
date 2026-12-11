@@ -27,15 +27,20 @@
  * `isAiPrescriptionPending` and `normalizeStoredPrescription` are real: they are the decisions.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { todayInTz } from '@trainingai/shared/date-utils'
+import { todayInTz, shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
+import { programMoveMark, trainingWeekOf } from '@trainingai/shared/ai-periodization/program-phase'
+import { prescribedBar } from '@trainingai/shared/workout/load-rounding'
 
 type Row = Record<string, unknown>
 
 const getActiveProgram = vi.fn(async (_u: string) => program() as Row | null)
 const listProgressionStyles = vi.fn(async (_u: string) => [] as Row[])
 const listExerciseLibrary = vi.fn(async () => [] as Row[])
+const listExerciseEquipment = vi.fn(async () => [] as Row[])
 const listProgramPhases = vi.fn(async (_u: string, _p: string) => [] as Row[])
 const countAllSessionsSinceStart = vi.fn(async (_u: string, _p: string) => new Map<string, number>())
+// The route reads phases and counts in one call (#4050); this answers from the two mocks above.
+const getProgramPhaseState = vi.fn(async (u: string, p: string) => ({ phases: await listProgramPhases(u, p), sessionCounts: await countAllSessionsSinceStart(u, p) }))
 const getLastExerciseLogsBatch = vi.fn(async (_u: string, _n: string[], _p?: string) => new Map<string, Row>())
 const getLastRealOneRmBatch = vi.fn(async (_u: string, _n: string[]) => new Map<string, number>())
 const getDayExerciseNames = vi.fn(async (_u: string, _d: string, _tz: string) =>
@@ -51,6 +56,15 @@ const getRecentSessionsOfType = vi.fn(async (_u: string, _s: string, _n: number)
 const getExerciseMuscleAssignments = vi.fn(async (_n: string[]) => ({}) as Record<string, Row[]>)
 const getOuraDailyDerived = vi.fn(async (_u: string, _f: string, _t: string) => [] as Row[])
 const updatePrescriptionExercisesCache = vi.fn(async (_u: string, _s: string, _p: Row) => undefined)
+// #3890: the per-lift preference read, with the week's check-in hold. None by default.
+const listExercisePreferences = vi.fn(async (_u: string, _n: string[], _o?: { checkinWeekStart?: string }) => new Map<string, Row>())
+// #3876: the program's rows and completions, read only for a type in a deload. By default the
+// program waits for its switch-over (two types on different phases), so the type's count decides.
+const waitingRows = () => [
+  periodization({ phase: 'deload' }), periodization({ programSessionId: OTHER_SESSION, phase: 'accumulation' }),
+]
+const listSessionPeriodizationForProgram = vi.fn(async (_u: string, _p: string) => waitingRows() as Row[])
+const listProgramCompletions = vi.fn(async (_u: string, _p: string, _since: Date) => [] as Row[])
 
 const buildWorkoutExercises = vi.fn((_s: unknown, _o: unknown) => [] as Row[])
 const buildAutomaticPhaseStatus = vi.fn((..._a: unknown[]) => phaseStatus() as Row)
@@ -62,11 +76,12 @@ vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser 
 vi.mock('@/lib/data', () => {
   // Built inside the returned function: `vi.mock` is hoisted above the consts above.
   const repo = async () => ({
-    getActiveProgram, listProgressionStyles, listExerciseLibrary, listProgramPhases,
-    countAllSessionsSinceStart, getLastExerciseLogsBatch, getLastRealOneRmBatch,
+    getActiveProgram, listProgressionStyles, listExerciseLibrary, listExerciseEquipment, listProgramPhases,
+    countAllSessionsSinceStart, getProgramPhaseState, getLastExerciseLogsBatch, getLastRealOneRmBatch,
     getDayExerciseNames, listPersonalRecords, getExerciseEstimates, getSessionPeriodization,
     reconcileSessionsInPhase, getMoodLog, getDayCheckin, listInjuries, getRecentSessionsOfType,
     getExerciseMuscleAssignments, getOuraDailyDerived, updatePrescriptionExercisesCache,
+    listSessionPeriodizationForProgram, listProgramCompletions, listExercisePreferences,
   })
   return { getRepository: repo, getRepositoryAsync: repo }
 })
@@ -144,8 +159,11 @@ const freshUser = (over: { timezone?: string } = {}) => {
 beforeEach(() => {
   vi.clearAllMocks()
   getActiveProgram.mockResolvedValue(program())
+  listSessionPeriodizationForProgram.mockImplementation(async () => waitingRows() as Row[])
+  listProgramCompletions.mockResolvedValue([])
   listProgressionStyles.mockResolvedValue([])
   listExerciseLibrary.mockResolvedValue([])
+  listExerciseEquipment.mockResolvedValue([])
   listProgramPhases.mockResolvedValue([])
   countAllSessionsSinceStart.mockResolvedValue(new Map())
   getLastExerciseLogsBatch.mockResolvedValue(new Map())
@@ -160,6 +178,7 @@ beforeEach(() => {
   getRecentSessionsOfType.mockResolvedValue([])
   getExerciseMuscleAssignments.mockResolvedValue({})
   getOuraDailyDerived.mockResolvedValue([])
+  listExercisePreferences.mockResolvedValue(new Map())
   buildWorkoutExercises.mockReturnValue([])
   buildAutomaticPhaseStatus.mockReturnValue(phaseStatus())
   freshUser()
@@ -246,6 +265,18 @@ describe('GET /api/workout-data?tab=meta — program structure', () => {
 
   it('answers the same for an empty tab param', async () => {
     expect((await (await get('')).json()).program.id).toBe('p-1')
+  })
+
+  // #4339: the program-structure read needs a library entry's equipment alone, so it never reads the
+  // whole library (instruction text included); the other tabs put the whole entry in their response.
+  it('reads the library for equipment only, and the other tabs read it whole', async () => {
+    await get('?tab=meta')
+    expect(listExerciseEquipment).toHaveBeenCalledTimes(1)
+    expect(listExerciseLibrary).not.toHaveBeenCalled()
+    listExerciseEquipment.mockClear()
+    await get('?tab=all')
+    expect(listExerciseLibrary).toHaveBeenCalledTimes(1)
+    expect(listExerciseEquipment).not.toHaveBeenCalled()
   })
 
   // The leader is the session furthest through the program, not the first one listed.
@@ -354,6 +385,111 @@ describe('GET /api/workout-data — the two deload entry points converge (Q-175)
   })
 })
 
+// #3876: a deload ends at generation (owner, 19 Nov: by itself after its two sessions). The read path
+// regenerated only a consumed or aged-out slot, so an unexpired deload plan, or the floor's offer to
+// move out, was served as it was and the type trained another deload. Through the route, not by
+// calling generation.
+describe('GET /api/workout-data — a deload that has done its two sessions (#3876)', () => {
+  beforeEach(() => { getActiveProgram.mockResolvedValue(program({ phaseMode: 'ai_dynamic' })) })
+  const deloadPlan = (over: Row = {}) => prescription({
+    phase: 'deload', deload: true,
+    exercises: [{ sessionExerciseId: SQUAT, name: 'Squat', sets: 2, reps: 5, pct: 55, restSec: 120, deloaded: true }],
+    ...over,
+  })
+
+  it.each([
+    ['an unexpired deload plan', deloadPlan()],
+    ['the floor\'s offer to move out', deloadPlan({ phase: 'accumulation', phaseAction: 'transition_recommended', typeOnlyMove: true })],
+  ])('regenerates %s instead of serving it', async (_label, plan) => {
+    getSessionPeriodization.mockResolvedValue(periodization({
+      phase: 'deload', sessionsInPhase: 2, prescriptionStatus: 'pending', prescription: plan,
+    }))
+    const body = await (await get('?tab=' + SESSION_ID)).json()
+    expect(body.aiPrescriptionPending).toBe(true)
+    expect(buildOptsFor()!.aiDrivesLoad).toBe(false)
+    expect(regeneratePrescriptionSingleFlight).toHaveBeenCalledTimes(1)
+  })
+
+  it('also when the day\'s inputs were already re-evaluated (the fingerprint skip)', async () => {
+    getSessionPeriodization.mockResolvedValue(periodization({
+      phase: 'deload', sessionsInPhase: 2, prescriptionStatus: 'accepted',
+      prescription: deloadPlan({ reevaluatedInputsKey: `${todayInTz('Australia/Brisbane')}|none|none|none` }),
+    }))
+    const body = await (await get('?tab=' + SESSION_ID)).json()
+    expect(body.aiPrescriptionPending).toBe(true)
+    expect(regeneratePrescriptionSingleFlight).toHaveBeenCalledTimes(1)
+  })
+
+  it('a poll reports it without firing generation', async () => {
+    getSessionPeriodization.mockResolvedValue(periodization({
+      phase: 'deload', sessionsInPhase: 2, prescriptionStatus: 'pending', prescription: deloadPlan(),
+    }))
+    const body = await (await get('?tab=' + SESSION_ID + '&poll=1')).json()
+    expect(body.aiPrescriptionPending).toBe(true)
+    expect(regeneratePrescriptionSingleFlight).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['one deload session done', { sessionsInPhase: 1, prescription: deloadPlan() }],
+    // Generation already ran the exit at this count (an aligned program's deload short of its cap
+    // stays), so regenerating again would only repeat it on every read.
+    ['a plan made at this count', { sessionsInPhase: 2, prescription: deloadPlan({ sessionsInPhaseAtPlan: 2 }) }],
+  ])('serves the plan: %s', async (_label, over) => {
+    getSessionPeriodization.mockResolvedValue(periodization({ phase: 'deload', prescriptionStatus: 'pending', ...over }))
+    const body = await (await get('?tab=' + SESSION_ID)).json()
+    expect(body.aiPrescriptionPending).toBe(false)
+    expect(buildOptsFor()!.aiDrivesLoad).toBe(true)
+    expect(regeneratePrescriptionSingleFlight).not.toHaveBeenCalled()
+  })
+})
+
+// #3876, review of acd5f2d (c): an aligned program's deload is the program's and ends at its cap,
+// which a Monday reaches with no new session. A plan the Home warm stored on the deload week's Sunday
+// was made at the type's current count, so the type's check served it and Monday was another deload.
+describe('GET /api/workout-data — an aligned program\'s deload at its cap (#3876)', () => {
+  const TZ = 'Australia/Brisbane'
+  // #3907: days are counted on the local calendar and anchored to local midday (the dates rule), not
+  // added as 24-hour blocks, which drift by an hour across a DST change outside Brisbane.
+  const middayOf = (day: string) => new Date(dateStrMidnightInTz(day, TZ).getTime() + 12 * 3_600_000)
+  const lastWeek = () => trainingWeekOf(middayOf(shiftDateStr(todayInTz(TZ), -7)), TZ)
+  const lastMonday = () => dateStrMidnightInTz(lastWeek(), TZ)
+  const at = (days: number) => middayOf(shiftDateStr(lastWeek(), days))
+  const deloadRow = (id: string, over: Row = {}) => periodization({
+    programSessionId: id, phase: 'deload', phaseStartedAt: lastMonday(), sessionsInPhase: 2,
+    pendingTransition: programMoveMark('deload'), prescriptionStatus: 'pending',
+    // Made on the deload week's Sunday: the type's count then, the program's first week not yet done.
+    prescription: prescription({ phase: 'deload', deload: true, sessionsInPhaseAtPlan: 2, programWeeksDoneAtPlan: 0 }),
+    ...over,
+  })
+  beforeEach(() => {
+    getActiveProgram.mockResolvedValue(program({ phaseMode: 'ai_dynamic' }))
+    listProgramCompletions.mockResolvedValue([
+      { programSessionId: SESSION_ID, completedAt: at(1) }, { programSessionId: SESSION_ID, completedAt: at(3) },
+      { programSessionId: OTHER_SESSION, completedAt: at(2) }, { programSessionId: OTHER_SESSION, completedAt: at(4) },
+    ])
+  })
+
+  it('regenerates the stored, not-consumed plan once the cap is reached', async () => {
+    listSessionPeriodizationForProgram.mockImplementation(async () => [deloadRow(SESSION_ID), deloadRow(OTHER_SESSION)] as Row[])
+    getSessionPeriodization.mockResolvedValue(deloadRow(SESSION_ID))
+    const body = await (await get('?tab=' + SESSION_ID)).json()
+    expect(body.aiPrescriptionPending).toBe(true)
+    expect(buildOptsFor()!.aiDrivesLoad).toBe(false)
+    expect(regeneratePrescriptionSingleFlight).toHaveBeenCalledTimes(1)
+  })
+
+  it('serves a plan made once the cap was reached: the exit already ran for it', async () => {
+    const made = (id: string) => deloadRow(id, {
+      prescription: prescription({ phase: 'deload', deload: true, sessionsInPhaseAtPlan: 2, programWeeksDoneAtPlan: 1 }),
+    })
+    listSessionPeriodizationForProgram.mockImplementation(async () => [made(SESSION_ID), made(OTHER_SESSION)] as Row[])
+    getSessionPeriodization.mockResolvedValue(made(SESSION_ID))
+    const body = await (await get('?tab=' + SESSION_ID)).json()
+    expect(body.aiPrescriptionPending).toBe(false)
+    expect(regeneratePrescriptionSingleFlight).not.toHaveBeenCalled()
+  })
+})
+
 describe('GET /api/workout-data — what drives the bar', () => {
   beforeEach(() => { getActiveProgram.mockResolvedValue(program({ phaseMode: 'ai_dynamic' })) })
 
@@ -366,6 +502,67 @@ describe('GET /api/workout-data — what drives the bar', () => {
     expect(opts.aiDrivesLoad).toBe(true)
     expect([...(opts.droppedThisCycle as Set<string>)]).toEqual([CURL])
     expect(opts.aiPhaseLabel).toBe('Accumulation')
+  })
+
+  // #3700: an expired plan used to be served once more while a background regeneration ran, and
+  // nothing repainted the screen when the new one landed. The owner trained a week-old sick-day
+  // plan that way. Aged out, it is pending regeneration, and the bar follows the program until the
+  // fresh one arrives.
+  it('keeps an accepted rest-day plan off the bar once it has expired, and regenerates it', async () => {
+    getSessionPeriodization.mockResolvedValue(periodization({
+      prescription: prescription({ phaseAction: 'rest_day_recommended' }),
+      prescriptionExpiresAt: new Date(Date.now() - 60_000),
+    }))
+    const body = await (await get('?tab=' + SESSION_ID)).json()
+    expect(buildOptsFor()!.aiDrivesLoad).toBe(false)
+    expect(body.aiPrescriptionPending).toBe(true)
+    expect(regeneratePrescriptionSingleFlight).toHaveBeenCalledTimes(1)
+  })
+
+  it('regenerates an expired PENDING rest-day offer, which never drove load and so was never aged out', async () => {
+    getSessionPeriodization.mockResolvedValue(periodization({
+      prescriptionStatus: 'pending',
+      prescription: prescription({ phaseAction: 'rest_day_recommended' }),
+      prescriptionExpiresAt: new Date(Date.now() - 60_000),
+    }))
+    const body = await (await get('?tab=' + SESSION_ID)).json()
+    expect(body.aiPrescriptionPending).toBe(true)
+    expect(regeneratePrescriptionSingleFlight).toHaveBeenCalledTimes(1)
+  })
+
+  // #3714: a pending stay drives load, and every stay is pending while auto-apply is off. Its expiry
+  // used to be ignored, so a session left unused for over a week replayed its last plan.
+  it('keeps an expired PENDING stay off the bar, and regenerates it', async () => {
+    getSessionPeriodization.mockResolvedValue(periodization({
+      prescriptionStatus: 'pending',
+      prescription: prescription({ phaseAction: 'stay' }),
+      prescriptionExpiresAt: new Date(Date.now() - 60_000),
+    }))
+    const body = await (await get('?tab=' + SESSION_ID)).json()
+    expect(buildOptsFor()!.aiDrivesLoad).toBe(false)
+    expect(body.aiPrescriptionPending).toBe(true)
+    expect(regeneratePrescriptionSingleFlight).toHaveBeenCalledTimes(1)
+  })
+
+  it('lets an unexpired pending stay drive load', async () => {
+    getSessionPeriodization.mockResolvedValue(periodization({
+      prescriptionStatus: 'pending',
+      prescription: prescription({ phaseAction: 'stay' }),
+    }))
+    const body = await (await get('?tab=' + SESSION_ID)).json()
+    expect(buildOptsFor()!.aiDrivesLoad).toBe(true)
+    expect(body.aiPrescriptionPending).toBe(false)
+    expect(regeneratePrescriptionSingleFlight).not.toHaveBeenCalled()
+  })
+
+  it('leaves an unexpired rest-day offer alone', async () => {
+    getSessionPeriodization.mockResolvedValue(periodization({
+      prescriptionStatus: 'pending',
+      prescription: prescription({ phaseAction: 'rest_day_recommended' }),
+    }))
+    const body = await (await get('?tab=' + SESSION_ID)).json()
+    expect(body.aiPrescriptionPending).toBe(false)
+    expect(regeneratePrescriptionSingleFlight).not.toHaveBeenCalled()
   })
 
   it('keeps a dismissed prescription off the bar, and its drops with it', async () => {
@@ -485,6 +682,57 @@ describe('GET /api/workout-data — the consumption-day re-evaluation', () => {
     await get('?tab=' + SESSION_ID)
     expect(getMoodLog).not.toHaveBeenCalled()
     expect(updatePrescriptionExercisesCache).not.toHaveBeenCalled()
+  })
+})
+
+// #3890: the re-evaluation runs after the serve step held the plan. Its revert puts a deloaded row's
+// pre-deload load back, which for a lift deloaded at generation is the unheld load: it is held again.
+describe('GET /api/workout-data — a deload revert in a week the check-in holds the lift (#3890)', () => {
+  const deloadedSquat = (preDeloadPct: number) => prescription({
+    exercises: [
+      { sessionExerciseId: SQUAT, name: 'Squat', sets: 2, reps: 5, pct: 50, restSec: 180, deloaded: true, deloadNote: 'Deload — quads still sore',
+        preDeload: { sets: 4, reps: 5, pct: preDeloadPct, restSec: 180 } },
+      { sessionExerciseId: CURL, name: 'Curl', sets: 3, reps: 12, pct: 60, restSec: 90 },
+    ],
+  })
+  const squatOf = (p: Row) => (p.exercises as Row[]).find(e => e.sessionExerciseId === SQUAT)!
+  beforeEach(() => {
+    getActiveProgram.mockResolvedValue(program({ phaseMode: 'ai_dynamic' }))
+    listExerciseLibrary.mockResolvedValue([
+      { name: 'Squat', exerciseType: 'weighted', equipment: ['barbell'], muscles: [] },
+      { name: 'Curl', exerciseType: 'weighted', equipment: ['dumbbell'], muscles: [] },
+    ])
+    getLastRealOneRmBatch.mockResolvedValue(new Map([['Squat', { estimated1rm: 100 }]]) as never)
+    getLastExerciseLogsBatch.mockResolvedValue(new Map([['Squat', { estimated1rm: 100, sets: [{ weightKg: 70, reps: 5 }, { weightKg: 65, reps: 5 }] }]]))
+  })
+
+  it('a held lift reverted when the soreness clears comes back at its last bar, in the response and the cache', async () => {
+    getSessionPeriodization.mockResolvedValue(periodization({ prescription: deloadedSquat(85) }))
+    await get('?tab=' + SESSION_ID)
+    const unheldCurl = (updatePrescriptionExercisesCache.mock.calls[0][2] as { exercises: Row[] }).exercises[1]
+    updatePrescriptionExercisesCache.mockClear()
+    buildWorkoutExercises.mockClear()
+    freshUser()
+    listExercisePreferences.mockResolvedValue(new Map([['Squat', {
+      repMin: null, repMax: null, restSec: null, nextLoadStep: null, setsDelta: null, oneShotSetAt: null, checkinHeld: true,
+    }]]))
+    getSessionPeriodization.mockResolvedValue(periodization({ prescription: deloadedSquat(85) }))
+    await get('?tab=' + SESSION_ID)
+    const cached = updatePrescriptionExercisesCache.mock.calls[0][2] as Row
+    expect(squatOf(cached)).toMatchObject({ deloaded: false, sets: 4, reps: 5 })
+    expect(prescribedBar(100, squatOf(cached).pct as number, ['barbell'])).toBe(70)
+    expect((cached.checkinHold as { rows: Record<string, { pct: number }> }).rows[SQUAT].pct).toBe(85)
+    const served = buildOptsFor()!.aiPrescription as Row
+    expect(squatOf(served).pct).toBe(squatOf(cached).pct)
+    expect((cached.exercises as Row[])[1]).toEqual(unheldCurl)
+  })
+
+  it('a lift with no hold is reverted to its own load, exactly as before', async () => {
+    getSessionPeriodization.mockResolvedValue(periodization({ prescription: deloadedSquat(85) }))
+    await get('?tab=' + SESSION_ID)
+    const cached = updatePrescriptionExercisesCache.mock.calls[0][2] as Row
+    expect(squatOf(cached)).toMatchObject({ deloaded: false, sets: 4, pct: 85 })
+    expect(cached.checkinHold).toBeUndefined()
   })
 })
 

@@ -4,6 +4,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import {
   offProductToNutrition, OFF_FIELDS, OFF_TIMEOUT_MS, type OffProduct, offFetchJson } from '@trainingai/shared/nutrition/open-food-facts'
 import type { NutritionScanResult } from '@trainingai/shared/types/nutrition'
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * Search a real food database by name.
@@ -109,7 +110,7 @@ export async function GET(req: Request) {
       headers: { 'Cache-Control': 'private, no-store' },
     })
   } catch (e) {
-    console.error('[food-search] Open Food Facts lookup failed', e)
+    logError('[food-search] Open Food Facts lookup failed', e)
     return NextResponse.json({ results: [], unavailable: true } satisfies FoodSearchResponse)
   } finally {
     clearTimeout(timeout)

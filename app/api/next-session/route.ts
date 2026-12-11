@@ -4,6 +4,9 @@ import { getRepository } from "@/lib/data";
 import { DEFAULT_TZ } from "@trainingai/shared/date-utils";
 import { estimateProgramSessionMin } from "@trainingai/shared/workout/program-session-duration";
 import { prescriptionDrivesLoad } from "@trainingai/shared/ai-periodization/apply-prescription";
+import { serveStoredPrescription } from "@trainingai/shared/ai-periodization/program-phase";
+import { fitStoredPlanToCheckinBudget } from "@trainingai/shared/ai-periodization/checkin-plan-budget";
+import { adoptPendingAiPlan } from "@trainingai/shared/ai-periodization/pending-plan-adoption";
 
 export async function GET() {
   const session = await auth();
@@ -19,7 +22,11 @@ export async function GET() {
     // because the drop below depends on the prescription and would otherwise serialise them, and
     // then trimmed to what survives the drop, so the response is exactly what it was.
     const [state, assignments, styles, equipmentByName] = await Promise.all([
-      repo.getSessionPeriodization(userId, recommendation.session.id),
+      // #3890: in the applies-to week, the weekly check-in's shorter session (no model call).
+      repo.getSessionPeriodization(userId, recommendation.session.id)
+        .then(st => st && fitStoredPlanToCheckinBudget(userId, recommendation.session!.id, repo, tz, st))
+        // #3900 review (H): a plan left `pending` from before the AI plan applied every plan by itself.
+        .then(st => st && adoptPendingAiPlan(userId, recommendation.session!.id, repo, tz, recommendation.program, st)),
       // Q-115-followup: lets the sore-muscle check-in predict the same whole-session escalation
       // computePerExerciseDeload applies server-side, instead of guessing from the flat
       // muscleGroups list (no main/secondary role information).
@@ -31,15 +38,19 @@ export async function GET() {
     ]);
     // Reflect a Workout Review "drop this cycle" in the home card's exercise count / duration
     // estimate, matching what the workout screen will actually show.
-    const p = state?.prescription;
-    if (p?.droppedExerciseIds?.length && state && prescriptionDrivesLoad(p.phaseAction, state.prescriptionStatus)) {
+    // #3716: an aged-out prescription is not the plan (#3700), so neither its drops nor its
+    // duration reach the Home card. Opening the session regenerates it. #3907: nor does a plan whose
+    // deload has ended (#3876), by the same served-plan check as the card's read.
+    const served = state ? await serveStoredPrescription(repo, userId, recommendation.program, state, tz) : null;
+    const p = served?.prescription;
+    const drives = !!p && !!served && prescriptionDrivesLoad(p.phaseAction, served.prescriptionStatus);
+    if (drives && p.droppedExerciseIds?.length) {
       const dropped = new Set(p.droppedExerciseIds);
       recommendation.session = {
         ...recommendation.session,
         exercises: recommendation.session.exercises.filter(e => !dropped.has(e.id)),
       };
     }
-    const drives = !!p && !!state && prescriptionDrivesLoad(p.phaseAction, state.prescriptionStatus);
     recommendation.estimatedDurationMin = drives && p.estimatedSessionDurationMin > 0
       ? p.estimatedSessionDurationMin
       : estimateProgramSessionMin(

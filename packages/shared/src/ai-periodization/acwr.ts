@@ -1,4 +1,5 @@
 import { median } from '@trainingai/shared/stats'
+import { BAND_COLOR } from '@trainingai/shared/health/score-band'
 import { DEFAULT_TZ, dateStrMidnightInTz, midnightDaysAgoInTz, shiftDateStr, toAestDay } from '@trainingai/shared/date-utils'
 
 export interface AcwrSession { startedAt: Date; volumeKg: number }
@@ -285,7 +286,7 @@ export interface AcwrBand {
 //   optimalMax  1.3  band ceiling — above is amber. The running recovery gate holds back here.
 //   elevatedMin 1.2  the ONE deliberate exception, and it is inside the optimal band: the
 //                    early-deload card fires before the band turns amber because it is paired
-//                    with a readiness score under 45 — the pair is the signal, not the number.
+//                    with a readiness score under EARLY_DELOAD_SCORE_MAX (51 since #3778) — the pair is the signal, not the number.
 //                    Aligning it to optimalMax would change who sees the card.
 //   highMax     1.5  where the two HARD actions fire — the emergency-deload trigger and the
 //                    Activity-score over-exertion taper. Both were 1.5 by coincidence of typing.
@@ -297,9 +298,9 @@ export const ACWR_THRESHOLDS = { veryLowMax: 0.6, lowMax: 0.8, optimalMax: 1.3, 
 // the Health explainer copy, and the readiness-score modifier all disagreed).
 export function acwrBand(acwr: number): AcwrBand {
   if (acwr < ACWR_THRESHOLDS.lowMax) return { key: 'low', label: 'Undertraining', color: '#94a3b8' }
-  if (acwr <= ACWR_THRESHOLDS.optimalMax) return { key: 'optimal', label: 'Optimal', color: '#22c55e' }
-  if (acwr <= ACWR_THRESHOLDS.highMax) return { key: 'high', label: 'High', color: '#f59e0b' }
-  return { key: 'very_high', label: 'Very High', color: '#ef4444' }
+  if (acwr <= ACWR_THRESHOLDS.optimalMax) return { key: 'optimal', label: 'Optimal', color: BAND_COLOR.good }
+  if (acwr <= ACWR_THRESHOLDS.highMax) return { key: 'high', label: 'High', color: BAND_COLOR.warning }
+  return { key: 'very_high', label: 'Very High', color: BAND_COLOR.bad }
 }
 
 // For clients that only have the server-reported interpretation key (e.g. from
@@ -341,6 +342,11 @@ export function trainingLoadBand(load: AcwrResult, program: ProgramAgeInput | nu
   if (remaining > 0) return { acwr: null, acuteLoad, chronicLoad, interpretation: 'baselining', baselineDaysRemaining: remaining }
   return { acwr: parseFloat(load.acwr.toFixed(2)), acuteLoad, chronicLoad, interpretation: acwrBand(load.acwr).key }
 }
+
+/** Foster monotony cut-offs, once (#4255): above `MONOTONY_HIGH` is high, above `MONOTONY_WATCH` is
+ *  worth watching. The Body screen's meter and the running recovery gate both read these. */
+export const MONOTONY_HIGH = 2.0
+export const MONOTONY_WATCH = 1.5
 
 export interface MonotonyStrainResult {
   monotony: number | null

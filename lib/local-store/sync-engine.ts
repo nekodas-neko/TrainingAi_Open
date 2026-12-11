@@ -1,5 +1,7 @@
-import { getLocalStore } from './index';
+import { getLocalStore, getUngatedLocalStore, type LocalStore } from './index';
 import { reconcileDeadLetters } from './dead-letter-signal';
+import { verifyDataEpoch } from './data-epoch';
+import { freshnessFor, everyRowIsFresh } from './pull-freshness';
 import { resolveFailedOutboxIds, serverBackoffMs, buildWorkoutLogPayload } from './sync-helpers';
 import type { SyncDelta } from '@/lib/data/repository';
 import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role';
@@ -15,6 +17,7 @@ import type {
   LocalProgramSession, LocalSessionExercise, LocalSchedule, LocalScheduleDay,
   LocalStyleSet,
 } from './types';
+import { logError } from '@/lib/observability/log-error'
 
 const MIN_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -79,6 +82,24 @@ function mergeSyncedDomains(into: SyncedDomains, from: SyncedDomains): void {
   }
 }
 
+// Overlapping pulls fetch concurrently but apply one at a time (#3484). Unserialised, a stale pull's
+// shorter post-apply chain could write the cursor before a newer pull's longer one, leaving the
+// cursor at the newer time with the stale rows on top: a retired food searchable again, and no
+// later pull re-delivering its tombstone. The tail is released in a `finally` and never rejects, so
+// a failed pull cannot block the next.
+let applyTail: Promise<void> = Promise.resolve();
+async function withApplyLock<T>(fn: () => Promise<T>): Promise<T> {
+  const previous = applyTail;
+  let release!: () => void;
+  applyTail = new Promise<void>(resolve => { release = resolve; });
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}
+
 // `fullResync` re-pulls from epoch (since=0) instead of the incremental cursor. The delta
 // cursor is monotonic, so once `lastSyncAt` passes a change it is never re-carried — which
 // leaves the on-device program mirror holding stale session ids after an edit that a later
@@ -92,11 +113,20 @@ export async function pullDelta(userId: string, force = false, fullResync = fals
   // calls this with force=true, bypassing the interval throttle below).
   if (Date.now() < pullBackoffUntil) return null;
 
+  // #3369: a pull would write the server's (reset) state under local rows that predate the reset,
+  // and the push below would send those rows back. Settle whether this device is behind a reset
+  // first; if it is, it wipes and reloads, and neither happens.
+  if (await verifyDataEpoch(userId) !== 'ok') return null;
+
   // Throttle to once every 5 minutes (bypassed when force = true)
   if (!force && Date.now() - lastSyncMs < MIN_SYNC_INTERVAL_MS) return null;
 
   // Fall back to Dexie for the authoritative timestamp (survives page refresh)
   const lastSync = fullResync ? new Date(0) : await store.getLastSyncAt();
+
+  // Set when the store was cleared (sign-out) while this pull waited for the apply lock. Not a network
+  // failure, so it must not start a backoff for whoever signs in next.
+  let abandoned = false;
 
   async function pullPage(sinceIso: string): Promise<{
     count: number; domains: SyncedDomains; syncedAt: string; hasMore: boolean;
@@ -151,6 +181,8 @@ export async function pullDelta(userId: string, force = false, fullResync = fals
     sleepQuality: String(r.sleepQuality),
     bodyState:    (r.bodyState as string[]) ?? [],
     soreMuscles:  (r.soreMuscles as string[]) ?? [],
+    // #3764: kept on pull, or the upsert's `suggested_sore_muscles=excluded…` nulls the phone's copy.
+    suggestedSoreMuscles: (r.suggestedSoreMuscles as string[] | null | undefined) ?? null,
     updatedAt:    toIso(r.updatedAt),
     deletedAt:    r.deletedAt ? toIso(r.deletedAt) : null,
     syncStatus:   'synced' as const,
@@ -195,6 +227,15 @@ export async function pullDelta(userId: string, force = false, fullResync = fals
     // applies the same nap rule as the server's card. Null for any other source, and from an older
     // server's reply, which reads as the rule's "type unknown".
     ouraSleepType:   (r.ouraSleepType as string) ?? null,
+    // #3582 — the server's derived onset, final wake and awakenings; absent from an older server's reply.
+    onsetAt:         r.onsetAt ? toIso(r.onsetAt) : null,
+    finalWakeAt:     r.finalWakeAt ? toIso(r.finalWakeAt) : null,
+    computedAwakenings: typeof r.computedAwakenings === 'number' ? r.computedAwakenings : null,
+    // #3600 — the generic recording fields; absent from an older server's reply and from a source that sent none.
+    restlessMin:     typeof r.restlessMin === 'number' ? r.restlessMin : null,
+    movementMeasuredMin: typeof r.movementMeasuredMin === 'number' ? r.movementMeasuredMin : null,
+    recordingIncomplete: r.recordingIncomplete === true ? true : null,
+    sourceAlgorithmVersion: typeof r.sourceAlgorithmVersion === 'string' ? r.sourceAlgorithmVersion : null,
     syncStatus:      'synced' as const,
     updatedAt:       toIso(r.updatedAt),
   } satisfies LocalSleepSession));
@@ -275,21 +316,10 @@ export async function pullDelta(userId: string, force = false, fullResync = fals
   // the ones that differ from the local copy count as changes, or every pull would read as news.
   // `personalRecordsComplete` also means a best missing from the set is gone on the server.
   // A reply that carries the flag but no array is malformed, and must not read as "the server has none".
+  // The diff against the local copy is read inside the apply lock (below), not here: read before it, a
+  // stale pull queued behind a newer one would diff against bests the newer pull has not yet written.
   const bestsComplete = raw.personalRecordsComplete === true && Array.isArray(raw.personalRecords);
   let personalRecords = serverBests;
-  if (bestsComplete) {
-    try {
-      const local = new Map((await store!.getPersonalRecords()).map(b => [b.exerciseName, b]));
-      personalRecords = serverBests.filter(b => {
-        const have = local.get(b.exerciseName);
-        return !have || have.estimated1rm !== b.estimated1rm || have.achievedAt !== b.achievedAt || have.exerciseId !== b.exerciseId;
-      });
-    } catch (err) {
-      // Same as the applyDelta failure below: a broken local schema throws here, so report a failed page.
-      console.error('[pullDelta] reading local bests failed — local store may be out of schema:', err);
-      return null;
-    }
-  }
 
   const ouraDaily = ((raw.ouraDaily ?? []) as Record<string, unknown>[]).map(r => ({
     day:                  String(r.day),
@@ -453,7 +483,10 @@ export async function pullDelta(userId: string, force = false, fullResync = fals
     syncStatus:    'synced' as const,
   } satisfies LocalPrescribedRun));
 
-  const programs = (raw.programs as Record<string, unknown>[]).map(r => ({
+  // #4145: a deleted program rides the delta with `deletedAt` set. The device mirror holds no tombstone
+  // (and so needs no schema change): the program is left out here and the roster prune below removes
+  // the copy it already holds, children and all. An undo sends it again with `deletedAt` null.
+  const programs = (raw.programs as Record<string, unknown>[]).filter(r => !r.deletedAt).map(r => ({
     id:                     String(r.id),
     name:                   String(r.name),
     isActive:               Boolean(r.isActive),
@@ -542,6 +575,7 @@ export async function pullDelta(userId: string, force = false, fullResync = fals
     // A food item's definition is near-immutable, so its creation time is the honest ordering key.
     // Giving the server a real `updated_at` is a migration, and a migration ships alone.
     updatedAt:    toIso(r.createdAt),
+    deletedAt:    r.deletedAt ? toIso(r.deletedAt) : null,
   } satisfies LocalFoodItem));
 
   const foodLogs = ((raw.foodLogs ?? []) as Record<string, unknown>[]).map(r => ({
@@ -718,56 +752,118 @@ export async function pullDelta(userId: string, force = false, fullResync = fals
     workoutSessions, activityLogs, fitnessTests, prescribedRuns, programs, programSessions, sessionExercises,
     schedules, scheduleDays, progressionStyles, styleSets,
     foodItems, foodLogs, supplements, supplementLogs, injuries,
-    exerciseLogs, setLogs, personalRecords, ouraDaily, ouraDailySummary, ouraDailyDerived, dayCheckins,
+    exerciseLogs, setLogs, personalRecords: serverBests, ouraDaily, ouraDailySummary, ouraDailyDerived, dayCheckins,
     mealPlans, mealPlanVariants, mealPlanMeals, planMealAnswers };
-  const count = Object.values(delta).reduce((n, rows) => n + rows.length, 0);
 
   let prunedPrograms = 0;
   let prunedBests = 0;
+  let bestsReadFailed = false;
+  // #3654: which domains this page changes on the device, read before it is applied (see
+  // `pull-freshness.ts`). An incremental pull re-sends the server's overlap; a full re-pull or a
+  // restore counts every row, as before.
+  const isFresh = fullResync || restore ? everyRowIsFresh : freshnessFor(store!);
+  const byId = (r: { id: string }) => r.id;
+  let fresh = noSyncedDomains();
   try {
-    await store!.applyDelta(delta);
-    // RV-174: a deleted program or style leaves no row in any delta, so the mirror is pruned to the
-    // server's roster. Only when the server sent one — an absent roster must never read as "none".
-    const asIds = (v: unknown) => (Array.isArray(v) ? v.map(String) : undefined);
-    prunedPrograms = await store!.pruneProgramStructure(asIds(raw.programRoster), asIds(raw.progressionStyleRoster));
-    if (bestsComplete) prunedBests = await store!.prunePersonalRecords(serverBests.map(b => b.exerciseName));
-    await store!.setLastSyncAt(raw.syncedAt);
+    await withApplyLock(async () => {
+      // Waiting for the lock can outlast a sign-out: `clearLocalStoreData` empties the tables and
+      // drops the cached store, so this pull would write the old account's rows back under the wipe.
+      if (getLocalStore(userId) !== store) { abandoned = true; return; }
+      if (bestsComplete) {
+        try {
+          const local = new Map((await store!.getPersonalRecords()).map(b => [b.exerciseName, b]));
+          personalRecords = serverBests.filter(b => {
+            const have = local.get(b.exerciseName);
+            return !have || have.estimated1rm !== b.estimated1rm || have.achievedAt !== b.achievedAt || have.exerciseId !== b.exerciseId;
+          });
+          delta.personalRecords = personalRecords;
+        } catch (err) {
+          // Same as the applyDelta failure below: a broken local schema throws here, so report a failed page.
+          logError('[pullDelta] reading local bests failed — local store may be out of schema:', err);
+          bestsReadFailed = true;
+          return;
+        }
+      }
+      try {
+        fresh = {
+          biometrics: await isFresh('body_metrics', bodyMetrics, r => r.date) ||
+                      await isFresh('mood_logs', moodLogs, r => r.logDate) ||
+                      await isFresh('sleep_sessions', sleepSessions, byId),
+          // A program's or a style's children ride only with a changed parent (LB-66), so the parents decide.
+          programs:   await isFresh('local_programs', programs, byId) ||
+                      await isFresh('local_progression_styles', progressionStyles, byId),
+          workouts:   await isFresh('workout_sessions', workoutSessions, byId) ||
+                      await isFresh('exercise_logs', exerciseLogs, byId) ||
+                      await isFresh('set_logs', setLogs, byId),
+          // `food_items` has no server `updated_at`, so a held food cannot be told unchanged from
+          // changed: a food this device lacks counts, and so does any tombstone, since a merge's keeper
+          // rides with one (#3476). A food re-sent beside a re-sent log is held and counts for nothing.
+          nutrition:  await isFresh('food_logs', foodLogs, byId) ||
+                      (foodItems.length > 0 && await isFresh('food_items', foodItems.filter(f => !f.deletedAt), byId)) ||
+                      foodItems.some(f => f.deletedAt),
+          supplements: await isFresh('supplements', supplements, byId) ||
+                       await isFresh('supplement_logs', supplementLogs, byId),
+          activity:    await isFresh('activity_logs', activityLogs, byId),
+          fitnessTests: await isFresh('fitness_tests', fitnessTests, byId),
+          running:     await isFresh('prescribed_runs', prescribedRuns, byId),
+          injuries:    await isFresh('injuries', injuries, byId),
+          ouraDaily:   await isFresh('oura_daily', ouraDaily, r => r.day),
+          dayCheckins: await isFresh('day_checkins', dayCheckins, r => `${r.logDate}|${r.phase}`),
+          // Variants and meals ride their plan's page, so the plan and the answers decide.
+          mealPlans:   await isFresh('meal_plans', mealPlans, byId) ||
+                       await isFresh('plan_meal_answers', planMealAnswers, byId),
+        };
+      } catch (err) {
+        // A read that fails here must not cost the pull: count the page as the old code did.
+        logError('[pullDelta] reading held rows failed — counting every pulled row as a change:', err);
+        fresh = {
+          biometrics: true, programs: true, workouts: true, nutrition: true, supplements: true, activity: true,
+          fitnessTests: true, running: true, injuries: true, ouraDaily: true, dayCheckins: true, mealPlans: true,
+        };
+      }
+      await store!.applyDelta(delta);
+      // RV-174: a deleted program or style leaves no row in any delta, so the mirror is pruned to the
+      // server's roster. Only when the server sent one — an absent roster must never read as "none".
+      const asIds = (v: unknown) => (Array.isArray(v) ? v.map(String) : undefined);
+      prunedPrograms = await store!.pruneProgramStructure(asIds(raw.programRoster), asIds(raw.progressionStyleRoster));
+      if (bestsComplete) prunedBests = await store!.prunePersonalRecords(serverBests.map(b => b.exerciseName));
+      await store!.setLastSyncAt(raw.syncedAt);
+    });
   } catch (err) {
     // A broken local schema throws here, not at the fetch — and this used to propagate straight
     // out of pullDelta into a bare .catch(() => null), so the owner saw "Sync failed" with no
     // clue that the fault was on the device (2026-08-02). Report it as a failed page: the caller
     // already backs off correctly, and the cause is now in the device log.
-    console.error('[pullDelta] applyDelta failed — local store may be out of schema:', err);
+    logError('[pullDelta] applyDelta failed — local store may be out of schema:', err);
     return null;
   }
+  if (abandoned || bestsReadFailed) return null;
+  const count = Object.values(delta).reduce((n, rows) => n + rows.length, 0);
 
   return {
     count: count + prunedPrograms + prunedBests,
+    // Each flag is raised by a row that changes the device (`fresh`, #3654), not by every row the page
+    // carried: the server's overlap re-sends rows the device already holds.
     domains: {
-      biometrics:  bodyMetrics.length > 0 || moodLogs.length > 0 || sleepSessions.length > 0,
-      programs:    prunedPrograms > 0 || programs.length > 0 || progressionStyles.length > 0 ||
-                   programSessions.length > 0 || sessionExercises.length > 0 ||
-                   schedules.length > 0 || scheduleDays.length > 0 || styleSets.length > 0,
+      biometrics:  fresh.biometrics,
+      programs:    prunedPrograms > 0 || fresh.programs,
       // set_logs are cursored on their own `updated_at`, so a set edited on its own arrives without
       // its exercise log — and every workout summary is derived from sets.
-      workouts:    workoutSessions.length > 0 || exerciseLogs.length > 0 || setLogs.length > 0 ||
-                   personalRecords.length > 0 || prunedBests > 0,
-      nutrition:   foodItems.length > 0 || foodLogs.length > 0,
-      supplements: supplements.length > 0 || supplementLogs.length > 0,
-      activity:    activityLogs.length > 0,
-      fitnessTests: fitnessTests.length > 0,
-      running:     prescribedRuns.length > 0,
-      injuries:    injuries.length > 0,
+      workouts:    fresh.workouts || personalRecords.length > 0 || prunedBests > 0,
+      nutrition:   fresh.nutrition,
+      supplements: fresh.supplements,
+      activity:    fresh.activity,
+      fitnessTests: fresh.fitnessTests,
+      running:     fresh.running,
+      injuries:    fresh.injuries,
       // `ouraDailySummary` / `ouraDailyDerived` deliberately raise nothing: the phone is their only
       // writer, so a pull carries them back only as the echo of its own backup push (or a restore),
       // and invalidating every Oura-derived cache on each echo would blank first paint for no change.
-      ouraDaily:   ouraDaily.length > 0,
-      dayCheckins: dayCheckins.length > 0,
+      ouraDaily:   fresh.ouraDaily,
+      dayCheckins: fresh.dayCheckins,
       // Rides the mealPlans flag rather than getting its own: the answers only mean anything
       // beside the plan they answer, and every consumer that reacts to one needs the other.
-      // Variants and meals ride their plan's page today; listed so the flag still holds if they stop.
-      mealPlans:   mealPlans.length > 0 || mealPlanVariants.length > 0 || mealPlanMeals.length > 0 ||
-                   planMealAnswers.length > 0,
+      mealPlans:   fresh.mealPlans,
     },
     // Old servers omit hasMore entirely, which reads as false — one page, done:
     // fully backwards compatible.
@@ -788,6 +884,7 @@ export async function pullDelta(userId: string, force = false, fullResync = fals
       // Only a first-page failure is a "dead network" signal worth backing off —
       // a later-page failure mid-pagination keeps its partial progress (already
       // persisted via setLastSyncAt inside pullPage) and retries promptly next time.
+      if (abandoned) return null;
       if (pageN === 0) {
         consecutivePullFailures += 1;
         pullBackoffUntil = Date.now() + serverBackoffMs(consecutivePullFailures);
@@ -995,9 +1092,28 @@ export function pushMutations(userId: string): Promise<PushResult> {
   return trailing;
 }
 
-async function pushMutationsOnce(userId: string): Promise<PushResult> {
-  const store = getLocalStore(userId);
+/**
+ * #3369: drain only this account's own queued writes, through the store before the owner gate has
+ * claimed it. The one caller is the device-owner check, which is about to wipe a store it cannot
+ * attribute and first tries to save what the signed-in account queued. **Skips the stranded-row
+ * sweeps below**: they re-queue local rows under `userId`, which on a store of unknown ownership is
+ * exactly the adoption the wipe exists to prevent. Never throws; a failed push loses nothing that
+ * the wipe was not going to lose anyway.
+ *
+ * `signal` is the caller's cap: no new request starts once it aborts, and an in-flight one is
+ * cancelled. The caller waits for this to return before it wipes, so it never overlaps the wipe.
+ */
+export async function pushOwnOutboxBeforeWipe(userId: string, signal?: AbortSignal): Promise<void> {
+  try {
+    const store = getUngatedLocalStore(userId);
+    if (store) await pushMutationsOnce(userId, store, signal);
+  } catch { /* best effort */ }
+}
+
+async function pushMutationsOnce(userId: string, ungatedStore?: LocalStore, signal?: AbortSignal): Promise<PushResult> {
+  const store = ungatedStore ?? getLocalStore(userId);
   if (!store) return null;
+  const outboxOnly = ungatedStore !== undefined;
 
   // K3: seed the dead-letter badge + fire a one-time toast for any workout that
   // dead-lettered. Runs before the backoff gate so the badge reflects reality even
@@ -1006,26 +1122,31 @@ async function pushMutationsOnce(userId: string): Promise<PushResult> {
 
   if (Date.now() < push5xxUntil) return null;
 
+  // #3369: before anything is read from the outbox. A device that holds data from before an admin
+  // reset wipes it here, outbox included, instead of sending it under the fresh sign-in.
+  if (await verifyDataEpoch(userId) !== 'ok') return null;
+
   // Re-queue workouts stranded by a double failure (POST threw AND queueMutation
   // threw): pending locally, absent from the outbox. Grace period avoids racing
   // a direct POST that is still in flight.
   const strandedCutoff = new Date(Date.now() - 5 * 60_000).toISOString();
-  try {
-    const cutoff = strandedCutoff;
-    const stranded = await store.getStrandedPendingWorkouts(cutoff);
-    for (const h of stranded) {
-      for (const el of h.exerciseLogs) {
-        const { date, payload } = buildWorkoutLogPayload(h.session, el);
-        await store.queueMutation({ userId, domain: 'workout_log', date, payload });
+  if (!outboxOnly) {
+    try {
+      const stranded = await store.getStrandedPendingWorkouts(strandedCutoff);
+      for (const h of stranded) {
+        for (const el of h.exerciseLogs) {
+          const { date, payload } = buildWorkoutLogPayload(h.session, el);
+          await store.queueMutation({ userId, domain: 'workout_log', date, payload });
+        }
       }
-    }
-  } catch { /* sweep is best-effort; the normal queue still drains */ }
+    } catch { /* sweep is best-effort; the normal queue still drains */ }
+  }
 
   // Heal food logs stranded by the D-1 envelope drop: their food_item never
   // reached the server, so re-queue the item (ordered ahead) and re-open the log.
   // One-shot per row — a healed log leaves the 'failed' set, so this can't loop.
   try {
-    await store.requeueStrandedFoodItems(userId);
+    if (!outboxOnly) await store.requeueStrandedFoodItems(userId);
   } catch { /* best-effort; the normal queue still drains */ }
 
   // DV-8 heal: food-log DELETE tombstones left `pending` with their outbox entry already gone,
@@ -1037,7 +1158,7 @@ async function pushMutationsOnce(userId: string): Promise<PushResult> {
   // Self-limiting rather than one-shot: a re-queued tombstone has an outbox entry, so the next
   // sweep does not see it. If its push fails the entry stays and it still is not re-swept.
   try {
-    await store.requeueStrandedFoodTombstones(userId, strandedCutoff);
+    if (!outboxOnly) await store.requeueStrandedFoodTombstones(userId, strandedCutoff);
   } catch { /* best-effort; the normal queue still drains */ }
 
   const pending = await store.getPendingMutations(userId);
@@ -1053,11 +1174,13 @@ async function pushMutationsOnce(userId: string): Promise<PushResult> {
   let anyRequestOk = false;
 
   for (let i = 0; i < pending.length; i += PUSH_CHUNK_SIZE) {
+    if (signal?.aborted) break;
     const chunk = pending.slice(i, i + PUSH_CHUNK_SIZE);
     let res: Response;
     try {
       res = await fetch('/api/sync/push', {
         method: 'POST',
+        signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mutations: await Promise.all(
@@ -1289,7 +1412,7 @@ async function pushMutationsOnce(userId: string): Promise<PushResult> {
       // The entry stays queued and the next push retries it, which self-heals as soon as the
       // local write works. The cost is that a permanently-throwing arm retries forever — loud
       // in the log, and strictly better than the silent permanent strand it replaces.
-      console.error('[sync] confirm failed, leaving mutation queued:', m.domain, err);
+      logError(`[sync] confirm failed, leaving mutation queued: ${m.domain}`, err);
     }
   }
 

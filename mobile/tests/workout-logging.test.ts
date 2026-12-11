@@ -1,6 +1,7 @@
 import {
   defaultTimers,
   displayLoad,
+  loadLabel,
   storedLoad,
 } from '../src/features/workouts/logging/preferences.ts';
 import { previousValueChanges } from '../src/features/workouts/logging/reuse.ts';
@@ -14,12 +15,18 @@ import {
   emptyJournal,
   finishWorkout,
   mutationFor,
+  openJournal,
   readJournal,
+  UPLOADED_WORKOUT_RETENTION_MS,
+  DISCARDED_WORKOUT_RETENTION_MS,
+  type WorkoutRecord,
 } from '../src/features/workouts/logging/workout.ts';
 import {
   PROGRAM_AS_WRITTEN,
   WorkoutJournalStore,
 } from '../src/features/workouts/logging/WorkoutJournalStore.ts';
+import { loadBasis, plannedKg } from '../src/features/workouts/logging/targets.ts';
+import { workoutCalendarEvent } from '../src/features/platform/data/CalendarStore.ts';
 import { workoutFlow } from '../src/features/workouts/logging/flow.ts';
 import {
   formatSetLoad,
@@ -172,7 +179,7 @@ test('finish validation prevents empty workouts, incomplete running sets and inv
   assert.equal(f.controller.getSnapshot().data.workouts[0].status, 'active');
 });
 
-test('prescribed loads, rated effort and accepted back-off survive reopening and preserve the original targets', async (t) => {
+test('prescribed loads, a rated set from an earlier build and an accepted back-off survive reopening and preserve the original targets', async (t) => {
   const f = await setup(t);
   Object.assign(f.response.exercises[0], {
     estimated1rm: 95,
@@ -201,10 +208,23 @@ test('prescribed loads, rated effort and accepted back-off survive reopening and
   const [first, second] = exercise.sets;
   f.controller.updateSet(id, exerciseId, first.id, 'weight', '55');
   f.controller.updateSet(id, exerciseId, first.id, 'reps', '6');
-  assert.equal(await f.controller.rateSet(id, exerciseId, first.id, 11), false);
-  assert.equal(await f.controller.rateSet(id, exerciseId, first.id, 10), true);
   await f.controller.recordSet(id, exerciseId, first.id);
   workout = f.controller.getSnapshot().data.workouts[0];
+  // #4061: the set card has no RPE row, so a set logged now is never rated and never offers a cut.
+  assert.equal(workout.exercises[0].sets[0].rpeSource, 'expected');
+  assert.equal(loadSuggestion(workout, workout.exercises[0], workout.exercises[0].sets[1]), null);
+  // A journal from an earlier build can still hold a rated set; it keeps working as before.
+  f.controller.cancel();
+  const journal = readJournal(await f.scope.get('workout-journal.v1'), f.connection);
+  journal.workouts[0].exercises[0].sets[0] = {
+    ...journal.workouts[0].exercises[0].sets[0],
+    rpe: 10,
+    rpeSource: 'rated',
+  };
+  await f.scope.set('workout-journal.v1', JSON.stringify(journal));
+  const earlier = new WorkoutJournalStore(f.scope, f.connection, f.uuid, f.clock);
+  await earlier.initialize();
+  workout = earlier.getSnapshot().data.workouts[0];
   const suggestion = loadSuggestion(
     workout,
     workout.exercises[0],
@@ -220,11 +240,8 @@ test('prescribed loads, rated effort and accepted back-off survive reopening and
   assert.ok(
     loadSuggestion(workout, { ...workout.exercises[0], deloaded: true }, nextSet),
   );
-  assert.equal(
-    await f.controller.resolveSuggestion(id, exerciseId, second.id, true),
-    true,
-  );
-  f.controller.cancel();
+  assert.equal(await earlier.resolveSuggestion(id, exerciseId, second.id, true), true);
+  earlier.cancel();
   const restored = new WorkoutJournalStore(f.scope, f.connection, f.uuid, f.clock);
   await restored.initialize();
   workout = restored.getSnapshot().data.workouts[0];
@@ -263,13 +280,13 @@ test('bodyweight and baseline logging keep rep targets, signed load and effort s
   assert.equal(isAmrap(f.controller.getSnapshot().data.workouts[0], exercise, 1), true);
   assert.equal(formatSetLoad(exercise, first), '8 reps');
   f.controller.updateSet(id, exerciseId, first.id, 'weight', '-15');
-  await f.controller.rateSet(id, exerciseId, first.id, 8);
   await f.controller.recordSet(id, exerciseId, first.id);
   const workout = f.controller.getSnapshot().data.workouts[0];
   assert.equal(formatSetLoad(exercise, workout.exercises[0].sets[0]), '-15 kg × 8 reps');
   assert.equal(loadSuggestion(workout, workout.exercises[0], second), null);
   assert.equal(exerciseResult(workout, workout.exercises[0]).repMax, 8);
-  assert.equal(exerciseResult(workout, workout.exercises[0]).ratedRpe, 8);
+  // #4061: no RPE row, so the set keeps its pre-filled value and nothing reads it as rated.
+  assert.equal(exerciseResult(workout, workout.exercises[0]).ratedRpe, null);
   const result = workoutResult(workout);
   assert.equal(result.timedSetSeconds, null);
   assert.equal(result.warmupSeconds, null);
@@ -436,7 +453,7 @@ test('corrupt saved workouts block writes and preserve the original data', async
   assert.equal(await f.scope.get('workout-journal.v1'), '{broken');
 });
 
-test('offline starts require an explicit saved plan; pending and unauthorized prescriptions cannot start', async (t) => {
+test('offline starts require an explicit saved plan; unauthorized prescriptions cannot start', async (t) => {
   const f = await setup(t);
   f.connection.get = async () => {
     throw new Error('offline');
@@ -453,19 +470,47 @@ test('offline starts require an explicit saved plan; pending and unauthorized pr
   assert.equal(await f.controller.start(f.session, programId), null);
   assert.equal(f.controller.getSnapshot().savedFallbackFor, null);
   assert.equal(
-    await f.controller.start(
-      { ...f.session, prescriptionPending: true },
-      programId,
-      true,
-    ),
-    null,
-  );
-  assert.equal(
     f.controller
       .getSnapshot()
       .data.workouts.filter((workout) => workout.status === 'active').length,
     0,
   );
+});
+
+// #3717: a session whose plan is being regenerated could not start offline, and the message blamed
+// the sign-in. Its saved entry is the program as written, so it starts from that.
+test('an offline pending session offers the saved session and starts from the program as written', async (t) => {
+  const f = await setup(t);
+  const pending = { ...f.session, prescriptionPending: true };
+  f.connection.get = async () => {
+    throw new Error('offline');
+  };
+  assert.equal(await f.controller.start(pending, programId), null);
+  assert.equal(f.controller.getSnapshot().savedFallbackFor, pending.id);
+  assert.doesNotMatch(f.controller.getSnapshot().message ?? '', /sign-in/);
+  const id = await f.controller.start(pending, programId, true);
+  assert.ok(id);
+  assert.equal(f.controller.getSnapshot().message, PROGRAM_AS_WRITTEN);
+  const workout = f.controller.getSnapshot().data.workouts.find((w) => w.id === id)!;
+  assert.equal(workout.fromSavedPlan, true);
+  assert.deepEqual(
+    workout.exercises.map((exercise) => exercise.sets.length),
+    pending.exercises.map((exercise) => exercise.sets.length),
+  );
+});
+
+test('a pending session answered 401 still refuses and blames the sign-in', async (t) => {
+  const f = await setup(t);
+  f.connection.get = async () => {
+    throw new ApiError(401);
+  };
+  assert.equal(
+    await f.controller.start({ ...f.session, prescriptionPending: true }, programId),
+    null,
+  );
+  assert.equal(f.controller.getSnapshot().savedFallbackFor, null);
+  assert.match(f.controller.getSnapshot().message ?? '', /sign-in/);
+  assert.equal(f.controller.getSnapshot().data.workouts.length, 0);
 });
 
 test('workout day is pinned to account timezone across midnight and an offline completion', () => {
@@ -635,7 +680,12 @@ test('corrupt upload ordering is rejected without dropping the recorded sets', a
   const completed = finishWorkout(f.controller.getSnapshot().data.workouts[0], f.clock());
   completed.pending.reverse();
   const raw = JSON.stringify({ ...emptyJournal(f.connection), workouts: [completed] });
-  assert.throws(() => readJournal(raw, f.connection), /upload order/);
+  // #3671: set aside with its recorded sets, rather than failing the whole journal.
+  const journal = readJournal(raw, f.connection);
+  assert.equal(journal.workouts.length, 0);
+  assert.equal(journal.setAside.length, 1);
+  assert.match(journal.setAside[0].error, /upload order/);
+  assert.deepEqual(journal.setAside[0].record, JSON.parse(JSON.stringify(completed)));
 });
 
 test('guided warm-up, rest, summary and next exercise persist without uploading unfinished work', async (t) => {
@@ -752,10 +802,11 @@ test('older workouts resume their unfinished set without requiring a new warm-up
     stage: 'exercise',
     exerciseId: '10000000-0000-4000-8000-000000000099',
   };
-  assert.throws(
-    () => readJournal(JSON.stringify(raw), f.connection),
-    /Missing saved workout exercise/,
-  );
+  // #3671: an active workout that does not read is set aside, never dropped or fatal.
+  const journal = readJournal(JSON.stringify(raw), f.connection);
+  assert.equal(journal.workouts.length, 0);
+  assert.match(journal.setAside[0].error, /Missing saved workout exercise/);
+  assert.equal(journal.setAside[0].id, id);
 });
 
 test('unequal supersets alternate using the shared order and survive reopening between members', async (t) => {
@@ -819,6 +870,8 @@ test('re-logging preserves the earlier sets and queues distinct log and set iden
     await f.controller.recordSet(id, first.id, set.id);
   }
   await f.controller.skipRest(id);
+  // The rest card was on screen (#3745), so leaving it for the re-log keeps its answer.
+  await f.controller.showEffort(id, [first.id]);
   const before = JSON.stringify(f.controller.getSnapshot().data.workouts[0].exercises[0]);
   await f.controller.redoExercise(id, first.id);
   assert.deepEqual(
@@ -892,6 +945,30 @@ test('an exercise swap preserves already-recorded loads under the original exerc
   assert.deepEqual(new Set(names), new Set(['Bench press', 'Push-up']));
 });
 
+test('a swap does not hand the swapped-out exercise\'s personal record to its replacement (#3671)', async (t) => {
+  const f = await setup(t);
+  // `start` pins the live prescription, so the record comes from the server's row.
+  Object.assign(f.response.exercises[0], { allTimePr1rm: 140, prevFromBaseline: true });
+  const { id } = await recordFirst(f);
+  const previous = f.controller.getSnapshot().data.workouts[0].exercises[0];
+  assert.equal(previous.allTimePr1rm, 140);
+  await f.controller.swapExercise(id, previous.id, {
+    name: 'Push-up',
+    exerciseType: 'bodyweight',
+    muscles: ['chest'],
+    equipment: ['bodyweight'],
+    instructions: null,
+    estimated1rm: null,
+    lastWeights: [],
+  });
+  const changed = f.controller.getSnapshot().data.workouts[0];
+  const replacement = changed.exercises.find((exercise) => !exercise.retired)!;
+  const archive = changed.exercises.find((exercise) => exercise.retired)!;
+  assert.equal(replacement.allTimePr1rm, null);
+  assert.equal(replacement.prevFromBaseline, false);
+  assert.equal(archive.allTimePr1rm, 140);
+});
+
 test('timer choices persist per account and workout while hidden clocks still record actual durations', async (t) => {
   const f = await setup(t);
   const id = (await f.controller.start(f.session, programId, true))!;
@@ -961,12 +1038,16 @@ test('unit changes preserve canonical kilograms and previous reuse changes only 
     plannedWeight: x.plannedWeight,
   }));
   assert.equal(await f.controller.setWeightUnit(id, exerciseId, 'lb'), true);
-  assert.equal(exercise().sets[0].weight, first.weight);
+  // #4072: a pound lift opens on a real 2.5 lb dumbbell, up from the kilogram fill-in.
+  const filled = String(plannedKg(Number(first.weight), 'lb'));
+  assert.equal(exercise().sets[0].weight, filled);
   assert.equal(exercise().weightUnit, 'lb');
   for (const pounds of ['5', '-20', '2.5', '2.76', '14.88', '15', '17.5']) {
     assert.equal(displayLoad(storedLoad(pounds, 'lb'), 'lb'), pounds);
   }
   assert.equal(displayLoad('-9', 'lb'), '-19.84');
+  assert.equal(loadLabel('7.5'), '7.5 kg', 'a label with no unit reads in kg; a pound lift passes \'lb\' (#4072)');
+  assert.equal(loadLabel(''), '');
   await f.controller.startSet(id, exerciseId, first.id);
   f.clock(20_000);
   await f.controller.recordSet(id, exerciseId, first.id);
@@ -976,7 +1057,7 @@ test('unit changes preserve canonical kilograms and previous reuse changes only 
     [second.id],
   );
   assert.equal(await f.controller.reusePrevious(id, exerciseId, changes), true);
-  assert.equal(exercise().sets[0].weight, first.weight);
+  assert.equal(exercise().sets[0].weight, filled);
   assert.equal(exercise().sets[1].weight, '15');
   assert.equal(exercise().sets[1].reps, '4');
   assert.equal(exercise().sets[1].completedAt, null);
@@ -1085,4 +1166,266 @@ test('legacy snapshots gain optional timer defaults without fabricating effort, 
   assert.equal(timing.workExpectedSec, null);
   assert.equal(timing.restExpectedSec, null);
   assert.equal(timing.workActualSec, null);
+});
+
+test('a load stored as unrounded kg from the lb wheel reads 9.07 kg on read-only surfaces', () => {
+  const stored = '9.071847400000001';
+  assert.equal(loadLabel(stored), '9.07 kg');
+  const basis = loadBasis(
+    { exerciseType: 'weighted', equipment: [], estimated1rm: null, target80: null, latestWeight: stored } as never,
+    { plannedWeight: null, planned: null } as never,
+  );
+  assert.match(basis, /last saved load \(9\.07 kg\)/);
+  const event = workoutCalendarEvent({
+    id: 'w1',
+    status: 'completed',
+    sessionName: 'Legs',
+    startedAt: 1,
+    completedAt: 120_000,
+    exercises: [
+      { name: 'Curl', retired: false, sets: [{ weight: stored, reps: '8', completedAt: 5 }] },
+    ],
+  } as never);
+  assert.match(event.notes, /Curl: 9\.07 kg × 8/);
+});
+
+test('the load basis names the previous 1RM in the lift’s unit', () => {
+  const lift = (weightUnit: 'kg' | 'lb') =>
+    ({ exerciseType: 'weighted', equipment: [], estimated1rm: 13.75, target80: null, latestWeight: null, weightUnit }) as never;
+  const set = { plannedWeight: 10, planned: { percent: 70 } } as never;
+  assert.match(loadBasis(lift('lb'), set), /previous strength estimate \(30\.3 lb\)/);
+  assert.doesNotMatch(loadBasis(lift('lb'), set), /13\.75 kg/);
+  assert.match(loadBasis(lift('kg'), set), /previous strength estimate \(13\.75 kg\)/);
+});
+
+// #3638. A workout log the server refuses for good is set aside after five counted refusals, and
+// the rest of that workout and the workout finished after it still upload.
+test('a refused workout upload is set aside and the next workout still uploads', async (t) => {
+  const f = await setup(t);
+  const refused = new Set<string>();
+  const accepted: string[] = [];
+  let offline = true;
+  f.connection.post = async (_path, body) => {
+    const mutation = (body as { mutations: { id: string; domain: string; date: string }[] })
+      .mutations[0];
+    if (offline) {
+      throw new Error('offline');
+    }
+    if (refused.has(mutation.id)) {
+      const { id, domain, date } = mutation;
+      return { processed: 0, errors: [{ id, domain, date, error: 'Workout session not found' }] };
+    }
+    accepted.push(mutation.id);
+    return { processed: 1, errors: [] };
+  };
+  const first = await recordFirst(f);
+  await f.controller.finish(first.id);
+  const [log, completion] = f.controller.getSnapshot().data.workouts[0].pending;
+  refused.add(log.id);
+  const secondId = await f.controller.start(f.session, programId);
+  assert.ok(secondId && secondId !== first.id);
+  const secondWorkout = f.controller
+    .getSnapshot()
+    .data.workouts.find((workout) => workout.id === secondId)!;
+  const secondSet = secondWorkout.exercises[0].sets[0];
+  f.controller.updateSet(secondId, exerciseId, secondSet.id, 'weight', '60');
+  await f.controller.startSet(secondId, exerciseId, secondSet.id);
+  f.clock(30_000);
+  assert.equal(await f.controller.recordSet(secondId, exerciseId, secondSet.id), true);
+  await f.controller.finish(secondId);
+  const second = { id: secondId };
+  // Let the upload that finish() started fail offline first, so the counted syncs below do not
+  // depend on how many ticks that one takes.
+  await f.controller.sync();
+  offline = false;
+  for (let n = 0; n < 4; n++) {
+    await f.controller.sync();
+  }
+  assert.equal(accepted.length, 0, 'held while the refusal is counted');
+  await f.controller.sync();
+  const workouts = f.controller.getSnapshot().data.workouts;
+  const byId = (id: string) => workouts.find((workout) => workout.id === id)!;
+  assert.equal(byId(second.id).pending.length, 0, 'the next workout uploaded');
+  assert.ok(byId(second.id).syncedAt);
+  assert.ok(accepted.includes(completion.id), 'the completion behind it went up');
+  assert.deepEqual(
+    byId(first.id).pending.map((item) => item.id),
+    [log.id],
+    'the refused log stays on this phone',
+  );
+  assert.equal(byId(first.id).syncedAt, null);
+  assert.match(byId(first.id).syncError!, /refused part of this workout/);
+  assert.deepEqual(
+    f.controller.failed().map((item) => [item.list, item.id, item.label, item.attempts]),
+    [['workout', log.id, 'Workout', 5]],
+  );
+  // What is left to send is no longer a tail of the finish order, and still reads after a restart.
+  const saved = readJournal(await f.scope.get('workout-journal.v1'), f.connection);
+  assert.deepEqual(
+    saved.workouts.find((workout) => workout.id === first.id)!.pending.map((item) => item.id),
+    [log.id],
+  );
+  const sent = accepted.length;
+  await f.controller.sync();
+  assert.equal(accepted.length, sent, 'a set-aside write is not sent again');
+  // Discard from Sync health: nothing is left to send, so the workout counts as uploaded.
+  await f.controller.discardRejected(log.id);
+  assert.equal(f.controller.failed().length, 0);
+  const after = f.controller.getSnapshot().data.workouts.find((workout) => workout.id === first.id)!;
+  assert.equal(after.pending.length, 0);
+  assert.ok(after.syncedAt);
+  assert.equal(after.syncError, null);
+});
+
+
+
+// #3671 ③. The journal kept every finished and discarded workout forever, and one workout it could
+// not read failed the whole journal, so Start offered only "Retry loading".
+async function finishedJournal(t: { after(fn: () => void): void }) {
+  const f = await setup(t);
+  await recordFirst(f);
+  const finished = finishWorkout(f.controller.getSnapshot().data.workouts[0], f.clock());
+  const uploaded = (at: number, id: string): WorkoutRecord => ({
+    ...finished,
+    id,
+    exercises: finished.exercises.map((exercise, i) => ({
+      ...exercise,
+      logId: `${id.slice(0, -4)}${String(10 + i).padStart(4, '0')}`,
+      sets: exercise.sets.map((set, j) => ({
+        ...set,
+        id: `${id.slice(0, -4)}${String(100 + i * 20 + j).padStart(4, '0')}`,
+      })),
+    })),
+    pending: [],
+    syncedAt: at,
+    syncError: null,
+  });
+  return { f, finished, uploaded };
+}
+const wid = (n: number) => `50000000-0000-4000-8000-${String(n).padStart(8, '0')}0000`;
+
+test('uploaded workouts are pruned after the retention; anything unsent never is (#3671)', async (t) => {
+  const { f, finished, uploaded } = await finishedJournal(t);
+  const now = f.clock();
+  const old = uploaded(now - UPLOADED_WORKOUT_RETENTION_MS - 1, wid(1));
+  const recent = uploaded(now - UPLOADED_WORKOUT_RETENTION_MS + 60_000, wid(2));
+  // Finished long ago and never uploaded: kept, whatever its age.
+  const unsent = finished;
+  const discardedOld = {
+    ...uploaded(0, wid(3)),
+    status: 'discarded' as const,
+    completedAt: null,
+    syncedAt: null,
+    startedAt: now - DISCARDED_WORKOUT_RETENTION_MS - 1,
+  };
+  const raw = JSON.stringify({
+    ...emptyJournal(f.connection),
+    workouts: [old, recent, unsent, discardedOld],
+  });
+  const { journal, rewrite } = openJournal(raw, f.connection, now);
+  assert.equal(rewrite, true);
+  assert.deepEqual(
+    journal.workouts.map((w) => w.id),
+    [recent.id, unsent.id],
+  );
+  assert.equal(openJournal(JSON.stringify(journal), f.connection, now).rewrite, false);
+});
+
+test('a lift\'s pound unit is kept after its workout is pruned (#4226)', async (t) => {
+  const { f, uploaded } = await finishedJournal(t);
+  const now = f.clock();
+  const pounds = (id: string, at: number) => {
+    const w = uploaded(at, id);
+    return { ...w, exercises: w.exercises.map((e) => ({ ...e, weightUnit: 'lb' as const })) };
+  };
+  const old = pounds(wid(6), now - UPLOADED_WORKOUT_RETENTION_MS - 1);
+  const name = old.exercises[0].name;
+  const raw = JSON.stringify({ ...emptyJournal(f.connection), workouts: [old] });
+  const first = openJournal(raw, f.connection, now);
+  assert.equal(first.journal.workouts.length, 0, 'the workout is pruned');
+  assert.equal(first.rewrite, true);
+  assert.equal(first.journal.preferences.unitsByName[name.trim().toLowerCase()], 'lb');
+  // A saved journal from before this build has no map and still parses.
+  const legacy = JSON.parse(raw);
+  delete legacy.preferences.unitsByName;
+  assert.equal(readJournal(JSON.stringify(legacy), f.connection, now).preferences.unitsByName[name.trim().toLowerCase()], 'lb');
+  // The pruned journal reopens with the unit still there, and a saved toggle is never overwritten.
+  const again = openJournal(JSON.stringify(first.journal), f.connection, now);
+  assert.equal(again.journal.preferences.unitsByName[name.trim().toLowerCase()], 'lb');
+  assert.equal(again.rewrite, false);
+});
+
+test('an unreadable uploaded workout is dropped, an unreadable unsent one set aside, and the rest still load (#3671)', async (t) => {
+  const { f, finished, uploaded } = await finishedJournal(t);
+  const now = f.clock();
+  const good = uploaded(now - 60_000, wid(4));
+  // A later schema change rejects these two: an uploaded one, and one still waiting to upload.
+  const badUploaded = { ...uploaded(now - 60_000, wid(5)), status: 'completed', exercises: 'x' };
+  const badUnsent = { ...finished, timezone: '' };
+  const raw = JSON.stringify({
+    ...emptyJournal(f.connection),
+    workouts: [badUploaded, good, badUnsent],
+  });
+  const journal = readJournal(raw, f.connection, now);
+  assert.deepEqual(journal.workouts.map((w) => w.id), [good.id]);
+  assert.equal(journal.setAside.length, 1);
+  assert.equal(journal.setAside[0].id, finished.id);
+  assert.deepEqual(journal.setAside[0].record, JSON.parse(JSON.stringify(badUnsent)));
+});
+
+test('a set-aside entry saved without its record still opens the journal (#3815)', async (t) => {
+  const { f } = await finishedJournal(t);
+  const now = f.clock();
+  const raw = JSON.stringify({
+    ...emptyJournal(f.connection),
+    setAside: [{ id: wid(6), date: '2026-10-01', error: 'unreadable', at: now }],
+  });
+  const journal = readJournal(raw, f.connection, now);
+  assert.equal(journal.setAside.length, 1);
+  assert.equal(journal.setAside[0].record, undefined);
+});
+
+test('a journal with an unreadable workout opens, logs, and lists it in Sync health with Retry and Discard (#3671)', async (t) => {
+  const { f, finished } = await finishedJournal(t);
+  const badUnsent = { ...finished, timezone: '' };
+  await f.scope.set(
+    'workout-journal.v1',
+    JSON.stringify({ ...emptyJournal(f.connection), workouts: [badUnsent] }),
+  );
+  let now = f.clock();
+  const store = new WorkoutJournalStore(f.scope, f.connection, f.uuid, () => now);
+  await store.initialize();
+  assert.equal(store.getSnapshot().ready, true);
+  assert.deepEqual(
+    store.failed().map((item) => [item.list, item.id, item.label]),
+    [['workout', finished.id, 'Workout']],
+  );
+  assert.equal(store.retryState(finished.id), 'failing');
+  // Logging still works.
+  const id = await store.start(f.session, programId);
+  assert.ok(id);
+  // The set-aside copy is saved, not lost, when the journal is next written.
+  assert.equal(readJournal(await f.scope.get('workout-journal.v1'), f.connection).setAside.length, 1);
+  // Retry reads it again; still unreadable, it stays set aside.
+  now += 1000;
+  await store.retryRejected(finished.id);
+  assert.equal(store.getSnapshot().data.setAside[0].at, now);
+  await store.discardRejected(finished.id);
+  assert.deepEqual(store.failed(), []);
+  assert.equal(readJournal(await f.scope.get('workout-journal.v1'), f.connection).setAside.length, 0);
+});
+
+test('a set-aside workout that reads after an update goes back into the journal on Retry (#3671)', async (t) => {
+  const { f, finished } = await finishedJournal(t);
+  const raw = JSON.stringify({
+    ...emptyJournal(f.connection),
+    workouts: [],
+    setAside: [{ id: finished.id, date: finished.date, error: 'old', at: 1, record: finished }],
+  });
+  await f.scope.set('workout-journal.v1', raw);
+  const store = new WorkoutJournalStore(f.scope, f.connection, f.uuid, () => f.clock());
+  await store.initialize();
+  await store.retryRejected(finished.id);
+  assert.deepEqual(store.getSnapshot().data.setAside, []);
+  assert.equal(store.getSnapshot().data.workouts.find((w) => w.id === finished.id)?.status, 'completed');
 });

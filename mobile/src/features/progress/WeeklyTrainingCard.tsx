@@ -1,3 +1,4 @@
+import { formatCount } from '@trainingai/shared/format/number';
 import type { z } from 'zod';
 import type { ReactNode } from 'react';
 import { todayInTz } from '@trainingai/shared/date-utils';
@@ -10,11 +11,12 @@ import { weeklySpec } from '../workouts/data/models';
 
 export function WeeklyTrainingCard({
   data,
-  status,
+  header,
   readable = false,
 }: {
   data: z.infer<typeof weeklySpec.schema>;
-  status?: ReactNode;
+  /** The card's title row: the Health panel's own header, so every card title reads alike. */
+  header: ReactNode;
   // Larger bar labels and a value axis (Health Training).
   readable?: boolean;
 }) {
@@ -23,11 +25,11 @@ export function WeeklyTrainingCard({
   const { sessions, color } = useSessionColors();
   const today = todayInTz(timezone).replace(/-/g, '/');
   const stats = [
-    { label: 'Sessions', value: String(data.totalSessions), unit: 'this week' },
-    { label: 'Sets', value: String(data.totalSets), unit: 'logged' },
+    { label: 'Sessions', value: formatCount(data.totalSessions), unit: 'this week' },
+    { label: 'Sets', value: formatCount(data.totalSets), unit: 'logged' },
     {
       label: 'Volume',
-      value: data.totalVolumeKg > 0 ? Math.round(data.totalVolumeKg).toLocaleString() : '—',
+      value: data.totalVolumeKg > 0 ? formatCount(data.totalVolumeKg) : '—',
       unit: 'kg lifted',
     },
     {
@@ -38,16 +40,12 @@ export function WeeklyTrainingCard({
   ];
   return (
     <Card>
-      <Stack direction="row" align="center" justify="space-between">
-        <AppText variant="eyebrow" tone="muted" style={{ flex: 1 }}>
-          Training Load
-        </AppText>
-        {status}
-      </Stack>
+      {header}
       <BarChart
         label="This week's training load"
         readable={readable}
         yAxis={readable}
+        axisUnit={readable ? 'kg' : undefined}
         bars={data.days.map((day) => ({
           label: day.label,
           value: day.volume > 0 ? day.volume : day.deloadVolume,

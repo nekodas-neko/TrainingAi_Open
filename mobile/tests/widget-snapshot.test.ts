@@ -35,7 +35,6 @@ const energy = nutritionEnergyModel({
   totals: { calories: 1260, proteinG: 98, carbsG: 132, fatG: 46 },
   recordedIntake: null,
   budgetKcal: 2500,
-  targetCalories: 2300,
   targets: { proteinG: 160, carbsG: 250, fatG: 70 },
   scaledTargets: null,
 });
@@ -60,7 +59,8 @@ test("Home's score chips: labels, values and fallbacks", () => {
   const sparse = homeScoreChips({ hrCurrent: 61, limited: true }, [{ date: '2026-10-22', durationHours: 7.2 }], today);
   assert.equal(sparse[0]!.qualified, true);
   assert.equal(sparse[1]!.label, 'Heart Rate');
-  assert.deepEqual([sparse[2]!.label, sparse[2]!.display], ['Sleep (h)', '7.2']);
+  // #3667: no score is a dash, never the night's hours, as in the current app.
+  assert.deepEqual([sparse[2]!.label, sparse[2]!.value, sparse[2]!.display], ['Sleep', null, undefined]);
   assert.equal(sparse[3]!.value, null);
 });
 
@@ -78,7 +78,7 @@ test("Home's recommendation states, in the card's order of precedence", () => {
   assert.equal(model.eyebrow, 'Recommended Today');
   assert.equal(model.name, 'Upper body');
   assert.equal(model.action, 'start');
-  assert.deepEqual(model.facts.map((fact) => fact.text).slice(-2), ['1 exercises', 'Last: —']);
+  assert.deepEqual(model.facts.map((fact) => fact.text).slice(-2), ['1 exercise', 'Last: —']);
 
   const done = homeRecommendationModel(recInput({ trained: ['Upper body'], restChoice: true }));
   assert.equal(done.kind === 'session' && [done.eyebrow, done.action].join(), 'Trained Today,completed');
@@ -94,15 +94,30 @@ test("kcal left follows Home's nutrition card: the budget alone, recorded intake
   const recorded = nutritionEnergyModel({
     totals: { calories: 1260, proteinG: 0, carbsG: 0, fatG: 0 },
     recordedIntake: 900,
-    budgetKcal: null,
-    targetCalories: 2300,
+    budgetKcal: 2300,
     targets: { proteinG: 160 },
     scaledTargets: { proteinG: 170, carbsG: 260, fatG: 75 },
   });
   assert.equal(recorded.remaining, 1400);
   assert.equal(recorded.targets.proteinG, 170);
-  const noGoal = nutritionEnergyModel({ totals: null, recordedIntake: null, budgetKcal: null, targetCalories: null, targets: {}, scaledTargets: null });
+  const noGoal = nutritionEnergyModel({ totals: null, recordedIntake: null, budgetKcal: null, targets: {}, scaledTargets: null });
   assert.equal(noGoal.remaining, null);
+
+  // #3670 ③: the Nutrition card has no budget until the energy balance loads, and then shows
+  // "kcal" with no denominator, as the current app does (#2071) — never the stored calorie target.
+  // The stored target is still at hand (the card used to pass it); it must not become the goal.
+  const stored = { targetCalories: 2000 };
+  const offline = nutritionEnergyModel({
+    ...stored,
+    totals: { calories: 1260, proteinG: 98, carbsG: 132, fatG: 46 },
+    recordedIntake: null,
+    budgetKcal: null,
+    targets: { proteinG: 160, carbsG: 250, fatG: 70 },
+    scaledTargets: null,
+  });
+  assert.equal(offline.goal, null);
+  assert.equal(offline.remaining, null);
+  assert.equal(offline.targets.proteinG, 160);
 });
 
 test("Body Battery's headline matches the card's", () => {
@@ -120,6 +135,7 @@ test('the snapshot is version 1 and carries every value already formatted', () =
   assert.equal(snapshot.v, 1);
   assert.equal(snapshot.user, 'user-one');
   assert.equal(snapshot.date, today);
+  assert.equal(snapshot.tz, 'Australia/Sydney', "the widget judges today in the profile's zone, so the snapshot names it");
   assert.equal(snapshot.updated, 'Updated 7:42 am');
   assert.deepEqual(snapshot.today.scores.map((s) => [s.label, s.value]), [['Readiness', '78'], ['Resting HR', '52'], ['Sleep', '84'], ['Activity', '61']]);
   assert.deepEqual(snapshot.today.scores[0]!.color, { dark: '#60a5fa', light: '#2563eb' });
@@ -132,15 +148,16 @@ test('the snapshot is version 1 and carries every value already formatted', () =
   assert.deepEqual(snapshot.nutrition?.kcal, { value: '1,240', label: 'kcal left' });
   assert.deepEqual(snapshot.nutrition?.macros.map((m) => m.left), ['62 g left', '118 g left', '24 g left']);
   assert.deepEqual(snapshot.nutrition?.water.steps.slice(0, 3), [
-    { text: '1.3L', fraction: 0.5 },
-    { text: '1.5L', fraction: 0.6 },
-    { text: '1.8L', fraction: 0.7 },
+    { text: '1.3 L', fraction: 0.5 },
+    { text: '1.5 L', fraction: 0.6 },
+    { text: '1.8 L', fraction: 0.7 },
   ]);
   assert.deepEqual(
     [snapshot.nutrition?.water.text, snapshot.nutrition?.water.goal, snapshot.nutrition?.water.fraction, snapshot.nutrition?.water.tapMl],
-    ['1.3L', 'Goal: 2.5L', 0.5, 250],
+    ['1.3 L', 'Goal: 2.5 L', 0.5, 250],
   );
-  assert.equal('collection' in snapshot, false);
+  // The collection is only there once the app has loaded it (tests/collection-widget.test.ts).
+  assert.equal(snapshot.collection, null);
   // The widget parses JSON: everything survives the round trip.
   assert.deepEqual(JSON.parse(JSON.stringify(snapshot)), snapshot);
 });
@@ -150,7 +167,7 @@ test('missing data stays missing in the snapshot rather than turning into zero',
     input({
       scores: homeScoreChips({}, [], today),
       battery: { hasData: false, current: 0, label: 'Good', trend: 'steady', anchor: 0, anchorSource: 'default', anchorProvisional: false, series: [] },
-      energy: nutritionEnergyModel({ totals: null, recordedIntake: null, budgetKcal: null, targetCalories: null, targets: {}, scaledTargets: null }),
+      energy: nutritionEnergyModel({ totals: null, recordedIntake: null, budgetKcal: null, targets: {}, scaledTargets: null }),
       budget: budgetEnergyModel({ totals: null, recordedIntake: null, budgetKcal: null }),
       water: { ml: null, goalMl: 2500 },
     }),
@@ -161,7 +178,7 @@ test('missing data stays missing in the snapshot rather than turning into zero',
   assert.ok(snapshot.nutrition?.macros.every((m) => m.left === null && m.fraction === null));
   assert.deepEqual(snapshot.nutrition?.water.steps[0], { text: '—', fraction: null });
   // Taps made before any water was logged count from nothing.
-  assert.deepEqual(snapshot.nutrition?.water.steps[2], { text: '500ml', fraction: 0.2 });
+  assert.deepEqual(snapshot.nutrition?.water.steps[2], { text: '500 ml', fraction: 0.2 });
 });
 
 test('rest day and check-in cards reach the snapshot without a session to open', () => {
@@ -247,7 +264,11 @@ test('WidgetSync mounts no hook that loads or refreshes', async () => {
   const provider = await readFile(new URL('../src/features/workouts/data/WorkoutDataProvider.tsx', import.meta.url), 'utf8');
   const passive = provider.slice(provider.indexOf('export function usePassiveResource'), provider.indexOf('export function useWorkoutResource<'));
   assert.match(passive, /resources\?\.state\(spec\)/);
-  assert.doesNotMatch(passive, /load\(|useEffect/);
+  // #4427: it registers as a reader so refreshVisible keeps the widget's views current, and that is
+  // all its effect does.
+  assert.doesNotMatch(passive, /load\(/);
+  assert.equal(passive.match(/useEffect\(/g)?.length, 1);
+  assert.match(passive, /useEffect\(\(\) => resources\?\.watch\(/);
 });
 
 test('recordedIntakeOf reads the store as it stands: nothing logged is no intake, not zero', () => {
@@ -314,7 +335,7 @@ test('kcal is null when the calorie target gives a remaining but the energy budg
 });
 
 test("the widget's Body Battery is the figure and band Home's Energy hero draws", () => {
-  // Woke at 80, fell to 22, recharged to 64: the hero draws the day's low, so the widget must too.
+  // Woke at 80, fell to 22, recharged to 64: the hero draws the current level, so the widget must too.
   const data = {
     hasData: true,
     current: 64,
@@ -332,7 +353,7 @@ test("the widget's Body Battery is the figure and band Home's Energy hero draws"
     value: String(hero.level),
     label: `${hero.label} · Charging`,
     level: hero.level,
-    band: 'drained',
+    band: 'good',
   });
-  assert.equal(battery!.value, '22');
+  assert.equal(battery!.value, '64');
 });

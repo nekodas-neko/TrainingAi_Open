@@ -30,6 +30,7 @@ function rec(): NextSessionRecommendation {
       muscleRecovery: [{ muscle: 'lats', pct: 0.8, hoursAgo: 40 }],
       ouraReadiness: 72, sleepTrend: 1.05, hrvTrend: 0.9,
       energyLevel: 'good', soreMuscles: ['chest'],
+      temperatureDeviation: null, temperatureBaselineDays: null, temperatureAlertThresholdC: 0.5,
     },
   }
 }

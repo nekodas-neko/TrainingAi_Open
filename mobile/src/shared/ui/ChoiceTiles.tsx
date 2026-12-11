@@ -1,3 +1,5 @@
+import { feedback } from '../../integrations/feedback/haptics';
+import type { ReactNode } from 'react';
 import { Pressable } from 'react-native';
 import { AppText } from './AppText';
 import { Stack } from './Stack';
@@ -11,7 +13,7 @@ export function ChoiceTiles<T extends string | number>({
 }: {
   label: string;
   value: T | null;
-  options: readonly { value: T; label: string; caption?: string; emoji?: string }[];
+  options: readonly { value: T; label: string; caption?: string; glyph?: (color: string) => ReactNode }[];
   onChange: (value: T) => void;
   disabled?: boolean;
 }) {
@@ -24,7 +26,10 @@ export function ChoiceTiles<T extends string | number>({
           <Pressable
             key={option.value}
             disabled={disabled}
-            onPress={() => onChange(option.value)}
+            onPress={() => {
+              if (value !== option.value) feedback();
+              onChange(option.value);
+            }}
             accessibilityRole="radio"
             accessibilityLabel={`${option.label}${option.caption?.trim() ? `, ${option.caption.trim()}` : ''}`}
             aria-checked={value === option.value}
@@ -43,11 +48,7 @@ export function ChoiceTiles<T extends string | number>({
                 value === option.value ? theme.colors.brandSurface : theme.colors.raised,
             }}
           >
-            {option.emoji && (
-              <AppText variant="score" style={{ opacity: value === option.value ? 1 : 0.45 }}>
-                {option.emoji}
-              </AppText>
-            )}
+            {option.glyph?.(value === option.value ? theme.colors.brand : theme.colors.muted)}
             <AppText variant="caption">{option.label}</AppText>
             {option.caption && (
               <AppText variant="micro" tone="muted">

@@ -7,9 +7,9 @@ import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
 import { prescribeOverride, OVERRIDE_RATIONALE_PREFIX } from '@trainingai/shared/running/prescription'
 import { targetsForRunType } from '@trainingai/shared/running/hr-targets'
 import { weeklyZoneTargets } from '@trainingai/shared/running/zone-targets'
-import { CARDIO_GOALS } from '@trainingai/shared/running/cardio-goals'
+import { CARDIO_GOALS, cardioPlanKind } from '@trainingai/shared/running/cardio-goals'
 import type { GoalKind, Prescription, RunType } from '@trainingai/shared/running/types'
-import { assembleInputs, resolveSnapshot } from '@trainingai/shared/running/assemble-plan-context'
+import { assembleInputs, resolveSnapshot, trackDegraded } from '@trainingai/shared/running/assemble-plan-context'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 
 // One override.
@@ -54,9 +54,20 @@ export async function POST(req: Request) {
 
   const plan = await repo.getActiveRunningPlan(userId)
   if (!plan) return NextResponse.json({ error: 'No active running plan' }, { status: 404 })
+  // #3779: a walking plan never prescribes a run, so there is no run to override.
+  if (cardioPlanKind(plan) === 'walking') return NextResponse.json({ error: 'A walking plan has no run to override' }, { status: 409 })
 
-  const fitness = await resolveSnapshot(repo, userId, tz)
-  const { ctx, gate } = await assembleInputs(repo, userId, tz, fitness, plan)
+  // #4546: the override is stored, so a read that fails refuses before anything is written; the
+  // person's pick is not lost, they ask again. The failed reads go to the server log.
+  const lost = trackDegraded('API /running-plan/override')
+  const fitness = await resolveSnapshot(repo, userId, tz, lost.report)
+  const { ctx, gate } = await assembleInputs(repo, userId, tz, fitness, plan, lost.report)
+  if (lost.reads.size > 0) {
+    return NextResponse.json(
+      { error: 'Could not work out your run right now. Try again in a moment.' },
+      { status: 503, headers: { 'Cache-Control': NO_STORE } },
+    )
+  }
 
   const base: Prescription = {
     type: parsed.data.runType,
@@ -72,7 +83,9 @@ export async function POST(req: Request) {
   const { prescription, gateAction, gateReasons } = prescribeOverride(ctx, gate, base)
 
   const today = todayInTz(tz)
-  const existing = (await repo.getPrescribedRuns(userId, today, today))[0]
+  // This plan's row only (the upsert below is keyed on plan and date): an earlier plan's row for
+  // today must not lend its id or link to this one.
+  const existing = (await repo.getPrescribedRuns(userId, today, today)).find((r) => r.planId === plan.id)
   // Overriding always re-commits to running today — an earlier skip is superseded by picking
   // a different structure, so status resets to pending regardless of what it was.
   const run = await repo.upsertPrescribedRun(userId, {

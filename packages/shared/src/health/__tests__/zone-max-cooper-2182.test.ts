@@ -9,7 +9,7 @@ import type { WorkoutRepository } from '@/lib/data/repository'
 
 // 33 on 2026-10-11 → 220 − 33 = 187, the owner's figure.
 const DOB = '1993-01-01'
-const COOPER = { testType: 'cooper12', date: '2026-09-14', maxHr: 175 }
+const COOPER = { testType: 'cooper12', date: '2026-09-14', maxHr: 175, durationSec: 720 }
 
 describe('zoneMaxFromTests', () => {
   it('is 181 for the owner: (175 + 187) / 2', () => {
@@ -20,7 +20,7 @@ describe('zoneMaxFromTests', () => {
     expect(zoneMaxFromTests(187, [{ testType: '6mwt', date: '2026-09-20', maxHr: 150 }]).maxHr).toBe(187)
   })
   it('takes the latest Cooper test, and ignores one without a peak', () => {
-    const later = { testType: 'cooper12', date: '2026-11-01', maxHr: 179 }
+    const later = { testType: 'cooper12', date: '2026-11-01', maxHr: 179, durationSec: 720 }
     expect(zoneMaxFromTests(187, [COOPER, later]).maxHr).toBe(183)
     expect(zoneMaxFromTests(187, [COOPER, { testType: 'cooper12', date: '2026-12-01', maxHr: null }]).maxHr).toBe(181)
   })

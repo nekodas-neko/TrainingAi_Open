@@ -15,12 +15,17 @@ import { armRestEnd, disarmRestEnd } from '../../integrations/feedback/beep';
 import { randomUUID } from 'expo-crypto';
 import { useAccountContext } from '../account/AccountProvider';
 import { useLocalStorage } from '../../core/storage/StorageProvider';
-import { useWorkoutJournal } from '../workouts/logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../workouts/logging/WorkoutJournalProvider';
+import { selectJournalReady, selectWorkouts } from '../workouts/logging/journal-selectors';
 import { useActivities } from '../activities/data/ActivityProvider';
 import { PlatformStore } from './data/PlatformStore';
 import { CalendarStore } from './data/CalendarStore';
 import { AlertScheduler } from './data/AlertScheduler';
-import { planAlerts } from './data/alert-plan';
+import { anyMealReminderOn, planAlerts } from './data/alert-plan';
+import { useMealEstimateReminders } from '../meal-plans/useMealEstimateReminders';
+import { useDailyReminders } from './useDailyReminders';
+import { useMealTypes } from '../nutrition/data/NutritionProvider';
+import { useRingBatteryAlertOn } from '../devices/useRingBatteryAlertOn';
 import {
   nativeAlerts,
   alertPermission,
@@ -33,21 +38,37 @@ const Context = createContext<{
   calendar: CalendarStore | null;
   alertError: string | null;
   permission: boolean;
-  enableAlerts: (key?: 'restAlerts' | 'walkCues') => Promise<void>;
+  enableAlerts: (key?: 'walkCues') => Promise<void>;
   refresh: () => void;
   opened: Record<string, unknown> | null;
+  /** True when a supplement, meal-group or day-review reminder is on (#3653). */
+  dailyRemindersOn: boolean;
+  /** True when any meal group has meal reminders on (#3434). */
+  mealRemindersOn: boolean;
+  /** True when the ring battery alert is on and the ring has a reading (#3434). */
+  ringBatteryAlertOn: boolean;
 } | null>(null);
 export function PlatformProvider({ children }: PropsWithChildren) {
   const { dataReader } = useAccountContext(),
     storage = useLocalStorage();
-  const journal = useWorkoutJournal(),
+  const journalWorkouts = useJournalSelector(selectWorkouts),
+    journalReady = useJournalSelector(selectJournalReady),
     activity = useActivities();
   const [tick, setTick] = useState(0),
     [permission, setPermission] = useState(false);
   const [alertError, setAlertError] = useState<string | null>(null);
   const [opened, setOpened] = useState<Record<string, unknown> | null>(null);
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
+  // Null while the day's meals cannot be known yet: the last answer stands, so a reminder already
+  // on screen is not cancelled by an app start that has not loaded its meals.
+  const mealReminders = useMealEstimateReminders();
+  const lastMealReminders = useRef<NonNullable<typeof mealReminders>>([]);
+  if (mealReminders) lastMealReminders.current = mealReminders;
+  const daily = useDailyReminders(lastMealReminders.current);
+  const mealRemindersOn = anyMealReminderOn(useMealTypes());
+  const ringBatteryAlertOn = useRingBatteryAlertOn();
   const requestedRestPermission = useRef<string | null>(null);
+  const requestedCuePermission = useRef<string | null>(null);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -107,8 +128,9 @@ export function PlatformProvider({ children }: PropsWithChildren) {
       unsubscribe?.();
     };
   }, []);
-  const restWorkout = journal.data.workouts.find(
-    (x) => x.status === 'active' && x.rest && x.timers.restCues,
+  // A paused workout's rest is not running down: no cue, until Resume moves its end on (#3255).
+  const restWorkout = journalWorkouts.find(
+    (x) => x.status === 'active' && x.rest && x.timers.restCues && x.pausedAt == null,
   );
   const restDeadline = restWorkout?.rest?.endsAt;
   const restCueId = restWorkout?.rest
@@ -135,6 +157,28 @@ export function PlatformProvider({ children }: PropsWithChildren) {
       })
       .catch(() => {});
   }, [foreground, permissionScope, restDeadline, permission]);
+  // A guided walk or test with cues on asks for notification permission once at its start, as a rest
+  // does above, so the block-change cues can sound with the phone in a pocket (#3647).
+  const cuedActivity =
+    state?.settings.walkCues &&
+    activity.session?.mode === 'active' &&
+    activity.session.guidance &&
+    activity.session.startMs !== null
+      ? `${permissionScope}:${activity.session.startMs}`
+      : null;
+  useEffect(() => {
+    if (!foreground || !cuedActivity || permission || requestedCuePermission.current === cuedActivity)
+      return;
+    requestedCuePermission.current = cuedActivity;
+    void alertPermission(true)
+      .then((allowed) => {
+        if (mounted.current) {
+          setPermission(allowed);
+          setTick((value) => value + 1);
+        }
+      })
+      .catch(() => {});
+  }, [foreground, cuedActivity, permission]);
   useEffect(() => {
     if (
       !foreground ||
@@ -160,10 +204,12 @@ export function PlatformProvider({ children }: PropsWithChildren) {
       ? JSON.stringify(
           planAlerts(
             state.settings,
-            journal.data.workouts,
+            journalWorkouts,
             activity.session,
             Date.now(),
-            foreground,
+            lastMealReminders.current,
+            daily.input,
+            daily.clock,
           ),
         )
       : '[]';
@@ -189,11 +235,11 @@ export function PlatformProvider({ children }: PropsWithChildren) {
     [scheduler],
   );
   useEffect(() => {
-    if (state?.ready && journal.ready)
-      void stores.calendar?.sync(journal.data.workouts, state.settings).catch(() => {});
-  }, [state, stores.calendar, journal.ready, journal.data.workouts, tick]);
+    if (state?.ready && journalReady)
+      void stores.calendar?.sync(journalWorkouts, state.settings).catch(() => {});
+  }, [state, stores.calendar, journalReady, journalWorkouts, tick]);
   const enableAlerts = useCallback(
-    async (key?: 'restAlerts' | 'walkCues') => {
+    async (key?: 'walkCues') => {
       if (!stores.settings) throw new Error('Sign in to enable alerts.');
       const allowed = await alertPermission(true);
       setPermission(allowed);
@@ -213,8 +259,11 @@ export function PlatformProvider({ children }: PropsWithChildren) {
       enableAlerts,
       refresh: () => setTick((value) => value + 1),
       opened,
+      dailyRemindersOn: daily.on,
+      mealRemindersOn,
+      ringBatteryAlertOn,
     }),
-    [stores, alertError, permission, opened, enableAlerts],
+    [stores, alertError, permission, opened, enableAlerts, daily.on, mealRemindersOn, ringBatteryAlertOn],
   );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

@@ -1,0 +1,34 @@
+name: Android Gradle set-up
+description: >
+  Gives the Gradle build a 4 GiB heap, logs the heap the build JVM really got, and installs
+  $RUNNER_TEMP/gradle-retry.sh, which runs a Gradle command and retries it, only when its log
+  shows a dependency or plugin could not be downloaded or resolved (once after 60 s, or as many times as
+  GRADLE_RETRY_WAITS lists, #4118). Run it after `expo prebuild`
+  (which writes android/gradle.properties with a 2 GiB heap that D8 ran out of in
+  :app:mergeExtDexRelease, #4025) and before any Gradle step. Used by native-side-by-side.yml,
+  mobile.yml, native-release.yml and android.yml (#4033), so a fix to the heap or the retry lands in
+  all four. Wrap only a Gradle build or test with the helper, never a signing or publishing step. It lives under android-ndk/ so the
+  path filters that already watch that folder also watch this one.
+
+runs:
+  using: composite
+  steps:
+    - name: Gradle heap and retry helper
+      shell: bash
+      run: |
+        set -euo pipefail
+        # The user-level gradle.properties wins over the project's, so prebuild cannot overwrite it.
+        # The runner has 16 GB.
+        mkdir -p "$HOME/.gradle/init.d"
+        echo 'org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g' >> "$HOME/.gradle/gradle.properties"
+        cat > "$HOME/.gradle/init.d/log-heap.gradle" <<'INIT'
+        gradle.projectsLoaded {
+          println "CI heap check: Gradle JVM max heap ${Runtime.runtime.maxMemory().intdiv(1048576)} MiB, args ${java.lang.management.ManagementFactory.runtimeMXBean.inputArguments}"
+        }
+        INIT
+        # The retry helper is a file beside this action (gradle-retry.sh), so its logic can be tested; see its
+        # header for what it retries (a failed download or resolution, never a compile error or a failing
+        # test) and for GRADLE_RETRY_WAITS, the waits between attempts.
+        cp "$GITHUB_ACTION_PATH/gradle-retry.sh" "$RUNNER_TEMP/gradle-retry.sh"
+        chmod +x "$RUNNER_TEMP/gradle-retry.sh"
+        free -g | head -2

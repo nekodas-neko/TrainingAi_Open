@@ -21,7 +21,7 @@ const TEST_USER_ID = '00000000-0000-4000-8000-00000000c14e'
 
 function sample(ds: number) {
   const body = [ds & 0xff, (ds >> 8) & 0xff, (ds >> 16) & 0xff, (ds >>> 24) & 0xff, 0x01, 0x02]
-  return { ringTimestampDs: ds, tag: 0x84, eventName: 'ambient', bodyHex: bytesToHex(Uint8Array.from(body)) }
+  return { ringTimestampDs: ds, tag: 0x84, eventName: 'ambient', bodyHex: bytesToHex(Uint8Array.from(body)), decoded: null }
 }
 
 /** What the removed code computed, recomputed here from the full anchor list. */

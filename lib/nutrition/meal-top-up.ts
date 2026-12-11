@@ -1,12 +1,17 @@
 import { z } from 'zod'
 import { generateObject } from 'ai'
-import { aiModel, loggedGenerateObject, contentKey } from '@/lib/ai/instrument'
+import { loggedGenerateObject, contentKey } from '@/lib/ai/instrument'
+import { reportAiFailure } from '@/lib/ai/retry'
+import { isPersonLeaving } from '@/lib/ai/person-left'
 import { scaleIngredientsToTargets } from '@trainingai/shared/nutrition/meal-split'
 import { sumIngredients } from '@trainingai/shared/nutrition/scan-totals'
 import {
   mealFit, fitDistance, TOP_UP_MIN_IMPROVEMENT, type MacroTotals,
 } from '@trainingai/shared/nutrition/meal-macro-fit'
 import type { NutritionIngredient } from '@trainingai/shared/types/nutrition'
+import { ModelIngredientSchema } from '@trainingai/shared/nutrition/ingredient-schema'
+import { planStapleTopUp } from '@trainingai/shared/nutrition/food-reference/staples'
+import { resolveModelIngredients } from '@/lib/nutrition/ingredient-densities'
 
 /**
  * Adding food to a meal that cannot reach its target by being resized.
@@ -26,10 +31,13 @@ import type { NutritionIngredient } from '@trainingai/shared/types/nutrition'
  * mechanism. (It is also what stops a plan prescribing 400 g of feta, so it stays.) The gap is a
  * missing *food*, and the only answer is to add one.
  *
- * **The model, not a lookup table.** A built-in filler list ("rice for carbs, oil for fat") cannot
- * see the user's allergies, their shops, or what the meal actually is; adding rice to an ice cream
- * is worse than the gap. The generator already holds that context and already returns this exact
- * shape.
+ * **Arithmetic first, then the model (#3749).** With a few staples whose numbers come from the
+ * bundled USDA table, closing a protein, carb or fat gap is a division, and `planStapleTopUp` does
+ * it with no model call. A filler list cannot know what the meal is, and adding rice to an ice
+ * cream is worse than the gap, so a staple is used only when it matches the meal's style (sweet or
+ * savoury, read from the ingredients the table recognises) and no recorded allergy, avoid or
+ * excluded food rules it out. When no staple can close the gap the model is asked, as before: it
+ * holds the context a list cannot, and its additions take code's numbers wherever it knows them.
  *
  * Bounded so it can only help:
  *  - runs at most once per meal, and only when a macro is genuinely SHORT (never when overshooting —
@@ -44,15 +52,15 @@ import type { NutritionIngredient } from '@trainingai/shared/types/nutrition'
 
 const MAX_TOP_UP_INGREDIENTS = 3
 
-const TopUpSchema = z.object({
-  ingredients: z.array(z.object({
-    name: z.string().describe('Ingredient as you would find it in a supermarket'),
-    weightG: z.number(),
-    caloriesPer100g: z.number(),
-    proteinPer100g: z.number(),
-    carbsPer100g: z.number(),
-    fatPer100g: z.number(),
-  })).max(MAX_TOP_UP_INGREDIENTS),
+// #4523. A plan tops several meals up inside one request, and a failure that is not retried (a 4xx, a
+// billing refusal) would write one `error_events` row per meal for what is one event. The request's
+// own signal stands for the request: the first failure under it is reported, the rest are not. A call
+// with no signal cannot be told apart, so it is reported as before.
+const reportedForRequest = new WeakSet<AbortSignal>()
+
+/** Exported for the Gemini schema check (#4056). */
+export const TopUpSchema = z.object({
+  ingredients: z.array(ModelIngredientSchema).max(MAX_TOP_UP_INGREDIENTS),
 })
 
 export interface TopUpContext {
@@ -62,6 +70,11 @@ export interface TopUpContext {
   avoid: string[]
   stores?: string[]
   excludedFoods?: string[]
+  /**
+   * #4466. The signal of the request the top-up is part of. Its result goes back in that one
+   * response and is saved nowhere, so when the person leaves the top-up call stops too.
+   */
+  abortSignal?: AbortSignal
 }
 
 type Targets = { proteinG: number; carbsG: number; fatG: number }
@@ -97,12 +110,20 @@ export async function scaleWithTopUp(
   const missing = shortfalls(actual, targets)
   if (missing.length === 0) return scaled
 
+  const byArithmetic = planStapleTopUp({
+    ingredients,
+    targets,
+    restrictions: [...ctx.allergies, ...ctx.avoid, ...(ctx.excludedFoods ?? [])],
+  })
+  if (byArithmetic) return byArithmetic
+
   let extra: NutritionIngredient[]
   try {
     const result = await loggedGenerateObject(
       {
         section: 'meal-plan-top-up',
         userId: ctx.userId,
+        abortSignal: ctx.abortSignal,
         // Every meal in a plan tops up against a similar rounded calorie figure, so the target
         // alone made each plan's several top-ups read as one call repeated (Q-471). The meal and
         // what it is short of are what distinguish them.
@@ -112,10 +133,9 @@ export async function scaleWithTopUp(
           missing: contentKey(...missing),
         },
       },
-      signal => generateObject({
-        model: aiModel(),
+      (signal, settings) => generateObject({
+        ...settings,
         schema: TopUpSchema,
-        maxRetries: 0,
         abortSignal: signal,
         prompt: [
           'You are a practical sports nutritionist. A meal is short of its targets and cannot get there by serving more of what it already contains.',
@@ -136,9 +156,15 @@ export async function scaleWithTopUp(
           '- Prefer one or two everyday items over three obscure ones.',
         ].filter(Boolean).join('\n'),
       }))
-    extra = result.object.ingredients as NutritionIngredient[]
-  } catch {
-    // The gap stands and is displayed, exactly as before this existed.
+    extra = (await resolveModelIngredients(ctx.userId, result.object.ingredients)).ingredients
+  } catch (err) {
+    // The gap stands and is displayed, exactly as before this existed. The failure is still reported
+    // (#4500): a reply the SDK could not read or a billing refusal is not one `retry.ts` reports, and
+    // the fallback below hid it from `error_events`. A person who left is not a failure.
+    if (!isPersonLeaving(err, ctx.abortSignal) && !(ctx.abortSignal && reportedForRequest.has(ctx.abortSignal))) {
+      if (ctx.abortSignal) reportedForRequest.add(ctx.abortSignal)
+      reportAiFailure(err, { userId: ctx.userId, url: 'meal-top-up' })
+    }
     return scaled
   }
 

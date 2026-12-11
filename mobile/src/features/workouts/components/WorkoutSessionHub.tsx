@@ -1,3 +1,4 @@
+import { formatDateDisplay, todayInTz } from '@trainingai/shared/date-utils';
 import { useRef, useState } from 'react';
 import { AppButton, AppText, IconButton, Sheet, Stack } from '../../../shared/ui';
 import type { WorkoutRecord } from '../logging/workout';
@@ -6,6 +7,7 @@ import { WorkoutLayout } from './WorkoutLayout';
 import { SessionExerciseList } from './SessionExerciseList';
 import { ExercisePreviewCard } from './ExercisePreviewCard';
 import { WorkoutSaveNotice } from './WorkoutSaveNotice';
+import { LiftCoachMenu } from '../../coach/components/LiftCoachMenu';
 
 export function WorkoutSessionHub({
   workout,
@@ -13,14 +15,12 @@ export function WorkoutSessionHub({
   onFinish,
   onOptions,
   onMinimize,
-  onMuscles,
 }: {
   workout: WorkoutRecord;
   onLeave: () => void;
   onFinish: () => void;
   onOptions: () => void;
   onMinimize: () => void;
-  onMuscles: () => void;
 }) {
   const journal = useWorkoutJournal();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -53,21 +53,13 @@ export function WorkoutSessionHub({
   return (
     <WorkoutLayout
       title={workout.sessionName}
-      subtitle={new Intl.DateTimeFormat('en-AU', {
-        timeZone: workout.timezone,
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-      }).format(new Date())}
+      subtitle={formatDateDisplay(todayInTz(workout.timezone), 'long')}
       detail={workout.phaseDetail ?? workout.phase ?? undefined}
       onBack={onLeave}
       backLabel="Back to sessions"
       workout={workout}
-      titleAction={
-        <IconButton icon="muscles" label="Muscles worked" onPress={onMuscles} />
-      }
       actions={
-        <Stack direction="row" gap="xs">
+        <Stack direction="row" gap="sm">
           <IconButton icon="down" label="Minimize workout" onPress={onMinimize} />
           <IconButton icon="more" label="Workout options" onPress={onOptions} />
         </Stack>
@@ -94,6 +86,9 @@ export function WorkoutSessionHub({
         exercises={exercises}
         completedIds={doneIds}
         onSelect={(exercise) => setSelectedId(exercise.id)}
+        trailing={(exercise) => (
+          <LiftCoachMenu sessionExerciseId={exercise.id} name={exercise.name} />
+        )}
       />
       <Sheet
         visible={!!selected}

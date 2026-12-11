@@ -3,7 +3,8 @@ import { useReducedMotion } from '../../../shared/ui/useReducedMotion';
 import { layoutMotion } from '../../../shared/ui/layoutMotion';
 import { feedback } from '../../../integrations/feedback/haptics';
 import { useCallback, useMemo, useState, type PropsWithChildren, type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from '../../../shared/ui/Pressable';
 import {
   AppButton,
   ActionMenu,
@@ -15,8 +16,17 @@ import {
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useHome } from '../data/HomeProvider';
-import { homeSections, moveHomeSection, sectionLabels } from '../data/models';
+import {
+  homeSections,
+  moveHomeSection,
+  restorableHiddenSections,
+  sectionLabels,
+  visibleSectionIndex,
+} from '../data/models';
+import { showHiddenSection } from '../data/hidden-section';
 import { failureNotice } from '../../../core/reporting/index.ts';
+import { SectionLongPressContext, type SectionLongPress } from '../../../shared/ui/sectionLongPress';
+const MENU_DELAY_MS = 350;
 export function HomeSection({
   id,
   editing,
@@ -38,7 +48,8 @@ export function HomeSection({
   const [colors, setColors] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const order = useMemo(() => homeSections(home.preferences), [home.preferences]);
-  const index = order.indexOf(id);
+  const hiddenKeys = home.preferences.homeHiddenSections ?? [];
+  const { index, count } = visibleSectionIndex(order, id, hiddenKeys);
   async function save(patch: Partial<typeof home.preferences>) {
     try {
       layoutMotion(reduced);
@@ -94,6 +105,16 @@ export function HomeSection({
       },
     });
   }
+  // A tappable card takes the touch from the Pressable below, so the card's own Pressable is handed
+  // this long press through context (#3704). Editing turns it off: the card is not touchable then.
+  const openMenu = useCallback(() => {
+    feedback('impact');
+    setMenu(true);
+  }, []);
+  const longPress = useMemo<SectionLongPress | null>(
+    () => (editing ? null : { onLongPress: openMenu, delayLongPress: MENU_DELAY_MS }),
+    [editing, openMenu],
+  );
   const keys =
     id === 'streak'
       ? ['streakLeft', 'streakRight']
@@ -143,17 +164,16 @@ export function HomeSection({
               }
             />
           ))}
+        {/* No dim: a tap here does nothing, and the hold starts the widget menu and reorder. */}
         <Pressable
+          feedback="none"
           accessible={false}
-          delayLongPress={350}
-          onLongPress={() => {
-            if (!editing) {
-              feedback('impact');
-              setMenu(true);
-            }
-          }}
+          delayLongPress={MENU_DELAY_MS}
+          onLongPress={longPress?.onLongPress}
         >
-          <View pointerEvents={editing ? 'none' : 'auto'}>{children}</View>
+          <SectionLongPressContext.Provider value={longPress}>
+            <View pointerEvents={editing ? 'none' : 'auto'}>{children}</View>
+          </SectionLongPressContext.Provider>
         </Pressable>
         {error && <StatusIndicator label="Home layout" error={error} />}
       </View>
@@ -168,13 +188,13 @@ export function HomeSection({
               title: 'Move earlier',
               icon: 'up',
               disabled: index === 0,
-              run: () => reorder(moveHomeSection(order, id, -1)),
+              run: () => reorder(moveHomeSection(order, id, -1, hiddenKeys)),
             },
             {
               title: 'Move later',
               icon: 'down',
-              disabled: index === order.length - 1,
-              run: () => reorder(moveHomeSection(order, id, 1)),
+              disabled: index === count - 1,
+              run: () => reorder(moveHomeSection(order, id, 1, hiddenKeys)),
             },
             { title: 'Hide widget', icon: 'close', run: hide },
           ]}
@@ -186,7 +206,9 @@ export function HomeSection({
 export function HiddenHomeSections() {
   const home = useHome();
   const hidden = home.preferences.homeHiddenSections ?? [];
-  if (!hidden.length) {
+  const restorable = restorableHiddenSections(home.preferences);
+  const [error, setError] = useState<string | null>(null);
+  if (!restorable.length) {
     return null;
   }
   return (
@@ -194,18 +216,15 @@ export function HiddenHomeSections() {
       <AppText variant="eyebrow" tone="muted">
         Hidden sections
       </AppText>
-      {hidden.map((id) => (
+      {restorable.map((id) => (
         <AppButton
           key={id}
           title={`Show ${sectionLabels[id] ?? id}`}
           variant="surface"
-          onPress={() =>
-            void home.store?.savePreferences({
-              homeHiddenSections: hidden.filter((key) => key !== id),
-            })
-          }
+          onPress={() => void showHiddenSection(home.store, hidden, id, setError)}
         />
       ))}
+      {error && <StatusIndicator label="Hidden sections" error={error} />}
     </Stack>
   );
 }

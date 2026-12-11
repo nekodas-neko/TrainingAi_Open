@@ -12,6 +12,7 @@ import {
   StatusIndicator,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
+import { useWeightUnitsByName } from '../../workouts/logging/WorkoutJournalProvider';
 import { WorkoutLayout } from '../../workouts/components/WorkoutLayout';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { digestSpec, monthWindowSpec, metricValue } from '../data/models';
@@ -22,9 +23,10 @@ import { muscleVolumeCaption } from '../data/training-view';
 import { MuscleVolumeFigure } from '../components/MuscleVolumeFigure';
 import {
   fixedValue,
-  flowDigest,
+  digestLines,
   trainingHeadline,
   volumeTickLabel,
+  prDetail,
   weekdayInitial,
   weekdayName,
   weekMuscleRows,
@@ -33,6 +35,7 @@ import {
 export function HealthWeekScreen({ week, onBack }: { week: string; onBack: () => void }) {
   const { theme } = useTheme();
   const state = useWorkoutResource(digestSpec(week));
+  const unitOfLift = useWeightUnitsByName();
   const m = state.data?.metrics;
   const training = m ? trainingHeadline(m.training.volumeKg, m.training.sessions) : null;
   return (
@@ -40,7 +43,6 @@ export function HealthWeekScreen({ week, onBack }: { week: string; onBack: () =>
       title="Week in review"
       onBack={onBack}
       backLabel="Back to Health"
-      centeredTitle
       actions={
         <StatusIndicator
           label="Weekly review"
@@ -62,7 +64,7 @@ export function HealthWeekScreen({ week, onBack }: { week: string; onBack: () =>
                 Your week
               </AppText>
             </Stack>
-            <MarkdownText>{flowDigest(state.data.digest)}</MarkdownText>
+            <MarkdownText bodyVariant="bodyRelaxed">{digestLines(state.data.digest)}</MarkdownText>
           </Card>
         )}
         {m && training && (
@@ -88,7 +90,9 @@ export function HealthWeekScreen({ week, onBack }: { week: string; onBack: () =>
               <BarChart
                 label="Weekly training volume"
                 height={theme.sizes.weekVolumeChart}
-                readable
+                // chart.js: tickLength 8 + padding 3 under the bars, at regular weight.
+                labelGap={11}
+                labelWeight="400"
                 yAxis
                 tickCount={4}
                 formatTick={volumeTickLabel}
@@ -163,9 +167,7 @@ export function HealthWeekScreen({ week, onBack }: { week: string; onBack: () =>
                     <AppText variant="caption" style={{ flex: 1 }}>
                       {pr.exerciseName}
                     </AppText>
-                    <AppText variant="micro" tone="muted">
-                      {pr.description}
-                    </AppText>
+                    <AppText variant="caption">{prDetail(pr, unitOfLift(pr.exerciseName))}</AppText>
                   </Stack>
                 ))}
               </Card>
@@ -173,7 +175,8 @@ export function HealthWeekScreen({ week, onBack }: { week: string; onBack: () =>
             {!!m.muscleSets.length && (
               <Card>
                 <Stack direction="row" justify="space-between" align="baseline">
-                  <AppText variant="heading" style={{ flex: 1 }}>
+                  {/* weekly-muscle-sets-card.tsx: text-xs font-semibold uppercase tracking-widest. */}
+                  <AppText variant="cardTitle" tone="muted" accessibilityRole="header" style={{ flex: 1 }}>
                     Muscle volume this week
                   </AppText>
                   <AppText variant="micro" tone="muted" style={{ fontWeight: '400' }}>

@@ -13,12 +13,10 @@ vi.mock('ai', () => ({
 }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 vi.mock('@/lib/ai/instrument', () => ({
-  aiModel: () => ({}),
   loggedGenerateText: async (_meta: unknown, run: () => Promise<{ text: string }>) => run(),
 }))
 vi.mock('@/lib/data', () => ({
   getRepository: async () => ({
-    getAiHealthInsightWithHash: async () => null,
     upsertAiHealthInsight: async () => {},
     // Everything a section needs, all empty except a single readiness score — the exact shape
     // Q-452's gate lets through and this bug then misreports.

@@ -7,9 +7,9 @@
  *
  * Two behaviours carry live incidents and are the reason this file exists:
  *
- *   · **Accepting a deload is the moment the phase flips**, and `advancePhase` nulls the stored
- *     prescription as a side effect — so the route re-stores it afterwards or the deload the user
- *     just accepted never reaches the bar.
+ *   · **Accepting a deload lightens that session and leaves the phase alone** (#3799). It used to
+ *     move the phase to `deload`, which held the loads down for two or three weeks from one day's
+ *     reason. Only a planned move (the realisation ceiling, or the phase list) moves it.
  *   · **The GET normalises what it read.** A generation-time floor cannot reach a row already
  *     stored, and those live up to seven days: four single-set prescriptions were live on
  *     2026-07-28, one of them `auto_applied` and actually loading the bar, and an accessory was
@@ -25,7 +25,7 @@ type Row = Record<string, unknown>
 const getActiveProgram = vi.fn(async (_u: string) => program() as Row | null)
 const ensureSessionPeriodization = vi.fn(async (_u: string, _s: string) => state() as Row | null)
 const getSessionPeriodization = vi.fn(async (_u: string, _s: string) => state() as Row | null)
-const setBaselineComplete = vi.fn(async (_u: string, _s: string, _b: Row) => state({ phase: 'accumulation', baselineComplete: true }) as Row)
+const setBaselineComplete = vi.fn(async (_u: string, _s: string, _b: Row, _mode?: { read?: boolean }) => state({ phase: 'accumulation', baselineComplete: true }) as Row)
 const advancePhase = vi.fn(async (_u: string, _s: string, _p: string) => state({ phase: 'deload' }) as Row)
 const storePrescription = vi.fn(async (_u: string, _s: string, _p: Row, _e: Date) => undefined)
 const updatePrescriptionStatus = vi.fn(async (_u: string, _s: string, _st: string) => undefined)
@@ -33,8 +33,9 @@ const getLastExerciseLogsBatch = vi.fn(async (_u: string, _n: string[], _p?: str
 const wasProgramSessionTrainedSince = vi.fn(async (_u: string, _s: string, _since: Date) => false)
 const revertAutoAdoptedBaseline = vi.fn(async (_u: string, _s: string) => null as Row | null)
 const listPersonalRecords = vi.fn(async (_u: string) => new Map<string, number>())
-const listPrevious1rm = vi.fn(async (_u: string) => new Map<string, number>())
+const listRecent1rm = vi.fn(async (_u: string) => new Map<string, { latest: number; previous?: number }>())
 const generatePrescriptionForSession = vi.fn(async (..._a: unknown[]) => generated() as Row)
+const listSessionPeriodizationForProgram = vi.fn(async (..._a: unknown[]) => [] as Row[])
 const refitPrescriptionToBudget = vi.fn(async (..._a: unknown[]) => ({ ok: false, reason: 'no_baseline' }) as Row)
 
 let sessionUser: { id: string; timezone?: string } | null = { id: 'u-1', timezone: 'Australia/Brisbane' }
@@ -46,8 +47,19 @@ vi.mock('@/lib/data', () => {
     advancePhase, storePrescription, updatePrescriptionStatus, getLastExerciseLogsBatch,
     wasProgramSessionTrainedSince,
     revertAutoAdoptedBaseline,
-    listPersonalRecords, listPrevious1rm,
-  })
+    listPersonalRecords, listRecent1rm,
+      // #3766: the program's phase. A program move reaches the same spy as a per-type one; which of the
+    // two the route picks is tested in program-phase-3766.test.ts.
+    advanceProgramPhase: advancePhase,
+    listProgramCompletions: async () => [],
+    listModelPhaseAnswers: async () => [],
+    setProgramPhase: async () => true,
+    setProgramPendingTransition: async () => undefined,
+    realignProgramPhase: async () => undefined,
+    voidSessionPrescription: async () => undefined,
+    listSessionPeriodizationForProgram: (...a: unknown[]) => listSessionPeriodizationForProgram(...a),
+    reconcileSessionsInPhase: async () => undefined,
+})
   return { getRepository: repo, getRepositoryAsync: repo }
 })
 vi.mock('@trainingai/shared/ai-periodization/generate-prescription', () => ({
@@ -60,6 +72,7 @@ vi.mock('@trainingai/shared/ai-periodization/refit-prescription', () => ({
 import { POST as prescribe } from '@/app/api/ai-periodization/session/[sessionId]/prescribe/route'
 import { POST as respond } from '@/app/api/ai-periodization/session/[sessionId]/respond/route'
 import { GET as readSession } from '@/app/api/ai-periodization/session/[sessionId]/route'
+import { POST as transition } from '@/app/api/ai-periodization/session/[sessionId]/transition/route'
 
 const SESSION_ID = '00000000-0000-4000-8000-0000000000aa'
 const SQUAT = '00000000-0000-4000-8000-000000000001'
@@ -109,6 +122,7 @@ const post = (handler: typeof prescribe, path: string, body: unknown, id = SESSI
   }) as never, ctx(id) as never)
 const prescribePost = (body?: unknown, id = SESSION_ID) => post(prescribe, 'prescribe', body, id)
 const respondPost = (body?: unknown, id = SESSION_ID) => post(respond, 'respond', body, id)
+const transitionPost = (body?: unknown, id = SESSION_ID) => post(transition, 'transition', body, id)
 const getSession = (id = SESSION_ID) =>
   readSession(new Request(`http://localhost/api/ai-periodization/session/${id}`) as never, ctx(id) as never)
 
@@ -122,7 +136,7 @@ beforeEach(() => {
   for (const m of [getActiveProgram, ensureSessionPeriodization, getSessionPeriodization,
     setBaselineComplete, advancePhase, storePrescription, updatePrescriptionStatus,
     getLastExerciseLogsBatch, wasProgramSessionTrainedSince,
-    listPersonalRecords, listPrevious1rm, generatePrescriptionForSession,
+    listPersonalRecords, listRecent1rm, generatePrescriptionForSession,
     refitPrescriptionToBudget,
     revertAutoAdoptedBaseline]) m.mockClear()
   getActiveProgram.mockResolvedValue(program())
@@ -132,7 +146,7 @@ beforeEach(() => {
   wasProgramSessionTrainedSince.mockResolvedValue(false)
   revertAutoAdoptedBaseline.mockResolvedValue(null)
   listPersonalRecords.mockResolvedValue(new Map())
-  listPrevious1rm.mockResolvedValue(new Map())
+  listRecent1rm.mockResolvedValue(new Map())
   generatePrescriptionForSession.mockResolvedValue(generated())
   // Declines by default, so every pre-existing case still exercises the generation path —
   // which is also what production does until a prescription carrying a baseline exists.
@@ -385,19 +399,16 @@ describe('POST …/session/[sessionId]/respond', () => {
     expect(advancePhase).not.toHaveBeenCalled()
   })
 
-  // The load-bearing one. `advancePhase` nulls the stored prescription as a side effect, so an
-  // accepted deload that is not re-stored never reaches the bar.
-  it('flips the phase on accepting a deload AND re-stores it, because advancePhase clears it', async () => {
-    const expires = new Date('2026-09-15T00:00:00Z')
+  // #3799, option A. A deload offered for one day's reason lightens that session only.
+  it('accepting a deload offer leaves the phase where it is and keeps the plan', async () => {
     getSessionPeriodization.mockResolvedValue(state({
-      prescription: prescription({ deload: true, phaseAction: 'deload_recommended' }),
-      prescriptionExpiresAt: expires,
+      prescription: prescription({ phase: 'deload', deload: true, phaseAction: 'deload_recommended' }),
+      prescriptionStatus: 'pending',
     }))
-    await respondPost({ action: 'accept' })
-    expect(advancePhase.mock.calls[0][2]).toBe('deload')
-    expect(storePrescription).toHaveBeenCalledTimes(1)
-    expect((storePrescription.mock.calls[0][2] as Row).deload).toBe(true)
-    expect(storePrescription.mock.calls[0][3]).toBe(expires)  // its own expiry, not a fresh week
+    const res = await respondPost({ action: 'accept' })
+    expect(res.status).toBe(200)
+    expect(advancePhase).not.toHaveBeenCalled()
+    expect(storePrescription).not.toHaveBeenCalled()
     expect(updatePrescriptionStatus.mock.calls[0][2]).toBe('accepted')
   })
 
@@ -418,6 +429,119 @@ describe('POST …/session/[sessionId]/respond', () => {
     await respondPost({ action: 'dismiss' })
     expect(advancePhase).not.toHaveBeenCalled()
     expect(updatePrescriptionStatus.mock.calls[0][2]).toBe('dismissed')
+  })
+})
+
+// #3799: only a planned deload moves the phase. A deload offered for one day's reason is taken for
+// that session by "Move to Deload", the same as accepting it.
+describe('POST …/session/[sessionId]/transition — one-day vs planned deload (#3799)', () => {
+  const oneDay = () => prescription({ phase: 'deload', deload: true, phaseAction: 'deload_recommended' })
+
+  it('"Move to Deload" on a one-day deload offer accepts it and leaves the phase', async () => {
+    getSessionPeriodization.mockResolvedValue(state({ prescription: oneDay(), prescriptionStatus: 'pending' }))
+    const res = await transitionPost({ newPhase: 'deload' })
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.phaseMoved).toBe(false)
+    expect(body.prescriptionStatus).toBe('accepted')
+    expect(advancePhase).not.toHaveBeenCalled()
+    expect(updatePrescriptionStatus.mock.calls[0][2]).toBe('accepted')
+  })
+
+  it('#3900: "Move to Deload" on a deload the AI plan already applied takes it again and writes nothing', async () => {
+    getSessionPeriodization.mockResolvedValue(state({ prescription: oneDay(), prescriptionStatus: 'auto_applied' }))
+    const res = await transitionPost({ newPhase: 'deload' })
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body).toMatchObject({ phaseMoved: false, prescriptionStatus: 'auto_applied' })
+    expect(advancePhase).not.toHaveBeenCalled()
+    expect(updatePrescriptionStatus).not.toHaveBeenCalled()
+  })
+
+  it('a one-day offer in realisation (deload is the adjacent phase) still leaves the phase', async () => {
+    getSessionPeriodization.mockResolvedValue(state({ phase: 'realisation', prescription: oneDay(), prescriptionStatus: 'pending' }))
+    await transitionPost({ newPhase: 'deload' })
+    expect(advancePhase).not.toHaveBeenCalled()
+  })
+
+  it('an unforced "Move to Deload" over a one-day deload already trained is refused, phase unchanged', async () => {
+    getSessionPeriodization.mockResolvedValue(state({ phase: 'realisation', prescription: oneDay(), prescriptionStatus: 'consumed' }))
+    const res = await transitionPost({ newPhase: 'deload' })
+    expect(res.status).toBe(409)
+    expect(advancePhase).not.toHaveBeenCalled()
+    expect(updatePrescriptionStatus).not.toHaveBeenCalled()
+  })
+
+  it('the realisation ceiling\'s planned deload moves the phase', async () => {
+    getSessionPeriodization.mockResolvedValue(state({
+      phase: 'realisation',
+      prescription: prescription({ phase: 'deload', phaseAction: 'transition_recommended' }),
+      prescriptionStatus: 'pending',
+    }))
+    const res = await transitionPost({ newPhase: 'deload' })
+    expect(res.status).toBe(200)
+    expect(advancePhase.mock.calls[0][2]).toBe('deload')
+  })
+
+  it('the lifter choosing Deload from the phase list moves the phase, even over a one-day offer', async () => {
+    getSessionPeriodization.mockResolvedValue(state({ prescription: oneDay(), prescriptionStatus: 'pending' }))
+    await transitionPost({ newPhase: 'deload', force: true })
+    expect(advancePhase.mock.calls[0][2]).toBe('deload')
+  })
+
+  it('the lifter choosing Deload from the phase list with no offer moves the phase', async () => {
+    getSessionPeriodization.mockResolvedValue(state({ prescription: prescription(), prescriptionStatus: 'auto_applied' }))
+    await transitionPost({ newPhase: 'deload', force: true })
+    expect(advancePhase.mock.calls[0][2]).toBe('deload')
+  })
+})
+
+// #3876: a move to the phase the type is already in changes nothing. A type two sessions into its
+// deload (production: 5 and 12 Nov) got "Move to Deload" on 18 Nov and its deload started again.
+describe('POST …/session/[sessionId]/transition — a move to the phase it is already in (#3876)', () => {
+  const deloadStart = new Date('2026-11-04T08:00:00Z')
+  // The plan was made at the deload's current count: one made before it is an ended deload's plan,
+  // which the card does not show and this route no longer takes (#3907).
+  const inDeload = (over: Row = {}) => state({
+    phase: 'deload', phaseStartedAt: deloadStart, sessionsInPhase: 2,
+    prescription: prescription({ phase: 'deload', deload: true, phaseAction: 'deload_recommended', sessionsInPhaseAtPlan: 2 }),
+    prescriptionStatus: 'pending', ...over,
+  })
+
+  for (const force of [false, true]) {
+    it(`"Move to Deload" ${force ? 'with' : 'without'} force takes the plan and leaves the start and count`, async () => {
+      getSessionPeriodization.mockResolvedValue(inDeload())
+      const res = await transitionPost({ newPhase: 'deload', ...(force && { force: true }) })
+      expect(res.status).toBe(200)
+      const body = await res.json()
+      expect(body.phaseMoved).toBe(false)
+      expect(body.prescriptionStatus).toBe('accepted')
+      expect(body.state.phaseStartedAt).toBe(deloadStart.toISOString())
+      expect(body.state.sessionsInPhase).toBe(2)
+      expect(advancePhase).not.toHaveBeenCalled()
+      expect(updatePrescriptionStatus.mock.calls.map(c => c[2])).toEqual(['accepted'])
+    })
+  }
+
+  it('with no plan on offer it changes nothing at all', async () => {
+    getSessionPeriodization.mockResolvedValue(inDeload({ prescriptionStatus: 'consumed' }))
+    const res = await transitionPost({ newPhase: 'deload', force: true })
+    expect(res.status).toBe(200)
+    expect((await res.json()).phaseMoved).toBe(false)
+    expect(advancePhase).not.toHaveBeenCalled()
+    expect(updatePrescriptionStatus).not.toHaveBeenCalled()
+  })
+
+  it('the same holds for any phase: accumulation to accumulation is not a restart', async () => {
+    getSessionPeriodization.mockResolvedValue(state({ prescription: prescription(), prescriptionStatus: 'pending' }))
+    await transitionPost({ newPhase: 'accumulation', force: true })
+    expect(advancePhase).not.toHaveBeenCalled()
+  })
+
+  it('a move to another phase still moves it', async () => {
+    getSessionPeriodization.mockResolvedValue(inDeload())
+    await transitionPost({ newPhase: 'accumulation', force: true })
+    expect(advancePhase.mock.calls[0][2]).toBe('accumulation')
   })
 })
 
@@ -442,12 +566,12 @@ describe('GET …/session/[sessionId]', () => {
     expect(res.headers.get('Cache-Control')).toBe('private, no-store')
   })
 
-  it('derives the card signals from personal records, without the full aggregation', async () => {
+  it('derives the card signals from the latest two estimates (the PR is only the display value), without the full aggregation', async () => {
     listPersonalRecords.mockResolvedValue(new Map([['Squat', 120], ['Curl', 30]]))
-    listPrevious1rm.mockResolvedValue(new Map([['Squat', 110]]))
+    listRecent1rm.mockResolvedValue(new Map([['Squat', { latest: 100, previous: 110 }]]))
     const body = await (await getSession()).json()
     const squat = body.signals.exercises.find((e: Row) => e.sessionExerciseId === SQUAT)
-    expect(squat).toMatchObject({ name: 'Squat', role: 'primary', current1rm: 120, rm1Trend: 'up', rm1ChangeKg: 10 })
+    expect(squat).toMatchObject({ name: 'Squat', role: 'primary', current1rm: 120, latest1rm: 100, rm1Trend: 'down', rm1ChangeKg: -10 })
     // No previous record: a trend cannot be claimed, and the change is not invented.
     expect(body.signals.exercises.find((e: Row) => e.sessionExerciseId === CURL))
       .toMatchObject({ current1rm: 30, rm1Trend: 'flat', rm1ChangeKg: 0 })
@@ -488,6 +612,40 @@ describe('GET …/session/[sessionId]', () => {
   })
 })
 
+// #3876, review of acd5f2d: the card's read served a stored plan in a deload that had done its two
+// sessions. Its `deload: true` was adopted by both toggles, and Preview trained a third deload.
+describe('GET …/session/[sessionId] — a deload that has ended (#3876)', () => {
+  const deloadPlan = (atPlan: number) => state({
+    phase: 'deload', sessionsInPhase: 2, prescriptionStatus: 'auto_applied',
+    prescriptionExpiresAt: new Date(Date.now() + 5 * 86_400_000),
+    prescription: prescription({ phase: 'deload', deload: true, sessionsInPhaseAtPlan: atPlan }),
+  })
+
+  // Waiting for its switch-over (two types on different phases), so the type's own count decides.
+  beforeEach(() => {
+    listSessionPeriodizationForProgram.mockResolvedValue([
+      state({ phase: 'deload', phaseStartedAt: new Date(Date.now() - 9 * 86_400_000) }),
+      state({ programSessionId: 'other', phase: 'accumulation' }),
+    ])
+    return () => { listSessionPeriodizationForProgram.mockResolvedValue([]) }
+  })
+
+  it('serves a plan made before the deload\'s second session as no plan', async () => {
+    getActiveProgram.mockResolvedValue(program({ phaseMode: 'ai_dynamic' }))
+    ensureSessionPeriodization.mockResolvedValue(deloadPlan(1))
+    const body = await (await getSession()).json()
+    expect(body.state).toMatchObject({ prescription: null, prescriptionAgedOut: true, phase: 'deload' })
+  })
+
+  it('serves a plan made at the current count, which has been through the exit', async () => {
+    getActiveProgram.mockResolvedValue(program({ phaseMode: 'ai_dynamic' }))
+    ensureSessionPeriodization.mockResolvedValue(deloadPlan(2))
+    const body = await (await getSession()).json()
+    expect(body.state.prescription).toMatchObject({ deload: true })
+    expect(body.state.prescriptionAgedOut).toBeUndefined()
+  })
+})
+
 describe('GET …/session/[sessionId] — the stale-baseline auto-heal', () => {
   const baselineRunning = () =>
     ensureSessionPeriodization.mockResolvedValue(state({ phase: 'baseline', baselineComplete: false }))
@@ -516,6 +674,22 @@ describe('GET …/session/[sessionId] — the stale-baseline auto-heal', () => {
       [SQUAT]: { kg: 120, source: 'personal_record' },
       [CURL]: { kg: 30, source: 'personal_record' },
     })
+  })
+
+  // #4098: a baseline workout finished while the lock was busy stored its measured anchors by the partial
+  // write. The self-heal completes from them: a personal record only fills what was not measured.
+  it('keeps a measured anchor over a personal record, and asks for the read mode (a busy lock is skipped)', async () => {
+    ensureSessionPeriodization.mockResolvedValue(state({
+      phase: 'baseline', baselineComplete: false, baseline1rm: { [SQUAT]: { kg: 135, source: 'amrap' } },
+    }))
+    loggedSincePhaseStart()
+    listPersonalRecords.mockResolvedValue(new Map([['Squat', 120], ['Curl', 30]]))
+    await getSession()
+    expect(setBaselineComplete.mock.calls[0][2]).toEqual({
+      [SQUAT]: { kg: 135, source: 'amrap' },
+      [CURL]: { kg: 30, source: 'personal_record' },
+    })
+    expect(setBaselineComplete.mock.calls[0][3]).toEqual({ read: true })
   })
 
   // BF-143 ①. The owner rebuilt a session inside an existing program and it never asked for an

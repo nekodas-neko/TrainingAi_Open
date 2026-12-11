@@ -1,4 +1,6 @@
+import { formatCount } from '@trainingai/shared/format/number';
 import { z } from 'zod';
+import { isMarked } from '../../../core/sync/marked-answer.ts';
 import { dayExerciseSchema, daySpec } from '../../workouts/data/models.ts';
 
 const n = z
@@ -10,6 +12,11 @@ const text = z
   .string()
   .nullish()
   .transform((value) => value ?? null);
+// A Postgres `time` column comes back as "07:12:00"; every reader of a server activity, and every
+// payload built from one (the activity editor, #3642), uses the "07:12" the activity schema takes.
+const clockTime = text.transform((value) =>
+  value !== null && /^\d{2}:\d{2}:\d{2}/.test(value) ? value.slice(0, 5) : value,
+);
 const numericFields = <T extends string>(keys: readonly T[]) =>
   Object.fromEntries(keys.map((key) => [key, n])) as Record<T, typeof n>;
 export const bodySchema = z
@@ -67,14 +74,40 @@ export const bodySpec = (date: string) => ({
       .nullish(),
     bodyFatCalibration: z.object({ offsetPct: n, pairCount: n }).passthrough().nullish(),
     weekToDate: z.object({ steps: n, calories: n, waterMl: n }).nullish(),
+    // The reads the server could not make for this answer (#4517); present only then.
+    degraded: z.array(z.string()).optional(),
   }),
   ttl: 300_000,
   partition: date,
+  // Such an answer never replaces a good copy of the same day held for under half an hour.
+  degraded(data: unknown) {
+    return ((data as { degraded?: string[] }).degraded?.length ?? 0) > 0;
+  },
 });
 export const bodyOverviewSpec = (date: string) => ({
   ...bodySpec(date),
-  query: { overview: '1' },
-  schema: bodySpec(date).schema.extend({ measuredOverview: z.array(bodySchema).nullish() }),
+  // #4481: `latest` asks for the newest value per metric, not the year of rows `1` returns.
+  query: { overview: 'latest' },
+  schema: bodySpec(date).schema.extend({
+    measuredLatest: z
+      .object({
+        windowFrom: z.string(),
+        window: z.array(bodySchema),
+        older: z.record(z.string(), z.object({ value: z.number().finite(), date: z.string() })),
+      })
+      .nullish(),
+  }),
+  // Saved copies of this view for earlier days, and of the year-of-rows view this one replaced.
+  sweep: [
+    { path: '/api/body-metadata', query: { overview: 'latest' } },
+    { path: '/api/body-metadata', query: { overview: '1' } },
+  ],
+});
+// #2179: the weight series over `days` local days, for a screen that needs more than the shared
+// 30-day trend (a vial's whole dosing period). The server caps `days` at 730.
+export const bodyTrendSpec = (date: string, days: number) => ({
+  ...bodySpec(date),
+  query: { days: String(days) },
 });
 export type BodyData = z.infer<ReturnType<typeof bodySpec>['schema']>;
 export const sleepSchema = z
@@ -102,6 +135,17 @@ export const sleepSchema = z
     // No `sleepScore` (#3011): a night's stored score could only be Oura's.
     sleepPhase5Min: text,
     manualEntry: z.boolean().optional(),
+    /** #2265: when the owner marked the night partial; null or absent when not. */
+    partialNightAt: text,
+    /** #3075 stages 3-5, carried by the server's route: when sleep really began, and the generic recording fields. */
+    onsetAt: text,
+    finalWakeAt: text,
+    /** #3600: the source says it did not record the whole night; `isPartialNight` counts it as partial. */
+    recordingIncomplete: z.boolean().nullish(),
+    sourceAlgorithmVersion: text,
+    ...numericFields(['restlessMin', 'movementMeasuredMin'] as const),
+    /** #4254: the night's HRV the HRV card shows (`body_metrics.hrv_ms`); `averageHrvMs` is the source's own average. */
+    ...numericFields(['overnightHrvMs'] as const),
     provisional: z.boolean().optional(),
     localOnly: z.boolean().optional(),
     sourceLabel: text,
@@ -121,6 +165,9 @@ export const batterySpec = (date: string) => ({
   path: '/api/body-battery',
   partition: date,
   ttl: 300_000,
+  // #4548: an answer built while a read failed names it; a figure view, so the good copy is kept through
+  // the person's own writes too (no `writeEndsHold`).
+  degraded: isMarked,
   schema: z
     .object({
       current: z.number().finite(),
@@ -132,6 +179,7 @@ export const batterySpec = (date: string) => ({
       charged: z.number().finite(),
       drained: z.number().finite(),
       hasData: z.boolean(),
+      degraded: z.array(z.string()).optional(),
       series: z.array(z.object({ t: z.number().finite(), v: z.number().finite() })),
       confidence: z
         .object({ sufficient: z.boolean(), sampleCount: n, samplesPerHour: n })
@@ -144,6 +192,7 @@ export const batterySpec = (date: string) => ({
     })
     .passthrough(),
 });
+const stressSpan = z.object({ startMs: z.number().finite(), endMs: z.number().finite() });
 export const stressSpec = (date: string) => ({
   path: '/api/body-battery/stress-day',
   query: { date },
@@ -152,14 +201,22 @@ export const stressSpec = (date: string) => ({
     date: z.string(),
     throughMs: n,
     series: z.array(z.object({ t: z.number().finite(), level: z.number().min(-1).max(1) })),
+    // #3939: what the levels are made from, and the moving / asleep spans for the strip. An older
+    // server sends none of these.
+    method: z.enum(['still_hr', 'ring_dhrv']).nullish(),
+    moving: z.array(stressSpan).optional(),
+    asleep: z.array(stressSpan).optional(),
   }),
 });
 export const readinessSpec = (date: string) => ({
   path: '/api/readiness-score',
   partition: date,
   ttl: 300_000,
+  // #4548: as the battery view. "No row yet" is a null score, not a marked answer.
+  degraded: isMarked,
   schema: z
     .object({
+      degraded: z.array(z.string()).optional(),
       ...numericFields([
         'readinessDisplayScore',
         'sleepScore',
@@ -179,6 +236,8 @@ export const readinessSpec = (date: string) => ({
         'stressHigh',
         'recoveryHigh',
         'ownResilienceLevel',
+        // #3644: the Rest Day card's bedtime, minutes from the day's local midnight.
+        'recommendedBedtimeStart',
       ] as const),
       readinessContributors: contributors,
       sleepContributors: contributors,
@@ -194,6 +253,10 @@ export const readinessSpec = (date: string) => ({
           }),
         )
         .nullish(),
+      // #3667: the wake date of the night `sleepScore` scored.
+      sleepScoreDate: text,
+      // #4252: the wake date of the night the readiness inputs came from.
+      nightDate: text,
       sleepScoreCoverage: z
         .object({
           ratio: z.number(),
@@ -207,6 +270,9 @@ export const readinessSpec = (date: string) => ({
       inputsMissing: z.array(z.string()).optional(),
       illnessAdvisory: text,
       illnessFlag: text,
+      // The health anomaly alerts read these two (#2843).
+      label: text,
+      hasSufficientData: z.boolean().optional(),
       illnessSuppression: n,
       earlyDeloadRecommended: z.boolean().optional(),
       earlyDeload: z
@@ -271,12 +337,17 @@ export const trendsSpec = (date: string) => ({
   path: '/api/health/trends',
   partition: date,
   ttl: 900_000,
+  // The server names the reads it lost, treadmill steps among them (#4547): such an answer never
+  // replaces a good copy of the same day held for under half an hour.
+  degraded: isMarked,
   schema: z.object({
+    degraded: z.array(z.string()).optional(),
     trends: z.array(
       z.object({
         date: z.string(),
         ...numericFields([
           'readinessScore',
+          'readinessScoreCurrentScale',
           'sleepScore',
           'activityScore',
           'hrvMs',
@@ -351,8 +422,9 @@ export const loadSpec = {
     strain: n,
     interpretation: z.string(),
     baselineDaysRemaining: n,
-    // Optional: payloads cached before the field shipped lack it.
-    blockTrend: z.unknown().transform(parseBlockTrend),
+    // Optional: payloads cached before the field shipped lack it. Since zod 4.4 a bare z.unknown()
+    // key is required, so without .optional() such a payload fails the whole card (#3815).
+    blockTrend: z.unknown().optional().transform(parseBlockTrend),
   }),
 };
 export const muscleSetsSpec = {
@@ -362,6 +434,16 @@ export const muscleSetsSpec = {
     muscles: z.array(z.object({ muscle: z.string(), sets: z.number().finite(), target: n })),
     weekStart: z.string(),
     phase: z.object({ scale: n, dominant: text }).passthrough().optional(),
+  }),
+};
+// The current app's weekly muscle card reads this when a muscle row is opened (#3964): six weeks
+// of tonnage in kg per muscle, oldest first. Slow-moving, so it is kept for six hours as there.
+export const muscleTonnageTrendSpec = {
+  path: '/api/muscle-tonnage-trend',
+  ttl: 21_600_000,
+  schema: z.object({
+    weekStarts: z.array(z.string()),
+    muscles: z.record(z.string(), z.array(z.number().finite())),
   }),
 };
 export const recoverySpec = {
@@ -375,9 +457,14 @@ export const energySpec = (date: string) => ({
   path: '/api/nutrition/energy-balance',
   query: { date },
   ttl: 300_000,
+  // The server names the reads it could not make (#4497); such an answer never replaces a good one.
+  degraded(data: unknown) {
+    return ((data as { degraded?: string[] }).degraded?.length ?? 0) > 0;
+  },
   schema: z
     .object({
       date: z.string(),
+      degraded: z.array(z.string()).optional(),
       missingProfileFields: z.array(z.string()).default([]),
       maintenance: z
         .object({
@@ -443,10 +530,20 @@ export const correlationSpec = (view: string) => ({
   path: '/api/health-trends',
   query: { view },
   ttl: 900_000,
+  // The 90-day energy balance names the reads it lost (#4532); such an answer never replaces a good
+  // copy held for under half an hour, is read again soon, and is not trusted as fresh.
+  degraded(data: unknown) {
+    return ((data as { degraded?: string[] }).degraded?.length ?? 0) > 0;
+  },
   schema: z
     .object({
       insight: z.string(),
       hasSufficientData: z.boolean(),
+      // Set when the server chose not to stand behind a finding. Any non-empty value means the
+      // phone shows the sentence and draws no chart; the reasons stay on the server.
+      withheld: z.string().nullish(),
+      // The reads the server could not make for this answer; present only then (#4532).
+      degraded: z.array(z.string()).optional(),
       buckets: z.array(z.object({ label: z.string(), avg: n, count: z.number().finite() })),
       // Session effort is a bar per session (effort x minutes), not buckets.
       series: z
@@ -527,6 +624,7 @@ export const sleepCorrelationSpec = {
   schema: z.object({
     insight: z.string(),
     hasSufficientData: z.boolean(),
+    withheld: z.string().nullish(),
     buckets: z.array(
       z.object({ label: z.string(), avgPctChange: z.number(), count: z.number() }),
     ),
@@ -566,6 +664,9 @@ export const hrProfileSpec = {
     .object({
       maxHr: n,
       restingHr: n,
+      // The anchor for reachable targets (the walk band, test targets): the corroborated observed
+      // max when there is one. Not the zone ceiling `maxHr` (#3649).
+      targetAnchorMax: n,
       estimatedMax: n,
       workingMax: n,
       workingMaxSource: z.string(),
@@ -591,6 +692,7 @@ export const profileSpec = {
         .object({
           heightCm: n,
           sex: text,
+          dateOfBirth: text,
           name: text,
           displayName: text,
           avatar: text,
@@ -642,10 +744,10 @@ export const activityHistorySpec = {
           durationMin: n,
           distanceKm: n,
           title: text,
-          startTime: text,
+          startTime: clockTime,
           notes: text,
           source: text,
-          endTime: text,
+          endTime: clockTime,
           cadenceSource: text,
           cadenceSpm: n,
           elevationLossM: n,
@@ -740,7 +842,9 @@ export const digestSpec = (week: string) => ({
   path: '/api/weekly-digest',
   partition: week,
   ttl: 3_600_000,
+  degraded: isMarked,
   schema: z.object({
+    degraded: z.array(z.string()).optional(),
     digest: z.string(),
     weekStart: z.string(),
     metrics: z
@@ -758,7 +862,9 @@ export const digestSpec = (week: string) => ({
           ),
         }),
         muscleSets: z.array(z.object({ muscle: z.string(), sets: z.number() })),
-        prs: z.array(z.object({ exerciseName: z.string(), description: z.string() })),
+        prs: z.array(
+          z.object({ exerciseName: z.string(), description: z.string(), estimated1rm: z.number().optional() }),
+        ),
         hrv: weekMetric,
         readiness: weekMetric,
         sleepScore: weekMetric,
@@ -776,7 +882,9 @@ export const monthWindowSpec = (week: string) => ({
   path: '/api/weekly-review/month-window',
   query: { weekStart: week },
   ttl: 300_000,
+  degraded: isMarked,
   schema: z.object({
+    degraded: z.array(z.string()).optional(),
     weekStart: z.string(),
     weeks: z.array(monthPoint.extend({ weekStart: z.string() })),
     priorAverages: monthPoint,
@@ -792,7 +900,13 @@ export const doseVitalsSpec = {
   path: '/api/health/dose-vitals',
   query: { days: '60' },
   ttl: 300_000,
+  // #4580: the answer names a lost read (the ring-source switch lookup, #4548), and a marked one never
+  // replaces a good copy held for under half an hour. The card lists the person's own dose log, which a
+  // logged dose reaches only through a fresh read, so their write ends the hold (as `daySpec`).
+  degraded: isMarked,
+  writeEndsHold: true,
   schema: z.object({
+    degraded: z.array(z.string()).optional(),
     effectLookbackDays: z.number().int(),
     doses: z.array(
       z.object({
@@ -824,6 +938,6 @@ export function latestMetric(rows: BodyRow[], field: keyof BodyRow) {
 }
 export function metricValue(value: unknown, unit = '', decimals = 0) {
   return typeof value === 'number' && Number.isFinite(value)
-    ? `${value.toLocaleString(undefined, { maximumFractionDigits: decimals })}${unit ? ` ${unit}` : ''}`
+    ? `${formatCount(value, { decimals })}${unit ? ` ${unit}` : ''}`
     : '—';
 }

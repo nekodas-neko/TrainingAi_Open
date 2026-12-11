@@ -14,6 +14,7 @@ import { reportServerError } from '@/lib/observability'
 import { dateStrMidnightInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { activityContributorsRow, type ActivityDay } from '@trainingai/shared/health/activity-day'
 import { loadActivityDay, type LoadActivityDayOptions } from '@trainingai/shared/health/activity-day-load'
+import { ACTIVITY_MODEL_VERSION } from '@trainingai/shared/health/activity-score'
 import type { FinalGrace } from '@trainingai/shared/health/finished-day-recheck'
 
 /** How many finished days back a read of today looks for an Activity score that is not final. */
@@ -64,6 +65,8 @@ export async function storeFinishedActivityDay(
   await repo.upsertOuraDailyDerived(userId, date, {
     activityScore: day.result?.score ?? null,
     activityContributors: activityContributorsRow(day, now.getTime()),
+    // Which model scored the stored value (#3388), so a day keeps the rule it was scored on.
+    modelVersions: { activity: ACTIVITY_MODEL_VERSION },
   })
 }
 
@@ -83,7 +86,7 @@ export async function finaliseActivityDay(
   return day
 }
 
-const backgroundPassInFlight = new Set<string>()
+const backgroundPassInFlight = new Map<string, Promise<void>>()
 
 /**
  * Runs the background finalise pass unless one is already running for this user, and returns whether
@@ -94,9 +97,20 @@ const backgroundPassInFlight = new Set<string>()
  */
 export function runBackgroundFinalise(userId: string, pass: () => Promise<void>): boolean {
   if (backgroundPassInFlight.has(userId)) return false
-  backgroundPassInFlight.add(userId)
-  void pass()
+  // `Promise.resolve().then(pass)`: a synchronous throw from `pass` becomes a rejection the guard
+  // releases on, instead of escaping with the user's id left in the map for good.
+  const running = Promise.resolve().then(pass)
     .catch(err => reportServerError(new Error('[activity-finalise] background pass failed', { cause: err }), { userId }))
     .finally(() => { backgroundPassInFlight.delete(userId) })
+  backgroundPassInFlight.set(userId, running)
   return true
+}
+
+/**
+ * Resolves when the background pass running for this user (if any) has finished. For tests that must
+ * wait for the fire-and-forget finalise instead of guessing with a timer; nothing in the app calls it,
+ * and it changes nothing about when or whether a pass runs.
+ */
+export async function whenBackgroundFinaliseIdle(userId: string): Promise<void> {
+  await backgroundPassInFlight.get(userId)
 }

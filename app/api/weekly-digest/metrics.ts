@@ -6,26 +6,31 @@
 // changed in the move.
 
 import { getRepository } from '@/lib/data'
+import { READ } from '@trainingai/shared/health/read-names'
 import { formatInTimeZone } from 'date-fns-tz'
-import { todayMidnightUtc, todayDayOfWeek } from '@trainingai/shared/date-utils'
+import { dateStrMidnightInTz, shiftDateStr, todayInTz, todayDayOfWeek } from '@trainingai/shared/date-utils'
 import { normalizeMuscle, roleWeight } from '@trainingai/shared/muscles'
-import { liveReadinessByDay } from '@trainingai/shared/health/live-readiness'
+import { liveReadinessByDayOnCurrentScale } from '@trainingai/shared/health/live-readiness'
 import { resilienceLevelToBand } from '@/lib/health/stress-resilience'
 import { latestIllnessFromDerived } from '@trainingai/shared/health/illness-radar'
-import { computeSleepScoreSeries } from '@trainingai/shared/health/sleep-score'
-import { nightSessions } from '@trainingai/shared/health/sleep-night'
+import { nightSessions, canonicalNightsByDate, recordsSleep } from '@trainingai/shared/health/sleep-night'
+import { isPartialNight } from '@trainingai/shared/health/partial-night'
 import { describePersonalRecord } from '@trainingai/shared/1rm'
-import { ringValueStands } from '@trainingai/shared/health/source-rank'
+import { beforeSourceSwitch } from '@trainingai/shared/health/source-rank'
 import { isPreRekey } from '@/lib/oura/cloud-freshness'
+import { ouraDaytimeHighStress } from '@/lib/oura/cloud/readiness-signals-map'
 import {
   weekDays,
   type DailyPoint,
   type WeeklyDigestMetrics,
 } from '@trainingai/shared/health/weekly-digest-metrics'
+import { lostReads } from '@/lib/degraded-reads'
 
 export interface WeeklyDigestComputation {
   isoWeekKey: string
   metrics: WeeklyDigestMetrics
+  /** The reads this answer lost and fell back on, sorted; present only when one failed (#4547). */
+  degraded?: string[]
 }
 
 export async function computeWeeklyDigestMetrics(
@@ -37,11 +42,16 @@ export async function computeWeeklyDigestMetrics(
   // The last completed Mon–Sun week in the user's timezone. currentWeekStart is this
   // week's Monday (00:00); the recap week is the full 7 days before it, and the prior
   // week is the 7 days before that — so every comparison is full-week vs full-week.
-  const currentWeekStart = new Date(todayMidnightUtc(tz).getTime() - todayDayOfWeek(tz) * 86_400_000)
-  const recapWeekStart = new Date(currentWeekStart.getTime() - 7 * 86_400_000)
+  // Counted in local calendar days: a 23- or 25-hour day at a daylight-saving change would move a
+  // 24-hour step off midnight and, in the 25-hour case, give the wrong week key.
+  const currentWeekStartStr = shiftDateStr(todayInTz(tz), -todayDayOfWeek(tz))
+  const recapWeekStartStr = shiftDateStr(currentWeekStartStr, -7)
+  const priorWeekStartStr = shiftDateStr(recapWeekStartStr, -7)
+  const currentWeekStart = dateStrMidnightInTz(currentWeekStartStr, tz)
+  const recapWeekStart = dateStrMidnightInTz(recapWeekStartStr, tz)
   const recapWeekEnd   = currentWeekStart // exclusive — start of the current, in-progress week
-  const priorWeekStart = new Date(recapWeekStart.getTime() - 7 * 86_400_000)
-  const isoWeekKey = formatInTimeZone(recapWeekStart, tz, 'yyyy-MM-dd')
+  const priorWeekStart = dateStrMidnightInTz(priorWeekStartStr, tz)
+  const isoWeekKey = recapWeekStartStr
 
 
   // Q-293: the cache check used to sit here and serve the first digest written for the week for
@@ -50,20 +60,22 @@ export async function computeWeeklyDigestMetrics(
 
   // Last day of the recap week = the Sunday just gone (recapWeekEnd is the exclusive
   // start of the current week, so step back 1 ms to land on that Sunday's date).
-  const recapWeekEndIso = formatInTimeZone(new Date(recapWeekEnd.getTime() - 1), tz, 'yyyy-MM-dd')
-  const priorWeekEndIso = formatInTimeZone(new Date(recapWeekStart.getTime() - 1), tz, 'yyyy-MM-dd')
-  const from14dIso = formatInTimeZone(priorWeekStart, tz, 'yyyy-MM-dd')
+  const recapWeekEndIso = shiftDateStr(currentWeekStartStr, -1)
+  const priorWeekEndIso = shiftDateStr(recapWeekStartStr, -1)
+  const from14dIso = priorWeekStartStr
 
+  // #4547: wear and the switch day were answered empty on a failed read; the loss is named on the answer.
+  const reads = lostReads({ userId, route: 'weekly-digest', tz })
   const [sessions, bodyMetrics, sleepSessions, weekPrs, derivedRows, exerciseLibrary, ouraRows, switchDay] = await Promise.all([
     repo.getWorkoutSessionsFrom(userId, priorWeekStart),
     repo.listBodyMetrics(userId, from14dIso, recapWeekEndIso),
     repo.listSleepSessions(userId, from14dIso, recapWeekEndIso),
     repo.listRecentPersonalRecords(userId, recapWeekStart, recapWeekEnd),
     repo.getOuraDailyDerived(userId, from14dIso, recapWeekEndIso),
-    repo.listExerciseLibrary(),
-    repo.getOuraDaily(userId, from14dIso, recapWeekEndIso).catch(() => []),
+    repo.listExerciseNameTypes(),
+    reads.settle(READ.wear, repo.getOuraDaily(userId, from14dIso, recapWeekEndIso), [] as Awaited<ReturnType<typeof repo.getOuraDaily>>),
     // #3206: a failed lookup reads as no switch, so the ring's value stands, as before the switch existed.
-    (async () => repo.getOuraCloudSwitchDay(userId))().catch(() => null),
+    reads.settle(READ.switchDay, (async () => repo.getOuraCloudSwitchDay(userId))(), null as Awaited<ReturnType<typeof repo.getOuraCloudSwitchDay>>),
   ])
   // A bodyweight PR is BW_REF-relative — never announce it as a weight (finding Q-19).
   const exerciseTypeByName = new Map(exerciseLibrary.map(e => [e.name, e.exerciseType]))
@@ -119,45 +131,42 @@ export async function computeWeeklyDigestMetrics(
     ? recentWeights[0].weightKg! - recentWeights[recentWeights.length - 1].weightKg!
     : null
 
-  // Hours from every sleep session including naps — deliberately NOT nightSessions, which is what
-  // the score below uses. That asymmetry predates this and is left alone here.
+  // One night per date, the night the Sleep score and the sleep card grade (#3661): naps and
+  // daytime rests never enter, and a split night counts once, joined.
+  const nightByDate = new Map(canonicalNightsByDate(nightSessions(sleepSessions, tz), tz).map(n => [n.date, n]))
+  // #2265: a night marked partial has no hours to count. A night that recorded nothing is missing, not 0.
+  const sleepHoursPairs: [string, number][] = [...nightByDate]
+    .filter(([, n]) => !isPartialNight(n) && recordsSleep(n.durationHours))
+    .map(([d, n]) => [d, n.durationHours!])
   const sleepHoursOf = (from: string, to: string) =>
-    meanOrNull(sleepSessions.filter(s => s.date >= from && s.date <= to && s.durationHours != null).map(s => s.durationHours!))
+    meanOrNull(sleepHoursPairs.filter(([d]) => d >= from && d <= to).map(([, v]) => v))
 
-  // Quality, not just hours: our own 0-100 sleep score per night (efficiency/stages/
-  // latency/restfulness — computeSleepScore, the same formula the readiness route uses).
-  // Scored once over the whole fetched history so every night is judged against its own prior
-  // nights' baselines (computeSleepScoreSeries), then windowed — scoring the window in isolation
-  // would strip the HRV/HR/schedule contributors off the earliest nights in it.
-  // Nights only — `computeSleepScore` has no minimum-duration guard, so a nap fed straight in
-  // scores ~5 and drags the weekly average (the F-1 bug class, in a caller the original fix missed).
-  const scoredSleep = computeSleepScoreSeries(nightSessions(sleepSessions, tz), tz)
-  const scoredPairs = scoredSleep
-    .map(r => [r.session.date, r.result?.score] as [string, number | undefined])
-    .filter((p): p is [string, number] => p[1] != null)
+  // Our own Sleep score per day, as stored (`oura_daily_derived.sleep_score`) and as the Day screen
+  // and the trend show it. Re-scoring the nights here judged each one on the 14 days this route
+  // fetches, against the stored score's 28, so a recap week could disagree with the days in it (#3661).
+  const scoredPairs = derivedRows
+    .filter(r => r.sleepScore != null)
+    .map(r => [r.day, r.sleepScore!] as [string, number])
   const sleepScoreOf = (from: string, to: string) =>
     meanOrNull(scoredPairs.filter(([d]) => d >= from && d <= to).map(([, v]) => v))
 
-  // HRV: overnight average (sleep_sessions.averageHrvMs), falling back to body_metrics.hrvMs. The
-  // fallback is chosen for the WHOLE window, never per day — a series mixing the two would draw
-  // points from two instruments on one line with nothing marking where it changed.
-  const hrvOf = (from: string, to: string) => {
-    const sleepVals = sleepSessions.filter(s => s.date >= from && s.date <= to && s.averageHrvMs != null).map(s => s.averageHrvMs!)
-    const bmVals = bodyMetrics.filter(m => m.date >= from && m.date <= to && m.hrvMs != null).map(m => m.hrvMs!)
-    return meanOrNull(sleepVals.length > 0 ? sleepVals : bmVals)
-  }
-  const hrvSleepRecap = sleepSessions.filter(s => s.date >= isoWeekKey && s.date <= recapWeekEndIso && s.averageHrvMs != null)
+  // HRV: the night's HRV as `body_metrics.hrv_ms` holds it, the number the HRV card and readiness use
+  // (#4254). Oura's own average on the sleep row (`average_hrv_ms`) is a different measure (#3075) and
+  // is not read here: a week that took it for some nights and the stored series for others mixed the
+  // ring era and Oura's averages in one week-over-week change. One source, so `source` is 'overnight'
+  // whenever the recap week has a reading.
+  const hrvOf = (from: string, to: string) =>
+    meanOrNull(bodyMetrics.filter(m => m.date >= from && m.date <= to && m.hrvMs != null).map(m => m.hrvMs!))
   const hrvBmRecap = bodyMetrics.filter(m => m.date >= isoWeekKey && m.date <= recapWeekEndIso && m.hrvMs != null)
-  const hrvSource: 'overnight' | 'body-metrics' | null =
-    hrvSleepRecap.length > 0 ? 'overnight' : hrvBmRecap.length > 0 ? 'body-metrics' : null
-  const hrvPairs: [string, number][] =
-    hrvSource === 'overnight'   ? hrvSleepRecap.map(s => [s.date, s.averageHrvMs!]) :
-    hrvSource === 'body-metrics' ? hrvBmRecap.map(m => [m.date, m.hrvMs!]) : []
+  const hrvSource: 'overnight' | null = hrvBmRecap.length > 0 ? 'overnight' : null
+  const hrvPairs: [string, number][] = hrvBmRecap.map(m => [m.date, m.hrvMs!])
 
   // Readiness: the app's own BLE-derived composite (the frozen Cloud column is dead since the
   // 2026-07-07 re-key, so the digest's readiness line silently vanished — F8). Recap-week avg vs
   // the week before.
-  const readinessByDay = liveReadinessByDay(derivedRows)
+  // #3824: every day on the current scale, so a recap whose two weeks straddle #3778 compares the
+  // person, not the two scales. A pre-v18 row with no contributor map is left out.
+  const readinessByDay = liveReadinessByDayOnCurrentScale(derivedRows)
   const readinessEntries = [...readinessByDay.entries()]
   const readinessOf = (from: string, to: string) =>
     meanOrNull(readinessEntries.filter(([d]) => d >= from && d <= to).map(([, v]) => v))
@@ -166,14 +175,15 @@ export async function computeWeeklyDigestMetrics(
 
   // Daytime stress (derived, dHRV): avg minutes of high stress per measured day. From the day the user
   // switched to the Oura API the ring's rows are partial leftovers and stand no longer; a day with no
-  // ring value takes Oura's (seconds, so /60), as the coach does (#3077). Display only, never a score input.
+  // ring value takes Oura's, as the coach does (#3077). Display only, never a score input.
   const ringStressPairs = derivedRows
-    .filter(r => r.stressHighMinutes != null && ringValueStands(r.day, switchDay))
+    .filter(r => r.stressHighMinutes != null && beforeSourceSwitch(r.day, switchDay))
     .map(r => [r.day, r.stressHighMinutes!] as [string, number])
   const ringStressDays = new Set(ringStressPairs.map(([d]) => d))
-  const ouraStressPairs = ouraRows
-    .filter(r => r.stressHigh != null && !isPreRekey(r.date) && !ringStressDays.has(r.date))
-    .map(r => [r.date, Math.round(r.stressHigh! / 60)] as [string, number])
+  // Read through the generic shape (#3620), which carries minutes. The re-key gate stays on the rows.
+  const ouraStressPairs = ouraDaytimeHighStress(ouraRows.filter(r => !isPreRekey(r.date)))
+    .filter(s => !ringStressDays.has(s.date))
+    .map(s => [s.date, Math.round(s.minutes)] as [string, number])
   const stressPairs = [...ringStressPairs, ...ouraStressPairs]
   const stressOf = (from: string, to: string) =>
     meanOrNull(stressPairs.filter(([d]) => d >= from && d <= to).map(([, v]) => v))
@@ -229,9 +239,7 @@ export async function computeWeeklyDigestMetrics(
     sleepHours: {
       week: sleepHoursOf(isoWeekKey, recapWeekEndIso),
       priorWeek: sleepHoursOf(from14dIso, priorWeekEndIso),
-      byDay: seriesFrom(sleepSessions
-        .filter(s => s.durationHours != null)
-        .map(s => [s.date, s.durationHours!] as [string, number])),
+      byDay: seriesFrom(sleepHoursPairs),
     },
     stressHighMinutes: {
       week: roundOrNull(stressOf(isoWeekKey, recapWeekEndIso)),
@@ -256,5 +264,5 @@ export async function computeWeeklyDigestMetrics(
   }
 
 
-  return { isoWeekKey, metrics }
+  return { isoWeekKey, metrics, ...reads.mark() }
 }

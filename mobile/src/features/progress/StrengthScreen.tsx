@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { View } from 'react-native';
-import { displayOneRm, displayOneRmSeries, oneRmLabel } from '@trainingai/shared/1rm';
+import { displayOneRmSeries } from '@trainingai/shared/1rm';
+import { kgToLbs } from '@trainingai/shared/workout/units';
 import { toAestDay } from '@trainingai/shared/date-utils';
 import { isRmPlateau, projectRm } from '@trainingai/shared/health/strength-projection';
 import {
@@ -16,67 +17,56 @@ import {
 } from '../../shared/ui';
 import { useTheme } from '../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../workouts/WorkoutProvider';
-import { WorkoutLayout } from '../workouts/components/WorkoutLayout';
 import { ResourceStatus } from '../workouts/components/ResourceStatus';
 import { useWorkoutResource } from '../workouts/data/WorkoutDataProvider';
-import { recordsSpec, strengthSpec, weeklySpec, librarySpec } from '../workouts/data/models';
+import { recordsSpec, strengthSpec, librarySpec } from '../workouts/data/models';
 import { ExerciseHistory } from '../workouts/components/ExerciseHistory';
+import { strengthChartAccessibility } from './strength-view';
+import { oneRmTextIn } from '../workouts/logging/preferences';
+import { useWeightUnitsByName } from '../workouts/logging/WorkoutJournalProvider';
 import { gainColor } from '../health/progressPresentation';
-import { WeeklyTrainingCard } from './WeeklyTrainingCard';
 
-export function StrengthScreen({
-  onBack,
-  embedded = false,
-  section = 'all',
-}: {
-  onBack: () => void;
-  embedded?: boolean;
-  section?: 'all' | 'trend' | 'records';
-}) {
+// Drawn inside the Progress panel (trend) and the profile overview (records); it has no screen of
+// its own.
+export function StrengthScreen({ section }: { section: 'trend' | 'records' }) {
   const { timezone } = useWorkoutContext();
   const { theme } = useTheme();
   const strength = useWorkoutResource(strengthSpec);
-  const weekly = useWorkoutResource(weeklySpec, section === 'all');
   const records = useWorkoutResource(recordsSpec, section !== 'trend');
   const library = useWorkoutResource(librarySpec, section !== 'trend');
+  const unitOfLift = useWeightUnitsByName();
   const [index, setIndex] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const exercises = strength.data?.exercises ?? [];
   const currentIndex = Math.min(index, Math.max(0, exercises.length - 1));
   const exercise = exercises[currentIndex];
+  // A pound lift reads in pounds everywhere on the card, chart included (#4226).
+  const unit = exercise ? unitOfLift(exercise.name) : 'kg';
+  const pounds = unit === 'lb' && exercise?.exerciseType !== 'bodyweight';
   const values = exercise
     ? displayOneRmSeries(
         exercise.history.map((point) => point.rm),
         exercise.exerciseType,
-      )
+      ).map((value) => (pounds ? kgToLbs(value) : value))
     : [];
+  const chart = exercise
+    ? strengthChartAccessibility(exercise.name, exercise.exerciseType, pounds ? 'lb' : 'kg')
+    : null;
   const projection =
     exercise && exercise.history.length >= 4
       ? projectRm(
           exercise.history.map((point) => ({ ...point, date: point.date.replace(/\//g, '-') })),
         )
       : null;
-  const content = (
+  const projectedText =
+    exercise && projection ? oneRmTextIn(projection.projectedRm, exercise.exerciseType, unit) : null;
+  return (
     <>
-      {section === 'all' && (
-        <>
-          <ResourceStatus state={weekly} refresh={weekly.refresh} />
-          {weekly.data && <WeeklyTrainingCard data={weekly.data} />}
-        </>
-      )}
       {section !== 'records' && (
         <>
-          {!embedded && (
-            <ResourceStatus
-              inline={embedded}
-              label="Strength trend"
-              state={strength}
-              refresh={strength.refresh}
-            />
-          )}
           {exercise ? (
             <Card>
-              <Stack direction="row" justify="space-between">
+              <Stack direction="row" justify="space-between" align="center">
                 <AppText
                   variant="cardTitle"
                   tone="muted"
@@ -84,32 +74,33 @@ export function StrengthScreen({
                   Strength Trend
                 </AppText>
                 <Stack direction="row" align="center" gap="none">
-                  <AppText variant="micro" tone="muted">
+                  <AppText variant="micro" tone="muted" style={{ fontWeight: '400' }}>
                     90 days
                   </AppText>
-                  {embedded && (
-                    <ResourceStatus
-                      inline
-                      label="Strength trend"
-                      state={strength}
-                      refresh={strength.refresh}
-                    />
-                  )}
+                  {/* The status slot is 48 px even when idle, which made this card's title row three
+                      times the current app's and pushed "90 days" in from the edge. */}
+                  <ResourceStatus
+                    inline
+                    whenActive
+                    label="Strength trend"
+                    state={strength}
+                    refresh={strength.refresh}
+                  />
                 </Stack>
               </Stack>
               <Stack direction="row" align="center" justify="space-between">
                 <IconButton
                   icon="back"
-                  label="Previous exercise"
+                  label={`Previous exercise, showing ${currentIndex + 1} of ${exercises.length}`}
                   onPress={currentIndex > 0 ? () => setIndex(currentIndex - 1) : undefined}
                 />
                 <Stack align="center" style={{ flex: 1, minWidth: 0 }}>
-                  <AppText variant="label" numberOfLines={1}>
+                  <AppText variant="subheading" numberOfLines={1}>
                     {exercise.name}
                   </AppText>
-                  <Stack direction="row" align="center">
-                    <AppText variant="hero" tone="brand">
-                      {displayOneRm(exercise.currentRm, exercise.exerciseType).text}
+                  <Stack direction="row" align="center" justify="center">
+                    <AppText variant="trendValue" tone="brand" style={{ fontVariant: ['tabular-nums'] }}>
+                      {oneRmTextIn(exercise.currentRm, exercise.exerciseType, unit) ?? '—'}
                     </AppText>
                     {exercise.gainPct !== null && (
                       <AppText
@@ -124,9 +115,9 @@ export function StrengthScreen({
                       </AppText>
                     )}
                   </Stack>
-                  {projection && (
+                  {projectedText && (
                     <AppText variant="micro" tone="muted">
-                      → ~{displayOneRm(projection.projectedRm, exercise.exerciseType).text} in
+                      → ~{projectedText} in
                       30d
                     </AppText>
                   )}
@@ -140,7 +131,7 @@ export function StrengthScreen({
                 </Stack>
                 <IconButton
                   icon="forward"
-                  label="Next exercise"
+                  label={`Next exercise, showing ${currentIndex + 1} of ${exercises.length}`}
                   onPress={
                     currentIndex < exercises.length - 1
                       ? () => setIndex(currentIndex + 1)
@@ -152,10 +143,12 @@ export function StrengthScreen({
                   card, no gridlines and no dots. */}
               <View>
                 <LineChart
-                  label={oneRmLabel(exercise.exerciseType)}
+                  label={chart?.label ?? ''}
+                  unit={chart?.unit}
                   height={theme.sizes.sparkline}
                   showLabels={false}
                   fill
+                  fadeFill
                   stretch
                   dots="none"
                   points={exercise.history.map((point, index) => ({
@@ -168,14 +161,15 @@ export function StrengthScreen({
                 <AppText variant="micro" tone="muted">
                   90d low:{' '}
                   {exercise.history.length
-                    ? displayOneRm(
+                    ? (oneRmTextIn(
                         Math.min(...exercise.history.map((point) => point.rm)),
                         exercise.exerciseType,
-                      ).text
+                        unit,
+                      ) ?? '—')
                     : '—'}
                 </AppText>
                 <AppText variant="micro" tone="muted">
-                  Peak: {displayOneRm(exercise.peakRm, exercise.exerciseType).text}
+                  Peak: {oneRmTextIn(exercise.peakRm, exercise.exerciseType, unit) ?? '—'}
                 </AppText>
               </Stack>
               {exercises.length > 1 && (
@@ -184,10 +178,11 @@ export function StrengthScreen({
                   selectedIndex={currentIndex}
                   onSelect={setIndex}
                   variant="horizontal"
+                  decorative
                 />
               )}
             </Card>
-          ) : embedded ? (
+          ) : (
             <Card>
               <Stack direction="row" align="center" justify="space-between">
                 <AppText variant="cardTitle" tone="muted">
@@ -195,6 +190,7 @@ export function StrengthScreen({
                 </AppText>
                 <ResourceStatus
                   inline
+                  whenActive
                   label="Strength trend"
                   state={strength}
                   refresh={strength.refresh}
@@ -206,8 +202,6 @@ export function StrengthScreen({
                   : 'Your strength history is unavailable.'}
               </AppText>
             </Card>
-          ) : (
-            strength.data && <AppText tone="muted">No strength history recorded yet.</AppText>
           )}
         </>
       )}
@@ -234,7 +228,7 @@ export function StrengthScreen({
                 title={record.exerciseName}
                 subtitle={
                   (type
-                    ? displayOneRm(record.estimated1rm, type).text
+                    ? (oneRmTextIn(record.estimated1rm, type, unitOfLift(record.exerciseName)) ?? '—')
                     : 'Load type unavailable') +
                   ' · ' +
                   date
@@ -253,28 +247,5 @@ export function StrengthScreen({
         {selected && <ExerciseHistory name={selected} />}
       </Sheet>
     </>
-  );
-  return embedded ? (
-    content
-  ) : (
-    <WorkoutLayout
-      title="Strength progress"
-      onBack={onBack}
-      actions={
-        <IconButton
-          icon="refresh"
-          label="Refresh progress"
-          busy={strength.refreshing || weekly.refreshing || records.refreshing}
-          onPress={() => {
-            strength.refresh();
-            weekly.refresh();
-            records.refresh();
-            library.refresh();
-          }}
-        />
-      }
-    >
-      {content}
-    </WorkoutLayout>
   );
 }

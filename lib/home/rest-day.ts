@@ -3,6 +3,7 @@ import { todayInTz } from "@trainingai/shared/date-utils";
 import { getLocalStore } from "@/lib/local-store";
 import { pushThenRevalidate } from "@/lib/local-store/push-then-revalidate";
 import { invalidateRestDayChoice } from "@/lib/cache-groups";
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * Choosing a rest day — BF-84.
@@ -66,7 +67,7 @@ export function chooseRestDay(userId: string | undefined, opts: { tz?: string; r
         await invalidateRestDayChoice();
         return;
       } catch (err) {
-        console.error('Rest-day outbox write failed, falling back to API:', err);
+        logError('Rest-day outbox write failed, falling back to API:', err);
       }
     }
     try {

@@ -1,7 +1,7 @@
 import {
   pgTable, text, boolean, timestamp, uuid,
   integer, doublePrecision, date, time, primaryKey, unique, uniqueIndex, jsonb, bigint, bigserial, smallint,
-  customType, check, index,
+  customType, check, index, foreignKey,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core'
 import { sql } from 'drizzle-orm'
@@ -52,10 +52,20 @@ export const users = pgTable('users', {
   targetBfPct:      doublePrecision('target_bf_pct'),
   friendCode:       text('friend_code').unique(),
   equippedTitle:    text('equipped_title'),
+  /** Achievement ids the user pinned to their trophy case, in pin order; null = none pinned (friends then see the top three by XP). */
+  trophyPins:       text('trophy_pins').array(),
   activityLevel:    text('activity_level'),
   fitnessGoal:      text('fitness_goal'),
   lastGoalReviewAt: timestamp('last_goal_review_at', { withTimezone: true }),
   timingBaselineDate: date('timing_baseline_date', { mode: 'string' }),
+  /** #3369: a session or native access token whose `signedInAt` claim (stamped at sign-in, not `iat`,
+   *  which Auth.js re-issues as a cookie ages) is earlier than this is refused. NULL = no cut-off. An
+   *  admin's "reset data" sets it, so a device still holding the old rows cannot push them back. */
+  sessionsValidFrom: timestamp('sessions_valid_from', { withTimezone: true }),
+  /** #3829: a session or native access token signed in (`signedInAt`) before this is refused, and
+   *  nothing else: unlike `sessionsValidFrom` it is not the data epoch, so no device wipes its store.
+   *  Set when a Google link clears the password. NULL = no cut-off. */
+  signInsValidFrom: timestamp('sign_ins_valid_from', { withTimezone: true }),
 })
 
 export const authIdentities = pgTable('auth_identities', {
@@ -127,7 +137,13 @@ export const programs = pgTable('programs', {
   trainingGoal:             text('training_goal').notNull().default('strength'),
   // 'strength' | 'hypertrophy' | 'power' | 'endurance'
   autoApplyPrescriptions:   boolean('auto_apply_prescriptions').notNull().default(false),
-}, t => [unique().on(t.userId, t.name)])
+  // #4145: a deleted program is tombstoned, not removed. Its sessions, plan rows and phase set stay
+  // in place; every read of live programs filters `deleted_at IS NULL`.
+  deletedAt:                timestamp('deleted_at', { withTimezone: true }),
+}, t => [
+  // Live rows only: a tombstone keeps its name, and the person may create a new program under it.
+  uniqueIndex('programs_user_id_name_live').on(t.userId, t.name).where(sql`deleted_at IS NULL`),
+])
 
 export const phaseSets = pgTable('phase_sets', {
   id:               uuid('id').primaryKey().defaultRandom(),
@@ -208,18 +224,15 @@ export const scheduleDays = pgTable('schedule_days', {
   updatedAt:  timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, t => [primaryKey({ columns: [t.scheduleId, t.dayOfWeek] })])
 
-// TWO foreign keys to `program_sessions`, and until 2026-08-23 the dead one owned the name the live
-// one was used under (Q-474). `session_id` is the live link — every read and the only write use it.
-// `program_session_id` (079_ai_dynamic_periodization.sql, "for prescription trigger linkage") has
-// never been written or read by any code, and 0 of the owner's 91 rows have it set.
+// ONE foreign key to `program_sessions`, and it is `session_id`. Until 2026-08-23 a second, dead
+// column, `program_session_id`, owned the name the live one was used under (Q-474); it was added by
+// 079_ai_dynamic_periodization.sql "for prescription trigger linkage" and no code ever wrote or read
+// it. #2412 removed it: step 1 stopped declaring it here, step 2
+// (202611241514_drop_workout_sessions_program_session_id.sql) dropped it from the database. Do not
+// re-declare it.
 //
-// The Drizzle property names now match what the columns hold, which is the whole fix: reaching for
-// `workoutSessions.programSessionId` gets the column that actually stores a program-session id.
-// Dropping the dead column is a data-losing migration and needs owner confirmation, so it is named
-// `unusedProgramSessionId` instead — a name nobody reaches for by accident.
-//
-// It has already cost a session: a repro fixture populated `program_session_id`, the periodization
-// block took its `null` branch, and the honest reading of that run was "the race does not exist".
+// The Drizzle property names match what the columns hold: `workoutSessions.programSessionId` is the
+// column that stores a program-session id, and that column is `session_id`.
 //
 // #2120: every FK here is DEFERRABLE in the database — see the note above `programPhases`.
 export const workoutSessions = pgTable('workout_sessions', {
@@ -237,9 +250,11 @@ export const workoutSessions = pgTable('workout_sessions', {
   isEarlyDeload:     boolean('is_early_deload').notNull().default(false),
   wasOverride:       boolean('was_override').notNull().default(false),
   intensityMode:     text('intensity_mode'),
-  /** DEAD — never written, never read. See the block comment above; do not start using it. */
-  unusedProgramSessionId: uuid('program_session_id').references(() => programSessions.id, { onDelete: 'set null' }),
   sessionRpe:        integer('session_rpe'),
+  /** #3266: whole seconds the workout was paused; NULL means never paused, the same as 0. */
+  pausedSec:         integer('paused_sec'),
+  /** #4119: the phase the trained plan was made for, as the app sent it at the finish; NULL when it did not say. */
+  planPhase:         text('plan_phase'),
   updatedAt:         timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   deletedAt:         timestamp('deleted_at', { withTimezone: true }),
 })
@@ -268,6 +283,11 @@ export const exerciseLogs = pgTable('exercise_logs', {
   // Issue 2721: when this row's content was last decided — the phone's clock for a stamped push, the
   // server's for a web route or a fix. A push stamped older than it is skipped (`isSupersededEdit`).
   clientEditedAt:       timestamp('client_edited_at', { withTimezone: true }),
+  // #3892: the per-exercise answer to "how did it feel against the plan?" — -1 easier, 0 as
+  // expected, +1 harder; NULL where the question was not shown. `effort_source` is 'tapped' or
+  // 'default' (left on "as expected"). Both CHECK-constrained in migration 202611200539.
+  effortVsPlan:         smallint('effort_vs_plan'),
+  effortSource:         text('effort_source').$type<'tapped' | 'default'>(),
 })
 
 export const setLogs = pgTable('set_logs', {
@@ -296,6 +316,13 @@ export const setLogs = pgTable('set_logs', {
   // #2450: 'rated' (tapped on the picker) | 'expected' (the untouched pre-fill). CHECK-constrained
   // in migration 202610061516. NULL on a set with no RPE and on every row logged before it existed.
   rpeSource:     text('rpe_source').$type<import('@trainingai/shared/workout/rpe-source').RpeSource>(),
+  // #4154: the per-set answer to "how did that set feel against the plan?" — same values as the
+  // exercise_logs columns (#3892): -1 easier, 0 as expected, +1 harder; `effort_source` is 'tapped'
+  // or 'default'. Both NULL where the question was not shown, never one without the other
+  // (CHECKs in migration 202611252323). Written by the workout upload (#4159) and carried to the session read;
+  // no plan, score or note reads them.
+  effortVsPlan:  smallint('effort_vs_plan'),
+  effortSource:  text('effort_source').$type<'tapped' | 'default'>(),
   updatedAt:     timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   deletedAt:     timestamp('deleted_at', { withTimezone: true }),
 }, t => [unique().on(t.exerciseLogId, t.setNumber)])
@@ -664,6 +691,13 @@ export const sleepSessions = pgTable('sleep_sessions', {
   // is ever tombstoned (`deleteManualSleepNight`); every reader skips a tombstoned row, and the
   // delta pull carries it so the device hides it too. A device night is never removed this way.
   deletedAt:        timestamp('deleted_at', { withTimezone: true }),
+  // #2265 (migration 202610272023) — when the owner marked this night partial: the ring came off or
+  // went on late, so the numbers that depend on how long it recorded are not a verdict on the sleep.
+  // NULL is not marked, which is every row until the owner taps. Non-null keeps the physiology (HRV,
+  // heart rate, breathing) and takes the duration-derived metrics out of the sleep score and every
+  // baseline: `packages/shared/src/health/partial-night.ts` is the one place that says which. Never
+  // set by a device write or by detection, and never part of the per-field `source_map` merge.
+  partialNightAt:   timestamp('partial_night_at', { withTimezone: true }),
   sourceMap:        jsonb('source_map').$type<Record<string, string>>(),   // per-field provenance (migration 120)
   createdAt:        timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt:        timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -893,6 +927,10 @@ export const foodItems = pgTable('food_items', {
   // on-device SQLite, where a URL renders nothing offline. Capped by FOOD_ITEM_IMAGE_MAX_BYTES.
   imageDataUri: text('image_data_uri'),
   createdAt:    timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  // #2417 (migration 202610262031). A tombstone: set when a look-alike is merged into its keeper.
+  // The row stays because food_logs / saved_meal_items still point at it on a device that has not
+  // synced. NULL is live. Catalog reads leave tombstoned rows out; reads by id do not.
+  deletedAt:    timestamp('deleted_at', { withTimezone: true }),
 })
 
 export const foodLogs = pgTable('food_logs', {
@@ -1123,16 +1161,6 @@ export const seasonResults = pgTable('season_results', {
   badgeLabel: text('badge_label').notNull(),
 }, t => [unique().on(t.seasonId, t.userId)])
 
-export const aiHealthInsights = pgTable('ai_health_insights', {
-  id:          uuid('id').primaryKey().defaultRandom(),
-  userId:      uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-  section:     text('section').notNull(),
-  date:        date('date', { mode: 'string' }).notNull(),
-  insight:     text('insight').notNull(),
-  contextHash: text('context_hash'),
-  createdAt:   timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-}, t => [unique().on(t.userId, t.section, t.date)])
-
 // BF-33: clinically measured resting metabolic rate (indirect calorimetry). Its own table rather
 // than a `body_metrics` column because a second test must sit BESIDE the first — see migration 225.
 export const measuredRmr = pgTable('measured_rmr', {
@@ -1295,7 +1323,11 @@ export const aiCallLog = pgTable('ai_call_log', {
   outputTokens: integer('output_tokens'),
   totalTokens:  integer('total_tokens'),
   latencyMs:    integer('latency_ms'),
+  /** True for `ok` and `stopped`, false for `failed`: what readers that predate `outcome` know. */
   ok:           boolean('ok').notNull(),
+  /** #4474 (migration 202612101635). `ok`, `failed` or `stopped` (the person left; usually no
+   *  token counts). A CHECK holds it to those three. */
+  outcome:      text('outcome').notNull().default('ok'),
   fingerprint:  text('fingerprint'),
   /** BF-4 (migration 208). The request payload the call carried, for the shapes that have one —
    *  `latency_ms` is the MODEL's time, and the leg the owner reported as slow is the one before it.
@@ -1571,6 +1603,9 @@ export const ouraTokens = pgTable('oura_tokens', {
   webhookSigningKey:   text('webhook_signing_key'),    // HMAC key from Oura webhook subscription response
   // #3204: when Oura refused the grant (`invalid_grant`, or a fresh token refused). Cleared by new tokens.
   reauthRequiredAt:    timestamp('reauth_required_at', { withTimezone: true }),
+  // #2861: the last verified webhook event for this user, and the last Oura data written for them.
+  lastWebhookAt:       timestamp('last_webhook_at', { withTimezone: true }),
+  lastDataAt:          timestamp('last_data_at', { withTimezone: true }),
   createdAt:           timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt:           timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
@@ -1655,7 +1690,11 @@ export const ouraHeartrate = pgTable('oura_heartrate', {
   context:   text('context'),
   // migration 130 (Phase-2 B1) — cursor for the dedicated Track-B timeseries backup sync.
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-}, t => [primaryKey({ name: 'oura_heartrate_pkey', columns: [t.userId, t.timestamp] })])
+}, t => [
+  primaryKey({ name: 'oura_heartrate_pkey', columns: [t.userId, t.timestamp] }),
+  // #3793 (migration 202611150713): the "is this source connected" probes in `getRecentSourceFacts`.
+  index('oura_heartrate_user_source_ts_idx').on(t.userId, t.source, t.timestamp),
+])
 
 // Server mirror of the on-device `oura_bucket` coarse-tier RRD trend ladder (migration 137,
 // Phase-2 B1). Durable backup destination for Track-B — device-computed, never server-computed.
@@ -1853,6 +1892,8 @@ export const ouraBleBatteryPoll = pgTable('oura_ble_battery_poll', {
   measuredAt: timestamp('measured_at', { withTimezone: true }).notNull().defaultNow(),
   percent:    integer('percent').notNull(),
   charging:   boolean('charging'),
+  // Migration 202610252304: NULL = Bluetooth poll, 'oura_cloud' = Oura Cloud ring_battery_level (#3069).
+  source:     text('source'),
 })
 
 // TN-54 (migration 278). One row per `PolarStrapService` connection attempt or state change.
@@ -2484,3 +2525,210 @@ export const healthConnectProjectionState = pgTable('health_connect_projection_s
     heart: { timestamp: string; bpm: number }[];
   }>(),
 });
+
+/**
+ * #3739 — which native builds call the server: one row per user, build (Android versionCode, from
+ * `X-App-Build`) and local day. `versionName` is the untrusted `X-App-Version` text, never
+ * interpreted. The one writer is `lib/native-builds/record-sighting.ts`; nothing prunes it yet.
+ */
+export const nativeBuildSightings = pgTable('native_build_sightings', {
+  userId:       uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  buildCode:    integer('build_code').notNull(),
+  versionName:  text('version_name'),
+  day:          date('day', { mode: 'string' }).notNull(),
+  firstSeenAt:  timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  lastSeenAt:   timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  requestCount: integer('request_count').notNull().default(1),
+}, t => [primaryKey({ columns: [t.userId, t.buildCode, t.day] })])
+
+/**
+ * #3898 step 1 (migration 202611212239) — a connected source's rest periods: a span the person
+ * marked as resting or ill. Generic shape (connector guide §3h); stored, no reader yet, no writer
+ * until step 2. `source` is the connector id; one row per (user, source, source record id).
+ * `deletedAt` is the tombstone for a record the source deleted.
+ */
+export const sourceRestPeriods = pgTable('source_rest_periods', {
+  id:             uuid('id').primaryKey().defaultRandom(),
+  userId:         uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  source:         text('source').notNull(),
+  sourceRecordId: text('source_record_id').notNull(),
+  startDay:       date('start_day', { mode: 'string' }).notNull(),
+  endDay:         date('end_day', { mode: 'string' }),
+  startAt:        timestamp('start_at', { withTimezone: true }),
+  endAt:          timestamp('end_at', { withTimezone: true }),
+  episodes:       jsonb('episodes').$type<{ at: string; tags: string[] }[]>().notNull().default(sql`'[]'::jsonb`),
+  deletedAt:      timestamp('deleted_at', { withTimezone: true }),
+  createdAt:      timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt:      timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  unique('source_rest_periods_record_key').on(t.userId, t.source, t.sourceRecordId),
+  index('source_rest_periods_user_start_day_idx').on(t.userId, t.startDay),
+  check('source_rest_periods_source_check', sql`${t.source} <> ''`),
+  check('source_rest_periods_source_record_id_check', sql`${t.sourceRecordId} <> ''`),
+])
+
+/**
+ * #3898 step 1 (migration 202611212239) — a connected source's day tags and notes, at an instant or
+ * over a span. One shape holds the source's older single-note tag and its newer tag with a duration
+ * (connector guide §3i). Stored, no reader yet, no writer until step 2. `tagCodes` is empty for a
+ * text-only note; a custom tag keeps the source's own marker there and its name in `customName`.
+ */
+export const sourceDayTags = pgTable('source_day_tags', {
+  id:             uuid('id').primaryKey().defaultRandom(),
+  userId:         uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  source:         text('source').notNull(),
+  sourceRecordId: text('source_record_id').notNull(),
+  startDay:       date('start_day', { mode: 'string' }).notNull(),
+  endDay:         date('end_day', { mode: 'string' }),
+  startAt:        timestamp('start_at', { withTimezone: true }).notNull(),
+  endAt:          timestamp('end_at', { withTimezone: true }),
+  tagCodes:       text('tag_codes').array().notNull().default([]),
+  customName:     text('custom_name'),
+  comment:        text('comment'),
+  deletedAt:      timestamp('deleted_at', { withTimezone: true }),
+  createdAt:      timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt:      timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  unique('source_day_tags_record_key').on(t.userId, t.source, t.sourceRecordId),
+  index('source_day_tags_user_start_day_idx').on(t.userId, t.startDay),
+  check('source_day_tags_source_check', sql`${t.source} <> ''`),
+  check('source_day_tags_source_record_id_check', sql`${t.sourceRecordId} <> ''`),
+])
+
+/**
+ * #3896 step 3 (migration 202611212318) — what a person chose for one lift: a lasting rep range and
+ * rest, and two one-shots (a lighter / heavier step and ±1 set) consumed by the next completed log.
+ * Modelled on `exerciseEstimates`: one row per (user, exercise name) with `exerciseId` carried beside
+ * it. Every preference is nullable; null means the program as written. Stored, no reader and no
+ * writer until steps 4 and 5. `deletedAt` is the tombstone for a cleared preference.
+ */
+export const exercisePreferences = pgTable('exercise_preferences', {
+  id:           uuid('id').primaryKey().defaultRandom(),
+  userId:       uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  exerciseId:   uuid('exercise_id').references(() => exerciseLibrary.id, { onDelete: 'set null' }),
+  exerciseName: text('exercise_name').notNull(),
+  repMin:       smallint('rep_min'),
+  repMax:       smallint('rep_max'),
+  restSec:      integer('rest_sec'),
+  nextLoadStep: text('next_load_step').$type<'lighter' | 'heavier'>(),
+  setsDelta:    smallint('sets_delta').$type<-1 | 1>(),
+  oneShotSetAt: timestamp('one_shot_set_at', { withTimezone: true }),
+  source:       text('source').$type<'coach' | 'checkin' | 'editor'>().notNull(),
+  deletedAt:    timestamp('deleted_at', { withTimezone: true }),
+  createdAt:    timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt:    timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  unique('exercise_preferences_lift_key').on(t.userId, t.exerciseName),
+  uniqueIndex('exercise_preferences_user_exercise_id_key').on(t.userId, t.exerciseId).where(sql`exercise_id IS NOT NULL`),
+  check('exercise_preferences_exercise_name_check', sql`${t.exerciseName} <> ''`),
+  check('exercise_preferences_rep_range_check', sql`(${t.repMin} IS NULL AND ${t.repMax} IS NULL) OR (${t.repMin} IS NOT NULL AND ${t.repMax} IS NOT NULL AND ${t.repMin} >= 1 AND ${t.repMin} <= ${t.repMax} AND ${t.repMax} <= 30)`),
+  check('exercise_preferences_rest_sec_check', sql`${t.restSec} IS NULL OR ${t.restSec} >= 0`),
+  check('exercise_preferences_next_load_step_check', sql`${t.nextLoadStep} IS NULL OR ${t.nextLoadStep} IN ('lighter', 'heavier')`),
+  check('exercise_preferences_sets_delta_check', sql`${t.setsDelta} IS NULL OR ${t.setsDelta} IN (-1, 1)`),
+  check('exercise_preferences_one_shot_check', sql`((${t.nextLoadStep} IS NOT NULL OR ${t.setsDelta} IS NOT NULL) AND ${t.oneShotSetAt} IS NOT NULL) OR (${t.nextLoadStep} IS NULL AND ${t.setsDelta} IS NULL AND ${t.oneShotSetAt} IS NULL)`),
+  check('exercise_preferences_source_check', sql`${t.source} IN ('coach', 'checkin', 'editor')`),
+])
+
+/**
+ * #3890 step 1 (migration 202611221206) — one weekly check-in per user and training week.
+ * `weekStart` is the local Monday of the week reviewed (a date, not an ISO week number). Stored, no
+ * reader and no writer until step 2. Answers that are not about one lift live here; the lift answers
+ * are in `weeklyCheckinExercises`. Pain goes to `injuries`, days off to `rest_days` (found by date),
+ * so only a flag and an injury id are kept.
+ * Every foreign key here is DEFERRABLE INITIALLY IMMEDIATE in the migration (Drizzle cannot say so):
+ * two SET NULL keys into the account-deletion cascade, as `meal_plan_meals`. `deletedAt` is the tombstone for a removed check-in.
+ */
+export const weeklyCheckins = pgTable('weekly_checkins', {
+  id:                uuid('id').primaryKey().defaultRandom(),
+  userId:            uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  weekStart:         date('week_start', { mode: 'string' }).notNull(),
+  /** Always `weekStart` + 7 (CHECK): the week the "next week" answers are for. */
+  appliesWeekStart:  date('applies_week_start', { mode: 'string' }).notNull(),
+  status:            text('status').$type<'offered' | 'saved' | 'dismissed'>().notNull().default('offered'),
+  offeredAt:         timestamp('offered_at', { withTimezone: true }).notNull().defaultNow(),
+  savedAt:           timestamp('saved_at', { withTimezone: true }),
+  dismissedAt:       timestamp('dismissed_at', { withTimezone: true }),
+  daysOffWeekdays:   smallint('days_off_weekdays').array(),
+  /**
+   * The dates the check-in ITSELF made rest days when it applied `daysOffWeekdays`: dates that were not
+   * already a live rest day at that moment (migration 202611221523). NULL = it wrote none. Undo and redo
+   * withdraw only these, so a rest day the person set themselves is never removed. At most 7 entries and
+   * all inside the applies-to week (CHECKs). The engine fills it in the same transaction as the rest_days writes.
+   */
+  daysOffWritten:    date('days_off_written', { mode: 'string' }).array(),
+  shorterSessionMin: smallint('shorter_session_min'),
+  painRaised:        boolean('pain_raised'),
+  painExerciseName:  text('pain_exercise_name'),
+  painExerciseId:    uuid('pain_exercise_id').references(() => exerciseLibrary.id, { onDelete: 'set null' }),
+  /** User text. Any use in a prompt goes through lib/ai/prompt-guards.ts. */
+  painWhere:         text('pain_where'),
+  painOfferStatus:   text('pain_offer_status').$type<'open' | 'accepted' | 'declined'>(),
+  /** Writer must ownership-check: a plain FK cannot say "same user". */
+  painInjuryId:      uuid('pain_injury_id').references(() => injuries.id, { onDelete: 'set null' }),
+  swapExerciseName:  text('swap_exercise_name'),
+  swapExerciseId:    uuid('swap_exercise_id').references(() => exerciseLibrary.id, { onDelete: 'set null' }),
+  swapOfferStatus:   text('swap_offer_status').$type<'open' | 'accepted' | 'declined'>(),
+  /** Writer must ownership-check: a plain FK cannot say "same user". */
+  swapChangeId:      uuid('swap_change_id').references(() => coachChanges.id, { onDelete: 'set null' }),
+  deletedAt:         timestamp('deleted_at', { withTimezone: true }),
+  createdAt:         timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt:         timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  unique('weekly_checkins_week_key').on(t.userId, t.weekStart),
+  unique('weekly_checkins_applies_week_key').on(t.userId, t.appliesWeekStart),
+  unique('weekly_checkins_id_user_key').on(t.id, t.userId),
+  check('weekly_checkins_week_start_check', sql`EXTRACT(ISODOW FROM ${t.weekStart}) = 1`),
+  check('weekly_checkins_applies_week_check', sql`${t.appliesWeekStart} = ${t.weekStart} + 7`),
+  check('weekly_checkins_status_check', sql`${t.status} IN ('offered', 'saved', 'dismissed')`),
+  check('weekly_checkins_status_times_check', sql`(${t.status} = 'offered' AND ${t.savedAt} IS NULL AND ${t.dismissedAt} IS NULL) OR (${t.status} = 'saved' AND ${t.savedAt} IS NOT NULL AND ${t.dismissedAt} IS NULL) OR (${t.status} = 'dismissed' AND ${t.savedAt} IS NULL AND ${t.dismissedAt} IS NOT NULL)`),
+  check('weekly_checkins_days_off_check', sql`${t.daysOffWeekdays} IS NULL OR (${t.daysOffWeekdays} <@ ARRAY[1, 2, 3, 4, 5, 6, 7]::smallint[] AND cardinality(${t.daysOffWeekdays}) <= 7)`),
+  check('weekly_checkins_days_off_written_count_check', sql`${t.daysOffWritten} IS NULL OR cardinality(${t.daysOffWritten}) <= 7`),
+  check('weekly_checkins_days_off_written_week_check', sql`${t.daysOffWritten} IS NULL OR ${t.daysOffWritten} <@ ARRAY[${t.appliesWeekStart}, ${t.appliesWeekStart} + 1, ${t.appliesWeekStart} + 2, ${t.appliesWeekStart} + 3, ${t.appliesWeekStart} + 4, ${t.appliesWeekStart} + 5, ${t.appliesWeekStart} + 6]`),
+  check('weekly_checkins_shorter_session_check', sql`${t.shorterSessionMin} IS NULL OR (${t.shorterSessionMin} >= 1 AND ${t.shorterSessionMin} <= 240)`),
+  check('weekly_checkins_pain_detail_check', sql`${t.painRaised} IS TRUE OR (${t.painExerciseName} IS NULL AND ${t.painExerciseId} IS NULL AND ${t.painWhere} IS NULL AND ${t.painOfferStatus} IS NULL)`),
+  check('weekly_checkins_pain_lift_check', sql`(${t.painExerciseName} IS NULL OR ${t.painExerciseName} <> '') AND (${t.painExerciseId} IS NULL OR ${t.painExerciseName} IS NOT NULL) AND (${t.painWhere} IS NULL OR ${t.painExerciseName} IS NOT NULL)`),
+  check('weekly_checkins_pain_where_check', sql`${t.painWhere} IS NULL OR char_length(${t.painWhere}) BETWEEN 1 AND 200`),
+  check('weekly_checkins_pain_offer_status_check', sql`${t.painOfferStatus} IS NULL OR ${t.painOfferStatus} IN ('open', 'accepted', 'declined')`),
+  check('weekly_checkins_pain_offer_check', sql`(${t.painExerciseName} IS NULL) = (${t.painOfferStatus} IS NULL)`),
+  check('weekly_checkins_pain_injury_check', sql`${t.painInjuryId} IS NULL OR COALESCE(${t.painOfferStatus} = 'accepted', false)`),
+  check('weekly_checkins_swap_lift_check', sql`(${t.swapExerciseName} IS NULL OR ${t.swapExerciseName} <> '') AND (${t.swapExerciseId} IS NULL OR ${t.swapExerciseName} IS NOT NULL)`),
+  check('weekly_checkins_swap_offer_status_check', sql`${t.swapOfferStatus} IS NULL OR ${t.swapOfferStatus} IN ('open', 'accepted', 'declined')`),
+  check('weekly_checkins_swap_offer_check', sql`(${t.swapExerciseName} IS NULL) = (${t.swapOfferStatus} IS NULL)`),
+  check('weekly_checkins_swap_change_check', sql`${t.swapChangeId} IS NULL OR COALESCE(${t.swapOfferStatus} = 'accepted', false)`),
+])
+
+/**
+ * #3890 step 1 (migration 202611221206) — one main lift answered in a weekly check-in: how it felt,
+ * whether the engine saw a missed rep that week, and what the app did with the answer. Keyed like
+ * `exercisePreferences` and `exerciseEstimates` (user + exercise name, `exerciseId` beside it), scoped
+ * by check-in. `userId` is held with a composite foreign key so a row cannot belong to another
+ * person's check-in. What the app wrote is a `coach_changes` row; only its id is kept. Stored, no reader and no
+ * writer until step 2.
+ */
+export const weeklyCheckinExercises = pgTable('weekly_checkin_exercises', {
+  id:           uuid('id').primaryKey().defaultRandom(),
+  userId:       uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  checkinId:    uuid('checkin_id').notNull(),
+  exerciseId:   uuid('exercise_id').references(() => exerciseLibrary.id, { onDelete: 'set null' }),
+  exerciseName: text('exercise_name').notNull(),
+  answer:       text('answer').$type<'heavy' | 'about_right' | 'light'>().notNull(),
+  missedRep:    boolean('missed_rep'),
+  effect:       text('effect').$type<'held' | 'lowered_one_step' | 'offered_step_up' | 'none'>().notNull(),
+  offerStatus:  text('offer_status').$type<'open' | 'accepted' | 'declined'>(),
+  /** The coach_changes row written for this lift (a lowering, or an accepted step up). The writer
+   *  must ownership-check it: a plain FK cannot say "same user". */
+  appliedChangeId: uuid('applied_change_id').references(() => coachChanges.id, { onDelete: 'set null' }),
+  deletedAt:    timestamp('deleted_at', { withTimezone: true }),
+  createdAt:    timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt:    timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  foreignKey({ name: 'weekly_checkin_exercises_checkin_fkey', columns: [t.checkinId, t.userId], foreignColumns: [weeklyCheckins.id, weeklyCheckins.userId] }).onDelete('cascade'),
+  unique('weekly_checkin_exercises_lift_key').on(t.checkinId, t.exerciseName),
+  uniqueIndex('weekly_checkin_exercises_checkin_exercise_id_key').on(t.checkinId, t.exerciseId).where(sql`exercise_id IS NOT NULL`),
+  check('weekly_checkin_exercises_exercise_name_check', sql`${t.exerciseName} <> ''`),
+  check('weekly_checkin_exercises_answer_check', sql`${t.answer} IN ('heavy', 'about_right', 'light')`),
+  check('weekly_checkin_exercises_effect_check', sql`${t.effect} IN ('held', 'lowered_one_step', 'offered_step_up', 'none')`),
+  check('weekly_checkin_exercises_offer_status_check', sql`${t.offerStatus} IS NULL OR ${t.offerStatus} IN ('open', 'accepted', 'declined')`),
+  check('weekly_checkin_exercises_offer_check', sql`(${t.effect} = 'offered_step_up') = (${t.offerStatus} IS NOT NULL)`),
+  check('weekly_checkin_exercises_applied_check', sql`${t.appliedChangeId} IS NULL OR ${t.effect} = 'lowered_one_step' OR (${t.effect} = 'offered_step_up' AND ${t.offerStatus} = 'accepted')`),
+])

@@ -5,7 +5,6 @@ import {
   allowsPip,
   pipCommand,
   pipPhaseFor,
-  pipSetColor,
 } from '../src/features/workouts/pip/pip.ts';
 import { workoutStatusFor } from '../src/features/workouts/status/workout-status.ts';
 import type { WorkoutRecord } from '../src/features/workouts/logging/workout.ts';
@@ -48,7 +47,6 @@ function workout(extra: Partial<WorkoutRecord> = {}): WorkoutRecord {
     id: ids.workout,
     status: 'active',
     startedAt: T0,
-    restAdjustmentSeconds: 0,
     restAnchor: null,
     rest: null,
     runningSet: null,
@@ -77,7 +75,9 @@ test('only an active workout past its warm-up opens the window (#2908)', () => {
   assert.equal(pipPhaseFor(workout({ status: 'completed' })), 'idle');
   assert.equal(pipPhaseFor(workout({ flow: { stage: 'warmup', exerciseId: ids.bench } })), 'pre');
   assert.equal(pipPhaseFor(workout({ flow: { stage: 'review', exerciseId: ids.bench } })), 'done');
-  assert.equal(pipPhaseFor(workout()), 'rest');
+  // #3734: before the exercise's first set is Ready, not a rest of 0:00; after one it is a rest.
+  assert.equal(pipPhaseFor(workout()), 'ready');
+  assert.equal(pipPhaseFor(recorded(1)), 'rest');
   assert.equal(
     pipPhaseFor(workout({ runningSet: { exerciseId: ids.bench, setId: ids.set(1) } })),
     'set',
@@ -88,8 +88,8 @@ test('only an active workout past its warm-up opens the window (#2908)', () => {
   );
   assert.equal(pipPhaseFor(recorded(3)), 'complete');
   assert.deepEqual(
-    (['idle', 'pre', 'set', 'rest', 'complete', 'summary', 'done'] as const).filter(allowsPip),
-    ['set', 'rest', 'complete', 'summary'],
+    (['idle', 'pre', 'ready', 'set', 'rest', 'complete', 'summary', 'done'] as const).filter(allowsPip),
+    ['ready', 'set', 'rest', 'complete', 'summary'],
   );
 });
 
@@ -113,7 +113,6 @@ test('resting sends the rest start, its end and the sets done, from the shared s
     [status.restStartedAt, status.restEndsAt, status.setStartedAt, status.hr],
     [T0 + 90_000, T0 + 180_000, null, null],
   );
-  assert.equal(pipSetColor(recorded(2)), null, 'only a set has an arc colour');
   // No rest timed: the window counts up from the last set with no target.
   const anchored = statusOf(
     recorded(1, { restAnchor: { exerciseId: ids.bench, setId: ids.set(1), startedAt: T0 + 30_000 } }),
@@ -122,7 +121,7 @@ test('resting sends the rest start, its end and the sets done, from the shared s
   assert.deepEqual([statusOf(recorded(1)).restStartedAt, statusOf(recorded(1)).restEndsAt], [null, null]);
 });
 
-test('a running set sends its start, the known load and the set colour', () => {
+test('a running set sends its start and the known load', () => {
   const base = recorded(1, { runningSet: { exerciseId: ids.bench, setId: ids.set(2) } });
   base.exercises[0].sets[1] = {
     ...base.exercises[0].sets[1],
@@ -132,15 +131,9 @@ test('a running set sends its start, the known load and the set colour', () => {
   };
   const status = statusOf(base);
   assert.deepEqual(
-    [status.phase, status.setsDone, status.setStartedAt, status.load, pipSetColor(base)],
-    ['working', 1, T0 + 100_000, '62.5 kg × 6', '#a78bfa'],
+    [status.phase, status.setsDone, status.setStartedAt, status.load],
+    ['working', 1, T0 + 100_000, '62.5 kg × 6'],
   );
-  // Past the six-colour table the shared palette turns oklch, which Android cannot parse.
-  const many = recorded(7, { runningSet: { exerciseId: ids.bench, setId: ids.set(1) } });
-  many.exercises[0].sets = [...Array(8)].map((_, i) =>
-    i < 7 ? { ...set(i + 1), completedAt: T0 + i } : set(i + 1),
-  );
-  assert.match(pipSetColor(many) ?? '', /^#[\da-f]{6}$/i);
 });
 
 test('the exercise summary names what Next moves to, and the review the session (#3111, #3133)', () => {
@@ -280,8 +273,8 @@ test('a window button reaches the journal', async () => {
   runPipAction(recorded(1), controller, 'repsUp');
   assert.deepEqual(calls, [
     ['updateSet', ids.workout, ids.bench, ids.set(2), 'reps', '7'],
-    ['recordSet', ids.workout, ids.bench, ids.set(2)],
-    ['startSet', ids.workout, ids.bench, ids.set(2)],
+    ['recordSet', ids.workout, ids.bench, ids.set(2), { writeFirst: true }],
+    ['startSet', ids.workout, ids.bench, ids.set(2), { writeFirst: true }],
     ['advanceExercise', ids.workout],
   ]);
 });
@@ -303,5 +296,5 @@ test('an unknown load shows nothing, never an invented 60 kg × 10 (#3266)', () 
   base.runningSet = { exerciseId: ids.bench, setId: ids.set(2) };
   base.exercises[0].weightUnit = 'lb';
   base.exercises[0].sets[1] = { ...base.exercises[0].sets[1], weight: '7.5', reps: '8' };
-  assert.equal(loadOf(), '16.53 lb × 8', 'a pound exercise shows the kg weight converted, as the wheel');
+  assert.equal(loadOf(), '16.5 lb × 8', 'a pound exercise reads in pounds (#4072)');
 });

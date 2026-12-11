@@ -1,3 +1,4 @@
+import { formatCount } from '@trainingai/shared/format/number';
 import { standaloneOrLatest } from '@trainingai/shared/health/series-gaps';
 import { niceTicks, niceScale } from '@trainingai/shared/ui/nice-ticks';
 
@@ -39,8 +40,15 @@ export function tickLabels(ticks: readonly number[]): string[] {
   return ticks.map((t) =>
     compact && t !== 0
       ? `${Number((t / 1000).toFixed(1))}k`
-      : Number(t.toFixed(decimals)).toLocaleString('en-AU', { maximumFractionDigits: decimals }),
+      : formatCount(Number(t.toFixed(decimals)), { decimals }),
   );
+}
+
+/** The unit set after the top label only ("4,000 kg", "2,000", "0"), so the axis names it once. */
+export function withAxisUnit(texts: readonly string[], unit?: string): string[] {
+  if (!unit || texts.length === 0) return [...texts];
+  const topAt = texts.length - 1;
+  return texts.map((text, at) => (at === topAt ? `${text} ${unit}` : text));
 }
 
 /** Width of the y-axis label column: the longest label at `charWidth` px a character (7 at 12 px type), floored at 32. */
@@ -118,6 +126,15 @@ export function isPointAlignedAxis(labelCount: number, pointCount: number, label
 
 /** Labels at or above this many make an axis dense: set at the 9 px tick size the current app's charts use. */
 export const DENSE_AXIS_POINTS = 10;
+
+/**
+ * Whether an x axis takes the dense style (9 px ticks, the web chart's y ticks). Ten or more labels
+ * make it dense; a dated fortnight axis has two or three, so its chart says so itself (`dense`) and
+ * keeps the type size and ticks it had when it carried a label on every day (#4416).
+ */
+export function isDenseAxis(labels: readonly string[] | undefined, dense = false): boolean {
+  return dense || (labels?.filter((text) => text !== '').length ?? 0) >= DENSE_AXIS_POINTS;
+}
 
 /**
  * An SVG path through `points` as chart.js draws a line with `tension`: a cubic through every point
@@ -233,3 +250,37 @@ export function lastReadingIndex(values: readonly (number | null)[]): number {
   for (let i = values.length - 1; i >= 0; i--) if (values[i] !== null) return i;
   return -1;
 }
+
+/**
+ * Gridline values for an axis fixed to [min, max], as chart.js draws them when `min` and `max` are
+ * set (`generateTicks` with bounds 'ticks' and includeBounds): the two ends are always labelled,
+ * with round values between them, at most `maxTicks` in all. The current app's heart-rate chart
+ * fits its range to the day, so it reads "50 · 60 · 80 · 91", not the round values alone. A
+ * round value too close to an end to be read beside it is left out.
+ */
+export function boundedTicks(min: number, max: number, maxTicks = 4): number[] {
+  if (max - min < 1e-6) return [min];
+  const niceNum = (range: number) => {
+    const base = 10 ** Math.floor(Math.log10(range));
+    const fraction = range / base;
+    return (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10) * base;
+  };
+  const maxSpaces = Math.max(1, maxTicks - 1);
+  let spacing = niceNum((max - min) / maxSpaces);
+  const spaces = Math.ceil(max / spacing - 1e-9) - Math.floor(min / spacing + 1e-9);
+  if (spaces > maxSpaces) spacing = niceNum((spaces * spacing) / maxSpaces);
+  const round = (v: number) => Math.round(v * 1e6) / 1e6;
+  const niceMin = round(Math.floor(min / spacing + 1e-9) * spacing);
+  const niceMax = round(Math.ceil(max / spacing - 1e-9) * spacing);
+  // A round value within 8% of an end would draw its label over the end's, so the end keeps it.
+  const apart = (max - min) * 0.08;
+  const out = [min];
+  for (let v = niceMin; v <= niceMax + 1e-9; v = round(v + spacing)) {
+    if (v > min + apart && v < max - apart) out.push(v);
+  }
+  out.push(max);
+  return out;
+}
+
+// The web Sparkline's fade (`fill`): 25% of the line's colour at the top, transparent at the floor.
+export const FADE_FILL_OPACITY = [0.25, 0] as const;

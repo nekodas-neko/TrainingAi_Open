@@ -2,10 +2,12 @@ import { deviceHealthName } from '../../../integrations/device-health/platform';
 import { FriendsPanel } from '../../social/components/FriendsPanel';
 import { FriendCode } from '../../social/components/FriendCode';
 import { useState } from 'react';
+import { View } from 'react-native';
 import { z } from 'zod';
 import {
   AppButton,
   AppText,
+  AttentionDot,
   Card,
   ExpandableCard,
   FeatureRow,
@@ -20,6 +22,8 @@ import {
   StatusIndicator,
   TabPanel,
 } from '../../../shared/ui';
+import { useAdminPending } from '../../home/data/admin-pending';
+import { adminPendingSubtitle } from '../../home/data/admin-pending-counts';
 import { useAccountContext } from '../../account/AccountProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
@@ -30,7 +34,7 @@ import { ProfileStats } from '../components/ProfileStats';
 import { FeedbackSheet } from '../components/FeedbackSheet';
 import { DeleteAccountSheet } from '../components/DeleteAccountSheet';
 import { SignOutSheet } from '../components/SignOutSheet';
-import { memberSinceLabel, moreCopy } from '../data/profile';
+import { memberSinceLabel, moreCopy, targetWeightValue } from '../data/profile';
 import { useRewards } from '../../rewards/data/useRewards';
 import { LevelHeader } from '../../rewards/components/LevelHeader';
 import { AchievementsSection } from '../../rewards/components/AchievementsSection';
@@ -49,6 +53,7 @@ export function MoreScreen({
   openData,
   openDevices,
   openAbout,
+  openAdmin,
   openYear,
   openCollection,
   openFriendProfile,
@@ -63,6 +68,7 @@ export function MoreScreen({
   openData: () => void;
   openDevices: () => void;
   openAbout: () => void;
+  openAdmin: () => void;
   openYear: () => void;
   openCollection: () => void;
   openFriendProfile: (id: string) => void;
@@ -77,6 +83,7 @@ export function MoreScreen({
     history = useRewards(),
     seasons = useWorkoutResource(seasonsSpec);
   const user = profile.data?.user;
+  const adminPending = useAdminPending();
   const name =
     typeof user?.displayName === 'string'
       ? user.displayName
@@ -132,7 +139,7 @@ export function MoreScreen({
       <TabPanel>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {tab === 'friends' ? (
-            <FriendsPanel openProfile={openFriendProfile} />
+            <FriendsPanel openProfile={openFriendProfile} openAccount={openAccount} />
           ) : (
             <>
               <Stack
@@ -203,7 +210,11 @@ export function MoreScreen({
                     <MetricTile
                       key={String(label)}
                       label={String(label)}
-                      value={metricValue(typeof value === 'number' ? value : null)}
+                      value={
+                        label === 'Target weight'
+                          ? targetWeightValue(typeof value === 'number' ? value : null)
+                          : metricValue(typeof value === 'number' ? value : null)
+                      }
                       unit={String(unit)}
                     />
                   ))}
@@ -236,7 +247,6 @@ export function MoreScreen({
                   density="snug"
                   divider={false}
                   title={deviceHealthName}
-                  subtitle="Connection, permissions and data sources"
                   leading={<Icon name="health" tone="muted" size={theme.sizes.iconCompact} />}
                   onPress={openAppleHealth}
                 />
@@ -279,12 +289,25 @@ export function MoreScreen({
                   divider={false}
                 />
                 {user?.isAdmin === true && (
-                  <FeatureRow
-                    density="snug"
-                    title="Admin Console"
-                    leading={<Icon name="shieldPlain" tone="muted" size={theme.sizes.iconCompact} />}
-                    divider={false}
-                  />
+                  <View>
+                    <FeatureRow
+                      density="snug"
+                      title="Admin Console"
+                      subtitle={adminPendingSubtitle(adminPending.signups, adminPending.feedback)}
+                      onPress={openAdmin}
+                      leading={<Icon name="shieldPlain" tone="muted" size={theme.sizes.iconCompact} />}
+                      divider={false}
+                    />
+                    {adminPending.total > 0 && (
+                      // A zero-width anchor over the row's icon corner; the dot hangs left of it.
+                      <View
+                        pointerEvents="none"
+                        style={{ position: 'absolute', top: theme.spacing.sm, left: theme.spacing.xxxl }}
+                      >
+                        <AttentionDot count={adminPending.total} />
+                      </View>
+                    )}
+                  </View>
                 )}
               </Section>
               {/* The current app's direct actions (#2902). */}

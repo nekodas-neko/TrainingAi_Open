@@ -60,6 +60,21 @@ describe.skipIf(!canRun)('DELETE /api/admin/users only deletes accounts with not
 
   afterAll(async () => { await cleanup() })
 
+  it('a deletion that gives up on a lock answers 409 busy, not a 500, and the account stays (#4162)', async () => {
+    session.current = { user: { id: ADMIN, isAdmin: true } }
+    const { BusyError } = await import('@trainingai/shared/errors')
+    const { getRepository } = await import('@/lib/data')
+    const repo = await getRepository()
+    const spy = vi.spyOn(repo, 'deleteAccount').mockRejectedValueOnce(new BusyError('Nothing was deleted; try again in a moment.'))
+    try {
+      const { DELETE } = await import('@/app/api/admin/users/route')
+      const res = await DELETE(del(NEVER) as never)
+      expect(res.status).toBe(409)
+      expect(await res.json()).toEqual({ error: 'Nothing was deleted; try again in a moment.', busy: true })
+      expect(await exists(NEVER)).toBe(true)
+    } finally { spy.mockRestore() }
+  })
+
   it('deletes a signup whose only rows are the seeded defaults', async () => {
     session.current = { user: { id: ADMIN, isAdmin: true } }
     const { DELETE } = await import('@/app/api/admin/users/route')

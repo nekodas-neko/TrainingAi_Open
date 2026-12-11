@@ -38,7 +38,10 @@ import TrendingUp from 'lucide-react-native/icons/trending-up';
 import TrendingDown from 'lucide-react-native/icons/trending-down';
 import X from 'lucide-react-native/icons/x';
 import Calculator from 'lucide-react-native/icons/calculator';
+import Syringe from 'lucide-react-native/icons/syringe';
 import SkipForward from 'lucide-react-native/icons/skip-forward';
+import Pause from 'lucide-react-native/icons/pause';
+import Play from 'lucide-react-native/icons/play';
 import Check from 'lucide-react-native/icons/check';
 import Share from 'lucide-react-native/icons/share';
 import Copy from 'lucide-react-native/icons/copy';
@@ -98,6 +101,13 @@ import ChartNoAxesColumn from 'lucide-react-native/icons/chart-no-axes-column';
 import ChartLine from 'lucide-react-native/icons/chart-line';
 import Lock from 'lucide-react-native/icons/lock';
 import Cat from 'lucide-react-native/icons/cat';
+import Thermometer from 'lucide-react-native/icons/thermometer';
+import ChevronsLeft from 'lucide-react-native/icons/chevrons-left';
+import ArrowLeftRight from 'lucide-react-native/icons/arrow-left-right';
+import EggFried from 'lucide-react-native/icons/egg-fried';
+import Apple from 'lucide-react-native/icons/apple';
+import Salad from 'lucide-react-native/icons/salad';
+import Cookie from 'lucide-react-native/icons/cookie';
 import type { LucideProps } from 'lucide-react-native';
 import { Platform } from 'react-native';
 import { useTheme } from '../theme/ThemeProvider';
@@ -107,6 +117,7 @@ const icons = {
   coach: Sparkles,
   external: ExternalLink,
   history: Clock,
+  clock: Clock,
   home: Home,
   health: Heart,
   workout: Dumbbell,
@@ -139,7 +150,10 @@ const icons = {
   lower: TrendingDown,
   close: X,
   calculator: Calculator,
+  syringe: Syringe,
   skip: SkipForward,
+  pause: Pause,
+  play: Play,
   check: Check,
   share: Share,
   copy: Copy,
@@ -204,6 +218,13 @@ const icons = {
   batteryFull: BatteryFull,
   batteryLow: BatteryLow,
   batteryWarning: BatteryWarning,
+  thermometer: Thermometer,
+  swipeLeft: ChevronsLeft,
+  swap: ArrowLeftRight,
+  egg: EggFried,
+  apple: Apple,
+  salad: Salad,
+  cookie: Cookie,
 };
 
 export type IconName = keyof typeof icons;

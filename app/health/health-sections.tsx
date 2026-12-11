@@ -4,7 +4,7 @@ import React from "react";
 import dynamic from "next/dynamic";
 import { InfoIcon } from "lucide-react";
 import { accentCardStyle } from "@trainingai/shared/utils";
-import { evaluateWeightRateVsGoalBand, goalRemaining } from "@trainingai/shared/health/long-term-goal-progress";
+import { evaluateWeightRateVsGoalBand, goalGapText, goalRemaining } from "@trainingai/shared/health/long-term-goal-progress";
 import { bodyComposition } from "@trainingai/shared/health/body-composition";
 import { hrvBaselineBand, hrvBaselineDeviationPct } from "@trainingai/shared/health/hrv-baseline";
 import { displayBodyFat, type BodyFatCalibrationMeta } from "@/components/health/body-fat-display";
@@ -119,6 +119,8 @@ export interface HealthSectionsCtx {
   recentSleep: SleepRow | null;
   sleepNightLabel: string;
   readiness: ReadinessScoreResponse | null;
+  /** #3667: `currentSleepScore(readiness, today)`: null when the scored night is older than yesterday. */
+  sleepScore: number | null;
   todayWaterMl: number | null;
   waterGoalMl: number;
   activeEnergyKcalToday: number | null;
@@ -165,7 +167,7 @@ export function getHealthSections(ctx: HealthSectionsCtx) {
   const {
     metaLoading, metaToday, metaRecent, latestWeight, latestWeightIsStale, latestWeightDate, latestBf, latestSteps,
     latestDistanceKm, targetWeightKg, targetBfPct, openInfo, toggleInfo, openLog,
-    setMetricSheet, setWaterLogOpen, recentSleep, sleepNightLabel, readiness,
+    setMetricSheet, setWaterLogOpen, recentSleep, sleepNightLabel, readiness, sleepScore,
     todayWaterMl, waterGoalMl, activeEnergyKcalToday, bmi, bmiLabel, bmiUsesBf, latestBfIsCorrected,
     weightTrendKgPerWeek, energyBalance, trainingLoad, sleepCorr, injuries,
     setInjuries, userId, recoveryMuscles, handleDayClick, weeklyStats, weeklyStatsError, retryWeeklyStats,
@@ -229,10 +231,11 @@ export function getHealthSections(ctx: HealthSectionsCtx) {
             {latestWeightIsStale && latestWeightDate ? `Last logged ${latestWeightDate}` : "Last 7 days"}
           </p>
           {targetWeightKg != null && latestWeight != null && (() => {
-            const { diff, reached } = goalRemaining(latestWeight, targetWeightKg)
+            const gap = goalRemaining(latestWeight, targetWeightKg, bodyBaseline?.weightKg)
+            const { reached } = gap
             return (
               <p className="text-xs font-semibold mt-1" style={{ color: reached ? 'var(--accent-green)' : '#f97316' }}>
-                {reached ? '✓ Goal reached' : `↓ ${diff} kg to go`}
+                {reached ? '✓ Goal reached' : goalGapText(gap, ' kg')}
               </p>
             )
           })()}
@@ -261,6 +264,7 @@ export function getHealthSections(ctx: HealthSectionsCtx) {
             metaRecent={metaRecent}
             metaLoading={metaLoading}
             targetBfPct={targetBfPct}
+            startBfPct={bodyBaseline?.bodyFatPct ?? null}
             calibration={bodyFatCalibration ?? null}
             setMetricSheet={setMetricSheet}
             openLog={openLog}
@@ -295,7 +299,7 @@ export function getHealthSections(ctx: HealthSectionsCtx) {
                   <p className="text-2xl font-bold" style={{ color: '#22c55e' }}>{leanKg} kg <span className="text-sm font-medium text-muted-foreground">lean</span></p>
                 )}
                 {delta != null && (
-                  <p className={`text-xs mt-0.5 ${delta >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                  <p className={`text-xs mt-0.5 ${delta >= 0 ? 'text-accent-green' : 'text-destructive'}`}>
                     {delta >= 0 ? '+' : ''}{delta} kg from oldest
                   </p>
                 )}
@@ -405,7 +409,7 @@ export function getHealthSections(ctx: HealthSectionsCtx) {
           key="sleep"
           recentSleep={recentSleep}
           nightLabel={sleepNightLabel}
-          computedSleepScore={readiness?.sleepScore ?? null}
+          computedSleepScore={sleepScore}
           sleepScoreCoverage={readiness?.sleepScoreCoverage ?? null}
           metaLoading={metaLoading}
           onOpenSheet={() => setMetricSheet("sleep")}

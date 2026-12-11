@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
-import { formatInTimeZone } from 'date-fns-tz'
-import { DEFAULT_TZ, toAestDay, todayInTz, todayMidnightUtc } from '@trainingai/shared/date-utils'
+import { DEFAULT_TZ, toAestDay, todayInTz, shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 import { bucketize, correlationInsight, buildExercise1rmBaseline, sessionMean1RmPct, type BucketDef, type CorrelationStats, type WithheldReason } from '@trainingai/shared/health/correlation'
-import { nightSessions } from '@trainingai/shared/health/sleep-night'
+import { nightSessions, canonicalNightsByDate } from '@trainingai/shared/health/sleep-night'
+import { isPartialNight } from '@trainingai/shared/health/partial-night'
 
 export interface SleepCorrelationResponse {
   insight: string
@@ -31,9 +31,8 @@ export async function GET() {
   const repo = await getRepository()
   const tz = session.user?.timezone ?? DEFAULT_TZ
   const todayIso    = todayInTz(tz)
-  const todayMid    = todayMidnightUtc(tz)
-  const from90dDate = new Date(todayMid.getTime() - 90 * 86_400_000)
-  const from90dIso  = formatInTimeZone(from90dDate, tz, 'yyyy-MM-dd')
+  const from90dIso  = shiftDateStr(todayIso, -90)
+  const from90dDate = dateStrMidnightInTz(from90dIso, tz)
 
   const [workoutSessions, sleepSessions] = await Promise.all([
     repo.getWorkoutSessionsFrom(userId, from90dDate),
@@ -46,10 +45,12 @@ export async function GET() {
   // night that followed it on the same date, and last-write-wins picked whichever came back last —
   // 21 % of this correlation's x-values were not nights. `nightSessions` classifies by circadian
   // position, so naps drop out and a night split by a wake-up (2026-05-29: 2.5 h + 4.0 h) comes back
-  // as the one ~6.5 h night it was.
+  // as the one ~6.5 h night it was. One night per date, the one the Sleep score grades: a date
+  // holding an overnight and a long daytime rest pairs with the overnight, not whichever ran later
+  // (#3662). A night marked partial has no hours to pair.
   const sleepByDate = new Map<string, number>()
-  for (const s of nightSessions(sleepSessions, tz)) {
-    if (s.durationHours != null) {
+  for (const s of canonicalNightsByDate(nightSessions(sleepSessions, tz), tz)) {
+    if (s.durationHours != null && !isPartialNight(s)) {
       sleepByDate.set(s.date, s.durationHours)
     }
   }
@@ -75,7 +76,7 @@ export async function GET() {
   const firstDayMs = workoutSessions.length ? workoutSessions[0].startedAt.getTime() : 0
   for (const ws of workoutSessions) {
     const workoutDate = toAestDay(ws.startedAt, tz)
-    const prevDate    = toAestDay(new Date(ws.startedAt.getTime() - 86_400_000), tz)
+    const prevDate    = shiftDateStr(workoutDate, -1)
     const sleepHours  = sleepByDate.get(workoutDate) ?? sleepByDate.get(prevDate)
     if (sleepHours == null) continue
 

@@ -7,6 +7,7 @@ import {
   nativeAuthAvailable,
   nativeAppleAuthAvailable,
 } from '../../integrations/auth/platform';
+import { reportError } from '../../core/reporting/index';
 
 export function useAccount() {
   const [setup] = useState(() => {
@@ -17,13 +18,15 @@ export function useAccount() {
         reason: 'Account sign-in is waiting for the backend connection.',
       };
     }
-    if (Platform.OS !== 'ios' && Platform.OS !== 'android') {
+    // The web build signs in only as the browser preview's development export (#3761).
+    if (Platform.OS !== 'ios' && Platform.OS !== 'android' && !nativeAuthAvailable()) {
       return { controller: null, reason: 'Account sign-in is available in the native app.' };
     }
     if (!nativeAuthAvailable()) {
+      reportError(new Error('Native sign-in module is missing from this install'));
       return {
         controller: null,
-        reason: 'Install a native development build to enable sign-in.',
+        reason: 'Sign-in is not available on this install. Update TrainingAi to the latest version.',
       };
     }
     try {

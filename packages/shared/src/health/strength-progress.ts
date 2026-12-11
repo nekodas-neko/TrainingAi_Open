@@ -1,3 +1,5 @@
+import { BAND_COLOR } from './score-band'
+import { kgToLbs } from '../workout/units'
 import { displayOneRm, displayOneRmDelta, oneRmUnit, type OneRmUnit } from '@trainingai/shared/1rm'
 
 export interface StrengthReading {
@@ -20,12 +22,19 @@ export interface BarMetric {
   delta: number | null
   /** Unit `delta` is expressed in — reps for bodyweight, kilograms otherwise. */
   deltaUnit: OneRmUnit
+  /** The unit a loaded lift is read in (#4270): kilograms unless the lift is logged in pounds. */
+  weightUnit?: 'kg' | 'lb'
+}
+
+/** A stored kilogram load as a whole-number label in the lift's unit: "35 kg", "77 lb". */
+function wholeLoad(kg: number, unit: 'kg' | 'lb'): string {
+  return unit === 'lb' ? `${Math.round(kgToLbs(kg))} lb` : `${Math.round(kg)} kg`
 }
 
 const GOLD = '#fbbf24'
 const PURPLE = '#bf5fff'
-const GREEN = '#22c55e'
-const RED = '#f87171'
+const GREEN = BAND_COLOR.good
+const RED = BAND_COLOR.bad
 
 /** The colour of a better / worse change beside a bar. `same` has no entry: it prints nothing. */
 export const TREND_COLOR = { up: GREEN, down: RED } as const
@@ -46,10 +55,10 @@ export function gainTone(gainPct: number | null | undefined): GainTone | null {
  * there is no previous reading to change from. The unit follows `deltaUnit`, so a bodyweight 1RM
  * never reads as kilograms (Q-12).
  */
-export function strengthDeltaText(metric: Pick<BarMetric, 'trend' | 'delta' | 'deltaUnit'>): string | null {
+export function strengthDeltaText(metric: Pick<BarMetric, 'trend' | 'delta' | 'deltaUnit'> & { weightUnit?: 'kg' | 'lb' }): string | null {
   if (metric.trend == null || metric.trend === 'same' || metric.delta == null) return null
   const sign = metric.trend === 'up' ? '+' : '-'
-  const unit = metric.deltaUnit === 'RM' ? (metric.delta === 1 ? 'rep' : 'reps') : 'kg'
+  const unit = metric.deltaUnit === 'RM' ? (metric.delta === 1 ? 'rep' : 'reps') : (metric.weightUnit ?? 'kg')
   return `${sign}${metric.delta} ${unit}`
 }
 
@@ -87,9 +96,19 @@ function computeTrend(ex: StrengthReading): { trend: 'up' | 'down' | 'same' | nu
   return { trend: 'same', delta: 0 }
 }
 
-export function computeBarMetric(ex: StrengthReading, mode: StrengthMode): BarMetric | null {
-  const { trend, delta } = computeTrend(ex)
+export function computeBarMetric(
+  ex: StrengthReading,
+  mode: StrengthMode,
+  unit: 'kg' | 'lb' = 'kg',
+): BarMetric | null {
+  const kgTrend = computeTrend(ex)
+  const trend = kgTrend.trend
   const deltaUnit = oneRmUnit(ex.exerciseType)
+  const lb = unit === 'lb' && deltaUnit !== 'RM'
+  const weightUnit = lb ? 'lb' : 'kg'
+  // The change is worked out in kilograms and read in the lift's unit, to a tenth.
+  const delta =
+    lb && kgTrend.delta != null ? Math.round(kgToLbs(kgTrend.delta) * 10) / 10 : kgTrend.delta
 
   // The best (all-time) 1RM — guard the stored PR against the latest estimate. Since
   // 1RM estimation switched from MAX-of-sets to AVERAGE-of-sets, older PRs in
@@ -106,21 +125,22 @@ export function computeBarMetric(ex: StrengthReading, mode: StrengthMode): BarMe
   if (mode === 'latest') {
     if (current == null) return null
     const pct = max1rm > 0 ? Math.min((current / max1rm) * 100, 100) : 100
-    const label = displayOneRm(max1rm > 0 ? max1rm : current, ex.exerciseType).text
-    return { pct, label, color: trendColor(trend, pct), trend, delta, deltaUnit }
+    const shown = displayOneRm(max1rm > 0 ? max1rm : current, ex.exerciseType)
+    const label = lb && shown.unit === 'kg' ? wholeLoad(shown.value, 'lb') : shown.text
+    return { pct, label, color: trendColor(trend, pct), trend, delta, deltaUnit, weightUnit }
   }
 
   // "Sets" view — end label = best 1RM; bar fill = the last working set lifted.
   if (ex.exerciseType === 'bodyweight') {
     if (ex.lastReps == null || ex.maxReps == null) return null
     const pct = ex.maxReps > 0 ? Math.min((ex.lastReps / ex.maxReps) * 100, 100) : 100
-    return { pct, label: `${ex.maxReps} reps`, color: trendColor(trend, pct), trend, delta, deltaUnit }
+    return { pct, label: `${ex.maxReps} reps`, color: trendColor(trend, pct), trend, delta, deltaUnit, weightUnit }
   }
 
   if (ex.weight == null) return null
   const pct = max1rm > 0 ? Math.min((ex.weight / max1rm) * 100, 100) : 100
-  const label = max1rm > 0 ? `${Math.round(max1rm)} kg` : `${ex.weight} kg`
-  return { pct, label, color: trendColor(trend, pct), trend, delta, deltaUnit }
+  const label = wholeLoad(max1rm > 0 ? max1rm : ex.weight, weightUnit)
+  return { pct, label, color: trendColor(trend, pct), trend, delta, deltaUnit, weightUnit }
 }
 
 /**
@@ -131,11 +151,12 @@ export function computeBarMetric(ex: StrengthReading, mode: StrengthMode): BarMe
 export function strengthGroups<T extends StrengthReading & { sessionName: string }>(
   exercises: readonly T[],
   mode: StrengthMode,
+  unitOf?: (exercise: T) => 'kg' | 'lb',
 ): { session: string; rows: { exercise: T; metric: BarMetric }[] }[] {
   const groups = new Map<string, { exercise: T; metric: BarMetric }[]>()
   for (const exercise of exercises) {
     if (exercise.estimated1rm == null) continue
-    const metric = computeBarMetric(exercise, mode)
+    const metric = computeBarMetric(exercise, mode, unitOf?.(exercise))
     if (!metric) continue
     groups.set(exercise.sessionName, [...(groups.get(exercise.sessionName) ?? []), { exercise, metric }])
   }

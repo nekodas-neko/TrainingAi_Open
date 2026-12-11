@@ -90,10 +90,23 @@ export function validWaterMlOrNull(n: number): number | null {
   return Number.isFinite(n) && n >= 0 && n <= WATER_ML_MAX ? n : null
 }
 
-/** A single water increment. The web route caps one call at 5,000 ml; the sync path enforced
- *  neither a bound nor a sign, so a -1e9 delta drove the day's hydration to minus a billion. */
+/** The size of one water change, either way. The web route caps one call at 5,000 ml; the sync path
+ *  once enforced neither a bound nor a sign, so a -1e9 delta drove the day's hydration to minus a
+ *  billion. The sign is allowed again only so the phone can undo a log; the bound is the same. */
 export const WATER_ML_DELTA_MAX = 5000
+
+/** A signed water correction: a non-zero whole number of ml in [-WATER_ML_DELTA_MAX, +WATER_ML_DELTA_MAX].
+ *  Used by the phone's outbox and the sync push. Zero (also anything that rounds to zero), NaN, Infinity
+ *  and anything outside the range are refused. Bounds are checked on the raw value, before rounding. */
 export function validWaterMlDeltaOrNull(n: number): number | null {
+  if (!Number.isFinite(n) || Math.abs(n) > WATER_ML_DELTA_MAX) return null
+  const r = Math.round(n)
+  return r === 0 ? null : r
+}
+
+/** A water ENTRY that only adds: what the web app's log sheet and `/api/water-log` accept. The web app
+ *  is frozen, so its behaviour stays exactly what it was before corrections existed. */
+export function validWaterMlAddOrNull(n: number): number | null {
   return Number.isFinite(n) && n > 0 && n <= WATER_ML_DELTA_MAX ? Math.round(n) : null
 }
 
@@ -143,3 +156,18 @@ export const BodyMetadataPostSchema = z.object({
 // water lives on `/api/water-log`, not here. Strict turns that silent loss into a visible failure,
 // which is the point; the client fix is Q-319.
 }).strict()
+
+/**
+ * `GET /api/body-metadata?days=N`: how many local days the `weightTrend` series covers, today
+ * included (#2179). Absent keeps the 30-day default so no existing caller changes; a value over the
+ * cap is clamped to it, as `/api/fitness-tests` does, and anything that is not a whole number of at
+ * least 1 is refused.
+ */
+/** The longest weight series `/api/body-metadata?days=` returns, as `/api/fitness-tests` caps its own. */
+export const WEIGHT_TREND_MAX_DAYS = 730
+export const WeightTrendDaysQuerySchema = z
+  .string()
+  .regex(/^\d{1,6}$/)
+  .transform(Number)
+  .pipe(z.number().int().min(1).max(999_999))
+  .transform(n => Math.min(n, WEIGHT_TREND_MAX_DAYS))

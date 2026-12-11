@@ -1,5 +1,5 @@
 import { usePagerMotion } from '../../../shared/ui/usePagerMotion';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import {
   AppButton,
@@ -21,6 +21,7 @@ import { TrainingPanel } from '../components/TrainingPanel';
 import { ProgressPanel } from '../components/ProgressPanel';
 import type { HealthDetail } from './HealthDetailScreen';
 import { HealthViewReady } from '../components/HealthViewReady';
+import { pullHealth } from '../data/pull-refresh';
 import { HealthSyncNotice } from '../components/HealthSyncNotice';
 import { SleepNight } from '../components/SleepNight';
 
@@ -32,8 +33,10 @@ const panels = [
 export type HealthPanel = (typeof panels)[number]['id'];
 export function HealthScreen({
   openDetail,
+  openPlanProgress,
+  openDevices,
   openPrograms,
-  openSettings,
+  openAccount,
   panel,
   onPanelChange,
   openDay,
@@ -41,8 +44,10 @@ export function HealthScreen({
   sleepRequest,
 }: {
   openDetail: (detail: HealthDetail) => void;
+  openPlanProgress: () => void;
+  openDevices: () => void;
   openPrograms: () => void;
-  openSettings: () => void;
+  openAccount: () => void;
   panel?: HealthPanel;
   onPanelChange?: (panel: HealthPanel) => void;
   openDay: (date: string) => void;
@@ -55,8 +60,13 @@ export function HealthScreen({
   const resources = useWorkoutResources();
   const [localTab, setTab] = useState<HealthPanel>('training');
   const [sleepDate, setSleepDate] = useState<string | null>(null);
+  // Health sits in a RetainedView, and a hidden <Activity> re-runs its effects each time it is shown
+  // again, so a bare [sleepRequest] effect reopened the sheet on every return to the tab (#3703).
+  // Each request is honoured once, by its count, as NutritionScreen does with its requests.
+  const handledSleep = useRef(0);
   useEffect(() => {
-    if (sleepRequest) {
+    if (sleepRequest && sleepRequest.count > handledSleep.current) {
+      handledSleep.current = sleepRequest.count;
       setSleepDate(sleepRequest.date);
     }
   }, [sleepRequest]);
@@ -76,11 +86,11 @@ export function HealthScreen({
   }, [health.store, health.today]);
   function refresh() {
     health.refresh();
-    void resources?.refreshVisible();
+    void pullHealth(resources);
   }
   return (
     <PageLayout
-      landing
+      fillBottom
       title="Health"
       subtitle="Body & training"
       actions={
@@ -116,7 +126,7 @@ export function HealthScreen({
             title="Connect your account"
             message={health.error ?? 'Sign in to load your health records.'}
           />
-          <AppButton title="Account settings" onPress={openSettings} />
+          <AppButton title="Sign in" onPress={openAccount} />
         </View>
       ) : (
         <Carousel
@@ -143,7 +153,7 @@ export function HealthScreen({
               {visited.has(panel.id) && (
                 <HealthViewReady view={panel.id}>
                   {panel.id === 'body' ? (
-                    <BodyPanel openDetail={openDetail} />
+                    <BodyPanel openDetail={openDetail} openPlanProgress={openPlanProgress} openDevices={openDevices} />
                   ) : panel.id === 'training' ? (
                     <TrainingPanel
                       openPrograms={openPrograms}

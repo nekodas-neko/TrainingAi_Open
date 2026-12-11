@@ -18,6 +18,9 @@ import {
   recipeTotals,
 } from '../src/features/nutrition/data/recipes.ts';
 import { mealLabelArtwork } from '../src/features/nutrition/data/meal-label.ts';
+import { recordedIntakeOf } from '../src/features/nutrition/data/recorded-intake.ts';
+import { nutritionEnergyModel } from '../src/features/nutrition/data/energy-model.ts';
+import { loggedAverage, weekWithToday } from '../src/features/nutrition/data/weekly-today.ts';
 import { decodeMealLabelScan } from '@trainingai/shared/nutrition/label-payload';
 import { calibrationProgress } from '@trainingai/shared/nutrition/calibration-progress';
 import {
@@ -67,6 +70,10 @@ function fixture() {
   const applied = new Set<string>();
   const sent: { id: string; domain: string; date: string; payload: Record<string, unknown> }[] =
     [];
+  // #3638: a push the server refuses for good, and a log it takes but its day read never lists.
+  const refused = new Set<string>();
+  let pushes = 0;
+  const hidden = new Set<string>();
   const storage = {
     get: async (key: string) => disk.get(key) ?? null,
     set: async (key: string, value: string) => {
@@ -92,7 +99,7 @@ function fixture() {
         : path.endsWith('food-items')
           ? foods.slice()
           : path.endsWith('food-logs')
-            ? logs.slice()
+            ? logs.filter((log) => !hidden.has(log.id))
             : path.endsWith('targets')
               ? {}
               : path.endsWith('day-checkin')
@@ -135,8 +142,16 @@ function fixture() {
         }
         return { date: mark.date, complete: mark.complete };
       }
-      const op = (body as { mutations: typeof sent }).mutations[0];
+      pushes++;
+      const errors: { id: string; domain: string; date: string; error: string }[] = [];
+      let processed = 0;
+      for (const op of (body as { mutations: typeof sent }).mutations) {
       sent.push(op);
+      if (refused.has(String(op.payload.id))) {
+        errors.push({ id: op.id, domain: op.domain, date: op.date, error: 'FK ownership check failed' });
+        continue;
+      }
+      processed++;
       if (!applied.has(op.id)) {
         applied.add(op.id);
         if (op.domain === 'supplement_logs') {
@@ -170,11 +185,12 @@ function fixture() {
           }
         }
       }
+      }
       if (lost) {
         lost = false;
         throw new Error('reply lost');
       }
-      return { processed: 1, errors: [] };
+      return { processed, errors };
     },
   };
   const make = () =>
@@ -208,6 +224,9 @@ function fixture() {
     failDisk: (v: boolean) => {
       diskFails = v;
     },
+    refused,
+    hidden,
+    pushes: () => pushes,
   };
 }
 async function ready(f: ReturnType<typeof fixture>) {
@@ -217,6 +236,45 @@ async function ready(f: ReturnType<typeof fixture>) {
   await store.refresh('logs', date);
   return store;
 }
+// #3756: the energy card and the weekly chart's bar for today read one figure.
+test('a food logged on the phone and not yet synced moves the card and today\'s bar', async () => {
+  const f = fixture();
+  const store = await ready(f);
+  f.online(false);
+  await store.logFoods([{ ...food, id: undefined, quantityMultiplier: 1.5 }], date, mealType.id);
+  await store.sync();
+  assert.equal(f.logs.length, 0);
+  const snapshot = store.getSnapshot();
+  const view = store.view(date);
+  const pending = snapshot.operations.some((x) => x.date === date && x.domain === 'food_logs');
+  assert.equal(pending, true);
+  // The server has not seen the food: its balance and its weekly summary still say 400 kcal.
+  const balance = { loggedIntakeKcal: 400, intakeKcal: 400, budgetKcal: 2000 };
+  const week = [
+    { date: '2026-10-10', calories: 1800, proteinG: 120, carbsG: 200, fatG: 60, logged: true },
+    { date, calories: 400, proteinG: 20, carbsG: 40, fatG: 10, logged: true, isToday: true },
+  ];
+  const { intake } = recordedIntakeOf({ view, operations: snapshot.operations }, date, balance);
+  const card = nutritionEnergyModel({
+    totals: view.totals,
+    recordedIntake: intake,
+    budgetKcal: balance.budgetKcal,
+    targets: {},
+    scaledTargets: null,
+  });
+  const days = weekWithToday(week, {
+    date,
+    intake,
+    totals: view.totals,
+    recorded: view.logs.length > 0 || pending,
+  });
+  assert.equal(card.total?.calories, 195);
+  assert.equal(days[1].calories, 195);
+  assert.equal(days[1].proteinG, 3);
+  assert.deepEqual(days[0], week[0]);
+  assert.deepEqual(loggedAverage(days), { days: 2, average: 998 });
+  store.cancel();
+});
 test('nutrition queues food before its log and survives reopening offline', async () => {
   const f = fixture();
   const store = await ready(f);
@@ -504,12 +562,22 @@ test('authorization denial hides cached nutrition and stops writes', async () =>
   const f = fixture();
   const store = await ready(f);
   f.connection.get = async () => {
-    throw new ApiError(403, 'inactive_account');
+    throw new ApiError(403, 'inactive_account', undefined, undefined, true);
   };
   await store.refresh('logs', date, true);
   assert.equal(store.getSnapshot().denied, true);
   assert.equal(store.view(date).mealTypes.length, 0);
   await assert.rejects(store.logFoods([{ ...food, quantityMultiplier: 1 }], date, mealType.id));
+});
+test("a proxy's HTML 403 does not hide cached nutrition or stop writes", async () => {
+  const f = fixture();
+  const store = await ready(f);
+  f.connection.get = async () => {
+    throw new ApiError(403);
+  };
+  await store.refresh('logs', date, true);
+  assert.equal(store.getSnapshot().denied, false);
+  await store.logFoods([{ ...food, quantityMultiplier: 1 }], date, mealType.id);
 });
 test('food identity reuse preserves quantities and does not add duplicate library rows', async () => {
   const f = fixture();
@@ -843,4 +911,401 @@ test('the calibration counter says "1 more day" and stops at zero', () => {
   assert.equal(calibrationProgress(3, false, 10)?.count, '3 of 10');
   assert.equal(calibrationProgress(12, false, 10)?.remaining, 0);
   assert.equal(calibrationProgress(null, false), null);
+});
+
+// #3476. After a look-alike merge the phone's library drops the merged-away food and takes the
+// keeper's new barcode, which the list route (live foods, 20 at most) cannot tell it.
+test('a merged-away food leaves the library and the keeper brings its new barcode', async () => {
+  const f = fixture();
+  const extra = foodSchema.parse({ ...food, id: id(102), barcode: '9300675024235' });
+  f.foods.push(extra);
+  const store = await ready(f);
+  await store.refresh('foods', date, true);
+  assert.deepEqual(
+    store.getSnapshot().data.foods.map((x) => x.id),
+    [food.id, extra.id],
+  );
+  // The merge on the server: the extra is retired, the keeper takes its barcode.
+  f.foods.splice(1, 1);
+  const keeper = { ...food, barcode: '9300675024235' };
+  const asked: (Record<string, string> | undefined)[] = [];
+  const originalGet = f.connection.get;
+  f.connection.get = async (path, query) => {
+    if (!path.endsWith('/retired')) return originalGet(path, query);
+    asked.push(query);
+    return asked.length === 1
+      ? { retired: [{ id: extra.id, deletedAt: '2026-10-11T02:00:00.000Z' }], keepers: [keeper], at: '2026-10-11T03:00:00.000Z' }
+      : { retired: [], keepers: [], at: '2026-10-11T03:05:00.000Z' };
+  };
+  await store.refresh('foods', date, true);
+  const library = store.getSnapshot().data.foods;
+  assert.deepEqual(library.map((x) => x.id), [food.id]);
+  assert.equal(library[0].barcode, '9300675024235');
+  assert.equal(store.getSnapshot().data.foodsRetiredAt, '2026-10-11T03:00:00.000Z');
+  // The next refresh asks from the last answer, and a reopened store remembers it.
+  await store.refresh('foods', date, true);
+  assert.deepEqual(asked, [undefined, { since: '2026-10-11T03:00:00.000Z' }]);
+  const reopened = f.make();
+  await reopened.initialize();
+  assert.equal(reopened.getSnapshot().data.foodsRetiredAt, '2026-10-11T03:05:00.000Z');
+  assert.deepEqual(reopened.getSnapshot().data.foods.map((x) => x.id), [food.id]);
+});
+
+test('a server without the retired-foods read still refreshes the library, and keeps no cursor', async () => {
+  const f = fixture();
+  const store = await ready(f);
+  const originalGet = f.connection.get;
+  f.connection.get = async (path, query) => {
+    if (path.endsWith('/retired')) throw new ApiError(404);
+    return originalGet(path, query);
+  };
+  assert.equal(await store.refresh('foods', date, true), true);
+  assert.deepEqual(store.getSnapshot().data.foods.map((x) => x.id), [food.id]);
+  assert.equal(store.getSnapshot().data.foodsRetiredAt, null);
+  assert.equal(store.getSnapshot().errors.foods, undefined);
+});
+
+// #3638. Five counted refusals set a change aside; the changes queued behind it then upload.
+async function syncTimes(store: NutritionStore, times: number) {
+  for (let n = 0; n < times; n++) {
+    await store.sync();
+  }
+}
+const oats = foodSchema.parse({ ...food, id: id(102), name: 'Oats', calories: 380 });
+test('a nutrition change the server refuses for good is set aside, and the next one uploads', async () => {
+  const f = fixture();
+  f.foods.push(oats);
+  const store = await ready(f);
+  f.online(false);
+  await store.logFoods([{ ...food, quantityMultiplier: 1 }], date, mealType.id);
+  const refusedLog = store.getSnapshot().operations[0];
+  f.refused.add(String(refusedLog.payload.id));
+  await store.logFoods([{ ...oats, quantityMultiplier: 1 }], date, mealType.id);
+  await store.sync();
+  f.online(true);
+  await syncTimes(store, 3);
+  assert.equal(store.failed().length, 0, 'held and retried before it is set aside');
+  // #4429: both changes go in one push; the server refuses the first alone, so the second lands.
+  assert.equal(f.logs.length, 1, 'only the change the server refused waits');
+  await syncTimes(store, 2);
+  assert.deepEqual(
+    store.failed().map((item) => [item.list, item.label, item.date, item.attempts]),
+    [['nutrition', 'Food log', date, 5]],
+  );
+  assert.equal(store.failed()[0].error, 'FK ownership check failed');
+  assert.deepEqual(
+    f.logs.map((log) => log.foodItemId),
+    [oats.id],
+    'the change behind it uploaded',
+  );
+  assert.deepEqual(
+    store.getSnapshot().operations.map((op) => op.id),
+    [refusedLog.id],
+  );
+  assert.equal(store.getSnapshot().error, null);
+  const pushes = f.sent.length;
+  await store.sync();
+  assert.equal(f.sent.length, pushes, 'a set-aside change is not sent again');
+  // Retry from Sync health sends it again; once the server takes it, it leaves the queue.
+  f.refused.clear();
+  await store.retryRejected(refusedLog.id);
+  assert.equal(store.retryState(refusedLog.id), 'synced');
+  assert.equal(store.getSnapshot().operations.length, 0);
+  assert.equal(f.logs.length, 2);
+});
+
+test('a nutrition change whose read-back never shows it is counted and set aside', async () => {
+  const f = fixture();
+  f.foods.push(oats);
+  const store = await ready(f);
+  f.online(false);
+  await store.logFoods([{ ...food, quantityMultiplier: 1 }], date, mealType.id);
+  const unseen = store.getSnapshot().operations[0];
+  f.hidden.add(String(unseen.payload.id));
+  await store.logFoods([{ ...oats, quantityMultiplier: 1 }], date, mealType.id);
+  await store.sync();
+  f.online(true);
+  await syncTimes(store, 5);
+  assert.deepEqual(
+    store.failed().map((item) => [item.error, item.attempts]),
+    [['Readback not confirmed.', 5]],
+  );
+  assert.equal(
+    f.sent.filter((op) => op.id === unseen.id).length,
+    1,
+    'pushed once, then read back five times',
+  );
+  assert.deepEqual(
+    store.getSnapshot().operations.map((op) => op.id),
+    [unseen.id],
+  );
+  assert.equal(f.logs.filter((log) => !f.hidden.has(log.id)).length, 1, 'the next log uploaded');
+  // Discard drops it from this phone's queue without a request.
+  const pushes = f.sent.length;
+  await store.discardRejected(unseen.id);
+  assert.equal(store.getSnapshot().operations.length, 0);
+  assert.equal(f.sent.length, pushes);
+});
+
+test('a failed read of the day is never counted against the change', async () => {
+  const f = fixture();
+  const store = await ready(f);
+  f.failRead(true);
+  await store.logFoods([{ ...food, quantityMultiplier: 1 }], date, mealType.id);
+  await syncTimes(store, 8);
+  assert.equal(store.failed().length, 0);
+  assert.equal(store.getSnapshot().operations[0].rejected, undefined);
+  f.failRead(false);
+  await store.sync();
+  assert.equal(store.getSnapshot().operations.length, 0);
+});
+
+// #4339 (was #3654). A backdated dose's readback asks one owner-scoped route for that supplement's logs
+// on that day. It never downloads the sync delta, finds its row among other rows and duplicates, and
+// confirms a delete from the tombstone.
+function doseReadbackFixture(rows: Record<string, unknown>[]) {
+  const f = fixture();
+  f.supplements.push(
+    supplementSchema.parse({
+      id: id(140),
+      name: 'Creatine',
+      dose: null,
+      defaultAmount: 5,
+      unit: 'g',
+      active: true,
+      sortOrder: 0,
+      reminderEnabled: false,
+      reminderTime: null,
+      loggedToday: false,
+    }),
+  );
+  const asked: { path: string; query?: Record<string, string> }[] = [];
+  const get = f.connection.get;
+  f.connection.get = async (path: string, query?: Record<string, string>) => {
+    asked.push({ path, query });
+    if (path === `/api/supplements/${id(140)}/log/range`) {
+      return { logs: rows };
+    }
+    return get(path, query);
+  };
+  return { f, asked };
+}
+const readbackDay = '2026-10-10';
+const ourRow = (extra: Record<string, unknown> = {}) => ({
+  supplementId: id(140),
+  logDate: readbackDay,
+  source: 'manual',
+  amount: 5,
+  unit: 'g',
+  doseText: null,
+  deletedAt: null,
+  ...extra,
+});
+
+test('a backdated dose is confirmed by one read of that supplement and day, never the sync delta (#4339)', async () => {
+  const other = ourRow({ supplementId: id(141), amount: 1 });
+  const { f, asked } = doseReadbackFixture([other, ourRow(), ourRow()]);
+  const store = await ready(f);
+  await store.refresh('supplements', date);
+  await store.logSupplement(store.view(date).supplements[0], readbackDay);
+  await store.sync();
+  assert.equal(store.getSnapshot().operations.length, 0, store.getSnapshot().error ?? '');
+  assert.equal(asked.filter((x) => x.path.endsWith('/api/sync/pull')).length, 0);
+  const reads = asked.filter((x) => x.path.endsWith('/log/range'));
+  assert.equal(reads.length, 1);
+  assert.deepEqual(reads[0].query, { from: readbackDay, to: readbackDay });
+});
+
+test('a backdated dose whose row reads back with another amount is not confirmed (#4339)', async () => {
+  const { f, asked } = doseReadbackFixture([ourRow({ amount: 9 })]);
+  const store = await ready(f);
+  await store.refresh('supplements', date);
+  await store.logSupplement(store.view(date).supplements[0], readbackDay);
+  await syncTimes(store, 2);
+  assert.equal(store.getSnapshot().operations.length, 1);
+  assert.equal(asked.filter((x) => x.path.endsWith('/api/sync/pull')).length, 0);
+});
+
+// #3670 ②. `nutrition_targets.calories` is an integer: a decimal answered 500 and the queue re-sent
+// it on every sync. The current app's form sends whole kcal (`parseInt`), and so does Preview now.
+function targetsServer(f: ReturnType<typeof fixture>) {
+  let targets: Record<string, unknown> = {};
+  const puts: Record<string, unknown>[] = [];
+  const connection = {
+    ...f.connection,
+    get: (path: string, query?: Record<string, string>) =>
+      path.endsWith('targets') ? Promise.resolve(targets) : f.connection.get(path, query),
+    put: async (_path: string, body: unknown) => {
+      const b = body as Record<string, unknown>;
+      puts.push(b);
+      // What Postgres did before the server fix: refuse a decimal for an integer column.
+      if (typeof b.calories === 'number' && !Number.isInteger(b.calories)) {
+        throw new ApiError(500);
+      }
+      targets = { ...targets, ...b };
+      return targets;
+    },
+  };
+  let seq = 950;
+  const make = () => new NutritionStore(f.storage, connection, () => id(seq++));
+  return { puts, make };
+}
+
+test('a decimal calorie target is queued, sent and read back as whole kcal (#3670)', async () => {
+  const f = fixture();
+  const server = targetsServer(f);
+  const store = server.make();
+  await store.initialize();
+  await store.queueHttp('targets', date, { calories: 2150.5, proteinG: 150.5 });
+  assert.equal(store.getSnapshot().http[0].payload.calories, 2150);
+  await store.sync();
+  assert.deepEqual(server.puts, [{ calories: 2150, proteinG: 150.5 }]);
+  assert.equal(store.getSnapshot().http.length, 0);
+  assert.equal(store.view(date).targets.calories, 2150);
+});
+
+test('a decimal calorie target queued by an earlier build loads, uploads and does not hold the queue (#3670)', async () => {
+  const f = fixture();
+  const server = targetsServer(f);
+  const first = server.make();
+  await first.initialize();
+  await first.queueHttp('targets', date, { calories: 2150 });
+  await first.queueHttp('complete', date, { date, complete: true });
+  // Rewrite the saved queue as an earlier build left it: the decimal as typed.
+  for (const [key, value] of f.disk) {
+    if (!value.includes('"kind":"targets"')) continue;
+    f.disk.set(key, value.replace('"calories":2150', '"calories":2150.5'));
+  }
+  const store = server.make();
+  await store.initialize();
+  assert.equal(store.getSnapshot().http[0].payload.calories, 2150.5);
+  await store.sync();
+  assert.deepEqual(server.puts.at(-1), { calories: 2150 });
+  assert.equal(store.getSnapshot().http.length, 0);
+  assert.equal(store.view(date).targets.calories, 2150);
+});
+
+// #4317. A target could be set but never cleared: the editor dropped blank fields, the route turned
+// an explicit null into "leave it", and the read-back skipped the key, so the save looked fine.
+test('a blank targets field is sent as null and a field the draft lacks is left out (#4317)', async () => {
+  const { targetsPayload } = await import('../src/features/nutrition/data/targets-payload.ts');
+  assert.deepEqual(targetsPayload({ calories: '2100', proteinG: ' ', carbsG: '240' }), {
+    calories: 2100,
+    proteinG: null,
+    carbsG: 240,
+  });
+});
+
+test('clearing one target clears it on the server and leaves the others (#4317)', async () => {
+  const f = fixture();
+  let targets: Record<string, unknown> = { calories: 2100, proteinG: 150, carbsG: 240 };
+  const puts: Record<string, unknown>[] = [];
+  const connection = {
+    ...f.connection,
+    get: (path: string, query?: Record<string, string>) =>
+      path.endsWith('targets') ? Promise.resolve(targets) : f.connection.get(path, query),
+    put: async (_path: string, body: unknown) => {
+      const b = body as Record<string, unknown>;
+      puts.push(b);
+      // The fixed server: null clears the column, an absent key is left alone.
+      targets = { ...targets, ...b };
+      return targets;
+    },
+  };
+  const store = new NutritionStore(f.storage, connection, () => id(990));
+  await store.initialize();
+  await store.queueHttp('targets', date, { proteinG: null });
+  assert.equal(store.view(date).targets.proteinG, null);
+  await store.sync();
+  assert.deepEqual(puts, [{ proteinG: null }]);
+  assert.equal(store.getSnapshot().http.length, 0);
+  assert.equal(store.view(date).targets.proteinG, null);
+  assert.equal(store.view(date).targets.carbsG, 240);
+});
+
+test('a server that ignores a cleared target fails the read-back (#4317)', async () => {
+  const f = fixture();
+  const targets: Record<string, unknown> = { proteinG: 150 };
+  const connection = {
+    ...f.connection,
+    get: (path: string, query?: Record<string, string>) =>
+      path.endsWith('targets') ? Promise.resolve(targets) : f.connection.get(path, query),
+    put: async () => targets,
+  };
+  const store = new NutritionStore(f.storage, connection, () => id(991));
+  await store.initialize();
+  await store.queueHttp('targets', date, { proteinG: null });
+  await store.sync();
+  assert.equal(store.getSnapshot().http.length, 1);
+});
+
+// #4319. `qtyFromInput` rounded to 0.01 servings, so a tiny amount became 0 (the write then refused)
+// and a large serving was distorted: 14 g of a 1,000 g serving became 10 g.
+test('qtyFromInput returns no quantity for an amount below the minimum (#4319)', async () => {
+  const { qtyFromInput } = await import('../src/features/nutrition/data/quantities.ts');
+  assert.equal(qtyFromInput('0.4', 'g', 100), null);
+  assert.equal(qtyFromInput('0.004', 'serving', 100), null);
+  assert.equal(qtyFromInput('1', 'g', 100), 0.01);
+});
+
+test('qtyFromInput keeps a small amount of a large serving exact (#4319)', async () => {
+  const { qtyFromInput } = await import('../src/features/nutrition/data/quantities.ts');
+  const q = qtyFromInput('14', 'g', 1000);
+  assert.equal(q, 0.014);
+  assert.equal(Math.round(1000 * q!), 14);
+  assert.equal(qtyFromInput('250', 'serving', 1), 100);
+});
+
+test('a recipe leaves out an ingredient too small to store instead of a zero quantity (#4319)', () => {
+  const salt = {
+    name: 'Salt', weightG: 0.05, caloriesPer100g: 0, proteinPer100g: 0, carbsPer100g: 0, fatPer100g: 0,
+  };
+  const items = ingredientItems([salt, { ...salt, name: 'Oats', weightG: 40 }], 1, () => id(201));
+  assert.equal(items.length, 1);
+  assert.ok(items.every((i) => i.quantityMultiplier >= 0.01));
+});
+
+// #4336. Typing "0.5" into Servings: the "0" and "0." used to be refused and the box snapped back.
+test('typing 0, 0., 0.5 into servings leaves the box reading 0.5 and the quantity 0.5 (#4336)', async () => {
+  const { applyTypedQuantity } = await import('../src/features/nutrition/data/quantities.ts');
+  let state = { text: '1', quantity: 1 };
+  for (const raw of ['0', '0.', '0.5']) {
+    state = applyTypedQuantity(raw, 'serving', 100, state.quantity);
+    assert.equal(state.text, raw);
+  }
+  assert.deepEqual(state, { text: '0.5', quantity: 0.5 });
+  assert.equal(applyTypedQuantity('1,5', 'serving', 100, 1).quantity, 1.5);
+  assert.equal(applyTypedQuantity('', 'serving', 100, 2).quantity, 2);
+});
+
+// Fix round on #4336: the typed text must not outlive a unit switch or a chip press.
+test('a unit switch shows the converted amount, not the text typed in the other unit (#4336)', async () => {
+  const { quantityBoxText } = await import('../src/features/nutrition/data/quantities.ts');
+  const typed = { text: '2', quantity: 2, unit: 'serving' as const };
+  assert.equal(quantityBoxText(typed, 2, 'serving', '2'), '2');
+  // Servings -> Grams on a 100 g serving: same quantity 2, the box must read 200.
+  assert.equal(quantityBoxText(typed, 2, 'g', '200'), '200');
+  assert.equal(quantityBoxText(null, 2, 'g', '200'), '200');
+});
+
+test('a chip press remounts the quantity box so it shows the chip value (#4336)', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(
+    new URL('../src/features/nutrition/components/FoodLogger.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(src, /<QuantityStepper\s+key=\{`\$\{unit\}:\$\{chipEpoch\}`\}/);
+  assert.match(src, /setChipEpoch\(\(n\) => n \+ 1\);\s+update\(\{ quantity: String\(q\) \}\)/);
+});
+
+test('the 7-day caption average follows the chosen metric and skips unlogged days', () => {
+  const week = [
+    { date: '2026-10-10', calories: 1800, proteinG: 120, carbsG: 200, fatG: 61, logged: true },
+    { date: '2026-10-11', calories: 900, proteinG: 51, carbsG: 100, fatG: 30, logged: true },
+    { date: '2026-10-12', calories: 0, proteinG: 0, carbsG: 0, fatG: 0, logged: false },
+  ];
+  assert.deepEqual(loggedAverage(week), { days: 2, average: 1350 });
+  assert.deepEqual(loggedAverage(week, 'proteinG'), { days: 2, average: 86 });
+  assert.deepEqual(loggedAverage(week, 'carbsG'), { days: 2, average: 150 });
+  assert.deepEqual(loggedAverage(week, 'fatG'), { days: 2, average: 46 });
 });

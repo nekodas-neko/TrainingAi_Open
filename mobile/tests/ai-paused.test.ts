@@ -6,6 +6,7 @@ import { ApiError, aiFailureText, createApiClient } from '../src/features/accoun
 import { foodScanError } from '../src/features/nutrition/data/scan-response.ts';
 import {
   GOAL_REVIEW_FAILED,
+  GOAL_REVIEW_TRY_AGAIN,
   goalReviewError,
 } from '../src/features/nutrition/data/goal-recommendation-error.ts';
 import { CoachConversation } from '../src/features/coach/data/CoachConversation.ts';
@@ -97,7 +98,9 @@ test('goal recommendation shows the paused sentence instead of blaming the profi
     .post('/api/nutrition-goals/recommend', {})
     .catch((e: unknown) => e);
   assert.equal(goalReviewError(error), AI_PAUSED_MESSAGE);
-  assert.equal(goalReviewError(new ApiError(500)), GOAL_REVIEW_FAILED);
+  assert.equal(goalReviewError(new ApiError(500)), GOAL_REVIEW_TRY_AGAIN);
+  assert.equal(goalReviewError(new ApiError(503)), GOAL_REVIEW_TRY_AGAIN);
+  assert.equal(goalReviewError(new ApiError(400)), GOAL_REVIEW_FAILED);
   assert.equal(goalReviewError(new Error('offline')), GOAL_REVIEW_FAILED);
 });
 

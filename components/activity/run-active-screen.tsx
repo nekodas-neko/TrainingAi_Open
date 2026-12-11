@@ -11,7 +11,7 @@ import { useCadenceTracking } from '@/lib/activity/use-cadence-tracking'
 import { getLiveHrManager } from '@/lib/live-hr/manager'
 import { readTodayCacheSync, cachedFetchToday } from '@/lib/sqlite/cache'
 import { RUNNING_PLAN_TTL } from '@trainingai/shared/cache-ttl'
-import type { RunPrescription } from '@/components/running/prescribed-run-card'
+import type { RunPrescription } from '@trainingai/shared/running/types'
 import { chooseRunChipMode, formatDistanceChipText } from '@trainingai/shared/running/run-chip-text'
 import { startRunClockChip, updateRunTextChip, stopRunChip } from '@/lib/native/run-status-chip'
 import { ActivityElapsedClock } from './activity-elapsed-clock'
@@ -49,7 +49,7 @@ export function RunActiveScreen() {
   useEffect(() => {
     const seed = readTodayCacheSync<RunningPlanTodayResponse>('running-plan')
     if (seed) setPlan(seed)
-    cachedFetchToday<RunningPlanTodayResponse>('running-plan', '/api/running-plan', RUNNING_PLAN_TTL, setPlan).catch(() => {})
+    cachedFetchToday<RunningPlanTodayResponse>('running-plan', '/api/running-plan', RUNNING_PLAN_TTL, setPlan, { shouldCache: (d) => !(d as { degraded?: boolean }).degraded }).catch(() => {})
   }, [])
 
   // Live HR runs for the whole run — unlike lifting there's no rest/set split to lever

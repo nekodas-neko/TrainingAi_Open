@@ -206,6 +206,41 @@ test('a refused refresh signs out cleanly and clears secure storage', async () =
   assert.equal(f.revoked.length, 0);
 });
 
+test('our own JSON 400 from the refresh route (a refused token body) signs out', async () => {
+  const f = fixture(renewable(60));
+  f.server.refresh = async () => json({ error: 'Invalid request' }, 400);
+  await f.controller.initialize(null);
+  assert.equal(f.controller.state.status, 'signedOut');
+  assert.equal(f.storage.has(KEY), false);
+});
+
+test('a proxy or captive-portal 4xx on refresh keeps the session and retries later', async () => {
+  for (const [status, body, type] of [
+    [403, '<html><body>Please sign in to the Wi-Fi</body></html>', 'text/html'],
+    [400, '<html>Bad Request</html>', 'text/html'],
+    [401, '', 'text/plain'],
+    [403, '{"message":"blocked"}', 'application/json'],
+  ] as const) {
+    const f = fixture(renewable(60));
+    f.valid.add('access-0');
+    f.server.refresh = async () => new Response(body, { status, headers: { 'content-type': type } });
+    await f.controller.initialize(null);
+    assert.equal(f.controller.state.status, 'signedIn', `${status} ${type}`);
+    assert.equal(f.controller.state.hasSession, true);
+    assert.doesNotMatch(f.controller.state.message ?? '', /Sign in again/);
+    assert.equal(f.stored().refreshToken, refreshToken(0));
+    assert.equal(f.revoked.length, 0);
+    assert.equal(f.refreshes().length, 1);
+  }
+});
+
+test('our own JSON 403 from the refresh route signs out', async () => {
+  const f = fixture(renewable(60));
+  f.server.refresh = async () => json({ error: 'forbidden' }, 403);
+  await f.controller.initialize(null);
+  assert.equal(f.controller.state.status, 'signedOut');
+});
+
 test('a renewal that lands while the profile is loading is not overwritten by the profile save', async () => {
   const f = fixture(renewable(86_000));
   f.valid.add('access-0');
@@ -280,6 +315,48 @@ test('a 401 followed by a refresh the server could not serve keeps the session',
   assert.equal(f.calls.filter((c) => c.path === '/api/x').length, 1);
 });
 
+const htmlPage = (status: number) =>
+  new Response('<html><body>Please sign in to the Wi-Fi</body></html>', {
+    status,
+    headers: { 'content-type': 'text/html' },
+  });
+
+test('a profile 401 plus an HTML refresh 401 on refresh() keeps the session', async () => {
+  const f = fixture(renewable(86_000));
+  f.valid.add('access-0');
+  await f.controller.initialize(null);
+  assert.equal(f.controller.state.status, 'signedIn');
+  f.valid.delete('access-0');
+  f.server.refresh = async () => htmlPage(401);
+  await f.controller.refresh();
+  assert.equal(f.controller.state.status, 'signedIn');
+  assert.equal(f.controller.state.hasSession, true);
+  assert.doesNotMatch(f.controller.state.message ?? '', /Sign in again|session ended/);
+  assert.equal(f.stored().refreshToken, refreshToken(0));
+});
+
+test('an HTML 401 on the profile with a working refresh keeps the session', async () => {
+  const f = fixture(renewable(86_000));
+  f.valid.add('access-0');
+  f.server.profile = async () => htmlPage(401);
+  await f.controller.initialize(null);
+  assert.equal(f.controller.state.status, 'signedIn');
+  assert.equal(f.controller.state.hasSession, true);
+  assert.doesNotMatch(f.controller.state.message ?? '', /Sign in again|session ended/);
+});
+
+test('our own JSON 401 on the profile with a JSON 401 refused refresh signs out', async () => {
+  const f = fixture(renewable(86_000));
+  f.valid.add('access-0');
+  await f.controller.initialize(null);
+  assert.equal(f.controller.state.status, 'signedIn');
+  f.valid.delete('access-0');
+  f.server.refresh = async () => json({ error: 'invalid_refresh_token' }, 401);
+  await f.controller.refresh();
+  assert.equal(f.controller.state.status, 'signedOut');
+  assert.equal(f.storage.has(KEY), false);
+});
+
 test('after a failed early renewal, requests use the live token without refreshing again for a while', async () => {
   const f = fixture(renewable(120));
   f.valid.add('access-0');
@@ -313,4 +390,51 @@ test('exercise media retries once with a renewed token after a 401', async (t) =
   assert.match(image, /^data:image\/png;base64,/);
   assert.deepEqual(seen, ['Bearer access-0', 'Bearer access-1']);
   assert.equal(f.refreshes().length, 1);
+});
+
+// #3949 review S2: during a database fault the server answers the active check with our own JSON
+// 503 ("temporarily unavailable"), not 401. The profile check (launch, foreground) and renewal must
+// keep the session on it, because both sign out on our own JSON 401.
+test('a JSON 503 from the profile check keeps the session, and the next check signs in', async () => {
+  const f = fixture(renewable(86_000));
+  f.valid.add('access-0');
+  const profileRoute = f.server.profile;
+  f.server.profile = async () => json({ error: 'Sign-in check is temporarily unavailable. Try again.' }, 503);
+  await f.controller.initialize(null);
+  assert.equal(f.controller.state.status, 'signedIn');
+  assert.equal(f.controller.state.hasSession, true);
+  assert.doesNotMatch(f.controller.state.message ?? '', /Sign in again/);
+  assert.equal(f.stored().accessToken, 'access-0');
+  assert.equal(f.stored().refreshToken, refreshToken(0));
+  // Foreground again during the fault.
+  await f.controller.refresh();
+  assert.equal(f.controller.state.hasSession, true);
+  assert.equal(f.storage.has(KEY), true);
+  f.server.profile = profileRoute;
+  await f.controller.refresh();
+  assert.equal(f.controller.state.status, 'signedIn');
+  assert.equal(f.controller.state.message, null);
+  assert.equal(f.controller.state.profile?.id, profile.id);
+});
+
+test("the refresh route's JSON 503 keeps the session, and renewal succeeds once it is back", async () => {
+  const f = fixture(renewable(60));
+  const refreshRoute = f.server.refresh;
+  f.server.refresh = async () => json({ error: 'Session refresh is temporarily unavailable' }, 503);
+  await f.controller.initialize(null);
+  assert.notEqual(f.controller.state.status, 'signedOut');
+  assert.equal(f.controller.state.hasSession, true);
+  assert.equal(f.stored().refreshToken, refreshToken(0));
+  f.server.refresh = refreshRoute;
+  await f.controller.refresh();
+  assert.equal(f.controller.state.status, 'signedIn');
+  assert.equal(f.stored().refreshToken, refreshToken(1));
+});
+
+test('our own JSON 401 from the profile check still signs out', async () => {
+  const f = fixture(renewable(86_000));
+  f.valid.add('access-0');
+  f.server.profile = async () => json({ error: 'Unauthorized' }, 401);
+  await f.controller.initialize(null);
+  assert.equal(f.controller.state.status, 'signedOut');
 });

@@ -13,7 +13,7 @@ import { resolveColor } from "@trainingai/shared/chart-colors";
 import { gapDataset } from "./trend-sparkline-gaps";
 import { trendSparklinePropsEqual } from "./trend-sparkline-equal";
 import { EmptyState } from "@/components/ui/empty-state";
-import { weekOverWeekChange } from "@trainingai/shared/health/trend-delta";
+import { trendCue, weekOverWeekChange } from "@trainingai/shared/health/trend-delta";
 import { trimLeadingGaps } from "@trainingai/shared/health/series-gaps";
 
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Tooltip, Filler);
@@ -43,12 +43,17 @@ function fillColor(color: string): string {
     : `color-mix(in srgb, ${color} 14%, transparent)`;
 }
 
+// Day-total fields: the last value is today, still being added to (#4328).
+const DAY_TOTAL_FIELDS: readonly Field[] = ["steps", "waterMl", "proteinPerKg", "wornHours"];
+// Fields where a lower reading is the better one, so the colours swap (#4328).
+const LOWER_IS_BETTER_FIELDS: readonly Field[] = ["rhrBpm"];
+
 function deltaChip(trends: HealthTrendDay[], field: Field) {
-  const change = weekOverWeekChange(trends.map(t => t[field] as number | null));
+  const change = weekOverWeekChange(trends.map(t => t[field] as number | null), { partialLastDay: DAY_TOTAL_FIELDS.includes(field) });
   if (!change) return null;
   if (change.direction === "same") return { text: change.text, colorClass: "text-muted-foreground" };
   // A-9: paired with ▲/▼ so state survives, but the -400 shade washed out in light theme.
-  const colorClass = change.direction === "up" ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400";
+  const colorClass = trendCue(change.direction, LOWER_IS_BETTER_FIELDS.includes(field)) === "good" ? "text-accent-green" : "text-destructive";
   return { text: change.text, colorClass };
 }
 

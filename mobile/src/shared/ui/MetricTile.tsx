@@ -3,7 +3,9 @@ import { Card } from './Card';
 import { AppText } from './AppText';
 import type { Tone } from '../theme/theme';
 import { useTheme } from '../theme/ThemeProvider';
+import { insetFill } from '../theme/inset-fill';
 import { Icon, type IconName } from './Icon';
+import { metricSpokenLabel } from './metric-spoken';
 
 export function MetricTile({
   label,
@@ -38,9 +40,10 @@ export function MetricTile({
   figure?: boolean;
 }) {
   const { theme } = useTheme();
+  const spoken = { accessible: true, accessibilityLabel: metricSpokenLabel({ label, value, unit, caption }) };
   if (figure) {
     return (
-      <View style={{ flex: 1, alignItems: 'center', gap: theme.spacing.xs }}>
+      <View {...spoken} style={{ flex: 1, alignItems: 'center', gap: theme.spacing.xs }}>
         <AppText
           variant="figureValue"
           numberOfLines={1}
@@ -59,13 +62,14 @@ export function MetricTile({
   if (stat) {
     return (
       <View
+        {...spoken}
         style={{
           flex: 1,
           alignItems: 'center',
           padding: theme.spacing.sm,
           borderRadius: theme.radii.small,
           // bg-background/40
-          backgroundColor: `${theme.colors.background}66`,
+          backgroundColor: insetFill(theme, '66'),
         }}
       >
         <AppText
@@ -87,17 +91,18 @@ export function MetricTile({
         >
           {value ?? '—'}
         </AppText>
-        {unit && (
+        {unit ? (
           <AppText variant="statUnit" tone="muted">
             {unit}
           </AppText>
-        )}
+        ) : null}
       </View>
     );
   }
   if (compact) {
     return (
       <Card
+        {...spoken}
         tone={tone}
         style={{
           flex: 1,
@@ -129,7 +134,7 @@ export function MetricTile({
           {label}
           {unit ? ` · ${unit}` : ''}
         </AppText>
-        {caption && (
+        {caption ? (
           <AppText
             variant="micro"
             tone="muted"
@@ -137,12 +142,12 @@ export function MetricTile({
           >
             {caption}
           </AppText>
-        )}
+        ) : null}
       </Card>
     );
   }
   return (
-    <Card tone={tone} style={{ flex: 1 }}>
+    <Card {...spoken} tone={tone} style={{ flex: 1 }}>
       <AppText variant="caption" tone="muted">
         {label}
       </AppText>
@@ -154,16 +159,16 @@ export function MetricTile({
       >
         {value ?? '—'}
       </AppText>
-      {unit && (
+      {unit ? (
         <AppText variant="micro" tone="muted">
           {unit}
         </AppText>
-      )}
-      {caption && (
+      ) : null}
+      {caption ? (
         <AppText variant="caption" tone="muted">
           {caption}
         </AppText>
-      )}
+      ) : null}
     </Card>
   );
 }

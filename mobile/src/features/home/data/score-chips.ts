@@ -1,11 +1,14 @@
-import { shiftDateStr } from '@trainingai/shared/date-utils';
+import { currentReadinessScore, currentSleepScore } from '@trainingai/shared/health/sleep-card-night';
+import { restingHeartRate } from '../../health/data/heart-detail.ts';
 
 // The four scores at the top of Home: which value each shows and what it is called. Home's chips
 // and the home-screen widget both read this, so the two never word or pick a score differently.
 
 type Readiness = {
   readinessDisplayScore?: number | null;
+  nightDate?: string | null;
   sleepScore?: number | null;
+  sleepScoreDate?: string | null;
   activityScore?: number | null;
   restingHr?: number | null;
   restingHrLastNight?: number | null;
@@ -23,9 +26,9 @@ export type ScoreChipModel = {
   /** The band styles' small-capital name ("Move" for Activity); scoreChipLabel picks which shows. */
   shortLabel: string;
   value: number | null;
-  /** Shown instead of the rounded value: the night's hours when there is no sleep score. */
+  /** Shown instead of the rounded value. */
   display?: string;
-  /** What the figure counts when it is not a score: bpm for the heart chip, h for sleep hours. */
+  /** What the figure counts when it is not a score: bpm for the heart chip. */
   unit?: string;
   /** Drawn with Home's info mark: the score rests on limited data. */
   qualified: boolean;
@@ -36,34 +39,36 @@ export function homeScoreChips(
   sleep: readonly Night[],
   today: string,
 ): ScoreChipModel[] {
-  const resting = data?.restingHrLastNight != null || data?.restingHr != null;
-  const night = sleep.find((row) => row.date === today || row.date === shiftDateStr(today, -1));
-  const duration = data?.sleepScore == null ? night?.durationHours : null;
+  const resting = restingHeartRate(data) != null;
+  // #3667: the current app's chip, which this matches: last night's score or a dash. Never an older
+  // night's score as today's, and never the hours in its place (a night marked partial has no score
+  // by design, and its hours are the short reading the mark exists to stop).
+  const sleepScore = currentSleepScore(data, today);
   return [
     {
       key: 'readiness',
       label: 'Readiness',
       shortLabel: 'Ready',
-      value: data?.readinessDisplayScore ?? null,
+      // #4252: a score built on a night older than yesterday is a dash, never today's number.
+      value: currentReadinessScore(data, today),
       qualified: Boolean(data?.limited || data?.isLowWearToday),
     },
     {
       key: 'heart',
       label: resting ? 'Resting HR' : 'Heart Rate',
       shortLabel: resting ? 'Rest HR' : 'HR',
-      value: data?.restingHrLastNight ?? data?.restingHr ?? data?.hrCurrent ?? null,
+      value: restingHeartRate(data) ?? data?.hrCurrent ?? null,
       unit: 'bpm',
       qualified: false,
     },
     {
       key: 'sleep',
-      label: duration != null ? 'Sleep (h)' : 'Sleep',
+      label: 'Sleep',
       shortLabel: 'Sleep',
-      value: data?.sleepScore ?? null,
-      ...(duration != null ? { display: duration.toFixed(1), unit: 'h' } : {}),
+      value: sleepScore,
       qualified: Boolean(
         sleep.find((row) => row.date === today)?.provisional ||
-          (data?.sleepScoreCoverage != null && data.sleepScoreCoverage.level !== 'full'),
+          (sleepScore != null && data?.sleepScoreCoverage != null && data.sleepScoreCoverage.level !== 'full'),
       ),
     },
     {

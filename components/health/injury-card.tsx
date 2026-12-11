@@ -6,6 +6,7 @@ import { PlusIcon } from "lucide-react";
 import { MuscleHeatmap, type MuscleActivation } from "@/components/muscle-heatmap";
 import { InjurySheet } from "./injury-sheet";
 import { cn } from "@trainingai/shared/utils";
+import { injuryAreaKey, normalizeInjuryArea } from "@trainingai/shared/injury-area";
 import { differenceInDays } from "date-fns";
 import { todayInTz } from "@trainingai/shared/date-utils";
 import type { Injury } from "@trainingai/shared/types/injury";
@@ -20,9 +21,9 @@ interface Props {
 }
 
 const SEVERITY_CHIP: Record<string, string> = {
-  mild: "bg-green-500/15 text-green-500",
-  moderate: "bg-amber-500/15 text-amber-500",
-  severe: "bg-red-500/15 text-red-500",
+  mild: "bg-accent-green/15 text-accent-green",
+  moderate: "bg-accent-amber/15 text-accent-amber",
+  severe: "bg-destructive/15 text-destructive",
 }
 
 export const InjuryCard = memo(function InjuryCard({ injuries, loading, onInjuriesChange, userId, recoveryMuscles = [] }: Props) {
@@ -35,17 +36,17 @@ export const InjuryCard = memo(function InjuryCard({ injuries, loading, onInjuri
   const active = injuries.filter(i => !i.resolvedDate)
   const resolved = injuries.filter(i => i.resolvedDate)
 
-  const injuredMuscleNames = new Set(active.map(i => i.muscleName.toLowerCase()))
+  const injuredMuscleNames = new Set(active.map(i => injuryAreaKey(i.muscleName)))
 
   // Build heatmap: recovery status (green=recovered, orange=still recovering), injuries override as red
   const heatmapAssignments: MuscleActivation[] = [
     ...recoveryMuscles
-      .filter(r => !injuredMuscleNames.has(r.muscle.toLowerCase()))
+      .filter(r => !injuredMuscleNames.has(injuryAreaKey(r.muscle)))
       .map(r => ({
         muscle: r.muscle,
         role: (r.hoursAgo != null && r.hoursAgo < 48 ? "secondary" : "main") as "main" | "secondary",
       })),
-    ...active.map(i => ({ muscle: i.muscleName, role: "injured" as const })),
+    ...active.map(i => ({ muscle: normalizeInjuryArea(i.muscleName), role: "injured" as const })),
   ]
 
   function handleSaved(saved: Injury) {
@@ -86,9 +87,9 @@ export const InjuryCard = memo(function InjuryCard({ injuries, loading, onInjuri
         </div>
         {recoveryMuscles.length > 0 && (
           <div className="flex items-center gap-3 mb-3 text-[10px] text-muted-foreground">
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full inline-block" style={{ background: '#22c55e' }} />Recovered</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full inline-block" style={{ background: '#f59e0b' }} />Recovering</span>
-            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full inline-block" style={{ background: '#ef4444' }} />Injured</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full inline-block" style={{ background: 'var(--accent-green)' }} />Recovered</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full inline-block" style={{ background: 'var(--accent-amber)' }} />Recovering</span>
+            <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full inline-block" style={{ background: 'var(--destructive)' }} />Injured</span>
           </div>
         )}
 

@@ -1,4 +1,5 @@
 import { useActivities } from '../../activities/data/ActivityProvider';
+import { leadingEmoji, mealTypeIconName } from '../../nutrition/components/meal-type-icon-names';
 import { Fragment, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { formatTimeOfDay, shiftDateStr } from '@trainingai/shared/date-utils';
@@ -14,12 +15,21 @@ import {
 } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useHealthData } from '../../health/data/HealthDataProvider';
-import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../../workouts/logging/WorkoutJournalProvider';
+import { selectWorkouts } from '../../workouts/logging/journal-selectors';
 import { useNutrition } from '../../nutrition/data/NutritionProvider';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { scaleAlpha } from '../../../shared/theme/alpha';
 import { timelineHues } from '../../../shared/theme/tokens';
-import { localTimeline, timelineSchema, type TimelineEvent } from '../data/timeline';
+import {
+  localTimeline,
+  timelineSchema,
+  withLocalDoses,
+  type TimelineEvent,
+} from '../data/timeline';
+import { VialSheet } from '../../nutrition/components/VialSheet';
+import type { Supplement } from '../../nutrition/data/models';
+import { deviceHealthName } from '../../../integrations/device-health/platform';
 import {
   isSleepEvent,
   timelineDestinationDate,
@@ -39,13 +49,14 @@ export function HomeTimeline({
   openSleep: (date: string) => void;
 }) {
   const health = useHealthData();
-  const journal = useWorkoutJournal();
+  const journalWorkouts = useJournalSelector(selectWorkouts);
   const n = useNutrition();
   const activity = useActivities();
   const { theme } = useTheme();
   const today = health.today;
   const [selected, setSelected] = useState<TimelineEvent | null>(null);
   const [closing, setClosing] = useState(false);
+  const [vial, setVial] = useState<Supplement | null>(null);
   const pendingNavigation = useRef<(() => void) | null>(null);
   const state = useWorkoutResource({
     path: '/api/day-timeline',
@@ -55,10 +66,11 @@ export function HomeTimeline({
   });
   let events = localTimeline(
     state.data?.events ?? [],
-    journal.data.workouts,
+    journalWorkouts,
     health.sleep,
     today,
     health.timezone,
+    deviceHealthName,
   );
   for (const row of activity.rows) {
     const log = row.payload;
@@ -155,8 +167,8 @@ export function HomeTimeline({
       });
     }
   }
-  events.sort((a, b) => b.timeMs - a.timeMs);
-  if (!events.length && !state.loading && !state.error && !selected) {
+  events = withLocalDoses(events, n.operations, today, health.timezone, n.view.supplements);
+  if (!events.length && !state.loading && !state.error && !selected && !vial) {
     return null;
   }
   function destination(event: TimelineEvent) {
@@ -169,10 +181,12 @@ export function HomeTimeline({
   function appearance(event: TimelineEvent): { icon: IconName; color: string } {
     if (isSleepEvent(event))
       return { icon: event.type === 'wakeup' ? 'sunrise' : 'moon', color: hues.sleep };
-    if (event.type === 'meal') return { icon: 'nutrition', color: hues.meal };
+    if (event.type === 'meal')
+      return { icon: mealTypeIconName(leadingEmoji(event.title)), color: hues.meal };
     if (event.type === 'workout') return { icon: 'workout', color: theme.colors.brand };
     if (event.type === 'walk') return { icon: 'legs', color: hues.walk };
     if (event.type === 'cardio') return { icon: 'cardio', color: theme.tones.recovery.foreground };
+    if (event.type === 'dose') return { icon: 'syringe', color: hues.sleep };
     return { icon: event.type === 'tag' ? 'info' : 'activity', color: theme.colors.muted };
   }
   const iconColors = { success: hues.ready, sleep: hues.sleep };
@@ -246,6 +260,15 @@ export function HomeTimeline({
                 last={index === events.length - 1}
                 tight={card.tight}
                 onPress={() => {
+                  // #2185: a dose opens its supplement's vial sheet, which has the weight response.
+                  const supplement =
+                    event.type === 'dose'
+                      ? n.data.supplements.find((row) => row.id === event.supplementId)
+                      : undefined;
+                  if (supplement) {
+                    setVial(supplement);
+                    return;
+                  }
                   pendingNavigation.current = null;
                   setClosing(false);
                   setSelected({
@@ -300,6 +323,7 @@ export function HomeTimeline({
           />
         )}
       </Sheet>
+      {vial && <VialSheet supplement={vial} onClose={() => setVial(null)} />}
     </Stack>
   );
 }

@@ -1,3 +1,4 @@
+import { deadLettered } from '../../../core/sync/set-aside';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { randomUUID } from 'expo-crypto';
 import {
@@ -15,9 +16,19 @@ import { z } from 'zod';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
+import { useHomeState } from '../../home/data/HomeProvider';
+import { foodRegionChoice, foodRegionPatch } from './account-preferences';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
-import { nutritionPaths } from './models';
-import { NutritionStore, emptyNutrition } from './NutritionStore';
+import { nutritionChangeRelay } from './nutrition-changes';
+import {
+  NutritionStore,
+  emptyNutrition,
+  sortedMealTypesOf,
+  type NutritionState,
+} from './NutritionStore';
+import { onResume } from '../../../core/sync/resume';
+import { dayKinds, reloadDayOnReconnect } from './reconnect';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
 const Context = createContext<{
   store: NutritionStore | null;
   today: string;
@@ -30,8 +41,9 @@ export function NutritionProvider({ children }: PropsWithChildren) {
   const { dataReader } = useAccountContext();
   const storage = useLocalStorage();
   const resources = useWorkoutResources();
-  const timezone = dataReader?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const timezone = dataReader?.timezone ?? deviceTimezone();
   const [today, setToday] = useState(() => todayInTz(timezone));
+  const relay = useMemo(() => nutritionChangeRelay(resources), [resources]);
   const store = useMemo(
     () =>
       dataReader
@@ -39,14 +51,24 @@ export function NutritionProvider({ children }: PropsWithChildren) {
             storage.account(dataReader.origin, dataReader.userId),
             dataReader,
             randomUUID,
-            () => {
-              resources?.invalidate(nutritionPaths);
-              void resources?.refreshVisible();
-            },
+            relay.notify,
           )
         : null,
-    [dataReader, storage, resources],
+    [dataReader, storage, relay],
   );
+  // The last change always fires: the app going to the background, or the account closing, runs a
+  // pending one now instead of waiting out the delay.
+  useEffect(() => {
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') {
+        relay.flush();
+      }
+    });
+    return () => {
+      listener.remove();
+      relay.flush();
+    };
+  }, [relay]);
   useEffect(() => {
     const update = () => setToday(todayInTz(timezone));
     update();
@@ -67,10 +89,8 @@ export function NutritionStoreProvider({
 }: PropsWithChildren<{ store: NutritionStore | null; today: string; timezone: string }>) {
   useEffect(() => {
     void store?.initialize().then(() => store.sync());
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        void store?.sync();
-      }
+    const subscription = onResume(() => {
+      void store?.sync();
     });
     const timer = setInterval(() => {
       if (AppState.currentState === 'active') {
@@ -83,22 +103,59 @@ export function NutritionStoreProvider({
       store?.cancel();
     };
   }, [store]);
+  useEffect(() => {
+    const listener = reloadDayOnReconnect(store, today);
+    return () => listener.remove();
+  }, [store, today]);
   const { value: preferences, setValue: setPreferences } = useWorkoutDraft(
     'nutrition-preferences',
     z.object({ region: z.string().max(10) }),
     { region: 'AU' },
   );
+  // The region follows the account (#3964); the local draft is the fallback until it has one.
+  const home = useHomeState();
+  const region = foodRegionChoice(home.preferences.foodRegion, preferences.region);
+  const homeStore = home.store;
   const context = useMemo(
     () => ({
       store,
       today,
       timezone,
-      region: preferences.region,
-      setRegion: (region: string) => setPreferences({ region }),
+      region,
+      setRegion: (next: string) => {
+        setPreferences({ region: next });
+        // Queued like any Home preference, so it saves offline and goes up on reconnect.
+        void homeStore?.savePreferences(foodRegionPatch(next)).catch(() => undefined);
+      },
     }),
-    [store, today, timezone, preferences.region, setPreferences],
+    [store, today, timezone, region, setPreferences, homeStore],
   );
   return <Context.Provider value={context}>{children}</Context.Provider>;
+}
+/**
+ * #4341. The store alone, with no subscription: a caller that only calls store methods (the Coach
+ * provider) is not re-rendered by every nutrition publish.
+ */
+export function useNutritionStore() {
+  const context = useContext(Context);
+  if (!context) {
+    throw new Error('Nutrition provider missing.');
+  }
+  return context.store;
+}
+/**
+ * #4341. Subscribes to one slice of the store: the component re-renders only when `select`'s
+ * result changes by identity, so `select` must return a stable reference for an unchanged input
+ * (a field of the state, or `store.view(date)`, which is memoised).
+ */
+export function useNutritionSelector<T>(select: (state: NutritionState, store: NutritionStore | null) => T): T {
+  const store = useNutritionStore();
+  const get = () => select(store?.getSnapshot() ?? emptyNutrition, store);
+  return useSyncExternalStore(store?.subscribe ?? noop, get, () => select(emptyNutrition, store));
+}
+/** Just the ordered meal types, for the platform provider's reminder check. */
+export function useMealTypes() {
+  return useNutritionSelector(sortedMealTypesOf);
 }
 export function useNutrition(date?: string) {
   const context = useContext(Context);
@@ -113,24 +170,17 @@ export function useNutrition(date?: string) {
   const day = date ?? context.today;
   const refresh = useCallback(
     async (manual = false) => {
-      const kinds = [
-        'mealTypes',
-        'foods',
-        'meals',
-        'supplements',
-        'targets',
-        'logs',
-        'answers',
-        'checkin',
-        'mealStatuses',
-      ] as const;
-      await Promise.all(kinds.map((kind) => context.store?.refresh(kind, day, manual)));
+      await Promise.all(dayKinds.map((kind) => context.store?.refresh(kind, day, manual)));
     },
     [context.store, day],
   );
   return {
     ...state,
     ...context,
+    // Changes still on their way up: one set aside (#3638) is listed in Sync health instead.
+    waiting:
+      state.operations.filter((op) => !deadLettered(op)).length +
+      state.http.filter((op) => !deadLettered(op)).length,
     date: day,
     connected: !!context.store,
     view: context.store?.view(day) ?? {
@@ -142,6 +192,7 @@ export function useNutrition(date?: string) {
       >,
       loggingComplete: false,
       foods: [],
+      retiredFoodIds: [] as string[],
       meals: [],
       supplements: [],
       targets: {},

@@ -172,6 +172,8 @@ export async function seedEveryUserTable(
   opts: {
     /** Soft-delete every row that has a `deleted_at` column. */
     softDelete?: boolean
+    /** Tables kept live even under `softDelete`: a deleted PARENT hides its children from the export (a deleted program takes its sessions with it, #4145), so the children would read as empty. */
+    keepLive?: string[]
     /** Point FK columns at THIS row of a parent table instead of the user's own one. */
     parentOverride?: Record<string, Row>
     /** Column values for one table, where a generic value breaks a multi-column CHECK. */
@@ -215,7 +217,7 @@ export async function seedEveryUserTable(
     }
     for (const col of g.columns.get(table) ?? []) {
       if (col.name in values) continue
-      if (col.name === 'deleted_at' && opts.softDelete) values[col.name] = new Date()
+      if (col.name === 'deleted_at' && opts.softDelete && !opts.keepLive?.includes(table)) values[col.name] = new Date()
       else if (col.notNull && !col.hasDefault) values[col.name] = genericValue(table, col, g, opts.at)
     }
     rows.set(table, await insertRow(pool, table, values))

@@ -1,15 +1,16 @@
 import { PrescribedRunPatchBody } from '@trainingai/shared/validation/prescribed-run';
+import { resolveFailedOutboxIds } from '@trainingai/shared/sync/push-retry';
 import {
-  MAX_MUTATION_ATTEMPTS,
-  nextRetryDelayMs,
-  resolveFailedOutboxIds,
-} from '@trainingai/shared/sync/push-retry';
+  countRefusal,
+  refusalOf,
+  rejectionSchema,
+  type Rejection,
+} from '../../../core/sync/set-aside.ts';
 import { z } from 'zod';
 import { deadLettered, discardRow, retryRow, type QueueList } from './sync-health.ts';
 import { msToHHMMInTz, toAestDay } from '@trainingai/shared/date-utils';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import type { AccountConnection } from '../../account/session.ts';
-import { ApiError } from '../../account/api/client.ts';
 import {
   activityPayload,
   activityTypeSchema,
@@ -27,15 +28,26 @@ import {
   type Guidance,
   type FitnessProfile,
 } from './guidance.ts';
-import { failureNotice } from '../../../core/reporting/index.ts';
-import { summariseRoute } from '@trainingai/shared/activity/route-summary';
+import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import {
-  keepsFix,
+  filterFix,
+  initialFixFilterState,
+  speedCeilingMps,
+  type FixFilterState,
+} from '@trainingai/shared/activity/route-fix-filter';
+import { routeUntil, summariseRoute } from '@trainingai/shared/activity/route-summary';
+import { CadenceLog, WalkPace, walkSegmentStats, type PaceSnapshot } from './walk-pace.ts';
+import { hrFields, hrSamples, type HrWindow } from './hr-window.ts';
+import { supportsCadence } from '@trainingai/shared/health/cadence';
+import {
+  fixIsUsable,
   liveRouteStats,
   routeEligible,
   routePointSchema,
   type RoutePoint,
 } from './route-recording.ts';
+import { backgroundNotification } from './background-recording.ts';
+import type { ServiceClock, ServiceNotification } from '../../../integrations/activity-service/shared-service.ts';
 
 const sessionSchema = z.object({
   id: z.uuid(),
@@ -46,6 +58,9 @@ const sessionSchema = z.object({
   endMs: z.number().nullable(),
   pausedMs: z.number().nonnegative(),
   pauseStartMs: z.number().nullable(),
+  // Each finished pause, wall clock, beside the `pausedMs` total: splits, the pace series and time in
+  // zone need to know where the pauses fell (#4253). Absent on a recording started before this.
+  pausedRanges: z.array(z.object({ startMs: z.number(), endMs: z.number() })).optional(),
   notes: z.string().max(1000),
   distance: z.string(),
   guidance: guidanceSchema.optional(),
@@ -59,16 +74,10 @@ const sessionSchema = z.object({
     .optional(),
 });
 export type ActivitySession = z.infer<typeof sessionSchema>;
-// What the server said when it refused a row, kept on the row. `attempts` counts server answers
-// only, never a lost connection. A row at MAX_MUTATION_ATTEMPTS is dead-lettered: the flush skips
-// it and it stays here, with the server's words, for the Sync health card's Retry / Discard to read.
-const rejection = z.object({
-  error: z.string(),
-  at: z.number(),
-  attempts: z.number().int().positive(),
-  retryAt: z.number().optional(),
-});
-export type Rejection = z.infer<typeof rejection>;
+// A refused row keeps the server's words on it (`core/sync/set-aside.ts`): backoff, then
+// dead-lettered, when the flush skips it and Sync health's Retry / Discard reads it.
+const rejection = rejectionSchema;
+export type { Rejection };
 export { deadLettered };
 const localRow = z.object({
   payload: activityPayload,
@@ -111,6 +120,29 @@ const routeSchema = z.object({
   startMs: z.number(),
   points: z.array(routePointSchema),
 });
+// The guided walk's pacer tally and cadence readings, written with the route at each checkpoint and
+// tied to the recording the same way, so a kill mid-walk keeps its adherence and cadence (#3549).
+const bandCounts = z.object({
+  green: z.number(),
+  amber: z.number(),
+  red: z.number(),
+  stopped: z.number(),
+});
+const paceSchema = z.object({
+  version: z.literal(1),
+  origin: z.string(),
+  userId: z.string(),
+  startMs: z.number(),
+  tallies: z.record(
+    z.string(),
+    z.object({
+      cadence: bandCounts.optional(),
+      speed: bandCounts.optional(),
+      hr: bandCounts.optional(),
+    }),
+  ),
+  readings: z.array(z.tuple([z.number(), z.number()])),
+});
 type Data = Pick<z.infer<typeof savedSchema>, 'session' | 'rows' | 'tests' | 'runs'>;
 export type ActivityState = Data & {
   route: RoutePoint[];
@@ -130,8 +162,16 @@ export const emptyActivity: ActivityState = {
 };
 const key = 'activities.v1';
 const routeKey = 'activities.route.v1';
+const paceKey = 'activities.pace.v1';
 // At most this long between route checkpoints, so a kill loses a few seconds of points at most.
 export const ROUTE_CHECKPOINT_MS = 5000;
+/** The session's finished pauses, with the one now open (if any) closed at `now`. */
+export function closePause(session: ActivitySession, now: number) {
+  const ranges = session.pausedRanges ?? [];
+  return session.pauseStartMs === null
+    ? ranges
+    : [...ranges, { startMs: session.pauseStartMs, endMs: Math.max(session.pauseStartMs, now) }];
+}
 export function elapsedMs(session: ActivitySession, now: number) {
   if (session.startMs === null) {
     return 0;
@@ -141,24 +181,62 @@ export function elapsedMs(session: ActivitySession, now: number) {
     (session.pauseStartMs ?? session.endMs ?? now) - session.startMs - session.pausedMs,
   );
 }
+/**
+ * The notification clock for an activity under way (#3626), from the same `elapsedMs` the screen
+ * shows. Running, it counts up from the start moved on by the time already paused, so the system
+ * chronometer keeps time with the app suspended; paused, it is the frozen elapsed time. The current
+ * app's run chip counts up from a fixed start the same way (`lib/native/run-status-chip.ts`).
+ */
+export function activityClock(session: ActivitySession): ServiceClock | null {
+  if (session.mode !== 'active' || session.startMs === null) {
+    return null;
+  }
+  return {
+    startedAt: session.startMs + session.pausedMs,
+    pausedElapsedMs: session.pauseStartMs === null ? null : elapsedMs(session, session.pauseStartMs),
+  };
+}
+/** What the activity notification says while the activity runs: the service text and its clock. */
+export function activityServiceNotification(session: ActivitySession): ServiceNotification | null {
+  const clock = activityClock(session);
+  return clock ? { ...backgroundNotification(session), clock } : null;
+}
 // The recording screen's live readout: distance over active time to now. Measured to now, not to
 // the last fix: a pause that ended after the last fix is already subtracted, and measuring to the
 // fix then read 0:00/km after every resume.
 export function liveRouteReadout(session: ActivitySession, route: RoutePoint[], now: number) {
-  return liveRouteStats(route, elapsedMs(session, now) / 1000);
+  return liveRouteStats(route, elapsedMs(session, now) / 1000, session.type.id, session.pausedRanges);
+}
+/** A free walk, run, hike or treadmill: the recordings that save the strap's cadence (#3648). */
+export function logsCadence(session: { type: { id: string }; guidance?: unknown }) {
+  return !session.guidance && supportsCadence(session.type.id);
+}
+/**
+ * The route a finished activity keeps: the fixes up to its end. A guided walk that ended with the
+ * phone locked kept recording until the screen's timer next ran (#3674); a free activity has no
+ * fixes after its end, so this changes nothing there.
+ */
+export function finishedRoute(session: ActivitySession, route: RoutePoint[]): RoutePoint[] {
+  return session.endMs === null ? route : routeUntil(route, session.endMs);
 }
 export function sessionPayload(
   session: ActivitySession,
   timezone: string,
-  route: RoutePoint[] = [],
+  allFixes: RoutePoint[] = [],
+  pace: WalkPace | null = null,
+  recorded: { hr?: HrWindow | null; cadence?: CadenceLog | null } = {},
 ): ActivityPayload {
   if (session.mode !== 'done' || session.startMs === null || session.endMs === null) {
     throw new Error('Finish this activity before saving.');
   }
+  const route = finishedRoute(session, allFixes);
   // The same fields the current app saves for a GPS activity, with the average pace over the
   // activity's active time, the seconds its duration counts (#3092).
   const summary = routeEligible(session)
-    ? summariseRoute(route, elapsedMs(session, session.endMs) / 1000)
+    ? summariseRoute(route, elapsedMs(session, session.endMs) / 1000, {
+        activityTypeId: session.type.id,
+        pausedRanges: session.pausedRanges,
+      })
     : null;
   const { distanceKm: routeKm, ...routeFields } = summary ?? {};
   const distanceKm = summary
@@ -166,6 +244,11 @@ export function sessionPayload(
     : session.distance.trim()
       ? Number(session.distance.replace(',', '.'))
       : undefined;
+  const activeSec = elapsedMs(session, session.endMs) / 1000;
+  const cadence =
+    recorded.cadence && recorded.cadence.startMs === session.startMs && logsCadence(session)
+      ? recorded.cadence
+      : null;
   return activityPayload.parse({
     id: session.id,
     date: toAestDay(new Date(session.startMs), timezone),
@@ -176,13 +259,30 @@ export function sessionPayload(
     endTime: msToHHMMInTz(session.endMs, timezone),
     ...(distanceKm !== undefined ? { distanceKm } : {}),
     ...routeFields,
+    // The walk's avg and max HR, and any free activity's: the window's strap or ring readings.
+    ...hrFields(recorded.hr),
+    ...(cadence ? cadence.payload(activeSec) : {}),
     ...(session.guidance?.kind === 'walk'
-      ? {
-          segments: walkSegments(
-            session.guidance.config,
-            elapsedMs(session, session.endMs) / 1000,
-          ),
-        }
+      ? (() => {
+          const segments = walkSegments(session.guidance.config, activeSec);
+          const samples = hrSamples(recorded.hr);
+          const walkRoute = routeEligible(session) ? route : [];
+          // Each block's HR, distance and pace, as the current app's walk saves them (#3641). A walk
+          // paced from the strap also stores its cadence and each block's adherence (#2242).
+          return pace && pace.startMs === session.startMs
+            ? {
+                segments: pace.segments(segments, samples, walkRoute),
+                ...pace.cadencePayload(activeSec),
+              }
+            : {
+                segments: walkSegmentStats({
+                  segments,
+                  startMs: session.startMs!,
+                  hrSamples: samples,
+                  route: walkRoute,
+                }),
+              };
+        })()
       : {}),
     ...(session.notes.trim() ? { notes: session.notes.trim() } : {}),
   });
@@ -248,13 +348,23 @@ export function confirmedActivity(payload: ActivityPayload, rows: Record<string,
   );
 }
 export class ActivityStore {
+  // The guided walk's live pacer and what it has recorded. Kept in memory and tied to the walk by its
+  // start time; a kill mid-walk loses the cadence of that walk, not the walk (#3525).
+  pace: WalkPace | null = null;
+  // A free walk's, run's, hike's or treadmill's cadence readings, tied to it the same way (#3648).
+  cadence: CadenceLog | null = null;
+  // What a kill left of the walk's pacer, held until the walk's own pacer is created and restored.
+  private savedPace: PaceSnapshot | null = null;
   private current: ActivityState = emptyActivity;
   private listeners = new Set<() => void>();
   private writes: Promise<unknown> = Promise.resolve();
   private flushing: Promise<void> | null = null;
+  private confirmedInRun = false;
   private generation = 0;
   private routeWrites: Promise<unknown> = Promise.resolve();
   private routeSavedMs = -Infinity;
+  // The fix filter's speed-recovery memory. In memory only: a restart begins it afresh.
+  private fixFilter: FixFilterState = initialFixFilterState;
   private routeTimer: ReturnType<typeof setTimeout> | null = null;
   constructor(
     private storage: ScopedStorage,
@@ -286,7 +396,9 @@ export class ActivityStore {
         throw new Error('Wrong account.');
       }
       const route = await this.loadRoute(data?.session?.startMs ?? null);
+      const savedPace = await this.loadPace(data?.session?.startMs ?? null);
       if (generation === this.generation) {
+        this.savedPace = savedPace;
         this.publish({
           ready: true,
           session: data?.session ?? null,
@@ -331,21 +443,63 @@ export class ActivityStore {
     }
     return [];
   }
+  // The same rule for the pacer's tally: only this recording's, only this account's.
+  private async loadPace(startMs: number | null) {
+    const raw = await this.storage.get(paceKey);
+    let saved: ReturnType<typeof paceSchema.safeParse> | null = null;
+    try {
+      saved = raw ? paceSchema.safeParse(JSON.parse(raw)) : null;
+    } catch {}
+    if (
+      saved?.success &&
+      startMs !== null &&
+      saved.data.startMs === startMs &&
+      saved.data.origin === this.connection.origin &&
+      saved.data.userId === this.connection.userId
+    ) {
+      return { startMs, tallies: saved.data.tallies, readings: saved.data.readings };
+    }
+    if (raw) {
+      await this.storage.remove(paceKey);
+    }
+    return null;
+  }
   // Records one fix from the location adapter. Kept only while a route-recording activity is
-  // running and not paused, and only past the current app's 5 m filter.
+  // running and not paused, and only past the shared fix filter.
+  /** When the last fix the filter could use arrived: kept, or only dropped for standing still. The
+   *  pacer reads it to tell a walker who stopped from a signal that went (#4253). */
+  lastUsableMs: number | null = null;
   appendFix(point: RoutePoint) {
     const session = this.current.session;
-    if (
-      !this.current.ready ||
-      !session ||
-      session.mode !== 'active' ||
-      session.pauseStartMs !== null ||
-      !routeEligible(session) ||
-      !keepsFix(this.current.route.at(-1), point)
-    ) {
+    if (!this.current.ready || !session || session.mode !== 'active' || !routeEligible(session)) {
+      return false;
+    }
+    if (session.pauseStartMs !== null) {
+      // Not kept, but a good fix during a pause still shows the signal is there, so Resume does not
+      // start on a stale "GPS lost".
+      if (fixIsUsable(point, false)) this.lastUsableMs = this.now();
+      return false;
+    }
+    const last = this.current.route.at(-1);
+    const verdict = filterFix(
+      last,
+      last ? this.fixFilter : initialFixFilterState,
+      point,
+      speedCeilingMps(session.type.id),
+    );
+    this.fixFilter = verdict.state;
+    if (fixIsUsable(point, verdict.keep)) {
+      this.lastUsableMs = this.now();
+    }
+    if (!verdict.keep) {
       return false;
     }
     this.publish({ route: [...this.current.route, point] });
+    this.scheduleCheckpoint();
+    return true;
+  }
+  // At most one checkpoint per ROUTE_CHECKPOINT_MS: now if the last is old enough, else on a timer.
+  private scheduleCheckpoint() {
     if (this.now() - this.routeSavedMs >= ROUTE_CHECKPOINT_MS) {
       void this.checkpoint().catch(() => {});
     } else if (!this.routeTimer) {
@@ -357,7 +511,18 @@ export class ActivityStore {
         ROUTE_CHECKPOINT_MS - (this.now() - this.routeSavedMs),
       );
     }
-    return true;
+  }
+  // The guided walk's pacer has counted another second, or a free activity's cadence has a new
+  // reading. A recording with no route (a treadmill) has no fixes to trigger a checkpoint, so the
+  // tally asks for one here.
+  pacerUpdated() {
+    const session = this.current.session;
+    if (
+      this.current.ready &&
+      session?.mode === 'active' &&
+      (this.pace?.startMs === session.startMs || this.cadence?.startMs === session.startMs)
+    )
+      this.scheduleCheckpoint();
   }
   // Writes the route as it stands. Called on a timer while recording, and on pause, finish and the
   // app leaving the foreground, so the points survive the app being killed or the phone restarting.
@@ -385,6 +550,33 @@ export class ActivityStore {
           }),
         ),
       );
+      // The pacer's tally rides along, and a failure to keep it never costs the route above.
+      const pace = this.pace;
+      const cadence = this.cadence;
+      const snapshot =
+        pace && pace.startMs === session.startMs && pace.hasData
+          ? () => pace.snapshot()
+          : cadence && cadence.startMs === session.startMs && cadence.hasData
+            ? () => ({ startMs: cadence.startMs, tallies: {}, readings: cadence.snapshot() })
+            : null;
+      if (snapshot) {
+        // Built inside the guard too: a bad number in the snapshot must not reject the checkpoint.
+        await Promise.resolve()
+          .then(() =>
+            this.storage.set(
+              paceKey,
+              JSON.stringify(
+                paceSchema.parse({
+                  version: 1,
+                  origin: this.connection.origin,
+                  userId: this.connection.userId,
+                  ...snapshot(),
+                }),
+              ),
+            ),
+          )
+          .catch(() => {});
+      }
     });
     this.routeWrites = result.catch(() => undefined);
     return result;
@@ -398,7 +590,10 @@ export class ActivityStore {
     if (this.current.route.length) {
       this.publish({ route: [] });
     }
-    const result = this.routeWrites.then(() => this.storage.remove(routeKey));
+    const result = this.routeWrites.then(async () => {
+      await this.storage.remove(routeKey);
+      await this.storage.remove(paceKey);
+    });
     this.routeWrites = result.catch(() => undefined);
     return result;
   }
@@ -446,6 +641,7 @@ export class ActivityStore {
           endMs: null,
           pausedMs: 0,
           pauseStartMs: null,
+          pausedRanges: [],
           notes: '',
           distance: '',
           ...(guidance ? { guidance } : {}),
@@ -486,6 +682,7 @@ export class ActivityStore {
               (session.pauseStartMs === null
                 ? 0
                 : Math.max(0, this.now() - session.pauseStartMs)),
+            pausedRanges: closePause(session, this.now()),
             pauseStartMs: session.pauseStartMs === null ? this.now() : null,
           },
     );
@@ -505,11 +702,37 @@ export class ActivityStore {
               (session.pauseStartMs === null
                 ? 0
                 : Math.max(0, this.now() - session.pauseStartMs)),
+            pausedRanges: closePause(session, this.now()),
             pauseStartMs: null,
           },
     );
   }
+  /** The pacer for the running guided walk, created on first use and dropped with the walk. */
+  paceFor(session: ActivitySession): WalkPace | null {
+    if (session.guidance?.kind !== 'walk' || session.startMs === null) return null;
+    if (this.pace?.startMs !== session.startMs) {
+      this.pace = new WalkPace(session.startMs, session.guidance.config);
+      // A walk resumed after a kill carries on with what it had counted.
+      if (this.savedPace?.startMs === session.startMs) this.pace.restore(this.savedPace);
+      this.savedPace = null;
+    }
+    return this.pace;
+  }
+  /** The cadence log for a running free walk, run, hike or treadmill, created on first use (#3648). */
+  cadenceFor(session: ActivitySession): CadenceLog | null {
+    if (!logsCadence(session) || session.startMs === null) return null;
+    if (this.cadence?.startMs !== session.startMs) {
+      this.cadence = new CadenceLog(session.startMs);
+      // A recording resumed after a kill carries on with the readings it had.
+      if (this.savedPace?.startMs === session.startMs) this.cadence.restore(this.savedPace.readings);
+      this.savedPace = null;
+    }
+    return this.cadence;
+  }
   async discard() {
+    this.lastUsableMs = null;
+    this.pace = null;
+    this.cadence = null;
     await this.write((data) => ({ ...data, session: null }));
     await this.clearRoute();
   }
@@ -521,12 +744,26 @@ export class ActivityStore {
       if (!data.session) {
         throw new Error('No activity to save.');
       }
-      const payload = activityPayload.parse({
-        ...sessionPayload(data.session, timezone, this.current.route),
-        ...(metrics.avgHr != null ? { avgHr: Math.round(metrics.avgHr) } : {}),
-        ...(metrics.maxHr != null ? { maxHr: Math.round(metrics.maxHr) } : {}),
-        ...(metrics.steps != null ? { steps: metrics.steps } : {}),
-      });
+      const session = data.session;
+      // The strap's cadence and covered steps, as the current app saves them for every foot
+      // activity (#3648); a treadmill's own distance-based steps take precedence, as there. The
+      // cadence is extra: if it ever fails the save schema, the activity is still saved.
+      const cadence = this.current.session ? this.cadenceFor(session) : null;
+      const build = (withCadence: boolean) =>
+        activityPayload.parse({
+          ...sessionPayload(session, timezone, this.current.route, null, {
+            cadence: withCadence ? cadence : null,
+          }),
+          ...(metrics.avgHr != null ? { avgHr: Math.round(metrics.avgHr) } : {}),
+          ...(metrics.maxHr != null ? { maxHr: Math.round(metrics.maxHr) } : {}),
+          ...(metrics.steps != null ? { steps: metrics.steps } : {}),
+        });
+      let payload: ActivityPayload;
+      try {
+        payload = build(true);
+      } catch {
+        payload = build(false);
+      }
       return {
         ...data,
         session: null,
@@ -536,6 +773,7 @@ export class ActivityStore {
         ],
       };
     });
+    this.cadence = null;
     await this.clearRoute().catch(() => {});
     this.invalidate();
     void this.sync();
@@ -562,19 +800,45 @@ export class ActivityStore {
       endMs: this.now(),
     }));
   }
-  async saveWalk(timezone: string) {
+  /**
+   * Saves the finished guided walk, once when it ends and again whenever more of its heart rate has
+   * reached the server (#3641): the strap's samples upload on their own timer, so the done screen
+   * hands over the window's readings as they arrive and the walk and its blocks are saved with them.
+   */
+  async saveWalk(timezone: string, hr: HrWindow | null = null) {
     await this.write((data) => {
       const session = data.session;
-      if (!session || session.guidance?.kind !== 'walk' || session.guidance.saved) {
+      if (!session || session.guidance?.kind !== 'walk') {
         return data;
       }
-      if (elapsedMs(session, this.now()) < 60_000) {
+      const guidance = session.guidance;
+      const readings = hrSamples(hr).length;
+      if (guidance.saved && readings <= (guidance.hrReadings ?? 0)) {
+        return data;
+      }
+      if (!guidance.saved && elapsedMs(session, this.now()) < 60_000) {
         throw new Error('This walk is too short to save.');
       }
-      const payload = sessionPayload(session, timezone, this.current.route);
+      // After a kill the pacer is rebuilt from its checkpoint, so a later save keeps its cadence.
+      const pace = session.startMs !== null ? this.paceFor(session) : null;
+      // The pacer's numbers and the heart rate are extra: if either ever fails the save schema, the
+      // walk is still saved without it.
+      let payload: ActivityPayload;
+      try {
+        payload = sessionPayload(session, timezone, this.current.route, pace, { hr });
+      } catch {
+        try {
+          payload = sessionPayload(session, timezone, this.current.route, null, { hr });
+        } catch {
+          payload = sessionPayload(session, timezone, this.current.route);
+        }
+      }
       return {
         ...data,
-        session: { ...session, guidance: { ...session.guidance, saved: true } },
+        session: {
+          ...session,
+          guidance: { ...guidance, saved: true, hrReadings: Math.max(readings, guidance.hrReadings ?? 0) },
+        },
         rows: [
           ...data.rows.filter((row) => row.payload.id !== payload.id),
           { payload, pending: true },
@@ -596,12 +860,17 @@ export class ActivityStore {
     this.invalidate();
     void this.sync();
   }
-  async saveFitness(timezone: string, profile: FitnessProfile) {
+  async saveFitness(timezone: string, profile: FitnessProfile, hr: HrWindow | null = null) {
     await this.write((data) => {
       if (!data.session) {
         throw new Error('No test to save.');
       }
-      const result = fitnessResult(data.session, timezone, profile);
+      // The test's heart rate and, for a distance test, its GPS route, as the current app records
+      // them (#3641).
+      const result = fitnessResult(data.session, timezone, profile, {
+        hr,
+        route: this.current.route,
+      });
       const record = result.activity ? activityPayload.parse(result.activity) : null;
       return {
         ...data,
@@ -618,6 +887,7 @@ export class ActivityStore {
         ],
       };
     });
+    await this.clearRoute().catch(() => {});
     this.invalidate();
     void this.sync();
   }
@@ -657,9 +927,21 @@ export class ActivityStore {
     const generation = this.generation;
     this.publish({ syncing: true });
     this.flushing = this.flush(generation).finally(() => {
+      const confirmed = this.confirmedInRun;
+      this.confirmedInRun = false;
       if (generation === this.generation) {
         this.flushing = null;
         this.publish({ syncing: false });
+      }
+      // #4469: once when the run ends, also one that stopped half way, not once per change. After
+      // the queue is released, and caught: a listener that throws must not leave the store syncing
+      // for ever. Not for a cancelled run (sign-out, clear account): that account is not read again.
+      if (confirmed && generation === this.generation) {
+        try {
+          this.invalidate();
+        } catch (failure) {
+          reportError(failure);
+        }
       }
     });
     return this.flushing;
@@ -703,19 +985,15 @@ export class ActivityStore {
               run.payload,
             );
           } catch (failure) {
-            // A 4xx other than 429 counts against this run, so one run cannot hold the ones behind
+            // Our own JSON 4xx (not a 429) counts against this run, so one run cannot hold the ones behind
             // it. A 5xx (the server's own trouble, as with pushes), a 429 or a lost connection says
-            // nothing about it: it is not counted and is retried on the next sync.
-            if (
-              failure instanceof ApiError &&
-              failure.status >= 400 &&
-              failure.status < 500 &&
-              failure.status !== 429
-            ) {
+            // nothing about it: it is not counted and is retried on the next sync, as is a 4xx from a proxy.
+            // A sign-in refusal is not counted either: it would fail every run alike.
+            if (refusalOf(failure) !== null) {
               if (generation !== this.generation) {
                 return;
               }
-              await this.reject('runs', run, failure.message);
+              await this.reject('runs', run, (failure as Error).message);
               continue;
             }
             deferred.add(run.payload.id);
@@ -754,7 +1032,7 @@ export class ActivityStore {
                 : row,
             ),
           }));
-          this.invalidate();
+          this.confirmedInRun = true;
           continue;
         }
         let answer: unknown;
@@ -770,22 +1048,14 @@ export class ActivityStore {
             ],
           });
         } catch (failure) {
-          // A 4xx other than 429 refused the request itself, so it counts against this row, as the
-          // current app does. A 429, a 5xx or a lost connection says nothing about it and retries.
-          if (
-            failure instanceof ApiError &&
-            failure.status >= 400 &&
-            failure.status < 500 &&
-            failure.status !== 429
-          ) {
+          // Our own JSON 4xx other than 429 refused the request itself, so it counts against this row, as the
+          // current app does. A 429, a 5xx, a proxy's 4xx or a lost connection says nothing about it and retries.
+          const refusal = refusalOf(failure);
+          if (refusal !== null) {
             if (generation !== this.generation) {
               return;
             }
-            await this.reject(
-              activityRow ? 'rows' : 'tests',
-              row,
-              `push rejected: HTTP ${failure.status}`,
-            );
+            await this.reject(activityRow ? 'rows' : 'tests', row, refusal);
             continue;
           }
           throw failure;
@@ -850,7 +1120,10 @@ export class ActivityStore {
                   : !sameActivityField(confirmed[field], value)),
             ))
         ) {
-          throw new Error('Readback not confirmed.');
+          // The server took the push but its day does not show it (#3638): an edit of a row deleted
+          // elsewhere stays deleted. It counts like a refusal, so the rows behind it still upload.
+          await this.reject(activityRow ? 'rows' : 'tests', row, 'Readback not confirmed.');
+          continue;
         }
         await this.write((data) => ({
           ...data,
@@ -878,7 +1151,7 @@ export class ActivityStore {
               : item,
           ),
         }));
-        this.invalidate();
+        this.confirmedInRun = true;
       }
     } catch (failure) {
       if (generation === this.generation) {
@@ -898,14 +1171,7 @@ export class ActivityStore {
     row: { payload: { id: string }; rejected?: Rejection },
     error: string,
   ) {
-    const attempts = (row.rejected?.attempts ?? 0) + 1;
-    const at = this.now();
-    const rejected: Rejection = {
-      error,
-      at,
-      attempts,
-      ...(attempts < MAX_MUTATION_ATTEMPTS ? { retryAt: at + nextRetryDelayMs(attempts) } : {}),
-    };
+    const rejected = countRefusal(row.rejected, error, this.now());
     const unchanged = (item: { payload: { id: string } }) =>
       item.payload.id === row.payload.id &&
       JSON.stringify(item.payload) === JSON.stringify(row.payload);

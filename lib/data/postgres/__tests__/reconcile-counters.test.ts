@@ -103,15 +103,19 @@ describe.skipIf(!canRun)('sessions_in_phase reconcile at prescribe route (SYNC-T
     // into lib/ai-periodization/generate-prescription.ts, which the route delegates to and which
     // the workout-completion path also calls in-process. Assert the reconcile lives there and the
     // route still routes through it, so the SYNC-T2 guarantee holds on the prescribe path.
+    // #3766: generation reads the program's phase through `syncProgramPhase`, which reconciles first.
     const gen = await read('../../../../packages/shared/src/ai-periodization/generate-prescription.ts')
-    expect(gen).toMatch(/reconcileSessionsInPhase/)
+    expect(gen).toMatch(/syncProgramPhase\(repo, userId, activeProgram\.id, tz, new Date\(\), \{ program: activeProgram \}\)/)
+    const sync = await read('../../../../packages/shared/src/ai-periodization/program-phase.ts')
+    expect(sync).toMatch(/await repo\.reconcileSessionsInPhase\(userId, programId\)\n\s+let rows = /)
     const route = await read('../../../../app/api/ai-periodization/session/[sessionId]/prescribe/route.ts')
     expect(route).toMatch(/generatePrescriptionForSession/)
   })
 })
 
-// AI-5: canonical definition of "a session in the current phase" is completed
-// (completed_at IS NOT NULL), non-deleted, since phase_started_at.
+// AI-5: canonical definition of "a session in the current phase" is completed, non-deleted,
+// with completed_at at or after phase_started_at (#3799; it was started_at), and a stored plan_phase, if any,
+// equal to the phase (#4119).
 describe.skipIf(!canRun)('reconcileSessionsInPhase canonical definition (AI-5)', () => {
   let pool: import('pg').Pool
   let db: ReturnType<typeof import('@/lib/data/postgres/client').getDb>
@@ -202,6 +206,113 @@ describe.skipIf(!canRun)('reconcileSessionsInPhase canonical definition (AI-5)',
 
     await deleteWorkoutSession(TEST_USER_ID, completedId)
     row = await pool.query(`SELECT sessions_in_phase FROM session_periodization WHERE user_id = $1 AND program_session_id = $2`, [TEST_USER_ID, programSessionId])
+    expect(row.rows[0].sessions_in_phase).toBe(0)
+  })
+
+  // #3799 item 5 (signed by the owner): the phase moved mid warm-up. The session started before phase_started_at
+  // and was finished after it, and counts there when the app said nothing about its plan (the web app, an older
+  // build). It read `started_at` before #3799; a start-time rule was tried in #4116 and dropped.
+  const fixtureSession = async (planPhase: string | null, startedAgo: string, completedAgo: string) => {
+    const ws = await pool.query(
+      `INSERT INTO workout_sessions (user_id, session_id, session_name, started_at, completed_at, plan_phase)
+       VALUES ($1, $2, 'Test Session', now() - $3::interval, now() - $4::interval, $5) RETURNING id`,
+      [TEST_USER_ID, programSessionId, startedAgo, completedAgo, planPhase],
+    )
+    const id = ws.rows[0].id
+    const el = await pool.query(
+      `INSERT INTO exercise_logs (workout_session_id, exercise_name, volume, logged_at) VALUES ($1, 'Squat', 100, now()) RETURNING id`,
+      [id],
+    )
+    await pool.query(`INSERT INTO set_logs (exercise_log_id, set_number, weight_kg, reps) VALUES ($1, 1, 100, 5)`, [el.rows[0].id])
+    return id as string
+  }
+  const readCount = async () => (await pool.query(
+    `SELECT sessions_in_phase, phase FROM session_periodization WHERE user_id = $1 AND program_session_id = $2`,
+    [TEST_USER_ID, programSessionId],
+  )).rows[0] as { sessions_in_phase: number; phase: string }
+  const resetPhase = (count: number) => pool.query(
+    `UPDATE session_periodization SET sessions_in_phase = $3, phase_started_at = now() - interval '30 minutes'
+     WHERE user_id = $1 AND program_session_id = $2`,
+    [TEST_USER_ID, programSessionId, count],
+  )
+
+  it('a session started before the phase moved and completed after it counts, on reconcile, increment and delete', async () => {
+    const { deleteWorkoutSession } = await import('@/lib/workout/delete-session')
+    const { incrementSessionsInPhase } = await import('@/lib/data/postgres/slices/periodization')
+    await resetPhase(0)
+    const id = await fixtureSession(null, '45 minutes', '5 minutes')
+
+    await reconcileSessionsInPhase(db, TEST_USER_ID, programId)
+    expect((await readCount()).sessions_in_phase).toBe(1)
+
+    // The increment follows the same rule, reading the row as stored: completed after the move counts.
+    await resetPhase(0)
+    await incrementSessionsInPhase(db, TEST_USER_ID, programSessionId, id)
+    expect((await readCount()).sessions_in_phase).toBe(1)
+    // another user's id changes nothing
+    await incrementSessionsInPhase(db, '00000000-0000-4000-8000-0000000000aa', programSessionId, id)
+    expect((await readCount()).sessions_in_phase).toBe(1)
+
+    await deleteWorkoutSession(TEST_USER_ID, id)
+    expect((await readCount()).sessions_in_phase).toBe(0)
+  })
+
+  it('a session completed before the phase moved does not count, on the increment or the delete either', async () => {
+    const { deleteWorkoutSession } = await import('@/lib/workout/delete-session')
+    const { incrementSessionsInPhase } = await import('@/lib/data/postgres/slices/periodization')
+    await resetPhase(0)
+    const id = await fixtureSession(null, '90 minutes', '60 minutes')
+    await incrementSessionsInPhase(db, TEST_USER_ID, programSessionId, id)
+    expect((await readCount()).sessions_in_phase).toBe(0)
+    await resetPhase(3)
+    await deleteWorkoutSession(TEST_USER_ID, id)
+    expect((await readCount()).sessions_in_phase).toBe(3)
+  })
+
+  it('a stored plan phase of another phase never counts (#4119), on reconcile, increment and delete, started before or after the move', async () => {
+    const { deleteWorkoutSession } = await import('@/lib/workout/delete-session')
+    const { incrementSessionsInPhase } = await import('@/lib/data/postgres/slices/periodization')
+    await resetPhase(0)
+    const phase = (await readCount()).phase
+    const other = phase === 'deload' ? 'accumulation' : 'deload'
+    for (const startedAgo of ['45 minutes', '20 minutes']) {
+      const id = await fixtureSession(other, startedAgo, '5 minutes')
+      await resetPhase(1)
+      await reconcileSessionsInPhase(db, TEST_USER_ID, programId)
+      expect((await readCount()).sessions_in_phase).toBe(0)
+      await incrementSessionsInPhase(db, TEST_USER_ID, programSessionId, id)
+      expect((await readCount()).sessions_in_phase).toBe(0)
+      await resetPhase(2)
+      await deleteWorkoutSession(TEST_USER_ID, id)
+      expect((await readCount()).sessions_in_phase).toBe(2)
+    }
+    // the same phase counts
+    await resetPhase(0)
+    const same = await fixtureSession(phase, '20 minutes', '5 minutes')
+    await incrementSessionsInPhase(db, TEST_USER_ID, programSessionId, same)
+    expect((await readCount()).sessions_in_phase).toBe(1)
+    await reconcileSessionsInPhase(db, TEST_USER_ID, programId)
+    expect((await readCount()).sessions_in_phase).toBe(1)
+  })
+
+  it('a session completed before the phase moved does not count in the new phase', async () => {
+    await pool.query(
+      `UPDATE session_periodization SET sessions_in_phase = 5, phase_started_at = now()
+       WHERE user_id = $1 AND program_session_id = $2`,
+      [TEST_USER_ID, programSessionId],
+    )
+    const before = await pool.query(
+      `INSERT INTO workout_sessions (user_id, session_id, session_name, started_at, completed_at)
+       VALUES ($1, $2, 'Test Session', now() - interval '2 hours', now() - interval '1 hour') RETURNING id`,
+      [TEST_USER_ID, programSessionId],
+    )
+    const el = await pool.query(
+      `INSERT INTO exercise_logs (workout_session_id, exercise_name, volume, logged_at) VALUES ($1, 'Squat', 100, now()) RETURNING id`,
+      [before.rows[0].id],
+    )
+    await pool.query(`INSERT INTO set_logs (exercise_log_id, set_number, weight_kg, reps) VALUES ($1, 1, 100, 5)`, [el.rows[0].id])
+    await reconcileSessionsInPhase(db, TEST_USER_ID, programId)
+    const row = await pool.query(`SELECT sessions_in_phase FROM session_periodization WHERE user_id = $1 AND program_session_id = $2`, [TEST_USER_ID, programSessionId])
     expect(row.rows[0].sessions_in_phase).toBe(0)
   })
 })

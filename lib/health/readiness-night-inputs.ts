@@ -15,9 +15,16 @@
  * - **Per device.** A generic value is judged against a normal built only from earlier nights of
  *   the same source, so an `oura_cloud` HRV never scores against the ring's nights. While that
  *   normal is shorter than `BASELINE_MIN_NIGHTS`, the input reads `awaiting_baseline`.
- * - **Recovery index.** The ring's hours where tonight's summary has them; otherwise Oura's own
- *   `recovery_index` contributor, because Oura sends no underlying value for it.
- * - **Never Oura's readiness, sleep or activity score.** Nothing here reads them.
+ * - **Per algorithm version** (#3075 stage 5). Within a source, only nights under the same version of
+ *   the source's own sleep algorithm, by `rowsInNormalGroup`'s rule: a source that changes its
+ *   algorithm restarts its normals; a night with no version joins the newest one.
+ * - **Recovery index.** The ring's hours where tonight's summary has them; else hours our code
+ *   computed from a source's overnight heart-rate series through the ring-era function (#3075 stage 2);
+ *   else the source's own 0–100 recovery contributor, for a night whose series is missing or too thin.
+ * - **Generic shapes only** (#3610). Temperature, the recovery contributor and the series hours arrive
+ *   as `@trainingai/shared/health/readiness-signals` shapes, each carrying its source; each connector
+ *   maps its own fields into them. Nothing here reads a device's field names.
+ * - **Never a source's own readiness, sleep or activity score.** Nothing here reads them.
  *
  * The composite and the illness radar both read the result through {@link compositeNightFields} and
  * {@link illnessNightFields}, so the two can never disagree about the same night (PS-42).
@@ -25,11 +32,13 @@
 import { baselineZ, type Baseline } from '@trainingai/shared/health/personal-baseline'
 import { illnessZScores, type IllnessSummaryInput } from '@trainingai/shared/health/illness-radar'
 import type { BaselineContributorKey, ReadinessCompositeInputs } from '@trainingai/shared/health/readiness-composite'
-import { ringValueStands } from '@trainingai/shared/health/source-rank'
+import { beforeSourceSwitch } from '@trainingai/shared/health/source-rank'
 import { shiftDateStr } from '@trainingai/shared/date-utils'
-import { isPreRekey } from '@/lib/oura/cloud-freshness'
 import { trailingBaselineZ } from '@/lib/health/score-availability'
-import { canonicalNightForDate, type DatedNight } from '@trainingai/shared/health/sleep-night'
+import { isPartialNight } from '@trainingai/shared/health/partial-night'
+import { hrvNightInNormal, type NightHrvMethod } from '@trainingai/shared/health/night-hrv-method'
+import { nightAlgorithmVersion, rowsInNormalGroup } from '@trainingai/shared/health/per-device-normal'
+import type { DailyTemperatureDeviation, OvernightRecoveryHours, RecoveryContributor } from '@trainingai/shared/health/readiness-signals'
 
 /**
  * The window start dates readiness and the night-temperature loader both read, shifted on the local
@@ -71,6 +80,8 @@ export interface NightInputSources {
     hrvMs?: number | null
     restingHeartRate?: number | null
     hrvSource?: string | null
+    /** #3376: series median or the source's own average; `hrvNightInNormal` decides if it joins the normal. */
+    hrvMethod?: NightHrvMethod | null
     restingHeartRateSource?: string | null
   }[]
   /** One canonical night per wake date. */
@@ -80,11 +91,22 @@ export interface NightInputSources {
     respiratoryRate?: number | null
     durationSource?: string | null
     respiratoryRateSource?: string | null
+    /** #2265: a night the owner marked partial has no hours to balance; its breathing still counts. */
+    partialNightAt?: Date | string | null
+    /** #3075 stage 5: a night its source recorded incompletely is partial likewise. */
+    recordingIncomplete?: boolean | null
+    /** #3075 stage 5: the source's algorithm version for the night, which keys its normals. */
+    sourceAlgorithmVersion?: string | null
   }[]
-  /** `oura_daily` rows: Oura's own temperature deviation, already relative to Oura's baseline. */
-  ouraDaily: readonly { date: string; temperatureDeviation?: number | null }[]
-  /** `oura_cloud_daily.readiness_contributors` per day. */
-  ouraCloudContributors: readonly { date: string; readinessContributors: Record<string, number | null> | null }[]
+  /** Each source's own nightly temperature deviation, already relative to that source's baseline. */
+  temperatureDeviations: readonly DailyTemperatureDeviation[]
+  /** Each source's own 0–100 recovery sub-score per night. */
+  recoveryContributors: readonly RecoveryContributor[]
+  /**
+   * #3075 stage 2: recovery-index hours our own code computed from a source's overnight heart-rate
+   * series, per wake date. Absent or without the night, the source's contributor stands in, as before.
+   */
+  recoveryHours?: readonly OvernightRecoveryHours[]
 }
 
 export interface ReadinessNightInputs {
@@ -95,24 +117,14 @@ export interface ReadinessNightInputs {
   /** Only the inputs that have a value tonight. */
   inputs: Partial<Record<NightInputKey, NightInput>>
   recoveryIndex:
-    | { hours: number; source: typeof RING_SUMMARY_SOURCE }
-    | { contributor: number; source: 'oura_cloud' }
+    | { hours: number; source: string }
+    | { contributor: number; source: string }
     | null
-  /** Tonight's temperature deviation in °C for display: the ring's, else Oura's. */
+  /** Tonight's temperature deviation in °C for display: the ring's (`ble`), else another source's (`cloud`). */
   temperatureDeviation: { value: number; source: 'ble' | 'cloud' } | null
 }
 
 const UNKNOWN_SOURCE = 'unknown'
-
-/**
- * The resolver's `nights`: one canonical night per wake date, from `nightSessions`'s output. Readiness and
- * `loadNightTemperature` both build it here, so they agree on which night is "tonight" (#3077).
- */
-export function canonicalNightsByDate<T extends DatedNight>(nights: T[], tz: string): T[] {
-  return [...new Set(nights.map(n => n.date))]
-    .map(d => canonicalNightForDate(nights, d, tz))
-    .filter((n): n is NonNullable<typeof n> => n != null)
-}
 
 function latestDate(dates: (string | null | undefined)[]): string | null {
   let best: string | null = null
@@ -128,16 +140,21 @@ function latestDate(dates: (string | null | undefined)[]): string | null {
  * summary's own baselines. Without it a 0.3 °C deviation would round to zero.
  */
 function genericInput(
-  obs: readonly { date: string; value: number | null | undefined; source: string | null | undefined }[],
+  obs: readonly { date: string; value: number | null | undefined; source: string | null | undefined; inNormal?: boolean; algorithmVersion?: string | null }[],
   nightDate: string,
   scale = 1,
 ): NightInput | null {
   const tonight = obs.find(o => o.date === nightDate && o.value != null && Number.isFinite(o.value))
   if (!tonight) return null
   const source = tonight.source ?? UNKNOWN_SOURCE
-  const priors = obs
-    .filter(o => o.date < nightDate && o.value != null && Number.isFinite(o.value) && (o.source ?? UNKNOWN_SOURCE) === source)
+  // #3075 stage 5: the same source under the same algorithm version (oldest first, as the rule needs).
+  const upToTonight = obs
+    .filter(o => o.date <= nightDate && o.value != null && Number.isFinite(o.value))
     .sort((a, b) => a.date.localeCompare(b.date))
+  // #3376: a night marked out of the normal (`inNormal: false`) still scores tonight; it only stays out
+  // of later nights' normals. Nothing is marked out today (`hrvNightInNormal` returns true).
+  const priors = rowsInNormalGroup(upToTonight, o => o.source, o => o.algorithmVersion, { source, algorithmVersion: tonight.algorithmVersion })
+    .filter(o => o.date < nightDate && o.inNormal !== false)
   // `trailingBaselineZ` holds back a z until the normal has BASELINE_MIN_NIGHTS nights, so a young
   // normal never yields a fabricated extreme; the night count says why it is missing.
   const z = trailingBaselineZ([...priors.map(o => o.value! * scale), tonight.value! * scale])
@@ -173,25 +190,35 @@ export function resolveReadinessNightInputs(src: NightInputSources): ReadinessNi
     }
   }
 
+  // #3075 stage 5: a body-metrics reading shares its night's algorithm version when the same source
+  // measured both; a reading from another source on that date has none of its own. #3613: the one
+  // lookup every version-keyed normal uses, over the canonical nights (one per date).
+  const versionOn = nightAlgorithmVersion(src.nights)
+
   // Everything the ring could not score falls back to the generic value for the same night.
   const generic: Record<NightInputKey, () => NightInput | null> = {
     restingHeartRate: () => genericInput(
-      src.bodyMetrics.map(m => ({ date: m.date, value: (m.restingHeartRate ?? 0) > 0 ? m.restingHeartRate : null, source: m.restingHeartRateSource })),
+      src.bodyMetrics.map(m => ({ date: m.date, value: (m.restingHeartRate ?? 0) > 0 ? m.restingHeartRate : null, source: m.restingHeartRateSource, algorithmVersion: versionOn(m.date, m.restingHeartRateSource) })),
       nightDate),
     hrvBalance: () => genericInput(
-      src.bodyMetrics.map(m => ({ date: m.date, value: (m.hrvMs ?? 0) > 0 ? m.hrvMs : null, source: m.hrvSource })),
+      src.bodyMetrics.map(m => ({
+        date: m.date, value: (m.hrvMs ?? 0) > 0 ? m.hrvMs : null, source: m.hrvSource,
+        algorithmVersion: versionOn(m.date, m.hrvSource),
+        inNormal: hrvNightInNormal(m.hrvMethod ?? undefined),
+      })),
       nightDate),
-    // Oura's deviation is already relative to Oura's own baseline, so it is judged as a deviation
-    // against the person's normal of Oura deviations, never as an absolute temperature. Only the
-    // Oura Cloud writes this column; a pre-re-key value belongs to the old account.
+    // A source's deviation is already relative to its own baseline, so it is judged as a deviation
+    // against the person's normal of that source's deviations, never as an absolute temperature. A
+    // value the source no longer stands behind (`superseded`) scores nothing. #3668: keyed by the
+    // night's algorithm version too, like the other four, so a new version restarts this normal with them.
     temperature: () => genericInput(
-      src.ouraDaily.filter(d => !isPreRekey(d.date)).map(d => ({ date: d.date, value: d.temperatureDeviation, source: 'oura_cloud' })),
+      src.temperatureDeviations.filter(t => !t.superseded).map(t => ({ date: t.date, value: t.deviationC, source: t.source, algorithmVersion: versionOn(t.date, t.source) })),
       nightDate, 100),
     sleepBalance: () => genericInput(
-      src.nights.map(n => ({ date: n.date, value: n.durationHours, source: n.durationSource })),
+      src.nights.filter(n => !isPartialNight(n)).map(n => ({ date: n.date, value: n.durationHours, source: n.durationSource, algorithmVersion: n.sourceAlgorithmVersion })),
       nightDate, 60),
     breathing: () => genericInput(
-      src.nights.map(n => ({ date: n.date, value: n.respiratoryRate, source: n.respiratoryRateSource })),
+      src.nights.map(n => ({ date: n.date, value: n.respiratoryRate, source: n.respiratoryRateSource, algorithmVersion: versionOn(n.date, n.respiratoryRateSource) })),
       nightDate, 10),
   }
   for (const key of Object.keys(generic) as NightInputKey[]) {
@@ -204,11 +231,13 @@ export function resolveReadinessNightInputs(src: NightInputSources): ReadinessNi
   if (ring?.recoveryIndexHours != null && Number.isFinite(ring.recoveryIndexHours)) {
     recoveryIndex = { hours: ring.recoveryIndexHours, source: RING_SUMMARY_SOURCE }
   } else {
-    const c = src.ouraCloudContributors.find(r => r.date === nightDate)?.readinessContributors?.recovery_index
-    if (typeof c === 'number' && Number.isFinite(c)) recoveryIndex = { contributor: c, source: 'oura_cloud' }
+    const hours = src.recoveryHours?.find(r => r.date === nightDate)
+    const contributor = src.recoveryContributors.find(r => r.date === nightDate)
+    if (hours && Number.isFinite(hours.hours)) recoveryIndex = { hours: hours.hours, source: hours.source }
+    else if (contributor && Number.isFinite(contributor.score)) recoveryIndex = { contributor: contributor.score, source: contributor.source }
   }
 
-  const cloudTemp = src.ouraDaily.find(d => d.date === nightDate)?.temperatureDeviation ?? null
+  const cloudTemp = src.temperatureDeviations.find(t => t.date === nightDate)?.deviationC ?? null
   const temperatureDeviation: ReadinessNightInputs['temperatureDeviation'] = ring?.tempDevC != null
     ? { value: ring.tempDevC, source: 'ble' }
     : cloudTemp != null ? { value: cloudTemp, source: 'cloud' } : null
@@ -298,13 +327,13 @@ export interface NightVitalsSources {
 /**
  * Resting HR and HRV per night for the overlays (dose vitals, heart response). Before the switch to
  * the Oura API the ring summary stands, exactly as before. From the switch day the ring's rows are
- * partial leftovers (`ringValueStands`), so the night comes from the same generic values readiness
+ * partial leftovers (`beforeSourceSwitch`), so the night comes from the same generic values readiness
  * v8 scores (`resolveReadinessNightInputs`), labelled by the device that measured it.
  */
 export function nightVitals(src: NightVitalsSources): NightVital[] {
   const out: NightVital[] = []
   for (const s of src.summaries) {
-    if (s.date < src.from || s.date > src.to || !ringValueStands(s.date, src.switchDay)) continue
+    if (s.date < src.from || s.date > src.to || !beforeSourceSwitch(s.date, src.switchDay)) continue
     out.push({
       date: s.date, restingHr: s.rhrLowBpm, hrvMs: s.hrvAvgMs,
       restingHrSource: s.rhrLowBpm != null ? RING_SUMMARY_SOURCE : null,
@@ -313,7 +342,7 @@ export function nightVitals(src: NightVitalsSources): NightVital[] {
     })
   }
   for (const m of src.bodyMetrics) {
-    if (m.date < src.from || m.date > src.to || ringValueStands(m.date, src.switchDay)) continue
+    if (m.date < src.from || m.date > src.to || beforeSourceSwitch(m.date, src.switchDay)) continue
     const rhr = (m.restingHeartRate ?? 0) > 0 ? m.restingHeartRate! : null
     const hrv = (m.hrvMs ?? 0) > 0 ? m.hrvMs! : null
     if (rhr == null && hrv == null) continue
@@ -330,7 +359,7 @@ export function nightVitals(src: NightVitalsSources): NightVital[] {
 /**
  * The `readiness_source` label stored beside a score: what actually fed it. Before the switch to the
  * Oura API the ring's summary row is the source whenever one exists. From the switch day the row is a
- * partial leftover (`ringValueStands`), so the label is the ring's only if one of the night's inputs
+ * partial leftover (`beforeSourceSwitch`), so the label is the ring's only if one of the night's inputs
  * really came from it; otherwise the score was built from Oura's and the generic values.
  */
 export function readinessSourceLabel(
@@ -338,7 +367,7 @@ export function readinessSourceLabel(
   hasSummaryRow: boolean,
   switchDay: string | null | undefined,
 ): 'ble-derived' | 'generic-derived' {
-  if (night.nightDate != null && !ringValueStands(night.nightDate, switchDay)) {
+  if (night.nightDate != null && !beforeSourceSwitch(night.nightDate, switchDay)) {
     return Object.values(night.inputs).some(i => i?.source === RING_SUMMARY_SOURCE) ? 'ble-derived' : 'generic-derived'
   }
   return hasSummaryRow ? 'ble-derived' : 'generic-derived'

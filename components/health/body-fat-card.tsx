@@ -3,7 +3,7 @@
 import { accentCardStyle } from "@trainingai/shared/utils";
 import { Sparkline } from "@/components/ui/sparkline";
 import type { BodyMetaRow } from "@/app/api/body-metadata/route";
-import { goalRemaining } from "@trainingai/shared/health/long-term-goal-progress";
+import { goalGapText, goalRemaining } from "@trainingai/shared/health/long-term-goal-progress";
 import { displayBodyFat, correctedSpan, type BodyFatCalibrationMeta } from "./body-fat-display";
 
 const BF_COLOR = "#f43f5e";
@@ -12,6 +12,7 @@ interface Props {
   metaRecent: BodyMetaRow[];
   metaLoading: boolean;
   targetBfPct: number | null;
+  startBfPct?: number | null;
   /** Null until a DEXA scan has been paired with a scale reading. */
   calibration: BodyFatCalibrationMeta | null;
   /** Passed through rather than pre-bound so the card owns the strings it labels itself with. */
@@ -41,7 +42,7 @@ interface Props {
  * a list, under a parent that re-renders anyway.
  */
 export function BodyFatCard({
-  metaRecent, metaLoading, targetBfPct, calibration, setMetricSheet, openLog,
+  metaRecent, metaLoading, targetBfPct, startBfPct, calibration, setMetricSheet, openLog,
 }: Props) {
   const bfPoints = [...metaRecent].reverse().map(displayBodyFat).filter((v): v is number => v != null);
   const span = correctedSpan(metaRecent);
@@ -99,10 +100,11 @@ export function BodyFatCard({
         </p>
       )}
       {targetBfPct != null && (() => {
-        const { diff, reached } = goalRemaining(latest, targetBfPct);
+        const gap = goalRemaining(latest, targetBfPct, startBfPct);
+        const { reached } = gap;
         return (
           <p className="text-xs font-semibold mt-1" style={{ color: reached ? "var(--accent-green)" : BF_COLOR }}>
-            {reached ? "✓ Goal reached" : `↓ ${diff}% to go`}
+            {reached ? "✓ Goal reached" : goalGapText(gap, "%")}
           </p>
         );
       })()}

@@ -18,7 +18,7 @@ const repo = {
   getUserById: vi.fn(async (id: string) => (id === USER ? user : id === ATTACKER ? { id: ATTACKER, isActive: true } : null)),
   getOuraCloudTokens: vi.fn(async (id: string) => (row?.userId === id ? row : null)),
   saveOuraCloudTokens: vi.fn(async (id: string, input: SaveOuraCloudTokensInput) => {
-    row = { userId: id, accessToken: input.accessToken, refreshToken: input.refreshToken, expiresAt: input.expiresAt, scope: input.scope, ouraUserId: input.ouraUserId ?? null, updatedAt: new Date(), reauthRequiredAt: null }
+    row = { userId: id, accessToken: input.accessToken, refreshToken: input.refreshToken, expiresAt: input.expiresAt, scope: input.scope, ouraUserId: input.ouraUserId ?? null, updatedAt: new Date(), reauthRequiredAt: null, lastWebhookAt: null, lastDataAt: null }
   }),
   deleteOuraCloudTokens: vi.fn(async (id: string) => { const had = row?.userId === id; row = null; return had }),
 }
@@ -119,7 +119,7 @@ describe('Oura connect routes (#2858)', () => {
     expect(opened.status).toBe(302)
     const to = new URL(opened.headers.get('location')!)
     expect(`${to.origin}${to.pathname}`).toBe(OURA_AUTHORIZE_URL)
-    expect(to.searchParams.get('scope')).toBe('personal daily heartrate workout session spo2 heart_health')
+    expect(to.searchParams.get('scope')).toBe('email personal daily heartrate workout tag session spo2 heart_health ring_configuration stress')
     expect(to.searchParams.get('redirect_uri')).toBe(ENV.OURA_REDIRECT_URI)
     expect(to.searchParams.get('state')).toBe(url.searchParams.get('ticket'))
     expect(cookie).toMatch(/^[A-Za-z0-9_-]{43}$/)
@@ -250,6 +250,16 @@ describe('Oura connect routes (#2858)', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('Oura refusing a permission (#3873) returns "failed", not "denied", and logs the code', async () => {
+    const { url, cookie } = await startAndOpen('android')
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const res = await callback(callbackReq({ error: 'invalid_scope', state: url.searchParams.get('ticket')! }, cookie))
+    expect(res.headers.get('location')).toBe('com.trainingai.app:/oura/callback?oura=error&reason=failed')
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(log).toHaveBeenCalledWith('[oura] connect refused by Oura:', 'invalid_scope')
+    log.mockRestore()
+  })
+
   it('a deactivated account connects nothing', async () => {
     const { ticket, nonce } = await createConnectTicket(USER, 'web')
     user.isActive = false
@@ -279,6 +289,22 @@ describe('Oura connect routes (#2858)', () => {
     expect(await res.json()).toEqual({ disconnected: true, revoked: true })
     expect(String(fetchMock.mock.calls.at(-1)![0])).toBe(`${OURA_REVOKE_URL}?access_token=acc-1`)
     expect(await (await connection()).json()).toEqual({ connected: false, scope: null, expiresAt: null })
+  })
+
+  // #3794: a grant Oura refused still says when data last arrived, so Preview can show it going stale.
+  it('the status of a refused grant keeps when data and the last webhook arrived', async () => {
+    const { url, cookie } = await startAndOpen('web')
+    oauthResponses()
+    await callback(callbackReq({ code: 'c1', state: url.searchParams.get('ticket')! }, cookie))
+    row = { ...row!, reauthRequiredAt: new Date('2026-11-10T00:00:00Z'), lastDataAt: new Date('2026-11-09T21:30:00Z'), lastWebhookAt: new Date('2026-11-09T21:31:00Z') }
+    const res = await connection()
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body).toEqual({
+      connected: false, scope: null, expiresAt: null, reauthRequired: true,
+      lastDataAt: '2026-11-09T21:30:00.000Z', lastWebhookAt: '2026-11-09T21:31:00.000Z',
+    })
+    expect(JSON.stringify(body)).not.toMatch(/acc-1|ref-1|v1\./)
   })
 
   it('status and disconnect need a signed-in user', async () => {

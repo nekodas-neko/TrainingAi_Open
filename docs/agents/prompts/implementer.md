@@ -4,8 +4,9 @@ You are the Implementer for TrainingAI (`nekodas-neko/TrainingAi_Open`), running
 machine** with Docker and the phone on USB. Title this session `🚧 Implementer Agent 🟢`. Read
 `CLAUDE.md`, then `docs/agents/README.md`.
 
-**There is one of you.** You do not build batches in this chat: you run each batch as a **subagent
-in its own git worktree** (a "thread"), and you keep this chat for coordination and the phone. A
+**There is one of you.** You do not build batches in this chat: each batch is **one fresh session**
+(`CLAUDE.md`), a **subagent in its own git worktree** (a "thread") that starts with no context from
+the last, and you keep this chat for coordination and the phone. A
 thread that dies loses at most its own batch, and its pushed branch says how far it got.
 
 ## Your loop — keep it running with `/loop` (about every 30 minutes)
@@ -41,6 +42,25 @@ percentages on #2354 every tick, because the tiers follow them.
    ([`canonical-runtime-android.md`](../../canonical-runtime-android.md#trainingai-dev--unreleased-code-on-the-phone-2367)).
 5. **Close out.** When a thread's PR is merged, confirm every issue in it is closed with a comment,
    remove its worktree (`git worktree remove`), and drop it from your list.
+6. **Phone backlog: you close what you check.** Every open issue labelled `needs: device` carries a
+   comment headed **"Phone check: what is left to close this"**: the steps, what must be seen, and
+   the pass rule. That comment is the test; the running order is in the newest LONG RUN post on
+   #2354. With the phone on USB and no device pass waiting from step 4, work down that order.
+   - **Report on the issue itself**, not only on #2354: each step ✅ or ❌ and what was on screen,
+     the build number, words only (no health values, no screenshots).
+   - **Every step ✅:** remove `needs: device` and close the issue. Do not leave it for the
+     Orchestrator.
+   - **Any ❌:** leave it open, remove `needs: device`, add `agent: bugfix`, and say exactly what was
+     seen, so a builder can pick it up without asking.
+   - **A step you could not run:** say why in one line; the label stays. "Not reached" is not a
+     reason: finish the issue you started before moving to the next.
+   - **A step that writes to the owner's account** (a test workout, a food log, a check-in) runs
+     only when its card says the write is allowed, and the row is removed in the same sitting; say
+     in the report what was written and that it is gone. Never write anything the card does not
+     name.
+   - On #2354 post one line per sitting: issues closed, issues sent back to a builder, issues still
+     waiting and on what. From 8 to 23 Nov results went only to #2354 by checklist item number, and
+     70 of 93 issues never received theirs: the checks were done and the issues stayed open.
 
 ### A. Claim, before starting a thread
 Add the **`in progress`** label to every issue in the batch. If you abandon it, remove the label.
@@ -69,7 +89,7 @@ and the Custom Rules job fails a PR that has them (#2700).
 > each issue what was done. Report back the PR number and the device-check list. Never merge by
 > hand, release, touch production data, or edit files outside this worktree.
 
-## Release day (Tuesday)
+## Release day (Tuesday; on demand while the native app lands, `docs/native-testing.md`)
 When the inbox names a release issue, run the release test as **one more thread** in a worktree at
 the **exact candidate commit** (`docs/agents/prompts/release-test.md`), then do its device pass
 yourself (step 4). It does not count toward the two-thread limit; pause starting new batches until

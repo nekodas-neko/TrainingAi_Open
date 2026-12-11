@@ -13,7 +13,8 @@
 // someone cutting. Bands are expressed as deviation from that target so the same thresholds
 // work for loss, gain, recomp and maintenance without branching.
 
-import { KCAL_PER_G } from './atwater'
+import { KCAL_PER_G, macroKcal } from './atwater'
+import { BAND_COLOR } from '../health/score-band'
 import { KCAL_PER_KG, CALORIE_FLOOR_KCAL } from './tdee-adaptation'
 import { calorieBudget, validOwnTarget } from './calorie-budget'
 
@@ -45,11 +46,11 @@ export interface ZoneMeta {
 }
 
 const ZONE_META: Record<BalanceZone, Omit<ZoneMeta, 'zone'>> = {
-  far_under: { label: 'Well under', color: '#ef4444' },
+  far_under: { label: 'Well under', color: BAND_COLOR.bad },
   under:     { label: 'Under',      color: '#f97316' },
-  on_target: { label: 'On target',  color: '#22c55e' },
+  on_target: { label: 'On target',  color: BAND_COLOR.good },
   over:      { label: 'Over',       color: '#f97316' },
-  far_over:  { label: 'Well over',  color: '#ef4444' },
+  far_over:  { label: 'Well over',  color: BAND_COLOR.bad },
 }
 
 /** Band a deviation-from-target (kcal; negative = ate less than the goal calls for). */
@@ -215,10 +216,8 @@ export function scaleMacrosForEarnedKcal(base: MacroTargets, earnedKcal: number)
   return macrosForKcal(base, macroKcal(base) + earnedKcal)
 }
 
-/** What a macro split costs in calories, by Atwater. */
-export function macroKcal(m: MacroTargets): number {
-  return m.proteinG * KCAL_PER_G.protein + m.carbsG * KCAL_PER_G.carbs + m.fatG * KCAL_PER_G.fat
-}
+/** What a macro split costs in calories, by Atwater: the one definition, in `atwater.ts`. */
+export { macroKcal }
 
 /**
  * The same split re-fitted to a different calorie total (BF-154).

@@ -25,7 +25,14 @@ const MARK = 'acct-del-2120'
 
 // A multi-column CHECK the generic values cannot satisfy for a LIVE row (a soft-deleted one is
 // exempt from it, which is why A's soft-deleted seed needs nothing).
+// weekly_checkins (#3890) is not exempt when soft-deleted: the fixture fills the nullable
+// pain_injury_id and swap_change_id with the user's own rows, which its CHECKs allow only once the
+// matching offer is accepted (and pain_raised is true); its generic date is a Tuesday (week_start
+// must be a Monday) and applies_week_start must be week_start + 7. weekly_checkin_exercises gets
+// applied_change_id the same way, which only a lowering or an accepted step up may hold.
+const WEEKLY_CHECKIN_OVERRIDE = { weekly_checkin_exercises: { effect: 'lowered_one_step' }, weekly_checkins: { week_start: '2026-09-14', applies_week_start: '2026-09-21', pain_raised: true, pain_exercise_name: 'Squat', pain_offer_status: 'accepted', swap_exercise_name: 'Squat', swap_offer_status: 'accepted' } }
 const LIVE_OVERRIDES = {
+  ...WEEKLY_CHECKIN_OVERRIDE,
   apple_health_samples: {
     start_at: new Date('2026-09-15T00:00:00Z'), end_at: new Date('2026-09-15T00:01:00Z'),
     source_bundle_id: 'com.example', quantity_value: 1, quantity_unit: 'count',
@@ -163,7 +170,7 @@ describe.skipIf(!canRun)('account deletion (#2120)', () => {
     await makeUser(pool, B)
     // A's rows are soft-deleted wherever a table has `deleted_at`, so every one of them is a row
     // an export would skip.
-    a = await seedEveryUserTable(pool, g, A, { softDelete: true, overrides: { native_refresh_tokens: refreshTokenRow() } })
+    a = await seedEveryUserTable(pool, g, A, { softDelete: true, keepLive: ['programs'], overrides: { native_refresh_tokens: refreshTokenRow(), ...WEEKLY_CHECKIN_OVERRIDE } })
     // B's rows name A's custom exercise: the shared catalogue entry must outlive its author for them.
     b = await seedEveryUserTable(pool, g, B, {
       overrides: LIVE_OVERRIDES,
@@ -179,6 +186,12 @@ describe.skipIf(!canRun)('account deletion (#2120)', () => {
        `no row for ${email(A).toUpperCase()} /* ${MARK} a-email */`,
        `SELECT * FROM claude_ro.users WHERE id = '${B}' /* ${MARK} b-id */`,
        `SELECT * FROM claude_ro.users WHERE email = 'j${email(A)}' /* ${MARK} longer-address */`])
+    // #2119: a pivoted query names its subject only in `scoped_user_id`, never in the text.
+    await pool.query(
+      `INSERT INTO db_query_log (sql_text, truncated, ok, scoped_user_id) VALUES
+         ($1, false, true, $3), ($2, false, true, $4)`,
+      [`SELECT count(*) FROM claude_ro.sleep_sessions /* ${MARK} scoped-a */`,
+       `SELECT count(*) FROM claude_ro.sleep_sessions /* ${MARK} scoped-b */`, A, B])
     await pool.query(
       `INSERT INTO rate_limits (key, count, window_start) VALUES
          ($1, 1, now()), ($2, 1, now()), ($3, 1, now()), ($4, 1, now()), ($5, 1, now())
@@ -271,12 +284,12 @@ describe.skipIf(!canRun)('account deletion (#2120)', () => {
     expect(u).toBeDefined()
   })
 
-  it('purges the db_query_log rows that name the user by id or address, and no others', async () => {
+  it('purges the db_query_log rows that name the user by id or address, or scoped to them, and no others', async () => {
     const { rows } = await pool.query<{ tag: string }>(
       `SELECT substring(coalesce(sql_text, '') || coalesce(error, '') from '${MARK} ([a-z-]+)') AS tag
        FROM db_query_log WHERE sql_text LIKE $1 OR error LIKE $1`, [`%${MARK}%`])
-    expect(rows.map(r => r.tag).sort()).toEqual(['b-id', 'longer-address'])
-    expect(result.purged.dbQueryLog).toBe(2)
+    expect(rows.map(r => r.tag).sort()).toEqual(['b-id', 'longer-address', 'scoped-b'])
+    expect(result.purged.dbQueryLog).toBe(3)
   })
 
   it('purges the user\'s rate-limit keys, invitation and email preimage, and nobody else\'s', async () => {
@@ -362,7 +375,7 @@ describe.skipIf(!canRun)('account deletion of the claude_ro audit subject (#2120
     await pool.query(`DELETE FROM db_query_log WHERE sql_text LIKE $1`, [`%${MARK}%`])
   })
 
-  it('purges every db_query_log row, because every audited query read their data', async () => {
+  it('purges the subject\'s own query rows, and keeps a query scoped to another user (#3357)', async () => {
     const client = await import('@/lib/data/postgres/client')
     pool = client.getPool()
     const { deleteAccount } = await import('../slices/account-deletion')
@@ -371,10 +384,17 @@ describe.skipIf(!canRun)('account deletion of the claude_ro audit subject (#2120
     await pool.query(
       `INSERT INTO db_query_log (sql_text, truncated, ok) VALUES ($1, false, true), ($2, false, true)`,
       [`SELECT count(*) FROM claude_ro.sleep_sessions /* ${MARK} subject-1 */`, `SELECT 1 /* ${MARK} subject-2 */`])
+    // A pivoted read of a feedback sender's data: the trace of another person's data leaving.
+    const OTHER = '00000000-0000-4000-8000-00000000357a'
+    await pool.query(
+      `INSERT INTO db_query_log (sql_text, truncated, ok, scoped_user_id) VALUES ($1, false, true, $2)`,
+      [`SELECT 1 /* ${MARK} scoped-other */`, OTHER])
 
     const r = await deleteAccount(client.getDb(), E, { auditSubjectIds: [E.toUpperCase()] })
     expect(r.deleted).toBe(true)
     const { rows } = await pool.query(`SELECT 1 FROM db_query_log WHERE sql_text LIKE $1`, [`%${MARK} subject%`])
     expect(rows).toHaveLength(0)
+    const kept = await pool.query(`SELECT scoped_user_id FROM db_query_log WHERE sql_text LIKE $1`, [`%${MARK} scoped-other%`])
+    expect(kept.rows).toEqual([{ scoped_user_id: OTHER }])
   })
 })

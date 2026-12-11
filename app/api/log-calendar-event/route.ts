@@ -10,6 +10,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { googleRefreshTokenFrom } from '@/lib/auth/session-token'
 import { isCalendarScopeMissing, googleErrorStatus } from '@/lib/calendar/google-error'
 import { z } from 'zod'
+import { logError } from '@/lib/observability/log-error'
 
 // One calendar event.
 const MAX_BODY_BYTES = 16 * 1024
@@ -106,8 +107,7 @@ export async function POST(req: NextRequest) {
     });
     return NextResponse.json({ success: true, eventId: event.data.id });
   } catch (err: unknown) {
-    const errMsg = err instanceof Error ? err.message : String(err);
-    console.error("[log-calendar-event] error:", { message: errMsg.slice(0, 200), status: googleErrorStatus(err) });
+    logError(`[log-calendar-event] error (Google status ${googleErrorStatus(err)}):`, err);
     // #2426: classified on Google's status and reason, never on the message text. A message that
     // merely names the calendar is a fault, and must reach `error_events`.
     if (isCalendarScopeMissing(err)) {

@@ -1,3 +1,4 @@
+import { clamp } from '@trainingai/shared/stats'
 import { KCAL_PER_G } from './atwater'
 import type { NutritionIngredient } from '@trainingai/shared/types/nutrition'
 
@@ -77,7 +78,6 @@ export interface RawNutrition {
   // `**/__tests__/**` from tsc entirely.
 }
 
-function clamp(v: number, min: number, max: number) { return Math.max(min, Math.min(max, v)) }
 function pos(v: unknown): number { return Math.max(0, Number(v) || 0) }
 
 /**
@@ -116,6 +116,24 @@ export function macroCalorieDisagreement(
   return Math.abs(calories - fromMacros) / calories
 }
 
+/**
+ * What the "calories don't match the macros" warning shows, or null when there is nothing to warn
+ * about: the Atwater figure the macros come to, once the disagreement is past
+ * `MACRO_MISMATCH_VISIBLE_LIMIT`. One answer for the current app's warning and TrainingAi Preview's
+ * (#3725), so the two cannot disagree about which rows look unverified.
+ */
+export function macroCalorieWarning(
+  r: { calories?: number; proteinG?: number; carbsG?: number; fatG?: number },
+): { fromMacros: number } | null {
+  const off = macroCalorieDisagreement(r)
+  if (off == null || off <= MACRO_MISMATCH_VISIBLE_LIMIT) return null
+  return {
+    fromMacros: Math.round(
+      pos(r.proteinG) * KCAL_PER_G.protein + pos(r.carbsG) * KCAL_PER_G.carbs + pos(r.fatG) * KCAL_PER_G.fat,
+    ),
+  }
+}
+
 export function sanitiseNutrition(r: RawNutrition): RawNutrition {
   let protein  = pos(r.proteinG)
   let carbs    = pos(r.carbsG)
@@ -127,8 +145,11 @@ export function sanitiseNutrition(r: RawNutrition): RawNutrition {
   let satFat   = pos(r.satFatG)
   const sodium = pos(r.sodiumMg)
 
-  // Serving size sanity
-  serving = clamp(serving || 100, 1, 2000)
+  // Serving size sanity. Rounded before the caps below, as it is stored: capped against the
+  // unrounded serving, a 58.1 g serving kept 58.1 g of fat while the serving became 58 g, and a second
+  // pass (the server repairs a pushed scan again) cut the fat to 58 g, so Preview's read-back of the
+  // food never matched (#3638).
+  serving = Math.round(clamp(serving || 100, 1, 2000))
 
   // Macro density caps per serving (extremely generous upper bounds)
   const maxFatG    = serving * 1.0   // fat can't exceed serving weight
@@ -152,14 +173,15 @@ export function sanitiseNutrition(r: RawNutrition): RawNutrition {
     calories = Math.round(calFromMacros)
   }
 
+  // Calorie cap (single item unlikely to exceed 3000 kcal). Before the fat check, which reads it:
+  // applied after, a second pass found fat above the capped calories and cut it (#3638).
+  calories = clamp(calories, 0, 3000)
+
   // If fat alone (×9) exceeds total calories by >20%, fat was hallucinated — recalculate
   if (fat * KCAL_PER_G.fat > calories * 1.2 && protein * KCAL_PER_G.protein + carbs * KCAL_PER_G.carbs < calories) {
     fat = Math.max(0, Math.round((calories - protein * KCAL_PER_G.protein - carbs * KCAL_PER_G.carbs) / KCAL_PER_G.fat))
     satFat = clamp(satFat, 0, fat)
   }
-
-  // Final calorie cap (single item unlikely to exceed 3000 kcal)
-  calories = clamp(calories, 0, 3000)
 
   // Downgrade confidence if we had to make corrections
   const corrected = (
@@ -174,7 +196,7 @@ export function sanitiseNutrition(r: RawNutrition): RawNutrition {
 
   return {
     ...r,
-    servingSizeG: Math.round(serving),
+    servingSizeG: serving,
     calories:     Math.round(calories),
     proteinG:     Math.round(protein  * 10) / 10,
     carbsG:       Math.round(carbs    * 10) / 10,

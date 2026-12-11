@@ -12,8 +12,8 @@ const TEST_USER_ID = 'user-1'
 const WORKOUT_SESSION_ID = '00000000-0000-4000-8000-000000000001'
 
 const authMock = vi.fn(async () => ({ user: { id: TEST_USER_ID, timezone: 'Australia/Brisbane' } }))
-const rateLimit = vi.fn(() => true)
-const completeWorkoutFromPayload = vi.fn(async () => ({ alreadyCompleted: false, programSessionId: null }))
+const rateLimit = vi.fn((..._args: unknown[]) => true)
+const completeWorkoutFromPayload = vi.fn(async (..._args: unknown[]) => ({ alreadyCompleted: false, programSessionId: null }))
 const reportServerError = vi.fn()
 const getWorkoutSessionById = vi.fn()
 const upsertWorkoutHrStats = vi.fn(async () => {})

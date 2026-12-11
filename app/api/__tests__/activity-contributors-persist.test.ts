@@ -20,7 +20,7 @@
 //
 // #2435: the row is now written once a day has ended (`finaliseActivityDay`), not for today on every
 // read, so these read the finalised write for yesterday, a finished day.
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { computeObservedHr } from '@trainingai/shared/health/observed-hr'
 import { ACTIVITY_MODEL } from '@trainingai/shared/health/activity-score'
 
@@ -40,7 +40,7 @@ const repoStub = () => ({
     listSleepSessions:        async () => [],
     getWorkoutSessionsFrom:   async () => repo.workouts,
     getOuraDaily:             async () => [],
-    getOuraCloudActivitySeries: async () => [],
+    getPerMinuteMovementSeries: async () => [],
     getActiveProgram:         async () => repo.program,
     getHrForWindow:           async () => [],
     getObservedHrProfile: async () => computeObservedHr([]),
@@ -51,6 +51,7 @@ const repoStub = () => ({
     getMoodLog:               async () => null,
     getUserById:              async () => ({ id: 'u1', dateOfBirth: '1995-01-01', heightCm: 180, sex: 'male', activityLevel: 'moderate' }),
     getUserGoals:             async () => ({ stepsGoal: null }),
+    listActivityLogs:         async () => [],
     upsertOuraDailyDerived:   repo.upsertDerived,
     insertErrorEvent:         async () => {},
 })
@@ -62,8 +63,13 @@ vi.mock('@/lib/data', () => ({
 import { GET } from '@/app/api/readiness-score/route'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { loadActivityDay } from '@trainingai/shared/health/activity-day-load'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 
 const today = todayInTz(TZ)
+// #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
+// (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
+holdClockAtMiddayOf(today, TZ)
+afterAll(() => { vi.useRealTimers() })
 const day = (back: number) => shiftDateStr(today, -back)
 
 const metrics = (days: number, over: Record<string, unknown> = {}) =>

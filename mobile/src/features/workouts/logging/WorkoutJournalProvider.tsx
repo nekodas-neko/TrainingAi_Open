@@ -1,7 +1,7 @@
 import {
   createContext,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useCallback,
   useSyncExternalStore,
@@ -15,7 +15,10 @@ import { useWorkoutContext } from '../WorkoutProvider';
 import { WorkoutJournalStore, type JournalState } from './WorkoutJournalStore';
 import { healthReadPaths } from '../../../core/sync/health-invalidation';
 import { emptyJournal } from './workout';
+import { weightUnitsByName, weightUnitForName } from './preferences';
 import { useWorkoutResources } from '../data/WorkoutDataProvider';
+import { sessionPreparationSpec } from '../data/models';
+import { onResume } from '../../../core/sync/resume';
 
 const empty: JournalState = {
   data: emptyJournal({ origin: '', userId: '' }),
@@ -31,19 +34,23 @@ const emptySubscribe = () => () => {};
 const Context = createContext<
   (JournalState & { controller: WorkoutJournalStore | null }) | null
 >(null);
+// The controller alone: it never changes while the account stays, so reading it re-renders nothing.
+const ControllerContext = createContext<WorkoutJournalStore | null>(null);
 
 export function WorkoutJournalProvider({ children }: PropsWithChildren) {
   const account = useAccountContext();
   const storage = useLocalStorage();
   const workouts = useWorkoutContext();
+  const invalidateWorkouts = workouts.invalidate;
   const resources = useWorkoutResources();
   const uploaded = useCallback(() => {
-    workouts.invalidate();
+    invalidateWorkouts();
     resources?.invalidate([
       '/api/workout-data',
       '/api/ai-periodization',
       '/api/next-session',
       '/api/day-log',
+      '/api/workout-sessions/day',
       '/api/calendar-data',
       '/api/streak-data',
       '/api/exercise-history',
@@ -54,7 +61,7 @@ export function WorkoutJournalProvider({ children }: PropsWithChildren) {
       ...healthReadPaths,
     ]);
     void resources?.refreshVisible();
-  }, [workouts.invalidate, resources]);
+  }, [invalidateWorkouts, resources]);
   const connection = account.dataReader;
   const controller = useMemo(
     () =>
@@ -65,9 +72,13 @@ export function WorkoutJournalProvider({ children }: PropsWithChildren) {
             randomUUID,
             Date.now,
             uploaded,
+            {
+              heldPreview: (sessionId, deload) =>
+                resources?.heldGoodCopy(sessionPreparationSpec(sessionId, deload)) ?? null,
+            },
           )
         : null,
-    [storage, connection, uploaded],
+    [storage, connection, uploaded, resources],
   );
   return (
     <WorkoutJournalStateProvider controller={controller}>
@@ -85,15 +96,15 @@ export function WorkoutJournalStateProvider({
     controller?.getSnapshot ?? emptySnapshot,
     controller?.getSnapshot ?? emptySnapshot,
   );
-  useEffect(() => {
+  // A layout effect, so the saved-copy read the start-up gate waits for queues before every store
+  // whose passive effect would otherwise go first (#4390).
+  useLayoutEffect(() => {
     if (!controller) {
       return;
     }
     void controller.initialize();
-    const listener = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        void controller.sync();
-      }
+    const listener = onResume(() => {
+      void controller.sync();
     });
     const retry = setInterval(() => {
       if (AppState.currentState === 'active') {
@@ -106,7 +117,54 @@ export function WorkoutJournalStateProvider({
       controller.cancel();
     };
   }, [controller]);
-  return <Context.Provider value={{ ...state, controller }}>{children}</Context.Provider>;
+  return (
+    <ControllerContext.Provider value={controller}>
+      <Context.Provider value={{ ...state, controller }}>{children}</Context.Provider>
+    </ControllerContext.Provider>
+  );
+}
+
+/**
+ * #4388. Subscribes to one slice of the journal, in the shape of `useNutritionSelector`: the
+ * component re-renders only when `select`'s result changes by identity, so `select` must return a
+ * stable reference for an unchanged input (a field of the state, or `journal-selectors.ts`). A
+ * publish of the busy or save status alone no longer re-renders a reader of the workouts.
+ */
+export function useJournalSelector<T>(
+  select: (state: JournalState, controller: WorkoutJournalStore | null) => T,
+): T {
+  const controller = useContext(ControllerContext);
+  const get = () => select(controller?.getSnapshot() ?? empty, controller);
+  return useSyncExternalStore(controller?.subscribe ?? emptySubscribe, get, () =>
+    select(empty, controller),
+  );
+}
+
+/**
+ * The unit each lift is logged in, by session-exercise id: what its set card's toggle last chose
+ * (#4072). Empty outside the provider, so a list that only reads labels never needs one.
+ */
+export function useWeightUnits() {
+  return useContext(Context)?.data.preferences.units ?? {};
+}
+
+/**
+ * The unit each lift is logged in, by lift name (#4226), as a lookup. Reads the durable per-name map
+ * first and the saved workouts only as a fallback; falls back to kg outside the provider.
+ */
+export function useWeightUnitsByName() {
+  const data = useContext(Context)?.data;
+  const workouts = data?.workouts;
+  const saved = data?.preferences.unitsByName;
+  return useMemo(() => {
+    const scanned = weightUnitsByName(workouts ?? []);
+    return (name: string) => weightUnitForName(name, saved ?? {}, scanned);
+  }, [workouts, saved]);
+}
+
+/** The journal when a provider is above, else null: for a card that only reads it for labels. */
+export function useWorkoutJournalOptional() {
+  return useContext(Context);
 }
 
 export function useWorkoutJournal() {

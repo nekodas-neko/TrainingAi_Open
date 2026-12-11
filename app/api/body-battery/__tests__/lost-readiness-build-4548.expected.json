@@ -1,0 +1,282 @@
+{
+  "answer": {
+    "current": 38,
+    "label": "Low",
+    "trend": "draining",
+    "anchor": 71,
+    "anchorSource": "readiness",
+    "anchorProvisional": false,
+    "charged": 0,
+    "drained": 33,
+    "wakeTime": 21600000,
+    "series": [
+      {
+        "t": 21600000,
+        "v": 58
+      },
+      {
+        "t": 25200000,
+        "v": 55
+      },
+      {
+        "t": 25500000,
+        "v": 55
+      },
+      {
+        "t": 25800000,
+        "v": 55
+      },
+      {
+        "t": 26100000,
+        "v": 54
+      },
+      {
+        "t": 26400000,
+        "v": 54
+      },
+      {
+        "t": 26700000,
+        "v": 54
+      },
+      {
+        "t": 27000000,
+        "v": 54
+      },
+      {
+        "t": 27300000,
+        "v": 53
+      },
+      {
+        "t": 27600000,
+        "v": 53
+      },
+      {
+        "t": 27900000,
+        "v": 53
+      },
+      {
+        "t": 28200000,
+        "v": 53
+      },
+      {
+        "t": 28500000,
+        "v": 52
+      },
+      {
+        "t": 28800000,
+        "v": 51
+      },
+      {
+        "t": 29100000,
+        "v": 51
+      },
+      {
+        "t": 29400000,
+        "v": 51
+      },
+      {
+        "t": 29700000,
+        "v": 50
+      },
+      {
+        "t": 30000000,
+        "v": 50
+      },
+      {
+        "t": 30300000,
+        "v": 50
+      },
+      {
+        "t": 30600000,
+        "v": 50
+      },
+      {
+        "t": 30900000,
+        "v": 49
+      },
+      {
+        "t": 31200000,
+        "v": 49
+      },
+      {
+        "t": 31500000,
+        "v": 49
+      },
+      {
+        "t": 31800000,
+        "v": 49
+      },
+      {
+        "t": 32100000,
+        "v": 48
+      },
+      {
+        "t": 32400000,
+        "v": 48
+      },
+      {
+        "t": 32700000,
+        "v": 48
+      },
+      {
+        "t": 33000000,
+        "v": 48
+      },
+      {
+        "t": 33300000,
+        "v": 47
+      },
+      {
+        "t": 33600000,
+        "v": 46
+      },
+      {
+        "t": 33900000,
+        "v": 46
+      },
+      {
+        "t": 34200000,
+        "v": 46
+      },
+      {
+        "t": 34500000,
+        "v": 46
+      },
+      {
+        "t": 34800000,
+        "v": 45
+      },
+      {
+        "t": 35100000,
+        "v": 45
+      },
+      {
+        "t": 35400000,
+        "v": 45
+      },
+      {
+        "t": 35700000,
+        "v": 45
+      },
+      {
+        "t": 36000000,
+        "v": 44
+      },
+      {
+        "t": 36300000,
+        "v": 44
+      },
+      {
+        "t": 36600000,
+        "v": 44
+      },
+      {
+        "t": 36900000,
+        "v": 44
+      },
+      {
+        "t": 37200000,
+        "v": 43
+      },
+      {
+        "t": 37500000,
+        "v": 42
+      },
+      {
+        "t": 37800000,
+        "v": 42
+      },
+      {
+        "t": 38100000,
+        "v": 42
+      },
+      {
+        "t": 38400000,
+        "v": 41
+      },
+      {
+        "t": 38700000,
+        "v": 41
+      },
+      {
+        "t": 39000000,
+        "v": 41
+      },
+      {
+        "t": 39300000,
+        "v": 41
+      },
+      {
+        "t": 43200000,
+        "v": 38
+      }
+    ],
+    "hasData": true,
+    "confidence": {
+      "sampleCount": 48,
+      "wakingMinutes": 360,
+      "samplesPerHour": 8,
+      "sufficient": true
+    },
+    "hrMax": {
+      "value": 190,
+      "source": "estimated",
+      "observedPeak": null,
+      "peakDays": 0
+    },
+    "stress": {
+      "current": 0,
+      "draining": false,
+      "extraDrained": 0.6,
+      "series": [
+        {
+          "t": 33300000,
+          "level": -1
+        },
+        {
+          "t": 35100000,
+          "level": 0
+        },
+        {
+          "t": 36900000,
+          "level": 0
+        },
+        {
+          "t": 38700000,
+          "level": 0
+        }
+      ],
+      "highMinutes": 30
+    },
+    "availability": [
+      {
+        "metric": "daytimeStress",
+        "state": "present",
+        "gap": null,
+        "degradedInputs": []
+      }
+    ],
+    "exercise": {
+      "drained": 31,
+      "workoutDrained": 13,
+      "stepDrained": 17,
+      "workoutsCounted": 1,
+      "workoutsSeenByHr": 0,
+      "stepsCounted": true
+    }
+  },
+  "row": {
+    "anchor": 71,
+    "anchor_source": "readiness",
+    "end_value": 38,
+    "day_min": 38,
+    "day_max": 58,
+    "total_charged": 0,
+    "total_drained": 33,
+    "resting_hr": 53,
+    "hr_max": 190,
+    "hr_max_observed": 88,
+    "hr_sample_count": 48,
+    "model_version": "v9:rest+9bpm:chg0.12:drn0.08:str0.02:hrmax-observed:oura-rule:oura-stress:exw0.5:exs0.45:cap1.5:pm0.8:algv"
+  }
+}

@@ -1,6 +1,7 @@
 import { timeAgo } from '@trainingai/shared/format/time-ago';
 import { useState } from 'react';
-import { Pressable } from 'react-native';
+import { Pressable } from '../../../shared/ui/Pressable';
+import { TouchSurface } from '../../../shared/ui/TouchSurface';
 import {
   AppButton,
   AppText,
@@ -33,7 +34,13 @@ import { feedIconName, leaderIconName } from '../data/feed-icons';
 function relative(iso: string) {
   return timeAgo(iso) ?? 'Date unavailable';
 }
-export function FriendsPanel({ openProfile }: { openProfile: (id: string) => void }) {
+export function FriendsPanel({
+  openProfile,
+  openAccount,
+}: {
+  openProfile: (id: string) => void;
+  openAccount: () => void;
+}) {
   const { theme } = useTheme();
   const [view, setView] = useState('feed'),
     [manage, setManage] = useState(false),
@@ -90,6 +97,8 @@ export function FriendsPanel({ openProfile }: { openProfile: (id: string) => voi
         <StateCard
           title="Connect your account"
           message="Sign in to add friends and share your progress."
+          action="Sign in"
+          onAction={openAccount}
         />
       ) : (
         <>
@@ -134,47 +143,52 @@ export function FriendsPanel({ openProfile }: { openProfile: (id: string) => voi
               />
             ) : view === 'feed' ? (
               feed.data?.events.length ? (
-                feed.data.events.map((event, index) => (
-                  <Pressable
-                    key={`${event.userId}:${event.occurredAt}:${index}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${event.displayName}: ${feedText(event)}`}
-                    onPress={() => openProfile(event.userId)}
-                    style={{
-                      borderBottomWidth: 1,
-                      borderBottomColor: theme.colors.border,
-                      paddingVertical: theme.spacing.md,
-                    }}
-                  >
-                    <Stack direction="row" align="flex-start">
-                      <Avatar
-                        name={event.displayName}
-                        uri={event.avatar}
-                        size={theme.sizes.touchTarget}
-                      />
-                      <Stack style={{ flex: 1 }} gap="xs">
-                        <Stack direction="row" align="center" wrap>
-                          <AppText variant="label">{event.displayName}</AppText>
-                          {event.equippedTitle && (
-                            <Badge label={titleLabel(event.equippedTitle)!} />
-                          )}
-                        </Stack>
-                        <Stack direction="row" align="center">
-                          <Icon
-                            name={feedIconName(event.type)}
-                            color={event.type === 'pr' ? theme.friends.purple : theme.friends.gold}
-                          />
-                          <AppText variant="caption" style={{ flex: 1 }}>
-                            {feedText(event)}
+                feed.data.events.map((event, index) => {
+                  const user = feed.data!.users[event.userId];
+                  const displayName = user?.displayName ?? event.displayName;
+                  const equippedTitle = user?.equippedTitle ?? event.equippedTitle;
+                  return (
+                    <Pressable
+                      key={`${event.userId}:${event.occurredAt}:${index}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${displayName}: ${feedText(event)}`}
+                      onPress={() => openProfile(event.userId)}
+                      style={{
+                        borderBottomWidth: 1,
+                        borderBottomColor: theme.colors.border,
+                        paddingVertical: theme.spacing.md,
+                      }}
+                    >
+                      <Stack direction="row" align="flex-start">
+                        <Avatar
+                          name={displayName}
+                          uri={user?.avatar ?? event.avatar}
+                          size={theme.sizes.touchTarget}
+                        />
+                        <Stack style={{ flex: 1 }} gap="xs">
+                          <Stack direction="row" align="center" wrap>
+                            <AppText variant="label">{displayName}</AppText>
+                            {equippedTitle && (
+                              <Badge label={titleLabel(equippedTitle)!} />
+                            )}
+                          </Stack>
+                          <Stack direction="row" align="center">
+                            <Icon
+                              name={feedIconName(event.type)}
+                              color={event.type === 'pr' ? theme.friends.purple : theme.friends.gold}
+                            />
+                            <AppText variant="caption" style={{ flex: 1 }}>
+                              {feedText(event)}
+                            </AppText>
+                          </Stack>
+                          <AppText variant="micro" tone="muted">
+                            {relative(event.occurredAt)}
                           </AppText>
                         </Stack>
-                        <AppText variant="micro" tone="muted">
-                          {relative(event.occurredAt)}
-                        </AppText>
                       </Stack>
-                    </Stack>
-                  </Pressable>
-                ))
+                    </Pressable>
+                  );
+                })
               ) : (
                 <StateCard
                   title="No friend activity yet"
@@ -190,7 +204,7 @@ export function FriendsPanel({ openProfile }: { openProfile: (id: string) => voi
                     myValue > 0 &&
                     Math.abs(value - myValue) / Math.max(value, myValue) < 0.1;
                 return (
-                  <Pressable
+                  <TouchSurface
                     key={entry.userId}
                     accessibilityRole="button"
                     accessibilityLabel={`Rank ${index + 1}, ${entry.displayName}${entry.isSelf ? ', you' : ''}, ${rankLabel(value, period, metric)}`}
@@ -224,7 +238,7 @@ export function FriendsPanel({ openProfile }: { openProfile: (id: string) => voi
                         {index === 0 && <Icon name={leaderIconName} color={theme.friends.gold} />}
                       </Stack>
                     </Card>
-                  </Pressable>
+                  </TouchSurface>
                 );
               })
             ) : (

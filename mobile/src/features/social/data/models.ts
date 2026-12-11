@@ -1,4 +1,7 @@
+import { formatLifetimeVolume, formatVolumeKg } from '@trainingai/shared/format/number';
+import { formatLoadKg } from '@trainingai/shared/format/units';
 import { z } from 'zod';
+import { isMarked } from '../../../core/sync/marked-answer.ts';
 import { titleName } from '../../rewards/data/view.ts';
 export const userSchema = z.object({
   id: z.string(),
@@ -23,10 +26,19 @@ export const friendsSpec = {
   ttl: 300000,
   schema: z.object({ friendships: z.array(friendshipSchema) }),
 };
+// Each friend is sent once in `users` and events refer to them by id; an event's own `avatar` is
+// null from the server since then. `users` defaults to empty so a feed cached before it still reads.
+const feedUserSchema = z.object({
+  displayName: z.string(),
+  avatar: z.string().nullable(),
+  equippedTitle: z.string().nullable(),
+});
+export type FeedUser = z.infer<typeof feedUserSchema>;
 export const feedSpec = {
   path: '/api/friends/feed',
   ttl: 60000,
   schema: z.object({
+    users: z.record(z.string(), feedUserSchema).default({}),
     events: z.array(
       z.object({
         type: z.enum(['pr', 'level_up', 'achievement', 'season_badge']),
@@ -86,7 +98,9 @@ export function rankValue(entry: LeaderboardEntry, period: Period, metric: Metri
 }
 export function rankLabel(value: number, period: Period, metric: Metric) {
   return metric === 'volume'
-    ? `${(value / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })}k kg`
+    ? period === 'weekly'
+      ? formatVolumeKg(value)
+      : formatLifetimeVolume(value)
     : metric === 'streak'
       ? `${value} ${period === 'weekly' ? 'weeks' : 'days'}`
       : String(value);
@@ -119,7 +133,12 @@ export const friendProfileSpec = (id: string) => ({
   path: `/api/profile/${z.uuid().parse(id)}`,
   ttl: 60000,
   cache: () => false,
+  // The trophies were judged without a read (#4553): such an answer never replaces a good copy of this
+  // profile held for under half an hour. The profile is never saved, so only the one on screen is held.
+  degraded: isMarked,
   schema: z.object({
+    // Present only when a read was lost.
+    degraded: z.array(z.string()).optional(),
     id: z.string(),
     displayName: z.string().nullable(),
     name: z.string().nullable(),
@@ -140,14 +159,13 @@ export const friendProfileSpec = (id: string) => ({
     achievements: z.array(achievementSchema),
   }),
 });
-export type PublicProfile = z.infer<ReturnType<typeof friendProfileSpec>['schema']>;
 export function titleLabel(key: string | null | undefined) {
   return titleName(key);
 }
 export function feedText(event: z.infer<typeof feedSpec.schema>['events'][number]) {
   const p = event.payload;
   if (event.type === 'pr') {
-    return `Hit a new PR on ${p.exerciseName ?? 'an exercise'}${p.weightKg == null ? '' : ` — ${Math.round(p.weightKg)} kg`}`;
+    return `Hit a new PR on ${p.exerciseName ?? 'an exercise'}${p.weightKg == null ? '' : ` — ${formatLoadKg(p.weightKg)}`}`;
   }
   if (event.type === 'level_up') {
     return `Reached level ${p.level ?? '—'}`;

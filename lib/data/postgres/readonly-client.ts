@@ -1,4 +1,5 @@
 import { Pool, type QueryResult, type QueryResultRow } from 'pg'
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * Isolated connection pool for the read-only query endpoint.
@@ -53,7 +54,7 @@ export function getReadonlyPool(): Pool {
     // Same non-negotiable as the main pool: without an 'error' listener, an error on an idle client
     // surfaces as an unhandledRejection and crash-loops the process.
     _pool.on('error', (err) => {
-      console.error('[pg readonly pool] idle client error:', (err as Error).message)
+      logError('[pg readonly pool] idle client error:', err)
     })
   }
   return _pool
@@ -127,7 +128,7 @@ export const SCOPED_STATEMENT_TIMEOUT_MS = 10_000
 export async function runScoped<R extends QueryResultRow = QueryResultRow>(
   pool: Pool,
   sql: string,
-  opts: { ownerId?: string; timeoutMs?: number } = {},
+  opts: { ownerId?: string; timeoutMs?: number; values?: unknown[] } = {},
 ): Promise<QueryResult<R>> {
   const client = await pool.connect()
   try {
@@ -150,7 +151,7 @@ export async function runScoped<R extends QueryResultRow = QueryResultRow>(
         }
         await client.query(`SET LOCAL app.claude_ro_owner = '${opts.ownerId}'`)
       }
-      return await client.query<R>(sql)
+      return opts.values ? await client.query<R>(sql, opts.values) : await client.query<R>(sql)
     } finally {
       // Always, including after a failed query: an aborted transaction still holds its connection's
       // state until something ends it.

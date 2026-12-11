@@ -29,6 +29,7 @@ import {
   exerciseSetCount,
   rpePrefill,
   sessionContextLabel,
+  sessionIntensityForLog,
 } from "@/components/workout/utils";
 import { estimateOneRm, isDeloadedForEstimate } from "@trainingai/shared/1rm";
 import { rpeSourcesPayload } from "@trainingai/shared/workout/rpe-source";
@@ -63,6 +64,7 @@ import type { Injury } from "@trainingai/shared/types/injury";
 import type { ExerciseLibraryEntry } from "@trainingai/shared/types/program";
 import { InjurySwapSheet } from "@/components/workout/injury-swap-sheet";
 import type { SessionPeriodization } from "@trainingai/shared/types/ai-periodization";
+import { hidePrescriptionAgedOutOnScreen } from "@trainingai/shared/ai-periodization/prescription-expiry";
 
 const DoneScreen = dynamic(() => import("@/components/workout/done-screen").then(m => m.DoneScreen), { ssr: false });
 
@@ -466,15 +468,19 @@ export default function WorkoutScreen({ sessionType, userId, aiDeload, wasOverri
     };
     const cacheKey = `ai-periodization-session:${programSessionId}`;
     // Instant paint from the last-known state, then revalidate.
+    // #3716: an aged-out prescription is not the plan, so it never reaches the card or the Deload
+    // default. The server leaves it out; a seed cached before it expired still carries it.
+    const forScreen = (d: PeriodizationResponse): PeriodizationResponse =>
+      ({ ...d, state: hidePrescriptionAgedOutOnScreen(d.state) });
     const seed = readCacheSync<PeriodizationResponse>(cacheKey);
-    if (seed) setPeriodization(seed);
+    if (seed) setPeriodization(forScreen(seed));
     setPeriodizationLoading(true);
     fetch(`/api/ai-periodization/session/${programSessionId}`, opts?.afterWrite ? { cache: 'no-store' } : undefined)
       .then(async (res) => {
         if (reqId !== periodizationReqRef.current) return; // superseded by a newer request
         if (res.ok) {
           const d = await res.json() as PeriodizationResponse;
-          setPeriodization(d);
+          setPeriodization(forScreen(d));
           setCached(cacheKey, d, TTL_MEDIUM);
         } else if (res.status === 404 && staleSessionIdRecoveredRef.current !== programSessionId) {
           // Stranded session id: the on-device program mirror is out of sync after an edit,
@@ -1194,7 +1200,11 @@ export default function WorkoutScreen({ sessionType, userId, aiDeload, wasOverri
     const isBaseline = phaseStatus?.isBaseline ?? false;
     // Mirrors the server's deloaded gate (Q-115): a session-level static deload phase or an
     // AI per-exercise/whole-session deload must never feed the 1RM estimate, baseline excepted.
-    const isAnyDeload = deload || (phaseStatus?.isDeloadActive ?? false);
+    const { fields: intensityFields, isAnyDeload } = sessionIntensityForLog({
+      deload, urlOverride: !!wasOverride, overrideFull,
+      phaseDeloadActive: phaseStatus?.isDeloadActive ?? false,
+      isAiDynamic: periodization?.state != null,
+    });
     const { estimated1rm: newEst1rm, target80 } = estimateOneRm(
       snapWeights.map((w, i) => ({ weightKg: w, reps: snapReps[i] ?? 0 })),
       {
@@ -1253,6 +1263,7 @@ export default function WorkoutScreen({ sessionType, userId, aiDeload, wasOverri
       progressionStyle: ex.progressionStyle ?? undefined,
       plannedWeights: plannedWeightsPayload(ex, snapWeights.length), // #2445
       prescriptionBasisKg: prescriptionBasisPayload(ex, snapWeights.length), // issue 2200
+      liftOneShotSetAt: ex.liftPreference?.oneShotSetAt, // #3896: which one-shot this plan carried
       styleName: ex.styleName ?? undefined,
       styleId: ex.styleId,
       muscleGroups: ex.muscleGroups?.length ? ex.muscleGroups : undefined,
@@ -1262,8 +1273,7 @@ export default function WorkoutScreen({ sessionType, userId, aiDeload, wasOverri
       rpeSources: rpeSourcesPayload(snapRpeValues.slice(0, snapWeights.length), snapRpeRated), // #2450
       estimated1rm: newEst1rm,
       target80,
-      ...(deload ? { intensityMode: 'deload' as const } : {}),
-      ...(wasOverride ? { wasOverride: true } : {}),
+      ...intensityFields, // #3877(a): the Full toggle's override, not only the URL's
       ...(ex.deloaded ? { exerciseDeloaded: true } : {}),
     };
 
@@ -1352,7 +1362,8 @@ export default function WorkoutScreen({ sessionType, userId, aiDeload, wasOverri
   // BF-155: the timing arrays are absent on purpose — the body reads them through getState().
   }, [effectiveExercises, store.currentIdx, store.currentSet, store.sets, sessionType,
       sessionDisplayName, programSessionId, store.accumulatedRestMs, store.exerciseStartMs,
-      store.lastExerciseEndMs, store.workoutSessionId, store.workoutStartMs, store.warmupEndedMs, phaseStatus, deload]);
+      store.lastExerciseEndMs, store.workoutSessionId, store.workoutStartMs, store.warmupEndedMs, phaseStatus, deload,
+      overrideFull, wasOverride, periodization?.state]);
 
   // ── Screen keep-awake ─────────────────────────────────────────────────────
 

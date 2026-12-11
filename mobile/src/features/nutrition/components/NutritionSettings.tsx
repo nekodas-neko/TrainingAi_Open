@@ -1,15 +1,20 @@
+import { numberFromTyped } from '../../../shared/decimal-input';
+import { mealTypeSubtitle, movedMealIds } from '../data/meal-type-rows';
+import { targetsPayload } from '../data/targets-payload.ts';
 import {
   caloriesFromMacros,
   carbsFromRemainder,
   MACRO_GOAL_TOLERANCE_KCAL,
 } from '@trainingai/shared/nutrition/goal-recommendation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import {
   AppButton,
   AppText,
   Card,
   Grid,
+  Icon,
+  IconTileGrid,
   ListRow,
   NumericStepper,
   Picker,
@@ -25,16 +30,28 @@ import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useNutrition } from '../data/NutritionProvider';
 import { mealTypeBody } from '../data/models';
+import { MEAL_TYPE_ICON_CHOICES, mealTypeIconName } from './meal-type-icon-names';
 import { GoalRecommendation } from './GoalRecommendation';
 import { NutritionReminders } from '../../platform/components/NutritionReminders';
+import { ReminderPreferenceSwitch } from '../../platform/components/ReminderPreferenceSwitch';
+import { formatKcal } from '@trainingai/shared/format/number';
 const formSchema = z.object({
   name: z.string(),
   emoji: z.string(),
   timeStartHour: z.string(),
   timeEndHour: z.string(),
   required: z.boolean(),
+  // The current app's "Remind me if not logged" (#3653). Defaulted so a draft saved before it parses.
+  remindersEnabled: z.boolean().default(true),
 });
-const empty = { name: '', emoji: '🍽️', timeStartHour: '0', timeEndHour: '24', required: true };
+const empty = {
+  name: '',
+  emoji: '🍽️',
+  timeStartHour: '0',
+  timeEndHour: '24',
+  required: true,
+  remindersEnabled: true,
+};
 export function NutritionSettings({ onClose }: { onClose: () => void }) {
   const n = useNutrition();
   const resources = useWorkoutResources();
@@ -109,6 +126,7 @@ export function NutritionSettings({ onClose }: { onClose: () => void }) {
           <AppText variant="eyebrow" tone="muted">
             Meal Reminders
           </AppText>
+          <ReminderPreferenceSwitch name="mealReminders" />
           <NutritionReminders kind="meal" />
           <AppText variant="eyebrow" tone="muted">
             Meal Types
@@ -116,8 +134,10 @@ export function NutritionSettings({ onClose }: { onClose: () => void }) {
           {n.view.mealTypes.map((mt, index) => (
             <Card key={mt.id}>
               <ListRow
-                title={mt.emoji + ' ' + mt.name}
-                subtitle={`${mt.timeStartHour}:00–${mt.timeEndHour}:00 · ${mt.required ? 'Required' : 'Optional'}`}
+                divider={false}
+                title={mt.name}
+                leading={<Icon name={mealTypeIconName(mt.emoji)} tone="brand" />}
+                subtitle={mealTypeSubtitle(mt)}
                 onPress={() => {
                   setError(null);
                   setSeed({
@@ -126,6 +146,7 @@ export function NutritionSettings({ onClose }: { onClose: () => void }) {
                     timeStartHour: String(mt.timeStartHour),
                     timeEndHour: String(mt.timeEndHour),
                     required: mt.required,
+                    remindersEnabled: mt.remindersEnabled,
                   });
                   setEdit(mt.id);
                 }}
@@ -136,18 +157,33 @@ export function NutritionSettings({ onClose }: { onClose: () => void }) {
                   variant="ghost"
                   disabled={busy || index === 0}
                   onPress={() =>
-                    void action(() => {
-                      const ids = n.view.mealTypes.map((x) => x.id);
-                      [ids[index - 1], ids[index]] = [ids[index], ids[index - 1]];
-                      return resources!.write(
+                    void action(() =>
+                      resources!.write(
                         'PATCH',
                         '/api/nutrition/meal-types',
-                        { orderedIds: ids },
+                        { orderedIds: movedMealIds(n.view.mealTypes.map((x) => x.id), index, 'up') },
                         ['/api/nutrition/meal-types'],
-                      );
-                    })
+                      ),
+                    )
                   }
                 />
+                {index < n.view.mealTypes.length - 1 && (
+                <AppButton
+                  title="Move down"
+                  variant="ghost"
+                  disabled={busy}
+                  onPress={() =>
+                    void action(() =>
+                      resources!.write(
+                        'PATCH',
+                        '/api/nutrition/meal-types',
+                        { orderedIds: movedMealIds(n.view.mealTypes.map((x) => x.id), index, 'down') },
+                        ['/api/nutrition/meal-types'],
+                      ),
+                    )
+                  }
+                />
+                )}
                 <AppButton
                   title="Delete"
                   variant="danger"
@@ -179,10 +215,15 @@ export function NutritionSettings({ onClose }: { onClose: () => void }) {
             value={f.name}
             onChangeText={(name) => draft.setValue({ ...f, name })}
           />
-          <TextField
-            label="Emoji"
-            value={f.emoji}
-            onChangeText={(emoji) => draft.setValue({ ...f, emoji })}
+          <AppText variant="label">Icon</AppText>
+          <IconTileGrid
+            options={MEAL_TYPE_ICON_CHOICES.map(({ emoji, label, icon }) => ({
+              id: emoji,
+              label,
+              icon,
+            }))}
+            selectedId={f.emoji}
+            onSelect={(emoji) => draft.setValue({ ...f, emoji })}
           />
           <Grid columns={2}>
             <NumericStepper
@@ -201,6 +242,11 @@ export function NutritionSettings({ onClose }: { onClose: () => void }) {
             />
           </Grid>
           <SwitchRow
+            label="Remind me if not logged"
+            value={f.remindersEnabled}
+            onValueChange={(remindersEnabled) => draft.setValue({ ...f, remindersEnabled })}
+          />
+          <SwitchRow
             label="Required meal"
             value={f.required}
             onValueChange={(required) => draft.setValue({ ...f, required })}
@@ -217,7 +263,6 @@ export function NutritionSettings({ onClose }: { onClose: () => void }) {
                   timeStartHour: Number(f.timeStartHour),
                   timeEndHour: Number(f.timeEndHour),
                   sortOrder: existing?.sortOrder ?? n.view.mealTypes.length,
-                  remindersEnabled: existing?.remindersEnabled ?? false,
                 });
                 await resources!.write(
                   edit === 'new' ? 'POST' : 'PUT',
@@ -288,12 +333,12 @@ function NutritionTargetsEditor({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState(false);
   const macros = {
-    proteinG: Number(draft.value.proteinG) || 0,
-    carbsG: Number(draft.value.carbsG) || 0,
-    fatG: Number(draft.value.fatG) || 0,
+    proteinG: numberFromTyped(draft.value.proteinG ?? '') || 0,
+    carbsG: numberFromTyped(draft.value.carbsG ?? '') || 0,
+    fatG: numberFromTyped(draft.value.fatG ?? '') || 0,
   };
   const implied = caloriesFromMacros(macros);
-  const goal = Number(draft.value.calories);
+  const goal = numberFromTyped(draft.value.calories ?? '');
   const mismatch =
     goal > 0 && implied > 0 && Math.abs(implied - goal) > MACRO_GOAL_TOLERANCE_KCAL;
   return (
@@ -329,15 +374,7 @@ function NutritionTargetsEditor({ onClose }: { onClose: () => void }) {
           }
           setBusy(true);
           try {
-            const payload = Object.fromEntries(
-              Object.entries(draft.value)
-                .filter(
-                  ([key, value]) =>
-                    ['calories', 'proteinG', 'carbsG', 'fatG', 'fiberG'].includes(key) &&
-                    value.trim(),
-                )
-                .map(([key, value]) => [key, Number(value)]),
-            );
+            const payload = targetsPayload(draft.value);
             await n.store?.queueHttp('targets', n.today, payload);
             await resources?.clearDraft('nutrition-targets-editor');
             onClose();
@@ -351,12 +388,12 @@ function NutritionTargetsEditor({ onClose }: { onClose: () => void }) {
       {mismatch && (
         <Card>
           <AppText>
-            Your macros come to {Math.round(implied)} kcal —{' '}
+            Your macros come to {formatKcal(implied)} —{' '}
             {Math.abs(Math.round(implied - goal))} {implied > goal ? 'more' : 'less'} than the
             calorie target.
           </AppText>
           <AppButton
-            title={'Fit carbs to ' + Math.round(goal) + ' kcal'}
+            title={'Fit carbs to ' + formatKcal(goal)}
             variant="secondary"
             onPress={() =>
               draft.setValue({
@@ -385,8 +422,11 @@ function NutritionTargetsEditor({ onClose }: { onClose: () => void }) {
 }
 export function NutritionTargets({ onClose }: { onClose: () => void }) {
   const n = useNutrition();
+  // Refresh when the store is replaced; the latest refresh is read through a ref.
+  const refreshRef = useRef(n.refresh);
+  refreshRef.current = n.refresh;
   useEffect(() => {
-    n.refresh();
+    refreshRef.current();
   }, [n.store]);
   return n.loaded.includes('targets') ? (
     <NutritionTargetsEditor onClose={onClose} />

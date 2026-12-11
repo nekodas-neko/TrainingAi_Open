@@ -38,7 +38,7 @@ export type FoodEntry = Pick<
   | 'imageDataUri'
 > & { id?: string; quantityMultiplier: number };
 export function normaliseFood(input: FoodEntry, id: string) {
-  const { quantityMultiplier, ...food } = input;
+  const { quantityMultiplier: _quantityMultiplier, ...food } = input;
   // #2876: the server's rule, shared. A hand-entered food keeps its values; a scan gets the repair.
   return FoodItemPushSchema.parse({
     ...food,
@@ -61,4 +61,17 @@ export function normaliseFood(input: FoodEntry, id: string) {
       food.source,
     ),
   });
+}
+
+// What a failed save shows, never the schema's issue list. A schema failure at a food site
+// (`{ food: true }`) reads through foodValidationMessage; anywhere else it is the site's own
+// fallback sentence, since "Enter a food name." means nothing on a goal or a meal plan. Any other
+// error keeps its own message.
+export function saveErrorMessage(
+  cause: unknown,
+  fallback: string,
+  options: { food?: boolean } = {},
+): string {
+  if (cause instanceof z.ZodError) return options.food ? foodValidationMessage(cause) : fallback;
+  return cause instanceof Error && cause.message ? cause.message : fallback;
 }

@@ -42,6 +42,24 @@ export function nearestReading(
   return best
 }
 
+/** Seconds from `fromMs` to the first reading in (fromMs, toMs] with bpm ≤ threshold.
+ *  `hadData` distinguishes "searched a populated window and never crossed" (censored →
+ *  recovered=false) from "no readings to look at" (unknown → recovered=null). Readings are assumed
+ *  sorted ascending by timestamp. */
+export function firstCrossingSec(
+  readings: HrReading[], fromMs: number, toMs: number, threshold: number,
+): { sec: number | null; hadData: boolean } {
+  let hadData = false
+  for (const r of readings) {
+    const t = r.timestamp.getTime()
+    if (t <= fromMs) continue
+    if (t > toMs) break
+    hadData = true
+    if (r.bpm <= threshold) return { sec: Math.round((t - fromMs) / 1000), hadData: true }
+  }
+  return { sec: null, hadData }
+}
+
 export function nearestBpm(readings: HrReading[], target: Date, windowMs = 90_000): number | null {
   return nearestReading(readings, target, windowMs)?.bpm ?? null
 }
@@ -68,10 +86,15 @@ export function nearestBpm(readings: HrReading[], target: Date, windowMs = 90_00
 export const HRR1_SEPARATION_MIN_MS = 45_000
 export const HRR1_SEPARATION_MAX_MS = 75_000
 
-// Max HR in the window [target - windowMs, target + 30s]
-function peakBpmBefore(readings: HrReading[], target: Date, windowMs = 90_000): number | null {
-  const from = target.getTime() - windowMs
-  const to   = target.getTime() + 30_000
+/** The window a set's peak is taken over, around its log time: 90 s before to 30 s after. Exported
+ *  so the per-set density check (`setHrMeasured`, #3839) counts readings in the same window. */
+export const SET_PEAK_BEFORE_MS = 90_000
+export const SET_PEAK_AFTER_MS = 30_000
+
+// Max HR in the window [target - SET_PEAK_BEFORE_MS, target + SET_PEAK_AFTER_MS]
+function peakBpmBefore(readings: HrReading[], target: Date): number | null {
+  const from = target.getTime() - SET_PEAK_BEFORE_MS
+  const to   = target.getTime() + SET_PEAK_AFTER_MS
   const inWindow = readings.filter(r => r.timestamp.getTime() >= from && r.timestamp.getTime() <= to)
   if (inWindow.length === 0) return null
   return Math.max(...inWindow.map(r => r.bpm))

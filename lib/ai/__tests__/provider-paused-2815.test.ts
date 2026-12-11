@@ -106,7 +106,7 @@ describe('noteAiBillingError — one owner-visible row an hour', () => {
 
 describe('the AI chokepoint raises the signal for every route', () => {
   it('withAiLogging records a billing refusal and rethrows the original error', async () => {
-    await expect(withAiLogging({ section: 'x', userId: 'someone-else' }, async () => { throw DEPLETED })).rejects.toBe(DEPLETED)
+    await expect(withAiLogging({ section: 'prescription', userId: 'someone-else' }, async () => { throw DEPLETED })).rejects.toBe(DEPLETED)
     await flush()
     const rows = insertErrorEvent.mock.calls.map(c => c[0] as { userId: string; message: string })
     expect(rows).toHaveLength(1)
@@ -115,7 +115,7 @@ describe('the AI chokepoint raises the signal for every route', () => {
   })
 
   it('does not signal a transient failure', async () => {
-    await expect(withAiLogging({ section: 'x' }, async () => { throw apiError(400, 'Invalid JSON payload') }, () => false)).rejects.toThrow()
+    await expect(withAiLogging({ section: 'prescription' }, async () => { throw apiError(400, 'Invalid JSON payload') }, () => false)).rejects.toThrow()
     await flush()
     expect(insertErrorEvent).not.toHaveBeenCalled()
   })
@@ -135,12 +135,50 @@ describe('every AI route answers a billing failure with the paused notice', () =
   const routes = walk(path.join(ROOT, 'app/api')).filter(p => /loggedGenerate(Object|Text)|loggedStreamText|withAiLogging/.test(readFileSync(p, 'utf8')))
 
   it('finds the AI routes', () => {
-    // 10 until #3286 took the model out of `daily-digest` and `session-explain/insight`. Lower it
-    // when a route genuinely goes; never raise it to paper over one that stopped matching.
-    expect(routes.length).toBeGreaterThanOrEqual(8)
+    // 10 until #3286 took the model out of `daily-digest` and `session-explain/insight`, 8 until
+    // #3748 took it out of the workout recap. Lower it when a route genuinely goes; never raise it
+    // to paper over one that stopped matching.
+    expect(routes.length).toBeGreaterThanOrEqual(7)
   })
 
   it.each(routes.map(p => [path.relative(ROOT, p), p]))('%s', (_rel, p) => {
     expect(readFileSync(p as string, 'utf8')).toMatch(/aiPausedResponse\(/)
+  })
+})
+
+/**
+ * #3803: the model is also called from modules a route imports — the workout prescription and the
+ * meal top-up — which the route scan above never reads. Both catch the failure and fall back on
+ * purpose (the program's own numbers; the meal left short), so the route never sees a billing
+ * error and cannot answer with the notice. What keeps the paused banner true for them is that the
+ * call goes through the logged chokepoint, whose failure path records the billing error
+ * (`noteAiBillingError` in `withAiLogging`). A bare `generateObject` here would skip that, and a
+ * dead balance would read as the model being quiet. Found through the import of
+ * `@/lib/ai/instrument`, as in prose-guards.test.ts; `lib/ai/` is the chokepoint itself.
+ */
+describe('a model call outside a route still records a billing failure', () => {
+  const ROOT = path.resolve(__dirname, '../../..')
+  const SKIP = new Set(['__tests__', '__check_fixture__', 'node_modules'])
+  const walk = (dir: string): string[] =>
+    readdirSync(dir).filter(n => !SKIP.has(n)).flatMap(n => {
+      const p = path.join(dir, n)
+      if (statSync(p).isDirectory()) return path.relative(ROOT, p) === 'lib/ai' ? [] : walk(p)
+      return /\.tsx?$/.test(n) && !(n === 'route.ts' && path.relative(ROOT, p).startsWith('app/api')) ? [p] : []
+    })
+  const MODEL_CALL = /\b(generateObject|generateText|streamText|streamObject)\s*\(/
+  const modules = ['app', 'lib', 'packages', 'components'].flatMap(d => walk(path.join(ROOT, d))).filter(p => {
+    const src = readFileSync(p, 'utf8')
+    return /from '@\/lib\/ai\/instrument'/.test(src) && MODEL_CALL.test(src)
+  })
+
+  it('finds them', () => {
+    expect(modules.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it.each(modules.map(p => [path.relative(ROOT, p), p]))('%s calls the model only through the logged chokepoint', (_rel, p) => {
+    const src = readFileSync(p as string, 'utf8')
+    const raw = (src.match(new RegExp(MODEL_CALL.source, 'g')) ?? []).length
+    const logged = (src.match(/\b(loggedGenerateObject|loggedGenerateText|loggedStreamText|withAiLogging)\s*\(/g) ?? []).length
+    expect(logged, 'every model call is wrapped in a logged call').toBeGreaterThanOrEqual(raw)
   })
 })

@@ -24,6 +24,7 @@ const saveProgressionStyle = vi.fn(async (_userId: string, st: Record<string, un
 const listPhaseSets = vi.fn(async () => [] as Array<{ id: string }>)
 const listPrograms = vi.fn(async () => [] as Array<{ id: string; phaseSetId?: string }>)
 const progressionStyleIdsOwned = vi.fn(async () => true)
+const phaseSetIdOwned = vi.fn(async () => true)
 const autoRecalibrateCycleAnchor = vi.fn(async () => undefined)
 const updateProgramPhaseSettings = vi.fn(async () => undefined)
 const listProgressionStyles = vi.fn(async () => [])
@@ -37,7 +38,7 @@ vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: 'u-1' } }) }))
 vi.mock('@/lib/data', () => ({
   getRepository: async () => ({
     saveProgram, saveProgressionStyle, listPhaseSets, listPrograms,
-    progressionStyleIdsOwned, autoRecalibrateCycleAnchor, updateProgramPhaseSettings,
+    progressionStyleIdsOwned, phaseSetIdOwned, autoRecalibrateCycleAnchor, updateProgramPhaseSettings,
     listProgressionStyles, clearProgramPrescriptions, linkPhaseSetOwnership,
     listVolumeTargets, replaceVolumeTargets, deleteProgram,
   }),
@@ -62,7 +63,7 @@ const SESSION = {
   timeBudgetMinutes: 60,
   // `exerciseName`, not `name`, and no `sets` — see the header. This is the shape both producers
   // build and the shape `listPrograms` maps.
-  exercises: [{ id: '00000000-0000-4000-8000-00000000c001', exerciseName: 'Bench Press', styleId: null }],
+  exercises: [{ id: '00000000-0000-4000-8000-00000000c001', exerciseName: 'Bench Press', position: 0, styleId: null }],
 }
 
 /** What GET returns and the activate button posts straight back — dates as JSON strings, and every

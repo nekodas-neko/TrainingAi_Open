@@ -1,17 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
+import { READ } from '@trainingai/shared/health/read-names';
 import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
-import { fmtAest, DEFAULT_TZ, normalizeDateParam, dateStrMidnightInTz, shiftDateStr, todayInTz } from "@trainingai/shared/date-utils";
-import { ringValueStands } from '@trainingai/shared/health/source-rank'
+import { fmtAest, DEFAULT_TZ, normalizeDateParam, dateStrMidnightInTz, shiftDateStr, todayInTz, wallClockMinuteReader } from "@trainingai/shared/date-utils";
+import { beforeSourceSwitch } from '@trainingai/shared/health/source-rank'
 import { isPreRekey } from '@/lib/oura/cloud-freshness'
 import { isTemperatureBaselineCentred } from '@trainingai/shared/health/temperature-baseline-health'
 import { toZonedTime } from "date-fns-tz";
 import type { ActivityLog } from "@trainingai/shared/types";
 import { nightSessions } from '@trainingai/shared/health/sleep-night'
 import { reportServerError } from '@/lib/observability'
-import { loadActivityDay } from '@trainingai/shared/health/activity-day-load'
+import { activityDayBodyMetricsWindow, loadActivityDay } from '@trainingai/shared/health/activity-day-load'
+import { metricsInDateRange } from '@trainingai/shared/health/metrics-in-date-range'
 import { correctBodyFatPct } from '@trainingai/shared/health/body-fat-calibration'
 import { dayStepCount } from '@trainingai/shared/health/activity-steps'
+import { lostReads } from '@/lib/degraded-reads';
+import { readSwitchDay, SWITCH_DAY_READ } from '@trainingai/shared/health/switch-day-read';
+import { sessionActiveMin } from '@trainingai/shared/workout/active-duration'
 
 export interface DayExercise {
   name: string;
@@ -23,6 +28,10 @@ export interface DayExercise {
   setWeights: number[];
   sets: number | null;
   reps: number[];
+  /** The stored exercise volume (kg): the figure the weekly review and the scores read, which prices
+   *  a bodyweight set by body mass. A client must show this, not recompute it from `setWeights`
+   *  (#4255). Null when the log carries none. */
+  volume: number | null;
   timeToCompleteSet: number | null;
   loggedAt: string | null;
   exerciseLogId: string;
@@ -86,7 +95,8 @@ export interface DayScores {
 
 /** One bucket of the day's HR trace. Deliberately coarse — see DAY_HR_BUCKET_MIN. */
 export interface DayHrPoint {
-  /** Minutes past local midnight at the START of the bucket. */
+  /** Local wall-clock minute of the day (0–1439) at the START of the bucket. On a 25-hour day the
+   *  repeated hour's readings share one bucket (their mean); a 23-hour day has none for its missing hour. */
   minute: number;
   bpm: number;
 }
@@ -125,6 +135,8 @@ export interface DayLogResult {
   bodyTemp: DayBodyTemp | null;
   /** Whole-day HR, bucketed. Empty when the day has no HR samples. */
   hr: DayHrPoint[];
+  /** The reads this answer lost and fell back on, sorted; present only when one failed (#4547). */
+  degraded?: string[];
 }
 
 /**
@@ -173,6 +185,7 @@ export async function GET(req: NextRequest) {
       setWeights: el.sets.map(s => s.weightKg),
       sets: el.sets.length || null,
       reps: el.sets.map(s => s.reps),
+      volume: el.volume ?? null,
       timeToCompleteSet: el.timeToComplete ?? null,
       loggedAt: el.loggedAt.toISOString(),
       exerciseLogId: el.id,
@@ -218,20 +231,50 @@ export async function GET(req: NextRequest) {
     const completedMs = ws.completedAt?.getTime();
     const endMs = completedMs != null && completedMs >= startMs ? completedMs : reconstructedEndMs;
     workoutDurationsById[ws.id] = {
-      start: fmtMs(startMs),
-      end:   fmtMs(endMs),
-      minutes: Math.round((endMs - startMs) / 60000),
+      // Display strings ("7:51 am") in the user's zone; without it every user got Brisbane's clock.
+      start: fmtMs(startMs, tz),
+      end:   fmtMs(endMs, tz),
+      // Active time: the span less any pause (#3266), the same figure every other screen shows.
+      minutes: Math.round(sessionActiveMin(new Date(startMs), new Date(endMs), ws.pausedSec)),
     };
   }
 
   const pgDate = date.replace(/\//g, "-");
+  // #3793 ⑧: today's live Activity score (below) reads the day's activity logs and 28 days of body
+  // metrics. This route reads the same logs and the one day of metrics, so for today each is read
+  // once and shared. The `.catch` marks them handled: each is still awaited, and fails, where it was.
+  const isToday = pgDate === todayInTz(session.user.timezone ?? DEFAULT_TZ);
+  // From the day before as well (#3775): the live score lets an activity that started before
+  // midnight cover today's first minutes, as the finalised score does. The day's own list below
+  // keeps only today's.
+  const sharedActivityLogs = isToday ? repo.listActivityLogs(userId, shiftDateStr(pgDate, -1), pgDate) : null;
+  const sharedBodyMetrics = isToday ? repo.listBodyMetrics(userId, ...activityDayBodyMetricsWindow(pgDate)) : null;
+  sharedActivityLogs?.catch(() => {});
+  sharedBodyMetrics?.catch(() => {});
 
+  // #4338: the body-temperature reads (28 days of the ring's summary, the day Oura Cloud took over,
+  // and the day's Oura Cloud row) depend on nothing above, so they start with the first batch and the
+  // `beforeSourceSwitch` check below decides which answer is used. They used to start one after
+  // another once everything else had resolved. The `.catch` marks each handled: each is still awaited
+  // where it was and fails there (the switch day still reads as no switch). The Oura Cloud row is
+  // started whichever side of the switch the day is on, and is simply not used before it.
+  const dateIso = date.replace(/\//g, '-');
+  const tempWindowRead = repo.getOuraDailySummary(userId, shiftDateStr(dateIso, -27), dateIso);
+  const switchDayRead = readSwitchDay(repo, userId);
+  const cloudDayRead = repo.getOuraDaily(userId, dateIso, dateIso);
+  tempWindowRead.catch(() => {});
+  cloudDayRead.catch(() => {});
+
+  // #4547: the settled reads below answer absence on a failure ("no night", no scores); the loss is named.
+  const reads = lostReads({ userId, route: 'day-log', tz: session.user.timezone ?? DEFAULT_TZ });
   // Body metadata from Postgres
   let bodyMeta: DayBodyMeta | null = null;
   try {
     const [metricRows, bodyFatCalibration] = await Promise.all([
-      repo.listBodyMetrics(userId, pgDate, pgDate),
-      repo.getBodyFatCalibration(userId).catch(() => null),
+      sharedBodyMetrics
+        ? sharedBodyMetrics.then(rows => metricsInDateRange(rows, pgDate, pgDate))
+        : repo.listBodyMetrics(userId, pgDate, pgDate),
+      reads.settle(READ.bodyFat, repo.getBodyFatCalibration(userId), null),
     ]);
     if (metricRows.length > 0) {
       const m = metricRows[0];
@@ -262,7 +305,7 @@ export async function GET(req: NextRequest) {
         spo2Pct:            m.spo2Pct            ?? null,
       };
     }
-  } catch { /* no body metrics for this date */ }
+  } catch (e) { reads.lost(READ.bodyMetrics, e); /* no body metrics for this date */ }
 
   const tz = session.user.timezone ?? DEFAULT_TZ;
 
@@ -270,11 +313,32 @@ export async function GET(req: NextRequest) {
   // never blank the rest of the day, so they settle rather than reject.
   const dayMid = dateStrMidnightInTz(pgDate, tz);
   const nextMid = dateStrMidnightInTz(shiftDateStr(pgDate, 1), tz);
-  const [sleepRes, scoresRes, hrRes] = await Promise.allSettled([
-    repo.listSleepSessions(userId, pgDate, pgDate),
-    repo.getDerivedScoresForDay(userId, pgDate),
-    repo.getHrForWindow(userId, dayMid, nextMid),
+
+  // #2435: today's Activity score is no longer stored (a day is stored once it has ended), so for
+  // today it is scored live, by the same function the Activity screen uses. Without this the Move
+  // cell would be blank all day. It runs inside this batch (#3388), sharing the day's HR read with
+  // the trace below instead of fetching it a second time.
+  const hrRead = repo.getHrForWindow(userId, dayMid, nextMid);
+  const liveRead = isToday && sharedActivityLogs && sharedBodyMetrics
+    ? loadActivityDay(repo, userId, tz, pgDate, { hrRows: hrRead, activityLogs: sharedActivityLogs, bodyMetrics: sharedBodyMetrics, onDegraded: name => reads.lost(name) }).then(d => d.result?.score ?? null).catch(e => {
+        // A failed live score falls back to the stored value, but must leave an error_events row.
+        reportServerError(e, { userId, url: '/api/day-log' })
+        reads.lost(READ.activityScore)
+        return null
+      })
+    : Promise.resolve(null);
+  const [[sleepRes, scoresRes, hrRes], liveActivity] = await Promise.all([
+    Promise.allSettled([
+      repo.listSleepSessions(userId, pgDate, pgDate),
+      repo.getDerivedScoresForDay(userId, pgDate),
+      hrRead,
+    ]),
+    liveRead,
   ]);
+
+  if (sleepRes.status === 'rejected') reads.lost(READ.sleep, sleepRes.reason);
+  if (scoresRes.status === 'rejected') reads.lost(READ.scores, scoresRes.reason);
+  if (hrRes.status === 'rejected') reads.lost(READ.heartRateTrace, hrRes.reason);
 
   // Q-274: this was `sleepRes.value[0]`. `listSleepSessions` orders by DATE only, so within a date
   // the row order is whatever Postgres returns — and 15 dates in production carry two rows, a
@@ -310,16 +374,6 @@ export async function GET(req: NextRequest) {
       }
     : null;
 
-  // #2435: today's Activity score is no longer stored (a day is stored once it has ended), so for
-  // today it is scored live, by the same function the Activity screen uses. Without this the Move
-  // cell would be blank all day.
-  const liveActivity = pgDate === todayInTz(tz)
-    ? await loadActivityDay(repo, userId, tz, pgDate).then(d => d.result?.score ?? null).catch(e => {
-        // A failed live score falls back to the stored value, but must leave an error_events row.
-        reportServerError(e, { userId, url: '/api/day-log' })
-        return null
-      })
-    : null;
   const scores: DayScores | null = derived || liveActivity != null
     ? {
         readiness: derived?.readinessScore ?? null,
@@ -333,8 +387,11 @@ export async function GET(req: NextRequest) {
   const hr: DayHrPoint[] = [];
   if (hrRes.status === "fulfilled" && hrRes.value.length > 0) {
     const sums = new Map<number, { total: number; n: number }>();
+    const wallMinute = wallClockMinuteReader(dayMid.getTime(), tz);
     for (const row of hrRes.value) {
-      const mins = Math.floor((row.timestamp.getTime() - dayMid.getTime()) / 60_000);
+      // The clock-face minute, not minutes elapsed: on a 23- or 25-hour day the two part ways by an
+      // hour after the change, and the trace (and its x-axis) read the clock (#3428).
+      const mins = wallMinute(row.timestamp.getTime());
       if (mins < 0 || mins >= 1440) continue;
       const bucket = Math.floor(mins / DAY_HR_BUCKET_MIN) * DAY_HR_BUCKET_MIN;
       const cur = sums.get(bucket) ?? { total: 0, n: 0 };
@@ -346,7 +403,9 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  const activityLogs = await repo.listActivityLogs(userId, pgDate, pgDate);
+  const activityLogs = sharedActivityLogs
+    ? (await sharedActivityLogs).filter(a => a.date === pgDate)
+    : await repo.listActivityLogs(userId, pgDate, pgDate);
   // #3095: the day's steps are the device's plus indoor (treadmill) steps — whether the ring already
   // counts some of those is unknown, pending #3112 —
   // the one builder Home and the cardio week use, so the day screen reads the same figure.
@@ -376,12 +435,12 @@ export async function GET(req: NextRequest) {
   // cannot catch it — both forms are `string`, so the `find` just never matches and the field is
   // silently always null. The helper's own comment in `date-utils.ts` says to use the ISO form for
   // exactly these two consumers.
-  const dateIso = date.replace(/\//g, '-');
-  const [tempWindow, switchDay] = await Promise.all([
-    repo.getOuraDailySummary(userId, shiftDateStr(dateIso, -27), dateIso),
-    // A failed lookup reads as no switch, so the ring's value stands, as before the switch existed.
-    repo.getOuraCloudSwitchDay(userId).catch(() => null),
-  ]);
+  // (`dateIso` and the three reads are started above, with the first batch.) A failed switch-day
+  // lookup reads as no switch, so the ring's value stands, as before the switch existed.
+  const [tempWindow, switchDayResult] = await Promise.all([tempWindowRead, switchDayRead]);
+  // #4548: a lookup that failed still reads as no switch, and is named in the answer.
+  if (!switchDayResult.ok) reads.lost(SWITCH_DAY_READ);
+  const switchDay = switchDayResult.day;
   const daySummary = tempWindow.find(r => r.date === dateIso) ?? null;
   const tempTrusted = isTemperatureBaselineCentred(tempWindow.map(r => r.tempDevC));
   let bodyTemp: DayBodyTemp | null =
@@ -391,12 +450,12 @@ export async function GET(req: NextRequest) {
   // From the switch day the ring's row is a partial leftover, so the night's deviation is Oura's own
   // (the value readiness v8 scores for temperature, `resolveReadinessNightInputs`). It is already
   // relative to Oura's baseline, so the ring-baseline gate above does not apply; Oura sends no mean.
-  if (!ringValueStands(dateIso, switchDay)) {
-    const cloud = (await repo.getOuraDaily(userId, dateIso, dateIso)).find(r => r.date === dateIso);
+  if (!beforeSourceSwitch(dateIso, switchDay)) {
+    const cloud = (await cloudDayRead).find(r => r.date === dateIso);
     const dev = cloud != null && !isPreRekey(cloud.date) ? cloud.temperatureDeviation ?? null : null;
     bodyTemp = dev != null ? { meanC: null, devC: dev, source: 'oura_cloud' } : null;
   }
 
-  const result: DayLogResult = { date, exercises, bodyMeta, workoutDurationsById, activityLogs, sleep, scores, hr, bodyTemp };
+  const result: DayLogResult = { date, exercises, bodyMeta, workoutDurationsById, activityLogs, sleep, scores, hr, bodyTemp, ...reads.mark() };
   return NextResponse.json(result, { headers: { "Cache-Control": "private, no-store" } });
 }

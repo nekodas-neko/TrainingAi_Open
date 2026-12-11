@@ -6,6 +6,7 @@ import { TriangleAlertIcon, WifiOffIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BottomNav } from "@/components/shell/bottom-nav";
 import { reportClientError } from "@/lib/client-error";
+import { logError } from '@/lib/observability/log-error'
 
 export default function WorkoutError({
   error,
@@ -22,7 +23,7 @@ export default function WorkoutError({
       // K1: report to error_events like the root boundary does — a render crash
       // mid-workout (the most complex state machine in the app) was the only
       // boundary leaving no telemetry row.
-      console.error("Workout error boundary caught:", error);
+      logError("Workout error boundary caught:", error);
       reportClientError({
         message: error.message,
         stack: error.stack,
@@ -52,13 +53,13 @@ export default function WorkoutError({
           </>
         ) : (
           <>
-            <TriangleAlertIcon className="h-12 w-12 text-amber-500" />
+            <TriangleAlertIcon className="h-12 w-12 text-accent-amber" />
             <div>
               <h2 className="text-xl font-bold">Something went wrong</h2>
               <p className="mt-2 text-sm text-muted-foreground">
                 Your workout data has been saved. Tap below to recover.
               </p>
-              <p className="mt-3 max-w-xs break-all font-mono text-xs text-red-400">{error?.message}</p>
+              <p className="mt-3 max-w-xs break-all font-mono text-xs text-destructive">{error?.message}</p>
             </div>
             <Button className="bg-brand text-brand-foreground hover:opacity-90" onClick={reset}>
               Try again

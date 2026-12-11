@@ -15,10 +15,24 @@ let n = 0
 
 function repoWith(state: Record<string, unknown>, budget = 60): WorkoutRepository {
   const known: Record<string, unknown> = {
+    // #3927: the program and the stamp from one snapshot, as the adapter reads them.
+    getActiveProgramWithStructureStamp: async (u: string, id: string) => ({
+      program: await (known.getActiveProgram as (u: string) => unknown)(u),
+      structure: await (known.getSessionStructureStamp as ((u: string, id: string) => unknown) | undefined)?.(u, id),
+    }),
+    getSessionStructureStamp: async () => 'stamp-1',
     getActiveProgram: async () => ({ id: 'prog-1', sessions: [{ id: SESSION, timeBudgetMinutes: budget }] }),
     ensureSessionPeriodization: async () => state,
     reconcileSessionsInPhase: async () => undefined,
     getSessionPeriodization: async () => state,
+    // #3766: the program's phase is read from every row of the program, and its weeks from completions.
+    listSessionPeriodizationForProgram: async () => [{ phaseStartedAt: new Date(0), ...state }],
+    listProgramCompletions: async () => [],
+    listModelPhaseAnswers: async () => [],
+    setProgramPhase: async () => true,
+    setProgramPendingTransition: async () => undefined,
+    realignProgramPhase: async () => undefined,
+    voidSessionPrescription: async () => undefined,
   }
   return new Proxy({}, {
     get: (_t, prop: string) => known[prop] ?? (async () => { throw new Error(`reached generation (${prop})`) }),

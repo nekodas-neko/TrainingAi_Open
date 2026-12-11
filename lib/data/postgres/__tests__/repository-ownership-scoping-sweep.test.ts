@@ -229,6 +229,10 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
     } finally {
       c.release()
     }
+    // The fixture also inserts one exercise_library row for B; deleting B anonymises it (created_by
+    // SET NULL) and keeps it, so it is removed by id here (#4055).
+    const seededLibraryId = b?.rows.get('exercise_library')?.id
+    if (seededLibraryId) await pool.query(`DELETE FROM exercise_library WHERE id = $1`, [seededLibraryId]).catch(() => {})
     for (const row of createdCatalogue.reverse()) {
       const { __table, ...key } = row as { __table: string } & Record<string, unknown>
       const cols = Object.keys(key)
@@ -277,6 +281,9 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
     ['getWorkoutSessionsFrom', r => r.getWorkoutSessionsFrom(USER_A, FROM_TS)],
     ['getWorkoutSessionDetail', r => r.getWorkoutSessionDetail(USER_A, bId('workout_sessions'))],
     ['getSessionLoadsFrom', r => r.getSessionLoadsFrom(USER_A, FROM_TS)],
+    ['getSessionVolumesFrom', r => r.getSessionVolumesFrom(USER_A, FROM_TS)],
+    ['listExerciseNamesFrom', r => r.listExerciseNamesFrom(USER_A, FROM_TS)],
+    ['getBudgetWorkoutsFrom', r => r.getBudgetWorkoutsFrom(USER_A, FROM_TS)],
     ['getYearReviewTotals', r => r.getYearReviewTotals(USER_A, FROM_TS)],
     ['getYearReviewTopExercises', r => r.getYearReviewTopExercises(USER_A, FROM_TS, 10)],
     ['getPrescriptionBasisBefore', r => r.getPrescriptionBasisBefore(USER_A, bVal('exercise_logs', 'exercise_name'), TO_TS)],
@@ -299,13 +306,13 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
       v => { expect(leaked(v)).toEqual([]); expect(Object.values(v as object).flat()).toEqual([]) }],
     ['getSessionExercise1rms', r => r.getSessionExercise1rms(USER_A, bId('workout_sessions'))],
     // day keys and body metrics
-    ['listStepDayKeys', r => r.listStepDayKeys(USER_A, FROM, TO)],
     ['listSleepDayKeys', r => r.listSleepDayKeys(USER_A, FROM, TO)],
     ['listStepTotals', r => r.listStepTotals(USER_A, FROM, TO)],
     ['listFoodLogDayKeys', r => r.listFoodLogDayKeys(USER_A, FROM, TO)],
     ['listWeightDayKeys', r => r.listWeightDayKeys(USER_A, FROM, TO)],
     ['listCardioSessionCounts', r => r.listCardioSessionCounts(USER_A, FROM, TO, [bVal('activity_logs', 'activity_type')])],
     ['listBodyMetrics', r => r.listBodyMetrics(USER_A, FROM, TO)],
+    ['listBudgetBodyMetrics', r => r.listBudgetBodyMetrics(USER_A, FROM, TO)],
     ['getBodyMetricsBaseline', r => r.getBodyMetricsBaseline(USER_A)],
     ['getMostRecentConfirmedWeightKg', r => r.getMostRecentConfirmedWeightKg(USER_A)],
     ['getConfirmedScaleTrendForDate', r => r.getConfirmedScaleTrendForDate(USER_A, D)],
@@ -326,6 +333,7 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
     ['listRestDays', r => r.listRestDays(USER_A, FROM, TO)],
     // #2076. B's token is live (not rotated, not revoked, expiring in a month).
     ['listActiveNativeRefreshTokens', r => r.listActiveNativeRefreshTokens(USER_A)],
+    ['listNativeDevices', r => r.listNativeDevices(USER_A)],
     ['findNativeRefreshTokenById', r => r.findNativeRefreshTokenById(USER_A, bId('native_refresh_tokens'))],
     // PRs and estimates
     ['getExerciseEstimates', r => r.getExerciseEstimates(USER_A)],
@@ -333,10 +341,9 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
     ['listPersonalRecordsDated', r => r.listPersonalRecordsDated(USER_A)],
     ['listMaxReps', r => r.listMaxReps(USER_A)],
     ['listLoggedExerciseNames', r => r.listLoggedExerciseNames(USER_A)],
+    ['bestQualifyingPersonalRecord', r => r.bestQualifyingPersonalRecord(USER_A, bVal('exercise_logs', 'exercise_name'))],
     // goals, insights, body comp
     ['getGoalRecommendation', r => r.getGoalRecommendation(USER_A, bId('goal_recommendations'))],
-    ['getAiHealthInsightWithHash', r => r.getAiHealthInsightWithHash(USER_A, bVal('ai_health_insights', 'section'), D)],
-    ['listAiHealthInsightsForDate', r => r.listAiHealthInsightsForDate(USER_A, D)],
     ['getLatestDexaScan', r => r.getLatestDexaScan(USER_A)],
     ['getBodyFatCalibration', r => r.getBodyFatCalibration(USER_A)],
     ['listDexaScans', r => r.listDexaScans(USER_A)],
@@ -371,7 +378,7 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
     ['hasOuraBleSamples', r => r.hasOuraBleSamples(USER_A)],
     ['getRecentSourceFacts', r => r.getRecentSourceFacts(USER_A, FROM_TS)],
     ['getLatestOuraBleMeasuredAt', r => r.getLatestOuraBleMeasuredAt(USER_A)],
-    ['listOuraTags', r => r.listOuraTags(USER_A, FROM, TO)],
+    ['getSourceActivitySessions', r => r.getSourceActivitySessions(USER_A, { from: FROM, to: TO })],
     ['listOuraSessions', r => r.listOuraSessions(USER_A, FROM, TO)],
     ['getHrForWindow', r => r.getHrForWindow(USER_A, FROM_TS, TO_TS)],
     ['getObservedHrProfile', r => r.getObservedHrProfile(USER_A, FROM_TS, TO_TS)],
@@ -382,6 +389,7 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
     ['getDaytimeHrvModel', r => r.getDaytimeHrvModel(USER_A)],
     ['getAvgBpmBySession', r => r.getAvgBpmBySession(USER_A, [bId('workout_sessions')])],
     ['getWorkoutHrStats', r => r.getWorkoutHrStats(USER_A, bId('workout_sessions'))],
+    ['getWorkoutHrDensity', r => r.getWorkoutHrDensity(USER_A, bId('workout_sessions'))],
     ['listSessionsMissingHrStats', r => r.listSessionsMissingHrStats(USER_A, FROM_TS, 50)],
     ['getSetDetailsForSession', r => r.getSetDetailsForSession(USER_A, bId('workout_sessions'))],
     ['getSetHrStatsForSession', r => r.getSetHrStatsForSession(USER_A, bId('workout_sessions'))],
@@ -463,7 +471,7 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
   // is the argument, not a leak — the `after` check carries the real assertion instead.
   type Writer = [name: string, call: (r: Repo) => Promise<unknown>, after?: (v: unknown) => Promise<void> | void, opts?: { echoes: true }]
   const WRITERS: Writer[] = [
-    ['completeWorkoutSession', r => r.completeWorkoutSession(bOpenSession, USER_A, AT)],
+    ['completeWorkoutSession', r => r.completeWorkoutSession(bOpenSession, USER_A, AT, undefined, 'deload')],
     ['setSessionRpe', r => r.setSessionRpe(USER_A, bId('workout_sessions'), 9)],
     ['setWorkoutSessionWarmupEnd', r => r.setWorkoutSessionWarmupEnd(USER_A, bId('workout_sessions'), AT)],
     ['confirmScaleSample', r => r.confirmScaleSample(USER_A, bNum('scale_raw_samples'))],
@@ -506,18 +514,17 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
     }).catch((e: Error) => e.message), v => { expect(v).toBe('That id already belongs to another night') }],
     ['deleteBloodPanel', r => r.deleteBloodPanel(USER_A, bId('blood_panels'))],
     ['setRestDay (clear)', r => r.setRestDay(USER_A, D, false)],
-    ['deleteAiHealthInsight', r => r.deleteAiHealthInsight(USER_A, bVal('ai_health_insights', 'section'))],
     ['updateSupplementVial', r => r.updateSupplementVial(bId('supplement_vials'), USER_A, { notes: 'OVERWRITTEN BY A' } as never)],
     ['deleteSupplementVial', r => r.deleteSupplementVial(bId('supplement_vials'), USER_A)],
     ['cancelPendingRekeyDeclaration', r => r.cancelPendingRekeyDeclaration(USER_A)],
     ['reapStaleRedecodeJobs', r => r.reapStaleRedecodeJobs(USER_A)],
-    ['markOuraWorkoutReviewed', r => r.markOuraWorkoutReviewed(USER_A, bId('oura_workouts'))],
     ['markHrSynced', r => r.markHrSynced(USER_A, bId('workout_sessions'))],
     ['writeSetHrr1', r => r.writeSetHrr1(USER_A, [{ setLogId: bId('set_logs'), hrr1Bpm: 99, restAdequate: true, drop30s: null, drop60s: null, drop90s: null, drop120s: null }])],
     ['packOuraRawBuckets', r => r.packOuraRawBuckets(USER_A)],
     ['persistBodyCompFromMetrics', r => r.persistBodyCompFromMetrics(USER_A), v => { expect(v).toBe(0) }],
     ['deleteMealPlan', r => r.deleteMealPlan(bId('meal_plans'), USER_A)],
     ['updateMealPlan', r => r.updateMealPlan(bId('meal_plans'), USER_A, { name: 'OVERWRITTEN BY A' })],
+    ['updateRunningPlanSnapshot', r => r.updateRunningPlanSnapshot(USER_A, bId('running_plans'), { walkingPlan: 'OVERWRITTEN BY A' }), v => { expect(v).toBeNull() }],
     ['setMealPlanActive', r => r.setMealPlanActive(bId('meal_plans'), USER_A, true)],
     ['markMealPlanReviewed', r => r.markMealPlanReviewed(bId('meal_plans'), USER_A)],
     ['replaceMealPlanStructure', r => r.replaceMealPlanStructure(bId('meal_plans'), USER_A, {
@@ -537,10 +544,11 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
     ['setBaselineComplete', r => r.setBaselineComplete(USER_A, bId('program_sessions'), {})],
     ['recordBaselineAnchors', r => r.recordBaselineAnchors(USER_A, bId('program_sessions'), {}, true)],
     ['advancePhase', r => r.advancePhase(USER_A, bId('program_sessions'), 'deload' as never)],
+    ['exitDeload', r => r.exitDeload(USER_A, bId('program_sessions'), 'accumulation' as never, new Date())],
     ['clearProgramPrescriptions', r => r.clearProgramPrescriptions(USER_A, bId('programs'))],
     ['updatePrescriptionStatus', r => r.updatePrescriptionStatus(USER_A, bId('program_sessions'), 'expired' as never)],
     ['storePendingTransition', r => r.storePendingTransition(USER_A, bId('program_sessions'), null)],
-    ['incrementSessionsInPhase', r => r.incrementSessionsInPhase(USER_A, bId('program_sessions'))],
+    ['incrementSessionsInPhase', r => r.incrementSessionsInPhase(USER_A, bId('program_sessions'), bId('workout_sessions'))],
     ['reconcileSessionsInPhase', r => r.reconcileSessionsInPhase(USER_A, bId('programs'))],
     ['setLastSessionRanPrescription', r => r.setLastSessionRanPrescription(USER_A, bId('program_sessions'), true)],
     ['revertAutoAdoptedBaseline', r => r.revertAutoAdoptedBaseline(USER_A, bId('program_sessions'))],
@@ -1151,6 +1159,9 @@ const B_OVERRIDES: Record<string, Row> = {
     steps: 9000, weight_kg: 80, body_fat_pct: 20, bmr_kcal: 1800,
     source_map: JSON.stringify({ weight_kg: 'scale_ble', steps: 'manual' }),
   },
+  // #3890: the fixture fills pain_injury_id (allowed only when pain_raised is true) and its generic date is a Tuesday (week_start must be a Monday).
+  weekly_checkin_exercises: { effect: 'lowered_one_step' }, // applied_change_id is filled; only a lowering or an accepted offer may hold one
+  weekly_checkins: { week_start: '2026-09-14', applies_week_start: '2026-09-21', pain_raised: true, pain_exercise_name: 'Squat', pain_offer_status: 'accepted', swap_exercise_name: 'Squat', swap_offer_status: 'accepted' },
   sleep_sessions: { duration_hours: 7 },
   scale_raw_samples: { status: 'pending', decoded: '{}' },
   workout_sessions: { completed_at: new Date(AT.getTime() + 3_600_000) },
