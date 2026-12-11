@@ -21,17 +21,21 @@ export async function rig(t: { after: (f: () => void) => void }, retryMs = 5_000
   const replies: Reply[] = [];
   let live: Reply = f.response; // what every read returns when `replies` is empty
   let reads = 0;
+  const queries: Array<Record<string, string> | undefined> = [];
+  const others = new Map<string, unknown>(); // answers for another session's preview
   const base = f.connection.get;
   const connection = {
     ...f.connection,
     get: async (path: string, query?: Record<string, string>) => {
       if (path === '/api/workout-data' && query?.tab === sessionId) {
         reads++;
+        queries.push(query);
         const next = replies.length ? replies.shift()! : live;
         if (next instanceof Error) throw next;
         if (next === 'never') return new Promise(() => {});
         return next;
       }
+      if (path === '/api/workout-data' && query?.tab && others.has(query.tab)) return others.get(query.tab);
       return base(path, query);
     },
   };
@@ -56,14 +60,16 @@ export async function rig(t: { after: (f: () => void) => void }, retryMs = 5_000
     replies.push(reply);
     await resources.load(sessionPreparationSpec(sessionId), true);
   };
-  const started = async () => {
-    const id = await store.start(f.session, programId);
+  const started = async (options: { aiDeload?: boolean } = {}) => {
+    const id = await store.start(f.session, programId, false, options as never);
     const workout = store.getSnapshot().data.workouts.find((w) => w.id === id);
     return { id, workout: workout && JSON.stringify({ ...workout, id: 0, startedAt: 0, createdAt: 0, updatedAt: 0 }) };
   };
   return {
     f, store, resources, answer, preview, started, replies,
     reads: () => reads,
+    queries,
+    others,
     setLive: (r: Reply) => (live = r),
     advance: (ms: number) => (clock += ms),
     rm: () => (store.getSnapshot().data.workouts[0]?.exercises[0] as any)?.estimated1rm,
