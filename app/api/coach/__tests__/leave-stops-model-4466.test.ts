@@ -3,6 +3,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { APICallError } from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
+import { waitFor } from '@/lib/ai/__tests__/helpers/wait-for'
 
 const USER_ID = '00000000-0000-4000-8000-000000446601'
 
@@ -14,6 +15,12 @@ const h = vi.hoisted(() => ({
   logs: [] as Record<string, unknown>[],
   maxChunks: 60,
   failAfterMs: 0,
+  /** The stub's first request has thrown its 503. Tests wait on this, not on a clock. */
+  thrown: false,
+  /** With `gateFailure`: the 503 is held until the test opens the gate, so "after the person left" is an order, not a race of two timers. */
+  gateFailure: false,
+  openGate: (() => {}) as () => void,
+  gate: Promise.resolve() as Promise<void>,
   /** With `failAfterMs`: only the first request fails; the SDK's retry is answered. */
   failOnce: false,
   firstByteMs: 0,
@@ -53,7 +60,8 @@ function stubModel() {
         })
       }
       if (h.failAfterMs && !(h.failOnce && h.modelCalls > 1)) {
-        await new Promise(r => setTimeout(r, h.failAfterMs))
+        await (h.gateFailure ? h.gate : new Promise(r => setTimeout(r, h.failAfterMs)))
+        h.thrown = true
         throw new APICallError({ message: 'overloaded', url: 'https://example.test', requestBodyValues: {}, statusCode: 503 })
       }
       let i = 0
@@ -105,7 +113,7 @@ function request(signal?: AbortSignal) {
 const settle = (ms = 150) => new Promise(r => setTimeout(r, ms))
 
 beforeEach(() => {
-  h.pulled = 0; h.cancelled = false; h.modelCalls = 0; h.modelSignal = undefined; h.logs = []; h.maxChunks = 60; h.failAfterMs = 0; h.failOnce = false; h.firstByteMs = 0; h.retryFirstByteMs = 0
+  h.pulled = 0; h.cancelled = false; h.modelCalls = 0; h.modelSignal = undefined; h.logs = []; h.maxChunks = 60; h.failAfterMs = 0; h.thrown = false; h.gateFailure = false; h.failOnce = false; h.firstByteMs = 0; h.retryFirstByteMs = 0
 })
 
 describe('the Coach reply the person leaves (#4466)', () => {
@@ -120,7 +128,8 @@ describe('the Coach reply the person leaves (#4466)', () => {
     // What Next.js does on a disconnect: aborts the request's signal and cancels the body.
     client.abort()
     await reader.cancel().catch(() => {})
-    await settle(150)
+    await waitFor('the one stopped row', () => h.logs.length >= 1)
+    await settle(50) // a late pull or a second row would land here; the row above is what proves the stop happened
     expect(h.pulled - pulledAtLeave).toBeLessThanOrEqual(3)
     expect(h.modelSignal?.aborted).toBe(true)
     expect(h.logs).toHaveLength(1)
@@ -131,15 +140,24 @@ describe('the Coach reply the person leaves (#4466)', () => {
   it('does not retry a call that fails after the person left', { timeout: 10_000 }, async () => {
     // The provider answers a retryable 503, but only once the person is gone: the SDK's own retry
     // (the Coach keeps its default of two) must not send the request again.
-    h.failAfterMs = 40
+    h.failAfterMs = 1
+    h.gateFailure = true
+    h.gate = new Promise<void>(r => { h.openGate = r })
     const { POST } = await import('@/app/api/coach/route')
     const client = new AbortController()
     const res = await POST(request(client.signal))
     const reader = res.body!.getReader()
-    setTimeout(() => client.abort(), 10)
-    await reader.read().catch(() => {})
+    const firstRead = reader.read().catch(() => {})
+    // The request is out and the provider has not answered: the person leaves, and only then does the 503 come.
+    await waitFor('the model request to be sent', () => h.modelCalls >= 1)
+    client.abort()
+    h.openGate()
+    await waitFor('the provider to have thrown', () => h.thrown)
+    await firstRead
     await reader.cancel().catch(() => {})
-    // The SDK waits two seconds before its first retry, so look after that wait would have ended.
+    await waitFor('the failed row', () => h.logs.length >= 1)
+    // The SDK waits two seconds before its first retry. That wait is the thing under test (no retry may
+    // follow), so look after it would have ended: a fixed lower bound for something that must NOT happen.
     await settle(2300)
     expect(h.modelCalls).toBe(1)
     // #4474. The provider's 503 is a failure whether or not the person had left: one row, `failed`.
@@ -152,11 +170,16 @@ describe('the Coach reply the person leaves (#4466)', () => {
     const client = new AbortController()
     const res = await POST(request(client.signal))
     const reader = res.body!.getReader()
-    // The 503 arrives at about 20 ms; the SDK then waits about two seconds. They leave in that wait.
-    setTimeout(() => client.abort(), 400)
-    await reader.read().catch(() => {})
+    const firstRead = reader.read().catch(() => {})
+    // The 503 arrives; the SDK then waits about two seconds. They leave in that wait: as soon as the stub
+    // has thrown, not at a fixed time that a loaded machine can overtake.
+    await waitFor('the provider to have thrown', () => h.thrown)
+    client.abort()
+    await firstRead
     await reader.cancel().catch(() => {})
-    await settle(2600)
+    await waitFor('the failed row', () => h.logs.length >= 1)
+    // No retry may follow: the retry delay is the thing under test, so look after it would have ended.
+    await settle(2300)
     expect(h.modelCalls).toBe(1)
     expect(h.logs.map(l => [l.section, l.outcome, l.ok])).toEqual([['coach', 'failed', false]])
   })
@@ -176,7 +199,8 @@ describe('the Coach reply the person leaves (#4466)', () => {
     }
     client.abort()
     await reader.cancel().catch(() => {})
-    await settle(300)
+    await waitFor('the stopped row', () => h.logs.length >= 1)
+    await settle(100) // a second row or a third call would land here
     expect(h.modelCalls).toBe(2)
     expect(h.logs.map(l => [l.section, l.outcome, l.ok])).toEqual([['coach', 'stopped', true]])
   })
@@ -198,7 +222,8 @@ describe('the Coach reply the person leaves (#4466)', () => {
     client.abort()
     await reader.read().catch(() => {})
     await reader.cancel().catch(() => {})
-    await settle(500)
+    await waitFor('the failed row', () => h.logs.length >= 1)
+    await settle(100)
     expect(h.modelCalls).toBe(2)
     expect(h.logs.map(l => [l.section, l.outcome, l.ok])).toEqual([['coach', 'failed', false]])
   })
