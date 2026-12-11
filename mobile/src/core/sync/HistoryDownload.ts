@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ScopedStorage } from '../storage/LocalStorage.ts';
 import { withDeadline } from './deadline.ts';
-import { isNetworkFailure } from '../reporting/scrub.ts';
+import { isLocalWriteFailure } from '../storage/write-failure.ts';
 
 // One kind of history, downloaded one key (a date, a month or a view name) at a time. `keys` is
 // ordered newest first, so an interrupted download has already saved the most useful days.
@@ -23,9 +23,11 @@ export const HISTORY_RUN_MS = 10 * 60_000;
 export class NoAnswer extends Error {}
 class RunLong extends Error {}
 export type Failure = 'offline' | 'account' | 'busy' | 'unreadable' | 'slow' | 'long' | 'local';
-// An HTTP status or a reply that does not parse comes from the server; anything else thrown by a
-// read (a fetch that never connected) is the phone being offline.
+// A write this phone's storage refused is the phone's own (#4565). An HTTP status or a reply that
+// does not parse comes from the server; anything else thrown by a read (a fetch that never connected,
+// a session that could not be renewed, a reply cut off part way) is the phone being offline.
 export function classify(error: unknown): Failure {
+  if (isLocalWriteFailure(error)) return 'local';
   if (error instanceof RetryLater) {
     return 'busy';
   }
@@ -44,9 +46,6 @@ export function classify(error: unknown): Failure {
   if (status !== null || (error instanceof Error && /^(ZodError|SyntaxError)$/.test(error.name))) {
     return 'unreadable';
   }
-  // #4565: an error that is not the network's (a full disk, a failed local write) is not "no
-  // connection". Timeouts and aborts are network failures here, so they keep reading as offline.
-  if (error instanceof Error && !isNetworkFailure(error)) return 'local';
   return 'offline';
 }
 const failureText: Record<Exclude<Failure, 'unreadable'>, string> = {
