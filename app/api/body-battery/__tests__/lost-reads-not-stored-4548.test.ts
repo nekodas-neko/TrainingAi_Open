@@ -278,6 +278,30 @@ describe.skipIf(!canRun)('Body Battery is not stored from a lost read (#4548)', 
     })
   }
 
+  // The other side of the rule above: only a read the readiness ROW is built on counts. The payload also
+  // names reads it deliberately stores through (doses are context, never an input to the score); one of
+  // those lost behind the build leaves this card exactly as a clean open: unmarked, anchored on readiness,
+  // its row stored.
+  it('a lost read the readiness row is not built on (doses) behind the on-demand build: unmarked and stored like a clean open', async () => {
+    if (process.env.CAPTURE_4548_GOLDEN) return
+    who.id = U_CONTROL
+    await clearDay(U_CONTROL)
+    const control = await read()
+    const controlRow = await storedRows(U_CONTROL)
+    expect(controlRow).toHaveLength(1)
+
+    who.id = U
+    await clearDay(U)
+    failOnce.method = 'listDoseEvents'
+    const body = await read()
+    expect(failOnce.hits, 'listDoseEvents was failed').toBe(1)
+    expect('degraded' in body).toBe(false)
+    expect(await anchorSource(U)).toBe('readiness')
+    expect(await storedReadiness(U)).toHaveLength(1)
+    expect(await storedRows(U)).toEqual(controlRow)
+    expect(rel(body)).toEqual(rel(control))
+  })
+
   it('two reads lost in one pass are both named, sorted, and still nothing is stored', async () => {
     failOnce.method = 'getWorkoutSessionsFrom'
     stress.throwOnce = true
