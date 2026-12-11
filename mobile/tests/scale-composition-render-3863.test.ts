@@ -71,7 +71,7 @@ test('#3863: closed by default, with the count, and the corrected About text', (
   delete held.value;
   const html = render();
   assert.match(html, /From your weigh-in today/);
-  assert.match(html, /Weight: 80 kg \(measured\)/);
+  assert.match(html, /Weight: 80.0 kg \(measured\)/);
   assert.match(html, /Body Fat: 22%/);
   assert.match(html, /Estimated from weight, height, age and sex · 10/);
   assert.match(html, /<i>&gt;<\/i>/);

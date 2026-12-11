@@ -1,3 +1,4 @@
+import { formatKg } from '@trainingai/shared/format/units';
 import { dayScoreRows, dayScoresSettled } from '../data/day-scores';
 import {
   TEMPERATURE_DEVIATION_LABEL,
@@ -328,7 +329,7 @@ export function DayReadThrough({
             Body composition
           </AppText>
           {body.weightKg != null && (
-            <AppText variant="title">{metricValue(body.weightKg, 'kg', 1)}</AppText>
+            <AppText variant="title">{formatKg(body.weightKg)}</AppText>
           )}
           <KeyValueGrid rows={rows} />
         </Card>

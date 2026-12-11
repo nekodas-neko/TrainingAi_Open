@@ -19,6 +19,7 @@ import { useAccountContext } from '../../account/AccountProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { overviewRowsByDate } from '../data/overview-rows';
+import { formatKg } from '@trainingai/shared/format/units';
 import { profileSpec, metricValue, bodyOverviewSpec } from '../../health/data/models';
 import { useHealthData } from '../../health/data/HealthDataProvider';
 import { ProfileOverview } from '../components/ProfileOverview';
@@ -254,7 +255,7 @@ function ProfileDetailsForm({
         />
         <MeasurementRow
           label="Weight"
-          value={weight == null ? null : metricValue(weight, 'kg', 1)}
+          value={weight == null ? null : formatKg(weight)}
           when={weightDate ? dayLabel(weightDate, health.today) : null}
           emptyLabel="No weigh-ins yet"
           action="Log a weigh-in"

@@ -1,4 +1,4 @@
-import { formatWaterMl } from '@trainingai/shared/format/number';
+import { formatFixed, formatWaterMl } from '@trainingai/shared/format/number';
 import { formatDateDisplay, formatTimeOfDay, shiftDateStr, weekStartForDay } from '@trainingai/shared/date-utils';
 import { formatHoursMinutes } from '@trainingai/shared/format/units';
 import { actualSleepWindow, wokeTime } from '@trainingai/shared/health/actual-sleep-window';
@@ -289,7 +289,7 @@ export function titleCaseWords(text: string): string {
 
 /** "82.0 → 79.5 kg": both ends of a goal line to one decimal, as the figure above prints them. */
 export function goalPairText(from: number, to: number, unit: string): string {
-  const one = (value: number) => metricValue(value, '', 1);
+  const one = (value: number) => formatFixed(value, 1);
   return unit === '%' ? `${one(from)}% → ${one(to)}%` : `${one(from)} → ${one(to)} ${unit}`;
 }
 

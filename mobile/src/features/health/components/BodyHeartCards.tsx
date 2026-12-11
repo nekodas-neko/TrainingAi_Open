@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { formatCount } from '@trainingai/shared/format/number';
+import { formatCount, formatRatio } from '@trainingai/shared/format/number';
 import { plural } from '@trainingai/shared/format/plural';
 import { View } from 'react-native';
 import { formatDayShort } from '@trainingai/shared/date-utils';
@@ -338,7 +338,7 @@ function TrainingLoadCardImpl() {
               color: bandKey ? bandColor(acwrBandByKey(bandKey).color, theme.status) : undefined,
             }}
           >
-            {load.data!.acwr!.toFixed(2)}
+            {formatRatio(load.data!.acwr!)}
           </AppText>
           {zone && (
             <AppText variant="body" tone="muted">
