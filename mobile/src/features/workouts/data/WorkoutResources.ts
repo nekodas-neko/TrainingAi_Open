@@ -343,6 +343,8 @@ export class WorkoutResources {
       return;
     }
     if (!entry.hydrated) {
+      // A write that lands while the saved row is being read ends the hold too (see `written` below).
+      const holdRevisionAtStart = entry.holdRevision;
       try {
         const raw = await this.storage.get(key);
         if (generation !== this.generation) {
@@ -374,7 +376,9 @@ export class WorkoutResources {
               // their last write: the persisted write count has moved since. Otherwise a restart, or
               // a write that landed before this view was first read, would hold the pre-write copy
               // against a marked answer that already has their change in it (#4554 review).
-              const written = !!entry.writeEndsHold && (saved.holdEpoch ?? 0) !== holdEpoch;
+              const written =
+                !!entry.writeEndsHold &&
+                ((saved.holdEpoch ?? 0) !== holdEpoch || entry.holdRevision !== holdRevisionAtStart);
               entry.goodAt = partial || written ? null : saved.savedAt;
               entry.goodHoldRevision = entry.holdRevision;
             }

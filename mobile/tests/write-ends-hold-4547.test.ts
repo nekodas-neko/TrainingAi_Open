@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { createLocalStorage } from '../src/core/storage/LocalStorage.ts';
 import { HELD_COPY_MS, WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
 import { daySpec } from '../src/features/workouts/data/models.ts';
-import { correlationSpec } from '../src/features/health/data/models.ts';
+import { correlationSpec, energySpec } from '../src/features/health/data/models.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
 const noon = Date.parse('2026-12-10T02:00:00Z');
@@ -242,4 +242,70 @@ test('a good answer read after a write is held again against a later marked one'
   await f.resources.load(spec());
   assert.ok(f.reads() > before, 'the marked answer was read');
   assert.deepEqual(idsOf(f.resources.state(spec()).data), ['a']);
+});
+
+test('a write that lands while the saved day log is still being read ends its hold too', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const scope = (await createLocalStorage(db.database)).account('https://example.com', 'one');
+  const connection = (reply: () => unknown) => ({
+    origin: 'https://example.com',
+    userId: 'one',
+    timezone: null,
+    get: async () => reply(),
+    post: async () => ({}),
+    put: async () => ({}),
+    patch: async () => ({}),
+    delete: async () => ({}),
+  });
+  await new WorkoutResources(scope, connection(() => dayAnswer([])), () => noon).load(spec());
+  // The next start reads the saved row slowly: the person's write lands before that read returns.
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const keys: string[] = await (scope as unknown as { keys: (prefix: string) => Promise<string[]> }).keys('');
+  const rowKey = keys.find((key) => !key.includes('epoch'));
+  assert.ok(rowKey, 'the day log was saved');
+  let slowed = 0;
+  const slow = new Proxy(scope, {
+    get(target, name, receiver) {
+      const value = Reflect.get(target, name, receiver);
+      if (name !== 'get') return typeof value === 'function' ? value.bind(target) : value;
+      return async (key: string) => {
+        if (key === rowKey && slowed++ === 0) await gate;
+        return target.get(key);
+      };
+    },
+  });
+  const cold = new WorkoutResources(slow, connection(() => dayAnswer(['a'], ['sleep'])), () => noon + 3 * MIN);
+  const loading = cold.load(spec());
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  await cold.write('POST', '/api/workout-finish', {}, ['/api/day-log']);
+  release();
+  await loading;
+  await cold.load(spec());
+  assert.equal(slowed > 0, true, 'the saved row was read through the slow path');
+  assert.deepEqual(idsOf(cold.state(spec()).data), ['a']);
+});
+
+test('a figure view saved before a write is still held after a restart', async (t) => {
+  const answer = (budgetKcal: number, degraded?: string[]) => ({ date: '2026-12-10', balance: { budgetKcal }, ...(degraded ? { degraded } : {}) });
+  let next: unknown = answer(2500);
+  let failing = false;
+  const f = await shared(t, () => {
+    if (failing) throw new Error('offline');
+    return next;
+  });
+  const view = energySpec('2026-12-10') as never;
+  const first = f.open();
+  await first.load(view);
+  failing = true;
+  await first.write('POST', '/api/food-log', {}, ['/api/nutrition']).catch(() => undefined);
+  await first.load(view).catch(() => undefined);
+  failing = false;
+  next = answer(1900, ['workouts']);
+  f.advance(3 * MIN);
+  const restarted = f.open();
+  await restarted.load(view);
+  const shown = restarted.state(view).data as { balance: { budgetKcal: number } } | null;
+  assert.equal(shown?.balance.budgetKcal, 2500);
 });
