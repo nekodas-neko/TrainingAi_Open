@@ -121,7 +121,7 @@ export function lostReadWorld<K extends string>(prefix: string, seeds: Record<K,
         return Object.fromEntries(Object.entries(v as Record<string, unknown>)
           .filter(([k]) => !/(^id$|_id$|_at$|^created|^updated)/.test(k)).sort(([a], [b]) => a.localeCompare(b))
           // The anchors are keyed by the session-exercise id, which differs between two accounts by construction.
-          .map(([k, x]) => [k, k === 'baseline_1rm' && x && typeof x === 'object' ? Object.values(x as object) : strip(x)]))
+          .map(([k, x]) => [k, k === 'baseline_1rm' && x && typeof x === 'object' ? Object.values(x as object).map(v => JSON.stringify(v)).sort() : strip(x)]))
       }
       return v
     }

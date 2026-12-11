@@ -564,6 +564,14 @@ function libraryNameTaken(err: unknown, name: string): unknown {
   return code === '23505' ? new UserFacingError(`An exercise named "${name}" already exists`, 409) : err
 }
 
+/** The answer for a workout item held behind an earlier item of the same workout that was held (#4581). */
+const HELD_BEHIND_TEXT = 'An earlier set of this workout is waiting to be saved, so this one waits behind it. Try again in a moment.'
+
+function workoutSessionIdOf(payload: unknown): string | null {
+  const id = (payload as { workoutSessionId?: unknown } | null | undefined)?.workoutSessionId
+  return typeof id === 'string' && id.length > 0 ? id : null
+}
+
 export class PostgresWorkoutRepository implements WorkoutRepository {
   async applyHealthConnectBatch(userId:string,batch:import('@trainingai/shared/validation/health-connect-import').HealthConnectBatch,timezone?:string){return healthConnect.applyHealthConnectBatch(this.db,userId,batch,timezone)}
   async rebuildHealthConnect(userId:string,timezone:string){return healthConnect.rebuildHealthConnect(this.db,userId,timezone)}
@@ -6430,7 +6438,20 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       }
     }
 
+    // #4581: the workouts that already had a set or a finish answered with a retryable hold in this push. The
+    // items of one workout are one story (the finish counts what the sets stored, the baseline step reads
+    // every set's estimate), so once one of them is held the rest of that workout's items in this push are held
+    // too, unrun, with the same answer: the phone sends them again in order, and a finish can never run
+    // without a set the server just refused. Items of other workouts and other domains go on untouched.
+    const heldWorkouts = new Set<string>()
+
     for (const mut of mutations) {
+      const workoutKey = mut.domain === 'workout_log' || mut.domain === 'complete_workout'
+        ? workoutSessionIdOf(mut.payload) : null
+      if (workoutKey && heldWorkouts.has(workoutKey)) {
+        errors.push({ id: mut.id, domain: mut.domain, date: mut.date, error: HELD_BEHIND_TEXT, retryable: true })
+        continue
+      }
       try {
         const { syncStatus, updatedAt, deletedAt, ...clean } = mut.payload as Record<string, unknown>
         void syncStatus; void updatedAt; void deletedAt
@@ -7416,6 +7437,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           id: mut.id, domain: mut.domain, date: mut.date, error: scrubErrorText(String(err)),
           ...(isRetryableWriteError(err) ? { retryable: true } : {}),
         })
+        if (workoutKey && isRetryableWriteError(err)) heldWorkouts.add(workoutKey)
       }
     }
 
