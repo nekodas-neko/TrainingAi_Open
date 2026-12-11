@@ -102,7 +102,8 @@ function useWidgetSnapshot(userId: string) {
   const readinessState = usePassiveResource(readinessSpec(today));
   const batteryState = usePassiveResource(batterySpec(today));
   // #4580: a marked readiness or battery answer carries lower figures; the widget keeps the last good
-  // one (up to half an hour, as for energy) or, with none held, shows what it shows for no data.
+  // one for up to half an hour, as for energy. With none held it is fed the marked answer, as before
+  // the hold: given nothing, the native widget would drop all four scores.
   const readinessData = useHeldAnswer(readinessState.data, readinessState.goodAt ?? null, today);
   const batteryData = useHeldAnswer(batteryState.data, batteryState.goodAt ?? null, today);
   const goals = usePassiveResource(goalsSpec);

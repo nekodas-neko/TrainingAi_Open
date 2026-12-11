@@ -97,7 +97,7 @@ test('#4580 widget: a marked readiness or battery answer is not what the widget 
   assert.equal(fed(heldBattery.held, battery(30, ['hr']), null, noon + 60_000).use?.answer, goodBattery);
 });
 
-test('#4580 widget: with nothing fed yet, or past half an hour, a marked answer gives the widget no data', () => {
+test('#4580 widget: with nothing held, or past half an hour, a marked answer is not held (the hook then passes it through)', () => {
   const marked = readiness(40, ['sleep']);
   assert.equal(fed<ReturnType<typeof readiness>>(null, marked, null).use, null);
   const held: Held<ReturnType<typeof readiness>> = { good: { date: today, answer: readiness(72) } as never, date: today, at: noon };
@@ -123,7 +123,7 @@ function Probe({ data, at }: { data: object | null; at: number | null }) {
 }
 const render = (data: object | null, at: number | null) => dom.act(async () => dom.root.render(dom.h(Probe, { key: mount, data, at })));
 
-test('#4580 widget hook: a marked answer gives back the good one, then nothing once it is not held', async () => {
+test('#4580 widget hook: a marked answer gives back the good one while it is held', async () => {
   given = [];
   const good = battery(80);
   await render(good, Date.now());
@@ -135,11 +135,38 @@ test('#4580 widget hook: a marked answer gives back the good one, then nothing o
   assert.equal(given.at(-1), fresh);
 });
 
-test('#4580 widget hook: with nothing held a marked answer gives back nothing', async () => {
+test('#4580 widget hook: with nothing held a marked answer is passed through, never nothing', async () => {
+  // Given nothing, the native widget drops all four scores and asks the person to open the app.
   given = [];
   mount++; // a fresh hook, holding nothing
-  await render(readiness(20, ['sleep']), null);
-  assert.equal(given.at(-1), null);
+  const marked = readiness(20, ['sleep']);
+  await render(marked, null);
+  assert.equal(given.at(-1), marked);
+  await render(null, null);
+  assert.equal(given.at(-1), null, 'no answer at all is still no data');
+});
+
+test('#4580 widget hook: past the half hour the marked answer is passed through', async () => {
+  given = [];
+  mount++;
+  const good = battery(80);
+  await render(good, Date.now() - HELD_COPY_MS - 60_000); // a good answer the server gave over half an hour ago
+  assert.equal(given.at(-1), good);
+  const marked = battery(20, ['hr']);
+  await render(marked, null);
+  assert.equal(given.at(-1), marked);
+});
+
+test('#4580 evening check-in: a marked Body Battery answer seeds nothing', async () => {
+  const { eveningBatteryLabel } = await import('../src/features/nutrition/data/evening-battery-label.ts');
+  assert.equal(eveningBatteryLabel({ hasData: true, label: 'Low' }), 'Low');
+  assert.equal(eveningBatteryLabel({ hasData: true, label: 'Low', degraded: ['workouts'] }), null);
+  assert.equal(eveningBatteryLabel({ hasData: true, label: 'Low', degraded: [] }), 'Low');
+  assert.equal(eveningBatteryLabel({ hasData: false, label: 'Low' }), null);
+  assert.equal(eveningBatteryLabel(null), null);
+  const sheet = await readFile(new URL('../src/features/nutrition/components/EndOfDaySheet.tsx', import.meta.url), 'utf8');
+  assert.match(sheet, /batteryLabel: eveningBatteryLabel\(battery\.data\)/);
+  assert.doesNotMatch(sheet, /battery\.data\.label as/);
 });
 
 test('#4580 widget: the snapshot is built from the held readiness and battery, never the raw answers', async () => {

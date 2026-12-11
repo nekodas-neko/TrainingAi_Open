@@ -33,11 +33,13 @@ export function useHeldEnergy<T extends { date: string }>(
 
 /**
  * #4580. The same hold for a view with no date of its own (the readiness and Body Battery answers): the
- * widget is given the current answer, or while it is marked the last good one for up to half an hour, and
- * with none held it is given nothing, which is what it shows for "no data". It reuses `useHeldEnergy`
+ * widget is given the current answer, or while it is marked the last good one for up to half an hour.
+ * With none held, or past the half hour, it is given the marked answer itself, as it was before the
+ * hold existed: one lower figure is better than a widget with no scores at all (the native widget drops
+ * every score and asks the person to open the app when it is given none). It reuses `useHeldEnergy`
  * and its rule rather than a second one; the wrapper only gives the answer the date the hold keys on.
  */
 export function useHeldAnswer<T extends object>(answer: T | null, answerAt: number | null, today: string) {
   const wrapped = useMemo(() => heldWrap(answer, today), [answer, today]);
-  return useHeldEnergy(wrapped, answerAt, today).energy?.answer ?? null;
+  return useHeldEnergy(wrapped, answerAt, today).energy?.answer ?? answer;
 }

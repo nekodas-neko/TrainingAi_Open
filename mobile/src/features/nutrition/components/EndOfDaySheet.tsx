@@ -42,6 +42,7 @@ import { FoodLogger } from './FoodLogger';
 import { DayTotals } from './DayTotals';
 import { aiFailureText } from '../../account/api/client';
 import { digestCardText } from '../data/day-digest';
+import { eveningBatteryLabel } from '../data/evening-battery-label';
 import { failureNotice } from '../../../core/reporting/index.ts';
 const scalesSchema = z.object({
   physicalTiredness: z.number().min(1).max(5),
@@ -123,9 +124,7 @@ export function EndOfDaySheet({ date, onClose }: { date: string; onClose: () => 
       scales: raw.success
         ? raw.data
         : prefillEveningScales({
-            batteryLabel: battery.data?.hasData
-              ? (battery.data.label as 'Charged' | 'Good' | 'Low' | 'Drained')
-              : null,
+            batteryLabel: eveningBatteryLabel(battery.data),
             steps: body?.steps,
             waterMl: body?.waterMl,
           }),
