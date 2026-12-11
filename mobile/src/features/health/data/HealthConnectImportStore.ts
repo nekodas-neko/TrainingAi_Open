@@ -129,12 +129,21 @@ export const emptyHealthConnectImport = {
   completed: null as Disk['completed'],
   skipped: 0,
   skippedFirstHand: {} as Record<string, number>,
+  /** Records held back because their type's permission is off, per type. Shown, not counted in
+   *  `pending`: they can only move once the person turns the permission back on. */
+  held: {} as Record<string, number>,
   /** #3906: the switch is on but no read permission is granted. Not an error, and not a change
    *  waiting to upload; nothing can be read until a permission is granted. */
   needsPermission: false,
   /** #3906: the system permission sheet is open and the store is waiting for the person's answer. */
   sheetOpen: false,
 };
+function heldByType(blocked: Disk['blocked']) {
+  const held: Record<string, number> = {};
+  for (const entry of blocked)
+    for (const row of entry.batch.records) held[row.type] = (held[row.type] ?? 0) + 1;
+  return held;
+}
 const newFilter = (sources: FirstHandSources | null) =>
   new FirstHandFilter<HealthConnectRecord>(
     sources,
@@ -210,6 +219,7 @@ export class HealthConnectImportStore {
       // Kept in step with `owed()`.
       skipped: this.disk.skipped,
       skippedFirstHand: this.disk.skippedFirstHand,
+      held: heldByType(this.disk.blocked),
       completed: this.disk.completed,
     };
     for (const fn of this.listeners) fn();
