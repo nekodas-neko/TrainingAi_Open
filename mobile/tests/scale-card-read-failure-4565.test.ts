@@ -51,3 +51,21 @@ test('a pending weigh-in shows its time in the user’s time zone', async () => 
   await mount();
   assert.match(html(), /80\.2 kg\s+12:30\s?pm/i);
 });
+
+// #4565 item 6: Forget asks first; only the confirm forgets.
+test('Forget opens a confirm, Keep paired closes it, and only Forget in the confirm forgets', async () => {
+  fake.waiting.data = null;
+  fake.scale.forgets = 0;
+  await mount();
+  await dom.click('Forget');
+  assert.equal(fake.scale.forgets, 0);
+  assert.match(html(), /Forget this scale\?You will need to pair it again\./);
+  await dom.click('Keep paired');
+  assert.equal(fake.scale.forgets, 0);
+  assert.doesNotMatch(html(), /Forget this scale/);
+  await dom.click('Forget');
+  const buttons = [...document.querySelectorAll('[role=dialog] button')] as HTMLButtonElement[];
+  await dom.act(async () => buttons.find((b) => b.textContent === 'Forget')!.click());
+  assert.equal(fake.scale.forgets, 1);
+  assert.doesNotMatch(html(), /Forget this scale/);
+});

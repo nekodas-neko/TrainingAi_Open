@@ -51,3 +51,17 @@ export const useScale = () => ({
   session: { endScan: () => {}, forget: () => void (fake.scale.forgets += 1), retry: () => {}, scan: () => {}, pair: () => {}, allowAccess: () => {} },
 });
 export const useScaleHold = () => {};
+
+export const strap = {
+  forgets: 0,
+  state: {
+    ready: true, available: true, scanning: false, found: [], scanError: null, scanned: false,
+    permission: 'granted', radio: 'on', link: 'connected', bpm: null, worn: true,
+    paired: { id: 'strap-1', name: 'Test strap', battery: null },
+  } as Record<string, unknown>,
+};
+export const useStrap = () => ({
+  state: strap.state,
+  session: { endScan: () => {}, forget: () => void (strap.forgets += 1), retry: () => {}, scan: () => {}, pair: () => {}, allowAccess: () => {} },
+});
+export const useStrapHold = () => {};
