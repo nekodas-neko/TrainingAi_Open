@@ -1,15 +1,18 @@
 import { useState } from 'react';
 import { View } from 'react-native';
-import { AppButton, AppText, Card, Icon, PageLayout, Stack, TouchSurface } from '../../../shared/ui';
+import { AppButton, AppText, Badge, Card, Icon, PageLayout, Stack, TouchSurface } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
 import { cardioWeekSpec, runningPlanSpec } from '../data/models';
 import {
+  CURRENT_PLAN_LABEL,
   PLAN_CHOICE_EYEBROW,
   PLAN_CHOICE_NOTE,
   PLAN_CHOICE_TILES,
+  cardioPlanMode,
+  currentPlanChoice,
   planChoiceButton,
   type PlanChoice,
 } from '../data/cardio-plan-view';
@@ -28,9 +31,16 @@ export function CardioPlanScreen({
   const { theme } = useTheme();
   const state = useWorkoutResource(runningPlanSpec(today));
   const action = useWorkoutAction();
-  const [choice, setChoice] = useState<PlanChoice>('walking');
+  // Opens on the plan you have; with none it starts on walking, as it always has.
+  const current = currentPlanChoice(cardioPlanMode(state.data?.plan));
+  const [picked, setPicked] = useState<PlanChoice | null>(null);
+  const choice = picked ?? current ?? 'walking';
   const size = theme.sizes.avatar - theme.spacing.sm;
   async function go() {
+    if (choice === current) {
+      onBack();
+      return;
+    }
     if (choice === 'running') {
       openRunningGoals();
       return;
@@ -54,7 +64,7 @@ export function CardioPlanScreen({
             key={tile.key}
             accessibilityRole="button"
             accessibilityState={{ selected }}
-            onPress={() => setChoice(tile.key)}
+            onPress={() => setPicked(tile.key)}
           >
             <Card
               style={{
@@ -76,16 +86,25 @@ export function CardioPlanScreen({
                   <Icon name={tile.key === 'walking' ? 'steps' : 'cardio'} tone="brand" />
                 </View>
                 <Stack gap="xs" style={{ flex: 1 }}>
+                  {tile.key === current && <Badge label={CURRENT_PLAN_LABEL} tone="brand" />}
                   <AppText variant="heading">{tile.title}</AppText>
                   <AppText variant="caption" tone="muted">
                     {tile.caption}
                   </AppText>
                 </Stack>
-                <Icon
-                  name={selected ? 'check' : 'forward'}
-                  tone={selected ? 'brand' : 'muted'}
-                  size={theme.sizes.iconSmall}
-                />
+                <View
+                  style={{
+                    width: theme.sizes.icon,
+                    height: theme.sizes.icon,
+                    borderRadius: theme.radii.pill,
+                    borderWidth: 2,
+                    borderColor: selected ? theme.colors.brandBorder : theme.colors.border,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  {selected && <Icon name="check" tone="brand" size={theme.sizes.iconSmall - theme.spacing.xs} />}
+                </View>
               </Stack>
             </Card>
           </TouchSurface>
@@ -99,7 +118,7 @@ export function CardioPlanScreen({
           {action.error}
         </AppText>
       )}
-      <AppButton title={planChoiceButton(choice)} busy={action.busy} onPress={() => void go()} />
+      <AppButton title={planChoiceButton(choice, current)} busy={action.busy} onPress={() => void go()} />
     </PageLayout>
   );
 }

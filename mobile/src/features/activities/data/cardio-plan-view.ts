@@ -43,7 +43,18 @@ export const PLAN_CHOICE_TILES: readonly {
 ];
 export const PLAN_CHOICE_EYEBROW = 'What do you want from cardio?';
 export const PLAN_CHOICE_NOTE = 'You can switch at any time. Your history is kept for both.';
-export function planChoiceButton(choice: PlanChoice): string {
+export const CURRENT_PLAN_LABEL = 'Current plan';
+export const KEEP_PLAN_BUTTON = 'Keep this plan';
+/** The tile the person is on now, or null with no plan yet (the choice screen). */
+export function currentPlanChoice(mode: CardioPlanMode): PlanChoice | null {
+  return mode === 'choice' ? null : mode;
+}
+/**
+ * The button under the tiles. On the plan you already have it only goes back: replacing a plan is
+ * the other tile's button, tapped on purpose.
+ */
+export function planChoiceButton(choice: PlanChoice, current: PlanChoice | null = null): string {
+  if (choice === current) return KEEP_PLAN_BUTTON;
   return choice === 'walking' ? 'Start walking plan' : 'Choose a running goal';
 }
 
