@@ -887,7 +887,15 @@ export interface WorkoutRepository {
   /** `source` is required, not optional: it decides the per-field rank merge in `source_map`.
    *  A caller left on a default would silently write rank-0 and win over the ring forever. */
   saveSleepSession(userId: string, session: Omit<SleepSession, 'id' | 'userId' | 'createdAt'>, source: HealthSource): Promise<void>
-  listSleepSessions(userId: string, from: string, to: string): Promise<SleepSession[]>
+  /**
+   * `options.onSwitchDayUnread` (#4548): called when the switch-day lookup that names the device of a
+   * night with no provenance of its own failed. The nights are still returned as before (those rows
+   * keep no device, as a lookup answering "no switch" gives), so a screen that only displays them
+   * answers as it always did. A caller that STORES a value built on the nights passes it to withhold
+   * the write (or throws from it to fail the read): the unnamed nights drop out of the per-device
+   * baselines the Sleep Score and the HRV and resting-HR terms use.
+   */
+  listSleepSessions(userId: string, from: string, to: string, options?: { onSwitchDayUnread?: () => void }): Promise<SleepSession[]>
   /** #2752: every sleep_sessions id the server holds for the user, live or tombstoned, and the server
    *  time the list was read at. Read-only; the device uses it to find rows the server no longer has. */
   listSleepSessionIds(userId: string): Promise<{ asOf: Date; ids: string[] }>

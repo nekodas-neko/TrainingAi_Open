@@ -49,6 +49,11 @@ import { ouraCloudDeliveredTypes } from '@/lib/oura/cloud/config'
 import { resolveReadinessNightInputs, compositeNightFields, illnessNightFields, readinessSourceLabel, readinessWindowStarts } from '@/lib/health/readiness-night-inputs'
 import { cutFor } from '@trainingai/shared/health/readiness-decision-thresholds'
 import { logError } from '@/lib/observability/log-error'
+import { lostReads } from '@/lib/degraded-reads'
+import { readIndoorSteps, TREADMILL_STEPS_READ } from '@/lib/health/indoor-steps'
+import { readSwitchDay, SWITCH_DAY_READ } from '@trainingai/shared/health/switch-day-read'
+import { STORED_ROW_READS } from '@trainingai/shared/health/stored-row-reads'
+import { reportWithheldOnce } from '@/lib/health/withheld-write-report'
 
 /**
  * Early-deload trigger: a low readiness score *and* an elevated acute:chronic load ratio.
@@ -344,8 +349,17 @@ export interface ReadinessScoreResponse {
     minValidDays: number | null
     modelWindowDays: number | null
   } | null
+  /**
+   * #4548: the reads this answer lost, sorted, present ONLY when one failed (an unmarked answer is
+   * byte-for-byte what it was). Each lost read was answered with its empty value, so a figure here may
+   * be lower than the truth, and the stored readiness or sleep row it would have fed was not written
+   * on this read (see `STORED_ROW_READS`). Absent means nothing was lost, never "unknown".
+   */
+  degraded?: string[]
 }
 
+/** The table of which reads each stored row is built on lives in the shared package, so the day audit reads the same one (#4548). */
+export { STORED_ROW_READS }
 /**
  * Exported for TN-6a's pass test: the ladder's contribution has to be measured, not read.
  * issue 2151: no production path calls this any more (its only caller was the Oura-score arm, which
@@ -404,6 +418,8 @@ export async function buildReadinessPayload(
   knownSwitchDay?: string | null,
 ): Promise<ReadinessScoreResponse> {
   const repo = await getRepository()
+  // #4548: the swallowed reads below name themselves here; see `STORED_ROW_READS` for what each one feeds.
+  const reads = lostReads()
 
   const todayIso    = todayInTz(tz)
   const todayMid    = todayMidnightUtc(tz)
@@ -423,14 +439,16 @@ export async function buildReadinessPayload(
   })().catch(() => undefined)
 
   // #2182: the zone ceiling is the HR profile's — one max for the zone bar and Activity's zone minutes.
-  const hrProfileP = resolveHrProfile(repo, userId, tz).catch(() => null)
+  const hrProfileP = resolveHrProfile(repo, userId, tz).catch(() => null)  // a missing profile is named below, with the resolver's own marks
   // #3114: the per-minute movement series decides the move lane (a source's day may start before local
   // midnight, Oura's at 4 a.m., hence the day before). Today's live read may go without it; a
   // finalised day may not (`loadActivityDay`).
-  const movementSeriesP = (async () => repo.getPerMinuteMovementSeries(userId, shiftDateStr(todayIso, -1), todayIso))().catch(() => [])
-  const [bodyMetrics, sleepSessions, recentSessions, ouraRows, program, todayHrRows, dailySummaries, derivedTodayRows, cloudVitals, userProfile, userGoals, doseEvents, connectedSourcesSummary, recoveryContributors, switchDay, stepActivityLogs, metChangedAt, recoveryHours] = await Promise.all([
+  const movementSeriesP = reads.settle('movement', (async () => repo.getPerMinuteMovementSeries(userId, shiftDateStr(todayIso, -1), todayIso))(), [] as Awaited<ReturnType<typeof repo.getPerMinuteMovementSeries>>)
+  const switchDayLost = () => reads.lost(SWITCH_DAY_READ)
+  const [bodyMetrics, sleepSessions, recentSessions, ouraRows, program, todayHrRows, dailySummaries, derivedTodayRows, cloudVitals, userProfile, userGoals, doseEvents, connectedSourcesSummary, recoveryContributors, switchDay, stepsRead, metChangedAt, recoveryHours] = await Promise.all([
     repo.listBodyMetrics(userId, from28dIso, todayIso),
-    repo.listSleepSessions(userId, from28dIso, todayIso),
+    // #4548: the nights' own device lookup is a switch-day read too.
+    repo.listSleepSessions(userId, from28dIso, todayIso, { onSwitchDayUnread: switchDayLost }),
     repo.getWorkoutSessionsFrom(userId, from28dDate),
     repo.getOuraDaily(userId, from28dIso, todayIso),
     repo.getActiveProgram(userId),
@@ -440,35 +458,39 @@ export async function buildReadinessPayload(
     repo.getLatestOuraCloudVitals(userId),
     repo.getUserById(userId),
     // Q-524: the step goal the user set, which wins over the activity-level default.
-    repo.getUserGoals(userId).catch(() => null),
+    reads.settle('goals', repo.getUserGoals(userId), null),
     // TN-46: context for a flagged day, never an input to the score. A failure costs the context only.
-    (async () => repo.listDoseEvents(userId, shiftDateStr(todayIso, -DOSE_EFFECT_LOOKBACK_DAYS), todayIso))().catch(() => []),
+    reads.settle('doses', (async () => repo.listDoseEvents(userId, shiftDateStr(todayIso, -DOSE_EFFECT_LOOKBACK_DAYS), todayIso))(), [] as Awaited<ReturnType<typeof repo.listDoseEvents>>),
     connectedSourcesP,
     // #2984: a source's own recovery contributor, for the one input with no underlying value. A failure
     // leaves that input missing, which is what it is without the read.
-    (async () => repo.getRecoveryContributors(userId, from28dIso, todayIso))().catch(() => []),
-    // #3193: a failed lookup reads as no switch, so the ring's value stands, as before the switch existed.
-    (async () => knownSwitchDay !== undefined ? knownSwitchDay : repo.getOuraCloudSwitchDay(userId))().catch(() => null),
+    reads.settle('recovery contributors', (async () => repo.getRecoveryContributors(userId, from28dIso, todayIso))(), [] as Awaited<ReturnType<typeof repo.getRecoveryContributors>>),
+    // #3193: a failed lookup still reads as no switch (the ring's value stands, as before the switch existed);
+    // #4548: it is named, and the rows built on it are not stored in this pass.
+    (async () => knownSwitchDay !== undefined ? { day: knownSwitchDay, ok: true } : readSwitchDay(repo, userId))(),
     // #3134: today's and yesterday's treadmill steps join the device count in the Activity score. A failed
     // read costs those steps only, so the score is served on the device count, as before this read existed.
-    (async () => repo.listActivityLogs(userId, shiftDateStr(todayIso, -1), todayIso))().catch(() => []),
+    readIndoorSteps(repo, userId, shiftDateStr(todayIso, -1), todayIso),
     // #3079: a finished day whose Oura MET changed after its stamp is scored once more, as the
     // training-stress re-check does. A failed read only loses that trigger for this read. Read here
     // with the rest rather than after them (#3392): it adds no round trip to the read.
-    (async () => repo.getOuraCloudMetChangedAt(userId, metLookbackFrom(todayIso, ACTIVITY_FINALISE_DAYS), shiftDateStr(todayIso, -1)))().catch(() => []),
+    reads.settle('activity re-check', (async () => repo.getOuraCloudMetChangedAt(userId, metLookbackFrom(todayIso, ACTIVITY_FINALISE_DAYS), shiftDateStr(todayIso, -1)))(), [] as Awaited<ReturnType<typeof repo.getOuraCloudMetChangedAt>>),
     // #3075 stage 2: recovery-index hours from a source's overnight heart-rate series, for the last week
     // of wake dates (tonight's is the one scored). A failed read leaves the contributor standing.
-    (async () => repo.getOvernightRecoveryHours(userId, Array.from({ length: 8 }, (_, i) => shiftDateStr(todayIso, -i)), tz))().catch(() => []),
+    reads.settle('overnight recovery', (async () => repo.getOvernightRecoveryHours(userId, Array.from({ length: 8 }, (_, i) => shiftDateStr(todayIso, -i)), tz))(), [] as Awaited<ReturnType<typeof repo.getOvernightRecoveryHours>>),
   ])
+  if (!switchDay.ok) reads.lost(SWITCH_DAY_READ)
+  if (!stepsRead.ok) reads.lost(TREADMILL_STEPS_READ)
+  const stepActivityLogs = stepsRead.logs
 
   const derivedToday = derivedTodayRows.find(r => r.day === todayIso) ?? null
   // #2998: from the day the user switched to the Oura API, today's ring row is a partial leftover, so
   // its daytime stress and recovery give way to Oura's. Display and availability only, never a score input.
-  const ringStressToday = beforeSourceSwitch(todayIso, switchDay) ? derivedToday : null
+  const ringStressToday = beforeSourceSwitch(todayIso, switchDay.day) ? derivedToday : null
   // Latest day with a produced resilience level (today may be too incomplete to resolve one yet).
   // #3206: from the switch day the ring's rows are leftovers, so none of them is offered as the level
   // (the coach does the same). Oura's level is its own word and is not mapped onto this 1-5 scale.
-  const ringDerivedRows = derivedTodayRows.filter(r => beforeSourceSwitch(r.day, switchDay))
+  const ringDerivedRows = derivedTodayRows.filter(r => beforeSourceSwitch(r.day, switchDay.day))
   const latestResilience = [...ringDerivedRows].reverse().find(r => r.resilienceLevel != null) ?? null
   // LA-158: when there is no level, record what was actually observed rather than leaving the
   // surface to render nothing and say nothing. Measured 2026-09-27: resilience had published
@@ -512,7 +534,7 @@ export async function buildReadinessPayload(
   // other input keeps the window it always had.
   const scoredFrom = lastSleep ? shiftDateStr(lastSleep.date, -SLEEP_SCORE_HISTORY_DAYS) : null
   const olderSleep = scoredFrom != null && scoredFrom < from28dIso
-    ? await repo.listSleepSessions(userId, scoredFrom, shiftDateStr(from28dIso, -1)).catch(() => [])
+    ? await reads.settle('older sleep', repo.listSleepSessions(userId, scoredFrom, shiftDateStr(from28dIso, -1), { onSwitchDayUnread: switchDayLost }), [] as Awaited<ReturnType<typeof repo.listSleepSessions>>)
     : []
   const sleepScoreResult = lastSleep ? scoreSleepForDate([...olderSleep, ...sleepSessions], lastSleep.date, tz)?.result ?? null : null
   const sleepScore100 = sleepScoreResult?.score ?? null
@@ -559,6 +581,13 @@ export async function buildReadinessPayload(
   // that finalises a finished day (#2435), so today's ring and tomorrow's stored value can't drift.
   // Over-exertion past the ACWR optimal band tapers the *displayed* score.
   const hrProfile = await hrProfileP
+  // The resolver names a stand-in max HR (`maxHrIsUnread`); a missing profile counts as unread too.
+  if (maxHrIsUnread(hrProfile)) reads.lost('heart rate profile')
+  // #4548: the resolver's other two marks. A resting heart rate it could not read is the default's, and a
+  // sleep read it lost keys the resting mean without its algorithm version: today's live Activity score
+  // is then built on a stand-in, and the answer says so. Neither feeds a row this payload stores.
+  if (hrProfile?.restingHrSource === 'unavailable') reads.lost('resting heart rate')
+  if (hrProfile?.sleepUnread) reads.lost('resting heart rate version')
   const activityToday = scoreActivityForDay({
     date: todayIso,
     tz,
@@ -599,6 +628,9 @@ export async function buildReadinessPayload(
   )
   // A max HR that stands in for a failed read is not stored as a day's final score (the load refuses).
   const maxHrOption = { maxHr: hrProfile?.maxHr ?? null, maxHrUnread: maxHrIsUnread(hrProfile) }
+  // #4548: yesterday's figure is SERVED to the readiness below even when the lookup behind it was lost
+  // (as it always was); only its store, and readiness's, is refused. The background pass only stores.
+  const yesterdayOption = { ...maxHrOption, allowLostSwitchDay: true }
   const reportFinalise = (day: string, stage: 'scoring' | 'storing') => (err: unknown) =>
     reportServerError(new Error(`[readiness-score] ${stage} activity for ${day} failed — read still served`, { cause: err }), { userId })
   // Yesterday with no stamp at all has no usable stored value (a pre-#2435 row is a partial day), so
@@ -609,11 +641,12 @@ export async function buildReadinessPayload(
   let backgroundActivityDays = staleActivityDays
   if (activityStamps.get(yesterdayIso) == null) {
     backgroundActivityDays = staleActivityDays.filter(d => d !== yesterdayIso)
-    const scored = await scoreFinishedActivityDay(repo, userId, tz, yesterdayIso, nowDate, maxHrOption)
-      .catch(err => { reportFinalise(yesterdayIso, 'scoring')(err); return null })
+    const scored = await scoreFinishedActivityDay(repo, userId, tz, yesterdayIso, nowDate, yesterdayOption)
+      .catch(err => { reportFinalise(yesterdayIso, 'scoring')(err); reads.lost("yesterday's activity"); return null })
     if (scored) {
       prevCompletedDayActivityScore = scored.result?.preTaperScore ?? null
-      await storeFinishedActivityDay(repo, userId, yesterdayIso, scored, nowDate).catch(reportFinalise(yesterdayIso, 'storing'))
+      if (scored.switchDayLost) reads.lost(SWITCH_DAY_READ)
+      else await storeFinishedActivityDay(repo, userId, yesterdayIso, scored, nowDate).catch(reportFinalise(yesterdayIso, 'storing'))
     }
   }
   if (backgroundActivityDays.length > 0) {
@@ -890,7 +923,7 @@ export async function buildReadinessPayload(
       // Both labels are our own composite and AI surfaces read both (`liveReadinessByDay`, #2992).
       // Where each input came from is on the contributors (`source`); the Health Connect recompute
       // reads that, not this label, to decide which days to clear.
-      readinessSource: readinessSourceLabel(night, latestSummary != null, switchDay),
+      readinessSource: readinessSourceLabel(night, latestSummary != null, switchDay.day),
       modelVersions: { readiness: READINESS_MODEL_VERSION },
       // TN-64(a): the OTHER half of the early-deload gate. The score has always been stored and
       // the ACWR never was, so "the gate never opened" could not be told apart from "the gate was
@@ -946,9 +979,19 @@ export async function buildReadinessPayload(
   // The outer catch is what keeps the merge itself inside the best-effort contract:
   // `mergeDerivedPersists` REFUSES a key claimed by two pillars, and that refusal must be a lost
   // write and a loud log line, never a failed read.
+  // #4548: a pillar built on a read that failed in this pass is not stored. Today's row is rebuilt by the
+  // next read (a day with no row yet has none until a clean read, and is served from the live score
+  // meanwhile); the other pillar's row is stored as it always was.
+  const lostNames = reads.names() ?? []
+  const withheld = derivedPersists.filter(p => (STORED_ROW_READS[p.pillar as keyof typeof STORED_ROW_READS] ?? []).some(n => lostNames.includes(n)))
+  if (withheld.length > 0) {
+    const causes = [...new Set(withheld.flatMap(p => STORED_ROW_READS[p.pillar as keyof typeof STORED_ROW_READS].filter(n => lostNames.includes(n))))]
+    reportWithheldOnce(userId, todayIso, 'readiness-score', causes)
+  }
+  const storable = derivedPersists.filter(p => !withheld.includes(p))
   let readinessPersistedFor: string | null = null
   try {
-    for (const group of mergeDerivedPersists(derivedPersists)) {
+    for (const group of mergeDerivedPersists(storable)) {
       try {
         await repo.upsertOuraDailyDerived(userId, group.day, group.patch)
         if (group.pillars.includes('readiness')) readinessPersistedFor = group.day
@@ -1005,7 +1048,7 @@ export async function buildReadinessPayload(
       // has contributors, and inventing some so they could say `awaiting_baseline` would be a claim
       // nothing computes. Stress is present when today's high-stress minutes were derived (0 is a
       // real reading), or from the switch day Oura sent them; resilience when any recent day published a level.
-      metricAvailability('daytimeStress', beforeSourceSwitch(todayIso, switchDay)
+      metricAvailability('daytimeStress', beforeSourceSwitch(todayIso, switchDay.day)
         ? derivedToday?.stressHighMinutes ?? null
         : sourceStressSec),
       metricAvailability('resilience', latestResilience?.resilienceLevel ?? null),
@@ -1072,5 +1115,6 @@ export async function buildReadinessPayload(
     ownResilienceConfidence:  latestResilience?.resilienceConfidence ?? null,
     ownResilienceAsOf:        latestResilience?.day ?? null,
     ownResilienceUnavailable: resilienceUnavailable,
+    ...reads.mark(),
   } satisfies ReadinessScoreResponse
 }

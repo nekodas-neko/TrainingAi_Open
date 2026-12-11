@@ -130,7 +130,8 @@ export async function GET(req: NextRequest) {
     // bounded.
     const days: DayAudit[] = []
     for (let i = 0; i < span; i++) {
-      days.push(await buildDayAudit({ repo, userId, date: shiftDateStr(start, i), tz }))
+      // A display-only audit keeps answering when a read fails: each day names what it lost (`degraded`) (#4548).
+      days.push(await buildDayAudit({ repo, userId, date: shiftDateStr(start, i), tz, onDegraded: () => {} }))
     }
 
     if (span === 1) return NextResponse.json(days[0])

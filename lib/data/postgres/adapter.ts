@@ -52,6 +52,7 @@ import { spo2PctFromR } from '@/lib/oura-ble/spo2'
 import { numericField as numArr } from '@trainingai/shared/health/night-vitals'
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
 import { fillMissingNightSources } from '@trainingai/shared/health/per-device-normal'
+import { readSwitchDay } from '@trainingai/shared/health/switch-day-read'
 import { latestIllnessFromDerived } from '@trainingai/shared/health/illness-radar'
 import { liveReadinessReadingForDay } from '@trainingai/shared/health/live-readiness'
 import { extractNightlyTrainingSamples, fitDaytimeHrvModel, MIN_TRAINING_SAMPLES } from '@trainingai/shared/health/daytime-hrv-model'
@@ -2526,6 +2527,9 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         loadNightTemperature(this, userId, todayIso, timezone),
         this.getDayCheckin(userId, todayIso, 'morning'),
         // #3077: a failed lookup reads as no switch, so the ring's value stands, as before the switch existed.
+        // #4548: left as it is. The only thing read from it is `stressHighMinutes`, an input the scorer
+        // does not use (TN-34) and no answer carries, so nothing shown or stored here moves with it; a
+        // throw would only turn the next-session screen into an error for a value nothing reads.
         this.getOuraCloudSwitchDay(userId).catch(() => null),
       ])
 
@@ -4186,7 +4190,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return { asOf: new Date(r.as_of), ids: r.ids ?? [] }
   }
 
-  async listSleepSessions(userId: string, from: string, to: string): Promise<SleepSession[]> {
+  async listSleepSessions(userId: string, from: string, to: string, options?: { onSwitchDayUnread?: () => void }): Promise<SleepSession[]> {
     // #3057: Oura's period type rides along so `ouraSecondaryPeriods` can keep a non-`long_sleep`
     // period out of the night. It lives on the Cloud period table, keyed (user_id, oura_id), so a
     // row from any other source joins nothing and reads null.
@@ -4212,7 +4216,10 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .orderBy(desc(s.sleepSessions.date))
     // #3001: a row with no provenance key reads as the ring before the switch day, else as the device
     // of its other keys, so it is not an `unknown` device that drops out of the per-device normals.
-    const switchDay = await this.getOuraCloudSwitchDay(userId).catch(() => null)
+    // #4548: a failed lookup still leaves these rows without a device (as "no switch" does); a caller that
+    // stores from the nights hears of it through `onSwitchDayUnread` and withholds.
+    const { day: switchDay, ok: switchDayOk } = await readSwitchDay(this, userId)
+    if (!switchDayOk) options?.onSwitchDayUnread?.()
     const nightSources = (r: (typeof rows)[number]) => {
       if (r.manualEntry) {
         return { durationSource: 'manual', respiratoryRateSource: 'manual', hrvSource: 'manual', avgHeartRateSource: 'manual' }

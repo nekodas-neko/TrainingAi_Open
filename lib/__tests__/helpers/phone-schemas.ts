@@ -23,8 +23,21 @@ function bundle(file: string): Promise<Record<string, unknown>> {
   return p
 }
 
+/**
+ * A copy, not the phone's own: `VialSheet.tsx` keeps `inputsSchema` unexported inside a component file,
+ * and bundling that file pulls in the whole screen (esbuild fails with 133 errors). Keep in step with
+ * `mobile/src/features/nutrition/components/VialSheet.tsx` `inputsSchema` (line ~360).
+ */
+const heartResponse = z.object({
+  doses: z.array(z.object({
+    supplementId: z.string(), supplementName: z.string(), date: z.string(), amount: z.number().nullable(),
+    unit: z.string().nullable(), doseText: z.string().nullable(), takenAt: z.string().nullable(),
+  })),
+  nights: z.array(z.object({ date: z.string(), restingHr: z.number().nullable(), hrvMs: z.number().nullable() })),
+})
+
 export type PhoneRoute =
-  | 'cardio-week' | 'cardio-trends' | 'segment-stats' | 'health-trends' | 'weekly-digest' | 'month-window'
+  | 'readiness' | 'dose-vitals' | 'heart-response' | 'cardio-week' | 'cardio-trends' | 'segment-stats' | 'health-trends' | 'weekly-digest' | 'month-window'
   | 'daily-digest' | 'body-battery' | 'day-log' | 'workout-session' | 'next-prescription' | 'running-bests' | 'run-type-stats' | 'week-window'
 
 /** Parse `body` with the phone's schema for `route`; throws (a ZodError) as the phone would. */
@@ -35,6 +48,9 @@ export async function phoneParse(route: PhoneRoute, body: unknown): Promise<unkn
   const nutrition = () => bundle('mobile/src/features/nutrition/data/models.ts')
   const schema = async (): Promise<z.ZodType> => {
     switch (route) {
+      case 'readiness': return ((await health()).readinessSpec as (d: string) => { schema: z.ZodType })('2026-12-10').schema
+      case 'dose-vitals': return ((await health()).doseVitalsSpec as { schema: z.ZodType }).schema
+      case 'heart-response': return heartResponse
       case 'cardio-week': return ((await act()).cardioWeekSpec as (d: string) => { schema: z.ZodType })('2026-12-10').schema
       case 'cardio-trends': return ((await act()).cardioTrendsSpec as { schema: z.ZodType }).schema
       case 'segment-stats': return ((await act()).walkSegmentStatsSpec as { schema: z.ZodType }).schema

@@ -33,6 +33,12 @@ vi.mock('@/lib/data', () => ({
     getObservedHrProfile: async () => computeObservedHr([]),
     listFitnessTests:        async () => [],
     getOuraDailySummary:     async () => repo.dailySummaries,
+    // #4548: the payload now names a swallowed read, so a fake repository has to answer it.
+    getRecoveryContributors: vi.fn(async () => []),
+    getOvernightRecoveryHours: vi.fn(async () => []),
+    getOuraCloudSwitchDay: vi.fn(async () => null),
+    getOuraCloudMetChangedAt: vi.fn(async () => []),
+    listDoseEvents: vi.fn(async () => []),
     getOuraDailyDerived:     async () => repo.derived,
     getLatestOuraCloudVitals: async () => null,
     getMoodLog:              async () => null,

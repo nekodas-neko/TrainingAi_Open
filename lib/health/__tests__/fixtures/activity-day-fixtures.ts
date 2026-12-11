@@ -91,6 +91,10 @@ export function fixtureRepo(fx: ActivityFixture) {
     listActivityLogs: vi.fn(async (_u: string, from: string, to: string) =>
       (fx.activityLogs ?? []).filter(a => a.date >= from && a.date <= to)),
     listDoseEvents: vi.fn(async () => [] as unknown[]),
+    // #4548: the payload names a swallowed read, so the fake answers the ones it used to lose silently.
+    getRecoveryContributors: vi.fn(async () => [] as unknown[]),
+    getOvernightRecoveryHours: vi.fn(async () => [] as unknown[]),
+    getOuraCloudSwitchDay: vi.fn(async () => null),
     listProgramPhases: vi.fn(async () => [] as unknown[]),
     countSessionsSinceStart: vi.fn(async () => 0),
     upsertOuraDailyDerived: vi.fn(coalesceUpsert),

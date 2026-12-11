@@ -10,6 +10,7 @@ import { perMinuteMovementGrid } from './per-minute-movement'
 import { scoreActivityForDay, type ActivityDay } from './activity-day'
 import { restingHrOnDay } from './resting-hr-mean'
 import { nightAlgorithmVersion } from './per-device-normal'
+import { SWITCH_DAY_READ } from './switch-day-read'
 
 /** The history a day's score reads: the 28-day resting-HR window and the ACWR chronic window. */
 const HISTORY_DAYS = 28
@@ -34,6 +35,20 @@ export interface LoadActivityDayOptions {
   /** The body metrics over `activityDayBodyMetricsWindow(date)`, or the pending read, when the caller
    *  reads that window too (#3793 ⑧). Leave out to read here. */
   bodyMetrics?: BodyMetricsRows | Promise<BodyMetricsRows>
+  /**
+   * #4548: told the name of each read of TODAY's live score that failed and was answered with its empty
+   * value ('sleep', 'goals', 'movement', 'treadmill steps', 'heart rate profile'), so a caller that
+   * serves the score can say the figure is lower than the day's. A finished day throws on these instead
+   * (below), so it never calls this. Leave out to answer as before.
+   */
+  onDegraded?: (name: string) => void
+  /**
+   * #4548: a finished day whose switch-day lookup was lost is returned, flagged `switchDayLost`, instead
+   * of thrown on. For a caller that SERVES the day's figure (the readiness payload's yesterday, a
+   * display audit) and stores nothing from a flagged day. Leave out, as the finalise and the fill do,
+   * to refuse such a day like the other lost reads of a finished day.
+   */
+  allowLostSwitchDay?: boolean
 }
 
 type HrRows = Awaited<ReturnType<WorkoutRepository['getHrForWindow']>>
@@ -56,18 +71,23 @@ export async function loadActivityDay(
   // default (#3347 review): the day stays un-finalised and the next pass retries. Today only loses
   // the input for this read.
   const finished = date < todayInTz(tz)
+  const lostToday = (name: string) => () => { options.onDegraded?.(name); return null }
+  // #4548: the sleep read names each night's device through the switch-day lookup. A lost lookup keys
+  // the resting-HR version differently, so a finished day refuses (below) like its other lost reads.
+  let switchDayLost = false
+  const onSwitchDayUnread = () => { switchDayLost = true }
   const [bodyMetrics, sleepSessions, sessions, hrRows, program, user, userGoals, movementSeries, activityLogs, hrProfile] = await Promise.all([
     options.bodyMetrics ?? repo.listBodyMetrics(userId, ...activityDayBodyMetricsWindow(date)),
     // #3612: the same window's sleep, for each resting-HR reading's algorithm version. Thrown for a
     // finished day like the reads below, so a day is never stored final on a mean keyed differently from
     // the HR zones'; today only loses the version keying (per source, as before).
-    finished ? repo.listSleepSessions(userId, fromIso, date) : repo.listSleepSessions(userId, fromIso, date).catch(() => []),
+    finished ? repo.listSleepSessions(userId, fromIso, date, { onSwitchDayUnread }) : repo.listSleepSessions(userId, fromIso, date, { onSwitchDayUnread }).catch(() => { options.onDegraded?.('sleep'); return [] }),
     repo.getWorkoutSessionsFrom(userId, dateStrMidnightInTz(fromIso, tz)),
     options.hrRows ?? repo.getHrForWindow(userId, dayMid, nextMid),
     repo.getActiveProgram(userId),
     repo.getUserById(userId),
     // A swallowed goals read would score the day against the default step goal.
-    finished ? repo.getUserGoals(userId) : repo.getUserGoals(userId).catch(() => null),
+    finished ? repo.getUserGoals(userId) : repo.getUserGoals(userId).catch(lostToday('goals')),
     // #3114: the per-minute movement series decides the move lane; a source's day may start before
     // local midnight (Oura's at 4 a.m.), hence the day before. Not caught for a finished day: a
     // swallowed failure would be stored as the final value (the 24 h grace then makes it permanent),
@@ -75,6 +95,7 @@ export async function loadActivityDay(
     // through here) only loses its move lane, as the readiness payload's live read does.
     repo.getPerMinuteMovementSeries(userId, shiftDateStr(date, -1), date).catch((cause: unknown) => {
       if (finished) throw cause
+      options.onDegraded?.('movement')
       return []
     }),
     // The day's treadmill steps join its step count (#3134). Thrown for a finished day like the reads
@@ -83,18 +104,22 @@ export async function loadActivityDay(
       // From the day before as well (#3775): an activity that started before midnight still covers
       // this day's first minutes, as the live score reads it. Steps count only this date's logs.
       const logs = options.activityLogs ?? repo.listActivityLogs(userId, shiftDateStr(date, -1), date)
-      return finished ? logs : Promise.resolve(logs).catch(() => [])
+      return finished ? logs : Promise.resolve(logs).catch(() => { options.onDegraded?.('treadmill steps'); return [] })
     })(),
     // #2182: the same zone ceiling the live score uses.
     options.maxHr !== undefined
       ? Promise.resolve({ maxHr: options.maxHr })
-      : resolveHrProfile(repo as WorkoutRepository, userId, tz).catch(() => null),
+      : resolveHrProfile(repo as WorkoutRepository, userId, tz).catch(lostToday('heart rate profile')),
   ])
+  if (switchDayLost) {
+    if (finished && !options.allowLostSwitchDay) throw new Error(`[activity-day-load] the switch-day lookup for ${date} could not be read; not scoring a finished day on nights credited to the wrong device`)
+    if (!finished) options.onDegraded?.(SWITCH_DAY_READ)
+  }
   const hrUnread = options.maxHr !== undefined ? options.maxHrUnread === true : maxHrIsUnread(hrProfile as HrProfile | null)
   if (finished && hrUnread) {
     throw new Error(`[activity-day-load] max heart rate for ${date} could not be read; not scoring a finished day on a stand-in ceiling`)
   }
-  return scoreActivityForDay({
+  const scored = scoreActivityForDay({
     date,
     tz,
     bodyMetrics,
@@ -110,5 +135,5 @@ export async function loadActivityDay(
     stepsGoal: userGoals?.stepsGoal ?? null,
     activityLogs,
   })
+  return switchDayLost ? { ...scored, switchDayLost: true } : scored
 }
-
