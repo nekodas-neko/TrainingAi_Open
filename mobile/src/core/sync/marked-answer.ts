@@ -6,3 +6,7 @@
  */
 export const isMarked = (data: unknown) =>
   ((data as { degraded?: unknown } | null)?.degraded as string[] | undefined)?.length ? true : false;
+
+/** True when the answer names this particular lost read (e.g. `starting estimates`). */
+export const isMarkedFor = (data: unknown, name: string) =>
+  ((data as { degraded?: unknown } | null)?.degraded as string[] | undefined)?.includes(name) ?? false;

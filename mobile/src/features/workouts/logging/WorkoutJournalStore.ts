@@ -12,6 +12,7 @@ import {
 import { ApiError } from '../../account/api/client.ts';
 import type { AccountConnection } from '../../account/session.ts';
 import { readSessionResponse, type SessionPreview } from '../catalog.ts';
+import { isMarked, isMarkedFor } from '../../../core/sync/marked-answer.ts';
 import { nextExerciseFlow, supersetNext, workoutFlow } from './flow.ts';
 import { answerEffort, askEffort, settleLeftEffort, showEffort } from './effort.ts';
 import type { EffortVsPlan } from '@trainingai/shared/workout/effort-vs-plan';
@@ -118,6 +119,22 @@ function replaceSet(
 /** `writeFirst`: from picture-in-picture, which has no save notice or Retry, so the set shows only once saved. */
 export type SetActionOptions = { writeFirst?: boolean };
 
+/** The one extra read Start may make for a marked answer waits no longer than this. */
+export const START_RETRY_MS = 5_000;
+export type StartReadOptions = {
+  /** The preview screen's good copy for a session (and deload choice), or null. */
+  heldPreview?: (sessionId: string, deload: boolean) => unknown;
+  retryMs?: number;
+};
+const withinMs = <T,>(work: Promise<T>, ms: number): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('The second read took too long.')), ms);
+    work.then(
+      (value) => (clearTimeout(timer), resolve(value)),
+      (error) => (clearTimeout(timer), reject(error)),
+    );
+  });
+
 export class WorkoutJournalStore {
   private storage: ScopedStorage;
   private connection: AccountConnection;
@@ -138,6 +155,7 @@ export class WorkoutJournalStore {
     uuid: () => string,
     now = Date.now,
     onSynced = () => {},
+    private readonly startOptions: StartReadOptions = {},
   ) {
     this.storage = storage;
     this.connection = connection;
@@ -378,6 +396,59 @@ export class WorkoutJournalStore {
     return { ...pending, prescriptionPending: false };
   }
 
+  /**
+   * #4557. The answer Start read says its starting weights may be low or missing (one read failed once
+   * on the server). Read once more; if it is still marked, build on the good copy the preview showed,
+   * when that is the same session, the same day and under half an hour old. Each exercise takes the
+   * copy's figures only when the live answer has the same exercise with the same number of sets, so the
+   * lifts and set counts always come from the live plan, which may have changed since the preview.
+   * Anything that goes wrong here leaves the answer as read: Start is never blocked by this.
+   */
+  private async steadyStartingWeights(
+    selected: SessionPreview,
+    response: unknown,
+    programId: string,
+    sessionId: string,
+    options: SessionStartOptions,
+  ): Promise<SessionPreview> {
+    let answer = response;
+    let live = selected;
+    try {
+      const again = await withinMs(
+        this.connection.get('/api/workout-data', {
+          tab: sessionId,
+          ...(options.aiDeload ? { aiDeload: '1' } : {}),
+        }),
+        this.startOptions.retryMs ?? START_RETRY_MS,
+      );
+      live = readSessionResponse(again, this.connection, programId, sessionId);
+      answer = again;
+    } catch (failure) {
+      reportError(failure);
+    }
+    if (!isMarkedFor(answer, 'starting estimates')) return live;
+    try {
+      const held = this.startOptions.heldPreview?.(sessionId, !!options.aiDeload);
+      if (!held || isMarked(held)) return live;
+      const copy = readSessionResponse(held, this.connection, programId, sessionId);
+      return {
+        ...live,
+        exercises: live.exercises.map((exercise) => {
+          const good = copy.exercises.find((x) => x.id === exercise.id);
+          return good &&
+            good.name === exercise.name &&
+            good.sets.length === exercise.sets.length &&
+            good.setCount === exercise.setCount
+            ? good
+            : exercise;
+        }),
+      };
+    } catch (failure) {
+      reportError(failure);
+      return live;
+    }
+  }
+
   start = async (
     session: SessionPreview,
     programId: string,
@@ -437,6 +508,9 @@ export class WorkoutJournalStore {
           return null;
         }
         selected = readSessionResponse(response, this.connection, programId, session.id);
+        if (isMarkedFor(response, 'starting estimates')) {
+          selected = await this.steadyStartingWeights(selected, response, programId, session.id, options);
+        }
         if (selected.prescriptionPending) {
           selected = await this.settlePending(selected, programId, options);
         }

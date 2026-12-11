@@ -17,6 +17,7 @@ import { healthReadPaths } from '../../../core/sync/health-invalidation';
 import { emptyJournal } from './workout';
 import { weightUnitsByName, weightUnitForName } from './preferences';
 import { useWorkoutResources } from '../data/WorkoutDataProvider';
+import { sessionPreparationSpec } from '../data/models';
 import { onResume } from '../../../core/sync/resume';
 
 const empty: JournalState = {
@@ -71,9 +72,13 @@ export function WorkoutJournalProvider({ children }: PropsWithChildren) {
             randomUUID,
             Date.now,
             uploaded,
+            {
+              heldPreview: (sessionId, deload) =>
+                resources?.heldGoodCopy(sessionPreparationSpec(sessionId, deload)) ?? null,
+            },
           )
         : null,
-    [storage, connection, uploaded],
+    [storage, connection, uploaded, resources],
   );
   return (
     <WorkoutJournalStateProvider controller={controller}>
