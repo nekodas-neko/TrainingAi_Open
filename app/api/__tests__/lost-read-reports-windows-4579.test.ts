@@ -4,6 +4,7 @@
 // read leaves exactly one `error_events` row for the person and day, and a healthy request leaves none.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
 import { failRead, healRead } from '@/lib/__tests__/helpers/fail-once-repo'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { shiftDateStr, todayInTz, weekStartForDay } from '@trainingai/shared/date-utils'
 
 const canRun = !!process.env.DATABASE_URL
@@ -23,6 +24,9 @@ vi.mock('@/lib/data', async importOriginal => {
 describe.skipIf(!canRun)('the window routes report the read they name as lost, real database (#4579)', () => {
   let pool: import('pg').Pool
   const today = todayInTz(TZ)
+  // Held at local midday, and the session below is timed from it: timed from the database's clock, a run in the
+  // first hour after local midnight put the session on yesterday and the digest had no day to summarise.
+  holdClockAtMiddayOf(today, TZ)
   const reports = async () => {
     const { flushPendingReports } = await import('@/lib/observability')
     await flushPendingReports()
@@ -49,8 +53,9 @@ describe.skipIf(!canRun)('the window routes report the read they name as lost, r
     // For the two routes below: a finished session today, so the digest has a day to summarise, and a
     // past day with steps, which is the only day the insight reads the treadmill steps for.
     const id = (await pool.query(
-      `INSERT INTO workout_sessions (user_id, session_name, started_at, completed_at) VALUES ($1,'Made up session', now() - interval '50 minutes', now() - interval '10 minutes') RETURNING id`, [U])).rows[0].id as string
-    await pool.query(`INSERT INTO exercise_logs (workout_session_id, exercise_name, logged_at) VALUES ($1,'Made up press', now() - interval '40 minutes')`, [id])
+      `INSERT INTO workout_sessions (user_id, session_name, started_at, completed_at) VALUES ($1,'Made up session', $2, $3) RETURNING id`,
+      [U, new Date(Date.now() - 50 * 60_000), new Date(Date.now() - 10 * 60_000)])).rows[0].id as string
+    await pool.query(`INSERT INTO exercise_logs (workout_session_id, exercise_name, logged_at) VALUES ($1,'Made up press', $2)`, [id, new Date(Date.now() - 40 * 60_000)])
     await pool.query(`INSERT INTO body_metrics (user_id, date, steps, weight_kg) VALUES ($1,$2,7300,80)`, [U, shiftDateStr(today, -1)])
   })
   afterAll(async () => {

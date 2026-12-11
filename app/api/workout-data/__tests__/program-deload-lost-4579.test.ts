@@ -7,6 +7,11 @@ import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { NextRequest } from 'next/server'
 import { expectPhoneReadsMarked } from '@/lib/__tests__/helpers/phone-schemas'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
+
+// The golden was recorded on this day and holds it (`dataDate`), and the made-up plan below is dated around
+// it, so the clock is held there: read by the real clock, the test failed from the next local day on.
+holdClockAtMiddayOf('2026-12-11', 'Australia/Brisbane')
 
 const GOLDEN = new URL('./program-deload-lost-4579.expected.json', import.meta.url).pathname
 const capturing = !!process.env.CAPTURE_4579_GOLDEN
