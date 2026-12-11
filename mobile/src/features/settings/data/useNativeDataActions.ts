@@ -14,7 +14,7 @@ import { useHistoryQueue } from '../../workouts/data/HistoryQueueProvider';
 import { useHistoryDownload } from './HistoryDownloadProvider';
 import { useStrapSession } from '../../devices/strap/StrapProvider';
 import { useScaleSession } from '../../devices/scale/ScaleProvider';
-import { pendingChanges, refusedSamplesNote, useQueued, useRefusedSamples } from './device-uploads';
+import { pendingChanges, refusedSamplesNote, useQueued, useDroppedSamples } from './device-uploads';
 import { deviceHealthName } from '../../../integrations/device-health/platform';
 import { runSyncNow } from './sync-now-steps';
 import { syncNowShared } from './sync-now-state';
@@ -41,7 +41,8 @@ export function useNativeDataActions() {
     scale = useScaleSession();
   const strapSamples = useQueued(strap),
     scaleReadings = useQueued(scale);
-  const strapRefused = refusedSamplesNote(useRefusedSamples(strap));
+  const dropped = useDroppedSamples(strap);
+  const strapRefused = refusedSamplesNote(dropped.refused, dropped.cut);
   const pending = pendingChanges({
     health,
     home,

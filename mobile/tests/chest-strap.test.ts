@@ -1158,3 +1158,68 @@ test('a pass that drops again, or stops on a retryable failure, keeps the count 
   await outbox.sync();
   assert.equal(outbox.refusedSamples(), 3);
 });
+
+// #4565 item 5: what the four-hour cap cuts is counted, saved with the queue, and said in the note.
+test('the cap counts what it cuts, and the count survives a restart', async () => {
+  const storage = memoryStorage();
+  const connection = { origin: 'https://example.test', userId: 'u1', post: () => Promise.reject(new ApiError(503)) };
+  const outbox = new HrOutbox(storage, connection);
+  await outbox.append(samples(14_900));
+  assert.equal(outbox.pending(), 14_400);
+  assert.equal(outbox.refusedSamples(), 0);
+  assert.equal(outbox.cutSamples(), 500);
+  const reopened = new HrOutbox(storage, connection);
+  await reopened.append(samples(10));
+  assert.equal(reopened.cutSamples(), 510);
+});
+
+test('another account does not inherit the cut count', async () => {
+  const storage = memoryStorage();
+  const post = () => Promise.reject(new ApiError(503));
+  await new HrOutbox(storage, { origin: 'https://example.test', userId: 'a', post }).append(samples(14_500));
+  const b = new HrOutbox(storage, { origin: 'https://example.test', userId: 'b', post });
+  await b.append(samples(1));
+  assert.equal(b.cutSamples(), 0);
+});
+
+test('a clean upload that empties the queue clears the cut count, a failed one keeps it', async () => {
+  let fail = true;
+  const storage = memoryStorage();
+  const connection = {
+    origin: 'https://example.test',
+    userId: 'u1',
+    post: async () => (fail ? Promise.reject(new ApiError(503)) : { ok: true }),
+  };
+  const outbox = new HrOutbox(storage, connection);
+  await outbox.append(samples(14_500));
+  await outbox.sync();
+  assert.equal(outbox.cutSamples(), 100);
+  fail = false;
+  await outbox.sync();
+  assert.equal(outbox.pending(), 0);
+  assert.equal(outbox.cutSamples(), 0);
+  assert.equal(new HrOutbox(storage, connection).cutSamples(), 0);
+});
+
+test('the note names both causes in one line', () => {
+  assert.equal(refusedSamplesNote(0, 0), null);
+  assert.equal(
+    refusedSamplesNote(0, 500),
+    '500 heart-rate samples from your strap were dropped after more than four hours without a connection.',
+  );
+  assert.equal(
+    refusedSamplesNote(3, 500),
+    "503 heart-rate samples from your strap were dropped: 3 couldn't be uploaded, and 500 were dropped after more than four hours without a connection.",
+  );
+  assert.equal(refusedSamplesNote(3), "3 heart-rate samples from your strap couldn't be uploaded and were dropped.");
+});
+
+test('the session publishes the cut count', async () => {
+  const clock = fakeTimers();
+  const session = new StrapSession({ ble: fakeBle().adapter, storage: memoryStorage(), now: clock.now, timers: clock.timers });
+  const outbox = new HrOutbox(memoryStorage(), { origin: 'https://example.test', userId: 'u1', post: () => new Promise(() => {}) });
+  await outbox.append(samples(14_450));
+  session.setOutbox(outbox);
+  await settle();
+  assert.equal(session.getSnapshot().cut, 50);
+});

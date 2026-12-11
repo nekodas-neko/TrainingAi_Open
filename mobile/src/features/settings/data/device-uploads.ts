@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { formatCount } from '@trainingai/shared/format/number';
 import { UPLOAD_BATCH } from '../../devices/strap/HrOutbox.ts';
 
 /**
@@ -20,19 +21,44 @@ export function useQueued(session: QueuedSource | null) {
   return useSyncExternalStore(session?.subscribe ?? noSubscribe, read, read);
 }
 
-/** Samples the strap's outbox dropped because the server refused them for good (#4350); zero without a strap. */
-export function useRefusedSamples(
-  session: { subscribe: QueuedSource['subscribe']; getSnapshot: () => { refused: number } } | null,
+/**
+ * Samples the strap's outbox dropped, in both ways it can: the server refused them for good (#4350),
+ * or the four-hour cap cut them while the phone was offline (#4565). Zero without a strap.
+ */
+export function useDroppedSamples(
+  session: {
+    subscribe: QueuedSource['subscribe'];
+    getSnapshot: () => { refused: number; cut: number };
+  } | null,
 ) {
-  const read = () => session?.getSnapshot().refused ?? 0;
-  return useSyncExternalStore(session?.subscribe ?? noSubscribe, read, read);
+  const refused = useSyncExternalStore(
+    session?.subscribe ?? noSubscribe,
+    () => session?.getSnapshot().refused ?? 0,
+    () => 0,
+  );
+  const cut = useSyncExternalStore(
+    session?.subscribe ?? noSubscribe,
+    () => session?.getSnapshot().cut ?? 0,
+    () => 0,
+  );
+  return { refused, cut };
 }
 /** The line under "waiting to upload" when the strap lost samples; null when it lost none. */
-export function refusedSamplesNote(count: number) {
-  if (count <= 0) return null;
-  return count === 1
-    ? "1 heart-rate sample from your strap couldn't be uploaded and was dropped."
-    : `${count} heart-rate samples from your strap couldn't be uploaded and were dropped.`;
+export function refusedSamplesNote(refused: number, cut = 0) {
+  if (refused <= 0 && cut <= 0) return null;
+  if (cut <= 0)
+    return refused === 1
+      ? "1 heart-rate sample from your strap couldn't be uploaded and was dropped."
+      : `${formatCount(refused)} heart-rate samples from your strap couldn't be uploaded and were dropped.`;
+  const over = `${formatCount(cut)} ${cut === 1 ? 'was' : 'were'} dropped after more than four hours without a connection`;
+  if (refused <= 0)
+    return `${formatCount(cut)} heart-rate ${cut === 1 ? 'sample' : 'samples'} from your strap ${
+      cut === 1 ? 'was' : 'were'
+    } dropped after more than four hours without a connection.`;
+  const total = refused + cut;
+  return `${formatCount(total)} heart-rate samples from your strap were dropped: ${formatCount(
+    refused,
+  )} couldn't be uploaded, and ${over}.`;
 }
 
 type Queue = readonly object[];
