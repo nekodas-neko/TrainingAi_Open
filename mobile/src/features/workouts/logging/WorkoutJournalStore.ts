@@ -445,6 +445,7 @@ export class WorkoutJournalStore {
       if (!held || isMarked(held)) return live;
       const copy = readSessionResponse(held, this.connection, programId, sessionId);
       if (
+        live.prescriptionPending ||
         copy.prescriptionPending ||
         (copy.planGeneratedAt ?? null) !== (live.planGeneratedAt ?? null) ||
         (copy.planPhase ?? null) !== (live.planPhase ?? null)
@@ -466,8 +467,12 @@ export class WorkoutJournalStore {
             ? {
                 ...exercise,
                 estimated1rm: good.estimated1rm,
+                // The sets are where the lost estimate changes a percent (a held bar, a one-shot step)
+                // or a bodyweight lift's reps, so they come with it; and with them the time of the
+                // one-shot they carry, or the log would not tell the server it was used.
                 sets: good.sets,
-                ...(good.preDeloadStyle !== undefined ? { preDeloadStyle: good.preDeloadStyle } : {}),
+                ...(good.preDeloadStyle != null ? { preDeloadStyle: good.preDeloadStyle } : {}),
+                ...(good.liftOneShotSetAt ? { liftOneShotSetAt: good.liftOneShotSetAt } : {}),
               }
             : exercise;
         }),
