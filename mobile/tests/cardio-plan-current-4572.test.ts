@@ -5,6 +5,7 @@ import {
   cardioPlanMode,
   currentPlanChoice,
   planChoiceButton,
+  planChoiceReady,
 } from '../src/features/activities/data/cardio-plan-view.ts';
 
 // #4572 item 4. "Change plan" always opened on Walking, so a runner was one tap from replacing a
@@ -41,4 +42,17 @@ test('the screen starts nothing when the choice is the current plan, and marks b
 
 test('the walking POST is unchanged', () => {
   assert.match(src, /write\('POST', '\/api\/running-plan', \{ goalKind: 'walking' \}, paths\)/);
+});
+
+test('nothing can be started until the plan read has answered', () => {
+  // Loading, or failed with nothing saved: the screen does not know what a start would replace.
+  assert.equal(planChoiceReady(null), false);
+  assert.equal(planChoiceReady(undefined), false);
+  // An answer, with or without a plan in it.
+  assert.equal(planChoiceReady({ plan: null }), true);
+  assert.equal(planChoiceReady({ plan: { goalKind: 'distance' } }), true);
+  assert.match(src, /const ready = planChoiceReady\(state\.data\);/);
+  assert.match(src, /disabled=\{!ready\}/);
+  const go = src.slice(src.indexOf('async function go()'), src.indexOf('return (\n    <PageLayout'));
+  assert.ok(go.indexOf('if (!ready) return;') >= 0 && go.indexOf('if (!ready) return;') < go.indexOf("'POST'"));
 });

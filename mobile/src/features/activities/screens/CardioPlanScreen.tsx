@@ -13,6 +13,7 @@ import {
   PLAN_CHOICE_TILES,
   cardioPlanMode,
   currentPlanChoice,
+  planChoiceReady,
   planChoiceButton,
   type PlanChoice,
 } from '../data/cardio-plan-view';
@@ -35,8 +36,11 @@ export function CardioPlanScreen({
   const current = currentPlanChoice(cardioPlanMode(state.data?.plan));
   const [picked, setPicked] = useState<PlanChoice | null>(null);
   const choice = picked ?? current ?? 'walking';
+  // Until the plan read has answered, the screen cannot know what a start would replace.
+  const ready = planChoiceReady(state.data);
   const size = theme.sizes.avatar - theme.spacing.sm;
   async function go() {
+    if (!ready) return;
     if (choice === current) {
       onBack();
       return;
@@ -118,7 +122,17 @@ export function CardioPlanScreen({
           {action.error}
         </AppText>
       )}
-      <AppButton title={planChoiceButton(choice, current)} busy={action.busy} onPress={() => void go()} />
+      {!ready && state.error && (
+        <AppText variant="caption" tone="danger">
+          {state.error}
+        </AppText>
+      )}
+      <AppButton
+        title={planChoiceButton(choice, current)}
+        busy={action.busy}
+        disabled={!ready}
+        onPress={() => void go()}
+      />
     </PageLayout>
   );
 }

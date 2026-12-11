@@ -50,6 +50,13 @@ export function currentPlanChoice(mode: CardioPlanMode): PlanChoice | null {
   return mode === 'choice' ? null : mode;
 }
 /**
+ * False until the plan read has answered (an answer with no plan counts). Before that the screen
+ * cannot tell a runner from someone with no plan, so its button must not start anything.
+ */
+export function planChoiceReady(data: unknown): boolean {
+  return data !== null && data !== undefined;
+}
+/**
  * The button under the tiles. On the plan you already have it only goes back: replacing a plan is
  * the other tile's button, tapped on purpose.
  */

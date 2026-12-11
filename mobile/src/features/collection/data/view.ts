@@ -77,7 +77,7 @@ export interface LadderModel {
   tiers: { name: string; numeral: string; count: number; cost: number }[];
   merge: string | null;
   roster: { id: string; tier: number; name: string; tierName: string; detail: string }[];
-  /** Every cat held, the N in "Show all N": the roster rows plus those past the cap. */
+  /** Every cat held, the N in "Show all N": the roster lists them all. */
   total: number;
   decay: string | null;
 }

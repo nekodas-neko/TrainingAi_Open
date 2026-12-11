@@ -11,7 +11,7 @@ test('the shared composer holds no Coach wording; the Coach composer passes its 
   assert.doesNotMatch(shared, /Tell me what you want to change/);
   assert.match(shared, /placeholder=\{placeholder\}/);
   const coach = await read('features/coach/components/CoachComposer.tsx');
-  assert.match(coach, /placeholder="Ask or tell me anything about your training…"/);
+  assert.match(coach, /placeholder="Ask or tell me anything…"/);
 });
 
 test('Live workout status is a muted caption under the switches, not a list row', async () => {
