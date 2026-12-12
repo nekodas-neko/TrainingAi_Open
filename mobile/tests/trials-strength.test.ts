@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createLocalStorage } from '../src/core/storage/LocalStorage.ts';
@@ -145,9 +145,9 @@ test('the screen reads through the gate, asks once, shows a failed read as a fai
   assert.deepEqual(importers, []);
 });
 
-import { readdirSync, statSync } from 'node:fs';
 function readSource(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
+    if (name === 'node_modules' || name === '__tests__' || name === '__check_fixture__') return [];
     const path = join(dir, name);
     return statSync(path).isDirectory() ? readSource(path) : /\.(ts|tsx)$/.test(name) ? [path] : [];
   });
