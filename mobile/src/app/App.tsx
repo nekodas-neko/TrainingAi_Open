@@ -84,6 +84,7 @@ import {
 import { DynamicBackground } from '../features/weather/components/DynamicBackground';
 import type { BackgroundSection } from '../features/weather/data/background';
 import { useWidgetLaunch } from '../features/widgets/useWidgetLaunch';
+import { TrainInsteadSheet } from '../features/home/components/TrainInsteadSheet';
 import { errorReporter, startupTimings } from '../core/reporting/index.ts';
 import { StartupTimingMarks } from './StartupTimingMarks';
 import { installErrorReporting } from '../core/reporting/install';
@@ -105,6 +106,8 @@ function AppShell() {
   const openOn = (next: Tab, route: Route) => setNav((value) => stack.openOnTab(value, next, route));
   const back = () => setNav(stack.pop);
   const [healthPanel, setHealthPanel] = useState<HealthPanel>('training');
+  // The widget's "Train instead" asks on Home; nothing is written until the person taps (#4623).
+  const [askTrainInstead, setAskTrainInstead] = useState(false);
   const [nutritionReviewRequest, setNutritionReviewRequest] = useState({
     scope: '',
     count: 0,
@@ -171,9 +174,9 @@ function AppShell() {
     } else if (target.kind === 'collection') {
       open({ screen: 'collection' });
     } else if (target.kind === 'train-instead') {
-      // Only opens Home. The rest-day card there has its own "Train instead"; the choice is
-      // written when the person taps it, never from a launch.
+      // Opens Home and asks there; the choice is written when the person taps, never from a launch.
       selectTab('Home');
+      setAskTrainInstead(true);
     } else selectTab(target.kind === 'home' ? 'Home' : target.kind === 'workout' ? 'Workout' : 'Nutrition');
   });
   const openSettings = () => open({ screen: 'settings' });
@@ -498,6 +501,7 @@ function AppShell() {
         detail={detail}
         healthDetail={healthDetail}
       />
+      {askTrainInstead && <TrainInsteadSheet key={accountKey} onClose={() => setAskTrainInstead(false)} />}
       <RetainedView key={`home:${accountKey}`} active={!current && tab === 'Home'}>
         <ScrollToTop.Provider value={scrollTop.Home ?? 0}>
           <HomeScreen

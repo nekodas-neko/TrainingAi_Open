@@ -378,4 +378,7 @@ test('the account wipe removes the downloaded map tiles', async () => {
   await clearMapTiles({ Paths: { document: 'doc' }, Directory: Missing as never });
   assert.equal(seen.length, 1);
   assert.match(readFileSync(new URL('../src/integrations/auth/platform.native.ts', import.meta.url), 'utf8'), /wipeAccountData[\s\S]*?clearMapTiles\(\)/);
+  // Deleting the account clears them too (#4624 review).
+  const actions = readFileSync(new URL('../src/features/settings/data/useNativeDataActions.ts', import.meta.url), 'utf8');
+  assert.match(actions.slice(actions.indexOf('clearAccount(connection.origin')), /^[^}]*?await clearMapTiles\(\)/);
 });

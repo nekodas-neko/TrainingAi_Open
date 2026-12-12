@@ -247,6 +247,15 @@ test('the rest-day card offers "Train instead", which Home answers with its own 
   const branch = app.slice(app.indexOf("target.kind === 'train-instead'"), app.indexOf('const openSettings'));
   assert.match(branch, /selectTab\('Home'\)/);
   assert.doesNotMatch(branch, /chooseRestDay|store\./);
+  // #4624 review: before today's check-in Home shows no rest-day card, so the launch asks in a sheet
+  // of its own, and the sheet writes only from its button.
+  assert.match(branch, /setAskTrainInstead\(true\)/);
+  assert.match(app, /askTrainInstead && <TrainInsteadSheet/);
+  const sheet = await read('../src/features/home/components/TrainInsteadSheet.tsx');
+  const handler = sheet.slice(sheet.indexOf('const confirm'), sheet.indexOf('return ('));
+  assert.match(handler, /chooseRestDay\(today, false\)/);
+  assert.equal(sheet.split('chooseRestDay').length - 1, 1, 'written in one place, the confirm');
+  assert.match(sheet, /title="Train instead"[^\n]*onPress=\{\(\) => void confirm\(\)\}/);
   const card = await read('../src/features/home/components/HomeRecommendation.tsx');
   assert.match(card, /title="Train instead"[\s\S]*?rest\(false\)/);
 });
