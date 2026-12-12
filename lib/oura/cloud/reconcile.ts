@@ -28,6 +28,7 @@
 // `FIRST_PASS_DELAY_MS` after boot, then one every `RECONCILE_INTERVAL_MS`. A release restarts the
 // clock, so the read also runs shortly after every deploy.
 import type { Pool } from 'pg'
+import { isRingBatteryBackedOff } from './ring-battery-backoff'
 import { getPool } from '@/lib/data/postgres/client'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { DEFAULT_TZ, shiftDateStr, toAestDay } from '@trainingai/shared/date-utils'
@@ -36,6 +37,7 @@ import { stillRhrRefresher } from './still-rhr'
 import { ouraOAuthConfig, type OuraOAuthConfig } from './config'
 import { OURA_DAILY_REPORT_INTERVAL_MS, reportOuraCloudIssue } from './report'
 import { withSessionLock } from './renewal'
+import { logError } from '@/lib/observability/log-error'
 
 /** Today and the two days before it: last night, and the nights Oura is still likely to revise. */
 export const RECONCILE_DAYS = 3
@@ -119,7 +121,7 @@ export async function reconcileOuraCloud(deps: ReconcileDeps): Promise<Reconcile
       const result = await backfill({ repo: deps.repo, config: deps.config, rescore: rescoreWithTodayReadiness(deps.repo), workoutHr: workoutHrReattributor(deps.repo), stillRhr: stillRhrRefresher(deps.repo) }, userId, {
         // #3875: the battery too, so a quiet day with no sleep, activity or workout event still
         // records a level. Its own 401 or 403 is a per-type refusal and never stops the pass.
-        from, to, dryRun: false, heartRate: true, ringBattery: true, tz, tombstoneAbsent: true, stampData: false,
+        from, to, dryRun: false, heartRate: true, ringBattery: !isRingBatteryBackedOff(userId, now.getTime()), tz, tombstoneAbsent: true, stampData: false,
       })
       const outcome = outcomeOf(result)
       out.push({ userId, from, to, result: outcome })
@@ -132,7 +134,7 @@ export async function reconcileOuraCloud(deps: ReconcileDeps): Promise<Reconcile
     } catch (err) {
       out.push({ userId, from, to, result: 'error' })
       const message = err instanceof Error ? err.message : 'unknown'
-      console.error('[oura] daily reconciliation failed:', message)
+      logError('[oura] daily reconciliation failed:', message)
       reportOuraCloudIssue('reconcile:error', message, { userId })
     }
   }
@@ -162,7 +164,7 @@ export function reconcilePass(run: () => Promise<ReconcileUserOutcome[] | null> 
     })
     .catch(err => {
       const message = err instanceof Error ? err.message : 'unknown'
-      console.error('[oura] daily reconciliation pass failed:', message)
+      logError('[oura] daily reconciliation pass failed:', message)
       reportOuraCloudIssue('reconcile:error', message)
     })
 }

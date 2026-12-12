@@ -105,6 +105,18 @@ test('ticking a supplement takes today\'s reminder out of the plan and leaves to
   assert.deepEqual(ids(alerts), ['u1:supplement:2026-11-10:sup-1']);
 });
 
+test('a supplement outside its course dates plans nothing for the days outside, and both boundary days plan (#4303)', () => {
+  const plan = (patch: object) =>
+    ids(planDailyReminders('u1', input({ mealTypes: [], supplements: [{ ...creatine, ...patch }] })));
+  const today = 'u1:supplement:2026-11-09:sup-1';
+  const tomorrow = 'u1:supplement:2026-11-10:sup-1';
+  assert.deepEqual(plan({ stoppedOn: '2026-11-08' }), []); // stopped yesterday: nothing today or tomorrow
+  assert.deepEqual(plan({ stoppedOn: '2026-11-09' }), [today]); // last day is today, inclusive
+  assert.deepEqual(plan({ startedOn: '2026-11-11' }), []); // starts the day after tomorrow
+  assert.deepEqual(plan({ startedOn: '2026-11-10' }), [tomorrow]); // starts tomorrow: only tomorrow's
+  assert.deepEqual(plan({ startedOn: '2026-11-09', stoppedOn: '2026-11-10' }), [today, tomorrow]);
+});
+
 test('turning a supplement\'s reminder off, stopping it or clearing its time plans nothing for it', () => {
   for (const patch of [{ reminderEnabled: false }, { active: false }, { reminderTime: null }, { reminderTime: '8am' }])
     assert.deepEqual(planDailyReminders('u1', input({ mealTypes: [], supplements: [{ ...creatine, ...patch }] })), []);

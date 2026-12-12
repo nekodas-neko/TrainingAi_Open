@@ -1,6 +1,7 @@
 import { normalizeMuscle } from '@trainingai/shared/muscles';
 import { daysBetweenDateStrs, isCalendarDate, toAestDay } from '@trainingai/shared/date-utils';
 import type { DeloadReasonInput, DeloadStrength } from '@trainingai/shared/ai-periodization/deload-reasons';
+import { REST_SIGNAL_KINDS } from '@trainingai/shared/ai-periodization/daily-rest-decision';
 
 export type MuscleAssignment = { muscle: string; role: 'main' | 'secondary' };
 export type MuscleRecovery = { muscle: string; pct: number };
@@ -47,6 +48,12 @@ export type ExercisePreview = {
   loggedDate?: string | null;
   preDeloadStyle?: SetPreview[] | null;
   preDeloadSets?: number | null;
+  /**
+   * #3896 step 5: the time of the lift's one-shot ("lighter / heavier next time", ±1 set) this plan
+   * carried (`liftPreference.oneShotSetAt` on the served exercise). Echoed in the log, so the server
+   * consumes exactly that one-shot; without it a one-shot set for this lift only ends by expiry.
+   */
+  liftOneShotSetAt?: string | null;
 };
 export type SessionPreview = {
   id: string;
@@ -56,6 +63,14 @@ export type SessionPreview = {
   exercises: ExercisePreview[];
   phase: string | null;
   prescriptionPending: boolean;
+  /**
+   * #4097: `prescription_generated_at` of the AI plan that drives this session's numbers, as the server served
+   * it. Copied into the workout at Start and sent with the finish, so the server knows which plan was trained.
+   * Null when no AI plan drives it (and from a server that does not send it).
+   */
+  planGeneratedAt?: string | null;
+  /** #4097: the phase that plan was made for (the session's phase when the server served it), sent with the finish. */
+  planPhase?: PlanPhase | null;
   isBaseline: boolean;
   icon?: string | null;
   phaseDetail?: string | null;
@@ -75,6 +90,11 @@ export type WorkoutCatalog = {
   origin: string;
   userId: string;
   savedAt: number;
+  /**
+   * Built from an answer the server marked as missing a read (#4547), typed starting weights among
+   * them. Never trusted as fresh, and never held over a good copy.
+   */
+  partial?: true;
   program: WorkoutProgram | null;
   recommendation: {
     sessionId: string | null;
@@ -90,10 +110,20 @@ export type WorkoutCatalog = {
     deloadStrength?: DeloadStrength;
     /** The inputs the reasons for a suggested rest are worded from (`deloadReasons`). */
     signals?: RecommendationSignals;
+    /** #3718: the AI rule's rest signals the daily check saw today, each with its own reason line. */
+    restSignals?: RestSignalKind[];
   };
   recovery?: MuscleRecovery[] | null;
 };
 export type RecommendationSignals = NonNullable<DeloadReasonInput['signals']>;
+export type RestSignalKind = NonNullable<DeloadReasonInput['restSignals']>[number];
+
+/** The known rest signals in a response, in order. An unknown one (a newer server) is dropped. */
+export function recommendationRestSignals(value: unknown): RestSignalKind[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const known = value.filter((v): v is RestSignalKind => REST_SIGNAL_KINDS.includes(v as RestSignalKind));
+  return known.length > 0 ? known : undefined;
+}
 const DELOAD_STRENGTHS: readonly DeloadStrength[] = ['soft', 'recommended', 'strong'];
 
 /** The few `signals` fields the reasons read. A field that is missing or the wrong shape is left
@@ -152,6 +182,17 @@ function optionalText(value: unknown) {
   }
   return text(value);
 }
+export const PLAN_PHASES = ['baseline', 'accumulation', 'intensification', 'realisation', 'deload'] as const;
+export type PlanPhase = (typeof PLAN_PHASES)[number];
+/** The phase a served plan was made for, or null. Never throws: an unknown value only means none is sent. */
+export function planPhaseOf(value: unknown): PlanPhase | null {
+  return PLAN_PHASES.find((phase) => phase === value) ?? null;
+}
+/** An ISO time the server stamped, or null. Never throws: an unknown value only means no echo. */
+export function oneShotTime(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 40) return null;
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(value) && !Number.isNaN(Date.parse(value)) ? value : null;
+}
 function optionalDate(value: unknown) {
   const date = optionalText(value);
   if (date && !isCalendarDate(date)) {
@@ -178,9 +219,11 @@ export function sessionTrainingStatus(
     lastTrained:
       days === null
         ? 'Never trained'
-        : days === 1
-          ? 'Last done yesterday'
-          : `Last done ${days} days ago`,
+        : days === 0
+          ? 'Last done today'
+          : days === 1
+            ? 'Last done yesterday'
+            : `Last done ${days} days ago`,
   };
 }
 function count(value: unknown): number {
@@ -280,6 +323,10 @@ function exercise(value: unknown, dataDate: string | null = null): ExercisePrevi
           },
     loggedDate: row.loggedTodayInSession === true ? dataDate : null,
     preDeloadSets: row.preDeloadSets == null ? null : count(row.preDeloadSets),
+    liftOneShotSetAt:
+      row.liftPreference != null && typeof row.liftPreference === 'object'
+        ? oneShotTime((row.liftPreference as Record<string, unknown>).oneShotSetAt)
+        : null,
     preDeloadStyle:
       row.preDeloadStyle == null
         ? null
@@ -330,6 +377,9 @@ export function buildCatalog(
       ? { deloadStrength: next.deloadStrength as DeloadStrength }
       : {}),
     ...(recommendationSignals(next.signals) ? { signals: recommendationSignals(next.signals) } : {}),
+    ...(recommendationRestSignals(next.restSignals)
+      ? { restSignals: recommendationRestSignals(next.restSignals) }
+      : {}),
   };
   const base = {
     version: 2 as const,
@@ -388,9 +438,13 @@ export function buildCatalog(
           ? object(phaseStatus.phase).phaseType === 'deload'
             ? 'Deload Week'
             : 'Recovery Week'
-          : phaseStatus.openEnded && typeof phaseStatus.phaseSessionNumber === 'number'
-            ? `${phase} · Session ${phaseStatus.phaseSessionNumber}`
-            : typeof phaseStatus.cycleInPhase === 'number' &&
+          : phaseStatus.openEnded &&
+              typeof phaseStatus.weekNumber === 'number' &&
+              typeof phaseStatus.windowWeeks === 'number'
+            ? `${phase} · week ${phaseStatus.weekNumber} of ${phaseStatus.windowWeeks}`
+            : phaseStatus.openEnded && typeof phaseStatus.phaseSessionNumber === 'number'
+              ? `${phase} · Session ${phaseStatus.phaseSessionNumber}`
+              : typeof phaseStatus.cycleInPhase === 'number' &&
                 typeof phaseStatus.totalPhaseCycles === 'number'
               ? `${phase} · Cycle ${phaseStatus.cycleInPhase}/${phaseStatus.totalPhaseCycles}`
               : phase;
@@ -412,10 +466,15 @@ export function buildCatalog(
         exercises,
         phase,
         prescriptionPending: data.aiPrescriptionPending,
+        planGeneratedAt: oneShotTime(data.prescriptionGeneratedAt),
+        planPhase: planPhaseOf(data.prescriptionPhase),
         isBaseline: data.phaseStatus != null && object(data.phaseStatus).isBaseline === true,
         icon: optionalText(session.icon),
         phaseDetail,
-        lastTrained: dates.at(-1) ?? null,
+        // #4597: the server's date for this session itself. An exercise's `lastDate` is that lift's last
+        // log in any session, so a lift Legs shares with Lower gave Legs Lower's date. A server that
+        // does not send the field yet (an older release) still gets the lift-based answer.
+        lastTrained: 'lastTrainedDate' in data ? optionalDate(data.lastTrainedDate) : (dates.at(-1) ?? null),
         trainedDate: array(data.exercises).some(
           (value) => object(value).loggedTodayInSession === true,
         )
@@ -497,6 +556,9 @@ export function readSavedCatalog(
     if (recommendation.signals !== undefined) {
       recommendation.signals = recommendationSignals(recommendation.signals);
     }
+    if (recommendation.restSignals !== undefined) {
+      recommendation.restSignals = recommendationRestSignals(recommendation.restSignals);
+    }
     if (saved.program !== null) {
       const program = object(saved.program);
       text(program.id);
@@ -527,6 +589,10 @@ export function readSavedCatalog(
         ) {
           throw new Error('Invalid saved prescription status.');
         }
+        // #4097: a catalogue saved before this build has no such key: "unknown", not "no plan". Only a build
+        // that knew to ask says there was none (null), and only that is sent to the server as such.
+        if ('planGeneratedAt' in session) session.planGeneratedAt = oneShotTime(session.planGeneratedAt);
+        if ('planPhase' in session) session.planPhase = planPhaseOf(session.planPhase);
         const exercises = array(session.exercises);
         unique(
           exercises.map((value) => {
@@ -556,6 +622,7 @@ export function readSavedCatalog(
             row.supersetGroup = row.supersetGroup == null ? null : count(row.supersetGroup);
             row.loggedDate = optionalDate(row.loggedDate);
             row.preDeloadSets = row.preDeloadSets == null ? null : count(row.preDeloadSets);
+            row.liftOneShotSetAt = oneShotTime(row.liftOneShotSetAt);
             if (row.preDeloadStyle != null) {
               array(row.preDeloadStyle).forEach((value) => {
                 const set = object(value);

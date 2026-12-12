@@ -42,6 +42,24 @@ export function nearestReading(
   return best
 }
 
+/** Seconds from `fromMs` to the first reading in (fromMs, toMs] with bpm ≤ threshold.
+ *  `hadData` distinguishes "searched a populated window and never crossed" (censored →
+ *  recovered=false) from "no readings to look at" (unknown → recovered=null). Readings are assumed
+ *  sorted ascending by timestamp. */
+export function firstCrossingSec(
+  readings: HrReading[], fromMs: number, toMs: number, threshold: number,
+): { sec: number | null; hadData: boolean } {
+  let hadData = false
+  for (const r of readings) {
+    const t = r.timestamp.getTime()
+    if (t <= fromMs) continue
+    if (t > toMs) break
+    hadData = true
+    if (r.bpm <= threshold) return { sec: Math.round((t - fromMs) / 1000), hadData: true }
+  }
+  return { sec: null, hadData }
+}
+
 export function nearestBpm(readings: HrReading[], target: Date, windowMs = 90_000): number | null {
   return nearestReading(readings, target, windowMs)?.bpm ?? null
 }

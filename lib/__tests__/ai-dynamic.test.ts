@@ -201,7 +201,7 @@ describe('computeAiDynamicNextSession', () => {
       { muscle: 'pull', pct: 50, hoursAgo: 30 },
       { muscle: 'legs', pct: 100, hoursAgo: 48 },
     ]
-    const muscleAssignments: Record<string, import('../types/program').MuscleAssignment[]> = {
+    const muscleAssignments: Record<string, import('@trainingai/shared/types/program').MuscleAssignment[]> = {
       'Push exercise': [{ muscle: 'push', role: 'main' }],
       'Pull exercise': [{ muscle: 'pull', role: 'main' }],
       'Legs exercise': [{ muscle: 'legs', role: 'main' }],
@@ -218,7 +218,7 @@ describe('computeAiDynamicNextSession', () => {
   it('avoids session with sore primary muscles even if most overdue', () => {
     // Legs most overdue (3 days ago), but legs muscle is sore — caps recovery at 40%
     const history = makeHistory(['Push', 'Pull', 'Legs'], [1, 2, 3])
-    const muscleAssignments: Record<string, import('../types/program').MuscleAssignment[]> = {
+    const muscleAssignments: Record<string, import('@trainingai/shared/types/program').MuscleAssignment[]> = {
       'Push exercise': [{ muscle: 'push', role: 'main' }],
       'Pull exercise': [{ muscle: 'pull', role: 'main' }],
       'Legs exercise': [{ muscle: 'legs', role: 'main' }],
@@ -246,7 +246,7 @@ describe('computeAiDynamicNextSession', () => {
     // Low-readiness weights (recovery 0.55): Push wins because recovery dominates.
     const twoSessions = [push, legs]
     const history = makeHistory(['Push', 'Legs'], [1, 7])
-    const muscleAssignments: Record<string, import('../types/program').MuscleAssignment[]> = {
+    const muscleAssignments: Record<string, import('@trainingai/shared/types/program').MuscleAssignment[]> = {
       'Push exercise': [{ muscle: 'push', role: 'main' }],
       'Legs exercise': [{ muscle: 'legs', role: 'main' }],
     }
@@ -313,7 +313,7 @@ describe('computeAiDynamicNextSession', () => {
     // Same 2-session setup: Legs wins normally; poor sleep flips to Push via recovery weight.
     const twoSessions = [push, legs]
     const history = makeHistory(['Push', 'Legs'], [1, 7])
-    const muscleAssignments: Record<string, import('../types/program').MuscleAssignment[]> = {
+    const muscleAssignments: Record<string, import('@trainingai/shared/types/program').MuscleAssignment[]> = {
       'Push exercise': [{ muscle: 'push', role: 'main' }],
       'Legs exercise': [{ muscle: 'legs', role: 'main' }],
     }

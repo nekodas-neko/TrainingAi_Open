@@ -58,3 +58,32 @@ export function lowerMedian(values: number[]): number | null {
   const s = [...values].sort((a, b) => a - b)
   return s[Math.floor((s.length - 1) / 2)]
 }
+
+/** Arithmetic mean. Empty → null (never 0 or NaN: a missing measurement must not become a number). */
+export function mean(values: number[]): number | null {
+  return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null
+}
+
+/** Piecewise-linear interpolation over ascending `[x, y]` anchors, clamped to the first and last y at both ends. */
+export function interp(x: number, pts: readonly (readonly [number, number])[]): number {
+  if (x <= pts[0][0]) return pts[0][1]
+  const last = pts[pts.length - 1]
+  if (x >= last[0]) return last[1]
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1]
+    const [x1, y1] = pts[i]
+    if (x <= x1) return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0)
+  }
+  return last[1]
+}
+
+/** Round to `places` decimal places (half away from zero for positives, like `Math.round`). */
+export function roundTo(n: number, places: number): number {
+  const f = 10 ** places
+  return Math.round(n * f) / f
+}
+
+/** Bound `n` to `lo..hi`. */
+export function clamp(n: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, n))
+}

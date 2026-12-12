@@ -45,7 +45,7 @@ const MAX_ITEMS = 400;
 const DATE_RE = /^\d{4}[-/]\d{2}[-/]\d{2}$/;
 const HHMM_RE = /^\d{2}:\d{2}$/;
 
-// Field-level validation mirroring the health-connect/ingest bounds. The Capacitor JS
+// Field-level validation with generous, garbage-rejecting bounds. The Capacitor JS
 // aggregator sends real JSON numbers or omits a field, so numeric fields are validated
 // (a string in a numeric field is rejected, not coerced) and optional — matching the
 // SyncPayload TS shape (`number | undefined`), so downstream mappers are unchanged.
@@ -416,7 +416,7 @@ export async function POST(req: NextRequest) {
   const recent = await repo.listActivityLogs(userId, from3d, todayInTz(tz));
   const enrichmentCandidates = recent
     .filter(a => a.avgHr == null && a.distanceKm == null && a.caloriesBurned == null && a.startTime && a.endTime)
-    .map(a => ({ id: a.id, date: a.date, startTime: a.startTime, endTime: a.endTime }));
+    .map(a => ({ id: a.id, date: a.date, startTime: a.startTime, endTime: a.endTime, ...(a.durationMin != null ? { durationMin: a.durationMin } : {}) }));
 
   // #3779: Health Connect's steps, workouts and heart rate may finish a walking-plan day.
   settleWalkingPlanSoon(repo, userId, tz);

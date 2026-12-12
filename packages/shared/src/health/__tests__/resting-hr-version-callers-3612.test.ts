@@ -3,6 +3,7 @@
 // source (production today) each gives exactly what it gave before; a second version splits the mean
 // at the change. Synthetic values and generic source names only; dates are counted back from today.
 import { describe, it, expect, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 
 const captured = vi.hoisted(() => ({ restingHr: [] as (number | null)[] }))
 vi.mock('../activity-day', async (orig) => {
@@ -26,6 +27,9 @@ import { todayInTz, shiftDateStr } from '../../date-utils'
 
 const TZ = 'Australia/Brisbane'
 const today = todayInTz(TZ)
+// #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
+// (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
+holdClockAtMiddayOf(today, TZ)
 const daysAgo = (n: number) => shiftDateStr(today, -n)
 
 /** 42 nights from `source_a`: 52 bpm up to 15 nights ago, 58 for the newest 15. Today's 28-day
@@ -115,8 +119,13 @@ describe('the running plan’s zones: resolveSnapshot (#3612)', () => {
     expect(snapshot.restingHr).toBe(58)
     expect(snapshot.restingHr).toBe(profile.restingHr)
   })
-  it('a failed sleep read keys the mean by source only, as before', async () => {
-    expect((await resolveSnapshot(repoWith('fails').repo, 'u', TZ)).restingHr).toBe(55)
+  it('a failed sleep read keys the mean by source only, as before, and is reported (#4546)', async () => {
+    const reported: string[] = []
+    expect((await resolveSnapshot(repoWith('fails').repo, 'u', TZ, read => { reported.push(read) })).restingHr).toBe(55)
+    expect(reported).toEqual(['sleep'])
+  })
+  it('with nobody to report to, a failed sleep read fails the call rather than going unseen (#4546)', async () => {
+    await expect(resolveSnapshot(repoWith('fails').repo, 'u', TZ)).rejects.toThrow()
   })
 })
 

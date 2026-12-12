@@ -5,6 +5,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import type { getDb } from '../client'
 import { getPool } from '../client'
 import * as s from '../schema'
+import { scrubErrorText, scrubErrorStack, scrubStringsDeep } from '@/lib/observability/scrub-params'
 import { overnightHrvFromSeries, overnightRecoveryIndexHoursFromSeries, sleepShapeFromHypnogram, type OuraSleepShape } from '@trainingai/shared/health/oura-sleep-detail'
 import type { OuraCloudHeartrateWrite, OuraDailyRow, OuraSleepUpsertRow, OuraDailySummaryRow, OuraDailyDerivedRow, OuraDailyDerivedPatch, WorkoutHrStatsInput, WorkoutHrStatsRow, SetHrStatsRow, DaytimeHrvModelRow } from '../../repository'
 import type { SetHrRow, RichSetMarker } from '@trainingai/shared/workout/set-hr-stats'
@@ -21,6 +22,7 @@ import { nightSourceRank, beforeSourceSwitch } from '@trainingai/shared/health/s
 import { isNightWindow } from '@trainingai/shared/health/sleep-night'
 import { getOuraCloudSwitchDay } from './oura-cloud-tokens'
 import { createUserReadMemo, userReadMemosEnabled } from '../user-read-memo'
+import { dropSessionHrr } from '../session-hrr-memo'
 import { resolveDsToMs, LAG_PERCENTILE, type ClockAnchor, type ClockOffsets } from '@/lib/oura-ble/clock'
 import { CORROBORATION, MIN_RELIABLE_SAMPLES, PLAUSIBLE_MIN_BPM, PLAUSIBLE_MAX_BPM, observedHrFromCounts, type ObservedHrProfile } from '@trainingai/shared/health/observed-hr'
 import { redecodeJobKind, canFollowRunningRedecode } from '@/lib/oura-ble/redecode-job-kind'
@@ -64,6 +66,7 @@ import { computeHrZones } from '@trainingai/shared/health/hr-zones'
 import { accumulateZoneSeconds, type HrReading } from '@trainingai/shared/health/zone-minutes'
 import { activityHrWindows } from '@trainingai/shared/health/activity-hr-windows'
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
+import { logError } from '@/lib/observability/log-error'
 
 type Db = ReturnType<typeof getDb>
 
@@ -78,13 +81,13 @@ type Db = ReturnType<typeof getDb>
  * database via `@/lib/data` and would make this slice import its own composition root.
  */
 export function recordPruneFailure(db: Db, table: string, err: unknown): void {
-  console.error(`[prune] ${table} failed:`, err)
-  const message = `[prune] ${table} retention DELETE failed: ${err instanceof Error ? err.message : String(err)}`
+  logError(`[prune] ${table} failed:`, err)
+  const message = `[prune] ${table} retention DELETE failed: ${scrubErrorText(err instanceof Error ? err.message : String(err))}`
   trackPendingWrite(db.insert(s.errorEvents).values({
     userId: null, source: 'server', message: message.slice(0, 2000),
-    stack: err instanceof Error ? (err.stack ?? null)?.slice(0, 8000) ?? null : null,
+    stack: err instanceof Error && err.stack ? scrubErrorStack(err.stack).slice(0, 8000) : null,
     url: `prune:${table}`, userAgent: null,
-  }).catch(e => console.error('[prune] could not record the failure either:', e)))
+  }).catch(e => logError('[prune] could not record the failure either:', e)))
 }
 
 // ── Daily Scores ───────────────────────────────────────────────────────────────
@@ -355,7 +358,8 @@ export async function finishRedecodeJob(
 ): Promise<void> {
   await db
     .update(s.ouraRedecodeJobs)
-    .set({ finishedAt: new Date(), result, error })
+    // #3673: the writer scrubs, so a caller that forgets cannot store a parameter or an echoed value.
+    .set({ finishedAt: new Date(), result: result === null ? null : scrubStringsDeep(result), error: error === null ? null : scrubErrorText(error) })
     .where(and(
       eq(s.ouraRedecodeJobs.id, id),
       // Open, or reaped-and-still-outcomeless. A job that genuinely finished and recorded a result
@@ -1079,13 +1083,18 @@ export async function tombstoneOuraWorkouts(db: Db, userId: string, ids: string[
  * rows it would tombstone (#3389).
  */
 export async function tombstoneOuraWorkoutsAbsent(
-  db: Db, userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean },
+  db: Db, userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean; readStartedAt?: Date },
 ): Promise<number> {
   const conditions = [
     eq(s.ouraWorkouts.userId, userId),
     gte(s.ouraWorkouts.day, range.from), lte(s.ouraWorkouts.day, range.to),
     isNull(s.ouraWorkouts.deletedAt),
   ]
+  // #4313: a row written after the list was read is not in `keepIds` only because the read was
+  // earlier. `oura_workouts` has no `updated_at` (no migration in this change), so `created_at` stands
+  // in: it covers a workout a webhook INSERTED mid-run, not one it revived, which is tracked in a
+  // follow-up issue that adds the column.
+  if (range.readStartedAt) conditions.push(lt(s.ouraWorkouts.createdAt, range.readStartedAt))
   if (range.keepIds.length > 0) conditions.push(sql`${s.ouraWorkouts.id} NOT IN (${sql.join(range.keepIds.map(id => sql`${id}`), sql`, `)})`)
   if (range.dryRun) {
     const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(s.ouraWorkouts).where(and(...conditions))
@@ -1326,10 +1335,12 @@ export async function tombstoneOuraSessions(db: Db, userId: string, ids: string[
  * `dryRun` it writes nothing and returns how many rows it would tombstone (#3389).
  */
 export async function tombstoneOuraSessionsAbsent(
-  db: Db, userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean },
+  db: Db, userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean; readStartedAt?: Date },
 ): Promise<number> {
   const t = s.ouraSessions
   const conditions = [eq(t.userId, userId), gte(t.day, range.from), lte(t.day, range.to), isNull(t.deletedAt)]
+  // #4313: a row a webhook wrote or revived after the list was read stays; the next reconcile decides it.
+  if (range.readStartedAt) conditions.push(lt(t.updatedAt, range.readStartedAt))
   if (range.keepIds.length > 0) conditions.push(sql`${t.ouraId} NOT IN (${sql.join(range.keepIds.map(id => sql`${id}`), sql`, `)})`)
   if (range.dryRun) {
     const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(t).where(and(...conditions))
@@ -1780,6 +1791,7 @@ export async function pruneHeartrate(db: Db | Tx): Promise<void> {
 /** Drop a user's kept observed-profile counts for the heart-rate rows just written or deleted. */
 export function dropObservedHrDayFor(userId: string, changed: readonly Date[]): void {
   if (changed.length === 0) return
+  dropSessionHrr(userId)   // #4338: a finished workout's recovery reads these rows
   let earliestMs = Infinity
   let latestMs = -Infinity
   for (const d of changed) { earliestMs = Math.min(earliestMs, d.getTime()); latestMs = Math.max(latestMs, d.getTime()) }
@@ -3282,6 +3294,7 @@ export async function markHrSynced(db: Db, userId: string, workoutSessionId: str
     .update(s.workoutSessions)
     .set({ hrSyncedAt: new Date() })
     .where(and(eq(s.workoutSessions.id, workoutSessionId), eq(s.workoutSessions.userId, userId)))
+  dropSessionHrr(userId)   // #4338: its heart rate was just written back
 }
 
 // No production caller today — only the adapter wrapper, the repository interface and a test. Kept

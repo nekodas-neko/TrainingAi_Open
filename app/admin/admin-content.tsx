@@ -294,7 +294,7 @@ export default function AdminContent({ currentUserId }: { currentUserId: string 
               )}
             >
               {t === 'users'
-                ? `Users${inactive.length > 0 ? ` (${inactive.length})` : ''}`
+                ? `Users${pending.length > 0 ? ` (${pending.length})` : ''}`
                 : t === 'feedback' && feedbackSubmissions.length > 0
                     ? <><span>Feedback</span> <span className="ml-0.5 inline-flex items-center justify-center rounded-full bg-blue-500 text-white text-[9px] font-bold w-4 h-4">{feedbackSubmissions.length}</span></>
                     : t}

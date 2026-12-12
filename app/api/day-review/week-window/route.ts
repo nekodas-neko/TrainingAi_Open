@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { READ } from '@trainingai/shared/health/read-names'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
@@ -6,6 +7,8 @@ import {
   DEFAULT_TZ, todayInTz, normalizeDateParamIso, shiftDateStr, dateStrMidnightInTz, toAestDay,
 } from '@trainingai/shared/date-utils'
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
+import { readIndoorSteps } from '@/lib/health/indoor-steps'
+import { lostReads } from '@/lib/degraded-reads'
 
 /** One day of the comparison window. A stat is null when nothing was recorded for it that day —
  *  never 0, which would read as "you did nothing" rather than "nothing was measured". */
@@ -53,14 +56,17 @@ export async function GET(req: Request) {
   const from = shiftDateStr(date, -7)
   const repo = await getRepository()
 
-  const [metrics, sessions, activities] = await Promise.all([
+  const reads = lostReads({ userId, route: 'week-window', tz })
+  const [metrics, sessions, indoor] = await Promise.all([
     repo.listBodyMetrics(userId, from, date),
     // Anchored at the window's own local midnight, never `Date.now() - N × 86_400_000` — an
     // ms-offset window straddles two local days and merges them (CLAUDE.md, six prior copies).
     repo.getWorkoutSessionsFrom(userId, dateStrMidnightInTz(from, tz)),
     // #3095: indoor (treadmill) steps join each day's count, as on every other surface.
-    repo.listActivityLogs(userId, from, date).catch(() => []),
+    readIndoorSteps(repo, userId, from, date),
   ])
+  if (!indoor.ok) reads.lost(READ.treadmillSteps, indoor.error)
+  const activities = indoor.logs
 
   const byDate = new Map(metrics.map(m => [m.date, m]))
   const stepsByDate = dayStepCountsByDate(metrics, activities)
@@ -106,6 +112,7 @@ export async function GET(req: Request) {
       sessionVolumeKg: mean(d => d.sessionVolumeKg),
       weightKg: mean(d => d.weightKg),
     },
+    ...reads.mark(),
   }
 
   return NextResponse.json(body, { headers: { 'Cache-Control': 'private, no-store' } })

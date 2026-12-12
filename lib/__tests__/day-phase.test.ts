@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { computeDayPhase } from '../background/day-phase'
-import { PALETTES } from '../background/palettes'
+import { PALETTES } from '@trainingai/shared/background/palettes'
 
 const sunrise = new Date('2026-06-11T06:32:00')
 const sunset = new Date('2026-06-11T17:08:00')

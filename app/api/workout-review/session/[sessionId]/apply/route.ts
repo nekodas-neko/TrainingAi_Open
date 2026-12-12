@@ -6,8 +6,9 @@ import type { AiPrescription, AiPrescriptionExercise } from '@trainingai/shared/
 import { hasFullSessionRevert, fullSessionAlongside } from '@trainingai/shared/ai-periodization/prescription-figures'
 import { loadFigureSignals } from '@trainingai/shared/ai-periodization/signals'
 import { reportServerError } from '@/lib/observability'
-import { invalidUuidResponse } from '@/lib/api/route-errors'
+import { invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { rateLimit } from '@/lib/rate-limit'
 
 // `adjustments`, `dropThisCycle` and `dropPermanent` all carry a `.default([])` and **no `.max()`**,
 // so the schema bounds none of their lengths. Until they gain caps this byte limit is what bounds
@@ -42,6 +43,7 @@ export async function POST(
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:workout-review-apply`, 20, 60_000)) return tooManyRequests()
 
   const { sessionId: programSessionId } = await params
   const badId = invalidUuidResponse(programSessionId)
@@ -62,7 +64,11 @@ export async function POST(
   }
 
   const repo = await getRepository()
-  const reviewed = (await repo.getActiveProgram(userId))?.sessions.find(s => s.id === programSessionId)
+  // #4147: the finish marker is read here, BEFORE the plan this apply starts from (`state` below), as generation reads
+  // it before its signals (#4113): a workout finished after it is one the overlay was made without, and the store
+  // refuses it. The program comes from the same snapshot read that gives the marker.
+  const { program: firstRead, finishMarker } = await repo.getActiveProgramWithStructureStamp(userId, programSessionId)
+  const reviewed = firstRead?.sessions.find(s => s.id === programSessionId)
   if (!reviewed) return NextResponse.json({ error: 'Session not found' }, { status: 404 })
 
   const state = await repo.getSessionPeriodization(userId, programSessionId)
@@ -160,7 +166,7 @@ export async function POST(
     }
     const stored = await repo.storePrescription(
       userId, programSessionId, prescription, new Date(Date.now() + 7 * 86_400_000), 'pending',
-      { phase: state.phase, phaseStartedAt: state.phaseStartedAt, structure },
+      { phase: state.phase, phaseStartedAt: state.phaseStartedAt, structure, ...(finishMarker !== undefined && { finishMarker }) },
     )
     if (!stored) {
       return NextResponse.json({ error: 'The session changed while this review was applied. Review it again.' }, { status: 409 })

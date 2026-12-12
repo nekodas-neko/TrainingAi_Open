@@ -17,6 +17,7 @@ type Plain = Exclude<
   | 'friend-profile'
   | 'friend-meals'
   | 'more-devices'
+  | 'plan-progress'
 >;
 export type Route =
   | { screen: Plain }
@@ -26,9 +27,13 @@ export type Route =
   | { screen: 'workout-log'; workoutId: string }
   | { screen: 'health-day'; date: string }
   | { screen: 'health-week'; week: string }
+  /** `fromRecap` when opened from the post-workout recap, so Back reads "Back" and not "Back to Health". */
+  | { screen: 'plan-progress'; fromRecap?: boolean }
   | { screen: 'friend-profile'; friendId: string }
   /** A friend's meal library (#2218). `friendId` is the friend's user id, as on their profile. */
   | { screen: 'friend-meals'; friendId: string }
+  /** The running screen with its goal picker already open (from the Cardio plan choice). */
+  | { screen: 'running'; setup: true }
   | { screen: 'health-detail'; detail: HealthDetail }
   /** `ouraReturn` is the link that cold-started the app, for the Oura screen to finish. */
   | { screen: 'more-devices'; ouraReturn?: string };

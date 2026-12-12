@@ -1,3 +1,4 @@
+import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { plural } from '@trainingai/shared/format/plural';
 import { useState } from 'react';
@@ -17,6 +18,8 @@ import { energySpec } from '../../health/data/models';
 import { adherenceSpec, weeklySpec } from '../data/models';
 import { useNutrition } from '../data/NutritionProvider';
 import { useRecordedIntake } from '../data/useRecordedIntake';
+import { WEEKLY_CHART_HEIGHT, adherenceBlockHeight } from '../data/reserved-heights';
+import { resourceWaiting } from '../../workouts/data/resource-wait';
 import { loggedAverage, weekWithToday } from '../data/weekly-today';
 const percent = (value: number | null | undefined) =>
   value == null ? '—' : Math.round(value * 100) + '%';
@@ -49,10 +52,10 @@ export function WeeklyNutrition({
     : undefined;
   const adherence = useWorkoutResource(adherenceSpec);
   const [metric, setMetric] = useState<'calories' | 'proteinG' | 'carbsG' | 'fatG'>('calories');
-  const { days: loggedDays, calories: average } = loggedAverage(days ?? []);
+  const { days: loggedDays, average } = loggedAverage(days ?? [], metric);
   const target =
     metric === 'calories' && calorieTarget != null && calorieTarget > 0
-      ? { value: calorieTarget, label: `Target: ${Math.round(calorieTarget).toLocaleString()} kcal/day` }
+      ? { value: calorieTarget, label: `Target: ${formatKcal(calorieTarget)}/day` }
       : undefined;
   const color = {
     calories: theme.colors.brand,
@@ -107,12 +110,12 @@ export function WeeklyNutrition({
           }))}
         />
       ) : (
-        <Skeleton style={{ height: theme.sizes.chartHeight + theme.spacing.xxl }} />
+        <Skeleton style={{ height: WEEKLY_CHART_HEIGHT }} />
       )}
       <AppText variant="caption" tone="muted">
         {average == null
           ? 'No food logged this week yet.'
-          : `${target ? `Target: ${Math.round(calorieTarget!).toLocaleString()} kcal/day · ` : ''}avg of ${plural(loggedDays, 'logged day', 'logged days')}: ${average.toLocaleString()} kcal`}
+          : `${target ? `Target: ${formatKcal(calorieTarget!)}/day · ` : ''}avg of ${plural(loggedDays, 'logged day', 'logged days')}: ${formatCount(average)} ${metric === 'calories' ? 'kcal' : 'g'}`}
       </AppText>
       {adherence.data && adherence.data.requiredMealTypeCount > 0 && (
         <Stack gap="xs">
@@ -137,6 +140,9 @@ export function WeeklyNutrition({
           </AppText>
         </Stack>
       )}
+      {!adherence.data && resourceWaiting(adherence) && (
+        <Skeleton style={{ height: adherenceBlockHeight(theme) }} />
+      )}
       {adherence.error && (
         <StatusIndicator
           label="Meal adherence"
@@ -153,7 +159,7 @@ export function WeeklyNutrition({
             subtitle={
               d.logged === false
                 ? 'Not logged'
-                : `${Math.round(d.calories)} kcal · P ${Math.round(d.proteinG)} · C ${Math.round(d.carbsG)} · F ${Math.round(d.fatG)}`
+                : `${formatKcal(d.calories)} · P ${Math.round(d.proteinG)} · C ${Math.round(d.carbsG)} · F ${Math.round(d.fatG)}`
             }
             onPress={() => onDay(d.date)}
           />

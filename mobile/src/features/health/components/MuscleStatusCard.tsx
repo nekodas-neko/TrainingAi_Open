@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { daysBetweenDateStrs } from '@trainingai/shared/date-utils';
+import { useState, memo } from 'react';
+import { daysBetweenDateStrs, formatDateDisplay } from '@trainingai/shared/date-utils';
 import {
   AppButton,
   AppText,
@@ -14,43 +14,28 @@ import {
   Stack,
 } from '../../../shared/ui';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
+import { muscleStatusAssignments } from './muscle-status-assignments';
 import { injurySpec } from '../../workouts/data/models';
 import { InjuryEditor, type InjuryRecord } from '../../workouts/components/InjuryEditor';
 import { ResourceStatus } from '../../workouts/components/ResourceStatus';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { recoverySpec } from '../data/models';
 import { titleCaseWords } from '../data/body-view';
 import { TrainingSyncNotice } from '../../workouts/components/TrainingSyncNotice';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 
-export function MuscleStatusCard() {
+function MuscleStatusCardImpl() {
   const { theme } = useTheme();
   const injuries = useWorkoutResource(injurySpec);
   const recovery = useWorkoutResource(recoverySpec);
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const [editing, setEditing] = useState<InjuryRecord | 'new' | null>(null);
   const [remove, setRemove] = useState(false);
   const action = useWorkoutAction();
   const active = injuries.data?.filter((injury) => !injury.resolvedDate) ?? [];
   const resolved = injuries.data?.filter((injury) => injury.resolvedDate) ?? [];
-  const assignments = [
-    ...(recovery.data?.muscles ?? [])
-      .filter(
-        (row) =>
-          !active.some(
-            (injury) => injury.muscleName.toLowerCase() === row.muscle.toLowerCase(),
-          ),
-      )
-      .map((row) => ({
-        muscle: row.muscle,
-        role:
-          row.hoursAgo !== null && row.hoursAgo < 48
-            ? ('secondary' as const)
-            : ('main' as const),
-      })),
-    ...active.map((injury) => ({ muscle: injury.muscleName, role: 'injured' as const })),
-  ];
+  const assignments = muscleStatusAssignments(recovery.data?.muscles ?? [], active);
   async function change(deleted = false) {
     if (!editing || editing === 'new') {
       return;
@@ -87,7 +72,7 @@ export function MuscleStatusCard() {
             }}
           />
           <AppButton
-            title="+ Add injury"
+            title="Add injury"
             variant="ghost"
             onPress={() => {
               setEditing('new');
@@ -106,7 +91,7 @@ export function MuscleStatusCard() {
                 ]}
               />
             </Stack>
-            <MuscleMap assignments={assignments} />
+            <MuscleMap assignments={assignments} label="Muscle status" />
           </>
         )}
         {injuries.data && !active.length && (
@@ -129,7 +114,7 @@ export function MuscleStatusCard() {
           <Disclosure title={`Resolved (${resolved.length})`}>
             {resolved.map((injury) => (
               <AppText key={injury.id} variant="caption" tone="muted">
-                {titleCaseWords(injury.muscleName)} · Resolved {injury.resolvedDate}
+                {titleCaseWords(injury.muscleName)} · Resolved {formatDateDisplay(injury.resolvedDate ?? '', 'short')}
               </AppText>
             ))}
           </Disclosure>
@@ -138,7 +123,7 @@ export function MuscleStatusCard() {
       </Card>
       <Sheet
         visible={editing !== null}
-        title={editing === 'new' ? 'Record Injury' : 'Edit Injury'}
+        title={editing === 'new' ? 'Add injury' : 'Edit Injury'}
         onClose={() => setEditing(null)}
       >
         {editing && (
@@ -146,6 +131,7 @@ export function MuscleStatusCard() {
             stable
             key={editing === 'new' ? 'new' : editing.id}
             injury={editing === 'new' ? undefined : editing}
+            injuries={injuries.data ?? []}
             onSaved={() => setEditing(null)}
           />
         )}
@@ -181,3 +167,4 @@ export function MuscleStatusCard() {
     </>
   );
 }
+export const MuscleStatusCard = memo(MuscleStatusCardImpl);

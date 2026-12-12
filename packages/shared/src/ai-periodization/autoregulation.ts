@@ -1,4 +1,6 @@
+import { roundTo } from '@trainingai/shared/stats'
 import { goalRange } from '@trainingai/shared/ai-periodization/goal-ranges'
+import type { EffortSource, EffortVsPlan } from '@trainingai/shared/workout/effort-vs-plan'
 
 // RPE-based autoregulation.
 //
@@ -16,18 +18,57 @@ import { goalRange } from '@trainingai/shared/ai-periodization/goal-ranges'
 // High RPE with every rep completed on a non-regressing lift → no action (the healthy +1/AMRAP
 // hard session). RPE on target (inside the dead-band) → no action regardless of reps/1RM.
 
-const RPE_DEAD_BAND = 1.5 // trigger threshold: |avg actual − expected RPE|
+export const RPE_DEAD_BAND = 1.5 // trigger threshold: |avg actual − expected RPE|
 const BACKOFF_MIN_PCT = 5
 export const BACKOFF_MAX_PCT = 10
 const COMPLETION_FLOOR = 0.7 // ≤ this (missed badly) → max cut
 const COMPLETION_CEIL = 0.95 // ≥ this (missed by ~a rep) → min cut
-const PCT_HARD_FLOOR = 40 // never cut a working set below this %1RM in one step
+export const PCT_HARD_FLOOR = 40 // never cut a working set below this %1RM in one step
+
+// #4061 (owner, 23 Nov: "We will gauge from that instead of rpe"): the lifter's tapped answer to
+// "How did it feel?" on a lift's latest log stands in for that lift's rated-RPE delta, through the
+// same rule below, not a second one. The sizes are the smallest deltas that trip each branch:
+//   • Harder = +RPE_DEAD_BAND. It reaches the back-off threshold, so with a miss or a falling 1RM it
+//     cuts exactly as a high rated RPE does (the cut is sized by the reps, never by the delta); alone
+//     it is the healthy hard session, so no cut and no bump.
+//   • Easier = −RPE_DEAD_BAND. It reaches the push threshold but not the −2 that earns a double bump,
+//     so with reps met and a 1RM not falling it adds one rep (or a set at the band top), as a rated
+//     RPE 1.5 below plan does. One tap is a coarser report than several rated sets, so it earns the
+//     smaller step.
+//   • As expected, and every untouched (`default`) answer, is no signal.
+export const TAPPED_HARDER_RPE_DELTA = RPE_DEAD_BAND
+export const TAPPED_EASIER_RPE_DELTA = -RPE_DEAD_BAND
+
+/** The answer on a lift's latest log, as stored (`exercise_logs.effort_vs_plan` / `effort_source`). */
+export interface LatestEffortAnswer { vsPlan: number | null; source: string | null }
+
+/**
+ * The lift's effort signal for `computeRpeAdjustment`. A tapped answer on the latest log wins over
+ * the rated-RPE delta (As expected included, which is no signal); anything else (an untouched
+ * default, no answer) leaves the rated delta exactly as it was, null included.
+ */
+export function effortRpeDelta(ratedDelta: number | null, latest: LatestEffortAnswer | null | undefined): number | null {
+  const tapped = tappedEffort(latest)
+  if (tapped === undefined) return ratedDelta
+  return tapped === 1 ? TAPPED_HARDER_RPE_DELTA : tapped === -1 ? TAPPED_EASIER_RPE_DELTA : null
+}
+
+/** The tapped answer, or undefined when the latest log carries none (untouched, absent, unreadable). */
+export function tappedEffort(latest: LatestEffortAnswer | null | undefined): EffortVsPlan | undefined {
+  if (latest?.source !== ('tapped' satisfies EffortSource)) return undefined
+  return latest.vsPlan === -1 || latest.vsPlan === 0 || latest.vsPlan === 1 ? latest.vsPlan : undefined
+}
 
 export interface AutoregSignal {
   role: string
   rpeDelta: number | null // avg (actual RPE − expected RPE) across the exercise's recent sets
   rm1Trend: 'up' | 'flat' | 'down'
   repCompletionRate: number | null // actual reps ÷ prescribed reps last session (null = unknown)
+  /** #4061: set when `rpeDelta` came from the lifter's tapped answer, so the note says what they said. */
+  effortFromAnswer?: true
+  /** #4079: which way the tap went (-1 easier, 1 harder), so a tap the rule did not act on can be said
+   *  back to the lifter. As expected is never passed: it is no signal and earns no note. */
+  effortAnswer?: -1 | 1
 }
 
 export interface AutoregContext {
@@ -49,10 +90,6 @@ function clamp(n: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, n))
 }
 
-function round1(n: number): number {
-  return Math.round(n * 10) / 10
-}
-
 export function computeRpeAdjustment(sig: AutoregSignal, ctx: AutoregContext): AutoregAdjustment {
   if (sig.rpeDelta == null) return NONE
   if (ctx.phase === 'deload' || ctx.phase === 'baseline') return NONE
@@ -66,13 +103,14 @@ export function computeRpeAdjustment(sig: AutoregSignal, ctx: AutoregContext): A
     const completion = sig.repCompletionRate ?? COMPLETION_CEIL // unknown → mildest cut
     const t = clamp((COMPLETION_CEIL - completion) / (COMPLETION_CEIL - COMPLETION_FLOOR), 0, 1)
     const cutPct = BACKOFF_MIN_PCT + (BACKOFF_MAX_PCT - BACKOFF_MIN_PCT) * t
+    const why = sig.effortFromAnswer ? 'it felt harder than expected' : 'RPE ran high'
     return {
       pctMultiplier: 1 - cutPct / 100,
       repDelta: 0,
       setDelta: 0,
       note: missedReps
-        ? `−${round1(cutPct)}% load — RPE ran high and you fell short of the prescribed reps`
-        : `−${round1(cutPct)}% load — RPE ran high while your 1RM slipped`,
+        ? `−${roundTo(cutPct, 1)}% load — ${why} and you fell short of the prescribed reps`
+        : `−${roundTo(cutPct, 1)}% load — ${why} while your 1RM slipped`,
     }
   }
 
@@ -110,6 +148,72 @@ export function computeRpeAdjustment(sig: AutoregSignal, ctx: AutoregContext): A
   return NONE
 }
 
+const UNACTED_TAIL = "so your answer doesn't change the plan."
+
+/**
+ * #4277: a plan row with a load arrow (this lift's load differs from last time) cannot also say "your
+ * answer doesn't change the plan": the reader sees a changed load and a note that says nothing changed.
+ * The arrow is the plan's load against the last logged one, and its source is not the answer (the rule
+ * above acted on nothing): it is the rounding of the load, the phase, an injury cap, or a lift logged
+ * heavier or lighter than it was planned. So beside an arrow the note keeps what the answer did and says
+ * separately that the change is not from it. Any other note (a rule's own note, "Trained recently") is
+ * returned as it is, and so is the unacted note when there is no arrow. Words only.
+ */
+export function effortNoteBesideArrow(note: string | null, direction: 'up' | 'down' | null): string | null {
+  if (note == null || direction == null || !note.endsWith(UNACTED_TAIL)) return note
+  const said = note.slice(0, -UNACTED_TAIL.length).replace(/[,\s]+$/, '')
+  const moved = direction === 'up' ? 'higher' : 'lower'
+  return `${said}, so your answer is not what made this load ${moved} than last time. That comes from last time's logged load, the plan's rounding, its phase or an injury limit.`
+}
+
+/**
+ * #4079: one plain sentence for a lift whose tapped Harder or Easier the rule read and changed
+ * nothing for, so the lifter is not left wondering whether the tap counted. Written here from the same
+ * stored values the rule reads, never by the model, and only called when `computeRpeAdjustment`
+ * returned no note (a tap that did change the plan keeps that rule's own note). It changes no number.
+ * Null for no tap, and for an answer that is not Harder or Easier.
+ *
+ * Every sentence says what the ANSWER did, never what the plan does: the load is set after this rule
+ * (accessory floats, secondary floors and caps, the anchor cap, a check-in hold, the zone clamp, the
+ * Coach's restate and the budget re-fit), so the plan can still differ from last session's.
+ * "Reps" are the logged ones: a skipped planned set leaves no row (rep-completion.ts), so a completion
+ * of 1 means the logged sets were on target, not that every planned set was done. A null completion
+ * means no comparison was possible (nothing logged, or the log did not run the prescription).
+ *
+ * The reasons follow the rule's own order: a phase that takes no adjustment, then (Harder) the rule's
+ * two triggers not being met, or (Easier) its three conditions, then the top of the band.
+ * Baseline is not worded: the generator returns 400 for an incomplete baseline before this runs, so
+ * the phase cannot reach here, and an untested sentence for it was removed.
+ */
+export function unactedEffortNote(sig: AutoregSignal, ctx: AutoregContext): string | null {
+  if (sig.effortFromAnswer !== true) return null
+  const said = sig.effortAnswer === 1 ? 'harder' : sig.effortAnswer === -1 ? 'easier' : null
+  if (said == null) return null
+  const lead = `You said it felt ${said}.`
+  const butLead = `You said it felt ${said},`
+  const tail = UNACTED_TAIL
+
+  // Deload weeks take no adjustment at all (the rule returns before reading the answer).
+  if (ctx.phase === 'deload') return `${lead} This is a deload week, ${tail}`
+  if (ctx.phase === 'baseline') return null
+
+  const rate = sig.repCompletionRate
+  if (sig.effortAnswer === 1) {
+    // Reached only when the cut did not fire: reps not proven short and the 1RM not falling.
+    if (rate == null) return `${lead} The app could not compare your reps with the plan, ${tail}`
+    if (rate >= 1) return `${lead} Your logged reps were on target, ${tail}`
+    return `${lead} Your logged reps were just short of your target reps, ${tail}`
+  }
+
+  // Easier. A push needs every logged rep met and a 1RM that is not falling.
+  if (rate == null) return `${lead} The app could not compare your reps with the plan, ${tail}`
+  if (rate < 1) return `${butLead} but your logged reps fell short of your target, ${tail}`
+  if (sig.rm1Trend === 'down') return `${butLead} but your 1RM slipped, ${tail}`
+  if (ctx.phase === 'realisation') return `${lead} Realisation does not add reps, ${tail}`
+  // Every condition met and still no change: a compound at the top of its rep band.
+  return `${lead} You are at the top of the rep range, ${tail}`
+}
+
 export interface AutoregExercise {
   sessionExerciseId: string
   sets: number
@@ -119,6 +223,9 @@ export interface AutoregExercise {
 
 export interface AutoregExerciseSignal extends AutoregSignal {
   sessionExerciseId: string
+  /** #3896: the lifter's own rep range for this lift. When set, "add reps" climbs to its top and the
+   *  clamp holds reps inside it, instead of the goal's band for the role. */
+  repBand?: { repMin: number; repMax: number }
 }
 
 // Apply the quadrant to a whole prescription. Pure: returns a new exercise array plus the set of
@@ -129,17 +236,25 @@ export function applyAutoregulation(
   signals: AutoregExerciseSignal[],
   trainingGoal: string,
   phase: string,
-): { exercises: AutoregExercise[]; earnedSetIds: Set<string>; notes: Record<string, string> } {
+): { exercises: AutoregExercise[]; earnedSetIds: Set<string>; notes: Record<string, string>; unactedNotes: Record<string, string> } {
   const earnedSetIds = new Set<string>()
   const notes: Record<string, string> = {}
+  // #4124: the subset of `notes` that say the answer changed nothing (`unactedEffortNote`), as against a
+  // rule's own note for a change it made. Only the first is true of a plan built apart from these rows.
+  const unactedNotes: Record<string, string> = {}
 
   const out = exercises.map((ex) => {
     const sig = signals.find((s) => s.sessionExerciseId === ex.sessionExerciseId)
     if (!sig) return { ...ex }
 
-    const band = goalRange(trainingGoal, sig.role)
+    const band = sig.repBand ?? goalRange(trainingGoal, sig.role)
     const adj = computeRpeAdjustment(sig, { phase, currentReps: ex.reps, band })
-    if (!adj.note) return { ...ex }
+    if (!adj.note) {
+      // #4079: nothing changed; a tapped answer the rule did not act on is said back in the note.
+      const unacted = unactedEffortNote(sig, { phase, currentReps: ex.reps, band })
+      if (unacted) { notes[ex.sessionExerciseId] = unacted; unactedNotes[ex.sessionExerciseId] = unacted }
+      return { ...ex }
+    }
 
     const pct =
       adj.pctMultiplier === 1
@@ -156,7 +271,7 @@ export function applyAutoregulation(
     return { ...ex, pct, reps, sets }
   })
 
-  return { exercises: out, earnedSetIds, notes }
+  return { exercises: out, earnedSetIds, notes, unactedNotes }
 }
 
 // Combined-deviation clamp: whatever the model chose plus whatever autoregulation cut,

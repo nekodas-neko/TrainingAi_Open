@@ -229,6 +229,10 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
     } finally {
       c.release()
     }
+    // The fixture also inserts one exercise_library row for B; deleting B anonymises it (created_by
+    // SET NULL) and keeps it, so it is removed by id here (#4055).
+    const seededLibraryId = b?.rows.get('exercise_library')?.id
+    if (seededLibraryId) await pool.query(`DELETE FROM exercise_library WHERE id = $1`, [seededLibraryId]).catch(() => {})
     for (const row of createdCatalogue.reverse()) {
       const { __table, ...key } = row as { __table: string } & Record<string, unknown>
       const cols = Object.keys(key)
@@ -277,6 +281,9 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
     ['getWorkoutSessionsFrom', r => r.getWorkoutSessionsFrom(USER_A, FROM_TS)],
     ['getWorkoutSessionDetail', r => r.getWorkoutSessionDetail(USER_A, bId('workout_sessions'))],
     ['getSessionLoadsFrom', r => r.getSessionLoadsFrom(USER_A, FROM_TS)],
+    ['getSessionVolumesFrom', r => r.getSessionVolumesFrom(USER_A, FROM_TS)],
+    ['listExerciseNamesFrom', r => r.listExerciseNamesFrom(USER_A, FROM_TS)],
+    ['getBudgetWorkoutsFrom', r => r.getBudgetWorkoutsFrom(USER_A, FROM_TS)],
     ['getYearReviewTotals', r => r.getYearReviewTotals(USER_A, FROM_TS)],
     ['getYearReviewTopExercises', r => r.getYearReviewTopExercises(USER_A, FROM_TS, 10)],
     ['getPrescriptionBasisBefore', r => r.getPrescriptionBasisBefore(USER_A, bVal('exercise_logs', 'exercise_name'), TO_TS)],
@@ -305,6 +312,7 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
     ['listWeightDayKeys', r => r.listWeightDayKeys(USER_A, FROM, TO)],
     ['listCardioSessionCounts', r => r.listCardioSessionCounts(USER_A, FROM, TO, [bVal('activity_logs', 'activity_type')])],
     ['listBodyMetrics', r => r.listBodyMetrics(USER_A, FROM, TO)],
+    ['listBudgetBodyMetrics', r => r.listBudgetBodyMetrics(USER_A, FROM, TO)],
     ['getBodyMetricsBaseline', r => r.getBodyMetricsBaseline(USER_A)],
     ['getMostRecentConfirmedWeightKg', r => r.getMostRecentConfirmedWeightKg(USER_A)],
     ['getConfirmedScaleTrendForDate', r => r.getConfirmedScaleTrendForDate(USER_A, D)],
@@ -463,7 +471,7 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
   // is the argument, not a leak — the `after` check carries the real assertion instead.
   type Writer = [name: string, call: (r: Repo) => Promise<unknown>, after?: (v: unknown) => Promise<void> | void, opts?: { echoes: true }]
   const WRITERS: Writer[] = [
-    ['completeWorkoutSession', r => r.completeWorkoutSession(bOpenSession, USER_A, AT)],
+    ['completeWorkoutSession', r => r.completeWorkoutSession(bOpenSession, USER_A, AT, undefined, 'deload')],
     ['setSessionRpe', r => r.setSessionRpe(USER_A, bId('workout_sessions'), 9)],
     ['setWorkoutSessionWarmupEnd', r => r.setWorkoutSessionWarmupEnd(USER_A, bId('workout_sessions'), AT)],
     ['confirmScaleSample', r => r.confirmScaleSample(USER_A, bNum('scale_raw_samples'))],
@@ -540,7 +548,7 @@ describe.skipIf(!canRun)('repository ownership scoping — sweep survivors (#242
     ['clearProgramPrescriptions', r => r.clearProgramPrescriptions(USER_A, bId('programs'))],
     ['updatePrescriptionStatus', r => r.updatePrescriptionStatus(USER_A, bId('program_sessions'), 'expired' as never)],
     ['storePendingTransition', r => r.storePendingTransition(USER_A, bId('program_sessions'), null)],
-    ['incrementSessionsInPhase', r => r.incrementSessionsInPhase(USER_A, bId('program_sessions'))],
+    ['incrementSessionsInPhase', r => r.incrementSessionsInPhase(USER_A, bId('program_sessions'), bId('workout_sessions'))],
     ['reconcileSessionsInPhase', r => r.reconcileSessionsInPhase(USER_A, bId('programs'))],
     ['setLastSessionRanPrescription', r => r.setLastSessionRanPrescription(USER_A, bId('program_sessions'), true)],
     ['revertAutoAdoptedBaseline', r => r.revertAutoAdoptedBaseline(USER_A, bId('program_sessions'))],
@@ -1151,6 +1159,9 @@ const B_OVERRIDES: Record<string, Row> = {
     steps: 9000, weight_kg: 80, body_fat_pct: 20, bmr_kcal: 1800,
     source_map: JSON.stringify({ weight_kg: 'scale_ble', steps: 'manual' }),
   },
+  // #3890: the fixture fills pain_injury_id (allowed only when pain_raised is true) and its generic date is a Tuesday (week_start must be a Monday).
+  weekly_checkin_exercises: { effect: 'lowered_one_step' }, // applied_change_id is filled; only a lowering or an accepted offer may hold one
+  weekly_checkins: { week_start: '2026-09-14', applies_week_start: '2026-09-21', pain_raised: true, pain_exercise_name: 'Squat', pain_offer_status: 'accepted', swap_exercise_name: 'Squat', swap_offer_status: 'accepted' },
   sleep_sessions: { duration_hours: 7 },
   scale_raw_samples: { status: 'pending', decoded: '{}' },
   workout_sessions: { completed_at: new Date(AT.getTime() + 3_600_000) },

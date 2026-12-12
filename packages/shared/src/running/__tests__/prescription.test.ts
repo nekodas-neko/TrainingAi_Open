@@ -8,7 +8,7 @@ const fitness: FitnessSnapshot = {
   maxHr: 190, restingHr: 50, vo2max: 50, thresholdHr: 168,
   weeklyBaseMinutes: 120, source: 'baseline',
 }
-const goal: RunningGoal = { kind: 'cardio_health', targetDistanceKm: null, targetDate: null }
+const goal: RunningGoal = { kind: 'cardio_health', targetDistanceKm: null, targetDate: null, timePerSessionMinutes: null }
 const fresh: RecoveryGateInputs = {
   readiness: 82, readinessModelVersion: READINESS_MODEL_VERSION, readinessProvisional: false, hoursSinceLowerBodyStrength: 96,
   lastLowerBodyVolumeKg: 0, monotony: null, acwr: 1.0, hoursSinceLastHardRun: 48, sleepHoursLastNight: 8,

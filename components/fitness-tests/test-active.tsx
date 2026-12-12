@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { getLiveHrManager } from '@/lib/live-hr/manager'
 import { startGpsWatcher, type GpsWatcher } from '@/lib/activity/gps-tracking'
 import { haversineDistanceKm } from '@/lib/activity/activity-metrics'
-import { computeTotalDistanceKm } from '@trainingai/shared/activity/route-metrics'
+import { routeDistanceKm } from '@trainingai/shared/activity/route-fix-filter'
 import { routeUntil } from '@trainingai/shared/activity/route-summary'
 import { hrReserveTarget } from '@trainingai/shared/health/hr-zones'
 import { hapticSuccess } from '@/lib/haptics'
@@ -58,7 +58,7 @@ export function TestActive({ protocol, profile, startedAtMs, onFinish }: {
     const endMs = protocol.durationSec != null ? Math.min(now, startedAtMs + protocol.durationSec * 1000) : now
     onFinishRef.current({
       hrSamples: hrRef.current,
-      distanceM: Math.round(computeTotalDistanceKm(routeUntil(pointsRef.current, endMs)) * 1000),
+      distanceM: Math.round(routeDistanceKm(routeUntil(pointsRef.current, endMs), undefined, false) * 1000),
       startMs: startedAtMs,
       endMs,
       recoveryStartMs: protocol.phases ? hrrRecoveryStartMs(protocol.phases, startedAtMs) : null,

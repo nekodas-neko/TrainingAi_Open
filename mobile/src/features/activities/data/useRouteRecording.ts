@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { activityService } from '../../../integrations/activity-service/platform';
 import { routeLocation } from '../../../integrations/location/route-location';
@@ -60,6 +60,8 @@ export function useRouteRecording(
   const [watch, setWatch] = useState<RouteWatchState>(() => ({
     problem: null,
     lastFixMs: null,
+    lastUsableMs: null,
+    startedMs: Date.now(),
     now: Date.now(),
   }));
   const [attempt, setAttempt] = useState(0);
@@ -67,9 +69,15 @@ export function useRouteRecording(
   // the strap; the store ignores fixes while paused.
   const serviceWanted = kind === 'location';
   const notification = session ? backgroundNotification(session) : null;
+  // The notification is rebuilt every render; the service restarts only when its text changes, so
+  // the effects read the latest one through a ref and trigger on the body.
+  const notificationRef = useRef(notification);
+  notificationRef.current = notification;
+  const notificationBody = notification?.body;
   const [background, setBackground] = useState<BackgroundState>('off');
   const [indoorState, setIndoorState] = useState<BackgroundState>('off');
   useEffect(() => {
+    const notification = notificationRef.current;
     if (!serviceWanted || !store || !notification || !source.background) {
       return;
     }
@@ -91,8 +99,9 @@ export function useRouteRecording(
       stop();
       setBackground('off');
     };
-  }, [serviceWanted, store, source, notification?.body, sessionId]);
+  }, [serviceWanted, store, source, notificationBody, sessionId]);
   useEffect(() => {
+    const notification = notificationRef.current;
     if (kind !== 'connected-device' || !indoor || !notification) {
       return;
     }
@@ -101,17 +110,18 @@ export function useRouteRecording(
       stop();
       setIndoorState('off');
     };
-  }, [kind, indoor, notification?.body]);
+  }, [kind, indoor, notificationBody]);
   // One source of fixes at a time: the screen-on watcher waits for the permission answer, and
   // stands down while the service is delivering.
   const awaitingBackground =
     serviceWanted && !!source.background && (background === 'off' || background === 'pending');
+  const backgroundOn = background === 'on';
   useEffect(() => {
-    if (!recording || !store || awaitingBackground || background === 'on') {
+    if (!recording || !store || awaitingBackground || backgroundOn) {
       return;
     }
     return watchRoute(source, store, setWatch);
-  }, [recording, store, source, attempt, awaitingBackground, background === 'on']);
+  }, [recording, store, source, attempt, awaitingBackground, backgroundOn]);
   useEffect(() => {
     if (!recording || !store) {
       return;
@@ -133,6 +143,8 @@ export function useRouteRecording(
     paused: session?.pauseStartMs != null,
     points: activity.route.length,
     lastFixMs: watch.lastFixMs,
+    lastUsableMs: watch.lastUsableMs,
+    startedMs: watch.startedMs,
     now: watch.now,
   });
   const stats = session

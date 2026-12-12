@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
-import { DEFAULT_TZ, toAestDay, todayInTz, todayMidnightUtc } from '@trainingai/shared/date-utils'
+import { DEFAULT_TZ, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 import { z } from 'zod'
 import { FitnessTestCreateBody } from '@trainingai/shared/validation/fitness-test'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { rateLimit } from '@/lib/rate-limit'
+import { tooManyRequests } from '@/lib/api/route-errors'
 
 // One fitness-test result.
 const MAX_BODY_BYTES = 8 * 1024
@@ -18,7 +20,7 @@ export async function GET(req: NextRequest) {
   const days = Math.min(parseInt(searchParams.get('days') ?? '365', 10) || 365, 730)
 
   const today = todayInTz(tz)
-  const from = toAestDay(new Date(todayMidnightUtc(tz).getTime() - (days - 1) * 86_400_000), tz)
+  const from = shiftDateStr(today, -(days - 1))
 
   const repo = await getRepository()
   const fitnessTests = await repo.listFitnessTests(session.user.id, from, today)
@@ -28,6 +30,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:fitness-tests`, 60, 60_000)) return tooManyRequests()
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {
@@ -51,6 +54,7 @@ const DeleteBody = z.object({ id: z.string().uuid() }).strict()
 export async function DELETE(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:fitness-tests`, 60, 60_000)) return tooManyRequests()
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {

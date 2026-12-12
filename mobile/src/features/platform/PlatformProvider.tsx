@@ -15,7 +15,8 @@ import { armRestEnd, disarmRestEnd } from '../../integrations/feedback/beep';
 import { randomUUID } from 'expo-crypto';
 import { useAccountContext } from '../account/AccountProvider';
 import { useLocalStorage } from '../../core/storage/StorageProvider';
-import { useWorkoutJournal } from '../workouts/logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../workouts/logging/WorkoutJournalProvider';
+import { selectJournalReady, selectWorkouts } from '../workouts/logging/journal-selectors';
 import { useActivities } from '../activities/data/ActivityProvider';
 import { PlatformStore } from './data/PlatformStore';
 import { CalendarStore } from './data/CalendarStore';
@@ -23,7 +24,7 @@ import { AlertScheduler } from './data/AlertScheduler';
 import { anyMealReminderOn, planAlerts } from './data/alert-plan';
 import { useMealEstimateReminders } from '../meal-plans/useMealEstimateReminders';
 import { useDailyReminders } from './useDailyReminders';
-import { useNutrition } from '../nutrition/data/NutritionProvider';
+import { useMealTypes } from '../nutrition/data/NutritionProvider';
 import { useRingBatteryAlertOn } from '../devices/useRingBatteryAlertOn';
 import {
   nativeAlerts,
@@ -50,7 +51,8 @@ const Context = createContext<{
 export function PlatformProvider({ children }: PropsWithChildren) {
   const { dataReader } = useAccountContext(),
     storage = useLocalStorage();
-  const journal = useWorkoutJournal(),
+  const journalWorkouts = useJournalSelector(selectWorkouts),
+    journalReady = useJournalSelector(selectJournalReady),
     activity = useActivities();
   const [tick, setTick] = useState(0),
     [permission, setPermission] = useState(false);
@@ -63,7 +65,7 @@ export function PlatformProvider({ children }: PropsWithChildren) {
   const lastMealReminders = useRef<NonNullable<typeof mealReminders>>([]);
   if (mealReminders) lastMealReminders.current = mealReminders;
   const daily = useDailyReminders(lastMealReminders.current);
-  const mealRemindersOn = anyMealReminderOn(useNutrition().view.mealTypes);
+  const mealRemindersOn = anyMealReminderOn(useMealTypes());
   const ringBatteryAlertOn = useRingBatteryAlertOn();
   const requestedRestPermission = useRef<string | null>(null);
   const requestedCuePermission = useRef<string | null>(null);
@@ -127,7 +129,7 @@ export function PlatformProvider({ children }: PropsWithChildren) {
     };
   }, []);
   // A paused workout's rest is not running down: no cue, until Resume moves its end on (#3255).
-  const restWorkout = journal.data.workouts.find(
+  const restWorkout = journalWorkouts.find(
     (x) => x.status === 'active' && x.rest && x.timers.restCues && x.pausedAt == null,
   );
   const restDeadline = restWorkout?.rest?.endsAt;
@@ -202,7 +204,7 @@ export function PlatformProvider({ children }: PropsWithChildren) {
       ? JSON.stringify(
           planAlerts(
             state.settings,
-            journal.data.workouts,
+            journalWorkouts,
             activity.session,
             Date.now(),
             lastMealReminders.current,
@@ -233,9 +235,9 @@ export function PlatformProvider({ children }: PropsWithChildren) {
     [scheduler],
   );
   useEffect(() => {
-    if (state?.ready && journal.ready)
-      void stores.calendar?.sync(journal.data.workouts, state.settings).catch(() => {});
-  }, [state, stores.calendar, journal.ready, journal.data.workouts, tick]);
+    if (state?.ready && journalReady)
+      void stores.calendar?.sync(journalWorkouts, state.settings).catch(() => {});
+  }, [state, stores.calendar, journalReady, journalWorkouts, tick]);
   const enableAlerts = useCallback(
     async (key?: 'walkCues') => {
       if (!stores.settings) throw new Error('Sign in to enable alerts.');

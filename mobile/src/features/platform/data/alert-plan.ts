@@ -6,6 +6,7 @@ import { reminderText, type MealEstimateReminder } from '../../meal-plans/data/e
 import type { Alert, PlatformSettings } from './models.ts';
 import { planDailyReminders, type DailyReminderInput } from './daily-reminders.ts';
 import { localClockTimeToDate, shiftDateStr, toAestDay } from '@trainingai/shared/date-utils';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
 
 /** The user's local day and profile zone, which fixed-time reminders are planned in. */
 export type AlertClock = { today: string; tz: string };
@@ -139,7 +140,7 @@ export function planAlerts(
   // stops if the app is not opened for two days, the same limit the daily reminders have. A time
   // already past stays in the plan, so the notification on screen is kept; the native layer never
   // schedules a past time.
-  const zone = clock?.tz ?? daily?.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zone = clock?.tz ?? daily?.tz ?? deviceTimezone();
   const today = clock?.today ?? daily?.today ?? toAestDay(new Date(now), zone);
   const days = [today, shiftDateStr(today, 1)];
   for (const reminder of settings.reminders.filter((row) => row.enabled)) {

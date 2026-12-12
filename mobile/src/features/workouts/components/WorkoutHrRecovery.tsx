@@ -1,3 +1,5 @@
+import { plural } from '@trainingai/shared/format/plural';
+import { formatMs } from '@trainingai/shared/format/units';
 import { AppText, Disclosure, LineChart, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { formatDuration } from '../../../shared/hooks/useClock';
@@ -82,12 +84,13 @@ export function WorkoutHrRecovery({ workout }: { workout: WorkoutRecord }) {
                 bpm
                 {data.workoutHrvMs == null
                   ? ''
-                  : ` · Rest HRV ${Math.round(data.workoutHrvMs)} ms`}
+                  : ` · Rest HRV ${formatMs(data.workoutHrvMs)}`}
               </AppText>
             )}
             {points.length > 0 ? (
               <LineChart
                 label="Recorded workout heart rate"
+                unit="bpm"
                 points={points}
                 bands={bands}
                 interactive
@@ -106,7 +109,7 @@ export function WorkoutHrRecovery({ workout }: { workout: WorkoutRecord }) {
             {aggregateHrRecoveryByExercise(data.setStats).map((x) => (
               <AppText key={x.exerciseName} variant="caption">
                 {x.exerciseName} · {formatRecoveryRate(x.medianHrr1)} · {x.sampleCount}/
-                {x.totalSets} sets measured
+                {plural(x.totalSets, 'set', 'sets')} measured
               </AppText>
             ))}
             {(sparse ? [] : exercisesWithoutRest(data.setStats)).map((name) => (

@@ -1,10 +1,12 @@
-import { currentSleepScore } from '@trainingai/shared/health/sleep-card-night';
+import { currentReadinessScore, currentSleepScore } from '@trainingai/shared/health/sleep-card-night';
+import { restingHeartRate } from '../../health/data/heart-detail.ts';
 
 // The four scores at the top of Home: which value each shows and what it is called. Home's chips
 // and the home-screen widget both read this, so the two never word or pick a score differently.
 
 type Readiness = {
   readinessDisplayScore?: number | null;
+  nightDate?: string | null;
   sleepScore?: number | null;
   sleepScoreDate?: string | null;
   activityScore?: number | null;
@@ -37,7 +39,7 @@ export function homeScoreChips(
   sleep: readonly Night[],
   today: string,
 ): ScoreChipModel[] {
-  const resting = data?.restingHrLastNight != null || data?.restingHr != null;
+  const resting = restingHeartRate(data) != null;
   // #3667: the current app's chip, which this matches: last night's score or a dash. Never an older
   // night's score as today's, and never the hours in its place (a night marked partial has no score
   // by design, and its hours are the short reading the mark exists to stop).
@@ -47,14 +49,15 @@ export function homeScoreChips(
       key: 'readiness',
       label: 'Readiness',
       shortLabel: 'Ready',
-      value: data?.readinessDisplayScore ?? null,
+      // #4252: a score built on a night older than yesterday is a dash, never today's number.
+      value: currentReadinessScore(data, today),
       qualified: Boolean(data?.limited || data?.isLowWearToday),
     },
     {
       key: 'heart',
       label: resting ? 'Resting HR' : 'Heart Rate',
       shortLabel: resting ? 'Rest HR' : 'HR',
-      value: data?.restingHrLastNight ?? data?.restingHr ?? data?.hrCurrent ?? null,
+      value: restingHeartRate(data) ?? data?.hrCurrent ?? null,
       unit: 'bpm',
       qualified: false,
     },

@@ -27,6 +27,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { NextRequest } from 'next/server'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
+import { _resetRateLimitL1 } from '@/lib/rate-limit'
 
 type Row = Record<string, unknown>
 
@@ -71,8 +72,9 @@ const sourceSet = (over: Row = {}) => ({
 })
 
 beforeEach(() => {
+  _resetRateLimitL1() // #4600: the routes under test now carry a per-user limit
   for (const m of [getActiveProgram, confirmEarlyDeload, listPhaseSets, createOwnedPhaseSetClone, reportServerError]) m.mockClear()
-  getActiveProgram.mockResolvedValue({ id: ACTIVE, name: 'Current' })
+  getActiveProgram.mockResolvedValue({ id: ACTIVE, name: 'Current', phaseMode: 'automatic' })
   listPhaseSets.mockResolvedValue([sourceSet()])
   createOwnedPhaseSetClone.mockResolvedValue({ id: 'new-1', name: 'My block' })
   sessionUser = { id: 'u-1' }

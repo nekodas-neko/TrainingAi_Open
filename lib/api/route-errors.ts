@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { z, type ZodError } from 'zod'
-import { isNotFoundError, isUserFacingError } from '@trainingai/shared/errors'
+import { isBusyError, isNotFoundError, isUserFacingError } from '@trainingai/shared/errors'
 import { isUuid } from '@trainingai/shared/validation/uuid'
 
 /**
@@ -49,8 +49,68 @@ export async function withRouteErrors(run: () => Promise<NextResponse>): Promise
  */
 export function refusalResponse(err: unknown, fallback: string): NextResponse {
   if (isNotFoundError(err)) return NextResponse.json({ error: err.message }, { status: 404 })
+  // #4098: a busy answer says so (`busy: true`, like the Coach and transition routes), so a queued native
+  // write retries it with its normal backoff instead of counting it as a refusal.
+  if (isBusyError(err)) return NextResponse.json({ error: err.message, busy: true }, { status: err.status })
   if (isUserFacingError(err)) return NextResponse.json({ error: err.message }, { status: err.status })
   return NextResponse.json({ error: fallback }, { status: 500 })
+}
+
+/**
+ * #4021: Postgres cancelled a statement at the pool's `statement_timeout` (code 57014). A rename that
+ * sat on a row lock that long rolled back whole; to the caller it is "busy, try again", not a fault.
+ * Drizzle wraps driver errors, so the code is looked for on the error and down its `cause` chain.
+ */
+export function isStatementTimeout(err: unknown): boolean {
+  for (let e: unknown = err, depth = 0; e && typeof e === 'object' && depth < 5; e = (e as { cause?: unknown }).cause, depth++) {
+    if ((e as { code?: unknown }).code === '57014') return true
+  }
+  return false
+}
+
+/**
+ * #4080: a Coach apply that gave up waiting for a lock. 55P03 is `lock_timeout` (the bounded wait in
+ * `lib/coach/lock-wait.ts`), 57014 the pool's `statement_timeout` for a wait that ran past it anyway.
+ * #4082: and 40P01, Postgres ending a lock cycle by cancelling this side: its transaction is rolled back
+ * whole, the same "nothing was written, send it again" as the others. Same cause-chain walk as
+ * `isStatementTimeout`.
+ */
+export function isLockWaitTimeout(err: unknown): boolean {
+  for (let e: unknown = err, depth = 0; e && typeof e === 'object' && depth < 5; e = (e as { cause?: unknown }).cause, depth++) {
+    const code = (e as { code?: unknown }).code
+    if (code === '55P03' || code === '57014' || code === '40P01') return true
+  }
+  return false
+}
+
+/**
+ * #4082: Postgres chose this side as the victim of a deadlock (40P01). The statement and the transaction
+ * around it are rolled back. Whether anything EARLIER committed is up to who wrapped it: only a caller that
+ * holds one transaction around the whole write (a Coach lift apply, a weekly check-in save) can say "nothing
+ * was written".
+ */
+export function isDeadlock(err: unknown): boolean {
+  for (let e: unknown = err, depth = 0; e && typeof e === 'object' && depth < 5; e = (e as { cause?: unknown }).cause, depth++) {
+    if ((e as { code?: unknown }).code === '40P01') return true
+  }
+  return false
+}
+
+/**
+ * #4080: only the bounded lock wait's own timeout (55P03), never the statement timeout. For a Coach
+ * handler that is not wrapped in a transaction, 55P03 means the wait failed before any write, while a
+ * 57014 can land after one.
+ */
+export function isBoundedLockTimeout(err: unknown): boolean {
+  for (let e: unknown = err, depth = 0; e && typeof e === 'object' && depth < 5; e = (e as { cause?: unknown }).cause, depth++) {
+    if ((e as { code?: unknown }).code === '55P03') return true
+  }
+  return false
+}
+
+/** The 409 a rename answers when it timed out waiting for a lock; nothing was changed. */
+export function renameBusyResponse(): NextResponse {
+  return NextResponse.json({ error: 'The exercise is busy right now. Nothing was changed; try the rename again in a moment.' }, { status: 409 })
 }
 
 /** True when `refusalResponse` will echo the error rather than hide it — for callers deciding
@@ -168,4 +228,12 @@ function isZodDefaultWording(issue: { message: string }): boolean {
   } catch {
     return true
   }
+}
+
+/**
+ * The 429 every rate-limited route answers: the one body the AI and ingest routes already use, and
+ * `private, no-store` like every other API response (#4600), so a refusal is never kept by a cache.
+ */
+export function tooManyRequests(): NextResponse {
+  return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: { 'Cache-Control': 'private, no-store' } })
 }

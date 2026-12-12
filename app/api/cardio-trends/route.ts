@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server'
+import { READ } from '@trainingai/shared/health/read-names'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
-import { DEFAULT_TZ, todayInTz, todayMidnightUtc, toAestDay } from '@trainingai/shared/date-utils'
+import { DEFAULT_TZ, todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { resolveHrProfile, hasHrSource } from '@trainingai/shared/health/hr-profile'
+import { lostReads } from '@/lib/degraded-reads'
 import { bucketZoneMinutesByWeek, buildEfficiencyCurve, buildCadenceTrend } from '@trainingai/shared/health/cardio-trends'
 
 const ZONE_WEEKS = 8
@@ -21,14 +23,16 @@ export async function GET() {
   const repo = await getRepository()
 
   const today = todayInTz(tz)
-  const zoneFrom = toAestDay(new Date(todayMidnightUtc(tz).getTime() - ZONE_WEEKS * 7 * 86_400_000), tz)
-  const runFrom = toAestDay(new Date(todayMidnightUtc(tz).getTime() - RUN_LOOKBACK_DAYS * 86_400_000), tz)
+  const zoneFrom = shiftDateStr(today, -ZONE_WEEKS * 7)
+  const runFrom = shiftDateStr(today, -RUN_LOOKBACK_DAYS)
 
   const profile = await resolveHrProfile(repo, userId, tz)
 
+  // #4547: a lost read is named on the answer rather than drawn as empty weeks and no run charts.
+  const reads = lostReads({ userId, route: 'cardio-trends', tz })
   const [days, logs] = await Promise.all([
-    repo.getZoneMinutesRange(userId, zoneFrom, today, tz, profile).catch(() => []),
-    repo.listActivityLogs(userId, runFrom, today).catch(() => []),
+    reads.settle(READ.zoneMinutes, repo.getZoneMinutesRange(userId, zoneFrom, today, tz, profile), [] as Awaited<ReturnType<typeof repo.getZoneMinutesRange>>),
+    reads.settle(READ.runs, repo.listActivityLogs(userId, runFrom, today), [] as Awaited<ReturnType<typeof repo.listActivityLogs>>),
   ])
 
   const runLogs = logs.filter((l) => l.activityType === 'run')
@@ -40,6 +44,7 @@ export async function GET() {
       hasHrSource: hasHrSource(profile),
       efficiencyCurve: buildEfficiencyCurve(runLogs),
       cadenceTrend: buildCadenceTrend(runLogs),
+      ...reads.mark(),
     },
     { headers: { 'Cache-Control': 'private, no-store' } },
   )

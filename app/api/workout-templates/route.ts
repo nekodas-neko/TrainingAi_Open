@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { refusalResponse, isRefusal, invalidUuidResponse, invalidBodyResponse } from '@/lib/api/route-errors'
+import { refusalResponse, isRefusal, invalidUuidResponse, invalidBodyResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { auth } from "@/auth";
 import { getRepository } from "@/lib/data";
 import { computeDefaultVolumeTargets } from "@trainingai/shared/ai-periodization/volume-targets";
 import type { Program } from "@trainingai/shared/types";
 import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
-import { WorkoutTemplateWriteSchema } from '@trainingai/shared/validation/program-write'
+import { WorkoutTemplateWriteRequestSchema } from '@trainingai/shared/validation/program-write-request'
+import { logError } from '@/lib/observability/log-error'
+import { rateLimit } from '@/lib/rate-limit';
 
 // A whole program with its sessions and exercises.
 const MAX_BODY_BYTES = 256 * 1024
@@ -27,6 +29,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const userId = await getUserId();
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!rateLimit(`${userId}:workout-templates`, 60, 60_000)) return tooManyRequests();
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES);
   if (!read.ok) {
@@ -37,7 +40,7 @@ export async function POST(req: NextRequest) {
   // LA-74. Typed and `.strict()` at last — see `validation/program-write.ts` for the three
   // producers every optional below was read off, and for why the activate path makes this schema
   // permanently coupled to `listPrograms`' mapper.
-  const parsed = WorkoutTemplateWriteSchema.safeParse(read.body ?? {});
+  const parsed = WorkoutTemplateWriteRequestSchema.safeParse(read.body ?? {});
   if (!parsed.success) return invalidBodyResponse(parsed.error);
   const body = parsed.data as { program?: Program; linkPhaseSetOwnership?: boolean; recalibrateCycleAnchor?: boolean; programId?: string };
 
@@ -57,6 +60,13 @@ export async function POST(req: NextRequest) {
 
   if (!body.program?.name) {
     return NextResponse.json({ error: "Invalid program" }, { status: 400 });
+  }
+  // #4329 review: the save replaces an existing program's sessions and their exercises with what it is
+  // sent, so a body that leaves either out would tombstone them all. For an existing program both must be
+  // stated; only a new program may leave them out (it starts empty).
+  if (body.program.id && (!Array.isArray(body.program.sessions)
+    || body.program.sessions.some(sess => !Array.isArray(sess.exercises)))) {
+    return NextResponse.json({ error: 'An existing program is saved with its sessions and their exercises' }, { status: 400 });
   }
 
   try {
@@ -90,7 +100,7 @@ export async function POST(req: NextRequest) {
       id: body.program.id ?? '',
       createdAt: body.program.createdAt ?? new Date(),
       updatedAt: new Date(),
-    });
+    }, { voidPrescriptions: true });
 
     // Only update phase settings when the caller explicitly sets phaseSetId or sessionsPerCycle.
     // Simple activation calls (spreading the existing program) must not touch phase_set_id so
@@ -135,16 +145,17 @@ export async function POST(req: NextRequest) {
 
     // A structural edit (roles, exercises, time budget) must void any cached AI
     // prescription for this program's sessions — otherwise the pre-edit prescription
-    // keeps driving load until its 7-day expiry. Cleared to 'consumed' so the next
-    // view of each session regenerates a fresh, edit-aware prescription.
-    if (saved.id) await repo.clearProgramPrescriptions(userId, saved.id);
+    // keeps driving load until its 7-day expiry. `saveProgram` does it in the SAME transaction as the
+    // edit (`voidPrescriptions`, cleared to 'consumed' so the next view of each session regenerates a
+    // fresh, edit-aware prescription): when the lock is busy nothing was saved and the 409 below is
+    // true, and an ok answer means the old plans are already void (#4082 review 2).
 
     return NextResponse.json({ ok: true, program: saved });
   } catch (e) {
     // Past a refusal only — a name clash is a user action, not a server fault.
     if (!isRefusal(e)) {
       reportServerError(e, { userId, url: '/api/workout-templates' })
-      console.error('[workout-templates POST]', e)
+      logError('[workout-templates POST]', e)
     }
     return refusalResponse(e, 'Save failed')
   }
@@ -153,6 +164,7 @@ export async function POST(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   const userId = await getUserId();
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!rateLimit(`${userId}:workout-templates`, 60, 60_000)) return tooManyRequests();
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES);
   if (!read.ok) {
@@ -164,12 +176,19 @@ export async function DELETE(req: NextRequest) {
   if (!body.id && !body.name) return NextResponse.json({ error: "Missing id or name" }, { status: 400 });
 
   const repo = await getRepository();
-  if (body.id) {
-    await repo.deleteProgram(userId, body.id);
-  } else {
-    const programs = await repo.listPrograms(userId);
-    const program = programs.find(p => p.name === body.name);
-    if (program) await repo.deleteProgram(userId, program.id);
+  try {
+    if (body.id) {
+      await repo.deleteProgram(userId, body.id);
+    } else {
+      const programs = await repo.listPrograms(userId);
+      const program = programs.find(p => p.name === body.name);
+      if (program) await repo.deleteProgram(userId, program.id);
+    }
+  } catch (e) {
+    // #4082 review 2: the delete waits for the lift-write lock like the program save; busy is a 409 refusal
+    // with nothing deleted. Anything else is a fault and stays one.
+    if (!isRefusal(e)) throw e
+    return refusalResponse(e, 'Delete failed')
   }
   return NextResponse.json({ ok: true });
 }

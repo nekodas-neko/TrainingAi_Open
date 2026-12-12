@@ -8,7 +8,7 @@ import type { PhaseStatus } from '@trainingai/shared/workout/session-data'
  * session. The owner trained one that way and said so.
  */
 const phase = (over: Partial<PhaseStatus> = {}): PhaseStatus => ({
-  phase: { id: 'p', name: 'Accumulation', position: 0, cycles: 4 } as PhaseStatus['phase'],
+  phase: { id: 'p', phaseSetId: 'ps', name: 'Accumulation', position: 0, durationCycles: 4, phaseType: 'normal' },
   cycleInPhase: 2,
   totalPhaseCycles: 4,
   completedCycles: 1,

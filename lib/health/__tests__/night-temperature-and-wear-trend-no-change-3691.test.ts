@@ -140,8 +140,9 @@ function fakeRepo(s: Stored) {
     listSleepSessions: vi.fn(async (_u: string, from: string, to: string) => inRange(s.nights, shiftDateStr(from, -1), shiftDateStr(to, 1)).map(sleepRow)),
     getOuraDaily: vi.fn(async (_u: string, from: string, to: string) => inRange(s.ouraDaily, from, to)),
     getOuraDailyDerived: vi.fn(async () => []),
-    getWorkoutSessionsFrom: vi.fn(async () => []),
+    getSessionVolumesFrom: vi.fn(async () => []),
     listActivityLogs: vi.fn(async () => []),
+    listFoodLogsSummary: vi.fn(async () => []),
     getHrForWindow: vi.fn(async () => []),
     getSetTimestampsForSession: vi.fn(async () => []),
   }

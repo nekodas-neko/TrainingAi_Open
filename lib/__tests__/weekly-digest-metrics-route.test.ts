@@ -32,6 +32,7 @@ const getOuraDailyDerived = vi.fn(async (_u: string, _f: string, _t: string) => 
 const getOuraCloudSwitchDay = vi.fn(async (_u: string) => null as string | null)
 const listRecentPersonalRecords = vi.fn(async (_u: string, _f: Date, _t: Date) => [] as unknown[])
 const listExerciseLibrary = vi.fn(async () => [] as unknown[])
+const listExerciseNameTypes = vi.fn(async () => [] as unknown[])
 const getExerciseMuscleAssignments = vi.fn(async (_n: string[]) => ({}) as Record<string, unknown[]>)
 const getFriendIds = vi.fn(async (_u: string) => [] as string[])
 const upsertAiHealthInsight = vi.fn(async () => undefined)
@@ -42,13 +43,12 @@ let sessionUser: { id: string; timezone?: string } | null = { id: 'u-0', timezon
 vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser } : null) }))
 const repo = () => ({
   getWorkoutSessionsFrom, listBodyMetrics, listSleepSessions, getOuraDaily, getOuraDailyDerived,
-  getOuraCloudSwitchDay, listRecentPersonalRecords, listExerciseLibrary, getExerciseMuscleAssignments, getFriendIds,
+  getOuraCloudSwitchDay, listRecentPersonalRecords, listExerciseLibrary, listExerciseNameTypes, getExerciseMuscleAssignments, getFriendIds,
   upsertAiHealthInsight,
 })
 vi.mock('@/lib/data', () => ({ getRepository: async () => repo(), getRepositoryAsync: async () => repo() }))
 vi.mock('ai', () => ({ generateText: (o: unknown) => generateText(o) }))
 vi.mock('@/lib/ai/instrument', () => ({
-  aiModel: () => ({}),
   loggedGenerateText: async (_m: unknown, run: () => Promise<{ text: string }>) => run(),
 }))
 
@@ -69,19 +69,20 @@ const loadFixture = () => {
   getOuraDailyDerived.mockResolvedValue(fx.derivedRows as never)
   listRecentPersonalRecords.mockResolvedValue(fx.personalRecords as never)
   listExerciseLibrary.mockResolvedValue(fx.exerciseLibrary as never)
+  listExerciseNameTypes.mockResolvedValue(fx.exerciseLibrary.map(e => ({ name: e.name, exerciseType: e.exerciseType })) as never)
   getExerciseMuscleAssignments.mockResolvedValue(fx.muscleAssignments as never)
   getFriendIds.mockResolvedValue(fx.friendIds)
 }
 
 beforeEach(() => {
   for (const m of [getWorkoutSessionsFrom, listBodyMetrics, listSleepSessions, getOuraDaily,
-                   getOuraDailyDerived, listRecentPersonalRecords, listExerciseLibrary,
+                   getOuraDailyDerived, listRecentPersonalRecords, listExerciseLibrary, listExerciseNameTypes,
                    getExerciseMuscleAssignments, getFriendIds, upsertAiHealthInsight,
                    getOuraCloudSwitchDay, generateText]) m.mockClear()
   getOuraCloudSwitchDay.mockResolvedValue(null)
   getWorkoutSessionsFrom.mockResolvedValue([])
   for (const m of [listBodyMetrics, listSleepSessions, getOuraDaily, getOuraDailyDerived,
-                   listRecentPersonalRecords, listExerciseLibrary]) m.mockResolvedValue([])
+                   listRecentPersonalRecords, listExerciseLibrary, listExerciseNameTypes]) m.mockResolvedValue([])
   getExerciseMuscleAssignments.mockResolvedValue({})
   getFriendIds.mockResolvedValue([])
   generateText.mockResolvedValue({ text: '  the recap  ' })
@@ -178,9 +179,9 @@ describe('the route returns the metrics it used to throw away', () => {
     expect(json.metrics.readiness.byDay.find(p => p.date === '2026-09-04')?.value).toBeNull()
   })
 
-  it('picks the HRV source for the whole week and does not mix instruments within the series', async () => {
-    // One overnight value in the recap week, two body-metrics values. Overnight wins for the whole
-    // series; the body-metrics days stay null rather than filling the gaps from another instrument.
+  it('reads the night HRV from body_metrics, never Oura\'s average on the sleep row (#4254)', async () => {
+    // The sleep row carries Oura's average (58); the stored night HRV is ours (41, 39). The HRV card
+    // and readiness read the stored one, so the digest must too.
     listSleepSessions.mockResolvedValue([fx.night('2026-09-01', 6.4, 58, 90)] as never)
     listBodyMetrics.mockResolvedValue([
       { date: '2026-09-02', hrvMs: 41 },
@@ -189,18 +190,19 @@ describe('the route returns the metrics it used to throw away', () => {
     const json = await bodyOf(await post())
 
     expect(json.metrics.hrv.source).toBe('overnight')
-    expect(json.metrics.hrv.byDay.find(p => p.date === '2026-09-01')?.value).toBe(58)
-    expect(json.metrics.hrv.byDay.find(p => p.date === '2026-09-02')?.value).toBeNull()
-    expect(json.metrics.hrv.byDay.find(p => p.date === '2026-09-04')?.value).toBeNull()
+    expect(json.metrics.hrv.week).toBe(40)
+    expect(json.metrics.hrv.byDay.find(p => p.date === '2026-09-01')?.value).toBeNull()
+    expect(json.metrics.hrv.byDay.find(p => p.date === '2026-09-02')?.value).toBe(41)
+    expect(json.metrics.hrv.byDay.find(p => p.date === '2026-09-04')?.value).toBe(39)
   })
 
-  it('falls back to body metrics only when no night in the week carries HRV', async () => {
-    listSleepSessions.mockResolvedValue([] as never)
-    listBodyMetrics.mockResolvedValue([{ date: '2026-09-02', hrvMs: 41 }] as never)
+  it('has no HRV when only the sleep row carries Oura\'s average', async () => {
+    listSleepSessions.mockResolvedValue([fx.night('2026-09-01', 6.4, 58, 90)] as never)
+    listBodyMetrics.mockResolvedValue([] as never)
     const json = await bodyOf(await post())
 
-    expect(json.metrics.hrv.source).toBe('body-metrics')
-    expect(json.metrics.hrv.byDay.find(p => p.date === '2026-09-02')?.value).toBe(41)
+    expect(json.metrics.hrv.source).toBeNull()
+    expect(json.metrics.hrv.week).toBeNull()
   })
 
   it('reports a null volume change rather than a zero when there is no prior week', async () => {
@@ -226,8 +228,8 @@ describe('the route returns the metrics it used to throw away', () => {
 // Captured, not transcribed — see the file header.
 const DIGEST_TEXT = `• 2 sessions, 7,000 kg total (+40% vs the week before, which had 1)
 • Most-worked muscles by weighted sets: chest 1.5, triceps 1.5, quads 1.0
-• Personal records: Bench 103kg est. 1RM; Squat 142kg est. 1RM
-• Recovery — overnight HRV up 8 ms to 60 ms, readiness down 5 to 66, sleep quality up 12 to 67/100, sleep averaging 7.3 h a night
+• Personal records: Bench 103 kg est. 1RM; Squat 142 kg est. 1RM
+• Recovery — overnight HRV up 4 ms to 44 ms, readiness down 5 to 66, sleep quality up 12 to 67/100, sleep averaging 7.3 h a night
 • High daytime stress ~51 min/day (week before ~44)
 • Training stress averaged 4.8, with at least one high-load day
 • Illness radar: watch

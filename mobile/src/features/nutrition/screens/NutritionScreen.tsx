@@ -1,3 +1,5 @@
+import { waterTileCaption } from '../../health/data/water-entry';
+import { NutritionRecordsCard } from '../components/NutritionRecordsCard';
 import { randomUUID } from 'expo-crypto';
 import { useUndo } from '../../../shared/ui/undo/UndoProvider';
 import { useReducedMotion } from '../../../shared/ui/useReducedMotion';
@@ -11,6 +13,7 @@ import {
 import { mealTypeForHour } from '@trainingai/shared/nutrition/meal-type-for-time';
 import { QUANTITY_MULTIPLIER_MAX, QUANTITY_MULTIPLIER_MIN } from '@trainingai/shared/nutrition/quantity-bounds';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { reloadDayOnResume } from '../data/reconnect';
 import { PanResponder, View } from 'react-native';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import {
@@ -23,6 +26,7 @@ import {
   Grid,
   IconButton,
   ListRow,
+  Notice,
   NumericStepper,
   PageLayout,
   Picker,
@@ -44,13 +48,20 @@ import { FoodLogger } from '../components/FoodLogger';
 import type { EstimateRequest } from '../../meal-plans/data/estimated-meals';
 import { FoodLoggingComplete } from '../components/FoodLoggingComplete';
 import { MealSectionHeader } from '../components/MealSectionHeader';
-import { MacroLine, NutritionStatus, foodAmount } from '../components/NutritionElements';
+import { MacroLine, NutritionStatus } from '../components/NutritionElements';
+import { foodAmount } from '../data/display';
+import { parseDecimalInput } from '../../../shared/decimal-input';
+import { saveErrorMessage } from '../data/food-values';
+import { editedServings } from '../data/quantities';
 import { NutritionEnergyCard } from '../components/NutritionEnergyCard';
 import { NutritionSettings, NutritionTargets } from '../components/NutritionSettings';
 import { RecipesSheet } from '../components/RecipesSheet';
 import { SupplementsSection } from '../components/SupplementsSection';
 import { WeeklyNutrition } from '../components/WeeklyNutrition';
+import { resourceWaiting } from '../../workouts/data/resource-wait';
+import { nutritionDayReady } from '../data/day-gate';
 import { useNutrition } from '../data/NutritionProvider';
+import { pressLock } from '../data/press-guards';
 import {
   type FoodLog,
   type MealPlan,
@@ -60,15 +71,17 @@ import {
   totals,
   weeklySpec,
 } from '../data/models';
+/** The lock key for a meal group's logs: the group id, else the first log. */
+const groupKey = (logs: readonly FoodLog[]) => logs[0].mealGroupId ?? logs[0].id;
 export function NutritionScreen({
   openCoach,
-  openSettings,
+  openAccount,
   reviewRequest = 0,
   dateRequest,
   estimateRequest,
 }: {
   openCoach?: () => void;
-  openSettings: () => void;
+  openAccount: () => void;
   reviewRequest?: number;
   dateRequest?: { date: string; count: number };
   /** A reminder's action on an estimated meal (#2123); shown on its own day. */
@@ -114,6 +127,7 @@ export function NutritionScreen({
   const [library, setLibrary] = useState(false);
   const [edit, setEdit] = useState<FoodLog | null>(null);
   const [quantity, setQuantity] = useState('1');
+  const [quantityError, setQuantityError] = useState<string | null>(null);
   const [bucket, setBucket] = useState('');
   const undo = useUndo();
   const reduced = useReducedMotion();
@@ -127,16 +141,13 @@ export function NutritionScreen({
   const previousToday = useRef(n0.today);
   const [manualRefresh, setManualRefresh] = useState(false);
   const energy = useWorkoutResource(energySpec(date));
-  const plans = useWorkoutResource(planSpec);
-  const weekly = useWorkoutResource(weeklySpec);
-  const adherence = useWorkoutResource(adherenceSpec);
-  const contentReady =
-    [energy, plans, weekly, adherence].every(
-      (state) => state.data !== null || (!state.loading && state.error !== null),
-    ) &&
-    (date !== n.today ||
-      n.loaded.includes('supplements:' + date) ||
-      !!n.errors['supplements:' + date]);
+  // Only the phone's own state gates the day; the server reads fill their own cards (#4343).
+  const contentReady = nutritionDayReady({
+    date,
+    today: n.today,
+    loaded: n.loaded,
+    errors: n.errors,
+  });
   useEffect(() => {
     setDate((d) => (d === previousToday.current ? n0.today : d));
     previousToday.current = n0.today;
@@ -145,6 +156,11 @@ export function NutritionScreen({
     void refreshNutrition();
     void health.store?.refresh();
   }, [refreshNutrition, health.store]);
+  // Only while this tab is in view: a hidden tab's effects are torn down (#4468).
+  useEffect(() => {
+    const listener = reloadDayOnResume(n.store, date);
+    return () => listener.remove();
+  }, [n.store, date]);
   const swipe = useMemo(
     () =>
       PanResponder.create({
@@ -173,17 +189,24 @@ export function NutritionScreen({
     ) ??
     n.view.mealTypes[0]?.id ??
     '';
-  async function change(fn: () => Promise<unknown>) {
-    try {
-      await fn();
-      setActionError(null);
-    } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : 'Could not save this change.');
-    }
+  // #4431. Every write behind these buttons is locked by what it acts on (a log id, a meal): a
+  // second press on the same thing while the first is in flight does nothing, so Duplicate cannot
+  // log twice. A press on a different thing still runs.
+  const changing = useRef(pressLock()).current;
+  function change(key: string, fn: () => Promise<unknown>) {
+    return changing(async () => {
+      try {
+        await fn();
+        setActionError(null);
+      } catch (cause) {
+        setActionError(saveErrorMessage(cause, 'Could not save this change.', { food: true }));
+      }
+    }, key);
   }
   function openFood(log: FoodLog) {
     setEdit(log);
     setQuantity(String(log.quantityMultiplier));
+    setQuantityError(null);
     setBucket(log.mealTypeId);
   }
   async function removeFood(logs: FoodLog[]) {
@@ -238,7 +261,6 @@ export function NutritionScreen({
     <PageLayout
       fillBottom
       title="Nutrition"
-      titleVariant="nutritionTitle"
       subtitle={
         <Stack direction="row" align="center" gap="xxs">
           <View {...swipe.panHandlers}>
@@ -299,14 +321,16 @@ export function NutritionScreen({
           {!n.connected || n.denied ? (
             <>
               <AppText>Sign in to load your nutrition records.</AppText>
-              <AppButton title="Account settings" onPress={openSettings} />
+              <AppButton title="Sign in" onPress={openAccount} />
             </>
+          ) : !n.ready && n.error ? (
+            <NutritionRecordsCard error={n.error} reopen={() => n.store?.initialize()} />
           ) : available ? (
             <ReadyContent
               key={date}
               ready={contentReady}
               placeholder={
-                <Stack>
+                <Stack testID="first-paint-placeholder">
                   {[0, 1, 2].map((i) => (
                     <Card key={i}>
                       <Skeleton
@@ -338,11 +362,7 @@ export function NutritionScreen({
                       layout="row"
                       title="Water"
                       icon="water"
-                      caption={
-                        health.body?.today?.waterMl == null
-                          ? '—'
-                          : (health.body.today.waterMl / 1000).toFixed(1) + ' L'
-                      }
+                      caption={waterTileCaption(health.body?.today?.waterMl)}
                       onPress={() => setModal('water')}
                     />
                   </Grid>
@@ -418,7 +438,7 @@ export function NutritionScreen({
                         setLogger(mt.id);
                       }}
                       onSkip={(skipped) =>
-                        change(() => n.store!.setMealSkipped(mt.id, date, skipped))
+                        change(`meal:${mt.id}`, () => n.store!.setMealSkipped(mt.id, date, skipped))
                       }
                     />
                     <Stack
@@ -474,6 +494,7 @@ export function NutritionScreen({
                 daysLogged={energy.data?.maintenance?.daysLogged ?? null}
                 calibrated={energy.data?.maintenance?.source === 'calibrated'}
                 gapMessage={energy.data?.maintenance?.gapMessage ?? null}
+                progressPending={resourceWaiting(energy)}
               />
               {/* day-tools-section.tsx: the week's chart and the supplements share one bordered box,
                   and the supplement rows run edge to edge under hairlines. */}
@@ -498,7 +519,7 @@ export function NutritionScreen({
               />
             </ReadyContent>
           ) : (
-            <Stack>
+            <Stack testID="first-paint-placeholder">
               {[0, 1, 2].map((index) => (
                 <Card key={index}>
                   <Skeleton style={{ height: index === 0 ? 200 : 100 }} />
@@ -560,38 +581,46 @@ export function NutritionScreen({
               min={QUANTITY_MULTIPLIER_MIN}
               max={QUANTITY_MULTIPLIER_MAX}
               step={0.5}
-              onChange={setQuantity}
+              onChange={(raw) => {
+                setQuantity(raw);
+                setQuantityError(null);
+              }}
             />
+            {quantityError && <Notice title="Check the amount" message={quantityError} error />}
             <Picker
               label="Meal group"
               value={bucket}
               options={n.view.mealTypes.map((mt) => ({ value: mt.id, label: mt.name }))}
               onChange={setBucket}
             />
-            <MacroLine value={edit.foodItem} portion={Number(quantity)} />
+            <MacroLine value={edit.foodItem} portion={parseDecimalInput(quantity.replace(/[.,]$/, '')) ?? 0} />
             <Stack direction="row">
               <AppButton
                 title="Save"
-                onPress={() =>
-                  void change(async () => {
-                    await n.store!.editLog(edit, Number(quantity), bucket);
+                onPress={() => {
+                  const edited = editedServings(quantity);
+                  if (edited.quantity === null) return setQuantityError(edited.error);
+                  void change(`log:${edit.id}`, async () => {
+                    await n.store!.editLog(edit, edited.quantity, bucket);
                     setEdit(null);
-                  })
-                }
+                  });
+                }}
               />
               <AppButton
                 title="Duplicate"
                 variant="secondary"
-                onPress={() =>
-                  void change(async () => {
+                onPress={() => {
+                  const edited = editedServings(quantity);
+                  if (edited.quantity === null) return setQuantityError(edited.error);
+                  void change(`log:${edit.id}`, async () => {
                     await n.store!.logFoods(
-                      [{ ...edit.foodItem, quantityMultiplier: Number(quantity) }],
+                      [{ ...edit.foodItem, quantityMultiplier: edited.quantity }],
                       date,
                       bucket,
                     );
                     setEdit(null);
-                  })
-                }
+                  });
+                }}
               />
               <AppButton
                 title="Delete"
@@ -630,7 +659,7 @@ export function NutritionScreen({
             <AppButton
               title="Save meal portion"
               onPress={() =>
-                void change(async () => {
+                void change(`group:${groupKey(groupEdit)}`, async () => {
                   await n.store!.editGroup(groupEdit, Number(groupScale), bucket);
                   setGroupEdit(null);
                 })
@@ -640,7 +669,7 @@ export function NutritionScreen({
               title="Duplicate meal"
               variant="secondary"
               onPress={() =>
-                void change(async () => {
+                void change(`group:${groupKey(groupEdit)}`, async () => {
                   await n.store!.logFoods(
                     groupEdit.map((log) => ({
                       ...log.foodItem,
@@ -681,7 +710,7 @@ export function NutritionScreen({
                     title: 'Duplicate',
                     icon: 'plus',
                     run: () =>
-                      void change(async () => {
+                      void change(`log:${foodActions.id}`, async () => {
                         await n.store!.logFoods(
                           [
                             {

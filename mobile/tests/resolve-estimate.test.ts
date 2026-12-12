@@ -86,7 +86,8 @@ function fixture() {
     post: async (path: string, body: unknown) => {
       if (!online) throw new Error('offline');
       if (path.endsWith('meal-statuses')) return { success: true };
-      const op = (body as { mutations: typeof sent }).mutations[0];
+      const batch = (body as { mutations: typeof sent }).mutations;
+      for (const op of batch) {
       sent.push(op);
       if (op.domain === 'food_items') foods.push(foodSchema.parse(op.payload));
       if (op.domain === 'food_logs')
@@ -102,7 +103,8 @@ function fixture() {
         if (!op.payload.deleted)
           answers.push({ id: id(901), planMealId: op.payload.planMealId, logDate: date, answer: 'no' });
       }
-      return { processed: 1, errors: [] };
+      }
+      return { processed: batch.length, errors: [] };
     },
   };
   const storage = {
@@ -262,4 +264,29 @@ test('a plan meal whose ingredients all weigh nothing throws instead of clearing
     /no ingredient weights/,
   );
   assert.deepEqual(calls, []);
+});
+
+// #4319. A pinch too small to log used to refuse the whole meal's write.
+test('a plan meal logs its other ingredients and names the one too small to log (#4319)', async () => {
+  const calls: unknown[][] = [];
+  const meal = {
+    ...bowl,
+    ingredients: [
+      { ...ingredient('Rice'), weightG: 150 },
+      { ...ingredient('Pinch of salt'), weightG: 0.05 },
+    ],
+  } as PlanMeal;
+  const result = await logPlanMeal(
+    {
+      store: { logFoods: async (...args: unknown[]) => void calls.push(args) } as never,
+      timezone: 'Australia/Sydney',
+      view: { mealTypes: [lunch] },
+    },
+    meal,
+    date,
+    uuid,
+    { mealTypeId: lunch.id },
+  );
+  assert.deepEqual(result, { dropped: ['Pinch of salt'] });
+  assert.equal((calls[0][0] as unknown[]).length, 1);
 });

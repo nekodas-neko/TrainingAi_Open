@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { bucketStepInputsByDay, type StepDayInputs } from '@/lib/oura-ble/step-day-buckets'
 import { measuredAtMs } from '@/lib/oura-ble/decode'
 import type { ClockAnchor } from '@/lib/oura-ble/clock'
+import type { ModelRuntime } from '@/lib/oura-models/inference/runtime'
 import { toAestDay } from '@trainingai/shared/date-utils'
 
 const TZ = 'Australia/Brisbane' // UTC+10, no DST
@@ -18,6 +19,10 @@ const anchorAt = (anchorDs: number, anchorUtcMs: number, epoch = 0): ClockAnchor
 
 const frame = (ds: number) => ({ ds, tag: 0x7e, bodyHex: 'aabb' })
 
+// A runtime with no model available — the contract's "unavailable" answer, so the step-counter
+// stage takes its heuristic path, which is what these day-bucketing tests are about.
+const noModelRuntime: ModelRuntime = { session: async () => null }
+
 function inputs(over: Partial<StepDayInputs> = {}): StepDayInputs {
   return {
     stepFrames: [],
@@ -26,6 +31,7 @@ function inputs(over: Partial<StepDayInputs> = {}): StepDayInputs {
     anchors: [anchorAt(D0, T0)],
     timezone: TZ,
     nowMs: T0,
+    runtime: noModelRuntime,
     ...over,
   }
 }

@@ -23,7 +23,7 @@ const updatePrescriptionStatus = vi.fn(async (_u: string, _s: string, _st: strin
 const wasProgramSessionTrainedSince = vi.fn(async () => false)
 const revertAutoAdoptedBaseline = vi.fn(async () => null)
 const listPersonalRecords = vi.fn(async () => new Map<string, number>())
-const listPrevious1rm = vi.fn(async () => new Map<string, number>())
+const listRecent1rm = vi.fn(async () => new Map<string, { latest: number; previous?: number }>())
 const reconcileSessionsInPhase = vi.fn(async () => undefined)
 const listSessionPeriodizationForProgram = vi.fn(async () => [state()] as Row[])
 const getRecentSessionsOfType = vi.fn(async () => [] as Row[])
@@ -40,7 +40,7 @@ vi.mock('@/lib/data', () => {
   const repo = async () => ({
     getActiveProgram, ensureSessionPeriodization, getSessionPeriodization, advancePhase,
     storePrescription, updatePrescriptionStatus, wasProgramSessionTrainedSince,
-    revertAutoAdoptedBaseline, listPersonalRecords, listPrevious1rm, reconcileSessionsInPhase,
+    revertAutoAdoptedBaseline, listPersonalRecords, listRecent1rm, reconcileSessionsInPhase,
     listSessionPeriodizationForProgram, getRecentSessionsOfType, getNextSession,
     getExerciseMuscleAssignments, listProgressionStyles, getExerciseEquipment,
       // #3766: the program's phase. A program move reaches the same spy as a per-type one; which of the
@@ -139,6 +139,24 @@ describe('GET …/session/[sessionId] — the prescription card (#3716)', () => 
     const body = await getCard()
     expect(body.state.prescription.deload).toBe(true)
     expect(body.state.prescriptionAgedOut).toBeUndefined()
+  })
+})
+
+// #4258: the phone is told whether the stored plan sets today's load, by the rule the bar reads, so a
+// pending stay or move is not taken for "the program as written".
+describe('GET …/session/[sessionId] — aiDrivesLoad (#4258)', () => {
+  it('is true for a live pending stay or move, and for an applied plan', async () => {
+    for (const [action, status] of [['stay', 'pending'], ['transition_recommended', 'pending'], ['stay', 'auto_applied']]) {
+      ensureSessionPeriodization.mockResolvedValue(live(prescription({ phaseAction: action }), status))
+      expect((await getCard()).aiDrivesLoad).toBe(true)
+    }
+  })
+
+  it('is false for a pending deload, and for a plan that is aged out', async () => {
+    ensureSessionPeriodization.mockResolvedValue(live(illnessDeload(), 'pending'))
+    expect((await getCard()).aiDrivesLoad).toBe(false)
+    ensureSessionPeriodization.mockResolvedValue(expired(prescription(), 'accepted'))
+    expect((await getCard()).aiDrivesLoad).toBe(false)
   })
 })
 

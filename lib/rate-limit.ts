@@ -1,4 +1,5 @@
 import { getPool, ensureSchema } from '@/lib/data/postgres/client'
+import { logWarn } from '@/lib/observability/log-error'
 
 // Two-tier rate limiter. The in-memory map is a synchronous L1 fast path so
 // the public API stays `(key, limit, windowMs) => boolean`; the rate_limits
@@ -28,12 +29,12 @@ const inFlightFlushes = new Set<Promise<void>>()
 
 const UPSERT_SQL = `
   INSERT INTO rate_limits (key, count, window_start)
-  VALUES ($1, $2, now())
+  VALUES ($1, GREATEST($2::int, 0), now())
   ON CONFLICT (key) DO UPDATE SET
     count = CASE
       WHEN rate_limits.window_start <= now() - make_interval(secs => $3::double precision)
-      THEN excluded.count
-      ELSE rate_limits.count + excluded.count
+      THEN GREATEST($2::int, 0)
+      ELSE GREATEST(rate_limits.count + $2::int, 0)
     END,
     window_start = CASE
       WHEN rate_limits.window_start <= now() - make_interval(secs => $3::double precision)
@@ -60,7 +61,9 @@ async function flushKey(key: string, increments: number, windowMs: number): Prom
   const entry = store.get(key)
   if (entry) {
     // DB is authoritative; never lower below local (unflushed local increments).
-    entry.count = Math.max(entry.count, dbCount)
+    // What the database holds plus what is not flushed yet (an increment, or a refund, #4192): a flush that was in
+    // flight when a refund was made returns a count that still carries the refunded attempt.
+    entry.count = Math.max(entry.count, dbCount + (pendingIncrements.get(key) ?? 0))
     entry.resetAt = windowStartMs + windowMs
   }
   const now = Date.now()
@@ -70,14 +73,17 @@ async function flushKey(key: string, increments: number, windowMs: number): Prom
   }
 }
 
-function scheduleFlush(key: string, windowMs: number): void {
+function scheduleFlush(key: string, windowMs: number, delta = 1): void {
   if (Date.now() < dbDisabledUntil) return
-  pendingIncrements.set(key, (pendingIncrements.get(key) ?? 0) + 1)
+  const net = (pendingIncrements.get(key) ?? 0) + delta
+  // An increment and a refund that net out leave nothing to flush; do not keep a zero entry around.
+  if (net === 0) pendingIncrements.delete(key)
+  else pendingIncrements.set(key, net)
   if (keysInFlight.has(key)) return
   keysInFlight.add(key)
   const p = (async () => {
     try {
-      while ((pendingIncrements.get(key) ?? 0) > 0) {
+      while ((pendingIncrements.get(key) ?? 0) !== 0) {
         const n = pendingIncrements.get(key)!
         pendingIncrements.delete(key)
         await flushKey(key, n, windowMs)
@@ -85,7 +91,7 @@ function scheduleFlush(key: string, windowMs: number): void {
     } catch (err) {
       // DB unreachable — degrade to memory-only for 30s to avoid hammering.
       dbDisabledUntil = Date.now() + 30_000
-      console.warn('[rate-limit] shared store unavailable, memory-only:', String(err).slice(0, 120))
+      logWarn('[rate-limit] shared store unavailable, memory-only:', err)
     } finally {
       keysInFlight.delete(key)
     }
@@ -116,6 +122,28 @@ export function rateLimit(key: string, limit: number, windowMs: number): boolean
 }
 
 /**
+ * Whether `rateLimit` would allow another attempt for this key right now, without spending one. Lets a caller
+ * refuse before doing expensive work (holding a pool connection) once a separate cap is already reached.
+ */
+export function peekRateLimit(key: string, limit: number): boolean {
+  const entry = store.get(key)
+  if (!entry || Date.now() > entry.resetAt) return true
+  return entry.count < limit
+}
+
+/**
+ * Gives back one attempt `rateLimit` allowed for this key in the current window: a request that was refused
+ * for a reason that is not the person's doing (a busy 409, #4192) must not spend one of their few attempts.
+ * Never lowers a count below zero, and does nothing once the window has ended.
+ */
+export function refundRateLimit(key: string, windowMs: number): void {
+  const entry = store.get(key)
+  if (!entry || Date.now() > entry.resetAt || entry.count <= 0) return
+  entry.count--
+  scheduleFlush(key, windowMs, -1)
+}
+
+/**
  * Resolves once every increment scheduled before the call has reached `rate_limits`. A snapshot,
  * not a drain: flushes started afterwards are not waited for, so a busy server cannot hold the
  * caller. Account deletion (#2120) awaits it so its own request's key lands before the purge that
@@ -128,6 +156,10 @@ export async function settleRateLimitFlushes(): Promise<void> {
 // ── Test hooks ────────────────────────────────────────────────────────────
 export async function _awaitRateLimitFlushes(): Promise<void> {
   while (inFlightFlushes.size > 0) await Promise.all([...inFlightFlushes])
+}
+
+export function _pendingIncrementKeys(): string[] {
+  return [...pendingIncrements.keys()]
 }
 
 export function _resetRateLimitL1(): void {

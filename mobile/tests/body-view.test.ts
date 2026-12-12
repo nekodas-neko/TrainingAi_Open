@@ -7,14 +7,14 @@ import {
   latestReading,
   readingCount,
   signedRate,
+  nightHrv,
   sleepChips,
   sleepTimeRange,
   sleepTrendAt,
   sleepWokeEnd,
   titleCaseWords,
   waterGoalText,
-  waterText,
-  weekdayAxis,
+  dateAxis,
   todayNonWearSec,
   weightPaceLine,
   wornSeconds,
@@ -69,7 +69,7 @@ test('sleep chips cover every vital and hide a zero Awake', () => {
       awakHours: 0,
       efficiency: 91,
       onsetLatencySec: 780,
-      averageHrvMs: 64,
+      overnightHrvMs: 64,
       lowestHeartRate: 48,
       respiratoryRate: 14.26,
     }),
@@ -80,7 +80,7 @@ test('sleep chips cover every vital and hide a zero Awake', () => {
   );
   assert.deepEqual(
     chips.vitals.map((c) => c.label),
-    ['91% eff', '↓ 13m onset', 'HRV (overnight) 64ms', 'Lowest HR 48bpm', '14.3 br/m'],
+    ['91% eff', '↓ 13m onset', 'HRV (overnight) 64 ms', 'Lowest HR 48 bpm', '14.3 /min'],
   );
   const some = sleepChips(night({ awakHours: 0.5 }));
   assert.deepEqual(
@@ -91,11 +91,11 @@ test('sleep chips cover every vital and hide a zero Awake', () => {
 });
 
 test('the weight pace line grades the weekly rate against the goal', () => {
-  assert.deepEqual(weightPaceLine(90, 80, -0.5), { text: 'On track · -0.5 kg/wk', cue: 'good' });
-  assert.equal(weightPaceLine(90, 80, -0.1)?.text, 'Slower than ideal pace · -0.1 kg/wk');
+  assert.deepEqual(weightPaceLine(90, 80, -0.5), { text: 'On track · -0.5 kg/wk over 14 days', cue: 'good' });
+  assert.equal(weightPaceLine(90, 80, -0.1)?.text, 'Slower than ideal pace · -0.1 kg/wk over 14 days');
   assert.equal(weightPaceLine(90, 80, -1.4)?.cue, 'watch');
   assert.deepEqual(weightPaceLine(90, 80, 0.3), {
-    text: 'Trending away from goal · +0.3 kg/wk',
+    text: 'Trending away from goal · +0.3 kg/wk over 14 days',
     cue: 'bad',
   });
   assert.equal(weightPaceLine(80, 80, -0.5), null);
@@ -134,21 +134,31 @@ test('a heart tile shows the newest reading and a date only when it is not today
   assert.equal(latestReading(rows, 'spo2Pct', '2026-10-17'), null);
 });
 
-test('the weekday axis labels every day of a fortnight, as the current app does, ending on the newest day', () => {
+test('a fortnight axis dates the first point and each Monday, repeats nothing and never crowds (#4416)', () => {
+  // 4 October 2026 is a Sunday, so the Monday is the 5th, one point after the first.
   const dates = Array.from({ length: 14 }, (_, i) => `2026-10-${String(4 + i).padStart(2, '0')}`);
-  const axis = weekdayAxis(dates);
+  const axis = dateAxis(dates);
   assert.equal(axis.length, dates.length);
-  assert.equal(axis.filter((label) => label !== '').length, 14);
-  // 17 October 2026 is a Saturday.
-  assert.match(axis.at(-1)!, /Sat/);
-  dates.forEach((date, i) => assert.equal(axis[i], formatDateDisplay(date, 'weekday')));
-  // A caller that asks for fewer gets every second day from the newest back, blank between.
-  const thinned = weekdayAxis(dates, 7);
-  assert.equal(thinned.filter((label) => label !== '').length, 7);
-  dates.forEach((date, i) => {
-    assert.equal(thinned[i], (13 - i) % 2 === 0 ? formatDateDisplay(date, 'weekday') : '');
-  });
-  assert.deepEqual(weekdayAxis([]), []);
+  const shown = axis.filter((label) => label !== '');
+  assert.ok(shown.length <= 8);
+  assert.equal(new Set(shown).size, shown.length);
+  assert.equal(axis[0], formatDateDisplay('2026-10-04', 'short'));
+  // The Monday right after the first point would touch it, so it stays blank; the next one is dated.
+  assert.equal(axis[1], '');
+  assert.equal(axis[8], formatDateDisplay('2026-10-12', 'short'));
+  // No two labels sit closer than three points.
+  const at = axis.flatMap((label, i) => (label ? [i] : []));
+  at.slice(1).forEach((i, k) => assert.ok(i - at[k] >= 3));
+});
+
+test('a fortnight that starts on a Monday dates that Monday once, then the next', () => {
+  const dates = Array.from({ length: 14 }, (_, i) => `2026-10-${String(5 + i).padStart(2, '0')}`);
+  const axis = dateAxis(dates);
+  assert.deepEqual(
+    axis.flatMap((label, i) => (label ? [i] : [])),
+    [0, 7],
+  );
+  assert.deepEqual(dateAxis([]), []);
 });
 
 test('time worn is the elapsed day less non-wear time and never negative', () => {
@@ -174,13 +184,10 @@ test("today's non-wear reads the generic wear field, and the older field only wh
 test('wording helpers', () => {
   assert.equal(readingCount(1), 'From 1 reading');
   assert.equal(readingCount(7), 'From 7 readings');
-  assert.equal(waterGoalText(2500), 'Goal: 2.5L');
-  assert.equal(waterGoalText(800), 'Goal: 800ml');
+  assert.equal(waterGoalText(2500), 'Goal: 2.5 L');
+  assert.equal(waterGoalText(800), 'Goal: 800 ml');
   assert.equal(waterGoalText(0), null);
   assert.equal(waterGoalText(null), null);
-  assert.equal(waterText(1800), '1.8L');
-  assert.equal(waterText(250), '250ml');
-  assert.equal(waterText(null), null);
   assert.equal(titleCaseWords('lower back'), 'Lower Back');
   assert.equal(titleCaseWords('mild'), 'Mild');
 });
@@ -216,4 +223,36 @@ test('the wake trend plots the time you woke and the bedtime trend the raw bedti
   });
   assert.equal(sleepTrendAt(inBed, 'wake'), '2026-10-16T20:05:00.000Z');
   assert.equal(sleepTrendAt(inBed, 'bedtime'), '2026-10-16T12:00:00.000Z');
+});
+
+test("the sleep night's HRV is the stored night HRV; the source's average is labelled as the source's (#4254)", () => {
+  // Stored 54 (the HRV card's number) beside the source's own 61: the chip says 54 and never 61.
+  const both = night({ overnightHrvMs: 54, averageHrvMs: 61 });
+  assert.deepEqual(nightHrv(both), { ms: 54, label: 'HRV (overnight)' });
+  assert.deepEqual(
+    sleepChips(both).vitals.map((c) => c.label),
+    ['HRV (overnight) 54 ms'],
+  );
+  // No stored value: the source's average still shows, but under its own name.
+  const only = night({ overnightHrvMs: null, averageHrvMs: 61 });
+  assert.deepEqual(nightHrv(only), { ms: 61, label: 'HRV (source average)' });
+  assert.deepEqual(
+    sleepChips(only).vitals.map((c) => c.label),
+    ['HRV (source average) 61 ms'],
+  );
+  assert.equal(nightHrv(night()), null);
+});
+
+test('a gain goal is not "reached" below its target, and the gap reads either way (#4328)', async () => {
+  const { goalGapText, goalRemaining } = await import('@trainingai/shared/health/long-term-goal-progress');
+  const gain = goalRemaining(80, 85, 70);
+  assert.equal(gain.reached, false);
+  assert.equal(goalGapText(gain, ' kg'), '↑ 5 kg to go');
+  assert.equal(goalGapText(goalRemaining(90, 85, 100), ' kg'), '↓ 5 kg to go');
+});
+
+test('a rising resting heart rate is bad news, a rising step count good (#4328)', async () => {
+  const { trendCue } = await import('@trainingai/shared/health/trend-delta');
+  assert.equal(trendCue('up', true), 'bad');
+  assert.equal(trendCue('up'), 'good');
 });

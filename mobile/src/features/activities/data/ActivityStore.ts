@@ -1,12 +1,16 @@
 import { PrescribedRunPatchBody } from '@trainingai/shared/validation/prescribed-run';
 import { resolveFailedOutboxIds } from '@trainingai/shared/sync/push-retry';
-import { countRefusal, rejectionSchema, type Rejection } from '../../../core/sync/set-aside.ts';
+import {
+  countRefusal,
+  refusalOf,
+  rejectionSchema,
+  type Rejection,
+} from '../../../core/sync/set-aside.ts';
 import { z } from 'zod';
 import { deadLettered, discardRow, retryRow, type QueueList } from './sync-health.ts';
 import { msToHHMMInTz, toAestDay } from '@trainingai/shared/date-utils';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import type { AccountConnection } from '../../account/session.ts';
-import { isRefusedByServer } from '../../account/api/client.ts';
 import {
   activityPayload,
   activityTypeSchema,
@@ -24,13 +28,19 @@ import {
   type Guidance,
   type FitnessProfile,
 } from './guidance.ts';
-import { failureNotice } from '../../../core/reporting/index.ts';
+import { failureNotice, reportError } from '../../../core/reporting/index.ts';
+import {
+  filterFix,
+  initialFixFilterState,
+  speedCeilingMps,
+  type FixFilterState,
+} from '@trainingai/shared/activity/route-fix-filter';
 import { routeUntil, summariseRoute } from '@trainingai/shared/activity/route-summary';
 import { CadenceLog, WalkPace, walkSegmentStats, type PaceSnapshot } from './walk-pace.ts';
 import { hrFields, hrSamples, type HrWindow } from './hr-window.ts';
 import { supportsCadence } from '@trainingai/shared/health/cadence';
 import {
-  keepsFix,
+  fixIsUsable,
   liveRouteStats,
   routeEligible,
   routePointSchema,
@@ -48,6 +58,9 @@ const sessionSchema = z.object({
   endMs: z.number().nullable(),
   pausedMs: z.number().nonnegative(),
   pauseStartMs: z.number().nullable(),
+  // Each finished pause, wall clock, beside the `pausedMs` total: splits, the pace series and time in
+  // zone need to know where the pauses fell (#4253). Absent on a recording started before this.
+  pausedRanges: z.array(z.object({ startMs: z.number(), endMs: z.number() })).optional(),
   notes: z.string().max(1000),
   distance: z.string(),
   guidance: guidanceSchema.optional(),
@@ -152,6 +165,13 @@ const routeKey = 'activities.route.v1';
 const paceKey = 'activities.pace.v1';
 // At most this long between route checkpoints, so a kill loses a few seconds of points at most.
 export const ROUTE_CHECKPOINT_MS = 5000;
+/** The session's finished pauses, with the one now open (if any) closed at `now`. */
+export function closePause(session: ActivitySession, now: number) {
+  const ranges = session.pausedRanges ?? [];
+  return session.pauseStartMs === null
+    ? ranges
+    : [...ranges, { startMs: session.pauseStartMs, endMs: Math.max(session.pauseStartMs, now) }];
+}
 export function elapsedMs(session: ActivitySession, now: number) {
   if (session.startMs === null) {
     return 0;
@@ -185,7 +205,7 @@ export function activityServiceNotification(session: ActivitySession): ServiceNo
 // the last fix: a pause that ended after the last fix is already subtracted, and measuring to the
 // fix then read 0:00/km after every resume.
 export function liveRouteReadout(session: ActivitySession, route: RoutePoint[], now: number) {
-  return liveRouteStats(route, elapsedMs(session, now) / 1000);
+  return liveRouteStats(route, elapsedMs(session, now) / 1000, session.type.id, session.pausedRanges);
 }
 /** A free walk, run, hike or treadmill: the recordings that save the strap's cadence (#3648). */
 export function logsCadence(session: { type: { id: string }; guidance?: unknown }) {
@@ -213,7 +233,10 @@ export function sessionPayload(
   // The same fields the current app saves for a GPS activity, with the average pace over the
   // activity's active time, the seconds its duration counts (#3092).
   const summary = routeEligible(session)
-    ? summariseRoute(route, elapsedMs(session, session.endMs) / 1000)
+    ? summariseRoute(route, elapsedMs(session, session.endMs) / 1000, {
+        activityTypeId: session.type.id,
+        pausedRanges: session.pausedRanges,
+      })
     : null;
   const { distanceKm: routeKm, ...routeFields } = summary ?? {};
   const distanceKm = summary
@@ -336,9 +359,12 @@ export class ActivityStore {
   private listeners = new Set<() => void>();
   private writes: Promise<unknown> = Promise.resolve();
   private flushing: Promise<void> | null = null;
+  private confirmedInRun = false;
   private generation = 0;
   private routeWrites: Promise<unknown> = Promise.resolve();
   private routeSavedMs = -Infinity;
+  // The fix filter's speed-recovery memory. In memory only: a restart begins it afresh.
+  private fixFilter: FixFilterState = initialFixFilterState;
   private routeTimer: ReturnType<typeof setTimeout> | null = null;
   constructor(
     private storage: ScopedStorage,
@@ -439,17 +465,33 @@ export class ActivityStore {
     return null;
   }
   // Records one fix from the location adapter. Kept only while a route-recording activity is
-  // running and not paused, and only past the current app's 5 m filter.
+  // running and not paused, and only past the shared fix filter.
+  /** When the last fix the filter could use arrived: kept, or only dropped for standing still. The
+   *  pacer reads it to tell a walker who stopped from a signal that went (#4253). */
+  lastUsableMs: number | null = null;
   appendFix(point: RoutePoint) {
     const session = this.current.session;
-    if (
-      !this.current.ready ||
-      !session ||
-      session.mode !== 'active' ||
-      session.pauseStartMs !== null ||
-      !routeEligible(session) ||
-      !keepsFix(this.current.route.at(-1), point)
-    ) {
+    if (!this.current.ready || !session || session.mode !== 'active' || !routeEligible(session)) {
+      return false;
+    }
+    if (session.pauseStartMs !== null) {
+      // Not kept, but a good fix during a pause still shows the signal is there, so Resume does not
+      // start on a stale "GPS lost".
+      if (fixIsUsable(point, false)) this.lastUsableMs = this.now();
+      return false;
+    }
+    const last = this.current.route.at(-1);
+    const verdict = filterFix(
+      last,
+      last ? this.fixFilter : initialFixFilterState,
+      point,
+      speedCeilingMps(session.type.id),
+    );
+    this.fixFilter = verdict.state;
+    if (fixIsUsable(point, verdict.keep)) {
+      this.lastUsableMs = this.now();
+    }
+    if (!verdict.keep) {
       return false;
     }
     this.publish({ route: [...this.current.route, point] });
@@ -599,6 +641,7 @@ export class ActivityStore {
           endMs: null,
           pausedMs: 0,
           pauseStartMs: null,
+          pausedRanges: [],
           notes: '',
           distance: '',
           ...(guidance ? { guidance } : {}),
@@ -639,6 +682,7 @@ export class ActivityStore {
               (session.pauseStartMs === null
                 ? 0
                 : Math.max(0, this.now() - session.pauseStartMs)),
+            pausedRanges: closePause(session, this.now()),
             pauseStartMs: session.pauseStartMs === null ? this.now() : null,
           },
     );
@@ -658,6 +702,7 @@ export class ActivityStore {
               (session.pauseStartMs === null
                 ? 0
                 : Math.max(0, this.now() - session.pauseStartMs)),
+            pausedRanges: closePause(session, this.now()),
             pauseStartMs: null,
           },
     );
@@ -685,6 +730,7 @@ export class ActivityStore {
     return this.cadence;
   }
   async discard() {
+    this.lastUsableMs = null;
     this.pace = null;
     this.cadence = null;
     await this.write((data) => ({ ...data, session: null }));
@@ -881,9 +927,21 @@ export class ActivityStore {
     const generation = this.generation;
     this.publish({ syncing: true });
     this.flushing = this.flush(generation).finally(() => {
+      const confirmed = this.confirmedInRun;
+      this.confirmedInRun = false;
       if (generation === this.generation) {
         this.flushing = null;
         this.publish({ syncing: false });
+      }
+      // #4469: once when the run ends, also one that stopped half way, not once per change. After
+      // the queue is released, and caught: a listener that throws must not leave the store syncing
+      // for ever. Not for a cancelled run (sign-out, clear account): that account is not read again.
+      if (confirmed && generation === this.generation) {
+        try {
+          this.invalidate();
+        } catch (failure) {
+          reportError(failure);
+        }
       }
     });
     return this.flushing;
@@ -930,11 +988,12 @@ export class ActivityStore {
             // Our own JSON 4xx (not a 429) counts against this run, so one run cannot hold the ones behind
             // it. A 5xx (the server's own trouble, as with pushes), a 429 or a lost connection says
             // nothing about it: it is not counted and is retried on the next sync, as is a 4xx from a proxy.
-            if (isRefusedByServer(failure)) {
+            // A sign-in refusal is not counted either: it would fail every run alike.
+            if (refusalOf(failure) !== null) {
               if (generation !== this.generation) {
                 return;
               }
-              await this.reject('runs', run, failure.message);
+              await this.reject('runs', run, (failure as Error).message);
               continue;
             }
             deferred.add(run.payload.id);
@@ -973,7 +1032,7 @@ export class ActivityStore {
                 : row,
             ),
           }));
-          this.invalidate();
+          this.confirmedInRun = true;
           continue;
         }
         let answer: unknown;
@@ -991,15 +1050,12 @@ export class ActivityStore {
         } catch (failure) {
           // Our own JSON 4xx other than 429 refused the request itself, so it counts against this row, as the
           // current app does. A 429, a 5xx, a proxy's 4xx or a lost connection says nothing about it and retries.
-          if (isRefusedByServer(failure)) {
+          const refusal = refusalOf(failure);
+          if (refusal !== null) {
             if (generation !== this.generation) {
               return;
             }
-            await this.reject(
-              activityRow ? 'rows' : 'tests',
-              row,
-              `push rejected: HTTP ${failure.status}`,
-            );
+            await this.reject(activityRow ? 'rows' : 'tests', row, refusal);
             continue;
           }
           throw failure;
@@ -1095,7 +1151,7 @@ export class ActivityStore {
               : item,
           ),
         }));
-        this.invalidate();
+        this.confirmedInRun = true;
       }
     } catch (failure) {
       if (generation === this.generation) {

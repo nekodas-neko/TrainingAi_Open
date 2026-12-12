@@ -8,7 +8,7 @@ import { metricValue } from '../data/models';
 // line). Everything is off unless a card asks, so the other screens keep their charts unchanged.
 export type CardChartOptions = Pick<
   ComponentProps<typeof LineChart>,
-  'readable' | 'gridlines' | 'yAxis' | 'target' | 'axisLabels' | 'fill' | 'domain' | 'color' | 'dots' | 'gaps' | 'tickCount' | 'height' | 'smooth'
+  'readable' | 'gridlines' | 'yAxis' | 'target' | 'axisLabels' | 'fill' | 'domain' | 'color' | 'dots' | 'gaps' | 'tickCount' | 'height' | 'smooth' | 'denseAxis'
 >;
 export function HealthMetricCard({
   title,
@@ -19,11 +19,12 @@ export function HealthMetricCard({
   decimals,
   tone = 'neutral',
   accent,
-  headingColor,
   caption,
   points,
   chart,
   onOpen,
+  openLabel,
+  answered,
   onLog,
   children,
   status,
@@ -39,11 +40,14 @@ export function HealthMetricCard({
   decimals?: number;
   tone?: Tone;
   accent?: string;
-  headingColor?: string;
   caption?: string;
   points?: readonly { label: string; value: number | null; x?: number }[];
   chart?: CardChartOptions;
   onOpen?: () => void;
+  /** What opening says to a screen reader, when it is not "View <title> history". */
+  openLabel?: string;
+  /** The read behind this value has answered, so an empty one says "Not recorded" (see MetricCard). */
+  answered?: boolean;
   onLog?: () => void;
   children?: ReactNode;
   compact?: boolean;
@@ -59,9 +63,10 @@ export function HealthMetricCard({
       unit={unit}
       tone={tone}
       accent={accent}
-      headingColor={headingColor}
       caption={caption}
       onOpen={onOpen}
+      openLabel={openLabel}
+      answered={answered}
       onLog={onLog}
       status={status}
     >

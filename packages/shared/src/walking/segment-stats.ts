@@ -2,6 +2,7 @@
 // per-block numbers as the current app's (#3641). The current app's lib file re-exports these.
 import type { RoutePoint } from '@trainingai/shared/activity/route-encoding'
 import { computeTotalDistanceKm } from '@trainingai/shared/activity/route-metrics'
+import { routePointsForDistance } from '@trainingai/shared/activity/route-fix-filter'
 import { averagePaceSecPerKm } from '@trainingai/shared/activity/route-summary'
 import { stepsFromCadenceSeries } from '@trainingai/shared/health/cadence'
 import { summarisePacerTally, type PacerBandCounts, type PacerSegmentTally, type PacerSignal } from '@trainingai/shared/health/pacer-adherence'
@@ -88,6 +89,7 @@ export function computeWalkSegmentStats({
   rawPoints,
   cadenceSeries,
   pacerTallies,
+  smooth = false,
 }: {
   plan: { segments: { kind: WalkSegmentKind; index: number; setNumber: number; startSec: number; endSec: number }[] }
   startedAtMs: number
@@ -96,7 +98,11 @@ export function computeWalkSegmentStats({
   cadenceSeries: { tSec: number; spm: number }[] | null
   /** The live pacer's per-segment tally, keyed by segment index (issue 2242). Omitted on a walk with none. */
   pacerTallies?: Record<number, PacerSegmentTally> | null
+  /** Smooth the route before measuring a segment (the native app, which has each fix's accuracy). */
+  smooth?: boolean
 }): WalkSegmentStat[] {
+  // Spikes out and, for the native app, the track smoothed once over the whole walk, then windowed.
+  const route = routePointsForDistance(rawPoints, 'walk', smooth)
   return plan.segments.map(seg => {
     const fromMs = startedAtMs + seg.startSec * 1000
     const toMs = startedAtMs + seg.endSec * 1000
@@ -104,7 +110,7 @@ export function computeWalkSegmentStats({
     const hrInWindow = samplesInWindow(hrSamples, s => s.at, fromMs, toMs)
     const bpms = hrInWindow.map(s => s.bpm)
 
-    const pointsInWindow = samplesInWindow(rawPoints, p => p.t, fromMs, toMs)
+    const pointsInWindow = samplesInWindow(route, p => p.t, fromMs, toMs)
     const distanceKm = pointsInWindow.length >= 2 ? computeTotalDistanceKm(pointsInWindow) : null
     // Through the one capped rule (#3128): a segment where the walker barely moved, a 2-minute
     // warm-up over 20 m, is 6,000 s/km, which the save schema rejects, and with it the whole walk.

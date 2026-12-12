@@ -1,5 +1,7 @@
 import { trendRows, TREND_TIME_DOMAIN } from '@trainingai/shared/nutrition/day-trends';
-import { useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
+import { connectivity } from '../../../core/sync/Connectivity';
+import { trendsEmptyNotice } from '../data/day-digest';
 import { z } from 'zod';
 import {
   AppButton,
@@ -16,32 +18,26 @@ import {
 } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useNutrition } from '../data/NutritionProvider';
-import { scanSchema } from '../data/models';
+import { scanSchema, weekWindowSpec } from '../data/models';
 import { TrendRowCard } from '../../health/components/TrendRowCard';
 import { MealLoggingStatus } from './MealLoggingStatus';
 import { mealTypeIconName } from './meal-type-icon-names';
 import { aiFailureText } from '../../account/api/client';
+import { ingredientsToEntries } from '@trainingai/shared/nutrition/food-source';
+import { splitLoggableIngredients } from '@trainingai/shared/nutrition/quantity-bounds';
 import { failureNotice } from '../../../core/reporting/index.ts';
-const values = z.object({
-  restingHeartRate: z.number().nullable(),
-  steps: z.number().nullable(),
-  sessionVolumeKg: z.number().nullable(),
-  weightKg: z.number().nullable(),
-});
+import { formatKcal } from '@trainingai/shared/format/number';
 export function DayReviewTrends({ date }: { date: string }) {
-  const state = useWorkoutResource({
-    path: '/api/day-review/week-window',
-    query: { date },
-    ttl: 300000,
-    schema: z.object({
-      date: z.string(),
-      days: z.array(values.extend({ date: z.string() })),
-      sevenDayAverages: values,
-    }),
-  });
+  const state = useWorkoutResource(weekWindowSpec(date));
   const data = state.data?.date === date ? state.data : null;
   // The same rows, colours and wording as the current app: the maths is the shared `trendRows`.
   const rows = data ? trendRows(data) : [];
+  const offline = useSyncExternalStore(
+    connectivity.subscribe,
+    () => connectivity.isOffline(),
+    () => false,
+  );
+  const emptyNotice = trendsEmptyNotice({ hasRows: rows.length > 0, offline });
   return (
     <Card>
       <Stack direction="row" justify="space-between">
@@ -53,6 +49,11 @@ export function DayReviewTrends({ date }: { date: string }) {
           onRetry={state.refresh}
         />
       </Stack>
+      {emptyNotice && (
+        <AppText variant="caption" tone="muted">
+          {emptyNotice}
+        </AppText>
+      )}
       {rows.map((row) => (
         <TrendRowCard
           key={row.spec.key}
@@ -76,10 +77,14 @@ export function MealBackfill({
   const draft = useWorkoutDraft('meal-backfill:' + date, z.record(z.string(), z.string()), {});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  // #4431: a ref, because two taps in one frame both see `busy` as null: one scan and one log each.
+  const logging = useRef(false);
   async function log(id: string) {
-    if (!resources || busy) {
+    if (!resources || busy || logging.current) {
       return;
     }
+    logging.current = true;
     setBusy(id);
     try {
       const scan = scanSchema.parse(
@@ -89,27 +94,30 @@ export function MealBackfill({
         }),
       );
       const ingredients = scan.ingredients ?? [];
+      // #4319. One entry per ingredient through the shared builder; an ingredient too small to log
+      // is left out and named, and the rest are still logged.
+      const { kept, dropped } = splitLoggableIngredients(ingredients);
       const entries =
         ingredients.length > 1
-          ? ingredients.map((i) => ({
-              name: i.name,
-              source: 'text',
-              servingSizeG: 100,
-              calories: i.caloriesPer100g,
-              proteinG: i.proteinPer100g,
-              carbsG: i.carbsPer100g,
-              fatG: i.fatPer100g,
-              quantityMultiplier: i.weightG / 100,
-            }))
+          ? ingredientsToEntries(kept, 1, 'text')
           : [{ ...scan, source: 'text', quantityMultiplier: 1 }];
+      if (!entries.length) {
+        throw new Error('Every ingredient was too small to log.');
+      }
       await n.store!.logFoods(entries, date, id, { name: scan.name });
       draft.setValue({ ...draft.value, [id]: '' });
       setError(null);
+      setNotice(
+        dropped.length && ingredients.length > 1
+          ? `Logged. Left out as too small to log: ${dropped.join(', ')}.`
+          : null,
+      );
     } catch (cause) {
       setError(
         aiFailureText(cause, 'Could not identify or save the food. Your description is preserved.'),
       );
     } finally {
+      logging.current = false;
       setBusy(null);
     }
   }
@@ -119,6 +127,7 @@ export function MealBackfill({
         label="Missing meals"
         busy={!!busy || !draft.ready}
         error={error ?? draft.error}
+        message={notice}
       />
       {n.view.mealTypes.map((mt) => {
         const logs = n.view.logs.filter((l) => l.mealTypeId === mt.id);
@@ -148,7 +157,7 @@ export function MealBackfill({
                 <AppText variant="caption" tone="muted">
                   {l.foodItem.name}
                 </AppText>
-                <AppText variant="caption">{Math.round(l.calories)} kcal</AppText>
+                <AppText variant="caption">{formatKcal(l.calories)}</AppText>
               </Stack>
             ))}
             {n.view.mealStatuses[mt.id] !== 'skipped' && (

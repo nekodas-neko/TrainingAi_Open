@@ -1,4 +1,5 @@
-import { bodyweightRepMax, displayOneRm, oneRmLabel } from '@trainingai/shared/1rm';
+import { plural } from '@trainingai/shared/format/plural';
+import { bodyweightRepMax, isEstimatedOneRm, oneRmLabel } from '@trainingai/shared/1rm';
 import { View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { AppText, Card, Icon, Stack } from '../../../shared/ui';
@@ -7,6 +8,7 @@ import { formatDuration } from '../../../shared/hooks/useClock';
 import type { WorkoutExercise, WorkoutRecord } from '../logging/workout';
 import { exerciseResult } from '../logging/summary';
 import { formatSetLoad } from '../logging/targets';
+import { loadLabel, oneRmTextIn } from '../logging/preferences';
 import { RestCard } from './WorkoutClocks';
 import { EffortQuestion } from './EffortQuestion';
 import { effortQuestionExercises } from '../logging/effort';
@@ -36,7 +38,9 @@ export function ExerciseSummary({
           storedReps: exercise.prevRepMaxReps,
           oneRm: exercise.estimated1rm,
         })
-      : exercise.estimated1rm;
+      : isEstimatedOneRm(exercise.estimated1rm)
+        ? exercise.estimated1rm
+        : null;
   const current =
     exercise.exerciseType === 'bodyweight' ? result.repMax : result.estimate;
   // As the current app: no change against a baseline test's estimate, or during one (#3671).
@@ -88,7 +92,7 @@ export function ExerciseSummary({
             <AppText variant="label" tone="muted">
               {next.exerciseType === 'bodyweight' && Number(next.sets[0].weight) === 0
                 ? 'Bodyweight'
-                : `${next.sets[0].weight} kg`}
+                : loadLabel(next.sets[0].weight, next.weightUnit)}
             </AppText>
           </Stack>
         </Card>
@@ -156,8 +160,10 @@ export function ExerciseSummary({
             <AppText variant="micro" style={{ color }}>
               {difference > 0 ? '+' : ''}
               {exercise.exerciseType === 'bodyweight'
-                ? `${difference} reps`
-                : `${difference.toFixed(2)} kg`}
+                ? plural(difference, 'rep', 'reps')
+                : exercise.weightUnit === 'lb'
+                  ? loadLabel(difference, 'lb')
+                  : `${difference.toFixed(2)} kg`}
             </AppText>
           )}
         </Stack>
@@ -171,7 +177,7 @@ export function ExerciseSummary({
                 ? '—'
                 : exercise.exerciseType === 'bodyweight'
                   ? `${previous} RM`
-                  : displayOneRm(previous, exercise.exerciseType).text}
+                  : (oneRmTextIn(previous, exercise.exerciseType, exercise.weightUnit) ?? '—')}
             </AppText>
           </Stack>
           {difference !== null && (
@@ -187,9 +193,7 @@ export function ExerciseSummary({
             <AppText variant="heading" style={{ color }}>
               {result.repMax !== null
                 ? `${result.repMax} RM`
-                : result.estimate === null
-                  ? '—'
-                  : displayOneRm(result.estimate, exercise.exerciseType).text}
+                : (oneRmTextIn(result.estimate, exercise.exerciseType, exercise.weightUnit) ?? '—')}
             </AppText>
           </Stack>
         </Stack>

@@ -13,13 +13,17 @@ import type { HealthSource } from '@/lib/data/health-source'
 import type { SetHrRow, RichSetMarker } from '@trainingai/shared/workout/set-hr-stats'
 import type {
   MealType, FoodItem, FoodLog, FoodLogWithItem,
-  SavedMeal, NutritionTargets,
+  SavedMeal, NutritionTargets, NutritionTargetsInput,
   MealPlan, MealPlanMeal, DietaryRestriction, UserDietaryRestriction, DietarySeverity,
 } from '@trainingai/shared/types/nutrition'
 import type {
   CreateMealPlanInput, UpdateMealPlanInput, UpdateMealInput, ReplaceStructureInput, PlanMealAnswer, EstimateToStore,
 } from './postgres/slices/meal-plans'
 import type { Friendship, Season } from '@trainingai/shared/types/friends'
+import type {
+  TrainerRelationship, TrainerRelationships, AssignedProgramSummary, ReceivedProgramAssignment,
+} from '@trainingai/shared/types/trainer'
+import type { AssignProgramBody } from '@trainingai/shared/validation/trainer'
 import type { AccountDeletionResult, AdminWipeGuard, AdminWipeAudit } from './postgres/slices/account-deletion'
 import type { SetAdminOutcome } from './postgres/slices/admin-grants'
 import type {
@@ -34,6 +38,7 @@ import type {
 import type { TimeseriesCursor, TimeseriesPage, OuraHrDeltaRow, OuraBucketDeltaRow } from './postgres/slices/oura'
 import type { BodyFatCalibration } from '@trainingai/shared/health/body-fat-calibration'
 import type { ObservedHrProfile } from '@trainingai/shared/health/observed-hr'
+import type { BudgetWorkout, BudgetBodyMetric } from '@trainingai/shared/nutrition/day-budget'
 
 // Result of an upsert-by-client-id workout session write. `wasInserted` is false when a
 // session with that id already existed — in that case the phase fields reflect what was
@@ -195,6 +200,17 @@ export interface SessionLoad {
   isEarlyDeload: boolean
   phaseType: ProgramPhaseType | null
   volume: number
+}
+
+/** One workout with its total volume, for the Health trends route: no exercise or set rows. */
+export interface SessionVolume {
+  id: string
+  startedAt: Date
+  completedAt: Date | null
+  pausedSec: number | null
+  volume: number
+  /** Exercise logs not removed: a workout with none is an abandoned start, which the Coach's tools leave out. */
+  exerciseCount: number
 }
 
 export interface YearReviewTotals {
@@ -604,6 +620,12 @@ export interface StrapStatusRow extends StrapStatusWrite {
   recordedAt: Date
 }
 
+/** What `getProgramPhaseState` returns: a program's phases and its sessions' completed counts. */
+export type ProgramPhaseState = { phases: ProgramPhase[]; sessionCounts: Map<string, number> }
+
+/** `getProgramPhaseState`'s answer for a program that is not automatic: nothing to read, so no statement is run. Never mutated. */
+export const NO_PHASE_STATE: ProgramPhaseState = { phases: [], sessionCounts: new Map<string, number>() }
+
 export interface WorkoutRepository {
   applyHealthConnectBatch(userId:string,batch:import('@trainingai/shared/validation/health-connect-import').HealthConnectBatch,timezone?:string):Promise<{accepted:number;deleted:number}>;
   rebuildHealthConnect(userId:string,timezone:string):Promise<{measurements:number;nights:number;days:number;heartRate:number;completedAt:string;hrv:{method:'RMSSD';value:number;at:string;source:string}|null}>;
@@ -613,7 +635,8 @@ export interface WorkoutRepository {
   // ── Users ──────────────────────────────────────────────────────────────────
   upsertUser(user: Omit<User, 'id' | 'createdAt' | 'isActive' | 'isAdmin'>, forceActive?: boolean): Promise<User>
   listUsers(limit?: number, offset?: number): Promise<User[]>
-  countInactiveUsers(): Promise<number>
+  /** Inactive accounts with no data under them: the console's "Pending approval" group. */
+  countPendingApprovalUsers(): Promise<number>
   /** True when a user row matched. RV-48 — false is a no-op the route answers 404 for. */
   activateUser(userId: string): Promise<boolean>
   deactivateUser(userId: string): Promise<boolean>
@@ -715,8 +738,10 @@ export interface WorkoutRepository {
   // ── Programs ───────────────────────────────────────────────────────────────
   getActiveProgram(userId: string): Promise<Program | null>
   listPrograms(userId: string): Promise<Program[]>
-  saveProgram(userId: string, program: Program): Promise<Program>
+  saveProgram(userId: string, program: Program, opts?: { voidPrescriptions?: boolean }): Promise<Program>
   deleteProgram(userId: string, programId: string): Promise<void>
+  /** #4145: undo of `deleteProgram`: clears the tombstone. 404 when the program is not this person's or not deleted. */
+  restoreProgram(userId: string, programId: string): Promise<Program>
   // Permanently remove a single session exercise (Workout Review "drop permanently").
   // Ownership is enforced by the query (the row's session must belong to a program the
   // user owns). Returns true if a row was deleted. Program structure is a synced pull
@@ -730,6 +755,14 @@ export interface WorkoutRepository {
   listProgressionStyles(userId: string): Promise<ProgressionStyle[]>
   /** True when `id` names a session of one of the caller's own programs. A malformed id is false. */
   programSessionIdOwned(userId: string, id: string): Promise<boolean>
+  /**
+   * #4581: what a write needs to know about a program session in ONE statement (it replaces the ownership
+   * check): the kind of the program the session belongs to, and whether the workout named by
+   * `workoutSessionId` already has a stored row for this person. Null when `id` is not a session of one of
+   * the caller's own programs (or is malformed), exactly where `programSessionIdOwned` is false.
+   * `workoutFinishedInBaseline`: that workout is this session's, already finished and stored as a baseline one.
+   */
+  getProgramSessionContext(userId: string, id: string, workoutSessionId?: string): Promise<{ phaseMode: 'manual' | 'automatic' | 'ai_dynamic'; workoutSessionExists: boolean; workoutFinishedInBaseline?: boolean } | null>
   /** True when `id` is empty or names one of the caller's own phase sets. A malformed id is false. */
   phaseSetIdOwned(userId: string, id: string | null | undefined): Promise<boolean>
   /** True when every id supplied belongs to `userId` (RV-32). A malformed id is false, not a throw. */
@@ -739,6 +772,8 @@ export interface WorkoutRepository {
 
   // ── Block Periodization ────────────────────────────────────────────────────
   listProgramPhases(userId: string, programId: string): Promise<ProgramPhase[]>
+  // A program's phases and its sessions' completed counts in ONE query (#4050); the counts are empty when there are no phases.
+  getProgramPhaseState(userId: string, programId: string): Promise<ProgramPhaseState>
   listPhaseSets(userId: string): Promise<PhaseSetWithPhases[]>
   createPhaseSet(userId: string, name: string, phases: Omit<ProgramPhase, 'id' | 'phaseSetId'>[]): Promise<PhaseSetWithPhases>
   updatePhaseSet(phaseSetId: string, userId: string, name: string, phases: Omit<ProgramPhase, 'id' | 'phaseSetId'>[]): Promise<PhaseSetWithPhases>
@@ -765,7 +800,7 @@ export interface WorkoutRepository {
   /** Q-473 — true when this call stamped `completed_at`, false when it was already stamped (a
    *  concurrent request or an outbox replay won). Callers derive idempotence from this, never from
    *  a read taken before the write. */
-  completeWorkoutSession(workoutSessionId: string, userId: string, completedAt: Date, pausedSec?: number): Promise<boolean>
+  completeWorkoutSession(workoutSessionId: string, userId: string, completedAt: Date, pausedSec?: number, planPhase?: PeriodizationPhase): Promise<boolean>
   /** Q-460 — true when a row was updated. Zero rows means no such session for this user, which is
    *  an error here (unlike `setWorkoutSessionWarmupEnd`, where zero rows means "already set"). */
   setSessionRpe(userId: string, workoutSessionId: string, rpe: number): Promise<boolean>
@@ -787,11 +822,14 @@ export interface WorkoutRepository {
     sets: (Omit<SetLog, 'id' | 'exerciseLogId'> & { id?: string })[],
     /** Issue 2721: how this write records when the row was decided; omitted means a live server write. */
     stamp?: EditStamp,
-  ): Promise<{ exerciseLog: ExerciseLog; setLogs: SetLog[]; superseded?: true }>
+    /** `inserted` (#3896): this write created the log rather than replaying one already stored. */
+  ): Promise<{ exerciseLog: ExerciseLog; setLogs: SetLog[]; superseded?: true; inserted?: boolean; deleted?: true }>
 
   // ── Body & Activity ────────────────────────────────────────────────────────
   upsertBodyMetrics(userId: string, metrics: Omit<BodyMetrics, 'id' | 'userId' | 'createdAt'>[], source: HealthSource): Promise<void>
   listBodyMetrics(userId: string, from: string, to: string): Promise<BodyMetrics[]>
+  // `listBodyMetrics` cut to the five columns a day's calorie budget reads (#4480): same rows, same order.
+  listBudgetBodyMetrics(userId: string, from: string, to: string): Promise<BudgetBodyMetric[]>
   // Earliest-ever logged weight/body-fat values — "starting point" for long-term goal progress.
   // NOT the current weight: it orders `asc(date)`, so the number it returns is frozen at the first
   // reading ever taken and its error grows with every kilogram since. Anything asking "what does
@@ -861,7 +899,15 @@ export interface WorkoutRepository {
   /** `source` is required, not optional: it decides the per-field rank merge in `source_map`.
    *  A caller left on a default would silently write rank-0 and win over the ring forever. */
   saveSleepSession(userId: string, session: Omit<SleepSession, 'id' | 'userId' | 'createdAt'>, source: HealthSource): Promise<void>
-  listSleepSessions(userId: string, from: string, to: string): Promise<SleepSession[]>
+  /**
+   * `options.onSwitchDayUnread` (#4548): called when the switch-day lookup that names the device of a
+   * night with no provenance of its own failed. The nights are still returned as before (those rows
+   * keep no device, as a lookup answering "no switch" gives), so a screen that only displays them
+   * answers as it always did. A caller that STORES a value built on the nights passes it to withhold
+   * the write (or throws from it to fail the read): the unnamed nights drop out of the per-device
+   * baselines the Sleep Score and the HRV and resting-HR terms use.
+   */
+  listSleepSessions(userId: string, from: string, to: string, options?: { onSwitchDayUnread?: () => void }): Promise<SleepSession[]>
   /** #2752: every sleep_sessions id the server holds for the user, live or tombstoned, and the server
    *  time the list was read at. Read-only; the device uses it to find rows the server no longer has. */
   listSleepSessionIds(userId: string): Promise<{ asOf: Date; ids: string[] }>
@@ -877,8 +923,12 @@ export interface WorkoutRepository {
   // `upsertReadinessVerdict` is idempotent per (user, date) and never touches `response_state`.
   getReadinessVerdict(userId: string, date: string): Promise<ReadinessVerdictRecord | null>
   upsertReadinessVerdict(userId: string, record: Omit<ReadinessVerdictRecord, 'responseState'>): Promise<void>
-  /** Returns false when no verdict was made for that day, so there is nothing to answer. */
+  /** False only when no verdict was made for that day. A later, weaker answer leaves the row as it is
+   *  and still returns true (#3982: rated > dismissed > none). */
   setReadinessVerdictResponse(userId: string, date: string, state: 'rated' | 'dismissed'): Promise<boolean>
+  /** #3976: rewrites the day's verdict with a recomputed one ONLY while `response_state = 'none'`,
+   *  in one statement. False when there is no row or it was already answered or dismissed. */
+  refreshUnansweredReadinessVerdict(userId: string, record: Omit<ReadinessVerdictRecord, 'responseState'>): Promise<boolean>
 
   // #2377 — the shadow readiness model (`shadow_readiness`), computed beside the live score and
   // shown nowhere. Keyed (user, date, modelVersion): the upsert replaces only that version's own
@@ -955,7 +1005,8 @@ export interface WorkoutRepository {
   upsertExerciseEstimate(userId: string, exerciseName: string, estimated1rm: number): Promise<void>
   getExerciseEstimates(userId: string): Promise<{ exerciseName: string; estimated1rm: number }[]>
   /** `achievedAt` is when the set was done (the log's `loggedAt`), not when it uploaded (#3671). */
-  upsertPersonalRecordIfBetter(userId: string, exerciseName: string, estimated1rm: number, achievedAt?: Date): Promise<boolean>
+  /** `exerciseLogId` (#4021): the log the figure came from; the record is written under that log's current name, which a rename may have changed since the caller read it. A log that is deleted or not the caller's writes nothing and returns false (#4316). */
+  upsertPersonalRecordIfBetter(userId: string, exerciseName: string, estimated1rm: number, achievedAt?: Date, exerciseLogId?: string): Promise<boolean>
   // Recompute the all-time PR for an exercise from surviving exercise_logs (excluding
   // deload sessions) — corrects PRs downward after an edit/delete.
   reconcilePersonalRecord(userId: string, exerciseName: string): Promise<void>
@@ -980,6 +1031,9 @@ export interface WorkoutRepository {
   // ── Data Tools ─────────────────────────────────────────────────────────────
   // Distinct exercise names the user has ever logged a set for.
   listLoggedExerciseNames(userId: string): Promise<string[]>
+  // Distinct exercise names logged in workouts started at or after `from`, in the order the lifts
+  // first appear (workout start, then logged order): `getWorkoutSessionsFrom`'s names without its rows (#4450).
+  listExerciseNamesFrom(userId: string, from: Date): Promise<string[]>
   // Converts set weights mistakenly logged as lbs-but-labelled-kg back to true kg,
   // for every exercise_log strictly before `beforeDate` (in `tz`). Recalculates
   // estimated1rm/target80/volume/intensity per affected log and the per-exercise
@@ -1013,6 +1067,12 @@ export interface WorkoutRepository {
   // Lightweight alternative to getWorkoutSessionsFrom for training-load aggregates —
   // sums exercise_logs.volume in SQL instead of hydrating full exercise/set_log trees.
   getSessionLoadsFrom(userId: string, from: Date): Promise<SessionLoad[]>
+  // Each workout's id, times and total volume (#4338): `getWorkoutSessionsFrom`'s sessions without
+  // the exercise and set rows, the volume summed in SQL in logged order so it equals the in-memory sum.
+  getSessionVolumesFrom(userId: string, from: Date): Promise<SessionVolume[]>
+  // The workouts' own columns the calorie budget reads and nothing under them (#4480): the rows
+  // `getWorkoutSessionsFrom` returns for the same window, without the exercise and set tables.
+  getBudgetWorkoutsFrom(userId: string, from: Date): Promise<BudgetWorkout[]>
   // Year-in-review aggregates — session/set/volume/minute totals and top-5
   // exercises by set count, each one grouped SQL query (no full-tree hydration).
   getYearReviewTotals(userId: string, from: Date): Promise<YearReviewTotals>
@@ -1039,6 +1099,10 @@ export interface WorkoutRepository {
   listExerciseLibrary(): Promise<ExerciseLibraryEntry[]>
   // Lightweight projection for muscle-recovery, which only ever reads name/muscles.
   listExerciseMuscleMap(): Promise<Pick<ExerciseLibraryEntry, 'name' | 'muscles'>[]>
+  // Lightweight projection for readers that key the catalogue by name to get its exercise type.
+  listExerciseNameTypes(): Promise<Pick<ExerciseLibraryEntry, 'name' | 'exerciseType'>[]>
+  /** Name and equipment only, in `listExerciseLibrary`'s order: the program-structure read of the Workouts tab needs nothing else. */
+  listExerciseEquipment(): Promise<Pick<ExerciseLibraryEntry, 'name' | 'equipment'>[]>
   getExerciseType(exerciseName: string): Promise<ExerciseType>
   upsertExercise(entry: Omit<ExerciseLibraryEntry, 'id'> & { id?: string }): Promise<ExerciseLibraryEntry>
   /** True when a library entry with this name was removed. */
@@ -1138,6 +1202,8 @@ export interface WorkoutRepository {
   searchFoodItems(userId: string, query: string): Promise<FoodItem[]>
   /** #3651. The live food with this exact barcode, newest first; at most one. */
   findFoodItemsByBarcode(userId: string, barcode: string): Promise<FoodItem[]>
+  /** #3749. Live foods whose case- and whitespace-folded name is one of `names`, any source. */
+  listFoodItemsByNames(userId: string, names: readonly string[]): Promise<FoodItem[]>
   /** One owned food item, or null for an unknown id and another user's id alike. */
   getFoodItemById(userId: string, id: string): Promise<FoodItem | null>
   /** #3476. Foods the look-alike merge retired since `since`, and fresh copies of their keepers. */
@@ -1207,7 +1273,7 @@ export interface WorkoutRepository {
   replaceUserDietaryRestrictions(userId: string, entries: { restrictionId: string; severity: DietarySeverity }[]): Promise<UserDietaryRestriction[]>
 
   getNutritionTargets(userId: string): Promise<NutritionTargets | null>
-  upsertNutritionTargets(userId: string, data: Omit<NutritionTargets, 'id' | 'userId' | 'updatedAt'>): Promise<NutritionTargets>
+  upsertNutritionTargets(userId: string, data: NutritionTargetsInput): Promise<NutritionTargets>
 
   // ── Goal Recommendations ───────────────────────────────────────────────────
   createGoalRecommendation(userId: string, data: Omit<GoalRecommendation, 'id' | 'userId' | 'createdAt' | 'status' | 'appliedAt' | 'dismissedAt'>): Promise<GoalRecommendation>
@@ -1232,6 +1298,17 @@ export interface WorkoutRepository {
   getTrophyPins(userId: string): Promise<string[] | null>
   /** Save the pinned trophy ids (null clears them). False when the user row does not exist. */
   updateTrophyPins(userId: string, pins: string[] | null): Promise<boolean>
+
+  // ── Trainer role (#2300) ───────────────────────────────────────────────────
+  requestTrainee(trainerId: string, emailOrCode: string): Promise<TrainerRelationship>
+  acceptTrainer(relationshipId: string, traineeId: string): Promise<TrainerRelationship>
+  revokeTrainerRelationship(relationshipId: string, userId: string): Promise<TrainerRelationship>
+  listTrainerRelationships(userId: string): Promise<TrainerRelationships>
+  /** Id of the ACCEPTED relationship in which `trainerId` trains `traineeId`, else null. Read from the table every call. */
+  acceptedTrainerRelationshipId(trainerId: string, traineeId: string): Promise<string | null>
+  assignProgramToTrainee(trainerId: string, traineeId: string, program: AssignProgramBody['program']): Promise<{ assignmentId: string; program: Program }>
+  listProgramsAssignedBy(trainerId: string, traineeId: string): Promise<AssignedProgramSummary[]>
+  listProgramsAssignedTo(traineeId: string): Promise<ReceivedProgramAssignment[]>
 
   // ── Seasons ────────────────────────────────────────────────────────────────
   listSeasonsWithResults(userId: string): Promise<Season[]>
@@ -1376,9 +1453,14 @@ export interface WorkoutRepository {
   // ── Injuries ───────────────────────────────────────────────────────────────
   listInjuries(userId: string): Promise<import('@trainingai/shared/types/injury').Injury[]>
   createInjury(userId: string, data: Omit<import('@trainingai/shared/types/injury').Injury, 'id' | 'userId' | 'createdAt' | 'updatedAt'> & { id?: string }): Promise<import('@trainingai/shared/types/injury').Injury>
+  /** #4426: the Coach's rule for an area that already has an active injury; see the adapter. */
+  logActiveInjury(userId: string, data: { muscleName: string; severity: import('@trainingai/shared/types/injury').Injury['severity']; notes?: string | null; startedDate: string }): Promise<{ injury: import('@trainingai/shared/types/injury').Injury; created: boolean }>
+  updateInjuryOneActivePerArea(id: string, userId: string, data: Partial<Omit<import('@trainingai/shared/types/injury').Injury, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>): Promise<{ ok: true; injury: import('@trainingai/shared/types/injury').Injury } | { ok: false; conflictingId: string; conflictingArea: string }>
   updateInjury(id: string, userId: string, data: Partial<Omit<import('@trainingai/shared/types/injury').Injury, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>): Promise<import('@trainingai/shared/types/injury').Injury>
   /** RV-45: false when nothing matched. */
   deleteInjury(id: string, userId: string): Promise<boolean>
+  /** #4426: whether an injury with this id exists under an account other than `userId` (a sync push's refusal). */
+  injuryOwnedByAnotherAccount(id: string, userId: string): Promise<boolean>
 
   // ── Supplements ────────────────────────────────────────────────────────────
   listSupplements(userId: string, date: string): Promise<import('@trainingai/shared/types/supplement').SupplementWithStatus[]>
@@ -1403,6 +1485,7 @@ export interface WorkoutRepository {
   /** One supplement's live contributions on one local date, manual split from food-derived.
    *  Throws NotFoundError when the supplement is not the user's. */
   getSupplementDayLog(userId: string, supplementId: string, date: string): Promise<import('@trainingai/shared/types/supplement').SupplementDayLog>
+  listSupplementLogsInRange(userId: string, supplementId: string, from: string, to: string): Promise<import('@trainingai/shared/types/supplement').SupplementLogReadbackRow[]>
   /** RV-45: false when nothing matched. */
   unlogSupplement(supplementId: string, userId: string, date: string): Promise<boolean>
   /** TN-46: administered doses of VIAL-DOSED supplements in [from, to]. The dose is the log's own
@@ -1425,12 +1508,13 @@ export interface WorkoutRepository {
   // ── AI Periodization ───────────────────────────────────────────────────────
   getSessionPeriodization(userId: string, programSessionId: string): Promise<SessionPeriodization | null>
   // Creates the row if it doesn't exist yet; otherwise returns the existing row unchanged.
-  ensureSessionPeriodization(userId: string, programSessionId: string): Promise<SessionPeriodization>
-  setBaselineComplete(userId: string, programSessionId: string, baseline1rm: Record<string, Baseline1rmEntry>): Promise<SessionPeriodization>
+  /** `read: true` from a READ path: the insert waits at most the read wait for a conflicting uncommitted insert. */
+  ensureSessionPeriodization(userId: string, programSessionId: string, mode?: { read?: boolean }): Promise<SessionPeriodization>
+  setBaselineComplete(userId: string, programSessionId: string, baseline1rm: Record<string, Baseline1rmEntry>, mode?: { read?: boolean }): Promise<SessionPeriodization>
   /** BF-131 — the per-exercise 1RM a completed session already wrote, for the baseline hop. */
   getSessionExercise1rms(userId: string, workoutSessionId: string): Promise<{ exerciseName: string; estimated1rm: number }[]>
   /** BF-131 — merge measured anchors in, completing the phase only when every exercise has one. */
-  recordBaselineAnchors(userId: string, programSessionId: string, anchors: Record<string, Baseline1rmEntry>, complete: boolean): Promise<SessionPeriodization | null>
+  recordBaselineAnchors(userId: string, programSessionId: string, anchors: Record<string, Baseline1rmEntry>, complete: boolean, keepStored?: boolean): Promise<SessionPeriodization | null>
   /** BF-143: undo a baseline auto-completed from personal records. Null when nothing matched. */
   revertAutoAdoptedBaseline(userId: string, programSessionId: string): Promise<SessionPeriodization | null>
   advancePhase(userId: string, programSessionId: string, newPhase: PeriodizationPhase): Promise<SessionPeriodization>
@@ -1438,17 +1522,18 @@ export interface WorkoutRepository {
    *  `deloadStartedAt`; leaves the slot 'consumed'. False when another call moved it first. */
   exitDeload(userId: string, programSessionId: string, newPhase: PeriodizationPhase, deloadStartedAt: Date): Promise<boolean>
   /** #3766: move the whole program the session belongs to (every session type, one start). */
-  /** With `expected`, a program that has moved since the caller read it is left as it is. */
-  advanceProgramPhase(userId: string, programSessionId: string, newPhase: PeriodizationPhase, expected?: { phase: PeriodizationPhase; phaseStartedAt: Date }): Promise<SessionPeriodization>
+  /** With `expected`, a program that has moved since the caller read it is left as it is. With `expected.finishMarker`
+   *  (#4137), also when a workout of this session type finished after it. */
+  advanceProgramPhase(userId: string, programSessionId: string, newPhase: PeriodizationPhase, expected?: { phase: PeriodizationPhase; phaseStartedAt: Date; finishMarker?: string | null }): Promise<SessionPeriodization>
   /** #3766: put every phased row of the program on one phase and start (the switch-over, and moves).
    *  False when `opts.expect` no longer held and nothing was written. */
   setProgramPhase(userId: string, programId: string, phase: PeriodizationPhase, startedAt: Date, pendingTransition: PendingTransition | null, opts?: import('@trainingai/shared/ai-periodization/program-phase').ProgramMoveOptions): Promise<boolean>
   /** #3766: write on every phased row the scheduled move `decide` works out from the locked rows
    *  (the program's mark, or the switch-over's wait); null writes nothing. */
-  setProgramPendingTransition(userId: string, programId: string, decide: import('@trainingai/shared/ai-periodization/program-phase').DecidePending): Promise<void>
+  setProgramPendingTransition(userId: string, programId: string, decide: import('@trainingai/shared/ai-periodization/program-phase').DecidePending, mode?: { read?: boolean }): Promise<void>
   /** #3766: re-align a program on one phase whose rows have come to disagree, to the target `decide`
    *  works out from the locked rows. */
-  realignProgramPhase(userId: string, programId: string, decide: import('@trainingai/shared/ai-periodization/program-phase').DecideTarget): Promise<void>
+  realignProgramPhase(userId: string, programId: string, decide: import('@trainingai/shared/ai-periodization/program-phase').DecideTarget, mode?: { read?: boolean }): Promise<void>
   /** #3766: completed sessions of the program since `since`, the input to training weeks. */
   listProgramCompletions(userId: string, programId: string, since: Date): Promise<import('@trainingai/shared/ai-periodization/program-phase').ProgramCompletion[]>
   /** #3766: every raw model phase answer of these session types since `since`, with when it was given. */
@@ -1456,25 +1541,47 @@ export interface WorkoutRepository {
   /** `status` is written atomically with the prescription — see the slice for why (Q-54). With
    *  `generatedFor`, stored only while the slot is still in that phase and start (#3766), and while
    *  the session's structure stamp still matches when one is given (#3895); false if not. */
-  storePrescription(userId: string, programSessionId: string, prescription: AiPrescription, expiresAt: Date, status?: PrescriptionStatus, generatedFor?: import('@trainingai/shared/types/ai-periodization').PrescriptionGeneratedFor): Promise<boolean>
+  storePrescription(userId: string, programSessionId: string, prescription: AiPrescription, expiresAt: Date, status?: PrescriptionStatus, generatedFor?: import('@trainingai/shared/types/ai-periodization').PrescriptionGeneratedFor, mode?: { read?: boolean }): Promise<boolean>
+  /** #4007: `storePrescription` that stores the plan for the lift preferences in force when it commits. Under the per-user
+   *  lift-write lock, in one transaction, the lifts' preferences and check-in holds are read again and compared with
+   *  `guard.stamp` (`liftPreferencesStamp`); when they moved, `guard.restate` (no model call) gives the plan restated for them,
+   *  and that plan is stored before the lock is released. Answers whether the row was stored and the plan it holds. A failed
+   *  re-read or a wait past the lock's bound throws (`BusyError`) with nothing written. Optional: a repository without it stores as before. */
+  storePrescriptionForCurrentPreferences?(userId: string, programSessionId: string, prescription: AiPrescription, expiresAt: Date, status: PrescriptionStatus, generatedFor: import('@trainingai/shared/types/ai-periodization').PrescriptionGeneratedFor | undefined, guard: {
+    names: string[]; weekStart: string; stamp: string
+    /** What is stored for a plan (the generation's derived extras added); the answer is the plan without them. */
+    finalize: (plan: AiPrescription) => AiPrescription
+    restate: (current: { prefs: Map<string, import('@trainingai/shared/ai-periodization/lift-preference').LiftPreference>; held: string[] }) => AiPrescription
+  }): Promise<{ stored: boolean; prescription: AiPrescription }>
   /** #3895: a stamp of what the session's plan is made from (budget and live exercises), read at a
    *  generation's start and re-checked by `storePrescription`. Null when the session is not the user's. */
   getSessionStructureStamp(userId: string, programSessionId: string): Promise<string | null>
   /** #3927: the active program and the session's structure stamp, read from one snapshot. A plan built
    *  from this program is then stored only while the session is still the one it was built from; read
    *  apart, a change and its undo landing between the two reads stored a plan made for the changed session. */
-  getActiveProgramWithStructureStamp(userId: string, programSessionId: string): Promise<{ program: Program | null; structure: string | null }>
+  getActiveProgramWithStructureStamp(userId: string, programSessionId: string): Promise<{ program: Program | null; structure: string | null
+    /** #4113: the session type's latest finished workout's server `updated_at`, from the program's and the structure stamp's snapshot; the signals the model reads come afterwards (`PrescriptionGeneratedFor.finishMarker`). Absent: not read. */
+    finishMarker?: string | null }>
   /** BF-199 Phase 1. Evidence only: nothing reads it to decide anything. */
   recordPrescriptionShadow(userId: string, programSessionId: string, shadow: import('@trainingai/shared/ai-periodization/prescription-shadow').PrescriptionShadow): Promise<void>
   clearProgramPrescriptions(userId: string, programId: string): Promise<void>
   updatePrescriptionStatus(userId: string, programSessionId: string, status: PrescriptionStatus): Promise<void>
+  /** #3900 review (C): the session types with a workout under way (started since `since`, not finished,
+   *  a set logged), whatever its local date. Optional: without it generation treats none as under way. */
+  listUnfinishedLoggedSessions?(userId: string, lastSetSince: Date): Promise<string[]>
+  /** #3900 review (H): bring a plan stored `pending` before #3900 under the AI plan's rule, only while it
+   *  is still that plan (`pending`, generated at `generatedAt`). True when it wrote. */
+  adoptPendingPrescription?(userId: string, programSessionId: string, generatedAt: Date, status: PrescriptionStatus, expiresAt: Date): Promise<boolean>
   /** #3766: void one session's stored plan so the next open regenerates it. */
-  voidSessionPrescription(userId: string, programSessionId: string): Promise<void>
+  voidSessionPrescription(userId: string, programSessionId: string, mode?: { read?: boolean }): Promise<void>
   updatePrescriptionExercisesCache(userId: string, programSessionId: string, prescription: AiPrescription): Promise<void>
+  /** #3890: replace the stored plan only while it is still exactly `before`. True when it wrote.
+   *  Optional: a repository without it serves stored plans as they are (no check-in hold). */
+  replacePrescriptionIfUnchanged?(userId: string, programSessionId: string, before: AiPrescription, after: AiPrescription): Promise<boolean>
   storePendingTransition(userId: string, programSessionId: string, transition: PendingTransition | null): Promise<void>
-  /** #3799: `completedAt` set, the row is counted only when the phase began at or before it. */
-  incrementSessionsInPhase(userId: string, programSessionId: string, completedAt?: Date): Promise<void>
-  setLastSessionRanPrescription(userId: string, programSessionId: string, ranPrescription: boolean): Promise<void>
+  /** The finish's increment: reads the workout as stored and counts it by the one rule (see `reconcileSessionsInPhase`). */
+  incrementSessionsInPhase(userId: string, programSessionId: string, workoutSessionId: string): Promise<void>
+  setLastSessionRanPrescription(userId: string, programSessionId: string, ranPrescription: boolean, startedAt?: Date): Promise<void>
 
   // `program_volume_targets` has no user_id column, so these take the userId and scope through
   // `programs` themselves rather than trusting the caller to have checked (Q-174).
@@ -1487,6 +1594,8 @@ export interface WorkoutRepository {
   getRecentSessionsOfType(userId: string, programSessionId: string, limit: number): Promise<Array<{
     id: string; startedAt: Date; completedAt: Date | null; sessionName: string; pausedSec?: number | null
   }>>
+  /** #4597: the newest completed (live) workout's completion time per program session; a session with none is absent. */
+  getLastCompletedWorkoutBySession(userId: string, programSessionIds: string[]): Promise<Map<string, Date>>
   getSetLogsForSessions(workoutSessionIds: string[]): Promise<Array<{
     workoutSessionId: string; exerciseName: string; setNumber: number;
     rpe: number | null; reps: number; intensityPct: number | null; setTimeSec: number | null
@@ -1496,7 +1605,27 @@ export interface WorkoutRepository {
     /** #2253: `rated` or the untouched pre-fill (`expected`); null before #2450 and with no RPE. */
     rpeSource?: import('@trainingai/shared/workout/rpe-source').RpeSource | null
   }>>
-  getSetTimingRows(userId: string, exerciseNames: string[]): Promise<import('@trainingai/shared/workout/time-profile').TimingRow[]>
+  /** #4061: for each of these lifts (keyed by the name passed), the stored "How did it feel?" answer on its
+   *  latest log among these workout sessions; id match first, then the name. A lift with no log is absent.
+   *  Owner-scoped, read only. Optional: a repository without it reads as no answer. */
+  getLatestExerciseEfforts?(userId: string, workoutSessionIds: string[], exerciseNames: string[]): Promise<Map<string, import('@trainingai/shared/ai-periodization/autoregulation').LatestEffortAnswer>>
+  /** #3893: the session read's inputs for the user's workouts started in `[from, to)`, oldest first. Read only. */
+  getSessionReadLogs(userId: string, from: Date, to: Date): Promise<import('@trainingai/shared/ai-periodization/session-read').SessionReadLog[]>
+  /** #3890: of these session lifts, the ones the saved weekly check-in for the week starting `weekStart`
+   *  (its `applies_week_start`) answered "Heavy" for. Optional: a repository without it holds nothing. */
+  listCheckinHeldLifts?(userId: string, weekStart: string, exerciseNames: string[]): Promise<Set<string>>
+  /** #3890: the shorter session (minutes) the saved weekly check-in for the week starting `weekStart`
+   *  asked for, or null. Optional: a repository without it changes no budget. */
+  getCheckinSessionBudgetMin?(userId: string, weekStart: string): Promise<number | null>
+  /** #3896: the user's live lift preferences for these lifts, keyed by the name passed; id match first,
+   *  then the name. One query, owner-scoped. Clears an expired one-shot (`ONE_SHOT_TTL_DAYS`) as it reads.
+   *  #3890: with `checkinWeekStart`, a lift the saved weekly check-in for that week answered "Heavy" for
+   *  is returned with `checkinHeld: true` (a row of its own, if it has no preference), in the same query. */
+  listExercisePreferences(userId: string, exerciseNames: string[], opts?: { checkinWeekStart?: string }): Promise<Map<string, import('@trainingai/shared/ai-periodization/lift-preference').LiftPreferenceRow>>
+  /** #3896: consume a lift's one-shot in one conditional write, only while the row's `one_shot_set_at`
+   *  is the value the log's plan carried (`servedSetAt`). True only for the call that cleared it. */
+  consumeLiftOneShot(userId: string, exerciseName: string, servedSetAt: Date): Promise<boolean>
+  getSetTimingRows(userId: string, exerciseNames: string[], opts?: { sinceDays?: number }): Promise<import('@trainingai/shared/workout/time-profile').TimingRow[]>
   getExercise1rmHistory(userId: string, exerciseNames: string[], tz: string, windowDays?: number): Promise<Record<string, { date: string; rm: number }[]>>
   getWeeklySetsByMuscleGroup(userId: string, programId: string, weekStart: string, weekEnd: string, tz: string): Promise<Record<string, number>>
   /** Weighted sets per muscle over an arbitrary span, across every programme (LB-111). `to` is inclusive. */
@@ -1589,7 +1718,7 @@ export interface WorkoutRepository {
   /** #3087: tombstones workouts deleted in the Oura app; never a hard delete. Returns rows newly tombstoned. */
   tombstoneOuraWorkouts(userId: string, ids: string[]): Promise<number>
   /** #3087: tombstones the workouts on `from`..`to` that Oura's full list for those days no longer has. */
-  tombstoneOuraWorkoutsAbsent(userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean }): Promise<number>
+  tombstoneOuraWorkoutsAbsent(userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean; readStartedAt?: Date }): Promise<number>
   /** #2859: Oura Cloud's HR series (`oura_cloud`). Never displaces or duplicates a ring or strap row. */
   upsertOuraCloudHeartrate(userId: string, rows: { timestamp: Date; bpm: number; context?: string | null }[], tz: string): Promise<OuraCloudHeartrateWrite>
   /** #2982: Oura's sleep periods as sent (series, hypnograms, flags); read by no screen. Returns rows written. */
@@ -1613,7 +1742,7 @@ export interface WorkoutRepository {
   /** #3153: tombstones sessions deleted in the Oura app; never a hard delete. Returns rows newly tombstoned. */
   tombstoneOuraSessions(userId: string, ids: string[]): Promise<number>
   /** #3153: tombstones the sessions on `from`..`to` that Oura's full list for those days no longer has. */
-  tombstoneOuraSessionsAbsent(userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean }): Promise<number>
+  tombstoneOuraSessionsAbsent(userId: string, range: { from: string; to: string; keepIds: string[]; dryRun?: boolean; readStartedAt?: Date }): Promise<number>
   /** #2895: the newest `oura_cloud` HR point at or after `since`; where the next Cloud HR read starts. */
   getLatestOuraCloudHeartrateAt(userId: string, since: Date): Promise<Date | null>
   /** #3069: the newest `oura_cloud` ring-battery reading at or after `since`; where the next Cloud read starts. */
@@ -1985,6 +2114,8 @@ export interface AiCallLogInput {
   totalTokens?: number | null
   latencyMs?: number | null
   ok: boolean
+  /** #4474. How the call ended; `ok` above is false only for `failed`. */
+  outcome: 'ok' | 'failed' | 'stopped'
   fingerprint?: string | null
   /** BF-4: the request payload this call carried, where the shape has one. */
   payloadBytes?: number | null
@@ -1994,8 +2125,13 @@ export interface AiCallLogInput {
 }
 export interface AiCallSectionStat {
   section: string
+  /** Calls that were not stopped: tokens and latency below are over these only. */
   calls: number
   errors: number
+  /** #4474. Calls the person left: counted, not in the figures below (they report few or no tokens). */
+  stoppedCalls: number
+  /** What tokens the stopped calls did report (usually few or none). In the grand total, not in `totalTokens` below. */
+  stoppedTotalTokens: number
   inputTokens: number
   outputTokens: number
   totalTokens: number
@@ -2006,8 +2142,11 @@ export interface AiDoubleTrip { section: string; redundantCalls: number; affecte
 export interface AiCallUsageSummary {
   sinceHours: number
   windowSeconds: number
+  /** Every call, stopped ones included. */
   totalCalls: number
   totalErrors: number
+  totalStoppedCalls: number
+  /** Every token reported, the stopped calls' included. */
   totalTokens: number
   sections: AiCallSectionStat[]
   timeline: AiCallTimeBucket[]

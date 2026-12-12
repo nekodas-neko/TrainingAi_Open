@@ -13,7 +13,9 @@ export type DetailScreen =
   | 'clinical'
   | 'health-day'
   | 'health-week'
+  | 'plan-progress'
   | 'running'
+  | 'cardio-plan'
   | 'guided-walk'
   | 'fitness-baselines'
   | 'friend-profile'
@@ -30,4 +32,10 @@ export type MoreDetail =
   | 'more-account'
   | 'more-admin'
   | 'year-review'
-  | 'collection';
+  | 'collection'
+  | 'more-trials'
+  | 'more-trial-movement'
+  | 'more-trial-pr-wall'
+  | 'more-trial-tape'
+  | 'more-trial-behaviour'
+  | 'more-trial-experiment';

@@ -11,6 +11,7 @@ export function ChatComposer({
   busy,
   onStop,
   disabled,
+  placeholder,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -18,6 +19,8 @@ export function ChatComposer({
   busy: boolean;
   onStop: () => void;
   disabled: boolean;
+  /** What the empty box says; the caller words it, this component holds no wording of its own. */
+  placeholder: string;
 }) {
   const { theme, allowFontScaling } = useTheme();
   return (
@@ -26,7 +29,7 @@ export function ChatComposer({
         allowFontScaling={allowFontScaling}
         maxFontSizeMultiplier={MAX_TEXT_SCALE}
         accessibilityLabel="Message Coach"
-        placeholder="Tell me what you want to change…"
+        placeholder={placeholder}
         placeholderTextColor={theme.colors.muted}
         value={value}
         onChangeText={onChange}

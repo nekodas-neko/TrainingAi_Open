@@ -155,6 +155,7 @@ DECLARE
   total      numeric;
   reps       int[] := ARRAY[8, 8, 7, 6];
   n          int;
+  sess       uuid;
 BEGIN
   SELECT id INTO uid FROM users WHERE email = 'test@local.dev';
   IF uid IS NULL THEN
@@ -181,8 +182,17 @@ BEGIN
         AND (started_at AT TIME ZONE tz)::date = day
     );
     started := LEAST(((day + interval '12 hours') AT TIME ZONE tz), now() - interval '2 hours');
-    INSERT INTO workout_sessions (user_id, session_name, started_at, completed_at)
-    VALUES (uid, plan.name, started, started + interval '55 minutes')
+    -- Linked to the active program's session of the same name, as seed.sql's history is: "last
+    -- trained" counts only linked workouts, so an unlinked one shows on the calendar and not there.
+    SELECT ps.id INTO sess
+    FROM program_sessions ps
+    JOIN programs p ON p.id = ps.program_id
+    WHERE p.user_id = uid AND p.is_active AND p.deleted_at IS NULL AND ps.deleted_at IS NULL
+      AND ps.name = plan.name
+    ORDER BY ps.position
+    LIMIT 1;
+    INSERT INTO workout_sessions (user_id, session_id, session_name, started_at, completed_at)
+    VALUES (uid, sess, plan.name, started, started + interval '55 minutes')
     RETURNING id INTO ws;
     n := 0;
     FOR ex IN SELECT * FROM jsonb_array_elements(plan.ex) LOOP
@@ -203,6 +213,15 @@ BEGIN
       END LOOP;
     END LOOP;
   END LOOP;
+
+  -- A database seeded before the link was added: join its unlinked workouts up the same way.
+  UPDATE workout_sessions w
+  SET session_id = ps.id
+  FROM program_sessions ps
+  JOIN programs p ON p.id = ps.program_id
+  WHERE w.user_id = uid AND w.session_id IS NULL AND w.deleted_at IS NULL
+    AND p.user_id = uid AND p.is_active AND p.deleted_at IS NULL AND ps.deleted_at IS NULL
+    AND ps.name = w.session_name;
 
   -- ── A personal record in the current week ─────────────────────────────────────────────────────
   IF NOT EXISTS (SELECT 1 FROM personal_records WHERE user_id = uid AND exercise_name = 'Overhead Press') THEN
@@ -242,6 +261,23 @@ BEGIN
     INSERT INTO friendships (requester_id, addressee_id, status) VALUES (fid, uid, 'accepted');
   END IF;
 
+  -- ── Trials: made-up friend records for the PR wall, and tape measurements for their charts ───
+  IF NOT EXISTS (SELECT 1 FROM personal_records WHERE user_id = fid) THEN
+    INSERT INTO personal_records (user_id, exercise_name, estimated_1rm, achieved_at)
+    VALUES (fid, 'Back Squat', 142.5, now() - interval '1 day'),
+           (fid, 'Bench Press', 101.25, now() - interval '3 days'),
+           (fid, 'Overhead Press', 62.5, now() - interval '12 days'),
+           (fid, 'Romanian Deadlift', 120, now() - interval '20 days');
+  END IF;
+  UPDATE body_metrics SET
+    waist_cm = 88.0 - (d.back / 7) * 0.3,
+    chest_cm = 104.0 + (d.back / 7) * 0.2,
+    arm_cm   = 37.0 + (d.back / 14) * 0.2
+  FROM (SELECT g AS back FROM generate_series(0, 35, 7) AS g) AS d
+  WHERE body_metrics.user_id = uid AND body_metrics.date = today - d.back AND body_metrics.waist_cm IS NULL;
+  UPDATE body_metrics SET thigh_cm = 58.5, neck_cm = 39.0
+  WHERE user_id = uid AND date = today - 14 AND thigh_cm IS NULL;
+
   -- ── Cardio Hub: a few activities with heart rate over the last two weeks ──────────────────────
   FOR plan IN
     SELECT * FROM (VALUES
@@ -275,6 +311,26 @@ BEGIN
     FROM generate_series(0, floor(plan.minutes)::int - 1) AS m
     ON CONFLICT DO NOTHING;
   END LOOP;
+
+  -- ── Walking plan (#3779): the Cardio Hub's walking week ───────────────────────────────────────
+  -- A walking plan is only a plan row (its targets are set from history on the first read, and its
+  -- state lives in the snapshot). Added only when the user has no active plan. This week's steps are
+  -- made-up, set for Monday to today so the week shows done, part-way and empty days.
+  IF NOT EXISTS (SELECT 1 FROM running_plans WHERE user_id = uid AND is_active) THEN
+    INSERT INTO running_plans (user_id, goal_kind, framework_key, fitness_snapshot, is_active, created_at)
+    VALUES (uid, 'walking', 'walking-heart-health', '{}'::jsonb, true, now() - interval '6 days');
+  END IF;
+  UPDATE body_metrics
+     SET steps = CASE (date - date_trunc('week', today::timestamp)::date)
+                   WHEN 0 THEN 9100 WHEN 1 THEN 8400 WHEN 2 THEN 3200 WHEN 3 THEN 0
+                   WHEN 4 THEN 7800 WHEN 5 THEN 8800 ELSE 6240 END
+   WHERE user_id = uid
+     AND date >= date_trunc('week', today::timestamp)::date AND date < today;
+  IF NOT EXISTS (SELECT 1 FROM body_metrics WHERE user_id = uid AND date = today) THEN
+    INSERT INTO body_metrics (user_id, date, steps) VALUES (uid, today, 6240);
+  ELSE
+    UPDATE body_metrics SET steps = 6240 WHERE user_id = uid AND date = today;
+  END IF;
 
   -- ── Body Battery: today's morning level, with no heart-rate readings yet ──────────────────────
   -- Energy's "Waiting for the ring's heart rate" state needs a readiness-sourced anchor. A read of

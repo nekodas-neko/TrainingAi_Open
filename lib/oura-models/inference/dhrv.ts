@@ -6,6 +6,7 @@
  * Infallible: any failure returns `null` so the caller keeps the measured/absent value.
  */
 import type { ModelRuntime } from './runtime'
+import { logWarn } from '@/lib/observability/log-error'
 
 const MODEL_FILE = 'dhrv_imputation_1_1_0.onnx'
 export const DHRV_FEATURES = 10
@@ -21,7 +22,7 @@ export async function runDhrvImputation(features: Float32Array, runtime: ModelRu
     const out = await session.run({ features: session.float32(features, [1, DHRV_FEATURES]) })
     return (out.dhrv.data as Float32Array)[0]
   } catch (err) {
-    console.warn('[dhrv] inference failed:', err)
+    logWarn('[dhrv] inference failed:', err)
     return null
   }
 }

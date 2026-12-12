@@ -153,6 +153,16 @@ node mobile/scripts/web-screens.mjs --click steps.json               # tap, then
 - Screenshots are 384 px wide and dark (`--light`, `--height N`, `--scale 2` change that), in
   `$TMPDIR/trainingai-web-screens` or `--out DIR`. `index.md` and `index.json` list screen → file
   → where it landed → whether a spinner was still showing → the console errors seen on it.
+- **It waits for a screen to finish loading.** A screen counts as still loading while it shows a
+  spinner or a first-paint placeholder (the element marked `testID="first-paint-placeholder"`,
+  which `HealthViewReady` and the Nutrition screen draw while their reads are out). On a cold
+  server the Health views wait for up to twelve reads whose routes compile on first request, so
+  the wait is long: up to 45 s per screen, set with `--wait SECONDS`. A screen still loading when
+  the limit passes is captured as it is, and `index.md` and `index.json` mark it "Still loading",
+  so nobody reads a skeleton as a result. The run prints, and `index.json` records as `waitedMs`,
+  how long each screen waited. A placeholder can paint just after a screen opens, so the wait looks
+  again after the settle pause and carries on if the screen went back to loading. While a click script has reads parked with `hold`, the
+  wait is cut to 2 s, since the screen cannot leave its placeholder.
 - A full run of 36 screens took 2½ to 4 minutes here, building and starting the server included.
   Never commit the screenshots.
 - The workout logger (`workout-log`) shows only a workout in progress in this browser's own
@@ -160,7 +170,16 @@ node mobile/scripts/web-screens.mjs --click steps.json               # tap, then
   the logger, start a workout from `workout-session` with a click script (that writes a workout to
   the local database).
 - A click script is a JSON array of steps: `{"open": "more"}`, `{"tap": "Data & Sync"}` (exact
-  text; add `"exact": false` for a part), `{"scroll": 600}`, `{"wait": 1000}`, `{"capture": "name"}`.
+  text; add `"exact": false` for a part), `{"scroll": 600}`, `{"wait": 1000}`, `{"capture": "name"}`,
+  `{"tapLabel": "More for Row"}` (an icon-only control, by its accessible label), `"index": 1` on a
+  tap for the second visible match, `{"measure": "name", "texts": ["Some text"]}` (writes
+  `measure-name.json`: the box in px of every focusable surface, its parent and each exact text,
+  to compare one build with another; use a tall `--height` so the whole screen is laid out), and
+  `{"hold": "<path regex>"}` (parks every GET to `/api/...` that matches, all of them with no
+  regex, so a screen can be measured while its server reads wait) and `{"release": true}` (lets
+  the parked requests through; measure again to compare), and
+  `{"fulfill": {"path": "/api/coach", "file": "reply.txt"}}`, which answers that path from a file
+  next to the script from then on: a Coach reply from a fixture, so no model is called.
 - `--serve` signs in, then keeps the proxy running for a person's own browser at
   `http://localhost:8099`; `--verbose` prints the app's console.
 

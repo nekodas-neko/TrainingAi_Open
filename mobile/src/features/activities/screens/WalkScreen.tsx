@@ -17,7 +17,7 @@ import {
   SwitchRow,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
@@ -37,7 +37,7 @@ export function WalkScreen({
   onBack: () => void;
   openActivity: () => void;
 }) {
-  const { today } = useHealthData(),
+  const { today } = useHealthClock(),
     { theme } = useTheme();
   const week = useWorkoutResource(cardioWeekSpec(today));
   const stats = useWorkoutResource(walkSegmentStatsSpec);
@@ -83,10 +83,14 @@ export function WalkScreen({
       return { ...value, config: next, selected: id };
     });
   }
+  // The effect fires when the draft loads or the week's plan arrives; it reads the latest `rec`
+  // and `select` through this ref.
+  const latest = useRef({ rec, select });
+  latest.current = { rec, select };
   useEffect(() => {
-    if (draft.ready && rec && !applied.current && !touched.current) {
+    if (draft.ready && latest.current.rec && !applied.current && !touched.current) {
       applied.current = true;
-      select('Today');
+      latest.current.select('Today');
     }
   }, [draft.ready, week.data]);
   function edit(key: keyof typeof config, value: number | boolean) {
@@ -197,8 +201,8 @@ export function WalkScreen({
           />
         </Grid>
         <AppText variant="micro" tone="muted">
-          Targets guide the intervals. Live step-rate, speed and heart-rate pacing need the
-          deferred device integrations.
+          Targets guide the intervals. Pacing by live step rate, speed or heart rate is not
+          available yet.
         </AppText>
       </Card>
       <SwitchRow

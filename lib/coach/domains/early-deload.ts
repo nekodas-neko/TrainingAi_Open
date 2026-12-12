@@ -2,7 +2,10 @@ import { and, eq, gte, inArray, isNull, lt } from 'drizzle-orm'
 import * as s from '@/lib/data/postgres/schema'
 import { aestMidnight } from '@trainingai/shared/date-utils'
 import { countSessionsSinceStart } from '@/lib/data/postgres/slices/programs'
-import type { Consequence, DomainHandler, Db, PreviewResult } from './types'
+import { DELETED_PROGRAM_UNDO } from './types'
+import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult } from './types'
+import { earlyDeloadApplies, EARLY_DELOAD_MANUAL_REFUSAL } from '@trainingai/shared/phase-engine'
+import { withDomainLock } from '../lock-wait'
 
 /**
  * Starting (or cancelling) a deload week ahead of schedule.
@@ -26,6 +29,7 @@ import type { Consequence, DomainHandler, Db, PreviewResult } from './types'
 interface DeloadState {
   programId: string
   programName: string
+  phaseMode: string
   earlyDeloadWeekStart: string | null
   sessionsPerCycle: number | null
   sessionsThisCycle: number
@@ -47,11 +51,12 @@ async function loadState(db: Db, userId: string, today: string, timezone: string
     .select({
       id: s.programs.id,
       name: s.programs.name,
+      phaseMode: s.programs.phaseMode,
       earlyDeloadWeekStart: s.programs.earlyDeloadWeekStart,
       sessionsPerCycle: s.programs.sessionsPerCycle,
     })
     .from(s.programs)
-    .where(and(eq(s.programs.userId, userId), eq(s.programs.isActive, true)))
+    .where(and(eq(s.programs.userId, userId), eq(s.programs.isActive, true), isNull(s.programs.deletedAt)))
     .limit(1)
   if (!program) return null
 
@@ -69,6 +74,7 @@ async function loadState(db: Db, userId: string, today: string, timezone: string
   return {
     programId: program.id,
     programName: program.name,
+    phaseMode: program.phaseMode,
     earlyDeloadWeekStart: program.earlyDeloadWeekStart ?? null,
     sessionsPerCycle: program.sessionsPerCycle,
     sessionsThisCycle: await countSessionsSinceStart(db, userId, program.id),
@@ -76,6 +82,8 @@ async function loadState(db: Db, userId: string, today: string, timezone: string
     deloadNow: program.earlyDeloadWeekStart != null,
   }
 }
+
+const UNDO_NOT_APPLICABLE_NOTE = 'The program is now run by hand, so the deload week was not put back.'
 
 export function earlyDeloadHandler(today: string, timezone: string): DomainHandler {
   return {
@@ -98,6 +106,12 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
             actual: String(state.deloadNow),
           }]
         : []
+
+      // A manual program has no deload to apply (#4114): decline in plain words, offer no Apply.
+      // Cancelling stays allowed so a leftover week from before this rule can be cleared.
+      if (change?.to === true && !earlyDeloadApplies(state.phaseMode)) {
+        return { consequences, drift, target: { id: state.programId, label: state.programName }, refusal: EARLY_DELOAD_MANUAL_REFUSAL }
+      }
 
       if (change?.to === true) {
         // Measured, not described. Sessions per cycle is the denominator the phase engine uses;
@@ -135,63 +149,86 @@ export function earlyDeloadHandler(today: string, timezone: string): DomainHandl
     },
 
     async apply(db, userId, patch, accepted) {
-      const state = await loadState(db, userId, today, timezone)
-      if (!state) return { ok: false, reason: 'not_found' }
+      // #4082: read, stale check and write under one lock per user and domain (see `withDomainLock`): a double
+      // tap used to pass the `from` check twice and write twice with the same "before".
+      return withDomainLock<HandlerApplyResult>(db, userId, 'early_deload', async t => {
+        const state = await loadState(t, userId, today, timezone)
+        if (!state) return { ok: false, reason: 'not_found' }
 
-      const change = accepted.find(c => c.field === 'deloadNow')
-      if (!change) return { ok: false, reason: 'invalid', detail: 'Nothing to change' }
-      if (Boolean(change.from) !== state.deloadNow) {
+        const change = accepted.find(c => c.field === 'deloadNow')
+        if (!change) return { ok: false, reason: 'invalid', detail: 'Nothing to change' }
+        if (Boolean(change.from) !== state.deloadNow) {
+          return {
+            ok: false,
+            reason: 'stale',
+            drift: [{
+              changeId: change.id,
+              field: 'deloadNow',
+              expected: String(change.from),
+              actual: String(state.deloadNow),
+            }],
+          }
+        }
+        if (change.to === state.deloadNow) {
+          return { ok: false, reason: 'invalid', detail: 'That is already the case' }
+        }
+
+        const starting = change.to === true
+        // Server-side, not only the card's wording: a direct apply on a manual program writes nothing.
+        if (starting && !earlyDeloadApplies(state.phaseMode)) {
+          return { ok: false, reason: 'invalid', detail: EARLY_DELOAD_MANUAL_REFUSAL }
+        }
+        await t.transaction(async tx => {
+          await tx.update(s.programs)
+            .set({ earlyDeloadWeekStart: starting ? today : null })
+            .where(and(eq(s.programs.id, state.programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
+          if (state.todaySessionIds.length > 0) {
+            await tx.update(s.workoutSessions)
+              .set({ isEarlyDeload: starting })
+              .where(and(
+                eq(s.workoutSessions.userId, userId),
+                inArray(s.workoutSessions.id, state.todaySessionIds),
+              ))
+          }
+        })
+
         return {
-          ok: false,
-          reason: 'stale',
-          drift: [{
-            changeId: change.id,
-            field: 'deloadNow',
-            expected: String(change.from),
-            actual: String(state.deloadNow),
-          }],
+          ok: true,
+          summary: starting
+            ? `Started a deload week on ${state.programName}`
+            : `Cancelled the deload week on ${state.programName}`,
+          beforeState: {
+            earlyDeloadWeekStart: state.earlyDeloadWeekStart,
+            sessionIds: state.todaySessionIds,
+            wasFlagged: !starting,
+          },
+          targetId: state.programId,
         }
-      }
-      if (change.to === state.deloadNow) {
-        return { ok: false, reason: 'invalid', detail: 'That is already the case' }
-      }
-
-      const starting = change.to === true
-      await db.transaction(async tx => {
-        await tx.update(s.programs)
-          .set({ earlyDeloadWeekStart: starting ? today : null })
-          .where(and(eq(s.programs.id, state.programId), eq(s.programs.userId, userId)))
-        if (state.todaySessionIds.length > 0) {
-          await tx.update(s.workoutSessions)
-            .set({ isEarlyDeload: starting })
-            .where(and(
-              eq(s.workoutSessions.userId, userId),
-              inArray(s.workoutSessions.id, state.todaySessionIds),
-            ))
-        }
+    
       })
-
-      return {
-        ok: true,
-        summary: starting
-          ? `Started a deload week on ${state.programName}`
-          : `Cancelled the deload week on ${state.programName}`,
-        beforeState: {
-          earlyDeloadWeekStart: state.earlyDeloadWeekStart,
-          sessionIds: state.todaySessionIds,
-          wasFlagged: !starting,
-        },
-        targetId: state.programId,
-      }
     },
 
     async undo(db, userId, targetId, before) {
+      // #4145: a program deleted since the change has nothing to put back. Refused, like the phase undo.
+      const [live] = await db.select({ id: s.programs.id }).from(s.programs)
+        .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt))).limit(1)
+      if (!live) return { ok: false, reason: 'invalid', detail: DELETED_PROGRAM_UNDO }
       const sessionIds = Array.isArray(before.sessionIds) ? (before.sessionIds as string[]) : []
       const wasFlagged = before.wasFlagged === true
+      // Undoing a CANCEL puts the week back. If the program was switched to manual since, a week would
+      // be written that the program ignores and the Coach could not start itself: restore nothing, the
+      // week stays cleared, and say so.
+      if (before.earlyDeloadWeekStart != null) {
+        const [program] = await db.select({ phaseMode: s.programs.phaseMode }).from(s.programs)
+          .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt))).limit(1)
+        if (program && !earlyDeloadApplies(program.phaseMode)) {
+          return { ok: true, note: UNDO_NOT_APPLICABLE_NOTE }
+        }
+      }
       await db.transaction(async tx => {
         await tx.update(s.programs)
           .set({ earlyDeloadWeekStart: (before.earlyDeloadWeekStart as string | null) ?? null })
-          .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId)))
+          .where(and(eq(s.programs.id, targetId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
         if (sessionIds.length > 0) {
           await tx.update(s.workoutSessions)
             .set({ isEarlyDeload: wasFlagged })

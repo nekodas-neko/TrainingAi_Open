@@ -1,4 +1,4 @@
-import { ACWR_THRESHOLDS } from '@trainingai/shared/ai-periodization/acwr'
+import { ACWR_THRESHOLDS, MONOTONY_HIGH } from '@trainingai/shared/ai-periodization/acwr'
 import { targetsForRunType } from './hr-targets'
 import { cutFor } from '@trainingai/shared/health/readiness-decision-thresholds'
 import type { FitnessSnapshot, Prescription, RunType } from './types'
@@ -34,7 +34,6 @@ const SHORT_SLEEP_HOURS = 5.5
 // monotony" band (Foster 1998) associated with elevated overtraining/illness risk — a portable,
 // scale-free flag (raw strain = load×monotony is in kg and not comparable across users, so the
 // gate reads monotony, not strain).
-const HIGH_MONOTONY = 2.0
 // A second hard run inside this window of the last completed quality session breaks 80/20 polarity.
 const HARD_RUN_SPACING_HOURS = 24
 
@@ -78,7 +77,7 @@ export function applyRecoveryGate(p: Prescription, i: RecoveryGateInputs): Recov
   }
   // Foster monotony: a week of same-every-day load carries overtraining/illness risk even when the
   // acute:chronic ratio looks fine — dial a hard run back until the week has more variation.
-  if (HARD.has(p.type) && i.monotony != null && i.monotony > HIGH_MONOTONY) {
+  if (HARD.has(p.type) && i.monotony != null && i.monotony > MONOTONY_HIGH) {
     escalate(SOFTEN); reasons.push('Your training load has been very samey day-to-day (high monotony) — an easy run adds the variation that keeps that from tipping into overtraining.')
   }
   // Polarity: no back-to-back quality days — a second hard run within a day of the last completed

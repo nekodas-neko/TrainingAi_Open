@@ -1,15 +1,17 @@
 import { View } from 'react-native';
+import { plural } from '@trainingai/shared/format/plural';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { slopTo } from '../../../shared/ui/touchSlop';
-import { transitionSecForEquipment } from '@trainingai/shared/workout/duration-model';
-import { AppButton, AppText, Icon, ProgressBar, Stack } from '../../../shared/ui';
-import { useClock, formatDuration } from '../../../shared/hooks/useClock';
+import { AppText, Icon, ProgressBar, Stack } from '../../../shared/ui';
+import { useClock, formatDuration, targetCountdown } from '../../../shared/hooks/useClock';
 import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
 import { workoutFlow } from '../logging/flow';
+import { readyTimer } from '../logging/ready-timer';
 import { usePipSourceRect } from '../pip/usePipSourceRect';
 import { activeElapsedMs, type WorkoutExercise, type WorkoutRecord } from '../logging/workout';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { RestRing } from './RestRing';
+import { restRingLabel } from '../logging/set-announcements';
 
 /** Whether the exercises are under way: the warm-up and the review have nothing to pause (#3255). */
 export function canPauseWorkout(workout: WorkoutRecord) {
@@ -25,7 +27,7 @@ export function canPauseWorkout(workout: WorkoutRecord) {
  * The Total clock, which is also the pause control: tap it to freeze every clock, tap again to
  * resume (#3255). It counts the time the workout was under way, so a pause is not in it.
  */
-export function SessionTimer({ workout }: { workout: WorkoutRecord; ring?: boolean }) {
+export function SessionTimer({ workout }: { workout: WorkoutRecord }) {
   const { theme } = useTheme();
   const journal = useWorkoutJournal();
   const paused = workout.pausedAt !== null;
@@ -116,9 +118,11 @@ export function PausedBanner({ workout }: { workout: WorkoutRecord }) {
   );
 }
 export function WarmupTimer({ workout }: { workout: WorkoutRecord }) {
+  const { theme } = useTheme();
   const now = useClock(workout.timers.warmup);
   const elapsed = Math.max(0, (now - workout.startedAt) / 1000);
   const done = elapsed >= workout.warmupGoalSeconds;
+  const countdown = targetCountdown(workout.warmupGoalSeconds, elapsed);
   if (!workout.timers.warmup) {
     return (
       <AppText variant="caption" tone="muted">
@@ -132,19 +136,31 @@ export function WarmupTimer({ workout }: { workout: WorkoutRecord }) {
         <AppText variant="micro" tone="brand">
           {done ? 'Warm-up guide elapsed · continue when ready' : 'WARM-UP GUIDE'}
         </AppText>
-        <AppText variant="micro" tone="muted">
-          {formatDuration(Math.max(0, workout.warmupGoalSeconds - elapsed))} remaining ·
-          guide {formatDuration(workout.warmupGoalSeconds)}
+        <AppText
+          variant="micro"
+          tone="muted"
+          accessibilityLabel={
+            countdown.over
+              ? `Warm-up guide over time by ${plural(countdown.seconds, 'second', 'seconds')}`
+              : undefined
+          }
+          style={countdown.over ? { color: theme.status.warning } : undefined}
+        >
+          {countdown.text} · guide {formatDuration(workout.warmupGoalSeconds)}
         </AppText>
       </Stack>
-      <ProgressBar value={elapsed / workout.warmupGoalSeconds} complete={done} />
+      <ProgressBar
+        value={elapsed / workout.warmupGoalSeconds}
+        complete={done}
+        color={countdown.over ? theme.status.warning : undefined}
+      />
       <AppText variant="micro" tone="muted">
         {workout.warmupGoalSource === 'selected'
           ? 'Your selected timer duration.'
           : workout.warmupGoalSource === 'budget'
-            ? 'Planning allowance: 15% of the session budget.'
+            ? '15% of your session time.'
             : 'Default 10-minute guide; no session time limit was chosen.'}{' '}
-        Time alone does not complete a warm-up. Adjust or hide it in Workout options.
+        The warm-up is done when you finish it, not when the time runs out. Change or hide this timer in Workout options.
       </AppText>
     </Stack>
   );
@@ -156,27 +172,43 @@ export function ReadyProgress({
   workout: WorkoutRecord;
   exercise: WorkoutExercise;
 }) {
+  const { theme } = useTheme();
   const clock = useClock(
     workout.timers.setup && exercise.readyStartedAt !== null && workout.pausedAt === null,
   );
   const now = workout.pausedAt ?? clock;
-  if (!workout.timers.setup || exercise.readyStartedAt === null) {
+  const timer = readyTimer(workout, exercise);
+  if (!timer) {
     return null;
   }
-  const elapsed = Math.max(0, (now - exercise.readyStartedAt) / 1000);
-  const total =
-    workout.timers.setupSeconds ?? transitionSecForEquipment(exercise.equipment);
+  const elapsed = Math.max(0, (now - timer.startedAt) / 1000);
+  const total = timer.seconds;
+  const countdown = targetCountdown(total, elapsed);
+  const warning = countdown.over ? { color: theme.status.warning } : undefined;
   return (
     <Stack gap="xs">
       <Stack direction="row" justify="space-between">
-        <AppText variant="micro" tone="muted">
-          Preparation
+        <AppText variant="micro" tone="muted" style={warning}>
+          {countdown.over ? 'Preparation · over time' : 'Preparation'}
         </AppText>
-        <AppText variant="micro" tone="muted">
-          {formatDuration(Math.max(0, total - elapsed))} remaining
+        <AppText
+          variant="micro"
+          tone="muted"
+          accessibilityLabel={
+            countdown.over
+              ? `Preparation over time by ${plural(countdown.seconds, 'second', 'seconds')}`
+              : undefined
+          }
+          style={warning}
+        >
+          {countdown.text}
         </AppText>
       </Stack>
-      <ProgressBar value={elapsed / total} complete={elapsed >= total} />
+      <ProgressBar
+        value={elapsed / total}
+        complete={elapsed >= total}
+        color={countdown.over ? theme.status.warning : undefined}
+      />
     </Stack>
   );
 }
@@ -198,7 +230,6 @@ export function RestCard({
   const paused = workout.pausedAt !== null;
   // Under a pause the rest stands where it was stopped; resuming moves its anchors on.
   const now = workout.pausedAt ?? clock;
-  const journal = useWorkoutJournal();
   const { theme } = useTheme();
   if (!workout.rest) {
     return null;
@@ -255,11 +286,7 @@ export function RestCard({
       {startable ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={
-            ringOvertime
-              ? `${elapsed - total}s overtime, tap to start`
-              : `${total - elapsed} seconds remaining, tap to skip`
-          }
+          accessibilityLabel={restRingLabel(ringOvertime, total)}
           onPress={onStartSet}
         >
           {ring}
@@ -268,35 +295,15 @@ export function RestCard({
         ring
       )}
       {startable && (
-        <AppText variant="caption" style={{ color: labelColor, opacity: 0.6 }}>
+        <AppText variant="caption" tone="muted" accessibilityLiveRegion="polite">
           {ringOvertime ? 'Rest complete · Tap to start' : 'Tap to start early'}
         </AppText>
       )}
       {controls && (
-        <>
-          <AppText variant="micro" tone="muted">
-            Actual rest {formatDuration(Math.max(0, (now - workout.rest.startedAt) / 1000))} ·
-            adjusted target {formatDuration(total)}
-          </AppText>
-          <Stack direction="row">
-            <AppButton
-              title="−30s"
-              variant="surface"
-              disabled={journal.busy || paused || total < 30}
-              onPress={() => {
-                void journal.controller?.adjustRest(workout.id, -30);
-              }}
-            />
-            <AppButton
-              title="+30s"
-              variant="surface"
-              disabled={journal.busy || paused || total > 86370}
-              onPress={() => {
-                void journal.controller?.adjustRest(workout.id, 30);
-              }}
-            />
-          </Stack>
-        </>
+        <AppText variant="micro" tone="muted">
+          Actual rest {formatDuration(Math.max(0, (now - workout.rest.startedAt) / 1000))} ·
+          adjusted target {formatDuration(total)}
+        </AppText>
       )}
     </Stack>
   );

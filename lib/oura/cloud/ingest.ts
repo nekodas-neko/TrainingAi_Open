@@ -21,6 +21,7 @@ import { withNightRescore, rescoreReadinessDocuments, readinessDocumentChanged, 
 import type { OuraCloudWrites } from './documents'
 import { reportOuraCloudIssue } from './report'
 import { stillRhrDaysBetween, stillRhrDaysForDocuments, type StillRhrRefresh } from './still-rhr'
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * Re-attributes the completed workouts a heart-rate write overlaps (#3078,
@@ -162,7 +163,7 @@ async function writeHeld(
       priorReadiness = new Map(derived.map(r => [r.day, r.readinessScore ?? null]))
     } catch (err) {
       // Unknown, so every day is treated as changed: one extra scoring beats a missed one.
-      console.error('[oura] could not read the days before a readiness document write:', err)
+      logError('[oura] could not read the days before a readiness document write:', err)
     }
   }
   await writer.upsertOuraDaily(userId, writes.daily, 'oura_cloud')

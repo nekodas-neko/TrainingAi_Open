@@ -2,7 +2,7 @@ import { deviceHealthName } from '../integrations/device-health/platform';
 import { UndoProvider } from '../shared/ui/undo/UndoProvider';
 import { ProfileDetailsScreen } from '../features/settings/screens/ProfileDetailsScreen';
 import { SessionExplainScreen } from '../features/workouts/screens/SessionExplainScreen';
-import { CoachProvider } from '../features/coach/CoachProvider';
+import { CoachProvider, useCoachLaunch, useCoachNavigator } from '../features/coach/CoachProvider';
 import { CoachScreen } from '../features/coach/screens/CoachScreen';
 import type { CoachScope } from '../features/coach/data/models';
 import type { Destination } from '../features/coach/components/CoachWidget';
@@ -16,18 +16,21 @@ import { LocalStorageProvider } from './providers/LocalStorageProvider';
 import { AppStartupGate } from './providers/AppStartupGate';
 import { useTheme } from '../shared/theme/ThemeProvider';
 import { useGeistFonts } from '../shared/theme/font-loading';
-import { Screen, Notice } from '../shared/ui';
+import { PageLayout, Notice } from '../shared/ui';
 import { useHealthContext } from '../features/health/HealthProvider';
-import { useHealthData } from '../features/health/data/HealthDataProvider';
+import { useHealthClock } from '../features/health/data/HealthDataProvider';
 import { useHome } from '../features/home/data/HomeProvider';
 import type { Tab } from './navigation/tabs';
 import * as stack from './navigation/stack';
+import { useStableCallbacks } from './navigation/useStableCallbacks';
 import type { Entry, Route } from './navigation/stack';
 import { TabBar } from './navigation/TabBar';
 import { usePreviewControls } from '../integrations/web-preview/controls';
 import { RetainedView } from '../shared/ui/RetainedView';
 import { ScrollToTop } from '../shared/ui/ScrollToTop';
 import { useAndroidBack } from '../shared/ui/useAndroidBack';
+import { OpenAccountProvider } from '../features/account/OpenAccount';
+import { clearAccountExports } from '../integrations/sharing/account-export';
 import { AccountProvider, useAccountContext } from '../features/account/AccountProvider';
 import { HomeScreen } from '../features/home/screens/HomeScreen';
 import { HealthScreen, type HealthPanel } from '../features/health/screens/HealthScreen';
@@ -51,6 +54,7 @@ import { ActiveWorkoutBar } from '../features/workouts/components/ActiveWorkoutB
 import { ClinicalScreen } from '../features/health/screens/ClinicalScreen';
 import { HealthDayScreen } from '../features/health/screens/HealthDayScreen';
 import { HealthWeekScreen } from '../features/health/screens/HealthWeekScreen';
+import { PlanProgressScreen } from '../features/health/screens/PlanProgressScreen';
 import { DataSyncScreen } from '../features/settings/screens/DataSyncScreen';
 import { AccountScreen } from '../features/settings/screens/AccountScreen';
 import { AboutScreen } from '../features/settings/screens/AboutScreen';
@@ -59,12 +63,19 @@ import { OuraScreen, takeInitialOuraReturn } from '../features/devices/screens/O
 import { SignedInDevicesScreen } from '../features/devices/screens/SignedInDevicesScreen';
 import { YearReviewScreen } from '../features/settings/screens/YearReviewScreen';
 import { CollectionScreen } from '../features/collection/screens/CollectionScreen';
+import { TrialsScreen } from '../features/trials/screens/TrialsScreen';
+import { MovementBalanceTrialScreen } from '../features/trials/screens/MovementBalanceTrialScreen';
+import { FriendPrWallTrialScreen } from '../features/trials/screens/FriendPrWallTrialScreen';
+import { TapeMeasurementsTrialScreen } from '../features/trials/screens/TapeMeasurementsTrialScreen';
+import { BehaviourInsightsTrialScreen } from '../features/trials/screens/BehaviourInsightsTrialScreen';
+import { SelfExperimentTrialScreen } from '../features/trials/screens/SelfExperimentTrialScreen';
 
 import { RunningScreen } from '../features/activities/screens/RunningScreen';
 import { WalkScreen } from '../features/activities/screens/WalkScreen';
 import { BaselinesScreen } from '../features/activities/screens/BaselinesScreen';
 import { CardioScreen } from '../features/activities/screens/CardioScreen';
-import { ActivityScreen } from '../features/activities/screens/ActivityScreen';
+import { CardioPlanScreen } from '../features/activities/screens/CardioPlanScreen';
+import { ActivityBoundary } from '../features/activities/screens/ActivityBoundary';
 import { WeighInBanner } from '../features/devices/components/WeighInBanner';
 import { AlertNavigation } from '../features/platform/components/AlertNavigation';
 import { TooOldScreen, useTooOldNotice } from '../features/platform/components/TooOldNotice';
@@ -85,7 +96,7 @@ installErrorReporting();
 function AppShell() {
   const health = useHealthContext();
   const home = useHome();
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const { dataReader } = useAccountContext();
   const accountKey = JSON.stringify([dataReader?.origin, dataReader?.userId]);
   const { theme } = useTheme();
@@ -112,7 +123,10 @@ function AppShell() {
     count: 0,
   });
   const [sleepRequest, setSleepRequest] = useState({ scope: '', date: '', count: 0 });
-  const openCoach = (scope: CoachScope = 'general') => open({ screen: 'coach', scope });
+  // #3896 steps 6-7: every way in goes through the launcher, so the Coach knows what it was opened about.
+  useCoachNavigator((scope) => open({ screen: 'coach', scope }));
+  const launchCoach = useCoachLaunch();
+  const openCoach = (scope: CoachScope = 'general') => launchCoach({}, scope);
   // The Coach stays under what it opens, so Back from Programs or the recorder returns to it.
   function coachDestination(destination: Destination) {
     if (destination === 'program_builder') open({ screen: 'programs' });
@@ -159,6 +173,8 @@ function AppShell() {
   useWidgetLaunch(!!dataReader, (target) => {
     if (target.kind === 'session') {
       openOn('Workout', { screen: 'workout-session', sessionId: target.id, fullOverride: false });
+    } else if (target.kind === 'collection') {
+      open({ screen: 'collection' });
     } else if (target.kind === 'train-instead') {
       // Home's own override (HomeRecommendation); the card then reads as a training day. A widget
       // tap usually cold-starts the app, before HomeProvider has opened the store, and the store
@@ -180,10 +196,12 @@ function AppShell() {
     openOn('Workout', { screen: 'workout-log', workoutId: id });
   const openDay = (date: string) => open({ screen: 'health-day', date });
   const openWeek = (week: string) => open({ screen: 'health-week', week });
+  const openPlanProgress = (fromRecap: boolean) =>
+    open(fromRecap ? { screen: 'plan-progress', fromRecap: true } : { screen: 'plan-progress' });
   const openHealthDetail = (next: HealthDetail) => open({ screen: 'health-detail', detail: next });
   const openPrograms = () => open({ screen: 'programs' });
   const openActivity = () => open({ screen: 'activity-recording' });
-  const fullScreen = !!current && !['health-data', 'settings'].includes(current.screen);
+  const fullScreen = !!current;
   // #3724. Below the server's minimum build, the notice covers the app; the data screen (export
   // and sync health) still opens over it, and the notice carries sign-out itself.
   const tooOld = useTooOldNotice();
@@ -195,6 +213,62 @@ function AppShell() {
     nutritionDate: (date) =>
       setNutritionDateRequest((value) => ({ scope: accountKey, date, count: value.count + 1 })),
     where: () => ({ tab, screen: current?.screen ?? null }),
+  });
+  // The five retained tab screens take their navigation from one object whose functions are the
+  // same on every render, so a render of this shell does not reach a screen that did not change.
+  const navigation = useStableCallbacks({
+    openCoach: () => openCoach(),
+    openNutritionCoach: () => openCoach('nutrition'),
+    openHealthDetail,
+    openHealthBody: () => {
+      selectTab('Health');
+      setHealthPanel('body');
+    },
+    openDay,
+    openWeek,
+    openNutrition: (review?: boolean, date?: string) => {
+      selectTab('Nutrition');
+      if (date) {
+        setNutritionDateRequest((value) => ({
+          scope: accountKey,
+          date,
+          count: value.count + 1,
+        }));
+      }
+      if (review) {
+        setNutritionReviewRequest((value) => ({ scope: accountKey, count: value.count + 1 }));
+      }
+    },
+    openSleep: (date: string) => {
+      selectTab('Health');
+      setHealthPanel('body');
+      setSleepRequest((value) => ({ scope: accountKey, date, count: value.count + 1 }));
+    },
+    openSession,
+    openWorkout,
+    openMore: () => selectTab('More'),
+    openAdmin: () => open({ screen: 'more-admin' }),
+    openPrograms,
+    openExplanation: (id: string) => open({ screen: 'session-explain', sessionId: id }),
+    openStats: () => {
+      selectTab('Health');
+      setHealthPanel('training');
+    },
+    openCollection: () => open({ screen: 'collection' }),
+    openPlanProgress: () => openPlanProgress(false),
+    openDevices: () => open({ screen: 'more-devices' }),
+    openSettings,
+    openCardio: () => open({ screen: 'cardio' }),
+    openFriendProfile: (id: string) => open({ screen: 'friend-profile', friendId: id }),
+    openAccount: () => open({ screen: 'more-account' }),
+    openClinical: () => open({ screen: 'clinical' }),
+    openGoals: () => open({ screen: 'profile-goals' }),
+    openProfile: () => open({ screen: 'profile-details' }),
+    openAppleHealth: () => open({ screen: 'health-data' }),
+    openData: () => open({ screen: 'more-data' }),
+    openAbout: () => open({ screen: 'more-about' }),
+    openYear: () => open({ screen: 'year-review' }),
+    openTrials: () => open({ screen: 'more-trials' }),
   });
   // Android Back with nothing open: any tab but Home goes Home; Home leaves the app. Registered
   // only then, so it never competes with an open screen's own handler.
@@ -235,7 +309,24 @@ function AppShell() {
           />
         );
       case 'running':
-        return <RunningScreen key={accountKey} onBack={back} openActivity={openActivity} />;
+        return (
+          <RunningScreen
+            key={accountKey}
+            onBack={back}
+            openActivity={openActivity}
+            openAccount={() => open({ screen: 'more-account' })}
+            openPlanChoice={() => open({ screen: 'cardio-plan' })}
+            startInSetup={'setup' in entry && entry.setup === true}
+          />
+        );
+      case 'cardio-plan':
+        return (
+          <CardioPlanScreen
+            key={accountKey}
+            onBack={back}
+            openRunningGoals={() => open({ screen: 'running', setup: true })}
+          />
+        );
       case 'guided-walk':
         return <WalkScreen key={accountKey} onBack={back} openActivity={openActivity} />;
       case 'fitness-baselines':
@@ -246,14 +337,17 @@ function AppShell() {
             key={accountKey}
             onBack={back}
             openRunning={() => open({ screen: 'running' })}
+            openPlanChoice={() => open({ screen: 'cardio-plan' })}
             openWalk={() => open({ screen: 'guided-walk' })}
             openBaselines={() => open({ screen: 'fitness-baselines' })}
             openActivity={openActivity}
-            openSettings={openSettings}
+            openAccount={() => open({ screen: 'more-account' })}
           />
         );
       case 'activity-recording':
-        return <ActivityScreen key={accountKey} onBack={back} onSaved={back} />;
+        return (
+          <ActivityBoundary key={accountKey} onBack={back} />
+        );
       case 'more-data':
         return <DataSyncScreen onBack={back} />;
       case 'more-about':
@@ -273,9 +367,34 @@ function AppShell() {
       case 'more-signed-in-devices':
         return <SignedInDevicesScreen onBack={back} />;
       case 'year-review':
-        return <YearReviewScreen onBack={back} />;
+        return <YearReviewScreen onBack={back} openAccount={() => open({ screen: 'more-account' })} />;
       case 'collection':
         return <CollectionScreen onBack={back} />;
+      case 'more-trials':
+        return (
+          <TrialsScreen
+            key={accountKey}
+            onBack={back}
+            openTrial={(screen) => open({ screen })}
+            openAccount={() => open({ screen: 'more-account' })}
+          />
+        );
+      case 'more-trial-movement':
+        return <MovementBalanceTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-tape':
+        return <TapeMeasurementsTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-behaviour':
+        return <BehaviourInsightsTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-experiment':
+        return <SelfExperimentTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-pr-wall':
+        return (
+          <FriendPrWallTrialScreen
+            key={accountKey}
+            onBack={back}
+            openProfile={(id) => open({ screen: 'friend-profile', friendId: id })}
+          />
+        );
       case 'health-detail':
         return (
           <HealthDetailScreen
@@ -288,8 +407,9 @@ function AppShell() {
         return (
           <WorkoutLogScreen
             openCoach={() => openCoach()}
+            openPlanProgress={() => openPlanProgress(true)}
             workoutId={entry.workoutId}
-            openSettings={openSettings}
+            openAccount={() => open({ screen: 'more-account' })}
             closeWorkout={back}
             minimizeWorkout={() => selectTab('Home')}
           />
@@ -307,7 +427,7 @@ function AppShell() {
           <SessionScreen
             sessionId={entry.sessionId}
             initialFullOverride={entry.fullOverride}
-            openSettings={openSettings}
+            openAccount={() => open({ screen: 'more-account' })}
             // The workout takes the session's place: closing it returns to where the session
             // was opened from, not to a session that has already been started.
             openWorkout={(id) =>
@@ -318,7 +438,14 @@ function AppShell() {
         );
       case 'programs':
         return (
-          <ProgramsScreen onBack={back} openBuilder={() => open({ screen: 'program-builder' })} />
+          <ProgramsScreen
+            onBack={back}
+            openBuilder={() => open({ screen: 'program-builder' })}
+            openInjuries={() => {
+              selectTab('Health');
+              setHealthPanel('body');
+            }}
+          />
         );
       case 'program-builder':
         return <AIProgramBuilder onBack={back} onSaved={back} />;
@@ -326,12 +453,17 @@ function AppShell() {
         return <ExerciseLibraryScreen onBack={back} />;
       case 'profile-goals':
         return (
-          <ProfileGoalsScreen onBack={back} openProfile={() => open({ screen: 'profile-details' })} />
+          <ProfileGoalsScreen
+            onBack={back}
+            openProfile={() => open({ screen: 'profile-details' })}
+            openAccount={() => open({ screen: 'more-account' })}
+          />
         );
       case 'profile-details':
         return (
           <ProfileDetailsScreen
             onBack={back}
+            openAccount={() => open({ screen: 'more-account' })}
             openClinical={() => open({ screen: 'clinical' })}
             openBaselines={() => open({ screen: 'fitness-baselines' })}
             openHealthBody={() => {
@@ -354,13 +486,16 @@ function AppShell() {
         return (
           <HealthWeekScreen key={`${accountKey}:${entry.week}`} week={entry.week} onBack={back} />
         );
+      case 'plan-progress':
+        return <PlanProgressScreen key={accountKey} onBack={back} fromRecap={entry.fromRecap} />;
       case 'health-data':
       case 'settings':
         return (
-          <Screen
+          <PageLayout
             title={entry.screen === 'health-data' ? deviceHealthName : 'Settings'}
-            backLabel={tab}
             onBack={back}
+            scroll
+            contentStyle={{ paddingBottom: theme.spacing.xxl, gap: theme.spacing.xl }}
           >
             {entry.screen === 'health-data' ? <DataScreen /> : <SettingsScreen />}
             {health.error && entry.screen === 'health-data' && (
@@ -370,7 +505,7 @@ function AppShell() {
                 error
               />
             )}
-          </Screen>
+          </PageLayout>
         );
     }
   }
@@ -388,49 +523,22 @@ function AppShell() {
       <RetainedView key={`home:${accountKey}`} active={!current && tab === 'Home'}>
         <ScrollToTop.Provider value={scrollTop.Home ?? 0}>
           <HomeScreen
-            openCoach={() => openCoach()}
-            openHealthDetail={openHealthDetail}
-            openHealthBody={() => {
-              selectTab('Health');
-              setHealthPanel('body');
-            }}
-            openDay={openDay}
-            openWeek={openWeek}
-            openNutrition={(review, date) => {
-              selectTab('Nutrition');
-              if (date) {
-                setNutritionDateRequest((value) => ({
-                  scope: accountKey,
-                  date,
-                  count: value.count + 1,
-                }));
-              }
-              if (review) {
-                setNutritionReviewRequest((value) => ({
-                  scope: accountKey,
-                  count: value.count + 1,
-                }));
-              }
-            }}
-            openSleep={(date) => {
-              selectTab('Health');
-              setHealthPanel('body');
-              setSleepRequest((value) => ({
-                scope: accountKey,
-                date,
-                count: value.count + 1,
-              }));
-            }}
-            openSession={openSession}
-            openWorkout={openWorkout}
-            openMore={() => selectTab('More')}
-            openPrograms={openPrograms}
-            openExplanation={(id) => open({ screen: 'session-explain', sessionId: id })}
-            openStats={() => {
-              selectTab('Health');
-              setHealthPanel('training');
-            }}
-            openCollection={() => open({ screen: 'collection' })}
+            openCoach={navigation.openCoach}
+            openHealthDetail={navigation.openHealthDetail}
+            openHealthBody={navigation.openHealthBody}
+            openDay={navigation.openDay}
+            openWeek={navigation.openWeek}
+            openNutrition={navigation.openNutrition}
+            openSleep={navigation.openSleep}
+            openSession={navigation.openSession}
+            openWorkout={navigation.openWorkout}
+            openMore={navigation.openMore}
+            openAccount={navigation.openAccount}
+            openAdmin={navigation.openAdmin}
+            openPrograms={navigation.openPrograms}
+            openExplanation={navigation.openExplanation}
+            openStats={navigation.openStats}
+            openCollection={navigation.openCollection}
           />
         </ScrollToTop.Provider>
       </RetainedView>
@@ -440,29 +548,30 @@ function AppShell() {
             sleepRequest={sleepRequest.scope === accountKey ? sleepRequest : undefined}
             panel={healthPanel}
             onPanelChange={setHealthPanel}
-            openDetail={openHealthDetail}
-            openDevices={() => open({ screen: 'more-devices' })}
-            openPrograms={openPrograms}
-            openSettings={openSettings}
-            openDay={openDay}
-            openWeek={openWeek}
+            openDetail={navigation.openHealthDetail}
+            openPlanProgress={navigation.openPlanProgress}
+            openDevices={navigation.openDevices}
+            openPrograms={navigation.openPrograms}
+            openAccount={navigation.openAccount}
+            openDay={navigation.openDay}
+            openWeek={navigation.openWeek}
           />
         </ScrollToTop.Provider>
       </RetainedView>
       <RetainedView key={`workout:${accountKey}`} active={!current && tab === 'Workout'}>
         <WorkoutScreen
-          openCardio={() => open({ screen: 'cardio' })}
-          openSettings={openSettings}
-          openWorkout={openWorkout}
-          openSession={openSession}
-          openPrograms={openPrograms}
+          openCardio={navigation.openCardio}
+          openAccount={navigation.openAccount}
+          openWorkout={navigation.openWorkout}
+          openSession={navigation.openSession}
+          openPrograms={navigation.openPrograms}
         />
       </RetainedView>
       <RetainedView key={`nutrition:${accountKey}`} active={!current && tab === 'Nutrition'}>
         <ScrollToTop.Provider value={scrollTop.Nutrition ?? 0}>
           <NutritionScreen
-            openCoach={() => openCoach('nutrition')}
-            openSettings={openSettings}
+            openCoach={navigation.openNutritionCoach}
+            openAccount={navigation.openAccount}
             dateRequest={
               nutritionDateRequest.scope === accountKey ? nutritionDateRequest : undefined
             }
@@ -478,20 +587,21 @@ function AppShell() {
       <RetainedView key={`more:${accountKey}`} active={!current && tab === 'More'}>
         <ScrollToTop.Provider value={scrollTop.More ?? 0}>
           <MoreScreen
-            openFriendProfile={(id) => open({ screen: 'friend-profile', friendId: id })}
-            openSettings={openSettings}
-            openAccount={() => open({ screen: 'more-account' })}
-            openPrograms={openPrograms}
-            openClinical={() => open({ screen: 'clinical' })}
-            openGoals={() => open({ screen: 'profile-goals' })}
-            openProfile={() => open({ screen: 'profile-details' })}
-            openAppleHealth={() => open({ screen: 'health-data' })}
-            openData={() => open({ screen: 'more-data' })}
-            openDevices={() => open({ screen: 'more-devices' })}
-            openAbout={() => open({ screen: 'more-about' })}
-            openAdmin={() => open({ screen: 'more-admin' })}
-            openYear={() => open({ screen: 'year-review' })}
-            openCollection={() => open({ screen: 'collection' })}
+            openFriendProfile={navigation.openFriendProfile}
+            openSettings={navigation.openSettings}
+            openAccount={navigation.openAccount}
+            openPrograms={navigation.openPrograms}
+            openClinical={navigation.openClinical}
+            openGoals={navigation.openGoals}
+            openProfile={navigation.openProfile}
+            openAppleHealth={navigation.openAppleHealth}
+            openData={navigation.openData}
+            openDevices={navigation.openDevices}
+            openAbout={navigation.openAbout}
+            openAdmin={navigation.openAdmin}
+            openYear={navigation.openYear}
+            openCollection={navigation.openCollection}
+            openTrials={navigation.openTrials}
           />
         </ScrollToTop.Provider>
       </RetainedView>
@@ -507,7 +617,9 @@ function AppShell() {
       {nav.stack.map((entry) =>
         entry.screen === 'coach' ? null : (
           <RetainedView key={`${entry.key}:${accountKey}`} active={entry === current}>
-            {screenFor(entry)}
+            <OpenAccountProvider open={() => open({ screen: 'more-account' })}>
+              {screenFor(entry)}
+            </OpenAccountProvider>
           </RetainedView>
         ),
       )}
@@ -552,6 +664,19 @@ function ErrorReportConnection() {
   }, [dataReader]);
   return null;
 }
+/**
+ * A finished data export stays in the cache until the app it was shared with has read it (#4483).
+ * It is cleared at the next launch and whenever the signed-in account changes, so one person's
+ * export is never left on the phone for the next.
+ */
+function ExportFileCleanup() {
+  const { dataReader } = useAccountContext();
+  const who = dataReader?.userId ?? null;
+  useEffect(() => {
+    clearAccountExports();
+  }, [who]);
+  return null;
+}
 function NativeInteractions() {
   const { dataReader } = useAccountContext();
   const scope = JSON.stringify([dataReader?.origin, dataReader?.userId]);
@@ -570,6 +695,7 @@ export default function App() {
       <AccountProvider>
         <ErrorReportConnection />
         <WorkoutStatusAccountGuard />
+        <ExportFileCleanup />
         <LocalStorageProvider>
           <AppProvider>
             <AppStartupGate>

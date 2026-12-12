@@ -1,8 +1,11 @@
 import { randomUUID } from 'expo-crypto';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { scanIfOpen } from '../data/analysis-guards';
+import { clearDraftsInBackground, pressLock } from '../data/press-guards';
 import { Image } from 'react-native';
 import { z } from 'zod';
 import { PhotoPreparationError } from '../../../integrations/nutrition/image-encoding';
+import { CameraDeniedError } from '../../../integrations/nutrition/camera-permission';
 import { pickNutritionImage, pickNutritionThumbnail } from '../../../integrations/nutrition/photo';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import {
@@ -25,16 +28,19 @@ import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { foodSchema, type SavedMeal, type Scan } from '../data/models';
 import { useNutrition } from '../data/NutritionProvider';
-import { ingredientAmountLabel, qtyFromInput } from '../data/quantities';
+import { ingredientAmountLabel } from '../data/quantities';
+import { QuantityStepper } from './QuantityStepper';
 import { recipeDuplicate, recipeTotals, scanRecipe } from '../data/recipes';
 import { IngredientPicker } from './IngredientPicker';
+import { OpenSettingsButton } from './OpenSettingsButton';
 import { MealLabelSheet } from './MealLabelSheet';
 import { SavedMealList } from './SavedMealList';
 import { MacroLine } from './NutritionElements';
 import { aiFailureText } from '../../account/api/client';
 import { readRecipeScan, recipePhotoError } from '../data/scan-response';
-import { failureNotice } from '../../../core/reporting/index.ts';
+import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { keeperItems } from '../data/retired-foods';
+import { saveErrorMessage } from '../data/food-values';
 const editorSchema = z.object({
   name: z.string(),
   servings: z.string(),
@@ -77,6 +83,7 @@ export function RecipesSheet({
   const [bulk, setBulk] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cameraOff, setCameraOff] = useState(false);
   const [bucket, setBucket] = useState(n.view.mealTypes[0]?.id ?? '');
   const [portions, setPortions] = useState('1');
   const [seed, setSeed] = useState(initial);
@@ -89,6 +96,14 @@ export function RecipesSheet({
   const { theme } = useTheme();
   const draft = useWorkoutDraft(`recipe-editor:${editor ?? 'closed'}`, editorSchema, seed);
   const d = draft.value;
+  // Set once the sheet is closed: a photo still being picked then starts no model call (#4463).
+  const abandoned = useRef(false);
+  useEffect(() => {
+    abandoned.current = false;
+    return () => {
+      abandoned.current = true;
+    };
+  }, []);
   function edit(meal?: SavedMeal, duplicate = false) {
     setCopy(duplicate);
     setSeed(
@@ -114,7 +129,10 @@ export function RecipesSheet({
     return food ? [{ ...item, food }] : [];
   });
   const aggregate = recipeTotals(d.items, known);
-  async function save(force = false) {
+  // #4431. One write per press: a second tap before the first resolves does nothing.
+  const lock = useRef(pressLock()).current;
+  const save = (force = false) => lock(() => saveNow(force), 'editor');
+  async function saveNow(force = false) {
     if (!n.store || busy) {
       return;
     }
@@ -144,10 +162,17 @@ export function RecipesSheet({
         date,
         d.items.flatMap((i) => (i.food ? [{ ...i.food, quantityMultiplier: 1 }] : [])),
       );
-      await resources?.clearDraft(`recipe-editor:${editor}`);
+      // The meal is saved: close first, clear the draft behind it (#4431).
       setEditor(null);
+      if (resources) {
+        void clearDraftsInBackground(
+          [`recipe-editor:${editor}`],
+          (key) => resources.clearDraft(key),
+          reportError,
+        );
+      }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save this meal.');
+      setError(saveErrorMessage(cause, 'Could not save this meal.', { food: true }));
     } finally {
       setBusy(false);
     }
@@ -198,14 +223,16 @@ export function RecipesSheet({
     }
     setBusy(true);
     setError(null);
+    setCameraOff(false);
     let image: Awaited<ReturnType<typeof pickNutritionImage>>;
     try {
       image = await pickNutritionImage(camera);
     } catch (cause) {
+      setCameraOff(cause instanceof CameraDeniedError);
       setError(
-        cause instanceof PhotoPreparationError
+        cause instanceof PhotoPreparationError || cause instanceof CameraDeniedError
           ? cause.message
-          : 'Could not prepare the photo. Check camera/photo permission and the latest development build, then try again.',
+          : 'Could not prepare the photo. Try again.',
       );
       setBusy(false);
       return;
@@ -215,12 +242,18 @@ export function RecipesSheet({
       return;
     }
     try {
-      const raw = await resources.connection.post('/api/nutrition/scan', {
-        image: image.base64,
-        mimeType: image.mimeType,
-        imageKind: 'recipe',
-        region: n.region,
+      // The picker and the photo preparation can outlast the sheet: a closed one makes no call.
+      const raw = await scanIfOpen({
+        scan: () =>
+          resources.connection.post('/api/nutrition/scan', {
+            image: image.base64,
+            mimeType: image.mimeType,
+            imageKind: 'recipe',
+            region: n.region,
+          }),
+        abandoned: () => abandoned.current,
       });
+      if (raw === null) return;
       applyImport(readRecipeScan(raw), image.thumbnail);
     } catch (cause) {
       setError(recipePhotoError(cause));
@@ -235,7 +268,7 @@ export function RecipesSheet({
         draft.setValue({ ...d, imageDataUri: image.thumbnail });
       }
     } catch {
-      setError('Photo selection needs the latest development build and permission.');
+      setError('Could not choose that photo. Try again.');
     }
   }
   return (
@@ -353,23 +386,23 @@ export function RecipesSheet({
                     }
                   />
                 </Stack>
-                <NumericStepper
+                <QuantityStepper
                   label={`${item.food.name} grams`}
-                  value={String(Math.round(item.food.servingSizeG * item.quantityMultiplier))}
+                  shown={String(Math.round(item.food.servingSizeG * item.quantityMultiplier))}
+                  quantity={item.quantityMultiplier}
+                  unit="g"
+                  servingSizeG={item.food.servingSizeG}
                   min={0.1}
                   max={5000}
                   step={5}
-                  onChange={(raw) => {
-                    const q = qtyFromInput(raw, 'g', item.food.servingSizeG);
-                    if (q != null) {
-                      draft.setValue({
-                        ...d,
-                        items: d.items.map((x, i) =>
-                          i === index ? { ...x, quantityMultiplier: q } : x,
-                        ),
-                      });
-                    }
-                  }}
+                  onQuantity={(q) =>
+                    draft.setValue({
+                      ...d,
+                      items: d.items.map((x, i) =>
+                        i === index ? { ...x, quantityMultiplier: q } : x,
+                      ),
+                    })
+                  }
                 />
               </Card>
             ))}
@@ -407,6 +440,7 @@ export function RecipesSheet({
                 />
               </Stack>
             </Disclosure>
+            {cameraOff && <OpenSettingsButton />}
             {error?.includes('already exists') && (
               <AppButton title="Save a copy" onPress={() => void save(true)} />
             )}
@@ -457,7 +491,8 @@ export function RecipesSheet({
           title="Save selected recipes"
           busy={busy}
           disabled={!choices.length}
-          onPress={async () => {
+          onPress={() =>
+            void lock(async () => {
             setBusy(true);
             try {
               let skipped = 0;
@@ -504,7 +539,8 @@ export function RecipesSheet({
             } finally {
               setBusy(false);
             }
-          }}
+            }, 'scan')
+          }
         />
       </Sheet>
       <Sheet
@@ -544,17 +580,19 @@ export function RecipesSheet({
               title="Log meal"
               disabled={!bucket}
               busy={busy}
-              onPress={async () => {
-                setBusy(true);
-                try {
-                  await onLog(selected, bucket, Number(portions));
-                  setSelected(null);
-                } catch (failure) {
-                  setError(failureNotice('Could not log this meal.', failure));
-                } finally {
-                  setBusy(false);
-                }
-              }}
+              onPress={() =>
+                void lock(async () => {
+                  setBusy(true);
+                  try {
+                    await onLog(selected, bucket, Number(portions));
+                    setSelected(null);
+                  } catch (failure) {
+                    setError(failureNotice('Could not log this meal.', failure));
+                  } finally {
+                    setBusy(false);
+                  }
+                }, 'log')
+              }
             />
             {selected.items.map((item) => (
               <ListRow

@@ -72,6 +72,7 @@ function fixture() {
     [];
   // #3638: a push the server refuses for good, and a log it takes but its day read never lists.
   const refused = new Set<string>();
+  let pushes = 0;
   const hidden = new Set<string>();
   const storage = {
     get: async (key: string) => disk.get(key) ?? null,
@@ -141,14 +142,16 @@ function fixture() {
         }
         return { date: mark.date, complete: mark.complete };
       }
-      const op = (body as { mutations: typeof sent }).mutations[0];
+      pushes++;
+      const errors: { id: string; domain: string; date: string; error: string }[] = [];
+      let processed = 0;
+      for (const op of (body as { mutations: typeof sent }).mutations) {
       sent.push(op);
       if (refused.has(String(op.payload.id))) {
-        return {
-          processed: 0,
-          errors: [{ id: op.id, domain: op.domain, date: op.date, error: 'FK ownership check failed' }],
-        };
+        errors.push({ id: op.id, domain: op.domain, date: op.date, error: 'FK ownership check failed' });
+        continue;
       }
+      processed++;
       if (!applied.has(op.id)) {
         applied.add(op.id);
         if (op.domain === 'supplement_logs') {
@@ -182,11 +185,12 @@ function fixture() {
           }
         }
       }
+      }
       if (lost) {
         lost = false;
         throw new Error('reply lost');
       }
-      return { processed: 1, errors: [] };
+      return { processed, errors };
     },
   };
   const make = () =>
@@ -222,6 +226,7 @@ function fixture() {
     },
     refused,
     hidden,
+    pushes: () => pushes,
   };
 }
 async function ready(f: ReturnType<typeof fixture>) {
@@ -267,7 +272,7 @@ test('a food logged on the phone and not yet synced moves the card and today\'s 
   assert.equal(days[1].calories, 195);
   assert.equal(days[1].proteinG, 3);
   assert.deepEqual(days[0], week[0]);
-  assert.deepEqual(loggedAverage(days), { days: 2, calories: 998 });
+  assert.deepEqual(loggedAverage(days), { days: 2, average: 998 });
   store.cancel();
 });
 test('nutrition queues food before its log and survives reopening offline', async () => {
@@ -980,7 +985,8 @@ test('a nutrition change the server refuses for good is set aside, and the next 
   f.online(true);
   await syncTimes(store, 3);
   assert.equal(store.failed().length, 0, 'held and retried before it is set aside');
-  assert.equal(f.logs.length, 0, 'the queue waits behind a change not yet set aside');
+  // #4429: both changes go in one push; the server refuses the first alone, so the second lands.
+  assert.equal(f.logs.length, 1, 'only the change the server refused waits');
   await syncTimes(store, 2);
   assert.deepEqual(
     store.failed().map((item) => [item.list, item.label, item.date, item.attempts]),
@@ -1054,10 +1060,10 @@ test('a failed read of the day is never counted against the change', async () =>
   assert.equal(store.getSnapshot().operations.length, 0);
 });
 
-// #3654. The server's pull cursor now overlaps: a drained page cursors ten minutes behind the pull's
-// start, and a page can re-send rows an earlier page already carried. A backdated dose's readback
-// must still find its row and finish, whichever page carries it and however often.
-test('a backdated dose is confirmed when the pull re-sends rows across pages', async () => {
+// #4339 (was #3654). A backdated dose's readback asks one owner-scoped route for that supplement's logs
+// on that day. It never downloads the sync delta, finds its row among other rows and duplicates, and
+// confirms a delete from the tombstone.
+function doseReadbackFixture(rows: Record<string, unknown>[]) {
   const f = fixture();
   f.supplements.push(
     supplementSchema.parse({
@@ -1073,31 +1079,51 @@ test('a backdated dose is confirmed when the pull re-sends rows across pages', a
       loggedToday: false,
     }),
   );
-  const yesterday = '2026-10-10';
-  const other = { supplementId: id(141), logDate: yesterday, source: 'manual', amount: 1, unit: 'g', doseText: null };
-  const ours = { supplementId: id(140), logDate: yesterday, source: 'manual', amount: 5, unit: 'g', doseText: null };
-  const pages = [
-    // A page cut short: the cursor is the page's last stamp, ahead of `since`.
-    { supplementLogs: [other], syncedAt: '2026-10-10T01:00:00.000Z', hasMore: true },
-    // The next page re-sends the row the first page carried, then ours, twice over.
-    { supplementLogs: [other, ours, ours], syncedAt: '2026-10-11T02:50:00.000Z', hasMore: false },
-  ];
-  const asked: string[] = [];
+  const asked: { path: string; query?: Record<string, string> }[] = [];
   const get = f.connection.get;
   f.connection.get = async (path: string, query?: Record<string, string>) => {
-    if (path.endsWith('/api/sync/pull')) {
-      asked.push(query?.since ?? '');
-      return pages[asked.length - 1] ?? { supplementLogs: [], syncedAt: '2026-10-11T02:50:00.000Z', hasMore: false };
+    asked.push({ path, query });
+    if (path === `/api/supplements/${id(140)}/log/range`) {
+      return { logs: rows };
     }
     return get(path, query);
   };
+  return { f, asked };
+}
+const readbackDay = '2026-10-10';
+const ourRow = (extra: Record<string, unknown> = {}) => ({
+  supplementId: id(140),
+  logDate: readbackDay,
+  source: 'manual',
+  amount: 5,
+  unit: 'g',
+  doseText: null,
+  deletedAt: null,
+  ...extra,
+});
+
+test('a backdated dose is confirmed by one read of that supplement and day, never the sync delta (#4339)', async () => {
+  const other = ourRow({ supplementId: id(141), amount: 1 });
+  const { f, asked } = doseReadbackFixture([other, ourRow(), ourRow()]);
   const store = await ready(f);
   await store.refresh('supplements', date);
-  await store.logSupplement(store.view(date).supplements[0], yesterday);
+  await store.logSupplement(store.view(date).supplements[0], readbackDay);
   await store.sync();
   assert.equal(store.getSnapshot().operations.length, 0, store.getSnapshot().error ?? '');
-  assert.equal(asked.length, 2);
-  assert.equal(asked[1], '2026-10-10T01:00:00.000Z');
+  assert.equal(asked.filter((x) => x.path.endsWith('/api/sync/pull')).length, 0);
+  const reads = asked.filter((x) => x.path.endsWith('/log/range'));
+  assert.equal(reads.length, 1);
+  assert.deepEqual(reads[0].query, { from: readbackDay, to: readbackDay });
+});
+
+test('a backdated dose whose row reads back with another amount is not confirmed (#4339)', async () => {
+  const { f, asked } = doseReadbackFixture([ourRow({ amount: 9 })]);
+  const store = await ready(f);
+  await store.refresh('supplements', date);
+  await store.logSupplement(store.view(date).supplements[0], readbackDay);
+  await syncTimes(store, 2);
+  assert.equal(store.getSnapshot().operations.length, 1);
+  assert.equal(asked.filter((x) => x.path.endsWith('/api/sync/pull')).length, 0);
 });
 
 // #3670 ②. `nutrition_targets.calories` is an integer: a decimal answered 500 and the queue re-sent
@@ -1157,4 +1183,129 @@ test('a decimal calorie target queued by an earlier build loads, uploads and doe
   assert.deepEqual(server.puts.at(-1), { calories: 2150 });
   assert.equal(store.getSnapshot().http.length, 0);
   assert.equal(store.view(date).targets.calories, 2150);
+});
+
+// #4317. A target could be set but never cleared: the editor dropped blank fields, the route turned
+// an explicit null into "leave it", and the read-back skipped the key, so the save looked fine.
+test('a blank targets field is sent as null and a field the draft lacks is left out (#4317)', async () => {
+  const { targetsPayload } = await import('../src/features/nutrition/data/targets-payload.ts');
+  assert.deepEqual(targetsPayload({ calories: '2100', proteinG: ' ', carbsG: '240' }), {
+    calories: 2100,
+    proteinG: null,
+    carbsG: 240,
+  });
+});
+
+test('clearing one target clears it on the server and leaves the others (#4317)', async () => {
+  const f = fixture();
+  let targets: Record<string, unknown> = { calories: 2100, proteinG: 150, carbsG: 240 };
+  const puts: Record<string, unknown>[] = [];
+  const connection = {
+    ...f.connection,
+    get: (path: string, query?: Record<string, string>) =>
+      path.endsWith('targets') ? Promise.resolve(targets) : f.connection.get(path, query),
+    put: async (_path: string, body: unknown) => {
+      const b = body as Record<string, unknown>;
+      puts.push(b);
+      // The fixed server: null clears the column, an absent key is left alone.
+      targets = { ...targets, ...b };
+      return targets;
+    },
+  };
+  const store = new NutritionStore(f.storage, connection, () => id(990));
+  await store.initialize();
+  await store.queueHttp('targets', date, { proteinG: null });
+  assert.equal(store.view(date).targets.proteinG, null);
+  await store.sync();
+  assert.deepEqual(puts, [{ proteinG: null }]);
+  assert.equal(store.getSnapshot().http.length, 0);
+  assert.equal(store.view(date).targets.proteinG, null);
+  assert.equal(store.view(date).targets.carbsG, 240);
+});
+
+test('a server that ignores a cleared target fails the read-back (#4317)', async () => {
+  const f = fixture();
+  const targets: Record<string, unknown> = { proteinG: 150 };
+  const connection = {
+    ...f.connection,
+    get: (path: string, query?: Record<string, string>) =>
+      path.endsWith('targets') ? Promise.resolve(targets) : f.connection.get(path, query),
+    put: async () => targets,
+  };
+  const store = new NutritionStore(f.storage, connection, () => id(991));
+  await store.initialize();
+  await store.queueHttp('targets', date, { proteinG: null });
+  await store.sync();
+  assert.equal(store.getSnapshot().http.length, 1);
+});
+
+// #4319. `qtyFromInput` rounded to 0.01 servings, so a tiny amount became 0 (the write then refused)
+// and a large serving was distorted: 14 g of a 1,000 g serving became 10 g.
+test('qtyFromInput returns no quantity for an amount below the minimum (#4319)', async () => {
+  const { qtyFromInput } = await import('../src/features/nutrition/data/quantities.ts');
+  assert.equal(qtyFromInput('0.4', 'g', 100), null);
+  assert.equal(qtyFromInput('0.004', 'serving', 100), null);
+  assert.equal(qtyFromInput('1', 'g', 100), 0.01);
+});
+
+test('qtyFromInput keeps a small amount of a large serving exact (#4319)', async () => {
+  const { qtyFromInput } = await import('../src/features/nutrition/data/quantities.ts');
+  const q = qtyFromInput('14', 'g', 1000);
+  assert.equal(q, 0.014);
+  assert.equal(Math.round(1000 * q!), 14);
+  assert.equal(qtyFromInput('250', 'serving', 1), 100);
+});
+
+test('a recipe leaves out an ingredient too small to store instead of a zero quantity (#4319)', () => {
+  const salt = {
+    name: 'Salt', weightG: 0.05, caloriesPer100g: 0, proteinPer100g: 0, carbsPer100g: 0, fatPer100g: 0,
+  };
+  const items = ingredientItems([salt, { ...salt, name: 'Oats', weightG: 40 }], 1, () => id(201));
+  assert.equal(items.length, 1);
+  assert.ok(items.every((i) => i.quantityMultiplier >= 0.01));
+});
+
+// #4336. Typing "0.5" into Servings: the "0" and "0." used to be refused and the box snapped back.
+test('typing 0, 0., 0.5 into servings leaves the box reading 0.5 and the quantity 0.5 (#4336)', async () => {
+  const { applyTypedQuantity } = await import('../src/features/nutrition/data/quantities.ts');
+  let state = { text: '1', quantity: 1 };
+  for (const raw of ['0', '0.', '0.5']) {
+    state = applyTypedQuantity(raw, 'serving', 100, state.quantity);
+    assert.equal(state.text, raw);
+  }
+  assert.deepEqual(state, { text: '0.5', quantity: 0.5 });
+  assert.equal(applyTypedQuantity('1,5', 'serving', 100, 1).quantity, 1.5);
+  assert.equal(applyTypedQuantity('', 'serving', 100, 2).quantity, 2);
+});
+
+// Fix round on #4336: the typed text must not outlive a unit switch or a chip press.
+test('a unit switch shows the converted amount, not the text typed in the other unit (#4336)', async () => {
+  const { quantityBoxText } = await import('../src/features/nutrition/data/quantities.ts');
+  const typed = { text: '2', quantity: 2, unit: 'serving' as const };
+  assert.equal(quantityBoxText(typed, 2, 'serving', '2'), '2');
+  // Servings -> Grams on a 100 g serving: same quantity 2, the box must read 200.
+  assert.equal(quantityBoxText(typed, 2, 'g', '200'), '200');
+  assert.equal(quantityBoxText(null, 2, 'g', '200'), '200');
+});
+
+test('a chip press remounts the quantity box so it shows the chip value (#4336)', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(
+    new URL('../src/features/nutrition/components/FoodLogger.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(src, /<QuantityStepper\s+key=\{`\$\{unit\}:\$\{chipEpoch\}`\}/);
+  assert.match(src, /setChipEpoch\(\(n\) => n \+ 1\);\s+update\(\{ quantity: String\(q\) \}\)/);
+});
+
+test('the 7-day caption average follows the chosen metric and skips unlogged days', () => {
+  const week = [
+    { date: '2026-10-10', calories: 1800, proteinG: 120, carbsG: 200, fatG: 61, logged: true },
+    { date: '2026-10-11', calories: 900, proteinG: 51, carbsG: 100, fatG: 30, logged: true },
+    { date: '2026-10-12', calories: 0, proteinG: 0, carbsG: 0, fatG: 0, logged: false },
+  ];
+  assert.deepEqual(loggedAverage(week), { days: 2, average: 1350 });
+  assert.deepEqual(loggedAverage(week, 'proteinG'), { days: 2, average: 86 });
+  assert.deepEqual(loggedAverage(week, 'carbsG'), { days: 2, average: 150 });
+  assert.deepEqual(loggedAverage(week, 'fatG'), { days: 2, average: 46 });
 });

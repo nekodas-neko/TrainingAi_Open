@@ -17,9 +17,9 @@ function baseRows(): LocalProgramRows {
       { id: 'sx', programId: 'p1', name: 'Other', position: 0, icon: null, timeBudgetMinutes: 60 },
     ],
     exercises: [
-      { id: 'e2', sessionId: 's1', exerciseName: 'Incline', styleId: 'st1', muscleGroups: ['chest'], position: 1, exerciseRole: 'secondary' },
-      { id: 'e1', sessionId: 's1', exerciseName: 'Bench', styleId: 'st1', muscleGroups: ['chest'], position: 0, exerciseRole: 'primary' },
-      { id: 'e3', sessionId: 's2', exerciseName: 'Row', styleId: null, muscleGroups: ['back'], position: 0, exerciseRole: 'primary' },
+      { id: 'e2', sessionId: 's1', exerciseName: 'Incline', styleId: 'st1', muscleGroups: ['chest'], position: 1, exerciseRole: 'secondary', supersetGroup: null },
+      { id: 'e1', sessionId: 's1', exerciseName: 'Bench', styleId: 'st1', muscleGroups: ['chest'], position: 0, exerciseRole: 'primary', supersetGroup: null },
+      { id: 'e3', sessionId: 's2', exerciseName: 'Row', styleId: null, muscleGroups: ['back'], position: 0, exerciseRole: 'primary', supersetGroup: null },
     ],
     styles: [{ id: 'st1', name: 'Linear', updatedAt: '2026-06-01T00:00:00.000Z' }],
     styleSets: [

@@ -1,3 +1,5 @@
+import { plural } from '@trainingai/shared/format/plural';
+import { formatVolumeKg } from '@trainingai/shared/format/number';
 import { useEffect, useRef } from 'react';
 import { feedback } from '../../../integrations/feedback/haptics';
 import { Share, View } from 'react-native';
@@ -22,9 +24,13 @@ import { personalRecordNames, personalRecordsLine, workoutResult } from '../logg
 import { PersonalRecords } from '../components/PersonalRecords';
 import { activeElapsedMs } from '../logging/workout';
 import { WorkoutLayout } from '../components/WorkoutLayout';
+import { PlanProgressCard } from '../../health/components/PlanProgressCard';
 import { RecapCard } from '../components/RecapCard';
 import { localRecap } from '../logging/local-recap';
+import { useLatestBodyweightKg } from '../../health/data/HealthDataProvider';
 import { NextPrescription } from '../components/NextPrescription';
+import { RecapLifts } from '../components/RecapLifts';
+import { useCoachLaunch } from '../../coach/CoachProvider';
 import { WorkoutTiming } from '../components/WorkoutTiming';
 import { WorkoutHrRecovery } from '../components/WorkoutHrRecovery';
 import { WorkoutEnergy } from '../components/WorkoutEnergy';
@@ -36,19 +42,23 @@ import { StaleWorkoutCard, useStaleWorkout } from '../components/StaleWorkoutCar
 
 export function WorkoutLogScreen({
   openCoach,
+  openPlanProgress,
   workoutId,
-  openSettings,
+  openAccount,
   closeWorkout,
   minimizeWorkout,
 }: {
   openCoach?: () => void;
+  openPlanProgress?: () => void;
   workoutId: string | null;
-  openSettings: () => void;
+  openAccount: () => void;
   closeWorkout: () => void;
   minimizeWorkout: () => void;
 }) {
   const journal = useWorkoutJournal();
+  const bodyweightKg = useLatestBodyweightKg();
   const { theme } = useTheme();
+  const launchCoach = useCoachLaunch();
   const workout = journal.data.workouts.find((workout) => workout.id === workoutId);
   const xp = useWorkoutXp(workout);
   const stale = useStaleWorkout(workout);
@@ -113,8 +123,8 @@ export function WorkoutLogScreen({
           <StateCard
             title="Connect your account"
             message="Sign in to resume your saved workout."
-            action="Account & settings"
-            onAction={openSettings}
+            action="Sign in"
+            onAction={openAccount}
           />
         ) : !journal.ready ? (
           <StateCard
@@ -137,14 +147,14 @@ export function WorkoutLogScreen({
       </WorkoutLayout>
     );
   }
-  const result = workoutResult(workout);
+  const result = workoutResult(workout, bodyweightKg);
   const duration = formatDuration(activeElapsedMs(workout, workout.completedAt!) / 1000);
   // #3671: the records this session set, and the share line the current app adds for them.
   const records = personalRecordNames(workout);
   const shareWorkout = () => {
     void Share.share({
       message: [
-        `Workout complete! ${workout.sessionName} · ${result.exercises} exercises · ${result.sets} sets · ${duration} · ${Math.round(result.loadVolume)} kg volume`,
+        `Workout complete! ${workout.sessionName} · ${plural(result.exercises, 'exercise', 'exercises')} · ${plural(result.sets, 'set', 'sets')} · ${duration} · ${Math.round(result.loadVolume)} kg volume`,
         personalRecordsLine(records),
       ]
         .filter(Boolean)
@@ -158,7 +168,7 @@ export function WorkoutLogScreen({
     },
     { label: 'Total time', value: duration },
     { label: 'Sets', value: String(result.sets) },
-    { label: 'Volume', value: `${Math.round(result.loadVolume).toLocaleString()} kg` },
+    { label: 'Volume', value: formatVolumeKg(result.loadVolume) },
   ];
   return (
     <PageLayout
@@ -234,7 +244,7 @@ export function WorkoutLogScreen({
       <RecapCard
         workoutId={workout.id}
         local={
-          workout.pending.length > 0 ? localRecap(workout, journal.data.workouts) : undefined
+          workout.pending.length > 0 ? localRecap(workout, journal.data.workouts, bodyweightKg) : undefined
         }
       />
       <WorkoutTiming workout={workout} />
@@ -244,6 +254,8 @@ export function WorkoutLogScreen({
       </View>
 
       <WorkoutHrRecovery workout={workout} />
+      <RecapLifts workout={workout} />
+      {openPlanProgress && <PlanProgressCard onOpen={openPlanProgress} />}
       <NextPrescription />
       <Stack style={{ width: '100%', maxWidth: theme.sizes.summaryWidth }}>
         {openCoach && (
@@ -251,7 +263,14 @@ export function WorkoutLogScreen({
             title="Ask AI Coach"
             icon="coach"
             variant="primary"
-            onPress={openCoach}
+            // #3896 step 6: about this workout once the server has it; before then, as before.
+            onPress={() =>
+              launchCoach(
+                workout.pending.length === 0 && workout.syncedAt
+                  ? { context: { origin: 'recap', workoutId: workout.id } }
+                  : {},
+              )
+            }
           />
         )}
         <Stack direction="row">

@@ -1,6 +1,7 @@
+import { tabPillLayout, tabRowBleed } from './segmentedTabsLayout';
 import { feedback } from '../../integrations/feedback/haptics';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Platform, Pressable, View } from 'react-native';
+import { Animated, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useReducedMotion } from './useReducedMotion';
 import { useTheme } from '../theme/ThemeProvider';
 import { AppText } from './AppText';
@@ -14,6 +15,7 @@ export function SegmentedControl<T extends string>({
   position,
   appearance = 'brand',
   size = 'sm',
+  scrollGutter,
 }: {
   label: string;
   options: readonly { label: string; value: T }[];
@@ -28,6 +30,11 @@ export function SegmentedControl<T extends string>({
   appearance?: 'brand' | 'tabs';
   /** 'tabs' only: the web's size sm (14 px type) or xs (12 px). */
   size?: 'sm' | 'xs';
+  /**
+   * 'tabs' with more than four options only: the screen gutter the row sits in. The row then
+   * scrolls out to the screen edge, so the last tab that fits is cut by it and reads as scrollable.
+   */
+  scrollGutter?: number;
 }) {
   const { theme } = useTheme();
   const [width, setWidth] = useState(0);
@@ -54,7 +61,9 @@ export function SegmentedControl<T extends string>({
     return () => offset.stopAnimation();
   }, [index, cellWidth, width, animated, reduced, offset, position]);
   if (appearance === 'tabs') {
-    return (
+    const pills = tabPillLayout(options.length);
+    const bleed = scrollGutter === undefined ? null : tabRowBleed(options.length, scrollGutter);
+    const row = (
       <View accessibilityLabel={label} style={{ flexDirection: 'row', gap: theme.spacing.xs }}>
         {options.map((option) => {
           const active = value === option.value;
@@ -70,7 +79,9 @@ export function SegmentedControl<T extends string>({
                 onChange(option.value);
               }}
               style={{
-                flex: 1,
+                ...(pills.shared
+                  ? { flex: 1 }
+                  : { minWidth: theme.sizes.touchTarget, paddingHorizontal: theme.spacing.md }),
                 minHeight: theme.sizes.touchTarget,
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -79,6 +90,7 @@ export function SegmentedControl<T extends string>({
               }}
             >
               <AppText
+                numberOfLines={pills.singleLine ? 1 : undefined}
                 variant={size === 'xs' ? 'caption' : 'subheading'}
                 style={{
                   fontWeight: '600',
@@ -91,6 +103,17 @@ export function SegmentedControl<T extends string>({
           );
         })}
       </View>
+    );
+    if (!bleed) return row;
+    return (
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={bleed.style}
+        contentContainerStyle={bleed.contentContainerStyle}
+      >
+        {row}
+      </ScrollView>
     );
   }
   return (
@@ -117,7 +140,7 @@ export function SegmentedControl<T extends string>({
             borderRadius: theme.radii.small,
             backgroundColor: theme.colors.brandSurface,
             borderWidth: 1,
-            borderColor: theme.colors.border,
+            borderColor: theme.off.segmentEdge,
             transform: [
               {
                 translateX: position
@@ -155,6 +178,8 @@ export function SegmentedControl<T extends string>({
             alignItems: 'center',
             justifyContent: 'center',
             borderRadius: theme.radii.small,
+            borderWidth: 1,
+            borderColor: !animated && value === option.value ? theme.off.pillEdge : 'transparent',
             backgroundColor:
               !animated && value === option.value ? theme.colors.brandSurface : 'transparent',
           }}

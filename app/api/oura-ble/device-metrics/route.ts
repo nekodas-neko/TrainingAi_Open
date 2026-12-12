@@ -6,6 +6,7 @@ import { DEFAULT_TZ, toAestDay, dateStrMidnightInTz, secondsSinceLocalMidnight }
 import { daytimeHrvCurve, type SleepInterval } from '@trainingai/shared/health/daytime-hrv'
 import { intradayTempCurve } from '@trainingai/shared/health/intraday-temp'
 import { intradaySpo2Curve } from '@trainingai/shared/health/intraday-spo2'
+import { mean as avg } from '@trainingai/shared/stats'
 import { completenessForDay } from '@trainingai/shared/health/wear-confidence'
 import type { OuraRawSampleRow } from '@/lib/data/repository'
 
@@ -27,7 +28,6 @@ export interface DeviceMetricsResponse {
   }[]
 }
 
-const avg = (a: number[]): number | null => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null)
 const numArr = (decoded: unknown, key: string): number[] => {
   const v = (decoded as Record<string, unknown> | null)?.[key]
   return Array.isArray(v) ? (v.filter(n => typeof n === 'number') as number[]) : []

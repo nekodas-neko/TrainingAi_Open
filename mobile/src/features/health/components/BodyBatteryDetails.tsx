@@ -6,7 +6,7 @@ import {
 } from '@trainingai/shared/health/body-battery-copy';
 import { AppText, Card, Grid, LineChart, MetricTile, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { metricValue, type batterySpec } from '../data/models';
 import { StressDayCard } from './StressDayCard';
 import type { z } from 'zod';
@@ -16,7 +16,7 @@ type Battery = z.infer<ReturnType<typeof batterySpec>['schema']>;
 /** What Body Battery shows under its number: the day's curve, what charged and drained it, stress. */
 export function BodyBatteryDetails({ data }: { data: Battery | null | undefined }) {
   const { theme } = useTheme();
-  const health = useHealthData();
+  const health = useHealthClock();
   return (
     <Stack
       gap="md"

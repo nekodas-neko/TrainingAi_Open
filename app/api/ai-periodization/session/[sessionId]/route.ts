@@ -3,11 +3,14 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { buildCardExerciseSignals } from '@trainingai/shared/ai-periodization/signals'
 import { normalizeStoredPrescription } from '@trainingai/shared/ai-periodization/reconcile-prescription'
-import { servePrescriptionState } from '@trainingai/shared/ai-periodization/prescription-expiry'
-import { readProgramDeloadCheck } from '@trainingai/shared/ai-periodization/program-phase'
+import { fitStoredPlanToCheckinBudget } from '@trainingai/shared/ai-periodization/checkin-plan-budget'
+import { adoptPendingAiPlan } from '@trainingai/shared/ai-periodization/pending-plan-adoption'
+import { prescriptionDrivesLoad } from '@trainingai/shared/ai-periodization/apply-prescription'
+import { serveStoredPrescription } from '@trainingai/shared/ai-periodization/program-phase'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import type { Baseline1rmEntry } from '@trainingai/shared/types/ai-periodization'
 import { invalidUuidResponse } from '@/lib/api/route-errors'
+import { isBusyError } from '@trainingai/shared/errors'
 
 export async function GET(
   _req: NextRequest,
@@ -27,8 +30,14 @@ export async function GET(
   const validSession = program?.sessions.find(s => s.id === sessionId)
   if (!validSession) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
-  let state = await repo.ensureSessionPeriodization(userId, sessionId)
+  // A read: the row's insert waits at most the read wait (#4098). Writers call it without the mode.
+  let state = await repo.ensureSessionPeriodization(userId, sessionId, { read: true })
   if (!state) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  // #3890: in the applies-to week, the weekly check-in's shorter session (no model call, no query for
+  // a person without one).
+  state = await fitStoredPlanToCheckinBudget(userId, sessionId, repo, session?.user?.timezone ?? DEFAULT_TZ, state)
+  // #3900 review (H): a plan left `pending` from before the AI plan applied every plan by itself.
+  state = await adoptPendingAiPlan(userId, sessionId, repo, session?.user?.timezone ?? DEFAULT_TZ, program, state)
 
   // BF-143. "Has this session been trained since its baseline phase began?" — the only honest test
   // of the interruption the auto-heal below exists to repair, and the one the old condition lacked.
@@ -70,8 +79,13 @@ export async function GET(
     const allPrs = await repo.listPersonalRecords(userId)
     const baseline1rm: Record<string, Baseline1rmEntry> = {}
     for (const ex of validSession.exercises) {
+      // #4098: a measured anchor (a baseline workout's AMRAP, stored by the partial write when the completing
+      // write was busy) is kept; a personal record only fills what was not measured.
+      const measured = state.baseline1rm?.[ex.id]
       const pr = allPrs.get(ex.exerciseName)
-      if (pr != null) {
+      if (measured != null) {
+        baseline1rm[ex.id] = measured
+      } else if (pr != null) {
         baseline1rm[ex.id] = { kg: pr, source: 'personal_record' }
       }
     }
@@ -79,7 +93,12 @@ export async function GET(
     // for the measured path — "a partial baseline stays in `baseline` and keeps what it measured" —
     // and completing on a subset leaves the prescription reading anchors that were never written.
     if (validSession.exercises.every(ex => baseline1rm[ex.id] != null)) {
-      state = await repo.setBaselineComplete(userId, sessionId, baseline1rm)
+      // #4082 review 2: a busy lock is skipped, not an error: this is a self-heal on a read, and the next read
+      // retries it. Anything else is still a fault.
+      state = await repo.setBaselineComplete(userId, sessionId, baseline1rm, { read: true }).catch(err => {
+        if (isBusyError(err)) return state
+        throw err
+      })
     }
   }
 
@@ -90,10 +109,9 @@ export async function GET(
   // #3876: so does a plan whose deload has ended. Served, its `deload: true` was adopted by the
   // Deload toggle, and Preview trained a third deload session after the exit. On an aligned program
   // the program's cap decides that (`readProgramDeloadCheck`); a failed read falls back to the type's count.
-  const programDeload = program?.phaseMode === 'ai_dynamic'
-    ? await readProgramDeloadCheck(repo, userId, program.id, state, session?.user?.timezone ?? DEFAULT_TZ).catch(() => null)
-    : null
-  const served = servePrescriptionState(state, new Date(), programDeload)
+  // #3900 third review (1): a plan held because its workout is under way is served as the plan, as
+  // `/api/workout-data` keeps driving the bar by it (`serveStoredPrescription`).
+  const served = await serveStoredPrescription(repo, userId, program, state, session?.user?.timezone ?? DEFAULT_TZ)
 
   // A stored prescription can carry a no-op transition (target phase === current phase)
   // from before the generation-time guard landed; those rows live up to 7 days. Normalise
@@ -115,11 +133,17 @@ export async function GET(
   // AND every ~3s regeneration poll tick. Those signals exist for the LLM prompt; the card never
   // sees them. Three cheap reads instead, sharing the engine's own trend derivation so the two
   // can't disagree. The generator still uses the full aggregation.
-  const [allPrs, prevPrs] = await Promise.all([
+  const [allPrs, recent1rm] = await Promise.all([
     repo.listPersonalRecords(userId),
-    repo.listPrevious1rm(userId),
+    repo.listRecent1rm(userId),
   ])
-  const signals = { exercises: buildCardExerciseSignals(validSession.exercises, allPrs, prevPrs) }
+  const signals = { exercises: buildCardExerciseSignals(validSession.exercises, allPrs, recent1rm) }
 
-  return NextResponse.json({ state: shown, signals }, { headers: { 'Cache-Control': 'private, no-store' } })
+  // #4258: whether the stored plan sets today's load, by the one rule the bar itself reads
+  // (`prescriptionDrivesLoad`). A `pending` stay or move still drives it, so the phone must not treat
+  // "pending" as "the program as written".
+  const aiDrivesLoad = shown.prescription != null
+    && prescriptionDrivesLoad(shown.prescription.phaseAction, shown.prescriptionStatus)
+
+  return NextResponse.json({ state: shown, signals, aiDrivesLoad }, { headers: { 'Cache-Control': 'private, no-store' } })
 }

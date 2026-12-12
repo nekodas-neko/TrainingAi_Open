@@ -20,6 +20,11 @@ export interface PrescriptionGeneratedFor {
   phase: PeriodizationPhase
   phaseStartedAt: Date
   structure?: string | null
+  /** #4113: the session type's latest finished workout as the server recorded it when the generation started
+   *  (`getActiveProgramWithStructureStamp`): the greatest server `updated_at` over its completed
+   *  workouts (never the phone's `completed_at`), as the database's own text (microseconds kept), null when there was none. A workout finished
+   *  after it means the plan was made without that workout, and it is not stored. Absent: not checked. */
+  finishMarker?: string | null
 }
 
 export type TrainingGoal = 'strength' | 'hypertrophy' | 'power' | 'endurance'
@@ -48,6 +53,34 @@ export interface AiPrescriptionExercise {
   deloaded?: boolean
   deloadNote?: string
   preDeload?: { sets: number; reps: number; pct: number; restSec: number }
+  /** #4087: this row is deloaded because the MODEL wrote the deload (`recordFullSessionOnModelDeload`),
+   *  not because the engine lightened it. Set on those rows only; `reevaluatePrescriptionForToday` reads
+   *  it so a soreness or illness signal can still lighten such a row to the engine's per-exercise
+   *  numbers. Absent everywhere else, so no other plan changes. */
+  modelDeload?: true
+  /** #4126: what a model-written deload row had before a soreness or illness signal lightened it to the
+   *  engine's override (`reevaluatePrescriptionForToday`): its own numbers and its note. Written on the first
+   *  lightening only and put back, then removed, when the signal clears. `preDeload` cannot carry it: on
+   *  these rows it is the program's full numbers, which `Full` restores. Absent everywhere else. */
+  preSoreness?: { sets: number; reps: number; pct: number; restSec: number; deloadNote?: string; /** The model's own rest, kept only when a re-fit's time budget shortened `restSec` (#4137). */ fullRestSec?: number }
+  /** #3896: what the lift's stored preference changed on this row (`ai-periodization/lift-preference.ts`).
+   *  Only the fields that moved the plan are present; absent on a row no preference touched. Optional,
+   *  so a reader that does not know it parses the row as before. */
+  liftPreference?: AppliedLiftPreference
+}
+
+/** #3896: the part of a lift's preference a plan applied. */
+export interface AppliedLiftPreference {
+  repRange?: { min: number; max: number }
+  restSec?: number
+  loadStep?: 'lighter' | 'heavier'
+  setsDelta?: -1 | 1
+  /** ISO time of the one-shot this plan applied, so a later writer can tell which one it was. */
+  oneShotSetAt?: string
+  /** #4128: the reps and load the generator made for this lift, before its rep range was applied. Written
+   *  with `repRange` on a row the range moved, so a restate starts from what the generator made and not
+   *  from the last restated row. Absent on rows stored before it; a restate then starts from the row. */
+  generated?: { reps: number; pct: number }
 }
 
 export interface PendingTransition {
@@ -80,6 +113,8 @@ export interface PrescriptionFigures {
 
 export interface AiPrescription {
   phase: PeriodizationPhase
+  /** #3718: legacy-read only, never written again. The model can no longer answer rest (see prescription-schema.ts), so no new row carries it.
+   *  Rows stored before that still hold `rest_day_recommended`, and every read keeps accepting it. */
   phaseAction: 'stay' | 'transition_recommended' | 'deload_recommended' | 'session_swap_recommended' | 'rest_day_recommended'
   /** #3766: the move on offer is this session type's own (a deload's way out while the program waits
    *  for its switch-over to one phase), so the screens do not call it the program's. Absent: a
@@ -99,6 +134,12 @@ export interface AiPrescription {
    * full numbers, so the session Full trains is unchanged.
    */
   fullSession?: PrescriptionFigures
+  /**
+   * #3893: the session read of each exercise's last session, stored beside the plan IN SHADOW.
+   * Nothing that builds or shows a prescription reads it; the admin replay and step 4 of #3889 will.
+   * Absent on plans stored before it, and when no exercise had a readable last session.
+   */
+  sessionReads?: import('../ai-periodization/session-read').StoredSessionRead[]
   deload: boolean
   reasoning: string
   confidence: number
@@ -140,6 +181,17 @@ export interface AiPrescription {
   // resolves both in one place (`requestedBudgetMin`), so nothing that reads this needs to care.
   durationPreset?: import('@trainingai/shared/workout/duration-model').DurationPreset
   sessionTimeBudgetMinutes?: number
+  /** #3890: the weekly check-in's shorter session this plan was fitted to, in minutes (by generation, or
+   *  by `fitStoredPlanToCheckinBudget` where the plan is served in the applies-to week). `null`: the
+   *  person picked a length over a check-in fit, so the check-in leaves this plan alone. Absent on
+   *  every plan the check-in never touched. */
+  checkinBudgetMin?: number | null
+  /** #3890: the weekly check-in's "Heavy" hold on this plan (decision 8). For each row the hold lowered,
+   *  the pct the plan had (`pct`) and the pct it was lowered to (`heldPct`), so the plan is given its own
+   *  load back when it is served outside that week, after an undo, or when the lift is no longer held
+   *  (`holdStoredPlanUnderCheckin`). A row whose pct is no longer `heldPct` was rewritten since and is
+   *  left as it is. Absent on every plan the hold never lowered. */
+  checkinHold?: { weekStart: string; rows: Record<string, { pct: number; heldPct: number }> }
   // What a no-model duration re-fit starts from (RV-202 ②). Changing the time budget used to
   // re-run the whole model call for work that is pure arithmetic — the budget stage is
   // deterministic — but it cannot re-run against the STORED plan, because the budget passes
@@ -205,6 +257,16 @@ export interface SessionPeriodization {
   pendingTransition: PendingTransition | null
   preEmergencyDeloadPhase: PeriodizationPhase | null
   updatedAt: Date
+  /** #4137: set only on the row `advanceProgramPhase` answers with when it refused the move (the program had moved, or a
+   *  workout of this type finished after the caller's marker). Never stored: the row is read as it is. */
+  phaseMoveRefused?: true
+  /** #3890: the user's saved weekly check-ins that ask for a shorter session and could apply around
+   *  today, read in the same query as the row (so a person with none costs no extra query). Absent when
+   *  there are none. Which one applies is the caller's to decide in the user's timezone. */
+  checkinSessionBudgets?: { weekStart: string; min: number }[]
+  /** #3890: the `applies_week_start` of the user's saved weekly check-ins around today that hold a lift
+   *  ("Heavy"), read in the same query as the row. Absent when there are none. */
+  checkinHeldWeeks?: string[]
 }
 
 export interface ProgramVolumeTarget {

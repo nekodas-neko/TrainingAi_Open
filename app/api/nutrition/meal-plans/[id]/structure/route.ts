@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { budgetProvenance } from '@trainingai/shared/nutrition/calorie-balance'
+import { errorLog } from '@trainingai/shared/logger'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { DEFAULT_TZ, todayInTz } from '@trainingai/shared/date-utils'
@@ -11,9 +12,10 @@ import {
 } from '@trainingai/shared/nutrition/meal-split'
 import type { MealPlanDayType } from '@trainingai/shared/types/nutrition'
 import type { MealPlanVariantInput } from '@/lib/data/postgres/slices/meal-plans'
-import { invalidBodyResponse, invalidUuidResponse, routeErrorResponse } from '@/lib/api/route-errors'
+import { invalidBodyResponse, invalidUuidResponse, routeErrorResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { macrosForDayType } from '@trainingai/shared/nutrition/rest-day-macros'
+import { rateLimit } from '@/lib/rate-limit'
 
 // Meal counts and a reorder.
 const MAX_BODY_BYTES = 32 * 1024
@@ -49,6 +51,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:meal-plans-structure`, 30, 60_000)) return tooManyRequests()
   const { id } = await params
   const badId = invalidUuidResponse(id)
   if (badId) return badId
@@ -93,10 +96,20 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
   if (input.retarget) {
     const tz = session.user?.timezone ?? DEFAULT_TZ
+    // A balance that lost a read gives a lower budget that would be written over the plan's target
+    // (#4516). Refuse before any write; the names stay in the server log.
+    const failedReads = new Set<string>()
     const [balance, targets] = await Promise.all([
-      computeEnergyBalance(repo, userId, tz, todayInTz(tz)),
+      computeEnergyBalance(repo, userId, tz, todayInTz(tz), read => { failedReads.add(read) }),
       repo.getNutritionTargets(userId),
     ])
+    if (failedReads.size > 0) {
+      errorLog(new Error('plan retarget refused: energy balance lost a read'), 'API /nutrition/meal-plans/[id]/structure', { reads: [...failedReads].sort() })
+      return NextResponse.json(
+        { error: 'Could not work out your calorie target right now. Try again in a moment.' },
+        { status: 503, headers: { 'Cache-Control': 'private, no-store' } },
+      )
+    }
     // Same number as the generator: the still-day budget (the user's own target when set). This
     // route never derives a third number.
     const calories = balance.balance ? budgetProvenance(balance.balance).base : null

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { formatInTimeZone } from 'date-fns-tz'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { pearsonCorrelation, averageByDayOfWeek, type TrendClassification } from './analytics'
-import { summarizePeriod } from './period-comparison'
+import { summarizeVolumes } from './period-comparison'
 import { computeVolumeAcwr, trainingLoadBand, acwrBandByKey } from '@trainingai/shared/ai-periodization/acwr'
 import { projectRm, isRmPlateau } from '@trainingai/shared/health/strength-projection'
 import { aggregateExerciseHrTrend, summarizeHrByExercise } from '@trainingai/shared/workout/exercise-hr-trend'
@@ -12,14 +12,40 @@ import { liveReadinessByDay, liveReadinessByDayOnCurrentScale } from '@traininga
 import { beforeSourceSwitch } from '@trainingai/shared/health/source-rank'
 import { resilienceLevelToBand } from '@/lib/health/stress-resilience'
 import { isBodyweightType, bodyweightRepMax } from '@trainingai/shared/1rm'
-import { todayMidnightUtc, shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
+import { todayMidnightUtc, shiftDateStr, dateStrMidnightInTz, normalizeDateParamIso, daysBetweenDateStrs } from '@trainingai/shared/date-utils'
 import { nightSessions } from '@trainingai/shared/health/sleep-night'
-import { computeEnergyBalance } from '@/lib/health/energy-balance-service'
 import { budgetProvenance } from '@trainingai/shared/nutrition/calorie-balance'
+import { answeredMorningScales } from '@trainingai/shared/health/self-report'
+import type { DayCheckin } from '@trainingai/shared/types/day-checkin'
 import { dayStepCountsByDate } from '@trainingai/shared/health/activity-steps'
-import { ouraDaytimeHighStress } from '@/lib/oura/cloud/readiness-signals-map'
+import { readIndoorSteps } from '@/lib/health/indoor-steps'
+import { createTurnEnergy, EnergyCapReached } from './turn-energy'
+import { trendSeries, trendSeriesInput, TREND_METRICS, type TrendMetric } from './trend-series'
+import { ouraDaytimeHighStress, ouraResilienceLevels, ouraTemperatureDeviations } from '@/lib/oura/cloud/readiness-signals-map'
 
-export function buildChatTools(repo: WorkoutRepository, userId: string, tz: string, todayIso: string) {
+/**
+ * A morning check-in as the Coach may read it: the two scales only where the person moved them
+ * (null otherwise, #4251), the retired columns (wakeMood, motivation, restingSoreness) and the
+ * touched flags dropped. Stored direction, 1 = best, is stated in the tool description.
+ */
+export function morningForCoach(row: DayCheckin) {
+  const { wakeMood: _w, motivation: _m, restingSoreness: _r, perceivedRecoveryTouched: _pt, sleepQualityFeelTouched: _st, ...rest } = row
+  return { ...rest, ...answeredMorningScales(row) }
+}
+
+/**
+ * The tool's one-sentence brief, kept short because it is sent on every Coach call (#4412 item 2).
+ */
+export const TREND_SERIES_DESCRIPTION =
+  'Read this for any average, total, or per-week or per-month figure: it computes the series, so never work those numbers out yourself, and chart its rows. ' +
+  'One metric per call; no goals, targets or change between two dates. A total covers only the days with data (daysWithData says how many; on byMuscle rows 1 = had volume that week). ' +
+  'byMuscle: one chart holds one muscle.'
+
+/** #4449: the longest range `getRecoveryData` reads in one call, in days, both ends counted. */
+export const RECOVERY_MAX_DAYS = 90
+
+/** `trendMetrics`: the metrics the conversation's scope may read (all of them when omitted). */
+export function buildChatTools(repo: WorkoutRepository, userId: string, tz: string, todayIso: string, trendMetrics: readonly TrendMetric[] = TREND_METRICS) {
   // User-local midnight, shared by every lookback window below — never Date.now(), which
   // straddles two AEST days depending on time of day (CLAUDE.md Date Arithmetic).
   const todayMid = todayMidnightUtc(tz)
@@ -30,9 +56,15 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
   // kilograms (finding Q-19). Fetched once per chat turn, and only if a 1RM-bearing tool runs.
   let typesPromise: Promise<Map<string, string>> | null = null
   const exerciseTypes = () => {
-    typesPromise ??= repo.listExerciseLibrary().then(lib => new Map(lib.map(e => [e.name, e.exerciseType])))
+    typesPromise ??= repo.listExerciseNameTypes().then(lib => new Map(lib.map(e => [e.name, e.exerciseType])))
     return typesPromise
   }
+  // One energy balance per date for the whole turn (#4450, #4496): the food tools and the trend series
+  // share the memo, the cap and the in-flight limit in `turn-energy.ts`, which also holds the rules for a
+  // failed read (rejects, logged once, forgotten when it settles so the next step reads again, #4445).
+  const turnEnergy = createTurnEnergy(repo, userId, tz)
+  const energyFor = turnEnergy.energyFor
+  const ENERGY_ERROR = 'Could not read the energy balance just now. Say so; do not estimate it.'
   /** The stored estimate rendered in the unit that means something for this exercise.
    *
    *  BF-164: `bodyweightRepMax`, not `repMaxFromOneRm`. Stored bodyweight estimates go through
@@ -79,20 +111,33 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
       },
     }),
 
+    getTrendSeries: tool({
+      description: TREND_SERIES_DESCRIPTION,
+      inputSchema: trendSeriesInput(trendMetrics),
+      execute: input => trendSeries(repo, userId, tz, todayIso, input, turnEnergy),
+    }),
+
     getRecoveryData: tool({
       description: 'Recovery data per day for a date range: the app\'s own readiness (every day on the current scale, where a normal day scores about 75; a day scored before the re-centring is converted, so it can read a few points above the number the user saw that day), sleep and activity scores (never Oura\'s own scores), temp deviation, sleep sessions (duration, efficiency, overnight HRV, lowest HR), body metrics (HRV, resting HR, SpO2, steps, weight), the app\'s illness-radar flag, daytime stress (dHRV level −1..+1, negative = stressed; minutes in high stress per day; each day says whether it is the app\'s own or Oura\'s, which has minutes only), stress-resilience level (the app\'s own 1–5, higher = more resilient; or Oura\'s own level word: limited, adequate, solid, strong, exceptional) and whole-day training-stress (OTS, with a HIGH flag). Use for recovery, sleep, HRV, SpO2, readiness, resilience, overtraining/training-load and "am I getting sick?" questions.',
       inputSchema: z.object({
         fromDate: z.string().describe('YYYY-MM-DD inclusive'),
-        toDate: z.string().describe('YYYY-MM-DD inclusive'),
+        toDate: z.string().describe(`YYYY-MM-DD inclusive; at most ${RECOVERY_MAX_DAYS} days in all, both ends counted`),
       }),
-      execute: async ({ fromDate, toDate }) => {
-        const [oura, sleep, metrics, derived, activities, switchDay] = await Promise.all([
+      execute: async input => {
+        // #4449: a year of this was about 168,000 characters, carried by every later step and turn. Both dates
+        // are checked as real days (either separator), and the span is capped in the tool's own words.
+        const fromDate = normalizeDateParamIso(input.fromDate)
+        const toDate = normalizeDateParamIso(input.toDate)
+        if (!fromDate || !toDate) return { error: 'fromDate and toDate must be real days, YYYY-MM-DD.' }
+        const span = daysBetweenDateStrs(fromDate, toDate) + 1
+        if (span > RECOVERY_MAX_DAYS) return { error: `That range is ${span} days; recovery data reads at most ${RECOVERY_MAX_DAYS}. Ask for a shorter range.` }
+        const [oura, sleep, metrics, derived, indoor, switchDay] = await Promise.all([
           repo.getOuraDaily(userId, fromDate, toDate),
           repo.listSleepSessions(userId, fromDate, toDate),
           repo.listBodyMetrics(userId, fromDate, toDate),
           repo.getOuraDailyDerived(userId, fromDate, toDate),
           // #3095: indoor (treadmill) steps join each day's count, as on every app surface.
-          repo.listActivityLogs(userId, fromDate, toDate).catch(() => []),
+          readIndoorSteps(repo, userId, fromDate, toDate),
           repo.getOuraCloudSwitchDay(userId),
         ])
         // Readiness, sleep and activity scores are ours (oura_daily_derived). Oura's own scores are
@@ -100,13 +145,13 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         // #3824: a daily series the model compares across days, so every day is on the current scale.
         const readinessMap = liveReadinessByDayOnCurrentScale(derived)
         const derivedByDate = new Map(derived.map(d => [d.day, d]))
-        const stepsByDate = dayStepCountsByDate(metrics, activities)
+        const stepsByDate = dayStepCountsByDate(metrics, indoor.logs)
         // #2998: from the day the user switched to the Oura API the ring's rollup rows are partial
         // leftovers, so its stress and resilience stand only before that day; Oura's read from it.
         const ringDerived = derived.filter(d => beforeSourceSwitch(d.day, switchDay))
         const ringByDate = new Map(ringDerived.map(d => [d.day, d]))
-        const tempByDate = new Map(oura.map(r => [r.date, r.temperatureDeviation ?? null]))
-        const days = [...new Set([...derivedByDate.keys(), ...tempByDate.keys()])].sort()
+        const tempByDate = new Map(ouraTemperatureDeviations(oura).map(t => [t.date, t.deviationC]))
+        const days = [...new Set([...derivedByDate.keys(), ...oura.map(r => r.date)])].sort()
         return {
           daily: days.map(date => ({
             date, readiness: readinessMap.get(date) ?? null,
@@ -116,14 +161,17 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
           })),
           // Nights, not rows (Q-76): the model reads this as one row per night, so a same-day nap
           // arrives as a second "night" with a 0.1 h duration and its own efficiency.
+          // #4254: `overnightHrvMs` is the night's `body_metrics.hrv_ms`, the number the HRV card
+          // shows, not Oura's average off the sleep row.
           sleepSessions: nightSessions(sleep, tz).map(s => ({
             date: s.date, durationHours: s.durationHours ?? null, efficiencyPct: s.efficiency ?? null,
-            overnightHrvMs: s.averageHrvMs ?? null, lowestHrBpm: s.lowestHeartRate ?? null,
+            overnightHrvMs: metrics.find(m => m.date === s.date)?.hrvMs ?? null, lowestHrBpm: s.lowestHeartRate ?? null,
           })),
           bodyMetrics: metrics.map(m => ({
             date: m.date, hrvMs: m.hrvMs ?? null, restingHrBpm: m.restingHeartRate ?? null,
             spo2Pct: m.spo2Pct ?? null,
-            steps: stepsByDate.get(m.date) ?? null, weightKg: m.weightKg ?? null,
+            // #4547: without the treadmill logs a day's steps would read lower than they were, so they are left out.
+            steps: indoor.ok ? stepsByDate.get(m.date) ?? null : null, weightKg: m.weightKg ?? null,
           })),
           illnessRadar: derived
             .filter(r => r.illnessFlag != null)
@@ -147,12 +195,13 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
             .map(d => ({ date: d.day, level: d.resilienceLevel, band: d.resilienceLevel != null ? resilienceLevelToBand(d.resilienceLevel) : null })),
           // #3077: Oura's own resilience level for a day the app has none, as Oura's word: it is not
           // the app's 1–5 scale and is not mapped onto it.
-          ouraResilience: oura
-            .filter(r => r.resilienceLevel != null && ringByDate.get(r.date)?.resilienceLevel == null)
-            .map(r => ({ date: r.date, level: r.resilienceLevel })),
+          ouraResilience: ouraResilienceLevels(oura)
+            .filter(r => ringByDate.get(r.date)?.resilienceLevel == null)
+            .map(r => ({ date: r.date, level: r.level })),
           trainingStress: derived
             .filter(d => d.trainingLoadOts != null)
             .map(d => ({ date: d.day, ots: d.trainingLoadOts, high: d.trainingLoadHigh ?? null })),
+          ...(indoor.ok ? {} : { note: 'Could not read the treadmill (indoor) steps just now, so every day\'s `steps` is left out (null), not zero. Say the step counts could not be read; do not estimate them.' }),
         }
       },
     }),
@@ -167,7 +216,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         const [records, types] = await Promise.all([repo.listPersonalRecords(userId), exerciseTypes()])
         return {
           records: Object.fromEntries(
-            Object.entries(records).map(([name, oneRm]) => [name, oneRmFields(oneRm as number, types.get(name))]),
+            [...records].map(([name, oneRm]) => [name, oneRmFields(oneRm, types.get(name))]),
           ),
         }
       },
@@ -176,7 +225,8 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
     getNutritionDay: tool({
       description: 'Food logs and daily targets for one date: per-item calories/protein/carbs/fat plus totals. ' +
         '`targets.calories` is the calorie BUDGET for the day — the same number every screen in the app shows — ' +
-        'and `remainingKcal` is that budget minus what was eaten. Quote these; never recompute them.',
+        'and `remainingKcal` is that budget minus what was eaten. `eatenKcal` is what was eaten: logged food plus ' +
+        'the day\'s counted plan-meal estimates, the figure the ring shows (`loggedKcal` is the food log alone). Quote these; never recompute them.',
       inputSchema: z.object({
         date: z.string().nullable().describe('YYYY-MM-DD; null = today'),
       }),
@@ -184,29 +234,48 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         const d = date ?? todayIso
         // #2071. The calorie figure is the day's budget from the energy-balance service, never the
         // typed goal (`targets.calories`), which no screen shows as a budget any more. A failed
-        // balance costs the budget, not the food log.
+        // balance costs the budget and the eaten total, not the food log: the log is its own read,
+        // and it still answers "what did I eat today" (#4445).
         const [logs, targets, energy] = await Promise.all([
           repo.listFoodLogs(userId, d),
           repo.getNutritionTargets(userId),
-          (async () => computeEnergyBalance(repo, userId, tz, d))().catch(() => null),
+          energyFor(d).then(r => ({ ok: true as const, r }), (err: unknown) => ({ ok: false as const, err })),
         ])
-        const budgetKcal = energy?.balance?.budgetKcal ?? null
-        // The grams the Nutrition tab shows: re-fitted to that budget (BF-154) and grown by movement.
-        const grams = energy?.macroTargets?.scaled ?? (targets
-          ? { proteinG: targets.proteinG ?? null, carbsG: targets.carbsG ?? null, fatG: targets.fatG ?? null }
-          : null)
         const totals = logs.reduce(
           (acc, l) => ({ calories: acc.calories + l.calories, proteinG: acc.proteinG + l.proteinG, carbsG: acc.carbsG + l.carbsG, fatG: acc.fatG + l.fatG }),
           { calories: 0, proteinG: 0, carbsG: 0, fatG: 0 },
         )
+        const logged = {
+          loggedKcal: Math.round(totals.calories),
+          totals: { calories: Math.round(totals.calories), proteinG: Math.round(totals.proteinG), carbsG: Math.round(totals.carbsG), fatG: Math.round(totals.fatG) },
+          items: logs.map(l => ({ name: l.foodItem.name, meal: l.mealTypeId, calories: Math.round(l.calories), proteinG: Math.round(l.proteinG) })),
+        }
+        // No `eatenKcal`, `remainingKcal` or targets: a balance that lost a read would show them too low.
+        if (!energy.ok) {
+          const why = energy.err instanceof EnergyCapReached ? `${energy.err.message} ` : 'Could not read the calorie budget or the eaten total just now. '
+          return {
+            date: d,
+            error: `${why}The food log below is the logged food alone. Say the budget could not be read; do not estimate it.`,
+            ...logged,
+          }
+        }
+        const budgetKcal = energy.r.balance?.budgetKcal ?? null
+        // The grams the Nutrition tab shows: re-fitted to that budget (BF-154) and grown by movement.
+        const grams = energy.r.macroTargets?.scaled ?? (targets
+          ? { proteinG: targets.proteinG ?? null, carbsG: targets.carbsG ?? null, fatG: targets.fatG ?? null }
+          : null)
         return {
           date: d,
           targets: budgetKcal != null || grams != null
             ? { calories: budgetKcal, proteinG: grams?.proteinG ?? null, carbsG: grams?.carbsG ?? null, fatG: grams?.fatG ?? null }
             : null,
-          remainingKcal: energy?.balance?.remainingKcal ?? null,
-          totals: { calories: Math.round(totals.calories), proteinG: Math.round(totals.proteinG), carbsG: Math.round(totals.carbsG), fatG: Math.round(totals.fatG) },
-          items: logs.map(l => ({ name: l.foodItem.name, meal: l.mealTypeId, calories: Math.round(l.calories), proteinG: Math.round(l.proteinG) })),
+          // #4318. `eatenKcal` is the ring's figure (logged food plus counted plan-meal estimates), the
+          // one `remainingKcal` is taken from; `loggedKcal` is the food-log part alone.
+          eatenKcal: energy.r.balance ? Math.round(energy.r.balance.intakeKcal) : Math.round(totals.calories),
+          loggedKcal: logged.loggedKcal,
+          remainingKcal: energy.r.balance?.remainingKcal ?? null,
+          totals: logged.totals,
+          items: logged.items,
         }
       },
     }),
@@ -233,7 +302,8 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
       }),
       execute: async ({ date }) => {
         const d = date ?? todayIso
-        const r = await computeEnergyBalance(repo, userId, tz, d)
+        let r
+        try { r = await energyFor(d) } catch (err) { return { date: d, error: err instanceof EnergyCapReached ? err.message : ENERGY_ERROR } }
         if (r.balance == null) {
           return { date: d, available: false, missingProfileFields: r.missingProfileFields }
         }
@@ -316,7 +386,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
     }),
 
     getDayCheckins: tool({
-      description: 'The subjective morning and evening wellness check-ins (1-5 scales: tiredness, mental drain, movement, hydration, late meal; sore muscles; journal) for one date.',
+      description: 'The subjective morning and evening wellness check-ins for one date. Every 1-5 scale runs 1 = best, 5 = worst (evening: tiredness, mental drain, movement, hydration, late meal; morning: perceived recovery and sleep-quality feel), so a 4 is poor, not "4 out of 5". A morning scale that is null was not answered by the person (the sheet pre-fills untouched ones), so never treat it as a rating. Also sore muscles and the journal.',
       inputSchema: z.object({
         date: z.string().nullable().describe('YYYY-MM-DD; null = today'),
       }),
@@ -326,7 +396,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
           repo.getDayCheckin(userId, d, 'morning'),
           repo.getDayCheckin(userId, d, 'evening'),
         ])
-        return { date: d, morning, evening }
+        return { date: d, morning: morning ? morningForCoach(morning) : null, evening }
       },
     }),
 
@@ -355,21 +425,31 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
       execute: async ({ days }) => {
         const from = daysAgo(days ?? 60)
         const fromIso = formatInTimeZone(from, tz, 'yyyy-MM-dd')
-        const [sessions, sleepSessions, derivedRows] = await Promise.all([
+        const [sessions, bodyRows, derivedRows] = await Promise.all([
           repo.getWorkoutSessionsFrom(userId, from),
-          repo.listSleepSessions(userId, fromIso, todayIso),
+          repo.listBodyMetrics(userId, fromIso, todayIso),
           repo.getOuraDailyDerived(userId, fromIso, todayIso),
         ])
-        const sessionsByDate = new Map<string, { volume: number; avgRpe: number | null }>()
+        const sessionsByDate = new Map<string, { volume: number; avgRpe: number | null; rpeN: number }>()
         for (const ws of sessions) {
           if (ws.exercises.length === 0) continue
           const dateKey = formatInTimeZone(ws.startedAt, tz, 'yyyy-MM-dd')
           const volume = ws.exercises.reduce((s, ex) => s + (ex.volume ?? 0), 0)
-          sessionsByDate.set(dateKey, { volume, avgRpe: ws.sessionRpe ?? null })
+          // #4310: two sessions on one day add up, as `getDayOfWeekTrends` counts each of them. Effort is the
+          // mean of the day's rated sessions (that tool reads none, so there is no other rule to follow).
+          const prev = sessionsByDate.get(dateKey)
+          if (!prev) {
+            sessionsByDate.set(dateKey, { volume, avgRpe: ws.sessionRpe ?? null, rpeN: ws.sessionRpe != null ? 1 : 0 })
+          } else {
+            const rpeN = prev.rpeN + (ws.sessionRpe != null ? 1 : 0)
+            const rpeSum = (prev.avgRpe ?? 0) * prev.rpeN + (ws.sessionRpe ?? 0)
+            sessionsByDate.set(dateKey, { volume: prev.volume + volume, avgRpe: rpeN > 0 ? rpeSum / rpeN : null, rpeN })
+          }
         }
-        // Overnight HRV per night (Q-76) — a nap's HRV is not an overnight reading, and keying by
-        // date let it overwrite the real one before this correlation ever ran.
-        const hrvByDate = new Map(nightSessions(sleepSessions, tz).filter(s => s.averageHrvMs != null).map(s => [s.date, s.averageHrvMs!]))
+        // Overnight HRV per night: `body_metrics.hrv_ms`, one row per date, the number the HRV card
+        // shows (#4254). Oura's average on the sleep row is a different measure and a nap's HRV is
+        // not an overnight reading, so neither is read here.
+        const hrvByDate = new Map(bodyRows.filter(m => m.hrvMs != null).map(m => [m.date, m.hrvMs!]))
         // Our readiness days, never Oura's (#3000).
         const readinessByDate = liveReadinessByDay(derivedRows)
 
@@ -399,12 +479,13 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
       inputSchema: z.object({}),
       execute: async () => {
         const from90d = daysAgo(90)
-        const sessions = await repo.getWorkoutSessionsFrom(userId, from90d)
+        // One SQL total per workout (#4450): the tool never needed the exercise and set rows.
+        const sessions = await repo.getSessionVolumesFrom(userId, from90d)
         const entries = sessions
-          .filter(ws => ws.exercises.length > 0)
+          .filter(ws => ws.exerciseCount > 0)
           .map(ws => ({
             date: formatInTimeZone(ws.startedAt, tz, 'yyyy-MM-dd'),
-            value: ws.exercises.reduce((s, ex) => s + (ex.volume ?? 0), 0),
+            value: ws.volume,
           }))
         return { avgVolumeByWeekday: averageByDayOfWeek(entries) }
       },
@@ -416,14 +497,13 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
       execute: async () => {
         const from180d = daysAgo(180)
         const from10y = daysAgo(10 * 365)
-        const [sessions, recentPrs] = await Promise.all([
-          repo.getWorkoutSessionsFrom(userId, from180d),
+        const [names, recentPrs] = await Promise.all([
+          repo.listExerciseNamesFrom(userId, from180d),
           repo.listRecentPersonalRecords(userId, from10y, new Date()),
         ])
-        // The sessions only name the lifts. The points come from the SAME repository series the
+        // The names only name the lifts (one narrow read, #4450). The points come from the SAME repository series the
         // Strength trend card and the engine read (baseline sessions and deloads left out, one
         // point per local day), over a 180-day window, so the verdicts cannot differ (issue 2648).
-        const names = [...new Set(sessions.flatMap(ws => ws.exercises.map(el => el.exerciseName)))]
         const history = await repo.getExercise1rmHistory(userId, names, tz, 180)
         // First-seen order, as before, so equal days-since-PR keep their order.
         const byExercise = new Map(names.filter(n => history[n]).map(n => [n, history[n]] as const))
@@ -459,11 +539,11 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         const currentEnd = todayMid
         const currentStart = daysAgo(windowDays)
         const pastStart = daysAgo(windowDays * 2)
-        const sessions = await repo.getWorkoutSessionsFrom(userId, pastStart)
+        const sessions = await repo.getSessionVolumesFrom(userId, pastStart)
         return {
           period,
-          current: summarizePeriod(sessions, currentStart, currentEnd),
-          past: summarizePeriod(sessions, pastStart, currentStart),
+          current: summarizeVolumes(sessions, currentStart, currentEnd),
+          past: summarizeVolumes(sessions, pastStart, currentStart),
         }
       },
     }),
@@ -527,14 +607,12 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         const from10y = daysAgo(10 * 365)
         const jan1ThisYear = dateStrMidnightInTz(`${todayIso.slice(0, 4)}-01-01`, tz)
         const [sessions, records, prsThisYear] = await Promise.all([
-          repo.getWorkoutSessionsFrom(userId, from10y),
+          repo.getSessionVolumesFrom(userId, from10y),
           repo.listPersonalRecords(userId),
           repo.listRecentPersonalRecords(userId, jan1ThisYear, new Date()),
         ])
-        const trained = sessions.filter(ws => ws.exercises.length > 0)
-        const totalVolumeKg = Math.round(
-          trained.reduce((s, ws) => s + ws.exercises.reduce((e, ex) => e + (ex.volume ?? 0), 0), 0),
-        )
+        const trained = sessions.filter(ws => ws.exerciseCount > 0)
+        const totalVolumeKg = Math.round(trained.reduce((s, ws) => s + ws.volume, 0))
         return {
           totalWorkouts: trained.length,
           totalVolumeKg,

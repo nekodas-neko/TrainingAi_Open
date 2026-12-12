@@ -4,6 +4,7 @@ import { sessionSoreness } from './session-soreness'
 import { todayInTz, todayMidnightUtc, toAestDay, startOfWeekInTz, shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 import { confidenceFactors, computeConfidence } from '@trainingai/shared/ai-periodization/confidence'
 import { perExerciseRpeDelta, rpeTrendFromSets } from '@trainingai/shared/ai-periodization/expected-rpe'
+import { effortRpeDelta, tappedEffort, type LatestEffortAnswer } from '@trainingai/shared/ai-periodization/autoregulation'
 import { computeVolumeAcwr, acwrBaselineDaysRemaining } from '@trainingai/shared/ai-periodization/acwr'
 import { latestIllnessFromDerived, type IllnessFlag } from '@trainingai/shared/health/illness-radar'
 import { beforeSourceSwitch } from '@trainingai/shared/health/source-rank'
@@ -11,6 +12,7 @@ import { loadNightTemperature } from '@/lib/health/night-temperature'
 import { liveReadinessReadingForDay } from '@trainingai/shared/health/live-readiness'
 import { sleepDurationTrend, sleepScoreTrend } from '@trainingai/shared/health/sleep-trend'
 import { moodMuscleMatches, normalizeMuscle } from '@trainingai/shared/muscles'
+import { normalizeInjuryArea } from '@trainingai/shared/injury-area'
 import { sessionsRemainingThisWeek } from '@trainingai/shared/schedule-utils'
 import { volumeLandmarks, weeklyVolumeTarget, trainedWeekPhases } from '@trainingai/shared/ai-periodization/volume-targets'
 import { isRmPlateau } from '@trainingai/shared/health/strength-projection'
@@ -18,12 +20,14 @@ import { oneRmTrendStatus } from '@trainingai/shared/1rm'
 import { workingBudgetMin, planningBudgetMin } from '@trainingai/shared/workout/duration-model'
 import { buildTimeProfiles, type ExerciseTimeProfile } from '@trainingai/shared/workout/time-profile'
 import { robustAvgSetDurationsByExercise, buildMeasuredTimeBudget, resolveTransitionSec } from '@trainingai/shared/workout/time-audit'
-import { excludeLowWearDays, wearByDate } from '@trainingai/shared/health/wear-confidence'
+import { wearByDate } from '@trainingai/shared/health/wear-confidence'
 import { ouraDailyWear } from '@/lib/oura/cloud/readiness-signals-map'
-import { rowsOfDeviceInUse, nightAlgorithmVersion } from '@trainingai/shared/health/per-device-normal'
+import { hrvTrendReading, spo2TrendReading } from '@trainingai/shared/health/recovery-trends'
 import { answeredMorningScales } from '@trainingai/shared/health/self-report'
 import type { FigureSignals, FigureSignalExercise } from '@trainingai/shared/ai-periodization/prescription-figures'
 import { repCompletionFromSetLogs } from '@trainingai/shared/ai-periodization/rep-completion'
+import type { LiftPreference } from '@trainingai/shared/ai-periodization/lift-preference'
+import { loadLiftPreferences, liftPreferenceBases } from '@trainingai/shared/ai-periodization/lift-preference-read'
 
 export interface PrescriptionSignals {
   trainingGoal: string
@@ -42,6 +46,8 @@ export interface PrescriptionSignals {
     muscleAssignments: Array<{ muscle: string; role: 'main' | 'secondary' }>
     baseline1rm: number | null
     current1rm: number | null
+    /** Newer half of the pair the trend compares; optional so older fixtures still type. */
+    latest1rm?: number | null
     /** So the prompt renders a bodyweight 1RM as a rep max, not kilograms (Q-19b). */
     exerciseType: string | null
     rm1Trend: 'up' | 'flat' | 'down'
@@ -56,8 +62,12 @@ export interface PrescriptionSignals {
     // RPE autoregulation inputs (null when insufficient recent data):
     // rpeDelta = avg (actual RPE − expected RPE) over this exercise's recent sets;
     // repCompletionRate = actual ÷ prescribed reps last session.
+    // #4061: a tapped answer on the lift's latest log stands in for the rated delta (`effortRpeDelta`).
     rpeDelta: number | null
     repCompletionRate: number | null
+    /** #4061: the lifter's tapped "How did it feel?" on the lift's latest log. Absent when untouched
+     *  or unanswered, so a session without a tap builds the same signals. */
+    effortAnswer?: -1 | 0 | 1
     /**
      * The exercise's own progression style, set by set — the numbers the program prescribes
      * before any model sees them (RV-202).
@@ -72,12 +82,18 @@ export interface PrescriptionSignals {
      * those exercises rather than inventing a number for them.
      */
     baseSets: Array<{ pct: number; reps: number; restSec: number }>
+    /** #3896: the lift's stored preference, bounded, and the working basis a one-shot plate step is
+     *  taken from. Absent when the lift has none, so a session without one builds the same signals. */
+    liftPreference?: { preference: LiftPreference; basisKg: number | null }
   }>
   phase: string
   sessionsInPhase: number
   /** #3766: the program's training weeks in its phase, set by generation once the program is on one
    *  phase. Absent while it waits for the switch-over, and on callers that do not read it. */
   programPhase?: { trainingWeeksDone: number; capWeeks: number | null }
+  /** #3901: the "how are we tracking" block, written by code from the plan-progress reader (`renderTrackingBlock`).
+   *  Context for the model only. Absent when there is none, so a prompt without it is as before. */
+  trackingBlock?: string
   hoursSinceLastSession: number | null
   consecutiveSessionDaysOfThisType: number
   // Muscle-specific soreness cross-referenced against today's session exercises.
@@ -141,6 +157,13 @@ export interface PrescriptionSignals {
   resilienceLevel: number | null
   /** Oura's own resilience word (`limited` … `exceptional`), shown as Oura's, never mapped onto the 1-5 scale (#3169). */
   resilienceOura?: string | null
+  /**
+   * #4548: the read of Oura's resilience word failed, so "no word" would be a claim the app could not
+   * make. Set whenever that read fails; the prompt uses it only when the own 1-5 level is absent (the only
+   * case the word is shown), and then says the word is `unknown`. A healthy read never sets it, so a
+   * healthy prompt is exactly what it was.
+   */
+  resilienceOuraUnread?: boolean
   confidenceTier: 1 | 2 | 3
   confidence: number
   // Plain-English factors limiting confidence (empty when the engine has full data).
@@ -195,6 +218,43 @@ export async function loadFigureSignals(
   }
 }
 
+/**
+ * #4007: what `recostRestated` needs to price the rows ONE lift's restate changed, and nothing more: the lift's own measured
+ * time profile and its muscle credit, from two indexed reads (`getSetTimingRows`, `getExerciseMuscleAssignments`) instead of
+ * `loadFigureSignals`' four. The transition between exercises is left at the model's default: `recostRestated` shifts the stored
+ * figures by the changed rows' cost after minus before, and a row's transition is the same on both sides, so it cancels. Do not use
+ * these signals to cost a whole session.
+ */
+/** #4007, #4128: the window of the lift's sets a re-cost reads for its time profile, in days. The generator's own costing reads
+ *  every set since the user's timing baseline; the re-cost bounds it, because it runs on a request path (a Coach apply, a log's
+ *  one-off use), not in a batch. A count of sets is the wrong bound (200 old heavy sets under 450 recent light ones drops the heavy
+ *  band under its 10-sample gate), so it is a window of days: for a lift trained inside the last year the profile is the generator's,
+ *  band for band. APPROXIMATION: a lift whose only heavy sets are older than the window loses that band here (it falls back to the
+ *  overall rest, as with too few samples), so the re-cost can differ from a generation's costing by the rest of those sets; the
+ *  re-cost shifts the stored figures by the changed rows' cost after minus before, with the same profile on both sides. */
+export const RECOST_TIMING = { sinceDays: 365 } as const
+
+export async function loadLiftFigureSignals(
+  repo: Pick<WorkoutRepository, 'getSetTimingRows' | 'getExerciseMuscleAssignments'>,
+  userId: string,
+  exerciseName: string,
+  slots: ReadonlyArray<{ id: string; muscleGroups: string[] }>,
+): Promise<FigureSignals> {
+  const [timingRows, muscleAssignmentsMap] = await Promise.all([
+    repo.getSetTimingRows(userId, [exerciseName], RECOST_TIMING),
+    repo.getExerciseMuscleAssignments([exerciseName]),
+  ])
+  const timeProfiles = buildTimeProfiles(timingRows)
+  const measuredTimeBudget = buildMeasuredTimeBudget([], [], [])
+  return {
+    exercises: slots.map(slot => ({
+      sessionExerciseId: slot.id,
+      // The one derivation `loadFigureSignals` uses; its transition (no equipment, no audit) is the default and cancels.
+      ...figureInputsFor({ exerciseName, muscleGroups: slot.muscleGroups }, { muscleAssignmentsMap, equipmentMap: {}, timeProfiles, measuredTimeBudget }),
+    })),
+  }
+}
+
 // The subset of per-exercise signal the AI-prescription CARD renders — identity, role, and the
 // PR-derived strength trend. Extracted so the light read path
 // (GET /api/ai-periodization/session/[id]) and the full aggregation below derive it from exactly
@@ -206,26 +266,55 @@ export interface CardExerciseSignal {
   name: string
   role: string
   current1rm: number | null
+  /** The latest real estimate: the newer half of the pair `rm1Trend` and `rm1ChangeKg` compare. */
+  latest1rm: number | null
   rm1Trend: 'up' | 'flat' | 'down'
   rm1ChangeKg: number
+}
+
+/** A lift's two most recent real estimates, newest first (`listRecent1rm`). */
+export interface Recent1rm { latest: number; previous?: number }
+
+/**
+ * THE strength-trend comparison, in one place (#3891): the lift's latest real estimate against the
+ * one before it. The card, autoregulation, the AI prompt and the phase-move reason all read this.
+ *
+ * It used to compare the all-time best (the personal record) with the second-latest estimate. The
+ * best can never sit below a later estimate, so that read "down" for none of the owner's lifts.
+ *
+ * Fewer than two estimates (none, or only a first one) reads flat with a change of 0, as before:
+ * a lift with nothing to compare must not read as a regression.
+ *
+ * To go back to the old comparison, change this function to take the PR as `latest` (see the PR
+ * for #3891, "How to revert").
+ */
+export function computeRm1Trend(recent: Recent1rm | undefined): { trend: 'up' | 'flat' | 'down'; changeKg: number } {
+  if (!recent || recent.previous == null) return { trend: 'flat', changeKg: 0 }
+  const status = oneRmTrendStatus(recent.latest, recent.previous)
+  return {
+    trend: status === 'up' ? 'up' : status === 'down' ? 'down' : 'flat',
+    changeKg: recent.latest - recent.previous,
+  }
 }
 
 export function buildCardExerciseSignals(
   exercises: Array<{ id: string; exerciseName: string; exerciseRole: string }>,
   allPrs: Map<string, number>,
-  prevPrs: Map<string, number>,
+  recent1rm: Map<string, Recent1rm>,
 ): CardExerciseSignal[] {
   return exercises.map(ex => {
-    const current1rm = allPrs.get(ex.exerciseName) ?? null
-    const prev1rm = prevPrs.get(ex.exerciseName) ?? null
-    const status = current1rm != null ? oneRmTrendStatus(current1rm, prev1rm) : 'none'
+    const recent = recent1rm.get(ex.exerciseName)
+    const { trend, changeKg } = computeRm1Trend(recent)
     return {
       sessionExerciseId: ex.id,
       name: ex.exerciseName,
       role: ex.exerciseRole,
-      current1rm,
-      rm1Trend: status === 'up' ? 'up' : status === 'down' ? 'down' : 'flat',
-      rm1ChangeKg: current1rm != null && prev1rm != null ? current1rm - prev1rm : 0,
+      // The personal record: the display value and the baseline hint's input. The trend below does
+      // NOT read it.
+      current1rm: allPrs.get(ex.exerciseName) ?? null,
+      latest1rm: recent?.latest ?? null,
+      rm1Trend: trend,
+      rm1ChangeKg: changeKg,
     }
   })
 }
@@ -252,6 +341,26 @@ export interface AggregateSignalsOptions {
    *  (`getActiveProgramWithStructureStamp`). The signals are then built from the rows the stamp
    *  describes, not from a second read that a change could land between (#3927). */
   program?: Program
+  /** #3896: the session's lift preferences, already read by the caller (generation reads them once for
+   *  the session read and the plan). Absent: read here. */
+  liftPreferences?: ReadonlyMap<string, LiftPreference>
+  /** #4548: told when the week's phase mix could not be read, instead of throwing `PlanInputsUnreadError` for it. */
+  onWeekMixUnread?: (cause: unknown) => void
+}
+
+/**
+ * #4548: an input the weekly targets or a lift's base bar are built from could not be read. The week's
+ * phase mix sets the muscle targets the model is told; the lift-preference bases set a preference's
+ * base bar. Answering them with an empty value built a plan on a week or a bar that was not the
+ * person's, and the plan was stored. Callers that spend a model call or store a plan stop on this.
+ */
+export class PlanInputsUnreadError extends Error {
+  readonly lost: string
+  constructor(lost: string, cause?: unknown) {
+    super(`plan inputs could not be read: ${lost}`, { cause })
+    this.name = 'PlanInputsUnreadError'
+    this.lost = lost
+  }
 }
 
 export async function aggregateSignals(
@@ -272,11 +381,11 @@ export async function aggregateSignals(
   const today = todayInTz(tz)
   const todayMid = todayMidnightUtc(tz)
 
-  const [rawState, program, allPrs, prevPrs, injuries, styles] = await Promise.all([
+  const [rawState, program, allPrs, recent1rm, injuries, styles] = await Promise.all([
     repo.getSessionPeriodization(userId, programSessionId),
     options?.program ?? repo.getActiveProgram(userId),
     repo.listPersonalRecords(userId),
-    repo.listPrevious1rm(userId),
+    repo.listRecent1rm(userId),
     repo.listInjuries(userId),
     // RV-202: the program's own per-set numbers, so a failed model call has something
     // deterministic to fall back on. `SessionExercise` carries only `styleId`.
@@ -300,6 +409,7 @@ export async function aggregateSignals(
   // Q-489: shifted on the date string, anchored on `todayMid`, the user's local midnight.
   const yesterday = shiftDateStr(toAestDay(todayMid, tz), -1)
 
+  let resilienceWordUnread = false
   const [recentSessions, timingRows, muscleAssignmentsMap, equipmentMap, exerciseTypeMap, todayMoodLog, yesterdayMoodLog, allRecentSessions, morningCheckinRow, rm1Histories, timingAudit, derivedRows, nightTemp, switchDay, ouraDailyRows] = await Promise.all([
     repo.getRecentSessionsOfType(userId, programSessionId, 60),
     repo.getSetTimingRows(userId, exerciseNames),
@@ -326,7 +436,7 @@ export async function aggregateSignals(
     // #3077: a failed lookup reads as no switch, so the ring's rows stand, as before the switch existed.
     (async () => repo.getOuraCloudSwitchDay(userId))().catch(() => null),
     // #3169: Oura's resilience word, for the prompt. A failed lookup reads as no word.
-    (async () => repo.getOuraDaily(userId, yesterday, today))().catch(() => []),
+    (async () => repo.getOuraDaily(userId, yesterday, today))().catch(() => { resilienceWordUnread = true; return [] }),
   ])
 
   const timeProfiles = buildTimeProfiles(timingRows)
@@ -354,9 +464,9 @@ export async function aggregateSignals(
 
   // Build exercise signal array.
   // baseline1rm is retained as the starting weight anchor only — do NOT use
-  // it for strength trend comparison; use rm1Trend (current vs previous PR) instead.
+  // it for strength trend comparison; use rm1Trend (latest estimate vs the one before it) instead.
   const cardSignalsById = new Map(
-    buildCardExerciseSignals(programSession.exercises, allPrs, prevPrs).map(c => [c.sessionExerciseId, c]),
+    buildCardExerciseSignals(programSession.exercises, allPrs, recent1rm).map(c => [c.sessionExerciseId, c]),
   )
   const setsByStyleId = new Map(
     styles.map(st => [
@@ -367,6 +477,12 @@ export async function aggregateSignals(
         .map(x => ({ pct: x.pct, reps: x.reps, restSec: x.restSec })),
     ]),
   )
+
+  // #3896: one read for the session's lifts; a lift without a row gets nothing attached below.
+  const liftPreferences = options?.liftPreferences ?? await loadLiftPreferences(repo, userId, exerciseNames)
+  const preferenceBases = liftPreferences.size > 0
+    ? await liftPreferenceBases(repo, userId, liftPreferences, allPrs).catch(err => { throw new PlanInputsUnreadError('lift preference bases', err) })
+    : new Map<string, number | null>()
 
   const exercises = programSession.exercises.map(ex => {
     // Identity/role/trend come from the shared derivation the card also uses — one rule, so the
@@ -389,6 +505,7 @@ export async function aggregateSignals(
       muscleAssignments,
       baseline1rm: baseline,
       current1rm: card.current1rm,
+      latest1rm: card.latest1rm,
       rm1Trend: card.rm1Trend,
       rm1ChangeKg: card.rm1ChangeKg,
       avgSetDurationSec: avgSetDurations[ex.exerciseName] ?? 45,
@@ -398,6 +515,9 @@ export async function aggregateSignals(
       transitionSec,
       plateau,
       baseSets: (ex.styleId ? setsByStyleId.get(ex.styleId) : undefined) ?? [],
+      ...(liftPreferences.has(ex.exerciseName) && {
+        liftPreference: { preference: liftPreferences.get(ex.exerciseName)!, basisKg: preferenceBases.get(ex.exerciseName) ?? null },
+      }),
     }
   })
 
@@ -405,6 +525,7 @@ export async function aggregateSignals(
   // emergency-deload safety net) and a per-exercise delta (for RPE autoregulation).
   let rpeTrend: PrescriptionSignals['rpeTrend'] = null
   let perExRpeDelta = new Map<string, number>()
+  let latestEfforts = new Map<string, LatestEffortAnswer>()
   if (last5.length >= 1) {
     const last3Ids = last5.slice(0, 3).map(s => s.id)
     const setLogs = await repo.getSetLogsForSessions(last3Ids)
@@ -415,6 +536,11 @@ export async function aggregateSignals(
     // `rpeTrendFromSets` above deliberately keeps every set: it is the emergency-deload safety net,
     // and the same bias makes it fire slightly EARLY, which is the safe direction.
     perExRpeDelta = perExerciseRpeDelta(setLogs)
+    // #4061: the answer on each lift's latest log in the same sessions. A repository without the read,
+    // or a failed one, reads as no answer, so the plan falls back to the rated delta as before.
+    const read = await (async () => repo.getLatestExerciseEfforts?.(userId, last3Ids, exerciseNames))()
+      .catch(err => { console.error('[signals] effort answers read failed (ignored):', err); return undefined })
+    if (read instanceof Map) latestEfforts = read
   }
 
   // Hours since last session
@@ -442,7 +568,7 @@ export async function aggregateSignals(
   const activeInjuredMusclesInSession = [...new Set(
     injuries
       .filter(i => !i.resolvedDate)
-      .map(i => i.muscleName)
+      .map(i => normalizeInjuryArea(i.muscleName))
       .filter(muscle => sessionMuscleGroups.some(mg => moodMuscleMatches(mg, muscle)))
   )]
 
@@ -486,7 +612,16 @@ export async function aggregateSignals(
   // mix is the card's (the phases of the sessions trained since the week began) plus the session
   // being prescribed, since the card has nothing to add for a session that has not happened yet.
   // A caller reviewing a trained session opts out of that extra entry (`includeSessionInWeekMix`).
-  const periodization = await repo.listSessionPeriodizationForProgram(userId, program.id).catch(() => [])
+  // #4548: no catch. An empty answer here is "the week has one session", which changes the weekly set
+  // targets the model is told; a read that failed is not that answer.
+  // A caller that can settle without the weekly targets (the plan generator, whose program-as-written
+  // fallback does not read them) passes `onWeekMixUnread` and gets the old empty answer back, told.
+  const periodization = await repo.listSessionPeriodizationForProgram(userId, program.id)
+    .catch(err => {
+      if (!options?.onWeekMixUnread) throw new PlanInputsUnreadError("the week's phase mix", err)
+      options.onWeekMixUnread(err)
+      return []
+    })
   const phaseBySession = new Map(periodization.map(p => [p.programSessionId, p.phase as string]))
   const weekStartMs = dateStrMidnightInTz(weekStart, tz).getTime()
   const weekPhases = [
@@ -545,46 +680,14 @@ export async function aggregateSignals(
   const sleepTrend = sleepDurationTrend(sleepSessions, tz)
   const sleepScoreTrendVal = sleepScoreTrend(sleepSessions, tz)
 
-  // HRV trend — same pattern: recent 3 days vs older baseline.
-  // null when insufficient data. The older baseline excludes low-wear-time days
-  // (one shared filter with readiness-score's HRV/RHR baselines) — an unworn
-  // ring's HRV reading is unreliable and shouldn't anchor what "normal" looks
-  // like. The recent-3 window is left unfiltered — it reflects current status.
-  let hrvTrend: number | null = null
+  // HRV and SpO2 trends — recent 3 nights vs the older baseline, from the device in use and its
+  // newest algorithm version (`recovery-trends.ts`, shared with the daily check, #3718). A blood-oxygen
+  // drop can flag illness, altitude or poor recovery; null until the device has four nights.
   const bodyMetrics = await repo.listBodyMetrics(userId, from14d, today)
-  // #3001: both stretches from the device in use, so Oura's HRV is never compared with the ring's.
-  // #3601: and from its newest algorithm version, read from the same night's sleep.
-  const versionOn = nightAlgorithmVersion(sleepSessions)
-  const hrvRows = rowsOfDeviceInUse(bodyMetrics.filter(m => m.hrvMs != null && m.hrvMs > 0), m => m.hrvMs, m => m.hrvSource, m => versionOn(m.date, m.hrvSource))
-  if (hrvRows.length >= 4) {
-    const sorted = [...hrvRows].sort((a, b) => b.date.localeCompare(a.date))
-    const recent3 = sorted.slice(0, 3)
-    // #3668: wear in the generic shape the connector maps.
-    const wear = wearByDate(ouraDailyWear(await repo.getOuraDaily(userId, from14d, today)))
-    const older = excludeLowWearDays(sorted.slice(3), wear).slice(0, 7)
-    if (older.length > 0) {
-      const recentAvg = recent3.reduce((s, m) => s + m.hrvMs!, 0) / recent3.length
-      const olderAvg = older.reduce((s, m) => s + m.hrvMs!, 0) / older.length
-      hrvTrend = olderAvg > 0 ? recentAvg / olderAvg : null
-    }
-  }
-
-  // SpO2 trend — same recent-3-vs-older-baseline pattern, reusing the bodyMetrics
-  // already fetched for HRV above. A drop can flag illness/altitude/poor recovery.
-  // #3383: both stretches from the device in use — the ring's uncalibrated SpO2 is never compared with
-  // Oura's — and unknown (null) until that device alone has the four nights the comparison needs.
-  let spo2Trend: number | null = null
-  const spo2Rows = rowsOfDeviceInUse(bodyMetrics.filter(m => m.spo2Pct != null && m.spo2Pct > 0), m => m.spo2Pct, m => m.spo2Source, m => versionOn(m.date, m.spo2Source))
-  if (spo2Rows.length >= 4) {
-    const sorted = [...spo2Rows].sort((a, b) => b.date.localeCompare(a.date))
-    const recent3 = sorted.slice(0, 3)
-    const older = sorted.slice(3, 10)
-    if (older.length > 0) {
-      const recentAvg = recent3.reduce((s, m) => s + m.spo2Pct!, 0) / recent3.length
-      const olderAvg = older.reduce((s, m) => s + m.spo2Pct!, 0) / older.length
-      spo2Trend = olderAvg > 0 ? recentAvg / olderAvg : null
-    }
-  }
+  // #3668: wear in the generic shape the connector maps.
+  const wear = wearByDate(ouraDailyWear(await repo.getOuraDaily(userId, from14d, today)))
+  const hrvTrend = hrvTrendReading(bodyMetrics, sleepSessions, wear)?.ratio ?? null
+  const spo2Trend = spo2TrendReading(bodyMetrics, sleepSessions)?.ratio ?? null
 
   const latestIllness = latestIllnessFromDerived(derivedRows)
   const illness = latestIllness ? { flag: latestIllness.flag, score: latestIllness.score } : null
@@ -621,11 +724,15 @@ export async function aggregateSignals(
     programSession.timeBudgetMinutes,
   )
 
-  const exercisesWithAutoreg = exercises.map(ex => ({
-    ...ex,
-    rpeDelta: perExRpeDelta.get(ex.name) ?? null,
-    repCompletionRate: perExCompletion.get(ex.name) ?? null,
-  }))
+  const exercisesWithAutoreg = exercises.map(ex => {
+    const effortAnswer = tappedEffort(latestEfforts.get(ex.name))
+    return {
+      ...ex,
+      rpeDelta: effortRpeDelta(perExRpeDelta.get(ex.name) ?? null, latestEfforts.get(ex.name)),
+      repCompletionRate: perExCompletion.get(ex.name) ?? null,
+      ...(effortAnswer !== undefined && { effortAnswer }),
+    }
+  })
 
   return {
     trainingGoal: program.trainingGoal,
@@ -669,6 +776,7 @@ export async function aggregateSignals(
     resilienceLevel: [...derivedRows].reverse()
       .find(r => r.resilienceLevel != null && beforeSourceSwitch(r.day, switchDay))?.resilienceLevel ?? null,
     resilienceOura: [...ouraDailyRows].reverse().find(r => r.resilienceLevel)?.resilienceLevel ?? null,
+    ...(resilienceWordUnread ? { resilienceOuraUnread: true } : {}),
     confidenceTier,
     confidence,
     confidenceReasons,

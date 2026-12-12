@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { numberFromTyped } from '../../../shared/decimal-input';
 import { isCalendarDate } from '@trainingai/shared/date-utils';
 export const rmrSchema = z
   .object({
@@ -105,7 +106,7 @@ export function clinicalPayload(kind: 'rmr' | 'dexa', fields: Record<string, str
     } else if (textFields.has(key)) {
       payload[key] = value.trim() || null;
     } else if (value.trim()) {
-      payload[key] = Number(value);
+      payload[key] = numberFromTyped(value);
     }
   }
   if (kind === 'dexa') {

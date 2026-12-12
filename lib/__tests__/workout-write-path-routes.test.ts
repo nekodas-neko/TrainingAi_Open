@@ -26,6 +26,7 @@ const logExerciseFromPayload = vi.fn(async (_u: string, _p: Row, _tz: string) =>
 }) as Row)
 const deleteWorkoutSession = vi.fn(async (_u: string, _id: string) =>
   ({ deleted: true, exerciseNames: ['Squat', 'Bench Press'] }) as Row)
+const tombstonedSessionExerciseNames = vi.fn(async (_u: string, _id: string) => null as string[] | null)
 const reconcilePersonalRecord = vi.fn(async (_u: string, _n: string) => undefined)
 const dropZoneMinutesForWorkoutSessions = vi.fn(async (_u: string, _ids: readonly string[]) => undefined)
 const getDaySessionSummaries = vi.fn(async (_u: string, _d: string, _tz: string) => [] as Row[])
@@ -44,6 +45,7 @@ vi.mock('@trainingai/shared/workout/log-exercise', async (orig) => ({
 }))
 vi.mock('@/lib/workout/delete-session', () => ({
   deleteWorkoutSession: (u: string, id: string) => deleteWorkoutSession(u, id),
+  tombstonedSessionExerciseNames: (u: string, id: string) => tombstonedSessionExerciseNames(u, id),
 }))
 vi.mock('@/lib/observability', () => ({ reportServerError: (...a: unknown[]) => reportServerError(...a) }))
 
@@ -193,6 +195,16 @@ describe('DELETE /api/workout-sessions', () => {
     deleteWorkoutSession.mockResolvedValue({ deleted: false, exerciseNames: [] })
     expect((await del({ workoutSessionId: WS })).status).toBe(404)
     expect(reconcilePersonalRecord).not.toHaveBeenCalled()
+  })
+
+  // #4316: the retry of a delete whose reconcile failed finds the session already tombstoned. It still
+  // reconciles, and still answers 404 as it did, so the client's outbox treats the delete as done.
+  it('reconciles on the retry of a session that is already deleted', async () => {
+    deleteWorkoutSession.mockResolvedValueOnce({ deleted: false, exerciseNames: [] })
+    tombstonedSessionExerciseNames.mockResolvedValueOnce(['Squat'])
+    expect((await del({ workoutSessionId: WS })).status).toBe(404)
+    expect(reconcilePersonalRecord.mock.calls.map(c => c[1])).toEqual(['Squat'])
+    expect(dropZoneMinutesForWorkoutSessions).toHaveBeenCalledWith(sessionUser!.id, [WS])
   })
 
   // Otherwise a PR set in the workout the user just deleted survives it.

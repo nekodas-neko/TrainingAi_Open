@@ -6,8 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OuraCloudTokenRow } from '@/lib/data/postgres/slices/oura-cloud-tokens'
 import { OURA_API_BASE, type OuraOAuthConfig } from '../config'
 import { encryptOuraToken } from '../token-cipher'
-import { backfillOuraCloud, MAX_RATE_LIMIT_WAITS, startOuraConnectBackfill, validBackfillRange, type OuraBackfillDeps } from '../backfill'
+import { backfillOuraCloud, MAX_RATE_LIMIT_WAITS, startOuraConnectBackfill, validBackfillRange, SWEEP_CLOCK_MARGIN_MS, type OuraBackfillDeps } from '../backfill'
 import { parseRetryAfter } from '../data'
+import { isRingBatteryBackedOff, resetRingBatteryBackoff } from '../ring-battery-backoff'
 import { reconcileOuraCloud } from '../reconcile'
 import { resetOuraCloudReportThrottle } from '../report'
 
@@ -26,8 +27,8 @@ const FULL_SCOPE = 'extapi:personal extapi:daily extapi:heartrate extapi:workout
 
 function fakeRepo(connected = true, scope: string | null = FULL_SCOPE) {
   const calls: string[] = []
-  const absent: { from: string; to: string; keepIds: string[]; dryRun?: boolean }[] = []
-  const absentSessions: { from: string; to: string; keepIds: string[]; dryRun?: boolean }[] = []
+  const absent: { from: string; to: string; keepIds: string[]; dryRun?: boolean; readStartedAt?: Date }[] = []
+  const absentSessions: { from: string; to: string; keepIds: string[]; dryRun?: boolean; readStartedAt?: Date }[] = []
   const row: OuraCloudTokenRow | null = connected ? {
     userId: USER,
     accessToken: encryptOuraToken('acc', USER, 'access_token'),
@@ -116,6 +117,18 @@ describe('backfillOuraCloud (#2859)', () => {
     const out = await backfillOuraCloud({ repo: { ...repo, getLatestOuraCloudBatteryAt: async () => null, insertOuraCloudBatteryReadings: async () => 0 }, config: CONFIG }, USER, { ...OPTS, dryRun: false, ringBattery: true })
     expect(fetchMock.mock.calls.some(c => String(c[0]).includes('ring_battery_level'))).toBe(false)
     expect(out.ok && out.report.notShared).toContain('ring_battery')
+  })
+
+  // #3884: a refused battery read backs the battery off, as the webhook's catch-up does, so the daily
+  // reconcile stops asking every day for a scope the grant lacks.
+  it('backs the ring battery read off when Oura refuses it (403)', async () => {
+    resetRingBatteryBackoff()
+    oura(path => (path === 'ring_battery_level' ? new Response('', { status: 403 }) : null))
+    const { repo } = fakeRepo()
+    const out = await backfillOuraCloud({ repo: { ...repo, getLatestOuraCloudBatteryAt: async () => null, insertOuraCloudBatteryReadings: async () => 0 }, config: CONFIG }, USER, { ...OPTS, dryRun: false, ringBattery: true })
+    expect(out.ok && out.report.forbidden).toContain('ring_battery')
+    expect(isRingBatteryBackedOff(USER, Date.now())).toBe(true)
+    resetRingBatteryBackoff()
   })
 
   // #3578: the owner's grant from before ring_configuration was requested. It covers `daily` and the
@@ -449,15 +462,31 @@ describe('backfillOuraCloud tombstoneAbsent: workouts (#3087)', () => {
     const { repo, absent } = fakeRepo()
     const out = await backfillOuraCloud({ repo, config: CONFIG }, USER, { ...RANGE, dryRun: false, tombstoneAbsent: true })
     // The read's last day is left out: the spec does not say `end_date` is inclusive.
-    expect(absent).toEqual([{ from: '2026-10-08', to: '2026-10-09', keepIds: ['wo-1'] }])
+    expect(absent).toEqual([{ from: '2026-10-08', to: '2026-10-09', keepIds: ['wo-1'], readStartedAt: expect.any(Date) }])
     expect(out.ok && out.report.workoutsTombstoned).toBe(1)
+  })
+
+  // #4313: a row a webhook wrote after the list was read is not on the list. The sweep is told when the
+  // read began, so it can leave such rows alone.
+  it('stamps each sweep with a time taken before the first list read', async () => {
+    const reads: number[] = []
+    oura(path => { if (path === 'workout') reads.push(Date.now()); return null })
+    const { repo, absent, absentSessions } = fakeRepo()
+    const before = Date.now()
+    await backfillOuraCloud({ repo, config: CONFIG }, USER, { ...RANGE, dryRun: false, tombstoneAbsent: true })
+    expect(reads.length).toBeGreaterThan(0)
+    for (const r of [...absent, ...absentSessions]) {
+      // Set a clock-skew margin before the read began, never after it.
+      expect(r.readStartedAt!.getTime()).toBeGreaterThanOrEqual(before - SWEEP_CLOCK_MARGIN_MS)
+      expect(r.readStartedAt!.getTime()).toBeLessThanOrEqual(reads[0] - SWEEP_CLOCK_MARGIN_MS)
+    }
   })
 
   it('an empty day list keeps nothing, so every stored workout on those days goes', async () => {
     oura(path => (path === 'workout' ? jsonResponse({ data: [], next_token: null }) : null))
     const { repo, absent } = fakeRepo()
     await backfillOuraCloud({ repo, config: CONFIG }, USER, { ...RANGE, dryRun: false, tombstoneAbsent: true })
-    expect(absent).toEqual([{ from: '2026-10-08', to: '2026-10-09', keepIds: [] }])
+    expect(absent).toEqual([{ from: '2026-10-08', to: '2026-10-09', keepIds: [], readStartedAt: expect.any(Date) }])
   })
 
   // #3429: the chunks used to meet end to end, and each swept [from, to-1], so the last day of every
@@ -516,7 +545,7 @@ describe('backfillOuraCloud tombstoneAbsent: workouts (#3087)', () => {
     oura()
     const dry = fakeRepo()
     const out = await backfillOuraCloud({ repo: dry.repo, config: CONFIG }, USER, { ...RANGE, dryRun: true, tombstoneAbsent: true })
-    expect(dry.absent).toEqual([{ from: '2026-10-08', to: '2026-10-09', keepIds: ['wo-1'], dryRun: true }])
+    expect(dry.absent).toEqual([{ from: '2026-10-08', to: '2026-10-09', keepIds: ['wo-1'], readStartedAt: expect.any(Date), dryRun: true }])
     expect(out.ok && out.report.workoutsTombstoned).toBe(1)
   })
 
@@ -560,9 +589,9 @@ describe('backfillOuraCloud tombstoneAbsent: sessions (#3153)', () => {
     oura()
     const { repo, absent, absentSessions } = fakeRepo()
     const out = await backfillOuraCloud({ repo, config: CONFIG }, USER, { ...RANGE, dryRun: false, tombstoneAbsent: true })
-    expect(absentSessions).toEqual([{ from: '2026-10-08', to: '2026-10-09', keepIds: [FIXTURES.session.id] }])
+    expect(absentSessions).toEqual([{ from: '2026-10-08', to: '2026-10-09', keepIds: [FIXTURES.session.id], readStartedAt: expect.any(Date) }])
     // Each type's ids go to its own table: a session id never keeps a workout, nor the reverse.
-    expect(absent).toEqual([{ from: '2026-10-08', to: '2026-10-09', keepIds: ['wo-1'] }])
+    expect(absent).toEqual([{ from: '2026-10-08', to: '2026-10-09', keepIds: ['wo-1'], readStartedAt: expect.any(Date) }])
     expect(out.ok && out.report.sessionsTombstoned).toBe(1)
     expect(out.ok && out.report.workoutsTombstoned).toBe(1)
   })

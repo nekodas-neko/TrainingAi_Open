@@ -6,6 +6,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { CHOICE_SOURCES } from '@/lib/coach/widgets'
 import { GROCERY_CATALOGUE, type GroceryCatalogueKey } from '@trainingai/shared/nutrition/grocery-catalogue'
 import { injurySafeAlternatives } from '@trainingai/shared/workout/injury-substitution'
+import { activeInjuredMuscles } from '@trainingai/shared/workout/injury-context'
 import { errorLog } from '@trainingai/shared/logger'
 import { matchesExerciseQuery } from '@/lib/coach/exercise-query'
 
@@ -130,7 +131,7 @@ export async function GET(req: Request) {
     return NextResponse.json({
       options: injurySafeAlternatives(
         { name: current.exerciseName, mainMuscles },
-        injuries.filter(i => !i.resolvedDate).map(i => i.muscleName),
+        activeInjuredMuscles(injuries),
         library,
         24,
       ).map(e => ({

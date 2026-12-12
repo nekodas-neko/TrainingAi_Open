@@ -1,12 +1,13 @@
 import { formatTimeOfDay } from '@trainingai/shared/date-utils';
 import { calibrationProgress, markedDayNote } from '@trainingai/shared/nutrition/calibration-progress';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { AppButton, AppText, Card, Icon, Stack } from '../../../shared/ui';
+import { AppButton, AppText, Card, Icon, Skeleton, Stack } from '../../../shared/ui';
 import { feedback } from '../../../integrations/feedback/haptics';
 import { useNutrition } from '../data/NutritionProvider';
 import { failureNotice } from '../../../core/reporting/index.ts';
+import { loggingProgressHeight } from '../data/reserved-heights';
 
 // The server's timestamp once synced; 'pending' while the mark waits in the outbox.
 function markedAt(checkin: unknown): string | null | undefined {
@@ -21,12 +22,15 @@ export function FoodLoggingComplete({
   daysLogged,
   calibrated,
   gapMessage,
+  progressPending = false,
 }: {
   date: string;
   isToday: boolean;
   daysLogged: number | null;
   calibrated: boolean;
   gapMessage: string | null;
+  /** The energy read that supplies the calibration line is still in flight. */
+  progressPending?: boolean;
 }) {
   const n = useNutrition(date);
   const { theme } = useTheme();
@@ -42,7 +46,11 @@ export function FoodLoggingComplete({
       ? formatTimeOfDay(completedAt, n.timezone)
       : null;
   const progress = calibrationProgress(daysLogged, calibrated, undefined, gapMessage);
+  // #4431: a ref, because two taps in one frame both see `busy` as false.
+  const setting = useRef(false);
   async function set(next: boolean) {
+    if (setting.current) return;
+    setting.current = true;
     setBusy(true);
     try {
       await n.store?.queueHttp('complete', date, { date, complete: next });
@@ -53,6 +61,7 @@ export function FoodLoggingComplete({
         failureNotice(next ? 'Could not mark the day complete.' : 'Could not undo.', failure),
       );
     } finally {
+      setting.current = false;
       setBusy(false);
     }
   }
@@ -96,6 +105,11 @@ export function FoodLoggingComplete({
         <AppText variant="caption" tone="danger">
           {error}
         </AppText>
+      )}
+      {!progress && progressPending && (
+        <Skeleton
+          style={{ height: loggingProgressHeight(theme), marginTop: theme.spacing.sm }}
+        />
       )}
       {progress && (
         <View

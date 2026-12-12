@@ -33,7 +33,11 @@ export function resilienceShortfallLine(c: ResilienceCoverage): string | null {
   }
 
   const seen = `${c.daysMeetingCoverageGate} of the last ${days(c.daysSeen)} had enough daytime coverage`
-  return c.minValidDays != null && c.modelWindowDays != null
+  // "Needs K of W" is only a sentence when K fits inside W; otherwise the constants are wrong
+  // (a local placeholder set read "5 of 2") and the clause is left out rather than shown.
+  return c.minValidDays != null &&
+    c.modelWindowDays != null &&
+    c.minValidDays <= c.modelWindowDays
     ? `${seen}; the model needs ${c.minValidDays} of ${c.modelWindowDays}.`
     : `${seen}.`
 }

@@ -8,6 +8,8 @@ export interface RoutePoint {
   lng: number
   ele?: number
   t: number // epoch ms
+  /** Reported horizontal accuracy in metres. Used by the fix filter only; never encoded or sent to the server. */
+  acc?: number
 }
 
 const EARTH_RADIUS_M = 6_371_000

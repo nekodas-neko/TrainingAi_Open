@@ -1,4 +1,5 @@
 import { foodLoggingCoverage } from '@/lib/nutrition/logging-completeness'
+import { READ } from '@trainingai/shared/health/read-names'
 /**
  * #2377 — the shadow readiness step: read stored history, score the #2356 pillar model, write ONE
  * table (`shadow_readiness`). Shown nowhere.
@@ -60,6 +61,9 @@ function planPaceKgPerWeek(goal: keyof typeof GOAL_DAILY_DELTA): number {
   return (GOAL_DAILY_DELTA[goal] * 7) / KCAL_PER_KG
 }
 
+/** Internal: the balance answered a failed read with an empty value; drops the day's balance parts. */
+class BalanceLostRead extends Error {}
+
 /**
  * Fuel's parts and weight-vs-plan for one completed day, from the calorie budget's own service.
  * Energy and protein count only on a day the person marked fully logged (Q-387): a day abandoned
@@ -71,6 +75,8 @@ async function fuelForDay(
   waterByDate: Map<string, number>,
   loggedComplete: Set<string>,
   water: { goalMl: number },
+  /** Called with a read's name when the balance answered one of its reads with an empty value. */
+  onReadFailure?: (read: string) => void,
 ): Promise<{ fuel: FuelParts | null; weightVsPlan: number | null }> {
   const complete = loggedComplete.has(day) && (food.get(day)?.calories ?? 0) > 0
   const waterMl = waterByDate.get(day)
@@ -79,7 +85,11 @@ async function fuelForDay(
   let proteinRatio: number | null = null
   let weightVsPlan: number | null = null
   try {
-    const eb = await computeEnergyBalance(repo, userId, tz, day)
+    // A balance that lost a read is a lower or empty figure, not a true one (#4531): it is kept out of
+    // the fuel inputs exactly as a balance that threw is, and the caller learns of it through `lost`.
+    let lost = false
+    const eb = await computeEnergyBalance(repo, userId, tz, day, read => { lost = true; onReadFailure?.(read) })
+    if (lost) throw new BalanceLostRead()
     if (complete && eb.balance) energyDeviationKcal = eb.balance.deviationKcal
     const target = eb.macroTargets?.scaled.proteinG ?? null
     if (complete && target != null && target > 0) proteinRatio = (food.get(day)?.proteinG ?? 0) / target
@@ -87,7 +97,10 @@ async function fuelForDay(
     if (rate != null && eb.goal) weightVsPlan = rate - planPaceKgPerWeek(eb.goal)
   } catch (err) {
     // Fuel and weight drop out for the day; the rest of the row still scores.
-    reportServerError(err, { userId, url: 'shadow-readiness:fuel' })
+    if (!(err instanceof BalanceLostRead)) {
+      onReadFailure?.(READ.energyBalance)
+      reportServerError(err, { userId, url: 'shadow-readiness:fuel' })
+    }
   }
   const fuel = energyDeviationKcal == null && proteinRatio == null && hydrationRatio == null
     ? null
@@ -98,10 +111,16 @@ async function fuelForDay(
 /** Read everything the scorer needs to score every day in [from, to]. */
 async function loadHistory(repo: Repo, userId: string, tz: string, from: string, to: string): Promise<{
   raw: ShadowRawHistory
+  /** Scored day -> the reads that failed and were answered with an empty value for it (#4531). */
+  lostReads: Map<string, Set<string>>
   live: Map<string, { score: number | null; model: string | null; illnessFlag: string | null; contributors: unknown }>
 }> {
   const start = shiftDateStr(from, -LOOKBACK_DAYS)
   const today = todayInTz(tz)
+  // Reads that cover the whole window, and the balance read behind a single day's fuel, both land here.
+  const windowLost = new Set<string>()
+  const lostReads = new Map<string, Set<string>>()
+  const soft = <T>(read: string, empty: T) => (): T => { windowLost.add(read); return empty }
   // Zone minutes are only needed for the weeks ending inside the scored range and the 30-day window
   // under them. Reading the whole lookback would recompute up to four months of zone seconds
   // whenever the HR profile moves, which it does most days.
@@ -120,16 +139,28 @@ async function loadHistory(repo: Repo, userId: string, tz: string, from: string,
     repo.listDayCheckins(userId, start, to, 'morning'),
     repo.listDayCheckins(userId, start, to, 'evening'),
     repo.getUserById(userId),
-    repo.getUserGoals(userId).catch(() => null),
-    repo.listFoodLogsSummary(userId, start, to).catch(() => []),
-    resolveHrProfile(repo, userId, tz).catch(() => null),
-    repo.getActiveProgram(userId).catch(() => null),
+    repo.getUserGoals(userId).catch(soft(READ.goals, null)),
+    repo.listFoodLogsSummary(userId, start, to).catch(soft(READ.food, [])),
+    resolveHrProfile(repo, userId, tz).catch(soft(READ.heartRateProfile, null)),
+    repo.getActiveProgram(userId).catch(soft(READ.program, null)),
     repo.getOuraCloudSwitchDay(userId),
     // #3001: a failed read leaves the settling unit on the ring's hours alone, as before.
-    repo.getRecoveryContributors(userId, start, to).catch(() => []),
+    repo.getRecoveryContributors(userId, start, to).catch(soft(READ.recoveryContributors, [])),
     // #3572: the same hours the live score reads; a failed read leaves the contributor in place.
-    repo.getOvernightRecoveryHours(userId, eachDay(start, to), tz).catch(() => []),
+    repo.getOvernightRecoveryHours(userId, eachDay(start, to), tz).catch(soft(READ.overnightRecovery, [])),
   ])
+
+  // `resolveHrProfile` never rejects: it answers a failed read with a default and says so on the
+  // profile. Each flag below is set only by a FAILED read, never by an account that has no such data
+  // (a new account or one with no wearable has `observed.sampleCount === 0` and a 'default' resting
+  // rate, which are not flags). The resolver's own sleep read has no flag, so a failure there is not
+  // detectable from here and is left as it was (#4531).
+  if (profile) {
+    if (profile.userUnread) windowLost.add('heart rate profile: user')
+    if (profile.observedUnread) windowLost.add('heart rate profile: observed heart rate')
+    if (profile.fitnessTestsUnread) windowLost.add('heart rate profile: fitness tests')
+    if (profile.restingHrSource === 'unavailable') windowLost.add('heart rate profile: resting heart rate')
+  }
 
   // Zone minutes only where something records HR at all (#2337): without a source, every zero
   // would be "nothing could fill it", which is missing, not a week of rest.
@@ -147,7 +178,7 @@ async function loadHistory(repo: Repo, userId: string, tz: string, from: string,
   const waterByDate = new Map<string, number>()
   for (const m of bodyMetrics) if (m.waterMl != null) waterByDate.set(m.date, m.waterMl)
   const { complete: loggedComplete, zeroIntake } = await foodLoggingCoverage(repo, userId, start, to,
-    evenings.filter(c => c.foodLoggingCompletedAt != null).map(c => c.logDate))
+    evenings.filter(c => c.foodLoggingCompletedAt != null).map(c => c.logDate), () => { windowLost.add('meal logging') })
   for (const date of zeroIntake) {
     if (!foodByDate.has(date)) foodByDate.set(date, { date, calories: 0, proteinG: 0, carbsG: 0, fatG: 0 })
   }
@@ -160,7 +191,9 @@ async function loadHistory(repo: Repo, userId: string, tz: string, from: string,
   const weightVsPlan = new Map<string, number>()
   for (const d of eachDay(from, to)) {
     const day = shiftDateStr(d, -1)
-    const r = await fuelForDay(repo, userId, tz, day, foodByDate, waterByDate, loggedComplete, water)
+    const dayLost = new Set<string>()
+    const r = await fuelForDay(repo, userId, tz, day, foodByDate, waterByDate, loggedComplete, water, read => { dayLost.add(read) })
+    lostReads.set(d, dayLost)
     if (r.fuel) fuel.set(day, r.fuel)
     if (r.weightVsPlan != null) weightVsPlan.set(day, r.weightVsPlan)
   }
@@ -168,8 +201,15 @@ async function loadHistory(repo: Repo, userId: string, tz: string, from: string,
   const live = new Map<string, { score: number | null; model: string | null; illnessFlag: string | null; contributors: unknown }>()
   for (const r of derived) live.set(r.day, { score: r.readinessScore, model: readinessModelVersionOf(r.modelVersions), illnessFlag: r.illnessFlag, contributors: r.readinessContributors })
 
+  for (const d of eachDay(from, to)) {
+    const set = lostReads.get(d) ?? new Set<string>()
+    for (const r of windowLost) set.add(r)
+    lostReads.set(d, set)
+  }
+
   return {
     live,
+    lostReads,
     raw: {
       tz,
       ageYears: ageFromDob(user?.dateOfBirth, dateStrMidnightInTz(to, tz)),
@@ -256,7 +296,11 @@ function liveCompositeOnStoredScale(
 }
 
 /** A scored row with the live composite beside it. Only the table's own columns are stored. */
-export type ShadowRow = ShadowReadinessRecord & LiveComparison
+export type ShadowRow = ShadowReadinessRecord & LiveComparison & {
+  /** Reads that failed and were answered with an empty value for this day. Never stored: a row with
+   *  any is not written (#4531), so the comparison holds only days scored from what was really read. */
+  lostReads: string[]
+}
 
 /**
  * Score every day in [from, to] and return the rows, without writing. The live readiness beside
@@ -267,7 +311,7 @@ export async function computeShadowRows(
   repoOverride?: Repo,
 ): Promise<ShadowRow[]> {
   const repo = repoOverride ?? await getRepository()
-  const { raw, live } = await loadHistory(repo, userId, tz, from, to)
+  const { raw, live, lostReads } = await loadHistory(repo, userId, tz, from, to)
   const prepared = prepareShadowHistory(raw)
   return eachDay(from, to).map(date => {
     const r = scoreShadowReadiness(assembleShadowInputs(prepared, date))
@@ -286,6 +330,7 @@ export async function computeShadowRows(
       liveReadiness: l?.score ?? null,
       liveModelVersion: l?.score != null ? l.model : null,
       computedBy,
+      lostReads: [...(lostReads.get(date) ?? [])].sort(),
       ...liveCompositeOf(date, l?.score ?? null, l?.illnessFlag ?? null, SERVED_READINESS_STORED_FROM, l ? { modelVersion: l.model, contributors: l.contributors } : undefined),
     }
   })
@@ -297,6 +342,12 @@ export async function runShadowReadinessForDate(
 ): Promise<ShadowRow> {
   const repo = await getRepository()
   const [row] = await computeShadowRows(userId, tz, date, date, computedBy, repo)
+  // A day that lost a read is not written (#4531): the next hourly run scores it from a full read and
+  // replaces the row, and an earlier clean row for the day is not overwritten by a lesser one.
+  if (row.lostReads.length > 0) {
+    reportServerError(new Error(`shadow readiness not written, lost reads: ${row.lostReads.join(', ')}`), { userId, url: 'shadow-readiness:lost-read' })
+    return row
+  }
   await repo.upsertShadowReadiness(userId, row)
   return row
 }
@@ -304,6 +355,9 @@ export async function runShadowReadinessForDate(
 export interface ShadowReplayResult {
   rows: ShadowRow[]
   written: number
+  /** Days a write skips because a read failed (#4531). Listed on a dry run too, so it shows which
+   *  days a write would skip. */
+  skippedLostRead: string[]
   dryRun: boolean
 }
 
@@ -322,16 +376,18 @@ export async function replayShadowReadiness(
   const tz = opts.tz ?? user.timezone ?? 'Australia/Brisbane'
   const lastPast = shiftDateStr(todayInTz(tz), -1)
   const end = to > lastPast ? lastPast : to
-  if (from > end) return { rows: [], written: 0, dryRun: !opts.write }
+  if (from > end) return { rows: [], written: 0, skippedLostRead: [], dryRun: !opts.write }
   const rows = await computeShadowRows(userId, tz, from, end, 'replay', repo)
   let written = 0
+  const skippedLostRead = rows.filter(r => r.lostReads.length > 0).map(r => r.date)
   if (opts.write) {
     for (const row of rows) {
+      if (row.lostReads.length > 0) continue
       await repo.upsertShadowReadiness(userId, row)
       written++
     }
   }
-  return { rows, written, dryRun: !opts.write }
+  return { rows, written, skippedLostRead, dryRun: !opts.write }
 }
 
 /** Days whose shadow and live scores differ by at least this much count as "moved" (#2356). */

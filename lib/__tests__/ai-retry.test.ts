@@ -1,6 +1,10 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { APICallError, NoObjectGeneratedError } from 'ai'
 import { withAiRetry, isRetryableAiError, isRetryableObjectError } from '@/lib/ai/retry'
+
+const reportServerError = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/observability', () => ({ reportServerError }))
+beforeEach(() => { reportServerError.mockClear() })
 
 const noSleep = () => Promise.resolve()
 
@@ -17,7 +21,13 @@ function noObjectError() {
   return new NoObjectGeneratedError({
     message: 'schema mismatch',
     response: { id: 'r1', timestamp: new Date(), modelId: 'test-model' },
-    usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+    usage: {
+      inputTokens: 0,
+      inputTokenDetails: { noCacheTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      outputTokens: 0,
+      outputTokenDetails: { textTokens: 0, reasoningTokens: 0 },
+      totalTokens: 0,
+    },
     finishReason: 'stop',
   })
 }
@@ -71,5 +81,29 @@ describe('withAiRetry', () => {
     const ms = sleep.mock.calls[0][0] as number
     expect(ms).toBeGreaterThanOrEqual(100)
     expect(ms).toBeLessThanOrEqual(150)
+  })
+
+  // #4523. What is reported, and with what.
+  describe('what is reported', () => {
+    it('with no reportContext, reports the failure with one argument', async () => {
+      const err = apiError(500)
+      await expect(withAiRetry(vi.fn().mockRejectedValue(err), { sleep: noSleep })).rejects.toBe(err)
+      expect(reportServerError).toHaveBeenCalledTimes(1)
+      expect(reportServerError.mock.calls[0]).toEqual([err])
+    })
+    it('with a reportContext, passes it through', async () => {
+      const err = apiError(500)
+      const reportContext = { userId: 'user-1', url: 'ai:sample' }
+      await expect(withAiRetry(vi.fn().mockRejectedValue(err), { sleep: noSleep, reportContext })).rejects.toBe(err)
+      expect(reportServerError).toHaveBeenCalledTimes(1)
+      expect(reportServerError.mock.calls[0]).toEqual([err, reportContext])
+    })
+    it('does not report a failure the person walked out on', async () => {
+      const client = new AbortController()
+      const gone = new DOMException('This operation was aborted', 'AbortError')
+      const fn = vi.fn().mockRejectedValueOnce(apiError(503)).mockImplementationOnce(async () => { client.abort(); throw gone })
+      await expect(withAiRetry(fn, { sleep: noSleep, abortSignal: client.signal, reportContext: { url: 'ai:sample' } })).rejects.toBe(gone)
+      expect(reportServerError).not.toHaveBeenCalled()
+    })
   })
 })

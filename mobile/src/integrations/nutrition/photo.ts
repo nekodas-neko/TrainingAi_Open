@@ -1,6 +1,7 @@
 import { FOOD_ITEM_IMAGE_MAX_BYTES } from '@trainingai/shared/nutrition/meal-image';
 import type { ImagePickerAsset } from 'expo-image-picker';
 import type { ImageRef } from 'expo-image-manipulator';
+import { CameraDeniedError } from './camera-permission';
 import { imageResize, imageSizeWithinPixels } from './image-size';
 import {
   encodeWithinBudget,
@@ -11,8 +12,9 @@ import {
 async function selectPhoto(camera: boolean) {
   // Bundle adapters upfront; evaluate native modules only when capture is requested.
   const picker = require('expo-image-picker') as typeof import('expo-image-picker');
-  if (camera && !(await picker.requestCameraPermissionsAsync()).granted) {
-    throw new Error('Camera access was not granted.');
+  if (camera) {
+    const permission = await picker.requestCameraPermissionsAsync();
+    if (!permission.granted) throw new CameraDeniedError(permission.canAskAgain);
   }
   const options = { quality: 1, base64: false, exif: false };
   const result = camera

@@ -140,13 +140,30 @@ export function formatTime12h(hhmm: string): string {
 
 // Returns the UTC Date for midnight-in-tz today (used for accurate i-days-ago arithmetic).
 // e.g. at 9 AM AEST, Date.now() - 86400000 is NOT "yesterday AEST midnight" — this is.
+// On a midnight-gap day (Cairo 24 Apr 2026, Havana) it is the first instant of the day (01:00), the
+// same instant `dateStrMidnightInTz` gives, never 23:00 the evening before (#4287).
 export function todayMidnightUtc(tz = DEFAULT_TZ): Date {
-  return fromZonedTime(formatInTimeZone(new Date(), tz, 'yyyy-MM-dd') + 'T00:00:00', tz)
+  return dateStrMidnightInTz(todayInTz(tz), tz)
 }
 
-// Converts a "YYYY-MM-DD" date string into the UTC Date for midnight-in-tz on that day.
+// Converts a "YYYY-MM-DD" date string into the UTC Date for the first instant of that local day in `tz`.
+// That is 00:00 everywhere except where the clocks skip midnight on the change day (Africa/Cairo on
+// 24 Apr 2026, America/Havana): 00:00 does not exist there, `fromZonedTime` answers with 23:00 on the
+// day before, and a window or label built from it names the wrong day (#4268). The day then begins at
+// the instant the clock first reads the asked date (01:00).
 export function dateStrMidnightInTz(dateStr: string, tz = DEFAULT_TZ): Date {
-  return fromZonedTime(`${dateStr}T00:00:00`, tz)
+  const t = fromZonedTime(`${dateStr}T00:00:00`, tz)
+  if (!(t.getTime() === t.getTime()) || formatInTimeZone(t, tz, 'yyyy-MM-dd') >= dateStr) return t
+  // Skipped midnight: find the first instant whose local date has reached `dateStr`. A gap is at most
+  // a few hours, so the answer lies within 6 h after the (early) answer above.
+  let lo = t.getTime()
+  let hi = lo + 6 * 3_600_000
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2)
+    if (formatInTimeZone(new Date(mid), tz, 'yyyy-MM-dd') >= dateStr) hi = mid
+    else lo = mid
+  }
+  return new Date(hi)
 }
 
 /** Minutes the zone sits ahead of UTC at an instant (`formatInTimeZone`, i.e. Intl, is exact at a
@@ -162,20 +179,24 @@ function utcOffsetMin(atMs: number, tz: string): number {
  * out after a daylight-saving change, so a chart whose x-axis is the clock face needs this one. A
  * 25-hour day reads its repeated hour twice (the same minute value) and a 23-hour day skips the missing
  * one. An instant outside the day lands outside 0–1439, as it does in elapsed minutes: where the change
- * falls at midnight (Havana), `dayStartMs` itself reads 23:00 on the day before and so reads -60. Only a day that
- * is not 24 hours long pays for the zone lookup.
+ * falls at midnight (Havana), `dayStartMs` is the first instant of the day, which reads 01:00 and so
+ * reads 60 (#4268). Only a day that is not 24 hours long pays for the zone lookup.
+ *
+ * `dayStartMs` must be the first instant of its local day (`dateStrMidnightInTz` or `todayMidnightUtc`),
+ * not a hand-built 00:00 that a midnight-gap day does not have.
  */
 export function wallClockMinuteReader(dayStartMs: number, tz = DEFAULT_TZ): (atMs: number) => number {
   const startOffset = utcOffsetMin(dayStartMs, tz)
-  if (utcOffsetMin(dayStartMs + 86_400_000, tz) === startOffset) {
-    return atMs => Math.floor((atMs - dayStartMs) / 60_000)
-  }
-  // Where the change falls at local midnight (Havana, 00:00 -> 01:00) `dayStartMs` is the hour before
-  // and reads 23:00 on the previous day, not 00:00. Anchor on what the clock reads there (-60) instead of
-  // assuming 0, so 01:00 on the clock is minute 60 and not 120.
   const DAY_MIN = 1440
   const wallAtStart = Math.floor(dayStartMs / 60_000) + startOffset
   const wallOfDay = ((wallAtStart % DAY_MIN) + DAY_MIN) % DAY_MIN
+  if (wallOfDay === 0 && utcOffsetMin(dayStartMs + 86_400_000, tz) === startOffset) {
+    return atMs => Math.floor((atMs - dayStartMs) / 60_000)
+  }
+  // Where the change falls at local midnight (Havana, 00:00 -> 01:00) the day starts at 01:00, not 00:00.
+  // Anchor on what the clock reads there (60) instead of assuming 0, so 01:00 on the clock is minute 60
+  // and not 0. (A start that reads late the evening before, as this helper's callers once got, anchors
+  // negative.)
   const clockAtStart = wallOfDay > DAY_MIN / 2 ? wallOfDay - DAY_MIN : wallOfDay
   const byQuarterHour = new Map<number, number>()
   return atMs => {
@@ -197,12 +218,19 @@ export interface ClockSkip { fromMin: number; toMin: number }
  * or null on any other day. A series on `wallClockMinuteReader` minutes jumps by that much across the
  * transition though no time passed, so a "no data for N minutes" test must close the skip first
  * (`closeClockSkip`). A fall-back day needs nothing: its minutes only step backward, never a false gap.
- * `dayStartMs` is the day's local midnight. Where the change falls at midnight itself (Havana, 00:00 →
- * 01:00) there is no such instant: `dateStrMidnightInTz` returns the hour before, which does not read
- * 00:00 on the clock, and the skip is the day's first hour (`{ fromMin: 0, toMin: 60 }`).
+ * `dayStartMs` is the day's first instant. Where the change falls at midnight itself (Havana, 00:00 →
+ * 01:00) there is no 00:00: `dateStrMidnightInTz` returns the instant the day begins, which reads 01:00,
+ * and the skip is the day's first hour (`{ fromMin: 0, toMin: 60 }`). Like `wallClockMinuteReader`, it
+ * expects `dayStartMs` to be the first instant of its local day, from `dateStrMidnightInTz` or
+ * `todayMidnightUtc`.
  */
 export function clockSkipOnDay(dayStartMs: number, tz = DEFAULT_TZ): ClockSkip | null {
   const startOffset = utcOffsetMin(dayStartMs, tz)
+  const startClock = formatInTimeZone(new Date(dayStartMs), tz, 'HH:mm')
+  if (startClock !== '00:00' && startClock < '12:00') {
+    const [h, m] = startClock.split(':').map(Number)
+    return { fromMin: 0, toMin: h * 60 + m }
+  }
   if (utcOffsetMin(dayStartMs + 86_400_000, tz) === startOffset) return null
   const STEP = 900_000 // transitions fall on a quarter hour
   const before = startOffset
@@ -417,7 +445,36 @@ export function formatDateDisplay(raw: string, style: DateDisplayStyle = 'short'
   if (!m) return raw
   const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
   if (isNaN(d.getTime())) return raw
-  return d.toLocaleDateString('en-AU', DATE_DISPLAY_OPTIONS[style])
+  // A runtime whose `Intl` is missing or ignores the options (Hermes on the phone) hands back the
+  // input's own digits, or throws, and the screen printed the raw "2026-11-23" (#4223). Every style
+  // names a month or a weekday, so a result with no letter in it did not format: spell it out.
+  try {
+    const shown = d.toLocaleDateString('en-AU', DATE_DISPLAY_OPTIONS[style])
+    if (/[A-Za-z]/.test(shown)) return shown
+  } catch {
+    // fall through to the plain spelling
+  }
+  return spellDateDisplay(d, style)
+}
+
+export const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+export const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+]
+
+/** `formatDateDisplay` without `Intl`: the same word order as en-AU, months and weekdays in three letters where it abbreviates. */
+function spellDateDisplay(d: Date, style: DateDisplayStyle): string {
+  const day = d.getDate()
+  const month = MONTH_NAMES[d.getMonth()]
+  const weekday = WEEKDAY_NAMES[d.getDay()]
+  switch (style) {
+    case 'short': return `${day} ${month.slice(0, 3)}`
+    case 'long': return `${weekday} ${day} ${month}`
+    case 'weekday': return weekday.slice(0, 3)
+    case 'weekday-date': return `${weekday.slice(0, 3)}, ${day} ${month.slice(0, 3)}`
+    case 'weekday-date-long': return `${weekday} ${day} ${month.slice(0, 3)}`
+  }
 }
 
 /**

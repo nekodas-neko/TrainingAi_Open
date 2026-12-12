@@ -4,11 +4,13 @@ import { getRepository } from '@/lib/data'
 import { z } from 'zod'
 import type { PeriodizationPhase } from '@trainingai/shared/types/ai-periodization'
 import { POST_TRANSITION_STATUS } from './status'
-import { invalidUuidResponse } from '@/lib/api/route-errors'
+import { invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { isOneDayDeload } from '@trainingai/shared/ai-periodization/one-day-deload'
 import { serveStoredPrescription, syncProgramPhase } from '@trainingai/shared/ai-periodization/program-phase'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
+import { isBusyError } from '@trainingai/shared/errors'
+import { rateLimit } from '@/lib/rate-limit'
 
 // One phase transition.
 const MAX_BODY_BYTES = 16 * 1024
@@ -25,6 +27,7 @@ export async function POST(
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:ai-periodization-transition`, 30, 60_000)) return tooManyRequests()
 
   let body: z.infer<typeof BodySchema>
   try {
@@ -50,7 +53,7 @@ export async function POST(
   const program = await repo.getActiveProgram(userId)
   const onProgram = program?.sessions.some(ps => ps.id === sessionId) ?? false
   const programPhase = program && onProgram
-    ? await syncProgramPhase(repo, userId, program.id, tz)
+    ? await syncProgramPhase(repo, userId, program.id, tz, new Date(), { program })
     : null
 
   const state = await repo.getSessionPeriodization(userId, sessionId)
@@ -76,6 +79,11 @@ export async function POST(
   if (body.newPhase === 'deload' && !body.force && state.phase !== 'deload' && isOneDayDeload(state.prescription)) {
     if (served.prescriptionAgedOut) {
       return NextResponse.json({ error: 'This prescription has expired. Reopen the session for a fresh one.' }, { status: 409 })
+    }
+    // #3900: on the AI plan a prescribed deload is already the day's plan (`auto_applied`), so the tap
+    // takes what is already taken and writes nothing. No other program kind stores one that way.
+    if (state.prescriptionStatus === 'auto_applied') {
+      return NextResponse.json({ state, prescriptionStatus: 'auto_applied', phaseMoved: false })
     }
     if (state.prescriptionStatus !== 'pending' && state.prescriptionStatus !== 'accepted') {
       return NextResponse.json({ error: 'This deload offer has already been answered. Reopen the session for a fresh one.' }, { status: 409 })
@@ -116,9 +124,16 @@ export async function POST(
   // first finds the program moved and changes nothing, so it cannot void the plans regenerated since.
   // That move leaves this slot 'consumed' itself, so the status write is only the per-type path's.
   if (programPhase?.aligned) {
-    await repo.advanceProgramPhase(userId, sessionId, body.newPhase as PeriodizationPhase, {
-      phase: state.phase, phaseStartedAt: state.phaseStartedAt,
-    })
+    try {
+      await repo.advanceProgramPhase(userId, sessionId, body.newPhase as PeriodizationPhase, {
+        phase: state.phase, phaseStartedAt: state.phaseStartedAt,
+      })
+    } catch (err) {
+      // #4082 review: gave up waiting for the person's other write (a check-in, a Coach apply), or was
+      // ended as a deadlock victim: nothing was written, reported once where it happened. Send it again.
+      if (isBusyError(err)) return NextResponse.json({ error: err.message, busy: true }, { status: 409 })
+      throw err
+    }
   } else {
     await repo.advancePhase(userId, sessionId, body.newPhase as PeriodizationPhase)
     await repo.updatePrescriptionStatus(userId, sessionId, POST_TRANSITION_STATUS)

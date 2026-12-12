@@ -29,8 +29,9 @@ vi.mock('@/lib/data', () => ({
       { day: d(1), readinessSource: 'ble-derived', readinessScore: 66, modelVersions: { readiness: READINESS_MODEL_VERSION }, readinessContributors: atBaseline(75) },
     ],
     listBodyMetrics: async () => [],
-    getWorkoutSessionsFrom: async () => [],
+    getSessionVolumesFrom: async () => [],
     listActivityLogs: async () => [],
+    listFoodLogsSummary: async () => [],
   }),
 }))
 

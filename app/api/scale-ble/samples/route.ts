@@ -9,6 +9,7 @@ import { ageFromDob, DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { applyScaleReadingToBodyMetrics } from '@/lib/scale-ble/apply-reading'
 import { resolveMeasuredAt } from '@trainingai/shared/validation/ingest-clock'
 import { reportServerError } from '@/lib/observability'
+import { logError } from '@/lib/observability/log-error'
 
 // Direct-BLE scale ingest — the native foreground service (ScaleBleService.kt) POSTs a single
 // decoded weigh-in here using the shared session cookie (CookieManager), same mechanism as
@@ -133,7 +134,7 @@ export async function POST(req: Request) {
       isAdditionalReadingForDay: !trendUpdated,
     })
   } catch (err) {
-    console.error('[scale-ble/samples]', String(err).slice(0, 200))
+    logError('[scale-ble/samples]', err)
     reportServerError(err, { userId, url: '/api/scale-ble/samples' })
     return NextResponse.json({ error: 'Write failed' }, { status: 500 })
   }

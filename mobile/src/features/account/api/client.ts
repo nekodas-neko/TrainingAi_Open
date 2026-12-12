@@ -24,6 +24,12 @@ export class ApiError extends Error {
    * notice, and never put into `message`, which is what gets reported.
    */
   serverMessage?: string;
+  /**
+   * A 409 whose body says `busy: true` (#4084): the server gave up waiting for a lock another save
+   * held and changed nothing, so the request is still good and can be sent again. An older server
+   * sends no flag, which reads as false.
+   */
+  busy = false;
   constructor(status: number, code?: string, notice?: string, path?: string, validation = false, serverMessage?: string) {
     super(`TrainingAi request failed (${status}).`);
     this.status = status;
@@ -50,7 +56,7 @@ export function isValidationRejection(error: unknown): boolean {
 /**
  * The server answered a write with a 4xx in its own JSON error, so it refused this request itself:
  * 400 and 413 from the validation, 404 for a row it does not hold, 401 and 403 from the auth gates.
- * 429 is the rate limit, which says nothing about the write. A 4xx from a proxy or gateway (an HTML
+ * 429 is the rate limit, and a busy 409 is "try again": neither says anything about the write. A 4xx from a proxy or gateway (an HTML
  * or empty body) is not this and is retried without counting.
  */
 export function isRefusedByServer(error: unknown): error is ApiError {
@@ -59,7 +65,10 @@ export function isRefusedByServer(error: unknown): error is ApiError {
     error.validation &&
     error.status >= 400 &&
     error.status < 500 &&
-    error.status !== 429
+    error.status !== 429 &&
+    // A 409 `busy: true` is "try again", not a refusal of this write (#4098): a queue retries it with
+    // its normal backoff and never counts it toward setting the change aside.
+    !error.busy
   );
 }
 /**
@@ -98,16 +107,18 @@ export function isNothingToAnswer(error: unknown): boolean {
  */
 function failedRequest(path: string, status: number, body: unknown, code?: string) {
   const error = (body as { error?: unknown } | null)?.error;
-  return aiPausedMessage(status, body) === null
-    ? new ApiError(
-        status,
-        code,
-        undefined,
-        path,
-        typeof error === 'string' && error.length > 0,
-        typeof error === 'string' && error.length > 0 && error.length <= 200 ? error : undefined,
-      )
-    : new ApiError(status, AI_PAUSED_CODE, AI_PAUSED_MESSAGE, path);
+  if (aiPausedMessage(status, body) !== null)
+    return new ApiError(status, AI_PAUSED_CODE, AI_PAUSED_MESSAGE, path);
+  const failure = new ApiError(
+    status,
+    code,
+    undefined,
+    path,
+    typeof error === 'string' && error.length > 0,
+    typeof error === 'string' && error.length > 0 && error.length <= 200 ? error : undefined,
+  );
+  failure.busy = status === 409 && (body as { busy?: unknown } | null)?.busy === true;
+  return failure;
 }
 /** The paused sentence for an AI failure, else the caller's own line. Never any other server text. */
 export function aiFailureText(error: unknown, fallback: string): string {
@@ -170,6 +181,9 @@ export { REFRESH_TOKEN_RE };
  * `renew` is asked for a new access token after a 401 on the token it is given. The request is
  * sent again once with what it returns; null, the same token or a second 401 ends it.
  */
+/** The longest an export may run in all, however steadily it is arriving (#4483). */
+export const EXPORT_TOTAL_LIMIT_MS = 30 * 60_000;
+
 export function createApiClient(
   baseUrl: string,
   getToken: () => Promise<string | null>,
@@ -233,15 +247,28 @@ export function createApiClient(
     const expired = new Promise<never>((_, reject) => {
       expire = reject;
     });
-    const timeout = setTimeout(
-      () => {
-        controller.abort();
-        const error = new Error('The request timed out.');
-        error.name = 'TimeoutError';
-        expire(error);
-      },
-      path === '/api/export' ? 120000 : wipe ? 130_000 : slow ? 65_000 : 15_000,
-    );
+    const limit =
+      path === '/api/export' ? 120000 : wipe ? 130_000 : slow ? 65_000 : 15_000;
+    let over = false;
+    const fire = () => {
+      over = true;
+      controller.abort();
+      const error = new Error('The request timed out.');
+      error.name = 'TimeoutError';
+      expire(error);
+    };
+    let timeout = setTimeout(fire, limit);
+    // #4483: the export is a long download, so its limit is silence, not total time. Each chunk that
+    // arrives starts the wait again; every other request keeps its one fixed timer.
+    const idle = path === '/api/export';
+    // Silence is the export's limit, but not its only one: a stream that trickles for ever is cut
+    // after half an hour, far beyond any real export.
+    const cap = idle ? setTimeout(fire, EXPORT_TOTAL_LIMIT_MS) : undefined;
+    const touch = () => {
+      if (!idle || over) return;
+      clearTimeout(timeout);
+      timeout = setTimeout(fire, limit);
+    };
     const attempt = async () => {
       const url = new URL(path, base);
       if (query) {
@@ -314,7 +341,9 @@ export function createApiClient(
             if (part.done) {
               break;
             }
+            touch();
             await write(part.value);
+            touch();
           }
         } finally {
           await reader.cancel().catch(() => {});
@@ -339,7 +368,9 @@ export function createApiClient(
       if (path !== '/api/client-error') reportError(error, { apiPath: path });
       throw error;
     } finally {
+      over = true;
       clearTimeout(timeout);
+      clearTimeout(cap);
     }
   }
   return {

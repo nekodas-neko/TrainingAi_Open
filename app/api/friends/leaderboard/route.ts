@@ -3,13 +3,15 @@ import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { getDb } from '@/lib/data/postgres/client'
 import * as s from '@/lib/data/postgres/schema'
-import { inArray, eq, and, gte, countDistinct, isNull } from 'drizzle-orm'
+import { inArray, eq, and, gte, countDistinct, isNull, isNotNull } from 'drizzle-orm'
 import { sql } from 'drizzle-orm'
 import type { LeaderboardEntry } from '@trainingai/shared/types/friends'
 import { DEFAULT_TZ, todayInTz, dateStrMidnightInTz, weekStartForDay } from '@trainingai/shared/date-utils'
 import { computeDayStreak, streakRestGapFor } from '@trainingai/shared/workout/day-streak'
 import { longestWeeklyStreak } from '@trainingai/shared/workout/year-review'
 import { profileDisplayName } from '@trainingai/shared/greeting'
+import { rateLimit } from '@/lib/rate-limit'
+import { tooManyRequests } from '@/lib/api/route-errors'
 
 function getMondayUtc(tz: string): Date {
   return dateStrMidnightInTz(weekStartForDay(todayInTz(tz)), tz)
@@ -18,6 +20,7 @@ function getMondayUtc(tz: string): Date {
 export async function GET(_req: Request) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:friends-leaderboard`, 30, 60_000)) return tooManyRequests()
 
   const tz = session.user.timezone ?? DEFAULT_TZ
   const repo = await getRepositoryAsync()
@@ -39,21 +42,21 @@ export async function GET(_req: Request) {
     db.select({
       userId: s.workoutSessions.userId,
       sessions: countDistinct(s.workoutSessions.id),
-      volumeKg: sql<number>`coalesce(sum(${s.setLogs.weightKg} * ${s.setLogs.reps}), 0)`.as('volumeKg'),
+      // #4315: the stored, priced volume (bodyweight sets at body mass), not raw weight x reps.
+      volumeKg: sql<number>`coalesce(sum(${s.exerciseLogs.volume}), 0)`.as('volumeKg'),
     }).from(s.workoutSessions)
       .leftJoin(s.exerciseLogs, and(eq(s.exerciseLogs.workoutSessionId, s.workoutSessions.id), isNull(s.exerciseLogs.deletedAt)))
-      .leftJoin(s.setLogs, and(eq(s.setLogs.exerciseLogId, s.exerciseLogs.id), isNull(s.setLogs.deletedAt)))
-      .where(and(inArray(s.workoutSessions.userId, allIds), gte(s.workoutSessions.startedAt, monday), isNull(s.workoutSessions.deletedAt)))
+      .where(and(inArray(s.workoutSessions.userId, allIds), gte(s.workoutSessions.startedAt, monday), isNull(s.workoutSessions.deletedAt), isNotNull(s.workoutSessions.completedAt)))
       .groupBy(s.workoutSessions.userId),
 
     db.select({
       userId: s.workoutSessions.userId,
       sessions: countDistinct(s.workoutSessions.id),
-      volumeKg: sql<number>`coalesce(sum(${s.setLogs.weightKg} * ${s.setLogs.reps}), 0)`.as('volumeKg'),
+      // #4315: the stored, priced volume (bodyweight sets at body mass), not raw weight x reps.
+      volumeKg: sql<number>`coalesce(sum(${s.exerciseLogs.volume}), 0)`.as('volumeKg'),
     }).from(s.workoutSessions)
       .leftJoin(s.exerciseLogs, and(eq(s.exerciseLogs.workoutSessionId, s.workoutSessions.id), isNull(s.exerciseLogs.deletedAt)))
-      .leftJoin(s.setLogs, and(eq(s.setLogs.exerciseLogId, s.exerciseLogs.id), isNull(s.setLogs.deletedAt)))
-      .where(and(inArray(s.workoutSessions.userId, allIds), isNull(s.workoutSessions.deletedAt)))
+      .where(and(inArray(s.workoutSessions.userId, allIds), isNull(s.workoutSessions.deletedAt), isNotNull(s.workoutSessions.completedAt)))
       .groupBy(s.workoutSessions.userId),
 
     // Every trained day per user, unbounded (a "trained day" = a session with a non-deleted
@@ -87,7 +90,7 @@ export async function GET(_req: Request) {
     }).from(s.programs)
       .innerJoin(s.schedules, eq(s.schedules.programId, s.programs.id))
       .leftJoin(s.scheduleDays, eq(s.scheduleDays.scheduleId, s.schedules.id))
-      .where(and(inArray(s.programs.userId, allIds), eq(s.programs.isActive, true))),
+      .where(and(inArray(s.programs.userId, allIds), eq(s.programs.isActive, true), isNull(s.programs.deletedAt))),
   ])
 
   const weeklyMap = new Map(weeklyRows.map(r => [r.userId, r]))

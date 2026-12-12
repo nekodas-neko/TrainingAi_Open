@@ -1,3 +1,5 @@
+import { mealTimeText } from '../data/meal-line';
+import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import { plannedMealRecorded } from '../data/recorded-meals';
 import { logPlanMeal as logPlan } from '../data/log-plan-meal';
 import { EstimatedMeals } from './EstimatedMeals';
@@ -11,7 +13,6 @@ import {
 } from '@trainingai/shared/date-utils';
 import { planMealTypeId } from '@trainingai/shared/nutrition/meal-type-for-time';
 import { rescaleRemaining } from '@trainingai/shared/nutrition/plan-rescale';
-import type { MealType } from '@trainingai/shared/types/nutrition';
 import { randomUUID } from 'expo-crypto';
 import { useRef, useState } from 'react';
 import { View } from 'react-native';
@@ -23,9 +24,11 @@ import {
   Card,
   Disclosure,
   Icon,
+  Skeleton,
   Stack,
   StatusIndicator,
 } from '../../../shared/ui';
+import { resourceWaiting } from '../../workouts/data/resource-wait';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { energySpec } from '../../health/data/models';
 import { MacroLine } from '../../nutrition/components/NutritionElements';
@@ -36,6 +39,7 @@ import {
   useWorkoutResource,
   useWorkoutResources,
 } from '../../workouts/data/WorkoutDataProvider';
+import { saveErrorMessage } from '../../nutrition/data/food-values';
 type Nutrition = ReturnType<typeof useNutrition>;
 type Meal = MealPlan['variants'][number]['meals'][number];
 export async function logPlanMeal(n: Nutrition, m: Meal, date: string, _plan?: MealPlan) {
@@ -115,12 +119,12 @@ export function ActiveMealPlan({
   usePlanEstimates(n, date, plan, knownTraining);
   const hour = secondsSinceLocalMidnight(n.timezone) / 3600;
   const logged = (m: Meal) =>
-    plannedMealRecorded(m, n.view.logs, n.view.mealTypes as unknown as MealType[]);
+    plannedMealRecorded(m, n.view.logs, n.view.mealTypes);
   const answer = (m: Meal) => n.view.answers.find((a) => a.planMealId === m.id);
   const skipped = (m: Meal) => {
     const type = planMealTypeId(
       { ...m, mealTypeId: m.mealTypeId ?? null, suggestedTime: m.suggestedTime ?? null },
-      n.view.mealTypes as unknown as MealType[],
+      n.view.mealTypes,
     );
     return !!type && n.view.mealStatuses[type] === 'skipped';
   };
@@ -129,7 +133,7 @@ export function ActiveMealPlan({
     const start = m.suggestedTime
       ? Number(m.suggestedTime.split(':')[0])
       : n.view.mealTypes.find((t) => t.id === m.mealTypeId)?.timeStartHour;
-    const type = planMealTypeId(m, n.view.mealTypes as unknown as MealType[]);
+    const type = planMealTypeId(m, n.view.mealTypes);
     return (
       !!type &&
       n.view.mealStatuses[type] !== 'recorded' &&
@@ -171,7 +175,7 @@ export function ActiveMealPlan({
       await fn();
       setError(null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save this change.');
+      setError(saveErrorMessage(cause, 'Could not save this change.'));
     } finally {
       guard.current = false;
       setBusy(false);
@@ -181,6 +185,10 @@ export function ActiveMealPlan({
   const overdue = last
     ? daysBetweenDateStrs(toAestDay(new Date(last), n.timezone), n.today) >= 28
     : false;
+  // The plan read is still in flight: hold the card's place rather than offer to build a plan.
+  if (!plan && resourceWaiting(state)) {
+    return <PlanPlaceholder />;
+  }
   if (!plan || !variant) {
     return <BuildPlanPrompt onSetup={() => onSetup()} onStepByStep={onStepByStep} />;
   }
@@ -193,7 +201,7 @@ export function ActiveMealPlan({
             {energy.data?.target?.recommendedKcal == null
               ? 'Current target advice is unavailable; review whether the meals still suit you.'
               : Math.abs(energy.data.target.recommendedKcal - plan.targetCalories) > 100
-                ? `Rebuilding would use ${Math.round(energy.data.target.recommendedKcal)} kcal/day, ${energy.data.target.recommendedKcal > plan.targetCalories ? 'up' : 'down'} from ${plan.targetCalories}.`
+                ? `Rebuilding would use ${formatKcal(energy.data.target.recommendedKcal)}/day, ${energy.data.target.recommendedKcal > plan.targetCalories ? 'up' : 'down'} from ${formatCount(plan.targetCalories)}.`
                 : 'The target has not moved much. Rebuild if the meals no longer suit you.'}
           </AppText>
           <Stack direction="row">
@@ -293,16 +301,16 @@ export function ActiveMealPlan({
                   {/* The planned figure stays beside the re-balanced one, as in the current app:
                       the plan itself has not changed. */}
                   <AppText variant="caption" tone="muted">
-                    {m.suggestedTime ?? ''} ·{' '}
+                    {mealTimeText(m.suggestedTime) ? `${mealTimeText(m.suggestedTime)} · ` : ''}
                     {adjusted ? (
                       <>
                         <AppText variant="caption" tone="brand" style={{ fontWeight: '600' }}>
-                          {adjusted.calories.toLocaleString()} kcal
+                          {formatKcal(adjusted.calories)}
                         </AppText>{' '}
-                        (planned {m.targetCalories.toLocaleString()})
+                        (planned {formatCount(m.targetCalories)})
                       </>
                     ) : (
-                      `${m.targetCalories} kcal target`
+                      `${formatKcal(m.targetCalories)} target`
                     )}
                   </AppText>
                   {adjusted && (
@@ -392,6 +400,16 @@ export function ActiveMealPlan({
         </>
       </Card>
     </>
+  );
+}
+
+/** Holds the active plan card's place while the plans read is in flight (#4343). */
+function PlanPlaceholder() {
+  const { theme } = useTheme();
+  return (
+    <Card accessibilityLabel="Loading meal plan" accessibilityState={{ busy: true }}>
+      <Skeleton style={{ height: theme.sizes.chartHeight * 2 }} />
+    </Card>
   );
 }
 

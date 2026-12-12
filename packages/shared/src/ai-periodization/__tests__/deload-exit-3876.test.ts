@@ -16,18 +16,18 @@ import type { PrescriptionSignals } from '../signals'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { planSwitchOver, programMoveMark, readProgramDeloadCheck, switchOverWait, type PhaseRow, type ProgramCompletion } from '../program-phase'
 import { deloadExitPhase, isDeloadPlan, typeDeloadFinished, DELOAD_FLOOR } from '../phase-guards'
+import { BusyError } from '@trainingai/shared/errors'
 import { isAiPrescriptionPending } from '../prescription-pending'
 import { hidePrescriptionAgedOutOnScreen, prescribedDeloadDefault, servePrescriptionState } from '../prescription-expiry'
 
-const mocks = vi.hoisted(() => ({ signals: null as unknown, modelAnswer: null as unknown, whileBuilding: null as null | (() => void) }))
+const mocks = vi.hoisted(() => ({ signals: null as unknown, modelAnswer: null as unknown, whileBuilding: null as null | (() => void), modelCalls: 0 }))
 vi.mock('../signals', async importOriginal => ({
   ...(await importOriginal<typeof import('../signals')>()),
   // `whileBuilding` runs while the plan is being made: a change another request makes meanwhile.
   aggregateSignals: async () => { mocks.whileBuilding?.(); return mocks.signals },
 }))
 vi.mock('@/lib/ai/instrument', () => ({
-  aiModel: () => ({}),
-  loggedGenerateObject: async () => ({ object: structuredClone(mocks.modelAnswer) }),
+  loggedGenerateObject: async () => { mocks.modelCalls++; return { object: structuredClone(mocks.modelAnswer) } },
 }))
 const { generatePrescriptionForSession } = await import('../generate-prescription')
 
@@ -183,7 +183,7 @@ type Slot = SessionPeriodization
  */
 function memoryProgram(
   initial: PhaseRow[], completions: ProgramCompletion[], pre: Record<string, PeriodizationPhase | null> = {},
-  opts: { failStore?: boolean; structure?: { value: string } } = {},
+  opts: { failStore?: boolean; structure?: { value: string }; busyMoves?: number; answers?: unknown[] } = {},
 ) {
   let rows: Slot[] = initial.map(r => ({
     ...r, prescription: null, prescriptionStatus: 'consumed', prescriptionExpiresAt: null, prescriptionGeneratedAt: null,
@@ -211,7 +211,7 @@ function memoryProgram(
     },
     listSessionPeriodizationForProgram: async () => rows.map(r => ({ ...r })),
     listProgramCompletions: async (_u: string, _p: string, since: Date) => completions.filter(c => c.completedAt >= since),
-    listModelPhaseAnswers: async () => [],
+    listModelPhaseAnswers: async () => opts.answers ?? [],
     setProgramPhase: async (_u: string, _p: string, phase: PeriodizationPhase, startedAt: Date, pending: PendingTransition | null, opts?: { expect?: unknown }) => {
       const rowsPhased = rows.filter(phased)
       const expect = opts?.expect as { phase: string; phaseStartedAt: Date } | 'switch-over' | undefined
@@ -259,6 +259,8 @@ function memoryProgram(
       return true
     },
     advanceProgramPhase: async (_u: string, id: string, phase: PeriodizationPhase, expected?: { phase: string; phaseStartedAt: Date }) => {
+      // #4082 review 2: the program move gave up waiting for a lock and wrote nothing.
+      if (opts.busyMoves && programMoves.length < opts.busyMoves) { programMoves.push([id, phase]); throw new BusyError() }
       programMoves.push([id, phase])
       await (known.setProgramPhase as (...a: unknown[]) => Promise<boolean>)('u', 'prog', phase, new Date(), null, { expect: expected })
       return { ...find(id) }
@@ -269,7 +271,9 @@ function memoryProgram(
       if (generatedFor && (r.phase !== generatedFor.phase || r.phaseStartedAt.getTime() !== generatedFor.phaseStartedAt.getTime())) return false
       if (generatedFor?.structure != null && generatedFor.structure !== opts.structure?.value) return false
       stored.push({ id, prescription, status })
-      rows = rows.map(x => (x.programSessionId === id ? { ...x, prescription, prescriptionStatus: status } as Slot : x))
+      rows = rows.map(x => (x.programSessionId === id
+        ? { ...x, prescription, prescriptionStatus: status, prescriptionGeneratedAt: new Date(), prescriptionExpiresAt: _e } as Slot
+        : x))
       return true
     },
   }
@@ -407,7 +411,7 @@ describe('a stored deload plan stops being the plan once the deload has ended', 
     setNow(at('2026-11-23T08:00:00'))
     const stored = p.row('b')
     const program = await readProgramDeloadCheck(p.repo, 'u', 'prog', stored, TZ)
-    expect(program).toEqual({ aligned: true, deloadFinished: true, trainingWeeksDone: 1 })
+    expect(program).toEqual({ aligned: true, deloadFinished: true, trainingWeeksDone: 1, capWeeks: 1, phase: 'deload' })
     // Without the program's view the type's count decides, and the plan was made at this count.
     expect(isAiPrescriptionPending(stored, { isAiDynamic: true, isBaselinePhase: false })).toBe(false)
     expect(isAiPrescriptionPending(stored, { isAiDynamic: true, isBaselinePhase: false, programDeload: program })).toBe(true)
@@ -436,15 +440,15 @@ describe('a stored deload plan stops being the plan once the deload has ended', 
     const p = memoryProgram([row('b', 'deload', start, 2, { pendingTransition: programMoveMark('deload') })],
       [done('b', '2026-11-17T12:00:00'), done('b', '2026-11-19T12:00:00')])
     setNow(at('2026-11-20T12:00:00'))
-    const program = await readProgramDeloadCheck(p.repo, 'u', 'prog', p.row('b'), TZ)
-    expect(program).toEqual({ aligned: true, deloadFinished: false, trainingWeeksDone: 0 })
     const state = { ...p.row('b'), prescription: { deload: true } as AiPrescription, prescriptionStatus: 'pending' as const }
+    const program = await readProgramDeloadCheck(p.repo, 'u', 'prog', state, TZ)
+    expect(program).toEqual({ aligned: true, deloadFinished: false, trainingWeeksDone: 0, capWeeks: 1, phase: 'deload' })
     expect(isAiPrescriptionPending(state, { isAiDynamic: true, isBaselinePhase: false, programDeload: program })).toBe(false)
   })
 
-  it('a type not in a deload costs no program read', async () => {
+  it('a type in baseline costs no program read (#4257: every other phase reads its cap)', async () => {
     const list = vi.fn()
-    expect(await readProgramDeloadCheck({ listSessionPeriodizationForProgram: list, listProgramCompletions: list }, 'u', 'prog', { phase: 'accumulation' }, TZ)).toBeNull()
+    expect(await readProgramDeloadCheck({ listSessionPeriodizationForProgram: list, listProgramCompletions: list }, 'u', 'prog', { phase: 'baseline' }, TZ)).toBeNull()
     expect(list).not.toHaveBeenCalled()
   })
 
@@ -452,12 +456,12 @@ describe('a stored deload plan stops being the plan once the deload has ended', 
   // without it, neither app's toggle adopts Deload, and a client copy of the served state stays hidden.
   it('waiting program: a finished type deload\'s plan is served as no plan, and the toggle adopts Full', async () => {
     const p = memoryProgram(productionRows(legacyStamp('2026-11-23')), productionHistory())
-    const program = await readProgramDeloadCheck(p.repo, 'u', 'prog', p.row('b'), TZ)
-    expect(program?.aligned).toBe(false)
     const stale = {
       ...p.row('b'), prescriptionStatus: 'auto_applied' as const, prescriptionExpiresAt: at('2026-11-25T12:00:00'),
       prescription: { deload: true, phase: 'deload', phaseAction: 'stay', sessionsInPhaseAtPlan: 1 } as AiPrescription,
     }
+    const program = await readProgramDeloadCheck(p.repo, 'u', 'prog', stale, TZ)
+    expect(program?.aligned).toBe(false)
     const now = at('2026-11-20T12:00:00')
     expect(prescribedDeloadDefault(stale, now)).toBe(true) // what both toggles adopted before
     const served = servePrescriptionState(stale, now, program)
@@ -519,6 +523,127 @@ describe('generation, #3877', () => {
     expect(p.stored).toHaveLength(1)
     expect(p.row('c').phase).toBe('accumulation')
     expect(p.row('c').prescription).not.toBeNull()
+  })
+
+  // #4082 review 2: the move after the model call gave up on a lock. The call is paid for, so the plan is
+  // stored as an offer (pending, the phase unchanged) instead of answering 409 and throwing it away.
+  describe('an auto-applied move that is busy after the model call (#4082)', () => {
+    const alignedRows = () => {
+      const mark = programMoveMark('accumulation')
+      const start = at('2026-10-26T00:00:00')
+      return [row('a', 'accumulation', start, 2, { pendingTransition: mark }), row('b', 'accumulation', start, 2, { pendingTransition: mark })]
+    }
+    const history = () => [done('a', '2026-11-16T12:00:00'), done('a', '2026-11-18T12:00:00'), done('b', '2026-11-17T12:00:00'), done('b', '2026-11-19T08:00:00')]
+    // Both types trained this week and voted for the move: the program's move stands (programMoveTarget).
+    const votes = () => ['a', 'b'].map(id => ({ programSessionId: id, phase: 'intensification', phaseAction: 'transition_recommended', createdAt: at('2026-11-17T10:00:00') }))
+    beforeEach(() => {
+      mocks.signals = signals({ autoApplyPrescriptions: true, confidence: 0.9 })
+      mocks.modelAnswer = {
+        ...stayAnswer('intensification'), phase_action: 'transition_recommended',
+        exercises: [{ session_exercise_id: 'x', name: 'Lift x', sets: 4, reps: 4, pct: 85, rest_sec: 180 }],
+      }
+    })
+
+    it('not busy: the move is made and the plan is auto-applied (unchanged behaviour)', async () => {
+      const p = memoryProgram(alignedRows(), history(), {}, { answers: votes() })
+      const r = await p.plan('b')
+      expect(p.programMoves).toEqual([['b', 'intensification']])
+      expect(r.ok && r.prescriptionStatus).toBe('auto_applied')
+      expect(p.row('b').phase).toBe('intensification')
+    })
+
+    it('busy: the plan is stored pending as an offer, the phase is untouched, one model call, no 409', async () => {
+      const p = memoryProgram(alignedRows(), history(), {}, { busyMoves: 1, answers: votes() })
+      const r = await p.plan('b')
+      expect(r.ok).toBe(true)
+      expect(r.ok && r.prescriptionStatus).toBe('pending')
+      expect(r.ok && r.prescription.phaseAction).toBe('transition_recommended')
+      expect(p.programMoves).toHaveLength(1) // tried once: no retry behind the same holder
+      expect(p.row('b').phase).toBe('accumulation')
+      expect(p.row('a').phase).toBe('accumulation')
+      expect(p.stored).toHaveLength(1)
+      expect(p.stored[0]).toMatchObject({ id: 'b', status: 'pending' })
+    })
+  })
+})
+
+// #4098 item 6: what a phase move refused as busy AFTER the model answered costs, now that a pending plan on
+// the AI plan is adopted at serve time (#4088, `adoptPendingAiPlan`). The model is the counter in the mock above.
+describe('the true cost of a busy phase move after the model answered (#4098)', () => {
+  const NOW = at('2026-11-20T12:00:00')
+  const alignedRows = () => {
+    const mark = programMoveMark('accumulation')
+    const start = at('2026-10-26T00:00:00')
+    return [row('a', 'accumulation', start, 2, { pendingTransition: mark }), row('b', 'accumulation', start, 2, { pendingTransition: mark })]
+  }
+  const history = () => [done('a', '2026-11-16T12:00:00'), done('a', '2026-11-18T12:00:00'), done('b', '2026-11-17T12:00:00'), done('b', '2026-11-19T08:00:00')]
+  const votes = () => ['a', 'b'].map(id => ({ programSessionId: id, phase: 'intensification', phaseAction: 'transition_recommended', createdAt: at('2026-11-17T10:00:00') }))
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+    mocks.modelCalls = 0
+    ;(await import('../pending-plan-adoption')).resetRegenerationAttempts()
+    mocks.signals = signals({ autoApplyPrescriptions: true, confidence: 0.9 })
+    mocks.modelAnswer = {
+      ...stayAnswer('intensification'), phase_action: 'transition_recommended',
+      exercises: [{ session_exercise_id: 'x', name: 'Lift x', sets: 4, reps: 4, pct: 85, rest_sec: 180 }],
+    }
+  })
+  afterEach(() => vi.useRealTimers())
+
+  /** The workout screen's read of the session, as `/api/workout-data` makes it: adopt, and plan again where told. */
+  const open = async (p: ReturnType<typeof memoryProgram>) => {
+    // A minute later: inside 30 s a plan just made is returned as it is (RV-184), a real next open is later.
+    vi.setSystemTime(new Date(Date.now() + 60_000))
+    const { adoptPendingAiPlan } = await import('../pending-plan-adoption')
+    let regenerating: Promise<unknown> | null = null
+    await adoptPendingAiPlan('u', 'b', p.repo, TZ, { phaseMode: 'ai_dynamic' }, p.row('b'), { now: new Date(), onRegenerate: () => { regenerating = p.plan('b') } })
+    await regenerating
+    return regenerating !== null
+  }
+
+  it('(a) the busy request: ONE model call, the plan stored as an offer, the phase untouched', async () => {
+    const p = memoryProgram(alignedRows(), history(), {}, { busyMoves: 1, answers: votes() })
+    await p.plan('b')
+    expect(mocks.modelCalls).toBe(1)
+    expect(p.row('b')).toMatchObject({ phase: 'accumulation', prescriptionStatus: 'pending' })
+  })
+
+  it('(b) the next open of the workout screen plans the offer again: ONE more model call, and the move now lands', async () => {
+    const p = memoryProgram(alignedRows(), history(), {}, { busyMoves: 1, answers: votes() })
+    await p.plan('b')
+    expect(await open(p)).toBe(true)
+    expect(mocks.modelCalls).toBe(2) // the true cost of one busy move: two paid calls, the first offer thrown away
+    expect(p.row('b')).toMatchObject({ phase: 'intensification', prescriptionStatus: 'auto_applied' })
+    // Nothing pending is left to adopt, so a further open costs nothing.
+    expect(await open(p)).toBe(false)
+    expect(mocks.modelCalls).toBe(2)
+  })
+
+  it('the same offer read twice the same day is planned again once; the cap is per plan, not per move', async () => {
+    const p = memoryProgram(alignedRows(), history(), {}, { busyMoves: 1, answers: votes() })
+    await p.plan('b')
+    const { adoptPendingAiPlan } = await import('../pending-plan-adoption')
+    vi.setSystemTime(new Date(Date.now() + 60_000))
+    const asked = vi.fn()
+    for (let read = 0; read < 3; read++) {
+      await adoptPendingAiPlan('u', 'b', p.repo, TZ, { phaseMode: 'ai_dynamic' }, p.row('b'), { now: new Date(), onRegenerate: asked })
+    }
+    expect(asked).toHaveBeenCalledTimes(1) // three reads of one stored offer, one regeneration asked for
+  })
+
+  it('worst case: while the lock stays busy, every open that finds the new offer pays one more call (the 20-an-hour limit is the only cap)', async () => {
+    const p = memoryProgram(alignedRows(), history(), {}, { busyMoves: 3, answers: votes() })
+    await p.plan('b') // busy #1: call 1, an offer
+    expect(await open(p)).toBe(true) // busy #2: call 2, a NEW offer, so a new plan for the cap
+    expect(await open(p)).toBe(true) // busy #3: call 3
+    expect(mocks.modelCalls).toBe(3)
+    expect(p.row('b')).toMatchObject({ phase: 'accumulation', prescriptionStatus: 'pending' })
+    expect(await open(p)).toBe(true) // free: call 4, and the move lands
+    expect(mocks.modelCalls).toBe(4)
+    expect(p.row('b')).toMatchObject({ phase: 'intensification', prescriptionStatus: 'auto_applied' })
+    expect(await open(p)).toBe(false) // nothing pending any more: free
+    expect(mocks.modelCalls).toBe(4)
   })
 })
 

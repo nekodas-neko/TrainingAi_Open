@@ -11,6 +11,8 @@ import { pctForExpectedRpe } from "@trainingai/shared/ai-periodization/expected-
 import { resolveBodyweightStyle, resolveWorkingBasis, resolveWorkingBasisWithSource } from "@trainingai/shared/1rm";
 import { toAestDateStr } from "@trainingai/shared/date-utils";
 import { UNCLASSIFIED_EXERCISE_ROLE } from './exercise-role';
+import { applyLiftPreferenceToStyle, checkinHoldBar, pctUnderBar, type LiftPreference } from "@trainingai/shared/ai-periodization/lift-preference";
+import type { AppliedLiftPreference } from "@trainingai/shared/types/ai-periodization";
 
 export interface PerSessionPhaseStatus {
   sessionId: string
@@ -34,6 +36,11 @@ export interface PhaseStatus {
    *  and meaningless as a "cycle X/Y" label. Clients show "Phase · Session N" instead when set. */
   openEnded?: boolean
   phaseSessionNumber?: number
+  /** #4291: the program's week in the phase and the phase's window, as Plan progress counts them. Set on an
+   *  `ai_dynamic` program's status when the program has them; clients word "Phase · week N of W" from them
+   *  and fall back to "Session N" when absent. */
+  weekNumber?: number
+  windowWeeks?: number
 }
 
 /**
@@ -126,6 +133,10 @@ export interface WorkoutExercise {
   preDeloadSets?: number;
   // Client-only: set by applyDeloadReverts when the user opted back to full weights.
   deloadReverted?: boolean;
+  /** #3896: what the lift's stored preference changed on the static style (an `automatic` phase
+   *  style, or an `ai_dynamic` lift the AI plan is not driving). Absent when nothing changed. An AI
+   *  plan's own record is on the prescription's exercise. */
+  liftPreference?: AppliedLiftPreference;
 }
 
 /** Structural mirror of the repository's `LastRealOneRm` — declared here so `packages/shared`
@@ -169,6 +180,55 @@ export interface BuildWorkoutExercisesCtx {
   droppedThisCycle: Set<string>;
   loggedTodayInThisSession: Set<string>;
   trainingGoal: string;
+  /** #3896: the user's lift preferences, keyed by exercise name (`listExercisePreferences`). Optional:
+   *  absent or empty, every exercise is built exactly as before. */
+  liftPreferences?: ReadonlyMap<string, LiftPreference>;
+}
+
+/** #3896: `automatic` phase types a lift preference never applies in. */
+const PHASES_WITHOUT_PREFERENCE: ReadonlySet<string> = new Set(['deload', 'baseline', 'testing'])
+
+/**
+ * #3896 / #3890: a lift's stored preference and the week's check-in hold on the style a session reader
+ * built for it. The one rule the session screen (`buildWorkoutExercises`) and the Next workout card
+ * (`/api/next-session/prescription`) both run, so the two show the same bar and reps. Null when it
+ * changes nothing.
+ *
+ *  - On a static style (an `automatic` phase style, a manual program's style, or an `ai_dynamic` lift
+ *    the AI plan is not driving): the preference (`applyLiftPreferenceToStyle`, which applies the hold
+ *    last). Never in a baseline or any deload (`reduced`), nor in a phase a preference never applies in.
+ *  - On an AI-driven row: the hold alone (the plan applied the preference when it was made; the stored
+ *    plan is held where it is served, so this is idempotent on it, and it covers a reader that serves a
+ *    stored plan without that step). Never in a deload, a baseline, a deload plan or on a bodyweight lift.
+ *
+ * `applied` is the record a log consumes: present only when the preference applied something (a hold
+ * alone changes the bars and records nothing).
+ */
+export function liftPreferenceOnStyle(
+  style: StyleSet[] | null,
+  pref: LiftPreference | undefined,
+  o: {
+    aiStyleApplied: boolean; reduced: boolean; noPreferencePhase: boolean; aiPlanDeload: boolean
+    role: string; bodyweight: boolean; basisKg: number | null; equipment?: string[] | null
+  },
+): { style: StyleSet[]; applied?: AppliedLiftPreference } | null {
+  if (!pref || o.reduced || !style || style.length === 0) return null
+  if (!o.aiStyleApplied) {
+    if (o.noPreferencePhase) return null
+    const applied = applyLiftPreferenceToStyle(style, pref, {
+      role: o.role, bodyweight: o.bodyweight, basisKg: o.basisKg, equipment: o.equipment,
+    })
+    if (!applied) return null
+    return Object.keys(applied.applied).length > 0 ? { style: applied.style, applied: applied.applied } : { style: applied.style }
+  }
+  if (!pref.checkinHold || o.aiPlanDeload) return null
+  const bar = checkinHoldBar(pref, { bodyweight: o.bodyweight })
+  if (bar == null) return null
+  const held = style.map(s => {
+    const pct = pctUnderBar(s.pct, o.basisKg, o.equipment, bar)
+    return pct === s.pct ? s : { ...s, pct }
+  })
+  return held.some((s, i) => s !== style[i]) ? { style: held } : null
 }
 
 // Pure mapping from a program session's exercises to the client-facing WorkoutExercise[].
@@ -183,7 +243,7 @@ export function buildWorkoutExercises(
     lastLogs, lastRealOneRm, prMap, estimateMap, styleById, styleByName, styles, libByName,
     currentPhase, allPhases, isDeloadActive, isBaselinePhase, aiDrivesLoad, aiPrescription,
     aiPhaseLabel, isAiDynamic, aiDeload, droppedThisCycle,
-    loggedTodayInThisSession, trainingGoal,
+    loggedTodayInThisSession, trainingGoal, liftPreferences,
   } = ctx;
 
   // Early-deload style substitution (W5 §4.1) — see deloadAwareStylePhase.
@@ -235,6 +295,7 @@ export function buildWorkoutExercises(
       let preDeloadStyle: StyleSet[] | null = null
       let preDeloadSets: number | undefined
       let aiStyleApplied = false
+      let liftPreference: AppliedLiftPreference | undefined
       if (aiDrivesLoad) {
         const p = aiPrescription!.exercises.find(e => e.sessionExerciseId === ex.id)
         if (p) {
@@ -271,6 +332,9 @@ export function buildWorkoutExercises(
             defaultSets = override.sets
             deloaded = true
             deloadNote = "Deload"
+          } else if (p.liftPreference && !deloaded) {
+            // #3896: what the stored plan applied, so the log can name the one-shot it carried.
+            liftPreference = p.liftPreference
           }
         }
       }
@@ -363,6 +427,36 @@ export function buildWorkoutExercises(
         }) ?? 0,
       });
 
+      // #3896 / #3890: the lift's stored preference and the week's check-in hold (`liftPreferenceOnStyle`).
+      const pref = liftPreferences?.get(ex.exerciseName)
+      const onStyle = liftPreferenceOnStyle(progressionStyle, pref, {
+        aiStyleApplied,
+        reduced: !!deloaded || isBaselinePhase || aiDeload || isDeloadActive,
+        noPreferencePhase: PHASES_WITHOUT_PREFERENCE.has(styleResolutionPhase?.phaseType ?? 'normal'),
+        aiPlanDeload: !!aiPrescription?.deload,
+        role: ex.exerciseRole ?? UNCLASSIFIED_EXERCISE_ROLE,
+        bodyweight: bwType === 'bodyweight',
+        basisKg: workingBasis.kg,
+        equipment: libEntry?.equipment,
+      })
+      if (onStyle) {
+        progressionStyle = onStyle.style
+        if (!aiStyleApplied) defaultSets = onStyle.style.length
+        if (onStyle.applied) liftPreference = onStyle.applied
+      }
+      // #3890 / #4087: a deloaded lift's full numbers, which the screen puts back when the person reverts
+      // the deload, carry the lift's preference (rep range, rest) and the week's hold as they are NOW,
+      // whatever the plan recorded and whatever its deload flag or phase: a revert never brings a held
+      // lift back above its last bar, nor outside the reps or rest it was asked to train in. The one-shot
+      // is not applied (a deload never carried it). Idempotent on numbers that already carry them.
+      if (deloaded && preDeloadStyle && pref && !isBaselinePhase) {
+        const restated = applyLiftPreferenceToStyle(preDeloadStyle, { ...pref, oneShot: null }, {
+          role: ex.exerciseRole ?? UNCLASSIFIED_EXERCISE_ROLE, bodyweight: bwType === 'bodyweight',
+          basisKg: workingBasis.kg, equipment: libEntry?.equipment,
+        })
+        if (restated) preDeloadStyle = restated.style
+      }
+
       return {
         name: ex.exerciseName,
         sessionExerciseId: ex.id,
@@ -411,6 +505,7 @@ export function buildWorkoutExercises(
         preDeloadSets,
         // AI-dynamic prescriptions flatten supersets (v1 scope decision).
         supersetGroup: aiDrivesLoad ? null : (ex.supersetGroup ?? null),
+        ...(liftPreference && { liftPreference }),
       } satisfies WorkoutExercise;
     });
 }

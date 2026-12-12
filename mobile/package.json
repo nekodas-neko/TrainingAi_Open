@@ -59,6 +59,7 @@
     "@typescript-eslint/parser": "8.59.4",
     "eslint": "9.39.4",
     "eslint-plugin-react-hooks": "5.2.0",
+    "jsdom": "^29.1.1",
     "tsx": "^4.20.6",
     "typescript": "~6.0.3"
   },
@@ -79,7 +80,14 @@
     "android": "expo run:android",
     "verify:android": "node scripts/verify-android-upgrade.mjs",
     "inspect:legacy": "node scripts/inspect-legacy-data.mjs",
-    "lint": "eslint . --max-warnings=45"
+    "lint": "eslint . --max-warnings=0"
+  },
+  "pnpm": {
+    "overrides": {
+      "shell-quote@<1.11.0": ">=1.11.0 <2",
+      "node-forge@<1.4.3": ">=1.4.3 <2",
+      "source-map-js@<1.2.2": ">=1.2.2 <2"
+    }
   },
   "private": true,
   "packageManager": "pnpm@10.33.0",

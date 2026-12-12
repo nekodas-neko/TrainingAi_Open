@@ -11,7 +11,7 @@ import {
   StatusIndicator,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { WorkoutLayout } from '../components/WorkoutLayout';
 import { useWorkoutResource } from '../data/WorkoutDataProvider';
 import { explanationSpec, explanationData, insightSpec } from '../data/explanation';
@@ -22,7 +22,7 @@ export function SessionExplainScreen({
   sessionId: string;
   onBack: () => void;
 }) {
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const { theme } = useTheme();
   const explanation = useWorkoutResource(explanationSpec(today));
   const data = explanationData(explanation.data, sessionId);

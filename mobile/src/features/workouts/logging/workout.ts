@@ -9,7 +9,7 @@ import {
 } from '@trainingai/shared/workout/effort-vs-plan';
 import type { PendingWrite } from '../../../core/sync/pushMutation.ts';
 import { rejectionSchema } from '../../../core/sync/set-aside.ts';
-import type { CatalogIdentity, SessionPreview } from '../catalog.ts';
+import { PLAN_PHASES, type CatalogIdentity, type SessionPreview } from '../catalog.ts';
 import { workoutFlow } from './flow.ts';
 import { dropOpenDefaults, dropUnseenDefaults, effortPayload } from './effort.ts';
 import { measuredExerciseTiming } from './timing.ts';
@@ -18,6 +18,7 @@ import {
   defaultTimers,
   defaultWorkoutPreferences,
   timerPreferencesSchema,
+  weightUnitsByName,
   workoutPreferencesSchema,
 } from './preferences.ts';
 import { warmupBudgetMin } from '@trainingai/shared/workout/duration-model';
@@ -42,6 +43,10 @@ const setSchema = z.object({
   rpe: z.number().int().min(5).max(10).nullable().default(null),
   rpeSource: z.enum(['expected', 'rated']).nullable().default(null),
   suggestionHandled: z.boolean().default(false),
+  // #4225: the weight this set was last filled in with (from the plan, or carried from the set
+  // before). A weight that differs from it was edited by hand or recorded. Absent in a workout saved
+  // before this build: such a set is never carried to.
+  filledWeight: z.string().max(20).nullable().optional(),
 });
 const exerciseSchema = z.object({
   id: z.uuid(),
@@ -81,6 +86,9 @@ const exerciseSchema = z.object({
   // Whether the question was on screen, on the rest card or in the window. A default nobody saw
   // is dropped when the rest card is left (dropUnseenDefaults). Kept on the phone, never uploaded.
   effortShown: z.boolean().default(false),
+  // #3896 step 5: the one-shot this exercise's plan carried, echoed in its log (catalog.ts). A
+  // workout saved before this build reads as carrying none.
+  liftOneShotSetAt: z.string().datetime().max(40).nullable().default(null),
   sets: z.array(setSchema).min(1).max(20),
 });
 const reference = z.object({ exerciseId: z.uuid(), setId: z.uuid() });
@@ -98,13 +106,18 @@ const workoutSchema = z.object({
   phaseDetail: z.string().nullable().default(null),
   isBaseline: z.boolean(),
   fromSavedPlan: z.boolean(),
+  // #4097: the AI plan this workout was trained on (its `prescription_generated_at`), copied at Start and
+  // sent with the finish. A workout saved before this build reads as having none.
+  // Absent in a workout saved before this build: unknown, so the finish says nothing about it. `null` is a
+  // workout started on no AI plan, which the finish says.
+  planGeneratedAt: z.string().datetime().max(40).nullable().optional(),
+  planPhase: z.enum(PLAN_PHASES).nullable().optional(),
   startedAt: timestamp,
   warmupEndedAt: timestamp.nullable().default(null),
   warmupGoalSeconds: z.number().int().positive().default(600),
   warmupGoalSource: z.enum(['budget', 'default', 'selected']).default('default'),
   timers: timerPreferencesSchema.default(defaultTimers),
   restAnchor: reference.extend({ startedAt: timestamp }).nullable().default(null),
-  restAdjustmentSeconds: z.number().int().min(-86400).max(86400).default(0),
   soloExerciseId: z.uuid().nullable().default(null),
   hubReturnStage: z.enum(['warmup', 'exercise', 'summary']).nullable().default(null),
   intensityMode: z.enum(['full', 'deload']).default('full'),
@@ -217,11 +230,13 @@ export function openJournal(
   }
   const identities = new Set<string>();
   const workouts: WorkoutRecord[] = [];
+  const readAll: WorkoutRecord[] = [];
   const setAside = [...saved.setAside];
   let rewrite = false;
   for (const value of saved.workouts) {
     const read = readSavedWorkout(value, identities, workouts.some((w) => w.status === 'active'));
     if (read.ok) {
+      readAll.push(read.workout);
       if (!retained(read.workout, now)) {
         rewrite = true;
         continue;
@@ -234,7 +249,16 @@ export function openJournal(
       setAside.push(setAsideWorkout(value, read.error, now));
     }
   }
-  return { journal: { ...saved, workouts, setAside }, rewrite };
+  // Seed the durable per-lift unit map from every workout read, before the prune above can lose
+  // them (#4226). Names already in the map win, so a toggle is never overwritten.
+  const unitsByName = { ...weightUnitsByName(readAll), ...saved.preferences.unitsByName };
+  if (Object.keys(unitsByName).length !== Object.keys(saved.preferences.unitsByName).length) {
+    rewrite = true;
+  }
+  return {
+    journal: { ...saved, preferences: { ...saved.preferences, unitsByName }, workouts, setAside },
+    rewrite,
+  };
 }
 
 /** One set-aside workout read again: back into the journal if it now reads, else its new error. */
@@ -431,6 +455,8 @@ export function createWorkout(
     phaseDetail: session.phaseDetail ?? session.phase,
     isBaseline: session.isBaseline,
     fromSavedPlan,
+    planGeneratedAt: session.planGeneratedAt,
+    planPhase: session.planPhase,
     startedAt: now,
     warmupEndedAt: null,
     warmupGoalSeconds:
@@ -456,6 +482,7 @@ export function createWorkout(
         return {
           id: uuid(),
           weight: String(initialWeight(exercise, planned)),
+          filledWeight: String(initialWeight(exercise, planned)),
           reps: String(
             (planned?.reps ?? 8) +
               (exercise.lastSetMode && index === exercise.setCount - 1 ? 1 : 0),
@@ -528,6 +555,11 @@ export function mutationFor(
       payload: CompleteWorkoutPayloadSchema.parse({
         workoutSessionId: workout.id,
         completedAtMs: workout.completedAt,
+        // #4097: which plan the workout was trained on, since the server may have replaced it meanwhile.
+        // `null`: it trained no plan (the program as written, whatever was stored since). Left out when this
+        // workout was saved before the build knew to say.
+        ...(workout.planGeneratedAt !== undefined ? { planGeneratedAt: workout.planGeneratedAt } : {}),
+        ...(workout.planGeneratedAt && workout.planPhase ? { planPhase: workout.planPhase } : {}),
         // Only a workout that was paused says so: the rest stay as they were before pause existed.
         ...(workout.pausedMs > 0 ? { pausedSec: Math.round(workout.pausedMs / 1000) } : {}),
       }),
@@ -605,6 +637,8 @@ export function mutationFor(
     ...(exercise.styleId === null ? {} : { styleId: exercise.styleId }),
     muscleGroups: exercise.muscles,
     exerciseDeloaded: exercise.deloaded,
+    // #3896 step 5: which one-shot this plan carried; the server only compares it, never stores it.
+    ...(exercise.liftOneShotSetAt ? { liftOneShotSetAt: exercise.liftOneShotSetAt } : {}),
     ...(effort ? { effort } : {}),
     intensityMode: workout.intensityMode,
     wasOverride: workout.wasOverride,

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
+import { ddlUnderLock } from './test-ddl-lock'
 import { bodyToHex, hexToBody, packFrames, unpackFrames } from '@/lib/oura-ble/frame-pack'
 import { DS_BUCKET_SPAN, readRawFrames } from '@/lib/data/postgres/slices/oura-raw-frames'
 import {
@@ -176,7 +177,7 @@ describe.skipIf(!canRun)('the raw-frame packer', () => {
         ON CONFLICT DO NOTHING;
         RETURN NEW;
       END; $$ LANGUAGE plpgsql`)
-    await pool.query(`CREATE TRIGGER ta_test_late_frame_trg AFTER INSERT ON oura_raw_packed
+    await ddlUnderLock(pool, `CREATE TRIGGER ta_test_late_frame_trg AFTER INSERT ON oura_raw_packed
                       FOR EACH ROW EXECUTE FUNCTION ta_test_late_frame()`)
     try {
       const res = await packOuraRawBuckets(db, TEST_USER_ID)
@@ -188,7 +189,7 @@ describe.skipIf(!canRun)('the raw-frame packer', () => {
         [TEST_USER_ID, lateDs])).rows
       expect(n).toBe(1)                                  // …and the late frame is still in the hot tier
     } finally {
-      await pool.query(`DROP TRIGGER IF EXISTS ta_test_late_frame_trg ON oura_raw_packed`)
+      await ddlUnderLock(pool, `DROP TRIGGER IF EXISTS ta_test_late_frame_trg ON oura_raw_packed`)
       await pool.query(`DROP FUNCTION IF EXISTS ta_test_late_frame()`)
     }
   })

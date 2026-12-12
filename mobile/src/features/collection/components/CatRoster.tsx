@@ -17,10 +17,9 @@ import { CatSprite } from './CatSprite';
 export function CatRoster({
   faucet,
   roster,
-  more,
   total,
   note,
-}: Pick<LadderModel, 'roster' | 'more' | 'total'> & {
+}: Pick<LadderModel, 'roster' | 'total'> & {
   faucet: FaucetKey;
   /** A line that shares the toggle's row, so it costs no height of its own. */
   note: string | null;
@@ -90,11 +89,6 @@ export function CatRoster({
               </AppText>
             </Stack>
           ))}
-          {more > 0 && (
-            <AppText variant="micro" tone="muted" style={{ fontWeight: '400' }}>
-              +{more} more
-            </AppText>
-          )}
         </View>
       )}
     </View>

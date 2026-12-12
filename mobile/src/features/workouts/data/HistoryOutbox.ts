@@ -70,6 +70,9 @@ export class HistoryOutbox {
   private listeners = new Set<() => void>();
   private generation = 0;
   private writes: Promise<unknown> = Promise.resolve();
+  // Writes begun and not yet settled. An enqueue publishes only after its write, so while this is
+  // above zero a queue that looks empty may be about to fill (#4356).
+  private unsettled = 0;
   private flushing: Promise<void> | null = null;
   constructor(
     private storage: ScopedStorage,
@@ -122,6 +125,7 @@ export class HistoryOutbox {
   }
   private write(change: (operations: HistoryOperation[]) => HistoryOperation[]) {
     const generation = this.generation;
+    this.unsettled++;
     const result = this.writes.then(async () => {
       if (generation !== this.generation) {
         throw new Error('Account changed.');
@@ -139,6 +143,8 @@ export class HistoryOutbox {
       if (generation === this.generation) {
         this.publish({ operations, error: null });
       }
+    }).finally(() => {
+      this.unsettled--;
     });
     this.writes = result.catch(() => undefined);
     return result;
@@ -164,12 +170,18 @@ export class HistoryOutbox {
     this.invalidate(change);
     void this.sync();
   }
-  sync() {
+  sync(): Promise<void> {
     if (this.flushing) {
       return this.flushing;
     }
-    if (!this.current.ready) {
-      return Promise.resolve();
+    // Nothing to upload: a sync would only publish "syncing" twice. Its flush only uploads and sets
+    // an error on failure, so there is nothing else to keep.
+    if (
+      !this.current.ready ||
+      !this.current.operations.some((operation) => !deadLettered(operation))
+    ) {
+      // A write still in flight may be the change about to be queued: wait for it, then decide.
+      return this.unsettled ? this.writes.then(() => this.sync()) : Promise.resolve();
     }
     const generation = this.generation;
     this.publish({ syncing: true });
@@ -305,6 +317,7 @@ export function overlayHistory<
     reps: number[];
     weightKg?: number | null;
     sets?: number | null;
+    volume?: number | null;
   },
 >(entries: T[], operations: HistoryOperation[]): T[] {
   return entries.flatMap((entry) => {
@@ -328,6 +341,8 @@ export function overlayHistory<
           ...value,
           setWeights: weights,
           reps: operation.payload.reps as number[],
+          // The stored volume described the old sets; an edited entry is re-priced on read.
+          ...('volume' in value ? { volume: null } : {}),
           // As the day log derives them from the edited sets (#3880): the first set's weight and
           // the set count, so the card doesn't show the old top weight beside the new volume.
           ...('weightKg' in value ? { weightKg: weights[0] ?? null } : {}),

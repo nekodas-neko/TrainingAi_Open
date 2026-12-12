@@ -19,7 +19,7 @@ import { PaceTicker, pacerHrTargets } from './walk-pace';
 import { useWorkoutResource, useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { useHistoryQueue } from '../../workouts/data/HistoryQueueProvider';
-import { healthReadPaths } from '../../../core/sync/health-invalidation';
+import { activityChanged } from './activity-changed';
 import {
   ActivityStore,
   activityServiceNotification,
@@ -42,6 +42,7 @@ export function ActivityProvider({ children }: PropsWithChildren) {
   const storage = useLocalStorage(),
     resources = useWorkoutResources(),
     workouts = useWorkoutContext();
+  const invalidateWorkouts = workouts.invalidate;
   const store = useMemo(
     () =>
       dataReader
@@ -49,27 +50,10 @@ export function ActivityProvider({ children }: PropsWithChildren) {
             storage.account(dataReader.origin, dataReader.userId),
             dataReader,
             randomUUID,
-            () => {
-              resources?.invalidate([
-                ...healthReadPaths,
-                '/api/day-log',
-                '/api/calendar-data',
-                '/api/streak-data',
-                '/api/cardio-week',
-                '/api/cardio-trends',
-                '/api/running-plan',
-                '/api/fitness-tests',
-                '/api/running-bests',
-                '/api/running-plan/run-type-stats',
-                '/api/guided-walk/segment-stats',
-                '/api/activity-detection/walks',
-              ]);
-              void resources?.refreshVisible();
-              workouts.invalidate();
-            },
+            activityChanged(resources, invalidateWorkouts),
           )
         : null,
-    [dataReader, storage, resources, workouts.invalidate],
+    [dataReader, storage, resources, invalidateWorkouts],
   );
   return <ActivityStateProvider store={store}>{children}</ActivityStateProvider>;
 }
@@ -133,9 +117,12 @@ function ActivityStrapHold() {
   const stats = useWorkoutResource(walkSegmentStatsSpec, startMs !== null).data;
   const hrProfile = useWorkoutResource(hrProfileSpec, startMs !== null).data;
   const speedTargets = useMemo(() => speedTargetsFromHistory(stats), [stats]);
+  // Only the two numbers the pacer reads rebuild the targets, not every refetch of the profile.
+  const anchorMax = hrProfile?.targetAnchorMax;
+  const restingHr = hrProfile?.restingHr;
   const hrTargets = useMemo(
-    () => pacerHrTargets(hrProfile),
-    [hrProfile?.targetAnchorMax, hrProfile?.restingHr],
+    () => pacerHrTargets({ targetAnchorMax: anchorMax, restingHr }),
+    [anchorMax, restingHr],
   );
   const targets = useRef({ speed: speedTargets, hr: hrTargets });
   targets.current = { speed: speedTargets, hr: hrTargets };
@@ -164,6 +151,7 @@ function ActivityStrapHold() {
         route: store.getSnapshot().route,
         treadmill: config.treadmill,
         strap: strap.getSnapshot(),
+        lastUsableMs: store.lastUsableMs,
       });
       // The tally goes to the checkpoint, so a kill keeps this walk's adherence (#3549).
       if (counted) store.pacerUpdated();

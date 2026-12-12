@@ -22,6 +22,12 @@ export interface PreviewResult {
   drift: Drift[]
   /** Null when the target is gone or is not the caller's. */
   target: { id: string | null; label: string } | null
+  /** #3896: the change cannot be made as asked (a rep range or rest outside the limits), in plain
+   *  words. The card shows it and offers no Apply. Absent for every domain that cannot refuse. */
+  refusal?: string
+  /** #3896 F1: each relative request the preview worked out (`more_reps` → `"12-15"`). Apply carries
+   *  these instead of the word, so what is stored is what the card showed. */
+  resolved?: { changeId: string; to: string }[]
 }
 
 export type ApplyOutcome =
@@ -29,6 +35,8 @@ export type ApplyOutcome =
   | { ok: false; reason: 'not_found' }
   | { ok: false; reason: 'stale'; drift: Drift[] }
   | { ok: false; reason: 'invalid'; detail: string }
+  /** Gave up waiting for a lock another writer held (#4080). Nothing was written; the same request can be sent again. */
+  | { ok: false; reason: 'busy'; /** What to tell the person instead of the lock-wait sentence (#4547). */ detail?: string }
 
 /**
  * One of these per writable domain.
@@ -41,22 +49,42 @@ export type ApplyOutcome =
  * later would read a row that may already have moved.
  */
 export interface DomainHandler {
+  /**
+   * #3896 step 5: apply and undo run in one transaction with the `coach_changes` write, so the
+   * domain's own writes and the record of them commit together. The handler receives the
+   * transaction as its `db`, and may throw `StaleLiftPreference`-style errors carrying `drift` to
+   * roll everything back as stale. Domains without it keep their existing, untransacted path.
+   */
+  transactional?: boolean
   preview(db: Db, userId: string, patch: CoachPatch): Promise<PreviewResult>
+  /**
+   * Reads a transactional `apply` needs that go through the connection pool, run BEFORE the
+   * transaction opens so that `apply` never holds one connection while waiting on another. Its result
+   * is passed to `apply` as `prepared`. Anything that must be checked against the rows the change
+   * writes (a `from` value) stays in `apply`, inside the transaction.
+   */
+  prepare?(db: Db, userId: string, patch: CoachPatch): Promise<unknown>
   apply(
     db: Db,
     userId: string,
     patch: CoachPatch,
     accepted: PatchChange[],
+    prepared?: unknown,
   ): Promise<
     | { ok: true; summary: string; beforeState: Record<string, unknown>; targetId: string }
     | Exclude<ApplyOutcome, { ok: true }>
   >
+  /**
+   * Locks an undo needs beyond the domain lock `undoCoachChange` already holds, taken after it and before the
+   * drift check (#4420). Only for a handler whose apply is serialised on a second lock.
+   */
+  lockForUndo?(db: Db, userId: string, targetId: string): Promise<void>
   undo(
     db: Db,
     userId: string,
     targetId: string,
     beforeState: Record<string, unknown>,
-  ): Promise<{ ok: true } | Exclude<ApplyOutcome, { ok: true }>>
+  ): Promise<{ ok: true; /** Said to the user after the summary when the undo restored nothing. */ note?: string } | Exclude<ApplyOutcome, { ok: true }>>
   /**
    * The target's current values, keyed by patch field — what `undoCoachChange` compares against
    * the change's `to` before restoring (Q-468).
@@ -77,6 +105,9 @@ export interface DomainHandler {
     targetId: string,
   ): Promise<Record<string, unknown> | null>
 }
+
+/** What a handler's `apply` returns: the written change, or a refusal. */
+export type HandlerApplyResult = Awaited<ReturnType<DomainHandler['apply']>>
 
 /**
  * Shared drift check for scalar fields. Kept in one place so every domain refuses a moved base the
@@ -113,3 +144,6 @@ export function driftAgainst(
   }
   return out
 }
+
+/** What a program undo says when the program was deleted after the change (#4145): both program undos refuse. */
+export const DELETED_PROGRAM_UNDO = 'This program was deleted, so the change cannot be undone'

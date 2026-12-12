@@ -1,23 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { generateObject } from 'ai'
-import { aiModel, loggedGenerateObject } from '@/lib/ai/instrument'
+import { loggedGenerateObject } from '@/lib/ai/instrument'
+import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
+import { isPersonLeaving, personLeftResponse } from '@/lib/ai/person-left'
 import { rateLimit } from '@/lib/rate-limit'
 import { z } from 'zod'
-import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
 import { getRepository } from '@/lib/data'
 import { buildExerciseNameResolver } from '@trainingai/shared/workout/exercise-name-resolver'
 import { equipmentLedByName } from '@trainingai/shared/workout/equipment'
 import { isAdminUser } from '@/lib/admin'
+import { visibleExerciseName } from '@trainingai/shared/validation/visible-name'
+import { ExerciseGenSchema } from '@trainingai/shared/workout/model-output-schemas'
 
 // One exercise name, capped at 120 characters by the schema below.
 const MAX_BODY_BYTES = 4 * 1024
 
 const RequestSchema = z.object({
-  name: z.string().min(1).max(120),
+  name: visibleExerciseName(z.string().min(1).max(120)),
   /**
    * #3840: skip the library lookup and ask the model, to refresh an existing entry's instructions
    * and muscles. Only the admin exercise editor sends it, and only an admin may: anyone else would
@@ -25,16 +28,6 @@ const RequestSchema = z.object({
    */
   refresh: z.literal(true).optional(),
 }).strict()
-
-const MUSCLES = ['Chest', 'Shoulders', 'Triceps', 'Biceps', 'Forearms', 'Upper Back', 'Lats', 'Lower Back', 'Traps', 'Core', 'Quads', 'Hamstrings', 'Glutes', 'Calves', 'Adductors'] as const
-const EQUIPMENT = ['barbell', 'dumbbell', 'cable', 'kettlebell', 'machine', 'bodyweight'] as const
-
-const ExerciseGenSchema = z.object({
-  normalizedName: z.string(),
-  instructions: z.string(),
-  muscles: z.array(z.object({ muscle: z.enum(MUSCLES), role: z.enum(['main', 'secondary']) })).min(1),
-  equipment: z.array(z.enum(EQUIPMENT)).min(1),
-})
 
 const SYSTEM_PROMPT = `You are a fitness expert. Given an exercise name, return:
 - normalizedName: the full proper name in Title Case — expand abbreviations (DB → Dumbbell, BB → Barbell, RDL → Romanian Deadlift, OHP → Overhead Press, etc.). If the input doesn't already specify equipment, prefix the name with the single most common equipment used to perform it (e.g. "Hip Thrust" → "Barbell Hip Thrust", "Bicep Curl" → "Dumbbell Bicep Curl", "Lateral Raise" → "Dumbbell Lateral Raise", "Leg Press" → "Machine Leg Press"). Only omit the prefix for exercises that are inherently bodyweight (e.g. "Push-Up", "Pull-Up", "Plank").
@@ -59,7 +52,11 @@ export async function POST(req: NextRequest) {
       : NextResponse.json({ error: 'Invalid input' }, { status: 400 })
   }
   const body = RequestSchema.safeParse(read.body)
-  if (!body.success) return NextResponse.json({ error: 'Invalid body' }, { status: 400 })
+  if (!body.success) {
+    // #4129: a name with nothing visible in it is the one failure worth saying in words.
+    const nameIssue = body.error.issues.find(i => i.path[0] === 'name' && i.code === 'custom')
+    return NextResponse.json({ error: nameIssue?.message ?? 'Invalid body' }, { status: 400 })
+  }
 
   try {
     // Fails closed: a refresh from anyone but an active admin is refused, and a failed lookup is a 500.
@@ -86,20 +83,20 @@ export async function POST(req: NextRequest) {
     }
 
     const { object } = await loggedGenerateObject(
-      { section: 'exercises-generate', userId: session.user.id, fingerprint: body.data.name },
-      signal => generateObject({
-        model: aiModel(),
+      { section: 'exercises-generate', abortSignal: req.signal, userId: session.user.id, fingerprint: body.data.name },
+      (signal, settings) => generateObject({
+        ...settings,
         schema: ExerciseGenSchema,
         system: SYSTEM_PROMPT,
         prompt: `Exercise name: "${body.data.name}"`,
-        maxRetries: 0,
         abortSignal: signal,
       }),
     )
     // The prompt asks for the name's prefix equipment first; code makes it so.
     return NextResponse.json({ ...object, equipment: equipmentLedByName(object.normalizedName, object.equipment) })
   } catch (err) {
-    reportServerError(err, { url: '/api/exercises/generate' })
+    if (isPersonLeaving(err, req.signal)) return personLeftResponse()
+    reportAiFailure(err, { userId: session.user.id, url: '/api/exercises/generate' })
     return aiPausedResponse(err) ?? NextResponse.json({ error: 'Generation failed' }, { status: 500 })
   }
 }

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
-import { rateLimit } from '@/lib/rate-limit'
+import { rateLimit, refundRateLimit } from '@/lib/rate-limit'
 import { generatePrescriptionForSession } from '@trainingai/shared/ai-periodization/generate-prescription'
 import { refitPrescriptionToBudget } from '@trainingai/shared/ai-periodization/refit-prescription'
 import { z } from 'zod'
@@ -113,7 +113,8 @@ export async function POST(
   //
   // A preset request that FALLS THROUGH (no stored plan, expired, a pending whole-session deload)
   // reaches this and is charged, which is right: it is about to run a real generation.
-  if (!rateLimit(`prescribe:${userId}`, PRESCRIBE_MODEL_PER_HOUR, 60 * 60 * 1000)) {
+  const MODEL_WINDOW_MS = 60 * 60 * 1000
+  if (!rateLimit(`prescribe:${userId}`, PRESCRIBE_MODEL_PER_HOUR, MODEL_WINDOW_MS)) {
     return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
   }
 
@@ -121,6 +122,9 @@ export async function POST(
   // workout-completion path (lib/workout/complete-workout.ts) can regenerate the
   // next prescription in-process the moment a session ends — no self-origin HTTP hop.
   const result = await generatePrescriptionForSession(userId, programSessionId, repo, tz, excludeSessionId, durationPreset)
+  // #4548: an answer made without asking the model (an input could not be read: a re-fit that fell through
+  // here and stopped, or a plan settled on the program's own numbers) did not spend the model's allowance.
+  if (result.noModelCall) refundRateLimit(`prescribe:${userId}`, MODEL_WINDOW_MS)
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
 
   return NextResponse.json({

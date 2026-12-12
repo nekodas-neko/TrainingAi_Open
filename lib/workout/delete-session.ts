@@ -35,6 +35,26 @@ export async function deleteWorkoutSession(
 }
 
 /**
+ * #4316: the exercise names of a session this user owns that is ALREADY tombstoned, or null when it
+ * is not theirs, not deleted, or absent. The retry of a delete whose reconcile failed lands here: the
+ * tombstone committed, so `deleteWorkoutSession` reports nothing deleted, and these names are what is
+ * left to reconcile. Reads the tombstoned logs too, as `tombstoneWorkoutSessionInTx` does.
+ */
+export async function tombstonedSessionExerciseNames(userId: string, workoutSessionId: string): Promise<string[] | null> {
+  const db = getPool()
+  const { rows: owned } = await db.query(
+    `SELECT 1 FROM workout_sessions WHERE id = $1 AND user_id = $2 AND deleted_at IS NOT NULL`,
+    [workoutSessionId, userId],
+  )
+  if (owned.length === 0) return null
+  const { rows } = await db.query<{ exercise_name: string }>(
+    `SELECT DISTINCT exercise_name FROM exercise_logs WHERE workout_session_id = $1`,
+    [workoutSessionId],
+  )
+  return rows.map(r => r.exercise_name)
+}
+
+/**
  * The delete itself, inside a transaction the caller owns: tombstones the session, its exercise logs
  * and their sets, and keeps the phase counter honest. Null when the session is not the user's or is
  * already deleted (nothing written). Shared by `deleteWorkoutSession` and the #3802 clean-up job, so
@@ -72,14 +92,15 @@ export async function tombstoneWorkoutSessionInTx(
   )
   const exerciseNames = nameRows.map(r => r.exercise_name)
 
-  // Capture program-session + start time before delete to keep the
+  // Capture program-session, completion time and plan phase before delete to keep the
   // AI-periodization phase counter honest (mirrors workout-entry DELETE).
-  const { rows: sessRows } = await client.query<{ session_id: string | null; started_at: Date; completed_at: Date | null }>(
-    `SELECT session_id, started_at, completed_at FROM workout_sessions WHERE id = $1 AND user_id = $2`,
+  const { rows: sessRows } = await client.query<{ session_id: string | null; plan_phase: string | null; completed_at: Date | null }>(
+    `SELECT session_id, plan_phase, completed_at FROM workout_sessions WHERE id = $1 AND user_id = $2`,
     [workoutSessionId, userId],
   )
   const programSessionId = sessRows[0]?.session_id ?? null
   const completedAt = sessRows[0]?.completed_at ?? null
+  const planPhase = sessRows[0]?.plan_phase ?? null
 
   const ws = await client.query(
     `UPDATE workout_sessions SET deleted_at = $3, updated_at = $3 WHERE id = $1 AND user_id = $2`,
@@ -97,14 +118,14 @@ export async function tombstoneWorkoutSessionInTx(
 
   // Completing a session increments sessions_in_phase, so deleting one must
   // decrement it — but only when the deleted session fell inside the current
-  // phase window (completed_at >= phase_started_at, #3799) AND was actually completed
+  // phase window (the one rule in the canonical definition above `reconcileSessionsInPhase`) AND was actually completed
   // (canonical definition, AI-5) — an abandoned session that never completed
   // was never counted, so deleting it must not decrement. Floor at 0.
   let phaseCountersDecremented = 0
   if (programSessionId && completedAt) {
     const d = await client.query(
       DECREMENT_SESSIONS_IN_PHASE_SQL,
-      [userId, programSessionId, completedAt],
+      [userId, programSessionId, completedAt, planPhase],
     )
     phaseCountersDecremented = d.rowCount ?? 0
   }

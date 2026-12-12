@@ -52,6 +52,20 @@ data class WidgetNutrition(
   val water: WidgetWater?,
 )
 
+/** One ladder on the Collection widget; every string arrives worded by the app. */
+data class WidgetLadder(
+  val name: String,
+  /** "3 of 5"; null when the ladder has no merge to work toward. */
+  val progress: String?,
+  val fraction: Double?,
+  /** The cat the merge makes, "Tank III". */
+  val next: String?,
+  /** Its bundled image's key, "tank-3". */
+  val art: String?,
+)
+
+data class WidgetCollection(val ladders: List<WidgetLadder>)
+
 data class Snapshot(
   /** The account it was built for. */
   val user: String,
@@ -65,6 +79,8 @@ data class Snapshot(
   val battery: WidgetBattery?,
   val next: WidgetNext?,
   val nutrition: WidgetNutrition?,
+  /** Null until the app has loaded the collection. */
+  val collection: WidgetCollection? = null,
 )
 
 object WidgetSnapshot {
@@ -72,6 +88,8 @@ object WidgetSnapshot {
   /** The Today widget has room for four scores. */
   const val MAX_SCORES = 4
   const val MAX_MACROS = 3
+  /** The Collection widget has a column for each of the four ladders. */
+  const val MAX_LADDERS = 4
 
   /** Null for anything unreadable or from another version: the widget then asks to open the app. */
   fun parse(json: String?): Snapshot? {
@@ -91,6 +109,7 @@ object WidgetSnapshot {
         battery = today?.optJSONObject("battery")?.let(::battery),
         next = root.optJSONObject("next")?.let(::next),
         nutrition = root.optJSONObject("nutrition")?.let(::nutrition),
+        collection = root.optJSONObject("collection")?.let(::collection),
       )
     } catch (_: Exception) {
       null
@@ -153,6 +172,22 @@ object WidgetSnapshot {
       kcalLabel = kcal?.text("label"),
       macros = item.optJSONArray("macros").objects().mapNotNull(::macro).take(MAX_MACROS),
       water = item.optJSONObject("water")?.let(::water),
+    )
+  }
+
+  private fun collection(item: JSONObject): WidgetCollection? {
+    val ladders = item.optJSONArray("ladders").objects().mapNotNull(::ladder).take(MAX_LADDERS)
+    return if (ladders.isEmpty()) null else WidgetCollection(ladders)
+  }
+
+  private fun ladder(item: JSONObject): WidgetLadder? {
+    val name = item.text("name") ?: return null
+    return WidgetLadder(
+      name = name,
+      progress = item.text("progress"),
+      fraction = item.fraction("fraction"),
+      next = item.text("next"),
+      art = item.text("art"),
     )
   }
 

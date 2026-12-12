@@ -1,9 +1,12 @@
+import { numberFromTyped } from '../../../shared/decimal-input';
+import { mealTypeSubtitle, movedMealIds } from '../data/meal-type-rows';
+import { targetsPayload } from '../data/targets-payload.ts';
 import {
   caloriesFromMacros,
   carbsFromRemainder,
   MACRO_GOAL_TOLERANCE_KCAL,
 } from '@trainingai/shared/nutrition/goal-recommendation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import {
   AppButton,
@@ -32,6 +35,7 @@ import { GoalRecommendation } from './GoalRecommendation';
 import { MealSharingCard } from './MealSharingCard';
 import { NutritionReminders } from '../../platform/components/NutritionReminders';
 import { ReminderPreferenceSwitch } from '../../platform/components/ReminderPreferenceSwitch';
+import { formatKcal } from '@trainingai/shared/format/number';
 const formSchema = z.object({
   name: z.string(),
   emoji: z.string(),
@@ -131,9 +135,10 @@ export function NutritionSettings({ onClose }: { onClose: () => void }) {
           {n.view.mealTypes.map((mt, index) => (
             <Card key={mt.id}>
               <ListRow
+                divider={false}
                 title={mt.name}
                 leading={<Icon name={mealTypeIconName(mt.emoji)} tone="brand" />}
-                subtitle={`${mt.timeStartHour}:00–${mt.timeEndHour}:00 · ${mt.required ? 'Required' : 'Optional'}`}
+                subtitle={mealTypeSubtitle(mt)}
                 onPress={() => {
                   setError(null);
                   setSeed({
@@ -153,18 +158,33 @@ export function NutritionSettings({ onClose }: { onClose: () => void }) {
                   variant="ghost"
                   disabled={busy || index === 0}
                   onPress={() =>
-                    void action(() => {
-                      const ids = n.view.mealTypes.map((x) => x.id);
-                      [ids[index - 1], ids[index]] = [ids[index], ids[index - 1]];
-                      return resources!.write(
+                    void action(() =>
+                      resources!.write(
                         'PATCH',
                         '/api/nutrition/meal-types',
-                        { orderedIds: ids },
+                        { orderedIds: movedMealIds(n.view.mealTypes.map((x) => x.id), index, 'up') },
                         ['/api/nutrition/meal-types'],
-                      );
-                    })
+                      ),
+                    )
                   }
                 />
+                {index < n.view.mealTypes.length - 1 && (
+                <AppButton
+                  title="Move down"
+                  variant="ghost"
+                  disabled={busy}
+                  onPress={() =>
+                    void action(() =>
+                      resources!.write(
+                        'PATCH',
+                        '/api/nutrition/meal-types',
+                        { orderedIds: movedMealIds(n.view.mealTypes.map((x) => x.id), index, 'down') },
+                        ['/api/nutrition/meal-types'],
+                      ),
+                    )
+                  }
+                />
+                )}
                 <AppButton
                   title="Delete"
                   variant="danger"
@@ -315,12 +335,12 @@ function NutritionTargetsEditor({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState(false);
   const macros = {
-    proteinG: Number(draft.value.proteinG) || 0,
-    carbsG: Number(draft.value.carbsG) || 0,
-    fatG: Number(draft.value.fatG) || 0,
+    proteinG: numberFromTyped(draft.value.proteinG ?? '') || 0,
+    carbsG: numberFromTyped(draft.value.carbsG ?? '') || 0,
+    fatG: numberFromTyped(draft.value.fatG ?? '') || 0,
   };
   const implied = caloriesFromMacros(macros);
-  const goal = Number(draft.value.calories);
+  const goal = numberFromTyped(draft.value.calories ?? '');
   const mismatch =
     goal > 0 && implied > 0 && Math.abs(implied - goal) > MACRO_GOAL_TOLERANCE_KCAL;
   return (
@@ -356,15 +376,7 @@ function NutritionTargetsEditor({ onClose }: { onClose: () => void }) {
           }
           setBusy(true);
           try {
-            const payload = Object.fromEntries(
-              Object.entries(draft.value)
-                .filter(
-                  ([key, value]) =>
-                    ['calories', 'proteinG', 'carbsG', 'fatG', 'fiberG'].includes(key) &&
-                    value.trim(),
-                )
-                .map(([key, value]) => [key, Number(value)]),
-            );
+            const payload = targetsPayload(draft.value);
             await n.store?.queueHttp('targets', n.today, payload);
             await resources?.clearDraft('nutrition-targets-editor');
             onClose();
@@ -378,12 +390,12 @@ function NutritionTargetsEditor({ onClose }: { onClose: () => void }) {
       {mismatch && (
         <Card>
           <AppText>
-            Your macros come to {Math.round(implied)} kcal —{' '}
+            Your macros come to {formatKcal(implied)} —{' '}
             {Math.abs(Math.round(implied - goal))} {implied > goal ? 'more' : 'less'} than the
             calorie target.
           </AppText>
           <AppButton
-            title={'Fit carbs to ' + Math.round(goal) + ' kcal'}
+            title={'Fit carbs to ' + formatKcal(goal)}
             variant="secondary"
             onPress={() =>
               draft.setValue({
@@ -412,8 +424,11 @@ function NutritionTargetsEditor({ onClose }: { onClose: () => void }) {
 }
 export function NutritionTargets({ onClose }: { onClose: () => void }) {
   const n = useNutrition();
+  // Refresh when the store is replaced; the latest refresh is read through a ref.
+  const refreshRef = useRef(n.refresh);
+  refreshRef.current = n.refresh;
   useEffect(() => {
-    n.refresh();
+    refreshRef.current();
   }, [n.store]);
   return n.loaded.includes('targets') ? (
     <NutritionTargetsEditor onClose={onClose} />

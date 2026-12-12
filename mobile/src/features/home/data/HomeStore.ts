@@ -6,8 +6,9 @@ import type { AccountConnection } from '../../account/session.ts';
 import { UploadRejected, isAuthRefusal, isRejectedForGood } from '../../account/api/client.ts';
 import { readPushAnswer } from '../../../core/sync/push-answer.ts';
 import { isCalendarDate } from '@trainingai/shared/date-utils';
+import { dropSharedRead, sharedGet } from '../../../core/sync/SharedRead.ts';
 import { moodSchema, preferencesSchema, type HomePreferences, type Mood } from './models.ts';
-import { failureNotice } from '../../../core/reporting/index.ts';
+import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { rememberAnswered, sameWalks, type DetectedWalk } from './detected-walks.ts';
 
 const dateSchema = z
@@ -98,7 +99,11 @@ export class HomeStore {
   private listeners = new Set<() => void>();
   private initializing: Promise<void> | null = null;
   private writes: Promise<unknown> = Promise.resolve();
+  // Writes begun and not yet settled. An enqueue publishes only after its write, so while this is
+  // above zero a queue that looks empty may be about to fill (#4356).
+  private unsettled = 0;
   private flushing: Promise<void> | null = null;
+  private confirmedKinds = new Set<HomeChange>();
   private requests = new Map<string, Promise<void>>();
   private policies = new Map<string, RefreshPolicy>();
   private generation = 0;
@@ -157,6 +162,7 @@ export class HomeStore {
   }
   private write(update: (state: HomeState) => Partial<HomeState>) {
     const generation = this.generation;
+    this.unsettled++;
     const work = this.writes.then(async () => {
       if (generation !== this.generation || !this.current.ready) {
         return;
@@ -177,6 +183,8 @@ export class HomeStore {
       if (generation === this.generation) {
         this.publish(patch);
       }
+    }).finally(() => {
+      this.unsettled--;
     });
     this.writes = work.catch(() => {});
     return work;
@@ -232,6 +240,19 @@ export class HomeStore {
   async mark(key: string, marked = true) {
     this.guard();
     await this.write((state) => ({ markers: { ...state.markers, [key]: marked } }));
+  }
+  /**
+   * Sets `key` and removes every other marker that starts with `prefix`, so a per-day marker does not
+   * pile up. `marked = false` takes `key` back out entirely.
+   */
+  async markOnly(prefix: string, key: string, marked = true) {
+    this.guard();
+    await this.write((state) => {
+      const markers = Object.fromEntries(
+        Object.entries(state.markers).filter(([k]) => !k.startsWith(prefix) && k !== key),
+      );
+      return { markers: marked ? { ...markers, [key]: true } : markers };
+    });
   }
   /** A detected walk was saved or dismissed; `answered = false` takes it back (an undone dismissal). */
   async answerWalk(startMs: number, answered = true) {
@@ -305,7 +326,7 @@ export class HomeStore {
         const response =
           kind === 'mood'
             ? moodSchema.nullable().parse(await this.connection.get('/api/mood', { date }))
-            : preferencesSchema.parse(await this.connection.get('/api/user/preferences'));
+            : preferencesSchema.parse(await sharedGet(this.connection, '/api/user/preferences', 0));
         if (
           kind === 'mood' &&
           response &&
@@ -381,6 +402,15 @@ export class HomeStore {
   sync(): Promise<void> {
     if (this.flushing) {
       return this.flushing;
+    }
+    // Loaded, nothing queued and no error to clear: a sync would only publish "syncing" twice.
+    if (
+      this.current.ready &&
+      !this.current.error &&
+      !this.current.operations.length
+    ) {
+      // A write still in flight may be the change about to be queued: wait for it, then decide.
+      return this.unsettled ? this.writes.then(() => this.sync()) : Promise.resolve();
     }
     const generation = this.generation;
     this.flushing = (async () => {
@@ -465,7 +495,9 @@ export class HomeStore {
                 throw new Error('Preference writes unavailable.');
               }
               const response = preferencesSchema.parse(
-                await this.connection.patch('/api/user/preferences', op.payload),
+                await this.connection.patch('/api/user/preferences', op.payload).finally(() =>
+                  dropSharedRead(this.connection, '/api/user/preferences'),
+                ),
               );
               if (!sameFields(response, op.payload)) {
                 throw new Error('Readback not confirmed.');
@@ -505,7 +537,7 @@ export class HomeStore {
             error: null,
           }));
           if (accepted) {
-            this.changed(op.kind);
+            this.confirmedKinds.add(op.kind);
           }
         }
         if (generation === this.generation) {
@@ -525,9 +557,22 @@ export class HomeStore {
         }
       }
     })().finally(() => {
+      const kinds = [...this.confirmedKinds];
+      this.confirmedKinds.clear();
       if (generation === this.generation) {
         this.flushing = null;
         this.publish({ syncing: false });
+      }
+      // #4469: once per kind when the run ends, also one that stopped half way, not once per change.
+      // After the queue is released, and caught per kind: a listener that throws must not leave the
+      // store syncing for ever, nor stop the other kinds being announced. Not for a cancelled run
+      // (sign-out, clear account): that account is not read again.
+      for (const kind of generation === this.generation ? kinds : []) {
+        try {
+          this.changed(kind);
+        } catch (failure) {
+          reportError(failure);
+        }
       }
     });
     return this.flushing;

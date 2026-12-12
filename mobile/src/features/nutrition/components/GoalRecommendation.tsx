@@ -1,4 +1,5 @@
 import { ACTIVITY_LEVELS } from '@trainingai/shared/types/user';
+import { activityLevelLabel } from '../../settings/data/goal-labels';
 import {
   goalShownForPeriod,
   recommendationGoalsPatch,
@@ -20,6 +21,7 @@ import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
 import { useNutrition } from '../data/NutritionProvider';
 import { goalReviewError } from '../data/goal-recommendation-error';
 import { failureNotice } from '../../../core/reporting/index.ts';
+import { saveErrorMessage } from '../data/food-values';
 const recSchema = z.object({
   id: z.string(),
   current: z
@@ -71,10 +73,14 @@ export function GoalRecommendation({
   const [error, setError] = useState<string | null>(null);
   const rec = draft.value.rec;
   const requested = useRef(false);
+  // The scheduled recommendation is requested once, when the draft is ready; the effect reads the
+  // latest generate so it never runs a stale closure, and `requested` stops any second request.
+  const generateRef = useRef(generate);
+  generateRef.current = generate;
   useEffect(() => {
     if (source && draft.ready && !requested.current) {
       requested.current = true;
-      void generate();
+      void generateRef.current();
     }
   }, [source, draft.ready]);
   async function generate() {
@@ -173,7 +179,7 @@ export function GoalRecommendation({
       });
       onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not apply the selected goals.');
+      setError(saveErrorMessage(cause, 'Could not apply the selected goals.'));
     } finally {
       setBusy(false);
     }
@@ -204,7 +210,7 @@ export function GoalRecommendation({
           ? [
               {
                 value: 'activity',
-                label: `Activity: ${rec.current.activityLevel ?? '—'} → ${rec.recommended.activityLevel}`,
+                label: `Activity: ${activityLevelLabel(rec.current.activityLevel)} → ${activityLevelLabel(rec.recommended.activityLevel)}`,
               },
             ]
           : []),

@@ -5,21 +5,24 @@ import { getRepository } from '@/lib/data'
 import { generateObject } from 'ai'
 import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
 import { USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
-import { aiModel, loggedGenerateObject } from '@/lib/ai/instrument'
+import { loggedGenerateObject } from '@/lib/ai/instrument'
+import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
+import { isPersonLeaving, personLeftResponse } from '@/lib/ai/person-left'
 import { z } from 'zod'
 import { GeneratedProgramSchema } from '@trainingai/shared/validation/generated-program'
 import type { GeneratedProgram, ChatMessage } from '@trainingai/shared/types/builder'
 import { KNOWN_STYLES, GOAL_STYLE_RULES } from '@trainingai/shared/workout/known-styles'
 import { buildEquipmentSet, equipmentEligible } from '@trainingai/shared/workout/equipment'
 import { buildExerciseNameResolver } from '@trainingai/shared/workout/exercise-name-resolver'
-import { cleanModelProgram, ModelSessionSchema } from '@trainingai/shared/workout/model-program'
+import { cleanModelProgram } from '@trainingai/shared/workout/model-program'
+import { BuilderChatObjectSchema } from '@trainingai/shared/workout/model-output-schemas'
 import { styleWorkSec, workingBudgetMin, TRANSITION_SEC_BARBELL, TRANSITION_SEC_STANDARD } from '@trainingai/shared/workout/duration-model'
 import { activeInjuredMuscles, formatInjuryContext } from '@trainingai/shared/workout/injury-context'
 import { excludeInjuredExercises } from '@trainingai/shared/workout/injury-substitution'
 import { todayInTz, DEFAULT_TZ } from '@trainingai/shared/date-utils'
-import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { logError } from '@/lib/observability/log-error'
 
 // Fully bounded by its own schema, unlike the coach routes: 20 history messages x 2,000 chars plus a
 // 1,000-char message is under 50 KB. 256 KB is generous past that.
@@ -41,18 +44,6 @@ const RequestSchema = z.object({
   goal: z.enum(['hypertrophy', 'strength+hypertrophy', 'powerbuilding', 'strength']).optional(),
   timePerSessionMinutes: z.number().int().min(20).max(180).nullable().optional(),
 }).strict()
-
-// The exercise and session shapes are `ModelSessionSchema`, shared with `/api/generate-program`
-// (#3750). They carry no muscles (RV-76): `cleanModelProgram` writes the library's. The request-side
-// `GeneratedExerciseSchema` keeps both: it is `.strict()` and the builder client posts its live
-// program state wholesale, muscles included.
-const BuilderChatObjectSchema = z.object({
-  response: z.string(),
-  program: z.object({
-    name: z.string(),
-    sessions: z.array(ModelSessionSchema),
-  }),
-})
 
 const EQUIPMENT_LABEL: Record<string, string> = {
   barbell: 'Barbell', dumbbell: 'Dumbbells', cable: 'Cables',
@@ -186,13 +177,12 @@ When responding, mention if a change improves or worsens weekly volume balance. 
 
   try {
     const { object: raw } = await loggedGenerateObject(
-      { section: 'builder-chat', userId, fingerprint: message },
-      signal => generateObject({
-        model: aiModel(),
+      { section: 'builder-chat', abortSignal: req.signal, userId, fingerprint: message },
+      (signal, settings) => generateObject({
+        ...settings,
         schema: BuilderChatObjectSchema,
         system: `${systemPrompt}\n\n${PROSE_FIELD_GUARDS}`,
         prompt: userPrompt,
-        maxRetries: 0,
         abortSignal: signal,
       }),
     )
@@ -225,8 +215,9 @@ When responding, mention if a change improves or worsens weekly volume balance. 
       program: updatedProgram,
     })
   } catch (err) {
-    reportServerError(err, { userId, url: '/api/builder-chat' })
-    console.error('[builder-chat] Gemini error:', err)
+    if (isPersonLeaving(err, req.signal)) return personLeftResponse()
+    reportAiFailure(err, { userId, url: '/api/builder-chat' })
+    logError('[builder-chat] Gemini error:', err)
     return aiPausedResponse(err) ?? NextResponse.json({ error: 'Failed to process request. Please try again.' }, { status: 500 })
   }
 }

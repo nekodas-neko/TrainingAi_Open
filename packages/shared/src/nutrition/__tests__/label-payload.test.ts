@@ -23,7 +23,7 @@ function meal(servings: number, qty = 2): SavedMeal {
   const f = food()
   return {
     id: '3f2504e0-4f89-41d3-9a0c-0305e82c3301', userId: 'u', name: 'Ninja Creami',
-    servings, createdAt: new Date(),
+    servings, imageDataUri: null, mealTypeIds: [], createdAt: new Date(),
     items: [{ id: 'i1', savedMealId: 'm1', foodItemId: 'f1', quantityMultiplier: qty, foodItem: f }],
     // The WHOLE recipe, which is what SavedMeal.totals means — DERIVED from the items rather than
     // hardcoded, because that is the only relationship the server ever writes. A fixture that fixes

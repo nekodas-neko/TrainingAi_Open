@@ -10,7 +10,7 @@
 //
 // IMPORTANT framing: the rest-adequacy signal is CARDIOVASCULAR recovery only. It says nothing about
 // CNS / neuromuscular readiness — every surface that shows it must label it as such.
-import { analyseHrRecovery, nearestBpm, type HrReading, type SetMarker } from './hr-analysis'
+import { analyseHrRecovery, firstCrossingSec, nearestBpm, type HrReading, type SetMarker } from './hr-analysis'
 import { deriveHrr60, deriveHrrAt, restAdequateFromHrr60, setRestAnchorMs } from './hrr60'
 
 /** A logged set with the identity + prescription dimensions needed to snapshot and later trend it. */
@@ -99,24 +99,6 @@ function readingsInWindow(readings: HrReading[], fromMs: number, toMs: number): 
     const t = r.timestamp.getTime()
     return t >= fromMs && t <= toMs
   })
-}
-
-/** Seconds from `fromMs` to the first reading in (fromMs, toMs] with bpm ≤ threshold.
- *  `hadData` distinguishes "searched a populated window and never crossed" (censored →
- *  recovered=false) from "no readings to look at" (unknown → recovered=null). Readings are assumed
- *  sorted ascending by timestamp. */
-function firstCrossingSec(
-  readings: HrReading[], fromMs: number, toMs: number, threshold: number,
-): { sec: number | null; hadData: boolean } {
-  let hadData = false
-  for (const r of readings) {
-    const t = r.timestamp.getTime()
-    if (t <= fromMs) continue
-    if (t > toMs) break
-    hadData = true
-    if (r.bpm <= threshold) return { sec: Math.round((t - fromMs) / 1000), hadData: true }
-  }
-  return { sec: null, hadData }
 }
 
 /** Provenance for one set's working window. Mirrors `summariseWorkoutHr`: one distinct source wins,

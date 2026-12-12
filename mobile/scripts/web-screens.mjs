@@ -30,12 +30,18 @@
  * Options:
  *   --out DIR         output folder (default: $TMPDIR/trainingai-web-screens)
  *   --screens a,b     only these screens (see --list)
- *   --click FILE      a JSON click script, run after the screens (format below)
+ *   --click FILE      a JSON click script, run after the screens (format below). Besides the
+ *                     steps below: {"tapLabel": "More for Row"} taps by accessible label,
+ *                     "index": N on a tap picks the Nth visible match (from 0), and
+ *                     {"fulfill": {"path": "/api/coach", "file": "reply.txt"}} answers that path
+ *                     from a file (relative to the script) from then on, so no model is called.
  *   --server URL      the Next server (default http://localhost:3000)
  *   --port N          the proxy's port (default 8099)
  *   --height N        viewport height in px (default 832). A taller one shows more of a long screen.
  *   --scale N         device scale factor (default 1; 2 for screenshots a person will read)
  *   --settle MS       extra wait after each screen opens (default 1500)
+ *   --wait SECONDS    how long to wait for a screen to leave its spinner or first-paint
+ *                     placeholder before capturing it as "Still loading" (default 45)
  *   --light           light theme instead of dark
  *   --no-build        reuse the export in mobile/.web-preview-dist
  *   --no-seed         skip the preview data
@@ -49,6 +55,12 @@
  *   { "scroll": 600 }            scroll the screen's content down by px (negative is up)
  *   { "wait": 1000 }             wait ms
  *   { "capture": "data-sync" }   save <name>.png and add it to the index
+ *   { "hold": "/api/energy|/api/weekly" }   park every GET to /api/... whose path matches the
+ *                                regex (all of them with no regex) until {"release": true}, so a
+ *                                waiting screen can be measured
+ *   { "release": true }          let every parked request through and stop parking new ones
+ *   { "measure": "name", "texts": ["Upper"] }   save measure-<name>.json: the box of every
+ *                                focusable surface (and its parent) and of each exact text
  *
  * Needs the local Postgres from docs/local-dev-database.md (`pnpm db:local`). Playwright and
  * Chromium are preinstalled in cloud sessions; nothing is installed. Never point it at production:
@@ -62,6 +74,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEFAULT_WAIT_MS, installLoadingProbe, waitFromSeconds } from './web-screens-loading.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const mobileDir = path.resolve(here, '..');
@@ -89,6 +102,7 @@ function parseArgs(argv) {
     height: 832,
     scale: 1,
     settle: 1500,
+    wait: DEFAULT_WAIT_MS,
     dark: true,
     build: true,
     seed: true,
@@ -111,6 +125,7 @@ function parseArgs(argv) {
     else if (arg === '--height') options.height = Number(value());
     else if (arg === '--scale') options.scale = Number(value());
     else if (arg === '--settle') options.settle = Number(value());
+    else if (arg === '--wait') options.wait = waitFromSeconds(value());
     else if (arg === '--light') options.dark = false;
     else if (arg === '--no-build') options.build = false;
     else if (arg === '--no-seed') options.seed = false;
@@ -202,6 +217,12 @@ function screenList(ids) {
     ['more-signed-in-devices', route('More', { screen: 'more-signed-in-devices' })],
     ['collection', route('More', { screen: 'collection' })],
     ['year-review', route('More', { screen: 'year-review' })],
+    ['trials', route('More', { screen: 'more-trials' })],
+    ['trial-movement', route('More', { screen: 'more-trial-movement' })],
+    ['trial-pr-wall', route('More', { screen: 'more-trial-pr-wall' })],
+    ['trial-tape', route('More', { screen: 'more-trial-tape' })],
+    ['trial-behaviour', route('More', { screen: 'more-trial-behaviour' })],
+    ['trial-experiment', route('More', { screen: 'more-trial-experiment' })],
     ['settings', route('More', { screen: 'settings' })],
     ['more-data', route('More', { screen: 'more-data' })],
     ['more-about', route('More', { screen: 'more-about' })],
@@ -220,6 +241,7 @@ function screenList(ids) {
     ['workout-session', ids.sessionId ? route('Workout', { screen: 'workout-session', sessionId: ids.sessionId, fullOverride: false }) : { kind: 'missing', why: 'no active program session in the local database' }],
     ['exercise-library', route('Workout', { screen: 'exercise-library' })],
     ['cardio', route('Workout', { screen: 'cardio' })],
+    ['cardio-plan', route('Workout', { screen: 'cardio-plan' })],
     ['running', route('Workout', { screen: 'running' })],
     ['guided-walk', route('Workout', { screen: 'guided-walk' })],
     ['fitness-baselines', route('Workout', { screen: 'fitness-baselines' })],
@@ -515,41 +537,33 @@ async function openScreen(page, how) {
 }
 /**
  * Waits for the network to go quiet and the screen's own spinners (react-native-web renders an
- * ActivityIndicator as role="progressbar") to go, up to 20 s, then `ms` more for layout.
+ * ActivityIndicator as role="progressbar") to go, up to `waitMs` (--wait), then `ms` more for layout.
  * A screen that is still loading after that is captured as it is; its index row says so.
  */
-async function settle(page, ms) {
+async function settle(page, ms, waitMs = DEFAULT_WAIT_MS) {
+  const started = Date.now();
+  const notLoading = (timeout) =>
+    page
+      .waitForFunction(() => !window.__webScreensSpinning(), null, { timeout, polling: 250 })
+      .then(() => true, () => false);
   await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
-  await page
-    .waitForFunction(
-      () =>
-        !window.__webScreensSpinning(),
-      null,
-      { timeout: 20_000, polling: 250 },
-    )
-    .catch(() => undefined);
+  await notLoading(waitMs);
+  // A placeholder can paint just after the screen opens, so a clean first check proves little:
+  // pause for layout, then look again and keep waiting if the screen went back to loading.
   await page.waitForTimeout(ms);
+  while (!(await notLoading(100)) && Date.now() - started < waitMs) {
+    await notLoading(Math.max(250, waitMs - (Date.now() - started)));
+    await page.waitForTimeout(ms);
+  }
+  lastSettleMs = Date.now() - started - ms;
 }
+/** How long the last settle() waited for the network and the screen to stop loading, in ms. */
+let lastSettleMs = 0;
 async function stillLoading(page) {
   return page.evaluate(() => window.__webScreensSpinning());
 }
-/**
- * A visible spinner on the screen in front: react-native-web's ActivityIndicator is the one
- * progressbar with aria-valuemax and no aria-valuenow (a plain bar such as More's XP bar has
- * neither), and one inside a screen kept alive behind the front one (aria-hidden) does not count.
- */
-function spinningProbe() {
-  window.__webScreensSpinning = () =>
-    [...document.querySelectorAll('[role="progressbar"][aria-valuemax]:not([aria-valuenow])')].some((el) => {
-      const box = el.getBoundingClientRect();
-      return (
-        box.width > 0 &&
-        box.height > 0 &&
-        el.offsetParent !== null &&
-        !el.closest('[aria-hidden="true"]')
-      );
-    });
-}
+// What counts as loading (spinner or first-paint placeholder): web-screens-loading.mjs.
+const spinningProbe = installLoadingProbe;
 /** The element that scrolls the open screen: the largest visible scrollable one. */
 async function scrollBy(page, px) {
   await page.evaluate((delta) => {
@@ -565,6 +579,42 @@ async function scrollBy(page, px) {
     candidates.sort((a, b) => b.clientHeight * b.clientWidth - a.clientHeight * a.clientWidth);
     candidates[0]?.scrollBy(0, delta);
   }, px);
+}
+
+/**
+ * Boxes for layout checks (#4067): every focusable surface on the open screen (a Pressable, with
+ * its parent, which is TouchSurface's wrapper) and the box of each exact text in `texts`. All in
+ * CSS px, rounded to 0.1. Use a tall `--height` so the whole screen is laid out in view.
+ */
+function measureBoxes(page, texts) {
+  return page.evaluate((wanted) => {
+    const rect = (el) => {
+      if (!el) return null;
+      const b = el.getBoundingClientRect();
+      const r = (n) => Math.round(n * 10) / 10;
+      return { x: r(b.x), y: r(b.y), w: r(b.width), h: r(b.height) };
+    };
+    const visible = (el) => !el.closest('[aria-hidden="true"]') && el.offsetParent !== null;
+    const text = (el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const out = [];
+    for (const el of document.querySelectorAll('[tabindex="0"]')) {
+      if (!visible(el)) continue;
+      out.push({
+        kind: 'surface',
+        label: el.getAttribute('aria-label') ?? text(el),
+        pressable: rect(el),
+        wrapper: rect(el.parentElement),
+        parent: rect(el.parentElement?.parentElement),
+      });
+    }
+    for (const want of wanted) {
+      const hits = [...document.querySelectorAll('div, span')].filter(
+        (el) => visible(el) && el.children.length === 0 && text(el) === want,
+      );
+      out.push({ kind: 'text', label: want, matches: hits.length, box: rect(hits[0]) });
+    }
+    return out;
+  }, texts);
 }
 
 async function main() {
@@ -630,7 +680,7 @@ async function main() {
     page.on('pageerror', (error) => errors.push(`pageerror: ${String(error.message).slice(0, 500)}`));
     await page.goto(proxyOrigin, { waitUntil: 'domcontentloaded' });
     await signIn(page, options.verbose);
-    await settle(page, options.settle);
+    await settle(page, options.settle, options.wait);
     await closeMorningCheckIn(page);
 
     if (options.serve) {
@@ -651,8 +701,10 @@ async function main() {
       await page.screenshot({ path: path.join(options.out, file) });
       const where = await page.evaluate(() => window.__trainingaiPreview?.where() ?? null);
       const loading = await stillLoading(page);
-      index.push({ screen: name, file, where, stillLoading: loading, consoleErrors: errors, ...extra });
-      console.log(`[web-screens] ${name}: ${errors.length ? `${errors.length} console error(s)` : 'ok'}`);
+      index.push({ screen: name, file, where, stillLoading: loading, waitedMs: lastSettleMs, consoleErrors: errors, ...extra });
+      console.log(
+        `[web-screens] ${name}: ${errors.length ? `${errors.length} console error(s)` : 'ok'}, waited ${(lastSettleMs / 1000).toFixed(1)} s${loading ? ', STILL LOADING' : ''}`,
+      );
       errors = [];
     };
     for (const name of wanted) {
@@ -666,30 +718,76 @@ async function main() {
       // From the tab root each time, so one screen's state never leaks into the next.
       await page.evaluate(() => window.__trainingaiPreview.selectTab('Home'));
       await openScreen(page, how);
-      await settle(page, options.settle);
+      await settle(page, options.settle, options.wait);
       await capture(name);
     }
     if (options.click) {
       const steps = JSON.parse(fs.readFileSync(options.click, 'utf8'));
       if (!Array.isArray(steps)) throw new Error('The click script must be a JSON array of steps.');
       errors = [];
+      const holder = { held: [], stop: false, only: null, handler: null };
+      // While reads are parked on purpose the screen cannot leave its placeholder, so do not wait for it.
+      const waitFor = () => (holder.handler && !holder.stop ? Math.min(options.wait, 2_000) : options.wait);
       for (const step of steps) {
         if (step.open) {
           const how = screens.get(step.open);
           if (!how || how.kind === 'missing') throw new Error(`Cannot open ${step.open}`);
           await page.evaluate(() => window.__trainingaiPreview.selectTab('Home'));
           await openScreen(page, how);
-          await settle(page, options.settle);
+          await settle(page, options.settle, waitFor());
         } else if (step.tap) {
           const target = page.getByText(step.tap, { exact: step.exact !== false });
-          const visible = target.filter({ visible: true }).first();
+          const visible = target.filter({ visible: true }).nth(step.index ?? 0);
           await visible.click({ timeout: 15_000 });
-          await settle(page, options.settle);
+          await settle(page, options.settle, waitFor());
+        } else if (step.tapLabel) {
+          // An icon-only control ("…") has no text: tap it by its accessible label.
+          const target = page.getByLabel(step.tapLabel, { exact: step.exact !== false });
+          await target.filter({ visible: true }).first().click({ timeout: 15_000 });
+          await settle(page, options.settle, waitFor());
+        } else if (step.hold !== undefined) {
+          // Park GETs to /api/... (all, or those whose path matches the regex) so a screen can be
+          // measured while its server reads wait. A dev tool only; it never runs in the app.
+          holder.only = typeof step.hold === 'string' && step.hold ? new RegExp(step.hold) : null;
+          holder.stop = false;
+          if (!holder.handler) {
+            holder.handler = (route) => {
+              const url = new URL(route.request().url());
+              const parked =
+                !holder.stop &&
+                route.request().method() === 'GET' &&
+                url.pathname.startsWith('/api/') &&
+                (!holder.only || holder.only.test(url.pathname));
+              if (parked) holder.held.push(route);
+              else route.fallback();
+            };
+            await page.route('**/api/**', holder.handler);
+          }
+        } else if (step.release) {
+          holder.stop = true;
+          const parked = holder.held.splice(0);
+          await Promise.all(parked.map((route) => route.fallback().catch(() => undefined)));
+          console.log(`[web-screens] released ${parked.length} parked request(s)`);
+          await settle(page, options.settle, options.wait);
+        } else if (step.fulfill) {
+          // Answer one path from a file instead of the server, e.g. the Coach chat's stream, so a
+          // flow after a model reply can be captured with no model call. Every later request to it.
+          const body = fs.readFileSync(path.resolve(path.dirname(options.click), step.fulfill.file), 'utf8');
+          await page.route(`**${step.fulfill.path}`, (route) =>
+            route.request().method() === (step.fulfill.method ?? 'POST')
+              ? route.fulfill({ status: 200, contentType: step.fulfill.contentType ?? 'text/event-stream', body })
+              : route.fallback(),
+          );
         } else if (typeof step.scroll === 'number') {
           await scrollBy(page, step.scroll);
           await page.waitForTimeout(400);
         } else if (typeof step.wait === 'number') {
           await page.waitForTimeout(step.wait);
+        } else if (step.measure) {
+          const name = String(step.measure).replace(/[^A-Za-z0-9_-]/g, '-');
+          const rows = await measureBoxes(page, step.texts ?? []);
+          fs.writeFileSync(path.join(options.out, `measure-${name}.json`), `${JSON.stringify(rows, null, 2)}\n`);
+          console.log(`[web-screens] measured ${rows.length} box(es) → measure-${name}.json`);
         } else if (step.capture) {
           await capture(String(step.capture).replace(/[^A-Za-z0-9_-]/g, '-'), { clickScript: true });
         } else {

@@ -48,7 +48,7 @@ test('Week in review draws the compact trend rows, with the Recovery heading (#3
 test('the 14-day charts curve and put the change on the title row (#3183)', async () => {
   const training = await read('features/health/components/TrainingPanel.tsx');
   assert.match(training, /<LineChart[\s\S]*?\bsmooth\b/);
-  assert.match(training, /— 14 days/);
+  assert.match(training, /trendTitleCaption\(series\.missing\)/);
   assert.match(training, /change\.text/);
   assert.match(await read('features/health/components/HeartDetails.tsx'), /smooth: true/);
 });

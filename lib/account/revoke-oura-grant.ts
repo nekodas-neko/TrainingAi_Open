@@ -1,6 +1,7 @@
 import { reportServerError } from '@/lib/observability'
 import { readOuraAccessTokenForRevoke, revokeOuraAccessToken } from '@/lib/oura/cloud/tokens'
 import type { getRepository } from '@/lib/data'
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * #2892 — a delete or reset removes the stored Oura tokens through the `users` cascade, but the
@@ -24,7 +25,7 @@ export async function readOuraGrantBestEffort(
   try {
     return await readOuraAccessTokenForRevoke(repo, userId)
   } catch (err) {
-    console.error('[account] Oura token read failed, wiping anyway', err instanceof Error ? err.name : 'unknown')
+    logError('[account] Oura token read failed, wiping anyway', err)
     reportServerError(err, { userId, url })
     return null
   }
@@ -36,7 +37,7 @@ export async function revokeOuraGrantAfterCommit(accessToken: string | null, use
   try {
     await revokeOuraAccessToken(accessToken)
   } catch (err) {
-    console.error('[account] Oura revoke failed after the wipe', err instanceof Error ? err.name : 'unknown')
+    logError('[account] Oura revoke failed after the wipe', err)
     reportServerError(err, { userId, url })
   }
 }

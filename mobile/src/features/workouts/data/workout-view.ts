@@ -1,6 +1,7 @@
 import type { WorkoutRecord } from '../logging/workout.ts';
 import { setValues } from '../logging/workout.ts';
 import { overlayHistory, type HistoryOperation } from './HistoryOutbox.ts';
+import { exerciseVolume } from '../logging/summary.ts';
 import type { DayExercise } from './models.ts';
 
 /**
@@ -53,7 +54,11 @@ export function localOnlyWorkouts(
 }
 
 /** A journal exercise as the day log would return it once uploaded (`/api/day-log`). */
-function dayEntry(workout: WorkoutRecord, exercise: WorkoutRecord['exercises'][number]): DayExercise {
+function dayEntry(
+  workout: WorkoutRecord,
+  exercise: WorkoutRecord['exercises'][number],
+  bodyweightKg: number | null | undefined,
+): DayExercise {
   const sets = exercise.sets.filter((set) => set.completedAt !== null);
   const values = sets.flatMap((set) => {
     try {
@@ -70,6 +75,16 @@ function dayEntry(workout: WorkoutRecord, exercise: WorkoutRecord['exercises'][n
     setWeights: values.map((value) => value.weight),
     sets: values.length || null,
     reps: values.map((value) => value.reps),
+    // A bodyweight session is priced by body mass, as the server stores it (#4255); a weighted one
+    // stays null and reads its raw weights.
+    volume:
+      exercise.exerciseType === 'bodyweight'
+        ? exerciseVolume(
+            values.map((value) => value.weight),
+            values.map((value) => value.reps),
+            { name: exercise.name, bodyweightKg },
+          )
+        : null,
     timeToCompleteSet: null,
     loggedAt: new Date(Math.max(...sets.map((set) => set.completedAt!))).toISOString(),
     exerciseLogId: exercise.logId,
@@ -87,6 +102,7 @@ export function dayHistory(
   workouts: readonly WorkoutRecord[],
   operations: readonly HistoryOperation[],
   now: number,
+  bodyweightKg: number | null | undefined = null,
 ): DayExercise[] {
   const day = date.replace(/\//g, '-');
   const known = new Set(server.map((entry) => entry.exerciseLogId));
@@ -95,7 +111,23 @@ export function dayHistory(
     .flatMap((workout) =>
       recordedExercises(workout)
         .filter((exercise) => !known.has(exercise.logId))
-        .map((exercise) => dayEntry(workout, exercise)),
+        .map((exercise) => dayEntry(workout, exercise, bodyweightKg)),
     );
   return overlayHistory([...server, ...local], [...operations]);
+}
+
+/**
+ * The session-exercise id whose logged unit applies to a history row: the id the phone's own
+ * journal gave the exercise (`relogOf ?? id`, the key `preferences.units` is written under), found
+ * through the row's log id. Null for a row the phone has no copy of (another phone, an old
+ * session): its unit is unknown, so it stays kilograms.
+ */
+export function unitKeyForLog(workouts: readonly WorkoutRecord[], exerciseLogId: string) {
+  for (const workout of workouts) {
+    const exercise = workout.exercises.find((x) => x.logId === exerciseLogId);
+    if (exercise) {
+      return exercise.relogOf ?? exercise.id;
+    }
+  }
+  return null;
 }

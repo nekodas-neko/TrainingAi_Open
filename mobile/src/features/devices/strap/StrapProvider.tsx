@@ -11,7 +11,8 @@ import {
 import { AppState } from 'react-native';
 import { useAccountContext } from '../../account/AccountProvider';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
-import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider';
+import { useJournalSelector } from '../../workouts/logging/WorkoutJournalProvider';
+import { selectActiveWorkout } from '../../workouts/logging/journal-selectors';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { bleAdapter } from '../../../integrations/ble/platform';
 import { deviceAlert } from '../../../integrations/notifications/platform';
@@ -29,7 +30,7 @@ export function StrapProvider({ children }: PropsWithChildren) {
   const storage = useLocalStorage();
   const connection = useAccountContext().dataReader;
   const resources = useWorkoutResources();
-  const journal = useWorkoutJournal();
+  const openWorkout = useJournalSelector(selectActiveWorkout);
   const [session] = useState(
     () =>
       new StrapSession({
@@ -73,14 +74,13 @@ export function StrapProvider({ children }: PropsWithChildren) {
       clearInterval(retry);
     };
   }, [session, outbox]);
-  const workoutActive = journal.data.workouts.some((workout) => workout.status === 'active');
+  const workoutActive = openWorkout !== null;
   useEffect(() => {
     session.hold('workout', workoutActive);
   }, [session, workoutActive]);
   // The hold above keeps the link while the app runs; with the screen locked between sets Android
   // would freeze the app and drop it. A paired strap holds the connected-device service for the
   // workout (#3627), the same one an indoor activity holds, until finish, discard or sign-out.
-  const openWorkout = journal.data.workouts.find((workout) => workout.status === 'active') ?? null;
   const strapPaired = useSyncExternalStore(
     session.subscribe,
     () => !!session.getSnapshot().paired,
@@ -95,10 +95,17 @@ export function StrapProvider({ children }: PropsWithChildren) {
     strapPaired,
     now: Date.now(),
   });
+  // The hold starts, and restarts its cutoff timer, only when the workout's id or start changes; a
+  // render that rebuilds the same workout leaves the running hold and timer alone.
+  const serviceWorkoutRef = useRef(serviceWorkout);
+  serviceWorkoutRef.current = serviceWorkout;
+  const holdId = serviceWorkout?.id,
+    holdStartedAt = serviceWorkout?.startedAt;
   useEffect(() => {
-    if (!serviceWorkout || !workoutStrapService) return;
-    return holdWorkoutServiceUntilCutoff(workoutStrapService, serviceWorkout, setAgedOut);
-  }, [serviceWorkout?.id, serviceWorkout?.startedAt]);
+    const workout = serviceWorkoutRef.current;
+    if (!workout || !workoutStrapService) return;
+    return holdWorkoutServiceUntilCutoff(workoutStrapService, workout, setAgedOut);
+  }, [holdId, holdStartedAt]);
   return <Context.Provider value={session}>{children}</Context.Provider>;
 }
 

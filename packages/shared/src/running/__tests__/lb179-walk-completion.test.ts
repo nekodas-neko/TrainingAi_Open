@@ -4,6 +4,7 @@
 // `assembleInputs`: the hard-run gate (`hoursSinceLastHardRun`) and the week's 80/20 sequence
 // (`runsThisWeek`). Both now ask `completedAsRun`, so a walk counts for neither.
 import { describe, it, expect } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { completedAsRun } from '../run-completion'
 import { assembleInputs } from '../assemble-plan-context'
 import { todayInTz } from '../../date-utils'
@@ -25,6 +26,10 @@ describe('completedAsRun', () => {
 
 describe('assembleInputs ignores a walk-completed prescription (LB-179)', () => {
   const today = todayInTz(TZ)
+  // #4534: the code under test works out "today" and the week itself. Hold the clock at local midday of
+  // the seeded day (only `Date` is faked), so a run that crosses midnight, Sunday's above all, reads the
+  // day and the week it seeded.
+  holdClockAtMiddayOf(today, TZ)
   const repoWith = (runs: unknown[]) => ({
     getOuraDailyDerived: async () => [],
     getOuraDailySummary: async () => [],

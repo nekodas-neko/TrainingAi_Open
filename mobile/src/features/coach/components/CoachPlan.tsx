@@ -1,3 +1,5 @@
+import { plural } from '@trainingai/shared/format/plural';
+import { formatKcal } from '@trainingai/shared/format/number';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { AppButton, AppText, Card, Icon, ListRow, Skeleton, Stack } from '../../../shared/ui';
@@ -38,7 +40,7 @@ export function PlanCard({
         detail: args.planId ? 'That plan is gone.' : 'No active meal plan yet.',
       });
     }
-  }, [state.data, plan, onResult]);
+  }, [state.data, plan, onResult, args.planId]);
   async function save() {
     if (guard.current || !onResult || !n.store) return;
     guard.current = true;
@@ -57,7 +59,7 @@ export function PlanCard({
       });
     } catch (failure) {
       setError(failureNotice(
-        `Saved ${saved} of ${unsaved.length} meals. Retry to save the rest.`,
+        `Saved ${saved} of ${plural(unsaved.length, 'meal', 'meals')}. Retry to save the rest.`,
         failure,
       ));
     } finally {
@@ -75,13 +77,13 @@ export function PlanCard({
       ) : (
         <>
           <AppText variant="caption" tone="muted">
-            {variant?.targetCalories.toLocaleString()} kcal · {meals.length} {meals.length === 1 ? 'meal' : 'meals'}
+            {formatKcal(variant?.targetCalories)} · {meals.length} {meals.length === 1 ? 'meal' : 'meals'}
           </AppText>
           {meals.map((m) => (
             <ListRow
               key={m.id ?? m.position}
               title={m.name}
-              subtitle={`${Math.round(m.targetCalories)} kcal · ${m.ingredients.length} ${m.ingredients.length === 1 ? 'ingredient' : 'ingredients'}`}
+              subtitle={`${formatKcal(m.targetCalories)} · ${m.ingredients.length} ${m.ingredients.length === 1 ? 'ingredient' : 'ingredients'}`}
               trailing={
                 m.savedMealId || (m.id && n.view.planLinks[m.id]) ? (
                   <View accessible accessibilityLabel="Saved">

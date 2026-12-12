@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ActivityLogBody } from '@trainingai/shared/validation/activity-log';
 import type { IconName } from '../../../shared/ui/Icon';
+import { isMarked } from '../../../core/sync/marked-answer.ts';
 
 export const activityTypeSchema = z.object({
   id: z.string().min(1),
@@ -46,13 +47,54 @@ const walkKindAggregate = z
 export const walkSegmentStatsSpec = {
   path: '/api/guided-walk/segment-stats',
   ttl: 900000,
-  schema: z.object({ fast: walkKindAggregate, slow: walkKindAggregate }),
+  // A lost read is named (#4547): such an answer never replaces a good copy held for under half an hour.
+  degraded: isMarked,
+  schema: z.object({
+    degraded: z.array(z.string()).optional(),
+    fast: walkKindAggregate,
+    slow: walkKindAggregate,
+  }),
+};
+const finiteOrNull = z.number().finite().nullish();
+/** The Running screen's personal bests. A lost read is named (#4547): "no runs" must not replace real ones. */
+export const runningBestsSpec = {
+  path: '/api/running-bests',
+  ttl: 900000,
+  degraded: isMarked,
+  schema: z.object({
+    degraded: z.array(z.string()).optional(),
+    totalRuns: z.number(),
+    best1kSec: finiteOrNull,
+    best5kSec: finiteOrNull,
+    bestAvgPaceSecPerKm: finiteOrNull,
+    longestDistanceKm: finiteOrNull,
+  }),
+};
+/**
+ * The Running screen's per-run-type averages. A record of objects, so it cannot carry a `degraded` key
+ * (the parse would throw): a lost read is a retryable 503 instead (#4551), and there is nothing marked to hold.
+ */
+export const runTypeStatsSpec = {
+  path: '/api/running-plan/run-type-stats',
+  ttl: 900000,
+  schema: z.record(
+    z.string(),
+    z.object({
+      count: z.number(),
+      avgPaceSecPerKm: finiteOrNull,
+      avgDistanceKm: finiteOrNull,
+      avgHr: finiteOrNull,
+    }),
+  ),
 };
 export const cardioWeekSpec = (today: string) => ({
   path: '/api/cardio-week',
   partition: today,
   ttl: 300_000,
+  degraded: isMarked,
   schema: z.object({
+    // The reads the server could not make for this answer; present only then (#4547).
+    degraded: z.array(z.string()).optional(),
     heart: z.object({
       restingHr: number,
       avgHr: number.nullish(),
@@ -74,7 +116,9 @@ export const cardioWeekSpec = (today: string) => ({
 export const cardioTrendsSpec = {
   path: '/api/cardio-trends',
   ttl: 900_000,
+  degraded: isMarked,
   schema: z.object({
+    degraded: z.array(z.string()).optional(),
     hasHrSource: z.boolean().nullish(),
     weeklyZoneStacks: z.array(
       z.object({ weekStart: z.string(), seconds: z.array(number).length(5) }),
@@ -110,11 +154,18 @@ export const runningPlanSpec = (today: string) => ({
   path: '/api/running-plan',
   partition: today,
   ttl: 300_000,
+  // #4546: an answer built while a read failed carries `degraded`, so it never replaces a good copy of
+  // today's run and is read again soon (the server stores nothing for the day from it).
+  degraded(data: unknown) {
+    return (data as { degraded?: boolean }).degraded === true;
+  },
   schema: z.object({
+    degraded: z.boolean().optional(),
     plan: z
       .object({
         id: z.string(),
         frameworkKey: z.string(),
+        goalKind: z.string().optional(),
         // A running plan stores its fitness here; a walking plan (#3779) stores only its own state
         // under `walkingPlan`, which the screens read from the payload's `walking` block instead.
         // So a walking snapshot parses to null rather than failing the whole payload, and a running
@@ -140,6 +191,19 @@ export const runningPlanSpec = (today: string) => ({
       })
       .passthrough()
       .nullable(),
+    // #4592: the snapshot today's prescription was worked out from (the person's current resting and max
+    // heart rate), which the swipe cards use so they agree with it. Absent from an older server.
+    fitness: z
+      .object({
+        maxHr: number,
+        restingHr: number,
+        vo2max: number.nullable(),
+        thresholdHr: number.nullable(),
+        weeklyBaseMinutes: number,
+        source: z.enum(['baseline', 'age-estimate']),
+      })
+      .nullish()
+      .catch(null),
     prescription: z
       .object({
         type: z.enum(['recovery', 'easy', 'long', 'tempo', 'interval']),
@@ -168,9 +232,52 @@ export const runningPlanSpec = (today: string) => ({
       })
       .optional(),
     goal: z.object({ label: z.string(), blurb: z.string() }).nullish(),
+    // #3779: the walking plan's week, as the server settled it (`WalkingPlanView`). Only what the
+    // screens draw is checked; a running plan has none.
+    walking: z
+      .object({
+        targets: z
+          .object({
+            stepsPerDay: number,
+            activeMinutesPerWeek: number,
+            activeMinutesPerDay: number,
+          })
+          .passthrough(),
+        week: z
+          .object({
+            from: z.string(),
+            to: z.string(),
+            stepsToday: number.nullable(),
+            activeMinutes: number,
+            activeMinutesBasis: z.enum(['heart_rate', 'cadence', 'speed', 'estimated']).nullable(),
+            // Optional: an older server sends none, and the chip is then hidden.
+            status: z
+              .object({ key: z.string(), label: z.string() })
+              .nullish(),
+            days: z.array(
+              z
+                .object({
+                  date: z.string(),
+                  steps: number.nullable(),
+                  stepsMet: z.boolean(),
+                  activeMinutes: number,
+                  minutesMet: z.boolean(),
+                  done: z.boolean(),
+                  excluded: z.enum(['rest', 'sick']).nullable(),
+                  isToday: z.boolean(),
+                })
+                .passthrough(),
+            ),
+          })
+          .passthrough(),
+      })
+      .passthrough()
+      .nullish(),
     isPushSession: z.boolean().optional(),
     heartHealth: z
       .object({
+        // The bpm where a minute starts to count (#4158); absent on an older payload.
+        floorBpm: number.nullish(),
         days: z.array(
           z
             .object({

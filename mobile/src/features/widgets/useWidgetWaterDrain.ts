@@ -16,7 +16,9 @@ export function useWidgetWaterDrain(userId: string) {
     const drain = () => {
       if (running.current) return;
       running.current = true;
-      void drainPendingWater(homeWidgets!, userId, (ml, date, id) => store.addWater(ml, date, id))
+      void drainPendingWater(homeWidgets!, userId, async (ml, date, id) => {
+        await store.addWater(ml, date, id);
+      })
         .catch(() => {
           // The taps stay queued; the next foreground tries again.
         })

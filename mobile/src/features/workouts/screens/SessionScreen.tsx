@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { todayInTz } from '@trainingai/shared/date-utils';
+import { formatDateDisplay, todayInTz } from '@trainingai/shared/date-utils';
 import {
   AppButton,
   AppText,
@@ -23,16 +23,19 @@ import { useWorkoutResource } from '../data/WorkoutDataProvider';
 import { injurySpec } from '../data/models';
 import { activeInjuredMuscles } from '@trainingai/shared/workout/injury-context';
 import { normalizeMuscle } from '@trainingai/shared/muscles';
+import { LiftCoachMenu } from '../../coach/components/LiftCoachMenu';
+import { lastComparableLoads, planStartModel } from '../data/plan-start';
+import { useWeightUnits } from '../logging/WorkoutJournalProvider';
 
 export function SessionScreen({
   sessionId,
-  openSettings,
+  openAccount,
   openWorkout,
   closeSession,
   initialFullOverride = false,
 }: {
   sessionId: string | null;
-  openSettings: () => void;
+  openAccount: () => void;
   openWorkout: (id: string) => void;
   closeSession: () => void;
   initialFullOverride?: boolean;
@@ -42,7 +45,7 @@ export function SessionScreen({
   const injuries = useWorkoutResource(injurySpec);
   const injuredMuscles = activeInjuredMuscles(injuries.data ?? []).map(normalizeMuscle);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [historyName, setHistoryName] = useState<string | null>(null);
+  const [historyLift, setHistoryLift] = useState<{ name: string; id: string } | null>(null);
   const original = workout.catalog?.program?.sessions.find(
     (session) => session.id === sessionId,
   );
@@ -56,24 +59,54 @@ export function SessionScreen({
   const session = preparation.session;
   const selected = session?.exercises.find((exercise) => exercise.id === selectedId);
   const today = todayInTz(workout.timezone);
-  const active = journal.data.workouts.some((workout) => workout.status === 'active');
+  const activeWorkout = journal.data.workouts.find((workout) => workout.status === 'active');
+  const active = !!activeWorkout;
+  const units = useWeightUnits();
   const done =
     session?.exercises
       .filter((exercise) => exercise.loggedDate === today)
       .map((exercise) => exercise.id) ?? [];
   const allDone =
     !!session?.exercises.length && done.length === session.exercises.length && !active;
-  const date = new Intl.DateTimeFormat('en-AU', {
-    timeZone: workout.timezone,
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-  }).format(new Date());
+  const date = formatDateDisplay(today, 'long');
+  const plan =
+    session && program
+      ? planStartModel({
+          aiDynamic: program.phaseMode === 'ai_dynamic',
+          sessionId: session.id,
+          sessionName: session.name,
+          isBaseline: session.isBaseline,
+          exercises: session.exercises,
+          asSent: preparation.asSent,
+          durationMinutes: session.durationMinutes,
+          phaseDetail: session.phaseDetail ?? session.phase ?? null,
+          preparing: session.prescriptionPending,
+          prescription: preparation.prescribedState?.prescription,
+          prescriptionStatus: preparation.prescribedState?.prescriptionStatus,
+          aiDrivesLoad: preparation.aiDrivesLoad,
+          deloadChosen: preparation.deload,
+          deloadLoading: preparation.deloadLoading,
+          deloadFailure: preparation.deloadFailure,
+          previousTops: lastComparableLoads(journal.data.workouts, session.id, units),
+          active: activeWorkout
+            ? {
+                sessionId: activeWorkout.sessionId,
+                sessionName: activeWorkout.sessionName,
+                intensityMode: activeWorkout.intensityMode,
+              }
+            : null,
+          units,
+          suggestedToday: !!workout.catalog?.recommendation?.deloadOrRestRecommended,
+          completedIds: done,
+          injuredMuscles: injuredMuscles,
+        })
+      : null;
   return (
     <WorkoutLayout
       title={session?.name ?? 'Workout'}
       subtitle={date}
-      detail={session?.phaseDetail ?? session?.phase ?? undefined}
+      // On the AI plan the card's own header carries the phase; saying it twice is noise.
+      detail={plan ? undefined : (session?.phaseDetail ?? session?.phase ?? undefined)}
       onBack={closeSession}
       backLabel="Back to sessions"
       actions={
@@ -92,14 +125,26 @@ export function SessionScreen({
             ✓ Done for today
           </AppText>
         ) : (
-          <StartWorkoutCard
-            session={session}
-            programId={program.id}
-            openWorkout={openWorkout}
-            inline
-            options={preparation.options}
-            disabled={preparation.action.busy || !!preparation.parseError}
-          />
+          <>
+            <StartWorkoutCard
+              session={session}
+              programId={program.id}
+              openWorkout={openWorkout}
+              inline
+              actionLabel={plan?.start.label}
+              options={preparation.options}
+              disabled={preparation.action.busy || !!preparation.parseError}
+            />
+            {plan?.link && (
+              <AppButton
+                variant="ghost"
+                title={plan.link.label}
+                busy={plan.link.busy}
+                disabled={preparation.action.busy || plan.link.busy}
+                onPress={() => preparation.chooseDeload(plan.link?.kind === 'deload')}
+              />
+            )}
+          </>
         ))
       }
     >
@@ -107,8 +152,8 @@ export function SessionScreen({
         <StateCard
           title="Connect your account"
           message="Sign in to load this session."
-          action="Account & settings"
-          onAction={openSettings}
+          action="Sign in"
+          onAction={openAccount}
         />
       ) : !session ? (
         <StateCard
@@ -128,15 +173,21 @@ export function SessionScreen({
             <Notice title="Session update" message={preparation.current.error} />
           )}
           {injuries.error && <Notice title="Injury records" message={injuries.error} />}
-          {program?.phaseMode === 'ai_dynamic' && (
-            <PrescriptionControls preparation={preparation} />
+          {plan && (
+            <PrescriptionControls
+              preparation={preparation}
+              model={plan}
+              onSelect={setSelectedId}
+            />
           )}
-          {session.prescriptionPending && (
+          {session.prescriptionPending && !plan && (
             <Notice
               title="Preparing your workout"
               message="Your AI workout is still being prepared. Starting asks for it, and uses your program as written if it can't be made."
             />
           )}
+          {!plan && (
+            <>
           <Stack direction="row" justify="space-between">
             <AppText variant="eyebrow" tone="muted">
               Today&apos;s exercises
@@ -152,7 +203,12 @@ export function SessionScreen({
             completedIds={done}
             injuredMuscles={injuredMuscles}
             onSelect={(exercise) => setSelectedId(exercise.id)}
+            trailing={(exercise) => (
+              <LiftCoachMenu sessionExerciseId={exercise.id} name={exercise.name} />
+            )}
           />
+            </>
+          )}
           <Sheet
             visible={!!selected}
             title={selected?.name ?? 'Exercise'}
@@ -170,7 +226,7 @@ export function SessionScreen({
                   ...(selected.secondaryMuscles ?? []),
                 ].some((muscle) => injuredMuscles.includes(normalizeMuscle(muscle))) && (
                   <Notice
-                    title="Recorded injury"
+                    title="Injury"
                     message="This exercise involves an injured muscle. You can choose a safe alternative from its preparation screen."
                   />
                 )}
@@ -212,17 +268,19 @@ export function SessionScreen({
                 <AppButton
                   title="Exercise history"
                   variant="surface"
-                  onPress={() => setHistoryName(selected.name)}
+                  onPress={() => setHistoryLift({ name: selected.name, id: selected.id })}
                 />
               </>
             )}
           </Sheet>
           <Sheet
-            visible={historyName !== null}
-            title={historyName ?? 'Exercise history'}
-            onClose={() => setHistoryName(null)}
+            visible={historyLift !== null}
+            title={historyLift?.name ?? 'Exercise history'}
+            onClose={() => setHistoryLift(null)}
           >
-            {historyName && <ExerciseHistory name={historyName} />}
+            {historyLift && (
+              <ExerciseHistory name={historyLift.name} sessionExerciseId={historyLift.id} />
+            )}
           </Sheet>
         </>
       )}

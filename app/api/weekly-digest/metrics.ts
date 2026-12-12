@@ -6,8 +6,9 @@
 // changed in the move.
 
 import { getRepository } from '@/lib/data'
+import { READ } from '@trainingai/shared/health/read-names'
 import { formatInTimeZone } from 'date-fns-tz'
-import { todayMidnightUtc, todayDayOfWeek } from '@trainingai/shared/date-utils'
+import { dateStrMidnightInTz, shiftDateStr, todayInTz, todayDayOfWeek } from '@trainingai/shared/date-utils'
 import { normalizeMuscle, roleWeight } from '@trainingai/shared/muscles'
 import { liveReadinessByDayOnCurrentScale } from '@trainingai/shared/health/live-readiness'
 import { resilienceLevelToBand } from '@/lib/health/stress-resilience'
@@ -23,10 +24,13 @@ import {
   type DailyPoint,
   type WeeklyDigestMetrics,
 } from '@trainingai/shared/health/weekly-digest-metrics'
+import { lostReads } from '@/lib/degraded-reads'
 
 export interface WeeklyDigestComputation {
   isoWeekKey: string
   metrics: WeeklyDigestMetrics
+  /** The reads this answer lost and fell back on, sorted; present only when one failed (#4547). */
+  degraded?: string[]
 }
 
 export async function computeWeeklyDigestMetrics(
@@ -38,11 +42,16 @@ export async function computeWeeklyDigestMetrics(
   // The last completed Mon–Sun week in the user's timezone. currentWeekStart is this
   // week's Monday (00:00); the recap week is the full 7 days before it, and the prior
   // week is the 7 days before that — so every comparison is full-week vs full-week.
-  const currentWeekStart = new Date(todayMidnightUtc(tz).getTime() - todayDayOfWeek(tz) * 86_400_000)
-  const recapWeekStart = new Date(currentWeekStart.getTime() - 7 * 86_400_000)
+  // Counted in local calendar days: a 23- or 25-hour day at a daylight-saving change would move a
+  // 24-hour step off midnight and, in the 25-hour case, give the wrong week key.
+  const currentWeekStartStr = shiftDateStr(todayInTz(tz), -todayDayOfWeek(tz))
+  const recapWeekStartStr = shiftDateStr(currentWeekStartStr, -7)
+  const priorWeekStartStr = shiftDateStr(recapWeekStartStr, -7)
+  const currentWeekStart = dateStrMidnightInTz(currentWeekStartStr, tz)
+  const recapWeekStart = dateStrMidnightInTz(recapWeekStartStr, tz)
   const recapWeekEnd   = currentWeekStart // exclusive — start of the current, in-progress week
-  const priorWeekStart = new Date(recapWeekStart.getTime() - 7 * 86_400_000)
-  const isoWeekKey = formatInTimeZone(recapWeekStart, tz, 'yyyy-MM-dd')
+  const priorWeekStart = dateStrMidnightInTz(priorWeekStartStr, tz)
+  const isoWeekKey = recapWeekStartStr
 
 
   // Q-293: the cache check used to sit here and serve the first digest written for the week for
@@ -51,20 +60,22 @@ export async function computeWeeklyDigestMetrics(
 
   // Last day of the recap week = the Sunday just gone (recapWeekEnd is the exclusive
   // start of the current week, so step back 1 ms to land on that Sunday's date).
-  const recapWeekEndIso = formatInTimeZone(new Date(recapWeekEnd.getTime() - 1), tz, 'yyyy-MM-dd')
-  const priorWeekEndIso = formatInTimeZone(new Date(recapWeekStart.getTime() - 1), tz, 'yyyy-MM-dd')
-  const from14dIso = formatInTimeZone(priorWeekStart, tz, 'yyyy-MM-dd')
+  const recapWeekEndIso = shiftDateStr(currentWeekStartStr, -1)
+  const priorWeekEndIso = shiftDateStr(recapWeekStartStr, -1)
+  const from14dIso = priorWeekStartStr
 
+  // #4547: wear and the switch day were answered empty on a failed read; the loss is named on the answer.
+  const reads = lostReads({ userId, route: 'weekly-digest', tz })
   const [sessions, bodyMetrics, sleepSessions, weekPrs, derivedRows, exerciseLibrary, ouraRows, switchDay] = await Promise.all([
     repo.getWorkoutSessionsFrom(userId, priorWeekStart),
     repo.listBodyMetrics(userId, from14dIso, recapWeekEndIso),
     repo.listSleepSessions(userId, from14dIso, recapWeekEndIso),
     repo.listRecentPersonalRecords(userId, recapWeekStart, recapWeekEnd),
     repo.getOuraDailyDerived(userId, from14dIso, recapWeekEndIso),
-    repo.listExerciseLibrary(),
-    repo.getOuraDaily(userId, from14dIso, recapWeekEndIso).catch(() => []),
+    repo.listExerciseNameTypes(),
+    reads.settle(READ.wear, repo.getOuraDaily(userId, from14dIso, recapWeekEndIso), [] as Awaited<ReturnType<typeof repo.getOuraDaily>>),
     // #3206: a failed lookup reads as no switch, so the ring's value stands, as before the switch existed.
-    (async () => repo.getOuraCloudSwitchDay(userId))().catch(() => null),
+    reads.settle(READ.switchDay, (async () => repo.getOuraCloudSwitchDay(userId))(), null as Awaited<ReturnType<typeof repo.getOuraCloudSwitchDay>>),
   ])
   // A bodyweight PR is BW_REF-relative — never announce it as a weight (finding Q-19).
   const exerciseTypeByName = new Map(exerciseLibrary.map(e => [e.name, e.exerciseType]))
@@ -139,24 +150,16 @@ export async function computeWeeklyDigestMetrics(
   const sleepScoreOf = (from: string, to: string) =>
     meanOrNull(scoredPairs.filter(([d]) => d >= from && d <= to).map(([, v]) => v))
 
-  // HRV: the overnight average of each date's night (a nap's HRV is not an overnight value), falling
-  // back to body_metrics.hrvMs. The fallback is chosen for the WHOLE window, never per day — a series
-  // mixing the two would draw points from two instruments on one line with nothing marking where it changed.
-  const overnightHrvPairs: [string, number][] = [...nightByDate]
-    .filter(([, n]) => n.averageHrvMs != null)
-    .map(([d, n]) => [d, n.averageHrvMs!])
-  const hrvOf = (from: string, to: string) => {
-    const sleepVals = overnightHrvPairs.filter(([d]) => d >= from && d <= to).map(([, v]) => v)
-    const bmVals = bodyMetrics.filter(m => m.date >= from && m.date <= to && m.hrvMs != null).map(m => m.hrvMs!)
-    return meanOrNull(sleepVals.length > 0 ? sleepVals : bmVals)
-  }
-  const hrvSleepRecap = overnightHrvPairs.filter(([d]) => d >= isoWeekKey && d <= recapWeekEndIso)
+  // HRV: the night's HRV as `body_metrics.hrv_ms` holds it, the number the HRV card and readiness use
+  // (#4254). Oura's own average on the sleep row (`average_hrv_ms`) is a different measure (#3075) and
+  // is not read here: a week that took it for some nights and the stored series for others mixed the
+  // ring era and Oura's averages in one week-over-week change. One source, so `source` is 'overnight'
+  // whenever the recap week has a reading.
+  const hrvOf = (from: string, to: string) =>
+    meanOrNull(bodyMetrics.filter(m => m.date >= from && m.date <= to && m.hrvMs != null).map(m => m.hrvMs!))
   const hrvBmRecap = bodyMetrics.filter(m => m.date >= isoWeekKey && m.date <= recapWeekEndIso && m.hrvMs != null)
-  const hrvSource: 'overnight' | 'body-metrics' | null =
-    hrvSleepRecap.length > 0 ? 'overnight' : hrvBmRecap.length > 0 ? 'body-metrics' : null
-  const hrvPairs: [string, number][] =
-    hrvSource === 'overnight'   ? hrvSleepRecap :
-    hrvSource === 'body-metrics' ? hrvBmRecap.map(m => [m.date, m.hrvMs!]) : []
+  const hrvSource: 'overnight' | null = hrvBmRecap.length > 0 ? 'overnight' : null
+  const hrvPairs: [string, number][] = hrvBmRecap.map(m => [m.date, m.hrvMs!])
 
   // Readiness: the app's own BLE-derived composite (the frozen Cloud column is dead since the
   // 2026-07-07 re-key, so the digest's readiness line silently vanished — F8). Recap-week avg vs
@@ -261,5 +264,5 @@ export async function computeWeeklyDigestMetrics(
   }
 
 
-  return { isoWeekKey, metrics }
+  return { isoWeekKey, metrics, ...reads.mark() }
 }

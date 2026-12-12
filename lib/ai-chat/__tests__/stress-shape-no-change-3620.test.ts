@@ -116,6 +116,7 @@ function stubRepo(s: (typeof SCENARIOS)[number], opts: { switchFails?: boolean }
     listSleepSessions: async () => [],
     listRecentPersonalRecords: async () => [],
     listExerciseLibrary: async () => [],
+    listExerciseNameTypes: async () => [],
     getFriendIds: async () => [],
     getOuraDaily: async () => ouraRows(s.shift, { skip: s.skip }),
     getOuraDailyDerived: async () => s.derived,

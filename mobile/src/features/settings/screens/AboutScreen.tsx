@@ -21,11 +21,14 @@ import {
 import {
   AppButton,
   AppText,
+  BulletRow,
   Card,
+  Disclosure,
   PageLayout,
   Stack,
   TabPanel,
 } from '../../../shared/ui';
+import { changelogPreview } from '../data/changelog-preview';
 import { FeedbackSheet } from '../components/FeedbackSheet';
 import { DeleteAccountSheet } from '../components/DeleteAccountSheet';
 import { SignOutSheet } from '../components/SignOutSheet';
@@ -52,6 +55,7 @@ export function AboutScreen({ onBack }: { onBack: () => void }) {
       active = false;
     };
   }, []);
+  const changelog = changelogPreview(CHANGELOG[0].changes);
   const notice = releaseBuildNotice(
     nativeApplicationId,
     { version: nativeAppVersion, buildCode: nativeBuildCode },
@@ -109,11 +113,16 @@ export function AboutScreen({ onBack }: { onBack: () => void }) {
           </Card>
           <Card>
             <AppText variant="heading">What’s new in v{CHANGELOG[0].version}</AppText>
-            {CHANGELOG[0].changes.map((change) => (
-              <AppText key={change} variant="caption" tone="muted">
-                · {change}
-              </AppText>
+            {changelog.first.map((change) => (
+              <BulletRow key={change} text={change} />
             ))}
+            {changelog.rest.length > 0 && (
+              <Disclosure title="Show all">
+                {changelog.rest.map((change) => (
+                  <BulletRow key={change} text={change} />
+                ))}
+              </Disclosure>
+            )}
           </Card>
           <AppHandoffDebugCard />
           <Card>

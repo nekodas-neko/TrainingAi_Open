@@ -1,4 +1,4 @@
-import { intensityZone } from '@trainingai/shared/ai-periodization/prompt'
+import { intensityZone, PHASE_FLOOR_WEEKS } from '@trainingai/shared/ai-periodization/prompt'
 import type { PeriodizationPhase } from '@trainingai/shared/types/ai-periodization'
 
 // Deterministic, evidence-cited rationale for an automatically applied phase transition.
@@ -15,14 +15,21 @@ export interface TransitionEvidence {
   trainingWeeksInPhase: number
   rm1Trend: 'up' | 'flat' | 'down' | null
   rpeDelta: number | null
+  /** #3901: the eligibility floor of the phase being left, in weeks, as the prompt states it
+   *  (`phaseFloors(heldPhaseWindows(view))`). Omitted, it is the built-in `PHASE_FLOOR_WEEKS`. */
+  floorWeeks?: number
+  /**
+   * #4258: the move was forced by the phase's window running out, not chosen on the signals. Then the
+   * criteria are not what moved the plan, so the text says the window ended and never "you met every
+   * criterion".
+   */
+  windowEnded?: boolean
 }
 
-// Eligibility floors, mirroring the transition rules rendered into the system prompt
-// (prompt.ts). Kept here as data so the rationale quotes the same numbers the engine gates on.
-const FLOORS: Record<string, { minWeeks: number; maxRpeDelta: number }> = {
-  intensification: { minWeeks: 4, maxRpeDelta: 0.3 },
-  realisation: { minWeeks: 3, maxRpeDelta: 0.5 },
-}
+// The RPE ceiling of each transition's eligibility rule (prompt.ts). The week floor is not held here:
+// it is `PHASE_FLOOR_WEEKS` for the phase being left, or the clamped one passed in through the evidence,
+// so the rationale and the prompt cannot disagree.
+const MAX_RPE_DELTA: Record<string, number> = { intensification: 0.3, realisation: 0.5 }
 
 // Why each transition is the right move physiologically. Phrased as mechanism, not slogan —
 // the lifter is being asked to trust an automatic decision, so it states what the previous
@@ -46,6 +53,10 @@ const MECHANISM: Record<string, string> = {
     'submaximal loads to drive the next round of hypertrophy and work capacity.',
 }
 
+// The 1RM trends each transition's rule accepts (prompt.ts: "1RM trending up" into intensification,
+// "flat or up" into realisation). The other transitions list no 1RM criterion.
+const RM1_OK: Record<string, readonly string[]> = { intensification: ['up'], realisation: ['flat', 'up'] }
+
 function fmtDelta(d: number): string {
   return d >= 0 ? `+${d.toFixed(1)}` : d.toFixed(1)
 }
@@ -64,7 +75,9 @@ export function buildTransitionRationale(
   const mechanism = MECHANISM[toPhase]
   if (!mechanism) return null
 
-  const floor = FLOORS[toPhase]
+  const maxRpeDelta = MAX_RPE_DELTA[toPhase]
+  const floorWeeks = maxRpeDelta == null ? undefined : evidence.floorWeeks ?? (PHASE_FLOOR_WEEKS as Record<string, number>)[fromPhase]
+  const floor = floorWeeks != null && maxRpeDelta != null ? { minWeeks: floorWeeks, maxRpeDelta } : undefined
   const zone = intensityZone(trainingGoal, toPhase)
   const prevZone = intensityZone(trainingGoal, fromPhase)
 
@@ -85,5 +98,29 @@ export function buildTransitionRationale(
     `Working load moves from ${prevZone.pctMin}–${prevZone.pctMax}% for ${prevZone.repMin}–${prevZone.repMax} reps ` +
     `to ${zone.pctMin}–${zone.pctMax}% for ${zone.repMin}–${zone.repMax} reps.`
 
-  return `Applied automatically — you met every criterion for this transition: ${facts.join(', ')}. ${mechanism} ${loadShift}`
+  // #4258: each criterion is tested here against the same thresholds the prompt states, so the lead says
+  // what held. A criterion with no reading is not claimed.
+  const failed: string[] = []
+  const unread: string[] = []
+  if (floor && evidence.trainingWeeksInPhase < floor.minWeeks) failed.push('the eligibility floor')
+  if (floor && evidence.rpeDelta != null && evidence.rpeDelta > floor.maxRpeDelta) failed.push('the RPE threshold')
+  if (floor && evidence.rpeDelta == null) unread.push('the RPE threshold')
+  const rm1Ok = RM1_OK[toPhase]
+  if (rm1Ok && evidence.rm1Trend == null) unread.push('the 1RM trend')
+  else if (rm1Ok && evidence.rm1Trend != null && !rm1Ok.includes(evidence.rm1Trend)) failed.push('the 1RM trend')
+  const missed = [
+    ...(failed.length ? [`${failed.join(' and ')} did not hold`] : []),
+    ...(unread.length ? [`${unread.join(' and ')} had no reading`] : []),
+  ]
+  // Into accumulation the rule also asks for low soreness, and into the deload there is no criterion
+  // tested here, so neither claims "every criterion" nor a minimum of weeks it did not test.
+  const untested = toPhase === 'accumulation' || toPhase === 'deload'
+  const lead = evidence.windowEnded
+    ? "the phase's window ended"
+    : missed.length > 0
+      ? `not every criterion held: ${missed.join('; ')}`
+      : untested
+        ? 'the phase moved on'
+        : 'you met every criterion for this transition'
+  return `Applied automatically — ${lead}: ${facts.join(', ')}. ${mechanism} ${loadShift}`
 }

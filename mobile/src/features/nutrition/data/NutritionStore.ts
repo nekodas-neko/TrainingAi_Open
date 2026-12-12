@@ -1,6 +1,6 @@
-import { dateStrMidnightInTz, shiftDateStr, toAestDay } from '@trainingai/shared/date-utils';
+import { shiftDateStr, toAestDay } from '@trainingai/shared/date-utils';
 import { RetryLater } from '../../../core/sync/HistoryDownload.ts';
-import { readPushAnswer } from '../../../core/sync/push-answer.ts';
+import { readBatchAnswer, readPushAnswer } from '../../../core/sync/push-answer.ts';
 import {
   ChangeRefused,
   countRefusal,
@@ -12,6 +12,7 @@ import {
   type Rejection,
   type RetryState,
 } from '../../../core/sync/set-aside.ts';
+import { WRONG_ACCOUNT_NOTICE } from './nutrition-status.ts';
 import { NUTRITION_DAYS_KEPT, NutritionPersistence } from './nutrition-persistence.ts';
 import { resolveEatenAt } from '@trainingai/shared/nutrition/eaten-at';
 import {
@@ -32,6 +33,7 @@ import { RefreshPolicy } from '../../../core/sync/RefreshPolicy.ts';
 import { ApiError, isAuthRefusal } from '../../account/api/client.ts';
 import type { AccountConnection } from '../../account/session.ts';
 import { normaliseFood, type FoodEntry } from './food-values.ts';
+import { recentFoods as liveRecentFoods } from './food-library.ts';
 import {
   RETIRED_FOODS_PATH,
   keeperFor,
@@ -72,6 +74,7 @@ import {
 import { failureNotice, reportError } from '../../../core/reporting/index.ts';
 import { QUANTITY_MULTIPLIER_MAX, QUANTITY_MULTIPLIER_MIN, quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds';
 import { lookAlikeFactor } from '@trainingai/shared/nutrition/food-merge';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
 const logBody = z.object({
   id: z.uuid(),
   mealTypeId: z.uuid(),
@@ -98,6 +101,11 @@ const operationSchema = MutationSchema.extend({
   // the payload: the server converts an edit against a merged-away food onto its keeper, and the
   // read-back then confirms it by grams instead of by quantity.
   sentServingG: z.number().positive().optional(),
+  // #4429. A food log this phone created that no push has carried yet. Cleared (and saved) before
+  // its first push is sent, so a delete queued after that always follows it; absent on a change
+  // saved by an earlier build, which may already have been sent. While it is set the server has
+  // never seen the log, so deleting it needs no request.
+  unseen: z.boolean().optional(),
   // #3638: the server's refusals of this change (or read-backs that did not show it). Set aside at
   // MAX_MUTATION_ATTEMPTS: the flush passes over it, and Sync health lists it with Retry / Discard.
   rejected: rejectionSchema.optional(),
@@ -279,7 +287,10 @@ function matches(row: unknown, expected: Record<string, unknown>) {
   return Object.entries(expected).every(
     ([key, value]) =>
       value === undefined ||
-      JSON.stringify((row as Record<string, unknown>)[key]) === JSON.stringify(value),
+      // A cleared field (`null`) reads back as null or as an absent key (#4317).
+      (value === null
+        ? (row as Record<string, unknown>)[key] == null
+        : JSON.stringify((row as Record<string, unknown>)[key]) === JSON.stringify(value)),
   );
 }
 function confirmedOperation(state: NutritionState, op: NutritionOperation) {
@@ -391,6 +402,41 @@ function overlayDose(s: Supplement, p: Record<string, unknown>): Supplement {
   };
 }
 type Collection = keyof typeof coreSpecs;
+/** The kinds a day screen reads. */
+export const dayKinds = [
+  'mealTypes',
+  'foods',
+  'meals',
+  'supplements',
+  'targets',
+  'logs',
+  'answers',
+  'checkin',
+  'mealStatuses',
+] as const;
+
+/**
+ * `errors` without `key`. Supplements are always read for today, so an error stored under an earlier
+ * day's key (`supplements:D`) is about a read that no later read will ever repeat: the next day's
+ * read answers for all of them, and a stale one would keep the red mark until a restart. `keepKey`:
+ * the caller is about to set `key` itself.
+ */
+function withoutErrorsOf(
+  errors: Record<string, string>,
+  kind: string,
+  key: string,
+  keepKey = false,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(errors).filter(
+      ([k]) => (keepKey || k !== key) && !(kind === 'supplements' && k.startsWith('supplements:') && k !== key),
+    ),
+  );
+}
+
+/** How many views one `refreshAll` reads at a time: a reconnect with many failed days is not a burst. */
+export const REFRESH_ALL_CONCURRENCY = 6;
+
 export function nutritionRefreshError(
   kind: Collection | 'logs' | 'checkin' | 'answers' | 'mealStatuses',
   cause: unknown,
@@ -426,6 +472,45 @@ export function nutritionRefreshError(
   return `Could not refresh ${label}. Saved records have been kept. Check your connection and retry.`;
 }
 export type { FoodEntry } from './food-values.ts';
+class WrongAccountError extends Error {
+  constructor() {
+    super('Wrong account.');
+  }
+}
+
+// How many times one confirmation read is repeated when a newer change overtakes it, and how many
+// passes one flush makes over a queue that keeps being added to (#4428). Both end in a deferred
+// retry (the next sync), never a spin.
+const READBACK_ATTEMPTS = 5;
+const FLUSH_PASSES = 3;
+// #4429. The most changes one push carries: the server's own limit (app/api/sync/push/route.ts).
+const PUSH_BATCH_LIMIT = 100;
+// The kinds of change one push can carry together. Each is an upsert by the id the phone minted, a
+// delete of a tombstone, or a food created once (`createFoodItem` keeps the row it already holds), so
+// a batch that is sent again after a lost answer ends where it ended the first time. The rest keep
+// their own request: a supplement dose on an earlier day is confirmed by a read of its own, a saved
+// meal and a check-in carry their own read-backs, and a plan answer that is not a delete is not
+// replayed with the same guarantee.
+function batchable(op: NutritionOperation) {
+  return (
+    op.domain === 'food_items' ||
+    op.domain === 'food_logs' ||
+    (op.domain === 'plan_meal_answers' && op.payload.deleted === true)
+  );
+}
+// The row a change is about. A batch carries at most one change per row, so a change to a row that
+// an earlier change in the queue left unsettled never overtakes it.
+function entityOf(op: NutritionOperation) {
+  return op.domain === 'plan_meal_answers'
+    ? `answer:${op.payload.planMealId}:${op.date}`
+    : `${op.domain}:${op.payload.id}`;
+}
+function withoutUnseen(op: NutritionOperation): NutritionOperation {
+  const { unseen: _unseen, ...rest } = op;
+  return rest;
+}
+// A push the server refused as a whole (not one change in it), so the guilty change is not known.
+class BatchRefused extends Error {}
 export class NutritionBusy extends RetryLater {
   constructor() {
     super('Nutrition changed during refresh.');
@@ -435,6 +520,9 @@ export class NutritionStore {
   private current = emptyNutrition;
   private listeners = new Set<() => void>();
   private writes: Promise<unknown> = Promise.resolve();
+  // Writes begun and not yet settled. An enqueue publishes only after its write, so while this is
+  // above zero a queue that looks empty may be about to fill (#4356).
+  private unsettled = 0;
   private initializing: Promise<void> | null = null;
   private flushing: Promise<void> | null = null;
   private requests = new Map<string, Promise<boolean | undefined>>();
@@ -449,7 +537,9 @@ export class NutritionStore {
     private storage: ScopedStorage,
     readonly connection: AccountConnection,
     private uuid: () => string,
-    private changed = () => {},
+    // Told when the server holds a change (or one was dropped). `library` marks a change to the
+    // food library itself, which food searches must see; a logged food leaves them alone.
+    private changed: (change?: { library?: boolean }) => void = () => {},
     private now = Date.now,
   ) {
     this.persistence = new NutritionPersistence(storage, () => this.oldestKept());
@@ -459,7 +549,7 @@ export class NutritionStore {
     return shiftDateStr(
       toAestDay(
         new Date(this.now()),
-        this.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+        this.connection.timezone ?? deviceTimezone(),
       ),
       -(NUTRITION_DAYS_KEPT - 1),
     );
@@ -488,7 +578,7 @@ export class NutritionStore {
           frame &&
           (frame.origin !== this.connection.origin || frame.userId !== this.connection.userId)
         ) {
-          throw new Error('Wrong account.');
+          throw new WrongAccountError();
         }
         // Checked in the same synchronous run that queues the move, so an account cleared after
         // `cancel()` never gets the old record written back into its scope.
@@ -496,16 +586,19 @@ export class NutritionStore {
           await this.persistence.opened(frame);
         }
         if (generation === this.generation) {
-          this.publish({ ...frame, ready: true });
+          this.publish({ ...frame, ready: true, error: null });
         }
       } catch (failure) {
         if (generation === this.generation) {
           this.initializing = null;
           this.publish({
-            error: failureNotice(
-              'Could not open saved nutrition records. Existing records are preserved.',
-              failure,
-            ),
+            error:
+              failure instanceof WrongAccountError
+                ? WRONG_ACCOUNT_NOTICE
+                : failureNotice(
+                    'Could not open saved nutrition records. Existing records are preserved.',
+                    failure,
+                  ),
           });
         }
       }
@@ -514,6 +607,7 @@ export class NutritionStore {
   }
   private write(change: (state: NutritionState) => Partial<NutritionState>) {
     const generation = this.generation;
+    this.unsettled++;
     const work = this.writes.then(async () => {
       if (this.canceled || generation !== this.generation) {
         throw new Error('Account changed.');
@@ -540,6 +634,8 @@ export class NutritionStore {
               : (patch.denied ?? this.current.denied),
         });
       }
+    }).finally(() => {
+      this.unsettled--;
     });
     this.writes = work.catch(() => {});
     return work;
@@ -550,6 +646,7 @@ export class NutritionStore {
       date: string;
       payload: Record<string, unknown>;
       sentServingG?: number;
+      unseen?: boolean;
     }[],
     knownFoods: Food[] = [],
   ) {
@@ -562,45 +659,140 @@ export class NutritionStore {
     const recorded = operations.filter(
       (op) => op.domain === 'food_logs' && !op.payload.deleted,
     );
-    const statusWrites = [
-      ...new Map(recorded.map((op) => [`${op.date}:${op.payload.mealTypeId}`, op])).values(),
-    ].map((op) => ({
-      id: this.uuid(),
-      kind: 'meal-status' as const,
-      date: op.date,
-      payload: { date: op.date, mealTypeId: String(op.payload.mealTypeId), skipped: false },
-    }));
-    await this.write((state) => ({
-      data: {
-        ...state.data,
-        foods: mergeIds(
-          state.data.foods,
-          // #3652: an Undo restoring a log on a merged-away food must not put it back in the library.
-          knownFoods.filter(
-            (food) =>
-              !state.data.foods.some((existing) => existing.id === food.id) &&
-              !retiredFoodIdsOf(state.data).has(food.id),
-          ),
-        ),
-      },
-      operations: [...state.operations, ...operations],
-      http: [
-        ...state.http.filter(
-          (op) =>
-            !statusWrites.some(
-              (status) =>
-                op.kind === 'meal-status' &&
-                op.date === status.date &&
-                op.payload.mealTypeId === status.payload.mealTypeId,
+    await this.write((state) => {
+      // #4429. A delete of a log this phone created and has never pushed removes the log's queued
+      // changes and queues nothing: the server never saw it. A log with any push behind it, or one
+      // saved by an earlier build, keeps its changes and the delete follows them.
+      const dropped = new Set<string>();
+      const sent = operations.filter((op) => {
+        if (op.domain !== 'food_logs' || op.payload.deleted !== true) {
+          return true;
+        }
+        const id = op.payload.id;
+        const queued = state.operations.filter(
+          (x) => x.domain === 'food_logs' && x.payload.id === id && !x.payload.deleted,
+        );
+        if (queued.some((x) => x.unseen === true) && queued.every((x) => !x.acknowledged)) {
+          dropped.add(String(id));
+          return false;
+        }
+        return true;
+      });
+      // #4429. A logged food un-skips its meal only when the day's statuses, as the phone holds
+      // them, show that meal skipped (one still queued counts), or were never read. A copy that is
+      // loaded but stale (a skip made on another device since the last read) misses the skip: the
+      // meal reads "recorded" on the phone, which wins over a skip, until the next status read
+      // brings the skip back to light.
+      const statusWrites = [
+        ...new Map(recorded.map((op) => [`${op.date}:${op.payload.mealTypeId}`, op])).values(),
+      ]
+        .filter((op) => {
+          const meal = String(op.payload.mealTypeId);
+          const queuedSkip = state.http.some(
+            (x) =>
+              x.kind === 'meal-status' &&
+              x.date === op.date &&
+              x.payload.mealTypeId === meal &&
+              x.payload.skipped === true,
+          );
+          const read = state.loaded.includes('mealStatuses:' + op.date);
+          const skipRead = (state.data.mealStatuses[op.date] ?? []).some(
+            (choice) => choice.mealTypeId === meal && choice.skipped,
+          );
+          return queuedSkip || !read || skipRead;
+        })
+        .map((op) => ({
+          id: this.uuid(),
+          kind: 'meal-status' as const,
+          date: op.date,
+          payload: { date: op.date, mealTypeId: String(op.payload.mealTypeId), skipped: false },
+        }));
+      return {
+        data: {
+          ...state.data,
+          foods: mergeIds(
+            state.data.foods,
+            // #3652: an Undo restoring a log on a merged-away food must not put it back in the library.
+            knownFoods.filter(
+              (food) =>
+                !state.data.foods.some((existing) => existing.id === food.id) &&
+                !retiredFoodIdsOf(state.data).has(food.id),
             ),
-        ),
-        ...statusWrites,
-      ],
-      error: null,
-    }));
+          ),
+        },
+        operations: [
+          ...state.operations.filter(
+            (x) => !(x.domain === 'food_logs' && dropped.has(String(x.payload.id)) && !x.payload.deleted),
+          ),
+          ...sent,
+        ],
+        http: [
+          ...state.http.filter(
+            (op) =>
+              !statusWrites.some(
+                (status) =>
+                  op.kind === 'meal-status' &&
+                  op.date === status.date &&
+                  op.payload.mealTypeId === status.payload.mealTypeId,
+              ),
+          ),
+          ...statusWrites,
+        ],
+        error: null,
+      };
+    });
+    // Not announced yet (#4427): the server does not hold it, so a re-read now would come back
+    // without it. The local overlay already shows it; the confirmation announces it.
     this.revision++;
-    this.changed();
     void this.sync();
+  }
+  // The key one read of `kind` is tracked under: the dated kinds carry the day.
+  private refreshKey(
+    kind: Collection | 'logs' | 'checkin' | 'answers' | 'mealStatuses',
+    date: string,
+  ) {
+    if (kind === 'supplements') {
+      date = toAestDay(
+        new Date(this.now()),
+        this.connection.timezone ?? deviceTimezone(),
+      );
+    }
+    return (
+      kind +
+      (kind === 'logs' ||
+      kind === 'checkin' ||
+      kind === 'answers' ||
+      kind === 'supplements' ||
+      kind === 'mealStatuses'
+        ? ':' + date
+        : '')
+    );
+  }
+  /**
+   * #4428. A confirmation read. `refresh` drops a read that a newer change on this phone overtook
+   * and returns nothing, which is not a failure: read again once the pending writes have landed,
+   * as `download` does, and only a real failure comes back false. Past the bound it throws
+   * `NutritionBusy`, which the flush leaves for its next pass instead of showing as an error.
+   */
+  private async readBack(
+    kind: Collection | 'logs' | 'checkin' | 'answers' | 'mealStatuses',
+    date: string,
+    generation: number,
+  ): Promise<boolean | undefined> {
+    const key = this.refreshKey(kind, date);
+    for (let attempt = 0; attempt < READBACK_ATTEMPTS; attempt++) {
+      this.failures.delete(key);
+      const refreshed = await this.refresh(kind, date, true);
+      if (refreshed || this.canceled || generation !== this.generation || !this.current.ready) {
+        return refreshed;
+      }
+      const cause = this.failures.get(key);
+      if (cause !== undefined && !(cause instanceof NutritionBusy)) {
+        return false;
+      }
+      await this.writes;
+    }
+    throw new NutritionBusy();
   }
   refresh(
     kind: Collection | 'logs' | 'checkin' | 'answers' | 'mealStatuses',
@@ -610,18 +802,10 @@ export class NutritionStore {
     if (kind === 'supplements') {
       date = toAestDay(
         new Date(this.now()),
-        this.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+        this.connection.timezone ?? deviceTimezone(),
       );
     }
-    const key =
-      kind +
-      (kind === 'logs' ||
-      kind === 'checkin' ||
-      kind === 'answers' ||
-      kind === 'supplements' ||
-      kind === 'mealStatuses'
-        ? ':' + date
-        : '');
+    const key = this.refreshKey(kind, date);
     const active = this.requests.get(key);
     if (active) {
       return manual ? active.then(() => this.refresh(kind, date, true)) : active;
@@ -738,7 +922,7 @@ export class NutritionStore {
                   )
                 : state.http,
             loaded: [...new Set([...state.loaded, key])],
-            errors: Object.fromEntries(Object.entries(state.errors).filter(([k]) => k !== key)),
+            errors: withoutErrorsOf(state.errors, kind, key),
             denied: state.denied && (!manual || denialRevision !== this.denialRevision),
           };
         });
@@ -746,6 +930,13 @@ export class NutritionStore {
         return true;
       } catch (cause) {
         this.failures.set(key, cause);
+        // #4428: the day moved on under this read while it waited to be written. That is the same
+        // overtaken read the check above drops without a word, caught one step later: nothing
+        // failed, so no error is shown and the view is not marked as failing. Whoever asked reads
+        // again (`readBack`, the next refresh).
+        if (cause instanceof NutritionBusy) {
+          return;
+        }
         if (generation === this.generation) {
           policy.failed();
           if (kind === 'mealStatuses' && cause instanceof ApiError && cause.status === 404) {
@@ -764,7 +955,7 @@ export class NutritionStore {
           this.publish({
             denied: this.current.denied || denied,
             errors: {
-              ...this.current.errors,
+              ...withoutErrorsOf(this.current.errors, kind, key, true),
               [key]: nutritionRefreshError(kind, cause, date < this.oldestKept()),
             },
           });
@@ -778,6 +969,32 @@ export class NutritionStore {
     this.requests.set(key, work);
     void work.finally(() => this.requests.delete(key));
     return work;
+  }
+  /**
+   * #4594. The day's views, and every view that last failed on any day. The status sheet lists the
+   * errors of every key, but other screens (the weekly view, the energy views) read other days, so
+   * a read of the day in view alone left their errors for good. A view that failed is read again
+   * here; one that did not fail is read only when stale (or when `manual`), as `refresh` decides.
+   */
+  refreshAll(day: string, manual = false): Promise<unknown> {
+    const failed = Object.keys(this.current.errors).map((key) => {
+      const at = key.indexOf(':');
+      return at < 0 ? ([key, day] as const) : ([key.slice(0, at), key.slice(at + 1)] as const);
+    });
+    const wanted = new Map<string, [string, string]>();
+    for (const kind of dayKinds) wanted.set(this.refreshKey(kind, day), [kind, day]);
+    for (const [kind, date] of failed) wanted.set(this.refreshKey(kind as Collection, date), [kind, date]);
+    // At most REFRESH_ALL_CONCURRENCY reads in flight; the rest start as those finish.
+    const queue = [...wanted.values()];
+    const results: unknown[] = [];
+    const lane = async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        results.push(await this.refresh(next[0] as Collection, next[1], manual));
+      }
+    };
+    return Promise.all(
+      Array.from({ length: Math.min(REFRESH_ALL_CONCURRENCY, queue.length) }, lane),
+    ).then(() => results);
   }
   // A history download's read of one day. A read that a nutrition change on this phone overtook
   // is not saved, so it is read again; any other failure is thrown for the download to judge.
@@ -819,13 +1036,14 @@ export class NutritionStore {
       date,
       window: mealType,
       at: new Date(this.now()),
-      tz: this.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+      tz: this.connection.timezone ?? deviceTimezone(),
     }).toISOString();
     const groupId = entries.length > 1 || group?.savedMealId ? this.uuid() : null;
     const changes: {
       domain: NutritionOperation['domain'];
       date: string;
       payload: Record<string, unknown>;
+      unseen?: boolean;
     }[] = [];
     const available = this.view(date).foods.slice();
     const knownFoods: Food[] = [];
@@ -870,6 +1088,7 @@ export class NutritionStore {
       changes.push({
         domain: 'food_logs',
         date,
+        unseen: true,
         payload: {
           id: this.uuid(),
           mealTypeId,
@@ -916,8 +1135,9 @@ export class NutritionStore {
       ],
       error: null,
     }));
+    // Not announced yet (#4427): the server does not hold it, so a re-read now would come back
+    // without it. The local overlay already shows it; the confirmation announces it.
     this.revision++;
-    this.changed();
     void this.sync();
   }
   async setMealSkipped(mealTypeId: string, date: string, skipped: boolean) {
@@ -1083,58 +1303,48 @@ export class NutritionStore {
       },
     ]);
   }
-  sync() {
+  sync(): Promise<void> {
     if (this.flushing) {
       return this.flushing;
     }
     if (!this.current.ready || this.current.denied || this.canceled) {
       return Promise.resolve();
     }
+    // Nothing queued and no error to clear: a sync would only publish "syncing" twice. The queues
+    // are all it uploads, and the only other thing it does is clear a stale error, so keep that.
+    if (
+      !this.current.error &&
+      !this.current.operations.some((op) => !deadLettered(op)) &&
+      !this.current.http.some((op) => !deadLettered(op))
+    ) {
+      // A write still in flight may be the change about to be queued: wait for it, then decide.
+      return this.unsettled ? this.writes.then(() => this.sync()) : Promise.resolve();
+    }
     const generation = this.generation;
     this.publish({ syncing: true });
     this.flushing = (async () => {
+      const deferredStatuses = new Set<string>();
       try {
-        await this.writes;
-        // A change set aside (#3638) is passed over, so one refusal never holds the queue for good.
-        // A refusal short of that holds the queue (its order matters: a food before its log) and
-        // the next sync tries it again.
-        while (
-          generation === this.generation &&
-          this.current.operations.some((op) => !deadLettered(op))
-        ) {
-          const op = this.current.operations.find((op) => !deadLettered(op))!;
+        // #4428. A change queued while this flush ran (its own `sync` joined this one) is uploaded
+        // by another pass, not left for the 60-second timer. Bounded: a store written to without
+        // pause ends here, and the next sync carries on.
+        for (let pass = 0; pass < FLUSH_PASSES; pass++) {
           try {
-            await this.upload(op, generation);
-          } catch (failure) {
-            const refusal = refusalOf(failure);
-            if (refusal === null || generation !== this.generation) {
-              throw failure;
+            await this.flushPass(generation, deferredStatuses);
+          } catch (cause) {
+            // A confirmation read that kept being overtaken is not a failure: the change is queued
+            // and the next pass reads again.
+            if (cause instanceof NutritionBusy) {
+              continue;
             }
-            if (!(await this.refuse('operations', op, refusal))) {
-              throw failure;
-            }
+            throw cause;
+          }
+          this.publish({ error: null });
+          await this.writes;
+          if (generation !== this.generation || !this.hasWaiting(deferredStatuses)) {
+            break;
           }
         }
-        const deferredStatuses = new Set<string>();
-        const waiting = (op: NutritionState['http'][number]) =>
-          !deferredStatuses.has(op.id) && !deadLettered(op);
-        while (generation === this.generation && this.current.http.some(waiting)) {
-          const op = this.current.http.find(waiting)!;
-          try {
-            if ((await this.request(op, generation)) === 'deferred') {
-              deferredStatuses.add(op.id);
-            }
-          } catch (failure) {
-            const refusal = refusalOf(failure);
-            if (refusal === null || generation !== this.generation) {
-              throw failure;
-            }
-            if (!(await this.refuse('http', op, refusal))) {
-              throw failure;
-            }
-          }
-        }
-        this.publish({ error: null });
       } catch (cause) {
         if (generation === this.generation) {
           const denied = isAuthRefusal(cause);
@@ -1157,6 +1367,88 @@ export class NutritionStore {
       }
     });
     return this.flushing;
+  }
+  // Queued changes this flush has not set aside, passed over or deferred.
+  private hasWaiting(deferredStatuses: Set<string>) {
+    return (
+      this.current.operations.some((op) => !deadLettered(op)) ||
+      this.current.http.some((op) => !deferredStatuses.has(op.id) && !deadLettered(op))
+    );
+  }
+  // One pass over the queues: every change uploaded and read back, in order.
+  private async flushPass(generation: number, deferredStatuses: Set<string>) {
+    await this.writes;
+    // A change set aside (#3638) is passed over, so one refusal never holds the queue for good.
+    // A refusal short of that holds the queue (its order matters: a food before its log) and
+    // the next sync tries it again.
+    // Once the server has refused a batch as a whole, the rest of this pass goes one change at a
+    // time: trying the batch again before every single push doubles the requests for nothing.
+    let singly = false;
+    while (
+      generation === this.generation &&
+      this.current.operations.some((op) => !deadLettered(op))
+    ) {
+      const live = this.current.operations.filter((op) => !deadLettered(op));
+      const head = live[0];
+      if (batchable(head) && !singly) {
+        // The day's run from the head of the queue: its order is the queue's, and it ends at the
+        // first change of another kind or day, at the push limit, or at a second change to a row.
+        const run: NutritionOperation[] = [];
+        const rows = new Set<string>();
+        let sending = 0;
+        for (const op of live) {
+          if (
+            !batchable(op) ||
+            op.date !== head.date ||
+            rows.has(entityOf(op)) ||
+            (!op.acknowledged && sending === PUSH_BATCH_LIMIT)
+          ) {
+            break;
+          }
+          rows.add(entityOf(op));
+          run.push(op);
+          sending += op.acknowledged ? 0 : 1;
+        }
+        try {
+          await this.uploadBatch(run, generation);
+          continue;
+        } catch (failure) {
+          if (!(failure instanceof BatchRefused)) {
+            throw failure;
+          }
+          singly = true;
+        }
+      }
+      try {
+        await this.upload(head, generation);
+      } catch (failure) {
+        const refusal = refusalOf(failure);
+        if (refusal === null || generation !== this.generation) {
+          throw failure;
+        }
+        if (!(await this.refuse('operations', head, refusal))) {
+          throw failure;
+        }
+      }
+    }
+    const waiting = (op: NutritionState['http'][number]) =>
+      !deferredStatuses.has(op.id) && !deadLettered(op);
+    while (generation === this.generation && this.current.http.some(waiting)) {
+      const op = this.current.http.find(waiting)!;
+      try {
+        if ((await this.request(op, generation)) === 'deferred') {
+          deferredStatuses.add(op.id);
+        }
+      } catch (failure) {
+        const refusal = refusalOf(failure);
+        if (refusal === null || generation !== this.generation) {
+          throw failure;
+        }
+        if (!(await this.refuse('http', op, refusal))) {
+          throw failure;
+        }
+      }
+    }
   }
   // Counts one refusal against a queued change (an unchanged copy, in case it was edited
   // meanwhile). True once it is set aside, when the queue carries on past it.
@@ -1221,10 +1513,200 @@ export class NutritionStore {
     }));
     this.changed();
   }
+  // #4429. One day's run of changes: sent in one push, then each kind read back once, then each
+  // change judged on its own. The server's answer says which changes it refused; those are counted
+  // against themselves alone (and set aside at the limit) while the rest are acknowledged, read
+  // back and removed. A push that is lost, times out or is answered 429/5xx counts against none and
+  // leaves every change queued: the next flush sends the same ids again.
+  private async uploadBatch(run: NutritionOperation[], generation: number) {
+    let unsent = run.filter((op) => !op.acknowledged);
+    const refusedNow = new Set<string>();
+    let pending: ChangeRefused | null = null;
+    let held: Error | null = null;
+    const fresh = new Set(unsent.filter((op) => op.unseen).map((op) => op.id));
+    if (fresh.size) {
+      // Saved before the request is sent: from here a delete of these logs follows them.
+      await this.write((state) => ({
+        operations: state.operations.map((x) => (fresh.has(x.id) ? withoutUnseen(x) : x)),
+      }));
+      if (generation !== this.generation) {
+        return;
+      }
+      // A delete that was already waiting its turn to be written ran ahead of that write, found
+      // its log still unseen and dropped the create with nothing queued behind it. `run` was read
+      // before either write, so what the queue no longer holds must not be sent: the server
+      // would keep a log the person deleted.
+      const queued = new Set(this.current.operations.map((x) => x.id));
+      unsent = unsent.filter((op) => queued.has(op.id));
+      run = run.filter((op) => queued.has(op.id));
+      if (!run.length) {
+        return;
+      }
+    }
+    if (unsent.length) {
+      let answer: unknown;
+      try {
+        answer = await this.connection.post('/api/sync/push', {
+          mutations: unsent.map((op) => ({
+            id: op.id,
+            domain: op.domain,
+            date: op.date,
+            payload: op.payload,
+          })),
+        });
+      } catch (cause) {
+        // A refusal of the whole request names no change; send them one at a time so it lands on
+        // the one the server objects to.
+        if (unsent.length > 1 && refusalOf(cause) !== null) {
+          throw new BatchRefused();
+        }
+        throw cause;
+      }
+      const result = z
+        .object({ processed: z.number(), errors: z.array(z.unknown()) })
+        .parse(answer);
+      if (generation !== this.generation) {
+        return;
+      }
+      const verdicts = readBatchAnswer(unsent, result);
+      // A change held (the server could not write it) may be one that later changes in the batch
+      // depend on: a refusal after the first hold says nothing about its own change, so it counts
+      // for nothing and is sent again.
+      const firstHold = unsent.findIndex((op) => verdicts.get(op.id)?.kind === 'hold');
+      const accepted = new Set<string>();
+      const refusals: { op: NutritionOperation; error: string }[] = [];
+      unsent.forEach((op, index) => {
+        const verdict = verdicts.get(op.id)!;
+        if (verdict.kind === 'accepted') {
+          accepted.add(op.id);
+        } else if (verdict.kind === 'refused' && (firstHold === -1 || index < firstHold)) {
+          refusals.push({ op, error: verdict.error });
+        }
+      });
+      if (firstHold !== -1) {
+        const verdict = verdicts.get(unsent[firstHold].id)!;
+        held = new Error(verdict.kind === 'hold' ? verdict.error : 'Upload not confirmed.');
+      }
+      if (accepted.size) {
+        await this.write((state) => ({
+          operations: state.operations.map((x) =>
+            accepted.has(x.id) ? { ...x, acknowledged: true } : x,
+          ),
+        }));
+      }
+      for (const { op, error } of refusals) {
+        refusedNow.add(op.id);
+        if (!(await this.refuse('operations', op, error))) {
+          pending ??= new ChangeRefused(error);
+        }
+      }
+      for (const op of unsent) {
+        if (!accepted.has(op.id)) {
+          refusedNow.add(op.id);
+        }
+      }
+      if (held) {
+        throw held;
+      }
+    }
+    if (generation !== this.generation) {
+      return;
+    }
+    const members = run.filter((op) => !refusedNow.has(op.id));
+    const date = run[0].date;
+    const kindOf = (op: NutritionOperation) =>
+      op.domain === 'food_logs' ? 'logs' : op.domain === 'food_items' ? 'foods' : 'answers';
+    for (const kind of new Set(members.map(kindOf))) {
+      const refreshed = await this.readBack(kind, date, generation);
+      if (generation !== this.generation) {
+        return;
+      }
+      if (!refreshed || this.current.errors[this.refreshKey(kind, date)]) {
+        throw new Error('Readback failed.');
+      }
+    }
+    const confirmed: NutritionOperation[] = [];
+    const unconfirmed: { op: NutritionOperation; error: string }[] = [];
+    for (const op of members) {
+      try {
+        await this.confirmUploaded(op, generation);
+        if (generation !== this.generation) {
+          return;
+        }
+        confirmed.push(op);
+      } catch (failure) {
+        if (!(failure instanceof ChangeRefused)) {
+          throw failure;
+        }
+        unconfirmed.push({ op, error: failure.message });
+      }
+    }
+    if (confirmed.length) {
+      const gone = new Set(confirmed.map((op) => op.id));
+      await this.write((state) => ({
+        operations: state.operations.filter((x) => !gone.has(x.id)),
+      }));
+      this.changed({ library: confirmed.some((op) => op.domain === 'food_items') });
+    }
+    for (const { op, error } of unconfirmed) {
+      if (!(await this.refuse('operations', op, error))) {
+        pending ??= new ChangeRefused(error);
+      }
+    }
+    if (pending) {
+      throw pending;
+    }
+  }
+  // Whether the read-back of a pushed change shows it; ChangeRefused when it does not.
+  private async confirmUploaded(op: NutritionOperation, generation: number) {
+    if (
+      op.domain === 'food_items' &&
+      !this.current.data.foods.some((food) => food.id === op.payload.id)
+    ) {
+      const items = coreSpecs.foods.schema.parse(
+        await this.connection.get(coreSpecs.foods.path, { q: String(op.payload.name) }),
+      );
+      if (generation !== this.generation) {
+        return;
+      }
+      if (!items.some((food) => food.id === op.payload.id)) {
+        throw new ChangeRefused('Food-item readback not confirmed.');
+      }
+      await this.write((state) => ({
+        data: { ...state.data, foods: mergeIds(state.data.foods, items) },
+      }));
+    }
+    if (op.domain === 'food_logs') {
+      const found = (this.current.data.days[op.date] ?? []).find((x) => x.id === op.payload.id);
+      if (
+        op.payload.deleted
+          ? found
+          : !found ||
+            !logReadbackMatches(found, op.payload, op.sentServingG) ||
+            found.mealTypeId !== op.payload.mealTypeId
+      ) {
+        throw new ChangeRefused('Readback not confirmed.');
+      }
+    }
+    if (!confirmedOperation(this.current, op)) {
+      throw new ChangeRefused('Readback not confirmed.');
+    }
+  }
   // One queued change: pushed, then read back. A refusal or a read-back that came back without
   // the change throws ChangeRefused, which the flush counts; anything else throws as it is.
   private async upload(op: NutritionOperation, generation: number) {
     if (!op.acknowledged) {
+      if (op.unseen) {
+        await this.write((state) => ({
+          operations: state.operations.map((x) =>
+            x.id === op.id ? withoutUnseen(x) : x,
+          ),
+        }));
+        // Dropped by a delete that was written ahead of that write (see `uploadBatch`): not sent.
+        if (!this.current.operations.some((x) => x.id === op.id)) {
+          return;
+        }
+      }
       const result = z
         .object({ processed: z.number(), errors: z.array(z.unknown()) })
         .parse(
@@ -1255,7 +1737,7 @@ export class NutritionStore {
       op.date !==
         toAestDay(
           new Date(this.now()),
-          this.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+          this.connection.timezone ?? deviceTimezone(),
         )
     ) {
       await this.confirmHistoricalDose(op);
@@ -1280,7 +1762,7 @@ export class NutritionStore {
               : op.domain === 'plan_meal_answers'
                 ? 'answers'
                 : 'supplements';
-    const refreshed = await this.refresh(kind, op.date, true);
+    const refreshed = await this.readBack(kind, op.date, generation);
     if (generation !== this.generation) {
       return;
     }
@@ -1327,7 +1809,7 @@ export class NutritionStore {
     await this.write((state) => ({
       operations: state.operations.filter((x) => x.id !== op.id),
     }));
-    this.changed();
+    this.changed({ library: op.domain === 'food_items' });
   }
   // One queued request, then its read-back. 'deferred' leaves it for a later sync this flush.
   private async request(
@@ -1378,7 +1860,7 @@ export class NutritionStore {
       return 'done';
     }
     if (op.kind === 'targets') {
-      const refreshed = await this.refresh('targets', op.date, true);
+      const refreshed = await this.readBack('targets', op.date, generation);
       if (!refreshed || this.current.errors.targets) {
         throw new Error('Readback failed.');
       }
@@ -1388,7 +1870,7 @@ export class NutritionStore {
     }
     if (op.kind === 'complete') {
       // Preserve queued completion requests from earlier app versions.
-      const refreshed = await this.refresh('checkin', op.date, true);
+      const refreshed = await this.readBack('checkin', op.date, generation);
       const checkin = this.current.data.checkins[op.date] as {
         foodLoggingCompletedAt?: unknown;
       } | null;
@@ -1400,7 +1882,7 @@ export class NutritionStore {
       }
     }
     if (op.kind === 'meal-status') {
-      const refreshed = await this.refresh('mealStatuses', op.date, true);
+      const refreshed = await this.readBack('mealStatuses', op.date, generation);
       const row = this.current.data.mealStatuses[op.date]?.find(
         (choice) => choice.mealTypeId === op.payload.mealTypeId,
       );
@@ -1471,8 +1953,90 @@ export class NutritionStore {
     this.changed();
     return 'done';
   }
+  // #4341: the view is rebuilt from scratch (every food flattened, each queued change parsed), and
+  // roots ask for it on every render. It is a pure function of: `data`, `operations`, `http`,
+  // `loaded`, whether the store is `denied` (which swaps in the empty state), and the date. So the
+  // result is kept per date for as long as those identities hold; any publish that replaces one of
+  // them starts a fresh cache. Other fields (syncing, loading, errors, savedAt) are not inputs.
+  private viewCache: {
+    data: NutritionState['data'];
+    operations: NutritionState['operations'];
+    http: NutritionState['http'];
+    loaded: NutritionState['loaded'];
+    views: Map<string, ReturnType<typeof nutritionView>>;
+  } | null = null;
   view(date: string) {
-    return nutritionView(this.current.denied ? emptyNutrition : this.current, date);
+    const state = this.current.denied ? emptyNutrition : this.current;
+    let cache = this.viewCache;
+    if (
+      !cache ||
+      cache.data !== state.data ||
+      cache.operations !== state.operations ||
+      cache.http !== state.http ||
+      cache.loaded !== state.loaded
+    ) {
+      cache = {
+        data: state.data,
+        operations: state.operations,
+        http: state.http,
+        loaded: state.loaded,
+        views: new Map(),
+      };
+      this.viewCache = cache;
+    }
+    let view = cache.views.get(date);
+    if (!view) {
+      view = nutritionView(state, date);
+      // A person pages through days: keep the latest few, dropping the oldest (insertion order).
+      if (cache.views.size >= VIEW_CACHE_DATES) {
+        cache.views.delete(cache.views.keys().next().value as string);
+      }
+      cache.views.set(date, view);
+    }
+    return view;
+  }
+  private recentCache: {
+    data: NutritionState['data'];
+    operations: NutritionState['operations'];
+    denied: boolean;
+    limit: number;
+    list: Food[];
+  } | null = null;
+  /**
+   * #4430. The Recent tab's foods from this phone: the days it holds plus the food logs still
+   * queued for upload, newest logged first, each live food once, up to `limit`. No request. The
+   * list is kept for an unchanged state, so a subscriber's selector gets the same array back.
+   */
+  recentFoods(limit = RECENT_FOODS_LIMIT): Food[] {
+    const state = this.current.denied ? emptyNutrition : this.current;
+    const cache = this.recentCache;
+    if (
+      cache &&
+      cache.data === state.data &&
+      cache.operations === state.operations &&
+      cache.denied === !!this.current.denied &&
+      cache.limit === limit
+    ) {
+      return cache.list;
+    }
+    const list = recentFoodsOf(state, limit);
+    this.recentCache = {
+      data: state.data,
+      operations: state.operations,
+      denied: !!this.current.denied,
+      limit,
+      list,
+    };
+    return list;
+  }
+  /**
+   * Whether the phone's own Recent list is as long as the server's cap, so the server read can be
+   * left off. Decided from the list itself, through the same overlay `recentFoodsOf` uses: a food
+   * logged and then deleted offline counts for nothing, a retired food with no keeper counts for
+   * nothing. Below the cap the tab keeps the server read on and shows the phone's foods first.
+   */
+  phoneRecentIsComplete(): boolean {
+    return this.recentFoods().length >= SERVER_RECENT_FOODS;
   }
   async forgetPlanLink(id: string) {
     await this.write((state) => ({
@@ -1494,45 +2058,36 @@ export class NutritionStore {
       doseText: z.string().nullable(),
       deletedAt: z.string().nullish(),
     });
-    const deltaSchema = z.object({
-      supplementLogs: z.array(rowSchema),
-      syncedAt: z.string(),
-      hasMore: z.boolean(),
-    });
-    let since = dateStrMidnightInTz(
-      op.date,
-      this.connection.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-    ).toISOString();
-    for (let page = 0; page < 60; page++) {
-      const response = deltaSchema.parse(
-        await this.connection.get('/api/sync/pull', { since, mode: 'restore' }),
-      );
-      if (this.canceled) {
-        throw new Error('Account changed.');
-      }
-      const row = response.supplementLogs.find(
-        (x) =>
-          x.supplementId === op.payload.supplementId &&
-          x.logDate === op.date &&
-          (x.source ?? 'manual') === 'manual',
-      );
-      if (
-        row &&
-        (op.payload.deleted
-          ? !!row.deletedAt
-          : !row.deletedAt &&
-            matches(row, {
-              amount: op.payload.amount ?? null,
-              unit: op.payload.unit ?? null,
-              doseText: op.payload.doseText ?? null,
-            }))
-      ) {
-        return;
-      }
-      if (!response.hasMore || Date.parse(response.syncedAt) <= Date.parse(since)) {
-        break;
-      }
-      since = response.syncedAt;
+    const readbackSchema = z.object({ logs: z.array(rowSchema) });
+    // #4339: one owner-scoped read of this supplement's logs for the dose's day, tombstones
+    // included, in place of paging the whole sync delta since that day.
+    const response = readbackSchema.parse(
+      await this.connection.get(`/api/supplements/${op.payload.supplementId}/log/range`, {
+        from: op.date,
+        to: op.date,
+      }),
+    );
+    if (this.canceled) {
+      throw new Error('Account changed.');
+    }
+    const row = response.logs.find(
+      (x) =>
+        x.supplementId === op.payload.supplementId &&
+        x.logDate === op.date &&
+        (x.source ?? 'manual') === 'manual',
+    );
+    if (
+      row &&
+      (op.payload.deleted
+        ? !!row.deletedAt
+        : !row.deletedAt &&
+          matches(row, {
+            amount: op.payload.amount ?? null,
+            unit: op.payload.unit ?? null,
+            doseText: op.payload.doseText ?? null,
+          }))
+    ) {
+      return;
     }
     throw new ChangeRefused('Historical dose readback not confirmed.');
   }
@@ -1555,8 +2110,75 @@ export class NutritionStore {
     }
   }
 }
+/** The Recent tab's length: the server's list was 12; the phone holds enough for 50. */
+export const RECENT_FOODS_LIMIT = 50;
+/** The most foods `GET /api/nutrition/recent-for-meal` returns. */
+export const SERVER_RECENT_FOODS = 12;
+/**
+ * #4430. What `GET /api/nutrition/recent-for-meal` returns with no meal type, computed from the
+ * phone: logs newest `loggedAt` first, each food once, a merged-away food as its keeper. The
+ * route reads only the last 100 logs; this reads every kept day, so a food eaten last week is
+ * found. A queued log is counted, a queued delete drops its log.
+ */
+export function recentFoodsOf(state: NutritionState, limit = RECENT_FOODS_LIMIT): Food[] {
+  let library = [
+    ...state.data.meals.flatMap((meal) => meal.items.map((item) => item.foodItem)),
+    ...Object.values(state.data.days)
+      .flat()
+      .map((log) => log.foodItem),
+    ...state.data.foods,
+  ];
+  for (const op of state.operations) {
+    if (op.domain === 'food_items') library = mergeIds(library, [foodSchema.parse(op.payload)]);
+  }
+  const byId = new Map(library.map((food) => [food.id, food]));
+  const rows = new Map<string, { at: number; food: Food }>();
+  const at = (value: unknown) => Date.parse(String(value)) || 0;
+  for (const log of Object.values(state.data.days).flat()) {
+    rows.set(log.id, { at: at(log.loggedAt), food: log.foodItem });
+  }
+  for (const op of state.operations) {
+    if (op.domain !== 'food_logs') continue;
+    const id = String(op.payload.id);
+    if (op.payload.deleted) {
+      rows.delete(id);
+      continue;
+    }
+    const body = logBody.safeParse(op.payload);
+    const food = body.success ? byId.get(body.data.foodItemId) : undefined;
+    if (body.success && food) rows.set(id, { at: at(body.data.loggedAt), food });
+  }
+  // A row carries the food as it was when its day was read; the phone's current copy wins.
+  const newest = [...rows.values()]
+    .map((row, index) => ({ at: row.at, food: byId.get(row.food.id) ?? row.food, index }))
+    .sort((a, b) => b.at - a.at || b.index - a.index);
+  // A retired food with no live keeper on the phone is dropped from the list on purpose: it can
+  // no longer be logged, and the server's list leaves it out too.
+  return liveRecentFoods(
+    newest.map((row) => row.food),
+    library,
+    retiredFoodIdsOf(state.data),
+  ).slice(0, limit);
+}
+/** Dates whose view `NutritionStore.view` keeps for one unchanged state. */
+const VIEW_CACHE_DATES = 8;
 function mergeIds<T extends { id: string }>(base: T[], updated: T[]) {
   return [...new Map([...base, ...updated].map((row) => [row.id, row])).values()];
+}
+const sortedMealTypes = new WeakMap<object, NutritionState['data']['mealTypes']>();
+/** The meal types in display order, the same array until the stored list itself changes. */
+export function sortedMealTypesOf(state: NutritionState) {
+  const types = (state.denied ? emptyNutrition : state).data.mealTypes;
+  let sorted = sortedMealTypes.get(types);
+  if (!sorted) {
+    sorted = types.slice().sort((a, b) => a.sortOrder - b.sortOrder);
+    sortedMealTypes.set(types, sorted);
+  }
+  return sorted;
+}
+/** What a screen sees with no store: the empty state's view (nothing logged, no targets). */
+export function emptyNutritionView() {
+  return nutritionView(emptyNutrition, '');
 }
 export function nutritionView(state: NutritionState, date: string) {
   let foods = [

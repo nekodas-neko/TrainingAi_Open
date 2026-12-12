@@ -1,20 +1,11 @@
 import { randomUUID } from 'expo-crypto';
-import { useEffect, useState } from 'react';
-import { z } from 'zod';
+import { useState } from 'react';
 import { AppButton, ListRow, Sheet, StatusIndicator, TextField } from '../../../shared/ui';
-import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useNutrition } from '../data/NutritionProvider';
-import { FoodItemPushSchema, foodSchema, scanSchema, type Food } from '../data/models';
+import { FoodItemPushSchema, foodSchema, type Food } from '../data/models';
 import { NutritionFieldsForm, macroKeys } from './NutritionElements';
-import { librarySearch, librarySearchSpec } from '../data/food-library';
-export function useSearchTerm(value: string) {
-  const [term, setTerm] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setTerm(value), 350);
-    return () => clearTimeout(timer);
-  }, [value]);
-  return term;
-}
+import { librarySearch } from '../data/food-library';
+import { useFoodSearch } from '../data/useFoodSearch';
 export function IngredientPicker({
   onClose,
   onChoose,
@@ -24,21 +15,11 @@ export function IngredientPicker({
 }) {
   const n = useNutrition();
   const [query, setQuery] = useState('');
-  const term = useSearchTerm(query);
   const [manual, setManual] = useState(false);
   const [fields, setFields] = useState<Record<string, string>>({ servingSizeG: '100' });
   const [error, setError] = useState<string | null>(null);
   // #3651: saved foods the phone has not cached are searched on the server, as in the logger.
-  const saved = useWorkoutResource(librarySearchSpec(term.trim()), term.trim().length >= 2 && !manual);
-  const results = useWorkoutResource(
-    {
-      path: '/api/nutrition/food-search',
-      query: { q: term.trim(), region: n.region },
-      ttl: 3600000,
-      schema: z.object({ results: z.array(scanSchema), unavailable: z.boolean().optional() }),
-    },
-    term.trim().length >= 2 && !manual,
-  );
+  const search = useFoodSearch(query, !manual, n.region);
   function choose(scan: Partial<Food>) {
     try {
       const input = FoodItemPushSchema.parse({
@@ -65,8 +46,8 @@ export function IngredientPicker({
       actions={
         <StatusIndicator
           label="Ingredient search"
-          busy={results.loading}
-          error={error ?? results.error}
+          busy={search.busy}
+          error={error ?? search.error}
         />
       }
     >
@@ -90,7 +71,7 @@ export function IngredientPicker({
       ) : (
         <>
           <TextField label="Search ingredients" value={query} onChangeText={setQuery} />
-          {librarySearch(n.view.foods, saved.data, query, new Set(n.view.retiredFoodIds), 30).map(
+          {librarySearch(n.view.foods, search.saved, query, new Set(n.view.retiredFoodIds), 30).map(
             (f) => (
               <ListRow
                 key={f.id}
@@ -100,7 +81,7 @@ export function IngredientPicker({
               />
             ),
           )}
-          {results.data?.results.map((s, i) => (
+          {search.database?.results.map((s, i) => (
             <ListRow
               key={i}
               title={s.name}

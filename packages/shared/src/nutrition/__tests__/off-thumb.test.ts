@@ -20,7 +20,7 @@ function mockFetch(res: Partial<Response> | Error) {
 const ok = (bytes: Uint8Array, type = 'image/jpeg') => ({
   ok: true,
   headers: new Headers({ 'content-type': type }),
-  arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+  arrayBuffer: async () => new Uint8Array(bytes).buffer,
 })
 
 afterEach(() => vi.unstubAllGlobals())
@@ -29,6 +29,7 @@ describe('OFF_FIELDS', () => {
   // The whole "an image costs nothing extra" claim is this one field riding a call already made.
   it('asks for the thumbnail, so no second request is needed to find one', () => {
     expect(OFF_FIELDS).toContain('image_front_thumb_url')
+    expect(OFF_FIELDS).toContain('serving_quantity')
   })
 })
 

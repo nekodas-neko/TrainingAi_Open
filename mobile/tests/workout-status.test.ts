@@ -55,7 +55,6 @@ function workout(extra: Partial<WorkoutRecord> = {}): WorkoutRecord {
     sessionName: 'Upper body',
     status: 'active',
     startedAt: T0,
-    restAdjustmentSeconds: 0,
     restAnchor: null,
     rest: null,
     runningSet: null,
@@ -153,11 +152,11 @@ test('only known values are shown', () => {
   assert.equal(workoutStatusFor(bodyweight)?.load, '8 reps');
 });
 
-test('a pound exercise still reads in kilograms', () => {
+test('a pound exercise reads in pounds (#4072)', () => {
   const pounds = workout();
   pounds.exercises[0].weightUnit = 'lb';
   pounds.exercises[0].sets = pounds.exercises[0].sets.map((x) => ({ ...x, weight: '7.5' }));
-  assert.equal(workoutStatusFor(pounds)?.load, '7.5 kg × 8');
+  assert.equal(workoutStatusFor(pounds)?.load, '16.5 lb × 8');
 });
 
 function recorder() {

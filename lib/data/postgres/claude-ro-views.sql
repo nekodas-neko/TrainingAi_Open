@@ -84,20 +84,9 @@ SELECT
   t.fingerprint,
   t.created_at,
   t.payload_bytes,
-  t.cached_input_tokens
+  t.cached_input_tokens,
+  t.outcome
 FROM public.ai_call_log t
-WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
-
-CREATE VIEW claude_ro.ai_health_insights AS
-SELECT
-  t.id,
-  t.user_id,
-  t.section,
-  t.date,
-  t.insight,
-  t.created_at,
-  t.context_hash
-FROM public.ai_health_insights t
 WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
 
 CREATE VIEW claude_ro.app_load_metrics AS
@@ -549,6 +538,25 @@ SELECT
   t.review_status,
   t.reviewed_at
 FROM public.exercise_media t;
+
+CREATE VIEW claude_ro.exercise_preferences AS
+SELECT
+  t.id,
+  t.user_id,
+  t.exercise_id,
+  t.exercise_name,
+  t.rep_min,
+  t.rep_max,
+  t.rest_sec,
+  t.next_load_step,
+  t.sets_delta,
+  t.one_shot_set_at,
+  t.source,
+  t.deleted_at,
+  t.created_at,
+  t.updated_at
+FROM public.exercise_preferences t
+WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
 
 -- feedback_submissions: withholding "screenshot_data"
 CREATE VIEW claude_ro.feedback_submissions AS
@@ -1437,7 +1445,8 @@ SELECT
   t.total_weeks,
   t.cycle_anchor_at,
   t.training_goal,
-  t.auto_apply_prescriptions
+  t.auto_apply_prescriptions,
+  t.deleted_at
 FROM public.programs t
 WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
 
@@ -1694,7 +1703,9 @@ SELECT
   t.planned_rest_sec,
   t.planned_reps,
   t.planned_weight_kg,
-  t.rpe_source
+  t.rpe_source,
+  t.effort_vs_plan,
+  t.effort_source
 FROM public.set_logs t
 WHERE EXISTS (SELECT 1 FROM public.exercise_logs e JOIN public.workout_sessions p ON p.id = e.workout_session_id WHERE e.id = t.exercise_log_id AND p.user_id = current_setting('app.claude_ro_owner', true)::uuid);
 
@@ -1793,6 +1804,42 @@ SELECT
 FROM public.sleep_verdicts t
 WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
 
+CREATE VIEW claude_ro.source_day_tags AS
+SELECT
+  t.id,
+  t.user_id,
+  t.source,
+  t.source_record_id,
+  t.start_day,
+  t.end_day,
+  t.start_at,
+  t.end_at,
+  t.tag_codes,
+  t.custom_name,
+  t.comment,
+  t.deleted_at,
+  t.created_at,
+  t.updated_at
+FROM public.source_day_tags t
+WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
+
+CREATE VIEW claude_ro.source_rest_periods AS
+SELECT
+  t.id,
+  t.user_id,
+  t.source,
+  t.source_record_id,
+  t.start_day,
+  t.end_day,
+  t.start_at,
+  t.end_at,
+  t.episodes,
+  t.deleted_at,
+  t.created_at,
+  t.updated_at
+FROM public.source_rest_periods t
+WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
+
 CREATE VIEW claude_ro.step_live_windows AS
 SELECT
   t.id,
@@ -1888,6 +1935,26 @@ SELECT
 FROM public.supplements t
 WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
 
+CREATE VIEW claude_ro.trainer_program_assignments AS
+SELECT
+  t.id,
+  t.relationship_id,
+  t.program_id,
+  t.created_at
+FROM public.trainer_program_assignments t
+WHERE EXISTS (SELECT 1 FROM public.trainer_relationships tr WHERE tr.id = t.relationship_id AND (tr.trainer_id = current_setting('app.claude_ro_owner', true)::uuid OR tr.trainee_id = current_setting('app.claude_ro_owner', true)::uuid));
+
+CREATE VIEW claude_ro.trainer_relationships AS
+SELECT
+  t.id,
+  t.trainer_id,
+  t.trainee_id,
+  t.status,
+  t.created_at,
+  t.updated_at
+FROM public.trainer_relationships t
+WHERE t.trainer_id = current_setting('app.claude_ro_owner', true)::uuid OR t.trainee_id = current_setting('app.claude_ro_owner', true)::uuid;
+
 CREATE VIEW claude_ro.user_dietary_restrictions AS
 SELECT
   t.user_id,
@@ -1947,6 +2014,53 @@ SELECT
 FROM public.users t
 WHERE t.id = current_setting('app.claude_ro_owner', true)::uuid;
 
+CREATE VIEW claude_ro.weekly_checkin_exercises AS
+SELECT
+  t.id,
+  t.user_id,
+  t.checkin_id,
+  t.exercise_id,
+  t.exercise_name,
+  t.answer,
+  t.missed_rep,
+  t.effect,
+  t.offer_status,
+  t.applied_change_id,
+  t.deleted_at,
+  t.created_at,
+  t.updated_at
+FROM public.weekly_checkin_exercises t
+WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
+
+CREATE VIEW claude_ro.weekly_checkins AS
+SELECT
+  t.id,
+  t.user_id,
+  t.week_start,
+  t.applies_week_start,
+  t.status,
+  t.offered_at,
+  t.saved_at,
+  t.dismissed_at,
+  t.days_off_weekdays,
+  t.shorter_session_min,
+  t.pain_raised,
+  t.pain_exercise_name,
+  t.pain_exercise_id,
+  t.pain_where,
+  t.pain_offer_status,
+  t.pain_injury_id,
+  t.swap_exercise_name,
+  t.swap_exercise_id,
+  t.swap_offer_status,
+  t.swap_change_id,
+  t.deleted_at,
+  t.created_at,
+  t.updated_at,
+  t.days_off_written
+FROM public.weekly_checkins t
+WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
+
 CREATE VIEW claude_ro.workout_hr_stats AS
 SELECT
   t.workout_session_id,
@@ -1974,14 +2088,14 @@ SELECT
   t.phase_id,
   t.is_early_deload,
   t.phase_type,
-  t.program_session_id,
   t.hr_synced_at,
   t.was_override,
   t.intensity_mode,
   t.session_rpe,
   t.warmup_ended_at,
   t.deleted_at,
-  t.paused_sec
+  t.paused_sec,
+  t.plan_phase
 FROM public.workout_sessions t
 WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
 

@@ -1,10 +1,11 @@
 import { HealthResourceHeader } from './HealthResourceHeader';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
+import { View } from 'react-native';
 import { shiftDateStr, startOfWeekInTz, weekStartForDay } from '@trainingai/shared/date-utils';
-import { plural } from '@trainingai/shared/format/plural';
 import {
   AppText,
   Card,
+  ConfirmationCard,
   Icon,
   LineChart,
   ListRow,
@@ -12,15 +13,13 @@ import {
   ProgressBar,
   Sheet,
   Stack,
-  TouchSurface,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { weeklySpec } from '../../workouts/data/models';
 import { WeeklyTrainingCard } from '../../progress/WeeklyTrainingCard';
-import { ResourceStatus } from '../../workouts/components/ResourceStatus';
-import { SessionGlyph } from '../../workouts/components/SessionGlyph';
-import { useHealthData } from '../data/HealthDataProvider';
+import type { ResourceState } from '../../workouts/data/WorkoutResources';
+import { useHealthClock } from '../data/HealthDataProvider';
 import {
   activityHistorySpec,
   movementSpec,
@@ -29,22 +28,32 @@ import {
   trendsSpec,
 } from '../data/models';
 import {
+  APPLY_PRIOR_DATA_PATH,
+  activityCountLabel,
   activityRow,
+  applyPriorDataBody,
+  applyPriorDataPrompt,
+  PERIODIZATION_CAPTION,
   muscleVolumeCaption,
+  muscleVolumePhaseLine,
   movementRows,
-  periodizationRow,
+  TREND_UNITS,
   trendSeries,
+  trendTitleCaption,
   weekActivities,
 } from '../data/training-view';
 import { useReadableCueColor } from './RangeBar';
 import { ActivityDetails, type HealthActivity } from './ActivityDetails';
+import { PeriodizationRow } from './PeriodizationRow';
 import { MuscleVolumeFigure } from './MuscleVolumeFigure';
 import { TrainingCalendarCard } from './TrainingCalendarCard';
 import { activityIcon, activityTypesSpec } from '../../activities/data/models';
 import { useActivityLogs } from '../../activities/data/ActivityProvider';
+import { useWorkoutAction } from '../../workouts/data/useWorkoutAction';
+import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 
 function MovementCard() {
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const state = useWorkoutResource(movementSpec(shiftDateStr(today, -59), today));
   const { theme } = useTheme();
   const balance = movementRows(state.data?.muscles ?? []);
@@ -85,62 +94,64 @@ function MovementCard() {
   );
 }
 
+// The same state with nothing to report, so a second card on one request draws no second status.
+function settledState(state: ResourceState): ResourceState {
+  return { ...state, loading: false, refreshing: false, error: null };
+}
+
 // Duration and density over the last 14 days. The value axis, weekday names and the "N days
 // missing" note are on, so a gap reads as a gap and the line reads against round values; only a
 // reading with no neighbour gets a dot, as in the current app.
 function TrendChartCard({
   title,
+  units,
   series,
   color,
-  status,
+  state,
+  refresh,
 }: {
   title: string;
+  units: { caption: string; spoken: string };
   series: NonNullable<ReturnType<typeof trendSeries>>;
   color: string;
-  status?: ReactNode;
+  state: ResourceState;
+  refresh: () => void;
 }) {
+  const { theme } = useTheme();
   const cueColor = useReadableCueColor();
   const { change } = series;
-  // trend-sparkline.tsx: "Title — 14 days" with the missing-days note beside it and the change
-  // since last week at the right, all on one row.
+  // The title is the same header every card on the panel uses; the time frame and the missing-days
+  // note ride in its caption, and the change since last week sits before the refresh status.
   return (
     <Card>
-      <Stack direction="row" justify="space-between" align="center" gap="sm">
-        <AppText
-          variant="eyebrow"
-          tone="muted"
-          accessibilityRole="header"
-          style={{ flex: 1, letterSpacing: 0.5 }}
-        >
-          {title} — 14 days
-          {series.missing ? (
+      <HealthResourceHeader
+        title={title}
+        caption={trendTitleCaption(series.missing)}
+        state={state}
+        refresh={refresh}
+        trailing={
+          change ? (
             <AppText
-              variant="eyebrow"
-              tone="muted"
-              style={{ textTransform: 'none', letterSpacing: 0, fontWeight: '400', opacity: 0.7 }}
+              variant="micro"
+              tone={change.direction === 'same' ? 'muted' : undefined}
+              style={[
+                { marginLeft: theme.spacing.sm },
+                change.direction === 'same'
+                  ? null
+                  : { color: cueColor(change.direction === 'up' ? 'good' : 'bad') },
+              ]}
             >
-              {'  '}
-              {series.missing}
+              {change.text}
             </AppText>
-          ) : null}
-        </AppText>
-        {change && (
-          <AppText
-            variant="micro"
-            tone={change.direction === 'same' ? 'muted' : undefined}
-            style={
-              change.direction === 'same'
-                ? undefined
-                : { color: cueColor(change.direction === 'up' ? 'good' : 'bad') }
-            }
-          >
-            {change.text}
-          </AppText>
-        )}
-        {status}
-      </Stack>
+          ) : undefined
+        }
+      />
+      <AppText variant="caption" tone="muted">
+        {units.caption}
+      </AppText>
       <LineChart
         label={title}
+        unit={units.spoken}
         points={series.points}
         axisLabels={series.axisLabels}
         color={color}
@@ -165,11 +176,30 @@ export function TrainingPanel({
   openDay: (date: string) => void;
   openWeek: (week: string) => void;
 }) {
-  const { today, timezone } = useHealthData();
+  const { today, timezone } = useHealthClock();
   const { theme } = useTheme();
   const weekly = useWorkoutResource(weeklySpec);
   const muscles = useWorkoutResource(muscleSetsSpec);
+  const phaseLine = muscleVolumePhaseLine(muscles.data?.phase);
   const overview = useWorkoutResource(overviewSpec);
+  const resources = useWorkoutResources();
+  const priorData = useWorkoutAction();
+  const [applyingId, setApplyingId] = useState<string | null>(null);
+  // "Use prior data" marks a baseline done, so it asks first (#4436).
+  const [confirming, setConfirming] = useState<{ id: string; name: string } | null>(null);
+  async function applyPriorData(sessionId: string) {
+    setApplyingId(sessionId);
+    await priorData.run(async () => {
+      if (!resources) {
+        throw new Error('Sign in to apply prior data.');
+      }
+      await resources.write('POST', APPLY_PRIOR_DATA_PATH, applyPriorDataBody(sessionId), [
+        '/api/ai-periodization',
+      ]);
+      await resources.load(overviewSpec, true);
+    });
+    setApplyingId(null);
+  }
   const activity = useWorkoutResource(activityHistorySpec);
   const activityTypes = useWorkoutResource(activityTypesSpec);
   const activityLogs = useActivityLogs(
@@ -183,9 +213,6 @@ export function TrainingPanel({
   const duration = trendSeries(trends.data?.trends, (day) => day.sessionDurationMin);
   const density = trendSeries(trends.data?.trends, (day) => day.workoutDensity);
   const phaseColors: Record<string, string> = theme.training.phases;
-  const trendStatus = (
-    <ResourceStatus inline whenActive label="Workout trends" state={trends} refresh={trends.refresh} />
-  );
   return (
     <>
       <TrainingCalendarCard openDay={openDay} />
@@ -201,9 +228,7 @@ export function TrainingPanel({
         <WeeklyTrainingCard
           readable
           data={weekly.data}
-          status={
-            <ResourceStatus inline whenActive label="Training load" state={weekly} refresh={weekly.refresh} />
-          }
+          header={<HealthResourceHeader title="Training Load" state={weekly} refresh={weekly.refresh} />}
         />
       )}
       {!weekly.data && (
@@ -216,51 +241,44 @@ export function TrainingPanel({
           refresh={overview.refresh}
           icon="coach"
         />
+        <AppText variant="caption" tone="muted">
+          {PERIODIZATION_CAPTION}
+        </AppText>
         <Stack gap="sm">
           {overview.data?.sessions.map((session) => {
-            const row = periodizationRow(session);
             return (
-              <TouchSurface
+              <PeriodizationRow
                 key={session.sessionId}
-                accessibilityRole="button"
-                accessibilityLabel={`${session.sessionName}, ${row.label}`}
-                onPress={openPrograms}
-              >
-                <Stack
-                  direction="row"
-                  align="center"
-                  gap="md"
-                  style={{
-                    borderRadius: theme.radii.control,
-                    backgroundColor: `${theme.colors.background}99`,
-                    paddingHorizontal: theme.spacing.md,
-                    paddingVertical: theme.spacing.sm,
-                  }}
-                >
-                  <SessionGlyph
-                    icon={session.icon}
-                    position={0}
-                    size={theme.sizes.iconCompact}
-                    color={theme.colors.muted}
-                  />
-                  <Stack gap="none" style={{ flex: 1, minWidth: 0 }}>
-                    <AppText variant="label" numberOfLines={1}>
-                      {session.sessionName}
-                    </AppText>
-                    <AppText variant="micro" style={{ color: phaseColors[row.phase] }}>
-                      {row.label}
-                    </AppText>
-                  </Stack>
-                  {row.recency ? (
-                    <AppText variant="micro" tone="muted">
-                      {row.recency}
-                    </AppText>
-                  ) : null}
-                </Stack>
-              </TouchSurface>
+                session={session}
+                phaseColors={phaseColors}
+                busy={applyingId === session.sessionId && priorData.busy}
+                disabled={priorData.busy}
+                onOpen={openPrograms}
+                onApplyPriorData={() =>
+                  setConfirming({ id: session.sessionId, name: session.sessionName })
+                }
+              />
             );
           })}
         </Stack>
+        {confirming && (
+          <ConfirmationCard
+            message={applyPriorDataPrompt(confirming.name)}
+            confirmLabel="Confirm"
+            cancelLabel="Cancel"
+            onCancel={() => setConfirming(null)}
+            onConfirm={() => {
+              const { id } = confirming;
+              setConfirming(null);
+              void applyPriorData(id);
+            }}
+          />
+        )}
+        {priorData.error && (
+          <AppText variant="caption" tone="danger">
+            {priorData.error}
+          </AppText>
+        )}
         {overview.data && !overview.data.sessions.length && (
           <AppText variant="caption" tone="muted">
             No AI dynamic program active
@@ -274,6 +292,11 @@ export function TrainingPanel({
           refresh={muscles.refresh}
           caption={muscles.data?.muscles.length ? muscleVolumeCaption(muscles.data.muscles) : undefined}
         />
+        {!!muscles.data?.muscles.length && phaseLine && (
+          <AppText variant="caption" tone="muted">
+            {phaseLine}
+          </AppText>
+        )}
         {!!muscles.data?.muscles.length && <MuscleVolumeFigure muscles={muscles.data.muscles} />}
         {muscles.data && !muscles.data.muscles.length && (
           <AppText variant="caption" tone="muted">
@@ -283,37 +306,14 @@ export function TrainingPanel({
       </Card>
       <MovementCard />
       <Card padded={false}>
-        <Stack
-          direction="row"
-          justify="space-between"
-          align="center"
-          style={{
-            paddingHorizontal: theme.spacing.lg,
-            paddingVertical: theme.spacing.md,
-            borderBottomWidth: 1,
-            borderColor: theme.colors.border,
-          }}
-        >
-          <AppText
-            variant="cardTitle"
-            accessibilityRole="header"
-            style={{ flex: 1, color: theme.colors.brandText }}
-          >
-            Activities This Week
-          </AppText>
-          {thisWeek.length > 0 && (
-            <AppText variant="micro" tone="muted" style={{ fontWeight: '400' }}>
-              {plural(thisWeek.length, 'session', 'sessions')}
-            </AppText>
-          )}
-          <ResourceStatus
-            inline
-            whenActive
-            label="Activities This Week"
+        <View style={{ paddingHorizontal: theme.spacing.lg, paddingVertical: theme.spacing.md }}>
+          <HealthResourceHeader
+            title="Activities This Week"
+            caption={thisWeek.length > 0 ? activityCountLabel(thisWeek.length) : undefined}
             state={activity}
             refresh={activity.refresh}
           />
-        </Stack>
+        </View>
         {thisWeek.map((log, index) => {
           const row = activityRow(log);
           const icon = activityTypes.data?.activityTypes.find(
@@ -362,17 +362,22 @@ export function TrainingPanel({
       {duration && (
         <TrendChartCard
           title="Session Duration"
+          units={TREND_UNITS.duration}
           series={duration}
           color={theme.colors.brand}
-          status={trendStatus}
+          state={trends}
+          refresh={trends.refresh}
         />
       )}
       {density && (
         <TrendChartCard
           title="Workout Density"
+          units={TREND_UNITS.density}
           series={density}
           color={theme.scores.activity}
-          status={duration ? undefined : trendStatus}
+          // Both charts read one request: only the first carries its refresh status.
+          state={duration ? settledState(trends) : trends}
+          refresh={trends.refresh}
         />
       )}
       {!duration && !density && (

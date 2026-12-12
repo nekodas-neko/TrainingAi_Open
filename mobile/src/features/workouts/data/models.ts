@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isMarked } from '../../../core/sync/marked-answer.ts';
 import { ProgramWriteSchema } from '@trainingai/shared/validation/program-write';
 import { normalizeMuscle } from '@trainingai/shared/muscles';
 import {
@@ -261,6 +262,8 @@ export const dayExerciseSchema = z.object({
   setWeights: z.array(finite),
   sets: finite.nullable(),
   reps: z.array(finite),
+  /** The stored exercise volume; absent from a day log cached before it existed (#4255). */
+  volume: finite.nullable().optional(),
   timeToCompleteSet: finite.nullable(),
   loggedAt: text.nullable(),
   exerciseLogId: text,
@@ -270,8 +273,13 @@ export type DayExercise = z.infer<typeof dayExerciseSchema>;
 export const daySpec = (date: string) => ({
   path: '/api/day-log',
   query: { date },
+  // A lost read is named (#4547): such an answer never replaces a good copy of this day held for
+  // under half an hour. The log lists what the person did, so their own write ends the hold.
+  degraded: isMarked,
+  writeEndsHold: true,
   schema: z
     .object({
+      degraded: z.array(z.string()).optional(),
       date: text,
       exercises: z.array(dayExerciseSchema),
       workoutDurationsById: z
@@ -368,7 +376,16 @@ export const workoutHrSpec = (id: string) => ({
 });
 export const nextPrescriptionSpec = {
   path: '/api/next-session/prescription',
+  // A lost typed-starting-weight read is named (#4547): such an answer never replaces a good copy of
+  // this suggestion held for under half an hour. Only the saved suggestion for a session not yet
+  // started; a workout in progress is read and written by the journal, not by this view.
+  degraded: isMarked,
+  // The key has no date: a copy from yesterday is not held today.
+  holdWithinDay: true,
+  // It lists what the person is about to do: their own write ends the hold.
+  writeEndsHold: true,
   schema: z.object({
+    degraded: z.array(z.string()).optional(),
     isRestDay: z.boolean(),
     sessionName: text.optional(),
     source: z.enum(['driving', 'static', 'pending']).optional(),
@@ -377,6 +394,8 @@ export const nextPrescriptionSpec = {
       .array(
         z.object({
           name: text,
+          // #3896 step 7: absent from a server before it; the lift's "…" then does not show.
+          sessionExerciseId: z.uuid().optional().catch(undefined),
           exerciseType: z.enum(['weighted', 'bodyweight']),
           sets: z.array(
             z.object({ weightKg: finite.nullable(), reps: finite, restSec: finite }),
@@ -427,6 +446,10 @@ const aiExercise = z
     restSec: finite,
     deloaded: z.boolean().optional(),
     rationale: text.optional(),
+    // Why this lift's load was cut or pushed, or that an effort answer changed nothing. A bad value
+    // is no note, never a refusal of the whole plan.
+    autoregNote: text.optional().catch(undefined),
+    deloadNote: text.optional().catch(undefined),
     preDeload: z.object({ pct: finite, reps: finite, sets: finite }).optional(),
   })
   .passthrough();
@@ -461,6 +484,8 @@ export const periodizationSchema = z.object({
     .passthrough()
     .nullable(),
   signals: z.unknown().optional(),
+  /** #4258: the stored plan sets today's load (`prescriptionDrivesLoad`). Older servers do not send it. */
+  aiDrivesLoad: z.boolean().optional().catch(undefined),
 });
 /** /api/workout-data for one session, as Start reads it before a workout. */
 export const sessionPreparationSchema = z
@@ -470,8 +495,26 @@ export const sessionPreparationSchema = z
     session: z.unknown().optional(),
     exercises: z.array(z.unknown()),
     aiPrescriptionPending: z.boolean(),
+    // The reads the server could not make for this answer (#4547); present only then.
+    degraded: z.array(z.string()).optional(),
   })
   .passthrough();
+/**
+ * /api/workout-data for one session as the Start screen's preview reads it. A marked answer (a lost
+ * typed starting weight) never replaces a good copy of the preview held for under half an hour. The
+ * read Start makes when the lifter taps it is the journal's own, and is not held.
+ */
+export const sessionPreparationSpec = (sessionId: string, deload = false) => ({
+  path: '/api/workout-data',
+  query: { tab: sessionId, ...(deload ? { aiDeload: '1' } : {}) },
+  schema: sessionPreparationSchema,
+  ttl: 60_000,
+  degraded: isMarked,
+  // The key has no date: a copy from yesterday is not held today.
+  holdWithinDay: true,
+  // It lists what the person is about to do: their own write ends the hold.
+  writeEndsHold: true,
+});
 export const periodizationSpec = (
   id: string,
 ): ResourceSpec<z.infer<typeof periodizationSchema>> => ({

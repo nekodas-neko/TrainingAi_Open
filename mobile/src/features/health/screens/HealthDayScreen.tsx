@@ -1,6 +1,10 @@
+import { formatKg } from '@trainingai/shared/format/units';
+import { dayScoreRows, dayScoresSettled } from '../data/day-scores';
 import {
   TEMPERATURE_DEVIATION_LABEL,
   TEMPERATURE_DEVIATION_NOTE,
+  formatTemperatureC,
+  formatTemperatureDeviation,
   ouraTemperatureDeviationRow,
 } from '@trainingai/shared/format/temperature-deviation';
 import { useMemo, useState } from 'react';
@@ -17,7 +21,6 @@ import {
   AppText,
   Card,
   Grid,
-  IconButton,
   KeyValueGrid,
   LineChart,
   PageLayout,
@@ -30,7 +33,7 @@ import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { HistoryDay } from '../../workouts/screens/WorkoutHistoryScreen';
 import { useLocalOnlyWorkouts } from '../../workouts/data/useWorkoutView';
 import { hrTracePoints } from '../data/hr-trace';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import {
   energySpec,
   foodTimelineSpec,
@@ -54,7 +57,13 @@ export function HealthDayScreen({
   onBack: () => void;
 }) {
   const { theme } = useTheme();
-  const { today } = useHealthData();
+  const dayScoreColors = {
+    Readiness: theme.colors.brand,
+    HR: theme.tones.heart.foreground,
+    Sleep: theme.tones.sleep.foreground,
+    Move: theme.tones.nutrition.foreground,
+  };
+  const { today } = useHealthClock();
   const [date, setDate] = useState(initialDate);
   const state = useWorkoutResource(healthDaySpec(date));
   const parsed = healthDaySchema.safeParse(state.data);
@@ -78,21 +87,16 @@ export function HealthDayScreen({
   );
   return (
     <PageLayout
-      title={formatDateDisplay(date, 'long')}
+      title={formatDateDisplay(date, 'weekday-date-long')}
       onBack={onBack}
-      header={
-        <Stack direction="row" align="center">
-          <IconButton icon="back" label="Back to Health" onPress={onBack} />
-          <AppText variant="heading" style={{ flex: 1, textAlign: 'center' }}>
-            {formatDateDisplay(date, 'long')}
-          </AppText>
-          <StatusIndicator
-            label="Day records"
-            busy={state.loading}
-            error={state.error}
-            onRetry={state.refresh}
-          />
-        </Stack>
+      backLabel="Back to Health"
+      actions={
+        <StatusIndicator
+          label="Day records"
+          busy={state.loading}
+          error={state.error}
+          onRetry={state.refresh}
+        />
       }
     >
       <Stack direction="row" gap="xs" style={{ paddingHorizontal: theme.spacing.lg }}>
@@ -102,7 +106,7 @@ export function HealthDayScreen({
             feedback="none"
             disabled={day > today}
             accessibilityRole="button"
-            accessibilityLabel={day}
+            accessibilityLabel={formatDateDisplay(day, 'weekday-date-long')}
             accessibilityState={{ selected: day === date, disabled: day > today }}
             onPress={() => setDate(day)}
             style={{
@@ -112,6 +116,8 @@ export function HealthDayScreen({
               justifyContent: 'center',
               borderRadius: theme.radii.control,
               backgroundColor: day === date ? theme.colors.raised : 'transparent',
+              borderWidth: 1,
+              borderColor: day === date ? theme.off.dayEdge : 'transparent',
               opacity: day > today ? 0.3 : 1,
             }}
           >
@@ -124,33 +130,26 @@ export function HealthDayScreen({
       </Stack>
       <View style={{ paddingHorizontal: theme.spacing.lg }}>
         <Grid columns={4}>
-          {[
-            { label: 'Readiness', value: data?.scores?.readiness, color: theme.colors.brand },
-            {
-              label: 'HR',
-              value: data?.bodyMeta?.restingHeartRate,
-              color: theme.tones.heart.foreground,
-            },
-            {
-              label: 'Sleep',
-              value: data?.scores?.sleep,
-              color: theme.tones.sleep.foreground,
-            },
-            {
-              label: 'Move',
-              value: data?.scores?.activity,
-              color: theme.tones.nutrition.foreground,
-            },
-          ].map((row) => (
-            <Stack key={row.label} align="center">
-              <AppText variant="title" style={{ color: row.color }}>
-                {metricValue(row.value)}
-              </AppText>
+          {dayScoreRows(data, dayScoresSettled(state)).map((tile) => {
+            return (
+            <Stack key={tile.label} align="center">
+              {tile.muted ? (
+                <View style={{ minHeight: theme.typography.title.lineHeight, justifyContent: 'center' }}>
+                  <AppText variant="label" tone="muted" numberOfLines={1}>
+                    {tile.text}
+                  </AppText>
+                </View>
+              ) : (
+                <AppText variant="title" style={{ color: dayScoreColors[tile.label] }}>
+                  {tile.text}
+                </AppText>
+              )}
               <AppText variant="micro" tone="muted">
-                {row.label}
+                {tile.label}
               </AppText>
             </Stack>
-          ))}
+            );
+          })}
         </Grid>
       </View>
       <View style={{ flex: 1, paddingHorizontal: theme.spacing.lg }} {...swipe.panHandlers}>
@@ -179,7 +178,7 @@ export function DayReadThrough({
   date: string;
   readOnly?: boolean;
 }) {
-  const { today, timezone } = useHealthData();
+  const { today, timezone } = useHealthClock();
   const state = useWorkoutResource(healthDaySpec(date));
   const energy = useWorkoutResource(energySpec(date));
   const parsed = healthDaySchema.safeParse(state.data);
@@ -263,7 +262,13 @@ export function DayReadThrough({
       )}
       <ActivityDay logs={data.activityLogs} date={date} />
       <EnergyDay date={date} energy={energy.data} hr={data.hr} />
-      {data.sleep && <SleepNight compact night={{ ...data.sleep, date }} />}
+      {data.sleep && (
+        <SleepNight
+          compact
+          // #4254: the day's stored night HRV, the HRV card's number, over the source's own average.
+          night={{ ...data.sleep, date, overnightHrvMs: data.sleep.overnightHrvMs ?? data.bodyMeta?.hrvMs ?? null }}
+        />
+      )}
       {tempDeviation && (
         <Card>
           <KeyValueGrid
@@ -283,9 +288,9 @@ export function DayReadThrough({
         <Card>
           <KeyValueGrid
             rows={[
-              { label: 'Body temp', value: metricValue(data.bodyTemp.meanC, '°C', 1) },
+              { label: 'Body temp', value: formatTemperatureC(data.bodyTemp.meanC) },
               ...(data.bodyTemp.devC != null
-                ? [{ label: 'vs usual', value: metricValue(data.bodyTemp.devC, '°C', 2) }]
+                ? [{ label: 'vs usual', value: formatTemperatureDeviation(data.bodyTemp.devC) ?? '—' }]
                 : []),
             ]}
           />
@@ -326,7 +331,7 @@ export function DayReadThrough({
             Body composition
           </AppText>
           {body.weightKg != null && (
-            <AppText variant="title">{metricValue(body.weightKg, 'kg', 1)}</AppText>
+            <AppText variant="title">{formatKg(body.weightKg)}</AppText>
           )}
           <KeyValueGrid rows={rows} />
         </Card>

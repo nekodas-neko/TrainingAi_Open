@@ -1,5 +1,4 @@
 import { randomUUID } from 'expo-crypto';
-import type { MealType } from '@trainingai/shared/types/nutrition';
 import { useEffect, useRef, useState } from 'react';
 import { TouchSurface } from '../../../shared/ui/TouchSurface';
 import { z } from 'zod';
@@ -25,6 +24,8 @@ import {
   slotOf,
   type Slot,
 } from '../data/resolve-estimate';
+import { saveErrorMessage } from '../../nutrition/data/food-values';
+import { formatKcal } from '@trainingai/shared/format/number';
 
 type Nutrition = ReturnType<typeof useNutrition>;
 type Step = 'choices' | 'picker';
@@ -85,7 +86,7 @@ export function EstimatedMeals({
       then?.();
       return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save this change.');
+      setError(saveErrorMessage(cause, 'Could not save this change.'));
       return false;
     } finally {
       guard.current = false;
@@ -100,12 +101,18 @@ export function EstimatedMeals({
     n.loaded.includes('logs:' + date) &&
     n.loaded.includes('answers:' + date) &&
     n.view.mealTypes.length > 0;
+  // The values the effect reads but must not re-run on: they are rebuilt every render, and the
+  // request id is what makes it happen once.
+  const latest = useRef({ n, date, recorded, rows, run });
+  latest.current = { n, date, recorded, rows, run };
+  const store = n.store;
   useEffect(() => {
-    if (!request || handled.current === request.id || !n.store || !meals.length || !dataReady)
+    const { n, date, recorded, rows, run } = latest.current;
+    if (!request || handled.current === request.id || !store || !meals.length || !dataReady)
       return;
     // Not claimed until the meal is found: on a cold start it can be missing until the plan has
     // loaded, and the effect has to run again for it.
-    const target = reminderTarget(request.planMealId, meals, n.view.mealTypes as unknown as MealType[]);
+    const target = reminderTarget(request.planMealId, meals, n.view.mealTypes);
     if (!target) return;
     const { meal, mealTypeId } = target;
     handled.current = request.id;
@@ -125,9 +132,7 @@ export function EstimatedMeals({
     else if (request.action === 'skipped')
       void run(() => skipAssumed(n, slot, date)).then((ok) => ok || show('choices'));
     else show(request.action === 'else' ? 'picker' : 'choices');
-    // `rows`, `recorded`, `run` and `n` are rebuilt every render; the request id is what makes
-    // this happen once.
-  }, [request, n.store, meals, dataReady]);
+  }, [request, store, meals, dataReady]);
 
   const dashed = {
     borderStyle: 'dashed' as const,
@@ -262,7 +267,7 @@ function Picker({
               title={food.name}
               subtitle={food.brand ?? undefined}
               trailing={
-                <AppText tone="muted">{Math.round(food.calories)} kcal</AppText>
+                <AppText tone="muted">{formatKcal(food.calories)}</AppText>
               }
               divider={index < list.length - 1}
               disabled={busy}
@@ -285,7 +290,7 @@ function Picker({
               <ListRow
                 key={meal.id ?? meal.position}
                 title={meal.name}
-                trailing={<AppText tone="muted">{Math.round(meal.targetCalories)} kcal</AppText>}
+                trailing={<AppText tone="muted">{formatKcal(meal.targetCalories)}</AppText>}
                 divider={index < fromPlan.length - 1}
                 disabled={busy}
                 onPress={() => void run(() => ateOtherPlanMeal(n, slot, meal, date, randomUUID))}

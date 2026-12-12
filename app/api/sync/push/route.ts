@@ -10,13 +10,18 @@ import { readJsonLimited } from '@trainingai/shared/http/request-guards';
 import { withUserWriteBarrier, CUT_OFF } from '@/lib/data/postgres/user-write-barrier';
 import { SUPERSEDED_WARNING, UNSTAMPED_WARNING } from '@trainingai/shared/sync/edited-at';
 import { settleWalkingPlanSoon } from '@/lib/health/walking-plan-service';
+import { logError } from '@/lib/observability/log-error'
+import { LOST_READ_TEXT, STORED_WITHOUT_READ_WARNING } from '@trainingai/shared/errors';
+import { reportWithheldOnce, reportStoredWithoutReadOnce } from '@/lib/health/withheld-write-report';
+import { todayInTz, DEFAULT_TZ } from '@trainingai/shared/date-utils';
 
 /**
  * The envelope caps the batch at 100 mutations, and the largest bounded domain — `workout_log`,
- * whose every array caps at 20 and every string at 200 — measures 6,010 bytes at its own limits, so
- * a full batch of the worst case is 0.57 MB. 4 MB is seven times that.
+ * whose every array caps at 20 and every string at 200 — measures 18,450 bytes at its own limits
+ * (including the per-set answers of #4159), so a full batch of the worst case is 1.8 MB. 4 MB is
+ * twice that.
  *
- * Stated honestly: 0.57 MB is measured for that one domain. `MutationSchema.payload` is
+ * Stated honestly: 1.8 MB is measured for that one domain. `MutationSchema.payload` is
  * `z.record(z.string(), z.unknown())`, so the envelope does not bound the other eighteen — their
  * per-domain schemas do, inside `pushMutations`, after this parse. The headroom is what covers them.
  * **Do not lower this without re-measuring**: this is the outbox, and a rejected batch is the
@@ -113,6 +118,13 @@ export async function POST(req: NextRequest) {
     // server fault, and reporting those would bury real failures in routine noise — the same
     // reasoning `app/api/exercises` uses to report only past its duplicate-name branch.
     const retryable = result.errors.filter(e => e.retryable);
+    // #4581: a set or a finish refused because the session's periodization read was lost. The phone sends it
+    // again every sync while the read stays down, so each person-day is reported once, on top of the per-push row.
+    for (const e of retryable) {
+      if (e.error.includes(LOST_READ_TEXT)) {
+        reportWithheldOnce(userId, todayInTz(session.user?.timezone ?? DEFAULT_TZ), e.domain === 'workout_log' ? 'set log (workout_log)' : 'workout finish (complete_workout)', [e.domain === 'workout_log' ? 'session phase' : 'session periodization'])
+      }
+    }
     if (retryable.length > 0) {
       // One row per push, not per mutation. A 100-mutation batch against a dead database would
       // otherwise write 100 near-identical rows, and `error_events` is a table this repo has
@@ -139,7 +151,11 @@ export async function POST(req: NextRequest) {
     const allWarnings = result.warnings ?? [];
     const superseded = allWarnings.filter(w => w.warning === SUPERSEDED_WARNING);
     const unstamped = allWarnings.filter(w => w.warning === UNSTAMPED_WARNING);
-    const discarded = allWarnings.filter(w => w.warning !== SUPERSEDED_WARNING && w.warning !== UNSTAMPED_WARNING);
+    // #4581: a set or finish stored without a read that keeps failing: reported once per person-day, not as a discarded value.
+    for (const w of allWarnings.filter(x => x.warning === STORED_WITHOUT_READ_WARNING)) {
+      reportStoredWithoutReadOnce(userId, todayInTz(session.user?.timezone ?? DEFAULT_TZ), w.domain === 'workout_log' ? 'set log (workout_log)' : 'workout finish (complete_workout)', [w.domain === 'workout_log' ? 'session phase' : 'session periodization'])
+    }
+    const discarded = allWarnings.filter(w => w.warning !== SUPERSEDED_WARNING && w.warning !== UNSTAMPED_WARNING && w.warning !== STORED_WITHOUT_READ_WARNING);
     if (discarded.length) {
       reportServerError(
         new Error(`sync/push: ${discarded.length} mutation(s) had a value discarded — first: ${discarded[0].warning}`),
@@ -168,7 +184,7 @@ export async function POST(req: NextRequest) {
       rejected.length ? { ...result, errors: [...rejected, ...result.errors] } : result,
     );
   } catch (err) {
-    console.error('[sync/push] pushMutations threw', err);
+    logError('[sync/push] pushMutations threw', err);
     reportServerError(err, { userId, url: req.nextUrl.pathname });
     return NextResponse.json({ error: 'Sync push failed' }, { status: 500 });
   }

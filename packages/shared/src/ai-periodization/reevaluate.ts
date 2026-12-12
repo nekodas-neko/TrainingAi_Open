@@ -1,6 +1,6 @@
 import type { AiPrescription, AiPrescriptionExercise } from '@trainingai/shared/types/ai-periodization'
 import { computePerExerciseDeload, RECENTLY_TRAINED_NOTE_PREFIX, type PerExerciseDeloadInput } from './per-exercise-deload'
-import { shouldTriggerEmergencyDeload, type EmergencySignals, type EmergencyState } from './emergency-deload'
+import { shouldTriggerEmergencyDeload, emergencyDeloadTrigger, type EmergencySignals, type EmergencyState } from './emergency-deload'
 import type { IllnessFlag } from '@trainingai/shared/health/illness-radar'
 import { recostPrescription, rowNumbersMoved, type FigureSignals } from './prescription-figures'
 import { prescriptionAgedOut } from './prescription-expiry'
@@ -106,7 +106,12 @@ export function reevaluatePrescriptionForToday(
   signals: ReevaluationSignals,
   // `sessionsInPhase` (#3876): absent, a finished deload is not checked (`deloadEndDue`).
   // `programDeload`: an aligned program's deload ends at the program's cap instead.
-  state: EmergencyState & { sessionsInPhase?: number; programDeload?: ProgramDeloadCheck | null },
+  state: EmergencyState & { sessionsInPhase?: number; programDeload?: ProgramDeloadCheck | null;
+    // #3900 third review (3): a workout of this type is under way (`isSessionUnderWay`). Time passing
+    // (an expiry, a deload's end) does not re-plan it, and a signal that would re-plan it (a sick or
+    // heavy-soreness report) lightens its remaining rows here instead, because generation holds an
+    // under-way plan and a re-plan could not land. Absent, every line below is as it was.
+    underWay?: boolean },
   now = new Date(),
   // Issue 2592: the inputs `prescriptionFigures` costs a row with. Present, a deload or revert that
   // moves a row's numbers re-costs the two whole-session figures through that one function; absent
@@ -139,10 +144,11 @@ export function reevaluatePrescriptionForToday(
   // the emergency-deload suppression below owned. That suppression only reads an UNEXPIRED pending
   // deload, so ageing an expired offer out cannot race it, and the exemption left every expired offer
   // in place: a week-old rest day (#3700) and a pending stay, which drives load (#3714).
-  if (prescriptionAgedOut(state, now)) {
+  const underWay = state.underWay === true
+  if (!underWay && prescriptionAgedOut(state, now)) {
     return { prescription, changed: false, needsRegenerate: true }
   }
-  if (deloadEndDue(prescription, state, state.programDeload)) {
+  if (!underWay && deloadEndDue(prescription, state, state.programDeload)) {
     return { prescription, changed: false, needsRegenerate: true }
   }
 
@@ -161,7 +167,8 @@ export function reevaluatePrescriptionForToday(
     repCompletionRate: null,
     selfReportedSick: signals.selfReportedSick,
   }
-  if (shouldTriggerEmergencyDeload(emergencySignals, state, now)) {
+  const emergency = shouldTriggerEmergencyDeload(emergencySignals, state, now)
+  if (emergency && !underWay) {
     return { prescription, changed: false, needsRegenerate: true }
   }
 
@@ -173,13 +180,28 @@ export function reevaluatePrescriptionForToday(
     signals.recentlyTrainedMusclesInSession ?? [],
   )
 
-  if (perEx.outcome === 'whole_session') {
+  if (perEx.outcome === 'whole_session' && !underWay) {
     return { prescription, changed: false, needsRegenerate: true }
   }
 
   const illnessDeload = signals.illnessFlag === 'elevated' || signals.illnessFlag === 'fever'
   const nowDeloadedIds = perEx.outcome === 'per_exercise' ? new Set(perEx.deloadedIds) : new Set<string>()
   const notes: Record<string, string> = { ...perEx.notes }
+  // Under way, the re-plan a signal calls for cannot land, so every row is lightened (the per-exercise
+  // deload, applied to the whole session) with the reason the re-plan would have given.
+  if (underWay && (emergency || perEx.outcome === 'whole_session')) {
+    // The reason shown is the one that fired: the emergency trigger's own note (illness, or several
+    // sore muscles after a recent session), never "unwell" for a session lightened for soreness.
+    const emergencyNote = emergency ? emergencyDeloadTrigger(emergencySignals)?.note : undefined
+    const soreNote = perEx.outcome === 'whole_session' && perEx.matchedMuscles.length > 0
+      ? `Deload — ${perEx.matchedMuscles.map(m => m.toLowerCase()).join(' & ')} still sore`
+      : undefined
+    const wholeNote = soreNote ?? emergencyNote ?? 'Deload — several muscles are sore'
+    for (const ex of signals.exercises) {
+      nowDeloadedIds.add(ex.sessionExerciseId)
+      if (!notes[ex.sessionExerciseId]) notes[ex.sessionExerciseId] = wholeNote
+    }
+  }
   if (illnessDeload) {
     for (const ex of signals.exercises) {
       nowDeloadedIds.add(ex.sessionExerciseId)
@@ -195,7 +217,13 @@ export function reevaluatePrescriptionForToday(
   const deloadIsPrescribed = prescription.deload === true || state.phase === 'deload'
   // #3713: a revert puts back the recorded full numbers, capped to the phase the plan's loads were
   // written for. A plan stored before the cap reached `preDeload` recorded the model's raw count.
-  const revertSetsCap = phaseSetsMax(signals.trainingGoal, phaseOfLoads(prescription, state.phase)) ?? Infinity
+  // The cap is for a count the MODEL chose. A rules plan (the model was unavailable, #2110) carries the
+  // program's own set counts, which the engine does not cap anywhere else, so reverting a deload must
+  // give them back as written. Only `source: 'rules'` is recorded: a model plan has no source, so a plan
+  // with none keeps the cap, as before.
+  const revertSetsCap = prescription.source === 'rules'
+    ? Infinity
+    : phaseSetsMax(signals.trainingGoal, phaseOfLoads(prescription, state.phase)) ?? Infinity
   let changed = false
   const exercises: AiPrescriptionExercise[] = prescription.exercises.map(ex => {
     const wasDeloaded = ex.deloaded === true
@@ -225,11 +253,46 @@ export function reevaluatePrescriptionForToday(
         deloaded: false,
         deloadNote: undefined,
         preDeload: undefined,
+        // #4126: a record of the model's own numbers belongs to the deload this row has just left; kept, a later
+        // phase change could restore it over the full-load numbers put back here.
+        preSoreness: undefined,
         // #3764: a plan deloaded for an untouched suggestion goes back to full load and says why.
         ...(perEx.recentNotes[ex.sessionExerciseId] && !ex.autoregNote?.includes(RECENTLY_TRAINED_NOTE_PREFIX) && {
           autoregNote: [ex.autoregNote, perEx.recentNotes[ex.sessionExerciseId]].filter(Boolean).join(' · '),
         }),
       }
+    }
+    if (!isDeloaded && wasDeloaded && ex.modelDeload && ex.preSoreness) {
+      // #4126: the signal that lightened this model-written row has cleared: its own numbers and note go
+      // back, exactly as the model wrote them (`preDeload` is untouched: it is what `Full` restores).
+      const { preSoreness, ...rest } = ex
+      const { deloadNote: wroteNote, fullRestSec: _budgetOnly, ...numbers } = preSoreness // #4137: `fullRestSec` is a re-fit's bookkeeping, not a row field
+      changed = true
+      const restored: AiPrescriptionExercise = { ...rest, ...numbers }
+      if (wroteNote === undefined) delete restored.deloadNote
+      else restored.deloadNote = wroteNote
+      return restored
+    }
+    if (isDeloaded && wasDeloaded && ex.modelDeload) {
+      // #4087: a row deloaded because the MODEL wrote the deload (not by this function) still answers a
+      // soreness or illness signal as it did before the model's deload was flagged: it takes the
+      // per-exercise override, and is never heavier than that. Per field the lighter: the fewer sets and
+      // the lower bar, with the override's reps and rest. `preDeload` stays the program's numbers.
+      const next = {
+        sets: Math.min(ex.sets, perEx.override.sets),
+        reps: perEx.override.reps,
+        pct: Math.min(ex.pct, perEx.override.pct),
+        restSec: perEx.override.restSec,
+      }
+      const note = notes[ex.sessionExerciseId]
+      if (next.sets !== ex.sets || next.reps !== ex.reps || next.pct !== ex.pct || next.restSec !== ex.restSec
+        || (note && note !== ex.deloadNote)) {
+        changed = true
+        // #4126: what the row was before the first lightening, kept so the clear can put it back.
+        const before = ex.preSoreness ?? { sets: ex.sets, reps: ex.reps, pct: ex.pct, restSec: ex.restSec, deloadNote: ex.deloadNote }
+        return { ...ex, ...next, preSoreness: before, ...(note && { deloadNote: note }) }
+      }
+      return ex
     }
     if (isDeloaded && wasDeloaded) {
       // Still sore — refresh the note (matched muscle labels can shift day to day).

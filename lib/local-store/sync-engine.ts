@@ -17,6 +17,7 @@ import type {
   LocalProgramSession, LocalSessionExercise, LocalSchedule, LocalScheduleDay,
   LocalStyleSet,
 } from './types';
+import { logError } from '@/lib/observability/log-error'
 
 const MIN_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -482,7 +483,10 @@ export async function pullDelta(userId: string, force = false, fullResync = fals
     syncStatus:    'synced' as const,
   } satisfies LocalPrescribedRun));
 
-  const programs = (raw.programs as Record<string, unknown>[]).map(r => ({
+  // #4145: a deleted program rides the delta with `deletedAt` set. The device mirror holds no tombstone
+  // (and so needs no schema change): the program is left out here and the roster prune below removes
+  // the copy it already holds, children and all. An undo sends it again with `deletedAt` null.
+  const programs = (raw.programs as Record<string, unknown>[]).filter(r => !r.deletedAt).map(r => ({
     id:                     String(r.id),
     name:                   String(r.name),
     isActive:               Boolean(r.isActive),
@@ -775,7 +779,7 @@ export async function pullDelta(userId: string, force = false, fullResync = fals
           delta.personalRecords = personalRecords;
         } catch (err) {
           // Same as the applyDelta failure below: a broken local schema throws here, so report a failed page.
-          console.error('[pullDelta] reading local bests failed — local store may be out of schema:', err);
+          logError('[pullDelta] reading local bests failed — local store may be out of schema:', err);
           bestsReadFailed = true;
           return;
         }
@@ -811,7 +815,7 @@ export async function pullDelta(userId: string, force = false, fullResync = fals
         };
       } catch (err) {
         // A read that fails here must not cost the pull: count the page as the old code did.
-        console.error('[pullDelta] reading held rows failed — counting every pulled row as a change:', err);
+        logError('[pullDelta] reading held rows failed — counting every pulled row as a change:', err);
         fresh = {
           biometrics: true, programs: true, workouts: true, nutrition: true, supplements: true, activity: true,
           fitnessTests: true, running: true, injuries: true, ouraDaily: true, dayCheckins: true, mealPlans: true,
@@ -830,7 +834,7 @@ export async function pullDelta(userId: string, force = false, fullResync = fals
     // out of pullDelta into a bare .catch(() => null), so the owner saw "Sync failed" with no
     // clue that the fault was on the device (2026-08-02). Report it as a failed page: the caller
     // already backs off correctly, and the cause is now in the device log.
-    console.error('[pullDelta] applyDelta failed — local store may be out of schema:', err);
+    logError('[pullDelta] applyDelta failed — local store may be out of schema:', err);
     return null;
   }
   if (abandoned || bestsReadFailed) return null;
@@ -1408,7 +1412,7 @@ async function pushMutationsOnce(userId: string, ungatedStore?: LocalStore, sign
       // The entry stays queued and the next push retries it, which self-heals as soon as the
       // local write works. The cost is that a permanently-throwing arm retries forever — loud
       // in the log, and strictly better than the silent permanent strand it replaces.
-      console.error('[sync] confirm failed, leaving mutation queued:', m.domain, err);
+      logError(`[sync] confirm failed, leaving mutation queued: ${m.domain}`, err);
     }
   }
 

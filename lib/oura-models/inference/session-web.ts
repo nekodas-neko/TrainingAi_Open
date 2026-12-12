@@ -10,6 +10,7 @@
  * per-epoch stage argmax matches exactly and the continuous heads agree to ~1e-6.
  */
 import type { InferenceSession } from 'onnxruntime-web'
+import { logWarn } from '@/lib/observability/log-error'
 
 const sessionCache = new Map<string, Promise<InferenceSession | null>>()
 
@@ -35,7 +36,7 @@ async function createWebSession(loadBytes: () => Promise<Uint8Array>): Promise<I
     const bytes = await loadBytes()
     return await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] })
   } catch (err) {
-    console.warn('[oura-models/web] failed to load WASM session:', err)
+    logWarn('[oura-models/web] failed to load WASM session:', err)
     return null
   }
 }

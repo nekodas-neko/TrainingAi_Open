@@ -10,6 +10,7 @@
  * The repository is a stub: every read the signals do not care about returns nothing.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { illnessZScores } from '@trainingai/shared/health/illness-radar'
 import { aggregateSignals } from '../signals'
@@ -18,6 +19,9 @@ const TZ = 'Australia/Brisbane'
 const USER = 'u-3077'
 const SESSION = 'ps-1'
 const today = todayInTz(TZ)
+// #4534: the code under test works out "today" itself. Hold the clock at local midday of the seeded day
+// (only `Date` is faked), so a run that crosses local midnight reads the day it seeded (as #4526 did).
+holdClockAtMiddayOf(today, TZ)
 const day = (offset: number) => shiftDateStr(today, offset)
 
 const stored: Record<string, unknown[] | null> = {}

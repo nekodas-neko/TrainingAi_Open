@@ -1,3 +1,5 @@
+import { plural } from '@trainingai/shared/format/plural';
+import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { useState } from 'react';
 import {
   AppButton,
@@ -8,11 +10,12 @@ import {
   Sheet,
   Stack,
 } from '../../../shared/ui';
-import { displayOneRm, oneRmLabel } from '@trainingai/shared/1rm';
+import { oneRmLabel } from '@trainingai/shared/1rm';
 import type { WorkoutExercise, WorkoutRecord } from '../logging/workout';
 import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
 import { previousValueChanges } from '../logging/reuse';
 import { formatSetLoad } from '../logging/targets';
+import { oneRmTextIn } from '../logging/preferences';
 import { useWorkoutResource } from '../data/WorkoutDataProvider';
 import { exerciseHistorySpec } from '../data/models';
 
@@ -41,13 +44,14 @@ export function PreviousSession({
   );
   const source = sources?.length === 1 ? sources[0] : null;
   const changes = previousValueChanges(exercise);
+  const rm = oneRmTextIn(exercise.estimated1rm, exercise.exerciseType, exercise.weightUnit);
   return (
     <Card>
       <AppText variant="micro" tone="muted">
         {exercise.lastDate?.replace(/\//g, '-') === workout.date
           ? 'Earlier today'
           : 'Previous session'}
-        {exercise.lastDate ? ` - ${exercise.lastDate}` : ''}
+        {exercise.lastDate ? ` - ${formatDateDisplay(exercise.lastDate, 'short')}` : ''}
       </AppText>
       <Stack direction="row" align="center" gap="md">
         <Stack direction="row" wrap gap="xs" style={{ flex: 1 }}>
@@ -56,7 +60,7 @@ export function PreviousSession({
               const weight = exercise.lastWeights[index];
               const label =
                 weight === undefined
-                  ? `${reps} reps - load unavailable`
+                  ? `${plural(reps, 'rep', 'reps')} - load unavailable`
                   : formatSetLoad(exercise, {
                       weight: String(weight),
                       reps: String(reps),
@@ -78,13 +82,13 @@ export function PreviousSession({
             </AppText>
           )}
         </Stack>
-        {exercise.estimated1rm !== null && (
+        {rm !== null && (
           <Stack align="center" gap="xs">
             <AppText variant="micro" tone="muted">
               {oneRmLabel(exercise.exerciseType)}
             </AppText>
             <AppText variant="heading" tone="brand">
-              {displayOneRm(exercise.estimated1rm, exercise.exerciseType).text}
+              {rm}
             </AppText>
           </Stack>
         )}
@@ -106,7 +110,7 @@ export function PreviousSession({
         onClose={() => setPreview(null)}
       >
         <AppText variant="caption" tone="muted">
-          Source: {exercise.lastDate}. {source?.isDeload ? 'Deload session. ' : ''}
+          Source: {formatDateDisplay(exercise.lastDate ?? '', 'short')}. {source?.isDeload ? 'Deload session. ' : ''}
           {workout.isBaseline ? 'Current workout is a baseline. ' : ''}
           {exercise.deloaded ? 'Current exercise is deloaded. ' : ''}
           {exercise.lastReps.length !== exercise.sets.length

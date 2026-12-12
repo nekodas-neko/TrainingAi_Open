@@ -1,9 +1,11 @@
+import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import type { BodyBatteryLabel } from "@trainingai/shared/health/body-battery-band";
 import { useTheme } from "../../../shared/theme/ThemeProvider";
 import { AppText, ProgressBar, Stack } from "../../../shared/ui";
 import { energySpec } from "../../health/data/models";
 import { useWorkoutResource } from "../../workouts/data/WorkoutDataProvider";
 import { batteryColor, dayTotalFigures } from "../data/display";
+import { BatteryDrained } from "./BatteryDrained";
 import { useNutrition } from "../data/NutritionProvider";
 import { useRecordedIntake } from "../data/useRecordedIntake";
 
@@ -49,10 +51,10 @@ export function DayTotals({
       <Stack gap="xs">
         <Stack direction="row" justify="space-between" align="baseline">
           <AppText variant="label" style={{ fontVariant: ["tabular-nums"] }}>
-            {Math.round(calories).toLocaleString()}
+            {formatCount(calories)}
             <AppText variant="caption" tone="muted">
               {budget != null
-                ? ` / ${Math.round(budget).toLocaleString()} kcal`
+                ? ` / ${formatKcal(budget)}`
                 : " kcal"}
             </AppText>
           </AppText>
@@ -63,7 +65,7 @@ export function DayTotals({
               style={{ fontVariant: ["tabular-nums"] }}
             >
               {remaining > 0
-                ? `${Math.round(remaining).toLocaleString()} left`
+                ? `${formatCount(remaining)} left`
                 : "Goal reached"}
             </AppText>
           )}
@@ -109,9 +111,7 @@ export function DayTotals({
             {battery.current}
           </AppText>
           {battery.drained > 0 && (
-            <AppText variant="micro" tone="danger">
-              down {Math.round(battery.drained)}
-            </AppText>
+            <BatteryDrained drained={battery.drained} />
           )}
         </Stack>
       )}

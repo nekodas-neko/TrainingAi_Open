@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { buildWorkoutExercises, type BuildWorkoutExercisesCtx } from '@trainingai/shared/workout/session-data'
 import type { ProgramSession } from '@trainingai/shared/types/program'
+import type { StyleSet } from '@trainingai/shared/types/progression'
 import type { AiPrescription, AiPrescriptionExercise } from '@trainingai/shared/types/ai-periodization'
 
 const EX_ID = 'sess-ex-1'
@@ -65,6 +66,11 @@ function baseCtx(overrides: Partial<BuildWorkoutExercisesCtx> = {}): BuildWorkou
     ...overrides,
   }
 }
+
+// A full StyleSet row, as the repository returns it — the ids are fixture values.
+const styleSet = (setNumber: number, pct: number): StyleSet => ({
+  id: `ss-${setNumber}`, styleId: 's1', setNumber, pct, reps: 10, restSec: 90, useFor1rm: false,
+})
 
 describe('buildWorkoutExercises — manual Home "Deload" wiring into AI-driven load (Q-109)', () => {
   it('a normal AI-driven session (aiDeload false) is untouched', () => {
@@ -160,11 +166,11 @@ describe('buildWorkoutExercises — a confirmed early-deload WEEK reduces AI-dri
       exercises: [{ ...session.exercises[0], id: 'other-ex', exerciseRole: 'accessory', styleId: 's1' }],
     }
     const ctx = baseCtx({ aiDeload: false, isDeloadActive: true })
-    const style = [{ pct: 60, reps: 10, restSec: 90, useFor1rm: false }]
+    const style = [styleSet(1, 60)]
     const [ex] = buildWorkoutExercises(accessorySession, {
       ...ctx,
       styleById: new Map([['s1', style]]),
-      styles: [{ id: 's1', name: 'Base', userId: 'u', sets: style } as never],
+      styles: [{ id: 's1', name: 'Base', userId: 'u', sets: style }],
     })
     expect(ex.progressionStyle![0].pct).toBeLessThanOrEqual(60)
     expect(ex.progressionStyle![0].pct).toBe(50)
@@ -177,7 +183,7 @@ describe('buildWorkoutExercises — a confirmed early-deload WEEK reduces AI-dri
 // 50% / 2 sets beside an accessory unchanged at 75% / 3. Owner decision 2026-08-12: lighten
 // every exercise, so a deload week means what it says.
 describe('buildWorkoutExercises — a deload reduces exercises the AI does not prescribe (Q-185)', () => {
-  const accessoryStyle = [{ pct: 75, reps: 10, restSec: 90, useFor1rm: false }, { pct: 75, reps: 10, restSec: 90, useFor1rm: false }, { pct: 75, reps: 10, restSec: 90, useFor1rm: false }]
+  const accessoryStyle = [styleSet(1, 75), styleSet(2, 75), styleSet(3, 75)]
   const accessorySession: ProgramSession = {
     ...session,
     exercises: [{ ...session.exercises[0], id: 'unprescribed-ex', exerciseRole: 'accessory', styleId: 's1' }],
@@ -185,7 +191,7 @@ describe('buildWorkoutExercises — a deload reduces exercises the AI does not p
   const withStyle = (over: Partial<BuildWorkoutExercisesCtx>) => ({
     ...baseCtx(over),
     styleById: new Map([['s1', accessoryStyle]]),
-    styles: [{ id: 's1', name: 'Base', userId: 'u', sets: accessoryStyle } as never],
+    styles: [{ id: 's1', name: 'Base', userId: 'u', sets: accessoryStyle }],
   })
 
   it('reduces an accessory the prescription does not name, during a deload WEEK', () => {

@@ -1,3 +1,6 @@
+import { memo } from 'react';
+import { formatKcal, formatWaterMl } from '@trainingai/shared/format/number';
+import { formatCount } from '@trainingai/shared/format/number';
 import {
   balanceZone,
   barProgress,
@@ -28,25 +31,26 @@ import { balanceProvenance, budgetLine } from '../../nutrition/data/budget-line'
 import { budgetEnergyModel } from '../../nutrition/data/energy-model';
 import { useNutrition } from '../../nutrition/data/NutritionProvider';
 import { useRecordedIntake } from '../../nutrition/data/useRecordedIntake';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { energySpec, goalsSpec, trendsSpec } from '../data/models';
 import { ouraStatsSpec, ringBatterySpec } from '../data/body-models';
-import { readingAge } from '../../devices/data/ring-battery';
-import { todayNonWearSec, waterGoalText, waterText, weekdayAxis, wornSeconds } from '../data/body-view';
+import { readingAge, ringBatteryTone, ringBatteryWord } from '../../devices/data/ring-battery';
+import { useRingAlertLevel } from '../../devices/useRingAlertLevel';
+import { TREND_CHANGE_FORMAT, mlToLitres, todayNonWearSec, waterGoalText, dateAxis, wornSeconds } from '../data/body-view';
 import type { HealthDetail } from '../screens/HealthDetailScreen';
 import { HealthMetricCard } from './HealthMetricCard';
 import { HealthResourceHeader } from './HealthResourceHeader';
 import { useCueColor } from './RangeBar';
 
-const signed = (value: number) => `${value >= 0 ? '+' : ''}${Math.round(value).toLocaleString()}`;
+const signed = (value: number) => `${value >= 0 ? '+' : ''}${formatCount(value)}`;
 
 /**
  * Energy Balance: kcal left today and the "Well under so far" style verdict, the budget bar, the
  * Eaten, Burned and Net tiles, the maintenance estimate and an explanation behind a toggle.
  */
-export function EnergyBalanceCard() {
+function EnergyBalanceCardImpl() {
   const { theme } = useTheme();
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   const energy = useWorkoutResource(energySpec(today));
   const balance = energy.data?.balance ?? null;
   const intake = useRecordedIntake(today, balance);
@@ -75,7 +79,7 @@ export function EnergyBalanceCard() {
           {remaining !== null && (
             <Stack gap="xxs">
               <AppText variant="title" style={{ fontVariant: ['tabular-nums'] }}>
-                {Math.round(Math.abs(remaining)).toLocaleString()}{' '}
+                {formatCount(Math.abs(remaining))}{' '}
                 <AppText variant="caption" tone="muted">
                   kcal {remaining < 0 ? 'over target' : 'left today'}
                 </AppText>
@@ -103,39 +107,42 @@ export function EnergyBalanceCard() {
             <MetricTile
               compact
               label="Eaten"
-              value={intake.intake === null ? null : Math.round(intake.intake).toLocaleString()}
+              unit="kcal"
+              value={intake.intake === null ? null : formatCount(intake.intake)}
             />
             <MetricTile
               compact
               label="Burned"
+              unit="kcal"
               value={
                 balance.expenditureKcal == null
                   ? null
-                  : Math.round(balance.expenditureKcal).toLocaleString()
+                  : formatCount(balance.expenditureKcal)
               }
             />
             <MetricTile
               compact
               label="Net"
+              unit="kcal"
               value={intake.net === null ? null : signed(intake.net)}
             />
           </Grid>
           {maintenance && (
             <AppText variant="caption" tone="muted">
               {maintenance.source === 'calibrated'
-                ? `Your measured maintenance is ${Math.round(maintenance.kcal).toLocaleString()} kcal (${maintenance.confidence} confidence, ${maintenance.daysLogged} of ${maintenance.daysInWindow} days logged)${
+                ? `Your measured maintenance is ${formatKcal(maintenance.kcal)} (${maintenance.confidence} confidence, ${maintenance.daysLogged} of ${maintenance.daysInWindow} days logged)${
                     maintenance.weightRateKgPerWeek != null && maintenance.weightRateKgPerWeek !== 0
                       ? ` — trending ${maintenance.weightRateKgPerWeek > 0 ? '+' : ''}${maintenance.weightRateKgPerWeek} kg/week`
                       : ''
                   }.`
-                : `Estimated maintenance ${Math.round(maintenance.kcal).toLocaleString()} kcal — ${maintenance.gapMessage ?? 'the profile-based estimate is used until there is enough logged history'}.`}
+                : `Estimated maintenance ${formatKcal(maintenance.kcal)} — ${maintenance.gapMessage ?? 'the profile-based estimate is used until there is enough logged history'}.`}
             </AppText>
           )}
           <Disclosure title="How your energy balance is calculated">
             <AppText variant="caption" tone="muted">
               Calories out = your resting burn (
-              {Math.round(balance.restingBaseKcal ?? 0).toLocaleString()} kcal) plus measured
-              movement ({Math.round(balance.activeKcal ?? 0).toLocaleString()} kcal from workouts,
+              {formatKcal(balance.restingBaseKcal ?? 0)}) plus measured
+              movement ({formatKcal(balance.activeKcal ?? 0)} from workouts,
               activities and every step you take). Your resting burn already has habitual daily
               movement taken out of it, so the movement you record is added once, not counted twice.
             </AppText>
@@ -166,10 +173,13 @@ export function EnergyBalanceCard() {
 export function WaterCard({
   waterMl,
   goalMl,
+  answered,
   onOpen,
   onLog,
 }: {
   waterMl: number | null;
+  /** The body read has answered, so no water logged says "Not recorded" rather than a dash. */
+  answered?: boolean;
   goalMl: number | null;
   onOpen: () => void;
   onLog: () => void;
@@ -178,7 +188,8 @@ export function WaterCard({
   return (
     <HealthMetricCard
       title="Water"
-      valueText={waterText(waterMl) ?? '—'}
+      valueText={formatWaterMl(waterMl)}
+      answered={answered}
       tone="recovery"
       caption={waterGoalText(goal) ?? 'Today'}
       onOpen={onOpen}
@@ -193,8 +204,8 @@ export function WaterCard({
  * The 14-day Protein, Steps and Water charts: weekday labels, value axis, gridlines, a goal line
  * where there is a goal, and the "vs last week" change.
  */
-export function ActivityTrendCharts() {
-  const { today } = useHealthData();
+function ActivityTrendChartsImpl() {
+  const { today } = useHealthClock();
   const { theme } = useTheme();
   const cueColor = useCueColor();
   const state = useWorkoutResource(trendsSpec(today));
@@ -218,9 +229,9 @@ export function ActivityTrendCharts() {
     {
       key: 'waterMl',
       title: 'Water',
-      caption: 'ml',
+      caption: 'L',
       color: theme.tones.recovery.foreground,
-      goal: goals.data?.waterGoalMl ?? null,
+      goal: mlToLitres(goals.data?.waterGoalMl ?? null),
     },
   ] as const;
   return (
@@ -228,8 +239,14 @@ export function ActivityTrendCharts() {
       {defs
         .filter((def) => trends.some((day) => day[def.key] !== null))
         .map((def) => {
-          const shown = trimLeadingGaps(trends, (day) => day[def.key]) ?? [];
-          const change = weekOverWeekChange(trends.map((day) => day[def.key]));
+          // Water is charted in litres so the tile and the chart share one unit.
+          const read = (day: (typeof trends)[number]) =>
+            def.key === 'waterMl' ? mlToLitres(day.waterMl) : day[def.key];
+          const shown = trimLeadingGaps(trends, read) ?? [];
+          const change = weekOverWeekChange(trends.map(read), {
+            partialLastDay: true,
+            ...TREND_CHANGE_FORMAT[def.key],
+          });
           return (
             <HealthMetricCard
               key={def.key}
@@ -237,7 +254,7 @@ export function ActivityTrendCharts() {
               caption={`${def.caption ? `${def.caption} · ` : ''}last 14 days`}
               points={shown.map((day, index) => ({
                 label: day.date,
-                value: day[def.key],
+                value: read(day),
                 x: index,
               }))}
               chart={{
@@ -247,7 +264,8 @@ export function ActivityTrendCharts() {
                 fill: true,
                 dots: 'isolated',
                 color: def.color,
-                axisLabels: weekdayAxis(shown.map((day) => day.date)),
+                axisLabels: dateAxis(shown.map((day) => day.date)),
+                denseAxis: true,
                 smooth: true,
                 target: def.goal ? { value: def.goal, label: 'Goal' } : undefined,
               }}
@@ -285,12 +303,13 @@ export function ActivityTrendCharts() {
  * The Ring group: battery and time worn, the wear-time chart with its change since last week, and
  * the two contributors links. Shown only once the ring has produced data, as in the current app.
  */
-export function RingCards({ openDetail }: { openDetail: (detail: HealthDetail) => void }) {
-  const { today, timezone } = useHealthData();
+function RingCardsImpl({ openDetail }: { openDetail: (detail: HealthDetail) => void }) {
+  const { today, timezone } = useHealthClock();
   const { theme } = useTheme();
   const cueColor = useCueColor();
   const stats = useWorkoutResource(ouraStatsSpec(today));
   const battery = useWorkoutResource(ringBatterySpec);
+  const alertLevel = useRingAlertLevel();
   const trendsState = useWorkoutResource(trendsSpec(today));
   if (stats.error && !stats.data) {
     return (
@@ -310,7 +329,10 @@ export function RingCards({ openDetail }: { openDetail: (detail: HealthDetail) =
   );
   const days = trendsState.data?.trends ?? [];
   const shown = trimLeadingGaps(days, (day) => day.wornHours) ?? [];
-  const change = weekOverWeekChange(days.map((day) => day.wornHours));
+  const change = weekOverWeekChange(days.map((day) => day.wornHours), {
+    partialLastDay: true,
+    ...TREND_CHANGE_FORMAT.wornHours,
+  });
   return (
     <>
       <AppText variant="groupTitle" tone="muted" accessibilityRole="header" style={{ marginTop: theme.spacing.sm }}>
@@ -328,13 +350,18 @@ export function RingCards({ openDetail }: { openDetail: (detail: HealthDetail) =
                 label="Battery"
                 value={`${Math.round(level)}%`}
                 caption={
-                  battery.data?.latest?.charging
-                    ? 'Charging'
-                    : batteryAge >= 6 * 60
-                      ? readingAge(batteryAge)
-                      : undefined
+                  [
+                    ringBatteryWord(ringBatteryTone(level, alertLevel)),
+                    battery.data?.latest?.charging
+                      ? 'Charging'
+                      : batteryAge >= 6 * 60
+                        ? readingAge(batteryAge)
+                        : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || undefined
                 }
-                color={cueColor(level >= 60 ? 'good' : level >= 25 ? 'watch' : 'bad')}
+                color={cueColor(ringBatteryTone(level, alertLevel) === 'low' ? 'bad' : 'good')}
               />
             )}
             {worn !== null && (
@@ -364,7 +391,8 @@ export function RingCards({ openDetail }: { openDetail: (detail: HealthDetail) =
               yAxis
               fill
               dots="isolated"
-              axisLabels={weekdayAxis(shown.map((day) => day.date))}
+              axisLabels={dateAxis(shown.map((day) => day.date))}
+              denseAxis
               smooth
             />
             {change && (
@@ -396,3 +424,6 @@ export function RingCards({ openDetail }: { openDetail: (detail: HealthDetail) =
     </>
   );
 }
+export const EnergyBalanceCard = memo(EnergyBalanceCardImpl);
+export const ActivityTrendCharts = memo(ActivityTrendChartsImpl);
+export const RingCards = memo(RingCardsImpl);

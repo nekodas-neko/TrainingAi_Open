@@ -1,3 +1,4 @@
+import { plural } from '@trainingai/shared/format/plural';
 import { useState } from 'react';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { ExerciseHistory } from '../components/ExerciseHistory';
@@ -13,16 +14,17 @@ import {
   Stack,
   StatusIndicator,
 } from '../../../shared/ui';
-import { loadLabel } from '../logging/preferences';
+import { loadLabel, weightUnitOf } from '../logging/preferences';
 import { ResourceStatus } from '../components/ResourceStatus';
 import { useWorkoutResource } from '../data/WorkoutDataProvider';
 import { daySpec, type DayExercise } from '../data/models';
 import { useHistoryQueue } from '../data/HistoryQueueProvider';
-import { dayHistory } from '../data/workout-view';
-import { useWorkoutJournal } from '../logging/WorkoutJournalProvider';
+import { dayHistory, unitKeyForLog } from '../data/workout-view';
+import { useWeightUnits, useWorkoutJournal } from '../logging/WorkoutJournalProvider';
 import { useWorkoutAction } from '../data/useWorkoutAction';
 import { formatSetLoad } from '../logging/targets';
-import { exerciseVolume } from '../logging/summary';
+import { repsSummary, workoutDaySummary } from '../logging/summary';
+import { useLatestBodyweightKg } from '../../health/data/HealthDataProvider';
 
 export function HistoryDay({
   date,
@@ -37,10 +39,11 @@ export function HistoryDay({
   readOnly?: boolean;
   sessionEnergy?: { id: string; kcal: number; source: 'hr' | 'met' }[];
 }) {
-  const [history, setHistory] = useState<string | null>(null);
+  const [history, setHistory] = useState<{ name: string; unitKey: string | null } | null>(null);
   const state = useWorkoutResource(daySpec(date));
   const queue = useHistoryQueue();
   const journal = useWorkoutJournal();
+  const bodyweightKg = useLatestBodyweightKg();
   const action = useWorkoutAction();
   const [edit, setEdit] = useState<DayExercise | null>(null);
   const [weights, setWeights] = useState<string[]>([]);
@@ -57,7 +60,12 @@ export function HistoryDay({
     journal.data.workouts,
     queue.operations,
     Date.now(),
+    bodyweightKg,
   );
+  const units = useWeightUnits();
+  // The unit a row is logged in, where this phone knows it; kilograms otherwise.
+  const unitOf = (entry: DayExercise) =>
+    weightUnitOf(units, unitKeyForLog(journal.data.workouts, entry.exerciseLogId));
   const sessionIds = [...new Set(entries.map((entry) => entry.workoutSessionId))];
   function awaitingUpload(id: string) {
     return journal.data.workouts.some(
@@ -160,23 +168,10 @@ export function HistoryDay({
       {sessionIds.map((id) => (
         <Card key={id}>
           <Stack direction="row" justify="space-between">
-            <AppText variant="heading">
+            <AppText variant="heading" style={{ flexShrink: 1 }}>
               {entries.find((entry) => entry.workoutSessionId === id)?.sessionName}
             </AppText>
-            {readOnly?null:compact ? (
-              <IconButton
-                icon="delete"
-                label="Delete workout"
-                disabled={!queue.ready || awaitingUpload(id)}
-                onPress={() =>
-                  setRemove({
-                    workoutSessionId: id,
-                    name:
-                      entries.find((e) => e.workoutSessionId === id)?.sessionName ?? 'workout',
-                  })
-                }
-              />
-            ) : (
+            {readOnly ? null : (
               <AppButton
                 title="Delete workout"
                 variant="danger"
@@ -205,11 +200,11 @@ export function HistoryDay({
             .filter((entry) => entry.workoutSessionId === id)
             .map((entry) =>
               compact ? (
-                <Stack key={entry.exerciseLogId} direction="row" align="center" gap="xs">
+                <Stack key={entry.exerciseLogId} direction="row" align="center" gap="sm">
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={entry.name + ' history'}
-                    onPress={() => setHistory(entry.name)}
+                    onPress={() => setHistory({ name: entry.name, unitKey: unitKeyForLog(journal.data.workouts, entry.exerciseLogId) })}
                     // The name fills the row's height, which the 48 dp edit and delete buttons
                     // beside it set, so the text stays where it was (#3759).
                     style={{ flex: 1, alignSelf: 'stretch', justifyContent: 'center' }}
@@ -217,16 +212,16 @@ export function HistoryDay({
                     <AppText variant="caption">{entry.name}</AppText>
                   </Pressable>
                   <AppText variant="micro" tone="muted">
-                    {entry.sets ?? entry.reps.length} × {entry.reps[0] ?? '—'}
+                    {repsSummary(entry.reps, entry.sets)}
                   </AppText>
                   <AppText variant="micro">
                     {entry.exerciseType === 'bodyweight'
                       ? entry.weightKg
-                        ? `BW +${loadLabel(entry.weightKg)}`
+                        ? `BW +${loadLabel(entry.weightKg, unitOf(entry))}`
                         : 'BW'
                       : entry.weightKg == null
                         ? '—'
-                        : loadLabel(entry.weightKg)}
+                        : loadLabel(entry.weightKg, unitOf(entry))}
                   </AppText>
                   {!readOnly && <>
                   <IconButton
@@ -260,11 +255,12 @@ export function HistoryDay({
                     <AppText key={index} variant="caption" tone="muted">
                       Set {index + 1} ·{' '}
                       {entry.setWeights[index] === undefined
-                        ? `${rep} reps · load unavailable`
+                        ? `${plural(rep, 'rep', 'reps')} · load unavailable`
                         : formatSetLoad(
                             {
                               exerciseType:
                                 entry.exerciseType === 'bodyweight' ? 'bodyweight' : 'weighted',
+                              weightUnit: unitOf(entry),
                             },
                             { weight: String(entry.setWeights[index]), reps: String(rep) },
                           )}
@@ -299,33 +295,32 @@ export function HistoryDay({
                 </Stack>
               ),
             )}
-          {compact && (
-            <Stack direction="row" justify="space-between">
-              <AppText variant="micro" tone="muted">
-                {Math.round(
-                  entries
-                    .filter((e) => e.workoutSessionId === id)
-                    .reduce((n, e) => n + exerciseVolume(e.setWeights, e.reps), 0),
-                ).toLocaleString()}{' '}
-                kg volume
-              </AppText>
-              <AppText variant="micro" tone="muted">
-                {entries.filter((e) => e.workoutSessionId === id).length} exercises
-              </AppText>
-              <AppText variant="micro" tone="muted">
-                {entries
-                  .filter((e) => e.workoutSessionId === id)
-                  .reduce((n, e) => n + e.reps.length, 0)}{' '}
-                sets
-              </AppText>
-              {sessionEnergy?.find((e) => e.id === id && e.kcal > 0) && (
-                <AppText variant="micro" tone="muted">
-                  ~{Math.round(sessionEnergy.find((e) => e.id === id)!.kcal)} est.{' '}
-                  {sessionEnergy.find((e) => e.id === id)!.source.toUpperCase()} kcal
-                </AppText>
-              )}
-            </Stack>
-          )}
+          {compact && (() => {
+            const summary = workoutDaySummary(
+              entries.filter((e) => e.workoutSessionId === id),
+              bodyweightKg,
+              sessionEnergy?.find((e) => e.id === id),
+            );
+            return (
+              <Stack gap="xs">
+                <Stack direction="row" justify="space-between">
+                  {summary.counts.map((count) => (
+                    <Stack key={count.label} direction="row" gap="xs" align="baseline">
+                      <AppText variant="micro">{count.value}</AppText>
+                      <AppText variant="micro" tone="muted">
+                        {count.value === '1' ? count.label.toLowerCase().replace(/s$/, '') : count.label.toLowerCase()}
+                      </AppText>
+                    </Stack>
+                  ))}
+                </Stack>
+                {summary.energy && (
+                  <AppText variant="micro" tone="muted">
+                    {summary.energy}
+                  </AppText>
+                )}
+              </Stack>
+            );
+          })()}
         </Card>
       ))}
       {state.data && entries.length === 0 && (
@@ -333,10 +328,10 @@ export function HistoryDay({
       )}
       <Sheet
         visible={history !== null}
-        title={history ?? 'Exercise history'}
+        title={history?.name ?? 'Exercise history'}
         onClose={() => setHistory(null)}
       >
-        {history && <ExerciseHistory name={history} />}
+        {history && <ExerciseHistory name={history.name} sessionExerciseId={history.unitKey} />}
       </Sheet>
       <Sheet
         visible={edit !== null}

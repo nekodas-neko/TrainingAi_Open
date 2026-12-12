@@ -4,17 +4,29 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { ACTIVITY_LEVELS, FITNESS_GOALS } from '@trainingai/shared/types/user'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
-import { invalidBodyResponse, withRouteErrors } from '@/lib/api/route-errors'
+import { isCalendarDate } from '@trainingai/shared/date-utils'
+import { invalidBodyResponse, withRouteErrors, tooManyRequests } from '@/lib/api/route-errors'
+import { rateLimit } from '@/lib/rate-limit'
 
 // Eight fields, the longest capped at 100 characters by the schema below. 8 KB is generous.
 const MAX_BODY_BYTES = 8 * 1024
 
+/** An IANA zone `Intl` knows. A stored unknown zone makes `todayInTz` throw on every day-windowed route. */
+function isKnownTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat(undefined, { timeZone: tz })
+    return true
+  } catch {
+    return false
+  }
+}
+
 const ProfileSchema = z.object({
   displayName:   z.string().min(1).max(100).optional().nullable(),
   heightCm:      z.number().min(50).max(300).optional().nullable(),
-  dateOfBirth:   z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  dateOfBirth:   z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isCalendarDate, 'Not a real calendar date').optional().nullable(),
   weightGoalKg:  z.number().min(20).max(500).optional().nullable(),
-  timezone:      z.string().max(60).optional().nullable(),
+  timezone:      z.string().max(60).refine(isKnownTimeZone, 'Unknown timezone').optional().nullable(),
   sex:           z.enum(['male', 'female', 'other']).optional().nullable(),
   activityLevel: z.enum([...ACTIVITY_LEVELS]).optional().nullable(),
   fitnessGoal:   z.enum([...FITNESS_GOALS]).optional().nullable(),
@@ -53,6 +65,7 @@ async function readProfile() {
 export async function PATCH(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:user-profile`, 30, 60_000)) return tooManyRequests()
 
   // `safeParse(await req.json())` threw on malformed JSON before the schema could answer, so a bad
   // body was a 500 rather than the 400 the schema would have given it.
@@ -77,6 +90,8 @@ export async function PATCH(req: NextRequest) {
     if (key in parsed.data) {
       // Each key's type is checked by the schema above; the loop is what keeps the eight in step.
       ;(patch as Record<string, unknown>)[key] = parsed.data[key]
+      // `users.height_cm` is an integer: a decimal already queued on a phone is rounded, not refused.
+      if (key === 'heightCm' && typeof parsed.data.heightCm === 'number') patch.heightCm = Math.round(parsed.data.heightCm)
     }
   }
 

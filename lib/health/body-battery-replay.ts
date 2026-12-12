@@ -22,6 +22,7 @@
 import type { WorkoutRepository, BodyBatteryDailyRow } from '@/lib/data/repository'
 import { shiftDateStr, dateStrMidnightInTz } from '@trainingai/shared/date-utils'
 import { computeBodyBatteryDay, type BodyBatteryDay } from '@/lib/health/body-battery-day'
+import { safeErrorText } from '@/lib/observability/scrub-params'
 
 /** Every read `computeBodyBatteryDay` makes when `computeReadinessIfMissing` is false. */
 export const BODY_BATTERY_DAY_READS = [
@@ -106,7 +107,7 @@ export function recordingRepository(repo: WorkoutRepository, userId: string, tz:
           if (!seen.has(key)) { seen.add(key); recording.calls.push({ key, result }) }
           return result
         } catch (err) {
-          if (!seen.has(key)) { seen.add(key); recording.calls.push({ key, threw: err instanceof Error ? err.message : String(err) }) }
+          if (!seen.has(key)) { seen.add(key); recording.calls.push({ key, threw: safeErrorText(err) }) }
           throw err
         }
       }
@@ -182,10 +183,12 @@ export async function replayFinishedDays(recording: ReplayRecording, dates: read
       ? { endValue: row.endValue, totalCharged: row.totalCharged, totalDrained: row.totalDrained, modelVersion: row.modelVersion }
       : null
     try {
-      const { snapshot } = await finishedBodyBatteryDay(repo, recording.userId, recording.tz, date)
-      out.push({ date, stored, recomputed: snapshot })
+      const { snapshot, degraded } = await finishedBodyBatteryDay(repo, recording.userId, recording.tz, date)
+      // #4548: a recompute that lost a read is not a measurement of the model, so it is not counted as one.
+      if (degraded) out.push({ date, stored, recomputed: null, error: `lost reads: ${degraded.join(', ')}` })
+      else out.push({ date, stored, recomputed: snapshot })
     } catch (err) {
-      out.push({ date, stored, recomputed: null, error: err instanceof Error ? err.message : String(err) })
+      out.push({ date, stored, recomputed: null, error: safeErrorText(err) })
     }
   }
   return out

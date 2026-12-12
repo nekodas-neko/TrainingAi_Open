@@ -26,6 +26,8 @@ import {
 import { liveBpmWaitingText, noStrapHint, strapLinkLabel } from '../src/features/devices/strap/labels.ts';
 import { StrapSession } from '../src/features/devices/strap/StrapSession.ts';
 import { ApiError } from '../src/features/account/api/client.ts';
+import { errorReporter } from '../src/core/reporting/index.ts';
+import { refusedSamplesNote } from '../src/features/settings/data/device-uploads.ts';
 import type {
   BleAdapter,
   BlePermission,
@@ -260,6 +262,85 @@ test('the outbox survives a restart, keeps to its own account and drops only una
   });
   await other.sync();
   assert.equal(other.pending(), 0);
+});
+
+test('a batch the server refuses for good is dropped and counted, a retryable one is not (#4350)', async () => {
+  const failures = [
+    new ApiError(400, undefined, undefined, undefined, true),
+    new ApiError(413, undefined, undefined, undefined, true),
+  ];
+  const outbox = new HrOutbox(memoryStorage(), {
+    origin: 'https://example.test',
+    userId: 'u1',
+    post: async () => {
+      if (failures.length) throw failures.shift()!;
+      return {};
+    },
+  });
+  await outbox.append(samples(UPLOAD_BATCH + 7));
+  await outbox.sync();
+  assert.equal(outbox.pending(), 0);
+  assert.equal(outbox.refusedSamples(), UPLOAD_BATCH + 7);
+  const retry = new HrOutbox(memoryStorage(), {
+    origin: 'https://example.test',
+    userId: 'u1',
+    post: async () => Promise.reject(new ApiError(429)),
+  });
+  await retry.append(samples(4));
+  await retry.sync();
+  assert.equal(retry.pending(), 4);
+  assert.equal(retry.refusedSamples(), 0);
+});
+
+test('a save that fails after a drop is reported, not swallowed (#4350)', async () => {
+  const reported: unknown[] = [];
+  const original = errorReporter.report.bind(errorReporter);
+  errorReporter.report = (error) => void reported.push(error);
+  try {
+    const storage = memoryStorage();
+    const outbox = new HrOutbox(storage, {
+      origin: 'https://example.test',
+      userId: 'u1',
+      post: async () => Promise.reject(new ApiError(400, undefined, undefined, undefined, true)),
+    });
+    await outbox.append(samples(3));
+    storage.set = async () => {
+      throw new Error('disk full');
+    };
+    await outbox.sync();
+    assert.equal(outbox.refusedSamples(), 3);
+    assert.equal(reported.length, 1);
+    assert.match(String(reported[0]), /disk full/);
+  } finally {
+    errorReporter.report = original;
+  }
+});
+
+test('the strap session publishes the refused count and Data & Sync words it', async () => {
+  const clock = fakeTimers();
+  const session = new StrapSession({
+    ble: fakeBle().adapter,
+    storage: memoryStorage(),
+    now: clock.now,
+    timers: clock.timers,
+  });
+  const outbox = new HrOutbox(memoryStorage(), {
+    origin: 'https://example.test',
+    userId: 'u1',
+    post: async () => Promise.reject(new ApiError(400, undefined, undefined, undefined, true)),
+  });
+  await outbox.append(samples(3));
+  session.setOutbox(outbox);
+  await settle();
+  assert.equal(session.getSnapshot().refused, 3);
+  session.setOutbox(null);
+  assert.equal(session.getSnapshot().refused, 0);
+  assert.equal(refusedSamplesNote(0), null);
+  assert.equal(
+    refusedSamplesNote(1),
+    "1 heart-rate sample from your strap couldn't be uploaded and was dropped.",
+  );
+  assert.match(refusedSamplesNote(3)!, /^3 heart-rate samples from your strap/);
 });
 
 test('a 400 that is not our JSON error (a proxy page) keeps the batch for retry', async () => {
@@ -1016,4 +1097,129 @@ test('the strap publishes how many samples wait to upload, for Data & Sync to co
   assert.equal(session.getSnapshot().queued, 0);
   session.setOutbox(null);
   assert.equal(session.getSnapshot().queued, 0);
+});
+
+// #4373: the dropped-sample line is the signed-in account's own, and it goes away after a clean upload.
+const refusing = () => Promise.reject(new ApiError(400, undefined, undefined, undefined, true));
+
+test('switching account publishes the new outbox\'s own dropped count at once (#4373)', async () => {
+  const clock = fakeTimers();
+  const session = new StrapSession({
+    ble: fakeBle().adapter,
+    storage: memoryStorage(),
+    now: clock.now,
+    timers: clock.timers,
+  });
+  const a = new HrOutbox(memoryStorage(), { origin: 'https://example.test', userId: 'a', post: refusing });
+  await a.append(samples(3));
+  session.setOutbox(a);
+  await settle();
+  assert.equal(session.getSnapshot().refused, 3);
+  const b = new HrOutbox(memoryStorage(), {
+    origin: 'https://example.test',
+    userId: 'b',
+    post: () => new Promise(() => {}),
+  });
+  await b.append(samples(2));
+  session.setOutbox(b);
+  assert.equal(session.getSnapshot().refused, 0);
+  assert.equal(session.getSnapshot().queued, 2);
+});
+
+test('a clean upload after a drop clears the dropped count (#4373)', async () => {
+  let fail = true;
+  const outbox = new HrOutbox(memoryStorage(), {
+    origin: 'https://example.test',
+    userId: 'u1',
+    post: async () => (fail ? refusing() : { ok: true }),
+  });
+  await outbox.append(samples(3));
+  await outbox.sync();
+  assert.equal(outbox.refusedSamples(), 3);
+  await outbox.sync(); // nothing to send: the line stays until something uploads
+  assert.equal(outbox.refusedSamples(), 3);
+  fail = false;
+  await outbox.append(samples(2));
+  await outbox.sync();
+  assert.equal(outbox.refusedSamples(), 0);
+});
+
+test('a pass that drops again, or stops on a retryable failure, keeps the count (#4373)', async () => {
+  let mode: 'refuse' | 'retry' = 'refuse';
+  const outbox = new HrOutbox(memoryStorage(), {
+    origin: 'https://example.test',
+    userId: 'u1',
+    post: async () => (mode === 'refuse' ? refusing() : Promise.reject(new ApiError(429))),
+  });
+  await outbox.append(samples(3));
+  await outbox.sync();
+  mode = 'retry';
+  await outbox.append(samples(2));
+  await outbox.sync();
+  assert.equal(outbox.refusedSamples(), 3);
+});
+
+// #4565 item 5: what the four-hour cap cuts is counted, saved with the queue, and said in the note.
+test('the cap counts what it cuts, and the count survives a restart', async () => {
+  const storage = memoryStorage();
+  const connection = { origin: 'https://example.test', userId: 'u1', post: () => Promise.reject(new ApiError(503)) };
+  const outbox = new HrOutbox(storage, connection);
+  await outbox.append(samples(14_900));
+  assert.equal(outbox.pending(), 14_400);
+  assert.equal(outbox.refusedSamples(), 0);
+  assert.equal(outbox.cutSamples(), 500);
+  const reopened = new HrOutbox(storage, connection);
+  await reopened.append(samples(10));
+  assert.equal(reopened.cutSamples(), 510);
+});
+
+test('another account does not inherit the cut count', async () => {
+  const storage = memoryStorage();
+  const post = () => Promise.reject(new ApiError(503));
+  await new HrOutbox(storage, { origin: 'https://example.test', userId: 'a', post }).append(samples(14_500));
+  const b = new HrOutbox(storage, { origin: 'https://example.test', userId: 'b', post });
+  await b.append(samples(1));
+  assert.equal(b.cutSamples(), 0);
+});
+
+test('a clean upload that empties the queue clears the cut count, a failed one keeps it', async () => {
+  let fail = true;
+  const storage = memoryStorage();
+  const connection = {
+    origin: 'https://example.test',
+    userId: 'u1',
+    post: async () => (fail ? Promise.reject(new ApiError(503)) : { ok: true }),
+  };
+  const outbox = new HrOutbox(storage, connection);
+  await outbox.append(samples(14_500));
+  await outbox.sync();
+  assert.equal(outbox.cutSamples(), 100);
+  fail = false;
+  await outbox.sync();
+  assert.equal(outbox.pending(), 0);
+  assert.equal(outbox.cutSamples(), 0);
+  assert.equal(new HrOutbox(storage, connection).cutSamples(), 0);
+});
+
+test('the note names both causes in one line', () => {
+  assert.equal(refusedSamplesNote(0, 0), null);
+  assert.equal(
+    refusedSamplesNote(0, 500),
+    '500 heart-rate samples from your strap were dropped after more than four hours without a connection.',
+  );
+  assert.equal(
+    refusedSamplesNote(3, 500),
+    "503 heart-rate samples from your strap were dropped: 3 couldn't be uploaded, and 500 were dropped after more than four hours without a connection.",
+  );
+  assert.equal(refusedSamplesNote(3), "3 heart-rate samples from your strap couldn't be uploaded and were dropped.");
+});
+
+test('the session publishes the cut count', async () => {
+  const clock = fakeTimers();
+  const session = new StrapSession({ ble: fakeBle().adapter, storage: memoryStorage(), now: clock.now, timers: clock.timers });
+  const outbox = new HrOutbox(memoryStorage(), { origin: 'https://example.test', userId: 'u1', post: () => new Promise(() => {}) });
+  await outbox.append(samples(14_450));
+  session.setOutbox(outbox);
+  await settle();
+  assert.equal(session.getSnapshot().cut, 50);
 });

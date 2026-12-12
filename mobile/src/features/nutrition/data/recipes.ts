@@ -5,22 +5,33 @@ import type {
 } from '@trainingai/shared/types/nutrition';
 import { normaliseFood } from './food-values';
 import type { Food, SavedMeal, Scan } from './models';
+import { ingredientIsLoggable } from '@trainingai/shared/nutrition/quantity-bounds';
 import { sumMacroTotals } from '@trainingai/shared/nutrition/meal-macro-fit';
 import { foodSchema } from './models';
 export function asSharedMeal(meal: SavedMeal): SharedSavedMeal {
   return meal as unknown as SharedSavedMeal;
 }
+/** A sub-gram amount sits on a 10 g serving so it keeps a quantity the store accepts. */
+const servingFor = (grams: number) => (grams < 1 ? 10 : 100);
 export type RecipeItem = { foodItemId: string; quantityMultiplier: number; food?: Food | null };
+/** The ingredients `ingredientItems` leaves out for being too small to log (#4319). */
+export function tooSmallToLog(ingredients: NutritionIngredient[], servings = 1): string[] {
+  return ingredients
+    .filter((i) => i.weightG > 0 && !loggableAt(i, servings))
+    .map((i) => i.name);
+}
+const loggableAt = (i: NutritionIngredient, servings: number) =>
+  ingredientIsLoggable(i.weightG * servings, servingFor(i.weightG * servings));
 export function ingredientItems(
   ingredients: NutritionIngredient[],
   servings = 1,
   uuid: () => string = () => crypto.randomUUID(),
 ): RecipeItem[] {
   return ingredients
-    .filter((i) => i.weightG > 0)
+    .filter((i) => i.weightG > 0 && loggableAt(i, servings))
     .map((i) => {
       const id = uuid();
-      const serving = i.weightG * servings < 1 ? 10 : 100;
+      const serving = servingFor(i.weightG * servings);
       const density = serving / 100;
       return {
         foodItemId: id,

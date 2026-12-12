@@ -2,59 +2,73 @@ import { useAndroidBack } from './useAndroidBack';
 import type { PropsWithChildren, ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
-  Platform,
-  ScrollView,
   View,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { AppText } from './AppText';
 import { Stack } from './Stack';
-import { IconButton } from './IconButton';
+import { keyboardAvoidingBehavior } from './keyboard-avoid';
+import { PageHeader } from './PageHeader';
 import { useTheme } from '../theme/ThemeProvider';
 import { ReorderScrollView } from './ReorderScrollView';
+import { RevealScrollView } from './RevealScrollView';
+import { useKeyboardAvoidOffset } from './useKeyboardAvoidOffset';
 import { NestedScrollGesture, useNestedScrollBoundary } from './NestedScrollGesture';
 
 export function PageLayout({
   title,
   subtitle,
+  detail,
   actions,
+  titleAction,
+  headerTrailing,
   children,
-  header,
   hideHeader = false,
   scroll = false,
   footer,
   floatingAction,
   contentStyle,
   onBack,
+  onSystemBack,
+  backLabel,
+  backIcon,
   landing = false,
   reorderable = false,
   fillBottom = false,
-  titleVariant = 'pageTitle',
 }: PropsWithChildren<{
   title: string;
   subtitle?: ReactNode;
+  detail?: string;
   actions?: ReactNode;
-  header?: ReactNode;
+  titleAction?: ReactNode;
+  /** Drawn at the right end of the header, after the actions (the workout timer). */
+  headerTrailing?: ReactNode;
   hideHeader?: boolean;
   scroll?: boolean;
   footer?: ReactNode;
   floatingAction?: ReactNode;
   contentStyle?: StyleProp<ViewStyle>;
   onBack?: () => void;
+  /** Android Back, when it must differ from the header's Back icon (the workout summary, #3879). */
+  onSystemBack?: () => void;
+  /** Spoken for the Back icon; "Back" unless Back goes somewhere named. */
+  backLabel?: string;
+  backIcon?: 'back' | 'forward';
   landing?: boolean;
   reorderable?: boolean;
   fillBottom?: boolean;
-  /** The current app draws every tab page's title at text-xl; Nutrition has its own larger one. */
-  titleVariant?: 'pageTitle' | 'nutritionTitle';
 }>) {
   const { theme } = useTheme();
   const nestedScroll = useNestedScrollBoundary();
-  useAndroidBack(onBack);
-  const ContentScrollView = reorderable ? ReorderScrollView : ScrollView;
+  useAndroidBack(onSystemBack ?? onBack);
+  const ContentScrollView = reorderable ? ReorderScrollView : RevealScrollView;
+  const avoid = useKeyboardAvoidOffset();
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      ref={avoid.ref}
+      onLayout={avoid.onLayout}
+      keyboardVerticalOffset={avoid.keyboardVerticalOffset}
+      behavior={keyboardAvoidingBehavior()}
       style={{
         flex: 1,
         minHeight: 0,
@@ -63,50 +77,19 @@ export function PageLayout({
         alignSelf: 'center',
       }}
     >
-      {hideHeader ? null : header ? (
-        <View
-          style={{
-            paddingHorizontal: theme.spacing.md,
-            paddingVertical: theme.spacing.sm,
-            borderBottomWidth: landing ? 0 : 1,
-            borderBottomColor: theme.colors.border,
-          }}
-        >
-          {header}
-        </View>
-      ) : (
-        <Stack
-          direction="row"
-          align="center"
-          justify="space-between"
-          style={{
-            paddingHorizontal: theme.spacing.lg,
-            paddingVertical: theme.spacing[landing ? 'lg' : 'md'],
-            borderBottomWidth: landing ? 0 : 1,
-            borderBottomColor: theme.colors.border,
-          }}
-        >
-          {onBack && <IconButton icon="back" label="Back" onPress={onBack} />}
-          <View style={{ flex: 1 }}>
-            <AppText variant={titleVariant} accessibilityRole="header">
-              {title}
-            </AppText>
-            {subtitle ? (
-              typeof subtitle === 'string' ? (
-                <AppText variant="body" tone="muted">
-                  {subtitle}
-                </AppText>
-              ) : (
-                subtitle
-              )
-            ) : null}
-          </View>
-          {actions && (
-            <Stack direction="row" gap="xs">
-              {actions}
-            </Stack>
-          )}
-        </Stack>
+      {hideHeader ? null : (
+        <PageHeader
+          title={title}
+          subtitle={subtitle}
+          detail={detail}
+          actions={actions}
+          titleAction={titleAction}
+          trailing={headerTrailing}
+          onBack={onBack}
+          backLabel={backLabel}
+          backIcon={backIcon}
+          landing={landing}
+        />
       )}
       <View
         style={{
@@ -120,6 +103,7 @@ export function PageLayout({
         {scroll ? (
           <NestedScrollGesture.Provider value={nestedScroll.control}>
             <ContentScrollView
+              {...(reorderable ? { trackScroll: true } : {})}
               scrollEnabled={!nestedScroll.locked}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"

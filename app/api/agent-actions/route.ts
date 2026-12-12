@@ -9,8 +9,10 @@ import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { REDECODE_JOB_STALE_MS } from '@/lib/data/postgres/slices/oura'
 import { describeRedecodeJob } from '@/lib/oura-ble/stress-backfill-job'
+import { safeErrorText } from '@/lib/observability/scrub-params'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import type { FinishAgentActionInput } from '@/lib/data/postgres/slices/agent-actions'
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * The agent key (issue 2381, part b). An agent runs an allow-listed, idempotent maintenance job on
@@ -101,7 +103,7 @@ export async function POST(req: Request) {
     }
     return json({ actionId: row.id, job: body.job, ...result.body }, result.status)
   } catch (err) {
-    console.error(`[agent-actions] ${body.job} failed:`, err)
+    logError(`[agent-actions] ${body.job} failed:`, err)
     if (finishedNow) await repo.finishAgentAction(row.id, { outcome: 'failed', error: errorText(err) }).catch(() => {})
     return json({ error: 'The job failed; see agent_action_log for this action', actionId: row.id }, 500)
   }
@@ -147,5 +149,5 @@ async function reapAbandonedRuns(repo: WorkoutRepository, job: string) {
 }
 
 function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
+  return safeErrorText(err)
 }

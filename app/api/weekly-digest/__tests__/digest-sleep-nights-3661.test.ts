@@ -61,6 +61,7 @@ function stubRepo(sleep: SleepSession[], derived: { day: string; sleepScore: num
     listSleepSessions: async (_u: string, from: string, to: string) => sleep.filter(s => s.date >= from && s.date <= to),
     listRecentPersonalRecords: async () => [],
     listExerciseLibrary: async () => [],
+    listExerciseNameTypes: async () => [],
     getFriendIds: async () => [],
     getOuraDaily: async () => [],
     getOuraDailyDerived: async (_u: string, from: string, to: string) =>

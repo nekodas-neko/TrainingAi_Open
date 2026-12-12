@@ -1,3 +1,4 @@
+import { formatCount } from '@trainingai/shared/format/number';
 import { standaloneOrLatest } from '@trainingai/shared/health/series-gaps';
 import { niceTicks, niceScale } from '@trainingai/shared/ui/nice-ticks';
 
@@ -39,8 +40,15 @@ export function tickLabels(ticks: readonly number[]): string[] {
   return ticks.map((t) =>
     compact && t !== 0
       ? `${Number((t / 1000).toFixed(1))}k`
-      : Number(t.toFixed(decimals)).toLocaleString('en-AU', { maximumFractionDigits: decimals }),
+      : formatCount(Number(t.toFixed(decimals)), { decimals }),
   );
+}
+
+/** The unit set after the top label only ("4,000 kg", "2,000", "0"), so the axis names it once. */
+export function withAxisUnit(texts: readonly string[], unit?: string): string[] {
+  if (!unit || texts.length === 0) return [...texts];
+  const topAt = texts.length - 1;
+  return texts.map((text, at) => (at === topAt ? `${text} ${unit}` : text));
 }
 
 /** Width of the y-axis label column: the longest label at `charWidth` px a character (7 at 12 px type), floored at 32. */
@@ -118,6 +126,15 @@ export function isPointAlignedAxis(labelCount: number, pointCount: number, label
 
 /** Labels at or above this many make an axis dense: set at the 9 px tick size the current app's charts use. */
 export const DENSE_AXIS_POINTS = 10;
+
+/**
+ * Whether an x axis takes the dense style (9 px ticks, the web chart's y ticks). Ten or more labels
+ * make it dense; a dated fortnight axis has two or three, so its chart says so itself (`dense`) and
+ * keeps the type size and ticks it had when it carried a label on every day (#4416).
+ */
+export function isDenseAxis(labels: readonly string[] | undefined, dense = false): boolean {
+  return dense || (labels?.filter((text) => text !== '').length ?? 0) >= DENSE_AXIS_POINTS;
+}
 
 /**
  * An SVG path through `points` as chart.js draws a line with `tension`: a cubic through every point

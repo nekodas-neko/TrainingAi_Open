@@ -5,6 +5,8 @@ import { NextRequest } from 'next/server'
 const authMock = vi.fn(async (): Promise<{ user: { id: string; timezone: string } } | null> => ({ user: { id: 'u1', timezone: 'Australia/Brisbane' } }))
 vi.mock('@/auth', () => ({ auth: () => authMock() }))
 const rateLimit = vi.fn(() => true)
+const reportServerError = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/observability', () => ({ reportServerError }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => rateLimit() }))
 
 // 09:00 Brisbane on 2026-10-07; a walk 09:10–09:32 at 3 MET, one 0x50 sample per minute.
@@ -75,6 +77,18 @@ describe('GET /api/activity-detection/walks (#2471)', () => {
     expect((await (await get()).json()).walks).toEqual([])
   })
 
+  // #3853: the same placement rule as the phone, so an overnight log excludes the same minutes.
+  it('places a log whose end is before its start on the next day, and ignores a zero-length one', async () => {
+    repo.listActivityLogs.mockImplementation(async () => [
+      // Brisbane: 23:30 on the 7th to 00:20 on the 8th. T0 is 09:00 on the 7th, so 23:30 is T0 + 870 min.
+      { date: '2026-10-07', startTime: '23:30:00', endTime: '00:20:00', durationMin: 50 },
+      { date: '2026-10-07', startTime: '09:15:00', endTime: '09:15:00' },
+    ])
+    const body = await (await get('?date=2026/10/07')).json()
+    expect(body.walks).toHaveLength(1)
+    expect(body.covered).toEqual([{ startMs: T0 + 870 * MIN, endMs: T0 + 920 * MIN }])
+  })
+
   it('leaves out motion during a lifting session', async () => {
     repo.getDaySessionSummaries.mockImplementation(async () => [{ startedAt: new Date(T0), completedAt: new Date(T0 + 50 * MIN) }])
     expect((await (await get()).json()).walks).toEqual([])
@@ -99,11 +113,16 @@ describe('GET /api/activity-detection/walks (#2471)', () => {
     expect((await (await get()).json()).walks).toHaveLength(1)
   })
 
-  it('still offers the walk when the source workouts cannot be read', async () => {
+  // #4547: this used to offer the walk anyway. Without the source's own workouts the walk it already
+  // recorded is offered a second time, so the lost read is refused (a retryable 503, cause reported once), not answered.
+  it('refuses, rather than offer a walk the source may already have recorded, when its workouts cannot be read', async () => {
     repo.getOuraWorkouts.mockImplementation(async () => { throw new Error('db down') })
     const res = await get()
-    expect(res.status).toBe(200)
-    expect((await res.json()).walks).toHaveLength(1)
+    expect(res.status).toBe(503)
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+    expect(res.headers.get('Retry-After')).toBe('5')
+    expect(await res.json()).toEqual({ error: 'Could not read walks. Try again in a moment.', busy: true })
+    expect(reportServerError).toHaveBeenCalledTimes(1)
   })
 
   it('passes each read the date in the form it takes', async () => {

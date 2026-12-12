@@ -22,6 +22,7 @@ vi.mock('@/lib/data', () => ({
   getRepository: async () => ({
     getExerciseHistoryRows: async () => rows,
     listExerciseLibrary: async () => [],
+    listExerciseNameTypes: async () => [],
   }),
 }))
 

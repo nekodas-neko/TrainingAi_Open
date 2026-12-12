@@ -63,5 +63,7 @@ test('Card gives the wash no fixed or percentage height', async () => {
   const card = await readFile(new URL('../src/shared/ui/Card.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(card, /height="100%"/);
   assert.match(card, /onLayout=/);
-  assert.match(card, /<Svg width=\{wash\.width\} height=\{wash\.height\}>/);
+  // Drawn at the measured size, held to the screen's size by BoundedSvgLayer (#4278).
+  assert.match(card, /<BoundedSvgLayer size=\{wash\}>/);
+  assert.match(card, /<Svg width=\{drawn\.width\} height=\{drawn\.height\}>/);
 });

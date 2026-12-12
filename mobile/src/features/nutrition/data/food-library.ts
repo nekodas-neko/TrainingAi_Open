@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { foodSchema, type Food } from './models.ts';
 import { keeperFor } from './retired-foods.ts';
-import { savedBarcodeFood } from './scan-response.ts';
+import { lookupBarcodeScan, savedBarcodeFood } from './scan-response.ts';
+import type { Scan } from './models.ts';
 
 // The phone keeps part of the food library: the 20 newest foods, plus what its saved days and
 // saved meals use. The current app searches its full local copy, so Preview asks the server for the
@@ -56,6 +57,19 @@ export function recentFoods(
 }
 
 /**
+ * The Recent tab while the phone holds fewer foods than the server's cap: the phone's foods first
+ * (queued ones included), then the server's that are not already listed, each food once.
+ */
+export function phoneThenServerRecent(
+  phone: readonly Food[],
+  server: readonly Food[],
+  library: readonly Food[],
+  retired: ReadonlySet<string>,
+): Food[] {
+  return recentFoods([...phone, ...server], library, retired);
+}
+
+/**
  * The saved food a scanned barcode is, before Open Food Facts is asked: the phone's live copy, else
  * the server's live library (`?barcode=`), so an old food is found rather than saved again. Null
  * when neither has it, and when the server cannot be asked, so the scan carries on to the food
@@ -77,4 +91,34 @@ export async function savedFoodForBarcode(
     return null;
   }
   return listed.find((food) => food.barcode === code && !retired.has(food.id)) ?? null;
+}
+
+export const BARCODE_STAGE = 'Looking up barcode…';
+
+/**
+ * A scanned barcode: the phone's own saved food at once, else the saved-food check on the server and
+ * the food database asked together, so the slower of the two is the only wait (#4432). A saved food
+ * wins when both answer, and the saved check is the faster, so the database answer is never shown
+ * and then replaced. When the saved check finds nothing or fails, the database answer is used; when
+ * that fails too, its error is thrown. `onStage` is told the stage while either is running.
+ */
+export async function resolveBarcode(
+  connection: { get: (path: string, query?: Record<string, string>) => Promise<unknown> },
+  local: readonly Food[],
+  code: string,
+  retired: ReadonlySet<string>,
+  onStage: (stage: string | null) => void = () => {},
+): Promise<{ saved: Food } | { scan: Scan }> {
+  const mine = savedBarcodeFood(local as Food[], code);
+  if (mine) return { saved: mine };
+  onStage(BARCODE_STAGE);
+  try {
+    const database = lookupBarcodeScan(connection, code);
+    // A saved food that wins leaves this read unawaited; its failure must not surface.
+    database.catch(() => undefined);
+    const saved = await savedFoodForBarcode(connection, local, code, retired).catch(() => null);
+    return saved ? { saved } : { scan: await database };
+  } finally {
+    onStage(null);
+  }
 }

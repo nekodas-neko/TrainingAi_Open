@@ -101,7 +101,7 @@ describe('pushMutations', () => {
     // only way a repeating confirm failure is ever noticed — swallowing it re-creates exactly the
     // invisibility that let DV-8 accumulate 36 rows over 14 days.
     expect(errorLog).toHaveBeenCalledWith(
-      expect.stringContaining('confirm failed'), 'injuries', expect.any(Error))
+      expect.stringContaining('confirm failed, leaving mutation queued: injuries'), expect.stringContaining('local read blew up'))
   })
 
   // LA-165. The confirm guards ask "is another mutation still queued for this row?", and this loop

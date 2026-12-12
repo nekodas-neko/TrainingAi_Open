@@ -7,6 +7,7 @@ import {
   supplementReminderDue,
   supplementReminderText,
 } from '@trainingai/shared/reminders/daily-reminders'
+import { notifiedTodayStore } from './notified-today'
 
 export const SUPPLEMENT_REMINDERS_CHANNEL = 'supplement-reminders'
 export const SUPPLEMENT_REMINDER_ROUTE = '/nutrition'
@@ -40,8 +41,9 @@ export function computeSupplementReminderActions(
 
     // The rule and the instant are shared with TrainingAi Preview (#3653); the instant is the
     // user's wall clock, not the phone's (LB-148).
-    const reminderAt = supplementReminderDue(s)
-      ? supplementReminderAt(localDayInTz(now, tz), s.reminderTime, tz)
+    const today = localDayInTz(now, tz)
+    const reminderAt = supplementReminderDue(s, today)
+      ? supplementReminderAt(today, s.reminderTime, tz)
       : null
     if (!reminderAt) {
       return { supplementId, type: 'cancel' }
@@ -58,20 +60,7 @@ export function computeSupplementReminderActions(
   })
 }
 
-function readNotifiedToday(): Record<string, string> {
-  try {
-    const raw = localStorage.getItem(NOTIFIED_TODAY_KEY)
-    return raw ? JSON.parse(raw) : {}
-  } catch {
-    return {}
-  }
-}
-
-function writeNotifiedToday(map: Record<string, string>): void {
-  try {
-    localStorage.setItem(NOTIFIED_TODAY_KEY, JSON.stringify(map))
-  } catch {}
-}
+const { read: readNotifiedToday, write: writeNotifiedToday } = notifiedTodayStore(NOTIFIED_TODAY_KEY)
 
 export async function reconcileSupplementReminders(
   supplements: SupplementWithStatus[],

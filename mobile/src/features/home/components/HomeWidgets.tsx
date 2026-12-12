@@ -1,3 +1,6 @@
+import { memo } from 'react';
+import { formatDateDisplay } from '@trainingai/shared/date-utils';
+import { formatCount, formatFixed, formatKcal, formatRatio, waterParts } from '@trainingai/shared/format/number';
 import { balanceProvenance, budgetLine } from '../../nutrition/data/budget-line';
 import { useRecordedIntake } from '../../nutrition/data/useRecordedIntake';
 import { sleepStageLegend, SLEEP_LEGEND_MIN_FONT_SCALE } from '../data/sleep-legend';
@@ -27,7 +30,7 @@ import {
 } from '../../../shared/ui';
 import type { HealthDetail } from '../../health/screens/HealthDetailScreen';
 import { OuraStaleNote } from '../../devices/components/OuraStaleNote';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useHealthClock, useHealthData } from '../../health/data/HealthDataProvider';
 import { sleepWokeEnd } from '../../health/data/body-view';
 import { useOuraHandoff, type OuraHandoffStatus } from '../../health/OuraHandoffProvider';
 import { hasLastNight } from '../../health/data/oura-handoff';
@@ -44,6 +47,7 @@ import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useNutrition } from '../../nutrition/data/NutritionProvider';
 import { useHome } from '../data/HomeProvider';
 import { ReadinessPromptCard } from './ReadinessPromptCard';
+import { SleepRatingRow } from './SleepRatingRow';
 import { CollectionCard } from '../../collection/components/CollectionCard';
 import { metricLabels } from '../data/models';
 import { budgetEnergyModel } from '../../nutrition/data/energy-model';
@@ -51,7 +55,8 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { bandColor, sleepGoalBar } from '../../../shared/theme/tokens';
 import { shiftDateStr, formatTimeOfDay } from '@trainingai/shared/date-utils';
 import { DEFAULT_SLEEP_GOAL_HOURS } from '@trainingai/shared/health/daily-goals';
-import { formatHoursMinutes } from '@trainingai/shared/format/units'
+import { formatHoursMinutes, formatKg } from '@trainingai/shared/format/units'
+import { answeredSleepFeelDisplay } from '../../health/data/morning-scale';
 
 /**
  * A macro for Home's tiles and nutrition card. Nothing logged is "—", not "0 g": the totals of an
@@ -65,7 +70,7 @@ function recordedMacro(
   return (hasLogs ? logged : null) ?? fallback ?? null;
 }
 
-export function HomeMetricTiles({
+function HomeMetricTilesImpl({
   openBody,
   openNutrition,
   log,
@@ -141,14 +146,18 @@ export function HomeMetricTiles({
         if (!value) {
           return [];
         }
+        const water = key === 'waterIntake' ? waterParts(value.value) : null;
         return [
           <MetricCard
             key={key}
             dense
             centered
             label={metricLabels[key as keyof typeof metricLabels]}
-            value={metricValue(value.value, '', key === 'weightKg' || key === 'distanceKm' ? 1 : 0)}
-            unit={value.unit}
+            value={
+              water?.value ??
+              key === 'weightKg' ? formatFixed(value.value, 1) : metricValue(value.value, '', key === 'distanceKm' ? 1 : 0)
+            }
+            unit={water?.unit ?? value.unit}
             icon={value.icon}
             accent={tileColor}
             openLabel={value.nutrition ? 'View Nutrition' : 'View Body measurements'}
@@ -198,7 +207,7 @@ function ResourceWidget<T>({
   return render(state);
 }
 export function HomeWidget(props: WidgetProps) {
-  const { today } = useHealthData();
+  const { today } = useHealthClock();
   if (props.id === 'collectionWidget') return <CollectionWidget {...props} />;
   if (props.id === 'sleepWidget' || props.id === 'stepsWidget')
     return (
@@ -296,9 +305,12 @@ function HomeWidgetBody({
               segments={[{ share: 1, color: theme.colors.brand }]}
             >
               <AppText variant="ringValue" style={{ fontVariant: ['tabular-nums'] }}>
-                {remaining === null ? '…' : Math.abs(Math.round(remaining)).toLocaleString()}
+                {remaining === null ? '…' : formatCount(Math.abs(Math.round(remaining)))}
               </AppText>
-              <AppText variant="ringWord" style={{ opacity: 0.4 }}>
+              <AppText
+                variant="ringWord"
+                style={{ color: theme.fade.wordColor, opacity: theme.fade.wordOpacity }}
+              >
                 {remaining !== null && remaining < 0 ? 'over' : 'left'}
               </AppText>
             </SegmentRing>
@@ -310,7 +322,7 @@ function HomeWidgetBody({
                 <AppText variant="caption" tone="muted" style={{ flexShrink: 1 }}>
                   {goal === null
                     ? ''
-                    : `${Math.round(eaten ?? 0).toLocaleString()} / ${Math.round(goal).toLocaleString()} kcal`}
+                    : `${formatCount(eaten ?? 0)} / ${formatKcal(goal)}`}
                 </AppText>
               </Stack>
               <ProgressBar value={eaten !== null && goal ? eaten / goal : 0} />
@@ -380,7 +392,7 @@ function HomeWidgetBody({
             </AppText>
           </Stack>
           <AppText variant="hero">
-            {remaining === null ? '—' : Math.abs(Math.round(remaining)).toLocaleString()}{' '}
+            {remaining === null ? '—' : formatCount(Math.abs(Math.round(remaining)))}{' '}
             <AppText variant="caption" tone="muted">
               kcal {remaining != null && remaining < 0 ? 'over target' : 'left today'}
             </AppText>
@@ -391,7 +403,7 @@ function HomeWidgetBody({
           <AppText variant="micro" tone="muted">
             {metricValue(intake)} eaten · {metricValue(balance?.expenditureKcal)} burned
             {energy?.data?.maintenance?.source === 'calibrated'
-              ? ` · ${Math.round(energy.data.maintenance.kcal).toLocaleString()} maintenance`
+              ? ` · ${formatCount(energy.data.maintenance.kcal)} maintenance`
               : ''}
           </AppText>
           {!balance && energy?.data && (
@@ -426,7 +438,7 @@ function HomeWidgetBody({
           <Stack direction="row" align="center">
             <Stack style={{ flex: 1 }} gap="xs">
               {title('Body Weight')}
-              <AppText variant="hero">{metricValue(health.body?.latestWeightKg, 'kg', 1)}</AppText>
+              <AppText variant="hero">{Number.isFinite(health.body?.latestWeightKg) ? formatKg(health.body!.latestWeightKg!) : '—'}</AppText>
               <AppText variant="micro" tone="muted">
                 Last {days} days
               </AppText>
@@ -594,7 +606,7 @@ function HomeWidgetBody({
                 {goal !== null && (
                   <AppText variant="caption" tone="muted">
                     {' '}
-                    / {goal.toLocaleString()}
+                    / {formatCount(goal)}
                   </AppText>
                 )}
               </AppText>
@@ -614,7 +626,7 @@ function HomeWidgetBody({
             {rows.map((row, index) => (
               <View
                 key={row.date}
-                accessibilityLabel={`${row.date}: ${row.steps ?? 'not recorded'} steps`}
+                accessibilityLabel={`${formatDateDisplay(row.date, 'weekday-date-long')}: ${row.steps ?? 'not recorded'} steps`}
                 style={{
                   flex: 1,
                   height:
@@ -637,7 +649,7 @@ function HomeWidgetBody({
     );
   }
   if (id === 'moodWidget') {
-    const feel = health.checkins[health.today]?.sleepQualityFeel;
+    const feel = answeredSleepFeelDisplay(health.checkins[health.today]);
     const logged = (
       <TouchSurface
         onPress={openReadiness}
@@ -685,47 +697,26 @@ function HomeWidgetBody({
             <Icon name="mind" color={theme.tones.checkin.foreground} />
           </Stack>
           {feel != null && (
-            <Stack
+            <View
               style={{
                 borderTopWidth: 1,
                 borderTopColor: theme.colors.border,
                 paddingTop: theme.spacing.md,
               }}
-              gap="xs"
             >
-              <Stack direction="row" align="center" justify="space-between">
-                <Stack direction="row" align="center">
-                  <Icon name="moon" color={theme.scores.sleep} />
-                  <AppText variant="label">
-                    {['Terrible', 'Poor', 'OK', 'Good', 'Great'][feel - 1]}
-                  </AppText>
-                </Stack>
-                <Stack direction="row" align="center" gap="xxs">
-                  {[1, 2, 3, 4, 5].map((dot) => (
-                    <View
-                      key={dot}
-                      style={{
-                        width: theme.spacing.xs,
-                        height: theme.spacing.xs,
-                        borderRadius: theme.radii.pill,
-                        backgroundColor: dot <= feel ? theme.colors.brand : theme.colors.border,
-                      }}
-                    />
-                  ))}
-                  <AppText variant="micro" tone="muted">
-                    {feel}/5
-                  </AppText>
-                </Stack>
-              </Stack>
-              <AppText variant="micro" tone="muted">
-                Your rating, not a score
-              </AppText>
-            </Stack>
+              <SleepRatingRow feel={feel} />
+            </View>
           )}
         </Card>
       </TouchSurface>
     );
-    return <ReadinessPromptCard openReadiness={openReadiness} logged={logged} />;
+    return (
+      <ReadinessPromptCard
+        openReadiness={openReadiness}
+        logged={logged}
+        rating={feel != null ? <SleepRatingRow feel={feel} /> : null}
+      />
+    );
   }
   if (id === 'acwrWidget') {
     const data = load?.data;
@@ -742,7 +733,7 @@ function HomeWidgetBody({
         <Card accent={accent}>
           {title('ACWR')}
           <Stack direction="row" align="center">
-            <AppText variant="hero">{metricValue(data?.acwr, '', 2)}</AppText>
+            <AppText variant="hero">{formatRatio(data?.acwr)}</AppText>
             <AppText variant="caption" tone="muted">
               {band?.label ?? (data ? 'Need more data' : '—')}
             </AppText>
@@ -844,3 +835,4 @@ function HomeSleepFeedback({ onCorrect }: { onCorrect: () => void }) {
     </Stack>
   );
 }
+export const HomeMetricTiles = memo(HomeMetricTilesImpl);

@@ -1,4 +1,6 @@
+import { formatTemperatureDeviation } from '@trainingai/shared/format/temperature-deviation';
 import { useEffect } from 'react';
+import { currentReadinessScore } from '@trainingai/shared/health/sleep-card-night';
 import { scoreBand } from '@trainingai/shared/health/score-band';
 import { knownInputKeys, limitedInputsNote } from '@trainingai/shared/health/readiness-input-labels';
 import { READINESS_WEIGHTS } from '@trainingai/shared/health/readiness-composite';
@@ -19,6 +21,8 @@ import {
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useHealthData } from '../data/HealthDataProvider';
 import { readinessSpec, trendsSpec, metricValue } from '../data/models';
+import { detailRingLabel } from '../data/detail-ring-label';
+import { heartDetailTiles } from '../data/heart-detail';
 import { HealthMetricCard } from '../components/HealthMetricCard';
 import { ContributorCard } from '../components/ContributorCard';
 import { ResilienceNote } from '../components/ResilienceNote';
@@ -72,7 +76,11 @@ export function HealthDetailScreen({
       : detail === 'activity'
         ? 'activityScore'
         : 'readinessDisplayScore';
-  const score = state.data?.[field] ?? null;
+  // #4252: the Readiness detail shows a dash, not an older night's number as today's.
+  const score =
+    field === 'readinessDisplayScore'
+      ? currentReadinessScore(state.data, health.today)
+      : (state.data?.[field] ?? null);
   const tone =
     detail === 'sleep'
       ? 'sleep'
@@ -89,6 +97,7 @@ export function HealthDetailScreen({
         : // Readiness's own breakdown is `readinessCompositeContributors` below. The payload's
           // `readinessContributors` was Oura's and is never shown as ours (#3000).
           null;
+  const heartTiles = heartDetailTiles(state.data);
   const gapText = scoreGapText(state.data?.availability, detail);
   const currentNight = health.sleep[0];
   const trendField =
@@ -130,7 +139,7 @@ export function HealthDetailScreen({
         ) : (
           <ScoreRing
             value={score}
-            label={`${title} Score`}
+            label={detailRingLabel(title)}
             caption={score === null ? undefined : scoreBand(score).label}
             tone={tone}
             signal={
@@ -186,15 +195,15 @@ export function HealthDetailScreen({
                 Today so far
               </AppText>
               <Grid columns={2}>
-                {(['hrCurrent', 'hrMin', 'hrAvg', 'hrMax'] as const).map((key, index) => (
-                  <TodayTile
-                    key={key}
-                    label={['Current', 'Min', 'Average', 'Max'][index]}
-                    value={state.data?.[key]}
-                    unit="bpm"
-                  />
+                {heartTiles.tiles.map((tile) => (
+                  <TodayTile key={tile.label} label={tile.label} value={tile.value} unit="bpm" />
                 ))}
               </Grid>
+              {heartTiles.gapText && (
+                <AppText variant="caption" tone="muted">
+                  {heartTiles.gapText}
+                </AppText>
+              )}
             </Stack>
             <ObservedHeartCard />
             <HeartFactors data={state.data} />
@@ -257,7 +266,7 @@ export function HealthDetailScreen({
                     hrvBalance: `Recent 7-day HRV ${metricValue(state.data.recentHrv, 'ms')} · baseline ${metricValue(state.data.baselineHrv, 'ms')}`,
                     ...(state.data.temperatureDeviation != null
                       ? {
-                          temperature: `${state.data.temperatureDeviation > 0 ? '+' : ''}${state.data.temperatureDeviation.toFixed(1)}°C vs your baseline`,
+                          temperature: `${formatTemperatureDeviation(state.data.temperatureDeviation)} vs your baseline`,
                         }
                       : {}),
                   }}
@@ -344,6 +353,7 @@ export function HealthDetailScreen({
               title={card.title}
               color={card.color}
               emptyText={card.empty}
+              lowerIsBetter={card.key === 'rhrBpm'}
               days={trends.data!.trends.map((day) => ({
                 date: day.date,
                 value: day[card.key],

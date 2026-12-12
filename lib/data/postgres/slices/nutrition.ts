@@ -1,19 +1,19 @@
 import { eq, and, inArray, gt, gte, lte, asc, desc, sql, isNull, or } from 'drizzle-orm'
 import { NotFoundError, UserFacingError } from '@trainingai/shared/errors'
 import { resolveEatenAt } from '@trainingai/shared/nutrition/eaten-at'
-import { findDuplicateFoodItem, identityCalories } from '@trainingai/shared/nutrition/food-item-identity'
+import { findDuplicateFoodItem, identityCalories, text as foldText } from '@trainingai/shared/nutrition/food-item-identity'
 import { lookAlikeFactor, lookAlikeKey } from '@trainingai/shared/nutrition/food-merge'
 import { quantityMultiplierInRange } from '@trainingai/shared/nutrition/quantity-bounds'
 import { wholeCalorieTarget } from '@trainingai/shared/validation/goal-bounds'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { summariseSupplementDay } from '@trainingai/shared/nutrition/supplement-day-totals'
-import type { SupplementDayLog, SupplementDayContributionRow } from '@trainingai/shared/types/supplement'
+import type { SupplementDayLog, SupplementDayContributionRow, SupplementLogReadbackRow } from '@trainingai/shared/types/supplement'
 import { randomUUID } from 'node:crypto'
 import type { getDb } from '../client'
 import * as s from '../schema'
 import type {
   MealType, FoodItem, FoodLog, FoodLogWithItem,
-  SavedMeal, SavedMealItem, NutritionTargets,
+  SavedMeal, SavedMealItem, NutritionTargets, NutritionTargetsInput,
 } from '@trainingai/shared/types/nutrition'
 
 type Db = ReturnType<typeof getDb>
@@ -410,6 +410,26 @@ export async function findFoodItemsByBarcode(db: Db, userId: string, barcode: st
 }
 
 /**
+ * #3749. The user's live foods whose name, folded for case and whitespace exactly as `text()` in
+ * food-item-identity.ts folds it, is one of `names`. Every source is returned: which origins are
+ * trusted is `resolveIngredientDensity`'s decision, made in shared code where it is tested. Scoped on
+ * `userId` in the WHERE, so another user's food is never read.
+ */
+export async function listFoodItemsByNames(db: Db, userId: string, names: readonly string[]): Promise<FoodItem[]> {
+  const folded = [...new Set(names.map(foldText).filter(Boolean))].slice(0, 200)
+  if (folded.length === 0) return []
+  const rows = await db.select().from(s.foodItems)
+    .where(and(
+      eq(s.foodItems.userId, userId),
+      isNull(s.foodItems.deletedAt),
+      inArray(sql`regexp_replace(lower(btrim(${s.foodItems.name})), '[[:space:]]+', ' ', 'g')`, folded),
+    ))
+    .orderBy(desc(s.foodItems.createdAt))
+    .limit(500)
+  return rows.map(rowToFoodItem)
+}
+
+/**
  * One food item by id, for the native client to read back what it uploaded under a client-minted
  * id. Scoped on `userId` in the WHERE, so another user's id and an unknown id are the same empty
  * result — the caller answers both 404 and ownership does not leak. A food merged into its keeper
@@ -467,6 +487,36 @@ export async function listRetiredFoodItems(
     retired: rows.map(r => ({ id: r.id, deletedAt: r.deletedAt!.toISOString() })),
     keepers: keepers.map(rowToFoodItem),
   }
+}
+
+/**
+ * #4339 — one supplement's log rows over a date range, tombstones included, for the phone to confirm an
+ * edited or deleted past dose without paging the whole sync delta. Owner-scoped: a supplement that is not
+ * the caller's or does not exist throws `NotFoundError`; a tombstoned definition is still read, because an
+ * offline dose can be uploaded and read back after the definition is deleted. Row shape and date form match
+ * what `/api/sync/pull` sends for `supplementLogs`, so one matching rule serves both.
+ */
+export async function listSupplementLogsInRange(
+  db: Db, userId: string, supplementId: string, from: string, to: string,
+): Promise<SupplementLogReadbackRow[]> {
+  const [sup] = await db.select({ id: s.supplements.id })
+    .from(s.supplements)
+    .where(and(eq(s.supplements.id, supplementId), eq(s.supplements.userId, userId)))
+    .limit(1)
+  if (!sup) throw new NotFoundError('Supplement')
+  const rows = await db.select({
+    id: s.supplementLogs.id, supplementId: s.supplementLogs.supplementId,
+    logDate: s.supplementLogs.logDate, source: s.supplementLogs.source,
+    amount: s.supplementLogs.amount, unit: s.supplementLogs.unit, doseText: s.supplementLogs.doseText,
+    deletedAt: s.supplementLogs.deletedAt,
+  }).from(s.supplementLogs)
+    .where(and(
+      eq(s.supplementLogs.supplementId, supplementId),
+      gte(s.supplementLogs.logDate, from),
+      lte(s.supplementLogs.logDate, to),
+    ))
+    .orderBy(asc(s.supplementLogs.logDate), asc(s.supplementLogs.createdAt), asc(s.supplementLogs.id))
+  return rows.map(r => ({ ...r, deletedAt: r.deletedAt ? r.deletedAt.toISOString() : null }))
 }
 
 /**
@@ -1024,7 +1074,7 @@ export async function getNutritionTargets(db: Db, userId: string): Promise<Nutri
   }
 }
 
-export async function upsertNutritionTargets(db: Db, userId: string, input: Omit<NutritionTargets, 'id' | 'userId' | 'updatedAt'>): Promise<NutritionTargets> {
+export async function upsertNutritionTargets(db: Db, userId: string, input: NutritionTargetsInput): Promise<NutritionTargets> {
   // #3670 ②: the column is an integer, so a decimal is a 500 unless it is made whole here.
   const data = input.calories === undefined ? input : { ...input, calories: wholeCalorieTarget(input.calories) }
   const [r] = await db.insert(s.nutritionTargets)

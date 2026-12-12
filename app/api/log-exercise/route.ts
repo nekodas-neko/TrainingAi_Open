@@ -1,15 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isNotFoundError } from '@trainingai/shared/errors';
+import { isNotFoundError, isLostReadError } from '@trainingai/shared/errors';
+import { reportWithheldOnce, reportStoredWithoutReadOnce } from '@/lib/health/withheld-write-report';
+import { todayInTz } from '@trainingai/shared/date-utils';
 import { routeErrorResponse } from '@/lib/api/route-errors';
 import { auth } from "@/auth";
 import { rateLimit } from "@/lib/rate-limit";
-import { LogExercisePayloadSchema, logExerciseFromPayload } from "@trainingai/shared/workout/log-exercise";
+import { LogExerciseUploadSchema, logExerciseFromPayload } from "@trainingai/shared/workout/log-exercise";
 import { reportServerError } from "@/lib/observability";
 import { DEFAULT_TZ } from "@trainingai/shared/date-utils";
 import { readJsonLimited } from "@trainingai/shared/http/request-guards";
+import { logError } from '@/lib/observability/log-error'
+import { safeErrorText } from '@/lib/observability/scrub-params'
 
-// Measured against LogExercisePayloadSchema at its own limits — every array caps at 20 and every
-// string at 200 — a maximal payload is 6,010 bytes. 64 KB is ten times that.
+// Measured against LogExerciseUploadSchema at its own limits — every array at 20 entries, every
+// string at 200 characters, every number at its largest — a maximal payload is 18,450 bytes, of
+// which the per-set answers (#4159) are 676. 64 KB is 3.5 times that. The figure is pinned by
+// __tests__/body-cap-comment-4159.test.ts: re-measure before adding a field.
 const MAX_BODY_BYTES = 64 * 1024;
 
 export async function POST(req: NextRequest) {
@@ -27,7 +33,7 @@ export async function POST(req: NextRequest) {
       : NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const parsed = LogExercisePayloadSchema.safeParse(read.body);
+  const parsed = LogExerciseUploadSchema.safeParse(read.body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid request", details: parsed.error.flatten() }, { status: 400 });
   }
@@ -35,6 +41,7 @@ export async function POST(req: NextRequest) {
   const tz = session.user?.timezone ?? DEFAULT_TZ;
   try {
     const result = await logExerciseFromPayload(userId, parsed.data, tz);
+    if (result.phaseReadSkipped) reportStoredWithoutReadOnce(userId, todayInTz(tz), 'set log (workout_log)', ['session phase']);
 
     return NextResponse.json({
       success: true,
@@ -57,10 +64,19 @@ export async function POST(req: NextRequest) {
       // attempt is worth seeing in the server log, and is exactly the kind of correctly-refused
       // request that should NOT be filling `error_events`. Dropping the log entirely would trade one
       // problem for a blind spot.
-      console.warn(`[log-exercise] refused: ${err.message} (user ${userId}, session ${parsed.data.workoutSessionId})`);
+      console.warn(`[log-exercise] refused: ${safeErrorText(err)} (user ${userId}, session ${parsed.data.workoutSessionId})`);
       return routeErrorResponse(err);
     }
-    console.error("[log-exercise] logExerciseFromPayload threw", err);
+    // #4581: the session's phase could not be read, so nothing was stored (a set stored without it could be
+    // filed under the wrong phase for the whole workout). The answer the phone retries; one report per day.
+    if (isLostReadError(err)) {
+      reportWithheldOnce(userId, todayInTz(tz), 'set log (workout_log)', [err.read]);
+      return NextResponse.json(
+        { error: "Could not save this set right now. Try again in a moment." },
+        { status: 503, headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
+    logError("[log-exercise] logExerciseFromPayload threw", err);
     reportServerError(err, { userId, url: req.nextUrl.pathname });
     return NextResponse.json({ error: "Failed to log exercise" }, { status: 500 });
   }

@@ -76,7 +76,7 @@ function dayDomain(resources: WorkoutResources, days: number): HistoryDomain[] {
   );
 }
 
-test('a download killed mid-way resumes from its cursor without saving any day twice', async (t) => {
+test('a download killed mid-way resumes from its cursor and ends with each day saved once', async (t) => {
   const { storage, db } = await openStorage(t);
   const scope = storage.account(origin, 'one');
   const remote = server('one');
@@ -103,10 +103,14 @@ test('a download killed mid-way resumes from its cursor without saving any day t
   );
   await reopened.initialize();
   assert.equal(reopened.getSnapshot().status, 'running');
-  assert.equal(reopened.getSnapshot().done, 2);
+  // #4483: the cursor is written every ten keys, so a kill after two days keeps none of them. The
+  // two days already saved are read again and overwrite their own copies: five reads, five days.
+  assert.equal(reopened.getSnapshot().done, 0);
   remote.state.reads.length = 0;
   await reopened.resumeIfInterrupted();
   assert.deepEqual(remote.state.reads, [
+    '/api/day-log?date=2026-10-19',
+    '/api/day-log?date=2026-10-18',
     '/api/day-log?date=2026-10-17',
     '/api/day-log?date=2026-10-16',
     '/api/day-log?date=2026-10-15',
@@ -393,7 +397,8 @@ test('each account keeps its own download, and a switch mid-download writes noth
     dayDomain(new WorkoutResources(scopeOne, first.connection), 3),
   );
   await reopenedOne.initialize();
-  assert.equal(reopenedOne.getSnapshot().done, 1);
+  // #4483: stop() writes nothing, so a killed first account has no cursor yet.
+  assert.equal(reopenedOne.getSnapshot().done, 0);
   assert.equal(two.getSnapshot().done, 3);
 
   // Each account's days are saved only in its own scope, and hold only its own records.

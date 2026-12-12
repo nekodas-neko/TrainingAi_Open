@@ -2,7 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
+  useLayoutEffect,
   useMemo,
   useSyncExternalStore,
   type PropsWithChildren,
@@ -11,13 +11,14 @@ import { useAccountContext } from '../account/AccountProvider';
 import { useLocalStorage } from '../../core/storage/StorageProvider';
 import { WorkoutCatalogStore, type CatalogState } from './WorkoutCatalogStore';
 import { onResume } from '../../core/sync/resume';
+import { deviceTimezone } from '../../shared/device-timezone.ts';
 
 type WorkoutContext = CatalogState & {
   signedIn: boolean;
   accountLoading: boolean;
   refresh: () => void;
   refreshIfStale: () => void;
-  invalidate: () => void;
+  invalidate: (options?: { background?: boolean }) => void;
   timezone: string;
 };
 const Context = createContext<WorkoutContext | null>(null);
@@ -48,7 +49,7 @@ export function WorkoutProvider({ children }: PropsWithChildren) {
     <WorkoutCatalogProvider
       controller={controller}
       accountLoading={account.state.status === 'loading' || account.state.status === 'checking'}
-      timezone={reader?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone}
+      timezone={reader?.timezone ?? deviceTimezone()}
     >
       {children}
     </WorkoutCatalogProvider>
@@ -58,7 +59,7 @@ export function WorkoutProvider({ children }: PropsWithChildren) {
 export function WorkoutCatalogProvider({
   controller,
   accountLoading = false,
-  timezone = Intl.DateTimeFormat().resolvedOptions().timeZone,
+  timezone = deviceTimezone(),
   children,
 }: PropsWithChildren<{
   controller: WorkoutCatalogStore | null;
@@ -70,7 +71,9 @@ export function WorkoutCatalogProvider({
     controller?.getSnapshot ?? snapshotEmpty,
     controller?.getSnapshot ?? snapshotEmpty,
   );
-  useEffect(() => {
+  // A layout effect, so the saved-copy read the start-up gate waits for queues before every store
+  // whose passive effect would otherwise go first (#4390).
+  useLayoutEffect(() => {
     if (!controller) {
       return;
     }
@@ -89,8 +92,8 @@ export function WorkoutCatalogProvider({
   const refreshIfStale = useCallback(() => {
     void controller?.refreshIfStale();
   }, [controller]);
-  const invalidate = useCallback(() => {
-    void controller?.invalidate();
+  const invalidate = useCallback((options?: { background?: boolean }) => {
+    void controller?.invalidate(options);
   }, [controller]);
   return (
     <Context.Provider

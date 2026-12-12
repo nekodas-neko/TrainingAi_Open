@@ -1,9 +1,12 @@
-import { sql } from 'drizzle-orm'
+import { sql, type SQL } from 'drizzle-orm'
 import type { getDb } from '../client'
 import { resolveClaudeRoOwner } from '../claude-ro-owner'
 import { judgeProtectedTarget, sameUserId } from '@/lib/admin-owner'
 import { userWriteLockKey } from '../user-write-barrier'
 import { dropUserReadMemos } from '../user-read-memo'
+import { lockWait } from '@/lib/coach/lock-wait'
+import { BusyError } from '@trainingai/shared/errors'
+import { isBoundedLockTimeout } from '@/lib/api/route-errors'
 
 type Db = ReturnType<typeof getDb>
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
@@ -189,19 +192,44 @@ async function cascadeRoots(db: Db | Tx, who: string): Promise<CascadeRoot[]> {
   return fks
 }
 
-export async function usersWithData(db: Db | Tx, userIds: readonly string[]): Promise<Set<string>> {
-  if (userIds.length === 0) return new Set()
-  const fks = await cascadeRoots(db, 'usersWithData')
-  const ids = sql`ARRAY[${sql.join(userIds.map(u => sql`${u}`), sql`, `)}]::uuid[]`
-  const parts = fks.flatMap(({ tbl, col, bare }) => {
+/** One `SELECT <fk>::text AS uid` per cascade table that holds data; `filter` limits it to some accounts. */
+function dataParts(fks: CascadeRoot[], filter: (col: string) => SQL) {
+  return fks.flatMap(({ tbl, col, bare }) => {
     const seeded = SIGNUP_SEEDED_ROOTS.get(bare)
     if (seeded === null) return []
     // Identifiers come from the catalogue through format('%I'); the ids are bound parameters.
     const extra = seeded ? sql` AND ${sql.raw(seeded)}` : sql``
-    return [sql`SELECT ${sql.raw(col)}::text AS uid FROM ${sql.raw(tbl)} WHERE ${sql.raw(col)} = ANY(${ids})${extra}`]
+    return [sql`SELECT ${sql.raw(col)}::text AS uid FROM ${sql.raw(tbl)} WHERE ${filter(col)}${extra}`]
   })
+}
+
+export async function usersWithData(db: Db | Tx, userIds: readonly string[]): Promise<Set<string>> {
+  if (userIds.length === 0) return new Set()
+  const fks = await cascadeRoots(db, 'usersWithData')
+  const ids = sql`ARRAY[${sql.join(userIds.map(u => sql`${u}`), sql`, `)}]::uuid[]`
+  const parts = dataParts(fks, col => sql`${sql.raw(col)} = ANY(${ids})`)
   const { rows } = await db.execute<{ uid: string }>(sql`SELECT DISTINCT uid FROM (${sql.join(parts, sql` UNION ALL `)}) t`)
   return new Set(rows.map(r => r.uid))
+}
+
+/**
+ * #4141 — how many inactive accounts hold no data: the admin console's "Pending approval" group, the
+ * same `usersWithData` rule, counted in the database. Two statements (the live-schema read for the
+ * cascade tables, then one count) instead of three, and no account id travels in the query. The
+ * table list is read from the live schema on purpose, so it cannot be folded into one static statement.
+ */
+export async function countPendingApprovalUsers(db: Db | Tx): Promise<number> {
+  const fks = await cascadeRoots(db, 'countPendingApprovalUsers')
+  const parts = dataParts(fks, col => sql`${sql.raw(col)} IN (SELECT id FROM users WHERE is_active = false)`)
+  const held = parts.length > 0
+    ? sql`WITH held AS (SELECT DISTINCT uid FROM (${sql.join(parts, sql` UNION ALL `)}) t)`
+    : sql`WITH held AS (SELECT NULL::text AS uid WHERE false)`
+  const { rows: [row] } = await db.execute<{ n: number }>(sql`
+    ${held}
+    SELECT count(*)::int AS n FROM users u
+    LEFT JOIN held ON held.uid = u.id::text
+    WHERE u.is_active = false AND held.uid IS NULL`)
+  return row?.n ?? 0
 }
 
 /**
@@ -265,6 +293,8 @@ async function writeAudit(
             now(), 'succeeded', ${total})`)
 }
 
+export const ACCOUNT_DELETION_BUSY = 'Your account could not be deleted right now because it is busy saving another change. Nothing was deleted; try again in a moment.'
+
 interface EraseOpts {
   auditSubjectIds?: readonly string[]
   onlyIfNoData?: boolean
@@ -281,7 +311,14 @@ interface EraseOpts {
  * identities first and puts them back, under the same id, before the transaction ends.
  */
 async function erase(db: Db, userId: string, opts: EraseOpts): Promise<AccountDeletionResult> {
-  const result = await eraseInTransaction(db, userId, opts)
+  let result: AccountDeletionResult
+  try {
+    result = await eraseInTransaction(db, userId, opts)
+  } catch (err) {
+    // #4162: a deletion that gave up waiting for a lock rolled back whole: nothing was deleted. Answer "busy".
+    if (!opts.keepAccount && isBoundedLockTimeout(err)) throw new BusyError(ACCOUNT_DELETION_BUSY)
+    throw err
+  }
   // #3793: after the commit, so a read between the erase and here cannot refill from the old rows.
   dropUserReadMemos(userId)
   return result
@@ -300,6 +337,13 @@ function eraseInTransaction(db: Db, userId: string, opts: EraseOpts): Promise<Ac
       await tx.execute(sql`SET LOCAL lock_timeout = '15s'`)
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${userWriteLockKey(userId)}, 0))`)
       await tx.execute(sql`SET LOCAL lock_timeout = 0`)
+    }
+    // #4162: a plain deletion waits for any lock (the user row, a program a save holds, a plan row the cascade
+    // meets) at most as long as the other writers do, then rolls back whole and answers busy. It changes how long
+    // the deletion waits and what it answers when it gives up, never what it deletes. A wipe (`keepAccount`) keeps
+    // its own bounds above.
+    if (!opts.keepAccount) {
+      await tx.execute(sql`SELECT set_config('lock_timeout', ${`${lockWait.ms}ms`}, true)`)
     }
     // With an admin guard the acting admin's row is locked in the same statement, in id order (two
     // admins acting on each other cannot deadlock), so it is judged as it is at commit time.
@@ -326,6 +370,14 @@ function eraseInTransaction(db: Db, userId: string, opts: EraseOpts): Promise<Ac
     // cascade has removed both sides. A reference from ANOTHER account's row survives to COMMIT and
     // fails the whole deletion — closed, never by deleting their row.
     await tx.execute(sql`SET CONSTRAINTS ALL DEFERRED`)
+
+    // #4157: the person's programs, in id order, before the cascade deletes them in the scan's order. An exercise
+    // rename locks every program that holds the old name in id order (#4096); a cascade that reached the higher
+    // program first and then wanted the lower met it crosswise (40P01, reproduced gated in
+    // `account-deletion-rename-lock-order-4157.test.ts`). Taking them here puts the deletion on the same ladder,
+    // so whichever side comes second waits at the first program holding nothing the other wants. Its wait is
+    // bounded by the `lock_timeout` set above for a plain deletion (#4162).
+    await tx.execute(sql`SELECT id FROM programs WHERE user_id = ${userId} ORDER BY id FOR NO KEY UPDATE`)
 
     const id = userId.toLowerCase()
     const email = me.email.trim().toLowerCase()

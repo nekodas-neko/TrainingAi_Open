@@ -141,3 +141,16 @@ describe('the follow-on clause', () => {
     })).line).toBe('Slept 5h10, 82% of the night asleep, 6 points below your usual. Marked this a poor night.')
   })
 })
+
+describe('componentClause — efficiency points (#4591)', () => {
+  const eff = (efficiency: number) =>
+    componentClause(with_({ components: { ...base.components, efficiency } }), 'efficiency')
+  it('says "1 point" for a one-point gap, in both directions', () => {
+    expect(eff(95)).toBe('95% of the night asleep, 1 point above your usual')
+    expect(eff(87)).toBe('87% of the night asleep, 1 point below your usual')
+  })
+  it('says "2 points" for a two-point gap, in both directions', () => {
+    expect(eff(96)).toBe('96% of the night asleep, 2 points above your usual')
+    expect(eff(86)).toBe('86% of the night asleep, 2 points below your usual')
+  })
+})

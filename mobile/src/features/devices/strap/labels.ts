@@ -62,6 +62,26 @@ export function noStrapHint(state: StrapState): string | null {
  * the workout's plausible readings, a 3-sample rolling median, the last smoothed value as the big
  * number, and its zone. The last reading is held (dimmed) across gaps rather than blanked.
  */
+/** The last smoothed reading depends only on the final two samples of a 3-wide median; keep one spare. */
+const LATEST_TAIL_SAMPLES = 3;
+
+/**
+ * The same bpm, zone and liveness as `liveHrView` over the whole trace, for a caller that uses
+ * only the latest reading (the picture-in-picture feed): it smooths the tail, not 5,400 samples.
+ */
+export function latestHrView(
+  state: StrapState,
+  now: number,
+  profile: { maxHr: number; restingHr: number } | null,
+) {
+  return liveHrView(
+    { ...state, trace: state.trace.slice(-LATEST_TAIL_SAMPLES) },
+    now,
+    null,
+    profile,
+  );
+}
+
 export function liveHrView(
   state: StrapState,
   now: number,

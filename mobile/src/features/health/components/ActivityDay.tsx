@@ -1,3 +1,4 @@
+import { clockLabel } from '../../activities/data/figure-labels';
 import { useState } from 'react';
 import { Pressable } from '../../../shared/ui/Pressable';
 import {
@@ -60,7 +61,7 @@ export function ActivityDay({ logs, date }: { logs: Activity[]; date: string }) 
             >
               <AppText variant="label">{log.title ?? log.activityType}</AppText>
               <AppText variant="micro" tone="muted">
-                {log.startTime ?? ''}
+                {clockLabel(log.startTime)}
               </AppText>
             </Pressable>
             <AppText variant="caption">

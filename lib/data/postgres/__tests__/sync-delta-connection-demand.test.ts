@@ -57,7 +57,7 @@ describe.skipIf(!canRun)('getSyncDelta — connection demand', () => {
   it('still returns every domain the delta contract names', async () => {
     // Serialising changes how the reads are ISSUED, not what they return — the pagination contract
     // (packages/shared/src/sync/cursor.ts) is untouched. This guards the half that must not move.
-    const delta = await repo.getSyncDelta(userId, new Date(0), null, 500) as Record<string, unknown>
+    const delta: Record<string, unknown> = { ...(await repo.getSyncDelta(userId, new Date(0), null, 500)) }
     for (const key of [
       'programs', 'progressionStyles', 'bodyMetrics', 'sleepSessions', 'moodLogs', 'activityLogs',
       'fitnessTests', 'workoutSessions', 'foodLogs', 'supplements', 'supplementLogs', 'injuries',

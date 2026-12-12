@@ -26,7 +26,7 @@ vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 
 describe.skipIf(!canRun)('POST /api/log-rest-day (BF-84)', () => {
   let pool: import('pg').Pool
-  let repo: import('@/lib/data/repository').Repository
+  let repo: import('@/lib/data/repository').WorkoutRepository
   let POST: typeof import('@/app/api/log-rest-day/route').POST
   let GET: typeof import('@/app/api/log-rest-day/route').GET
 

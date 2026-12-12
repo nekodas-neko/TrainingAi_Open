@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { formatCount } from '@trainingai/shared/format/number';
 import { UPLOAD_BATCH } from '../../devices/strap/HrOutbox.ts';
 
 /**
@@ -18,4 +19,76 @@ const noSubscribe = () => () => {};
 export function useQueued(session: QueuedSource | null) {
   const read = () => session?.getSnapshot().queued ?? 0;
   return useSyncExternalStore(session?.subscribe ?? noSubscribe, read, read);
+}
+
+/**
+ * Samples the strap's outbox dropped, in both ways it can: the server refused them for good (#4350),
+ * or the four-hour cap cut them while the phone was offline (#4565). Zero without a strap.
+ */
+export function useDroppedSamples(
+  session: {
+    subscribe: QueuedSource['subscribe'];
+    getSnapshot: () => { refused: number; cut: number };
+  } | null,
+) {
+  const refused = useSyncExternalStore(
+    session?.subscribe ?? noSubscribe,
+    () => session?.getSnapshot().refused ?? 0,
+    () => 0,
+  );
+  const cut = useSyncExternalStore(
+    session?.subscribe ?? noSubscribe,
+    () => session?.getSnapshot().cut ?? 0,
+    () => 0,
+  );
+  return { refused, cut };
+}
+/** The line under "waiting to upload" when the strap lost samples; null when it lost none. */
+export function refusedSamplesNote(refused: number, cut = 0) {
+  if (refused <= 0 && cut <= 0) return null;
+  if (cut <= 0)
+    return refused === 1
+      ? "1 heart-rate sample from your strap couldn't be uploaded and was dropped."
+      : `${formatCount(refused)} heart-rate samples from your strap couldn't be uploaded and were dropped.`;
+  const over = `${formatCount(cut)} ${cut === 1 ? 'was' : 'were'} dropped after more than four hours without a connection`;
+  if (refused <= 0)
+    return `${formatCount(cut)} heart-rate ${cut === 1 ? 'sample' : 'samples'} from your strap ${
+      cut === 1 ? 'was' : 'were'
+    } dropped after more than four hours without a connection.`;
+  const total = refused + cut;
+  return `${formatCount(total)} heart-rate samples from your strap were dropped: ${formatCount(
+    refused,
+  )} couldn't be uploaded, and ${over}.`;
+}
+
+type Queue = readonly object[];
+/** What every counted store has waiting; the one place the Data & Sync tally is defined. */
+export type PendingSources = {
+  health: { operations: Queue };
+  home: { operations: Queue };
+  nutrition: { operations: Queue; http: Queue };
+  training: { operations: Queue };
+  journal: { data: { workouts: readonly { pending: Queue }[] } };
+  imported: { pending: number };
+  /** Rows still on their way up (a dead-lettered row is not one of them). */
+  activities: { pending: number };
+  history: { operations: Queue };
+  devices: { strapSamples: number; scaleReadings: number };
+};
+export function pendingBy(s: PendingSources) {
+  return {
+    Health: s.health.operations.length,
+    Home: s.home.operations.length,
+    Nutrition: s.nutrition.operations.length + s.nutrition.http.length,
+    Training: s.training.operations.length,
+    Workouts: s.journal.data.workouts.reduce((sum, row) => sum + row.pending.length, 0),
+    'Health Connect': s.imported.pending,
+    Activities: s.activities.pending,
+    'History edits': s.history.operations.length,
+    'Strap and scale': deviceUploadsWaiting(s.devices),
+  };
+}
+/** The number the sign-out sheet and Data & Sync show, and what Sync now's result checks. */
+export function pendingChanges(s: PendingSources) {
+  return Object.values(pendingBy(s)).reduce((sum, count) => sum + count, 0);
 }

@@ -41,6 +41,8 @@ const commandSchema = z.discriminatedUnion('kind', [
     cloneId: z.uuid().optional(),
   }),
   z.object({ ...identity, kind: z.literal('program_delete') }),
+  // #4145: Undo of a program delete. The server keeps a deleted program (`deleted_at`) and this clears it.
+  z.object({ ...identity, kind: z.literal('program_restore') }),
   z.object({ ...identity, kind: z.literal('injury_save'), body: injuryBody }),
   z.object({
     ...identity,
@@ -62,6 +64,17 @@ const frameSchema = z.object({
 type Frame = z.infer<typeof frameSchema>;
 export type TrainingState = Frame & { ready: boolean; syncing: boolean; error: string | null };
 const key = 'training-changes.v1';
+// #4098: a busy answer (409 `busy: true`) is "try again shortly". The queue retries it, but not
+// forever at the head: after this many busy answers IN A ROW for one change, and at least this long
+// after the first, it is treated as stalled. The provider retries every 60 s, so 8 answers is about
+// 7 minutes, far beyond any real lock wait (a few seconds). The streak lives in memory only.
+export const BUSY_CEILING = 8;
+export const BUSY_CEILING_MS = 3 * 60_000;
+const BUSY_NOTICE = 'The server is busy saving another change. This will upload shortly.';
+const STALLED_NOTICE =
+  'This change could not be uploaded yet: the server has stayed busy. It is saved on this phone. Tap Retry upload to try again.';
+const familyOf = (operation: { kind: string }) =>
+  operation.kind.startsWith('program_') ? 'program' : 'injury';
 
 export class TrainingStore {
   private current: TrainingState;
@@ -72,6 +85,7 @@ export class TrainingStore {
   private generation = 0;
   private cancelled = false;
   private uploadingId: string | null = null;
+  private busyStreaks = new Map<string, { count: number; since: number }>();
   private versions = { programs: 0, injuries: 0 };
   constructor(
     private storage: ScopedStorage,
@@ -405,6 +419,35 @@ export class TrainingStore {
     this.changed(false, true);
     void this.sync();
   }
+  /**
+   * Undo of `deleteProgram` (#4145), given the program as it was shown. A delete that has not started
+   * uploading is simply taken back out of the queue: the server never heard of it. One that was sent
+   * (or is mid-upload) is followed by a restore, which the server answers by clearing the tombstone.
+   * Either way the program is back on this phone at once.
+   */
+  async restoreProgram(program: SavedProgram) {
+    await this.initialize();
+    const targetId = program.id;
+    const change = commandSchema.parse({ kind: 'program_restore', id: this.uuid(), targetId });
+    await this.commit((frame) => {
+      const same = (operation: TrainingCommand) =>
+        this.resolveProgramId(operation.targetId) === this.resolveProgramId(targetId);
+      const queued = frame.operations.find(
+        (operation) =>
+          operation.kind === 'program_delete' && same(operation) && operation.id !== this.uploadingId,
+      );
+      return {
+        ...frame,
+        programs: [...(frame.programs ?? []).filter((item) => item.id !== program.id), program],
+        operations: queued
+          ? frame.operations.filter((operation) => operation.id !== queued.id)
+          : [...frame.operations, change],
+      };
+    });
+    this.versions.programs++;
+    this.changed(false, true);
+    void this.sync();
+  }
   async saveInjury(body: z.infer<typeof injuryBody>, id = this.uuid()) {
     await this.initialize();
     const parsed = injuryBody.parse(body);
@@ -541,7 +584,11 @@ export class TrainingStore {
   }
   private async replay(command: TrainingCommand) {
     this.active();
-    if (command.kind !== 'program_save' && command.kind !== 'program_delete') {
+    if (
+      command.kind !== 'program_save' &&
+      command.kind !== 'program_delete' &&
+      command.kind !== 'program_restore'
+    ) {
       const payload =
         command.kind === 'injury_save'
           ? { id: command.targetId, ...command.body }
@@ -568,6 +615,23 @@ export class TrainingStore {
       return response;
     }
     const remoteId = this.current.programIds[command.targetId];
+    if (command.kind === 'program_restore') {
+      if (remoteId === null) {
+        return {};
+      }
+      try {
+        return await this.connection.post('/api/workout-templates/restore', {
+          id: remoteId ?? command.targetId,
+        });
+      } catch (failure) {
+        // 404: the program is not deleted any more (the restore already landed and its reply was lost,
+        // or it came back another way), or it is not ours. Either way there is nothing left to undo.
+        if (failure instanceof ApiError && failure.status === 404) {
+          return {};
+        }
+        throw failure;
+      }
+    }
     if (command.kind === 'program_delete') {
       if (remoteId === null) {
         return {};
@@ -651,18 +715,73 @@ export class TrainingStore {
       await this.writes;
       // A change set aside (#3638) is passed over; one short of that holds the queue (a program's
       // save before its delete), and the next sync tries it again.
-      while (
-        generation === this.generation &&
-        this.current.operations.some((operation) => !deadLettered(operation))
-      ) {
-        const command = this.current.operations.find((operation) => !deadLettered(operation))!;
+      // A change stalled by a busy server (see BUSY_CEILING) is passed over for this run, and so is
+      // any later change that must stay behind it: one of the same family (program saves and
+      // deletes keep their order and the active flag) or for the same target. Nothing is reordered
+      // within a family, dropped or marked refused.
+      const stalled = new Set<string>();
+      let restoreRefusal: string | null = null;
+      const nextCommand = () => {
+        const operations = this.current.operations;
+        return operations.find((operation, index) => {
+          if (deadLettered(operation) || stalled.has(operation.id)) {
+            return false;
+          }
+          return !operations
+            .slice(0, index)
+            .some(
+              (earlier) =>
+                stalled.has(earlier.id) &&
+                (familyOf(earlier) === familyOf(operation) ||
+                  ('targetId' in earlier &&
+                    'targetId' in operation &&
+                    earlier.targetId === operation.targetId)),
+            );
+        });
+      };
+      while (generation === this.generation && nextCommand()) {
+        const command = nextCommand()!;
         this.uploadingId = command.id;
         let response: unknown;
         try {
           response = await this.replay(command);
         } catch (failure) {
+          if (generation !== this.generation) {
+            throw failure;
+          }
+          if (failure instanceof ApiError && failure.busy) {
+            const now = this.now();
+            const streak = this.busyStreaks.get(command.id) ?? { count: 0, since: now };
+            streak.count++;
+            this.busyStreaks.set(command.id, streak);
+            this.uploadingId = null;
+            if (streak.count >= BUSY_CEILING && now - streak.since >= BUSY_CEILING_MS) {
+              stalled.add(command.id);
+              continue;
+            }
+            throw failure;
+          }
+          this.busyStreaks.delete(command.id);
+          if (command.kind === 'program_restore' && failure instanceof ApiError && failure.status === 409) {
+            // The undo cannot be applied (a same-named program was made since). The server still has the
+            // program deleted, so take it off this phone again, drop the change, and say why.
+            const gone = this.current.programIds[command.targetId] ?? command.targetId;
+            await this.commit((frame) => ({
+              ...frame,
+              programs: (frame.programs ?? []).filter(
+                (program) => program.id !== gone && program.id !== command.targetId,
+              ),
+              operations: frame.operations.filter((operation) => operation.id !== command.id),
+            }));
+            this.versions.programs++;
+            this.changed(true, true);
+            this.uploadingId = null;
+            restoreRefusal =
+              failure.serverMessage ?? 'The program could not be brought back, so it stays deleted.';
+            continue;
+          }
           const refusal = refusalOf(failure);
-          if (refusal === null || generation !== this.generation) {
+          if (refusal === null) {
             throw failure;
           }
           const rejected = countRefusal(command.rejected, refusal, this.now());
@@ -681,6 +800,7 @@ export class TrainingStore {
         if (generation !== this.generation) {
           return;
         }
+        this.busyStreaks.delete(command.id);
         await this.commit((frame) => {
           if (command.kind === 'program_save') {
             const saved = z
@@ -717,6 +837,27 @@ export class TrainingStore {
               operations: frame.operations.filter((operation) => operation.id !== command.id),
             };
           }
+          if (command.kind === 'program_restore') {
+            // The server decides which program is active after an undo; show its answer, not the flag
+            // the program had when it was deleted.
+            const answered = z
+              .object({ program: programSpec.schema.shape.programs.element })
+              .safeParse(response);
+            const remoteId = frame.programIds[command.targetId] ?? command.targetId;
+            return {
+              ...frame,
+              programs: answered.success
+                ? (frame.programs ?? []).map((program) =>
+                    program.id === remoteId || program.id === command.targetId
+                      ? answered.data.program
+                      : answered.data.program.isActive
+                        ? { ...program, isActive: false }
+                        : program,
+                  )
+                : frame.programs,
+              operations: frame.operations.filter((operation) => operation.id !== command.id),
+            };
+          }
           return {
             ...frame,
             operations: frame.operations.filter((operation) => operation.id !== command.id),
@@ -726,13 +867,20 @@ export class TrainingStore {
         this.changed(true, true);
         this.uploadingId = null;
       }
+      if (stalled.size && generation === this.generation) {
+        this.publish({ error: STALLED_NOTICE });
+      } else if (restoreRefusal && generation === this.generation) {
+        this.publish({ error: restoreRefusal });
+      }
     } catch (error) {
       if (generation === this.generation) {
         this.publish({
           error:
             error instanceof ApiError && [401, 403].includes(error.status)
               ? 'Sign in again to upload saved program and injury changes.'
-              : error instanceof ApiError && [400, 404, 409, 422].includes(error.status)
+              : error instanceof ApiError && error.busy
+                ? BUSY_NOTICE
+                : error instanceof ApiError && [400, 404, 409, 422].includes(error.status)
                 ? failureNotice(
                     'The backend refused a saved change. Review the pending program or injury and save corrections before retrying.',
                     error,

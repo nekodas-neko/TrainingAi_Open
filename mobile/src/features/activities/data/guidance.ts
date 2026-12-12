@@ -1,5 +1,6 @@
 import { activityPayload } from './models.ts';
 import { z } from 'zod';
+import { strideLengthM } from '@trainingai/shared/health/stride';
 import { getProtocol, phasesTotalSec } from '@trainingai/shared/fitness-tests/protocols';
 import { buildTestActivity } from '@trainingai/shared/fitness-tests/test-activity';
 import {
@@ -11,7 +12,7 @@ import {
   restingHrFrom,
   baselineHrr1,
 } from '@trainingai/shared/health/fitness-tests';
-import { computeTotalDistanceKm } from '@trainingai/shared/activity/route-metrics';
+import { routeDistanceKm } from '@trainingai/shared/activity/route-fix-filter';
 import { routeUntil } from '@trainingai/shared/activity/route-summary';
 import type { RoutePoint } from '@trainingai/shared/activity/route-encoding';
 import { hrSamples, type HrWindow } from './hr-window.ts';
@@ -187,7 +188,7 @@ export function fitnessResult(
   // Whole metres, as the current app saves its GPS distance.
   const gpsDistanceM =
     protocol.captureDistance && route.length >= 2
-      ? Math.round(computeTotalDistanceKm(route) * 1000)
+      ? Math.round(routeDistanceKm(route, protocol.activityType ?? undefined) * 1000)
       : undefined;
   const distanceM = typedDistanceM ?? gpsDistanceM;
   const early = durationSec < testDuration(protocol.id) * 0.9;
@@ -287,5 +288,6 @@ export function treadmillSteps(
   if (distanceKm == null || distanceKm <= 0 || heightCm == null || heightCm <= 0) {
     return null;
   }
-  return Math.round((distanceKm * 1000) / ((heightCm / 100) * 0.415));
+  const stride = strideLengthM(heightCm);
+  return stride === null ? null : Math.round((distanceKm * 1000) / stride);
 }

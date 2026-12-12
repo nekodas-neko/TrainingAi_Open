@@ -1,0 +1,102 @@
+import { formatDateDisplay } from '@trainingai/shared/date-utils';
+import {
+  AppButton,
+  AppText,
+  Card,
+  ChipPicker,
+  PageLayout,
+  Skeleton,
+  Stack,
+  StateCard,
+  SwitchRow,
+  TabPanel,
+} from '../../../shared/ui';
+import { useTheme } from '../../../shared/theme/ThemeProvider';
+import { TRIALS, TRIALS_INTRO, type TrialScreen } from '../registry';
+import { lastOpenedLine } from '../data/trial-state';
+import { useTrials } from '../data/useTrials';
+import { TrialNote } from '../components/TrialNote';
+
+/** More → Trials: each trial with its switch, when it was last opened, Keep / Drop and a note. */
+export function TrialsScreen({
+  onBack,
+  openTrial,
+  openAccount,
+}: {
+  onBack: () => void;
+  openTrial: (screen: TrialScreen) => void;
+  openAccount: () => void;
+}) {
+  const { theme } = useTheme();
+  const { state, signedIn, saveFailed, change } = useTrials();
+  return (
+    <PageLayout title="Trials" subtitle="Features to try" onBack={onBack}>
+      <TabPanel>
+        <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
+          <AppText tone="muted">{TRIALS_INTRO}</AppText>
+          {!signedIn ? (
+            <StateCard
+              title="Connect your account"
+              message="Sign in to try features. Your choices are kept on this phone for your account."
+              action="Sign in"
+              onAction={openAccount}
+            />
+          ) : !state ? (
+            <Card>
+              <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
+            </Card>
+          ) : (
+            <>
+              {saveFailed && (
+                <StateCard
+                  error
+                  title="Couldn’t save that"
+                  message="Your last change was not saved on this phone. Try it again."
+                />
+              )}
+              {TRIALS.map((trial) => {
+                const record = state[trial.id];
+                return (
+                  <Card key={trial.id}>
+                    <AppText variant="heading">{trial.name}</AppText>
+                    <AppText tone="muted">{trial.sentence}</AppText>
+                    <SwitchRow
+                      label={`Try ${trial.name}`}
+                      value={record.on}
+                      onValueChange={(on) => change(trial.id, { on })}
+                    />
+                    <AppText variant="caption" tone="muted">
+                      {lastOpenedLine(record.lastOpened, (date) => formatDateDisplay(date, 'short'))}
+                    </AppText>
+                    {record.on && (
+                      <AppButton
+                        title={`Open ${trial.name}`}
+                        variant="surface"
+                        onPress={() => openTrial(trial.screen)}
+                      />
+                    )}
+                    <ChipPicker
+                      label={`Verdict on ${trial.name}`}
+                      value={record.verdict}
+                      options={[
+                        { label: 'Keep', value: 'keep' },
+                        { label: 'Drop', value: 'drop' },
+                      ]}
+                      onChange={(verdict) => change(trial.id, { verdict })}
+                      horizontal
+                    />
+                    <TrialNote
+                      name={trial.name}
+                      saved={record.note}
+                      onSave={(note) => change(trial.id, { note })}
+                    />
+                  </Card>
+                );
+              })}
+            </>
+          )}
+        </Stack>
+      </TabPanel>
+    </PageLayout>
+  );
+}

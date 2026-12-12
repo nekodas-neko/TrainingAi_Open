@@ -13,6 +13,8 @@ import {
   drainChart,
   parseRingAlert,
   readingAge,
+  ringBatteryTone,
+  ringBatteryWord,
   ringAlertWanted,
 } from '../src/features/devices/data/ring-battery.ts';
 import { ringBatterySpec } from '../src/features/health/data/body-models.ts';
@@ -55,10 +57,11 @@ test('saved alert settings that are missing or damaged read as the defaults', ()
 });
 
 test('the reading’s age, days left and charge time read in plain words', () => {
-  assert.equal(readingAge(1), 'just now');
-  assert.equal(readingAge(14), '14 min ago');
-  assert.equal(readingAge(180), '3 h ago');
-  assert.equal(readingAge(3 * 1440), '3 days ago');
+  const now = new Date('2026-10-26T02:00:00Z');
+  assert.equal(readingAge(0.2, now), 'less than a minute ago');
+  assert.equal(readingAge(14, now), '14 minutes ago');
+  assert.equal(readingAge(180, now), 'about 3 hours ago');
+  assert.equal(readingAge(3 * 1440, now), '3 days ago');
   assert.equal(daysLeftText(0.4), 'less than a day');
   assert.equal(daysLeftText(1.2), '1 day');
   assert.equal(daysLeftText(2.6), '3 days');
@@ -120,22 +123,25 @@ test('the alert and the card agree on what is stale', () => {
   assert.equal(checkRingAlert(DEFAULT_RING_ALERT, reading(5, { ageMinutes: 60 })).notify, true);
 });
 
-test('the Settings “Live workout status” row is information only, with no Coming soon badge', () => {
+test('the Settings “Live workout status” line is information only, with no Coming soon badge', () => {
   const src = readFileSync(
     new URL('../src/features/settings/screens/SettingsScreen.tsx', import.meta.url),
     'utf8',
   );
-  const row = /<ListRow\s+title="Live workout status"\s+subtitle="Shown as an Android Live Update while a workout runs"\s*\/>/;
-  assert.match(src, row);
+  assert.match(
+    src,
+    /<AppText variant="caption" tone="muted">\s*Live workout status: shown as an Android Live Update while a workout runs\.\s*<\/AppText>/,
+  );
+  assert.doesNotMatch(src, /<ListRow/);
   assert.doesNotMatch(src, /FeatureRow|Coming soon/);
 });
 
-test('the Health “Devices & integrations” row opens Devices and no row says the ring is deferred', () => {
+test('the Health “Connected devices” row opens Devices and no row says the ring is deferred', () => {
   const src = readFileSync(
     new URL('../src/features/health/components/BodyPanel.tsx', import.meta.url),
     'utf8',
   );
-  assert.match(src, /title="Devices & integrations"[^>]*onPress=\{openDevices\}/s);
+  assert.match(src, /title="Connected devices"[^>]*onPress=\{openDevices\}/s);
   assert.doesNotMatch(src, /remain deferred/);
 });
 
@@ -143,4 +149,26 @@ test('the ring alert asks for notification permission only when it is on and the
   assert.equal(ringAlertWanted({ enabled: true, level: 20, fired: false }, true), true);
   assert.equal(ringAlertWanted({ enabled: false, level: 20, fired: false }, true), false);
   assert.equal(ringAlertWanted({ enabled: true, level: 20, fired: false }, false), false);
+});
+
+test('the ring battery reads by the owner’s alert level, the same on every screen (#4241)', () => {
+  assert.equal(ringBatteryTone(30, 20), 'ok');
+  assert.equal(ringBatteryTone(19, 20), 'low');
+  assert.equal(ringBatteryTone(20, 20), 'ok');
+  // the old Health cut-offs (60 / 25) no longer decide anything
+  assert.equal(ringBatteryTone(50, 20), 'ok');
+  assert.equal(ringBatteryTone(24, 20), 'ok');
+  // moving the alert level moves the cut-off for the same reading
+  assert.equal(ringBatteryTone(28, 30), 'low');
+  assert.equal(ringBatteryTone(28, 25), 'ok');
+  assert.equal(ringBatteryWord('low'), 'Low');
+  assert.equal(ringBatteryWord('ok'), null);
+});
+
+test('both screens use the one helper and no fixed cut-off is left', () => {
+  const health = readFileSync(new URL('../src/features/health/components/BodyActivityCards.tsx', import.meta.url), 'utf8');
+  const devices = readFileSync(new URL('../src/features/devices/components/RingBatteryCard.tsx', import.meta.url), 'utf8');
+  assert.match(health, /ringBatteryTone\(/);
+  assert.match(devices, /ringBatteryTone\(/);
+  assert.doesNotMatch(health, /level >= (60|25)/);
 });

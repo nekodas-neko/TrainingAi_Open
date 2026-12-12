@@ -5,17 +5,21 @@
 // `lib/health/__tests__/data-layer-readiness-cycle.test.ts` fails if one comes back.
 import { isDeloadedForEstimate } from '../1rm';
 import { oneRmImplausible } from '@trainingai/shared/validation/plausibility'
-import { aestMidnight, todayInTz, normalizeDateParam, shiftDateStr } from '@trainingai/shared/date-utils';
-import { getCurrentPhase, isDeloadActive } from '@trainingai/shared/phase-engine';
+import { aestMidnight, todayInTz, normalizeDateParam } from '@trainingai/shared/date-utils';
+import { resolveSessionPhase, isStoredBaseline } from '@trainingai/shared/workout/read-session';
 import { estimateOneRm, BW_REF, withPrescribedBars } from '@trainingai/shared/1rm';
-import { computeSetAggregates, computeIntensityPct } from '@trainingai/shared/workout/set-aggregates';
-import { bodyweightSetLoadKg } from '@trainingai/shared/workout/bodyweight-load';
+import { computeIntensityPct } from '@trainingai/shared/workout/set-aggregates';
+import { priceExerciseVolume } from '@trainingai/shared/workout/exercise-volume';
 import { defaultUseFor1rm } from '@trainingai/shared/workout/default-use-for-1rm';
+import { LostReadError } from '@trainingai/shared/errors';
+import { isRetryableWriteError } from '@trainingai/shared/sync/retryable-error';
+import { recordBaselineAnchorsFrom } from './baseline-anchors';
 import type { ProgramPhaseType } from '@trainingai/shared/types/program';
 import type { EditStamp } from '@trainingai/shared/sync/edited-at';
 import type { WorkoutRepository } from '@/lib/data/repository';
+import { logMayConsumeOneShot } from '@trainingai/shared/ai-periodization/lift-preference';
 
-export { LogExercisePayloadSchema } from './log-payload';
+export { LogExercisePayloadSchema, LogExerciseUploadSchema } from './log-payload';
 import type { LogExercisePayload } from './log-payload';
 export type { LogExercisePayload } from './log-payload';
 
@@ -39,6 +43,9 @@ export function shouldCountTowardPr(args: {
   return !args.isAnyDeload || args.isBaseline
 }
 
+/** #4188 item 4: how long after the log answers the one-off's second clear is tried. */
+const ONE_SHOT_RETRY_DELAY_MS = 500;
+
 export async function logExerciseWithRepo(
   repo: WorkoutRepository,
   userId: string,
@@ -53,6 +60,8 @@ export async function logExerciseWithRepo(
   estimated1rm: number;
   target80: number;
   isPR: boolean;
+  /** #4581: stored without the session's phase, because that read fails the same way every time (see the catch). */
+  phaseReadSkipped?: boolean;
   /** Issue 2721: the server already holds a newer copy, so nothing was written. */
   superseded: boolean;
 }> {
@@ -63,9 +72,8 @@ export async function logExerciseWithRepo(
     localDate, timeToCompleteSet, setTimes, restTimes,
     setStartTimes, setEndTimes, interExerciseRestSec, prepTimeSec,
     progressionStyle, plannedWeights, prescriptionBasisKg, styleName, styleId, muscleGroups, workoutStartedAt, warmupEndedAtMs,
-    rpeValues, rpeSources, intensityMode, wasOverride, exerciseDeloaded, effort,
+    rpeValues, rpeSources, intensityMode, wasOverride, exerciseDeloaded, effort, setEfforts,
   } = payload;
-
 
   // Issue 2721: a stale copy is decided before anything is written, so a superseded push leaves the
   // workout session (and its warm-up end) untouched as well as the log. `logExerciseAndSets` checks
@@ -81,9 +89,20 @@ export async function logExerciseWithRepo(
   // phase state, so it must name a session in one of the caller's own programs. Dropped to null
   // rather than refused, for the reason given at the `styleId` check below: this runs for queued
   // outbox pushes too, and a refusal would quarantine a whole logged workout over one link column.
-  const sessionId = payloadSessionId && (await repo.programSessionIdOwned(userId, payloadSessionId))
-    ? payloadSessionId
-    : undefined;
+  // #4581: the same ownership check, which also says what kind of program the session belongs to and whether
+  // this workout's row is already stored. Both decide below whether the periodization read is made at all.
+  const sessionContext = payloadSessionId
+    ? await repo.getProgramSessionContext(userId, payloadSessionId, workoutSessionId)
+    : null;
+  const sessionId = payloadSessionId && sessionContext ? payloadSessionId : undefined;
+
+  const norm = normalizeDateParam(localDate ?? todayInTz(tz));
+  const rawDate = norm ?? todayInTz(tz).replace(/-/g, '/');
+  // The day's sessions, read ahead of the periodization read only for a log with no workout id (#4581); the
+  // session lookup below reuses them, so that path makes the same queries as before.
+  let todaySessions: Awaited<ReturnType<typeof repo.getDayLog>> | undefined;
+  /** #4581: the phase read failed for a reason that does not pass, so the set was stored without it (reported by the caller). */
+  let phaseReadSkipped = false;
 
   // Resolve phase context for automatic-mode programs
   let currentPhaseId: string | undefined;
@@ -103,18 +122,56 @@ export async function logExerciseWithRepo(
       const resolvedSessionId = sessionId
         ?? activeProg.sessions.find(x => x.name.toLowerCase() === sessionName.toLowerCase())?.id;
       const thisSessionCount = resolvedSessionId ? (sessionCounts.get(resolvedSessionId) ?? 0) : 0;
-      const { phase } = getCurrentPhase(phaseList, 1, thisSessionCount);
-      currentPhaseId = phase.id;
-      currentPhaseType = phase.phaseType;
-      sessionIsEarlyDeload = isDeloadActive(phase, activeProg, todayStr);
+      // The one phase resolution the screen, the card and the Coach share (#4114): the phase, its type
+      // and whether a deload (the phase's own or a confirmed early week) is active.
+      const { phaseStatus } = resolveSessionPhase({
+        program: activeProg, todayStr, allPhases: phaseList, thisSessionCount, periodization: null,
+      });
+      if (phaseStatus) {
+        currentPhaseId = phaseStatus.phase.id;
+        currentPhaseType = phaseStatus.phase.phaseType;
+        sessionIsEarlyDeload = phaseStatus.isDeloadActive;
+      }
     }
-  } else if (activeProgram?.phaseMode === 'ai_dynamic' && sessionId) {
+  } else if (activeProgram?.phaseMode === 'ai_dynamic' && sessionId && sessionContext?.phaseMode === 'ai_dynamic') {
     // getActiveProgramWithPhases only resolves for 'automatic' programs, so it's always null
     // here for ai_dynamic — their deload state lives in session_periodization instead. Without
     // this, a card-initiated deload session never sets currentPhaseType, so
     // shouldCountTowardPr's isAnyDeload gate never fires and a deload set can mint a PR off a
     // deliberately submaximal load.
-    const periodizationState = await repo.getSessionPeriodization(userId, sessionId).catch(() => null);
+    // #4581: a read that fails REFUSES the write; it is not read as "no state". The answer decides the
+    // session's stored phase (`phase_type`, the estimate formula, whether adherence counts the sets), and the
+    // session row it is stamped on is read back by every later set of the workout, so a baseline week stored as
+    // a normal one by one dropped connection could never be corrected by the retry. Thrown before anything is
+    // written; the outbox holds the set on the phone and sends it again. A log that says it was a deload never
+    // uses the state (below), so it is not read, and cannot be refused for it.
+    //
+    // #4581 (round 1): and it is read only when this write decides the phase. When the workout's session row is
+    // already stored (every exercise after the first, a re-sync), `ensureWorkoutSession` hands back the stored
+    // phase and the answer read here is thrown away, so a lost read could only have refused a set it did not
+    // need. The same when the day log already holds an open session of this name (the branch with no workout
+    // id). Whether the PROGRAM is AI-planned is decided from the session's own program (above), not from the
+    // person's active one.
+    let periodizationState: Awaited<ReturnType<typeof repo.getSessionPeriodization>> = null;
+    let storedRowDecides = workoutSessionId ? sessionContext.workoutSessionExists : false;
+    if (!workoutSessionId) {
+      todaySessions = await repo.getDayLog(userId, rawDate, tz);
+      storedRowDecides = todaySessions.some(ws => ws.sessionName === sessionName && !ws.completedAt);
+    }
+    if (intensityMode !== 'deload' && !storedRowDecides) {
+      try {
+        periodizationState = await repo.getSessionPeriodization(userId, sessionId);
+      } catch (err) {
+        // A read lost for a reason that passes (a dropped connection, a timeout) refuses the write: the
+        // phone holds it and the retry stores it right. A read that fails the same way every time (a missing
+        // column after a bad deploy, a code bug) would be refused five times and set aside, and a set the
+        // server never stores is worse than one stored under the wrong phase (what this write did before
+        // #4581, for that case): it is stored without the state and reported, so a person's work is never
+        // lost to a fault the retry cannot fix.
+        if (isRetryableWriteError(err)) throw new LostReadError('The session phase', err);
+        phaseReadSkipped = true;
+      }
+    }
     // #3877: a session the lifter overrode to full weight is not a deload, whatever the phase. It
     // used to be recorded as one, so every exercise of it stored an estimate of 0 and could set no
     // record (production, 26 Oct). Decided here, where the workout session's phase type is first
@@ -122,9 +179,17 @@ export async function logExerciseWithRepo(
     // Only native sends `'full'`: the WebView sends `intensityMode` only for a deload and omits it for
     // full weight, and an outbox replay carries null. So anything but an explicit deload counts as full.
     const overriddenToFull = wasOverride === true && intensityMode !== 'deload';
-    if (periodizationState?.phase === 'deload' && !overriddenToFull) {
+    // #4097: what was TRAINED decides what is recorded. A Preview workout uploads at its finish, so the stored
+    // phase may have moved since it was started (a full workout uploaded after the program entered a deload
+    // was stored as one: 1RM 0, no record, counted as a deload session; a deload uploaded after the phase left
+    // it stored no phase at all). When the upload says how it was trained ('full' or 'deload'; native sends
+    // both, the WebView sends only 'deload'), that is the answer; without it (an older build, an outbox
+    // replay) the stored phase decides, exactly as before.
+    const trainedAsDeload = intensityMode === 'deload'
+      || (intensityMode !== 'full' && periodizationState?.phase === 'deload' && !overriddenToFull);
+    if (trainedAsDeload) {
       currentPhaseType = 'deload';
-    } else if (periodizationState?.phase === 'baseline' && !periodizationState.baselineComplete) {
+    } else if (isStoredBaseline(periodizationState)) {
       // TN-75: the same test `workout-data` uses for `isAiDynamicBaseline`, so the server agrees
       // with the screen that this is a calibration session. It is stored as the session's
       // `phase_type`, which is the marker adherence reads need to exclude calibration sets (they
@@ -144,8 +209,25 @@ export async function logExerciseWithRepo(
     effectiveWeights = weights.map(w => Math.max(1, BW_REF + w));
   }
 
-  const norm = normalizeDateParam(localDate ?? todayInTz(tz));
-  const rawDate = norm ?? todayInTz(tz).replace(/-/g, '/');
+  // #4581 (round 2): a set that lands in a baseline workout ALREADY FINISHED missed the finish's baseline step,
+  // which copied only the anchors stored by then. It happens when the phone's writes arrive out of order: the
+  // first set held by a lost read (above) or by a dropped request, a later set and the finish sent straight
+  // through, the first set sent again afterwards. Nothing ran the step again, so one anchor stayed missing and
+  // the person had to train another baseline session. The step is run again after this set is stored (below),
+  // with the state read here, BEFORE anything is written, for the same reason as the read above: lost for a
+  // reason that passes, the set is refused with nothing stored and the resend does all of it; failing the same
+  // way every time, the set is stored without the step and reported. A set that arrives in order never reads
+  // this (its workout is not finished yet).
+  let lateBaselineState: Awaited<ReturnType<typeof repo.getSessionPeriodization>> = null;
+  if (sessionId && workoutSessionId && sessionContext?.phaseMode === 'ai_dynamic' && sessionContext.workoutFinishedInBaseline) {
+    try {
+      lateBaselineState = await repo.getSessionPeriodization(userId, sessionId);
+    } catch (err) {
+      if (isRetryableWriteError(err)) throw new LostReadError('The session phase', err);
+      phaseReadSkipped = true;
+    }
+  }
+
   const [y, m, d] = rawDate.split('/').map(Number);
   const startOfDay = aestMidnight(y, m, d, tz);
   /**
@@ -190,7 +272,7 @@ export async function logExerciseWithRepo(
       sessionIsEarlyDeload = ensured.isEarlyDeload;
     }
   } else {
-    const todaySessions = await repo.getDayLog(userId, rawDate, tz);
+    todaySessions ??= await repo.getDayLog(userId, rawDate, tz);
     const existing = todaySessions.find(ws => ws.sessionName === sessionName && !ws.completedAt);
     if (existing) {
       wsId = existing.id;
@@ -237,17 +319,9 @@ export async function logExerciseWithRepo(
   // the same sets were simultaneously scored at 82-88% intensity off `effectiveWeights`. Body
   // weight comes from the most recent weigh-in at or before this session, never BW_REF: that
   // constant exists to keep the 1RM off the scales and would put ~100 kg on every rep here.
-  let volumeWeights = weights;
-  if (exerciseType === 'bodyweight') {
-    const isoDate = rawDate.replace(/\//g, '-');
-    // `listBodyMetrics` already returns NEWEST FIRST, so find() takes the most recent weigh-in at
-    // or before this session. Reversing it first would take the OLDEST in the window — a body
-    // weight up to 90 days stale.
-    const metrics = await repo.listBodyMetrics(userId, shiftDateStr(isoDate, -90), isoDate);
-    const bodyweightKg = metrics.find(m => m.weightKg != null && m.weightKg > 0)?.weightKg ?? null;
-    volumeWeights = weights.map(w => bodyweightSetLoadKg(exercise, bodyweightKg, w));
-  }
-  const { volume, avgReps } = computeSetAggregates(volumeWeights, reps);
+  const { volume, avgReps } = await priceExerciseVolume(repo, {
+    userId, exerciseName: exercise, exerciseType, weights, reps, loggedDate: rawDate,
+  });
 
   const setData = weights.map((w, i) => {
     const r = reps[i] ?? reps[reps.length - 1];
@@ -264,6 +338,9 @@ export async function logExerciseWithRepo(
       rpe: rpeValues?.[i],
       // #2450: a source with no RPE beside it would describe nothing, so it is dropped.
       rpeSource: rpeValues?.[i] != null ? (rpeSources?.[i] ?? undefined) : undefined,
+      // #4159: the set's own answer, from the validated pair. Absent writes nothing over a stored one.
+      effortVsPlan: setEfforts?.[i]?.vsPlan,
+      effortSource: setEfforts?.[i]?.source,
       // Q-14: a bodyweight movement is never prescribed a %1RM — resolveBodyweightStyle turns the
       // style's pct into a rep target instead. Storing that pct here put it alongside a
       // BW_REF-relative intensity_pct on a different basis, so every bodyweight set recorded a
@@ -329,18 +406,64 @@ export async function logExerciseWithRepo(
     effortSource: effort?.source ?? null,
   }, setData.map((s, i) => ({ ...s, id: clientSetLogIds?.[i] })), stamp);
   const superseded = logged.superseded === true;
+  // #4316: a replay under an exercise log the person deleted. It stores nothing, so it mints no record.
+  const deleted = logged.deleted === true;
 
   let isPR = false;
   // A superseded copy was not written, so its estimate must not reach personal_records either: a
   // stale lbs-as-kg log would otherwise re-mint the record the fix just corrected.
-  if (!superseded && shouldCountTowardPr({
+  if (!superseded && !deleted && shouldCountTowardPr({
     estimated1rm,
     isAnyDeload,
     isBaseline,
     exerciseDeloaded: exerciseDeloaded ?? false,
   })) {
     // #3671: dated by the set, not the upload, so a workout synced after midnight keeps its day.
-    isPR = await repo.upsertPersonalRecordIfBetter(userId, exercise, estimated1rm, loggedAt);
+    // #4021: pass the log's id so the step writes under the log's current name if a rename moved it.
+    isPR = await repo.upsertPersonalRecordIfBetter(userId, exercise, estimated1rm, loggedAt, logged.exerciseLog.id);
+  }
+
+  // #3896: a log of a plan that carried the lift's one-shot ("lighter / heavier next time", ±1 set)
+  // consumes it. The plan records the one-shot's write time (`liftPreference.oneShotSetAt`) and the
+  // client echoes it in the payload; the conditional write clears the row only if it still holds that
+  // exact value, so a log of an older plan, of another session, or of a stale queue entry leaves a
+  // one-shot it never carried alone, and a forged value matches nothing (it is compared, never stored).
+  // A deload or baseline log never carried it, and a re-push of a stored log is not a new one.
+  // Best-effort: the log is already saved, and a failed clear leaves the one-shot for the next log
+  // (or for its expiry) rather than losing the workout.
+  const servedOneShotAt = payload.liftOneShotSetAt ? new Date(payload.liftOneShotSetAt) : null
+  if (!superseded && servedOneShotAt && !Number.isNaN(servedOneShotAt.getTime()) && logMayConsumeOneShot({
+    isNewLog: logged.inserted === true, deloaded: deloadedForEstimate, baseline: isBaseline,
+  })) {
+    await (async () => repo.consumeLiftOneShot(userId, exercise, servedOneShotAt))()
+      .catch(err => {
+        console.error('[log-exercise] one-shot clear failed, trying once more after the log answers:', err);
+        // #4188 item 4: the clear can wait ~4 s behind a long lift-lock holder and then give up. Rather
+        // than make the person wait twice, one more try runs after this function returns; the write is
+        // conditional on the one-off's own timestamp, so a repeat that finds it already cleared (or
+        // replaced) changes nothing. A second failure leaves it for the next log or its expiry.
+        // It starts after a pause, not in this catch: run in-line it would meet the same lock holder.
+        setTimeout(() => {
+          void (async () => repo.consumeLiftOneShot(userId, exercise, servedOneShotAt))()
+            .catch(err2 => console.error('[log-exercise] one-shot clear failed again (left for the next log):', err2));
+        }, ONE_SHOT_RETRY_DELAY_MS);
+      });
+  }
+
+  // #4581 (round 2): the baseline step the finish ran without this set (see where the state is read, above).
+  // The same step, from the same stored estimates, so a workout whose sets arrived late ends where one whose
+  // sets arrived in order does; it writes nothing once the baseline is complete. It only FILLS: an exercise
+  // that already has an anchor keeps it, because the copy landing now may be an old one (a queued resend, a
+  // duplicate push) and the stored anchor may come from a newer workout. A failure that passes is
+  // thrown, so the phone sends the set again (it is stored once) and the step runs then; any other failure
+  // is logged and left, as at the finish.
+  if (sessionId && lateBaselineState?.phase === 'baseline' && !lateBaselineState.baselineComplete) {
+    try {
+      await recordBaselineAnchorsFrom(repo, userId, sessionId, wsId, lateBaselineState, true);
+    } catch (err) {
+      if (isRetryableWriteError(err)) throw err;
+      console.error('[log-exercise] baseline anchor write for a late set failed (the set is stored):', err);
+    }
   }
 
   return {
@@ -350,5 +473,6 @@ export async function logExerciseWithRepo(
     target80,
     isPR,
     superseded,
+    ...(phaseReadSkipped ? { phaseReadSkipped } : {}),
   };
 }

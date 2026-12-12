@@ -3,6 +3,8 @@ import { todayInTz, shiftDateStr, daysBetweenDateStrs } from '@trainingai/shared
 import { BODY_BATTERY_MODEL_VERSION } from '@/lib/health/body-battery-day'
 import { finishedBodyBatteryDay } from '@/lib/health/body-battery-replay'
 import { isMeasuredBatteryDay } from '@/lib/data/postgres/slices/body-battery'
+import { safeErrorText } from '@/lib/observability/scrub-params'
+import { logError } from '@/lib/observability/log-error'
 
 /**
  * Re-derive stored Body Battery days under the current model (TN-72, owner-approved 2026-09-27).
@@ -20,6 +22,9 @@ import { isMeasuredBatteryDay } from '@/lib/data/postgres/slices/body-battery'
  *
  * `dryRun` writes nothing, and it is sequential: each day is ~10 queries against a `max: 10` pool
  * (session 165).
+ *
+ * **`lost-read` is a day whose recompute lost a read (#4548)**: the stored row exists and is left exactly as it
+ * is; the day is counted under `failed` and its `error` names the reads.
  *
  * **`kept` is a day the write guard refuses** (TN-20): the recompute recorded no movement and the
  * stored day did, so the stored day stays. Before #2230 such a day was reported `written`, with its
@@ -46,7 +51,7 @@ export const BODY_BATTERY_RESCORE_SIGNED_OFF_FROM = '2026-10-17'
 
 interface DayOutcome {
   date: string
-  action: 'written' | 'kept' | 'unchanged' | 'no-row' | 'today' | 'before-sign-off'
+  action: 'written' | 'kept' | 'unchanged' | 'no-row' | 'lost-read' | 'today' | 'before-sign-off'
   stored?: { endValue: number; modelVersion: string | null }
   recomputed?: { endValue: number; charged: number; drained: number; hrSampleCount: number }
   error?: string
@@ -95,7 +100,13 @@ async function buildReport(input: RederiveBodyBatteryInput, start: string, end: 
       continue
     }
     try {
-      const { snapshot } = await finishedBodyBatteryDay(repo, userId, tz, d)
+      const { snapshot, degraded } = await finishedBodyBatteryDay(repo, userId, tz, d)
+      if (degraded) {
+        // #4548: a recompute that lost a read is built on less than the day holds (no exercise drain,
+        // no stress), so it is never written over the stored day; a clean run does it.
+        days.push({ date: d, action: 'lost-read', error: `lost reads: ${degraded.join(', ')}` })
+        continue
+      }
       const same = stored.modelVersion === snapshot.modelVersion && stored.endValue === snapshot.endValue
         && stored.totalCharged === snapshot.totalCharged && stored.totalDrained === snapshot.totalDrained
       let action: DayOutcome['action'] = 'unchanged'
@@ -117,8 +128,8 @@ async function buildReport(input: RederiveBodyBatteryInput, start: string, end: 
       })
     } catch (err) {
       // One day that cannot be computed must never abort the range.
-      console.error(`[rederive-body-battery] ${d} failed:`, err)
-      days.push({ date: d, action: 'no-row', error: err instanceof Error ? err.message : String(err) })
+      logError(`[rederive-body-battery] ${d} failed:`, err)
+      days.push({ date: d, action: 'no-row', error: safeErrorText(err) })
     }
   }
 

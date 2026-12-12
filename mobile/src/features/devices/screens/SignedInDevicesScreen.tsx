@@ -9,7 +9,7 @@ import {
   PageLayout,
   Sheet,
   Stack,
-  StatusIndicator,
+  BodyStatus,
   TabPanel,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -23,12 +23,13 @@ import {
   signedInLabel,
   type SignedInDevice,
 } from '../data/signed-in-devices';
+import { deviceTimezone } from '../../../shared/device-timezone.ts';
 
 /** More → Devices & connections → Signed-in devices (#3280). */
 export function SignedInDevicesScreen({ onBack }: { onBack: () => void }) {
   const { theme } = useTheme();
   const connection = useAccountContext().dataReader;
-  const tz = connection?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const tz = connection?.timezone ?? deviceTimezone();
   const [devices, setDevices] = useState<SignedInDevice[] | null>(null);
   const [loading, setLoading] = useState(() => !!connection);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -80,7 +81,7 @@ export function SignedInDevicesScreen({ onBack }: { onBack: () => void }) {
           </AppText>
           {!connection && <AppText tone="muted">Sign in to see your devices.</AppText>}
           {connection && (
-            <StatusIndicator
+            <BodyStatus
               label="Signed-in devices"
               busy={loading}
               error={loadError}

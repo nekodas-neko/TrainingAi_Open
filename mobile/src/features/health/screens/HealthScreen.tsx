@@ -21,6 +21,7 @@ import { TrainingPanel } from '../components/TrainingPanel';
 import { ProgressPanel } from '../components/ProgressPanel';
 import type { HealthDetail } from './HealthDetailScreen';
 import { HealthViewReady } from '../components/HealthViewReady';
+import { pullHealth } from '../data/pull-refresh';
 import { HealthSyncNotice } from '../components/HealthSyncNotice';
 import { SleepNight } from '../components/SleepNight';
 
@@ -32,9 +33,10 @@ const panels = [
 export type HealthPanel = (typeof panels)[number]['id'];
 export function HealthScreen({
   openDetail,
+  openPlanProgress,
   openDevices,
   openPrograms,
-  openSettings,
+  openAccount,
   panel,
   onPanelChange,
   openDay,
@@ -42,9 +44,10 @@ export function HealthScreen({
   sleepRequest,
 }: {
   openDetail: (detail: HealthDetail) => void;
+  openPlanProgress: () => void;
   openDevices: () => void;
   openPrograms: () => void;
-  openSettings: () => void;
+  openAccount: () => void;
   panel?: HealthPanel;
   onPanelChange?: (panel: HealthPanel) => void;
   openDay: (date: string) => void;
@@ -83,7 +86,7 @@ export function HealthScreen({
   }, [health.store, health.today]);
   function refresh() {
     health.refresh();
-    void resources?.refreshVisible();
+    void pullHealth(resources);
   }
   return (
     <PageLayout
@@ -123,7 +126,7 @@ export function HealthScreen({
             title="Connect your account"
             message={health.error ?? 'Sign in to load your health records.'}
           />
-          <AppButton title="Account settings" onPress={openSettings} />
+          <AppButton title="Sign in" onPress={openAccount} />
         </View>
       ) : (
         <Carousel
@@ -150,7 +153,7 @@ export function HealthScreen({
               {visited.has(panel.id) && (
                 <HealthViewReady view={panel.id}>
                   {panel.id === 'body' ? (
-                    <BodyPanel openDetail={openDetail} openDevices={openDevices} />
+                    <BodyPanel openDetail={openDetail} openPlanProgress={openPlanProgress} openDevices={openDevices} />
                   ) : panel.id === 'training' ? (
                     <TrainingPanel
                       openPrograms={openPrograms}

@@ -172,6 +172,8 @@ export async function seedEveryUserTable(
   opts: {
     /** Soft-delete every row that has a `deleted_at` column. */
     softDelete?: boolean
+    /** Tables kept live even under `softDelete`: a deleted PARENT hides its children from the export (a deleted program takes its sessions with it, #4145), so the children would read as empty. */
+    keepLive?: string[]
     /** Point FK columns at THIS row of a parent table instead of the user's own one. */
     parentOverride?: Record<string, Row>
     /** Column values for one table, where a generic value breaks a multi-column CHECK. */
@@ -205,7 +207,14 @@ export async function seedEveryUserTable(
       if (!('modified_at' in values)) values.modified_at = opts.at ?? new Date()
     }
     for (const fk of g.fks.filter(f => f.table === table && !(f.column in values))) {
-      if (fk.parent === 'users') { values[fk.column] = userId; continue }
+      if (fk.parent === 'users') {
+        // trainer_relationships refuses a user training themself (CHECK trainer_id <> trainee_id), so
+        // its trainee side is a second, made-up account. The caller removes it with the catalogue.
+        if (table === 'trainer_relationships' && fk.column === 'trainee_id') {
+          values[fk.column] = (await catalogueRow(pool, g, 'users', createdCatalogue)).id
+        } else values[fk.column] = userId
+        continue
+      }
       if (fk.parent === table) continue
       const parentRow = opts.parentOverride?.[fk.parent]
         ?? rows.get(fk.parent)
@@ -215,7 +224,7 @@ export async function seedEveryUserTable(
     }
     for (const col of g.columns.get(table) ?? []) {
       if (col.name in values) continue
-      if (col.name === 'deleted_at' && opts.softDelete) values[col.name] = new Date()
+      if (col.name === 'deleted_at' && opts.softDelete && !opts.keepLive?.includes(table)) values[col.name] = new Date()
       else if (col.notNull && !col.hasDefault) values[col.name] = genericValue(table, col, g, opts.at)
     }
     rows.set(table, await insertRow(pool, table, values))

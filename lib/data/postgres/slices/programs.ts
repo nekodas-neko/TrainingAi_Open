@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto'
+import { earlyDeloadApplies, EarlyDeloadNotAvailableError } from '@trainingai/shared/phase-engine'
 import { NotFoundError, UserFacingError } from '@trainingai/shared/errors'
-import { eq, and, inArray, gte, lt, asc, desc, sql, isNull } from 'drizzle-orm'
+import { eq, and, inArray, gte, lt, asc, desc, sql, isNull, isNotNull } from 'drizzle-orm'
 import type { getDb } from '../client'
 import * as s from '../schema'
 import type {
@@ -12,6 +13,8 @@ import { aestMidnight, toAestDateStr, todayInTz, DEFAULT_TZ } from '@trainingai/
 import { buildOwnedPhaseSetName } from '@trainingai/shared/phase-set-naming'
 import { isUuid } from '@trainingai/shared/validation/uuid'
 import { UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role'
+import { programSessionFor } from '@trainingai/shared/workout/session-identity'
+import { withProgramWriteLock, voidProgramPrescriptionsIn } from './periodization'
 
 type Db = ReturnType<typeof getDb>
 
@@ -76,7 +79,7 @@ async function cycleAnchorFromHistory(db: Db, userId: string, phaseSetId: string
  */
 export async function getActiveProgram(db: Db, userId: string): Promise<Program | null> {
   const pRows = await db.select().from(s.programs)
-    .where(eq(s.programs.userId, userId))
+    .where(and(eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
     .orderBy(desc(s.programs.isActive), asc(s.programs.createdAt), asc(s.programs.id))
     .limit(1)
   return (await programsWithChildren(db, pRows))[0] ?? null
@@ -84,7 +87,7 @@ export async function getActiveProgram(db: Db, userId: string): Promise<Program 
 
 export async function listPrograms(db: Db, userId: string): Promise<Program[]> {
   const pRows = await db.select().from(s.programs)
-    .where(eq(s.programs.userId, userId))
+    .where(and(eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
     .orderBy(asc(s.programs.createdAt))
   return programsWithChildren(db, pRows)
 }
@@ -167,13 +170,36 @@ async function programsWithChildren(db: Db, pRows: (typeof s.programs.$inferSele
   })
 }
 
-export async function saveProgram(db: Db, userId: string, program: Program): Promise<Program> {
-  return db.transaction(async tx => {
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
+
+/**
+ * `voidPrescriptions`: the program editor's save. A structural edit must void the program's stored AI
+ * plans, and does so in THIS transaction (#4082 review 2), so a save the lock refused as busy neither saved
+ * the edit nor left it half done, and one that answered ok has already voided the old plans.
+ *
+ * An edit of an existing program deletes and re-inserts its replaced sessions, and the cascade deletes
+ * those sessions' stored-plan rows (several rows, no stated order); a weekly check-in updates one plan row
+ * per lift. So an edit takes the person's lift-write lock first, like the phase movers (#4082 review 2):
+ * a wait past the bound, a statement timeout or a deadlock rolls the whole save back as `BusyError` (409).
+ * A new program has no plan rows and takes none.
+ */
+export async function saveProgram(db: Db, userId: string, input: Program, opts: { voidPrescriptions?: boolean } = {}): Promise<Program> {
+  // #4329: the write schema makes sessions, exercises and muscle groups optional, so a hand-built body can
+  // omit them. Default them here, where the repository reads them, so the route and the repository agree.
+  const program: Program = {
+    ...input,
+    sessions: (input.sessions ?? []).map(sess => ({
+      ...sess,
+      exercises: (sess.exercises ?? []).map(ex => ({ ...ex, muscleGroups: ex.muscleGroups ?? [] })),
+    })),
+  }
+  const write = async (tx: Tx): Promise<Program> => {
     const [nameClash] = await tx.select({ id: s.programs.id })
       .from(s.programs)
       .where(and(
         eq(s.programs.userId, userId),
         eq(s.programs.name, program.name),
+        isNull(s.programs.deletedAt),
         program.id ? sql`${s.programs.id} != ${program.id}` : undefined,
       ))
     if (nameClash) {
@@ -192,7 +218,7 @@ export async function saveProgram(db: Db, userId: string, program: Program): Pro
           trainingGoal: program.trainingGoal ?? 'strength',
           autoApplyPrescriptions: program.autoApplyPrescriptions ?? false,
         })
-        .where(and(eq(s.programs.id, program.id), eq(s.programs.userId, userId)))
+        .where(and(eq(s.programs.id, program.id), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
         .returning()
       // 0 rows means the id is not this user's. It already failed closed — `pRow.id` below throws
       // inside the transaction — but by accident rather than by design, and with an opaque
@@ -223,6 +249,7 @@ export async function saveProgram(db: Db, userId: string, program: Program): Pro
     if (ownedPhaseSet?.templateBaseName) {
       const renamedTo = buildOwnedPhaseSetName(ownedPhaseSet.templateBaseName, program.name)
       if (renamedTo !== ownedPhaseSet.name) {
+        await freePhaseSetNameFromDeletedPrograms(tx, userId, renamedTo)
         await tx.update(s.phaseSets).set({ name: renamedTo }).where(eq(s.phaseSets.id, ownedPhaseSet.id))
       }
     }
@@ -230,7 +257,7 @@ export async function saveProgram(db: Db, userId: string, program: Program): Pro
     if (program.isActive) {
       await tx.update(s.programs)
         .set({ isActive: false })
-        .where(and(eq(s.programs.userId, userId), sql`${s.programs.id} != ${programId}`))
+        .where(and(eq(s.programs.userId, userId), isNull(s.programs.deletedAt), sql`${s.programs.id} != ${programId}`))
     }
 
     // Tombstoned rows are included: they are still this program's, so they must not read as
@@ -452,23 +479,77 @@ export async function saveProgram(db: Db, userId: string, program: Program): Pro
       }
     }
 
+    if (opts.voidPrescriptions) await voidProgramPrescriptionsIn(tx, userId, programId)
+
     return {
       ...program, id: programId, sessions: savedSessions,
       createdAt: pRow.createdAt, updatedAt: pRow.updatedAt,
     }
+  }
+  return program.id ? withProgramWriteLock(db, userId, write) : db.transaction(write)
+}
+
+/**
+ * Deleting a program tombstones it (#4145): `deleted_at` is set, and the program's sessions, plan rows,
+ * phase set and everything else stay exactly where they are, so an Undo can bring it back whole and a
+ * device that has not synced can learn it is gone. Nothing purges a tombstone.
+ *
+ * The program lock is kept, for the same reason as before: it serialises the delete with the Coach's
+ * and the check-in's writes to the program's plan rows (docs/lift-write-lock-order.md); busy is
+ * `BusyError` (409). The write is one owner-scoped UPDATE on live rows:
+ * a program that is already deleted, not this person's, or missing is a no-op that answers as done (a
+ * retried or stale delete must not read as a failure, and the answer must not reveal whether an id exists).
+ */
+export async function deleteProgram(db: Db, userId: string, programId: string): Promise<void> {
+  await withProgramWriteLock(db, userId, async tx => {
+    // Zero rows is not an error: already deleted, missing and someone else's all answer the same, so a
+    // stale or retried delete is not a failure and the answer never says whether an id exists.
+    await tx.update(s.programs)
+      .set({ deletedAt: new Date(), updatedAt: new Date() })
+      .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
   })
 }
 
-export async function deleteProgram(db: Db, userId: string, programId: string): Promise<void> {
-  await db.transaction(async tx => {
-    const [owned] = await tx.select({ id: s.phaseSets.id })
-      .from(s.phaseSets)
-      .where(and(eq(s.phaseSets.ownerProgramId, programId), eq(s.phaseSets.userId, userId)))
-    if (owned) {
-      await tx.delete(s.phaseSets).where(eq(s.phaseSets.id, owned.id))
+/**
+ * Undo of `deleteProgram` (#4145): clears the tombstone on this person's deleted program. One UPDATE on
+ * one row, so it takes no lock and cannot be one side of a lock cycle (docs/lift-write-lock-order.md).
+ *
+ *  - Only a tombstoned row: a live program, another person's, or a missing one is `NotFoundError` (404).
+ *  - The name must still be free among live programs: a program created under the same name in the
+ *    meantime is a 409 with a plain reason, not a 23505.
+ *  - It comes back active only if nothing else is active now, so two programs are never both active.
+ */
+export async function restoreProgram(db: Db, userId: string, programId: string): Promise<Program> {
+  const [row] = await db.select({ id: s.programs.id, name: s.programs.name, deletedAt: s.programs.deletedAt })
+    .from(s.programs)
+    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId)))
+  if (!row || row.deletedAt == null) throw new NotFoundError('Program')
+  const [clash] = await db.select({ id: s.programs.id }).from(s.programs)
+    .where(and(eq(s.programs.userId, userId), eq(s.programs.name, row.name), isNull(s.programs.deletedAt)))
+  if (clash) {
+    throw new UserFacingError(`A program named "${row.name}" already exists. Rename it before undoing the delete.`, 409)
+  }
+  let restored: { id: string }[]
+  try {
+    restored = await db.update(s.programs)
+      .set({
+        deletedAt: null, updatedAt: new Date(),
+        isActive: sql`${s.programs.isActive} AND NOT EXISTS (
+          SELECT 1 FROM programs o WHERE o.user_id = ${userId} AND o.is_active AND o.deleted_at IS NULL AND o.id <> ${programId})`,
+      })
+      .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNotNull(s.programs.deletedAt)))
+      .returning({ id: s.programs.id })
+  } catch (e) {
+    // A same-named program saved between the check and the update: the live-name index refuses it.
+    if ((e as { code?: string }).code === '23505') {
+      throw new UserFacingError(`A program named "${row.name}" already exists. Rename it before undoing the delete.`, 409)
     }
-    await tx.delete(s.programs).where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId)))
-  })
+    throw e
+  }
+  if (restored.length === 0) throw new NotFoundError('Program')
+  await stripDeletedSuffixFromOwnPhaseSets(db, userId, programId)
+  const [program] = await programsWithChildren(db, await db.select().from(s.programs).where(eq(s.programs.id, programId)))
+  return program
 }
 
 export async function removeSessionExercise(db: Db, userId: string, sessionExerciseId: string): Promise<boolean> {
@@ -482,6 +563,7 @@ export async function removeSessionExercise(db: Db, userId: string, sessionExerc
     .where(and(
       eq(s.sessionExercises.id, sessionExerciseId),
       eq(s.programs.userId, userId),
+      isNull(s.programs.deletedAt),
       isNull(s.sessionExercises.deletedAt),
     ))
     .limit(1)
@@ -505,7 +587,7 @@ export async function listProgramPhases(db: Db, userId: string, programId: strin
   const [prog] = await db
     .select({ phaseSetId: s.programs.phaseSetId })
     .from(s.programs)
-    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId)))
+    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
     .limit(1)
   if (!prog?.phaseSetId) return []
 
@@ -555,11 +637,51 @@ export async function programSessionIdOwned(db: Db, userId: string, id: string):
   return !!row
 }
 
+/**
+ * #4581: the kind of the program a session belongs to, and whether a workout row for it already exists, in
+ * one statement. It stands where `programSessionIdOwned` stood in the log write, so that write asks the
+ * database no more than it did: ownership, the program's kind (decided from the session's OWN program, not
+ * the person's active one) and whether the stored workout row will decide the phase. Null for a session
+ * that is not one of the caller's own (live or tombstoned), or a malformed id.
+ */
+export async function getProgramSessionContext(
+  db: Db, userId: string, id: string, workoutSessionId?: string,
+): Promise<{ phaseMode: 'manual' | 'automatic' | 'ai_dynamic'; workoutSessionExists: boolean; workoutFinishedInBaseline: boolean } | null> {
+  if (!isUuid(id)) return null
+  const wsId = workoutSessionId && isUuid(workoutSessionId) ? workoutSessionId : null
+  const [row] = await db.select({
+    phaseMode: s.programs.phaseMode,
+    workoutSessionExists: wsId
+      ? sql<boolean>`EXISTS (SELECT 1 FROM workout_sessions w WHERE w.id = ${wsId} AND w.user_id = ${userId} AND w.deleted_at IS NULL)`
+      : sql<boolean>`false`,
+    // A workout of THIS session, already finished, stored as a baseline one: a set that lands in it now missed
+    // the finish's baseline step, and the log runs that step again (see `log-exercise-core.ts`). Only a workout
+    // finished in the session's CURRENT phase period (`completed_at >= phase_started_at`, the rule
+    // `sessionCountsInPhaseSql` counts by): a resent set of a baseline workout from before a restart of the
+    // baseline must not fill the new baseline's anchors from old training.
+    workoutFinishedInBaseline: wsId
+      ? sql<boolean>`EXISTS (SELECT 1 FROM workout_sessions w WHERE w.id = ${wsId} AND w.user_id = ${userId} AND w.deleted_at IS NULL AND w.completed_at IS NOT NULL AND w.phase_type = 'baseline' AND w.session_id = ${id}
+          AND NOT EXISTS (SELECT 1 FROM session_periodization sp WHERE sp.user_id = ${userId} AND sp.program_session_id = ${id} AND sp.phase_started_at > w.completed_at))`
+      : sql<boolean>`false`,
+  })
+    .from(s.programSessions)
+    .innerJoin(s.programs, eq(s.programs.id, s.programSessions.programId))
+    .where(and(eq(s.programSessions.id, id), eq(s.programs.userId, userId)))
+    .limit(1)
+  if (!row) return null
+  return { phaseMode: row.phaseMode as 'manual' | 'automatic' | 'ai_dynamic', workoutSessionExists: row.workoutSessionExists === true, workoutFinishedInBaseline: row.workoutFinishedInBaseline === true }
+}
+
 export async function listPhaseSets(db: Db, userId: string): Promise<PhaseSetWithPhases[]> {
   const sets = await db
     .select()
     .from(s.phaseSets)
-    .where(eq(s.phaseSets.userId, userId))
+    // #4145: a deleted program's own phase set stays in the database for an Undo, but is not listed:
+    // before the tombstone, deleting the program deleted the set too, so it never showed afterwards.
+    .where(and(
+      eq(s.phaseSets.userId, userId),
+      sql`NOT EXISTS (SELECT 1 FROM programs op WHERE op.id = ${s.phaseSets.ownerProgramId} AND op.deleted_at IS NOT NULL)`,
+    ))
     .orderBy(asc(s.phaseSets.createdAt))
 
   if (sets.length === 0) return []
@@ -597,6 +719,40 @@ export async function listPhaseSets(db: Db, userId: string): Promise<PhaseSetWit
   }))
 }
 
+/**
+ * #4145: a deleted program's own phase set stays (an Undo needs it), and phase set names are unique per
+ * person. Before the tombstone, deleting the program freed the name, so making a program of the same
+ * name from the same template worked. To keep that working, a set owned by a deleted program that holds
+ * the wanted name is renamed out of the way ("<name> [deleted <id>]"). Nothing else about it changes.
+ */
+async function freePhaseSetNameFromDeletedPrograms(tx: Tx, userId: string, name: string): Promise<void> {
+  await tx.execute(sql`
+    UPDATE phase_sets ps SET name = ps.name || ' [deleted ' || left(ps.id::text, 8) || ']'
+    WHERE ps.user_id = ${userId} AND ps.name = ${name}
+      AND EXISTS (SELECT 1 FROM programs p WHERE p.id = ps.owner_program_id AND p.deleted_at IS NOT NULL)`)
+}
+
+/**
+ * Undo of `freePhaseSetNameFromDeletedPrograms`: a restored program's own phase set that was renamed aside
+ * ("<name> [deleted <id8>]") gets its name back, but only when no other set of this person holds it now.
+ * If it is wanted, the suffix stays. Only the exact suffix this file wrote is removed.
+ */
+async function stripDeletedSuffixFromOwnPhaseSets(db: Db, userId: string, programId: string): Promise<void> {
+  try {
+    await db.execute(sql`
+      UPDATE phase_sets ps
+      SET name = left(ps.name, length(ps.name) - length(' [deleted ' || left(ps.id::text, 8) || ']'))
+      WHERE ps.user_id = ${userId} AND ps.owner_program_id = ${programId}
+        AND right(ps.name, length(' [deleted ' || left(ps.id::text, 8) || ']')) = ' [deleted ' || left(ps.id::text, 8) || ']'
+        AND NOT EXISTS (
+          SELECT 1 FROM phase_sets o WHERE o.user_id = ps.user_id AND o.id <> ps.id
+            AND o.name = left(ps.name, length(ps.name) - length(' [deleted ' || left(ps.id::text, 8) || ']')))`)
+  } catch (e) {
+    // A set took the name between the check and the update: the suffix stays, the restore still stands.
+    if ((e as { code?: string }).code !== '23505') throw e
+  }
+}
+
 export async function createPhaseSet(
   db: Db,
   userId: string,
@@ -605,6 +761,7 @@ export async function createPhaseSet(
 ): Promise<PhaseSetWithPhases> {
   return db.transaction(async tx => {
     const setId = randomUUID()
+    await freePhaseSetNameFromDeletedPrograms(tx, userId, name)
     await tx.insert(s.phaseSets).values({ id: setId, userId, name, isDefault: false })
 
     const saved = phases.length
@@ -630,6 +787,7 @@ export async function createOwnedPhaseSetClone(
   const name = buildOwnedPhaseSetName(templateBaseName, programName)
   return db.transaction(async tx => {
     const setId = randomUUID()
+    await freePhaseSetNameFromDeletedPrograms(tx, userId, name)
     await tx.insert(s.phaseSets).values({ id: setId, userId, name, isDefault: false, templateBaseName })
 
     const saved = phases.length
@@ -667,6 +825,7 @@ export async function updatePhaseSet(
   if (existing.isDefault) throw new UserFacingError('Default phase set cannot be modified', 403)
 
   return db.transaction(async tx => {
+    await freePhaseSetNameFromDeletedPrograms(tx, userId, name)
     await tx.update(s.phaseSets).set({ name }).where(eq(s.phaseSets.id, phaseSetId))
     await tx.delete(s.programPhases).where(eq(s.programPhases.phaseSetId, phaseSetId))
 
@@ -697,7 +856,7 @@ export async function deletePhaseSet(db: Db, phaseSetId: string, userId: string)
   const using = await db
     .select({ name: s.programs.name })
     .from(s.programs)
-    .where(and(eq(s.programs.phaseSetId, phaseSetId), eq(s.programs.userId, userId)))
+    .where(and(eq(s.programs.phaseSetId, phaseSetId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
   if (using.length > 0) {
     throw new UserFacingError(`In use by: ${using.map(p => p.name).join(', ')}`, 400)
   }
@@ -727,7 +886,7 @@ export async function updateProgramPhaseSettings(
     const [existing] = await db
       .select({ cycleAnchorAt: s.programs.cycleAnchorAt, phaseSetId: s.programs.phaseSetId, sessionsPerCycle: s.programs.sessionsPerCycle })
       .from(s.programs)
-      .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId)))
+      .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
 
     if (!existing?.cycleAnchorAt) {
       const phaseSetId = 'phaseSetId' in settings ? (settings.phaseSetId ?? null) : (existing?.phaseSetId ?? null)
@@ -739,7 +898,7 @@ export async function updateProgramPhaseSettings(
   if (!Object.keys(set).length) return
 
   await db.update(s.programs).set(set)
-    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId)))
+    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
 }
 
 export async function countSessionsSinceStart(db: Db, userId: string, programId: string): Promise<number> {
@@ -750,7 +909,7 @@ export async function countSessionsSinceStart(db: Db, userId: string, programId:
   const [prog] = await db
     .select({ cycleAnchorAt: s.programs.cycleAnchorAt, startedAt: s.programs.startedAt })
     .from(s.programs)
-    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId)))
+    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
   const [row] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(s.workoutSessions)
@@ -775,7 +934,7 @@ export async function countAllSessionsSinceStart(db: Db, userId: string, program
   const [prog] = await db
     .select({ cycleAnchorAt: s.programs.cycleAnchorAt, startedAt: s.programs.startedAt })
     .from(s.programs)
-    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId)))
+    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
 
   // name → current program-session id, for attributing legacy null-`session_id` rows.
   // Duplicate names collapse last-wins (same as the old name-keyed count could not
@@ -785,7 +944,6 @@ export async function countAllSessionsSinceStart(db: Db, userId: string, program
     .select({ id: s.programSessions.id, name: s.programSessions.name })
     .from(s.programSessions)
     .where(and(eq(s.programSessions.programId, programId), isNull(s.programSessions.deletedAt)))
-  const idByNameLower = new Map(progSessions.map(ps => [ps.name.toLowerCase(), ps.id]))
 
   const sessionNameLower = sql<string>`lower(${s.workoutSessions.sessionName})`
   const rows = await db
@@ -803,26 +961,104 @@ export async function countAllSessionsSinceStart(db: Db, userId: string, program
     ))
     .groupBy(s.workoutSessions.programSessionId, sessionNameLower)
 
+  return foldSessionCounts(progSessions, rows)
+}
+
+/** One group of completed workouts: the program-session id they carry (null on legacy and APK-sync rows), the lower-cased name, how many. */
+type SessionCountGroup = { sessionId: string | null; sessionName: string; count: number }
+
+/** Resolves the groups to a count per current program-session id, name-matching the null-id rows. */
+export function foldSessionCounts(progSessions: { id: string; name: string }[], rows: SessionCountGroup[]): Map<string, number> {
   const counts = new Map<string, number>()
   for (const r of rows) {
-    const id = r.sessionId ?? idByNameLower.get(r.sessionName)
+    // The shared rule rotation and the scorer use (`loggedAsSession`): a live id decides; no id, or an id that
+    // names a removed session, falls back to the name. #4329.
+    const id = programSessionFor({ programSessionId: r.sessionId, sessionName: r.sessionName }, progSessions)?.id
     if (!id) continue
     counts.set(id, (counts.get(id) ?? 0) + r.count)
   }
   return counts
 }
 
+/**
+ * A program's phases and the completed-session counts that place each session in them, in ONE
+ * statement (#4050). `listProgramPhases` and `countAllSessionsSinceStart` each re-read the program
+ * row, and the counts read the session names too: 5 statements for what the program row, one phase
+ * query and one grouped count already hold. The scoping, the rows and the counts are exactly those
+ * two functions': the program and the phase set are the caller's, the phases are in position order,
+ * the counts are the same grouped query folded by `foldSessionCounts`.
+ *
+ * A program with no phases (no phase set, or an empty one) returns an empty count map: a count only
+ * places a session inside a phase, so with no phase there is nothing for it to place. It is a plain
+ * read: no lock, no `FOR UPDATE`, no write (docs/lift-write-lock-order.md).
+ *
+ * The anchor is compared at millisecond precision: `countAllSessionsSinceStart` passes it through a
+ * JS Date, which drops the microseconds, and the two reads must count the same rows.
+ */
+export async function getProgramPhaseState(
+  db: Db, userId: string, programId: string,
+): Promise<{ phases: ProgramPhase[]; sessionCounts: Map<string, number> }> {
+  const { rows } = await db.execute<{ phases: PhaseJson[]; names: { id: string; name: string }[]; groups: SessionCountGroup[] }>(sql`
+    WITH prog AS (
+      SELECT p.id, p.phase_set_id, p.cycle_anchor_at, p.started_at
+      FROM programs p WHERE p.id = ${programId} AND p.user_id = ${userId} AND p.deleted_at IS NULL
+    ), ph AS (
+      SELECT pp.* FROM prog
+      JOIN phase_sets ps ON ps.id = prog.phase_set_id AND ps.user_id = ${userId}
+      JOIN program_phases pp ON pp.phase_set_id = ps.id
+    )
+    SELECT
+      (SELECT coalesce(json_agg(json_build_object(
+          'id', ph.id, 'phaseSetId', ph.phase_set_id, 'position', ph.position, 'name', ph.name,
+          'durationCycles', ph.duration_cycles, 'phaseType', ph.phase_type,
+          'primaryStyleId', ph.primary_style_id, 'secondaryStyleId', ph.secondary_style_id
+        ) ORDER BY ph.position), '[]'::json) FROM ph) AS phases,
+      (SELECT coalesce(json_agg(json_build_object('id', x.id, 'name', x.name)), '[]'::json)
+         FROM program_sessions x
+        WHERE x.program_id = ${programId} AND x.deleted_at IS NULL AND EXISTS (SELECT 1 FROM ph)) AS names,
+      (SELECT coalesce(json_agg(json_build_object('sessionId', g.sid, 'sessionName', g.sname, 'count', g.cnt)), '[]'::json)
+         FROM (
+           SELECT w.session_id AS sid, lower(w.session_name) AS sname, count(*)::int AS cnt
+           FROM workout_sessions w, prog
+           WHERE w.user_id = ${userId} AND w.is_early_deload = false AND w.deleted_at IS NULL
+             AND w.started_at > coalesce(date_trunc('milliseconds', prog.cycle_anchor_at), prog.started_at::timestamptz, '-infinity'::timestamptz)
+             AND EXISTS (SELECT 1 FROM ph)
+           GROUP BY w.session_id, lower(w.session_name)
+         ) g) AS groups
+  `)
+  const row = rows[0]
+  if (!row || row.phases.length === 0) return { phases: [], sessionCounts: new Map() }
+  return {
+    phases: row.phases.map(p => ({
+      id: p.id,
+      phaseSetId: p.phaseSetId!,
+      position: p.position,
+      name: p.name,
+      durationCycles: p.durationCycles,
+      phaseType: p.phaseType as ProgramPhaseType,
+      primaryStyleId: p.primaryStyleId ?? undefined,
+      secondaryStyleId: p.secondaryStyleId ?? undefined,
+    })),
+    sessionCounts: foldSessionCounts(row.names, row.groups),
+  }
+}
+
+type PhaseJson = {
+  id: string; phaseSetId: string | null; position: number; name: string; durationCycles: number
+  phaseType: string; primaryStyleId: string | null; secondaryStyleId: string | null
+}
+
 export async function autoRecalibrateCycleAnchor(db: Db, userId: string, programId: string): Promise<void> {
   const [prog] = await db
     .select({ phaseSetId: s.programs.phaseSetId, sessionsPerCycle: s.programs.sessionsPerCycle })
     .from(s.programs)
-    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId)))
+    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
 
   const anchor = await cycleAnchorFromHistory(db, userId, prog?.phaseSetId ?? null, prog?.sessionsPerCycle ?? null)
 
   await db.update(s.programs)
     .set({ cycleAnchorAt: anchor, startedAt: toAestDateStr(anchor) })
-    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId)))
+    .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
 }
 
 export async function getActiveProgramWithPhases(db: Db, userId: string) {
@@ -837,9 +1073,13 @@ export async function confirmEarlyDeload(db: Db, userId: string, programId: stri
   const dayStart = aestMidnight(y, m, d, timezone)
   const dayEnd   = aestMidnight(y, m, d + 1, timezone)
   await db.transaction(async tx => {
+    // A manual program has no deload to apply: refuse before anything is written (#4114).
+    const [prog] = await tx.select({ phaseMode: s.programs.phaseMode }).from(s.programs)
+      .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
+    if (prog && !earlyDeloadApplies(prog.phaseMode)) throw new EarlyDeloadNotAvailableError()
     await tx.update(s.programs)
       .set({ earlyDeloadWeekStart: today })
-      .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId)))
+      .where(and(eq(s.programs.id, programId), eq(s.programs.userId, userId), isNull(s.programs.deletedAt)))
     await tx.update(s.workoutSessions)
       .set({ isEarlyDeload: true })
       .where(and(

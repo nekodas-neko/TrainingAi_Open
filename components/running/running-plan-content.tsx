@@ -31,6 +31,8 @@ import type { PrescribedRun } from '@/lib/data/repository'
 
 interface PlanResponse {
   plan: { id: string; frameworkKey: string; fitnessSnapshot?: FitnessSnapshot } | null
+  /** #4592: the snapshot today's prescription was made from; the plan's own is from the day it was created. */
+  fitness?: FitnessSnapshot | null
   prescription: RunPrescription | null
   gateAction?: 'proceed' | 'soften' | 'rest'
   gateReasons?: string[]
@@ -90,7 +92,7 @@ export function RunningPlanContent({ userId }: { userId: string }) {
     // miss instead of flashing stale today-data.
     cachedFetchToday<PlanResponse>('running-plan', '/api/running-plan', RUNNING_PLAN_TTL, (d) => {
       if (seq === requestSeqRef.current) setData(d)
-    }, { onError: () => setLoadError(true) }).catch(() => {})
+    }, { onError: () => setLoadError(true), shouldCache: (d) => !(d as { degraded?: boolean }).degraded }).catch(() => {})
   }, [])
 
   // Seed synchronously from cache, then revalidate.
@@ -256,7 +258,7 @@ export function RunningPlanContent({ userId }: { userId: string }) {
             onIndexChange={handleIndexChange}
             durationMin={carouselDuration ?? data.prescription.durationMin ?? 30}
             onDurationChange={handleDurationChange}
-            fitness={data.plan.fitnessSnapshot ?? { maxHr: 190, restingHr: 60, vo2max: null, thresholdHr: null, weeklyBaseMinutes: 60, source: 'age-estimate' }}
+            fitness={data.fitness ?? data.plan.fitnessSnapshot ?? { maxHr: 190, restingHr: 60, vo2max: null, thresholdHr: null, weeklyBaseMinutes: 60, source: 'age-estimate' }}
             recommendedType={recommendation?.type ?? null}
             recommendedReason={recommendation?.reason ?? null}
             disabled={overriding}

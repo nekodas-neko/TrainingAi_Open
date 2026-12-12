@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
-import { invalidUuidResponse } from '@/lib/api/route-errors'
+import { invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { editExerciseLog, deleteExerciseLog, ExerciseLogEditSchema } from '@/lib/workout/exercise-log-edits'
+import { logError } from '@/lib/observability/log-error'
+import { rateLimit } from '@/lib/rate-limit';
 
 // 20 weights and 20 reps plus a few scalars, capped by the schema.
 const MAX_BODY_BYTES = 16 * 1024;
@@ -17,6 +19,7 @@ export async function PATCH(req: NextRequest) {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!rateLimit(`${userId}:workout-entry`, 120, 60_000)) return tooManyRequests();
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES);
   if (!read.ok) {
@@ -37,7 +40,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ success: true });
   } catch (e) {
     reportServerError(e, { userId, url: '/api/workout-entry' })
-    console.error('[workout-entry PATCH]', e);
+    logError('[workout-entry PATCH]', e);
     return NextResponse.json({ error: "Update failed" }, { status: 500 });
   }
 }
@@ -47,6 +50,7 @@ export async function DELETE(req: NextRequest) {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!rateLimit(`${userId}:workout-entry`, 120, 60_000)) return tooManyRequests();
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES);
   if (!read.ok) {
@@ -67,7 +71,7 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ success: true, sessionDeleted });
   } catch (e) {
     reportServerError(e, { userId, url: '/api/workout-entry' })
-    console.error('[workout-entry DELETE]', e);
+    logError('[workout-entry DELETE]', e);
     return NextResponse.json({ error: "Delete failed" }, { status: 500 });
   }
 }

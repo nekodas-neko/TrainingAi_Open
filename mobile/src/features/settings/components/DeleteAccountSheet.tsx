@@ -12,6 +12,15 @@ import {
 import { useAccountContext } from '../../account/AccountProvider';
 import { useNativeDataActions } from '../data/useNativeDataActions';
 import { failureNotice } from '../../../core/reporting/index.ts';
+// The server gave up waiting for a lock and deleted nothing (a 409 `busy: true`): say so, not "could not finish".
+export const DELETE_BUSY_NOTICE = 'Nothing was deleted; try again in a moment.';
+export function deleteFailureNotice(failure: unknown): string {
+  const busy = failure as { status?: unknown; busy?: unknown; serverMessage?: unknown } | null;
+  if (busy?.status === 409 && busy.busy === true) {
+    return typeof busy.serverMessage === 'string' && busy.serverMessage ? busy.serverMessage : DELETE_BUSY_NOTICE;
+  }
+  return failureNotice('Could not finish deleting your account. Retry when connected.', failure);
+}
 export function DeleteAccountSheet({ onClose }: { onClose: () => void }) {
   const account = useAccountContext(),
     actions = useNativeDataActions();
@@ -36,10 +45,7 @@ export function DeleteAccountSheet({ onClose }: { onClose: () => void }) {
       await account.signOut();
       onClose();
     } catch (failure) {
-      setError(failureNotice(
-        'Could not finish deleting your account. Retry when connected.',
-        failure,
-      ));
+      setError(deleteFailureNotice(failure));
     } finally {
       setBusy(false);
     }

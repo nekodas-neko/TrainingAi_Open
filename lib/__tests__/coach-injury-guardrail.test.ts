@@ -14,17 +14,12 @@
 // fix — the confirmation screen naming the severity it will assume — is tested against the domain in
 // lib/data/postgres/__tests__/coach-domains.test.ts.
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
-
-const ROUTE = readFileSync(join(process.cwd(), 'app/api/coach/route.ts'), 'utf8')
+import { buildCoachSystemPrompt } from '@/lib/coach/system-prompt'
+import { COACH_SCOPES } from '@/lib/coach/scopes'
 
 // Only the prompt, so a stray mention of "injury" elsewhere in the file cannot satisfy these.
-const SYSTEM = (() => {
-  const start = ROUTE.indexOf('const SYSTEM = `')
-  const end = ROUTE.indexOf('`', start + 'const SYSTEM = `'.length)
-  return ROUTE.slice(start, end)
-})()
+// #4449: the prompt moved out of the route into `lib/coach/system-prompt.ts`; the general scope has every section.
+const SYSTEM = buildCoachSystemPrompt(COACH_SCOPES.general)
 
 // The prompt is hard-wrapped prose, so a phrase can straddle a line break. Matching against the raw
 // text would make these assertions depend on where the wrap happens to fall — a reflow would fail

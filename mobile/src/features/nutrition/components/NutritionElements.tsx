@@ -1,3 +1,4 @@
+import { formatCount, formatKcal } from '@trainingai/shared/format/number';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { macroCalorieWarning } from '@trainingai/shared/nutrition/scan-totals';
 import { View } from 'react-native';
@@ -13,8 +14,9 @@ import {
   TargetBars,
   TextField,
 } from '../../../shared/ui';
-import type { Food, FoodLog } from '../data/models';
+import type { Food } from '../data/models';
 import { useNutrition } from '../data/NutritionProvider';
+import { nutritionBusy } from '../data/nutrition-status';
 export const macroKeys = ['calories', 'proteinG', 'carbsG', 'fatG'] as const;
 export function MacroComparison({
   actual,
@@ -89,7 +91,7 @@ export function MacroLine({
           {['P', 'C', 'F'][i]} {Math.round(value[key] * portion)} g
         </AppText>
       ))}
-      <AppText variant="caption">{Math.round(value.calories * portion)} kcal</AppText>
+      <AppText variant="caption">{formatKcal(value.calories * portion)}</AppText>
     </Stack>
   );
 }
@@ -115,7 +117,6 @@ export function MacroCalorieWarning({
   });
   if (!warning) return null;
   const amber = theme.status.warning;
-  const kcal = warning.fromMacros.toLocaleString();
   return (
     <View
       accessibilityRole="alert"
@@ -131,7 +132,7 @@ export function MacroCalorieWarning({
       <Stack direction="row" gap="xs" align="flex-start">
         <Icon name="alert" color={amber} size={14} />
         <AppText variant="label" style={{ flex: 1 }}>
-          These macros come to {kcal} kcal, not {Math.round(calories).toLocaleString()}.
+          These macros come to {formatKcal(warning.fromMacros)}, not {formatCount(calories)}.
         </AppText>
       </Stack>
       <AppText variant="caption" tone="muted">
@@ -139,7 +140,7 @@ export function MacroCalorieWarning({
         right. Check the label — high-fibre foods are legitimately a little out.
       </AppText>
       <AppButton
-        title={`Use ${kcal} kcal`}
+        title={`Use ${formatKcal(warning.fromMacros)}`}
         variant="neutral"
         onPress={() => onUseMacroCalories(warning.fromMacros)}
       />
@@ -219,7 +220,7 @@ export function NutritionStatus({ date }: { date?: string }) {
   return (
     <StatusIndicator
       label="Nutrition records"
-      busy={n.syncing || n.loading.length > 0 || !n.ready}
+      busy={nutritionBusy(n)}
       error={error}
       message={
         n.waiting ? 'Saved on this phone. Waiting to sync.' : null
@@ -248,7 +249,4 @@ export function foodFields(food: Partial<Food>): NutritionFields {
       'sodiumMg',
     ].map((key) => [key, food[key] == null ? '' : String(food[key])]),
   );
-}
-export function foodAmount(log: FoodLog) {
-  return `${Math.round(log.quantityMultiplier * 100) / 100} servings · ${Math.round(log.foodItem.servingSizeG * log.quantityMultiplier)} g`;
 }

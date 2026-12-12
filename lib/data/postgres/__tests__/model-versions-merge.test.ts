@@ -84,7 +84,7 @@ describe.skipIf(!canRun)('oura_daily_derived.model_versions merges rather than r
     await oura.upsertOuraDailyDerived(db, USER, DAY, {
       modelVersions: { readiness: 'v3:ri5:2026-08-18' },
     })
-    await oura.upsertOuraDailyDerived(db, USER, DAY, { illnessFlag: true, illnessScore: 40 })
+    await oura.upsertOuraDailyDerived(db, USER, DAY, { illnessFlag: 'illness', illnessScore: 40 })
     expect(await versions()).toEqual({ readiness: 'v3:ri5:2026-08-18' })
   })
 

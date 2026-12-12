@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt } from 'drizzle-orm'
+import { safeErrorText } from '@/lib/observability/scrub-params'
 import { z } from 'zod'
 import * as s from '@/lib/data/postgres/schema'
 import type { WorkoutRepository } from '@/lib/data/repository'
@@ -8,10 +9,14 @@ import type { Db } from './domains/types'
 import type { CoachContext } from '@trainingai/shared/coach/context'
 import { prescriptionDrivesLoad } from '@trainingai/shared/ai-periodization/apply-prescription'
 import { isAiPrescriptionPending } from '@trainingai/shared/ai-periodization/prescription-pending'
+import { isSessionUnderWay } from '@trainingai/shared/ai-periodization/session-under-way'
+import { listUnfinishedLoggedSessions } from '@/lib/data/postgres/slices/periodization'
 import { normalizeStoredPrescription } from '@trainingai/shared/ai-periodization/reconcile-prescription'
 import { prescribedBar } from '@trainingai/shared/workout/load-rounding'
 import { resolveWorkingBasisWithSource } from '@trainingai/shared/1rm'
 import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
+import { listExercisePreferences } from '@/lib/data/postgres/slices/exercise-preferences'
+import { liftPreferenceFromRow } from '@trainingai/shared/ai-periodization/lift-preference'
 import { dateStrMidnightInTz, normalizeDateParamIso, shiftDateStr, toAestDay } from '@trainingai/shared/date-utils'
 
 /**
@@ -75,25 +80,36 @@ export const ExerciseContextSchema = z.object({
     weightKg: z.number().nullable(),
     deloaded: z.boolean(),
     drivesLoad: z.boolean(),
+    /** #4547: true only when the typed starting 1RMs could not be read, so `weightKg` is left out (null)
+     *  rather than worked out from the record alone and sent lower. Absent on a healthy read. */
+    weightUnread: z.boolean().optional(),
   }).nullable(),
   recentLogs: z.array(LoggedExerciseSchema),
   notes: z.array(z.string()),
+  /** #3896 step 5: the lift's stored preference, the `from` of a lift_preference change. Present only
+   *  when that domain is offered to this client; null when the lift has none. */
+  preference: z.object({
+    repRange: z.string().nullable(),
+    restSec: z.number().int().nullable(),
+    nextLoadStep: z.enum(['lighter', 'heavier']).nullable(),
+    setsDelta: z.union([z.literal(-1), z.literal(1)]).nullable(),
+  }).nullable().optional(),
 })
 export type ExerciseContext = z.infer<typeof ExerciseContextSchema>
 
 // ── Ownership ────────────────────────────────────────────────────────────────
 
-async function ownProgramSession(db: Db, userId: string, id: string) {
+export async function ownProgramSession(db: Db, userId: string, id: string) {
   const [row] = await db
     .select({ id: s.programSessions.id, name: s.programSessions.name })
     .from(s.programSessions)
     .innerJoin(s.programs, eq(s.programSessions.programId, s.programs.id))
-    .where(and(eq(s.programSessions.id, id), eq(s.programs.userId, userId), isNull(s.programSessions.deletedAt)))
+    .where(and(eq(s.programSessions.id, id), eq(s.programs.userId, userId), isNull(s.programs.deletedAt), isNull(s.programSessions.deletedAt)))
     .limit(1)
   return row ?? null
 }
 
-async function ownWorkout(db: Db, userId: string, id: string) {
+export async function ownWorkout(db: Db, userId: string, id: string) {
   const [row] = await db
     .select({ id: s.workoutSessions.id, sessionName: s.workoutSessions.sessionName, startedAt: s.workoutSessions.startedAt })
     .from(s.workoutSessions)
@@ -150,6 +166,10 @@ async function withSets(db: Db, tz: string, logs: { id: string; exerciseName: st
   }))
 }
 
+/** Said to the Coach when the typed starting 1RMs could not be read; the figure is left out, not sent lower. */
+export const STARTING_ESTIMATES_UNREAD_NOTE =
+  'Could not read the typed starting 1RMs just now, so the weight for this plan is left out. Say the weight could not be read; do not estimate it.'
+
 /**
  * Everything the Coach is told about one lift. Null when the session exercise is not the user's —
  * the ownership check is the first read, and nothing else runs without it.
@@ -161,6 +181,7 @@ export async function readExerciseContext(
   sessionExerciseId: string,
   tz: string,
   now: Date = new Date(),
+  opts: { preference?: boolean } = {},
 ): Promise<ExerciseContext | null> {
   const target = await loadTarget(db, userId, sessionExerciseId)
   if (!target) return null
@@ -193,11 +214,14 @@ export async function readExerciseContext(
     const row = plan.exercises.find(e => e.sessionExerciseId === target.id)
     if (row) {
       const isBaselinePhase = periodization.phase === 'baseline'
+      // #3900 third review (1): a plan whose workout is under way keeps driving the bar.
+      const underWay = await isSessionUnderWay({ listUnfinishedLoggedSessions: (u, since) => listUnfinishedLoggedSessions(db, u, since) }, userId, target.sessionId, now)
       const drivesLoad = prescriptionDrivesLoad(plan.phaseAction, periodization.prescriptionStatus)
-        && !isAiPrescriptionPending(periodization, { isAiDynamic: true, isBaselinePhase }, now)
+        && !isAiPrescriptionPending(periodization, { isAiDynamic: true, isBaselinePhase, underWay }, now)
+      let estimatesLost = false
       const [lastReal, estimates, prs, [library]] = await Promise.all([
         repo.getLastRealOneRmBatch(userId, [name]),
-        repo.getExerciseEstimates(userId).catch(() => []),
+        repo.getExerciseEstimates(userId).catch((cause: unknown) => { estimatesLost = true; console.warn('[coach] typed starting 1RMs could not be read for the lift context:', safeErrorText(cause)); return [] as Awaited<ReturnType<typeof repo.getExerciseEstimates>> }),
         repo.listPersonalRecords(userId),
         db.select({ equipment: s.exerciseLibrary.equipment }).from(s.exerciseLibrary)
           .where(target.exerciseId ? eq(s.exerciseLibrary.id, target.exerciseId) : eq(s.exerciseLibrary.name, name))
@@ -213,10 +237,14 @@ export async function readExerciseContext(
         reps: row.reps,
         pct: row.pct,
         restSec: row.restSec,
-        weightKg: prescribedBar(basis.kg, row.pct, library?.equipment),
+        // #4547: the bar is a percentage of the larger of the typed estimate and the record, so with the
+        // estimate unread it can only come out lower: it is left out, not sent lower.
+        weightKg: estimatesLost ? null : prescribedBar(basis.kg, row.pct, library?.equipment),
         deloaded: row.deloaded === true,
         drivesLoad,
+        ...(estimatesLost ? { weightUnread: true } : {}),
       }
+      if (estimatesLost) notes.push(STARTING_ESTIMATES_UNREAD_NOTE)
       if (!drivesLoad) notes.push('The stored plan is not what the next workout loads: it is waiting to be regenerated, or for the user to accept it.')
       notes.push('On a deload day the workout screen can lighten the stored plan further.')
     } else {
@@ -226,7 +254,22 @@ export async function readExerciseContext(
     notes.push('No AI plan is stored for this session yet.')
   }
 
+  let preference: ExerciseContext['preference']
+  if (opts.preference) {
+    const row = (await listExercisePreferences(db, userId, [name])).get(name)
+    const p = liftPreferenceFromRow(row)
+    preference = p
+      ? {
+          repRange: p.repRange ? `${p.repRange.min}-${p.repRange.max}` : null,
+          restSec: row?.restSec ?? null,
+          nextLoadStep: p.oneShot?.loadStep ?? null,
+          setsDelta: p.oneShot?.setsDelta ?? null,
+        }
+      : null
+  }
+
   return {
+    ...(opts.preference && { preference }),
     sessionExerciseId: target.id,
     exerciseName: name,
     sessionId: target.sessionId,
@@ -259,6 +302,13 @@ function describeLog(log: LoggedExercise, withName: boolean): string {
   return `${head}: ${planned}${did}${rest}`
 }
 
+function renderPreferenceLine(pref: ExerciseContext['preference']): string {
+  const f = (v: string | number | null) => (v === null ? 'null' : JSON.stringify(v))
+  // The same four fields whether or not a row is stored, so `from` is always read off the same words.
+  const p = pref ?? { repRange: null, restSec: null, nextLoadStep: null, setsDelta: null }
+  return `- Stored preference${pref ? '' : ': none'} (the \`from\` of a lift_preference change): repRange ${f(p.repRange)}, restSec ${f(p.restSec)}, nextLoadStep ${f(p.nextLoadStep)}, setsDelta ${f(p.setsDelta)}.`
+}
+
 export function renderExerciseLines(ex: ExerciseContext): string[] {
   const lines = [
     `- Exercise: ${quoted(ex.exerciseName)} (session exercise id ${ex.sessionExerciseId}), role ${ex.role}, in session ${quoted(ex.sessionName)} (session id ${ex.sessionId}).`,
@@ -267,6 +317,9 @@ export function renderExerciseLines(ex: ExerciseContext): string[] {
     const p = ex.storedPlan
     lines.push(`- Stored plan${p.drivesLoad ? ' for next time' : ' (not driving the next workout)'}: ${p.sets} × ${p.reps} @ ${p.pct}%${p.weightKg != null ? ` (${kg(p.weightKg)})` : ''}, ${p.restSec} s rest${p.deloaded ? ', deloaded' : ''}.`)
   }
+  // Only when the caller asked for the preference (a client that renders lift cards): the same fields
+  // and units getExerciseContext returns, so a lift_preference change's `from` is read from here.
+  if (ex.preference !== undefined) lines.push(renderPreferenceLine(ex.preference))
   for (const log of ex.recentLogs) lines.push(`- Logged ${describeLog(log, false)}.`)
   if (ex.recentLogs.length === 0) lines.push('- Not logged yet.')
   for (const n of ex.notes) lines.push(`- ${n}`)
@@ -294,7 +347,7 @@ export async function resolveCoachContext(
   userId: string,
   ctx: CoachContext | undefined,
   tz: string,
-  opts: { training: boolean },
+  opts: { training: boolean; /** Print the lift's stored preference (lift cards offered to this client). */ preference?: boolean },
 ): Promise<ResolvedContext> {
   if (!ctx) return { ok: true, block: '' }
 
@@ -313,7 +366,7 @@ export async function resolveCoachContext(
 
   const lines: string[] = []
   if (ctx.origin === 'exercise' && exercise) {
-    const ex = await readExerciseContext(db, repo, userId, exercise.id, tz)
+    const ex = await readExerciseContext(db, repo, userId, exercise.id, tz, undefined, { preference: opts.preference === true })
     if (!ex) return { ok: false }
     lines.push('The user opened you from one exercise.', ...renderExerciseLines(ex))
   } else if (ctx.origin === 'session' && session) {

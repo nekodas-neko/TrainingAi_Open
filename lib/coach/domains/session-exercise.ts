@@ -1,5 +1,6 @@
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
-import { recommendExerciseRole, UNCLASSIFIED_EXERCISE_ROLE } from '@trainingai/shared/workout/exercise-role'
+import { hasVisibleCharacter, BLANK_EXERCISE_NAME_MESSAGE } from '@trainingai/shared/validation/visible-name'
+import { recommendExerciseRole } from '@trainingai/shared/workout/exercise-role'
 import { isLighterRole } from '@trainingai/shared/ai-periodization/role-plausibility'
 import type { ExerciseRole } from '@trainingai/shared/types/program'
 import * as s from '@/lib/data/postgres/schema'
@@ -7,8 +8,10 @@ import { progressionStyleIdsOwned } from '@/lib/data/postgres/slices/programs'
 import { voidSessionPrescription } from '@/lib/data/postgres/slices/periodization'
 import { normalizeMuscle } from '@trainingai/shared/muscles'
 import { FIELD_LABEL, type PatchChange } from '../patch'
-import type { Consequence, DomainHandler, Db, PreviewResult } from './types'
+import type { Consequence, DomainHandler, Db, HandlerApplyResult, PreviewResult } from './types'
 import { driftAgainst } from './types'
+import { withBoundedLockWait, withDomainLock } from '../lock-wait'
+import { lockProgramRow, lockProgramOfSession } from '@/lib/data/postgres/program-row-lock'
 
 export interface TargetRow {
   id: string
@@ -24,6 +27,8 @@ export interface TargetRow {
   phaseMode: 'manual' | 'automatic' | 'ai_dynamic'
   /** The program's Accessory phase has a primary style, which an accessory uses over its own. */
   accessoryPhaseStyled: boolean
+  /** Set once a Coach removal landed. Only a read that asked for removed rows (`includeRemoved`) can return it set. */
+  deletedAt: Date | null
 }
 
 /** Under `ai_dynamic` the stored AI plan replaces the exercise's style whenever it drives the bar,
@@ -47,9 +52,73 @@ function bumpProgramOfSession(db: Db, sessionId: string) {
     .where(sql`${s.programs.id} = (SELECT program_id FROM program_sessions WHERE id = ${sessionId})`)
 }
 
+/** The live positions of a session's exercises, in order. */
+async function livePositions(db: Db, sessionId: string): Promise<number[]> {
+  const rows = await db.select({ position: s.sessionExercises.position }).from(s.sessionExercises)
+    .where(and(eq(s.sessionExercises.sessionId, sessionId), isNull(s.sessionExercises.deletedAt)))
+  return rows.map(r => r.position).sort((a, b) => a - b)
+}
+
+/** A `to` that names a slot the session does not have: not a whole number, or outside the live range. */
+function positionOutOfRange(to: unknown, live: number[]): boolean {
+  if (typeof to !== 'number' || !Number.isInteger(to) || live.length === 0) return true
+  return to < live[0] || to > live[live.length - 1]
+}
+
+const POSITION_RANGE_MESSAGE = 'That position is outside this session'
+
+/**
+ * Moves one exercise to `to`, shifting the live exercises between its old and new slot by one so the
+ * order stays whole. Caller holds the program row lock (#4093).
+ *
+ * `session_exercises_session_id_position_live` is non-deferrable, so a bulk `position = position + 1`
+ * can collide mid-statement depending on row order. Two steps avoid that: every row that will move
+ * (the mover included) is first parked at `-position - 1`, which is negative, distinct per row and
+ * never a live position; then each row is written to its final slot. The final slots are the slots
+ * the parked rows vacated, so no write meets an occupied one. A free `to` is a single write.
+ */
+async function moveWithinSession(db: Db, sessionId: string, id: string, from: number, to: number): Promise<void> {
+  const now = new Date()
+  if (from === to) return
+  const live = await db.select({ id: s.sessionExercises.id, position: s.sessionExercises.position })
+    .from(s.sessionExercises)
+    .where(and(eq(s.sessionExercises.sessionId, sessionId), isNull(s.sessionExercises.deletedAt)))
+  if (!live.some(r => r.position === to && r.id !== id)) {
+    await db.update(s.sessionExercises).set({ position: to, updatedAt: now }).where(eq(s.sessionExercises.id, id))
+    return
+  }
+  const delta = to < from ? 1 : -1
+  const shifted = live.filter(r => r.id !== id && (to < from ? r.position >= to && r.position < from : r.position > from && r.position <= to))
+  const moving = [{ id, position: from }, ...shifted]
+  for (const r of moving) {
+    await db.update(s.sessionExercises).set({ position: -r.position - 1 }).where(eq(s.sessionExercises.id, r.id))
+  }
+  for (const r of moving) {
+    await db.update(s.sessionExercises)
+      .set({ position: r.id === id ? to : r.position + delta, updatedAt: now })
+      .where(eq(s.sessionExercises.id, r.id))
+  }
+}
+
+/** Opens slot `at` for a row about to be placed there: live rows at or after it move up by one, by the same
+ *  park-then-write order as `moveWithinSession`. Nothing happens when the slot is free. */
+async function makeRoomAt(db: Db, sessionId: string, at: number): Promise<void> {
+  const live = await db.select({ id: s.sessionExercises.id, position: s.sessionExercises.position })
+    .from(s.sessionExercises)
+    .where(and(eq(s.sessionExercises.sessionId, sessionId), isNull(s.sessionExercises.deletedAt)))
+  if (!live.some(r => r.position === at)) return
+  const moving = live.filter(r => r.position >= at)
+  for (const r of moving) {
+    await db.update(s.sessionExercises).set({ position: -r.position - 1 }).where(eq(s.sessionExercises.id, r.id))
+  }
+  for (const r of moving) {
+    await db.update(s.sessionExercises).set({ position: r.position + 1, updatedAt: new Date() }).where(eq(s.sessionExercises.id, r.id))
+  }
+}
+
 /** Ownership by join: `session_exercises` has no `user_id`, and the id comes from the client.
  *  Also the Coach context's check (`lib/coach/context.ts`), so the two cannot disagree on what is yours. */
-export async function loadTarget(db: Db, userId: string, id: string): Promise<TargetRow | null> {
+export async function loadTarget(db: Db, userId: string, id: string, opts: { includeRemoved?: boolean } = {}): Promise<TargetRow | null> {
   const [row] = await db
     .select({
       id: s.sessionExercises.id,
@@ -61,6 +130,7 @@ export async function loadTarget(db: Db, userId: string, id: string): Promise<Ta
       muscleGroups: s.sessionExercises.muscleGroups,
       exerciseRole: s.sessionExercises.exerciseRole,
       sessionName: s.programSessions.name,
+      deletedAt: s.sessionExercises.deletedAt,
       programId: s.programs.id,
       phaseMode: s.programs.phaseMode,
       accessoryPhaseStyled: sql<boolean>`EXISTS (SELECT 1 FROM program_phases pp
@@ -72,7 +142,9 @@ export async function loadTarget(db: Db, userId: string, id: string): Promise<Ta
     .where(and(
       eq(s.sessionExercises.id, id),
       eq(s.programs.userId, userId),
-      isNull(s.sessionExercises.deletedAt),
+      isNull(s.programs.deletedAt),
+      // #4411: a removal is a tombstone on this row; only the preview of a removal asks for it.
+      ...(opts.includeRemoved ? [] : [isNull(s.sessionExercises.deletedAt)]),
       isNull(s.programSessions.deletedAt),
     ))
     .limit(1)
@@ -110,6 +182,35 @@ async function muscleDelta(
   }
 }
 
+/**
+ * The row as the patch's fields name it. `removed` is false for a live row. The swap's `newExerciseMuscles`
+ * and `newExerciseEquipment` describe a library entry the swap may have created; once the slot holds the
+ * swapped-to lift, the library's entry for it is what they are compared with (#4411). A proposal that is
+ * the same list as the library's, in any spacing, reads as the proposal itself.
+ */
+async function withCreatedLift(db: Db, patch: { changes: PatchChange[] }, row: TargetRow): Promise<Record<string, unknown>> {
+  const base: Record<string, unknown> = { ...row, removed: false }
+  const swap = patch.changes.find(c => c.field === 'exerciseName')
+  const wantsMuscles = patch.changes.find(c => c.field === 'newExerciseMuscles')
+  const wantsEquipment = patch.changes.find(c => c.field === 'newExerciseEquipment')
+  if (!swap || row.exerciseName !== swap.to || (!wantsMuscles && !wantsEquipment)) return base
+  const [entry] = await db
+    .select({ muscles: s.exerciseLibrary.muscles, equipment: s.exerciseLibrary.equipment })
+    .from(s.exerciseLibrary)
+    .where(eq(s.exerciseLibrary.name, swap.to as string))
+    .limit(1)
+  if (!entry) return base
+  const sameList = (stored: string[], proposed: string) => {
+    const want = splitList(proposed)
+    return stored.length === want.length && stored.every((v, i) => v === want[i])
+  }
+  const storedMuscles = ((entry.muscles as { muscle: string }[] | null) ?? []).map(m => m.muscle)
+  const storedEquipment = entry.equipment ?? []
+  if (wantsMuscles) base.newExerciseMuscles = sameList(storedMuscles, wantsMuscles.to as string) ? wantsMuscles.to : storedMuscles.join(', ')
+  if (wantsEquipment) base.newExerciseEquipment = sameList(storedEquipment, wantsEquipment.to as string) ? wantsEquipment.to : storedEquipment.join(', ')
+  return base
+}
+
 function formatList(items: string[]): string {
   if (items.length === 1) return items[0]
   if (items.length === 2) return `${items[0]} and ${items[1]}`
@@ -119,11 +220,12 @@ function formatList(items: string[]): string {
 /** `"Hamstrings, Lower back"` → main-role assignments. Split on commas only; a muscle name can
  *  contain a space ("Lower back") and splitting on those would shred it into two bogus groups. */
 function parseMuscleList(raw: string): { muscle: string; role: 'main' }[] {
-  return raw
-    .split(',')
-    .map(m => m.trim())
-    .filter(Boolean)
-    .map(muscle => ({ muscle, role: 'main' as const }))
+  return splitList(raw).map(muscle => ({ muscle, role: 'main' as const }))
+}
+
+/** A comma-separated list the model wrote, as its trimmed, non-empty items. */
+function splitList(raw: string): string[] {
+  return raw.split(',').map(v => v.trim()).filter(Boolean)
 }
 
 /**
@@ -160,15 +262,33 @@ async function createMissingExercise(
 
   const equipmentChange = accepted.find(c => c.field === 'newExerciseEquipment')
   const equipment = equipmentChange
-    ? (equipmentChange.to as string).split(',').map(e => e.trim()).filter(Boolean)
+    ? splitList(equipmentChange.to as string)
     : []
 
-  const [created] = await db
-    .insert(s.exerciseLibrary)
-    .values({ name, muscles, equipment, createdBy: userId })
-    .returning({ id: s.exerciseLibrary.id })
+  // #4076: the caller read the library, found no `name`, and inserts here. A second apply landing in
+  // between (an admin's double tap) used to fail this insert on the unique name as a raw 500. The
+  // loser now takes the row the first one made, which is what a swap to that name should land on.
+  // The insert waits on the other apply's uncommitted row, so it runs in its own small transaction with
+  // the lock wait bounded (lib/coach/lock-wait.ts). It commits on its own, as the bare insert did.
+  return db.transaction(async tx => {
+    const t = tx as unknown as Db
+    return withBoundedLockWait(t, async () => {
+      const [created] = await t
+        .insert(s.exerciseLibrary)
+        .values({ name, muscles, equipment, createdBy: userId })
+        .onConflictDoNothing({ target: s.exerciseLibrary.name })
+        .returning({ id: s.exerciseLibrary.id })
+      if (created) return { id: created.id, muscles }
 
-  return { id: created.id, muscles }
+      const [won] = await t
+        .select({ id: s.exerciseLibrary.id, muscles: s.exerciseLibrary.muscles, mergedInto: s.exerciseLibrary.mergedInto })
+        .from(s.exerciseLibrary)
+        .where(eq(s.exerciseLibrary.name, name))
+        .limit(1)
+      if (!won || won.mergedInto) return { error: `"${name}" has been merged into another exercise` }
+      return { id: won.id, muscles: (won.muscles as { muscle: string }[] | null) ?? [] }
+    })
+  })
 }
 
 export const sessionExerciseHandler: DomainHandler = {
@@ -179,10 +299,23 @@ export const sessionExerciseHandler: DomainHandler = {
 
   async preview(db, userId, patch): Promise<PreviewResult> {
     if (!patch.targetId) return { consequences: [], drift: [], target: null }
-    const row = await loadTarget(db, userId, patch.targetId)
-    if (!row) return { consequences: [], drift: [], target: null }
+    // #4411: a removal's row is a tombstone afterwards, so "does this removal hold?" has to find it. Only a
+    // patch that carries a removal asks for removed rows; any other change to a removed row is still "not found".
+    const removing = patch.changes.some(c => c.field === 'removed')
+    const found = await loadTarget(db, userId, patch.targetId, { includeRemoved: removing })
+    if (!found) return { consequences: [], drift: [], target: null }
+    if (found.deletedAt) {
+      return {
+        consequences: [],
+        drift: driftAgainst(patch.changes, { ...found, removed: true } as unknown as Record<string, unknown>),
+        target: { id: found.id, label: `${found.exerciseName} in ${found.sessionName}` },
+      }
+    }
+    const row = found
 
-    const drift = driftAgainst(patch.changes, row as unknown as Record<string, unknown>, c => c.field === 'removed')
+    // #4411: `removed` is compared too (a live row reads `false`); what a swap to a lift the library lacked
+    // created is read back from the library, since the slot's own row does not carry it.
+    const drift = driftAgainst(patch.changes, await withCreatedLift(db, patch, row))
 
     const consequences: Consequence[] = []
     const swap = patch.changes.find(c => c.field === 'exerciseName')
@@ -205,8 +338,16 @@ export const sessionExerciseHandler: DomainHandler = {
     // muscle recovery and volume ACWR.
     const newMuscles = patch.changes.find(c => c.field === 'newExerciseMuscles')
     const proposedMuscles = newMuscles
-      ? (newMuscles.to as string).split(',').map(m => m.trim()).filter(Boolean)
+      ? splitList(newMuscles.to as string)
       : undefined
+    const moveChange = patch.changes.find(c => c.field === 'position')
+    if (moveChange && positionOutOfRange(moveChange.to, await livePositions(db, row.sessionId))) {
+      return { consequences, drift, target: { id: row.id, label: `${row.exerciseName} in ${row.sessionName}` }, refusal: POSITION_RANGE_MESSAGE }
+    }
+    // #4129: a swap to a name with nothing visible in it would put a nameless lift in the plan.
+    if (swap && !hasVisibleCharacter(String(swap.to ?? ''))) {
+      return { consequences, drift, target: { id: row.id, label: `${row.exerciseName} in ${row.sessionName}` }, refusal: BLANK_EXERCISE_NAME_MESSAGE }
+    }
     if (swap) {
       const [existing] = await db
         .select({
@@ -310,84 +451,120 @@ export const sessionExerciseHandler: DomainHandler = {
 
   async apply(db, userId, patch, accepted) {
     if (!patch.targetId) return { ok: false, reason: 'invalid', detail: 'No exercise selected' }
-    const row = await loadTarget(db, userId, patch.targetId)
-    if (!row) return { ok: false, reason: 'not_found' }
+    const targetId = patch.targetId
+    // #4082: read, stale check and write under one lock per user and target, so a double tap (two swaps of
+    // one slot) is refused as stale instead of both writing and both recording the same "before". The swap's
+    // library insert nests as a savepoint and keeps its own bounded wait.
+    return withDomainLock<HandlerApplyResult>(db, userId, `session_exercise:${targetId}`, async t => {
+      const row = await loadTarget(t, userId, targetId)
+      if (!row) return { ok: false, reason: 'not_found' }
+      // #4096: the program row first, before any exercise row or library row is written, as the editor's save
+      // does (it holds the program and then deletes and re-inserts the exercises). Bounded like the domain lock:
+      // a miss is the usual `busy`, nothing written.
+      //
+      // #4162: after the person's own `users` row (a key-share lock) and before the program. A swap that creates a
+      // library row inserts a row that names the user (`created_by`), which takes that lock; an account deletion
+      // holds the user row first and then wants the person's programs, so holding the program and then wanting the
+      // user row made this apply one side of a cycle (40P01). Both now climb user row, then program. No row means
+      // the account is gone: nothing to apply to.
+      let accountThere = false
+      await withBoundedLockWait(t, async () => {
+        const { rows } = await t.execute(sql`SELECT id FROM users WHERE id = ${userId} FOR KEY SHARE`)
+        accountThere = rows.length > 0
+        if (accountThere) await lockProgramRow(t, row.programId)
+      })
+      if (!accountThere) return { ok: false, reason: 'not_found' }
 
-    // `removed` carries plain booleans so the tool schema stays Gemini-compatible (see patch.ts),
-    // which means "remove this" has to be checked here rather than by the type.
-    const badRemoval = accepted.find(c => c.field === 'removed' && c.to !== true)
-    if (badRemoval) return { ok: false, reason: 'invalid', detail: 'A removal must set `to` to true' }
+      // `removed` carries plain booleans so the tool schema stays Gemini-compatible (see patch.ts),
+      // which means "remove this" has to be checked here rather than by the type.
+      const badRemoval = accepted.find(c => c.field === 'removed' && c.to !== true)
+      if (badRemoval) return { ok: false, reason: 'invalid', detail: 'A removal must set `to` to true' }
 
-    const drift = driftAgainst(accepted, row as unknown as Record<string, unknown>, c => c.field === 'removed')
-    if (drift.length > 0) return { ok: false, reason: 'stale', drift }
+      const drift = driftAgainst(accepted, row as unknown as Record<string, unknown>, c => c.field === 'removed')
+      if (drift.length > 0) return { ok: false, reason: 'stale', drift }
 
-    // `styleId` is written verbatim onto the exercise row, so it must name one of the caller's own
-    // progression styles — the same check the program save route makes (RV-32). Checked before the
-    // swap below, which can create a library row: a refused change leaves nothing behind.
-    const styleChange = accepted.find(c => c.field === 'styleId')
-    if (styleChange && row.phaseMode === 'ai_dynamic') {
-      return { ok: false, reason: 'invalid', detail: STYLE_UNUSED_UNDER_AI }
-    }
-    if (styleChange && !(await progressionStyleIdsOwned(db, userId, [styleChange.to as string | null]))) {
-      return { ok: false, reason: 'invalid', detail: 'That progression style is not one of yours' }
-    }
+      // `styleId` is written verbatim onto the exercise row, so it must name one of the caller's own
+      // progression styles — the same check the program save route makes (RV-32). Checked before the
+      // swap below, which can create a library row: a refused change leaves nothing behind.
+      const styleChange = accepted.find(c => c.field === 'styleId')
+      if (styleChange && row.phaseMode === 'ai_dynamic') {
+        return { ok: false, reason: 'invalid', detail: STYLE_UNUSED_UNDER_AI }
+      }
+      if (styleChange && !(await progressionStyleIdsOwned(t, userId, [styleChange.to as string | null]))) {
+        return { ok: false, reason: 'invalid', detail: 'That progression style is not one of yours' }
+      }
 
-    // Resolve a swap before writing anything, so a bad name fails the whole apply rather than
-    // leaving a half-applied patch behind.
-    const swap = accepted.find(c => c.field === 'exerciseName')
-    let replacement: { id: string; muscles: { muscle: string }[] } | null = null
-    // No role is written: the slot keeps its own (#2215 — see `preview`).
-    if (swap) {
-      const [entry] = await db
-        .select({
-          id: s.exerciseLibrary.id,
-          muscles: s.exerciseLibrary.muscles,
-          equipment: s.exerciseLibrary.equipment,
-          mergedInto: s.exerciseLibrary.mergedInto,
-        })
-        .from(s.exerciseLibrary)
-        .where(eq(s.exerciseLibrary.name, swap.to as string))
-        .limit(1)
-      if (!entry) {
-        const created = await createMissingExercise(db, userId, swap.to as string, accepted)
-        if ('error' in created) return { ok: false, reason: 'invalid', detail: created.error }
-        replacement = created
+      // Resolve a swap before writing anything, so a bad name fails the whole apply rather than
+      // leaving a half-applied patch behind.
+      const swap = accepted.find(c => c.field === 'exerciseName')
+      if (swap && !hasVisibleCharacter(String(swap.to ?? ''))) {
+        return { ok: false, reason: 'invalid', detail: BLANK_EXERCISE_NAME_MESSAGE }
+      }
+      let replacement: { id: string; muscles: { muscle: string }[] } | null = null
+      // No role is written: the slot keeps its own (#2215 — see `preview`).
+      if (swap) {
+        const [entry] = await t
+          .select({
+            id: s.exerciseLibrary.id,
+            muscles: s.exerciseLibrary.muscles,
+            equipment: s.exerciseLibrary.equipment,
+            mergedInto: s.exerciseLibrary.mergedInto,
+          })
+          .from(s.exerciseLibrary)
+          .where(eq(s.exerciseLibrary.name, swap.to as string))
+          .limit(1)
+        if (!entry) {
+          const created = await createMissingExercise(t, userId, swap.to as string, accepted)
+          if ('error' in created) return { ok: false, reason: 'invalid', detail: created.error }
+          replacement = created
+        } else {
+          // A merged-away catalogue row is kept only so historical FKs stay valid (migration 165) — it
+          // must never become a new selection.
+          if (entry.mergedInto) return { ok: false, reason: 'invalid', detail: `"${swap.to}" has been merged into another exercise` }
+          replacement = { id: entry.id, muscles: (entry.muscles as { muscle: string }[] | null) ?? [] }
+        }
+      }
+
+      const moveChange = accepted.find(c => c.field === 'position')
+      if (moveChange && !accepted.some(c => c.field === 'removed')
+        && positionOutOfRange(moveChange.to, await livePositions(t, row.sessionId))) {
+        return { ok: false, reason: 'invalid', detail: POSITION_RANGE_MESSAGE }
+      }
+
+      const beforeState = captureBefore(accepted, row)
+
+      if (accepted.some(c => c.field === 'removed')) {
+        // LB-66: tombstone, and bump the parent program so the pull delta re-sends the subtree —
+        // see `bumpProgramOfSession`. `undo` lifts the tombstone off this same row.
+        await t.update(s.sessionExercises).set({ deletedAt: new Date() })
+          .where(eq(s.sessionExercises.id, row.id))
+        await t.update(s.programs).set({ updatedAt: new Date() })
+          .where(eq(s.programs.id, row.programId))
       } else {
-        // A merged-away catalogue row is kept only so historical FKs stay valid (migration 165) — it
-        // must never become a new selection.
-        if (entry.mergedInto) return { ok: false, reason: 'invalid', detail: `"${swap.to}" has been merged into another exercise` }
-        replacement = { id: entry.id, muscles: (entry.muscles as { muscle: string }[] | null) ?? [] }
+        const set: Record<string, unknown> = { updatedAt: new Date() }
+        for (const c of accepted) {
+          if (c.field === 'exerciseName' && replacement) {
+            set.exerciseName = c.to
+            set.exerciseId = replacement.id
+            set.muscleGroups = replacement.muscles.map(m => m.muscle)
+          } else if (c.field === 'styleId') set.styleId = c.to
+        }
+        // The move goes through the shift, which also places the row; the rest of the patch is written here.
+        if (moveChange) await moveWithinSession(t, row.sessionId, row.id, row.position, moveChange.to as number)
+        await t.update(s.sessionExercises).set(set).where(eq(s.sessionExercises.id, row.id))
+        // #4329 review: a swap, a style change or a reorder reaches other devices only through the program's
+        // `updated_at`, as the removal path already moves it.
+        await bumpProgramOfSession(t, row.sessionId)
       }
-    }
 
-    const beforeState = captureBefore(accepted, row)
+      // #3895: the stored AI plan was made for the session as it was, and keeps driving the bar until
+      // it expires. Void it, as the program editor's save does (`clearProgramPrescriptions`), so the
+      // next open regenerates against the changed session. Phase and counts are untouched.
+      await voidSessionPrescription(t, userId, row.sessionId)
 
-    if (accepted.some(c => c.field === 'removed')) {
-      // LB-66: tombstone, and bump the parent program so the pull delta re-sends the subtree —
-      // see `bumpProgramOfSession`. `undo` lifts the tombstone off this same row.
-      await db.update(s.sessionExercises).set({ deletedAt: new Date() })
-        .where(eq(s.sessionExercises.id, row.id))
-      await db.update(s.programs).set({ updatedAt: new Date() })
-        .where(eq(s.programs.id, row.programId))
-    } else {
-      const set: Record<string, unknown> = { updatedAt: new Date() }
-      for (const c of accepted) {
-        if (c.field === 'exerciseName' && replacement) {
-          set.exerciseName = c.to
-          set.exerciseId = replacement.id
-          set.muscleGroups = replacement.muscles.map(m => m.muscle)
-        } else if (c.field === 'styleId') set.styleId = c.to
-        else if (c.field === 'position') set.position = c.to
-      }
-      await db.update(s.sessionExercises).set(set).where(eq(s.sessionExercises.id, row.id))
-    }
-
-    // #3895: the stored AI plan was made for the session as it was, and keeps driving the bar until
-    // it expires. Void it, as the program editor's save does (`clearProgramPrescriptions`), so the
-    // next open regenerates against the changed session. Phase and counts are untouched.
-    await voidSessionPrescription(db, userId, row.sessionId)
-
-    return { ok: true, summary: summarize(accepted, row), beforeState, targetId: row.id }
+      return { ok: true, summary: summarize(accepted, row), beforeState, targetId: row.id }
+  
+    })
   },
 
   async undo(db, userId, targetId, before) {
@@ -397,25 +574,19 @@ export const sessionExerciseHandler: DomainHandler = {
       // replacement would strand the original id, and the Coach addresses an exercise by id.
       // Ownership is already settled upstream: `undoCoachChange` loads the change record scoped
       // to the caller before it reaches any handler.
-      const [lifted] = await db.update(s.sessionExercises)
+      // #4096: the program row first, as in `apply`.
+      await withBoundedLockWait(db, () => lockProgramOfSession(db, r.sessionId as string))
+      // The slot may have been taken by a reorder since the removal; make room rather than collide.
+      const [tomb] = await db.select({ position: s.sessionExercises.position }).from(s.sessionExercises)
+        .where(and(eq(s.sessionExercises.id, targetId), isNotNull(s.sessionExercises.deletedAt)))
+      // The program save hard-deletes the rows of a session it replaces, tombstones included. With the
+      // tombstone gone the original row, and its history, cannot come back, and a fresh row under a new id
+      // would be a different exercise. Refuse instead (#4329).
+      if (!tomb) return { ok: false, reason: 'invalid', detail: 'The program has been edited since, so this removal can no longer be undone' }
+      await makeRoomAt(db, r.sessionId as string, tomb.position)
+      await db.update(s.sessionExercises)
         .set({ deletedAt: null, updatedAt: new Date() })
         .where(and(eq(s.sessionExercises.id, targetId), isNotNull(s.sessionExercises.deletedAt)))
-        .returning({ id: s.sessionExercises.id })
-      if (lifted) {
-        await bumpProgramOfSession(db, r.sessionId as string)
-        await voidSessionPrescription(db, userId, r.sessionId as string)
-        return { ok: true }
-      }
-      // A change applied before LB-66 hard-deleted its row, and its undo window can still be open.
-      await db.insert(s.sessionExercises).values({
-        sessionId: r.sessionId as string,
-        exerciseName: r.exerciseName as string,
-        exerciseId: (r.exerciseId as string | null) ?? null,
-        styleId: (r.styleId as string | null) ?? null,
-        position: r.position as number,
-        muscleGroups: (r.muscleGroups as string[]) ?? [],
-        exerciseRole: (r.exerciseRole as ExerciseRole | undefined) ?? UNCLASSIFIED_EXERCISE_ROLE,
-      })
       await bumpProgramOfSession(db, r.sessionId as string)
       await voidSessionPrescription(db, userId, r.sessionId as string)
       return { ok: true }
@@ -424,6 +595,7 @@ export const sessionExerciseHandler: DomainHandler = {
     // Re-verify ownership on the way back: the row may have been deleted or reassigned since.
     const row = await loadTarget(db, userId, targetId)
     if (!row) return { ok: false, reason: 'not_found' }
+    await withBoundedLockWait(db, () => lockProgramRow(db, row.programId))
 
     const set: Record<string, unknown> = { updatedAt: new Date() }
     if ('exerciseName' in before) {
@@ -435,8 +607,9 @@ export const sessionExerciseHandler: DomainHandler = {
       if ('exerciseRole' in before && before.exerciseRole) set.exerciseRole = before.exerciseRole
     }
     if ('styleId' in before) set.styleId = before.styleId
-    if ('position' in before) set.position = before.position
     await db.update(s.sessionExercises).set(set).where(eq(s.sessionExercises.id, targetId))
+    if ('position' in before) await moveWithinSession(db, row.sessionId, targetId, row.position, before.position as number)
+    await bumpProgramOfSession(db, row.sessionId)
     // A plan regenerated since the apply was made for the changed session, so it goes too.
     await voidSessionPrescription(db, userId, row.sessionId)
     return { ok: true }

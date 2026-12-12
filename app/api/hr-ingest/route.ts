@@ -10,23 +10,15 @@ import {
   rrContradictsBpm,
 } from '@trainingai/shared/validation/plausibility'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { MAX_RR_PER_SAMPLE } from '@trainingai/shared/devices/hr-sample-limits'
 import { toAestDay, DEFAULT_TZ } from '@trainingai/shared/date-utils'
 
 // 2,000 samples of `{at, bpm, rr[<=16]}` is ~240 KB of JSON at the schema's own limit. 512 KB
 // matches the `oura-ble/samples` sibling.
 const MAX_BODY_BYTES = 512 * 1024
 
-// TN-51 raised this from 16. Ambient wear now carries every dropped sample's RR intervals forward
-// onto the kept one (`PolarAmbientThinner`), so a single 30-second sample legitimately holds ~30
-// beats at rest and ~100 at 200 bpm, where before it held one or two. 16 would reject the very
-// payload that fixes the bug.
-//
-// **It is not the DoS bound and never was.** `readJsonLimited(req, MAX_BODY_BYTES)` rejects at
-// 512 KB before parsing, so the total work is bounded by the body regardless of how it is divided
-// between `samples` and `rr`. This cap bounds one sample's share of that, and the native client
-// splits rather than truncates when a window exceeds it — truncating would be the same data loss
-// TN-51 is about. Keep the two numbers in step: `PolarAmbientThinner.MAX_RR_PER_SAMPLE`.
-const MAX_RR_PER_SAMPLE = 100
+// The per-sample RR cap is shared with the phone's outbox: see `MAX_RR_PER_SAMPLE`. It is not the DoS
+// bound: `readJsonLimited(req, MAX_BODY_BYTES)` rejects at 512 KB before parsing.
 
 // Structural validation only — value ranges are filtered per-sample below, never rejected as a
 // batch. The H10 routinely emits bpm=0 during signal acquisition at strap-on and RR artifacts

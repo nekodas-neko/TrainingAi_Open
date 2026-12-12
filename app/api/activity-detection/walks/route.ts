@@ -4,9 +4,12 @@ import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { errorLog } from '@trainingai/shared/logger'
+import { reportServerError } from '@/lib/observability'
+import { unreadResponse } from '@/lib/degraded-reads'
 import {
-  DEFAULT_TZ, dateStrMidnightInTz, localClockTimeToDate, normalizeDateParamIso, shiftDateStr, todayInTz,
+  DEFAULT_TZ, dateStrMidnightInTz, normalizeDateParamIso, shiftDateStr, todayInTz,
 } from '@trainingai/shared/date-utils'
+import { activityLogWindow } from '@trainingai/shared/running/heart-health'
 import { metGridFromDaytimeSamples } from '@trainingai/shared/health/training-stress'
 import { detectWalksFromMet } from '@trainingai/shared/health/walk-detection'
 import { deviceMetGrid } from '@trainingai/shared/health/met-input'
@@ -66,16 +69,16 @@ export async function GET(req: NextRequest) {
       // #3844: the workouts a connected source recorded itself (Oura's, today). A source files a
       // workout under its own day, so the read is widened a day each side. Best-effort: a failed read
       // offers what the MET alone finds, as before.
-      repo.getSourceActivitySessions(userId, { from: shiftDateStr(date, -1), to: shiftDateStr(date, 1) }).catch(() => []),
+      // #4547: no longer swallowed. Without it a walk the source already recorded is offered again, a
+      // button built on the lost read, so the read failing answers the route's ordinary 500 and is asked again.
+      repo.getSourceActivitySessions(userId, { from: shiftDateStr(date, -1), to: shiftDateStr(date, 1) }),
     ])
 
-    // Stored as HH:MM:SS (Postgres time); the parser takes HH:MM.
+    // The one rule for placing a log (`activityLogWindow`, takes HH:MM:SS as Postgres returns it), the
+    // same as the phone's recorded spans, so an overnight log excludes the same minutes on both.
     const loggedSpans = activities.flatMap(a => {
-      const start = localClockTimeToDate(a.date, a.startTime?.slice(0, 5), tz)
-      if (!start) return []
-      const end = localClockTimeToDate(a.date, a.endTime?.slice(0, 5), tz)
-        ?? (a.durationMin != null ? new Date(start.getTime() + a.durationMin * 60_000) : null)
-      return end && end > start ? [{ startMs: start.getTime(), endMs: end.getTime() }] : []
+      const w = activityLogWindow(a, tz)
+      return w ? [{ startMs: w.from.getTime(), endMs: w.to.getTime() }] : []
     })
     const exclusions = [
       ...sleepRows.map(r => ({ startMs: new Date(r.sleepStart).getTime(), endMs: new Date(r.sleepEnd).getTime() })),
@@ -108,6 +111,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ date, walks, covered } satisfies WalkCandidatesResponse, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error) {
     errorLog(error, 'API /activity-detection/walks')
-    return NextResponse.json({ error: 'Could not read walks' }, { status: 500 })
+    reportServerError(error, { userId, url: '/api/activity-detection/walks' })
+    return unreadResponse('Could not read walks. Try again in a moment.')
   }
 }

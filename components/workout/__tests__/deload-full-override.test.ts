@@ -6,7 +6,8 @@ import {
   deloadRevertNames,
   isFullOverride,
 } from '../utils'
-import type { WorkoutExercise } from '@trainingai/shared/types/workout'
+import type { StyleSet } from '@trainingai/shared/types/progression'
+import type { WorkoutExercise } from '@trainingai/shared/workout/session-data'
 
 /**
  * BF-64. The Full/Deload toggle could only ever ADD a deload: `session-data.ts` applies the override
@@ -16,9 +17,9 @@ import type { WorkoutExercise } from '@trainingai/shared/types/workout'
  * (that was the toggle *disagreeing* with the card).
  */
 
-const style = (useFor1rm: boolean) => [
-  { pct: 80, reps: 5, restSec: 120, useFor1rm },
-  { pct: 80, reps: 5, restSec: 120, useFor1rm },
+const style = (useFor1rm: boolean): StyleSet[] => [
+  { id: 's1', styleId: 'st', setNumber: 1, pct: 80, reps: 5, restSec: 120, useFor1rm },
+  { id: 's2', styleId: 'st', setNumber: 2, pct: 80, reps: 5, restSec: 120, useFor1rm },
 ]
 
 function ex(name: string, o: Partial<WorkoutExercise> = {}): WorkoutExercise {

@@ -19,7 +19,7 @@ vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 
 describe.skipIf(!canRun)('POST /api/sleep/manual-bedtime (Q-519)', () => {
   let pool: import('pg').Pool
-  let repo: import('@/lib/data/repository').Repository
+  let repo: import('@/lib/data/repository').WorkoutRepository
   let POST: typeof import('@/app/api/sleep/manual-bedtime/route').POST
 
   const post = (body: unknown) =>

@@ -98,7 +98,7 @@ test("today's bar keeps the server's figure when the phone has recorded nothing"
     recorded: false,
   });
   assert.deepEqual(same, week);
-  assert.deepEqual(loggedAverage(same), { days: 2, calories: 1350 });
+  assert.deepEqual(loggedAverage(same), { days: 2, average: 1350 });
   // Earlier days never change, and a day with every food removed on the phone is unlogged.
   const cleared = weekWithToday(week, {
     date: '2026-10-11',
@@ -107,5 +107,5 @@ test("today's bar keeps the server's figure when the phone has recorded nothing"
     recorded: true,
   });
   assert.deepEqual(cleared[0], week[0]);
-  assert.deepEqual(loggedAverage(cleared), { days: 1, calories: 1800 });
+  assert.deepEqual(loggedAverage(cleared), { days: 1, average: 1800 });
 });

@@ -7,12 +7,14 @@ import {
   Disclosure,
   Stack,
   StatusIndicator,
+  DateField,
   TextField,
 } from '../../../shared/ui';
+import { numericKeyboard } from '../../../shared/numeric-keyboard';
 import { WorkoutLayout } from '../../workouts/components/WorkoutLayout';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutDraft } from '../../workouts/data/useWorkoutDraft';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { clinicalFields, type ClinicalField } from '../data/clinical-fields';
 import {
   clinicalDraftSchema,
@@ -22,7 +24,14 @@ import {
   rmrSchema,
   dexaSchema,
 } from '../data/clinical';
+import {
+  CLINICAL_FIELD_FALLBACK,
+  clinicalFieldProblem,
+  requiredFieldValid,
+  requiredLine,
+} from '../data/clinical-ranges';
 import { metricValue } from '../data/models';
+import { dexaCaption, rmrCaption } from '../data/clinical-lines';
 import { HealthViewReady } from '../components/HealthViewReady';
 import { HealthResourceHeader } from '../components/HealthResourceHeader';
 type Rmr = z.infer<typeof rmrSchema>;
@@ -34,19 +43,16 @@ function ClinicalForm({
   kind: 'rmr' | 'dexa';
   onSaved: (record: Rmr | Dexa) => void;
 }) {
-  const { today } = useHealthData();
+  const { today, timezone } = useHealthClock();
   const date = kind === 'rmr' ? 'measuredOn' : 'scannedOn';
   const draft = useWorkoutDraft(`clinical:${kind}`, clinicalDraftSchema, { [date]: today });
   const required = draft.value[kind === 'rmr' ? 'rmrKcal' : 'pctFat'] ?? '';
-  const requiredValid =
-    !!required.trim() &&
-    (kind === 'rmr' ? rmrSchema.shape.rmrKcal : dexaSchema.shape.pctFat).safeParse(
-      Number(required),
-    ).success;
+  const requiredValid = requiredFieldValid(kind, required);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [issues, setIssues] = useState<Record<string, string>>({});
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
   const set = (key: string, value: string) => {
     setSaved(false);
     draft.setValue((fields) => ({ ...fields, [key]: value }));
@@ -54,12 +60,18 @@ function ClinicalForm({
   const field = (field: ClinicalField) => (
     <TextField
       key={field.key}
-      label={`${field.label}${field.unit ? ` (${field.unit})` : ''}`}
+      label={`${field.label}${field.unit ? ` (${field.unit})` : ''}${field.required ? ', required' : ''}`}
       hint={field.hint}
       value={draft.value[field.key] ?? ''}
-      error={issues[field.key]}
+      error={
+        issues[field.key] ??
+        (touched[field.key]
+          ? (clinicalFieldProblem(kind, field.key, draft.value[field.key] ?? '') ?? undefined)
+          : undefined)
+      }
       onChangeText={(value) => set(field.key, value)}
-      keyboardType={field.text ? 'default' : 'numbers-and-punctuation'}
+      onBlur={() => setTouched((t) => ({ ...t, [field.key]: true }))}
+      keyboardType={field.text ? 'default' : numericKeyboard(field)}
       editable={draft.ready && !saving}
       multiline={field.key === 'notes'}
     />
@@ -105,7 +117,11 @@ function ClinicalForm({
       if (cause instanceof z.ZodError) {
         setIssues(
           Object.fromEntries(
-            cause.issues.map((issue) => [String(issue.path[0]), issue.message]),
+            cause.issues.map((issue) => {
+              const key = String(issue.path[0]);
+              // Never the validator's own words: the box's sentence, or one plain line.
+              return [key, clinicalFieldProblem(kind, key, draft.value[key] ?? '') ?? CLINICAL_FIELD_FALLBACK];
+            }),
           ),
         );
         setError('Check the highlighted fields.');
@@ -134,12 +150,13 @@ function ClinicalForm({
         </AppText>
         {status}
       </Stack>
-      <TextField
-        label={kind === 'rmr' ? 'Test date (YYYY-MM-DD)' : 'Scan date (YYYY-MM-DD)'}
+      <DateField
+        label={kind === 'rmr' ? 'Test date' : 'Scan date'}
         value={draft.value[date] ?? today}
-        onChangeText={(value) => set(date, value)}
+        onChange={(value) => set(date, value)}
+        timezone={timezone}
         error={issues[date]}
-        editable={draft.ready && !saving}
+        disabled={!draft.ready || saving}
       />
       {clinicalFields[kind][''].map(field)}
       {kind === 'rmr' && (
@@ -165,6 +182,11 @@ function ClinicalForm({
         disabled={!draft.ready || !requiredValid}
         onPress={() => void save()}
       />
+      {!requiredValid && (
+        <AppText variant="caption" tone="muted">
+          {requiredLine(kind)}
+        </AppText>
+      )}
     </Stack>
   );
 }
@@ -208,10 +230,7 @@ export function ClinicalScreen({ onBack }: { onBack: () => void }) {
             <>
               <AppText variant="title">{metricValue(latestRmr.rmrKcal, 'kcal/day')}</AppText>
               <AppText variant="caption" tone="muted">
-                Measured {latestRmr.measuredOn}
-                {latestRmr.ffmKgAtTest != null
-                  ? ` · at ${latestRmr.ffmKgAtTest} kg fat-free mass`
-                  : ''}
+                {rmrCaption(latestRmr)}
               </AppText>
               {latestRmr.ffmKgAtTest == null && (
                 <AppText variant="caption" tone="muted">
@@ -236,7 +255,7 @@ export function ClinicalScreen({ onBack }: { onBack: () => void }) {
                 {metricValue(latestDexa.pctFat, '%', 1)} body fat
               </AppText>
               <AppText variant="caption" tone="muted">
-                Scanned {latestDexa.scannedOn}
+                {dexaCaption(latestDexa)}
               </AppText>
             </>
           ) : (

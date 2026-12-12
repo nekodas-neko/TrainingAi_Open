@@ -1,3 +1,5 @@
+import { clockLabel } from '../../activities/data/figure-labels';
+import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { useMemo, useState } from 'react';
 import { ActivityEditor } from '../../activities/components/ActivityEditor';
 import { useActivities, useActivityLogs } from '../../activities/data/ActivityProvider';
@@ -25,7 +27,7 @@ import {
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
-import { useHealthData } from '../data/HealthDataProvider';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { activityZoneModel } from '../data/activity-zones';
 import { activityHrPoints } from '../data/hr-trace';
 import { activityHistorySpec, hrProfileSpec, metricValue } from '../data/models';
@@ -57,7 +59,7 @@ export function ActivityDetails({ log: original }: { log: HealthActivity }) {
     original.date.replace(/\//g, '-'),
   );
   const log = entries.find((row) => row.id === original.id) ?? original;
-  const { timezone } = useHealthData();
+  const { timezone } = useHealthClock();
   const [editing, setEditing] = useState(false);
   const activity = useActivities();
   const { theme } = useTheme();
@@ -121,8 +123,8 @@ export function ActivityDetails({ log: original }: { log: HealthActivity }) {
   return (
     <HealthViewReady view="day" requests={[hrProfileSpec, ...(enabled ? [windowSpec] : [])]}>
       <AppText variant="caption" tone="muted">
-        {log.date} · {log.startTime ?? ''}
-        {log.endTime ? ` → ${log.endTime}` : ''}
+        {formatDateDisplay(log.date, 'short')} · {clockLabel(log.startTime)}
+        {log.endTime ? ` → ${clockLabel(log.endTime)}` : ''}
       </AppText>
       <Grid columns={3}>
         <MetricTile label="Duration" value={metricValue(log.durationMin, 'min')} />

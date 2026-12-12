@@ -6,13 +6,15 @@ export type LaunchTarget =
   | { kind: 'home' }
   | { kind: 'workout' }
   | { kind: 'nutrition' }
+  /** The Collection widget: Preview's collection screen. */
+  | { kind: 'collection' }
   /** The rest-day card's "Train instead": Home's override, then Home. */
   | { kind: 'train-instead' }
   | { kind: 'session'; id: string };
 
 export function parseLaunchTarget(raw: string | null | undefined): LaunchTarget | null {
   if (!raw) return null;
-  if (raw === 'home' || raw === 'workout' || raw === 'nutrition' || raw === 'train-instead') {
+  if (raw === 'home' || raw === 'workout' || raw === 'nutrition' || raw === 'collection' || raw === 'train-instead') {
     return { kind: raw };
   }
   const prefix = 'next-session:';

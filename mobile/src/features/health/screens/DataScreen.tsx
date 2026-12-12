@@ -1,3 +1,5 @@
+import { formatCount } from '@trainingai/shared/format/number';
+import { formatMs } from '@trainingai/shared/format/units';
 import {
   deviceHealthName,
   deviceHealthAvailable,
@@ -17,7 +19,7 @@ import { useReportsContext } from '../../../development/diagnostics/ReportsProvi
 import { diagnosticsAvailable } from '../../../development/diagnostics/client';
 import { formatDayAndTime } from '@trainingai/shared/date-utils';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-import { importPermissionNote, importStatusError } from '../data/device-import';
+import { importPermissionNote, importStatusError, importStatusLines } from '../data/device-import';
 
 export function DataScreen() {
   const health = useHealthContext();
@@ -101,9 +103,14 @@ export function DataScreen() {
                 ? 'Readings are saved before upload. Your dashboard updates after they sync.'
                 : 'Sign in to sync your health readings.')}
         </AppText>
+        {importStatusLines(imported).map((line) => (
+          <AppText key={line} variant="caption" tone="muted">
+            {line}
+          </AppText>
+        ))}
         {imported.completed?.hrv && (
           <AppText variant="caption">
-            HRV · {imported.completed.hrv.method}: {imported.completed.hrv.value.toFixed(1)} ms
+            HRV · {imported.completed.hrv.method}: {formatMs(imported.completed.hrv.value, { decimals: 1 })}
             · {imported.completed.hrv.source}
           </AppText>
         )}
@@ -163,7 +170,7 @@ export function DataScreen() {
                 <AppText variant="label">{entry.label}</AppText>
                 <AppText variant="heading">
                   {entry.status === 'records'
-                    ? `${entry.limited ? 'At least ' : ''}${entry.count?.toLocaleString()} records`
+                    ? `${entry.limited ? 'At least ' : ''}${formatCount(entry.count)} records`
                     : entry.status === 'empty'
                       ? 'No readable records'
                       : entry.status === 'unsupported'
@@ -184,7 +191,7 @@ export function DataScreen() {
               {entry.sources.map((source) => (
                 <Stack key={source.bundleIdentifier}>
                   <AppText variant="caption" tone="muted">
-                    {source.name} · {source.count.toLocaleString()} returned records
+                    {source.name} · {formatCount(source.count)} returned records
                   </AppText>
                   <AppText variant="caption" tone="muted">
                     Latest: {formatDayAndTime(source.latestAt, timezone)}

@@ -93,6 +93,10 @@ export type StrapState = {
    * Data & Sync's "waiting to upload" count reads it, as it reads the scale's `queued` (#3655).
    */
   queued: number;
+  /** Samples the server refused for good and the outbox dropped (#4350); Data & Sync says so. */
+  refused: number;
+  /** Samples the outbox's four-hour cap cut while offline (#4565); Data & Sync says so too. */
+  cut: number;
 };
 type Timers = { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
 export type StrapDeps = {
@@ -159,6 +163,8 @@ export class StrapSession {
       found: [],
       scanError: null,
       queued: 0,
+      refused: 0,
+      cut: 0,
     };
   }
 
@@ -232,15 +238,21 @@ export class StrapSession {
   private publishQueued(after: Promise<unknown> | null) {
     const outbox = this.outbox;
     if (!outbox) {
-      if (this.current.queued !== 0) this.publish({ queued: 0 });
+      if (this.current.queued !== 0 || this.current.refused !== 0 || this.current.cut !== 0)
+        this.publish({ queued: 0, refused: 0, cut: 0 });
       return;
     }
     const update = () => {
       // Only the outbox still in use: an account change meanwhile has published its own count.
       if (outbox !== this.outbox) return;
       const queued = outbox.pending();
-      if (queued !== this.current.queued) this.publish({ queued });
+      const refused = outbox.refusedSamples();
+      const cut = outbox.cutSamples();
+      if (queued !== this.current.queued || refused !== this.current.refused || cut !== this.current.cut)
+        this.publish({ queued, refused, cut });
     };
+    // At once, so a new account never shows the previous account's count while its upload runs.
+    update();
     void (after ?? Promise.resolve()).then(update, update);
   }
 

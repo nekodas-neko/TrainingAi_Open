@@ -21,7 +21,7 @@
 // whole-session cooldown episode AND the many per-set episodes from set_hr_stats for the same time
 // span — these measure different things (session-end recovery vs. per-set micro-recovery) so it's
 // not wrong, but no cross-source de-duplication is attempted in this phase.
-import { nearestBpm, type HrReading } from '@trainingai/shared/workout/hr-analysis'
+import { firstCrossingSec, nearestBpm, type HrReading } from '@trainingai/shared/workout/hr-analysis'
 import type { RecoveryEpisode } from './hr-recovery-profile'
 
 export interface WorkoutWindow {
@@ -50,23 +50,6 @@ function dropAtOffset(
   if (targetMs > horizonEndMs) return null
   const b = nearestBpm(readings, new Date(targetMs), NEAREST_TOL_MS)
   return b != null ? bpmAtEnd - b : null
-}
-
-/** Seconds from `fromMs` to the first reading in (fromMs, toMs] at or below `threshold`. `hadData`
- *  distinguishes "searched a populated window and never crossed" (censored) from "no readings at all"
- *  (unknown). Readings must be sorted ascending by timestamp. */
-function firstCrossingSec(
-  readings: HrReading[], fromMs: number, toMs: number, threshold: number,
-): { sec: number | null; hadData: boolean } {
-  let hadData = false
-  for (const r of readings) {
-    const t = r.timestamp.getTime()
-    if (t <= fromMs) continue
-    if (t > toMs) break
-    hadData = true
-    if (r.bpm <= threshold) return { sec: Math.round((t - fromMs) / 1000), hadData: true }
-  }
-  return { sec: null, hadData }
 }
 
 /** Detect the cooldown recovery episode for one completed workout. `readings` should already span at

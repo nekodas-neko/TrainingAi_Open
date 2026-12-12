@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import { informativeShareNote } from '@trainingai/shared/health/hr-recovery-honesty';
@@ -11,7 +12,7 @@ import { HealthResourceHeader } from './HealthResourceHeader';
 // The current app's card (components/health/hr-recovery-profile-card.tsx): recovery rate bucketed
 // by the heart rate being recovered from, a month-over-month line per band, and the caveats.
 // Like the web card it renders nothing until there is at least one band.
-export function HrRecoveryProfileCard() {
+function HrRecoveryProfileCardImpl() {
   const { theme } = useTheme();
   const state = useWorkoutResource(hrRecoveryProfileSpec);
   const profile = state.data;
@@ -223,3 +224,4 @@ function Cell({
     </View>
   );
 }
+export const HrRecoveryProfileCard = memo(HrRecoveryProfileCardImpl);

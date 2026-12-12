@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { slopTo } from '../../../shared/ui/touchSlop';
@@ -25,16 +25,19 @@ import {
 import { DeloadStrip } from './DeloadStrip';
 import { useHome } from '../data/HomeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider';
-import { useHealthData } from '../../health/data/HealthDataProvider';
+import { useJournalSelector } from '../../workouts/logging/WorkoutJournalProvider';
+import { selectActiveWorkout } from '../../workouts/logging/journal-selectors';
+import { useHealthClock } from '../../health/data/HealthDataProvider';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
+import { accentHeadingColor } from '../../../shared/theme/accent-heading';
 import type { SessionPreview } from '../../workouts/catalog';
 import { soreChipColor } from '../data/recommendation-presentation';
 import { homeRecommendationModel } from '../data/recommendation-model';
 import { SessionGlyph } from '../../workouts/components/SessionGlyph';
 import { failureNotice } from '../../../core/reporting/index.ts';
+import { ChangeTodayButton } from './ChangeTodayButton';
 
-export function HomeRecommendation({
+function HomeRecommendationImpl({
   trained,
   onReadiness,
   onStart,
@@ -51,8 +54,8 @@ export function HomeRecommendation({
 }) {
   const home = useHome();
   const { catalog, status, notice } = useWorkoutContext();
-  const { today } = useHealthData();
-  const journal = useWorkoutJournal();
+  const { today } = useHealthClock();
+  const activeWorkout = useJournalSelector(selectActiveWorkout);
   const { theme } = useTheme();
   const [error, setError] = useState<string | null>(null);
   const [whyOpen, setWhyOpen] = useState(false);
@@ -62,7 +65,7 @@ export function HomeRecommendation({
     catalog,
     catalogLoading: status === 'loading',
     trained,
-    active: journal.data.workouts.find((workout) => workout.status === 'active'),
+    active: activeWorkout ?? undefined,
     restChoice: home.restDays[today],
     mood: home.mood,
     moodFailed: !!home.errors[`mood:${today}`],
@@ -179,7 +182,7 @@ export function HomeRecommendation({
   const done = model.state === 'done';
   const accent = home.preferences.cardColors?.recommendedToday ?? theme.homeCards.recommendedToday;
   const soreColor = soreChipColor(theme.mode, theme.status.warning);
-  const eyebrowColor = done ? theme.status.success : accent;
+  const eyebrowColor = accentHeadingColor(done ? theme.status.success : accent, theme);
   const controls = recommendationControls(model.action);
   const why = rec && controls === 'rest-and-full' ? deloadWhy(rec) : null;
   return withStrip(
@@ -239,27 +242,32 @@ export function HomeRecommendation({
         <Stack style={{ flex: 1 }}>
           <AppText variant="hero">{model.name}</AppText>
           {!done && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Why this session?"
-              // One 20 dp line. The reach goes over the session name above and the gap below;
-              // neither is tappable (#3759).
-              hitSlop={{
-                top: slopTo(theme.sizes.touchTarget, theme.sizes.iconSmall),
-                bottom: slopTo(theme.sizes.touchTarget, theme.sizes.iconSmall),
-                left: theme.spacing.sm,
-                right: theme.spacing.sm,
-              }}
-              onPress={() => openExplanation(session.id)}
-              style={{ alignSelf: 'flex-start' }}
-            >
-              <Stack direction="row" align="center" gap="xs">
-                <AppText variant="caption" tone="muted">
-                  Why this?
-                </AppText>
-                <Icon name="forward" size={theme.sizes.iconSmall} tone="muted" />
-              </Stack>
-            </Pressable>
+            <Stack direction="row" align="center" wrap gap="lg">
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Why this session?"
+                // One 20 dp line. The reach goes over the session name above and the gap below;
+                // neither is tappable (#3759).
+                hitSlop={{
+                  top: slopTo(theme.sizes.touchTarget, theme.sizes.iconSmall),
+                  bottom: slopTo(theme.sizes.touchTarget, theme.sizes.iconSmall),
+                  left: theme.spacing.sm,
+                  right: theme.spacing.sm,
+                }}
+                onPress={() => openExplanation(session.id)}
+                style={{ alignSelf: 'flex-start' }}
+              >
+                <Stack direction="row" align="center" gap="xs">
+                  <AppText variant="caption" tone="muted">
+                    Why this?
+                  </AppText>
+                  <Icon name="forward" size={theme.sizes.iconSmall} tone="muted" />
+                </Stack>
+              </Pressable>
+              {model.action !== 'resume' && model.action !== 'completed' && (
+                <ChangeTodayButton programSessionId={session.id} />
+              )}
+            </Stack>
           )}
         </Stack>
       </Stack>
@@ -387,3 +395,4 @@ export function HomeRecommendation({
     </Card>,
   );
 }
+export const HomeRecommendation = memo(HomeRecommendationImpl);

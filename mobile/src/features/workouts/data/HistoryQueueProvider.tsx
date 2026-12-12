@@ -25,6 +25,7 @@ export function HistoryQueueProvider({ children }: PropsWithChildren) {
   const storage = useLocalStorage();
   const resources = useWorkoutResources();
   const workouts = useWorkoutContext();
+  const invalidateWorkouts = workouts.invalidate;
   const connection = account.dataReader;
   const queue = useMemo(
     () =>
@@ -46,12 +47,15 @@ export function HistoryQueueProvider({ children }: PropsWithChildren) {
                 '/api/strength-trend',
                 '/api/personal-records',
                 '/api/weekly-stats',
+                // An edited or deleted record changes the weights the next session suggests, and ends
+                // the hold on a session preview taken before it (#4557).
+                '/api/workout-data',
                 ...(!change ? healthReadPaths : []),
               ]);
               if (!change) {
                 void resources?.refreshVisible();
               }
-              workouts.invalidate();
+              invalidateWorkouts();
             },
             Date.now,
             async (change) => {
@@ -65,7 +69,7 @@ export function HistoryQueueProvider({ children }: PropsWithChildren) {
             },
           )
         : null,
-    [storage, connection, resources, workouts.invalidate],
+    [storage, connection, resources, invalidateWorkouts],
   );
   return <HistoryQueueStateProvider queue={queue}>{children}</HistoryQueueStateProvider>;
 }

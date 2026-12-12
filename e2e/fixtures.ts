@@ -218,6 +218,76 @@ export async function ensureStepsToday(
 }
 
 /**
+ * Guarantee the seeded user has a `body_metrics` resting heart rate for **their** today, and hand
+ * back a restore function (#4169).
+ *
+ * **Why a spec cannot assume the seed provides this.** `seed.sql` writes fourteen days ending on the
+ * day the seed *ran*, and `setup.sh` skips seeding a non-empty `users` table, so an aged local
+ * database has no recent rows. The readiness payload reads resting rate from the last 7 days and
+ * falls back to a 28-day baseline; once the seed is older than that, `restingHr`,
+ * `restingHrLastNight` and `hrCurrent` are all null and Home does not offer the "Resting HR" chip at
+ * all. CI provisions a fresh database per run, which is why it passed there and failed locally.
+ *
+ * **The date is the USER's, not the runner's**, as in `ensureStepsToday`. `58` matches what the seed
+ * writes (`seed.sql:104`). Non-destructive: an existing value is left alone, and `restore()` puts
+ * back exactly what was there, including a row that did not exist.
+ */
+export async function ensureRestingHrToday(
+  bpm = 58,
+  email = SEED_EMAIL,
+): Promise<{ userId: string; date: string; restore: () => Promise<void> }> {
+  const connectionString = process.env.DATABASE_URL
+  expect(connectionString, 'DATABASE_URL must be set — see e2e/README.md').toBeTruthy()
+  const { Client } = await import('pg')
+  const db = new Client({ connectionString })
+  await db.connect()
+  try {
+    const { rows: userRows } = await db.query<{ id: string; d: string }>(
+      `SELECT id, to_char(now() AT TIME ZONE coalesce(timezone, 'Australia/Brisbane'), 'YYYY-MM-DD') AS d
+         FROM users WHERE email = $1`,
+      [email],
+    )
+    const userId = userRows[0]?.id
+    const date = userRows[0]?.d
+    expect(userId, `${email} is not seeded — run pnpm db:local`).toBeTruthy()
+
+    const { rows: existing } = await db.query<{ resting_heart_rate: number | null }>(
+      'SELECT resting_heart_rate FROM body_metrics WHERE user_id = $1 AND date = $2',
+      [userId, date],
+    )
+    if (existing.length > 0 && existing[0].resting_heart_rate != null) {
+      return { userId, date, restore: async () => {} }
+    }
+
+    const insert = existing.length === 0
+    await db.query(
+      insert
+        ? 'INSERT INTO body_metrics (user_id, date, resting_heart_rate) VALUES ($1, $2, $3)'
+        : 'UPDATE body_metrics SET resting_heart_rate = $3 WHERE user_id = $1 AND date = $2',
+      [userId, date, bpm],
+    )
+    return {
+      userId,
+      date,
+      restore: async () => {
+        const c = new Client({ connectionString })
+        await c.connect()
+        try {
+          await c.query(
+            insert
+              ? 'DELETE FROM body_metrics WHERE user_id = $1 AND date = $2'
+              : 'UPDATE body_metrics SET resting_heart_rate = NULL WHERE user_id = $1 AND date = $2',
+            [userId, date],
+          )
+        } finally { await c.end() }
+      },
+    }
+  } finally {
+    await db.end()
+  }
+}
+
+/**
  * Turn Home's card widgets on for this page.
  *
  * `DEFAULT_CARD_WIDGETS` is empty (`lib/home/home-prefs.ts:104`), so a fresh browser profile renders

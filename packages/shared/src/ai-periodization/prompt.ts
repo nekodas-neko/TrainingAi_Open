@@ -5,9 +5,14 @@ import { SECONDS_PER_REP, SET_SETUP_SEC, fitBudgetMin, fitBudgetWholeMin } from 
 import { PCT_BANDS } from '@trainingai/shared/workout/time-profile'
 import { displayOneRm, displayOneRmDelta } from '@trainingai/shared/1rm'
 import { FEVER_TEMP_Z } from '@trainingai/shared/health/illness-radar'
-import { PROMPT_REST_DAY_READINESS_BELOW, cutFor } from '@trainingai/shared/health/readiness-decision-thresholds'
+import {
+  PROMPT_REST_DAY_READINESS_BELOW, cutFor,
+} from '@trainingai/shared/health/readiness-decision-thresholds'
+import { formatTrendRatio } from '@trainingai/shared/health/trend-ratio-shown'
 import { READINESS_MODEL_VERSION } from '@trainingai/shared/health/readiness-composite'
 import { goalRange } from './goal-ranges'
+import { EFFORT_VS_PLAN_LABELS } from '@trainingai/shared/workout/effort-vs-plan'
+import { hasVisibleCharacter } from '@trainingai/shared/validation/visible-name'
 import { userTextBlock, USER_TEXT_NOTE } from '../ai/untrusted-text'
 // The units, superlative and no-diagnosis rules: `reasoning` is shown to the lifter (#3803).
 import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
@@ -92,6 +97,24 @@ const MODERATE_SECONDARY_GOALS = new Set(['powerbuilding'])
 // Shift a primary phase zone down into the moderate band a secondary compound trains in —
 // ~7.5% lighter with ~2 more reps. It still tracks the phase: accumulation → realisation get
 // heavier, deload lighter, always relative to (and below) the primary anchor.
+/**
+ * #3900 review (B): the rest a compound row may carry in a phase on the AI plan, where every plan is
+ * stored applied. The schema allows 30-600 s, so an extreme answer would otherwise reach the bar with
+ * no tap in between. Wide on purpose: it stops an absurd answer and leaves every ordinary one alone
+ * (heavier phases rest longer, as the prompt tells the model). Not rendered into the prompt, which
+ * stays byte-identical for every program kind; the zone table above is the load, rep and set half.
+ */
+const PHASE_REST_SEC: Record<Phase, { restSecMin: number; restSecMax: number }> = {
+  accumulation:    { restSecMin: 60,  restSecMax: 240 },
+  intensification: { restSecMin: 90,  restSecMax: 300 },
+  realisation:     { restSecMin: 120, restSecMax: 360 },
+  deload:          { restSecMin: 60,  restSecMax: 180 },
+}
+
+export function phaseRestBounds(phase: string): { restSecMin: number; restSecMax: number } {
+  return PHASE_REST_SEC[phase as Phase] ?? PHASE_REST_SEC.accumulation
+}
+
 export function secondaryIntensityZone(zone: IntensityZone): IntensityZone {
   return {
     pctMin: Math.max(45, zone.pctMin - 7.5),
@@ -129,7 +152,29 @@ function renderZones(trainingGoal: string): string {
     .join('')
 }
 
-export function buildSystemPrompt(trainingGoal: string): string {
+/**
+ * #3819's eligibility floors, in training weeks: the least a phase runs before the prompt calls a move
+ * eligible. They were written against the built-in windows (6/5/2/1). #3901 (owner, 20 Nov): a floor
+ * never exceeds its phase's window, so a program on a 3-week intensification keeps no 3-plus floor that
+ * stops it moving on the day the window ends. With the built-in windows nothing is clamped, so the
+ * prompt is byte-identical to before.
+ */
+export const PHASE_FLOOR_WEEKS = { accumulation: 4, intensification: 3, realisation: 2, deload: 1 } as const
+
+export function phaseFloors(windows?: Partial<Record<keyof typeof PHASE_FLOOR_WEEKS, number>> | null): Record<keyof typeof PHASE_FLOOR_WEEKS, number> {
+  const clamp = (phase: keyof typeof PHASE_FLOOR_WEEKS) => Math.max(1, Math.min(PHASE_FLOOR_WEEKS[phase], windows?.[phase] ?? PHASE_FLOOR_WEEKS[phase]))
+  return {
+    accumulation: clamp('accumulation'), intensification: clamp('intensification'),
+    realisation: clamp('realisation'), deload: clamp('deload'),
+  }
+}
+
+export function buildSystemPrompt(
+  trainingGoal: string,
+  /** The program's windows in training weeks (`effectivePhaseWindows`); absent: the built-in ones. */
+  windows?: Partial<Record<keyof typeof PHASE_FLOOR_WEEKS, number>> | null,
+): string {
+  const floors = phaseFloors(windows)
   const zones = renderZones(trainingGoal)
   const secondaryNote = MODERATE_SECONDARY_GOALS.has(trainingGoal)
     ? `\n\nRole loading: keep ONE heavy anchor (the primary compound) per session at the phase zone. Prescribe SECONDARY compounds a moderate step lighter — about 7.5% below the zone with ~2 more reps (a hypertrophy load) — and accessories lighter still. A deterministic guard enforces this, so aim there yourself.`
@@ -151,16 +196,16 @@ Phase transition rules. These are ELIGIBILITY FLOORS, not triggers — meeting t
 does not by itself mean the block is finished. Default to "stay" and only
 recommend a transition when the current phase's work is genuinely complete (the strength
 signal has stopped improving within the phase, or the phase is at its documented cap):
-- accumulation→intensification: eligible from 4+ training weeks in phase, RPE delta ≤+0.3, 1RM trending up
-- intensification→realisation: eligible from 3+ training weeks, RPE delta ≤+0.5, 1RM flat or up
-- realisation→deload: always after 2 training weeks
-- deload→accumulation: after 1 training week with low soreness
+- accumulation→intensification: eligible from ${floors.accumulation}+ training weeks in phase, RPE delta ≤+0.3, 1RM trending up
+- intensification→realisation: eligible from ${floors.intensification}+ training weeks, RPE delta ≤+0.5, 1RM flat or up
+- realisation→deload: always after ${floors.realisation} training week${floors.realisation === 1 ? '' : 's'}
+- deload→accumulation: after ${floors.deload} training week${floors.deload === 1 ? '' : 's'} with low soreness
 
 When phase_action is "transition_recommended", the "phase" field MUST be the phase you are
 moving TO, and it must differ from current_phase. A transition to the phase already in
 progress is invalid — use "stay" instead.
 
-Strength trend: use rm1_trend and rm1_change_kg only (current PR vs previous PR).
+Strength trend: use rm1_trend and rm1_change_kg only (the latest 1RM estimate vs the one before it; current_1rm is the all-time best and is not the figure compared).
 Do NOT compare current_1rm against baseline_1rm as a strength metric — baseline is only
 the starting weight anchor from the AMRAP week and will be exceeded quickly.
 
@@ -186,18 +231,7 @@ phase_action rules:
   (used if they choose to train anyway), but reduce load/volume on any exercise whose
   muscles overlap an active injury — never prescribe an increase there.
   EXCEPTION: if the input states per-exercise deloads were already applied for this
-  soreness, it is handled — do not use this action (or rest_day_recommended) for that
-  soreness alone.
-- "rest_day_recommended": multiple systemic stress indicators simultaneously poor
-  (sleep_score_trend < 0.75 AND hrv_trend < 0.75 — use sleep_trend in place of
-  sleep_score_trend when the quality trend is not given; OR external_readiness < ${PROMPT_REST_DAY_READINESS_BELOW},
-  OR spo2_trend < 0.97, OR temp_z >= ${FEVER_TEMP_Z} [skin temperature fever-consistent
-  vs personal baseline]),
-  OR the illness radar is elevated or fever (temperature/RHR/HRV moving together against the
-  user's own baseline — training hard while fighting something makes both worse);
-  recommend skipping training entirely today.
-  An illness radar of "watch" is context only — never recommend a rest day from watch alone.
-  If no sleep/HRV/SpO2/illness/temperature data, do NOT output rest_day_recommended from those signals alone.
+  soreness, it is handled — do not use this action for that soreness alone.
 
 Null values in recovery signals mean "no data recorded" — omit those signals from your
 reasoning entirely. Do not infer or guess from absent data.
@@ -206,22 +240,21 @@ Output field notes:
 - session_exercise_id: copy exactly from the exercise list — never invent one.
 - reasoning: 1-2 sentences. Never state a time budget or any duration in minutes: the app adds
   the sentence about time itself, and removes any minutes figure you write.
-- confidence: your certainty in this prescription, 0.0-1.0.
 
 ${PROSE_FIELD_GUARDS}`
 }
 
 
 /**
- * #3824. The system prompt's rest-day rule names the cut for the current readiness scale. A score
- * stored before #3778 (today's row on release day, until it is recomputed) is on the old scale, so
- * its line says which cut applies to it. On the current scale the line is unchanged.
+ * #3824. A score stored before #3778 (today's row on release day, until it is recomputed) is on the
+ * old scale, so its line says so. On the current scale the line is unchanged. (#3718: the model no
+ * longer answers rest, so the line no longer names a rest-day cut.)
  */
 function externalReadinessScaleNote(modelVersion: string | null | undefined): string {
   const cut = cutFor('promptRestDay', modelVersion === undefined ? READINESS_MODEL_VERSION : modelVersion)
   return cut === PROMPT_REST_DAY_READINESS_BELOW
     ? ''
-    : `; scored on the earlier scale, so its rest-day cut is ${cut}, not ${PROMPT_REST_DAY_READINESS_BELOW}`
+    : `; scored on the earlier scale, so read it with that in mind`
 }
 /** #3766: the program's phase and its training weeks, beside this type's own sessions in it. */
 function phaseLine(signals: PrescriptionSignals): string {
@@ -230,6 +263,32 @@ function phaseLine(signals: PrescriptionSignals): string {
   if (!p) return `${signals.phase} (${own})`
   const cap = p.capWeeks != null ? `, cap ${p.capWeeks}` : ''
   return `${signals.phase} for the whole program (training week ${p.trainingWeeksDone + 1}; ${p.trainingWeeksDone} training weeks done${cap}; ${own})`
+}
+
+/** A user-named exercise as one prompt line's worth of text (#4061, #4124).
+ *  Blank or not is decided on a COPY with every invisible character removed: format characters
+ *  (`\p{Cf}`: zero-width, direction marks, invisible math operators, tag characters), the fillers that
+ *  render as nothing (U+2800 braille blank, U+034F, U+061C, U+115F, U+1160, U+3164, U+FFA0), variation
+ *  selectors, and whitespace. Nothing visible left: the name reads `UNNAMED_PROMPT_LINE_NAME`.
+ *  Otherwise the ORIGINAL name is printed with only what is unsafe on one prompt line changed: line
+ *  breaks, tabs and runs of whitespace become one space; zero-width space U+200B, U+FEFF and the
+ *  direction overrides (U+202A-U+202E, U+2066-U+2069) are removed. Joiners (U+200C, U+200D) and variation
+ *  selectors inside visible text stay, so Persian names and emoji sequences are not altered. (A stray
+ *  U+200B inside a name is removed: "Bench<U+200B>Press" prints "BenchPress".) A name longer than
+ *  `PROMPT_LINE_NAME_MAX_CHARS` code points is cut there with an ellipsis; the exercise API accepts
+ *  120 and the longest name in the `exercise_library` seed is 34, so no real name is touched.
+ *  The text is only ever printed: a plan row's name comes from the session's own exercise. */
+export const UNNAMED_PROMPT_LINE_NAME = 'Unnamed exercise'
+export const PROMPT_LINE_NAME_MAX_CHARS = 120
+const UNSAFE_ON_A_LINE_REMOVED = /[\u200B\uFEFF\u202A-\u202E\u2066-\u2069]/g
+const LINE_WHITESPACE = /[\s\u0085]+/g
+export function promptLineName(name: string): string {
+  if (!hasVisibleCharacter(name)) return UNNAMED_PROMPT_LINE_NAME
+  const line = name.replace(UNSAFE_ON_A_LINE_REMOVED, '').replace(LINE_WHITESPACE, ' ').trim()
+  const chars = Array.from(line)
+  return chars.length > PROMPT_LINE_NAME_MAX_CHARS
+    ? `${chars.slice(0, PROMPT_LINE_NAME_MAX_CHARS - 1).join('').trimEnd()}\u2026`
+    : line
 }
 
 export function buildUserPrompt(
@@ -241,12 +300,16 @@ export function buildUserPrompt(
   // Q-19b: the change is reps for a bodyweight movement, kilograms otherwise. `rm1ChangeKg`
   // is a kg-domain delta by name, so it cannot be printed with a unit without this.
   const rm1Change = (ex: PrescriptionSignals['exercises'][number]): string => {
-    if (ex.current1rm == null) return `${ex.rm1ChangeKg > 0 ? '+' : ''}${ex.rm1ChangeKg.toFixed(1)} kg`
-    const previous = ex.current1rm - ex.rm1ChangeKg
-    return displayOneRmDelta(ex.current1rm, previous, ex.exerciseType)?.text
+    // The change is latest − previous estimate (#3891), so the delta is built from `latest1rm`,
+    // not from `current1rm` (the all-time best).
+    const latest = ex.latest1rm ?? ex.current1rm
+    if (latest == null) return `${ex.rm1ChangeKg > 0 ? '+' : ''}${ex.rm1ChangeKg.toFixed(1)} kg`
+    const previous = latest - ex.rm1ChangeKg
+    return displayOneRmDelta(latest, previous, ex.exerciseType)?.text
       ?? `${ex.rm1ChangeKg > 0 ? '+' : ''}${ex.rm1ChangeKg.toFixed(1)} kg`
   }
 
+  const preferencesApply = state.phase !== 'deload' && state.phase !== 'baseline'
   const exerciseLines = signals.exercises.map(ex => {
     const musclesStr = ex.muscleAssignments.length > 0
       ? ex.muscleAssignments.map(ma => `${ma.muscle} (${ma.role})`).join(', ')
@@ -263,17 +326,37 @@ export function buildUserPrompt(
     // render it through the shared helper so the model is given "6 RM", not "118 kg".
     const oneRm = (v: number | null | undefined) =>
       v == null ? 'unknown' : displayOneRm(v, ex.exerciseType).text
-    return `  - ${ex.name} (id: ${ex.sessionExerciseId}, role: ${ex.role}, muscles: ${musclesStr}, ` +
+    // #3896: the lifter's own rep range for this lift, so the plan and its reasoning agree with the
+    // clamp code applies after the answer. Code enforces it; this line only keeps the text coherent.
+    // Not said in a deload or baseline, where a preference does not apply. Absent: the line is as before.
+    const range = preferencesApply ? ex.liftPreference?.preference.repRange : null
+    const rangeStr = range ? `, rep_range: ${range.min}-${range.max} (the lifter's choice for this lift; keep reps inside it)` : ''
+    // #3890: the week's check-in hold ("Heavy"), so the plan's text does not argue with the ceiling code
+    // applies after the answer. Code enforces it. Absent for every lift without a hold.
+    const holdBar = preferencesApply && ex.exerciseType !== 'bodyweight' ? ex.liftPreference?.preference.checkinHold?.barKg : null
+    const holdStr = holdBar != null && holdBar > 0
+      ? `, held_this_week: no heavier than ${holdBar} kg (the lifter called last week heavy; do not add load)`
+      : ''
+    return `  - ${promptLineName(ex.name)} (id: ${ex.sessionExerciseId}, role: ${ex.role}, muscles: ${musclesStr}, ` +
       `baseline_1rm: ${oneRm(ex.baseline1rm)} [anchor only — do not use for trend], ` +
       `current_1rm: ${oneRm(ex.current1rm)}, ` +
       `rm1_trend: ${ex.rm1Trend} ${rm1Change(ex)}, ` +
-      `avg_set_duration: ${ex.avgSetDurationSec}s, transition_sec: ${ex.transitionSec}${measuredStr})` +
+      `avg_set_duration: ${ex.avgSetDurationSec}s, transition_sec: ${ex.transitionSec}${measuredStr}${rangeStr}${holdStr})` +
       (ex.plateau ? ' [1RM flat ≥3 weeks — consider a stimulus change]' : '')
   }).join('\n')
 
   const rpeInfo = signals.rpeTrend
     ? `avg actual: ${signals.rpeTrend.avgActual.toFixed(1)}, avg expected: ${signals.rpeTrend.avgExpected.toFixed(1)}, delta: ${signals.rpeTrend.delta > 0 ? '+' : ''}${signals.rpeTrend.delta.toFixed(1)}`
     : 'no data'
+  // #4061: the lifter's tapped "How did it feel?" on a lift's latest log, which code reads in place of
+  // that lift's rated RPE and enforces after the answer, as it does RPE's. Told here so the plan's text
+  // does not argue with it. Written from the stored value only; no line when no lift has one.
+  const effortAnswers = signals.exercises
+    .filter(ex => ex.effortAnswer === 1 || ex.effortAnswer === -1)
+    .map(ex => `${promptLineName(ex.name)}: ${EFFORT_VS_PLAN_LABELS[ex.effortAnswer!].toLowerCase()}`)
+  const effortInfo = effortAnswers.length > 0
+    ? `\nEffort answer (the lifter's tap after the lift's last set, latest session; read in place of RPE for that lift): ${effortAnswers.join('; ')}`
+    : ''
 
   const hasVolumeTargets = Object.keys(signals.weeklyTargets).length > 0
   const volumeLines = hasVolumeTargets
@@ -298,16 +381,16 @@ export function buildUserPrompt(
     `  Active injuries in today's session: ${signals.activeInjuredMusclesInSession.length > 0 ? userTextBlock(signals.activeInjuredMusclesInSession) : 'none'}`,
     signals.activeInjuredMusclesInSession.length > 0 ? `  ${USER_TEXT_NOTE}` : '',
     signals.sleepTrend != null
-      ? `  Sleep trend (recent/baseline ratio): ${signals.sleepTrend.toFixed(2)}`
+      ? `  Sleep trend (recent/baseline ratio): ${formatTrendRatio(signals.sleepTrend)}`
       : `  Sleep trend: no data`,
     signals.sleepScoreTrend != null
-      ? `  Sleep quality trend (recent/baseline ratio, our 0-100 sleep score): ${signals.sleepScoreTrend.toFixed(2)}`
+      ? `  Sleep quality trend (recent/baseline ratio, our 0-100 sleep score): ${formatTrendRatio(signals.sleepScoreTrend)}`
       : `  Sleep quality trend: no data`,
     signals.hrvTrend != null
-      ? `  HRV trend (recent/baseline ratio): ${signals.hrvTrend.toFixed(2)}`
+      ? `  HRV trend (recent/baseline ratio): ${formatTrendRatio(signals.hrvTrend)}`
       : `  HRV trend: no data`,
     signals.spo2Trend != null
-      ? `  SpO2 trend (recent/baseline ratio): ${signals.spo2Trend.toFixed(2)}`
+      ? `  SpO2 trend (recent/baseline ratio): ${formatTrendRatio(signals.spo2Trend)}`
       : `  SpO2 trend: no data`,
     signals.tempZ != null
       ? `  Skin temp deviation (temp_z, z-score vs personal baseline; >=${FEVER_TEMP_Z} fever-consistent): ${signals.tempZ > 0 ? '+' : ''}${signals.tempZ.toFixed(1)}`
@@ -325,7 +408,9 @@ export function buildUserPrompt(
       ? `  Stress resilience level: ${signals.resilienceLevel}/5 (higher = more resilient lately)`
       : signals.resilienceOura
         ? `  Stress resilience (Oura's own level, not a 1-5 score): ${signals.resilienceOura}`
-        : `  Stress resilience: no data`,
+        : signals.resilienceOuraUnread
+          ? `  Stress resilience: unknown`
+          : `  Stress resilience: no data`,
     signals.morningCheckin
       ? `  Morning check-in (1=best, 5=worst): recovery ${signals.morningCheckin.perceivedRecovery ?? '—'}, ` +
         `sleep feel ${signals.morningCheckin.sleepQualityFeel ?? '—'}, soreness ${signals.morningCheckin.restingSoreness ?? '—'}` +
@@ -335,8 +420,8 @@ export function buildUserPrompt(
 
   if (perExerciseDeloadedNames && perExerciseDeloadedNames.length > 0) {
     recoveryLines.push(
-      `  Per-exercise deloads already applied to: ${perExerciseDeloadedNames.join(', ')} — ` +
-      `this soreness is handled; prescribe the session normally and do NOT recommend a rest day or session swap for this soreness alone.`,
+      `  Per-exercise deloads already applied to: ${perExerciseDeloadedNames.map(promptLineName).join(', ')} — ` +
+      `this soreness is handled; prescribe the session normally and do NOT recommend a session swap for this soreness alone.`,
     )
   }
 
@@ -349,11 +434,11 @@ Program goal: ${signals.trainingGoal}
 Time budget: ${fitBudgetMin(signals) === 0 ? 'No time limit. Choose appropriate training volume; do not trim or add work to fit a duration.' : `${fitBudgetWholeMin(signals)} min`}
 
 Phase: ${phaseLine(signals)}
-
+${signals.trackingBlock ? `\n${signals.trackingBlock}\n` : ''}
 Session exercises:
 ${exerciseLines}
 
-RPE trend (last 3 sessions): ${rpeInfo}
+RPE trend (last 3 sessions): ${rpeInfo}${effortInfo}
 ${signals.repCompletionRate != null ? `Rep completion rate (last session): ${(signals.repCompletionRate * 100).toFixed(0)}%` : 'Rep completion rate: no data'}
 
 Recovery:

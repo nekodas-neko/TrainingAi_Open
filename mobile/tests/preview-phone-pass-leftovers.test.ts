@@ -62,6 +62,19 @@ test('closing Log Food clears its draft, so the next one starts clean as in the 
   assert.match(abandon, /onClose\(\)/);
   assert.match(text, /title=\{captureStage \?\? title\}\s+onClose=\{abandon\}/);
   // An analysis that finishes after ✕ does not write the draft back.
-  const analyse = text.slice(text.indexOf("'/api/nutrition/scan'"), text.indexOf('await resources.saveDraft(loggerKey, next)'));
-  assert.match(analyse, /if \(abandoned\.current\) return;/);
+  // (#4458, #4463: analyseFood runs scanIfOpen, which drops the answer, then saveAnalysedDraft,
+  // which looks again after its writes. The sheet's scan post sits inside it, nowhere else.)
+  const analyse = text.slice(text.indexOf('await analyseFood('), text.indexOf('if (!kept) return;', text.indexOf('await analyseFood(')));
+  assert.match(analyse, /^await analyseFood\(\{/);
+  assert.match(analyse, /'\/api\/nutrition\/scan'/);
+  assert.match(analyse, /abandoned: \(\) => abandoned\.current/);
+  assert.match(analyse, /loggerLatest: claimDraft\(loggerKey, account\)/);
+  // The account is named by the one shared function, as the draft hook names it: spelled another
+  // way here, the hook's save and this sheet's discard would be counted apart.
+  assert.match(text, /const account = draftAccount\(resources\?\.connection\);/);
+  assert.equal(text.split("'/api/nutrition/scan'").length - 1, 1);
+  const guards = await source('features/nutrition/data/analysis-guards.ts');
+  const run = guards.slice(guards.indexOf('export async function analyseFood'));
+  assert.match(run, /await scanIfOpen\(/);
+  assert.match(run, /await saveAnalysedDraft\(/);
 });

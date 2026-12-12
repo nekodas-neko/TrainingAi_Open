@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { goalBoundSchema } from '@trainingai/shared/validation/goal-bounds'
+import { goalBoundSchema, wholeCalorieTarget } from '@trainingai/shared/validation/goal-bounds'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { goalToDailyKcal } from '@trainingai/shared/nutrition/calorie-balance'
@@ -8,7 +8,8 @@ import { OWN_TARGET_GOAL_TYPE } from '@trainingai/shared/nutrition/calorie-budge
 import { ownCalorieTargetReason } from '@trainingai/shared/validation/plausibility'
 import type { UserGoals } from '@/lib/data/repository'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
-import { invalidBodyResponse } from '@/lib/api/route-errors'
+import { invalidBodyResponse, tooManyRequests } from '@/lib/api/route-errors'
+import { rateLimit } from '@/lib/rate-limit'
 
 // Nine numbers and enums. 8 KB is generous.
 const MAX_BODY_BYTES = 8 * 1024
@@ -39,6 +40,7 @@ export async function PATCH(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:user-goals`, 30, 60_000)) return tooManyRequests()
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {
@@ -51,7 +53,13 @@ export async function PATCH(req: NextRequest) {
   if (!parsed.success) {
     return invalidBodyResponse(parsed.error)
   }
-  const body = parsed.data
+  // `calorie_goal` and `water_goal_ml` are integer columns; a decimal already queued on a phone is
+  // rounded here, not refused (#4327). The bounds stay decimal-tolerant for that reason.
+  const body = {
+    ...parsed.data,
+    ...('calorieGoal' in parsed.data ? { calorieGoal: wholeCalorieTarget(parsed.data.calorieGoal) } : {}),
+    ...(typeof parsed.data.waterGoalMl === 'number' ? { waterGoalMl: Math.round(parsed.data.waterGoalMl) } : {}),
+  }
 
   // `?? undefined` here used to collapse "clear this goal" into "leave it alone": a PATCH of
   // `{ targetWeightKg: null }` returned 200 and changed nothing, so a goal could be set forever but

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import type { WorkoutRepository } from '@/lib/data/repository'
 
 const getActiveProgramWithPhases = vi.fn()
 const getActiveProgram           = vi.fn()
@@ -7,10 +8,10 @@ const getDayLog                  = vi.fn(async () => [])
 const createWorkoutSession       = vi.fn(async (..._a: unknown[]) => ({ id: 'ws-1' }))
 const ensureWorkoutSession       = vi.fn()
 const setWorkoutSessionWarmupEnd = vi.fn(async () => {})
-const logExerciseAndSets         = vi.fn(async () => ({ exerciseLog: { id: 'el-1' } }))
+const logExerciseAndSets         = vi.fn(async (..._a: Parameters<WorkoutRepository['logExerciseAndSets']>) => ({ exerciseLog: { id: 'el-1' } }))
 const upsertPersonalRecordIfBetter = vi.fn(async () => true)
 const countAllSessionsSinceStart = vi.fn(async () => new Map())
-const getSessionPeriodization    = vi.fn(async () => null)
+const getSessionPeriodization    = vi.fn(async (..._a: unknown[]): Promise<{ phase: string } | null> => null)
 const getPrescriptionBasisBefore = vi.fn(async (): Promise<number | null> => null)
 // Newest-first, exactly as the real listBodyMetrics returns (ORDER BY date DESC). The ordering is
 // load-bearing: taking the last element instead of the first prices bodyweight volume at a weigh-in
@@ -37,6 +38,7 @@ vi.mock('@/lib/data', () => ({
     listBodyMetrics,
     getPrescriptionBasisBefore,
     programSessionIdOwned: async () => true,
+    getProgramSessionContext: async () => ({ phaseMode: 'ai_dynamic' as const, workoutSessionExists: false }),
   }),
 }))
 
@@ -187,7 +189,7 @@ describe('logExerciseFromPayload — ai_dynamic deload PR gate (AI-8)', () => {
     getActiveProgram.mockResolvedValue({ id: 'p1', phaseMode: 'manual' })
     const setEnd = Date.now() - 12 * 3_600_000
     await logExerciseFromPayload('u1', { ...basePayload, setEndTimes: [setEnd] }, TZ)
-    expect(upsertPersonalRecordIfBetter).toHaveBeenCalledWith('u1', 'Bench Press', expect.any(Number), new Date(setEnd))
+    expect(upsertPersonalRecordIfBetter).toHaveBeenCalledWith('u1', 'Bench Press', expect.any(Number), new Date(setEnd), 'el-1')
   })
 })
 
@@ -226,10 +228,25 @@ describe('logExerciseFromPayload — a deload overridden to full weight (#3877)'
     expect(result.isPR).toBe(false)
   })
 
-  it('full weight without an override (the plan itself) is still the phase\'s deload', async () => {
+  // #4097: what was trained decides. A workout that says it was trained at full weight is full whatever the stored
+  // phase is by the time it uploads; one that says nothing (an older build, the WebView's full weight) still
+  // takes the stored phase, as before.
+  it('an upload that says full weight is full, even when the stored phase has since become the deload', async () => {
     const result = await logExerciseFromPayload('u1', { ...basePayload, intensityMode: 'full', wasOverride: false }, TZ)
+    expect(result.estimated1rm).toBeGreaterThan(0)
+    expect(createWorkoutSession).toHaveBeenCalledWith('u1', 'ps-1', 'Push', expect.any(Date), undefined, undefined, false, 'full', false)
+  })
+
+  it('an upload that says nothing about how it was trained is the stored phase\'s deload, as before', async () => {
+    const result = await logExerciseFromPayload('u1', { ...basePayload, intensityMode: undefined, wasOverride: false }, TZ)
     expect(result.estimated1rm).toBe(0)
     expect(result.isPR).toBe(false)
+  })
+
+  it('an upload that says deload is a deload whatever the stored phase is', async () => {
+    getSessionPeriodization.mockResolvedValue({ phase: 'accumulation', baselineComplete: true } as never)
+    const result = await logExerciseFromPayload('u1', { ...basePayload, intensityMode: 'deload', wasOverride: false }, TZ)
+    expect(result.estimated1rm).toBe(0)
   })
 
   // #3888: with no `workoutSessionId` and no open session of that name, the create branch stored

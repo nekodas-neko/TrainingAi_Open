@@ -12,7 +12,7 @@ export function LadderCard({ ladder }: { ladder: LadderModel }) {
           {ladder.title}
           {ladder.provisional && (
             <AppText variant="micro" tone="muted" style={{ fontWeight: '400' }}>
-              {'  '}provisional
+              {'  '}early numbers
             </AppText>
           )}
         </AppText>
@@ -29,7 +29,6 @@ export function LadderCard({ ladder }: { ladder: LadderModel }) {
       <CatRoster
         faucet={ladder.faucet}
         roster={ladder.roster}
-        more={ladder.more}
         total={ladder.total}
         note={ladder.decay}
       />

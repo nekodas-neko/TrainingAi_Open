@@ -1,10 +1,11 @@
-import { formatDateDisplay, formatTimeOfDay } from '@trainingai/shared/date-utils';
-import { formatHoursMinutes } from '@trainingai/shared/format/units';
+import { formatFixed, formatWaterMl } from '@trainingai/shared/format/number';
+import { formatDateDisplay, formatTimeOfDay, shiftDateStr, weekStartForDay } from '@trainingai/shared/date-utils';
+import { formatBpm, formatBreathingRate, formatHoursMinutes, formatKg, formatMs } from '@trainingai/shared/format/units';
 import { actualSleepWindow, wokeTime } from '@trainingai/shared/health/actual-sleep-window';
 import { evaluateWeightRateVsGoalBand } from '@trainingai/shared/health/long-term-goal-progress';
 import { hrvBaselineBand as sharedHrvBand } from '@trainingai/shared/health/hrv-baseline';
 import type { Tone } from '../../../shared/theme/theme';
-import type { BodyRow, SleepRow } from './models';
+import { metricValue, type BodyRow, type SleepRow } from './models';
 
 // Pure view logic for the Health Body panel, kept out of the components so it can be tested without
 // React Native. Domain maths (ranges, BMI, goal gaps, sleep window, week-on-week change) lives in
@@ -44,6 +45,21 @@ export function sleepTimeRange(row: SleepRow | undefined, timezone: string): str
 
 export type SleepChip = { key: string; label: string; tone: Tone };
 
+/**
+ * The night's HRV as the HRV card has it (#4254), else the source's own average labelled as the
+ * source's, never both under one name.
+ */
+export function nightHrv(row: Pick<SleepRow, 'overnightHrvMs' | 'averageHrvMs'>): { ms: number; label: string } | null {
+  if (row.overnightHrvMs != null) return { ms: row.overnightHrvMs, label: 'HRV (overnight)' };
+  if (row.averageHrvMs != null) return { ms: row.averageHrvMs, label: 'HRV (source average)' };
+  return null;
+}
+
+function hrvChipLabel(row: SleepRow): string | null {
+  const h = nightHrv(row);
+  return h === null ? null : `${h.label} ${formatMs(h.ms)}`;
+}
+
 /** The stage chips (a zero Awake is hidden) then the efficiency, onset, HRV, HR and breathing chips. */
 export function sleepChips(row: SleepRow): { stages: SleepChip[]; vitals: SleepChip[] } {
   const stage = (key: string, title: string, hours: number | null, tone: Tone): SleepChip[] =>
@@ -69,26 +85,67 @@ export function sleepChips(row: SleepRow): { stages: SleepChip[]; vitals: SleepC
         row.onsetLatencySec === null ? null : `↓ ${Math.round(row.onsetLatencySec / 60)}m onset`,
         'checkin',
       ),
-      ...vital(
-        'hrv',
-        row.averageHrvMs === null ? null : `HRV (overnight) ${row.averageHrvMs}ms`,
-        'heart',
-      ),
+      ...vital('hrv', hrvChipLabel(row), 'heart'),
       ...vital(
         'hr',
-        row.lowestHeartRate === null ? null : `Lowest HR ${row.lowestHeartRate}bpm`,
+        row.lowestHeartRate === null ? null : `Lowest HR ${formatBpm(row.lowestHeartRate)}`,
         'heart',
       ),
       ...vital(
         'br',
-        row.respiratoryRate === null ? null : `${row.respiratoryRate.toFixed(1)} br/m`,
+        row.respiratoryRate === null ? null : formatBreathingRate(row.respiratoryRate),
         'recovery',
       ),
     ],
   };
 }
 
-/** The weight card's pace line: "On track · -0.4 kg/wk", or null at goal or without a trend. */
+/**
+ * The days the progress summary's weekly rate is fitted over (`fourteenDaysAgo` in
+ * app/api/progress-summary/route.ts). The pace line names it and the weight card's chart is drawn
+ * over it. The Weight Trend card's own rate is `WEIGHT_TREND_WINDOW_DAYS` (30) long.
+ */
+export const WEIGHT_PACE_WINDOW_DAYS = 14;
+
+/**
+ * The weigh-ins of the last `days` local days ending `today`, newest first (the order the cards'
+ * chart helper expects). Rows without a weight are dropped. Only picks which points are drawn; it
+ * is not a rate calculation.
+ */
+export function weightSeriesOver<T extends { date: string; weightKg?: number | null }>(
+  series: readonly T[],
+  today: string,
+  days: number,
+): T[] {
+  const from = shiftDateStr(today, -(days - 1));
+  return series
+    .filter((row) => row.weightKg != null && row.date >= from && row.date <= today)
+    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+}
+
+/** The body rows the fallback chart draws are the last seven days; nothing longer exists to draw. */
+export const WEIGHT_FALLBACK_DAYS = 7;
+
+/**
+ * What a weight card draws and the window it names. With the 30-day series the window is the
+ * rate's own (`days`); when that read failed the chart falls back to the seven-day body rows, and
+ * the card says seven days, since 14 or 30 would claim more than it shows.
+ */
+export function weightWindow<T extends { date: string; weightKg?: number | null }>(
+  series: readonly T[] | null | undefined,
+  fallbackRows: readonly T[],
+  today: string,
+  days: number,
+): { rows: T[]; days: number; fallback: boolean } {
+  if (series) return { rows: weightSeriesOver(series, today, days), days, fallback: false };
+  return {
+    rows: weightSeriesOver(fallbackRows, today, WEIGHT_FALLBACK_DAYS),
+    days: WEIGHT_FALLBACK_DAYS,
+    fallback: true,
+  };
+}
+
+/** The weight card's pace line: "On track · -0.4 kg/wk over 14 days", or null at goal or without a trend. */
 export function weightPaceLine(
   weight: number | null,
   target: number | null,
@@ -110,7 +167,10 @@ export function weightPaceLine(
           ? 'Faster than ideal pace'
           : 'Trending away from goal';
   const cue: Cue = status === 'on_track' ? 'good' : status === 'wrong_direction' ? 'bad' : 'watch';
-  return { text: `${label} · ${signedRate(rate)} kg/wk`, cue };
+  return {
+    text: `${label} · ${signedRate(rate)} kg/wk over ${WEIGHT_PACE_WINDOW_DAYS} days`,
+    cue,
+  };
 }
 
 /** The HRV card cue: the band of the 7-day deviation from the 28-day baseline, as the current app maps it. */
@@ -138,6 +198,19 @@ export function acwrZoneLabel(interpretation: string | undefined): string | null
   }
 }
 
+/** Unit and decimals of each heart reading, so a tile and its "vs your recent days" bar print it the same way. */
+export const HEART_READING = {
+  restingHeartRate: { unit: 'bpm', decimals: 0 },
+  hrvMs: { unit: 'ms', decimals: 0 },
+  spo2Pct: { unit: '%', decimals: 1 },
+} as const;
+
+/** "58 bpm", "65 ms", "97.0 %": a heart reading with its unit. */
+export function heartReadingText(field: keyof typeof HEART_READING, value: number): string {
+  const { unit, decimals } = HEART_READING[field];
+  return metricValue(value, unit, decimals);
+}
+
 /** The newest non-null reading of a field, with the date only when it is not today's. */
 export function latestReading(
   rows: readonly BodyRow[],
@@ -150,12 +223,35 @@ export function latestReading(
     : null;
 }
 
-/** One axis label per date, oldest first: the weekday on every `step`th day counting back from the newest, '' elsewhere. LineChart centres each non-blank label under its own point. The current app labels all 14 days of a fortnight, so up to 14 is every day. */
-export function weekdayAxis(dates: readonly string[], max = 14): string[] {
-  const step = Math.ceil(dates.length / max);
-  return dates.map((date, i) =>
-    (dates.length - 1 - i) % step === 0 ? formatDateDisplay(date, 'weekday') : '',
-  );
+/**
+ * Precision and unit of each metric's "vs last week" line. Protein per kg (about 1 to 2.5) and
+ * hours worn need a decimal or a 0.4 drop reads "same as last week"; every line names its unit.
+ */
+export const TREND_CHANGE_FORMAT = {
+  proteinPerKg: { decimals: 1, unit: 'g/kg' },
+  steps: { decimals: 0, unit: 'steps', unitSingular: 'step' },
+  // Water is charted in litres, the unit its tile uses from 1 L up (#4416).
+  waterMl: { decimals: 1, unit: 'L' },
+  wornHours: { decimals: 1, unit: 'h' },
+} as const;
+
+/** A day's water in litres, the one unit the Water tile and its chart share. */
+export const mlToLitres = (ml: number | null): number | null => (ml === null ? null : ml / 1000);
+
+/**
+ * One axis label per date, oldest first, for a fortnight chart: a date ("6 Oct") on the first point
+ * and on each Monday, blank elsewhere. Nine-pixel weekday names for all 14 days touched and
+ * repeated (#4416). A Monday within two points of the label before it is left blank, so no two
+ * labels collide. LineChart centres each non-blank label under its own point.
+ */
+export function dateAxis(dates: readonly string[]): string[] {
+  let last = -3;
+  return dates.map((date, i) => {
+    const wanted = i === 0 || weekStartForDay(date) === date;
+    if (!wanted || i - last < 3) return '';
+    last = i;
+    return formatDateDisplay(date, 'short');
+  });
 }
 
 /**
@@ -181,19 +277,45 @@ export function readingCount(count: number): string {
   return `From ${count} reading${count === 1 ? '' : 's'}`;
 }
 
-/** The water goal wording: "Goal: 2.5L" or "Goal: 800ml"; null when there is no goal. */
+/** The water goal wording: "Goal: 2.5 L" or "Goal: 800 ml"; null when there is no goal. */
 export function waterGoalText(goalMl: number | null | undefined): string | null {
-  return goalMl && goalMl > 0
-    ? `Goal: ${goalMl >= 1000 ? `${(goalMl / 1000).toFixed(1)}L` : `${goalMl}ml`}`
-    : null;
-}
-
-/** A water amount the way the current app writes it: 1.8L or 800ml. */
-export function waterText(ml: number | null | undefined): string | null {
-  return ml == null ? null : ml >= 1000 ? `${(ml / 1000).toFixed(1)}L` : `${ml}ml`;
+  return goalMl && goalMl > 0 ? `Goal: ${formatWaterMl(goalMl)}` : null;
 }
 
 /** The muscle-status row's title and severity: capitalised words, as the current app's capitalize class shows them. */
 export function titleCaseWords(text: string): string {
   return text.replace(/\b\p{L}/gu, (c) => c.toUpperCase());
+}
+
+/**
+ * A body figure in a history list. Body weight always reads to one decimal ("82.0 kg"), as on Home and
+ * the scale card (#4559); every other figure reads as its card does.
+ */
+export function bodyMetricText(
+  field: string,
+  shown: number | null | undefined,
+  unit: string,
+  decimals: number,
+): string {
+  return field === 'weightKg' && typeof shown === 'number' && Number.isFinite(shown)
+    ? formatKg(shown)
+    : metricValue(shown, unit, decimals);
+}
+
+/**
+ * "82.0 → 79.5 kg": a weight goal line to one decimal at both ends, as the figure above prints it. A
+ * body-fat line reads as the Body Fat card does ("21.3% → 18%"), which trims a trailing zero.
+ */
+export function goalPairText(from: number, to: number, unit: string): string {
+  if (unit === '%') return `${metricValue(from, '', 1)}% → ${metricValue(to, '', 1)}%`;
+  const one = (value: number) => formatFixed(value, 1);
+  return `${one(from)} → ${one(to)} ${unit}`;
+}
+
+/** The weight card's caption: the chart's window, plus the last weigh-in when it was not today. */
+export function weightCaption(days: number, lastLogged: string | null | undefined, today: string): string {
+  const window = `Last ${days} days`;
+  return lastLogged && lastLogged !== today
+    ? `${window} · last logged ${formatDateDisplay(lastLogged, 'short')}`
+    : window;
 }

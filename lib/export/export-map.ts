@@ -53,9 +53,19 @@ export const SOFT_DELETED: Record<string, string> = {
   oura_workouts: 'deleted_at',
   // #3153: a session deleted in the Oura app
   oura_sessions: 'deleted_at',
+  // #3898: a rest period or tag deleted at the connected source
+  source_rest_periods: 'deleted_at',
+  source_day_tags: 'deleted_at',
+  // #3896: a lift preference the person cleared
+  exercise_preferences: 'deleted_at',
+  // #3890: a weekly check-in the person removed
+  weekly_checkins: 'deleted_at',
+  weekly_checkin_exercises: 'deleted_at',
   plan_meal_answers: 'deleted_at',
   blood_panels: 'deleted_at',
   prescribed_runs: 'deleted_at',
+  // #4145: a program the person deleted; its sessions, schedule and targets leave the export with it
+  programs: 'deleted_at',
   program_sessions: 'deleted_at',
   session_exercises: 'deleted_at',
   rest_days: 'deleted_at',
@@ -88,6 +98,9 @@ export const EXPORTED: Record<string, ExportScope> = {
   detection_events: { kind: 'user_id' },
   dexa_scans: { kind: 'user_id' },
   exercise_estimates: { kind: 'user_id' },
+  exercise_preferences: { kind: 'user_id' },
+  weekly_checkins: { kind: 'user_id' },
+  weekly_checkin_exercises: { kind: 'user_id' },
   fitness_tests: { kind: 'user_id' },
   food_items: { kind: 'user_id' },
   food_logs: { kind: 'user_id' },
@@ -109,7 +122,8 @@ export const EXPORTED: Record<string, ExportScope> = {
   oura_tags: { kind: 'user_id' },
   oura_workouts: { kind: 'user_id' },
   personal_records: { kind: 'user_id' },
-  phase_sets: { kind: 'user_id' },
+  // #4145: a set made for a deleted program stays in the database for an Undo, and leaves the export with it.
+  phase_sets: { kind: 'via', predicate: 't.user_id = $1 AND (t.owner_program_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.programs p WHERE p.id = t.owner_program_id AND p.deleted_at IS NOT NULL))' },
   plan_meal_answers: { kind: 'user_id' },
   prescribed_runs: { kind: 'user_id' },
   programs: { kind: 'user_id' },
@@ -121,8 +135,10 @@ export const EXPORTED: Record<string, ExportScope> = {
   saved_meals: { kind: 'user_id' },
   scale_raw_samples: { kind: 'user_id' },
   season_results: { kind: 'user_id' },
-  session_periodization: { kind: 'user_id' },
+  session_periodization: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.program_sessions ps JOIN public.programs p ON p.id = ps.program_id WHERE ps.id = t.program_session_id AND p.user_id = $1 AND p.deleted_at IS NULL)' },
   set_hr_stats: { kind: 'user_id' },
+  source_day_tags: { kind: 'user_id' },
+  source_rest_periods: { kind: 'user_id' },
   shadow_readiness: { kind: 'user_id' },
   sleep_session_revisions: { kind: 'user_id' },
   sleep_sessions: { kind: 'user_id' },
@@ -157,12 +173,12 @@ export const EXPORTED: Record<string, ExportScope> = {
   dexa_scan_regions: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.dexa_scans d WHERE d.id = t.scan_id AND d.user_id = $1)' },
   exercise_logs: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.workout_sessions p WHERE p.id = t.workout_session_id AND p.user_id = $1)' },
   set_logs: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.exercise_logs e JOIN public.workout_sessions p ON p.id = e.workout_session_id WHERE e.id = t.exercise_log_id AND p.user_id = $1)' },
-  program_sessions: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.programs p WHERE p.id = t.program_id AND p.user_id = $1)' },
-  session_exercises: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.program_sessions ps JOIN public.programs p ON p.id = ps.program_id WHERE ps.id = t.session_id AND p.user_id = $1)' },
-  schedules: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.programs p WHERE p.id = t.program_id AND p.user_id = $1)' },
-  schedule_days: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.schedules s JOIN public.programs p ON p.id = s.program_id WHERE s.id = t.schedule_id AND p.user_id = $1)' },
+  program_sessions: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.programs p WHERE p.id = t.program_id AND p.user_id = $1 AND p.deleted_at IS NULL)' },
+  session_exercises: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.program_sessions ps JOIN public.programs p ON p.id = ps.program_id WHERE ps.id = t.session_id AND p.user_id = $1 AND p.deleted_at IS NULL)' },
+  schedules: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.programs p WHERE p.id = t.program_id AND p.user_id = $1 AND p.deleted_at IS NULL)' },
+  schedule_days: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.schedules s JOIN public.programs p ON p.id = s.program_id WHERE s.id = t.schedule_id AND p.user_id = $1 AND p.deleted_at IS NULL)' },
   style_sets: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.progression_styles ps WHERE ps.id = t.style_id AND ps.user_id = $1)' },
-  program_volume_targets: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.programs p WHERE p.id = t.program_id AND p.user_id = $1)' },
+  program_volume_targets: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.programs p WHERE p.id = t.program_id AND p.user_id = $1 AND p.deleted_at IS NULL)' },
   saved_meal_items: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.saved_meals sm WHERE sm.id = t.saved_meal_id AND sm.user_id = $1)' },
   // BF-11e. Scoped through the meal, matching `saved_meal_items` — both FKs lead to a user, and
   // taking the same path keeps one rule for the two tables hanging off `saved_meals`.
@@ -171,7 +187,7 @@ export const EXPORTED: Record<string, ExportScope> = {
   meal_plan_meals: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.meal_plan_variants v JOIN public.meal_plans mp ON mp.id = v.meal_plan_id WHERE v.id = t.variant_id AND mp.user_id = $1)' },
   // Both arms, for the reason the generator documents at length: `program_id` is nullable and the
   // modern write path sets only `phase_set_id`, so a program_id-only predicate hides every row.
-  program_phases: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.phase_sets ps WHERE ps.id = t.phase_set_id AND ps.user_id = $1)' },
+  program_phases: { kind: 'via', predicate: 'EXISTS (SELECT 1 FROM public.phase_sets ps WHERE ps.id = t.phase_set_id AND ps.user_id = $1 AND (ps.owner_program_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.programs p WHERE p.id = ps.owner_program_id AND p.deleted_at IS NOT NULL)))' },
 }
 
 /**
@@ -248,6 +264,8 @@ export const EXCLUDED: Record<string, Exclusion> = {
 
   // ── Jointly about another account. ───────────────────────────────────────────
   friendships: { category: 'third-party', reason: 'each row is also the other account\'s relationship record, and the counterparty is an opaque uuid here' },
+  trainer_relationships: { category: 'third-party', reason: 'each row is also the other account\'s relationship record, and the counterparty is an opaque uuid here' },
+  trainer_program_assignments: { category: 'third-party', reason: 'provenance of a program that is itself exported; the row names the other account only through its relationship' },
   invited_emails: { category: 'third-party', reason: 'other people\'s email addresses' },
   email_normalisation_preimage: { category: 'third-party', reason: 'LA-61\'s undo record: every account\'s pre-backfill email address' },
 }

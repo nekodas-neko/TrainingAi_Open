@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { Pressable } from './Pressable';
 import { useTheme } from '../theme/ThemeProvider';
+import { accentHeadingColor } from '../theme/accent-heading';
 import type { Tone } from '../theme/theme';
 import { AppText } from './AppText';
 import { Card } from './Card';
@@ -11,6 +12,7 @@ import { Icon, type IconName } from './Icon';
 import { IconButton } from './IconButton';
 import { Stack } from './Stack';
 import { PRESSED_OPACITY } from './pressFeedback';
+import { metricCardValue } from './metric-card-value';
 
 export function MetricCard({
   label,
@@ -21,11 +23,11 @@ export function MetricCard({
   icon,
   tone = 'neutral',
   accent,
-  headingColor,
   dense = false,
   centered = false,
   onOpen,
   openLabel,
+  answered = false,
   onLog,
   status,
   children,
@@ -39,12 +41,12 @@ export function MetricCard({
   icon?: IconName;
   tone?: Tone;
   accent?: string;
-  /** The heading's colour when the accent is too faint to read on its own wash (Light). */
-  headingColor?: string;
   dense?: boolean;
   centered?: boolean;
   onOpen?: () => void;
   openLabel?: string;
+  /** The caller's read has answered: an empty value then says "Not recorded". Off, it stays the dash, which claims nothing while a read is in flight. */
+  answered?: boolean;
   onLog?: () => void;
   status?: ReactNode;
   children?: ReactNode;
@@ -53,12 +55,15 @@ export function MetricCard({
   const [menu, setMenu] = useState(false);
   const [compact, setCompact] = useState(false);
   const canAct = !!onOpen || !!onLog;
+  const shown = metricCardValue(value, unit, answered);
   function more() {
     feedback('impact');
     setMenu(true);
   }
   const color =
-    headingColor ?? (accent && accent !== 'transparent' ? accent : theme.tones[tone].foreground);
+    accent && accent !== 'transparent'
+      ? accentHeadingColor(accent, theme)
+      : theme.tones[tone].foreground;
   const header = (
     <Stack
       direction="row"
@@ -90,7 +95,7 @@ export function MetricCard({
             <AppText
               variant="caption"
               tone="muted"
-              style={{ textTransform: 'none', letterSpacing: 0, fontWeight: '400', opacity: 0.7 }}
+              style={{ textTransform: 'none', letterSpacing: 0, fontWeight: '400', opacity: theme.fade.noteOpacity }}
             >
               {'  '}
               {labelNote}
@@ -136,7 +141,11 @@ export function MetricCard({
           accessibilityRole={canAct ? 'button' : undefined}
           accessibilityValue={{
             text:
-              value === null ? 'Unavailable' : [value, unit, caption].filter(Boolean).join(' '),
+              value === null
+                ? 'Unavailable'
+                : [value === undefined ? undefined : shown.text, shown.unit, caption]
+                    .filter(Boolean)
+                    .join(' '),
           }}
           accessibilityLabel={
             onOpen ? (openLabel ?? `View ${label} history`) : onLog ? `Log ${label}` : undefined
@@ -164,7 +173,8 @@ export function MetricCard({
               wrap={!dense}
             >
               <AppText
-                variant={dense ? (compact ? 'heading' : 'hero') : 'title'}
+                variant={shown.empty ? 'label' : dense ? (compact ? 'heading' : 'hero') : 'title'}
+                tone={shown.empty ? 'muted' : undefined}
                 numberOfLines={1}
                 adjustsFontSizeToFit
                 style={{
@@ -173,11 +183,11 @@ export function MetricCard({
                   textAlign: centered ? 'center' : 'left',
                 }}
               >
-                {value ?? '—'}
+                {shown.text}
               </AppText>
-              {!!unit && (
+              {!!shown.unit && (
                 <AppText variant={dense ? 'micro' : 'caption'} tone="muted">
-                  {unit}
+                  {shown.unit}
                 </AppText>
               )}
             </Stack>

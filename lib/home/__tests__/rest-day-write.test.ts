@@ -11,7 +11,19 @@
  * the optimistic echo that keeps the card showing rest until the next fetch, and if it stopped
  * being written the card would flicker back to a training prompt on the very next render.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
+
+// #4534. The zones below are picked from the clock when this file loads, and the tests read the clock
+// again. A run that crossed a midnight in between (Brisbane's, UTC+14's or UTC-12's) picked for one
+// day and asserted on another. The clock is held at Brisbane midday of the day the file loads, before
+// anything reads it: only `Date` is faked, timers keep running. Brisbane keeps UTC+10 all year.
+vi.hoisted(() => {
+  const DAY = 86_400_000
+  const BRISBANE = 10 * 3_600_000
+  const localDay = Math.floor((Date.now() + BRISBANE) / DAY)
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(localDay * DAY + 12 * 3_600_000 - BRISBANE) })
+})
+afterAll(() => { vi.useRealTimers() })
 
 const { getLocalStoreMock, pushMutationsMock, invalidateRestDayChoiceMock } = vi.hoisted(() => ({
   getLocalStoreMock: vi.fn(() => null as unknown),
@@ -95,21 +107,21 @@ describe('chooseRestDay', () => {
   })
 
   it('falls back to the API when there is no local store (the web/dev surface)', async () => {
-    const fetchMock = vi.fn(() => Promise.resolve({ ok: true }))
+    const fetchMock = vi.fn((_url: string, _init: RequestInit) => Promise.resolve({ ok: true }))
     vi.stubGlobal('fetch', fetchMock)
 
     chooseRestDay(undefined, { tz: WRITE_TZ })
     await settle()
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const [url, init] = fetchMock.mock.calls[0]
     expect(url).toBe('/api/log-rest-day')
     expect(JSON.parse(init.body as string)).toEqual({ date: todayInTz(WRITE_TZ), resting: true })
     expect(invalidateRestDayChoiceMock).toHaveBeenCalled()
   })
 
   it('still records the choice locally when the outbox write throws', async () => {
-    const fetchMock = vi.fn(() => Promise.resolve({ ok: true }))
+    const fetchMock = vi.fn((_url: string, _init: RequestInit) => Promise.resolve({ ok: true }))
     vi.stubGlobal('fetch', fetchMock)
     vi.spyOn(console, 'error').mockImplementation(() => {})
     getLocalStoreMock.mockReturnValue({ queueMutation: vi.fn(() => Promise.reject(new Error('sqlite'))) })

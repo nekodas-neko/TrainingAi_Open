@@ -38,7 +38,7 @@ describe('a failed local write falls through to the server, never to an error to
       it('logs the local failure rather than swallowing it', () => {
         // Every one of these catches names the file's own domain, so a copy-paste that keeps the
         // wrong message is visible. The point is that the throw is *observed* at the branch.
-        expect(src).toMatch(/console\.error\('[^']*(?:SQLite|falling back to API)[^']*',/)
+        expect(src).toMatch(/(?:console\.error|logError)\('[^']*(?:SQLite|falling back to API)[^']*',/)
       })
 
       it('falls back to the API on that path', () => {

@@ -15,6 +15,8 @@ import {
   DeleteBodySchema, WIPE_MAX_BODY_BYTES, WIPE_RATE, auditActor, precheckWipe, wipeRateKey, wipeRefusalResponse,
 } from '@/lib/admin/user-wipe'
 import { resolveOwnerForRoute, judgeProtectedTarget, judgeRevokeAdmin, sameUserId, ownerRefusalMessage } from '@/lib/admin-owner'
+import { logError } from '@/lib/observability/log-error'
+import { isBusyError } from '@trainingai/shared/errors'
 
 /**
  * #2383 item 3 — the one self-check both mutating handlers share. Deleting or deactivating your own
@@ -206,7 +208,11 @@ export async function DELETE(req: NextRequest) {
       audit: { job: 'admin-delete-account', actor: auditActor(session.user.id) },
     })
   } catch (err) {
-    console.error('[admin/users] deletion failed', err)
+    // The deletion gave up waiting for a lock and rolled back whole (#4162): not a fault, nothing to report.
+    if (isBusyError(err)) {
+      return NextResponse.json({ error: err.message, busy: true }, { status: 409, headers: { 'Cache-Control': 'private, no-store' } })
+    }
+    logError('[admin/users] deletion failed', err)
     reportServerError(err, { userId: session.user.id, url: req.nextUrl.pathname })
     return NextResponse.json({ error: 'The account could not be deleted, and nothing was removed.' }, { status: 500 })
   }
