@@ -109,7 +109,11 @@ describe.skipIf(!canRun)('sessions_in_phase reconcile at prescribe route (SYNC-T
     const sync = await read('../../../../packages/shared/src/ai-periodization/program-phase.ts')
     expect(sync).toMatch(/await repo\.reconcileSessionsInPhase\(userId, programId\)\n\s+let rows = /)
     const route = await read('../../../../app/api/ai-periodization/session/[sessionId]/prescribe/route.ts')
-    expect(route).toMatch(/generatePrescriptionForSession/)
+    // The route reaches the generator through the shared allowance wrapper (#4602), which the baseline
+    // completion calls too.
+    expect(route).toMatch(/generateWithModelBudget/)
+    const budget = await read('../../../prescribe-budget.ts')
+    expect(budget).toMatch(/generatePrescriptionForSession/)
   })
 })
 

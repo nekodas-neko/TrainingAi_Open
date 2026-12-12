@@ -2,27 +2,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
-import { rateLimit, refundRateLimit } from '@/lib/rate-limit'
-import { generatePrescriptionForSession } from '@trainingai/shared/ai-periodization/generate-prescription'
+import { takePrescribeAnyBudget, generateWithModelBudget } from '@/lib/prescribe-budget'
 import { refitPrescriptionToBudget } from '@trainingai/shared/ai-periodization/refit-prescription'
 import { z } from 'zod'
 import { invalidUuidResponse } from '@/lib/api/route-errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 
 // Optional prescription overrides.
-/**
- * The model's hourly allowance. Ten was the original figure, when generation was automatic-only —
- * one per session open or completion. At ~3.4k tokens a call, twenty stays well inside the free
- * tier, and the dedup cache collapses the open-burst the first limit was sized against.
- */
-const PRESCRIBE_MODEL_PER_HOUR = 20
-/**
- * The ceiling over every prescribe request, model or not. Higher than the model's, because a
- * duration re-fit costs no tokens — but not unlimited: the re-fit still runs a full
- * `aggregateSignals`, which is ~30 repository reads, so it needs a real bound of its own.
- */
-const PRESCRIBE_ANY_PER_HOUR = 60
-
 const MAX_BODY_BYTES = 16 * 1024
 
 export const maxDuration = 30
@@ -60,7 +46,7 @@ export async function POST(
   // This one is the outer ceiling and it is checked FIRST, before the body is even read, so an
   // abusive caller cannot spend anything — not a parse, not a repository read — by omitting the
   // field that decides the branch. It bounds every prescribe request regardless of kind.
-  if (!rateLimit(`prescribe-any:${userId}`, PRESCRIBE_ANY_PER_HOUR, 60 * 60 * 1000)) {
+  if (!takePrescribeAnyBudget(userId)) {
     return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
   }
 
@@ -113,18 +99,13 @@ export async function POST(
   //
   // A preset request that FALLS THROUGH (no stored plan, expired, a pending whole-session deload)
   // reaches this and is charged, which is right: it is about to run a real generation.
-  const MODEL_WINDOW_MS = 60 * 60 * 1000
-  if (!rateLimit(`prescribe:${userId}`, PRESCRIBE_MODEL_PER_HOUR, MODEL_WINDOW_MS)) {
-    return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
-  }
-
   // All generation/validation/persistence lives in the shared function so the
   // workout-completion path (lib/workout/complete-workout.ts) can regenerate the
   // next prescription in-process the moment a session ends — no self-origin HTTP hop.
-  const result = await generatePrescriptionForSession(userId, programSessionId, repo, tz, excludeSessionId, durationPreset)
-  // #4548: an answer made without asking the model (an input could not be read: a re-fit that fell through
-  // here and stopped, or a plan settled on the program's own numbers) did not spend the model's allowance.
-  if (result.noModelCall) refundRateLimit(`prescribe:${userId}`, MODEL_WINDOW_MS)
+  // The model's allowance is taken and, for an answer made without the model, refunded inside.
+  const generated = await generateWithModelBudget(userId, programSessionId, repo, tz, excludeSessionId, durationPreset)
+  if (generated.limited) return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+  const result = generated.result
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
 
   return NextResponse.json({

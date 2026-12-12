@@ -1521,8 +1521,12 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             effortVsPlan: sql`CASE WHEN EXCLUDED.effort_vs_plan IS NULL THEN ${s.exerciseLogs.effortVsPlan} ELSE EXCLUDED.effort_vs_plan END`,
             effortSource: sql`CASE WHEN EXCLUDED.effort_vs_plan IS NULL THEN ${s.exerciseLogs.effortSource} ELSE EXCLUDED.effort_source END`,
           },
+          // #4601: the owner is in the write itself. The ownership read above and this upsert are
+          // separate statements; the row it updates must sit under a workout session of this user.
+          setWhere: sql`EXISTS (SELECT 1 FROM workout_sessions ws WHERE ws.id = exercise_logs.workout_session_id AND ws.user_id = ${userId})`,
         })
         .returning()
+      if (!r) throw new Error('exercise log not owned by user')
       const exerciseLogId = r.id
       const exerciseLog: ExerciseLog = { ...log, id: exerciseLogId, sets: [] }
       // #3896: a log this write created, not a re-push of one already stored. Only a new log may
@@ -1646,8 +1650,13 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
             effortVsPlan: sql`CASE WHEN EXCLUDED.effort_vs_plan IS NULL THEN ${s.setLogs.effortVsPlan} ELSE EXCLUDED.effort_vs_plan END`,
             effortSource: sql`CASE WHEN EXCLUDED.effort_vs_plan IS NULL THEN ${s.setLogs.effortSource} ELSE EXCLUDED.effort_source END`,
           },
+          // #4601: as the exercise log's upsert: the row it updates sits under this user's exercise log.
+          setWhere: sql`EXISTS (SELECT 1 FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
+            WHERE el.id = set_logs.exercise_log_id AND ws.user_id = ${userId})`,
         })
         .returning()
+      // A row skipped by the owner check is missing here, and the rows are zipped by index below.
+      if (setRows.length !== deduped.length) throw new Error('set log not owned by user')
       const setLogs: SetLog[] = setRows.map((sr, i) => ({ ...deduped[i], id: sr.id, exerciseLogId }))
 
       // Maintain running totals — count exercise_logs for this session before our insert

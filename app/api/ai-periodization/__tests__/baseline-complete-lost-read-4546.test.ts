@@ -19,6 +19,10 @@ vi.mock('@/lib/data', async importOriginal => {
     getRepository: async () => wrapRepo(await actual.getRepository(), plan),
   }
 })
+// No model call: the in-process prescription (#4602) is answered by a stub.
+vi.mock('@trainingai/shared/ai-periodization/generate-prescription', () => ({
+  generatePrescriptionForSession: async () => ({ ok: false, error: 'stub', status: 502 }),
+}))
 const errorLog = vi.hoisted(() => vi.fn())
 vi.mock('@trainingai/shared/logger', async importOriginal => ({ ...(await importOriginal<object>()), errorLog }))
 
@@ -52,7 +56,6 @@ describe.skipIf(!canRun)('skip the baseline with a lost read (#4546)', () => {
        FROM session_periodization WHERE user_id = $1`, [u])).rows
 
   beforeAll(async () => {
-    vi.stubGlobal('fetch', async () => new Response('{}', { status: 500 }))
     const client = await import('@/lib/data/postgres/client')
     await client.ensureSchema()
     pool = client.getPool()
@@ -70,7 +73,6 @@ describe.skipIf(!canRun)('skip the baseline with a lost read (#4546)', () => {
   })
 
   afterAll(async () => {
-    vi.unstubAllGlobals()
     for (const u of [U1, U2, U3]) await pool?.query(`DELETE FROM users WHERE id = $1`, [u])
   })
 
