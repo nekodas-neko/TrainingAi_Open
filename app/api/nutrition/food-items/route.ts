@@ -48,7 +48,7 @@ export async function POST(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if (!rateLimit(`${userId}:food-items`, 60, 60_000)) return tooManyRequests()
+  if (!rateLimit(`${userId}:food-items`, 300, 60_000)) return tooManyRequests()
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {
     return read.reason === 'too_large'

@@ -3,8 +3,7 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { UserPreferencesPatchSchema } from '@trainingai/shared/user/preferences'
-import { invalidBodyResponse, tooManyRequests } from '@/lib/api/route-errors'
-import { rateLimit } from '@/lib/rate-limit'
+import { invalidBodyResponse } from '@/lib/api/route-errors'
 
 // Colour maps and the background settings bag are the big ones; everything else is a scalar or a
 // short array of keys. 32 KB is far above any real bag and still far below a memory concern.
@@ -24,7 +23,8 @@ export async function PATCH(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if (!rateLimit(`${userId}:user-preferences`, 120, 60_000)) return tooManyRequests()
+  // No limit here (#4619 review): the web accent slider patches once per step while dragging (one
+  // sweep is over 120 requests), so any limit a person never meets is no limit.
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {

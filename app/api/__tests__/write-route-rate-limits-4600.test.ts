@@ -47,7 +47,8 @@ const ROUTES: Array<[string, Method[], number]> = [
   ['nutrition-goals/[id]', ['PATCH'], 30],
   ['nutrition-goals/touch-review', ['POST'], 30],
   ['nutrition/dietary-restrictions', ['PUT'], 30],
-  ['nutrition/food-items', ['POST'], 60],
+  // 300: "Save all" on a large meal plan and a recipe import post one food item per ingredient.
+  ['nutrition/food-items', ['POST'], 300],
   ['nutrition/food-logs/[id]', ['PATCH', 'DELETE'], 120],
   ['nutrition/meal-plans/[id]/review', ['POST'], 20],
   ['nutrition/meal-plans/[id]', ['PATCH', 'DELETE'], 30],
@@ -71,7 +72,6 @@ const ROUTES: Array<[string, Method[], number]> = [
   ['supplements', ['POST'], 60],
   ['user/equipped-title', ['PATCH'], 20],
   ['user/goals', ['PATCH'], 30],
-  ['user/preferences', ['PATCH'], 120],
   ['user/profile', ['PATCH'], 30],
   ['workout-entry', ['PATCH', 'DELETE'], 120],
   ['workout-review/session/[sessionId]/apply', ['POST'], 20],

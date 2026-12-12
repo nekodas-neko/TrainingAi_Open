@@ -124,7 +124,7 @@ function main() {
     }
   }
   for (const [key, reason] of Object.entries(allow)) {
-    if (typeof reason !== 'string' || reason.trim().length < 10) problems.push(`${key}: allow-list entry needs a one-line reason`);
+    if (typeof reason !== 'string' || reason.trim().length < 30) problems.push(`${key}: allow-list entry needs a one-line reason`);
     if (!seenRoutes.has(key.replace(/:[A-Z]+$/, ''))) problems.push(`${key}: is in the allow-list but is not a route file`);
   }
   if (problems.length > 0) {
