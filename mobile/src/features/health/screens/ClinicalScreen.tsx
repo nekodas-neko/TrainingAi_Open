@@ -24,7 +24,12 @@ import {
   rmrSchema,
   dexaSchema,
 } from '../data/clinical';
-import { CLINICAL_FIELD_FALLBACK, clinicalFieldProblem, requiredLine } from '../data/clinical-ranges';
+import {
+  CLINICAL_FIELD_FALLBACK,
+  clinicalFieldProblem,
+  requiredFieldValid,
+  requiredLine,
+} from '../data/clinical-ranges';
 import { metricValue } from '../data/models';
 import { dexaCaption, rmrCaption } from '../data/clinical-lines';
 import { HealthViewReady } from '../components/HealthViewReady';
@@ -42,11 +47,7 @@ function ClinicalForm({
   const date = kind === 'rmr' ? 'measuredOn' : 'scannedOn';
   const draft = useWorkoutDraft(`clinical:${kind}`, clinicalDraftSchema, { [date]: today });
   const required = draft.value[kind === 'rmr' ? 'rmrKcal' : 'pctFat'] ?? '';
-  const requiredValid =
-    !!required.trim() &&
-    (kind === 'rmr' ? rmrSchema.shape.rmrKcal : dexaSchema.shape.pctFat).safeParse(
-      Number(required),
-    ).success;
+  const requiredValid = requiredFieldValid(kind, required);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
