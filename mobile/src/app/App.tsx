@@ -18,8 +18,6 @@ import { useTheme } from '../shared/theme/ThemeProvider';
 import { useGeistFonts } from '../shared/theme/font-loading';
 import { PageLayout, Notice } from '../shared/ui';
 import { useHealthContext } from '../features/health/HealthProvider';
-import { useHealthClock } from '../features/health/data/HealthDataProvider';
-import { useHome } from '../features/home/data/HomeProvider';
 import type { Tab } from './navigation/tabs';
 import * as stack from './navigation/stack';
 import { useStableCallbacks } from './navigation/useStableCallbacks';
@@ -66,6 +64,7 @@ import { CollectionScreen } from '../features/collection/screens/CollectionScree
 import { TrialsScreen } from '../features/trials/screens/TrialsScreen';
 import { MovementBalanceTrialScreen } from '../features/trials/screens/MovementBalanceTrialScreen';
 import { FriendPrWallTrialScreen } from '../features/trials/screens/FriendPrWallTrialScreen';
+import { TrainingOthersTrialScreen } from '../features/trials/screens/TrainingOthersTrialScreen';
 import { TapeMeasurementsTrialScreen } from '../features/trials/screens/TapeMeasurementsTrialScreen';
 import { BehaviourInsightsTrialScreen } from '../features/trials/screens/BehaviourInsightsTrialScreen';
 import { SelfExperimentTrialScreen } from '../features/trials/screens/SelfExperimentTrialScreen';
@@ -87,6 +86,7 @@ import {
 import { DynamicBackground } from '../features/weather/components/DynamicBackground';
 import type { BackgroundSection } from '../features/weather/data/background';
 import { useWidgetLaunch } from '../features/widgets/useWidgetLaunch';
+import { TrainInsteadSheet } from '../features/home/components/TrainInsteadSheet';
 import { errorReporter, startupTimings } from '../core/reporting/index.ts';
 import { StartupTimingMarks } from './StartupTimingMarks';
 import { installErrorReporting } from '../core/reporting/install';
@@ -95,8 +95,6 @@ installErrorReporting();
 
 function AppShell() {
   const health = useHealthContext();
-  const home = useHome();
-  const { today } = useHealthClock();
   const { dataReader } = useAccountContext();
   const accountKey = JSON.stringify([dataReader?.origin, dataReader?.userId]);
   const { theme } = useTheme();
@@ -110,6 +108,8 @@ function AppShell() {
   const openOn = (next: Tab, route: Route) => setNav((value) => stack.openOnTab(value, next, route));
   const back = () => setNav(stack.pop);
   const [healthPanel, setHealthPanel] = useState<HealthPanel>('training');
+  // The widget's "Train instead" asks on Home; nothing is written until the person taps (#4623).
+  const [askTrainInstead, setAskTrainInstead] = useState(false);
   const [nutritionReviewRequest, setNutritionReviewRequest] = useState({
     scope: '',
     count: 0,
@@ -176,17 +176,9 @@ function AppShell() {
     } else if (target.kind === 'collection') {
       open({ screen: 'collection' });
     } else if (target.kind === 'train-instead') {
-      // Home's own override (HomeRecommendation); the card then reads as a training day. A widget
-      // tap usually cold-starts the app, before HomeProvider has opened the store, and the store
-      // refuses writes until it has, so open it first (initialize is shared, not repeated).
+      // Opens Home and asks there; the choice is written when the person taps, never from a launch.
       selectTab('Home');
-      const store = home.store;
-      if (store) {
-        void store
-          .initialize()
-          .then(() => store.chooseRestDay(today, false))
-          .catch(() => undefined);
-      }
+      setAskTrainInstead(true);
     } else selectTab(target.kind === 'home' ? 'Home' : target.kind === 'workout' ? 'Workout' : 'Nutrition');
   });
   const openSettings = () => open({ screen: 'settings' });
@@ -395,6 +387,8 @@ function AppShell() {
             openProfile={(id) => open({ screen: 'friend-profile', friendId: id })}
           />
         );
+      case 'more-trial-trainer':
+        return <TrainingOthersTrialScreen key={accountKey} onBack={back} openPrograms={openPrograms} />;
       case 'health-detail':
         return (
           <HealthDetailScreen
@@ -520,6 +514,7 @@ function AppShell() {
         detail={detail}
         healthDetail={healthDetail}
       />
+      {askTrainInstead && <TrainInsteadSheet key={accountKey} onClose={() => setAskTrainInstead(false)} />}
       <RetainedView key={`home:${accountKey}`} active={!current && tab === 'Home'}>
         <ScrollToTop.Provider value={scrollTop.Home ?? 0}>
           <HomeScreen

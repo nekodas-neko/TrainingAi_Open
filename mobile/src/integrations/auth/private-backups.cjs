@@ -6,6 +6,8 @@ const exclusions = [
   // The health database: expo-sqlite opens fitnessai.sqlite (and its -wal and -shm) in
   // filesDir/SQLite. The owner chose to keep it out of Google backups.
   ['file', 'SQLite'],
+  // Downloaded map tiles show where routes ran (features/activities/data/map-tiles.ts).
+  ['file', 'osm-tiles'],
   ['sharedpref', 'oura_ble.xml'],
   ['sharedpref', 'SecureStore'],
   ['sharedpref', 'SecureStore.xml'],

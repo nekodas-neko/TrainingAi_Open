@@ -80,6 +80,8 @@ test('backups leave out the session token, the health database and the other pri
     'sharedpref:workout-status.xml',
     // fitnessai.sqlite, its -wal and -shm: expo-sqlite keeps them in filesDir/SQLite.
     'file:SQLite',
+    // Downloaded map tiles: where routes ran.
+    'file:osm-tiles',
   ]) assert.ok(listed.includes(entry), `${entry} is backed up`);
 });
 
@@ -360,4 +362,23 @@ test("the old-channel list matches the old app's code and shares no id with the 
   ];
   assert.ok(native.includes('health-alerts') && native.length >= 6);
   for (const id of native) assert.ok(!OLD_APP_CHANNELS.includes(id), `${id} is a native channel and would be deleted`);
+});
+
+test('the account wipe removes the downloaded map tiles', async () => {
+  const { clearMapTiles, TILE_DIRECTORY } = await import('../src/features/activities/data/map-tiles.ts');
+  const seen: string[] = [];
+  class Directory {
+    exists = true;
+    constructor(_base: never, public name: string) {}
+    delete() { seen.push(`delete ${this.name}`); }
+  }
+  await clearMapTiles({ Paths: { document: 'doc' }, Directory: Directory as never });
+  assert.deepEqual(seen, [`delete ${TILE_DIRECTORY}`]);
+  class Missing extends Directory { exists = false; }
+  await clearMapTiles({ Paths: { document: 'doc' }, Directory: Missing as never });
+  assert.equal(seen.length, 1);
+  assert.match(readFileSync(new URL('../src/integrations/auth/platform.native.ts', import.meta.url), 'utf8'), /wipeAccountData[\s\S]*?clearMapTiles\(\)/);
+  // Deleting the account clears them too (#4624 review).
+  const actions = readFileSync(new URL('../src/features/settings/data/useNativeDataActions.ts', import.meta.url), 'utf8');
+  assert.match(actions.slice(actions.indexOf('clearAccount(connection.origin')), /^[^}]*?await clearMapTiles\(\)/);
 });

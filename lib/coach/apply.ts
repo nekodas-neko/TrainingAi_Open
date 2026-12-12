@@ -290,7 +290,8 @@ export async function undoCoachChange(db: Db, userId: string, changeId: string):
       const drifted = await checkDrift(t)
       if (drifted) return drifted
       const restored = await handler.undo(t, userId, record.targetId, (record.beforeState ?? {}) as Record<string, unknown>)
-      if (!restored.ok) return restored
+      // Thrown, not returned, so anything the handler wrote before refusing rolls back with it (#4620 review).
+      if (!restored.ok) throw new Refused(restored)
       const marked = await t.update(s.coachChanges).set({ undoneAt: new Date() })
         .where(and(eq(s.coachChanges.id, changeId), eq(s.coachChanges.userId, userId), isNull(s.coachChanges.undoneAt)))
         .returning({ id: s.coachChanges.id })

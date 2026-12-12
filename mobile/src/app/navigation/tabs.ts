@@ -38,4 +38,5 @@ export type MoreDetail =
   | 'more-trial-pr-wall'
   | 'more-trial-tape'
   | 'more-trial-behaviour'
-  | 'more-trial-experiment';
+  | 'more-trial-experiment'
+  | 'more-trial-trainer';
