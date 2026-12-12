@@ -571,10 +571,16 @@ export async function removeSessionExercise(db: Db, userId: string, sessionExerc
   // LB-66: tombstone rather than delete, and bump the parent program so the pull delta re-sends
   // the subtree — the delta only carries a program whose `updated_at` moved, and it replaces the
   // client's children wholesale, so the bump is what makes the removal reach other devices at all.
-  await db.update(s.sessionExercises).set({ deletedAt: new Date() })
-    .where(eq(s.sessionExercises.id, sessionExerciseId))
+  // #4601: the owner is in the write too, so it is safe without the read above.
+  const tombstoned = await db.update(s.sessionExercises).set({ deletedAt: new Date() })
+    .where(and(
+      eq(s.sessionExercises.id, sessionExerciseId),
+      sql`EXISTS (SELECT 1 FROM program_sessions ps JOIN programs p ON p.id = ps.program_id
+        WHERE ps.id = session_exercises.session_id AND p.user_id = ${userId})`,
+    )).returning({ id: s.sessionExercises.id })
+  if (tombstoned.length === 0) return false
   await db.update(s.programs).set({ updatedAt: new Date() })
-    .where(eq(s.programs.id, owned.programId))
+    .where(and(eq(s.programs.id, owned.programId), eq(s.programs.userId, userId)))
   return true
 }
 
@@ -826,7 +832,11 @@ export async function updatePhaseSet(
 
   return db.transaction(async tx => {
     await freePhaseSetNameFromDeletedPrograms(tx, userId, name)
-    await tx.update(s.phaseSets).set({ name }).where(eq(s.phaseSets.id, phaseSetId))
+    // #4601: the owner is in the write; no row means the set changed hands since the read, and the
+    // throw rolls the transaction back before its phases are replaced.
+    const renamed = await tx.update(s.phaseSets).set({ name })
+      .where(and(eq(s.phaseSets.id, phaseSetId), eq(s.phaseSets.userId, userId))).returning({ id: s.phaseSets.id })
+    if (renamed.length === 0) throw new NotFoundError('Phase set')
     await tx.delete(s.programPhases).where(eq(s.programPhases.phaseSetId, phaseSetId))
 
     const saved = phases.length
@@ -860,7 +870,7 @@ export async function deletePhaseSet(db: Db, phaseSetId: string, userId: string)
   if (using.length > 0) {
     throw new UserFacingError(`In use by: ${using.map(p => p.name).join(', ')}`, 400)
   }
-  await db.delete(s.phaseSets).where(eq(s.phaseSets.id, phaseSetId))
+  await db.delete(s.phaseSets).where(and(eq(s.phaseSets.id, phaseSetId), eq(s.phaseSets.userId, userId)))
 }
 
 export async function updateProgramPhaseSettings(

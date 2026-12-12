@@ -236,4 +236,59 @@ describe.skipIf(!canRun)('the owner is in the write (#4601)', () => {
       expect(await snap()).toBe(before)
     })
   })
+
+  // ── other writes of the same shape, found while searching (slices/programs.ts) ──────────────────
+  describe('programs: a session exercise removal and the phase-set writes', () => {
+    const PROG = id(31), SESS = id(32), EX = id(33), PSET = id(34), PPH = id(35), PROG_B = id(36)
+    const exRow = () => dump(`SELECT id, deleted_at IS NULL AS live FROM session_exercises WHERE id = $1`, [EX])
+    const setRow = () => dump(`SELECT s.name, (SELECT count(*)::int FROM program_phases WHERE phase_set_id = s.id) n FROM phase_sets s WHERE s.id = $1`, [PSET])
+    beforeEach(async () => {
+      await pool.query(`DELETE FROM programs WHERE id = ANY($1::uuid[])`, [[PROG, PROG_B]])
+      await pool.query(`DELETE FROM phase_sets WHERE id = $1`, [PSET])
+      await pool.query(`INSERT INTO programs (id, user_id, name, phase_mode, is_active, training_goal) VALUES ($1,$2,'Owner Prog',  'manual',false,'strength'), ($3,$4,'Other Prog','manual',false,'strength')`, [PROG, A, PROG_B, B])
+      await pool.query(`INSERT INTO program_sessions (id, program_id, name, position) VALUES ($1,$2,'Day',0)`, [SESS, PROG])
+      await pool.query(`INSERT INTO session_exercises (id, session_id, exercise_name, position, exercise_role, muscle_groups) VALUES ($1,$2,'Owner Row 4601',0,'primary',ARRAY['back'])`, [EX, SESS])
+      await pool.query(`INSERT INTO phase_sets (id, user_id, name) VALUES ($1,$2,'Owner Set 4601')`, [PSET, A])
+      await pool.query(`INSERT INTO program_phases (id, phase_set_id, position, name, duration_cycles) VALUES ($1,$2,0,'Old phase',2)`, [PPH, PSET])
+    })
+    const flipPhaseSet = (t: { execute: (q: unknown) => Promise<unknown> }) => t.execute(sql`UPDATE phase_sets SET user_id = ${B} WHERE id = ${PSET}`) as Promise<void>
+
+    it('healthy: the owner removes an exercise', async () => {
+      const { removeSessionExercise } = await import('@/lib/data/postgres/slices/programs')
+      expect(await removeSessionExercise(getDb(), A, EX)).toBe(true)
+      expect(await exRow()).toContain('"live":false')
+    })
+    it('a removal: the session changes hands before the write, the exercise stays', async () => {
+      const { removeSessionExercise } = await import('@/lib/data/postgres/slices/programs')
+      arm.on = { op: 'update', table: schema.sessionExercises, flip: t => t.execute(sql`UPDATE program_sessions SET program_id = ${PROG_B} WHERE id = ${SESS}`) as Promise<void> }
+      expect(await removeSessionExercise(getDb(), A, EX)).toBe(false)
+      expect(await exRow()).toContain('"live":true')
+    })
+    it("another account's exercise id is refused as before", async () => {
+      const { removeSessionExercise } = await import('@/lib/data/postgres/slices/programs')
+      expect(await removeSessionExercise(getDb(), B, EX)).toBe(false)
+      expect(await exRow()).toContain('"live":true')
+    })
+
+    it('a phase-set rename: the set changes hands before the write, nothing is renamed or replaced', async () => {
+      const { updatePhaseSet } = await import('@/lib/data/postgres/slices/programs')
+      const before = await setRow()
+      arm.on = { op: 'update', table: schema.phaseSets, flip: flipPhaseSet }
+      await expect(updatePhaseSet(getDb(), PSET, A, 'Stolen name', [])).rejects.toThrow(/Phase set/)
+      expect(await setRow()).toBe(before)
+    })
+    it('a phase-set delete: the set changes hands before the write, it is not deleted', async () => {
+      const { deletePhaseSet } = await import('@/lib/data/postgres/slices/programs')
+      arm.on = { op: 'delete', table: schema.phaseSets, flip: flipPhaseSet }
+      await deletePhaseSet(getDb(), PSET, A)
+      expect(await dump(`SELECT count(*)::int n FROM phase_sets WHERE id = $1`, [PSET])).toBe('[{"n":1}]')
+    })
+    it('healthy: the owner renames and deletes a phase set', async () => {
+      const { updatePhaseSet, deletePhaseSet } = await import('@/lib/data/postgres/slices/programs')
+      const r = await updatePhaseSet(getDb(), PSET, A, 'Renamed 4601', [])
+      expect(r.name).toBe('Renamed 4601')
+      await deletePhaseSet(getDb(), PSET, A)
+      expect(await dump(`SELECT count(*)::int n FROM phase_sets WHERE id = $1`, [PSET])).toBe('[{"n":0}]')
+    })
+  })
 })
