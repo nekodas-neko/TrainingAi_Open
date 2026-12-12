@@ -62,6 +62,8 @@ import { OuraScreen, takeInitialOuraReturn } from '../features/devices/screens/O
 import { SignedInDevicesScreen } from '../features/devices/screens/SignedInDevicesScreen';
 import { YearReviewScreen } from '../features/settings/screens/YearReviewScreen';
 import { CollectionScreen } from '../features/collection/screens/CollectionScreen';
+import { TrialsScreen } from '../features/trials/screens/TrialsScreen';
+import { MovementBalanceTrialScreen } from '../features/trials/screens/MovementBalanceTrialScreen';
 
 import { RunningScreen } from '../features/activities/screens/RunningScreen';
 import { WalkScreen } from '../features/activities/screens/WalkScreen';
@@ -261,6 +263,7 @@ function AppShell() {
     openData: () => open({ screen: 'more-data' }),
     openAbout: () => open({ screen: 'more-about' }),
     openYear: () => open({ screen: 'year-review' }),
+    openTrials: () => open({ screen: 'more-trials' }),
   });
   // Android Back with nothing open: any tab but Home goes Home; Home leaves the app. Registered
   // only then, so it never competes with an open screen's own handler.
@@ -353,6 +356,17 @@ function AppShell() {
         return <YearReviewScreen onBack={back} openAccount={() => open({ screen: 'more-account' })} />;
       case 'collection':
         return <CollectionScreen onBack={back} />;
+      case 'more-trials':
+        return (
+          <TrialsScreen
+            key={accountKey}
+            onBack={back}
+            openTrial={(screen) => open({ screen })}
+            openAccount={() => open({ screen: 'more-account' })}
+          />
+        );
+      case 'more-trial-movement':
+        return <MovementBalanceTrialScreen key={accountKey} onBack={back} />;
       case 'health-detail':
         return (
           <HealthDetailScreen
@@ -559,6 +573,7 @@ function AppShell() {
             openAdmin={navigation.openAdmin}
             openYear={navigation.openYear}
             openCollection={navigation.openCollection}
+            openTrials={navigation.openTrials}
           />
         </ScrollToTop.Provider>
       </RetainedView>

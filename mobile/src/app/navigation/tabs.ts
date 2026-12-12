@@ -31,4 +31,6 @@ export type MoreDetail =
   | 'more-account'
   | 'more-admin'
   | 'year-review'
-  | 'collection';
+  | 'collection'
+  | 'more-trials'
+  | 'more-trial-movement';

@@ -217,6 +217,8 @@ function screenList(ids) {
     ['more-signed-in-devices', route('More', { screen: 'more-signed-in-devices' })],
     ['collection', route('More', { screen: 'collection' })],
     ['year-review', route('More', { screen: 'year-review' })],
+    ['trials', route('More', { screen: 'more-trials' })],
+    ['trial-movement', route('More', { screen: 'more-trial-movement' })],
     ['settings', route('More', { screen: 'settings' })],
     ['more-data', route('More', { screen: 'more-data' })],
     ['more-about', route('More', { screen: 'more-about' })],
