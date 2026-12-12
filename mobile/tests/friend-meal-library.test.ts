@@ -23,6 +23,9 @@ import {
   friendMealSubtitle,
   friendshipWith,
   haveByName,
+  libraryNotice,
+  mealsRowPending,
+  ownLibraryLoaded,
   newMeals,
   ownedNames,
   portionFigures,
@@ -579,4 +582,32 @@ test('a subscriber hears each change and the state object is stable between them
   const before = heard;
   store.forget(friendship);
   assert.equal(heard, before);
+});
+
+test('the Meals row holds its space until the friends list or the library has answered', () => {
+  const idle = { meals: null, unavailable: false, error: null };
+  const wait = (over: Partial<Parameters<typeof mealsRowPending>[0]>) =>
+    mealsRowPending({ friendsLoaded: false, friendsFailed: false, hasFriendship: false, library: idle, ...over });
+  assert.equal(wait({}), true);
+  assert.equal(wait({ hasFriendship: true }), true);
+  assert.equal(wait({ friendsLoaded: true }), false, 'not a friend: nothing to wait for');
+  assert.equal(wait({ friendsFailed: true }), false);
+  for (const library of [{ ...idle, meals: [] }, { ...idle, unavailable: true }, { ...idle, error: 'x' }]) {
+    assert.equal(wait({ hasFriendship: true, library }), false);
+  }
+});
+
+test('one notice line under Add all: a failed copy, the check on your own meals and foods, then a failed refresh', () => {
+  const ok = { mineKnown: true, refreshFailed: false, copyError: null };
+  assert.equal(libraryNotice(ok), null);
+  assert.match(libraryNotice({ ...ok, mineKnown: false })!.text, /Checking/);
+  assert.match(libraryNotice({ ...ok, refreshFailed: true })!.text, /Could not refresh/);
+  assert.deepEqual(libraryNotice({ ...ok, mineKnown: false, copyError: 'No.' }), { text: 'No.', danger: true });
+});
+
+test('a copy waits for the viewer\'s foods as well as their meals', () => {
+  assert.equal(ownLibraryLoaded([]), false);
+  assert.equal(ownLibraryLoaded(['meals']), false);
+  assert.equal(ownLibraryLoaded(['foods']), false);
+  assert.equal(ownLibraryLoaded(['logs', 'foods', 'meals']), true);
 });

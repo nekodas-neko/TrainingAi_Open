@@ -99,3 +99,31 @@ export function addAllResult(added: number, skipped: number, unusable: number) {
     ...(unusable > 0 ? [`${unusable} could not be copied`] : []),
   ].join(' · ');
 }
+
+/**
+ * Whether a friend's profile is still waiting to learn if there is a Meals row, so its space is held
+ * rather than the Trophy Case jumping down when the answer lands (#2218). Over once the friends
+ * list or the library has answered either way.
+ */
+export function mealsRowPending(input: {
+  friendsLoaded: boolean;
+  friendsFailed: boolean;
+  hasFriendship: boolean;
+  library: { meals: unknown[] | null; unavailable: boolean; error: string | null };
+}) {
+  if (input.library.meals !== null || input.library.unavailable || input.library.error) return false;
+  return input.hasFriendship || (!input.friendsLoaded && !input.friendsFailed);
+}
+
+/** The one line under Add all: what is being checked, a failed refresh, or a failed copy. Null leaves its space empty. */
+export function libraryNotice(input: { mineKnown: boolean; refreshFailed: boolean; copyError: string | null }) {
+  if (input.copyError) return { text: input.copyError, danger: true };
+  if (!input.mineKnown) return { text: 'Checking which of these you already have…', danger: false };
+  if (input.refreshFailed) return { text: 'Could not refresh. Showing the list from earlier.', danger: false };
+  return null;
+}
+
+/** A copy waits for the viewer's own meals (the name match) and foods (so a food they have is reused, not minted twice). */
+export function ownLibraryLoaded(loaded: readonly string[]) {
+  return loaded.includes('meals') && loaded.includes('foods');
+}

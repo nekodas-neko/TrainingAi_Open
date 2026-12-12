@@ -13,6 +13,7 @@ import {
   Stack,
   StatusIndicator,
 } from '../../../shared/ui';
+import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useNutrition } from '../../nutrition/data/NutritionProvider';
 import { sharedMealCopy } from '../../nutrition/data/shared-meal-copy';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
@@ -22,8 +23,10 @@ import {
   addAllResult,
   friendshipWith,
   haveByName,
+  libraryNotice,
   newMeals,
   ownedNames,
+  ownLibraryLoaded,
   type FriendMeal,
 } from '../data/friend-meals';
 import { friendName, friendsSpec } from '../data/models';
@@ -49,6 +52,7 @@ function Meals({ userId, onBack }: { userId: string; onBack: () => void }) {
   const friends = useWorkoutResource(friendsSpec);
   const friendship = friendshipWith(friends.data?.friendships, userId);
   const library = useFriendMeals(friendship?.id ?? null);
+  const { theme } = useTheme();
   const n = useNutrition();
   const name = friendship ? friendName(friendship) : 'Friend';
   const [open, setOpen] = useState<string | null>(null);
@@ -61,7 +65,8 @@ function Meals({ userId, onBack }: { userId: string; onBack: () => void }) {
     void n.store?.refresh('meals', n.today);
     void n.store?.refresh('foods', n.today);
   }, [n.store, n.today]);
-  const mineKnown = n.loaded.includes('meals');
+  // Foods too: a copy made before they load would mint duplicates of foods the viewer already has.
+  const mineKnown = ownLibraryLoaded(n.loaded);
   const owned = ownedNames(n.view.meals);
   const meals = library.meals ?? [];
   const fresh = newMeals(meals, owned);
@@ -90,6 +95,11 @@ function Meals({ userId, onBack }: { userId: string; onBack: () => void }) {
       setBusy(null);
     }
   }
+  const notice = libraryNotice({
+    mineKnown,
+    refreshFailed: !!library.error,
+    copyError: error,
+  });
   const unavailable = !!friendship && library.unavailable;
   // The friend is not in the friends list: it loaded and they are not there (or it could not load).
   const unknown = !friendship && !friends.loading;
@@ -152,21 +162,14 @@ function Meals({ userId, onBack }: { userId: string; onBack: () => void }) {
                       : () => void copy(fresh, 'all')
                   }
                 />
-                {!mineKnown && (
-                  <AppText variant="caption" tone="muted">
-                    Checking which of these you already have…
-                  </AppText>
-                )}
-                {library.error && (
-                  <AppText variant="caption" tone="muted">
-                    Could not refresh. Showing the list from earlier.
-                  </AppText>
-                )}
-                {error && (
-                  <AppText variant="caption" tone="danger" accessibilityRole="alert">
-                    {error}
-                  </AppText>
-                )}
+                <AppText
+                  variant="caption"
+                  tone={notice?.danger ? 'danger' : 'muted'}
+                  accessibilityRole={notice?.danger ? 'alert' : undefined}
+                  style={{ minHeight: theme.typography.caption.lineHeight }}
+                >
+                  {notice?.text}
+                </AppText>
               </Stack>
             </Card>
             <Card padded={false}>
