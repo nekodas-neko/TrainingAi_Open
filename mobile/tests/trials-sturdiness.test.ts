@@ -105,7 +105,44 @@ test('turning a trial off removes its saved copy, whatever day it was taken, and
   await forgetTrialViews(resources, 'movement-balance');
   assert.ok((await saved('/api/muscle-sets')).length === 1);
   assert.deepEqual(TRIAL_VIEWS['friends-pr-wall'](), []);
-  assert.match(read('data/useTrials.ts'), /patch\.on === false\) void forgetTrialViews\(/, 'the hub’s switch calls it');
+  assert.match(read('data/useTrials.ts'), /void forgetTrialViews\(resources, id, stillOn\)/, 'the hub’s switch calls it with the trials still on');
+});
+
+test('a view two trials share stays while either is on, and goes with the last of them (#4617 review)', async (t) => {
+  const db = await sqliteFixture();
+  t.after(() => db.connection.close());
+  const storage = (await createLocalStorage(db.database)).account(ORIGIN, 'one');
+  const rows = { today: null, recent: [], latestWeightKg: null, latestWeightDate: null, activeEnergyKcalToday: null, measuredOverview: [{ date: '2026-12-01', waistCm: 80 }] };
+  const connection = { origin: ORIGIN, userId: 'one', timezone: null, get: async () => rows, post: async () => ({}), put: async () => ({}) };
+  const resources = new WorkoutResources(storage, connection);
+  t.after(() => resources.cancel());
+  await resources.load(yearRowsSpec('2026-12-11'));
+  const saved = async () => (await storage.keys!('workout-resource.v1:')).filter((key) => key.includes('"/api/body-metadata"'));
+  // Tape and Behaviour insights on; Tape turned off: Behaviour insights still reads the year of rows.
+  await forgetTrialViews(resources, 'tape-measurements', ['behaviour-insights', 'tape-measurements']);
+  assert.equal((await saved()).length, 1, 'the shared copy stays while another trial reads it');
+  await forgetTrialViews(resources, 'behaviour-insights', ['self-experiments']);
+  assert.equal((await saved()).length, 1, 'and while the third does');
+  // The last one off: nothing still on reads it.
+  await forgetTrialViews(resources, 'self-experiments', []);
+  assert.deepEqual(await saved(), [], 'it goes with the last trial that reads it');
+});
+
+test('every trial screen passes its own gate, and every trial is remounted for a new account (#4617 review)', () => {
+  for (const name of screens) {
+    const source = read(`screens/${name}`);
+    const calls = [...source.matchAll(/useTrialResource\(([^;]*?)\);/gs)].map((m) => m[1].trim());
+    assert.ok(calls.length > 0, `${name} reads through useTrialResource`);
+    for (const args of calls) assert.match(args, /,\s*gate\s*$/, `${name} passes its gate, not a fixed value: ${args}`);
+    // A failed history read (null) is a failure, never an empty history.
+    assert.doesNotMatch(source, /measuredOverview \?\? \[\]/, `${name} does not read a failed history as no days`);
+  }
+  const app = readFileSync(join(import.meta.dirname, '../src/app/App.tsx'), 'utf8');
+  // Each trial element, from its opening tag to its end (it may span lines).
+  const trialCases = [...app.matchAll(/<(\w+TrialScreen)\b[^>]*?\/>/gs)].map((m) => m[0]);
+  assert.ok(trialCases.length >= screens.length, 'each trial screen is opened from App');
+  for (const element of trialCases) assert.match(element, /key=\{accountKey\}/, `remounted on an account change: ${element.replace(/\s+/g, ' ')}`);
+  assert.match(read('data/useExperiment.ts'), /read\.key === accountKey \? read\.value/, 'an experiment read for one account is never shown for another');
 });
 
 test('the PR wall leaves out a level-up or badge that carries an exercise name', () => {

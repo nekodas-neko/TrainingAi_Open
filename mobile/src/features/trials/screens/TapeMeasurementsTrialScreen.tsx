@@ -25,7 +25,9 @@ export function TapeMeasurementsTrialScreen({ onBack }: { onBack: () => void }) 
   const today = todayInTz(timezone);
   const gate = useTrialGate('tape-measurements', today);
   const state = useTrialResource(tapeSpec(today), gate);
-  const charts = state.data ? tapeView(state.data.measuredOverview ?? []) : null;
+  // `measuredOverview: null` is the server saying its history read failed: shown as a failure, not as no readings.
+  const history = state.data?.measuredOverview ?? null;
+  const charts = history ? tapeView(history) : null;
   const shown = trialView({
     gate,
     hasData: !!charts,

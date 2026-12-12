@@ -21,7 +21,18 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'self-experiments': yearRows,
 };
 
-/** Removes the trial's saved copies from the phone, whatever day each was taken on. */
-export async function forgetTrialViews(resources: Pick<WorkoutResources, 'forgetViews'> | null, id: TrialId) {
-  await resources?.forgetViews(TRIAL_VIEWS[id]());
+const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null]);
+
+/**
+ * Removes the trial's saved copies from the phone, whatever day each was taken on, except a view another
+ * trial that is still on reads too (the year of body rows is shared by three): it goes with the last of them.
+ */
+export async function forgetTrialViews(
+  resources: Pick<WorkoutResources, 'forgetViews'> | null,
+  id: TrialId,
+  stillOn: readonly TrialId[] = [],
+) {
+  const kept = new Set(stillOn.filter((other) => other !== id).flatMap((other) => TRIAL_VIEWS[other]().map(viewKey)));
+  const views = TRIAL_VIEWS[id]().filter((view) => !kept.has(viewKey(view)));
+  if (views.length > 0) await resources?.forgetViews(views);
 }

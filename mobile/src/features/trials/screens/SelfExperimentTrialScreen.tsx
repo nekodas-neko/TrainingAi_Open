@@ -39,11 +39,13 @@ export function SelfExperimentTrialScreen({ onBack }: { onBack: () => void }) {
   const state = useTrialResource(yearRowsSpec(today), gate);
   const [behaviour, setBehaviour] = useState<BehaviourKey>('steps');
   const [metric, setMetric] = useState<MetricKey>('rhr');
-  const view = experiment ? experimentView(experiment, state.data ? (state.data.measuredOverview ?? []) : null, today) : null;
+  // `measuredOverview: null` is the server saying its history read failed: no rows, not an empty history.
+  const history = state.data?.measuredOverview ?? null;
+  const view = experiment ? experimentView(experiment, history, today) : null;
   const finishedNeedsRows = view?.state === 'finished' && view.needsRows;
   const shown = trialView({
     gate,
-    hasData: experiment !== undefined && (!finishedNeedsRows || !!state.data),
+    hasData: experiment !== undefined && (!finishedNeedsRows || !!history),
     loading: experiment === undefined || (!!finishedNeedsRows && state.loading),
     empty: false,
   });

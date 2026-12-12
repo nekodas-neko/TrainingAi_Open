@@ -57,8 +57,12 @@ export function useTrials() {
         holdTrialState(accountKey, next);
         return { key: accountKey, state: next };
       });
-      // Turned off, a trial leaves none of its data on the phone.
-      if (patch.on === false) void forgetTrialViews(resources, id).catch(() => undefined);
+      // Turned off, a trial leaves none of its data on the phone, except what a trial still on reads too.
+      if (patch.on === false) {
+        const held = heldTrialState(accountKey);
+        const stillOn = held ? (Object.keys(held) as TrialId[]).filter((other) => other !== id && held[other]?.on) : [];
+        void forgetTrialViews(resources, id, stillOn).catch(() => undefined);
+      }
       void updateTrial(scoped, id, patch).then(
         (saved) => {
           holdTrialState(accountKey, saved);

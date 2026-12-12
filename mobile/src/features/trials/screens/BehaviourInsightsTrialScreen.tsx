@@ -33,7 +33,9 @@ export function BehaviourInsightsTrialScreen({ onBack }: { onBack: () => void })
   const gate = useTrialGate('behaviour-insights', today);
   const state = useTrialResource(yearRowsSpec(today), gate);
   const [metric, setMetric] = useState<MetricKey>('rhr');
-  const rows = state.data ? behaviourRows(state.data.measuredOverview ?? [], metric, today) : null;
+  // `measuredOverview: null` is the server saying its history read failed: shown as a failure, not as no days.
+  const history = state.data?.measuredOverview ?? null;
+  const rows = history ? behaviourRows(history, metric, today) : null;
   const shown = trialView({ gate, hasData: !!rows, loading: state.loading, empty: false });
   return (
     <PageLayout
