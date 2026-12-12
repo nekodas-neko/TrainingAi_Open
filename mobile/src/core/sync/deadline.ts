@@ -1,3 +1,5 @@
+import { connectivity } from './Connectivity.ts';
+
 /**
  * #3913, #3906: Sync now waits on every store at once. Each request is cut off at 15 s, but a store
  * that awaits several in turn, or a native call that never answers, could hold the button busy
@@ -31,10 +33,16 @@ export function withDeadline<T>(work: Promise<T>, ms: number, message: string): 
 export type SyncWaiting = { label: string; reason: string; refused?: number; what?: string };
 export type SyncReason = string | { refused: number; what?: string };
 
-const reasonOf = (cause: unknown) =>
-  (cause instanceof Error ? cause.message : String(cause || 'it failed'))
-    .replace(/\.+$/, '')
-    .toLowerCase();
+/**
+ * The reason a step is listed with, in brackets (#4565). A notice built as "<sentence> (<cause>)"
+ * ("Could not update this view. Showing saved data. (no connection)") gives the cause alone, so the
+ * list reads "Account views (no connection)" and not a run of lower-case fragments.
+ */
+const reasonOf = (cause: unknown) => {
+  const text = (cause instanceof Error ? cause.message : String(cause || 'it failed')).trim();
+  const bracketed = text.match(/\(([^()]+)\)[.\s]*$/)?.[1];
+  return (bracketed ?? text).replace(/\.+$/, '').toLowerCase();
+};
 
 /** What a store's own state says is still not uploaded; `null` when nothing is. Read live. */
 export type SyncCheck = () => SyncReason | null | undefined;
@@ -94,6 +102,10 @@ export class SyncBoard {
       // Thrown work is recorded above; a bound that fired leaves the step pending until it settles.
       if (!settled) this.notify();
     }
+  }
+  /** True when every store reported its pending count and all read zero: nothing is queued. */
+  nothingQueued() {
+    return this.counts.size > 0 && this.outboxEmpty();
   }
   /** True when every registered pending count reads zero: nothing is queued to upload. */
   outboxEmpty() {
@@ -189,13 +201,18 @@ export class SyncBoard {
 }
 
 /** Plain words for what did not finish, and what that means for the person's data. */
-export function waitingText(waiting: SyncWaiting[]) {
+export function waitingText(waiting: SyncWaiting[], uploads = true) {
   const queued = waiting.filter((row) => !row.refused);
   const refused = waiting.filter((row) => row.refused);
-  const parts = ['Not everything uploaded.'];
+  // With nothing queued to upload, the screen's own count says so; the sentence must not say otherwise.
+  const parts = [uploads || refused.length ? 'Not everything uploaded.' : 'Not everything is up to date.'];
   if (queued.length) {
     const list = queued.map((row) => `${row.label} (${row.reason})`).join(', ');
-    parts.push(`Still waiting: ${list}. It is saved on this phone and uploads on its own.`);
+    parts.push(
+      uploads
+        ? `Still waiting: ${list}. It is saved on this phone and uploads on its own.`
+        : `Still waiting: ${list}. Your saved data is kept, and this updates on its own.`,
+    );
   }
   // A refused change never uploads by itself: say so, and point to the card that decides.
   for (const row of refused) {
@@ -250,7 +267,7 @@ export function syncNowRunner(
       const tail = extra ? ` ${extra}` : '';
       if (waiting.length) {
         view.setMessage(null);
-        view.setError(waitingText(waiting) + tail);
+        view.setError(waitingText(waiting, !board.nothingQueued()) + tail);
       } else if (finished) {
         view.setMessage(finished + tail);
         view.setError(null);
@@ -301,12 +318,22 @@ export function syncNowRunner(
         if (mine === generation && (waiting.length || !finished || board.alsoText())) {
           // Outbox went from something to nothing on its own: try the failed views again.
           let wasEmpty = board.outboxEmpty();
-          stopFollowing = board.follow(() => {
+          const stopBoard = board.follow(() => {
             const empty = board.outboxEmpty();
             if (empty && !wasEmpty && mine === generation) void board.recover();
             wasEmpty = empty;
             show();
           });
+          // #4565: the connection coming back is the other reason to try the failed views again.
+          // Nothing queued means no drain to wait for, so an offline run's notice (and its "no
+          // connection") used to stay until Sync now was tapped.
+          const stopNetwork = connectivity.subscribe(() => {
+            if (mine === generation) void board.recover();
+          });
+          stopFollowing = () => {
+            stopBoard();
+            stopNetwork();
+          };
         }
       });
     current = run;
