@@ -49,6 +49,18 @@ export const TRIALS = [
     screen: 'more-trial-experiment',
   },
   {
+    id: 'strength-levels',
+    name: 'Strength levels',
+    sentence: 'Where each of your main lifts sits, from Beginner to Elite, against your body weight, and the way to the next level.',
+    screen: 'more-trial-strength',
+  },
+  {
+    id: 'your-month',
+    name: 'Your month',
+    sentence: 'This month so far, or last month, in a few figures you can share as text.',
+    screen: 'more-trial-month',
+  },
+  {
     id: 'training-others',
     name: 'Training others',
     sentence:

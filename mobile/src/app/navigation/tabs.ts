@@ -39,4 +39,6 @@ export type MoreDetail =
   | 'more-trial-tape'
   | 'more-trial-behaviour'
   | 'more-trial-experiment'
+  | 'more-trial-strength'
+  | 'more-trial-month'
   | 'more-trial-trainer';

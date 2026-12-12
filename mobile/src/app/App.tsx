@@ -68,6 +68,8 @@ import { TrainingOthersTrialScreen } from '../features/trials/screens/TrainingOt
 import { TapeMeasurementsTrialScreen } from '../features/trials/screens/TapeMeasurementsTrialScreen';
 import { BehaviourInsightsTrialScreen } from '../features/trials/screens/BehaviourInsightsTrialScreen';
 import { SelfExperimentTrialScreen } from '../features/trials/screens/SelfExperimentTrialScreen';
+import { StrengthLevelsTrialScreen } from '../features/trials/screens/StrengthLevelsTrialScreen';
+import { YourMonthTrialScreen } from '../features/trials/screens/YourMonthTrialScreen';
 
 import { RunningScreen } from '../features/activities/screens/RunningScreen';
 import { WalkScreen } from '../features/activities/screens/WalkScreen';
@@ -379,6 +381,10 @@ function AppShell() {
         return <BehaviourInsightsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-experiment':
         return <SelfExperimentTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-strength':
+        return <StrengthLevelsTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-month':
+        return <YourMonthTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-pr-wall':
         return (
           <FriendPrWallTrialScreen
