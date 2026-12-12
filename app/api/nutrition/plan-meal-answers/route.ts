@@ -4,7 +4,8 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { normalizeDateParam } from '@trainingai/shared/date-utils'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
-import { invalidBodyResponse } from '@/lib/api/route-errors'
+import { invalidBodyResponse, tooManyRequests } from '@/lib/api/route-errors'
+import { rateLimit } from '@/lib/rate-limit'
 
 // Two uuids and a date.
 const MAX_BODY_BYTES = 4 * 1024
@@ -56,6 +57,7 @@ export async function POST(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:plan-meal-answers`, 60, 60_000)) return tooManyRequests()
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {
@@ -88,6 +90,7 @@ export async function DELETE(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:plan-meal-answers`, 60, 60_000)) return tooManyRequests()
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {

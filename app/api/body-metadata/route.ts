@@ -13,13 +13,14 @@ import { activityStepsForDayCount, withIndoorSteps } from "@trainingai/shared/he
 import { weightTrendWindowStart, WEIGHT_TREND_WINDOW_DAYS } from "@trainingai/shared/health/long-term-goal-progress";
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { correctBodyFatPct, type BodyFatCalibration } from '@trainingai/shared/health/body-fat-calibration'
-import { invalidBodyResponse } from '@/lib/api/route-errors'
+import { invalidBodyResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { measuredLatest, type MetricRow } from '@trainingai/shared/profile/measured-overview'
 import { bodyRecentFromDay, BODY_RECENT_DAYS } from '@trainingai/shared/health/body-recent-window'
 import { latestWeightKg as latestWeightOnOrBefore } from '@trainingai/shared/health/latest-weight'
 import { countedIntakeKcal } from '@trainingai/shared/nutrition/counted-intake';
 import { countedEstimatesForRange, sharedEstimateReads } from '@/lib/health/energy-balance-service'
 import { budgetMovement } from "@/lib/health/oura-budget-activities";
+import { rateLimit } from '@/lib/rate-limit';
 
 // One day's body metadata.
 const MAX_BODY_BYTES = 16 * 1024
@@ -371,6 +372,7 @@ export async function POST(req: NextRequest) {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!rateLimit(`${userId}:body-metadata`, 60, 60_000)) return tooManyRequests();
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES);
   if (!read.ok) {

@@ -5,6 +5,8 @@ import { TITLES } from '@trainingai/shared/types/friends'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { computeAchievements } from '@/lib/achievements'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
+import { rateLimit } from '@/lib/rate-limit'
+import { tooManyRequests } from '@/lib/api/route-errors'
 
 // One title id.
 const MAX_BODY_BYTES = 4 * 1024
@@ -12,6 +14,7 @@ const MAX_BODY_BYTES = 4 * 1024
 export async function PATCH(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:equipped-title`, 20, 60_000)) return tooManyRequests()
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {
     return read.reason === 'too_large'

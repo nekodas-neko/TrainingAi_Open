@@ -5,7 +5,8 @@ import { getRepository } from '@/lib/data'
 import { ACTIVITY_LEVELS, FITNESS_GOALS } from '@trainingai/shared/types/user'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { isCalendarDate } from '@trainingai/shared/date-utils'
-import { invalidBodyResponse, withRouteErrors } from '@/lib/api/route-errors'
+import { invalidBodyResponse, withRouteErrors, tooManyRequests } from '@/lib/api/route-errors'
+import { rateLimit } from '@/lib/rate-limit'
 
 // Eight fields, the longest capped at 100 characters by the schema below. 8 KB is generous.
 const MAX_BODY_BYTES = 8 * 1024
@@ -64,6 +65,7 @@ async function readProfile() {
 export async function PATCH(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:user-profile`, 30, 60_000)) return tooManyRequests()
 
   // `safeParse(await req.json())` threw on malformed JSON before the schema could answer, so a bad
   // body was a 500 rather than the 400 the schema would have given it.

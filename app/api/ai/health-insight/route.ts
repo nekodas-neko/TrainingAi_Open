@@ -21,6 +21,8 @@ import { buildInsightText, type RecentComparison } from './insight-text'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { beforeSourceSwitch } from '@trainingai/shared/health/source-rank'
 import { ouraTemperatureDeviations } from '@/lib/oura/cloud/readiness-signals-map'
+import { rateLimit } from '@/lib/rate-limit'
+import { tooManyRequests } from '@/lib/api/route-errors'
 
 // An enum, a date and a boolean.
 const MAX_BODY_BYTES = 4 * 1024
@@ -43,6 +45,7 @@ export async function POST(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:ai-health-insight`, 10, 60_000)) return tooManyRequests()
 
   let body: z.infer<typeof bodySchema>
   try {

@@ -4,12 +4,13 @@ import { getRepository } from '@/lib/data'
 import { z } from 'zod'
 import type { PeriodizationPhase } from '@trainingai/shared/types/ai-periodization'
 import { POST_TRANSITION_STATUS } from './status'
-import { invalidUuidResponse } from '@/lib/api/route-errors'
+import { invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { isOneDayDeload } from '@trainingai/shared/ai-periodization/one-day-deload'
 import { serveStoredPrescription, syncProgramPhase } from '@trainingai/shared/ai-periodization/program-phase'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { isBusyError } from '@trainingai/shared/errors'
+import { rateLimit } from '@/lib/rate-limit'
 
 // One phase transition.
 const MAX_BODY_BYTES = 16 * 1024
@@ -26,6 +27,7 @@ export async function POST(
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:ai-periodization-transition`, 30, 60_000)) return tooManyRequests()
 
   let body: z.infer<typeof BodySchema>
   try {

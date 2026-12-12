@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
-import { invalidUuidResponse } from '@/lib/api/route-errors'
+import { invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { rateLimit } from '@/lib/rate-limit'
 
 // One status string.
 const MAX_BODY_BYTES = 4 * 1024
@@ -11,6 +12,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:nutrition-goals-write`, 30, 60_000)) return tooManyRequests()
 
   const { id } = await params
   const badId = invalidUuidResponse(id)

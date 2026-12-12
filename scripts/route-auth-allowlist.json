@@ -1,0 +1,12 @@
+{
+  "app/api/auth/[...nextauth]/route.ts:GET": "The Auth.js handler itself: sign-in, callback and session endpoints, which are what create a session.",
+  "app/api/auth/[...nextauth]/route.ts:POST": "The Auth.js handler itself: credentials sign-in and sign-out, which are what create or end a session.",
+  "app/api/auth/exchange-mobile-token/route.ts:POST": "The app trades a one-time token plus its PKCE verifier for a session, so it has none yet; rate-limited by IP.",
+  "app/api/auth/native-session/refresh/route.ts:POST": "Renews a session from a refresh token (the caller's access token has expired); keyed by the token hash, rate-limited by IP.",
+  "app/api/auth/register/route.ts:POST": "Creating an account, so there is no session; rate-limited by IP.",
+  "app/api/oura/connect/route.ts:GET": "Opened in the system browser from a one-time ticket the signed-in POST issued; no cookie is sent; rate-limited by IP.",
+  "app/api/oura/webhook/route.ts:GET": "Oura's webhook verification call; answers only for our own verification token; rate-limited by IP.",
+  "app/api/oura/webhook/route.ts:POST": "Oura's event delivery; authenticated by the HMAC signature with the OAuth client secret; rate-limited by IP.",
+  "app/api/status/route.ts:GET": "Public health probe for the uptime check; returns no user data; rate-limited by IP.",
+  "app/api/version/route.ts:GET": "Public release and APK version, read by the update card before and after sign-in; no user data."
+}

@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server'
-import { withRouteErrors, invalidUuidResponse } from '@/lib/api/route-errors'
+import { withRouteErrors, invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { rateLimit } from '@/lib/rate-limit'
 
 // One meal type's editable fields.
 const MAX_BODY_BYTES = 8 * 1024
@@ -24,6 +25,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:meal-types-write`, 60, 60_000)) return tooManyRequests()
   const { id } = await params
   const badId = invalidUuidResponse(id)
   if (badId) return badId
@@ -55,6 +57,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:meal-types-write`, 60, 60_000)) return tooManyRequests()
   const { id } = await params
   const badId = invalidUuidResponse(id)
   if (badId) return badId
