@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server'
+import { noStore, noStoreJson } from '@/lib/api/no-store'
 import { refusalResponse, isRefusal, invalidUuidResponse, invalidBodyResponse } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
 import { logError } from '@/lib/observability/log-error'
@@ -17,21 +17,21 @@ type Ctx = { params: Promise<{ traineeId: string }> }
 /** What this trainer has assigned to this trainee: summaries only, never the trainee's other data. */
 export async function GET(_req: Request, { params }: Ctx) {
   const session = await auth()
-  if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
   if (!rateLimit(`trainer-assigned-list:${session.user.id}`, 60, 60 * 1000)) {
-    return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429 })
+    return noStoreJson({ error: 'Too many requests. Please try again later.' }, { status: 429 })
   }
   const { traineeId } = await params
   const badId = invalidUuidResponse(traineeId)
-  if (badId) return badId
+  if (badId) return noStore(badId)
 
   try {
     await requireTrainerOf(session.user.id, traineeId)
     const programs = await (await getRepositoryAsync()).listProgramsAssignedBy(session.user.id, traineeId)
-    return NextResponse.json({ programs }, { headers: { 'Cache-Control': 'private, no-store' } })
+    return noStoreJson({ programs })
   } catch (e: unknown) {
     if (!isRefusal(e)) reportServerError(e, { userId: session.user.id, url: '/api/trainer/trainees/[traineeId]/programs' })
-    return refusalResponse(e, 'Could not load assigned programs')
+    return noStore(refusalResponse(e, 'Could not load assigned programs'))
   }
 }
 
@@ -42,13 +42,13 @@ export async function GET(_req: Request, { params }: Ctx) {
  */
 export async function POST(req: Request, { params }: Ctx) {
   const session = await auth()
-  if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
   if (!rateLimit(`trainer-assign:${session.user.id}`, 20, 60 * 60 * 1000)) {
-    return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429 })
+    return noStoreJson({ error: 'Too many requests. Please try again later.' }, { status: 429 })
   }
   const { traineeId } = await params
   const badId = invalidUuidResponse(traineeId)
-  if (badId) return badId
+  if (badId) return noStore(badId)
 
   // The guard runs before the body is read: someone who is not this trainee's trainer learns
   // nothing from how their body validates.
@@ -56,27 +56,27 @@ export async function POST(req: Request, { params }: Ctx) {
     await requireTrainerOf(session.user.id, traineeId)
   } catch (e: unknown) {
     if (!isRefusal(e)) reportServerError(e, { userId: session.user.id, url: '/api/trainer/trainees/[traineeId]/programs' })
-    return refusalResponse(e, 'Could not assign that program')
+    return noStore(refusalResponse(e, 'Could not assign that program'))
   }
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {
     return read.reason === 'too_large'
-      ? NextResponse.json({ error: 'Request too large' }, { status: 413 })
-      : NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+      ? noStoreJson({ error: 'Request too large' }, { status: 413 })
+      : noStoreJson({ error: 'Invalid JSON body' }, { status: 400 })
   }
   const parsed = AssignProgramBodySchema.safeParse(read.body ?? {})
-  if (!parsed.success) return invalidBodyResponse(parsed.error)
+  if (!parsed.success) return noStore(invalidBodyResponse(parsed.error))
 
   try {
     const { assignmentId, program } = await (await getRepositoryAsync())
       .assignProgramToTrainee(session.user.id, traineeId, parsed.data.program)
-    return NextResponse.json({ ok: true, assignmentId, program }, { status: 201, headers: { 'Cache-Control': 'private, no-store' } })
+    return noStoreJson({ ok: true, assignmentId, program }, { status: 201 })
   } catch (e: unknown) {
     if (!isRefusal(e)) {
       reportServerError(e, { userId: session.user.id, url: '/api/trainer/trainees/[traineeId]/programs' })
       logError('[trainer assign POST]', e)
     }
-    return refusalResponse(e, 'Could not assign that program')
+    return noStore(refusalResponse(e, 'Could not assign that program'))
   }
 }

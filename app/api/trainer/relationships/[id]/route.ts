@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server'
+import { noStore, noStoreJson } from '@/lib/api/no-store'
 import { refusalResponse, isRefusal, invalidUuidResponse, invalidBodyResponse } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
 import { auth } from '@/auth'
@@ -17,31 +17,31 @@ const MAX_BODY_BYTES = 4 * 1024
  */
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
-  if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
   if (!rateLimit(`trainer-relationship-action:${session.user.id}`, 30, 15 * 60 * 1000)) {
-    return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429 })
+    return noStoreJson({ error: 'Too many requests. Please try again later.' }, { status: 429 })
   }
   const { id } = await params
   const badId = invalidUuidResponse(id)
-  if (badId) return badId
+  if (badId) return noStore(badId)
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {
     return read.reason === 'too_large'
-      ? NextResponse.json({ error: 'Request too large' }, { status: 413 })
-      : NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
+      ? noStoreJson({ error: 'Request too large' }, { status: 413 })
+      : noStoreJson({ error: 'Invalid JSON body' }, { status: 400 })
   }
   const parsed = RelationshipActionBodySchema.safeParse(read.body ?? {})
-  if (!parsed.success) return invalidBodyResponse(parsed.error)
+  if (!parsed.success) return noStore(invalidBodyResponse(parsed.error))
 
   const repo = await getRepositoryAsync()
   try {
     const relationship = parsed.data.action === 'accept'
       ? await repo.acceptTrainer(id, session.user.id)
       : await repo.revokeTrainerRelationship(id, session.user.id)
-    return NextResponse.json({ relationship }, { headers: { 'Cache-Control': 'private, no-store' } })
+    return noStoreJson({ relationship })
   } catch (e: unknown) {
     if (!isRefusal(e)) reportServerError(e, { userId: session.user.id, url: '/api/trainer/relationships/[id]' })
-    return refusalResponse(e, 'Could not update that relationship')
+    return noStore(refusalResponse(e, 'Could not update that relationship'))
   }
 }

@@ -21,7 +21,8 @@ const PENDING = id(4) // asked to train TRAINEE, not accepted yet
 const REVOKED = id(5) // trained TRAINEE once, revoked
 const DORMANT = id(6) // trainee whose account is switched off
 const VICTIM = id(7) // an unrelated user with their own data
-const ALL = [TRAINER, TRAINEE, STRANGER, PENDING, REVOKED, DORMANT, VICTIM]
+const SWITCHED_OFF = id(8) // trainer whose account is switched off, with an ACCEPTED relationship
+const ALL = [TRAINER, TRAINEE, STRANGER, PENDING, REVOKED, DORMANT, VICTIM, SWITCHED_OFF]
 
 const { state } = vi.hoisted(() => ({ state: { user: null as string | null } }))
 vi.mock('@/auth', () => ({
@@ -88,12 +89,12 @@ describe.skipIf(!canRun)('trainer guards (#2300)', () => {
     const { getPool } = await import('@/lib/data/postgres/client')
     pool = getPool()
     await wipe()
-    const codes = ['GRD-TRNR', 'GRD-TRNE', 'GRD-STRG', 'GRD-PEND', 'GRD-REVK', 'GRD-DORM', 'GRD-VICT']
+    const codes = ['GRD-TRNR', 'GRD-TRNE', 'GRD-STRG', 'GRD-PEND', 'GRD-REVK', 'GRD-DORM', 'GRD-VICT', 'GRD-OFF1']
     for (const [i, u] of ALL.entries()) {
       await pool.query(
         `INSERT INTO users (id, email, password_hash, timezone, is_active, display_name, friend_code)
          VALUES ($1, $2, 'x', 'Australia/Brisbane', $3, $4, $5)`,
-        [u, `trainer-guards-${i}@example.com`, u !== DORMANT, `Guard User ${i}`, codes[i]])
+        [u, `trainer-guards-${i}@example.com`, u !== DORMANT && u !== SWITCHED_OFF, `Guard User ${i}`, codes[i]])
     }
     victimProgram = (await pool.query(`INSERT INTO programs (user_id, name, is_active) VALUES ($1, 'Victim Block', true) RETURNING id`, [VICTIM])).rows[0].id
     victimStyle = (await pool.query(`INSERT INTO progression_styles (user_id, name) VALUES ($1, 'Victim Ramp') RETURNING id`, [VICTIM])).rows[0].id
@@ -114,6 +115,7 @@ describe.skipIf(!canRun)('trainer guards (#2300)', () => {
     await setRel(PENDING, TRAINEE, 'pending')
     await setRel(REVOKED, TRAINEE, 'revoked')
     await setRel(TRAINER, DORMANT, 'accepted')
+    await setRel(SWITCHED_OFF, TRAINEE, 'accepted')
   })
 
   // ── Every route is no-store ────────────────────────────────────────────────
@@ -139,6 +141,64 @@ describe.skipIf(!canRun)('trainer guards (#2300)', () => {
   })
 
   // ── The handshake, the part not covered elsewhere ──────────────────────────
+
+  it('every error answer is private, no-store too: 400, 401, 403, 404, 409, 413 and 429', async () => {
+    const { rels, progs, mine, relId } = await routes()
+    const params = { params: Promise.resolve({ traineeId: TRAINEE }) }
+    const relParams = (rid: string) => ({ params: Promise.resolve({ id: rid }) })
+    const raw = (b: string) => ({ method: 'POST', headers: JSON_HEADERS, body: b })
+    const pendingId = (await pool.query(`SELECT id FROM trainer_relationships WHERE trainer_id = $1 AND trainee_id = $2`, [PENDING, TRAINEE])).rows[0].id
+    const seen = new Map<number, string[]>()
+    const check = async (name: string, status: number, run: () => Promise<Response>) => {
+      const res = await run()
+      expect(res.status, name).toBe(status)
+      expect(res.headers.get('Cache-Control'), name).toBe('private, no-store')
+      seen.set(status, [...(seen.get(status) ?? []), name])
+    }
+
+    as(null)
+    await check('rels GET 401', 401, () => rels.GET())
+    await check('rels POST 401', 401, () => ask('GRD-STRG'))
+    await check('relId PATCH 401', 401, () => act(pendingId, 'revoke'))
+    await check('progs GET 401', 401, () => list(TRAINEE))
+    await check('progs POST 401', 401, () => assign(TRAINEE, block()))
+    await check('mine GET 401', 401, () => mine.GET())
+
+    as(STRANGER)
+    await check('progs POST 403', 403, () => assign(TRAINEE, block()))
+    await check('progs GET 403', 403, () => list(TRAINEE))
+    await check('relId PATCH 404', 404, () => act(pendingId, 'revoke'))
+    // Another account for the ask: the rate-limit test below counts STRANGER's asks.
+    as(DORMANT)
+    await check('rels POST 404 (no such user)', 404, () => ask('NOBODY-HERE'))
+
+    as(TRAINER)
+    await check('progs POST 400 (bad id)', 400, () => progs.POST(new Request('http://localhost/x', body(block())), { params: Promise.resolve({ traineeId: 'nope' }) }))
+    await check('progs GET 400 (bad id)', 400, () => progs.GET(new Request('http://localhost/x'), { params: Promise.resolve({ traineeId: 'nope' }) }))
+    await check('progs POST 400 (bad JSON)', 400, () => progs.POST(new Request('http://localhost/x', raw('{not json')), params))
+    await check('progs POST 400 (bad body)', 400, () => progs.POST(new Request('http://localhost/x', body({ program: { name: '' } })), params))
+    await check('rels POST 400 (bad body)', 400, () => rels.POST(new Request('http://localhost/x', body({}))))
+    await check('rels POST 400 (bad JSON)', 400, () => rels.POST(new Request('http://localhost/x', raw('{not json'))))
+    await check('relId PATCH 400 (bad id)', 400, () => relId.PATCH(new Request('http://localhost/x', body({ action: 'revoke' })), relParams('nope')))
+    await check('relId PATCH 400 (bad body)', 400, () => act(accepted, 'explode'))
+    await check('rels POST 409 (already asked)', 409, async () => {
+      // TRAINER already trains TRAINEE (accepted), so asking again is a duplicate.
+      return ask('GRD-TRNE')
+    })
+    await check('progs POST 413', 413, () => progs.POST(new Request('http://localhost/x', raw(JSON.stringify(block('x'.repeat(300 * 1024))))), params))
+    await check('rels POST 413', 413, () => rels.POST(new Request('http://localhost/x', raw(JSON.stringify({ emailOrCode: 'x'.repeat(300 * 1024) })))))
+    await check('relId PATCH 413', 413, () => relId.PATCH(new Request('http://localhost/x', raw(JSON.stringify({ action: 'x'.repeat(300 * 1024) }))), relParams(accepted)))
+
+    // 429 from the real limiter: 12 asks inside the 10-per-window cap, as a user nothing else here uses.
+    as(VICTIM)
+    let last: Response | undefined
+    for (let i = 0; i < 12; i++) last = await ask(`NOPE-${i}`)
+    expect(last!.status).toBe(429)
+    expect(last!.headers.get('Cache-Control')).toBe('private, no-store')
+    seen.set(429, ['rels POST 429'])
+
+    expect([...seen.keys()].sort()).toEqual([400, 401, 403, 404, 409, 413, 429])
+  })
 
   describe('declining and revoking', () => {
     it('the trainee declines a pending request: the trainer has no access, and may ask again', async () => {
@@ -246,6 +306,23 @@ describe.skipIf(!canRun)('trainer guards (#2300)', () => {
       expect((await pool.query(`SELECT name, is_active FROM programs WHERE id = $1`, [victimProgram])).rows[0]).toEqual({ name: 'Victim Block', is_active: true })
     })
 
+    it('an accepted TRAINER whose account is switched off is refused: assign, list and the write (a stale session cannot keep going)', async () => {
+      // The relationship is accepted and the trainee is active; only the trainer's own account is
+      // off. A session minted before the switch-off is still presenting its token.
+      const { getRepository } = await import('@/lib/data')
+      const repo = await getRepository()
+      expect((await pool.query(`SELECT status FROM trainer_relationships WHERE trainer_id = $1 AND trainee_id = $2`, [SWITCHED_OFF, TRAINEE])).rows[0].status).toBe('accepted')
+      const before = await dump()
+      as(SWITCHED_OFF)
+      const a = await assign(TRAINEE, block('Stale Session'))
+      const l = await list(TRAINEE)
+      expect([a.status, l.status]).toEqual([403, 403])
+      expect(await a.json()).toEqual({ error: 'Forbidden' })
+      await expect(repo.assignProgramToTrainee(SWITCHED_OFF, TRAINEE, block('Stale Write').program)).rejects.toMatchObject({ status: 403 })
+      await expect(repo.listProgramsAssignedBy(SWITCHED_OFF, TRAINEE)).rejects.toMatchObject({ status: 403 })
+      expect(await dump()).toEqual(before)
+    })
+
     it('an accepted trainee whose account is switched off is refused too', async () => {
       const before = await dump()
       as(TRAINER)
@@ -273,6 +350,58 @@ describe.skipIf(!canRun)('trainer guards (#2300)', () => {
       const [trainerId, traineeId] = pair()
       await expect(repo.assignProgramToTrainee(trainerId, traineeId, input)).rejects.toMatchObject({ status: 403 })
       expect(await dump()).toEqual(before)
+    })
+
+    it('the database refuses a relationship with yourself, and so does requestTrainee', async () => {
+      const before = await dump()
+      await expect(pool.query(
+        `INSERT INTO trainer_relationships (trainer_id, trainee_id, status) VALUES ($1, $1, 'accepted')`, [TRAINER],
+      )).rejects.toMatchObject({ code: '23514', constraint: 'trainer_relationships_not_self_check' })
+      // And the pair check cannot be walked round by an update of a legitimate row.
+      await expect(pool.query(`UPDATE trainer_relationships SET trainee_id = trainer_id WHERE id = $1`, [accepted]))
+        .rejects.toMatchObject({ code: '23514' })
+      const { getRepository } = await import('@/lib/data')
+      const repo = await getRepository()
+      await expect(repo.requestTrainee(TRAINER, 'GRD-TRNR')).rejects.toMatchObject({ status: expect.any(Number) })
+      expect(await dump()).toEqual(before)
+    })
+
+    it('listProgramsAssignedBy guards itself: a stranger and a pending trainer read nothing', async () => {
+      const { getRepository } = await import('@/lib/data')
+      const repo = await getRepository()
+      // A real assignment exists, so a missing guard would hand it back.
+      as(TRAINER)
+      expect((await assign(TRAINEE, block('Visible To Its Trainer'))).status).toBe(201)
+      expect(await repo.listProgramsAssignedBy(TRAINER, TRAINEE)).toHaveLength(1)
+      const before = await dump()
+      for (const who of [STRANGER, PENDING, REVOKED]) {
+        await expect(repo.listProgramsAssignedBy(who, TRAINEE), who).rejects.toMatchObject({ status: 403, message: 'Forbidden' })
+      }
+      expect(await dump()).toEqual(before)
+    })
+
+    it('a revoke whose row changes between its read and its update is a 404, not an unmasked reply', async () => {
+      const { getRepository } = await import('@/lib/data')
+      const repo = await getRepository()
+      const pendingId = (await pool.query(`SELECT id FROM trainer_relationships WHERE trainer_id = $1 AND trainee_id = $2`, [PENDING, TRAINEE])).rows[0].id
+
+      // The trainee accepts, uncommitted: the row is locked and still reads `pending` to everyone
+      // else. The trainer's revoke reads `pending`, then its UPDATE waits on that lock. Once the
+      // accept commits the UPDATE re-checks its WHERE, and a status pinned to what was read no
+      // longer matches. (Deterministic: the order is forced by the lock, not by timing.)
+      const accepter = await pool.connect()
+      await accepter.query('BEGIN')
+      await accepter.query(`UPDATE trainer_relationships SET status = 'accepted' WHERE id = $1`, [pendingId])
+      let settled = false
+      const racing = repo.revokeTrainerRelationship(pendingId, PENDING).then(
+        r => { settled = true; return { ok: r } }, (e: { status?: number; message?: string }) => { settled = true; return { err: e.message } })
+      await new Promise(r => setTimeout(r, 400))
+      expect(settled, 'the revoke must wait on the accept, not slip past it').toBe(false)
+      await accepter.query('COMMIT')
+      accepter.release()
+
+      expect(await racing).toEqual({ err: 'Relationship not found' })
+      expect((await pool.query(`SELECT status FROM trainer_relationships WHERE id = $1`, [pendingId])).rows[0].status).toBe('accepted')
     })
 
     it('a revoke that commits while the assign is waiting wins: 403, and nothing written', async () => {
