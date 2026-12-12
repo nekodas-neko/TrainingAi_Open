@@ -1,3 +1,4 @@
+import { toAestDay } from '@trainingai/shared/date-utils';
 import type { ReceivedAssignment, TrainerRelationshipRow } from './trainer-models.ts';
 
 type Relationships = { asTrainer: TrainerRelationshipRow[]; asTrainee: TrainerRelationshipRow[] };
@@ -78,3 +79,19 @@ export function revokeConfirm(kind: RevokeKind, name: string) {
 
 /** The line under a received program: who sent it. */
 export const receivedFrom = (assignment: ReceivedAssignment) => personName(assignment.trainer);
+
+/** The local day a program was sent, as `yyyy-MM-dd` in the account's zone (never a UTC slice). */
+export const assignedDay = (assignedAt: string, timezone: string | undefined) =>
+  toAestDay(new Date(assignedAt), timezone);
+
+/** The saved copy of a received program, among the account's own programs, or null while it has not arrived. */
+export function receivedProgram<P extends { id?: string | undefined; userId?: string | undefined }>(
+  programs: readonly P[] | undefined,
+  assignment: ReceivedAssignment,
+  userId: string | null,
+  resolve: (id: string) => string = (id) => id,
+): P | null {
+  if (!programs || !userId) return null;
+  const wanted = new Set([assignment.programId, resolve(assignment.programId)]);
+  return programs.find((program) => !!program.id && wanted.has(program.id) && (!program.userId || program.userId === userId)) ?? null;
+}
