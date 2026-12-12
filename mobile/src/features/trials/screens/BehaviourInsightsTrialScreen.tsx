@@ -4,7 +4,6 @@ import {
   AppText,
   Card,
   ChipPicker,
-  KeyValueGrid,
   PageLayout,
   Skeleton,
   Stack,
@@ -19,6 +18,7 @@ import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { yearRowsSpec } from '../data/year-rows';
+import { ComparisonLines } from '../components/ComparisonLines';
 import { TrialOff } from '../components/TrialOff';
 
 /**
@@ -84,7 +84,7 @@ export function BehaviourInsightsTrialScreen({ onBack }: { onBack: () => void })
                   <AppText variant="label" tone={row.enough ? undefined : 'muted'}>
                     {row.headline}
                   </AppText>
-                  {row.enough && <KeyValueGrid rows={row.lines.map((line) => ({ label: line.label, value: line.text }))} />}
+                  {row.enough && <ComparisonLines lines={row.lines} />}
                   <AppText variant="caption" tone="muted">
                     {row.rule}
                   </AppText>

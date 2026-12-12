@@ -6,7 +6,6 @@ import {
   AppText,
   Card,
   ChipPicker,
-  KeyValueGrid,
   PageLayout,
   Skeleton,
   Stack,
@@ -23,6 +22,7 @@ import { useExperiment } from '../data/useExperiment';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 import { yearRowsSpec } from '../data/year-rows';
+import { ComparisonLines } from '../components/ComparisonLines';
 import { TrialOff } from '../components/TrialOff';
 
 /**
@@ -126,7 +126,7 @@ export function SelfExperimentTrialScreen({ onBack }: { onBack: () => void }) {
                         {view.headline}
                       </AppText>
                       {view.enough && (
-                        <KeyValueGrid rows={view.lines.map((line) => ({ label: line.label, value: line.text }))} />
+                        <ComparisonLines lines={view.lines} />
                       )}
                       <AppText variant="caption" tone="muted">
                         {view.periods}
