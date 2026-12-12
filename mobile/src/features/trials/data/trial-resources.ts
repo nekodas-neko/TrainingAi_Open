@@ -19,6 +19,9 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'tape-measurements': yearRows,
   'behaviour-insights': yearRows,
   'self-experiments': yearRows,
+  // Strength levels reads only views the rest of the app reads (records, body, profile).
+  'strength-levels': () => [],
+  'your-month': yearRows,
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null]);

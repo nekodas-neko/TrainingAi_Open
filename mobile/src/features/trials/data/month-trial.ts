@@ -1,0 +1,181 @@
+import { toAestDay } from '@trainingai/shared/date-utils';
+import { formatKg, formatHoursMinutes } from '@trainingai/shared/format/units';
+import { plural } from '@trainingai/shared/format/plural';
+import { computeDayStreak } from '@trainingai/shared/workout/day-streak';
+
+export type MonthChoice = 'current' | 'previous';
+
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
+const pad = (value: number) => String(value).padStart(2, '0');
+
+export type MonthWindow = {
+  choice: MonthChoice;
+  year: number;
+  /** 1 to 12. */
+  month: number;
+  name: string;
+  /** The first and last local day of the month, `yyyy-MM-dd`. */
+  first: string;
+  last: string;
+  /** The last local day that counts: today for the month so far, the last day for a finished month. */
+  through: string;
+};
+
+/**
+ * The month on screen, by local calendar day: the month `today` falls in, or the one before it. Days
+ * are compared as `yyyy-MM-dd` text, so no instant and no `now − N days` decides a boundary.
+ */
+export function monthWindow(today: string, choice: MonthChoice): MonthWindow {
+  const [thisYear, thisMonth] = today.split('-').map(Number);
+  const index = thisYear * 12 + (thisMonth - 1) - (choice === 'previous' ? 1 : 0);
+  const year = Math.floor(index / 12);
+  const month = (index % 12) + 1;
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const last = `${year}-${pad(month)}-${pad(days)}`;
+  return {
+    choice,
+    year,
+    month,
+    name: MONTH_NAMES[month - 1],
+    first: `${year}-${pad(month)}-01`,
+    last,
+    through: choice === 'current' ? today : last,
+  };
+}
+
+export const inMonth = (window: MonthWindow, day: string) => day >= window.first && day <= window.through;
+
+type Row = { date: string; [field: string]: unknown };
+
+export type MonthFigures = {
+  sessions: number;
+  trainedDays: number;
+  /** The longest run of trained days inside the month, rest days allowed as Home counts them. Null with no session. */
+  longestStreak: number | null;
+  /** Last weigh-in of the month minus the first, kg, with both days; null with fewer than two weigh-in days. */
+  weight: { changeKg: number; from: string; to: string } | null;
+  /** Mean sleep over the month's nights; null when the phone holds none (a month the sleep read does not reach). */
+  sleep: { hours: number; nights: number } | null;
+  /** Exercises whose current best was set this month; null when this month's count cannot be known. */
+  records: number | null;
+};
+
+const dashed = (day: string) => day.replace(/\//g, '-');
+
+/** Sessions and trained days in the month, from the calendar read (`yyyy-MM-dd` or `yyyy/MM/dd` keys). */
+export function monthSessions(trainedDays: Record<string, readonly string[]>, window: MonthWindow) {
+  let sessions = 0;
+  const days = new Set<string>();
+  for (const [key, names] of Object.entries(trainedDays)) {
+    const day = dashed(key);
+    if (!inMonth(window, day) || names.length === 0) continue;
+    sessions += names.length;
+    days.add(day);
+  }
+  return { sessions, days: [...days].sort() };
+}
+
+/** First to last weigh-in in the month; a day without a real weight is not a weigh-in. */
+export function monthWeight(rows: readonly Row[], window: MonthWindow) {
+  const byDay = new Map<string, number>();
+  for (const row of rows) {
+    const value = row.weightKg;
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0 && inMonth(window, row.date)) byDay.set(row.date, value);
+  }
+  const days = [...byDay.keys()].sort();
+  if (days.length < 2) return null;
+  const from = days[0];
+  const to = days[days.length - 1];
+  return { changeKg: byDay.get(to)! - byDay.get(from)!, from, to };
+}
+
+/** Average sleep over the month's recorded, finished nights; null when there are none. */
+export function monthSleep(nights: readonly { date: string; durationHours?: number | null; provisional?: boolean }[], window: MonthWindow) {
+  const hours = nights
+    .filter((night) => !night.provisional && typeof night.durationHours === 'number' && night.durationHours > 0 && inMonth(window, night.date))
+    .map((night) => night.durationHours as number);
+  if (hours.length === 0) return null;
+  return { hours: hours.reduce((sum, value) => sum + value, 0) / hours.length, nights: hours.length };
+}
+
+/**
+ * How many exercises have their current best set this month. The records read keeps only the current best
+ * of each exercise, so a month that is over can have lost some to a later best: this is for the month so
+ * far only, and a finished month is left off rather than undercounted.
+ */
+export function monthRecords(
+  records: readonly { exerciseName: string; achievedAt: string }[],
+  window: MonthWindow,
+  timezone: string | null | undefined,
+): number | null {
+  if (window.choice !== 'current') return null;
+  const names = new Set<string>();
+  for (const record of records) {
+    const achieved = new Date(record.achievedAt);
+    if (Number.isNaN(achieved.getTime())) continue;
+    if (inMonth(window, toAestDay(achieved, timezone ?? undefined))) names.add(record.exerciseName);
+  }
+  return names.size;
+}
+
+export function monthFigures(input: {
+  window: MonthWindow;
+  trainedDays: Record<string, readonly string[]>;
+  bodyRows: readonly Row[] | null;
+  sleepNights: readonly { date: string; durationHours?: number | null; provisional?: boolean }[] | null;
+  records: readonly { exerciseName: string; achievedAt: string }[] | null;
+  timezone: string | null | undefined;
+}): MonthFigures {
+  const { window } = input;
+  const { sessions, days } = monthSessions(input.trainedDays, window);
+  return {
+    sessions,
+    trainedDays: days.length,
+    longestStreak: days.length ? computeDayStreak(days, window.through).best : null,
+    weight: input.bodyRows ? monthWeight(input.bodyRows, window) : null,
+    // The sleep read covers the last 30 days: it cannot speak for a month that began before that.
+    sleep: window.choice === 'current' && input.sleepNights ? monthSleep(input.sleepNights, window) : null,
+    records: input.records ? monthRecords(input.records, window, input.timezone) : null,
+  };
+}
+
+const signedKg = (kg: number) => {
+  const text = formatKg(Math.abs(kg), { unit: false });
+  return `${kg > 0 && Number(text) !== 0 ? '+' : kg < 0 && Number(text) !== 0 ? '−' : ''}${text} kg`;
+};
+
+/** The figures that are there, as label and value, in the order shown. A missing figure is not a row. */
+export function monthRows(figures: MonthFigures) {
+  const rows: { key: string; label: string; value: string }[] = [
+    { key: 'sessions', label: 'Sessions', value: String(figures.sessions) },
+  ];
+  if (figures.longestStreak !== null) rows.push({ key: 'streak', label: 'Longest streak', value: plural(figures.longestStreak, 'day', 'days') });
+  if (figures.records !== null) rows.push({ key: 'records', label: 'Exercises with a new best', value: String(figures.records) });
+  if (figures.sleep) rows.push({ key: 'sleep', label: 'Average sleep', value: formatHoursMinutes(figures.sleep.hours * 60) });
+  if (figures.weight) rows.push({ key: 'weight', label: 'Weight change', value: signedKg(figures.weight.changeKg) });
+  return rows;
+}
+
+/** The short text the Share sheet carries: "December so far: 14 sessions, longest streak 5 days, ...". */
+export function monthShareText(window: MonthWindow, figures: MonthFigures): string {
+  const parts = [plural(figures.sessions, 'session', 'sessions')];
+  if (figures.longestStreak !== null) parts.push(`longest streak ${plural(figures.longestStreak, 'day', 'days')}`);
+  if (figures.records !== null) parts.push(`${plural(figures.records, 'exercise', 'exercises')} with a new best`);
+  if (figures.sleep) parts.push(`average sleep ${formatHoursMinutes(figures.sleep.hours * 60)}`);
+  if (figures.weight) parts.push(`weight ${signedKg(figures.weight.changeKg)}`);
+  return `${window.name}${window.choice === 'current' ? ' so far' : ''}: ${parts.join(', ')}.`;
+}
