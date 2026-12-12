@@ -243,7 +243,10 @@ test('the rest-day card offers "Train instead", which Home answers with its own 
   assert.match(provider, /if \(next\.restDay\) "train-instead" else "workout"/);
   assert.match(await read(module + 'res/values/strings.xml'), />Train instead</);
   const app = await read('../src/app/App.tsx');
-  assert.match(app, /target\.kind === 'train-instead'[\s\S]*?chooseRestDay\(today, false\)/);
-  // A cold start reaches here before HomeProvider opens the store, so the tap opens it first.
-  assert.match(app, /target\.kind === 'train-instead'[\s\S]*?initialize\(\)[\s\S]*?chooseRestDay\(today, false\)/);
+  // A launch target only navigates: the write is the person's tap on Home's own card.
+  const branch = app.slice(app.indexOf("target.kind === 'train-instead'"), app.indexOf('const openSettings'));
+  assert.match(branch, /selectTab\('Home'\)/);
+  assert.doesNotMatch(branch, /chooseRestDay|store\./);
+  const card = await read('../src/features/home/components/HomeRecommendation.tsx');
+  assert.match(card, /title="Train instead"[\s\S]*?rest\(false\)/);
 });

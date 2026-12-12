@@ -17,8 +17,6 @@ import { useTheme } from '../shared/theme/ThemeProvider';
 import { useGeistFonts } from '../shared/theme/font-loading';
 import { PageLayout, Notice } from '../shared/ui';
 import { useHealthContext } from '../features/health/HealthProvider';
-import { useHealthClock } from '../features/health/data/HealthDataProvider';
-import { useHome } from '../features/home/data/HomeProvider';
 import type { Tab } from './navigation/tabs';
 import * as stack from './navigation/stack';
 import { useStableCallbacks } from './navigation/useStableCallbacks';
@@ -94,8 +92,6 @@ installErrorReporting();
 
 function AppShell() {
   const health = useHealthContext();
-  const home = useHome();
-  const { today } = useHealthClock();
   const { dataReader } = useAccountContext();
   const accountKey = JSON.stringify([dataReader?.origin, dataReader?.userId]);
   const { theme } = useTheme();
@@ -175,17 +171,9 @@ function AppShell() {
     } else if (target.kind === 'collection') {
       open({ screen: 'collection' });
     } else if (target.kind === 'train-instead') {
-      // Home's own override (HomeRecommendation); the card then reads as a training day. A widget
-      // tap usually cold-starts the app, before HomeProvider has opened the store, and the store
-      // refuses writes until it has, so open it first (initialize is shared, not repeated).
+      // Only opens Home. The rest-day card there has its own "Train instead"; the choice is
+      // written when the person taps it, never from a launch.
       selectTab('Home');
-      const store = home.store;
-      if (store) {
-        void store
-          .initialize()
-          .then(() => store.chooseRestDay(today, false))
-          .catch(() => undefined);
-      }
     } else selectTab(target.kind === 'home' ? 'Home' : target.kind === 'workout' ? 'Workout' : 'Nutrition');
   });
   const openSettings = () => open({ screen: 'settings' });
