@@ -227,6 +227,20 @@ test('a meal that cannot be a valid saved meal is not copied, and nothing is tri
   assert.equal(sharedMealCopy({ ...base, name: 'x'.repeat(300) }, copyId)!.payload.name.length, 120);
 });
 
+test('a meal whose food the store would refuse is skipped at copy time, and the rest still copy', async () => {
+  const f = fixture();
+  const store = await ready(f);
+  const body = friendMealsSchema.parse(routeBody([authorMeal('Oats', 1, 3), authorMeal('Odd', 1, 2)]));
+  // A 1 g placeholder serving carrying 200 kcal is 20,000 kcal per 100 g, past what a food may hold.
+  const odd = body.meals[1].meal;
+  odd.ingredients[0] = { ...odd.ingredients[0], weightG: 1, calories: 200 };
+  const copies = body.meals.map((m) => sharedMealCopy(m.meal, copyId));
+  assert.ok(copies[0]);
+  assert.equal(copies[1], null);
+  await store.saveMeals(copies.flatMap((c) => c ?? []), date);
+  assert.deepEqual(store.view(date).meals.map((m) => m.name), ['Oats']);
+});
+
 test('Add all writes every meal in one local write, offline, and the copies can be logged offline', async () => {
   const f = fixture();
   const store = await ready(f);

@@ -2,7 +2,8 @@ import type { SharedMeal } from '@trainingai/shared/nutrition/label-payload';
 import { sharedIngredientToEntry } from '@trainingai/shared/nutrition/shared-meal-entry';
 import type { z } from 'zod';
 import type { FoodEntry } from './food-values.ts';
-import { SavedMealSchema } from './models.ts';
+import { normaliseFood } from './food-values.ts';
+import { foodSchema, SavedMealSchema } from './models.ts';
 
 /** What `NutritionStore.saveMeals` takes for one meal: the recipe, and the foods it names. */
 export type MealCopy = { payload: z.infer<typeof SavedMealSchema>; foods: FoodEntry[] };
@@ -21,8 +22,8 @@ const FOOD_NAME_MAX = 200;
  * per-ingredient arithmetic is the shared `sharedIngredientToEntry`, the one the current app's scan
  * copy uses.
  *
- * Returns null when the meal cannot be a valid saved meal (no ingredients, or an amount or portion
- * count outside what the saved-meal schema takes). Nothing is trimmed or rescaled to make it fit:
+ * Returns null when the meal cannot be a valid saved meal (no ingredients, an amount or portion
+ * count outside what the saved-meal schema takes, or a food the store would refuse). Nothing is trimmed or rescaled to make it fit:
  * a copy with different figures from its original would be wrong without anyone being able to tell.
  */
 export function sharedMealCopy(shared: SharedMeal, uuid: () => string): MealCopy | null {
@@ -35,12 +36,20 @@ export function sharedMealCopy(shared: SharedMeal, uuid: () => string): MealCopy
   for (const ingredient of shared.ingredients) {
     const { item, quantityMultiplier } = sharedIngredientToEntry(ingredient);
     const id = uuid();
-    foods.push({
+    const food = {
       ...item,
       name: item.name.trim().slice(0, FOOD_NAME_MAX) || 'Ingredient',
       id,
       quantityMultiplier: 1,
-    });
+    };
+    // The check `NutritionStore.saveMeals` makes on each food, run here too (it throws on a food
+    // past the per-100 g caps, which would fail the whole batch), so such a meal is skipped and counted.
+    try {
+      foodSchema.parse({ source: 'manual', ...normaliseFood(food, id) });
+    } catch {
+      return null;
+    }
+    foods.push(food);
     items.push({ foodItemId: id, quantityMultiplier });
   }
   const payload = SavedMealSchema.safeParse({ name, servings: shared.servings, items });
