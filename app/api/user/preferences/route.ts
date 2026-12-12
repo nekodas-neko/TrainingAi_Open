@@ -23,6 +23,8 @@ export async function PATCH(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  // No limit here (#4619 review): the web accent slider patches once per step while dragging (one
+  // sweep is over 120 requests), so any limit a person never meets is no limit.
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {

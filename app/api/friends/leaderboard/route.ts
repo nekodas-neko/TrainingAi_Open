@@ -10,6 +10,8 @@ import { DEFAULT_TZ, todayInTz, dateStrMidnightInTz, weekStartForDay } from '@tr
 import { computeDayStreak, streakRestGapFor } from '@trainingai/shared/workout/day-streak'
 import { longestWeeklyStreak } from '@trainingai/shared/workout/year-review'
 import { profileDisplayName } from '@trainingai/shared/greeting'
+import { rateLimit } from '@/lib/rate-limit'
+import { tooManyRequests } from '@/lib/api/route-errors'
 
 function getMondayUtc(tz: string): Date {
   return dateStrMidnightInTz(weekStartForDay(todayInTz(tz)), tz)
@@ -18,6 +20,7 @@ function getMondayUtc(tz: string): Date {
 export async function GET(_req: Request) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:friends-leaderboard`, 30, 60_000)) return tooManyRequests()
 
   const tz = session.user.timezone ?? DEFAULT_TZ
   const repo = await getRepositoryAsync()

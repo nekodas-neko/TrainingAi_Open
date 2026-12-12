@@ -12,9 +12,10 @@ import {
 } from '@trainingai/shared/nutrition/meal-split'
 import type { MealPlanDayType } from '@trainingai/shared/types/nutrition'
 import type { MealPlanVariantInput } from '@/lib/data/postgres/slices/meal-plans'
-import { invalidBodyResponse, invalidUuidResponse, routeErrorResponse } from '@/lib/api/route-errors'
+import { invalidBodyResponse, invalidUuidResponse, routeErrorResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { macrosForDayType } from '@trainingai/shared/nutrition/rest-day-macros'
+import { rateLimit } from '@/lib/rate-limit'
 
 // Meal counts and a reorder.
 const MAX_BODY_BYTES = 32 * 1024
@@ -50,6 +51,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:meal-plans-structure`, 30, 60_000)) return tooManyRequests()
   const { id } = await params
   const badId = invalidUuidResponse(id)
   if (badId) return badId

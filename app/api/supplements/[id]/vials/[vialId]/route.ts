@@ -4,7 +4,8 @@ import { isCalendarDate } from '@trainingai/shared/date-utils'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
-import { invalidUuidResponse, withRouteErrors } from '@/lib/api/route-errors'
+import { invalidUuidResponse, withRouteErrors, tooManyRequests } from '@/lib/api/route-errors'
+import { rateLimit } from '@/lib/rate-limit'
 
 const MAX_BODY_BYTES = 4 * 1024
 
@@ -22,6 +23,7 @@ const VialPatch = z.object({
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ vialId: string }> }) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:supplement-vials-write`, 60, 60_000)) return tooManyRequests()
   const { vialId } = await ctx.params
   const bad = invalidUuidResponse(vialId)
   if (bad) return bad
@@ -50,6 +52,7 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ vialId: s
 export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ vialId: string }> }) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:supplement-vials-write`, 60, 60_000)) return tooManyRequests()
   const { vialId } = await ctx.params
   const bad = invalidUuidResponse(vialId)
   if (bad) return bad

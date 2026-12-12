@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { SavedMealSchema } from '@trainingai/shared/validators/saved-meal'
-import { invalidBodyResponse, invalidUuidResponse, withRouteErrors } from '@/lib/api/route-errors'
+import { invalidBodyResponse, invalidUuidResponse, withRouteErrors, tooManyRequests } from '@/lib/api/route-errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { rateLimit } from '@/lib/rate-limit'
 
 // Same shape as the create route.
 // 64 KB, raised from 32 KB with Q-396. A capped thumbnail is 16 KB DECODED, which is ~21.3 KB of
@@ -15,6 +16,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:saved-meals-write`, 60, 60_000)) return tooManyRequests()
   const { id } = await params
   const badId = invalidUuidResponse(id)
   if (badId) return badId
@@ -42,6 +44,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:saved-meals-write`, 60, 60_000)) return tooManyRequests()
   const { id } = await params
   const badId = invalidUuidResponse(id)
   if (badId) return badId

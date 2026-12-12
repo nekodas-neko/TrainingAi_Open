@@ -6,8 +6,9 @@ import type { AiPrescription, AiPrescriptionExercise } from '@trainingai/shared/
 import { hasFullSessionRevert, fullSessionAlongside } from '@trainingai/shared/ai-periodization/prescription-figures'
 import { loadFigureSignals } from '@trainingai/shared/ai-periodization/signals'
 import { reportServerError } from '@/lib/observability'
-import { invalidUuidResponse } from '@/lib/api/route-errors'
+import { invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { rateLimit } from '@/lib/rate-limit'
 
 // `adjustments`, `dropThisCycle` and `dropPermanent` all carry a `.default([])` and **no `.max()`**,
 // so the schema bounds none of their lengths. Until they gain caps this byte limit is what bounds
@@ -42,6 +43,7 @@ export async function POST(
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:workout-review-apply`, 20, 60_000)) return tooManyRequests()
 
   const { sessionId: programSessionId } = await params
   const badId = invalidUuidResponse(programSessionId)

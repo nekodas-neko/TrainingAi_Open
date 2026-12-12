@@ -7,6 +7,8 @@ import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { isBusyError } from '@trainingai/shared/errors'
 import { logError } from '@/lib/observability/log-error'
 import { errorLog } from '@trainingai/shared/logger'
+import { rateLimit } from '@/lib/rate-limit'
+import { tooManyRequests } from '@/lib/api/route-errors'
 
 // A baseline completion marker.
 const MAX_BODY_BYTES = 8 * 1024
@@ -23,6 +25,7 @@ export async function POST(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:ai-periodization-baseline-complete`, 20, 60_000)) return tooManyRequests()
 
   let body: z.infer<typeof BodySchema>
   try {
