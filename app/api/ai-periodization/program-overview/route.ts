@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
-import { DEFAULT_TZ, todayInTz, toAestDateStr, daysBetweenDateStrs } from '@trainingai/shared/date-utils'
+import { DEFAULT_TZ, todayInTz, daysBetweenDateStrs } from '@trainingai/shared/date-utils'
+import { lastTrainedDay } from '@trainingai/shared/ai-periodization/last-trained'
 import { servePrescriptionState, holdPrescriptionUnderWay } from '@trainingai/shared/ai-periodization/prescription-expiry'
 import { sessionUnderWayCheck } from '@trainingai/shared/ai-periodization/session-under-way'
 import { programDeloadCheckOf, syncProgramPhase } from '@trainingai/shared/ai-periodization/program-phase'
@@ -42,10 +43,8 @@ export async function GET() {
     const state = stored && servedState && servedState.prescriptionAgedOut === true && underWayFor(ps.id)
       ? holdPrescriptionUnderWay(stored, now)
       : servedState
-    const lastCompleted = recentBySession[i].find(s => s.completedAt != null)
-    const lastTrainedDaysAgo = lastCompleted?.completedAt != null
-      ? daysBetweenDateStrs(toAestDateStr(lastCompleted.completedAt, tz), today)
-      : null
+    const lastDay = lastTrainedDay(recentBySession[i], tz)
+    const lastTrainedDaysAgo = lastDay != null ? daysBetweenDateStrs(lastDay, today) : null
     return {
       sessionId: ps.id,
       sessionName: ps.name,
