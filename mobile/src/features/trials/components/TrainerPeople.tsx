@@ -112,9 +112,15 @@ export function TrainerPeople({
           <AppText variant="eyebrow" tone="muted">
             Your requests
           </AppText>
-          {groups.sent.map((row) =>
-            person(row, endButton(row, `Cancel request to ${personName(row.otherUser)}`), 'Waiting for them to accept'),
-          )}
+          {groups.sent.map((row) => {
+            // Until they accept, the server tells the asker nothing about the person beyond what was typed.
+            const shown = row.otherUser.displayName ?? 'Someone you asked';
+            return person(
+              { ...row, otherUser: { ...row.otherUser, displayName: shown } },
+              endButton(row, `Cancel request to ${shown}`),
+              'Waiting for them to accept',
+            );
+          })}
         </Card>
       )}
       {groups.trainees.length > 0 && (

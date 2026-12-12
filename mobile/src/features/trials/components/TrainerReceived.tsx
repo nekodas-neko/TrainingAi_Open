@@ -66,7 +66,7 @@ export function TrainerReceived({
                 <AppButton title="Open in Programs" variant="surface" onPress={openPrograms} style={{ flex: 1 }} />
                 {!program.isActive && (
                   <AppButton
-                    title={`Make ${assignment.name} active`}
+                    title="Make active"
                     busy={action.busy}
                     onPress={() => activate(program)}
                     style={{ flex: 1 }}

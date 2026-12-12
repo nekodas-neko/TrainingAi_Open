@@ -141,6 +141,12 @@ DO $$
 DECLARE
   uid        uuid;
   fid        uuid;
+  coach_id   uuid;
+  pal_id     uuid;
+  guest_id   uuid;
+  rel_id     uuid;
+  prog_id    uuid;
+  sess_id    uuid;
   tz         text := 'Australia/Brisbane';
   today      date := (now() AT TIME ZONE 'Australia/Brisbane')::date;
   week_start date := ((now() AT TIME ZONE 'Australia/Brisbane')::date
@@ -259,6 +265,46 @@ BEGIN
     WHERE (requester_id = uid AND addressee_id = fid) OR (requester_id = fid AND addressee_id = uid)
   ) THEN
     INSERT INTO friendships (requester_id, addressee_id, status) VALUES (fid, uid, 'accepted');
+  END IF;
+
+  -- ── Trials: Training others (#2300). Made-up people: one the preview user trains (the friend above),
+  --    one who trains them and has sent a program (arrives switched off), one asking to be their
+  --    trainer, and one request they sent that nobody has answered yet. ───────────────────────────
+  SELECT id INTO coach_id FROM users WHERE email = 'coach@local.dev';
+  IF coach_id IS NULL THEN
+    INSERT INTO users (email, name, display_name, friend_code)
+    VALUES ('coach@local.dev', 'Sample Coach', 'Sample Coach', 'COACH001') RETURNING id INTO coach_id;
+  END IF;
+  SELECT id INTO pal_id FROM users WHERE email = 'pal@local.dev';
+  IF pal_id IS NULL THEN
+    INSERT INTO users (email, name, display_name, friend_code)
+    VALUES ('pal@local.dev', 'Sample Pal', 'Sample Pal', 'PAL00001') RETURNING id INTO pal_id;
+  END IF;
+  SELECT id INTO guest_id FROM users WHERE email = 'guest@local.dev';
+  IF guest_id IS NULL THEN
+    INSERT INTO users (email, name, display_name, friend_code)
+    VALUES ('guest@local.dev', 'Sample Guest', 'Sample Guest', 'GUEST001') RETURNING id INTO guest_id;
+  END IF;
+  INSERT INTO trainer_relationships (trainer_id, trainee_id, status) VALUES (uid, fid, 'accepted')
+    ON CONFLICT (trainer_id, trainee_id) DO NOTHING;
+  INSERT INTO trainer_relationships (trainer_id, trainee_id, status) VALUES (coach_id, uid, 'accepted')
+    ON CONFLICT (trainer_id, trainee_id) DO NOTHING;
+  INSERT INTO trainer_relationships (trainer_id, trainee_id, status) VALUES (pal_id, uid, 'pending')
+    ON CONFLICT (trainer_id, trainee_id) DO NOTHING;
+  INSERT INTO trainer_relationships (trainer_id, trainee_id, status) VALUES (uid, guest_id, 'pending')
+    ON CONFLICT (trainer_id, trainee_id) DO NOTHING;
+  SELECT id INTO rel_id FROM trainer_relationships WHERE trainer_id = coach_id AND trainee_id = uid;
+  IF NOT EXISTS (SELECT 1 FROM trainer_program_assignments WHERE relationship_id = rel_id) THEN
+    INSERT INTO programs (user_id, name, is_active, phase_mode, training_goal)
+    VALUES (uid, 'Coach strength block', false, 'manual', 'strength') RETURNING id INTO prog_id;
+    INSERT INTO program_sessions (program_id, name, position, icon) VALUES (prog_id, 'Lower', 0, 'Dumbbell') RETURNING id INTO sess_id;
+    INSERT INTO session_exercises (session_id, exercise_name, muscle_groups, position, exercise_role)
+    VALUES (sess_id, 'Back Squat', '{quads}', 0, 'primary'), (sess_id, 'Romanian Deadlift', '{hamstrings}', 1, 'secondary');
+    INSERT INTO program_sessions (program_id, name, position, icon) VALUES (prog_id, 'Upper', 1, 'Dumbbell') RETURNING id INTO sess_id;
+    INSERT INTO session_exercises (session_id, exercise_name, muscle_groups, position, exercise_role)
+    VALUES (sess_id, 'Bench Press', '{chest}', 0, 'primary'), (sess_id, 'Barbell Row', '{back}', 1, 'primary');
+    INSERT INTO trainer_program_assignments (relationship_id, program_id, created_at)
+    VALUES (rel_id, prog_id, now() - interval '2 days');
   END IF;
 
   -- ── Trials: made-up friend records for the PR wall, and tape measurements for their charts ───
