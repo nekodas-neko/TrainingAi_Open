@@ -1,5 +1,7 @@
 import type { PropsWithChildren } from 'react';
-import { KeyboardAvoidingView, ScrollView } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native';
+import { RevealScrollView } from './RevealScrollView';
+import { useKeyboardAvoidOffset } from './useKeyboardAvoidOffset';
 import { AppText } from './AppText';
 import { Stack } from './Stack';
 import { keyboardAvoidingBehavior } from './keyboard-avoid';
@@ -9,12 +11,16 @@ import { useTheme } from '../theme/ThemeProvider';
 // draws its header through PageLayout (#3760).
 export function Screen({ title, children }: PropsWithChildren<{ title: string }>) {
   const { theme } = useTheme();
+  const avoid = useKeyboardAvoidOffset();
   return (
     <KeyboardAvoidingView
+      ref={avoid.ref}
+      onLayout={avoid.onLayout}
+      keyboardVerticalOffset={avoid.keyboardVerticalOffset}
       behavior={keyboardAvoidingBehavior()}
       style={{ flex: 1 }}
     >
-      <ScrollView
+      <RevealScrollView
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         contentContainerStyle={{
@@ -34,7 +40,7 @@ export function Screen({ title, children }: PropsWithChildren<{ title: string }>
           <AppText variant="pageTitle">{title}</AppText>
         </Stack>
         {children}
-      </ScrollView>
+      </RevealScrollView>
     </KeyboardAvoidingView>
   );
 }

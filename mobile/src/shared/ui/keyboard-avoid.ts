@@ -10,6 +10,9 @@ export function keyboardAvoidingBehavior(): AvoidingBehavior {
   return 'padding';
 }
 
+/** Wait for the container's keyboard padding to lay out before measuring (#4590). */
+export const REVEAL_SETTLE_MS = 120;
+
 /** Room kept under a focused box for its message and a finger's width of air. */
 export const KEYBOARD_REVEAL_MARGIN = 64;
 
@@ -34,4 +37,14 @@ export function offsetToRevealBox(input: {
   // A box taller than the space left shows its top, not its bottom.
   const target = Math.min(bottom - visibleHeight, contentY);
   return target > offset ? target : null;
+}
+
+/**
+ * The `keyboardVerticalOffset` that makes React Native's overlap maths use window coordinates:
+ * the view's top in the window minus the `y` its layout reports (relative to its parent).
+ * Unmeasured values give 0 (no offset).
+ */
+export function keyboardOffsetFor(windowY: number, frameY: number): number {
+  if (!Number.isFinite(windowY) || !Number.isFinite(frameY)) return 0;
+  return Math.max(0, windowY - frameY);
 }

@@ -31,6 +31,8 @@ const stubbed = new Set([
   './Icon',
   './useAndroidBack',
   './ReorderScrollView',
+  './RevealScrollView',
+  './useKeyboardAvoidOffset',
   './NestedScrollGesture',
   './HealthArtwork',
   './PageGradient',

@@ -15,7 +15,7 @@ import {
   type ScrollViewProps,
 } from 'react-native';
 
-import { useRevealFocusedBox } from './useRevealFocusedBox';
+import { readScrollOffset, useRevealFocusedBox } from './useRevealFocusedBox';
 
 type DragScroll = {
   begin: (pageY: number, onScroll: (delta: number) => void) => void;
@@ -65,34 +65,18 @@ export function ReorderScrollView({
     drag.current = null;
   };
   useEffect(() => stop, []);
-  // The tracked offset can be stale (the handler is off at rest, and a fling can end unseen), so
-  // the real one is the gap between the scroll view's top and its content's top in the window.
   const readOffset = useCallback((then: (offset: number) => void) => {
-    // getInnerViewRef is on the runtime ScrollView but missing from its type declarations.
-    const scroller = view.current as
-      | (ScrollView & {
-          getInnerViewRef?: () => {
-            measureInWindow?: (cb: (x: number, y: number) => void) => void;
-          } | null;
-        })
-      | null;
-    const outer = scroller?.getNativeScrollRef?.();
-    const inner = scroller?.getInnerViewRef?.();
-    if (!outer || !inner?.measureInWindow) return;
-    outer.measureInWindow((_, top, __, height) => {
+    readScrollOffset(view, (offset, top, height) => {
       geometry.current.top = top;
       geometry.current.height = height;
-      inner.measureInWindow?.((___, contentTop) => {
-        const offset = Math.max(0, top - contentTop);
-        geometry.current.offset = offset;
-        then(offset);
-      });
+      geometry.current.offset = offset;
+      then(offset);
     });
   }, []);
   useEffect(() => {
     if (trackScroll) readOffset(() => {});
   }, [trackScroll, readOffset]);
-  useRevealFocusedBox(view, readOffset);
+  useRevealFocusedBox(view);
   const control = useMemo<DragScroll>(
     () => ({
       begin(pageY, onDragScroll) {

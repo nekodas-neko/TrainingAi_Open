@@ -26,7 +26,9 @@ export function digestCardText(input: {
 export function dayTotalsHeading(date: string, today: string): string {
   if (date === today) return 'Today’s totals';
   if (date === shiftDateStr(today, -1)) return 'Yesterday’s totals';
-  return `${formatDateDisplay(date, 'long')} totals`;
+  // The shared formatter has no year, so a day from an earlier year gets it added.
+  const year = date.slice(0, 4) === today.slice(0, 4) ? '' : ` ${date.slice(0, 4)}`;
+  return `Totals for ${formatDateDisplay(date, 'long')}${year}`;
 }
 
 export const TRENDS_OFFLINE = 'You’re offline, so the comparison with the last week can’t load.';

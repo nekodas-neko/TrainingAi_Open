@@ -20,8 +20,12 @@ test('yesterday’s card says so', () => {
 });
 
 test('an older day is headed with its date from the shared formatter', () => {
-  assert.equal(dayTotalsHeading('2026-12-07', today), 'Monday 7 December totals');
-  assert.equal(dayTotalsHeading('2026-11-30', today), 'Monday 30 November totals');
+  assert.equal(dayTotalsHeading('2026-12-07', today), 'Totals for Monday 7 December');
+  assert.equal(dayTotalsHeading('2026-11-30', today), 'Totals for Monday 30 November');
+});
+
+test('a day from an earlier year carries its year', () => {
+  assert.equal(dayTotalsHeading('2025-12-08', today), 'Totals for Monday 8 December 2025');
 });
 
 test('the digest card says it is only written for today on a past day', () => {
