@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
+import { FriendMealLibraries, friendMealLibraries } from '../src/features/social/data/FriendMealLibraries.ts';
 import { SocialActions } from '../src/features/social/data/SocialActions.ts';
 import {
   feedSpec,
@@ -213,4 +214,25 @@ test('weekly streak ranks use weeks and all-time streaks use days', () => {
   assert.equal(rankValue(row, 'weekly', 'streak'), 3);
   assert.equal(rankLabel(3, 'weekly', 'streak'), '3 weeks');
   assert.equal(rankLabel(9, 'alltime', 'streak'), '9 days');
+});
+
+test('removing or declining a friend forgets their meal library (#2218)', async () => {
+  for (const kind of ['remove', 'decline'] as const) {
+    const f = fixture();
+    const row = { ...incoming, status: kind === 'remove' ? ('accepted' as const) : incoming.status };
+    await f.resources.replace(friendsSpec, { friendships: [row] });
+    const forgotten: string[] = [];
+    const real = FriendMealLibraries.prototype.forget;
+    FriendMealLibraries.prototype.forget = function (id: string) {
+      forgotten.push(id);
+      return real.call(this, id);
+    };
+    try {
+      await f.service.change(kind, row.id, row);
+    } finally {
+      FriendMealLibraries.prototype.forget = real;
+    }
+    assert.deepEqual(forgotten, [row.id], kind);
+    assert.ok(friendMealLibraries(f.resources));
+  }
 });

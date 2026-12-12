@@ -1164,7 +1164,14 @@ export class WorkoutResources {
     }
     return data;
   }
+  private cancelHooks = new Set<() => void>();
+  /** Runs `hook` when this connection ends (sign-out or another account), for state held outside it. */
+  onCancel(hook: () => void) {
+    this.cancelHooks.add(hook);
+  }
   cancel() {
+    this.cancelHooks.forEach((hook) => hook());
+    this.cancelHooks.clear();
     this.invalidationListeners.clear();
     this.generation++;
     this.entries.clear();

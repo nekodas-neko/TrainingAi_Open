@@ -2,6 +2,7 @@ import { formatCount, formatLifetimeDistance, formatLifetimeVolume, formatXp } f
 import { plural } from '@trainingai/shared/format/plural';
 import { levelProgress } from '@trainingai/shared/achievement-display';
 import { useState } from 'react';
+import { View } from 'react-native';
 import { z } from 'zod';
 import {
   AppText,
@@ -10,6 +11,7 @@ import {
   Card,
   Grid,
   Icon,
+  ListRow,
   PageLayout,
   ProgressBar,
   Sheet,
@@ -21,27 +23,51 @@ import {
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
-import { friendProfileSpec, titleLabel, achievementSchema } from '../data/models';
+import { friendProfileSpec, friendsSpec, titleLabel, achievementSchema } from '../data/models';
+import { friendshipWith, mealsRowPending } from '../data/friend-meals';
+import { useFriendMeals } from '../data/useFriendMeals';
 export function FriendProfileScreen({
   userId,
   onBack,
+  openMeals,
 }: {
   userId: string;
   onBack: () => void;
+  openMeals: () => void;
 }) {
   const valid = z.uuid().safeParse(userId);
   return valid.success ? (
-    <Profile userId={valid.data} onBack={onBack} />
+    <Profile userId={valid.data} onBack={onBack} openMeals={openMeals} />
   ) : (
     <PageLayout title="Profile" onBack={onBack}>
       <StateCard title="Profile unavailable" message="This profile address is invalid." />
     </PageLayout>
   );
 }
-function Profile({ userId, onBack }: { userId: string; onBack: () => void }) {
+function Profile({
+  userId,
+  onBack,
+  openMeals,
+}: {
+  userId: string;
+  onBack: () => void;
+  openMeals: () => void;
+}) {
   const state = useWorkoutResource(friendProfileSpec(userId)),
     profile = state.data,
     { theme } = useTheme();
+  // #2218: the Meals row is there only when the server lets this friend's library be read, so a
+  // friend who has not shared looks as they always did.
+  const friends = useWorkoutResource(friendsSpec);
+  const friendship = friendshipWith(friends.data?.friendships, userId);
+  const library = useFriendMeals(friendship?.id ?? null);
+  const savedMeals = library.meals?.length ?? 0;
+  const mealsPending = mealsRowPending({
+    friendsLoaded: friends.data !== null,
+    friendsFailed: !!friends.error,
+    hasFriendship: !!friendship,
+    library,
+  });
   const [selected, setSelected] = useState<z.infer<typeof achievementSchema> | null>(null);
   const xpProgress = profile
     ? levelProgress(profile.xp, profile.currentLevelXp, profile.nextLevelXp)
@@ -133,6 +159,38 @@ function Profile({ userId, onBack }: { userId: string; onBack: () => void }) {
                 </Card>
               ))}
             </Grid>
+            {mealsPending && (
+              // Holds the Meals row's height until the answer is known, so nothing below it jumps.
+              <View
+                aria-hidden
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                pointerEvents="none"
+                style={{ opacity: 0 }}
+              >
+                <Card padded={false}>
+                  <ListRow
+                    leading={<Icon name="nutrition" tone="brand" />}
+                    title="Meals"
+                    subtitle="0 saved meals you can copy"
+                    trailing={<Icon name="forward" tone="muted" />}
+                    divider={false}
+                  />
+                </Card>
+              </View>
+            )}
+            {savedMeals > 0 && (
+              <Card padded={false}>
+                <ListRow
+                  leading={<Icon name="nutrition" tone="brand" />}
+                  title="Meals"
+                  subtitle={`${plural(savedMeals, 'saved meal', 'saved meals')} you can copy`}
+                  trailing={<Icon name="forward" tone="muted" />}
+                  onPress={openMeals}
+                  divider={false}
+                />
+              </Card>
+            )}
             <Card>
               <AppText variant="eyebrow" tone="muted">
                 Trophy Case

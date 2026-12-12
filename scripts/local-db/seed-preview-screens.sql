@@ -267,6 +267,44 @@ BEGIN
     INSERT INTO friendships (requester_id, addressee_id, status) VALUES (fid, uid, 'accepted');
   END IF;
 
+  -- ── The friend shares a made-up meal library (#2218), and the viewer already has one of them ──
+  UPDATE users SET preferences = preferences || '{"shareMealLibrary": true}'::jsonb
+    WHERE id = fid AND preferences->>'shareMealLibrary' IS DISTINCT FROM 'true';
+  IF NOT EXISTS (SELECT 1 FROM saved_meals WHERE user_id = fid) THEN
+    DECLARE
+      f1 uuid; f2 uuid; f3 uuid; f4 uuid; m1 uuid; m2 uuid;
+    BEGIN
+      INSERT INTO food_items (user_id, name, serving_size_g, calories, protein_g, carbs_g, fat_g, source)
+        VALUES (fid, 'Sample chicken breast', 100, 165, 31, 0, 3.6, 'manual') RETURNING id INTO f1;
+      INSERT INTO food_items (user_id, name, serving_size_g, calories, protein_g, carbs_g, fat_g, source)
+        VALUES (fid, 'Sample cooked rice', 100, 130, 2.7, 28, 0.3, 'manual') RETURNING id INTO f2;
+      INSERT INTO food_items (user_id, name, serving_size_g, calories, protein_g, carbs_g, fat_g, source)
+        VALUES (fid, 'Sample rolled oats', 100, 370, 13, 60, 7, 'manual') RETURNING id INTO f3;
+      INSERT INTO food_items (user_id, name, serving_size_g, calories, protein_g, carbs_g, fat_g, source)
+        VALUES (fid, 'Sample natural yoghurt', 100, 60, 4, 5, 3, 'manual') RETURNING id INTO f4;
+      INSERT INTO saved_meals (user_id, name, servings, created_at)
+        VALUES (fid, 'Sample chicken rice bowl', 2, now() - interval '3 days') RETURNING id INTO m1;
+      INSERT INTO saved_meal_items (saved_meal_id, food_item_id, quantity_multiplier)
+        VALUES (m1, f1, 3), (m1, f2, 4);
+      INSERT INTO saved_meals (user_id, name, servings, created_at)
+        VALUES (fid, 'Sample overnight oats', 1, now() - interval '5 days') RETURNING id INTO m2;
+      INSERT INTO saved_meal_items (saved_meal_id, food_item_id, quantity_multiplier)
+        VALUES (m2, f3, 0.6), (m2, f4, 1.5);
+    END;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM saved_meals WHERE user_id = uid AND name = 'Sample overnight oats') THEN
+    DECLARE
+      g1 uuid; g2 uuid; n1 uuid;
+    BEGIN
+      INSERT INTO food_items (user_id, name, serving_size_g, calories, protein_g, carbs_g, fat_g, source)
+        VALUES (uid, 'Sample rolled oats', 100, 370, 13, 60, 7, 'manual') RETURNING id INTO g1;
+      INSERT INTO food_items (user_id, name, serving_size_g, calories, protein_g, carbs_g, fat_g, source)
+        VALUES (uid, 'Sample natural yoghurt', 100, 60, 4, 5, 3, 'manual') RETURNING id INTO g2;
+      INSERT INTO saved_meals (user_id, name, servings) VALUES (uid, 'Sample overnight oats', 1) RETURNING id INTO n1;
+      INSERT INTO saved_meal_items (saved_meal_id, food_item_id, quantity_multiplier)
+        VALUES (n1, g1, 0.6), (n1, g2, 1.5);
+    END;
+  END IF;
   -- ── Trials: Training others (#2300). Made-up people: one the preview user trains (the friend above),
   --    one who trains them and has sent a program (arrives switched off), one asking to be their
   --    trainer, and one request they sent that nobody has answered yet. ───────────────────────────
