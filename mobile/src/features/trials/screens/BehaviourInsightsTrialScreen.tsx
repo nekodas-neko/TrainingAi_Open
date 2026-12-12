@@ -1,0 +1,102 @@
+import { useState } from 'react';
+import { todayInTz } from '@trainingai/shared/date-utils';
+import {
+  AppText,
+  Card,
+  ChipPicker,
+  KeyValueGrid,
+  PageLayout,
+  Skeleton,
+  Stack,
+  StateCard,
+  StatusIndicator,
+  TabPanel,
+} from '../../../shared/ui';
+import { useTheme } from '../../../shared/theme/ThemeProvider';
+import { useWorkoutContext } from '../../workouts/WorkoutProvider';
+import { MORNING_METRICS, NOT_INCLUDED, SAYS, behaviourRows, type MetricKey } from '../data/behaviour-trial';
+import { trialView } from '../data/trial-state';
+import { useTrialGate } from '../data/useTrials';
+import { useTrialResource } from '../data/useTrialResource';
+import { yearRowsSpec } from '../data/year-rows';
+import { TrialOff } from '../components/TrialOff';
+
+/**
+ * Trial: how the mornings after days with more steps, water or protein than your own usual compare
+ * with the mornings after days with less, over the last 90 days. Reads the year of body rows the app
+ * already reads. Shows a difference only with at least five days on each side.
+ */
+export function BehaviourInsightsTrialScreen({ onBack }: { onBack: () => void }) {
+  const { theme } = useTheme();
+  const { timezone } = useWorkoutContext();
+  const today = todayInTz(timezone);
+  const gate = useTrialGate('behaviour-insights', today);
+  const state = useTrialResource(yearRowsSpec(today), gate);
+  const [metric, setMetric] = useState<MetricKey>('rhr');
+  const rows = state.data ? behaviourRows(state.data.measuredOverview ?? [], metric, today) : null;
+  const shown = trialView({ gate, hasData: !!rows, loading: state.loading, empty: false });
+  return (
+    <PageLayout
+      title="Behaviour insights"
+      subtitle="Trial · last 90 days"
+      onBack={onBack}
+      actions={
+        gate === 'on' ? (
+          <StatusIndicator
+            label="Behaviour insights"
+            busy={state.loading}
+            error={state.data ? state.error : null}
+            onRetry={state.refresh}
+          />
+        ) : undefined
+      }
+    >
+      <TabPanel refreshing={state.refreshing} onRefresh={gate === 'on' ? state.refresh : undefined}>
+        <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
+          {shown === 'off' ? (
+            <TrialOff />
+          ) : shown === 'loading' ? (
+            <Card>
+              <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
+            </Card>
+          ) : shown === 'failed' || !rows ? (
+            <StateCard
+              error
+              title="Couldn’t load your readings"
+              message="Check your connection and try again."
+              action="Retry"
+              loading={state.refreshing}
+              onAction={state.refresh}
+            />
+          ) : (
+            <>
+              <AppText tone="muted">{SAYS}</AppText>
+              <ChipPicker
+                label="Morning reading"
+                value={metric}
+                options={MORNING_METRICS.map((entry) => ({ label: entry.label, value: entry.key }))}
+                onChange={(value) => value && setMetric(value)}
+                horizontal
+              />
+              {rows.map((row) => (
+                <Card key={row.key}>
+                  <AppText variant="heading">{row.title}</AppText>
+                  <AppText variant="label" tone={row.enough ? undefined : 'muted'}>
+                    {row.headline}
+                  </AppText>
+                  {row.enough && <KeyValueGrid rows={row.lines.map((line) => ({ label: line.label, value: line.text }))} />}
+                  <AppText variant="caption" tone="muted">
+                    {row.rule}
+                  </AppText>
+                </Card>
+              ))}
+              <AppText variant="caption" tone="muted">
+                {NOT_INCLUDED}
+              </AppText>
+            </>
+          )}
+        </Stack>
+      </TabPanel>
+    </PageLayout>
+  );
+}

@@ -221,6 +221,8 @@ function screenList(ids) {
     ['trial-movement', route('More', { screen: 'more-trial-movement' })],
     ['trial-pr-wall', route('More', { screen: 'more-trial-pr-wall' })],
     ['trial-tape', route('More', { screen: 'more-trial-tape' })],
+    ['trial-behaviour', route('More', { screen: 'more-trial-behaviour' })],
+    ['trial-experiment', route('More', { screen: 'more-trial-experiment' })],
     ['settings', route('More', { screen: 'settings' })],
     ['more-data', route('More', { screen: 'more-data' })],
     ['more-about', route('More', { screen: 'more-about' })],

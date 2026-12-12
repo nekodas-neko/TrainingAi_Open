@@ -17,6 +17,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'movement-balance': () => [],
   'friends-pr-wall': () => [],
   'tape-measurements': yearRows,
+  'behaviour-insights': yearRows,
+  'self-experiments': yearRows,
 };
 
 /** Removes the trial's saved copies from the phone, whatever day each was taken on. */
