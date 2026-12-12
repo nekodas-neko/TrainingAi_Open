@@ -1,3 +1,4 @@
+import { formatCount } from '@trainingai/shared/format/number';
 import { View } from 'react-native';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { AppButton, AppText, Badge, Icon, ListRow, Stack } from '../../../shared/ui';
@@ -51,7 +52,7 @@ export function FriendMealRow({
                 {ingredient.name}
               </AppText>
               <AppText variant="caption" tone="muted">
-                {Math.round(ingredient.weightG).toLocaleString()} g
+                {formatCount(ingredient.weightG)} g
               </AppText>
             </Stack>
           ))}

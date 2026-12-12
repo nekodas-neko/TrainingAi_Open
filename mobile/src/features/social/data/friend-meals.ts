@@ -1,3 +1,4 @@
+import { formatKcal } from '@trainingai/shared/format/number';
 import { plural } from '@trainingai/shared/format/plural';
 import { text as foldedName } from '@trainingai/shared/nutrition/food-item-identity';
 import type { SharedMeal } from '@trainingai/shared/nutrition/label-payload';
@@ -55,7 +56,7 @@ export function friendMealSubtitle(meal: SharedMeal) {
   const f = portionFigures(meal);
   return [
     meal.servings > 1 ? plural(meal.servings, 'portion', 'portions') : null,
-    `${f.calories.toLocaleString()} kcal`,
+    formatKcal(f.calories),
     `P ${f.proteinG} C ${f.carbsG} F ${f.fatG} per portion`,
   ]
     .filter(Boolean)

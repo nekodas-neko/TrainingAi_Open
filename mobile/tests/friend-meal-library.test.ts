@@ -125,9 +125,10 @@ function fixture() {
     },
     post: async (_path: string, body: unknown) => {
       if (!online) throw new Error('offline');
-      const op = (
+      const ops = (
         body as { mutations: { domain: string; date: string; payload: Record<string, unknown> }[] }
-      ).mutations[0];
+      ).mutations;
+      for (const op of ops) {
       sent.push(op);
       if (op.domain === 'food_logs') {
         logs.push(
@@ -155,7 +156,8 @@ function fixture() {
           }),
         );
       }
-      return { processed: 1, errors: [] };
+      }
+      return { processed: ops.length, errors: [] };
     },
   };
   const make = () =>
