@@ -116,6 +116,9 @@ export function StrengthLevelsTrialScreen({ onBack }: { onBack: () => void }) {
             />
           ) : (
             <>
+              <AppText variant="caption" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
+                Compared with your latest weight, {formatKg(bodyweightKg, { trim: true })}.
+              </AppText>
               {rows.map((row) => {
                 const unit = unitOfLift(row.exerciseName);
                 const next = row.result.next;
@@ -126,8 +129,7 @@ export function StrengthLevelsTrialScreen({ onBack }: { onBack: () => void }) {
                       <AppText variant="label">{levelText(row.result)}</AppText>
                     </Stack>
                     <AppText variant="caption" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
-                      {oneRmTextIn(row.oneRmKg, 'weighted', unit)} est. 1RM · {ratioText(row.result.ratio)} ·{' '}
-                      {formatKg(bodyweightKg, { trim: true })}
+                      {oneRmTextIn(row.oneRmKg, 'weighted', unit)} est. 1RM · {ratioText(row.result.ratio)}
                     </AppText>
                     <ProgressBar value={next ? next.progress : 1} />
                     <AppText variant="caption" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
