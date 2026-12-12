@@ -36,7 +36,7 @@ function spyDb<T extends object>(target: T): T {
           const a = arm.on
           const armed = !!a && a.op === p && a.table === table
           const flip = async () => { if (arm.on === a && a) { arm.on = null; await a.flip(t as never) } }
-          return lazy(builder, armed, flip)
+          return lazy(builder as object, armed, flip)
         }
       }
       return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(t) : v
