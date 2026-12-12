@@ -5,6 +5,7 @@ import { capitalize } from '@trainingai/shared/format/capitalize';
 import { MOBILE_CALLBACKS } from '../../features/account/session';
 import type { AuthPlatform, MobileClient } from '../../features/account/session';
 import { resolveDeviceId } from '../../features/account/device-id';
+import { clearMapTiles } from '../../features/activities/data/map-tiles';
 import { homeWidgets } from '../widgets/platform';
 import { openLocalStorage } from '../../core/storage/open';
 import { RING_ALERT_KEY, clearRingAlertFired } from '../../features/devices/data/ring-battery';
@@ -143,6 +144,7 @@ export const authPlatform: AuthPlatform = {
     const storage = await openLocalStorage();
     if (userId === null) await storage.clearAllAccounts();
     else await storage.clearAccount(origin, userId);
+    await clearMapTiles();
     homeWidgets?.clearSnapshot();
   },
   async wipeOtherAccountData(origin, userId) {

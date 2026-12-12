@@ -1,3 +1,4 @@
+import { clearMapTiles } from '../../activities/data/map-tiles';
 import { useSyncExternalStore } from 'react';
 import { useHealthData } from '../../health/data/HealthDataProvider';
 import { useHome } from '../../home/data/HomeProvider';
@@ -99,6 +100,7 @@ export function useNativeDataActions() {
     download?.stop();
     resources?.cancel();
     await storage.clearAccount(connection.origin, connection.userId);
+    await clearMapTiles();
   }
   return { pending, strapRefused, busy, error, message, finishedAt, sync, clearAccount };
 }
