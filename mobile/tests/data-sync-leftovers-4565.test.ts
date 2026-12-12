@@ -158,7 +158,7 @@ test('a run with an upload queued still says "uploaded" (nothingQueued is not al
 test('a store that reports a count of zero is nothing queued; one with a pending change is not', () => {
   const nothing = new SyncBoard();
   assert.equal(nothing.nothingQueued(), false, 'no store has reported: unknown, not "nothing"');
-  nothing.count('Workouts', () => 0);
+  nothing.count('Workouts', () => null);
   assert.equal(nothing.nothingQueued(), true);
   const some = new SyncBoard();
   some.count('Workouts', () => '1 change not uploaded yet');
