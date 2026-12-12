@@ -19,11 +19,11 @@ export type Block =
 const INLINE =
   /`([^`]+)`|\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)|\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*)|__(?=\S)(.+?)(?<=\S)__|\*(?=[^\s*])(.+?)(?<=[^\s*])\*|(?<![\w])_(?=[^\s_])(.+?)(?<=[^\s_])_(?![\w])/;
 
-/** Only web links are opened; anything else (javascript:, intent:, file:) is shown as plain text. */
+/** Only https links are opened; anything else (javascript:, intent:, file:) is shown as plain text. */
 export function safeLinkHref(href: string): string | null {
   try {
     const url = new URL(href);
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+    return url.protocol === 'https:' ? url.href : null;
   } catch {
     return null;
   }
