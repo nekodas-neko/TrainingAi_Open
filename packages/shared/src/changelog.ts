@@ -6,6 +6,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.541.0",
+    date: "2026-12-12",
+    changes: [
+      "TrainingAi Preview: a Trials section, at More → Trials, holds features to try before they join the app. Each one is off until you switch it on, and nothing else changes until you do: movement balance, friends' PR wall, tape measurements, behaviour insights (what your logged habits go with the next morning, with how many days each is based on), two-week self-experiments, strength levels per lift, and your month in a few figures with a Share button. This needs the new Preview build.",
+      "TrainingAi Preview: training others, in Trials. Ask a friend by email or friend code to be your trainee, build a program for them from one of yours and send it (it arrives in their account switched off), and see the programs a trainer sent you, with Make active and Undo. Either of you can end it at any time. This needs the new Preview build and this server release, which adds two database tables (nothing is changed or deleted).",
+      "TrainingAi Preview: a friend's meal library. In Nutrition settings you can let friends see and copy your saved meals; it is off unless you turn it on. A friend who shares shows a Meals row on their profile, and you can copy their meals into yours one at a time or all at once, which skips the ones you already have. This needs the new Preview build.",
+      "TrainingAi Preview: finishing a baseline now gets its first AI plan from the phone app too, as it did on the web.",
+      "TrainingAi Preview: the keyboard no longer covers the box you are typing in on Android, \"1 points\" reads \"1 point\", and End of Day works on a past day. Nutrition's Retry works again, a session's last-done date counts its latest workout, DEXA figures take a comma, and Data & Sync says what failed without connection details. This needs the new Preview build.",
+      "Both apps: the Coach's lift change card shows Undo on the applied line and does not offer a change that would do nothing, and a run shows one heart-rate range.",
+      "TrainingAi Preview: the rest-day widget's Train instead opens Home and asks before switching the day. This needs the new Preview build.",
+      "Behind the scenes: fixes from the daily security review. Write routes have per-minute limits, a check makes sure every route asks who is signed in, several writes check the owner in the write itself, the Capacitor library is updated, map tiles stay out of the phone's backup, and the phone keeps one device id when you sign out and back in. Nothing else you see changes.",
+    ],
+  },
+  {
     version: "1.540.0",
     date: "2026-12-12",
     changes: [
