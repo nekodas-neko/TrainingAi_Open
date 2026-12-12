@@ -1579,6 +1579,8 @@ export interface WorkoutRepository {
   getRecentSessionsOfType(userId: string, programSessionId: string, limit: number): Promise<Array<{
     id: string; startedAt: Date; completedAt: Date | null; sessionName: string; pausedSec?: number | null
   }>>
+  /** #4597: the newest completed (live) workout's completion time per program session; a session with none is absent. */
+  getLastCompletedWorkoutBySession(userId: string, programSessionIds: string[]): Promise<Map<string, Date>>
   getSetLogsForSessions(workoutSessionIds: string[]): Promise<Array<{
     workoutSessionId: string; exerciseName: string; setNumber: number;
     rpe: number | null; reps: number; intensityPct: number | null; setTimeSec: number | null

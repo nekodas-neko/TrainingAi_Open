@@ -16,6 +16,7 @@ const styles = [{ id: 'style-1', name: 'Standard', sets: [{ pct: 80, reps: 8, re
 const answers: Record<string, () => unknown> = {
   getNextSession: () => ({ isRestDay: false, session: sess, reason: '', program: prog }),
   getActiveProgram: () => prog,
+  getLastCompletedWorkoutBySession: () => new Map(),
   listProgressionStyles: () => styles,
   listExerciseLibrary: () => [{ name: 'Made Up Press', equipment: ['Barbell'], muscles: [] }],
   getProgramPhaseState: () => ({ phases: [], sessionCounts: new Map() }),

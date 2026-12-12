@@ -1,4 +1,4 @@
-import { eq, and, inArray, asc, desc, sql, isNull, gte } from 'drizzle-orm'
+import { eq, and, inArray, asc, desc, sql, isNull, isNotNull, gte } from 'drizzle-orm'
 import { NotFoundError, BusyError } from '@trainingai/shared/errors'
 import { lockLiftWrites, lockWait, readLockWait, tryLiftWrites } from '../../../coach/lock-wait'
 import { isLockWaitTimeout } from '@/lib/api/route-errors'
@@ -1269,6 +1269,33 @@ export async function getRecentSessionsOfType(db: Db, userId: string, programSes
     ))
     .orderBy(desc(s.workoutSessions.startedAt))
     .limit(limit)
+}
+
+/**
+ * #4597: the newest COMPLETED workout of each program session, one row per session that has one, for
+ * the Workout card's "Last done". Newest by start, as `getRecentSessionsOfType` orders; a deleted
+ * workout is never one. Read separately from the newest-N list because a run of unfinished workouts
+ * would push an older completed one out of that list and turn "last done" into "never trained".
+ * Scoped to the user, whatever ids the caller passes.
+ */
+export async function getLastCompletedWorkoutBySession(db: Db, userId: string, programSessionIds: string[]): Promise<Map<string, Date>> {
+  if (programSessionIds.length === 0) return new Map()
+  const rows = await db
+    .selectDistinctOn([s.workoutSessions.programSessionId], {
+      programSessionId: s.workoutSessions.programSessionId,
+      completedAt: s.workoutSessions.completedAt,
+    })
+    .from(s.workoutSessions)
+    .where(and(
+      eq(s.workoutSessions.userId, userId),
+      inArray(s.workoutSessions.programSessionId, programSessionIds),
+      isNull(s.workoutSessions.deletedAt),
+      isNotNull(s.workoutSessions.completedAt),
+    ))
+    .orderBy(s.workoutSessions.programSessionId, desc(s.workoutSessions.startedAt))
+  const out = new Map<string, Date>()
+  for (const r of rows) if (r.programSessionId != null && r.completedAt != null) out.set(r.programSessionId, r.completedAt)
+  return out
 }
 
 export async function getSetLogsForSessions(db: Db, workoutSessionIds: string[]): Promise<Array<{

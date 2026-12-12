@@ -11,7 +11,7 @@ test('the required DEXA box takes a comma and a point', () => {
   assert.equal(requiredFieldValid('dexa', '12.5'), true);
 });
 
-test('the required box refuses the thousands-style comma and empty text', () => {
+test('the required box takes a plain number and refuses "1,500", empty, half-typed and out-of-range text', () => {
   assert.equal(requiredFieldValid('rmr', '1,500'), false);
   assert.equal(requiredFieldValid('rmr', '1500'), true);
   assert.equal(requiredFieldValid('dexa', ''), false);

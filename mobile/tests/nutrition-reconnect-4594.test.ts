@@ -144,3 +144,75 @@ test('nothing logged offline is lost or sent twice when the views are read again
   assert.equal(s.store.getSnapshot().operations.length, 0, 'nothing left waiting');
   assert.deepEqual(errored(s), []);
 });
+
+// Review round 1.
+const { REFRESH_ALL_CONCURRENCY } = await import('../src/features/nutrition/data/NutritionStore.ts');
+const { setup: setupAt } = await import('./nutrition-fixture-4427.ts');
+
+test('a supplements error from yesterday is cleared by today\'s successful read', async () => {
+  // Supplements are always read for "today", so a failure stored as supplements:D is never
+  // repeated under that key once the day has turned.
+  let t = Date.parse('2026-10-11T13:00:00Z'); // 23:00 on the 11th, Brisbane
+  const s = setupAt(() => t);
+  let offline = false;
+  const live = s.connection.get;
+  s.connection.get = async (path: string, query?: Record<string, string>) => {
+    if (offline && path.endsWith('/api/supplements')) {
+      connectivity.failed(down());
+      throw down();
+    }
+    return live(path, query);
+  };
+  await s.store.initialize();
+  offline = true;
+  await s.store.refresh('supplements', '2026-10-11');
+  assert.deepEqual(errored(s), ['supplements:2026-10-11']);
+  // Past Brisbane midnight, and the connection is back.
+  t += 2 * 3_600_000;
+  offline = false;
+  clock = t;
+  await s.store.refreshAll('2026-10-12', true);
+  assert.deepEqual(errored(s), [], 'errors left: ' + errored(s).join(', '));
+});
+
+test('a supplements failure after midnight leaves one supplements error, not one per day', async () => {
+  let t = Date.parse('2026-10-11T13:00:00Z');
+  const s = setupAt(() => t);
+  let offline = true;
+  const live = s.connection.get;
+  s.connection.get = async (path: string, query?: Record<string, string>) => {
+    if (offline && path.endsWith('/api/supplements')) throw down();
+    return live(path, query);
+  };
+  await s.store.initialize();
+  await s.store.refresh('supplements', '2026-10-11');
+  t += 2 * 3_600_000;
+  await s.store.refresh('supplements', '2026-10-12', true);
+  assert.deepEqual(errored(s), ['supplements:2026-10-12']);
+  offline = false;
+});
+
+test('refreshAll reads at most a few views at once, however many days failed', async () => {
+  const s = setupAt();
+  await s.store.initialize();
+  let live = 0;
+  let peak = 0;
+  let failing = true;
+  const real = s.connection.get;
+  s.connection.get = async (path: string, query?: Record<string, string>) => {
+    if (failing) throw down();
+    live++;
+    peak = Math.max(peak, live);
+    await new Promise((r) => setImmediate(r));
+    live--;
+    return real(path, query);
+  };
+  const days = Array.from({ length: 12 }, (_, i) => `2026-09-${String(10 + i).padStart(2, '0')}`);
+  for (const day of days) for (const kind of sheetKinds) await s.store.refresh(kind, day);
+  assert.ok(errored(s).length >= days.length * sheetKinds.length);
+  failing = false;
+  await s.store.refreshAll(date, true);
+  assert.deepEqual(errored(s), [], 'errors left: ' + errored(s).join(', '));
+  assert.ok(peak > 1, 'reads do overlap (peak ' + peak + ')');
+  assert.ok(peak <= REFRESH_ALL_CONCURRENCY, `at most ${REFRESH_ALL_CONCURRENCY} at once, saw ${peak}`);
+});

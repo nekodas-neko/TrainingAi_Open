@@ -1,3 +1,4 @@
+import { failureReason, looksRaw } from '../reporting/scrub.ts';
 import { connectivity } from './Connectivity.ts';
 
 /**
@@ -41,7 +42,14 @@ export type SyncReason = string | { refused: number; what?: string };
 const reasonOf = (cause: unknown) => {
   const text = (cause instanceof Error ? cause.message : String(cause || 'it failed')).trim();
   const bracketed = text.match(/\(([^()]+)\)[.\s]*$/)?.[1];
-  return (bracketed ?? text).replace(/\.+$/, '').toLowerCase();
+  // A step that threw a transport message (host, URL, stack) is listed by its short reason, never by it.
+  const shown = bracketed ?? text;
+  let plain = shown;
+  if (looksRaw(shown)) {
+    plain = failureReason(cause instanceof Error ? cause : new Error(shown));
+    if (looksRaw(plain)) plain = 'it failed';
+  }
+  return plain.replace(/\.+$/, '').toLowerCase();
 };
 
 /** What a store's own state says is still not uploaded; `null` when nothing is. Read live. */

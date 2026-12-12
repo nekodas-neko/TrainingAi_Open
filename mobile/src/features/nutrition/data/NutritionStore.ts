@@ -415,6 +415,28 @@ export const dayKinds = [
   'mealStatuses',
 ] as const;
 
+/**
+ * `errors` without `key`. Supplements are always read for today, so an error stored under an earlier
+ * day's key (`supplements:D`) is about a read that no later read will ever repeat: the next day's
+ * read answers for all of them, and a stale one would keep the red mark until a restart. `keepKey`:
+ * the caller is about to set `key` itself.
+ */
+function withoutErrorsOf(
+  errors: Record<string, string>,
+  kind: string,
+  key: string,
+  keepKey = false,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(errors).filter(
+      ([k]) => (keepKey || k !== key) && !(kind === 'supplements' && k.startsWith('supplements:') && k !== key),
+    ),
+  );
+}
+
+/** How many views one `refreshAll` reads at a time: a reconnect with many failed days is not a burst. */
+export const REFRESH_ALL_CONCURRENCY = 6;
+
 export function nutritionRefreshError(
   kind: Collection | 'logs' | 'checkin' | 'answers' | 'mealStatuses',
   cause: unknown,
@@ -900,7 +922,7 @@ export class NutritionStore {
                   )
                 : state.http,
             loaded: [...new Set([...state.loaded, key])],
-            errors: Object.fromEntries(Object.entries(state.errors).filter(([k]) => k !== key)),
+            errors: withoutErrorsOf(state.errors, kind, key),
             denied: state.denied && (!manual || denialRevision !== this.denialRevision),
           };
         });
@@ -933,7 +955,7 @@ export class NutritionStore {
           this.publish({
             denied: this.current.denied || denied,
             errors: {
-              ...this.current.errors,
+              ...withoutErrorsOf(this.current.errors, kind, key, true),
               [key]: nutritionRefreshError(kind, cause, date < this.oldestKept()),
             },
           });
@@ -962,9 +984,17 @@ export class NutritionStore {
     const wanted = new Map<string, [string, string]>();
     for (const kind of dayKinds) wanted.set(this.refreshKey(kind, day), [kind, day]);
     for (const [kind, date] of failed) wanted.set(this.refreshKey(kind as Collection, date), [kind, date]);
+    // At most REFRESH_ALL_CONCURRENCY reads in flight; the rest start as those finish.
+    const queue = [...wanted.values()];
+    const results: unknown[] = [];
+    const lane = async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        results.push(await this.refresh(next[0] as Collection, next[1], manual));
+      }
+    };
     return Promise.all(
-      [...wanted.values()].map(([kind, date]) => this.refresh(kind as Collection, date, manual)),
-    );
+      Array.from({ length: Math.min(REFRESH_ALL_CONCURRENCY, queue.length) }, lane),
+    ).then(() => results);
   }
   // A history download's read of one day. A read that a nutrition change on this phone overtook
   // is not saved, so it is read again; any other failure is thrown for the download to judge.

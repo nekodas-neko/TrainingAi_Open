@@ -1,10 +1,7 @@
 import { formatCount } from '@trainingai/shared/format/number';
 import { ApiError } from '../../account/api/client';
-import { isNetworkFailure } from '../../../core/reporting/scrub';
+import { isNetworkFailure, looksRaw } from '../../../core/reporting/scrub';
 import { dataSyncCopy } from './data-sync-copy';
-
-// A host name, a URL, a Java class or a stack line: what a raw transport error carries.
-const RAW = /:\/\/|\b[a-z0-9-]+(\.[a-z0-9-]+)+\b|\bjava\.|\bException\b|\n\s*at /i;
 
 /**
  * #4565: one plain sentence for a failed card action. Our own sentences pass through; a connection
@@ -21,7 +18,7 @@ export function plainFailure(cause: unknown, fallback: string): string {
       ? 'The connection was too slow. Check it and try again.'
       : 'No connection. Check your connection and try again.';
   }
-  if (cause instanceof Error && cause.message && !RAW.test(cause.message)) return cause.message;
+  if (cause instanceof Error && cause.message && !looksRaw(cause.message)) return cause.message;
   return fallback;
 }
 

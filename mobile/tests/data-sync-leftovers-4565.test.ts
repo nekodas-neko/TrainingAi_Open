@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { connectivity, RECONNECT_MIN_GAP_MS } from '../src/core/sync/Connectivity.ts';
-import { syncNowRunner, waitingText } from '../src/core/sync/deadline.ts';
+import { SyncBoard, syncNowRunner, waitingText } from '../src/core/sync/deadline.ts';
 import { createSyncNowShared } from '../src/features/settings/data/sync-now-state.ts';
 import { plainFailure } from '../src/features/settings/data/data-sync-failures.ts';
 import { ApiError } from '../src/features/account/api/client.ts';
@@ -133,4 +133,34 @@ test('other raw failures become words too; our own sentences pass through', () =
   const timedOut = Object.assign(new Error('The request timed out.'), { name: 'TimeoutError' });
   assert.match(plainFailure(timedOut, fallback), /too slow/);
   assert.match(plainFailure(new ApiError(503, 'x'), fallback), /HTTP 503/);
+});
+
+test('a run with an upload queued still says "uploaded" (nothingQueued is not always true)', async () => {
+  const view = { error: null as string | null };
+  const run = syncNowRunner({
+    setBusy: () => {},
+    setError: (e) => void (view.error = e),
+    setMessage: () => {},
+    setFinishedAt: () => {},
+  });
+  await run(async (board) => {
+    board.count('Workouts', () => '2 changes not uploaded yet');
+    await board.step('Account views', async () => {
+      throw new Error(OFFLINE_VIEW);
+    });
+    return 'Sync finished.';
+  });
+  assert.match(view.error ?? '', /^Not everything uploaded\./);
+  assert.doesNotMatch(view.error ?? '', /up to date/);
+  run.dispose();
+});
+
+test('a store that reports a count of zero is nothing queued; one with a pending change is not', () => {
+  const nothing = new SyncBoard();
+  assert.equal(nothing.nothingQueued(), false, 'no store has reported: unknown, not "nothing"');
+  nothing.count('Workouts', () => 0);
+  assert.equal(nothing.nothingQueued(), true);
+  const some = new SyncBoard();
+  some.count('Workouts', () => '1 change not uploaded yet');
+  assert.equal(some.nothingQueued(), false);
 });

@@ -53,6 +53,7 @@ const getMoodLog = vi.fn(async (_u: string, _d: string) => null as Row | null)
 const getDayCheckin = vi.fn(async (_u: string, _d: string, _p: string) => null as Row | null)
 const listInjuries = vi.fn(async (_u: string) => [] as Row[])
 const getRecentSessionsOfType = vi.fn(async (_u: string, _s: string, _n: number) => [] as Row[])
+const getLastCompletedWorkoutBySession = vi.fn(async (_u: string, _ids: string[]) => new Map<string, Date>())
 const getExerciseMuscleAssignments = vi.fn(async (_n: string[]) => ({}) as Record<string, Row[]>)
 const getOuraDailyDerived = vi.fn(async (_u: string, _f: string, _t: string) => [] as Row[])
 const updatePrescriptionExercisesCache = vi.fn(async (_u: string, _s: string, _p: Row) => undefined)
@@ -79,7 +80,7 @@ vi.mock('@/lib/data', () => {
     getActiveProgram, listProgressionStyles, listExerciseLibrary, listExerciseEquipment, listProgramPhases,
     countAllSessionsSinceStart, getProgramPhaseState, getLastExerciseLogsBatch, getLastRealOneRmBatch,
     getDayExerciseNames, listPersonalRecords, getExerciseEstimates, getSessionPeriodization,
-    reconcileSessionsInPhase, getMoodLog, getDayCheckin, listInjuries, getRecentSessionsOfType,
+    reconcileSessionsInPhase, getMoodLog, getDayCheckin, listInjuries, getRecentSessionsOfType, getLastCompletedWorkoutBySession,
     getExerciseMuscleAssignments, getOuraDailyDerived, updatePrescriptionExercisesCache,
     listSessionPeriodizationForProgram, listProgramCompletions, listExercisePreferences,
   })
@@ -176,6 +177,7 @@ beforeEach(() => {
   getDayCheckin.mockResolvedValue(null)
   listInjuries.mockResolvedValue([])
   getRecentSessionsOfType.mockResolvedValue([])
+  getLastCompletedWorkoutBySession.mockResolvedValue(new Map())
   getExerciseMuscleAssignments.mockResolvedValue({})
   getOuraDailyDerived.mockResolvedValue([])
   listExercisePreferences.mockResolvedValue(new Map())
