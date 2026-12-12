@@ -261,6 +261,23 @@ BEGIN
     INSERT INTO friendships (requester_id, addressee_id, status) VALUES (fid, uid, 'accepted');
   END IF;
 
+  -- ── Trials: made-up friend records for the PR wall, and tape measurements for their charts ───
+  IF NOT EXISTS (SELECT 1 FROM personal_records WHERE user_id = fid) THEN
+    INSERT INTO personal_records (user_id, exercise_name, estimated_1rm, achieved_at)
+    VALUES (fid, 'Back Squat', 142.5, now() - interval '1 day'),
+           (fid, 'Bench Press', 101.25, now() - interval '3 days'),
+           (fid, 'Overhead Press', 62.5, now() - interval '12 days'),
+           (fid, 'Romanian Deadlift', 120, now() - interval '20 days');
+  END IF;
+  UPDATE body_metrics SET
+    waist_cm = 88.0 - (d.back / 7) * 0.3,
+    chest_cm = 104.0 + (d.back / 7) * 0.2,
+    arm_cm   = 37.0 + (d.back / 14) * 0.2
+  FROM (SELECT g AS back FROM generate_series(0, 35, 7) AS g) AS d
+  WHERE body_metrics.user_id = uid AND body_metrics.date = today - d.back AND body_metrics.waist_cm IS NULL;
+  UPDATE body_metrics SET thigh_cm = 58.5, neck_cm = 39.0
+  WHERE user_id = uid AND date = today - 14 AND thigh_cm IS NULL;
+
   -- ── Cardio Hub: a few activities with heart rate over the last two weeks ──────────────────────
   FOR plan IN
     SELECT * FROM (VALUES
