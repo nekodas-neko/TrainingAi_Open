@@ -48,6 +48,13 @@ export const TRIALS = [
     sentence: 'Try one change for 14 days and see the 14 days before it beside the 14 days during.',
     screen: 'more-trial-experiment',
   },
+  {
+    id: 'training-others',
+    name: 'Training others',
+    sentence:
+      'Ask a friend to be your trainee, build them a program from one of yours, or see the programs a trainer has sent you.',
+    screen: 'more-trial-trainer',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

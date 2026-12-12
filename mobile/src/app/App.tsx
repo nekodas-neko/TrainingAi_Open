@@ -65,6 +65,7 @@ import { CollectionScreen } from '../features/collection/screens/CollectionScree
 import { TrialsScreen } from '../features/trials/screens/TrialsScreen';
 import { MovementBalanceTrialScreen } from '../features/trials/screens/MovementBalanceTrialScreen';
 import { FriendPrWallTrialScreen } from '../features/trials/screens/FriendPrWallTrialScreen';
+import { TrainingOthersTrialScreen } from '../features/trials/screens/TrainingOthersTrialScreen';
 import { TapeMeasurementsTrialScreen } from '../features/trials/screens/TapeMeasurementsTrialScreen';
 import { BehaviourInsightsTrialScreen } from '../features/trials/screens/BehaviourInsightsTrialScreen';
 import { SelfExperimentTrialScreen } from '../features/trials/screens/SelfExperimentTrialScreen';
@@ -385,6 +386,8 @@ function AppShell() {
             openProfile={(id) => open({ screen: 'friend-profile', friendId: id })}
           />
         );
+      case 'more-trial-trainer':
+        return <TrainingOthersTrialScreen key={accountKey} onBack={back} openPrograms={openPrograms} />;
       case 'health-detail':
         return (
           <HealthDetailScreen

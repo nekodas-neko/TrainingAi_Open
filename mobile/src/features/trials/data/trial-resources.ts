@@ -1,6 +1,7 @@
 import type { WorkoutResources } from '../../workouts/data/WorkoutResources';
 import { yearRowsSpec } from './year-rows';
 import type { TrialId } from '../registry';
+import { assignedToMeSpec, relationshipsSpec } from './trainer-models';
 
 type View = Parameters<WorkoutResources['forgetViews']>[0][number];
 
@@ -19,6 +20,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'tape-measurements': yearRows,
   'behaviour-insights': yearRows,
   'self-experiments': yearRows,
+  // Both views belong to this trial alone; the programs list it also reads is the app's own.
+  'training-others': () => [relationshipsSpec, assignedToMeSpec].map(({ path }) => ({ path })),
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null]);
