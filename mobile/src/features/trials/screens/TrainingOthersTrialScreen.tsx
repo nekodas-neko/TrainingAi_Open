@@ -89,6 +89,7 @@ export function TrainingOthersTrialScreen({
               key={target.id}
               relationship={target}
               programs={programs.data?.programs}
+              receivedProgramIds={received.data?.assignments.map((a) => a.programId) ?? []}
               loading={programs.loading}
               userId={userId}
               actions={actions}

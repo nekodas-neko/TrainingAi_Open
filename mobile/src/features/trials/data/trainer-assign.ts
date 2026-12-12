@@ -99,8 +99,16 @@ export function sessionLines(body: AssignProgramBody): { name: string; exercises
 export const NOT_SENT =
   'Not sent: phases, reminders, start dates, or anything from your own training. The program arrives switched off, so their current program keeps running until they choose to start it.';
 
-/** The programs the signed-in account owns, newest work first: a row that names another account is never offered. */
-export function ownPrograms(programs: readonly SavedProgram[] | undefined, userId: string | null): SavedProgram[] {
+/**
+ * The programs the signed-in account built, newest work first: a row that names another account is
+ * never offered, and nor is a program a trainer sent (it is in this account, but it is the trainer's work).
+ */
+export function ownPrograms(
+  programs: readonly SavedProgram[] | undefined,
+  userId: string | null,
+  receivedProgramIds: readonly string[] = [],
+): SavedProgram[] {
   if (!programs || !userId) return [];
-  return programs.filter((program) => !program.userId || program.userId === userId);
+  const received = new Set(receivedProgramIds);
+  return programs.filter((program) => (!program.userId || program.userId === userId) && !received.has(program.id));
 }

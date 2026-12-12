@@ -16,6 +16,7 @@ import { personName } from '../data/trainer-view';
 export function TrainerBuild({
   relationship,
   programs,
+  receivedProgramIds,
   loading,
   userId,
   actions,
@@ -23,6 +24,8 @@ export function TrainerBuild({
 }: {
   relationship: TrainerRelationshipRow;
   programs: readonly SavedProgram[] | undefined;
+  /** Programs a trainer sent to this account: never offered as the viewer's own to pass on. */
+  receivedProgramIds: readonly string[];
   loading: boolean;
   userId: string;
   actions: TrainerActions | null;
@@ -33,7 +36,7 @@ export function TrainerBuild({
   const [chosen, setChosen] = useState<SavedProgram | null>(null);
   const [sent, setSent] = useState<string | null>(null);
   const name = personName(relationship.otherUser);
-  const mine = ownPrograms(programs, userId);
+  const mine = ownPrograms(programs, userId, receivedProgramIds);
 
   if (sent !== null) {
     return (

@@ -22,20 +22,38 @@ export class TrainerRefusal extends Error {
 }
 
 /**
+ * A failure that does not say whether the write happened: no answer at all (offline, a timeout, a
+ * connection dropped after the server committed), an answer that could not be read, or a server
+ * error. "Nothing was changed" would be a guess, so these never say it.
+ */
+export function unconfirmed(error: unknown): boolean {
+  if (error instanceof TrainerRefusal) return false;
+  if (!(error instanceof ApiError)) return true;
+  return error.status >= 500 && !error.busy;
+}
+
+const UNCONFIRMED: Record<TrainerAct, string> = {
+  request: 'Couldn’t confirm the request was sent. It may have gone through: pull down to check the list before asking again.',
+  accept: 'Couldn’t confirm that went through. Pull down to check the list before trying again.',
+  decline: 'Couldn’t confirm that went through. Pull down to check the list before trying again.',
+  revoke: 'Couldn’t confirm that went through. Pull down to check the list before trying again.',
+  assign: 'Couldn’t confirm the program was sent. It may have arrived in their account: check with them before sending it again.',
+};
+
+/**
  * What a refused or failed call says, in plain words. The server's own answers are short and for
- * developers ("Forbidden", "User not found"); the person reads these. Every one says that nothing
- * changed, because on a refusal nothing did.
+ * developers ("Forbidden", "User not found"); the person reads these. A refusal says nothing
+ * changed, because on a refusal nothing did; a failure that cannot tell says so instead.
  */
 export function trainerRefusalText(error: unknown, act: TrainerAct): string {
   if (error instanceof TrainerRefusal) return error.message;
-  if (!(error instanceof ApiError)) return 'Couldn’t reach the server. Nothing was changed. Check your connection and try again.';
-  const { status } = error;
-  if (error.busy) return 'The server was busy. Nothing was changed. Try again in a moment.';
+  if (unconfirmed(error)) return UNCONFIRMED[act];
+  const { status } = error as ApiError;
+  if ((error as ApiError).busy) return 'The server was busy. Nothing was changed. Try again in a moment.';
   if (status === 401) return 'Your sign-in has run out. Sign in again, then try again. Nothing was changed.';
   if (status === 429) return 'Too many tries in a short time. Wait a few minutes, then try again. Nothing was changed.';
   if (status === 413) return 'That is too big to send. Nothing was changed.';
-  if (status >= 500) return 'Something went wrong on the server. Nothing was changed. Try again later.';
-  const said = (error.serverMessage ?? '').toLowerCase();
+  const said = ((error as ApiError).serverMessage ?? '').toLowerCase();
   switch (act) {
     case 'request':
       if (status === 404) return 'No one has that email or friend code. Check it and try again. Nothing was sent.';
@@ -53,7 +71,7 @@ export function trainerRefusalText(error: unknown, act: TrainerAct): string {
         : 'Couldn’t end that. Nothing was changed.';
     case 'assign':
       if (status === 403 || status === 404) return 'This person hasn’t accepted you as their trainer, or has ended it. Nothing was sent.';
-      if (status === 409) return 'They already have a program with that name. Rename yours, then send it again. Nothing was sent.';
+      if (status === 409 && said.includes('already exists')) return 'They already have a program with that name. Rename yours, then send it again. Nothing was sent.';
       if (status === 400 && said.includes('styleid')) return 'A progression set in this program couldn’t be used. Nothing was sent.';
       return 'The server couldn’t take this program as built. Nothing was sent.';
   }
@@ -66,6 +84,8 @@ export function trainerRefusalText(error: unknown, act: TrainerAct): string {
  */
 export class TrainerActions {
   private running = false;
+  /** Programs whose send got no answer, by trainee and name: a later "already exists" is most likely that send. */
+  private unanswered = new Set<string>();
   constructor(private resources: WorkoutResources) {}
 
   private get userId() {
@@ -77,6 +97,10 @@ export class TrainerActions {
     this.running = true;
     try {
       return await act();
+    } catch (error) {
+      // The write may have happened: read the list again, so what the screen shows is the server's.
+      if (unconfirmed(error)) await this.reread();
+      throw error;
     } finally {
       this.running = false;
     }
@@ -132,8 +156,25 @@ export class TrainerActions {
       const traineeId = z.uuid().parse(row.traineeId);
       const checked = AssignProgramBodySchema.safeParse(body);
       if (!checked.success) throw new TrainerRefusal('This program can’t be sent as it is built. Nothing was sent.');
-      const answer = await this.resources.write('POST', `/api/trainer/trainees/${traineeId}/programs`, checked.data);
-      return assignedAnswerSchema.parse(answer);
+      const key = `${traineeId}\u0000${checked.data.program.name}`;
+      try {
+        const answer = await this.resources.write('POST', `/api/trainer/trainees/${traineeId}/programs`, checked.data);
+        const parsed = assignedAnswerSchema.parse(answer);
+        this.unanswered.delete(key);
+        return parsed;
+      } catch (error) {
+        if (unconfirmed(error)) this.unanswered.add(key);
+        else if (
+          this.unanswered.has(key) &&
+          error instanceof ApiError &&
+          error.status === 409 &&
+          (error.serverMessage ?? '').toLowerCase().includes('already exists')
+        ) {
+          this.unanswered.delete(key);
+          throw new TrainerRefusal('Your earlier send looks to have gone through: they already have a program with this name. Nothing new was sent.');
+        }
+        throw error;
+      }
     });
   }
 }

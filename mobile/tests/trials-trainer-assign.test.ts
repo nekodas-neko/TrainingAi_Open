@@ -126,6 +126,12 @@ test('only the signed-in account’s own programs are offered', () => {
   assert.deepEqual(ownPrograms(undefined, me), []);
 });
 
+test('a program a trainer sent is not offered to pass on as your own', () => {
+  const mine = program();
+  const sent = { ...program(), id: id(78), name: 'From my coach' };
+  assert.deepEqual(ownPrograms([mine, sent], me, [id(78)]).map((p) => p.id), [mine.id]);
+});
+
 test('the review says what is sent and what is not', () => {
   const ready = assignable(program());
   assert.ok(ready.ok);
@@ -198,6 +204,8 @@ test('each refusal of an assign says why in plain words and says nothing was sen
     [refused(403, 'Forbidden'), /hasn’t accepted you as their trainer.*Nothing was sent/],
     [refused(409, 'A program named "Base block" already exists'), /already have a program with that name.*Nothing was sent/],
     [refused(400, 'Invalid styleId'), /progression set.*couldn’t be used.*Nothing was sent/],
+    // #4622 review: the other 409 the route gives is not a duplicate name.
+    [refused(409, 'Could not copy that progression style'), /couldn’t take this program as built.*Nothing was sent/],
     [refused(400, 'Invalid body'), /couldn’t take this program as built.*Nothing was sent/],
     [refused(413, 'Request too large'), /too big to send/],
     [refused(429, 'Too many requests'), /Too many tries/],
@@ -211,6 +219,31 @@ test('each refusal of an assign says why in plain words and says nothing was sen
     // Nothing on the phone changed: no saved list was touched by the attempt.
     assert.equal(f.resources.state(programSpec).data, null);
   }
+});
+
+test('a lost answer never says nothing was sent', async () => {
+  const ready = assignable(program());
+  assert.ok(ready.ok);
+  for (const failure of [new Error('socket hang up'), new TypeError('Network request failed'), refused(502, 'Bad gateway'), refused(500, 'Could not assign that program')]) {
+    const f = fixture();
+    f.state.fail = failure;
+    const err = await withRefusalText('assign', () => f.actions.assign(accepted(), ready.body)).catch((e: Error) => e);
+    assert.ok(err instanceof Error);
+    assert.match(err.message, /Couldn’t confirm the program was sent.*may have arrived/);
+    assert.doesNotMatch(err.message, /Nothing was sent|Nothing was changed/);
+  }
+});
+
+test('after a send with no answer, "already exists" is said to be that send, not a clash to rename', async () => {
+  const f = fixture();
+  const ready = assignable(program());
+  assert.ok(ready.ok);
+  f.state.fail = new Error('socket hang up');
+  await assert.rejects(f.actions.assign(accepted(), ready.body));
+  f.state.fail = refused(409, 'A program named "Base block" already exists. Use a different name.');
+  await assert.rejects(withRefusalText('assign', () => f.actions.assign(accepted(), ready.body)), /earlier send looks to have gone through.*Nothing new was sent/);
+  // Once said, a later clash is a plain clash again.
+  await assert.rejects(withRefusalText('assign', () => f.actions.assign(accepted(), ready.body)), /already have a program with that name.*Rename/);
 });
 
 test('a second press while one is being sent is refused, so a program is not sent twice', async () => {

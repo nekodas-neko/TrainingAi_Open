@@ -40,7 +40,7 @@ function fixture(userId = me, start: { asTrainer: TrainerRelationshipRow[]; asTr
     set: async (k: string, v: string) => void values.set(k, v),
     remove: async (k: string) => void values.delete(k),
   };
-  const state = { ...start, fail: null as unknown, requests: [] as { method: string; path: string; body: unknown }[] };
+  const state = { ...start, fail: null as unknown, failAfter: null as unknown, requests: [] as { method: string; path: string; body: unknown }[] };
   const connection: AccountConnection = {
     origin: 'https://example.com',
     userId,
@@ -56,6 +56,7 @@ function fixture(userId = me, start: { asTrainer: TrainerRelationshipRow[]; asTr
       if (state.fail) throw state.fail;
       const created = row(9, userId, other, 'pending', 'FRIEND01');
       state.asTrainer = [...state.asTrainer, created];
+      if (state.failAfter) throw state.failAfter;
       return { relationship: created };
     },
     patch: async (path, body) => {
@@ -68,6 +69,7 @@ function fixture(userId = me, start: { asTrainer: TrainerRelationshipRow[]; asTr
       const changed = { ...found, status } as TrainerRelationshipRow;
       state.asTrainer = state.asTrainer.filter((item) => item.id !== rowId).concat(found.trainerId === userId ? [changed] : []);
       state.asTrainee = state.asTrainee.filter((item) => item.id !== rowId).concat(found.trainerId === userId ? [] : [changed]);
+      if (state.failAfter) throw state.failAfter;
       return { relationship: changed };
     },
   } as AccountConnection;
@@ -101,9 +103,7 @@ test('every refusal of a request has its own plain words, and changes nothing', 
     [refused(400, 'Invalid body'), /doesn’t look like an email or a friend code/],
     [refused(429, 'Too many requests. Please try again later.'), /Too many tries.*Nothing was changed/],
     [refused(401, 'Unauthorized'), /sign-in has run out/],
-    [refused(500, 'Could not send that request'), /went wrong on the server.*Nothing was changed/],
     [refused(409, 'busy', { busy: true }), /server was busy/],
-    [new Error('socket hang up'), /Couldn’t reach the server.*Nothing was changed/],
   ];
   for (const [failure, words] of cases) {
     const f = fixture(me, { asTrainer: [row(1, me, other, 'accepted', 'Sam')], asTrainee: [] });
@@ -113,6 +113,28 @@ test('every refusal of a request has its own plain words, and changes nothing', 
     await assert.rejects(withRefusalText('request', () => f.actions.request('FRIEND01')), words);
     assert.equal(JSON.stringify(f.resources.state(relationshipsSpec).data), before, 'the saved list is as it was');
     assert.equal(f.state.asTrainer.length, 1, 'and the server holds no new row');
+  }
+});
+
+test('a request or a revoke whose answer is lost never says nothing changed, and the list is read again', async () => {
+  for (const failure of [new Error('socket hang up'), refused(502, 'Bad gateway'), refused(500, 'Could not send that request')]) {
+    // The server took the request; only its answer was lost.
+    const f = fixture(me, { asTrainer: [], asTrainee: [] });
+    await f.resources.load(relationshipsSpec);
+    f.state.failAfter = failure;
+    const err = await withRefusalText('request', () => f.actions.request('FRIEND01')).catch((e: Error) => e);
+    assert.ok(err instanceof Error);
+    assert.match(err.message, /Couldn’t confirm the request was sent.*may have gone through/);
+    assert.doesNotMatch(err.message, /Nothing was (changed|sent)/);
+    assert.equal(f.resources.state(relationshipsSpec).data!.asTrainer.length, 1, 'the re-read list shows the request the server made');
+
+    const trainee = row(2, me, other, 'accepted', 'Sam');
+    const g = fixture(me, { asTrainer: [trainee], asTrainee: [] });
+    await g.resources.load(relationshipsSpec);
+    g.state.failAfter = failure;
+    const err2 = await withRefusalText('revoke', () => g.actions.respond('revoke', trainee)).catch((e: Error) => e);
+    assert.match((err2 as Error).message, /Couldn’t confirm that went through/);
+    assert.equal(g.resources.state(relationshipsSpec).data!.asTrainer[0].status, 'revoked', 'the re-read list shows it ended');
   }
 });
 
