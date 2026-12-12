@@ -2,16 +2,17 @@ import { useAndroidBack } from './useAndroidBack';
 import type { PropsWithChildren, ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
-  Platform,
-  ScrollView,
   View,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
 import { Stack } from './Stack';
+import { keyboardAvoidingBehavior } from './keyboard-avoid';
 import { PageHeader } from './PageHeader';
 import { useTheme } from '../theme/ThemeProvider';
 import { ReorderScrollView } from './ReorderScrollView';
+import { RevealScrollView } from './RevealScrollView';
+import { useKeyboardAvoidOffset } from './useKeyboardAvoidOffset';
 import { NestedScrollGesture, useNestedScrollBoundary } from './NestedScrollGesture';
 
 export function PageLayout({
@@ -60,10 +61,14 @@ export function PageLayout({
   const { theme } = useTheme();
   const nestedScroll = useNestedScrollBoundary();
   useAndroidBack(onSystemBack ?? onBack);
-  const ContentScrollView = reorderable ? ReorderScrollView : ScrollView;
+  const ContentScrollView = reorderable ? ReorderScrollView : RevealScrollView;
+  const avoid = useKeyboardAvoidOffset();
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      ref={avoid.ref}
+      onLayout={avoid.onLayout}
+      keyboardVerticalOffset={avoid.keyboardVerticalOffset}
+      behavior={keyboardAvoidingBehavior()}
       style={{
         flex: 1,
         minHeight: 0,

@@ -77,3 +77,12 @@ describe('buildGoalExplanation (#3286)', () => {
     expect(buildGoalExplanation(input({ daysWithData: 3 })).dataQualityNote).toBe('')
   })
 })
+
+describe('buildGoalExplanation — session count (#4591)', () => {
+  it('says "1 session" and "2 sessions"', () => {
+    const one = buildGoalExplanation(input({ suggestedLevel: 'light', workoutSessionCount: 1 })).reasoning
+    const two = buildGoalExplanation(input({ suggestedLevel: 'light', workoutSessionCount: 2 })).reasoning
+    expect(one).toContain('You logged 1 session in')
+    expect(two).toContain('You logged 2 sessions in')
+  })
+})
