@@ -6,12 +6,13 @@ import {
   mealSharingFailure,
   mealSharingSpec,
   MealSharingNotConfirmed,
+  MealSharingUnknown,
   saveMealSharing,
 } from '../src/features/nutrition/data/meal-sharing.ts';
 import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
 
 // #2218. The opt-in is a statement to other people, so the switch shows only what the server said.
-function setup(server: { bag: Record<string, unknown>; online: boolean; answer?: boolean }) {
+function setup(server: { bag: Record<string, unknown>; online: boolean; answer?: boolean; loseAnswer?: boolean }) {
   const disk = new Map<string, string>();
   const patches: unknown[] = [];
   const storage = {
@@ -38,6 +39,8 @@ function setup(server: { bag: Record<string, unknown>; online: boolean; answer?:
       // The server merges the change and answers with the whole bag, as the route does.
       const change = (body as { shareMealLibrary: boolean }).shareMealLibrary;
       server.bag = { ...server.bag, shareMealLibrary: server.answer ?? change };
+      // The write landed and then the answer was lost (a timeout, a dropped connection).
+      if (server.loseAnswer) throw new Error('timed out');
       return server.bag;
     },
   });
@@ -81,15 +84,18 @@ test('turning it on sends exactly the one key and shows the server\'s answer', a
   assert.equal(isSharing(shown(t.resources)), true);
 });
 
-test('turning it off while offline is refused and the switch stays on', async () => {
+test('turning it off while offline cannot be told from a lost answer, so the switch goes unknown', async () => {
   const t = setup({ bag: { shareMealLibrary: true }, online: true });
   await t.resources.load(mealSharingSpec, true);
   t.server.online = false;
-  await assert.rejects(saveMealSharing(t.resources, false), /offline/);
-  // Nothing was queued to send later, and the view still says what the server last said.
-  assert.equal(isSharing(shown(t.resources)), true);
+  await assert.rejects(saveMealSharing(t.resources, false), MealSharingUnknown);
+  // Nothing was queued to send later, and the switch shows no position until a read succeeds.
   assert.deepEqual(t.patches, [{ shareMealLibrary: false }]);
-  assert.match(mealSharingFailure(false, new Error('offline')), /friends can still see your meals/);
+  assert.equal(shown(t.resources), null);
+  t.server.online = true;
+  await t.resources.load(mealSharingSpec, true);
+  assert.equal(isSharing(shown(t.resources)), true);
+  assert.match(mealSharingFailure(false, new ApiError(500)), /friends can still see your meals/);
 });
 
 test('a change the server did not confirm is an error, and the view shows what the server said', async () => {
@@ -121,4 +127,31 @@ test('the failure sentences say what did and did not change', () => {
   assert.match(mealSharingFailure(true, new Error('offline')), /Nothing was changed/);
   assert.match(mealSharingFailure(true, new ApiError(429)), /Too many requests/);
   assert.doesNotMatch(mealSharingFailure(false, new Error('offline')), /Nothing was changed/);
+});
+
+test('a lost answer leaves the switch unknown and re-reads it, never "nothing was changed"', async () => {
+  const t = setup({ bag: { shareMealLibrary: false }, online: true });
+  await t.resources.load(mealSharingSpec, true);
+  t.server.loseAnswer = true;
+  const lost = await saveMealSharing(t.resources, true).catch((cause) => cause);
+  assert.ok(lost instanceof MealSharingUnknown);
+  assert.doesNotMatch(mealSharingFailure(true, lost), /Nothing was changed/);
+  // The server did apply it, and the switch now says what a fresh read said.
+  assert.equal(isSharing(shown(t.resources)), true);
+});
+
+test('a lost answer with the re-read also failing leaves the switch unknown, not off', async () => {
+  const t = setup({ bag: { shareMealLibrary: true }, online: true });
+  await t.resources.load(mealSharingSpec, true);
+  t.server.loseAnswer = true;
+  t.server.online = false;
+  await assert.rejects(saveMealSharing(t.resources, false), MealSharingUnknown);
+  assert.equal(shown(t.resources), null);
+});
+
+test('a refusal from the server is still "nothing was changed"', async () => {
+  const t = setup({ bag: {}, online: true });
+  await t.resources.load(mealSharingSpec, true);
+  const refused = new ApiError(429);
+  assert.match(mealSharingFailure(true, refused), /Nothing was changed/);
 });

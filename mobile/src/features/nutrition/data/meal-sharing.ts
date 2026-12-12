@@ -37,19 +37,44 @@ export class MealSharingNotConfirmed extends Error {
 }
 
 /**
+ * The request may have reached the server but its answer did not come back (a timeout, a dropped
+ * connection, a gateway error), so sharing may be on or off and the phone cannot say which. The
+ * switch goes back to unknown and is read again; nothing claims the change did not happen.
+ */
+export class MealSharingUnknown extends Error {
+  constructor() {
+    super('The server may have applied the change, but its answer did not arrive.');
+  }
+}
+
+/** A refusal the server itself gave (4xx): the change was not applied. Anything else may have been. */
+function wasRefused(cause: unknown) {
+  return cause instanceof ApiError && cause.status >= 400 && cause.status < 500;
+}
+
+/**
  * Turns sharing on or off and resolves only when the server has said it is so. The view is replaced
  * with the server's answer (the merged preferences), not with what was asked for.
  */
 export async function saveMealSharing(
-  resources: Pick<WorkoutResources, 'write' | 'replace'>,
+  resources: Pick<WorkoutResources, 'write' | 'replace' | 'forget' | 'load'>,
   next: boolean,
 ): Promise<boolean> {
-  const response = await resources.write(
-    'PATCH',
-    mealSharingSpec.path,
-    { shareMealLibrary: next },
-    [mealSharingSpec.path],
-  );
+  let response: unknown;
+  try {
+    response = await resources.write(
+      'PATCH',
+      mealSharingSpec.path,
+      { shareMealLibrary: next },
+      [mealSharingSpec.path],
+    );
+  } catch (cause) {
+    if (wasRefused(cause)) throw cause;
+    // Unknown, not unchanged: drop what the view held and ask the server what it now says.
+    await resources.forget(mealSharingSpec);
+    await resources.load(mealSharingSpec, true).catch(() => undefined);
+    throw new MealSharingUnknown();
+  }
   const answered = mealSharingSpec.schema.parse(response);
   await resources.replace(mealSharingSpec, answered);
   if (isSharing(answered) !== next) {
@@ -60,6 +85,9 @@ export async function saveMealSharing(
 
 /** What to say when a change did not reach the server. Turning it off is the one that matters. */
 export function mealSharingFailure(next: boolean, cause: unknown) {
+  if (cause instanceof MealSharingUnknown) {
+    return 'We could not confirm that change. Checking what your account says now.';
+  }
   if (cause instanceof ApiError && cause.status === 429) {
     return 'Too many requests. Wait a moment and try again. Nothing was changed.';
   }
