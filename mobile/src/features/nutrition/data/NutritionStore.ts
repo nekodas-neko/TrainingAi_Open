@@ -32,7 +32,7 @@ import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import { RefreshPolicy } from '../../../core/sync/RefreshPolicy.ts';
 import { ApiError, isAuthRefusal } from '../../account/api/client.ts';
 import type { AccountConnection } from '../../account/session.ts';
-import { normaliseFood, type FoodEntry } from './food-values.ts';
+import { validFood, type FoodEntry } from './food-values.ts';
 import { recentFoods as liveRecentFoods } from './food-library.ts';
 import {
   RETIRED_FOODS_PATH,
@@ -1063,16 +1063,15 @@ export class NutritionStore {
       let foodId = entry.id;
       if (foodId && !available.some((food) => food.id === foodId) && !retired.has(foodId)) {
         knownFoods.push(
-          foodSchema.parse({ source: 'manual', ...normaliseFood(entry, foodId) }),
+          validFood(entry, foodId).snapshot,
         );
       }
       if (!foodId) {
         foodId = this.uuid();
-        const valid = normaliseFood(entry, foodId);
+        const { valid, snapshot } = validFood(entry, foodId);
         if (rejectMealImage(valid.imageDataUri, FOOD_ITEM_IMAGE_MAX_BYTES)) {
           throw new Error('That thumbnail is too large. Remove or resize it.');
         }
-        const snapshot = foodSchema.parse({ source: 'manual', ...valid });
         const duplicate = findDuplicateFoodItem(snapshot, available);
         if (
           duplicate &&
@@ -1226,8 +1225,7 @@ export class NutritionStore {
       const aliases = new Map<string, string>();
       for (const food of foods) {
         const id = food.id ?? this.uuid();
-        const valid = normaliseFood(food, id);
-        const snapshot = foodSchema.parse({ source: 'manual', ...valid });
+        const { valid, snapshot } = validFood(food, id);
         const duplicate = findDuplicateFoodItem(snapshot, available);
         if (
           duplicate &&

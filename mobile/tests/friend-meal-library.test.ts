@@ -611,3 +611,14 @@ test('a copy waits for the viewer\'s foods as well as their meals', () => {
   assert.equal(ownLibraryLoaded(['foods']), false);
   assert.equal(ownLibraryLoaded(['logs', 'foods', 'meals']), true);
 });
+
+test('the copy and the store check a food with one function, so a rule added to one reaches both', async () => {
+  const { readFileSync } = await import('node:fs');
+  const read = (f: string) => readFileSync(new URL(`../src/features/nutrition/data/${f}`, import.meta.url), 'utf8');
+  const copy = read('shared-meal-copy.ts');
+  const store = read('NutritionStore.ts');
+  assert.match(copy, /validFood\(food, id\)/);
+  assert.doesNotMatch(copy, /foodSchema|normaliseFood/);
+  assert.doesNotMatch(store, /foodSchema\.parse\(\{ source: 'manual'/, 'the store builds a manual food only through validFood');
+});
+

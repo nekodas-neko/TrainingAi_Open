@@ -2,8 +2,8 @@ import type { SharedMeal } from '@trainingai/shared/nutrition/label-payload';
 import { sharedIngredientToEntry } from '@trainingai/shared/nutrition/shared-meal-entry';
 import type { z } from 'zod';
 import type { FoodEntry } from './food-values.ts';
-import { normaliseFood } from './food-values.ts';
-import { foodSchema, SavedMealSchema } from './models.ts';
+import { validFood } from './food-values.ts';
+import { SavedMealSchema } from './models.ts';
 
 /** What `NutritionStore.saveMeals` takes for one meal: the recipe, and the foods it names. */
 export type MealCopy = { payload: z.infer<typeof SavedMealSchema>; foods: FoodEntry[] };
@@ -42,10 +42,11 @@ export function sharedMealCopy(shared: SharedMeal, uuid: () => string): MealCopy
       id,
       quantityMultiplier: 1,
     };
-    // The check `NutritionStore.saveMeals` makes on each food, run here too (it throws on a food
-    // past the per-100 g caps, which would fail the whole batch), so such a meal is skipped and counted.
+    // The same check `NutritionStore.saveMeals` makes on each food (`validFood`, one function): it
+    // throws on a food past the per-100 g caps, which would fail the whole batch, so such a meal is
+    // skipped and counted.
     try {
-      foodSchema.parse({ source: 'manual', ...normaliseFood(food, id) });
+      validFood(food, id);
     } catch {
       return null;
     }

@@ -1,5 +1,5 @@
 import { sanitiseFoodItemNutrition } from '@trainingai/shared/nutrition/scan-totals';
-import { FoodItemPushSchema, type Food } from './models.ts';
+import { FoodItemPushSchema, foodSchema, type Food } from './models.ts';
 import { z } from 'zod';
 
 export function foodValidationMessage(error: z.ZodError): string {
@@ -74,4 +74,13 @@ export function saveErrorMessage(
 ): string {
   if (cause instanceof z.ZodError) return options.food ? foodValidationMessage(cause) : fallback;
   return cause instanceof Error && cause.message ? cause.message : fallback;
+}
+
+/**
+ * A food as the store keeps it: the server's rules (`normaliseFood`) and then the stored shape. The
+ * one check every write of a hand-made or copied food makes; it throws on a food past the caps.
+ */
+export function validFood(input: FoodEntry, id: string) {
+  const valid = normaliseFood(input, id);
+  return { valid, snapshot: foodSchema.parse({ source: 'manual', ...valid }) };
 }

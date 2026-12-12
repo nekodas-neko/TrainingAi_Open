@@ -12,7 +12,7 @@ import {
 import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
 
 // #2218. The opt-in is a statement to other people, so the switch shows only what the server said.
-function setup(server: { bag: Record<string, unknown>; online: boolean; answer?: boolean; loseAnswer?: boolean }) {
+function setup(server: { bag: Record<string, unknown>; online: boolean; answer?: boolean; loseAnswer?: boolean; loseWith?: unknown }) {
   const disk = new Map<string, string>();
   const patches: unknown[] = [];
   const storage = {
@@ -40,7 +40,7 @@ function setup(server: { bag: Record<string, unknown>; online: boolean; answer?:
       const change = (body as { shareMealLibrary: boolean }).shareMealLibrary;
       server.bag = { ...server.bag, shareMealLibrary: server.answer ?? change };
       // The write landed and then the answer was lost (a timeout, a dropped connection).
-      if (server.loseAnswer) throw new Error('timed out');
+      if (server.loseAnswer) throw server.loseWith ?? new Error('timed out');
       return server.bag;
     },
   });
@@ -147,6 +147,21 @@ test('a lost answer with the re-read also failing leaves the switch unknown, not
   t.server.online = false;
   await assert.rejects(saveMealSharing(t.resources, false), MealSharingUnknown);
   assert.equal(shown(t.resources), null);
+});
+
+test('a gateway 408 after the write landed is unknown, not refused (#3915 review)', async () => {
+  const t = setup({ bag: { shareMealLibrary: false }, online: true });
+  await t.resources.load(mealSharingSpec, true);
+  t.server.loseAnswer = true;
+  t.server.loseWith = new ApiError(408);
+  await assert.rejects(saveMealSharing(t.resources, true), MealSharingUnknown);
+  assert.equal(isSharing(shown(t.resources)), true, 'the re-read shows what the server now holds');
+});
+
+test('the unknown sentence is said after the re-read, so it does not promise one', () => {
+  const said = mealSharingFailure(true, new MealSharingUnknown());
+  assert.match(said, /shows what your account says now/);
+  assert.doesNotMatch(said, /Checking/);
 });
 
 test('a refusal from the server is still "nothing was changed"', async () => {

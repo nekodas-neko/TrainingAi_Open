@@ -48,8 +48,10 @@ export class MealSharingUnknown extends Error {
 }
 
 /** A refusal the server itself gave (4xx): the change was not applied. Anything else may have been. */
+/** The server's own refusals: the switch is unchanged. A 408 is a gateway giving up, which may have passed the write on. */
+const REFUSED = new Set([400, 401, 403, 404, 409, 413, 422, 429]);
 function wasRefused(cause: unknown) {
-  return cause instanceof ApiError && cause.status >= 400 && cause.status < 500;
+  return cause instanceof ApiError && REFUSED.has(cause.status);
 }
 
 /**
@@ -86,7 +88,8 @@ export async function saveMealSharing(
 /** What to say when a change did not reach the server. Turning it off is the one that matters. */
 export function mealSharingFailure(next: boolean, cause: unknown) {
   if (cause instanceof MealSharingUnknown) {
-    return 'We could not confirm that change. Checking what your account says now.';
+    // Said after the re-read has finished (`saveMealSharing` awaits it before throwing).
+    return 'We could not confirm that change. The switch shows what your account says now; if that is not what you wanted, try again.';
   }
   if (cause instanceof ApiError && cause.status === 429) {
     return 'Too many requests. Wait a moment and try again. Nothing was changed.';
