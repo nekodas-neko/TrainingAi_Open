@@ -296,6 +296,9 @@ async function createMissingExercise(
   })
 }
 
+/** The target left this account between its read and its write (#4601). Rolls the apply back. */
+class TargetGone extends Error {}
+
 export const sessionExerciseHandler: DomainHandler = {
   async currentState(db, userId, targetId) {
     const row = await loadTarget(db, userId, targetId)
@@ -460,7 +463,8 @@ export const sessionExerciseHandler: DomainHandler = {
     // #4082: read, stale check and write under one lock per user and target, so a double tap (two swaps of
     // one slot) is refused as stale instead of both writing and both recording the same "before". The swap's
     // library insert nests as a savepoint and keeps its own bounded wait.
-    return withDomainLock<HandlerApplyResult>(db, userId, `session_exercise:${targetId}`, async t => {
+    try {
+    return await withDomainLock<HandlerApplyResult>(db, userId, `session_exercise:${targetId}`, async t => {
       const row = await loadTarget(t, userId, targetId)
       if (!row) return { ok: false, reason: 'not_found' }
       // #4096: the program row first, before any exercise row or library row is written, as the editor's save
@@ -541,8 +545,10 @@ export const sessionExerciseHandler: DomainHandler = {
       if (accepted.some(c => c.field === 'removed')) {
         // LB-66: tombstone, and bump the parent program so the pull delta re-sends the subtree —
         // see `bumpProgramOfSession`. `undo` lifts the tombstone off this same row.
-        await t.update(s.sessionExercises).set({ deletedAt: new Date() })
+        const removed = await t.update(s.sessionExercises).set({ deletedAt: new Date() })
           .where(and(eq(s.sessionExercises.id, row.id), ownedByUser(userId)))
+          .returning({ id: s.sessionExercises.id })
+        if (removed.length === 0) throw new TargetGone()
         await t.update(s.programs).set({ updatedAt: new Date() })
           .where(eq(s.programs.id, row.programId))
       } else {
@@ -556,7 +562,12 @@ export const sessionExerciseHandler: DomainHandler = {
         }
         // The move goes through the shift, which also places the row; the rest of the patch is written here.
         if (moveChange) await moveWithinSession(t, row.sessionId, row.id, row.position, moveChange.to as number)
-        await t.update(s.sessionExercises).set(set).where(and(eq(s.sessionExercises.id, row.id), ownedByUser(userId)))
+        const written = await t.update(s.sessionExercises).set(set)
+          .where(and(eq(s.sessionExercises.id, row.id), ownedByUser(userId)))
+          .returning({ id: s.sessionExercises.id })
+        // #4620 review: the row left this account after it was read. Throwing rolls back the move above
+        // too, so nothing is written and no change is recorded for it.
+        if (written.length === 0) throw new TargetGone()
         // #4329 review: a swap, a style change or a reorder reaches other devices only through the program's
         // `updated_at`, as the removal path already moves it.
         await bumpProgramOfSession(t, row.sessionId)
@@ -570,6 +581,10 @@ export const sessionExerciseHandler: DomainHandler = {
       return { ok: true, summary: summarize(accepted, row), beforeState, targetId: row.id }
   
     })
+    } catch (err) {
+      if (err instanceof TargetGone) return { ok: false, reason: 'not_found' }
+      throw err
+    }
   },
 
   async undo(db, userId, targetId, before) {
@@ -589,9 +604,13 @@ export const sessionExerciseHandler: DomainHandler = {
       // would be a different exercise. Refuse instead (#4329).
       if (!tomb) return { ok: false, reason: 'invalid', detail: 'The program has been edited since, so this removal can no longer be undone' }
       await makeRoomAt(db, r.sessionId as string, tomb.position)
-      await db.update(s.sessionExercises)
+      const lifted = await db.update(s.sessionExercises)
         .set({ deletedAt: null, updatedAt: new Date() })
         .where(and(eq(s.sessionExercises.id, targetId), isNotNull(s.sessionExercises.deletedAt), ownedByUser(userId)))
+        .returning({ id: s.sessionExercises.id })
+      // #4620 review: the session left this account after the tombstone was read. Refused, and the caller
+      // rolls back the room made above.
+      if (lifted.length === 0) return { ok: false, reason: 'invalid', detail: 'This exercise is no longer in your program, so the removal cannot be undone' }
       await bumpProgramOfSession(db, r.sessionId as string)
       await voidSessionPrescription(db, userId, r.sessionId as string)
       return { ok: true }

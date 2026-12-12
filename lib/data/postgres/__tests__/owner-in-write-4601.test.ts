@@ -161,8 +161,30 @@ describe.skipIf(!canRun)('the owner is in the write (#4601)', () => {
         op: 'update', table: schema.sessionExercises, match: v => (v as { deletedAt?: unknown }).deletedAt === null,
         flip: t => t.execute(sql`UPDATE program_sessions SET program_id = ${PROG_B} WHERE id = ${SESS}`) as Promise<void>,
       }
-      await undo(A)
+      // #4620 review: refused, not reported as an undo that happened.
+      expect(await undo(A)).toMatchObject({ ok: false, reason: 'invalid' })
       expect(await read()).toBe(before)
+    })
+    it("a removal: the session changes hands before the write: refused as not found, the exercise stays", async () => {
+      await pool.query(`UPDATE session_exercises SET deleted_at = NULL WHERE id = $1`, [EX])
+      const before = await read()
+      arm.on = {
+        op: 'update', table: schema.sessionExercises, match: v => (v as { deletedAt?: unknown }).deletedAt instanceof Date,
+        flip: t => t.execute(sql`UPDATE program_sessions SET program_id = ${PROG_B} WHERE id = ${SESS}`) as Promise<void>,
+      }
+      const { sessionExerciseHandler } = await import('@/lib/coach/domains/session-exercise')
+      const changes = [{ field: 'removed', from: false, to: true }]
+      const res = await sessionExerciseHandler.apply(getDb() as never, A, { targetId: EX, changes } as never, changes as never)
+      expect(res).toEqual({ ok: false, reason: 'not_found' })
+      expect(await read()).toBe(before)
+    })
+    it('a removal by the owner is applied', async () => {
+      await pool.query(`UPDATE session_exercises SET deleted_at = NULL WHERE id = $1`, [EX])
+      const { sessionExerciseHandler } = await import('@/lib/coach/domains/session-exercise')
+      const changes = [{ field: 'removed', from: false, to: true }]
+      const res = await sessionExerciseHandler.apply(getDb() as never, A, { targetId: EX, changes } as never, changes as never)
+      expect(res.ok).toBe(true)
+      expect(await read()).toContain('"live":false')
     })
     it("another account's id lifts nothing", async () => {
       const before = await read()
