@@ -191,6 +191,19 @@ export const runningPlanSpec = (today: string) => ({
       })
       .passthrough()
       .nullable(),
+    // #4592: the snapshot today's prescription was worked out from (the person's current resting and max
+    // heart rate), which the swipe cards use so they agree with it. Absent from an older server.
+    fitness: z
+      .object({
+        maxHr: number,
+        restingHr: number,
+        vo2max: number.nullable(),
+        thresholdHr: number.nullable(),
+        weeklyBaseMinutes: number,
+        source: z.enum(['baseline', 'age-estimate']),
+      })
+      .nullish()
+      .catch(null),
     prescription: z
       .object({
         type: z.enum(['recovery', 'easy', 'long', 'tempo', 'interval']),

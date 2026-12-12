@@ -109,7 +109,7 @@ export async function POST(req: Request) {
   const goal = goalMeta ? { key: goalMeta.key, label: goalMeta.label, blurb: goalMeta.blurb } : null
 
   return NextResponse.json(
-    { plan, prescription, gateAction, gateReasons, run, zoneTargets, goal, isPushSession: false },
+    { plan, fitness, prescription, gateAction, gateReasons, run, zoneTargets, goal, isPushSession: false },
     { headers: { 'Cache-Control': NO_STORE } },
   )
 }
