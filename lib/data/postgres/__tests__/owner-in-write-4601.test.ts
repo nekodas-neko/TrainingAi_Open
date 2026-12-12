@@ -29,17 +29,17 @@ function spyDb<T extends object>(target: T): T {
   return new Proxy(target, {
     get(t, p) {
       const v = Reflect.get(t, p)
-      if (p === 'transaction') return (cb: (tx: unknown) => unknown, ...r: unknown[]) => (v as Function).call(t, (tx: object) => cb(spyDb(tx)), ...r)
+      if (p === 'transaction') return (cb: (tx: unknown) => unknown, ...r: unknown[]) => (v as (...a: unknown[]) => unknown).call(t, (tx: object) => cb(spyDb(tx)), ...r)
       if (p === 'insert' || p === 'update' || p === 'delete') {
         return (table: unknown) => {
-          const builder = (v as Function).call(t, table)
+          const builder = (v as (...a: unknown[]) => unknown).call(t, table)
           const a = arm.on
           const armed = !!a && a.op === p && a.table === table
           const flip = async () => { if (arm.on === a && a) { arm.on = null; await a.flip(t as never) } }
           return lazy(builder, armed, flip)
         }
       }
-      return typeof v === 'function' ? (v as Function).bind(t) : v
+      return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(t) : v
     },
   })
 }
