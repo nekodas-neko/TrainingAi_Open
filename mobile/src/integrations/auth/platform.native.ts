@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 import { capitalize } from '@trainingai/shared/format/capitalize';
 import { MOBILE_CALLBACKS } from '../../features/account/session';
 import type { AuthPlatform, MobileClient } from '../../features/account/session';
+import { resolveDeviceId } from '../../features/account/device-id';
 import { homeWidgets } from '../widgets/platform';
 import { openLocalStorage } from '../../core/storage/open';
 import { RING_ALERT_KEY, clearRingAlertFired } from '../../features/devices/data/ring-battery';
@@ -38,8 +39,6 @@ export function nativeAppleAuthAvailable() {
     !!requireOptionalNativeModule('ExpoAppleAuthentication')
   );
 }
-const DEVICE_KEY = 'fitnessai.device.v1';
-const DEVICE_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 /** "Samsung SM-S938B": Android gives the maker and the model code, not the marketing name. */
 function deviceLabel() {
   const constants = Platform.constants as { Manufacturer?: string; Model?: string } | undefined;
@@ -99,11 +98,7 @@ export const authPlatform: AuthPlatform = {
   },
   async device() {
     // A random id made once per install; it identifies nothing about the hardware.
-    let id = await this.get(DEVICE_KEY).catch(() => null);
-    if (!id || !DEVICE_ID_RE.test(id)) {
-      id = await this.random();
-      await this.set(DEVICE_KEY, id).catch(() => undefined);
-    }
+    const id = await resolveDeviceId(this);
     return { label: deviceLabel(), id };
   },
   async challenge(verifier) {
