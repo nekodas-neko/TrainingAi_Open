@@ -496,9 +496,13 @@ export class CoachConversation {
   private appendCoachText(text: string) {
     const last = this.chat.messages.at(-1);
     if (last?.role !== 'assistant') return;
+    // A real reply is call → response → text: the text opens a new step, so `convertToModelMessages` cuts
+    // model[call], user[response], model[text]. A second line (Undo after Apply) joins that step's text.
+    const parts = last.parts;
+    const lead = parts.at(-1)?.type === 'text' ? [] : [{ type: 'step-start' }];
     this.chat.messages = [
       ...this.chat.messages.slice(0, -1),
-      { ...last, parts: [...last.parts, { type: 'text', text }] },
+      { ...last, parts: [...parts, ...lead, { type: 'text', text }] },
     ] as UIMessage[];
   }
   /**

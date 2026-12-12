@@ -12,7 +12,8 @@ const authUser = { id: '' }
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: authUser.id, timezone: 'Australia/Brisbane' } }) }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 
-import { GET } from '@/app/api/running-plan/route'
+import { GET, POST } from '@/app/api/running-plan/route'
+import { POST as OVERRIDE } from '@/app/api/running-plan/override/route'
 
 const canRun = !!process.env.DATABASE_URL
 const TZ = 'Australia/Brisbane'
@@ -52,5 +53,26 @@ describe.skipIf(!canRun)('one heart-rate range per run (#4592)', () => {
       const swipe = targetsForRunType(type, body.fitness)
       expect(swipe.hrLowBpm).toBeLessThan(swipe.hrHighBpm)
     }
+  })
+
+  it('the override answer carries the same snapshot, and its targets come from it', async () => {
+    const res = await OVERRIDE(new Request('http://localhost/api/running-plan/override', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ runType: 'easy', durationMin: 30 }),
+    }))
+    const body = await res.json()
+    expect(res.status).toBe(200)
+    expect(body.fitness).toMatchObject({ maxHr: 203, source: 'baseline' })
+    expect(targetsForRunType('easy', body.fitness)).toEqual(body.prescription.targets)
+  })
+
+  it('the create answer carries the snapshot it stored on the new plan', async () => {
+    const res = await POST(new Request('http://localhost/api/running-plan', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ goalKind: 'heart_health' }),
+    }))
+    const body = await res.json()
+    expect(res.status).toBe(200)
+    expect(body.fitness).toMatchObject({ maxHr: 203 })
+    expect(body.plan.fitnessSnapshot).toMatchObject({ maxHr: 203 })
+    expect(targetsForRunType(body.prescription.type as RunType, body.fitness)).toEqual(body.prescription.targets)
   })
 })

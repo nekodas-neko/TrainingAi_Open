@@ -233,6 +233,17 @@ describe.skipIf(!canRun)('Coach lift_preference domain (#3896 step 5)', () => {
         await setPlans(row => ({ ...row, sets: 2 }))
         expect(await refusedEverywhere([{ id: 's', field: 'setsDelta', from: null, to: -1 }])).toContain('sets is already at its limit')
       })
+      it('the weekly check-in is not gated: the same no-op step goes through as it does on main (#3890)', async () => {
+        const { roleLoadCapPct } = await import('@trainingai/shared/ai-periodization/lift-preference-plan')
+        await setPlans(row => ({ ...row, pct: roleLoadCapPct('powerbuilding', 'accumulation', 'secondary') }))
+        const changes = [{ id: 'h', field: 'nextLoadStep', from: null, to: 'heavier' }]
+        // Through the Coach it is refused (the test above); stamped 'checkin' it is written.
+        expect(await doApply(changes)).toMatchObject({ ok: false, reason: 'invalid' })
+        const res = await apply.applyCoachPatch(db, A, patch(changes), ['h'], '2026-11-22', TZ, { source: 'checkin' })
+        expect(res).toMatchObject({ ok: true })
+        expect(await prefRow()).toMatchObject({ next_load_step: 'heavier', source: 'checkin' })
+        expect(await changeRecords()).toBe(1)
+      })
       it('a step that does move the plan is not refused', async () => {
         const shown = await doPreview([{ id: 'h', field: 'nextLoadStep', from: null, to: 'heavier' }])
         expect(shown.refusal).toBeUndefined()

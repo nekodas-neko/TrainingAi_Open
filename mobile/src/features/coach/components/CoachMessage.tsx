@@ -9,8 +9,10 @@ import {
   type ChangePreviewArgs,
   type WidgetResult,
 } from '../data/widgets';
-import { stripToolCitations, undoError } from '../data/models';
+import { historySpec, stripToolCitations } from '../data/models';
 import { useCoach } from '../CoachProvider';
+import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
+import { singleFlight, undoFromRow, undoneInHistory } from '../data/appliedUndo';
 import { userLabel } from '../data/speaker';
 import { CoachWidget, type Destination } from './CoachWidget';
 import { ChartPart } from './CoachChartPart';
@@ -165,39 +167,39 @@ function AppliedRow({
   onUndone: () => void;
 }) {
   const coach = useCoach();
+  const history = useWorkoutResource(historySpec);
   const [busy, setBusy] = useState(false),
     [gone, setGone] = useState(false),
     [problem, setProblem] = useState<string | null>(null);
-  const guard = useRef(false);
+  const once = useRef(singleFlight()).current;
+  // Undone in History → Changes since the card was drawn: no request, no button (#4593).
+  const already = !undone && undoneInHistory(history.data, changeId);
   async function undo() {
-    if (guard.current || !coach || !changeId) return;
-    guard.current = true;
-    setBusy(true);
-    setProblem(null);
-    try {
-      if (await coach.actions.undo(changeId)) onUndone();
-    } catch (error) {
-      // A busy 409 changed nothing and can be tried again; any other 409 means it has moved on (#4084).
-      const moved =
-        (error as { status?: number })?.status === 409 && (error as { busy?: boolean }).busy !== true;
-      if (moved) setGone(true);
-      setProblem(
-        moved
-          ? 'This change can no longer be undone because your training or settings have moved on.'
-          : undoError(error),
-      );
-    } finally {
-      guard.current = false;
+    if (!coach || !changeId) return;
+    await once(async () => {
+      setBusy(true);
+      setProblem(null);
+      const verdict = await undoFromRow(coach.actions, changeId);
+      if (verdict.kind === 'done') onUndone();
+      else {
+        if (verdict.kind === 'moved') setGone(true);
+        setProblem(verdict.text);
+      }
       setBusy(false);
-    }
+    });
   }
   return (
     <Card tone="recovery">
       <Stack direction="row" align="center" gap="xs">
-        <Icon name={undone ? 'undo' : 'check'} />
+        <Icon name={undone || already ? 'undo' : 'check'} />
         <AppText style={{ flexShrink: 1 }}>{undone ? `${summary} · undone` : summary}</AppText>
       </Stack>
-      {!undone && !gone && changeId && (
+      {already && (
+        <AppText variant="caption" tone="muted">
+          Already undone
+        </AppText>
+      )}
+      {!undone && !already && !gone && changeId && (
         <AppButton title="Undo" variant="surface" busy={busy} disabled={busy} onPress={() => void undo()} />
       )}
       {problem && (
