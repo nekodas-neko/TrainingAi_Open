@@ -402,6 +402,41 @@ function overlayDose(s: Supplement, p: Record<string, unknown>): Supplement {
   };
 }
 type Collection = keyof typeof coreSpecs;
+/** The kinds a day screen reads. */
+export const dayKinds = [
+  'mealTypes',
+  'foods',
+  'meals',
+  'supplements',
+  'targets',
+  'logs',
+  'answers',
+  'checkin',
+  'mealStatuses',
+] as const;
+
+/**
+ * `errors` without `key`. Supplements are always read for today, so an error stored under an earlier
+ * day's key (`supplements:D`) is about a read that no later read will ever repeat: the next day's
+ * read answers for all of them, and a stale one would keep the red mark until a restart. `keepKey`:
+ * the caller is about to set `key` itself.
+ */
+function withoutErrorsOf(
+  errors: Record<string, string>,
+  kind: string,
+  key: string,
+  keepKey = false,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(errors).filter(
+      ([k]) => (keepKey || k !== key) && !(kind === 'supplements' && k.startsWith('supplements:') && k !== key),
+    ),
+  );
+}
+
+/** How many views one `refreshAll` reads at a time: a reconnect with many failed days is not a burst. */
+export const REFRESH_ALL_CONCURRENCY = 6;
+
 export function nutritionRefreshError(
   kind: Collection | 'logs' | 'checkin' | 'answers' | 'mealStatuses',
   cause: unknown,
@@ -887,7 +922,7 @@ export class NutritionStore {
                   )
                 : state.http,
             loaded: [...new Set([...state.loaded, key])],
-            errors: Object.fromEntries(Object.entries(state.errors).filter(([k]) => k !== key)),
+            errors: withoutErrorsOf(state.errors, kind, key),
             denied: state.denied && (!manual || denialRevision !== this.denialRevision),
           };
         });
@@ -920,7 +955,7 @@ export class NutritionStore {
           this.publish({
             denied: this.current.denied || denied,
             errors: {
-              ...this.current.errors,
+              ...withoutErrorsOf(this.current.errors, kind, key, true),
               [key]: nutritionRefreshError(kind, cause, date < this.oldestKept()),
             },
           });
@@ -934,6 +969,32 @@ export class NutritionStore {
     this.requests.set(key, work);
     void work.finally(() => this.requests.delete(key));
     return work;
+  }
+  /**
+   * #4594. The day's views, and every view that last failed on any day. The status sheet lists the
+   * errors of every key, but other screens (the weekly view, the energy views) read other days, so
+   * a read of the day in view alone left their errors for good. A view that failed is read again
+   * here; one that did not fail is read only when stale (or when `manual`), as `refresh` decides.
+   */
+  refreshAll(day: string, manual = false): Promise<unknown> {
+    const failed = Object.keys(this.current.errors).map((key) => {
+      const at = key.indexOf(':');
+      return at < 0 ? ([key, day] as const) : ([key.slice(0, at), key.slice(at + 1)] as const);
+    });
+    const wanted = new Map<string, [string, string]>();
+    for (const kind of dayKinds) wanted.set(this.refreshKey(kind, day), [kind, day]);
+    for (const [kind, date] of failed) wanted.set(this.refreshKey(kind as Collection, date), [kind, date]);
+    // At most REFRESH_ALL_CONCURRENCY reads in flight; the rest start as those finish.
+    const queue = [...wanted.values()];
+    const results: unknown[] = [];
+    const lane = async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        results.push(await this.refresh(next[0] as Collection, next[1], manual));
+      }
+    };
+    return Promise.all(
+      Array.from({ length: Math.min(REFRESH_ALL_CONCURRENCY, queue.length) }, lane),
+    ).then(() => results);
   }
   // A history download's read of one day. A read that a nutrition change on this phone overtook
   // is not saved, so it is read again; any other failure is thrown for the download to judge.

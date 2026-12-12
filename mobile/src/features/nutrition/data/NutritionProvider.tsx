@@ -27,7 +27,7 @@ import {
   type NutritionState,
 } from './NutritionStore';
 import { onResume } from '../../../core/sync/resume';
-import { dayKinds, reloadDayOnReconnect } from './reconnect';
+import { reloadDayOnReconnect } from './reconnect';
 import { deviceTimezone } from '../../../shared/device-timezone.ts';
 const Context = createContext<{
   store: NutritionStore | null;
@@ -170,7 +170,7 @@ export function useNutrition(date?: string) {
   const day = date ?? context.today;
   const refresh = useCallback(
     async (manual = false) => {
-      await Promise.all(dayKinds.map((kind) => context.store?.refresh(kind, day, manual)));
+      await context.store?.refreshAll(day, manual);
     },
     [context.store, day],
   );

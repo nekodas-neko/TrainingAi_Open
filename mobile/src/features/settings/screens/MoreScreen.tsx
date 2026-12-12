@@ -56,6 +56,7 @@ export function MoreScreen({
   openAdmin,
   openYear,
   openCollection,
+  openTrials,
   openFriendProfile,
 }: {
   openSettings: () => void;
@@ -71,6 +72,7 @@ export function MoreScreen({
   openAdmin: () => void;
   openYear: () => void;
   openCollection: () => void;
+  openTrials: () => void;
   openFriendProfile: (id: string) => void;
 }) {
   const account = useAccountContext(),
@@ -264,6 +266,14 @@ export function MoreScreen({
                   leading={<Icon name="cat" tone="muted" size={theme.sizes.iconCompact} />}
                   onPress={openCollection}
                   divider={false}
+                />
+                <ListRow
+                  density="snug"
+                  divider={false}
+                  title="Trials"
+                  subtitle="Features to try"
+                  leading={<Icon name="rocket" tone="muted" size={theme.sizes.iconCompact} />}
+                  onPress={openTrials}
                 />
               </Section>
               <Section title="App">

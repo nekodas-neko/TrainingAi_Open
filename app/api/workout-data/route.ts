@@ -27,6 +27,7 @@ import { isSessionUnderWay, sessionUnderWayCheck } from "@trainingai/shared/ai-p
 import { slotHoldsPlan } from "@trainingai/shared/ai-periodization/plan-status";
 import { regeneratePrescriptionInBackground as regeneratePrescriptionSingleFlight } from "@trainingai/shared/ai-periodization/regenerate-in-background";
 import { loadLiftPreferences } from "@trainingai/shared/ai-periodization/lift-preference-read";
+import { completedDay } from "@trainingai/shared/ai-periodization/last-trained";
 import { lostReads } from "@/lib/degraded-reads";
 import { readSessionFromStoredState, resolveSessionPhase, withProgramWeek } from "@trainingai/shared/workout/read-session";
 
@@ -175,7 +176,7 @@ async function handleWorkoutData(req: NextRequest) {
     // per-session calls the single-tab path makes — no partitioning needed (buildWorkoutExercises
     // only ever looks up its own session's exercise names).
     const unionNames = [...new Set(program.sessions.flatMap(s => s.exercises.map(ex => ex.exerciseName)))]
-    const [{ phases: allPhases, sessionCounts }, prMap, todayExercises, lastLogs, lastRealOneRm, estimates, liftPreferences] = await Promise.all([
+    const [{ phases: allPhases, sessionCounts }, prMap, todayExercises, lastLogs, lastRealOneRm, estimates, liftPreferences, , lastCompletedBySession] = await Promise.all([
       // The phases and every session's count, in one query (#4050).
       isAutomatic ? repo.getProgramPhaseState(userId, program.id) : Promise.resolve(NO_PHASE_STATE),
       repo.listPersonalRecords(userId),
@@ -191,6 +192,8 @@ async function handleWorkoutData(req: NextRequest) {
       // separately so it costs no extra round-trip; advisory, so a failure must not take the
       // whole workout screen down with it.
       isAiDynamic ? repo.reconcileSessionsInPhase(userId, program.id).catch(() => {}) : Promise.resolve(),
+      // #4597: when each session was last completed, by the session's own id: one read for the whole program.
+      repo.getLastCompletedWorkoutBySession(userId, program.sessions.map(ps => ps.id)),
     ])
     const estimateMap = new Map(estimates.map(e => [e.exerciseName, e.estimated1rm]))
 
@@ -228,6 +231,7 @@ async function handleWorkoutData(req: NextRequest) {
       prescriptionSource?: AiPrescription['source']
       prescriptionGeneratedAt?: string
       prescriptionPhase?: PeriodizationPhase
+      lastTrainedDate: string | null
     }> = {}
 
     for (const programSession of program.sessions) {
@@ -265,6 +269,8 @@ async function handleWorkoutData(req: NextRequest) {
         prescriptionGeneratedAt: read.aiDrivesLoad ? aiPeriodizationState?.prescriptionGeneratedAt?.toISOString() : undefined,
         // The phase the plan was made for: the session's phase now (a move voids the plan, so a served plan is of it).
         prescriptionPhase: read.aiDrivesLoad ? aiPeriodizationState?.phase : undefined,
+        // #4597: the session's own last workout. Each exercise's `lastDate` is that lift's last log in any session.
+        lastTrainedDate: completedDay(lastCompletedBySession.get(programSession.id), tz),
       }
     }
 

@@ -25,7 +25,7 @@ import { dateStrMidnightInTz, formatDayAndTime, shiftDateStr, todayInTz } from '
 import { HISTORY_DOWNLOAD_DAYS } from '../data/history-domains';
 import { HISTORY_WINDOW_DAYS } from '@trainingai/shared/health/health-connect-sync-limits';
 import { dataSyncCopy, importCaption, lastSyncedLine } from '../data/data-sync-copy';
-import { cardFailures, restoreProgressLine } from '../data/data-sync-failures';
+import { cardFailures, plainFailure, restoreProgressLine } from '../data/data-sync-failures';
 import { useHistoryDownload } from '../data/HistoryDownloadProvider';
 import { importPermissionNote, importStatusError, importStatusLines, permissionAnswer } from '../../health/data/device-import';
 import { IMPORT_NEEDS_PERMISSION } from '../../health/data/HealthConnectImportStore';
@@ -64,7 +64,7 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
     try {
       await shareAccountExport(account.dataReader);
     } catch (cause) {
-      setExportError(cause instanceof Error ? cause.message : 'Could not export your data.');
+      setExportError(plainFailure(cause, 'Could not export your data.'));
     } finally {
       setBusy(false);
     }
@@ -82,9 +82,7 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
         // #3906: no permission is an answer on this card, not a failure in the header.
         if (cause instanceof Error && cause.message === IMPORT_NEEDS_PERMISSION)
           return setNeedsPermission(true);
-        setImportError(
-          cause instanceof Error ? cause.message : 'Could not import health history.',
-        );
+        setImportError(plainFailure(cause, 'Could not import health history.'));
       });
   }
   // The system dialog opens only from here. Its answer stays on this card: granted goes on to the
@@ -101,9 +99,7 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
     } catch (cause) {
       // The newest failure has the header: an older export failure does not stay in front of it.
       setExportError(null);
-      setImportError(
-        cause instanceof Error ? cause.message : `Could not ask ${deviceHealthName} for permission.`,
-      );
+      setImportError(plainFailure(cause, `Could not ask ${deviceHealthName} for permission.`));
     }
   }
   const failures = cardFailures({

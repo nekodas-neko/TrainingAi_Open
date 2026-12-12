@@ -68,6 +68,13 @@ export function clinicalFieldProblem(kind: Kind, key: string, raw: string): stri
   return `${field.label} must be ${range.whole ? 'a whole number' : 'a number'} from ${rangeText(range, field.unit)}.`;
 }
 
+/** Whether the required box (RMR kcal, body fat %) holds a finished number the server accepts. */
+export function requiredFieldValid(kind: Kind, raw: string): boolean {
+  if (!raw.trim()) return false;
+  const schema = kind === 'rmr' ? rmrSchema.shape.rmrKcal : dexaSchema.shape.pctFat;
+  return schema.safeParse(parseDecimalInput(raw) ?? NaN).success;
+}
+
 /** The muted line under a disabled Save: which box is needed and what it takes. */
 export function requiredLine(kind: Kind): string {
   const field = Object.values(clinicalFields[kind])

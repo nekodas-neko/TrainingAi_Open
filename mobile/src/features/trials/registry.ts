@@ -1,0 +1,50 @@
+import type { MoreDetail } from '../../app/navigation/tabs.ts';
+
+/**
+ * The trials: features the owner can try before they join the app (#4612). A new trial is one entry
+ * here and one screen. Every trial starts off, reads only what the app already reads, and writes
+ * nothing but the hub's own switch and note on this phone.
+ */
+export type TrialScreen = Extract<MoreDetail, `more-trial-${string}`>;
+
+export type TrialDef = {
+  id: string;
+  name: string;
+  /** What it does, in one plain sentence. */
+  sentence: string;
+  /** The screen the hub opens when it is on. */
+  screen: TrialScreen;
+};
+
+export const TRIALS = [
+  {
+    id: 'movement-balance',
+    name: 'Movement balance',
+    sentence: 'Your hard sets from the last four weeks split into push, pull and legs, and upper and lower body.',
+    screen: 'more-trial-movement',
+  },
+  {
+    id: 'friends-pr-wall',
+    name: 'Friends’ PR wall',
+    sentence: 'The latest personal records from your friends, which you can narrow to one exercise.',
+    screen: 'more-trial-pr-wall',
+  },
+  {
+    id: 'tape-measurements',
+    name: 'Tape measurements',
+    sentence: 'A chart over time for each tape measurement you have saved: waist, chest, arm, thigh, hip and neck.',
+    screen: 'more-trial-tape',
+  },
+] as const satisfies readonly TrialDef[];
+
+export type TrialId = (typeof TRIALS)[number]['id'];
+
+export const TRIAL_IDS: readonly TrialId[] = TRIALS.map((trial) => trial.id);
+
+export function trialById(id: string): (typeof TRIALS)[number] | null {
+  return TRIALS.find((trial) => trial.id === id) ?? null;
+}
+
+/** The line at the top of the hub. */
+export const TRIALS_INTRO =
+  'These are features to try. They do not change your plan, your scores or anything you have logged.';

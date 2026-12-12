@@ -1,0 +1,125 @@
+import { z } from 'zod';
+import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
+import { TRIAL_IDS, type TrialId } from '../registry.ts';
+
+/**
+ * What the hub keeps about each trial, on this phone and per account (the account's scoped store):
+ * whether it is on, when it was last opened, the owner's Keep / Drop and a short note. Nothing here
+ * is sent to the server.
+ */
+export const TRIALS_KEY = 'trials.v1';
+export const NOTE_MAX = 500;
+
+export type Verdict = 'keep' | 'drop';
+export type TrialRecord = {
+  on: boolean;
+  /** The local date it was last opened, `yyyy-MM-dd`. */
+  lastOpened: string | null;
+  verdict: Verdict | null;
+  note: string;
+};
+export type TrialState = Record<TrialId, TrialRecord>;
+
+export const offTrial = (): TrialRecord => ({ on: false, lastOpened: null, verdict: null, note: '' });
+
+export function defaultTrialState(): TrialState {
+  return Object.fromEntries(TRIAL_IDS.map((id) => [id, offTrial()])) as TrialState;
+}
+
+const recordSchema = z.object({
+  on: z.boolean().catch(false),
+  lastOpened: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable()
+    .catch(null),
+  verdict: z.enum(['keep', 'drop']).nullable().catch(null),
+  note: z.string().catch('').transform((text) => text.slice(0, NOTE_MAX)),
+});
+
+/** Anything unreadable falls back to off: a damaged entry must never switch a trial on. */
+export function parseTrialState(raw: string | null): TrialState {
+  const state = defaultTrialState();
+  if (!raw) return state;
+  let saved: unknown;
+  try {
+    saved = JSON.parse(raw);
+  } catch {
+    return state;
+  }
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return state;
+  for (const id of TRIAL_IDS) {
+    const parsed = recordSchema.safeParse((saved as Record<string, unknown>)[id]);
+    if (parsed.success) state[id] = parsed.data;
+  }
+  return state;
+}
+
+export async function readTrialState(storage: ScopedStorage): Promise<TrialState> {
+  try {
+    return parseTrialState(await storage.get(TRIALS_KEY));
+  } catch {
+    return defaultTrialState();
+  }
+}
+
+/** The trial's record with one change; the note is cut to `NOTE_MAX`. */
+export function patched(record: TrialRecord, patch: Partial<TrialRecord>): TrialRecord {
+  const next = { ...record, ...patch };
+  return { ...next, note: next.note.slice(0, NOTE_MAX) };
+}
+
+// Writes go one after another, each reading what the last left, so two screens changing different
+// trials (the hub's switch and a trial recording that it was opened) never overwrite each other.
+let queue: Promise<unknown> = Promise.resolve();
+
+/** Changes one trial's record on this phone and returns the whole state as saved. */
+export function updateTrial(
+  storage: ScopedStorage,
+  id: TrialId,
+  patch: Partial<TrialRecord>,
+): Promise<TrialState> {
+  const run = queue.then(async () => {
+    const state = await readTrialState(storage);
+    const next = { ...state, [id]: patched(state[id], patch) };
+    await storage.set(TRIALS_KEY, JSON.stringify(next));
+    return next;
+  });
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+export type TrialGate = 'loading' | 'on' | 'off';
+
+/** Whether a trial may show and read anything: only a trial read back as on. */
+export function trialGate(state: TrialState | null, id: TrialId): TrialGate {
+  if (!state) return 'loading';
+  return state[id].on ? 'on' : 'off';
+}
+
+/** Whether the trial's screen may ask for data: only while on. Off, it reads the phone's saved copy at most. */
+export const trialMayRead = (gate: TrialGate) => gate === 'on';
+
+/** "Last opened 3 Dec", or that it has not been opened. */
+export function lastOpenedLine(lastOpened: string | null, format: (date: string) => string): string {
+  return lastOpened ? `Last opened ${format(lastOpened)}` : 'Not opened yet';
+}
+
+export type TrialView = 'off' | 'loading' | 'failed' | 'empty' | 'ready';
+
+/**
+ * What a trial's screen shows. Off shows nothing of the trial; a read still waiting shows a
+ * placeholder; a read with nothing to show after it finished is a failure; data that holds nothing
+ * to draw is an empty state with its own words.
+ */
+export function trialView(input: {
+  gate: TrialGate;
+  hasData: boolean;
+  loading: boolean;
+  empty: boolean;
+}): TrialView {
+  if (input.gate === 'off') return 'off';
+  if (input.gate === 'loading') return 'loading';
+  if (!input.hasData) return input.loading ? 'loading' : 'failed';
+  return input.empty ? 'empty' : 'ready';
+}
