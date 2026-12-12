@@ -97,3 +97,43 @@ test('Sync now lists a step that threw a raw message by a plain reason, never a 
     assert.match(view.error, /Health Connect \(/);
   }
 });
+
+// #4565 review round 2: raw messages the network test did not recognise still reached the notice with
+// the host in it. Made-up host; each is driven through the real store, on the read and on the save.
+const OTHER_RAW = [
+  'java.net.ConnectException: failed to connect to api.made-up-host.example/10.0.0.1 (port 443) after 10000ms',
+  'getaddrinfo ENOTFOUND api.made-up-host.example',
+  'Failed to connect to api.made-up-host.example',
+  'connect ECONNREFUSED api.made-up-host.example:443',
+  'SSL handshake failed for api.made-up-host.example',
+  'Request to https://api.made-up-host.example/api/x failed',
+  'Connection reset by peer (api.made-up-host.example)',
+  'Something odd happened at api.made-up-host.example',
+];
+for (const message of OTHER_RAW) {
+  test(`no host on the screen for "${message.slice(0, 40)}…" (read and save)`, async () => {
+    const read = fixture(() => new Error(message), 'read');
+    await read.store.setEnabled(true);
+    await read.store.run(true);
+    const shown = read.store.getSnapshot().error;
+    assert.ok(shown, 'the failure is stated');
+    assert.doesNotMatch(shown, HOST);
+    const save = fixture(() => new Error(message), 'save');
+    await save.store.initialize();
+    save.fail();
+    await assert.rejects(save.store.setEnabled(true));
+    const saved = save.store.getSnapshot().error;
+    assert.ok(saved);
+    assert.doesNotMatch(saved, HOST);
+  });
+}
+
+test('each platform wording of a lost connection reads as "no connection"', async () => {
+  const { failureReason } = await import('../src/core/reporting/scrub.ts');
+  for (const message of [
+    'Unable to resolve host "x"', 'java.net.UnknownHostException: x', 'getaddrinfo ENOTFOUND x', 'connect ECONNREFUSED x',
+    'read ECONNRESET', 'java.net.ConnectException: x', 'Failed to connect to x', 'Connection reset by peer', 'SSL handshake failed',
+  ]) {
+    assert.equal(failureReason(new Error(message)), 'no connection', message);
+  }
+});

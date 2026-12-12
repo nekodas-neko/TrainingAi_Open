@@ -91,7 +91,9 @@ export function isNetworkFailure(error: unknown): boolean {
     // expo/fetch on Android words a dropped or cancelled request as "fetch failed: Fetch request has
     // been canceled" or "fetch failed: java.net.SocketException: Socket closed" (12 Nov: five during
     // one workout whose sets all synced on retry).
-    /network request failed|failed to fetch|fetch failed|network error|aborted|cancell?ed|socket ?(closed|exception)|timed? ?out|unable to resolve host|unknownhost/i.test(
+    // A connection that could not be made or was cut, worded by the platform: refused, not found, reset,
+    // an SSL handshake (#4565 review: each of these used to reach a notice with the host in it).
+    /network request failed|failed to fetch|fetch failed|network error|aborted|cancell?ed|socket ?(closed|exception)|timed? ?out|unable to resolve host|unknownhost|econnrefused|enotfound|econnreset|connectexception|failed to connect|connection (reset|refused)|ssl handshake/i.test(
       error.message,
     )
   );
@@ -133,5 +135,8 @@ export function failureReason(error: unknown): string {
   const schema = schemaFailure(error);
   if (schema) return schema;
   const text = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
-  return scrubText(text, MAX_REASON).replace(/[.\s]+$/, '') || 'unknown error';
+  const reason = scrubText(text, MAX_REASON).replace(/[.\s]+$/, '');
+  // A host, URL, Java class or stack line left after scrubbing is not shown: a notice is read by a
+  // person and can end up in a screenshot (#4565). The full text still goes to the error report.
+  return reason && !looksRaw(reason) ? reason : 'unknown error';
 }

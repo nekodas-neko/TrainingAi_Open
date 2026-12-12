@@ -76,6 +76,14 @@ describe.skipIf(!canRun)('a session\'s last-trained date is its own, not its lif
         `INSERT INTO exercise_logs (workout_session_id, exercise_name, exercise_id, estimated_1rm, logged_at) VALUES ($1,$2,$3,100,$4)`,
         [ws, lift, libIds[lift === SQUAT ? 0 : libIds.length - 1], at])
     }
+    // An older completed workout for Push (12 days ago), and for Pull one started 9 days ago that ran
+    // until yesterday: the newest by start is still the one the date comes from (#4608 review round 2).
+    const older = middayOf(shiftDateStr(TODAY, -12), TZ)
+    await pool.query(`INSERT INTO workout_sessions (user_id, session_id, session_name, started_at, completed_at) VALUES ($1,$2,'Push 4597',$3,$4)`,
+      [USER, ids.Push, older, new Date(older.getTime() + HOUR)])
+    const longStart = middayOf(shiftDateStr(TODAY, -9), TZ)
+    await pool.query(`INSERT INTO workout_sessions (user_id, session_id, session_name, started_at, completed_at) VALUES ($1,$2,'Pull 4597',$3,$4)`,
+      [USER, ids.Pull, longStart, middayOf(shiftDateStr(TODAY, -1), TZ)])
   })
   afterAll(async () => {
     await pool?.query(`DELETE FROM users WHERE id = $1`, [USER])
