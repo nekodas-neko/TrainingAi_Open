@@ -14,6 +14,7 @@ import {
   cancelResult,
   cardFrozen,
   cardOutcome,
+  offersNoApply,
   recordedAtOnce,
   showRetryPreview,
   tapApply,
@@ -271,7 +272,15 @@ export function ChangeCard({
           onPress={() => setRetry((n) => n + 1)}
         />
       )}
-      {onResult && (
+      {onResult && offersNoApply(preview) && (
+        // #4596: a change the server says moves nothing is not offered; the card only closes.
+        <AppButton
+          title="OK"
+          variant="surface"
+          onPress={() => onResult(cancelResult(outcome, error))}
+        />
+      )}
+      {onResult && !offersNoApply(preview) && (
         <Stack direction="row">
           <AppButton
             title="Cancel"

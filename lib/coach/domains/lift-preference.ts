@@ -515,6 +515,41 @@ function measure(ctx: Context, before: PrefColumns, after: PrefColumns, accepted
   return { consequences, pref }
 }
 
+/**
+ * #4596: a one-time change (a plate step, one more or fewer set) that would leave every number the
+ * person trains by where it is, said in plain words, or null when it does something. The card offers no
+ * Apply for it and Apply refuses it, so no change record is written for a change that moves nothing.
+ *
+ * It reads the same two places the card's own lines do: the stored plan as it stands against the plan
+ * restated with the change (`restatePlan`, which holds the role's top load, the 40 % floor and the
+ * set limits), so no cap is decided here. A deload or baseline next, a lift with no plan yet, and a
+ * program that is not AI-dynamic take effect later and are never refused. A change that moves any
+ * other session's plan for the same lift is not a no-op either. The rep range and rest are lasting
+ * preferences, not one-time steps, and are left alone.
+ */
+function nothingChanges(ctx: Context, after: PrefColumns, accepted: LiftChange[]): string | null {
+  if (accepted.length === 0 || !accepted.every(c => c.field === 'nextLoadStep' || c.field === 'setsDelta')) return null
+  if (ctx.target.phaseMode !== 'ai_dynamic') return null
+  const plan = ctx.plans.find(p => p.programSessionId === ctx.target.sessionId)
+  const storedRow = plan?.prescription.exercises.find(e => e.sessionExerciseId === ctx.target.id)
+  if (!plan || !storedRow || planExcluded(plan) || storedRow.deloaded) return null
+  const pref = toPreference({ ...after, oneShotSetAt: after.oneShotSetAt ?? new Date().toISOString() })
+  const was = readRow(ctx, plan, plan.prescription, ctx.target.id)
+  const now = readRow(ctx, plan, restatePlan(ctx, plan, pref), ctx.target.id)
+  if (!was || !now) return null
+  if (now.sets !== was.sets || now.reps !== was.reps || now.pct !== was.pct || now.restSec !== was.restSec) return null
+  if (ctx.plans.some(p => p !== plan && restatePlan(ctx, p, pref) !== p.prescription)) return null
+  const reasons = accepted.map(c => {
+    if (c.field === 'setsDelta') return 'The number of sets is already at its limit for this lift.'
+    if (ctx.bodyweight) return 'A plate step does not apply to a bodyweight lift.'
+    if (ctx.basisKg == null) return 'There is no 1RM for this lift yet, so a plate step has nothing to step from.'
+    return c.to === 'lighter'
+      ? 'One plate lighter would go under the lightest load the plan allows for this lift.'
+      : 'One plate heavier would pass the top load for this lift in this phase.'
+  })
+  return `Nothing changes: ${ctx.target.exerciseName} stays at ${line(was)}. ${[...new Set(reasons)].join(' ')}`
+}
+
 function nextPlanReps(ctx: Context): number | null {
   const plan = ctx.plans.find(p => p.programSessionId === ctx.target.sessionId)
   return plan?.prescription.exercises.find(e => e.sessionExerciseId === ctx.target.id)?.reps ?? null
@@ -798,6 +833,9 @@ export function liftPreferenceHandler(
       if (!worked.ok) {
         return { consequences: [{ kind: 'warn', text: worked.refusal }], drift, target: label, refusal: worked.refusal }
       }
+      // #4596: a one-time step the caps leave at nothing is refused here, so the card offers no Apply.
+      const nothing = source === 'coach' ? nothingChanges(ctx, worked.next, accepted) : null
+      if (nothing) return { consequences: [{ kind: 'warn', text: nothing }], drift, target: label, refusal: nothing }
       const { consequences } = measure(ctx, current, worked.next, accepted, new Date())
       return { consequences, drift, target: label, ...(worked.resolved.length > 0 && { resolved: worked.resolved }) }
     },
@@ -861,6 +899,10 @@ export function liftPreferenceHandler(
       const worked = workOutChange(current, changes, nextPlanReps(ctx), 'apply')
       if (!worked.ok) return { ok: false, reason: 'invalid', detail: worked.refusal }
       const n = worked.next
+      // #4596: before any write, so no preference row and no change record exist for a change that moves nothing.
+      // The weekly check-in applies through this writer too (`source` 'checkin') and keeps its own rules.
+      const nothing = source === 'coach' ? nothingChanges(ctx, n, changes) : null
+      if (nothing) return { ok: false, reason: 'invalid', detail: nothing }
 
       // Every column named; every value computed above. A tombstoned row is revived with its old
       // lasting columns and one-shot already dropped (`liveColumns` started it empty).

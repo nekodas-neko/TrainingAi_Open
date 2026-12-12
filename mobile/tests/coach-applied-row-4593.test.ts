@@ -168,3 +168,11 @@ test('the lines and the result shape', () => {
   assert.equal(soleToolOfLastStep(message([{ type: 'step-start' }, tool('a'), tool('b')]), 'a'), false);
   assert.equal(soleToolOfLastStep(undefined, 'a'), false);
 });
+
+// #4596: the card for a change the server refuses as moving nothing offers OK and no Apply.
+import { offersNoApply } from '../src/features/coach/data/changeOutcome.ts';
+test('a previewed refusal leaves the card with no Apply; a normal preview and no preview keep it', () => {
+  assert.equal(offersNoApply({ refusal: 'Nothing changes: Made-up Press stays at 3 × 8.' }), true);
+  assert.equal(offersNoApply({}), false);
+  assert.equal(offersNoApply(null), false);
+});

@@ -72,3 +72,9 @@ export const showRetryPreview = (hasPreviewForRows: boolean, interactive: boolea
  */
 export const appliedLine = (summary: string) => `Done — ${summary.trim().replace(/[.\s]+$/, '')}.`;
 export const undoneLine = (summary: string) => `Undone — ${summary.trim().replace(/[.\s]+$/, '')}.`;
+
+/**
+ * A change the server says moves nothing (a plate step already at the cap, #4596) is shown with the
+ * reason and one OK; Apply is not on the card, so it cannot write a record of a change that did nothing.
+ */
+export const offersNoApply = (preview: { refusal?: string } | null) => !!preview?.refusal;

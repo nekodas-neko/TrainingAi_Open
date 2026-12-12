@@ -198,16 +198,65 @@ describe.skipIf(!canRun)('Coach lift_preference domain (#3896 step 5)', () => {
       expect(row).toMatchObject({ reps: 10, restSec: 75 })
     })
 
-    it('says so honestly when the change would not alter the next prescription', async () => {
-      // Already at the top of what this phase allows: one plate heavier is blocked by the cap.
-      const plan = upperPlan()
-      const { roleLoadCapPct } = await import('@trainingai/shared/ai-periodization/lift-preference-plan')
-      plan.exercises[1] = { ...plan.exercises[1], pct: roleLoadCapPct('powerbuilding', 'accumulation', 'secondary') }
-      plan.exercises[0] = { ...plan.exercises[0], pct: 85 }
-      await pool.query(`UPDATE session_periodization SET prescription = $3 WHERE user_id = $1 AND program_session_id = $2`, [A, ids.upper, JSON.stringify(plan)])
-      const shown = await doPreview([{ id: 'h', field: 'nextLoadStep', from: null, to: 'heavier' }])
-      expect(shown.consequences.some(c => c.text.startsWith("This doesn't change your next Upper"))).toBe(true)
-      expect(shown.consequences.some(c => c.text.includes('would pass the top load'))).toBe(true)
+    // #4596: a one-time step the caps leave at nothing is refused by the preview (so the card offers no
+    // Apply) and by Apply (so no preference row and no change record are written for it).
+    describe('a one-time change that would move nothing (#4596)', () => {
+      const setPlans = async (edit: (row: Record<string, unknown>, other: boolean) => Record<string, unknown>) => {
+        for (const [session, plan] of [[ids.upper, upperPlan()], [ids.lower, lowerPlan()]] as const) {
+          const i = plan.exercises.findIndex(e => (e as { name: string }).name === LIFT)
+          plan.exercises[i] = edit(plan.exercises[i] as Record<string, unknown>, session === ids.lower) as never
+          await pool.query(`UPDATE session_periodization SET prescription = $3 WHERE user_id = $1 AND program_session_id = $2`, [A, session, JSON.stringify(plan)])
+        }
+      }
+      const changeRecords = async () => (await pool.query(`SELECT count(*)::int AS n FROM coach_changes WHERE user_id = $1`, [A])).rows[0].n
+      const refusedEverywhere = async (changes: Change[]) => {
+        const shown = await doPreview(changes)
+        expect(shown.refusal).toMatch(/^Nothing changes: /)
+        expect(shown.consequences).toEqual([{ kind: 'warn', text: shown.refusal }])
+        expect(await doApply(changes)).toMatchObject({ ok: false, reason: 'invalid', detail: shown.refusal })
+        expect(await prefRow()).toBeUndefined()
+        expect(await changeRecords()).toBe(0)
+        return shown.refusal as string
+      }
+      it('heavier at the top load: no Apply, nothing written, and the card says so', async () => {
+        const { roleLoadCapPct } = await import('@trainingai/shared/ai-periodization/lift-preference-plan')
+        await setPlans(row => ({ ...row, pct: roleLoadCapPct('powerbuilding', 'accumulation', 'secondary') }))
+        const text = await refusedEverywhere([{ id: 'h', field: 'nextLoadStep', from: null, to: 'heavier' }])
+        expect(text).toContain('would pass the top load for this lift in this phase')
+        expect(text).toContain(`${LIFT} stays at 3 × 8`)
+      })
+      it('lighter at the lightest load the plan allows: refused the same way', async () => {
+        await setPlans(row => ({ ...row, pct: 40 }))
+        expect(await refusedEverywhere([{ id: 'l', field: 'nextLoadStep', from: null, to: 'lighter' }])).toContain('lightest load')
+      })
+      it('one fewer set at the fewest: refused the same way', async () => {
+        await setPlans(row => ({ ...row, sets: 2 }))
+        expect(await refusedEverywhere([{ id: 's', field: 'setsDelta', from: null, to: -1 }])).toContain('sets is already at its limit')
+      })
+      it('a step that does move the plan is not refused', async () => {
+        const shown = await doPreview([{ id: 'h', field: 'nextLoadStep', from: null, to: 'heavier' }])
+        expect(shown.refusal).toBeUndefined()
+        expect(await doApply([{ id: 'h', field: 'nextLoadStep', from: null, to: 'heavier' }])).toMatchObject({ ok: true })
+        expect(await changeRecords()).toBe(1)
+      })
+      it('a step that moves only the other session carries on: the lift is in both', async () => {
+        const { roleLoadCapPct } = await import('@trainingai/shared/ai-periodization/lift-preference-plan')
+        await setPlans((row, other) => (other ? row : { ...row, pct: roleLoadCapPct('powerbuilding', 'accumulation', 'secondary') }))
+        const changes = [{ id: 'h', field: 'nextLoadStep', from: null, to: 'heavier' }]
+        expect((await doPreview(changes)).refusal).toBeUndefined()
+        expect(await doApply(changes)).toMatchObject({ ok: true })
+      })
+      it('a lasting preference is never refused by this: a rest the plan already has is still written', async () => {
+        const changes = [{ id: 'r', field: 'restSec', from: null, to: 120 }]
+        expect((await doPreview(changes)).refusal).toBeUndefined()
+        expect(await doApply(changes)).toMatchObject({ ok: true })
+      })
+      it('a change that is refused alongside a lasting one is not refused: the lasting one moves the plan', async () => {
+        const { roleLoadCapPct } = await import('@trainingai/shared/ai-periodization/lift-preference-plan')
+        await setPlans(row => ({ ...row, pct: roleLoadCapPct('powerbuilding', 'accumulation', 'secondary') }))
+        const changes = [{ id: 'h', field: 'nextLoadStep', from: null, to: 'heavier' }, { id: 'r', field: 'restSec', from: null, to: 90 }]
+        expect((await doPreview(changes)).refusal).toBeUndefined()
+      })
     })
 
     it('a deload next: the preview says it stays, and the deload plan is left as it is', async () => {
