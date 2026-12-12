@@ -118,6 +118,11 @@ async function makeRoomAt(db: Db, sessionId: string, at: number): Promise<void> 
 
 /** Ownership by join: `session_exercises` has no `user_id`, and the id comes from the client.
  *  Also the Coach context's check (`lib/coach/context.ts`), so the two cannot disagree on what is yours. */
+/** The owner in the write itself (#4601): `session_exercises` has no `user_id`, so the program's owner is
+ *  proved by EXISTS. The reads before each write already prove it; this makes the write safe on its own. */
+const ownedByUser = (userId: string) => sql`EXISTS (SELECT 1 FROM program_sessions ps JOIN programs p ON p.id = ps.program_id
+  WHERE ps.id = session_exercises.session_id AND p.user_id = ${userId})`
+
 export async function loadTarget(db: Db, userId: string, id: string, opts: { includeRemoved?: boolean } = {}): Promise<TargetRow | null> {
   const [row] = await db
     .select({
@@ -537,7 +542,7 @@ export const sessionExerciseHandler: DomainHandler = {
         // LB-66: tombstone, and bump the parent program so the pull delta re-sends the subtree —
         // see `bumpProgramOfSession`. `undo` lifts the tombstone off this same row.
         await t.update(s.sessionExercises).set({ deletedAt: new Date() })
-          .where(eq(s.sessionExercises.id, row.id))
+          .where(and(eq(s.sessionExercises.id, row.id), ownedByUser(userId)))
         await t.update(s.programs).set({ updatedAt: new Date() })
           .where(eq(s.programs.id, row.programId))
       } else {
@@ -551,7 +556,7 @@ export const sessionExerciseHandler: DomainHandler = {
         }
         // The move goes through the shift, which also places the row; the rest of the patch is written here.
         if (moveChange) await moveWithinSession(t, row.sessionId, row.id, row.position, moveChange.to as number)
-        await t.update(s.sessionExercises).set(set).where(eq(s.sessionExercises.id, row.id))
+        await t.update(s.sessionExercises).set(set).where(and(eq(s.sessionExercises.id, row.id), ownedByUser(userId)))
         // #4329 review: a swap, a style change or a reorder reaches other devices only through the program's
         // `updated_at`, as the removal path already moves it.
         await bumpProgramOfSession(t, row.sessionId)
@@ -586,7 +591,7 @@ export const sessionExerciseHandler: DomainHandler = {
       await makeRoomAt(db, r.sessionId as string, tomb.position)
       await db.update(s.sessionExercises)
         .set({ deletedAt: null, updatedAt: new Date() })
-        .where(and(eq(s.sessionExercises.id, targetId), isNotNull(s.sessionExercises.deletedAt)))
+        .where(and(eq(s.sessionExercises.id, targetId), isNotNull(s.sessionExercises.deletedAt), ownedByUser(userId)))
       await bumpProgramOfSession(db, r.sessionId as string)
       await voidSessionPrescription(db, userId, r.sessionId as string)
       return { ok: true }
@@ -607,7 +612,7 @@ export const sessionExerciseHandler: DomainHandler = {
       if ('exerciseRole' in before && before.exerciseRole) set.exerciseRole = before.exerciseRole
     }
     if ('styleId' in before) set.styleId = before.styleId
-    await db.update(s.sessionExercises).set(set).where(eq(s.sessionExercises.id, targetId))
+    await db.update(s.sessionExercises).set(set).where(and(eq(s.sessionExercises.id, targetId), ownedByUser(userId)))
     if ('position' in before) await moveWithinSession(db, row.sessionId, targetId, row.position, before.position as number)
     await bumpProgramOfSession(db, row.sessionId)
     // A plan regenerated since the apply was made for the changed session, so it goes too.

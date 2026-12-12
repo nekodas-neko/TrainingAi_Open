@@ -420,8 +420,14 @@ export async function updateMealPlanMeal(
     return row ? rowToMeal(row) : null
   }
 
+  // The owner is in the write itself (#4601): the ownership read above and this statement are
+  // separate, and `meal_plan_meals` has no `user_id`, so the plan's owner is proved by EXISTS.
   const [row] = await db.update(s.mealPlanMeals).set(set)
-    .where(eq(s.mealPlanMeals.id, mealId)).returning()
+    .where(and(
+      eq(s.mealPlanMeals.id, mealId),
+      sql`EXISTS (SELECT 1 FROM meal_plan_variants v JOIN meal_plans mp ON mp.id = v.meal_plan_id
+        WHERE v.id = meal_plan_meals.variant_id AND mp.user_id = ${userId} AND mp.deleted_at IS NULL)`,
+    )).returning()
   return row ? rowToMeal(row) : null
 }
 
@@ -447,6 +453,8 @@ export interface ReplaceStructureInput {
  * plan vanish and reappear. Callers pass meal names through from the existing plan — this function
  * decides nothing about content.
  */
+class PlanNotOwned extends Error {}
+
 export async function replaceMealPlanStructure(
   db: Db, id: string, userId: string, input: ReplaceStructureInput,
 ): Promise<MealPlan | null> {
@@ -454,11 +462,12 @@ export async function replaceMealPlanStructure(
   if (!owned) return null
   const mealTypes = await listMealTypes(db, userId)
 
+  try {
   await db.transaction(async tx => {
     // RV-42. Before the delete below, so a refused request does not destroy the existing structure.
     await assertOwnedMealRefs(tx, userId, input.variants.flatMap(v => v.meals))
 
-    await tx.update(s.mealPlans).set({
+    const touched = await tx.update(s.mealPlans).set({
       mealsPerDay: input.mealsPerDay,
       trainingTime: input.trainingTime,
       targetCalories: input.targetCalories,
@@ -466,10 +475,18 @@ export async function replaceMealPlanStructure(
       targetCarbsG: input.targetCarbsG,
       targetFatG: input.targetFatG,
       updatedAt: new Date(),
-    }).where(and(eq(s.mealPlans.id, id), eq(s.mealPlans.userId, userId)))
+    }).where(and(eq(s.mealPlans.id, id), eq(s.mealPlans.userId, userId))).returning({ id: s.mealPlans.id })
+    // #4601: no row means the plan is not this user's any more. The update also holds the plan's row
+    // until commit, so nothing below can be written under a plan that changed hands.
+    if (touched.length === 0) throw new PlanNotOwned()
 
-    // Meals cascade from their variant, so deleting the variants clears both.
-    await tx.delete(s.mealPlanVariants).where(eq(s.mealPlanVariants.mealPlanId, id))
+    // Meals cascade from their variant, so deleting the variants clears both. The owner is in the
+    // delete itself (#4601), not only in the `ownedPlan` read that opened this call.
+    await tx.delete(s.mealPlanVariants).where(and(
+      eq(s.mealPlanVariants.mealPlanId, id),
+      sql`EXISTS (SELECT 1 FROM meal_plans mp WHERE mp.id = meal_plan_variants.meal_plan_id
+        AND mp.user_id = ${userId} AND mp.deleted_at IS NULL)`,
+    ))
 
     for (const v of input.variants) {
       const [variant] = await tx.insert(s.mealPlanVariants).values({
@@ -500,6 +517,10 @@ export async function replaceMealPlanStructure(
       }
     }
   })
+  } catch (err) {
+    if (err instanceof PlanNotOwned) return null
+    throw err
+  }
   return getMealPlan(db, id, userId)
 }
 
