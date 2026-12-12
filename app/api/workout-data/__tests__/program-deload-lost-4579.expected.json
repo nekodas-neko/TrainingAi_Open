@@ -164,7 +164,8 @@
         "dataDate": "2026-12-11",
         "aiPrescriptionPending": false,
         "prescriptionGeneratedAt": "2026-12-09T00:00:00.000Z",
-        "prescriptionPhase": "deload"
+        "prescriptionPhase": "deload",
+        "lastTrainedDate": null
       }
     }
   },
@@ -285,7 +286,8 @@
         "dataDate": "2026-12-11",
         "aiPrescriptionPending": false,
         "prescriptionGeneratedAt": "2026-12-09T00:00:00.000Z",
-        "prescriptionPhase": "deload"
+        "prescriptionPhase": "deload",
+        "lastTrainedDate": null
       }
     }
   },
