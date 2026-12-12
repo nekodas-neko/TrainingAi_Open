@@ -29,6 +29,12 @@ export const TRIALS = [
     sentence: 'The latest personal records from your friends, which you can narrow to one exercise.',
     screen: 'more-trial-pr-wall',
   },
+  {
+    id: 'tape-measurements',
+    name: 'Tape measurements',
+    sentence: 'A chart over time for each tape measurement you have saved: waist, chest, arm, thigh, hip and neck.',
+    screen: 'more-trial-tape',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

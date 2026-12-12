@@ -34,4 +34,5 @@ export type MoreDetail =
   | 'collection'
   | 'more-trials'
   | 'more-trial-movement'
-  | 'more-trial-pr-wall';
+  | 'more-trial-pr-wall'
+  | 'more-trial-tape';

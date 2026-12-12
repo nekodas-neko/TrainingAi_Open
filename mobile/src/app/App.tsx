@@ -65,6 +65,7 @@ import { CollectionScreen } from '../features/collection/screens/CollectionScree
 import { TrialsScreen } from '../features/trials/screens/TrialsScreen';
 import { MovementBalanceTrialScreen } from '../features/trials/screens/MovementBalanceTrialScreen';
 import { FriendPrWallTrialScreen } from '../features/trials/screens/FriendPrWallTrialScreen';
+import { TapeMeasurementsTrialScreen } from '../features/trials/screens/TapeMeasurementsTrialScreen';
 
 import { RunningScreen } from '../features/activities/screens/RunningScreen';
 import { WalkScreen } from '../features/activities/screens/WalkScreen';
@@ -368,6 +369,8 @@ function AppShell() {
         );
       case 'more-trial-movement':
         return <MovementBalanceTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-tape':
+        return <TapeMeasurementsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-pr-wall':
         return (
           <FriendPrWallTrialScreen
