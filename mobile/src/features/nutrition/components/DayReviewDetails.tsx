@@ -1,5 +1,7 @@
 import { trendRows, TREND_TIME_DOMAIN } from '@trainingai/shared/nutrition/day-trends';
-import { useRef, useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
+import { connectivity } from '../../../core/sync/Connectivity';
+import { trendsEmptyNotice } from '../data/day-digest';
 import { z } from 'zod';
 import {
   AppButton,
@@ -30,6 +32,12 @@ export function DayReviewTrends({ date }: { date: string }) {
   const data = state.data?.date === date ? state.data : null;
   // The same rows, colours and wording as the current app: the maths is the shared `trendRows`.
   const rows = data ? trendRows(data) : [];
+  const offline = useSyncExternalStore(
+    connectivity.subscribe,
+    () => connectivity.isOffline(),
+    () => false,
+  );
+  const emptyNotice = trendsEmptyNotice({ hasRows: rows.length > 0, offline });
   return (
     <Card>
       <Stack direction="row" justify="space-between">
@@ -41,6 +49,11 @@ export function DayReviewTrends({ date }: { date: string }) {
           onRetry={state.refresh}
         />
       </Stack>
+      {emptyNotice && (
+        <AppText variant="caption" tone="muted">
+          {emptyNotice}
+        </AppText>
+      )}
       {rows.map((row) => (
         <TrendRowCard
           key={row.spec.key}

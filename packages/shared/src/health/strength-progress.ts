@@ -1,5 +1,6 @@
 import { BAND_COLOR } from './score-band'
 import { kgToLbs } from '../workout/units'
+import { plural } from '../format/plural'
 import { displayOneRm, displayOneRmDelta, oneRmUnit, type OneRmUnit } from '@trainingai/shared/1rm'
 
 export interface StrengthReading {
@@ -134,7 +135,7 @@ export function computeBarMetric(
   if (ex.exerciseType === 'bodyweight') {
     if (ex.lastReps == null || ex.maxReps == null) return null
     const pct = ex.maxReps > 0 ? Math.min((ex.lastReps / ex.maxReps) * 100, 100) : 100
-    return { pct, label: `${ex.maxReps} reps`, color: trendColor(trend, pct), trend, delta, deltaUnit, weightUnit }
+    return { pct, label: plural(ex.maxReps, 'rep', 'reps'), color: trendColor(trend, pct), trend, delta, deltaUnit, weightUnit }
   }
 
   if (ex.weight == null) return null
