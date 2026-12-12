@@ -17,3 +17,18 @@ export function autoSendDue(messages: UIMessage[], answeredHere: ReadonlySet<str
     .filter((part) => part.type.startsWith('tool-') || part.type === 'dynamic-tool');
   return tools.some((part) => 'toolCallId' in part && answeredHere.has(part.toolCallId));
 }
+
+/**
+ * Whether `toolCallId` is the only tool call of the message's last step (#4593). A change card applied
+ * on its own needs no reply from the model: the card already says what was written. A card beside
+ * another tool call of the same step (a chart the server refused, a second card) leaves something the
+ * model has not answered, so that one still goes back to it.
+ */
+export function soleToolOfLastStep(message: UIMessage | undefined, toolCallId: string): boolean {
+  if (message?.role !== 'assistant') return false;
+  const stepStart = message.parts.map((part) => part.type).lastIndexOf('step-start');
+  const tools = message.parts
+    .slice(stepStart + 1)
+    .filter((part) => part.type.startsWith('tool-') || part.type === 'dynamic-tool');
+  return tools.length === 1 && 'toolCallId' in tools[0] && tools[0].toolCallId === toolCallId;
+}

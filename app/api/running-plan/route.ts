@@ -146,7 +146,7 @@ export async function GET() {
     const heartHealth = await weekHeartHealth(repo, userId, tz, lost.report)
     return NextResponse.json(
       {
-        plan, prescription,
+        plan, fitness, prescription,
         gateAction: existingBeforeCompute.gateAction as GateAction, gateReasons: [],
         run: existingBeforeCompute, zoneTargets, goal, isPushSession: false, heartHealth, ...degradedFlag(),
       },
@@ -185,7 +185,7 @@ export async function GET() {
   const heartHealth = await weekHeartHealth(repo, userId, tz, lost.report)
 
   return NextResponse.json(
-    { plan, prescription, gateAction, gateReasons, run, zoneTargets, goal, isPushSession: pushCtx.isPush, heartHealth, ...degradedFlag() },
+    { plan, fitness, prescription, gateAction, gateReasons, run, zoneTargets, goal, isPushSession: pushCtx.isPush, heartHealth, ...degradedFlag() },
     { headers: { 'Cache-Control': NO_STORE } },
   )
 }
@@ -278,7 +278,7 @@ export async function POST(req: Request) {
   })
 
   return NextResponse.json({
-    plan, prescription, gateAction, gateReasons, run, isPushSession: pushCtx.isPush,
+    plan, fitness, prescription, gateAction, gateReasons, run, isPushSession: pushCtx.isPush,
     ...(lost.reads.size > 0 ? { degraded: true as const } : {}),
   })
 }
