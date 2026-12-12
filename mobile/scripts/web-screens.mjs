@@ -219,6 +219,7 @@ function screenList(ids) {
     ['year-review', route('More', { screen: 'year-review' })],
     ['trials', route('More', { screen: 'more-trials' })],
     ['trial-movement', route('More', { screen: 'more-trial-movement' })],
+    ['trial-pr-wall', route('More', { screen: 'more-trial-pr-wall' })],
     ['settings', route('More', { screen: 'settings' })],
     ['more-data', route('More', { screen: 'more-data' })],
     ['more-about', route('More', { screen: 'more-about' })],

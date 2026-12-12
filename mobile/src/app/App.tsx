@@ -64,6 +64,7 @@ import { YearReviewScreen } from '../features/settings/screens/YearReviewScreen'
 import { CollectionScreen } from '../features/collection/screens/CollectionScreen';
 import { TrialsScreen } from '../features/trials/screens/TrialsScreen';
 import { MovementBalanceTrialScreen } from '../features/trials/screens/MovementBalanceTrialScreen';
+import { FriendPrWallTrialScreen } from '../features/trials/screens/FriendPrWallTrialScreen';
 
 import { RunningScreen } from '../features/activities/screens/RunningScreen';
 import { WalkScreen } from '../features/activities/screens/WalkScreen';
@@ -367,6 +368,14 @@ function AppShell() {
         );
       case 'more-trial-movement':
         return <MovementBalanceTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-pr-wall':
+        return (
+          <FriendPrWallTrialScreen
+            key={accountKey}
+            onBack={back}
+            openProfile={(id) => open({ screen: 'friend-profile', friendId: id })}
+          />
+        );
       case 'health-detail':
         return (
           <HealthDetailScreen

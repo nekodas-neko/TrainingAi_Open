@@ -23,6 +23,12 @@ export const TRIALS = [
     sentence: 'Your hard sets from the last four weeks split into push, pull and legs, and upper and lower body.',
     screen: 'more-trial-movement',
   },
+  {
+    id: 'friends-pr-wall',
+    name: 'Friends’ PR wall',
+    sentence: 'The latest personal records from your friends, which you can narrow to one exercise.',
+    screen: 'more-trial-pr-wall',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

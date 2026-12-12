@@ -33,4 +33,5 @@ export type MoreDetail =
   | 'year-review'
   | 'collection'
   | 'more-trials'
-  | 'more-trial-movement';
+  | 'more-trial-movement'
+  | 'more-trial-pr-wall';
