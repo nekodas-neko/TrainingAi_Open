@@ -60,6 +60,13 @@ export const TRIALS = [
     sentence: 'This month so far, or last month, in a few figures you can share as text.',
     screen: 'more-trial-month',
   },
+  {
+    id: 'training-others',
+    name: 'Training others',
+    sentence:
+      'Ask a friend to be your trainee, build them a program from one of yours, or see the programs a trainer has sent you.',
+    screen: 'more-trial-trainer',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
