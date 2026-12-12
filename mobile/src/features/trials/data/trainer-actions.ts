@@ -29,8 +29,16 @@ export class TrainerRefusal extends Error {
 export function unconfirmed(error: unknown): boolean {
   if (error instanceof TrainerRefusal) return false;
   if (!(error instanceof ApiError)) return true;
-  return error.status >= 500 && !error.busy;
+  // A gateway's 408 may have passed the request on before it gave up.
+  return (error.status >= 500 || error.status === 408) && !error.busy;
 }
+
+/** The client's own refusals, raised before anything leaves the phone: these surely changed nothing. */
+const NOT_SENT_MESSAGES: Record<string, string> = {
+  'Sign in before contacting TrainingAi.': 'You’re signed out. Sign in again, then try again. Nothing was changed.',
+  'Expected a relative /api/ path.': 'That couldn’t be sent. Nothing was changed.',
+  'This account connection does not support this action.': 'That couldn’t be sent. Nothing was changed.',
+};
 
 const UNCONFIRMED: Record<TrainerAct, string> = {
   request: 'Couldn’t confirm the request was sent. It may have gone through: pull down to check the list before asking again.',
@@ -107,7 +115,20 @@ export class TrainerActions {
   }
 
   private async reread() {
+    // Invalidate first: a read already in flight started before the write and may not include it.
+    this.resources.invalidate([relationshipsSpec.path]);
     await this.resources.load(relationshipsSpec, true).catch(() => undefined);
+  }
+
+  /** The write itself. A failure the client raised before sending is turned into a plain refusal. */
+  private async send(...args: Parameters<WorkoutResources['write']>): Promise<unknown> {
+    try {
+      return await this.resources.write(...args);
+    } catch (error) {
+      const said = error instanceof Error && !(error instanceof ApiError) ? NOT_SENT_MESSAGES[error.message] : undefined;
+      if (said) throw new TrainerRefusal(said);
+      throw error;
+    }
   }
 
   /** Ask someone, by friend code or email as typed, to be your trainee. */
@@ -115,9 +136,10 @@ export class TrainerActions {
     return this.once(async () => {
       const body = RequestTraineeBodySchema.safeParse({ emailOrCode });
       if (!body.success) throw new TrainerRefusal('Type an email or a friend code first.');
-      const answer = await this.resources.write('POST', '/api/trainer/relationships', body.data, [relationshipsSpec.path]);
+      const answer = await this.send('POST', '/api/trainer/relationships', body.data, [relationshipsSpec.path]);
       const row = z.object({ relationship: trainerRelationshipSchema }).parse(answer).relationship;
-      if (row.trainerId !== this.userId) throw new TrainerRefusal('That answer belongs to another account. Nothing was changed.');
+      // Sent, so whether it was made is unknown: answered as unconfirmed, and the list is read again.
+      if (row.trainerId !== this.userId) throw new Error('The answer named another account.');
       await this.reread();
       return row;
     });
@@ -134,14 +156,16 @@ export class TrainerActions {
       if (act === 'decline' && (row.traineeId !== this.userId || row.status !== 'pending')) {
         throw new TrainerRefusal('Only the person being asked can decline.');
       }
-      const answer = await this.resources.write(
+      const rowId = z.uuid().safeParse(row.id);
+      if (!rowId.success) throw new TrainerRefusal('That isn’t one of your current requests. Pull down to refresh.');
+      const answer = await this.send(
         'PATCH',
-        `/api/trainer/relationships/${z.uuid().parse(row.id)}`,
+        `/api/trainer/relationships/${rowId.data}`,
         { action: act === 'accept' ? 'accept' : 'revoke' },
         [relationshipsSpec.path],
       );
       const changed = z.object({ relationship: trainerRelationshipSchema }).parse(answer).relationship;
-      if (changed.id !== row.id) throw new TrainerRefusal('That answer was for a different request. Pull down to refresh.');
+      if (changed.id !== row.id) throw new Error('The answer was for a different request.');
       await this.reread();
       return changed;
     });
@@ -153,12 +177,14 @@ export class TrainerActions {
       if (row.trainerId !== this.userId || row.status !== 'accepted' || !row.traineeId) {
         throw new TrainerRefusal('You can only send programs to someone who has accepted you.');
       }
-      const traineeId = z.uuid().parse(row.traineeId);
+      const trainee = z.uuid().safeParse(row.traineeId);
+      if (!trainee.success) throw new TrainerRefusal('You can only send programs to someone who has accepted you.');
+      const traineeId = trainee.data;
       const checked = AssignProgramBodySchema.safeParse(body);
       if (!checked.success) throw new TrainerRefusal('This program can’t be sent as it is built. Nothing was sent.');
       const key = `${traineeId}\u0000${checked.data.program.name}`;
       try {
-        const answer = await this.resources.write('POST', `/api/trainer/trainees/${traineeId}/programs`, checked.data);
+        const answer = await this.send('POST', `/api/trainer/trainees/${traineeId}/programs`, checked.data);
         const parsed = assignedAnswerSchema.parse(answer);
         this.unanswered.delete(key);
         return parsed;

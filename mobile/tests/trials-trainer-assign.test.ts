@@ -246,6 +246,16 @@ test('after a send with no answer, "already exists" is said to be that send, not
   await assert.rejects(withRefusalText('assign', () => f.actions.assign(accepted(), ready.body)), /already have a program with that name.*Rename/);
 });
 
+test('a send refused on the phone before it left does not make a later clash look like that send', async () => {
+  const f = fixture();
+  const ready = assignable(program());
+  assert.ok(ready.ok);
+  f.state.fail = new Error('Sign in before contacting TrainingAi.');
+  await assert.rejects(withRefusalText('assign', () => f.actions.assign(accepted(), ready.body)), /signed out.*Nothing was changed/);
+  f.state.fail = refused(409, 'A program named "Base block" already exists. Use a different name.');
+  await assert.rejects(withRefusalText('assign', () => f.actions.assign(accepted(), ready.body)), /already have a program with that name.*Rename/);
+});
+
 test('a second press while one is being sent is refused, so a program is not sent twice', async () => {
   const f = fixture();
   let release!: () => void;

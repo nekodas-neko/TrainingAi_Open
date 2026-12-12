@@ -40,14 +40,19 @@ function fixture(userId = me, start: { asTrainer: TrainerRelationshipRow[]; asTr
     set: async (k: string, v: string) => void values.set(k, v),
     remove: async (k: string) => void values.delete(k),
   };
-  const state = { ...start, fail: null as unknown, failAfter: null as unknown, requests: [] as { method: string; path: string; body: unknown }[] };
+  const state = { ...start, fail: null as unknown, failAfter: null as unknown, holdGet: null as Promise<void> | null, wrongAnswer: false, requests: [] as { method: string; path: string; body: unknown }[] };
   const connection: AccountConnection = {
     origin: 'https://example.com',
     userId,
     timezone: 'Australia/Brisbane',
     get: async (path) => {
       state.requests.push({ method: 'GET', path, body: undefined });
-      if (path === '/api/trainer/relationships') return { asTrainer: state.asTrainer, asTrainee: state.asTrainee };
+      if (path === '/api/trainer/relationships') {
+        // What the server holds when the read starts, answered after any hold.
+        const snapshot = { asTrainer: state.asTrainer, asTrainee: state.asTrainee };
+        if (state.holdGet) await state.holdGet;
+        return snapshot;
+      }
       if (path === '/api/trainer/assigned-to-me') return { assignments: [] };
       return {};
     },
@@ -57,6 +62,7 @@ function fixture(userId = me, start: { asTrainer: TrainerRelationshipRow[]; asTr
       const created = row(9, userId, other, 'pending', 'FRIEND01');
       state.asTrainer = [...state.asTrainer, created];
       if (state.failAfter) throw state.failAfter;
+      if (state.wrongAnswer) return { relationship: { ...created, trainerId: third } };
       return { relationship: created };
     },
     patch: async (path, body) => {
@@ -138,6 +144,48 @@ test('a request or a revoke whose answer is lost never says nothing changed, and
   }
 });
 
+test('after a lost answer the list is read fresh, not taken from a read that started before the write', async () => {
+  const f = fixture(me, { asTrainer: [], asTrainee: [] });
+  let release!: () => void;
+  f.state.holdGet = new Promise<void>((resolve) => (release = resolve));
+  const early = f.resources.load(relationshipsSpec, true); // started before the write; sees no rows
+  // Wait until that read has reached the server, so what it answers predates the write.
+  while (!f.state.requests.some((r) => r.method === 'GET')) await new Promise((r) => setTimeout(r, 0));
+  f.state.failAfter = new Error('socket hang up');
+  const attempt = f.actions.request('FRIEND01').catch((e: Error) => e);
+  await new Promise((r) => setTimeout(r, 0));
+  f.state.holdGet = null;
+  release();
+  await early;
+  assert.ok((await attempt) instanceof Error);
+  assert.equal(f.resources.state(relationshipsSpec).data!.asTrainer.length, 1, 'the saved list shows the request the server made');
+});
+
+test('a failure raised on the phone before sending says nothing changed', async () => {
+  const f = fixture(me, { asTrainer: [], asTrainee: [] });
+  f.state.fail = new Error('Sign in before contacting TrainingAi.');
+  await assert.rejects(withRefusalText('request', () => f.actions.request('FRIEND01')), /signed out.*Nothing was changed/);
+  const bad = { ...row(1, other, me, 'pending', 'Sam'), id: 'not-an-id' };
+  await assert.rejects(withRefusalText('accept', () => f.actions.respond('accept', bad)), /isn’t one of your current requests/);
+});
+
+test('a gateway timeout is not called a refusal', async () => {
+  const trainee = row(2, me, other, 'accepted', 'Sam');
+  const f = fixture(me, { asTrainer: [trainee], asTrainee: [] });
+  f.state.failAfter = new ApiError(408, undefined, undefined, undefined, false, undefined);
+  const err = await withRefusalText('revoke', () => f.actions.respond('revoke', trainee)).catch((e: Error) => e);
+  assert.match((err as Error).message, /Couldn’t confirm that went through/);
+});
+
+test('an answer naming another account, after the request was sent, is not called "nothing changed"', async () => {
+  const f = fixture(me, { asTrainer: [], asTrainee: [] });
+  await f.resources.load(relationshipsSpec);
+  f.state.wrongAnswer = true;
+  const err = await withRefusalText('request', () => f.actions.request('FRIEND01')).catch((e: Error) => e);
+  assert.match((err as Error).message, /Couldn’t confirm the request was sent/);
+  assert.equal(f.resources.state(relationshipsSpec).data!.asTrainer.length, 1, 'and the list was read again');
+});
+
 test('only the person asked can accept; the trainer’s own attempt is never sent', async () => {
   const asked = row(1, me, other, 'pending', 'Sam');
   const f = fixture(me, { asTrainer: [asked], asTrainee: [] });
@@ -200,7 +248,8 @@ test('an answer that names another account is refused', async () => {
   f.state.fail = null;
   const connection = f.resources.connection as unknown as { post: () => Promise<unknown> };
   connection.post = async () => ({ relationship: row(7, other, third, 'pending', 'x') });
-  await assert.rejects(f.actions.request('FRIEND01'), /belongs to another account/);
+  // Still refused (nothing from it is saved), and worded as unconfirmed: it was sent.
+  await assert.rejects(withRefusalText('request', () => f.actions.request('FRIEND01')), /Couldn’t confirm the request was sent/);
 });
 
 test('each revoke has its own confirm, naming what it ends and what it leaves', () => {
