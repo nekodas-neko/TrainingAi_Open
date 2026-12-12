@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server'
-import { refusalResponse, isRefusal, invalidUuidResponse } from '@/lib/api/route-errors'
+import { refusalResponse, isRefusal, invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { rateLimit } from '@/lib/rate-limit'
 
 // One action string.
 const MAX_BODY_BYTES = 4 * 1024
@@ -11,6 +12,7 @@ const MAX_BODY_BYTES = 4 * 1024
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:friends-write`, 30, 60_000)) return tooManyRequests()
   const { id } = await params
   const badId = invalidUuidResponse(id)
   if (badId) return badId
@@ -41,6 +43,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:friends-write`, 30, 60_000)) return tooManyRequests()
   const { id } = await params
   const badId = invalidUuidResponse(id)
   if (badId) return badId

@@ -4,7 +4,8 @@ import { isCalendarDate } from '@trainingai/shared/date-utils'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
-import { invalidUuidResponse, withRouteErrors } from '@/lib/api/route-errors'
+import { invalidUuidResponse, withRouteErrors, tooManyRequests } from '@/lib/api/route-errors'
+import { rateLimit } from '@/lib/rate-limit'
 
 // One vial: four numbers and a date.
 const MAX_BODY_BYTES = 4 * 1024
@@ -42,6 +43,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:supplement-vials`, 60, 60_000)) return tooManyRequests()
   const { id } = await ctx.params
   const bad = invalidUuidResponse(id)
   if (bad) return bad

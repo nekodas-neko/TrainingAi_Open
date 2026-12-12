@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { withRouteErrors, invalidUuidResponse } from '@/lib/api/route-errors'
+import { withRouteErrors, invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { SupplementPatchSchema } from '@trainingai/shared/validation/supplement'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { rateLimit } from '@/lib/rate-limit'
 
 // One supplement.
 const MAX_BODY_BYTES = 16 * 1024
@@ -12,6 +13,7 @@ const MAX_BODY_BYTES = 16 * 1024
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:supplements-write`, 60, 60_000)) return tooManyRequests()
   const { id } = await params
   const badId = invalidUuidResponse(id)
   if (badId) return badId
@@ -34,6 +36,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:supplements-write`, 60, 60_000)) return tooManyRequests()
   const { id } = await params
   const badId = invalidUuidResponse(id)
   if (badId) return badId

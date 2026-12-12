@@ -5,10 +5,11 @@ import { requireAdmin, adminErrorResponse } from '@/lib/admin'
 import { z } from 'zod'
 import type { MuscleAssignment } from '@trainingai/shared/types/program'
 import { reportServerError } from '@/lib/observability'
-import { refusalResponse, isRefusal, isLockWaitTimeout, renameBusyResponse } from '@/lib/api/route-errors'
+import { refusalResponse, isRefusal, isLockWaitTimeout, renameBusyResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import { hasVisibleCharacter, BLANK_EXERCISE_NAME_MESSAGE } from '@trainingai/shared/validation/visible-name'
+import { rateLimit } from '@/lib/rate-limit'
 
 // An exercise with muscles, equipment and instructions.
 const MAX_BODY_BYTES = 32 * 1024
@@ -51,6 +52,7 @@ const CreateBody = z.object({
 export async function POST(req: NextRequest) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:exercises-create`, 30, 60_000)) return tooManyRequests()
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {

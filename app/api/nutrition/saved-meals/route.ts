@@ -3,7 +3,8 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { SavedMealSchema } from '@trainingai/shared/validators/saved-meal'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
-import { invalidBodyResponse, withRouteErrors } from '@/lib/api/route-errors'
+import { invalidBodyResponse, withRouteErrors, tooManyRequests } from '@/lib/api/route-errors'
+import { rateLimit } from '@/lib/rate-limit'
 
 // 100 items of a uuid and a multiplier plus a 120-char name is well under 10 KB.
 // 64 KB, raised from 32 KB with Q-396. A capped thumbnail is 16 KB DECODED, which is ~21.3 KB of
@@ -23,6 +24,7 @@ export async function POST(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:saved-meals`, 60, 60_000)) return tooManyRequests()
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {
     return read.reason === 'too_large'

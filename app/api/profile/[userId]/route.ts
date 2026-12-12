@@ -7,11 +7,13 @@ import * as s from '@/lib/data/postgres/schema'
 import { computeAchievements } from '@/lib/achievements'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { shownTrophyIds } from '@trainingai/shared/achievement-display'
-import { invalidUuidResponse } from '@/lib/api/route-errors'
+import { invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
+import { rateLimit } from '@/lib/rate-limit'
 
 export async function GET(_req: Request, { params }: { params: Promise<{ userId: string }> }) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:friend-profile`, 60, 60_000)) return tooManyRequests()
 
   const { userId } = await params
   const badId = invalidUuidResponse(userId)
