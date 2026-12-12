@@ -52,6 +52,7 @@ const answers: Record<string, () => unknown> = {
   getMoodLog: () => null,
   getDayCheckin: () => null,
   getExerciseMuscleAssignments: () => ({}),
+  getLastCompletedWorkoutBySession: () => new Map(),
 }
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: '00000000-0000-4000-8000-000000004579', timezone: 'Australia/Brisbane' } }) }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))

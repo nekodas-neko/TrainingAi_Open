@@ -471,7 +471,10 @@ export function buildCatalog(
         isBaseline: data.phaseStatus != null && object(data.phaseStatus).isBaseline === true,
         icon: optionalText(session.icon),
         phaseDetail,
-        lastTrained: dates.at(-1) ?? null,
+        // #4597: the server's date for this session itself. An exercise's `lastDate` is that lift's last
+        // log in any session, so a lift Legs shares with Lower gave Legs Lower's date. A server that
+        // does not send the field yet (an older release) still gets the lift-based answer.
+        lastTrained: 'lastTrainedDate' in data ? optionalDate(data.lastTrainedDate) : (dates.at(-1) ?? null),
         trainedDate: array(data.exercises).some(
           (value) => object(value).loggedTodayInSession === true,
         )

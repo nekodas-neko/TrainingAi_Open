@@ -11,7 +11,7 @@ import {
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import type { AccountConnection } from '../../account/session.ts';
 import type { HealthConnectReader } from '../../../integrations/health-connect/types.ts';
-import { failureNotice, reportError } from '../../../core/reporting/index.ts';
+import { failureNotice, plainNotice, reportError } from '../../../core/reporting/index.ts';
 import { withDeadline } from '../../../core/sync/deadline.ts';
 import { HealthConnectPersistence } from './health-connect-persistence.ts';
 import { DEFAULT_TZ, midnightDaysAgoInTz } from '@trainingai/shared/date-utils';
@@ -342,10 +342,7 @@ export class HealthConnectImportStore {
     } catch (cause) {
       if (!this.canceled)
         this.publish({
-          error:
-            cause instanceof Error
-              ? cause.message
-              : 'Could not save Health Connect preferences.',
+          error: plainNotice('Could not save Health Connect preferences.', cause),
         });
       throw cause;
     }
@@ -800,10 +797,10 @@ export class HealthConnectImportStore {
       } catch (error) {
         if (!this.canceled)
           this.publish({
-            error:
-              error instanceof Error
-                ? error.message
-                : 'Could not sync Health Connect. Saved records are kept for retry.',
+            error: plainNotice(
+              'Could not sync Health Connect. Saved records are kept for retry.',
+              error,
+            ),
           });
       } finally {
         if (!this.canceled) this.publish({ busy: false });
