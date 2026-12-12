@@ -1,7 +1,8 @@
 import { toAestDay } from '@trainingai/shared/date-utils';
 import { formatKg, formatHoursMinutes } from '@trainingai/shared/format/units';
 import { plural } from '@trainingai/shared/format/plural';
-import { computeDayStreak } from '@trainingai/shared/workout/day-streak';
+import { computeDayStreak, DEFAULT_MAX_REST_GAP } from '@trainingai/shared/workout/day-streak';
+import { sleepAverages } from '@trainingai/shared/profile/measured-overview';
 
 export type MonthChoice = 'current' | 'previous';
 
@@ -103,13 +104,41 @@ export function monthWeight(rows: readonly Row[], window: MonthWindow) {
   return { changeKg: byDay.get(to)! - byDay.get(from)!, from, to };
 }
 
-/** Average sleep over the month's recorded, finished nights; null when there are none. */
-export function monthSleep(nights: readonly { date: string; durationHours?: number | null; provisional?: boolean }[], window: MonthWindow) {
-  const hours = nights
-    .filter((night) => !night.provisional && typeof night.durationHours === 'number' && night.durationHours > 0 && inMonth(window, night.date))
-    .map((night) => night.durationHours as number);
-  if (hours.length === 0) return null;
-  return { hours: hours.reduce((sum, value) => sum + value, 0) / hours.length, nights: hours.length };
+type MonthNight = {
+  date: string;
+  durationHours?: number | null;
+  provisional?: boolean;
+  partialNightAt?: string | null;
+  recordingIncomplete?: boolean | null;
+};
+
+/**
+ * Average sleep over the month's finished nights, by the app's one definition (`sleepAverages`, as
+ * Profile shows it): a partial night counts as a night but not in the hours. Null when there are none.
+ */
+export function monthSleep(nights: readonly MonthNight[], window: MonthWindow) {
+  const partial = (night: MonthNight) => night.partialNightAt != null || night.recordingIncomplete === true;
+  // A row with no hours is no night at all, unless it is a partial night (which counts as a night).
+  const month = nights.filter(
+    (night) =>
+      !night.provisional &&
+      inMonth(window, night.date) &&
+      (partial(night) || (typeof night.durationHours === 'number' && night.durationHours > 0)),
+  );
+  const averages = sleepAverages(
+    month.map((night) => ({
+      date: night.date,
+      durationHours: typeof night.durationHours === 'number' && night.durationHours > 0 ? night.durationHours : null,
+      efficiency: null,
+      sleepStart: null,
+      lowestHeartRate: null,
+      respiratoryRate: null,
+      partialNightAt: night.partialNightAt ?? null,
+      recordingIncomplete: night.recordingIncomplete ?? null,
+    })),
+  );
+  if (!averages || averages.durationHours === null) return null;
+  return { hours: averages.durationHours, nights: averages.nights };
 }
 
 /**
@@ -136,16 +165,18 @@ export function monthFigures(input: {
   window: MonthWindow;
   trainedDays: Record<string, readonly string[]>;
   bodyRows: readonly Row[] | null;
-  sleepNights: readonly { date: string; durationHours?: number | null; provisional?: boolean }[] | null;
+  sleepNights: readonly MonthNight[] | null;
   records: readonly { exerciseName: string; achievedAt: string }[] | null;
   timezone: string | null | undefined;
+  /** The rest days the person's schedule allows between sessions (`streakRestGapFor`), as Home counts. */
+  maxRestGap?: number;
 }): MonthFigures {
   const { window } = input;
   const { sessions, days } = monthSessions(input.trainedDays, window);
   return {
     sessions,
     trainedDays: days.length,
-    longestStreak: days.length ? computeDayStreak(days, window.through).best : null,
+    longestStreak: days.length ? computeDayStreak(days, window.through, input.maxRestGap ?? DEFAULT_MAX_REST_GAP).best : null,
     weight: input.bodyRows ? monthWeight(input.bodyRows, window) : null,
     // The sleep read covers the last 30 days: it cannot speak for a month that began before that.
     sleep: window.choice === 'current' && input.sleepNights ? monthSleep(input.sleepNights, window) : null,

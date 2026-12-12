@@ -91,6 +91,26 @@ test('average sleep is for the month so far, from finished nights only, and neve
   assert.equal(figures.sleep, null, 'the sleep read cannot speak for last month');
 });
 
+test('a partial night counts as a night but not in the hours, as Profile’s average does (#4627 review)', () => {
+  const nights = [
+    { date: '2026-12-02', durationHours: 8 },
+    { date: '2026-12-03', durationHours: 7 },
+    { date: '2026-12-04', durationHours: 2, recordingIncomplete: true },
+    { date: '2026-12-05', durationHours: 3, partialNightAt: '2026-12-05T06:00:00Z' },
+  ];
+  assert.deepEqual(monthSleep(nights, DEC), { hours: 7.5, nights: 4 });
+});
+
+test('the longest streak allows the rest days the schedule allows, as Home counts (#4627 review)', () => {
+  // A finished month, so no span runs on to today.
+  const trainedDays = { '2026/11/02': ['A'], '2026/11/03': ['B'], '2026/11/09': ['A'], '2026/11/10': ['B'] };
+  const base = { window: NOV, trainedDays, bodyRows: null, sleepNights: null, records: null, timezone: TZ };
+  assert.equal(monthFigures(base).longestStreak, 2, 'five rest days break the default streak');
+  assert.equal(monthFigures({ ...base, maxRestGap: 5 }).longestStreak, 9, 'a Mon and Tue schedule allows five');
+  const screen = readFileSync(join(import.meta.dirname, '../src/features/trials/screens/YourMonthTrialScreen.tsx'), 'utf8');
+  assert.match(screen, /maxRestGap: streakRestGapFor\(/);
+});
+
 test('a missing figure is left off, not shown as zero, and a failed read is not a zero either', () => {
   const figures = monthFigures({
     window: DEC,

@@ -152,3 +152,12 @@ function readSource(dir: string): string[] {
     return statSync(path).isDirectory() ? readSource(path) : /\.(ts|tsx)$/.test(name) ? [path] : [];
   });
 }
+
+test('the body read is the overview Profile reads, so turning the trial off leaves nothing of its own behind (#4627 review)', () => {
+  const screen = readFileSync(join(import.meta.dirname, '../src/features/trials/screens/StrengthLevelsTrialScreen.tsx'), 'utf8');
+  assert.match(screen, /useTrialResource\(bodyOverviewSpec\(today\), gate\)/);
+  assert.doesNotMatch(screen, /\bbodySpec\(/);
+  const profile = readFileSync(join(import.meta.dirname, '../src/features/settings/components/ProfileOverview.tsx'), 'utf8');
+  assert.match(profile, /bodyOverviewSpec\(/, 'the app itself reads this view');
+});
+

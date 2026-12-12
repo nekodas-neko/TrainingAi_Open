@@ -17,7 +17,8 @@ import {
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { sleepSpec } from '../../health/data/models';
-import { calendarSpec, recordsSpec } from '../../workouts/data/models';
+import { calendarSpec, programSpec, recordsSpec } from '../../workouts/data/models';
+import { streakRestGapFor } from '@trainingai/shared/workout/day-streak';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { monthFigures, monthRows, monthShareText, monthWindow, type MonthChoice } from '../data/month-trial';
 import { trialView } from '../data/trial-state';
@@ -32,7 +33,8 @@ import { TrialOff } from '../components/TrialOff';
  */
 export function YourMonthTrialScreen({ onBack }: { onBack: () => void }) {
   const { theme } = useTheme();
-  const { timezone } = useWorkoutContext();
+  const workout = useWorkoutContext();
+  const { timezone } = workout;
   const today = todayInTz(timezone);
   const gate = useTrialGate('your-month', today);
   const [choice, setChoice] = useState<MonthChoice>('current');
@@ -43,6 +45,9 @@ export function YourMonthTrialScreen({ onBack }: { onBack: () => void }) {
   const body = useTrialResource(yearRowsSpec(today), gate);
   const sleep = useTrialResource(sleepSpec(today), gate);
   const records = useTrialResource(recordsSpec, gate);
+  // The active program's schedule sets how many rest days a streak may span, as on Home.
+  const programs = useTrialResource(programSpec, gate);
+  const schedule = programs.data?.programs.find((p) => p.id === workout.catalog?.program?.id)?.schedule ?? null;
   const figures = calendar.data
     ? monthFigures({
         window,
@@ -52,6 +57,7 @@ export function YourMonthTrialScreen({ onBack }: { onBack: () => void }) {
         sleepNights: sleep.data ?? null,
         records: records.data?.records ?? null,
         timezone,
+        maxRestGap: streakRestGapFor(schedule as Parameters<typeof streakRestGapFor>[0]),
       })
     : null;
   const rows = figures ? monthRows(figures) : [];
@@ -123,7 +129,7 @@ export function YourMonthTrialScreen({ onBack }: { onBack: () => void }) {
                       ))}
                     </Grid>
                     <AppText variant="caption" tone="muted">
-                      Longest streak counts the days from first to last session inside the month, with up to two rest days between, as Home does.
+                      Longest streak counts the days from first to last session inside the month, with the rest days your schedule allows between them, as Home counts.
                       {someMissing ? ' A figure the phone could not read is left off.' : ''}
                     </AppText>
                   </Card>

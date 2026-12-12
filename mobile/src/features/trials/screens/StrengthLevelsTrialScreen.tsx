@@ -14,7 +14,7 @@ import {
   TabPanel,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { bodySpec, profileSpec } from '../../health/data/models';
+import { bodyOverviewSpec, profileSpec } from '../../health/data/models';
 import { oneRmTextIn } from '../../workouts/logging/preferences';
 import { useWeightUnitsByName } from '../../workouts/logging/WorkoutJournalProvider';
 import { recordsSpec } from '../../workouts/data/models';
@@ -36,7 +36,7 @@ export function StrengthLevelsTrialScreen({ onBack }: { onBack: () => void }) {
   const today = todayInTz(timezone);
   const gate = useTrialGate('strength-levels', today);
   const records = useTrialResource(recordsSpec, gate);
-  const body = useTrialResource(bodySpec(today), gate);
+  const body = useTrialResource(bodyOverviewSpec(today), gate);
   const profile = useTrialResource(profileSpec, gate);
   const phone = useStrengthSex();
   const unitOfLift = useWeightUnitsByName();
@@ -111,8 +111,8 @@ export function StrengthLevelsTrialScreen({ onBack }: { onBack: () => void }) {
             </Card>
           ) : rows.length === 0 ? (
             <StateCard
-              title="No lifts yet"
-              message="Log a squat, bench press, deadlift, overhead press or barbell row and its level will show here."
+              title="No lift with a best in the last 12 months"
+              message="Log a squat, bench press, deadlift, overhead press or barbell row, and its level shows here once its best set is from the last 12 months."
             />
           ) : (
             <>
