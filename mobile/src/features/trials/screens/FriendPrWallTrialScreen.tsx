@@ -15,12 +15,12 @@ import {
   TouchSurface,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { feedSpec } from '../../social/data/models';
 import { filterWall, prWallRows, wallEmpty, wallExercises, wallRowSpoken } from '../data/pr-wall';
-import { trialMayRead, trialView } from '../data/trial-state';
+import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
+import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
 
 /** Trial: friends' recent personal records, narrowed to one exercise. Reads `/api/friends/feed`, as Community does. */
@@ -34,7 +34,7 @@ export function FriendPrWallTrialScreen({
   const { theme } = useTheme();
   const { timezone } = useWorkoutContext();
   const gate = useTrialGate('friends-pr-wall', todayInTz(timezone));
-  const feed = useWorkoutResource(feedSpec, trialMayRead(gate));
+  const feed = useTrialResource(feedSpec, gate);
   const [exercise, setExercise] = useState<string | null>(null);
   const events = feed.data?.events ?? [];
   const all = prWallRows(events, feed.data?.users ?? {});

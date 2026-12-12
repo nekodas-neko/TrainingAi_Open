@@ -11,12 +11,12 @@ import {
   TabPanel,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { movementSpec } from '../../health/data/models';
 import { movementTrialView, movementWindow } from '../data/movement-trial';
-import { trialMayRead, trialView } from '../data/trial-state';
+import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
+import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
 
 /** Trial: hard sets by movement pattern over the last four weeks. Reads `/api/muscle-sets`, as Training does. */
@@ -27,7 +27,7 @@ export function MovementBalanceTrialScreen({ onBack }: { onBack: () => void }) {
   const gate = useTrialGate('movement-balance', today);
   const { from, to } = movementWindow(today);
   // Off, or not yet known to be on: the saved copy at most, no request.
-  const state = useWorkoutResource(movementSpec(from, to), trialMayRead(gate));
+  const state = useTrialResource(movementSpec(from, to), gate);
   const view = state.data ? movementTrialView(state.data.muscles) : null;
   const shown = trialView({
     gate,
