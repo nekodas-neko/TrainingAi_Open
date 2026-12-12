@@ -1133,6 +1133,7 @@ export const trainerRelationships = pgTable('trainer_relationships', {
   unique('trainer_relationships_pair_key').on(t.trainerId, t.traineeId),
   index('trainer_relationships_trainee_idx').on(t.traineeId),
   check('trainer_relationships_status_check', sql`${t.status} IN ('pending', 'accepted', 'revoked')`),
+  check('trainer_relationships_not_self_check', sql`${t.trainerId} <> ${t.traineeId}`),
 ])
 
 // Provenance only: which program a trainer built for which trainee. The program is the trainee's

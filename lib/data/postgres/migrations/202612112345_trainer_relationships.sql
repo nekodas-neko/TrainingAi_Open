@@ -18,10 +18,10 @@
 -- default, make nullable or backfill, and no existing row is touched. The defaults below are on the
 -- new tables' own id and timestamp columns, matching `friendships`.
 --
--- The status CHECK fails closed: a value outside the three states cannot be written by any code
--- path, including a buggy one. A user training themself is refused in the slice and the guard, not
--- by a CHECK: the shared every-user-table fixture (account-deletion test) fills both user columns
--- of a table with the same account, and `friendships` has no such CHECK either.
+-- The two CHECKs fail closed: a status outside the three states, or a user training themself, cannot
+-- be written by any code path, including a buggy one. The slice and the guard refuse a self request
+-- first, with a proper answer; the CHECK is the last line. (The shared every-user-table fixture gives
+-- this table a second made-up account for its trainee side.)
 --
 -- REVERSE (drops only what these tables hold; nothing else references them):
 --   DROP VIEW IF EXISTS claude_ro.trainer_program_assignments; DROP VIEW IF EXISTS claude_ro.trainer_relationships;
@@ -40,7 +40,8 @@ CREATE TABLE IF NOT EXISTS trainer_relationships (
   created_at  timestamptz NOT NULL DEFAULT now(),
   updated_at  timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT trainer_relationships_pair_key UNIQUE (trainer_id, trainee_id),
-  CONSTRAINT trainer_relationships_status_check CHECK (status IN ('pending', 'accepted', 'revoked'))
+  CONSTRAINT trainer_relationships_status_check CHECK (status IN ('pending', 'accepted', 'revoked')),
+  CONSTRAINT trainer_relationships_not_self_check CHECK (trainer_id <> trainee_id)
 );
 
 -- "Who trains me" and "who do I train" are both looked up by one party; the unique index above

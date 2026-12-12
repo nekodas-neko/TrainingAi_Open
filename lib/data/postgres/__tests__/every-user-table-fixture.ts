@@ -207,7 +207,14 @@ export async function seedEveryUserTable(
       if (!('modified_at' in values)) values.modified_at = opts.at ?? new Date()
     }
     for (const fk of g.fks.filter(f => f.table === table && !(f.column in values))) {
-      if (fk.parent === 'users') { values[fk.column] = userId; continue }
+      if (fk.parent === 'users') {
+        // trainer_relationships refuses a user training themself (CHECK trainer_id <> trainee_id), so
+        // its trainee side is a second, made-up account. The caller removes it with the catalogue.
+        if (table === 'trainer_relationships' && fk.column === 'trainee_id') {
+          values[fk.column] = (await catalogueRow(pool, g, 'users', createdCatalogue)).id
+        } else values[fk.column] = userId
+        continue
+      }
       if (fk.parent === table) continue
       const parentRow = opts.parentOverride?.[fk.parent]
         ?? rows.get(fk.parent)
