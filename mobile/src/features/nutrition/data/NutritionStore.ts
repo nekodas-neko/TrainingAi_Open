@@ -402,6 +402,19 @@ function overlayDose(s: Supplement, p: Record<string, unknown>): Supplement {
   };
 }
 type Collection = keyof typeof coreSpecs;
+/** The kinds a day screen reads. */
+export const dayKinds = [
+  'mealTypes',
+  'foods',
+  'meals',
+  'supplements',
+  'targets',
+  'logs',
+  'answers',
+  'checkin',
+  'mealStatuses',
+] as const;
+
 export function nutritionRefreshError(
   kind: Collection | 'logs' | 'checkin' | 'answers' | 'mealStatuses',
   cause: unknown,
@@ -934,6 +947,24 @@ export class NutritionStore {
     this.requests.set(key, work);
     void work.finally(() => this.requests.delete(key));
     return work;
+  }
+  /**
+   * #4594. The day's views, and every view that last failed on any day. The status sheet lists the
+   * errors of every key, but other screens (the weekly view, the energy views) read other days, so
+   * a read of the day in view alone left their errors for good. A view that failed is read again
+   * here; one that did not fail is read only when stale (or when `manual`), as `refresh` decides.
+   */
+  refreshAll(day: string, manual = false): Promise<unknown> {
+    const failed = Object.keys(this.current.errors).map((key) => {
+      const at = key.indexOf(':');
+      return at < 0 ? ([key, day] as const) : ([key.slice(0, at), key.slice(at + 1)] as const);
+    });
+    const wanted = new Map<string, [string, string]>();
+    for (const kind of dayKinds) wanted.set(this.refreshKey(kind, day), [kind, day]);
+    for (const [kind, date] of failed) wanted.set(this.refreshKey(kind as Collection, date), [kind, date]);
+    return Promise.all(
+      [...wanted.values()].map(([kind, date]) => this.refresh(kind as Collection, date, manual)),
+    );
   }
   // A history download's read of one day. A read that a nutrition change on this phone overtook
   // is not saved, so it is read again; any other failure is thrown for the download to judge.
