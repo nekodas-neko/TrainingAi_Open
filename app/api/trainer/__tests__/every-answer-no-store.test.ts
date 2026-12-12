@@ -11,7 +11,7 @@ const ROOT = join(import.meta.dirname, '..')
 function routeFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name)
-    if (statSync(path).isDirectory()) return name === '__tests__' ? [] : routeFiles(path)
+    if (statSync(path).isDirectory()) return name === '__tests__' || name === 'node_modules' || name === '__check_fixture__' ? [] : routeFiles(path)
     return name === 'route.ts' ? [path] : []
   })
 }
