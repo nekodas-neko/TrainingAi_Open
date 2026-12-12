@@ -39,6 +39,9 @@ export class FriendMealLibraries {
   private fetchedAt = new Map<string, number>();
   private requests = new Map<string, Promise<void>>();
   private listeners = new Set<() => void>();
+  /** Bumped by `forget` (that friendship) and `clear` (all): a read that started before either is dropped. */
+  private versions = new Map<string, number>();
+  private cleared = 0;
   constructor(
     private connection: Pick<AccountConnection, 'get'>,
     private now: () => number = Date.now,
@@ -72,18 +75,29 @@ export class FriendMealLibraries {
     if (!manual && last !== undefined && this.now() - last < this.ttl) {
       return Promise.resolve();
     }
+    const stamp = this.stamp(key);
+    const current = () => stamp === this.stamp(key);
     const work = (async () => {
       this.set(key, { loading: true });
       try {
         const body = friendMealsSchema.parse(
           await this.connection.get(`/api/friends/${key}/saved-meals`),
         );
+        // The friendship ended or the account changed while this was out: its answer is not kept.
+        if (!current()) return;
         this.fetchedAt.set(key, this.now());
         this.set(key, { meals: body.meals, unavailable: false, loading: false, error: null });
       } catch (cause) {
+        if (!current()) return;
         if (cause instanceof ApiError && cause.status === 404) {
           this.fetchedAt.set(key, this.now());
           this.set(key, { meals: null, unavailable: true, loading: false, error: null });
+          return;
+        }
+        // A refused sign-in or access shows nobody else's meals: the held list goes, as the workout views do.
+        if (cause instanceof ApiError && [401, 403].includes(cause.status)) {
+          this.fetchedAt.delete(key);
+          this.set(key, { meals: null, unavailable: false, loading: false, error: loadFailure(cause) });
           return;
         }
         if (!(cause instanceof ApiError) || cause.status >= 500) {
@@ -91,15 +105,32 @@ export class FriendMealLibraries {
         }
         this.set(key, { loading: false, error: loadFailure(cause) });
       }
-    })().finally(() => this.requests.delete(key));
+    })().finally(() => {
+      // A newer read for this friend may have replaced the one that just ended.
+      if (this.requests.get(key) === work) this.requests.delete(key);
+    });
     this.requests.set(key, work);
     return work;
   }
   /** After a friendship ends: nothing of theirs stays offered. */
   forget(friendshipId: string) {
+    this.versions.set(friendshipId, (this.versions.get(friendshipId) ?? 0) + 1);
+    this.requests.delete(friendshipId);
     this.states.delete(friendshipId);
     this.fetchedAt.delete(friendshipId);
     this.listeners.forEach((listener) => listener());
+  }
+  /** Sign-out or an account change: every friend's list is dropped, and reads still out are ignored. */
+  clear() {
+    this.cleared++;
+    this.requests.clear();
+    this.states.clear();
+    this.fetchedAt.clear();
+    this.versions.clear();
+    this.listeners.forEach((listener) => listener());
+  }
+  private stamp(key: string) {
+    return `${this.cleared}:${this.versions.get(key) ?? 0}`;
   }
 }
 
@@ -121,8 +152,11 @@ const libraries = new WeakMap<WorkoutResources, FriendMealLibraries>();
 export function friendMealLibraries(resources: WorkoutResources) {
   let found = libraries.get(resources);
   if (!found) {
-    found = new FriendMealLibraries(resources.connection);
-    libraries.set(resources, found);
+    const made = new FriendMealLibraries(resources.connection);
+    found = made;
+    libraries.set(resources, made);
+    // The resources object ends with the sign-in (sign-out, or another account): nothing is kept.
+    resources.onCancel(() => made.clear());
   }
   return found;
 }

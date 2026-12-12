@@ -28,6 +28,8 @@ import {
   portionFigures,
 } from '../src/features/social/data/friend-meals.ts';
 import type { Friendship } from '../src/features/social/data/models.ts';
+import { friendMealLibraries } from '../src/features/social/data/FriendMealLibraries.ts';
+import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
 
 const date = '2026-11-20';
 const id = (n: number) => `20000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -503,6 +505,64 @@ test('forgetting a friend drops their list, and a bad id never reaches the netwo
   await store.load('../../admin');
   await store.load('not-a-uuid');
   assert.deepEqual(asked, [`/api/friends/${friendship}/saved-meals`]);
+});
+
+test('a 401 or 403 clears the list already held, as the workout views do', async () => {
+  for (const status of [401, 403]) {
+    let answer: () => Promise<unknown> = async () => body;
+    const { store } = library(() => answer());
+    await store.load(friendship);
+    assert.equal(store.state(friendship).meals?.length, 2);
+    answer = async () => {
+      throw new ApiError(status);
+    };
+    await store.load(friendship, true);
+    const state = store.state(friendship);
+    assert.equal(state.meals, null, String(status));
+    assert.equal(state.unavailable, false);
+    assert.match(state.error ?? '', /sign-in/);
+  }
+});
+
+test('a read still out when the friendship ends never puts the list back', async () => {
+  let release: (value: unknown) => void = () => {};
+  const { store } = library(() => new Promise((resolve) => (release = resolve)));
+  const reading = store.load(friendship);
+  store.forget(friendship);
+  release(body);
+  await reading;
+  assert.equal(store.state(friendship).meals, null);
+  assert.equal(store.state(friendship).loading, false);
+});
+
+test('clearing drops every list and a read still out, and the next read starts fresh', async () => {
+  let release: (value: unknown) => void = () => {};
+  let hold = false;
+  const { store, asked } = library(() => (hold ? new Promise((resolve) => (release = resolve)) : Promise.resolve(body)));
+  await store.load(friendship);
+  hold = true;
+  const reading = store.load(friendship, true);
+  store.clear();
+  assert.equal(store.state(friendship).meals, null);
+  release(body);
+  await reading;
+  assert.equal(store.state(friendship).meals, null);
+  hold = false;
+  await store.load(friendship);
+  assert.equal(asked.length, 3);
+  assert.equal(store.state(friendship).meals?.length, 2);
+});
+
+test('ending the sign-in forgets the held lists of the account that had them', async () => {
+  const resources = new WorkoutResources(
+    { get: async () => null, set: async () => {}, remove: async () => {} },
+    { origin: 'https://example.com', userId: 'account-a', timezone: 'Australia/Brisbane', get: async () => body, post: async () => ({}) },
+  );
+  const libraries = friendMealLibraries(resources);
+  await libraries.load(friendship);
+  assert.equal(libraries.state(friendship).meals?.length, 2);
+  resources.cancel();
+  assert.equal(libraries.state(friendship).meals, null);
 });
 
 test('a subscriber hears each change and the state object is stable between them', async () => {
