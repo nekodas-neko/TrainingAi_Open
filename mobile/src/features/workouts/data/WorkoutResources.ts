@@ -1,5 +1,5 @@
 import { dropSharedRead } from '../../../core/sync/SharedRead.ts';
-import { ZodError, type ZodType } from 'zod';
+import { z, ZodError, type ZodType } from 'zod';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import { RefreshPolicy } from '../../../core/sync/RefreshPolicy.ts';
 import type { AccountConnection } from '../../account/session.ts';
@@ -834,6 +834,33 @@ export class WorkoutResources {
       error: null,
     });
     await this.storage.remove(`workout-resource.v1:${resourceKey(spec)}`);
+  }
+  /**
+   * Removes every saved copy of the given views, whatever date each was saved under (a view keyed by day
+   * leaves one per day it was opened), and clears what is held in memory for them. For a screen that
+   * is switched off and so should leave nothing of its data on the phone.
+   */
+  async forgetViews(views: Pick<ResourceSpec<unknown>, 'path' | 'query'>[]) {
+    for (const view of views) {
+      const exact = resourceKey(view);
+      const dated = `${exact.slice(0, -1)},`;
+      const keys = new Set([exact]);
+      if (this.storage.keys) {
+        for (const key of await this.savedEntryKeys(view.path)) {
+          if (key === exact || key.startsWith(dated)) keys.add(key);
+        }
+      }
+      for (const key of keys) {
+        const parts = JSON.parse(key) as [string, [string, string][], string?];
+        await this.forget({
+          path: parts[0],
+          query: Object.fromEntries(parts[1]),
+          partition: parts[2],
+          schema: z.unknown(),
+        });
+        if (!this.readers.has(key)) this.entries.delete(key);
+      }
+    }
   }
   /**
    * Registers a mounted reader of `spec` until the returned function is called. A hook that shows

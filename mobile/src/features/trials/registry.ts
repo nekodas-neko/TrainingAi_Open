@@ -35,6 +35,19 @@ export const TRIALS = [
     sentence: 'A chart over time for each tape measurement you have saved: waist, chest, arm, thigh, hip and neck.',
     screen: 'more-trial-tape',
   },
+  {
+    id: 'behaviour-insights',
+    name: 'Behaviour insights',
+    sentence:
+      'Days with more steps, water or protein than your own usual, set against the next morning’s resting heart rate and HRV over the last 90 days.',
+    screen: 'more-trial-behaviour',
+  },
+  {
+    id: 'self-experiments',
+    name: 'Self-experiments',
+    sentence: 'Try one change for 14 days and see the 14 days before it beside the 14 days during.',
+    screen: 'more-trial-experiment',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
