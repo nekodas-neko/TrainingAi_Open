@@ -159,8 +159,12 @@ function Conversation({
           conversation.resolve(review.id, result);
           setReview(null);
         }}
-        onApplied={(summary) => {
-          conversation.resolve(review.id, { status: 'applied', summary });
+        onApplied={(summary, changeId) => {
+          conversation.resolve(review.id, {
+            status: 'applied',
+            summary,
+            ...(changeId && { changeId }),
+          });
           setReview(null);
         }}
       />
@@ -333,7 +337,7 @@ function ReviewChange({
 }: {
   args: ChangePreviewArgs;
   onBack: () => void;
-  onApplied: (summary: string) => void;
+  onApplied: (summary: string, changeId: string | null) => void;
   /** Leaving with a change that may be, or partly is, written: told to the Coach as it is (#4404). */
   onUncertain: (result: WidgetResult) => void;
 }) {
@@ -384,7 +388,7 @@ function ReviewChange({
       const result = unsure
         ? await coach.actions.check(args.patch, ids)
         : await coach.actions.apply(args.patch, ids);
-      if (result) onApplied(result.summary);
+      if (result) onApplied(result.summary, result.changeId);
     } catch (cause) {
       const next = cardOutcome(cause);
       const verdict = coachError(cause, 'apply this change');

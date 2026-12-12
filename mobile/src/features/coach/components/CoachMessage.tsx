@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useRef, useState } from 'react';
 import { Linking, View } from 'react-native';
 import type { UIMessage } from 'ai';
 import { AppButton, AppText, Card, Icon, MarkdownText, Stack } from '../../../shared/ui';
@@ -9,7 +9,8 @@ import {
   type ChangePreviewArgs,
   type WidgetResult,
 } from '../data/widgets';
-import { stripToolCitations } from '../data/models';
+import { stripToolCitations, undoError } from '../data/models';
+import { useCoach } from '../CoachProvider';
 import { userLabel } from '../data/speaker';
 import { CoachWidget, type Destination } from './CoachWidget';
 import { ChartPart } from './CoachChartPart';
@@ -29,6 +30,7 @@ function CoachMessageView({
   onResult,
   onOpen,
   onReopen,
+  onUndone,
   onReview,
   onNavigate,
 }: {
@@ -37,6 +39,7 @@ function CoachMessageView({
   onResult: (id: string, result: WidgetResult) => void;
   onOpen: (id: string, result: WidgetResult | null) => void;
   onReopen: (id: string) => void;
+  onUndone: (id: string) => void;
   onReview: (id: string, args: ChangePreviewArgs) => void;
   onNavigate: (destination: Destination) => void;
 }) {
@@ -108,12 +111,13 @@ function CoachMessageView({
             );
           if (output.status === 'applied')
             return (
-              <Card key={i} tone="recovery">
-                <Stack direction="row" align="center" gap="xs">
-                  <Icon name="check" />
-                  <AppText style={{ flexShrink: 1 }}>{output.summary}</AppText>
-                </Stack>
-              </Card>
+              <AppliedRow
+                key={i}
+                summary={output.summary}
+                changeId={output.changeId}
+                undone={output.undone === true}
+                onUndone={() => onUndone(p.toolCallId!)}
+              />
             );
           return (
             <AppText key={i} variant="caption" tone="muted">
@@ -142,6 +146,66 @@ function CoachMessageView({
         );
       })}
     </Stack>
+  );
+}
+/**
+ * The green row an applied change leaves behind (#4593). Its Undo is the History screen's own: the same
+ * route on the same change record, so there is one way back. A change that cannot be undone any more
+ * (training moved on) loses the button and says so; one without a record (confirmed by checking) has none.
+ */
+function AppliedRow({
+  summary,
+  changeId,
+  undone,
+  onUndone,
+}: {
+  summary: string;
+  changeId?: string;
+  undone: boolean;
+  onUndone: () => void;
+}) {
+  const coach = useCoach();
+  const [busy, setBusy] = useState(false),
+    [gone, setGone] = useState(false),
+    [problem, setProblem] = useState<string | null>(null);
+  const guard = useRef(false);
+  async function undo() {
+    if (guard.current || !coach || !changeId) return;
+    guard.current = true;
+    setBusy(true);
+    setProblem(null);
+    try {
+      if (await coach.actions.undo(changeId)) onUndone();
+    } catch (error) {
+      // A busy 409 changed nothing and can be tried again; any other 409 means it has moved on (#4084).
+      const moved =
+        (error as { status?: number })?.status === 409 && (error as { busy?: boolean }).busy !== true;
+      if (moved) setGone(true);
+      setProblem(
+        moved
+          ? 'This change can no longer be undone because your training or settings have moved on.'
+          : undoError(error),
+      );
+    } finally {
+      guard.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <Card tone="recovery">
+      <Stack direction="row" align="center" gap="xs">
+        <Icon name={undone ? 'undo' : 'check'} />
+        <AppText style={{ flexShrink: 1 }}>{undone ? `${summary} · undone` : summary}</AppText>
+      </Stack>
+      {!undone && !gone && changeId && (
+        <AppButton title="Undo" variant="surface" busy={busy} disabled={busy} onPress={() => void undo()} />
+      )}
+      {problem && (
+        <AppText variant="caption" tone="danger" accessibilityLiveRegion="polite">
+          {problem}
+        </AppText>
+      )}
+    </Card>
   );
 }
 /** A bubble is redrawn only when its message, whether it is live, or one of its handlers changed. */

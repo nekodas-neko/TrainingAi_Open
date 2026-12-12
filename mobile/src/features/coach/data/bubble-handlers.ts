@@ -5,6 +5,7 @@ type Conversation = {
   resolve: (id: string, result: WidgetResult) => void;
   noteOpen: (id: string, result: WidgetResult | null) => void;
   reopen: (id: string) => void;
+  undone: (id: string) => void;
   stop: () => void;
 };
 
@@ -22,6 +23,7 @@ export function bubbleHandlers(
     onResult: (id: string, result: WidgetResult) => conversation.resolve(id, result),
     onOpen: (id: string, result: WidgetResult | null) => conversation.noteOpen(id, result),
     onReopen: (id: string) => conversation.reopen(id),
+    onUndone: (id: string) => conversation.undone(id),
     onReview: review,
     onNavigate: (destination: Destination) => {
       conversation.stop();

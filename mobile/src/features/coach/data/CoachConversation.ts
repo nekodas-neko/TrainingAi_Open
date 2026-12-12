@@ -1,6 +1,6 @@
 import { Chat } from '@ai-sdk/react';
 import type { UIMessage } from 'ai';
-import { autoSendDue } from './auto-send.ts';
+import { autoSendDue, soleToolOfLastStep } from './auto-send.ts';
 import { z } from 'zod';
 import type { WorkoutResources } from '../../workouts/data/WorkoutResources.ts';
 import {
@@ -14,6 +14,7 @@ import {
   type LocalThread,
 } from './models.ts';
 import { WidgetResultSchema, type WidgetResult } from './widgets.ts';
+import { appliedLine, undoneLine } from './changeOutcome.ts';
 import { CoachTransport } from './CoachTransport.ts';
 import { RENDERED_PATCH_DOMAINS } from './patch.ts';
 import { failureNotice } from '../../../core/reporting/index.ts';
@@ -449,18 +450,23 @@ export class CoachConversation {
     if (this.disposed) return;
     this.openCards.delete(toolCallId);
     if (result.status === 'applied') {
+      // A card applied on its own is confirmed here, in words, and the model is not asked (#4593).
+      // The sentence joins the conversation as the Coach's own text, so the next turn still knows the
+      // change was made. A card beside another tool call of its step goes back to the model as before.
+      const own = result.changeId != null && soleToolOfLastStep(this.chat.messages.at(-1), toolCallId);
       this.chat.messages = changeParts(this.chat.messages, (part) =>
         'toolCallId' in part && part.toolCallId === toolCallId
           ? ({ ...part, state: 'output-available', output: result } as unknown as typeof part)
           : part,
       );
+      if (own && !this.busy) this.appendCoachText(appliedLine(result.summary));
       this.checkpoint();
       const latest = this.chat.messages.at(-1);
       const part = latest?.parts.find(
         (part) => 'toolCallId' in part && part.toolCallId === toolCallId,
       );
       if (!this.busy && part?.type.startsWith('tool-')) {
-        this.answeredHere.add(toolCallId);
+        if (!own) this.answeredHere.add(toolCallId);
         void this.chat.addToolResult({ tool: part.type.slice(5), toolCallId, output: result });
       }
       if (!this.busy) void this.saveHistory();
@@ -485,6 +491,34 @@ export class CoachConversation {
       output: WidgetResultSchema.parse(result),
     });
     this.checkpoint();
+  }
+  /** The Coach's own line, added to the last message without a request. */
+  private appendCoachText(text: string) {
+    const last = this.chat.messages.at(-1);
+    if (last?.role !== 'assistant') return;
+    this.chat.messages = [
+      ...this.chat.messages.slice(0, -1),
+      { ...last, parts: [...last.parts, { type: 'text', text }] },
+    ] as UIMessage[];
+  }
+  /**
+   * An applied card whose change was undone from the card itself (#4593). The part keeps its place and
+   * says so, and a line of text says so too, which is how the next turn learns of it. No model request.
+   */
+  undone(toolCallId: string) {
+    if (this.disposed) return;
+    let summary: string | null = null;
+    this.chat.messages = changeParts(this.chat.messages, (part) => {
+      if (!('toolCallId' in part) || part.toolCallId !== toolCallId || !('output' in part)) return part;
+      const parsed = WidgetResultSchema.safeParse(part.output);
+      if (!parsed.success || parsed.data.status !== 'applied' || parsed.data.undone) return part;
+      summary = parsed.data.summary;
+      return { ...part, output: { ...parsed.data, undone: true } } as unknown as typeof part;
+    });
+    if (summary === null) return;
+    if (!this.busy) this.appendCoachText(undoneLine(summary));
+    this.checkpoint();
+    if (!this.busy) void this.saveHistory();
   }
   reopen(toolCallId: string) {
     if (this.busy || this.disposed || this.chat.messages.length >= 60) return;

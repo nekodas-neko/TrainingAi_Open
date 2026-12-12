@@ -188,7 +188,12 @@ export function ChangeCard({
         ({ patch, ids }) =>
           unsure ? coach.actions.check(patch, ids) : coach.actions.apply(patch, ids),
       );
-      if (result) onResult?.({ status: 'applied', summary: result.summary });
+      if (result)
+        onResult?.({
+          status: 'applied',
+          summary: result.summary,
+          ...(result.changeId && { changeId: result.changeId }),
+        });
     } catch (cause) {
       const next = cardOutcome(cause);
       const verdict = coachError(cause, 'apply this change');

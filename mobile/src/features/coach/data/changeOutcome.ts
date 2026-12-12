@@ -64,3 +64,11 @@ export const cancelResult = (outcome: CardOutcome, verdict: string | null): Widg
 /** The Retry preview button shows whenever there is no preview for the rows now switched on. */
 export const showRetryPreview = (hasPreviewForRows: boolean, interactive: boolean) =>
   interactive && !hasPreviewForRows;
+
+/**
+ * The sentence under an applied card, written here from the change record's own summary so no model
+ * request is needed to say it (#4593). It goes into the conversation as the Coach's text, so the next
+ * turn reads that the change was made, and later that it was undone.
+ */
+export const appliedLine = (summary: string) => `Done — ${summary.trim().replace(/[.\s]+$/, '')}.`;
+export const undoneLine = (summary: string) => `Undone — ${summary.trim().replace(/[.\s]+$/, '')}.`;
