@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { SELECTABLE_CARDIO_GOALS } from '@trainingai/shared/running/cardio-goals';
 import { RUN_TYPES_FOR_STATS } from '@trainingai/shared/running/run-type-stats';
 import { targetsForRunType } from '@trainingai/shared/running/hr-targets';
+import { runCardFitness } from '../data/run-card-fitness';
 import { recommendRunType } from '@trainingai/shared/running/recommend-run-type';
 import { formatPace, formatPaceValue } from '@trainingai/shared/health/vdot';
 import { formatDistanceKm } from '@trainingai/shared/format/units';
@@ -91,7 +92,8 @@ export function RunningScreen({
   useMeasuredRunCompletion(data?.heartHealth?.days);
   const type = prescription?.type ?? 'easy';
   const minutes = prescription?.durationMin ?? 30;
-  const fitness = data?.plan?.fitnessSnapshot;
+  // #4592: the snapshot the prescription below was made from; the plan's own is from the day it was created.
+  const fitness = runCardFitness(data);
   const recommended = week.data
     ? recommendRunType({
         ...week.data.quota,

@@ -11,11 +11,11 @@ import {
   TabPanel,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { tapeSpec, tapeView } from '../data/tape-trial';
-import { trialMayRead, trialView } from '../data/trial-state';
+import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
+import { useTrialResource } from '../data/useTrialResource';
 import { TrialOff } from '../components/TrialOff';
 
 /** Trial: one chart per tape measurement saved on the account. Read only; there is nothing to enter here. */
@@ -24,8 +24,10 @@ export function TapeMeasurementsTrialScreen({ onBack }: { onBack: () => void }) 
   const { timezone } = useWorkoutContext();
   const today = todayInTz(timezone);
   const gate = useTrialGate('tape-measurements', today);
-  const state = useWorkoutResource(tapeSpec(today), trialMayRead(gate));
-  const charts = state.data ? tapeView(state.data.measuredOverview ?? []) : null;
+  const state = useTrialResource(tapeSpec(today), gate);
+  // `measuredOverview: null` is the server saying its history read failed: shown as a failure, not as no readings.
+  const history = state.data?.measuredOverview ?? null;
+  const charts = history ? tapeView(history) : null;
   const shown = trialView({
     gate,
     hasData: !!charts,
@@ -35,7 +37,7 @@ export function TapeMeasurementsTrialScreen({ onBack }: { onBack: () => void }) 
   return (
     <PageLayout
       title="Tape measurements"
-      subtitle="Trial · last 12 months"
+      subtitle="Trial · last 366 days"
       onBack={onBack}
       actions={
         gate === 'on' ? (

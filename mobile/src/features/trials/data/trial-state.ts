@@ -89,6 +89,25 @@ export function updateTrial(
   return run;
 }
 
+/** Which account's saved state this is: one phone can hold several, and their trials never mix. */
+export const trialsAccountKey = (origin: string, userId: string) => JSON.stringify([origin, userId]);
+
+// The last state read or saved for each account, kept for this run of the app so a repeat visit paints
+// from it at once instead of drawing a skeleton for one local read. A copy of what is on the phone,
+// never a source: the read behind it replaces it.
+const held = new Map<string, TrialState>();
+
+/** What was last read or saved for this account in this run, or null on the first visit. */
+export const heldTrialState = (accountKey: string | null): TrialState | null =>
+  accountKey ? (held.get(accountKey) ?? null) : null;
+
+export function holdTrialState(accountKey: string | null, state: TrialState) {
+  if (accountKey) held.set(accountKey, state);
+}
+
+/** For tests: forget everything held. */
+export const clearHeldTrialState = () => held.clear();
+
 export type TrialGate = 'loading' | 'on' | 'off';
 
 /** Whether a trial may show and read anything: only a trial read back as on. */
@@ -110,7 +129,8 @@ export type TrialView = 'off' | 'loading' | 'failed' | 'empty' | 'ready';
 /**
  * What a trial's screen shows. Off shows nothing of the trial; a read still waiting shows a
  * placeholder; a read with nothing to show after it finished is a failure; data that holds nothing
- * to draw is an empty state with its own words.
+ * to draw is an empty state with its own words. While the switch is still being read, a copy already
+ * on the phone is shown (the request itself stays gated), so a repeat visit never flashes a skeleton.
  */
 export function trialView(input: {
   gate: TrialGate;
@@ -119,7 +139,7 @@ export function trialView(input: {
   empty: boolean;
 }): TrialView {
   if (input.gate === 'off') return 'off';
-  if (input.gate === 'loading') return 'loading';
+  if (input.gate === 'loading' && !input.hasData) return 'loading';
   if (!input.hasData) return input.loading ? 'loading' : 'failed';
   return input.empty ? 'empty' : 'ready';
 }

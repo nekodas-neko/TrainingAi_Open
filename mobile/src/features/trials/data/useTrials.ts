@@ -1,39 +1,77 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
+import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import type { TrialId } from '../registry';
-import { readTrialState, trialGate, updateTrial, type TrialRecord, type TrialState } from './trial-state';
+import { forgetTrialViews } from './trial-resources';
+import {
+  heldTrialState,
+  holdTrialState,
+  readTrialState,
+  trialGate,
+  trialsAccountKey,
+  updateTrial,
+  type TrialRecord,
+  type TrialState,
+} from './trial-state';
 
-/** This account's trial switches and notes, read from the phone; null until read. */
+/**
+ * This account's trial switches and notes, read from the phone. The last state seen for the account is
+ * shown at once on a repeat visit; null only on the first, until the read lands.
+ */
 export function useTrials() {
   const storage = useLocalStorage();
   const connection = useAccountContext().dataReader;
+  const resources = useWorkoutResources();
+  const accountKey = connection ? trialsAccountKey(connection.origin, connection.userId) : null;
   const scoped = useMemo(
     () => (connection ? storage.account(connection.origin, connection.userId) : null),
     [storage, connection],
   );
-  const [state, setState] = useState<TrialState | null>(null);
+  // The state belongs to the account it was read for: a different account never sees this one's.
+  const [read, setRead] = useState<{ key: string | null; state: TrialState } | null>(null);
+  const state = read && read.key === accountKey ? read.state : heldTrialState(accountKey);
   const [saveFailed, setSaveFailed] = useState(false);
   useEffect(() => {
     let live = true;
-    setState(null);
-    if (scoped) void readTrialState(scoped).then((read) => live && setState(read));
+    if (scoped) {
+      void readTrialState(scoped).then((value) => {
+        if (!live) return;
+        holdTrialState(accountKey, value);
+        setRead({ key: accountKey, state: value });
+      });
+    }
     return () => {
       live = false;
     };
-  }, [scoped]);
+  }, [scoped, accountKey]);
   const change = useCallback(
     (id: TrialId, patch: Partial<TrialRecord>) => {
       if (!scoped) return;
       setSaveFailed(false);
       // Shown at once; the saved state replaces it when the write lands.
-      setState((value) => (value ? { ...value, [id]: { ...value[id], ...patch } } : value));
+      setRead((value) => {
+        const base = value && value.key === accountKey ? value.state : heldTrialState(accountKey);
+        if (!base) return value;
+        const next = { ...base, [id]: { ...base[id], ...patch } };
+        holdTrialState(accountKey, next);
+        return { key: accountKey, state: next };
+      });
+      // Turned off, a trial leaves none of its data on the phone, except what a trial still on reads too.
+      if (patch.on === false) {
+        const held = heldTrialState(accountKey);
+        const stillOn = held ? (Object.keys(held) as TrialId[]).filter((other) => other !== id && held[other]?.on) : [];
+        void forgetTrialViews(resources, id, stillOn).catch(() => undefined);
+      }
       void updateTrial(scoped, id, patch).then(
-        (saved) => setState(saved),
+        (saved) => {
+          holdTrialState(accountKey, saved);
+          setRead({ key: accountKey, state: saved });
+        },
         () => setSaveFailed(true),
       );
     },
-    [scoped],
+    [scoped, accountKey, resources],
   );
   return { state, signedIn: !!scoped, saveFailed, change };
 }

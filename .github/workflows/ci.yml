@@ -699,6 +699,9 @@ jobs:
       - name: Every API route has a test that imports its handler
         run: node scripts/check-route-test-coverage.js
 
+      - name: Every API route checks the session, unless it is public by design
+        run: node scripts/check-route-auth.js
+
       - name: A dead WebView renderer is handled, not fatal
         run: node scripts/check-render-process-recovery.js
 

@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { withRouteErrors, invalidUuidResponse, isLockWaitTimeout } from '@/lib/api/route-errors'
+import { withRouteErrors, invalidUuidResponse, isLockWaitTimeout, tooManyRequests } from '@/lib/api/route-errors'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { injuryAreaTakenMessage, normalizeInjuryArea } from '@trainingai/shared/injury-area'
 import { InjuryPatchSchema } from '@trainingai/shared/validation/injury'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
+import { rateLimit } from '@/lib/rate-limit'
 
 // One injury with its notes.
 const MAX_BODY_BYTES = 16 * 1024
@@ -13,6 +14,7 @@ const MAX_BODY_BYTES = 16 * 1024
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:injuries-write`, 30, 60_000)) return tooManyRequests()
 
   const { id } = await params
   const badId = invalidUuidResponse(id)
@@ -59,6 +61,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
   if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:injuries-write`, 30, 60_000)) return tooManyRequests()
 
   const { id } = await params
   const badId = invalidUuidResponse(id)

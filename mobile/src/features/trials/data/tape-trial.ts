@@ -1,7 +1,6 @@
-import { z } from 'zod';
 import { formatDateDisplay } from '@trainingai/shared/date-utils';
 import { formatFixed } from '@trainingai/shared/format/number';
-import { bodySchema, bodySpec } from '../../health/data/models';
+import { yearRowsSpec } from './year-rows';
 
 /** The six tape measurements `body_metrics` holds, in the order they are shown. */
 export const TAPE_MEASURES = [
@@ -14,21 +13,8 @@ export const TAPE_MEASURES = [
 ] as const;
 export type TapeKey = (typeof TAPE_MEASURES)[number]['key'];
 
-/**
- * The year of body rows `/api/body-metadata?overview=1` returns, the read the server keeps for the
- * rows themselves (the phone's own Body view asks for the newest value per metric instead, #4481, so
- * the saved copy here is not swept with it). `days=30` is that route's own default for the weight
- * trend, sent so this view has a key of its own; the answer is the same.
- */
-export const tapeSpec = (date: string) => {
-  const base = bodySpec(date);
-  return {
-    ...base,
-    query: { overview: '1', days: '30' },
-    ttl: 1_800_000,
-    schema: base.schema.extend({ measuredOverview: z.array(bodySchema).nullish() }),
-  };
-};
+/** The year of body rows, shared with the other trials that read it (`year-rows.ts`). */
+export const tapeSpec = yearRowsSpec;
 
 type Row = { date: string; [field: string]: unknown };
 

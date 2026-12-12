@@ -11,7 +11,8 @@ const mocks = vi.hoisted(() => ({ signals: null as unknown, user: 'u-4602', n: 0
 vi.mock('@ai-sdk/google', async () => (await import('@/lib/ai/__tests__/helpers/fake-gemini')).fakeGoogleModule())
 vi.mock('@/lib/ai/retry', async importOriginal => (await import('@/lib/ai/__tests__/helpers/instant-backoff')).withInstantBackoff(await importOriginal()))
 vi.mock('@/auth', () => ({ auth: async () => ({ user: { id: mocks.user, timezone: 'Australia/Brisbane' } }) }))
-vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => mocks.limit, refundRateLimit: () => {} }))
+// Only the prescription's own allowances are switched off; the route's per-minute limit stays open.
+vi.mock('@/lib/rate-limit', () => ({ rateLimit: (key: string) => (key.startsWith('prescribe') ? mocks.limit : true), refundRateLimit: () => {} }))
 vi.mock('@/lib/observability', () => ({ reportServerError: () => {} }))
 vi.mock('@trainingai/shared/ai-periodization/signals', async importOriginal => ({
   ...(await importOriginal<typeof import('@trainingai/shared/ai-periodization/signals')>()),

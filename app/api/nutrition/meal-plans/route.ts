@@ -5,7 +5,8 @@ import { getRepository } from '@/lib/data'
 import type { MealPlan } from '@trainingai/shared/types/nutrition'
 import { NutritionIngredientsSchema } from '@trainingai/shared/validators/nutrition-ingredient'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
-import { invalidBodyResponse, withRouteErrors } from '@/lib/api/route-errors'
+import { invalidBodyResponse, withRouteErrors, tooManyRequests } from '@/lib/api/route-errors'
+import { rateLimit } from '@/lib/rate-limit'
 
 // A whole plan: up to 3 variants x 20 meals, each with a 2,000-char note and a snapshot of its
 // ingredients. Roughly 700 KB at the schema's own limits; 2 MB is generous past that.
@@ -81,6 +82,7 @@ export async function POST(req: Request) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:meal-plans-create`, 30, 60_000)) return tooManyRequests()
 
   const read = await readJsonLimited(req, MAX_BODY_BYTES)
   if (!read.ok) {

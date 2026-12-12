@@ -9,6 +9,8 @@ import { logError } from '@/lib/observability/log-error'
 import { errorLog } from '@trainingai/shared/logger'
 import { DEFAULT_TZ } from '@trainingai/shared/date-utils'
 import { takePrescribeAnyBudget, generateWithModelBudget } from '@/lib/prescribe-budget'
+import { rateLimit } from '@/lib/rate-limit'
+import { tooManyRequests } from '@/lib/api/route-errors'
 
 // A baseline completion marker.
 // The prescription it asks for makes a model call, so it gets the prescribe route's own time limit.
@@ -27,6 +29,7 @@ export async function POST(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${userId}:ai-periodization-baseline-complete`, 20, 60_000)) return tooManyRequests()
 
   let body: z.infer<typeof BodySchema>
   try {

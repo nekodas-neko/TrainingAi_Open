@@ -134,7 +134,14 @@ export const WidgetResultSchema = z.union([
       label: z.string(),
     })
     .refine((v) => v.id != null || v.ids != null, 'chose needs id or ids'),
-  z.object({ status: z.literal('applied'), summary: z.string() }),
+  z.object({
+    status: z.literal('applied'),
+    summary: z.string(),
+    /** #4593: the change record the write made, so the applied row can undo it where it stands. */
+    changeId: z.uuid().optional(),
+    /** #4593: set once that record was undone; the model reads it as "this is no longer in effect". */
+    undone: z.literal(true).optional(),
+  }),
   z.object({ status: z.literal('cancelled') }),
   z.object({ status: z.literal('stale'), detail: z.string() }),
   z.object({ status: z.literal('shown') }),
