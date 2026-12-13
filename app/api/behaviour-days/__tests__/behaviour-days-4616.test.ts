@@ -6,16 +6,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 type Row = Record<string, unknown>
-const listSupplements = vi.fn(async (..._a: unknown[]) => [{ id: 's-1' }, { id: 's-2' }] as Row[])
 const listDayCheckins = vi.fn(async (..._a: unknown[]) => [] as Row[])
 const getOuraDailyDerived = vi.fn(async (..._a: unknown[]) => [] as Row[])
-const listSupplementLogsInRange = vi.fn(async (..._a: unknown[]) => [] as Row[])
+const listSupplementDaysTakenInRange = vi.fn(async (..._a: unknown[]) => [] as Row[])
 let sessionUser: { id: string; timezone?: string } | null = { id: 'u-1', timezone: 'Pacific/Auckland' }
 let limited = false
 vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser } : null) }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => !limited }))
 vi.mock('@/lib/data', () => {
-  const repo = async () => ({ listSupplements, listDayCheckins, getOuraDailyDerived, listSupplementLogsInRange })
+  const repo = async () => ({ listDayCheckins, getOuraDailyDerived, listSupplementDaysTakenInRange })
   return { getRepository: repo, getRepositoryAsync: repo }
 })
 
@@ -50,17 +49,30 @@ describe('GET /api/behaviour-days (#4616)', () => {
   it('joins check-in answers, supplements taken once a day, and scores by local day', async () => {
     listDayCheckins.mockResolvedValue([{ logDate: '2026-10-09', lateHeavyMeal: 4, hydration: 2, barelyMoved: null }])
     getOuraDailyDerived.mockResolvedValue([{ day: '2026-10-10', readinessScore: 81, sleepScore: 77, modelVersions: { readiness: 'v18:test' }, readinessContributors: null }])
-    listSupplementLogsInRange.mockImplementation(async (...a: unknown[]) =>
-      a[1] === 's-1'
-        ? [{ logDate: '2026-10-09', deletedAt: null }, { logDate: '2026-10-09', deletedAt: null }, { logDate: '2026-10-08', deletedAt: '2026-10-08T01:00:00Z' }]
-        : [{ logDate: '2026-10-09', deletedAt: null }],
-    )
+    // The read returns one row per supplement-day; a repeat row for the same pair counts once.
+    listSupplementDaysTakenInRange.mockResolvedValue([
+      { supplementId: 's-1', logDate: '2026-10-09' }, { supplementId: 's-1', logDate: '2026-10-09' },
+      { supplementId: 's-2', logDate: '2026-10-09' },
+    ])
     const { days } = await (await get()).json()
     const byDate = Object.fromEntries(days.map((d: { date: string }) => [d.date, d]))
     expect(byDate['2026-10-09']).toMatchObject({ lateHeavyMeal: 4, hydration: 2, barelyMoved: null, supplementsTaken: 2 })
     expect(byDate['2026-10-08'].supplementsTaken).toBe(0)
     expect(byDate['2026-10-10']).toMatchObject({ sleepScore: 77, lateHeavyMeal: null })
     expect(byDate['2026-10-10'].readinessScore).toBe(81)
+  })
+
+  it('ignores unknown query keys but still checks the days range (#4648)', async () => {
+    expect((await get('?days=14&_=123&trace=abc')).status).toBe(200)
+    expect((await get('?days=91&_=123')).status).toBe(400)
+  })
+
+  it('counts every supplement, with no cap at 40 (#4648)', async () => {
+    listSupplementDaysTakenInRange.mockResolvedValue(
+      Array.from({ length: 55 }, (_, i) => ({ supplementId: `s-${i}`, logDate: '2026-10-09' })),
+    )
+    const { days } = await (await get()).json()
+    expect(days.find((d: { date: string }) => d.date === '2026-10-09').supplementsTaken).toBe(55)
   })
 
   it('takes a days window of 1 to 90 and refuses anything else', async () => {
@@ -78,10 +90,11 @@ describe('GET /api/behaviour-days (#4616)', () => {
   })
 
   it('reads only the session’s own user', async () => {
-    // The owner is never a parameter: a `userId` is an unknown key, refused rather than read.
-    expect((await get('?userId=someone-else')).status).toBe(400)
+    // The owner is never a parameter: a `userId` is an unknown key, ignored rather than read.
+    expect((await get('?userId=someone-else')).status).toBe(200)
+    expect(listDayCheckins.mock.calls[0][0]).toBe('u-1')
     await get()
     expect(listDayCheckins.mock.calls[0][0]).toBe('u-1')
-    expect(listSupplementLogsInRange.mock.calls.every((c) => c[0] === 'u-1')).toBe(true)
+    expect(listSupplementDaysTakenInRange.mock.calls.every((c) => c[0] === 'u-1')).toBe(true)
   })
 })

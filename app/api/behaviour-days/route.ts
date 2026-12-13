@@ -8,12 +8,9 @@ import { toCurrentReadinessScale } from "@trainingai/shared/health/readiness-sca
 import { readinessModelVersionOf } from "@trainingai/shared/health/readiness-decision-thresholds";
 import { INSIGHT_WINDOW_DAYS } from "@trainingai/shared/health/behaviour-insights";
 
-/** The most supplements one read goes through; a person keeps a handful. */
-const MAX_SUPPLEMENTS = 40;
-
 const Query = z.object({
   days: z.coerce.number().int().min(1).max(INSIGHT_WINDOW_DAYS).default(INSIGHT_WINDOW_DAYS),
-}).strict();
+});  // unknown keys are ignored: a cache-busting or tracing parameter must not 400
 
 export interface BehaviourDay {
   date: string; // yyyy-MM-dd, the user's local day
@@ -53,20 +50,22 @@ export async function GET(request: Request) {
   const from = shiftDateStr(today, -(parsed.data.days - 1));
 
   const repo = await getRepository();
-  const supplements = (await repo.listSupplements(userId, today)).slice(0, MAX_SUPPLEMENTS);
-  const [checkins, derived, supplementLogs] = await Promise.all([
+  // #4648: one range read of live doses, whatever state each supplement is in now, so a deleted
+  // supplement's past doses still count and no supplement is silently dropped. Bounded by the range.
+  const [checkins, derived, dosesTaken] = await Promise.all([
     repo.listDayCheckins(userId, from, today, "evening"),
     repo.getOuraDailyDerived(userId, from, today),
-    Promise.all(supplements.map((supplement) => repo.listSupplementLogsInRange(userId, supplement.id, from, today))),
+    repo.listSupplementDaysTakenInRange(userId, from, today),
   ]);
 
   const checkinByDate = new Map(checkins.map((c) => [c.logDate, c]));
   const derivedByDate = new Map(derived.map((r) => [r.day, r]));
   // A supplement counts once a day however many doses were logged; a deleted log is no dose.
-  const takenByDate = new Map<string, number>();
-  for (const logs of supplementLogs) {
-    const days = new Set(logs.filter((log) => log.deletedAt == null).map((log) => log.logDate));
-    for (const day of days) takenByDate.set(day, (takenByDate.get(day) ?? 0) + 1);
+  const takenByDate = new Map<string, Set<string>>();
+  for (const { supplementId, logDate } of dosesTaken) {
+    const set = takenByDate.get(logDate) ?? new Set<string>();
+    set.add(supplementId);
+    takenByDate.set(logDate, set);
   }
 
   const days: BehaviourDay[] = [];
@@ -79,7 +78,7 @@ export async function GET(request: Request) {
       lateHeavyMeal: checkin?.lateHeavyMeal ?? null,
       hydration: checkin?.hydration ?? null,
       barelyMoved: checkin?.barelyMoved ?? null,
-      supplementsTaken: takenByDate.get(date) ?? 0,
+      supplementsTaken: takenByDate.get(date)?.size ?? 0,
       // The same conversion the health trends read applies, so a window spanning a scale change does not move.
       readinessScore: score
         ? toCurrentReadinessScale(score.readinessScore, readinessModelVersionOf(score.modelVersions), score.readinessContributors)
