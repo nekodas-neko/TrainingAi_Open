@@ -181,7 +181,7 @@ describe('friends routes answer private, no-store on every branch', () => {
     const root = join(import.meta.dirname, '..')
     const walk = (d: string): string[] => readdirSync(d).flatMap(n => {
       const p = join(d, n)
-      return statSync(p).isDirectory() ? (n === '__tests__' ? [] : walk(p)) : n === 'route.ts' ? [p] : []
+      return statSync(p).isDirectory() ? (n === '__tests__' || n === '__check_fixture__' ? [] : walk(p)) : n === 'route.ts' ? [p] : []
     })
     expect(walk(root).length).toBe(9)
     const names = new Set((await routes()).map(c => c.name.split(' ').slice(0, 2).join(' ')))
