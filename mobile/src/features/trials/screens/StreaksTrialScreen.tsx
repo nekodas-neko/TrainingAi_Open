@@ -96,7 +96,7 @@ export function StreaksTrialScreen({ onBack }: { onBack: () => void }) {
                     {chip.status}
                   </AppText>
                   <AppText variant="caption" tone="muted">
-                    {`Best in these ${STREAK_DAYS} days: ${plural(chip.best, 'day', 'days')} · ${plural(chip.hitDays, 'day', 'days')} hit. ${chip.rule}`}
+                    {`Best: ${plural(chip.best, 'day', 'days')}. Hit on ${chip.hitDays} of the last ${STREAK_DAYS} days. ${chip.rule}`}
                   </AppText>
                 </Card>
               ))}
