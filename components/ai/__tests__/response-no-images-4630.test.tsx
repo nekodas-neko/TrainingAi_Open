@@ -6,7 +6,7 @@ import { createElement } from 'react'
 vi.mock('katex/dist/katex.min.css', () => ({}))
 import { Response } from '../response'
 
-const render = (md: string) => renderToStaticMarkup(createElement(Response, { parseIncompleteMarkdown: false }, md))
+const render = (md: string) => renderToStaticMarkup(createElement(Response, { parseIncompleteMarkdown: false, children: md }))
 
 describe('Response renders no images by default (#4630)', () => {
   it.each([
