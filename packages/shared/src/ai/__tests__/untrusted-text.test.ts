@@ -108,6 +108,13 @@ describe('promptSafeLine drops invisible format characters (#4655)', () => {
     expect(promptSafeLine('\u{1F4AA}\u200Dx')).toBe('\u{1F4AA}x')
   })
 
+  it('keeps the non-joiner inside Persian and Hindi words but drops it elsewhere', () => {
+    expect(promptSafeLine('می\u200Cرود')).toBe('می\u200Cرود')
+    expect(promptSafeLine('क\u200Cष')).toBe('क\u200Cष')
+    expect(promptSafeLine('Sq\u200Cuat')).toBe('Squat')
+    expect(promptSafeLine('\u200Cمی\u200C')).toBe('می')
+  })
+
   it('leaves accented and non-Latin names unchanged', () => {
     for (const name of ['Soulevé de terre', 'Überkopfdrücken', 'デッドリフト', 'سكوات', 'बेंच प्रेस', 'Приседания']) {
       expect(promptSafeLine(name)).toBe(name)

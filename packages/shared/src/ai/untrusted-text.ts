@@ -19,11 +19,20 @@
 const CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F]/g
 
 /**
- * Zero-width characters (U+200B, U+200C, U+2060, U+FEFF) and bidi controls (U+202A–U+202E,
+ * Zero-width characters (U+200B, U+2060, U+FEFF) and bidi controls (U+202A–U+202E,
  * U+2066–U+2069): invisible, so a stored name containing them reads differently from what it holds,
  * and a bidi override can reverse how it reads on another person's screen.
  */
-const INVISIBLE_FORMAT_CHARS = /[\u200B\u200C\u2060\uFEFF\u202A-\u202E\u2066-\u2069]/g
+const INVISIBLE_FORMAT_CHARS = /[\u200B\u2060\uFEFF\u202A-\u202E\u2066-\u2069]/g
+
+/**
+ * The zero-width NON-joiner (U+200C) is spelling in Persian and the Indic scripts ("می‌رود" is written
+ * with one), so it stays between two letters or marks of those scripts and goes everywhere else.
+ */
+const JOINING_SCRIPTS =
+  '\\p{Script=Arabic}\\p{Script=Devanagari}\\p{Script=Bengali}\\p{Script=Gurmukhi}\\p{Script=Gujarati}' +
+  '\\p{Script=Oriya}\\p{Script=Tamil}\\p{Script=Telugu}\\p{Script=Kannada}\\p{Script=Malayalam}\\p{Script=Sinhala}'
+const STRAY_NON_JOINER = new RegExp(`(?<![${JOINING_SCRIPTS}])\\u200C|\\u200C(?![${JOINING_SCRIPTS}])`, 'gu')
 
 /**
  * The zero-width joiner (U+200D) glues emoji into one glyph, so it stays between two emoji-class
@@ -65,6 +74,7 @@ export function userTextBlock(values: readonly string[] | null | undefined): str
 export function promptSafeLine(value: string): string {
   return value
     .replace(INVISIBLE_FORMAT_CHARS, '')
+    .replace(STRAY_NON_JOINER, '')
     .replace(STRAY_JOINER, '')
     .replace(CONTROL_CHARS, ' ').replace(/\s+/g, ' ').trim()
 }
