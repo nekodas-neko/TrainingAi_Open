@@ -1666,6 +1666,20 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
 
       // Maintain running totals — count exercise_logs for this session before our insert
       // to detect first exercise (increments total_sessions once per session).
+      // #4659: two different new logs of one session written at once each saw none of the other's
+      // (uncommitted) log and both counted the session. Lock the session row first so one writer at a
+      // time reaches the count; the count below is a later statement, so after the wait it sees the
+      // winner's committed log. NO KEY UPDATE (not UPDATE): the exercise_logs insert already holds a
+      // key-share lock on this row for its foreign key, and two writers each asking for FOR UPDATE would
+      // wait on each other's key-share and deadlock; NO KEY UPDATE does not conflict with key-share.
+      // Lock order: exercise_logs row (upsert above) -> set_logs rows -> this session row. The other
+      // writers of these rows lock only the exercise log row, never the session row, so none waits the
+      // other way round.
+      const [ws] = await tx.select({ userId: s.workoutSessions.userId })
+        .from(s.workoutSessions)
+        .where(and(eq(s.workoutSessions.id, log.workoutSessionId), isNull(s.workoutSessions.deletedAt)))
+        .limit(1)
+        .for('no key update')
       const [{ prevExCount }] = await tx.select({ prevExCount: sql<number>`COUNT(*)::int` })
         .from(s.exerciseLogs)
         .where(and(
@@ -1673,10 +1687,6 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           ne(s.exerciseLogs.id, exerciseLogId),
           isNull(s.exerciseLogs.deletedAt),
         ))
-      const [ws] = await tx.select({ userId: s.workoutSessions.userId })
-        .from(s.workoutSessions)
-        .where(and(eq(s.workoutSessions.id, log.workoutSessionId), isNull(s.workoutSessions.deletedAt)))
-        .limit(1)
       const setsDelta = (await liveSetCount()) - liveBefore
       if (ws && replayed && setsDelta !== 0) {
         // #4188 item 2: the counter follows the live sets: a set tombstoned here takes one off, a set
