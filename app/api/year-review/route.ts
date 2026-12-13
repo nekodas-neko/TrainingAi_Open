@@ -74,6 +74,9 @@ export async function GET(request?: Request): Promise<Response> {
     }
   } else if (!parsed.success) {
     return NextResponse.json({ error: "Invalid query" }, { status: 400 });
+  } else if (!rateLimit(`${userId}:year-review`, 30, 60_000)) {
+    // #4687: the plain year read ran four queries per call with no limit; the phone caches it for 30 minutes.
+    return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
 
   const sinceStr = windowed ? fromDay! : shiftDateStr(today, -365);

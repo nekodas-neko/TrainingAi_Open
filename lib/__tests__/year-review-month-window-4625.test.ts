@@ -84,3 +84,18 @@ describe('GET /api/year-review month window (#4625)', () => {
     expect('window' in (await (await GET(req(''))).json())).toBe(false)
   })
 })
+
+describe('GET /api/year-review plain read rate limit (#4687)', () => {
+  it('allows 30 reads a minute per user, then answers 429 without touching the database', async () => {
+    sessionUser = { id: 'u-rate-plain', timezone: 'Pacific/Auckland' }
+    for (let i = 0; i < 30; i++) expect((await GET(req(''))).status).toBe(200)
+    getYearReviewTotals.mockClear()
+    expect((await GET(req(''))).status).toBe(429)
+    expect(getYearReviewTotals).not.toHaveBeenCalled()
+    // Another user is unaffected, and the windowed read keeps its own budget.
+    sessionUser = { id: 'u-rate-other', timezone: 'Pacific/Auckland' }
+    expect((await GET(req(''))).status).toBe(200)
+    sessionUser = { id: 'u-rate-plain', timezone: 'Pacific/Auckland' }
+    expect((await GET(req('?from=2026-11-01&to=2026-11-30'))).status).toBe(200)
+  })
+})
