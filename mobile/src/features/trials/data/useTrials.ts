@@ -89,3 +89,12 @@ export function useTrialGate(id: TrialId, today: string) {
   }, [gate, opened, today, id, change]);
   return gate;
 }
+
+/**
+ * Whether a trial is on, for a screen that is not the trial's own (a friend's profile shows a section for
+ * a trial that is on). It reads the same switch and records nothing: only the trial's own screen marks
+ * it opened. Off or not yet known, the section is not drawn and asks for nothing.
+ */
+export function useTrialGateQuiet(id: TrialId) {
+  return trialGate(useTrials().state, id);
+}

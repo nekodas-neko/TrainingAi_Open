@@ -24,6 +24,7 @@ import {
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
 import { friendProfileSpec, friendsSpec, titleLabel, achievementSchema } from '../data/models';
+import { CollectionCompareSection, LiftCompareSection } from '../../trials/components/FriendCompareSections';
 import { friendshipWith, mealsRowPending } from '../data/friend-meals';
 import { useFriendMeals } from '../data/useFriendMeals';
 export function FriendProfileScreen({
@@ -213,6 +214,12 @@ function Profile({
                 </AppText>
               )}
             </Card>
+            <CollectionCompareSection
+              friendName={profile.displayName ?? profile.name ?? 'Friend'}
+              achievements={profile.achievements}
+              trophyCase={profile.trophyCase}
+            />
+            <LiftCompareSection userId={userId} friendName={profile.displayName ?? profile.name ?? 'Friend'} />
             <Card>
               <AppText variant="heading">Unlocked achievements</AppText>
               {unlocked.length ? (
