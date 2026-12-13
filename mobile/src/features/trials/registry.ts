@@ -67,6 +67,30 @@ export const TRIALS = [
       'Ask a friend to be your trainee, build them a program from one of yours, or see the programs a trainer has sent you.',
     screen: 'more-trial-trainer',
   },
+  {
+    id: 'friends-week',
+    name: 'Friends’ week',
+    sentence: 'This week among your friends: who trained most, who set records, the longest streaks and where you stand.',
+    screen: 'more-trial-friends-week',
+  },
+  {
+    id: 'streak-watch',
+    name: 'Streak watch',
+    sentence: 'Each friend’s best streak and how long ago they last trained.',
+    screen: 'more-trial-streak-watch',
+  },
+  {
+    id: 'collection-compare',
+    name: 'Collection side by side',
+    sentence: 'On a friend’s profile, the achievements and trophies you both have and the ones only one of you has.',
+    screen: 'more-trial-collection',
+  },
+  {
+    id: 'lift-compare',
+    name: 'Lift compare',
+    sentence: 'On a friend’s profile, the exercises you both log with each of your best estimated one-rep maxes side by side.',
+    screen: 'more-trial-lifts',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

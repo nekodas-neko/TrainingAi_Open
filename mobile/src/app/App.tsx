@@ -63,6 +63,10 @@ import { YearReviewScreen } from '../features/settings/screens/YearReviewScreen'
 import { CollectionScreen } from '../features/collection/screens/CollectionScreen';
 import { TrialsScreen } from '../features/trials/screens/TrialsScreen';
 import { MovementBalanceTrialScreen } from '../features/trials/screens/MovementBalanceTrialScreen';
+import { FriendsWeekTrialScreen } from '../features/trials/screens/FriendsWeekTrialScreen';
+import { StreakWatchTrialScreen } from '../features/trials/screens/StreakWatchTrialScreen';
+import { CollectionCompareTrialScreen } from '../features/trials/screens/CollectionCompareTrialScreen';
+import { LiftCompareTrialScreen } from '../features/trials/screens/LiftCompareTrialScreen';
 import { FriendPrWallTrialScreen } from '../features/trials/screens/FriendPrWallTrialScreen';
 import { TrainingOthersTrialScreen } from '../features/trials/screens/TrainingOthersTrialScreen';
 import { TapeMeasurementsTrialScreen } from '../features/trials/screens/TapeMeasurementsTrialScreen';
@@ -388,6 +392,32 @@ function AppShell() {
       case 'more-trial-pr-wall':
         return (
           <FriendPrWallTrialScreen
+            key={accountKey}
+            onBack={back}
+            openProfile={(id) => open({ screen: 'friend-profile', friendId: id })}
+          />
+        );
+      case 'more-trial-friends-week':
+        return <FriendsWeekTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-streak-watch':
+        return (
+          <StreakWatchTrialScreen
+            key={accountKey}
+            onBack={back}
+            openProfile={(id) => open({ screen: 'friend-profile', friendId: id })}
+          />
+        );
+      case 'more-trial-collection':
+        return (
+          <CollectionCompareTrialScreen
+            key={accountKey}
+            onBack={back}
+            openProfile={(id) => open({ screen: 'friend-profile', friendId: id })}
+          />
+        );
+      case 'more-trial-lifts':
+        return (
+          <LiftCompareTrialScreen
             key={accountKey}
             onBack={back}
             openProfile={(id) => open({ screen: 'friend-profile', friendId: id })}

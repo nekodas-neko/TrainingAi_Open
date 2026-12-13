@@ -439,3 +439,83 @@ BEGIN
      SET verdict = 'good', score = 69, band_median = 60, band_low = 54, band_high = 66
    WHERE user_id = uid AND date = today AND response_state = 'none';
 END $$;
+
+-- ── Trials: friends' progress (#4612). Made-up friends, sessions, records and lifts, so the friend
+--    trials have a week, streaks, a collection and lifts to compare. The first friend (above) trains
+--    twice this week and last week; a second made-up friend trained three times this week; a third
+--    has not trained for ten days. The preview user gets a Back Squat record so there are lifts both
+--    have. Every insert skips what is already there. ────────────────────────────────────────────
+DO $$
+DECLARE
+  uid        uuid;
+  fid        uuid;
+  friend_id  uuid;
+  tz         text := 'Australia/Brisbane';
+  today      date := (now() AT TIME ZONE 'Australia/Brisbane')::date;
+  who        record;
+  back       int;
+  started    timestamptz;
+  ws         uuid;
+BEGIN
+  SELECT id INTO uid FROM users WHERE email = 'test@local.dev';
+  IF uid IS NULL THEN
+    RETURN;
+  END IF;
+  SELECT id INTO fid FROM users WHERE email = 'friend@local.dev';
+
+  IF NOT EXISTS (SELECT 1 FROM personal_records WHERE user_id = uid AND exercise_name = 'Back Squat') THEN
+    INSERT INTO personal_records (user_id, exercise_name, estimated_1rm, achieved_at)
+    VALUES (uid, 'Back Squat', 135, now() - interval '9 days');
+  END IF;
+
+  FOR who IN
+    SELECT * FROM (VALUES
+      ('lifter@local.dev', 'Sample Lifter', 'LIFTER01', ARRAY[0, 1, 2, 4, 5, 7, 8, 9]),
+      ('rester@local.dev', 'Sample Rester', 'REST0001', ARRAY[10, 11, 12, 14, 15])
+    ) AS p(email, display_name, code, backs)
+  LOOP
+    SELECT id INTO friend_id FROM users WHERE email = who.email;
+    IF friend_id IS NULL THEN
+      INSERT INTO users (email, name, display_name, friend_code, is_active)
+      VALUES (who.email, who.display_name, who.display_name, who.code, true)
+      RETURNING id INTO friend_id;
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM friendships
+      WHERE (requester_id = uid AND addressee_id = friend_id) OR (requester_id = friend_id AND addressee_id = uid)
+    ) THEN
+      INSERT INTO friendships (requester_id, addressee_id, status) VALUES (friend_id, uid, 'accepted');
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM workout_sessions WHERE user_id = friend_id) THEN
+      FOREACH back IN ARRAY who.backs LOOP
+        started := ((today - back)::timestamp + time '07:00') AT TIME ZONE tz;
+        INSERT INTO workout_sessions (user_id, session_name, started_at, completed_at)
+        VALUES (friend_id, 'Full body', started, started + interval '50 minutes')
+        RETURNING id INTO ws;
+        INSERT INTO exercise_logs
+          (workout_session_id, exercise_name, style_name, estimated_1rm, target_80, volume, avg_reps,
+           time_to_complete, muscle_groups, logged_at)
+        VALUES (ws, 'Back Squat', 'Standard', 120, 96, 3200, 8, 600, ARRAY['quads'], started);
+      END LOOP;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM personal_records WHERE user_id = friend_id) THEN
+      INSERT INTO personal_records (user_id, exercise_name, estimated_1rm, achieved_at)
+      VALUES (friend_id, 'Back Squat', 120, now() - interval '1 day'),
+             (friend_id, 'Deadlift', 150, now() - interval '9 days');
+    END IF;
+  END LOOP;
+
+  -- The first friend trained this week and last week too.
+  IF fid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM workout_sessions WHERE user_id = fid) THEN
+    FOREACH back IN ARRAY ARRAY[0, 2, 6, 8] LOOP
+      started := ((today - back)::timestamp + time '06:30') AT TIME ZONE tz;
+      INSERT INTO workout_sessions (user_id, session_name, started_at, completed_at)
+      VALUES (fid, 'Upper', started, started + interval '55 minutes')
+      RETURNING id INTO ws;
+      INSERT INTO exercise_logs
+        (workout_session_id, exercise_name, style_name, estimated_1rm, target_80, volume, avg_reps,
+         time_to_complete, muscle_groups, logged_at)
+      VALUES (ws, 'Bench Press', 'Standard', 100, 80, 2800, 8, 600, ARRAY['chest'], started);
+    END LOOP;
+  END IF;
+END $$;
