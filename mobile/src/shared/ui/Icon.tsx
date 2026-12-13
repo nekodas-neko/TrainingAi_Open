@@ -108,6 +108,7 @@ import EggFried from 'lucide-react-native/icons/egg-fried';
 import Apple from 'lucide-react-native/icons/apple';
 import Salad from 'lucide-react-native/icons/salad';
 import Cookie from 'lucide-react-native/icons/cookie';
+import ThumbsUp from 'lucide-react-native/icons/thumbs-up';
 import type { LucideProps } from 'lucide-react-native';
 import { Platform } from 'react-native';
 import { useTheme } from '../theme/ThemeProvider';
@@ -225,6 +226,7 @@ const icons = {
   apple: Apple,
   salad: Salad,
   cookie: Cookie,
+  thumbsUp: ThumbsUp,
 };
 
 export type IconName = keyof typeof icons;

@@ -197,3 +197,16 @@ test('the plate loader, sleep regularity and protein trials read through the gat
   assert.deepEqual(await saved('/api/nutrition/meal-types'), []);
   assert.equal((await saved('/api/muscle-sets')).length, 1, 'another trial’s own view stays');
 });
+
+test('the friends’ reactions trial is covered by the same gates: its screen, its controls and its saved views (#4680)', () => {
+  assert.ok(screens.includes('FriendReactionsTrialScreen.tsx'), 'its screen is one the checks above cover');
+  const paths = TRIAL_VIEWS['friends-reactions']().map((view) => view.path);
+  assert.deepEqual(paths, ['/api/friends/reactions', '/api/friends/reactions/unseen'], 'turning it off forgets exactly its own two views');
+  // The controls on Friends and the count on its entry read through the trial's gate hook, not a read of their own.
+  const hook = read('data/useFriendReactions.ts');
+  assert.doesNotMatch(hook, /useWorkoutResource\b|usePassiveResource/, 'no read of its own');
+  assert.equal([...hook.matchAll(/useTrialResource\(/g)].length, 2, 'the list and the count, both gated');
+  assert.match(hook, /useTrialGateQuiet\('friends-reactions'\)/, 'the controls follow the same switch and record nothing');
+  // The phone's place in the list is a time the server gave and is kept per account, never a server read.
+  assert.match(hook, /storage\.account\(connection\.origin, connection\.userId\)/);
+});

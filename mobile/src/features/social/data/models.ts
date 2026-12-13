@@ -58,6 +58,9 @@ export const feedSpec = {
             badgeLabel: z.string().optional(),
           })
           .passthrough(),
+        // #4680: the row the event comes from, which a reaction names. Newer servers only.
+        eventKind: z.enum(['pr', 'session']).optional(),
+        eventId: z.string().optional(),
       }),
     ),
   }),

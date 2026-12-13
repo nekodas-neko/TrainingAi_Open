@@ -109,6 +109,13 @@ export const TRIALS = [
     sentence: 'Today’s and this week’s protein in each meal as bars, and how many meals reached an amount you set.',
     screen: 'more-trial-protein',
   },
+  {
+    id: 'friends-reactions',
+    name: 'Friends’ reactions',
+    sentence:
+      'A tap to cheer a friend’s record or finished workout in their activity, and the list of who cheered yours. A count of new ones shows on Friends.',
+    screen: 'more-trial-reactions',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
