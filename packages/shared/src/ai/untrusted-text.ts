@@ -31,7 +31,8 @@ const INVISIBLE_FORMAT_CHARS = /[\u200B\u2060\uFEFF\u202A-\u202E\u2066-\u2069\u2
  */
 const JOINING_SCRIPTS =
   '\\p{Script=Arabic}\\p{Script=Devanagari}\\p{Script=Bengali}\\p{Script=Gurmukhi}\\p{Script=Gujarati}' +
-  '\\p{Script=Oriya}\\p{Script=Tamil}\\p{Script=Telugu}\\p{Script=Kannada}\\p{Script=Malayalam}\\p{Script=Sinhala}'
+  '\\p{Script=Oriya}\\p{Script=Tamil}\\p{Script=Telugu}\\p{Script=Kannada}\\p{Script=Malayalam}\\p{Script=Sinhala}' +
+  '\\p{Script=Myanmar}\\p{Script=Khmer}'
 const STRAY_NON_JOINER = new RegExp(`(?<![${JOINING_SCRIPTS}])\\u200C|\\u200C(?![${JOINING_SCRIPTS}])`, 'gu')
 
 /**
@@ -44,12 +45,17 @@ const EMOJI_BEFORE = new RegExp('[\\p{Extended_Pictographic}\\uFE0F\\u{1F3FB}-\\
 const EMOJI_AFTER = /^\p{Extended_Pictographic}/u
 const JOINING_BEFORE = new RegExp(`[${JOINING_SCRIPTS}]$`, 'u')
 const JOINING_AFTER = new RegExp(`^[${JOINING_SCRIPTS}]`, 'u')
+/** A virama (or Khmer coeng, Myanmar virama) at the end of what came before: the joiner after it
+ *  is the older spelling of a word-final chillu (ന + ് + ZWJ), where no letter follows. */
+const VIRAMA_BEFORE = /[\u094D\u09CD\u0A4D\u0ACD\u0B4D\u0BCD\u0C4D\u0CCD\u0D4D\u0DCA\u1039\u17D2]$/u
+const LETTER_AFTER = /^[\p{L}\p{M}]/u
 function dropStrayJoiners(value: string): string {
   return value.replace(/\u200D/g, (m, offset: number) => {
     const before = value.slice(0, offset)
     const after = value.slice(offset + 1)
     const keep = (EMOJI_BEFORE.test(before) && EMOJI_AFTER.test(after))
       || (JOINING_BEFORE.test(before) && JOINING_AFTER.test(after))
+      || (VIRAMA_BEFORE.test(before) && !LETTER_AFTER.test(after))
     return keep ? m : ''
   })
 }
