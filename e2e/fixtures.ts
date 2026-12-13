@@ -367,9 +367,7 @@ export async function swipeRowLeft(page: Page, row: Locator, options: SwipeRowOp
   const { distance = 200, steps = 10, centreFirst = false, releaseWithPoint = false } = options
   await expect(row).toBeVisible()
   if (centreFirst) await row.evaluate(el => el.scrollIntoView({ block: 'center' }))
-  const box = await stableBox(row)
-  const y = box.y + box.height / 2
-  const startX = box.x + box.width - 16
+  const { x: startX, y } = await swipeStartPoint(row)
   const cdp = await page.context().newCDPSession(page)
   try {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: startX, y }] })
@@ -390,6 +388,31 @@ export async function swipeRowLeft(page: Page, row: Locator, options: SwipeRowOp
   } finally {
     await cdp.detach()
   }
+}
+
+/**
+ * Where a row drag should start: 16 px in from the row's right edge, measured until the row is both
+ * still AND is what a touch at that point would actually land on (#4618).
+ *
+ * `stableBox` proves the row stopped moving; it cannot prove the touch will reach it. Under load the
+ * dev page keeps settling after the row paints (data merging in, the sheet or tab bar finishing their
+ * own transitions), and `Input.dispatchTouchEvent` does no hit test of its own, so a drag started on
+ * a box the page has since re-laid-out lands on whatever is there now — the gesture handler is never
+ * invoked, which reads as a broken swipe. This waits on that fact directly, `elementFromPoint`
+ * inside the row, re-measuring on each attempt, instead of on elapsed time.
+ */
+export async function swipeStartPoint(row: Locator): Promise<{ x: number; y: number }> {
+  let point = { x: 0, y: 0 }
+  await expect(async () => {
+    const box = await stableBox(row)
+    point = { x: box.x + box.width - 16, y: box.y + box.height / 2 }
+    const reachesRow = await row.evaluate((el, p) => {
+      const top = document.elementFromPoint(p.x, p.y)
+      return !!top && el.contains(top)
+    }, point)
+    expect(reachesRow, 'a touch at the drag start would not land on the row').toBe(true)
+  }, 'the row never became reachable at the drag start point').toPass({ timeout: 15_000 })
+  return point
 }
 
 export interface SwipeRowOptions {
