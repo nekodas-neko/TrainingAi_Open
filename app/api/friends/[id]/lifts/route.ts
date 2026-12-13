@@ -20,17 +20,19 @@ const notFound = () => NextResponse.json({ error: 'Not found' }, { status: 404, 
  * no sets, reps, bodyweight, notes, workouts or ids. `.strict()` so a field added to the record
  * later cannot slip into the answer unnoticed.
  */
-const responseSchema = z.object({
-  lifts: z.array(
-    z
-      .object({
-        exerciseName: z.string(),
-        estimated1rm: z.number().finite(),
-        achievedAt: z.iso.datetime(),
-      })
-      .strict(),
-  ),
-})
+const responseSchema = z
+  .object({
+    lifts: z.array(
+      z
+        .object({
+          exerciseName: z.string(),
+          estimated1rm: z.number().finite(),
+          achievedAt: z.iso.datetime(),
+        })
+        .strict(),
+    ),
+  })
+  .strict()
 
 /**
  * A friend's best lifts, for the lift comparison trial. **`[id]` is the friend's USER id** (the one
