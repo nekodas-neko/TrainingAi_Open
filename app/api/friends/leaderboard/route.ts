@@ -6,7 +6,8 @@ import * as s from '@/lib/data/postgres/schema'
 import { inArray, eq, and, gte, countDistinct, isNull, isNotNull } from 'drizzle-orm'
 import { sql } from 'drizzle-orm'
 import type { LeaderboardEntry } from '@trainingai/shared/types/friends'
-import { DEFAULT_TZ, todayInTz, dateStrMidnightInTz, weekStartForDay } from '@trainingai/shared/date-utils'
+import { DEFAULT_TZ, todayInTz, dateStrMidnightInTz, weekStartForDay, shiftDateStr } from '@trainingai/shared/date-utils'
+import { STREAK_LOOKBACK_DAYS } from '@trainingai/shared/workout/streak-window'
 import { computeDayStreak, streakRestGapFor } from '@trainingai/shared/workout/day-streak'
 import { longestWeeklyStreak } from '@trainingai/shared/workout/year-review'
 import { profileDisplayName } from '@trainingai/shared/greeting'
@@ -97,14 +98,19 @@ export async function GET(_req: Request) {
     // above use the caller's, which is right for the ranking the caller compares; a friend's
     // CURRENT streak and "last trained" are facts about the friend's own days, and a friend ahead
     // of the caller would otherwise be read a day behind. Kept apart so `allTimeStreak` and
-    // `weeklyStreak` do not move.
+    // `weeklyStreak` do not move. Bounded like Home's own streak read (`STREAK_LOOKBACK_DAYS`, cut
+    // exactly per friend below); the two days' margin covers any timezone's local midnight.
     db.selectDistinct({
       userId: s.workoutSessions.userId,
       day: sql<string>`to_char(${s.workoutSessions.startedAt} AT TIME ZONE ${s.users.timezone}, 'YYYY-MM-DD')`,
     }).from(s.workoutSessions)
       .innerJoin(s.users, eq(s.users.id, s.workoutSessions.userId))
       .innerJoin(s.exerciseLogs, and(eq(s.exerciseLogs.workoutSessionId, s.workoutSessions.id), isNull(s.exerciseLogs.deletedAt)))
-      .where(and(inArray(s.workoutSessions.userId, allIds), isNull(s.workoutSessions.deletedAt))),
+      .where(and(
+        inArray(s.workoutSessions.userId, allIds),
+        isNull(s.workoutSessions.deletedAt),
+        gte(s.workoutSessions.startedAt, dateStrMidnightInTz(shiftDateStr(todayInTz(tz), -(STREAK_LOOKBACK_DAYS + 2)), tz)),
+      )),
 
     // #4635 — the local date of each user's latest finished session (what the feed shows).
     db.select({
@@ -150,6 +156,13 @@ export async function GET(_req: Request) {
     if (r.dayOfWeek != null) entry.days.push({ dayOfWeek: r.dayOfWeek, sessionId: r.sessionId ?? undefined })
   }
 
+  // The friend's current streak exactly as their own Home counts it: the same lookback, from the
+  // friend's own today.
+  const currentStreakOf = (ownDays: string[], friendToday: string, restGap: number) => {
+    const from = shiftDateStr(friendToday, -STREAK_LOOKBACK_DAYS)
+    return computeDayStreak(ownDays.filter(d => d >= from), friendToday, restGap).current
+  }
+
   const entries: LeaderboardEntry[] = userRows.map(u => {
     const w = weeklyMap.get(u.id)
     const a = allTimeMap.get(u.id)
@@ -175,7 +188,7 @@ export async function GET(_req: Request) {
       allTimeStreak: computeDayStreak(days, todayInTz(tz), restGap).best,
       // #4635 — the friend's streak running up to today, counted exactly as Home counts the
       // person's own (same helper, their own schedule's allowance) in THEIR timezone.
-      currentStreak: computeDayStreak(ownDaysByUser.get(u.id) ?? [], todayInTz(u.timezone), restGap).current,
+      currentStreak: currentStreakOf(ownDaysByUser.get(u.id) ?? [], todayInTz(u.timezone), restGap),
       lastTrainedDate: lastTrainedByUser.get(u.id) ?? null,
     }
   })

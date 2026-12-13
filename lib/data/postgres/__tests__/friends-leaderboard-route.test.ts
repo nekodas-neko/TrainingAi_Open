@@ -1,3 +1,4 @@
+import { STREAK_LOOKBACK_DAYS } from '@trainingai/shared/workout/streak-window'
 // PS-39 — `GET /api/friends/leaderboard`, against real rows.
 //
 // **This route was deliberately left uncovered earlier in the PS-39 sweep**, and the reasoning was
@@ -327,6 +328,14 @@ describe.skipIf(!canRun)('friends leaderboard — who appears and what they are 
         `INSERT INTO exercise_logs (workout_session_id, exercise_name, muscle_groups, logged_at, volume)
          VALUES ($1, 'Press', ARRAY['chest'], $2, 100)`, [ws.id, at])
     }
+
+    it('counts a friend\'s current streak over the same lookback their own Home reads (#4639 review)', async () => {
+      // 400 days unbroken: the all-time streak is unbounded, the current one stops where Home's read does.
+      for (let i = 0; i < 400; i++) await trained(FRIEND, shiftDateStr(today(), -i))
+      const friend = (await entryFor(FRIEND))!
+      expect(friend.allTimeStreak).toBe(400)
+      expect(friend.currentStreak).toBe(STREAK_LOOKBACK_DAYS + 1)
+    })
 
     it('reports 0 and null for a friend who never trained', async () => {
       expect(await entryFor(FRIEND)).toMatchObject({ currentStreak: 0, lastTrainedDate: null })
