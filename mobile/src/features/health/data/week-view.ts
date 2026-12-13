@@ -1,4 +1,4 @@
-import { formatDateDisplay } from '@trainingai/shared/date-utils';
+import { formatDateDisplay, shiftDateStr } from '@trainingai/shared/date-utils';
 import { formatCount } from '@trainingai/shared/format/number';
 import { estimatedOneRmLine } from '../../workouts/logging/preferences';
 import { rankedContributors } from '@trainingai/shared/health/contributor-ranking';
@@ -12,6 +12,14 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 export function weekRangeLabel(weekStart: string, weekEnd: string | undefined) {
   if (!weekEnd) return `${formatDateDisplay(weekStart, 'short')} ${weekStart.slice(0, 4)}`;
   return `${formatDateDisplay(weekStart, 'short')} – ${formatDateDisplay(weekEnd, 'short')} ${weekEnd.slice(0, 4)}`;
+}
+
+// "this week" only for the week that holds today. The review opens on last week, and its figures
+// are that week's, so the labels name it instead of claiming it is the current one.
+export function weekRelativeWord(weekStart: string, currentWeekStart: string) {
+  if (weekStart === currentWeekStart) return 'this week';
+  if (weekStart === shiftDateStr(currentWeekStart, -7)) return 'last week';
+  return 'that week';
 }
 
 // M T W T F S S under the training bars, read from the date so a week that does not start on a

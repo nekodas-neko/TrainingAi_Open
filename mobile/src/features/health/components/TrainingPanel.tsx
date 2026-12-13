@@ -32,9 +32,11 @@ import {
   activityCountLabel,
   activityRow,
   applyPriorDataBody,
+  applyPriorDataConfirmLabel,
   applyPriorDataPrompt,
   PERIODIZATION_CAPTION,
   muscleVolumeCaption,
+  showPeriodizationCaption,
   muscleVolumePhaseLine,
   movementRows,
   TREND_UNITS,
@@ -241,9 +243,11 @@ export function TrainingPanel({
           refresh={overview.refresh}
           icon="coach"
         />
-        <AppText variant="caption" tone="muted">
-          {PERIODIZATION_CAPTION}
-        </AppText>
+        {showPeriodizationCaption(overview.data?.sessions.length) && (
+          <AppText variant="caption" tone="muted">
+            {PERIODIZATION_CAPTION}
+          </AppText>
+        )}
         <Stack gap="sm">
           {overview.data?.sessions.map((session) => {
             return (
@@ -264,7 +268,7 @@ export function TrainingPanel({
         {confirming && (
           <ConfirmationCard
             message={applyPriorDataPrompt(confirming.name)}
-            confirmLabel="Confirm"
+            confirmLabel={applyPriorDataConfirmLabel(confirming.name)}
             cancelLabel="Cancel"
             onCancel={() => setConfirming(null)}
             onConfirm={() => {
