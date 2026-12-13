@@ -446,7 +446,8 @@ SELECT
   t.label,
   t.category,
   t.synonyms,
-  t.sort_order
+  t.sort_order,
+  t.whole_words
 FROM public.dietary_restrictions t;
 
 CREATE VIEW claude_ro.error_events AS

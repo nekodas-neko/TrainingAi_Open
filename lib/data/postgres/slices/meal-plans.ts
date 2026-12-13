@@ -554,6 +554,7 @@ export async function listUserDietaryRestrictions(db: Db, userId: string): Promi
     label: s.dietaryRestrictions.label,
     category: s.dietaryRestrictions.category,
     synonyms: s.dietaryRestrictions.synonyms,
+    wholeWords: s.dietaryRestrictions.wholeWords,
   })
     .from(s.userDietaryRestrictions)
     .innerJoin(s.dietaryRestrictions, eq(s.dietaryRestrictions.id, s.userDietaryRestrictions.restrictionId))
@@ -566,6 +567,7 @@ export async function listUserDietaryRestrictions(db: Db, userId: string): Promi
     category: r.category as DietaryCategory,
     severity: r.severity as DietarySeverity,
     synonyms: (r.synonyms as string[] | null) ?? [],
+    wholeWords: (r.wholeWords as string[] | null) ?? [],
   }))
 }
 

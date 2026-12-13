@@ -3,6 +3,7 @@ import { yearRowsSpec } from './year-rows';
 import type { TrialId } from '../registry';
 import { behaviourDaysSpec } from './behaviour-trial';
 import { monthReviewView } from './month-trial';
+import { coreSpecs, foodLogsSpec } from '../../nutrition/data/models';
 import { nutritionTargetsSpec } from './streaks-trial';
 import { raceRunsSpec } from './race-trial';
 import { assignedToMeSpec, relationshipsSpec } from './trainer-models';
@@ -36,6 +37,15 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'streak-watch': () => [],
   'collection-compare': () => [],
   'lift-compare': () => [],
+  // Reads only the records and exercise library the app reads too; the plate sets and the typed weights are not saved.
+  'plate-loader': () => [],
+  // The sleep nights are read by Your month and Health as well.
+  'sleep-regularity': () => [],
+  // The seven days of food logs and the meal list, as this trial's own saved views (Nutrition keeps its own copy elsewhere).
+  'protein-by-meal': () => [
+    { path: foodLogsSpec('1970-01-01').path, queryMatches: () => true },
+    { path: coreSpecs.mealTypes.path },
+  ],
   // The year of body rows is shared; the stored macro targets are read by this trial alone, and the nights and goals are the app's own.
   streaks: () => [...yearRows(), { path: nutritionTargetsSpec.path }],
   // Ninety days of activity logs, under a key of its own: the app's 30-day copy is Health's and stays.
