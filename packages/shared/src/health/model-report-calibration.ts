@@ -23,6 +23,7 @@
 // `averageRanks` is imported rather than kept private: rank correlation is the statistic that
 // survives a comparison in mismatched units, and PS-15 added a second one — the device-comparison
 // endpoint (retired in #2862). One copy, in the module that owns correlation.
+import { plural } from '@trainingai/shared/format/plural'
 import { roundTo } from '@trainingai/shared/stats'
 import { averageRanks } from './correlation'
 
@@ -214,7 +215,7 @@ export function buildModelReportCalibration(
     }
 
     if (modelRange && ratingRange && modelRange.spread < ratingRange.spread / 2) {
-      notes.push(`Compression: the model uses ${modelRange.spread} points (${modelRange.min}–${modelRange.max}) where you use ${ratingRange.spread}. Even a ${unit} you rate badly still scores high, so the score reads flatter than the ${unitPlural} felt.`)
+      notes.push(`Compression: the model uses ${plural(modelRange.spread, 'point', 'points')} (${modelRange.min}–${modelRange.max}) where you use ${ratingRange.spread}. Even a ${unit} you rate badly still scores high, so the score reads flatter than the ${unitPlural} felt.`)
     }
 
     // Non-monotonicity is the most actionable finding — it means a worse-rated day scores HIGHER on
