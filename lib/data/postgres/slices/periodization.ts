@@ -428,6 +428,8 @@ export async function getSessionExercise1rms(
     .where(and(
       eq(s.exerciseLogs.workoutSessionId, workoutSessionId),
       eq(s.workoutSessions.userId, userId),
+      // #4586: a log the person deleted supplies no anchor and does not count toward completing the baseline.
+      isNull(s.exerciseLogs.deletedAt),
     ))
   return rows
     .filter((r): r is { exerciseName: string; estimated1rm: number } => r.estimated1rm != null && r.estimated1rm > 0)
