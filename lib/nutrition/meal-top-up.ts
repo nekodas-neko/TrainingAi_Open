@@ -122,7 +122,7 @@ export async function scaleWithTopUp(
   const byArithmetic = planStapleTopUp({
     ingredients,
     targets,
-    restrictions: restrictions.flatMap(r => [r.label, ...(r.synonyms ?? [])]),
+    restrictions,
   })
   if (byArithmetic) return byArithmetic
 

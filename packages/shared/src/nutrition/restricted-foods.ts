@@ -78,7 +78,7 @@ const LABEL_CODE: Readonly<Record<string, string>> = {
  * The exclusions for an allergy label; empty for a label that is not a seeded allergen, and for a label that
  * names more than one allergen (#4646 review): "Dairy / Peanuts" must still lose peanut butter.
  */
-function exclusionsFor(label: string): readonly string[] {
+export function exclusionsFor(label: string): readonly string[] {
   const codes = new Set(labelParts(label).map(part => LABEL_CODE[fold(part)]).filter((c): c is string => !!c))
   if (codes.size !== 1) return []
   return ALLERGEN_NOT_ALLERGEN[[...codes][0]] ?? []
