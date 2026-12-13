@@ -91,6 +91,24 @@ export const TRIALS = [
     sentence: 'On a friend’s profile, the exercises you both log with each of your best estimated one-rep maxes side by side.',
     screen: 'more-trial-lifts',
   },
+  {
+    id: 'plate-loader',
+    name: 'Plate loader',
+    sentence: 'The plates on each side for a target weight, and a table of percent of a one-rep max for 3 to 10 reps, in kilograms or pounds.',
+    screen: 'more-trial-plates',
+  },
+  {
+    id: 'sleep-regularity',
+    name: 'Sleep regularity',
+    sentence: 'How much your bedtime and wake time vary over the last 14 nights, in one plain figure each.',
+    screen: 'more-trial-sleep-regularity',
+  },
+  {
+    id: 'protein-by-meal',
+    name: 'Protein by meal',
+    sentence: 'Today’s and this week’s protein in each meal as bars, and how many meals reached an amount you set.',
+    screen: 'more-trial-protein',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
