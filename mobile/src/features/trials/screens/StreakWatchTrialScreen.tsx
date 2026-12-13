@@ -3,7 +3,7 @@ import { AppText, Avatar, Card, PageLayout, Skeleton, Stack, StateCard, StatusIn
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { feedSpec, leaderboardSpec } from '../../social/data/models';
-import { bestStreakText, lastTrainedText, streakRows } from '../data/friends-progress';
+import { bestStreakText, currentStreakText, lastTrainedText, streakRows } from '../data/friends-progress';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
@@ -13,6 +13,9 @@ import { TrialOff } from '../components/TrialOff';
  * Trial: each friend's best streak and when they last trained. The leaderboard has a best streak and no
  * current one, and the feed holds the latest finished sessions, so the screen says exactly that.
  */
+const streakText = (row: { currentDays: number | null; bestDays: number }) =>
+  row.currentDays === null ? bestStreakText(row.bestDays) : currentStreakText(row.currentDays);
+
 export function StreakWatchTrialScreen({
   onBack,
   openProfile,
@@ -79,7 +82,7 @@ export function StreakWatchTrialScreen({
                   <TouchSurface
                     key={row.userId}
                     accessibilityRole="button"
-                    accessibilityLabel={`${row.name}: ${bestStreakText(row.bestDays)}, ${lastTrainedText(row.daysAgo)}`}
+                    accessibilityLabel={`${row.name}: ${streakText(row)}, ${lastTrainedText(row.daysAgo, row.neverTrained)}`}
                     onPress={() => openProfile(row.userId)}
                   >
                     <Stack
@@ -95,10 +98,10 @@ export function StreakWatchTrialScreen({
                       <Stack style={{ flex: 1 }} gap="xs">
                         <AppText variant="label">{row.name}</AppText>
                         <AppText variant="caption" style={{ fontVariant: ['tabular-nums'] }}>
-                          {bestStreakText(row.bestDays)}
+                          {streakText(row)}
                         </AppText>
                         <AppText variant="micro" tone="muted">
-                          {lastTrainedText(row.daysAgo)}
+                          {lastTrainedText(row.daysAgo, row.neverTrained)}
                         </AppText>
                       </Stack>
                     </Stack>
@@ -106,8 +109,9 @@ export function StreakWatchTrialScreen({
                 ))}
               </Card>
               <AppText variant="caption" tone="muted">
-                The streak is each friend’s best so far, not the current one. Last trained comes from their latest
-                activity in the feed.
+                {rows.some((row) => row.currentDays !== null)
+                  ? 'Streaks count training days up to today, with each friend’s own rest days allowed.'
+                  : 'The streak is each friend’s best so far, not the current one. Last trained comes from their latest activity in the feed.'}
               </AppText>
             </>
           )}

@@ -80,6 +80,9 @@ export const leaderboardSpec = {
         allTimeSessions: count,
         allTimeVolumeKg: z.number().finite(),
         allTimeStreak: count,
+        // #4635: newer servers only; optional so an older server's response still parses.
+        currentStreak: count.optional(),
+        lastTrainedDate: z.string().nullable().optional(),
       }),
     ),
   }),

@@ -10,6 +10,9 @@ export type EntryLike = {
   weeklySessions: number;
   weeklyStreak: number;
   allTimeStreak: number;
+  /** Sent by newer servers (#4635); absent from an older one, so every read has a fallback. */
+  currentStreak?: number;
+  lastTrainedDate?: string | null;
 };
 /** The parts of a feed event they read (`feedSpec`). */
 export type EventLike = {
@@ -27,8 +30,10 @@ export type WeekCard = {
   mostSessions: { names: string[]; sessions: number };
   /** Friends who set a personal record this week, most records first. */
   records: { userId: string; name: string; count: number }[];
-  /** The longest streaks among friends (the leaderboard's best day streak), longest first, at most three. */
+  /** The longest streaks among friends, longest first, at most three: current ones when the server sends them, else the best. */
   streaks: { userId: string; name: string; days: number }[];
+  /** True when `streaks` are current streaks (newer server), false when they are best streaks (older server). */
+  streaksAreCurrent: boolean;
   /** Where you stand this week: place among everyone who trained, or null when you have not. */
   you: { sessions: number; place: number; of: number; tied: boolean } | null;
   /** True when no friend has a session this week. */
@@ -66,9 +71,12 @@ export function weekCard(
   }
   const records = [...counts].map(([userId, count]) => ({ userId, name: names.get(userId) ?? '', count }));
   records.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  // A server that sends currentStreak sends it on every row; one that does not, on none.
+  const streaksAreCurrent = friends.some((entry) => typeof entry.currentStreak === 'number');
+  const streakOf = (entry: EntryLike) => (streaksAreCurrent ? (entry.currentStreak ?? 0) : entry.allTimeStreak);
   const streaks = friends
-    .filter((entry) => entry.allTimeStreak > 0)
-    .map((entry) => ({ userId: entry.userId, name: entry.displayName, days: entry.allTimeStreak }))
+    .filter((entry) => streakOf(entry) > 0)
+    .map((entry) => ({ userId: entry.userId, name: entry.displayName, days: streakOf(entry) }))
     .sort((a, b) => b.days - a.days || a.name.localeCompare(b.name))
     .slice(0, 3);
   let you: WeekCard['you'] = null;
@@ -78,7 +86,7 @@ export function weekCard(
     const tied = trained.some((entry) => !entry.isSelf && entry.weeklySessions === self.weeklySessions);
     you = { sessions: self.weeklySessions, place, of: trained.length, tied };
   }
-  return { mostSessions, records, streaks, you, quiet: top === 0 };
+  return { mostSessions, records, streaks, streaksAreCurrent, you, quiet: top === 0 };
 }
 
 const ordinal = (n: number) => {
@@ -106,15 +114,19 @@ export type StreakRow = {
   avatar: string | null;
   /** The leaderboard's best day streak for this friend. */
   bestDays: number;
-  /** Whole local days since their latest finished session in the feed; null when the feed holds none. */
+  /** The friend's current streak; null when the server is older and does not send it. */
+  currentDays: number | null;
+  /** Whole local days since their latest finished session; null when unknown (older server and none in the feed). */
   daysAgo: number | null;
+  /** True only when the server says the friend has never finished a session. */
+  neverTrained: boolean;
 };
 
 /**
- * Each friend's best streak and when they last trained. The leaderboard sends only a best streak, not a
- * current one, so that is what is shown, and it says so. "Last trained" comes from the feed's finished
- * sessions (its latest 50 events), so a friend with none there reads as not in the recent feed rather
- * than as never. Latest first; those with no session in the feed last.
+ * Each friend's streaks and when they last trained. A newer server sends the current streak and the last
+ * trained day; an older one sends neither, and then the best streak is shown, and "last trained" comes from
+ * the feed's finished sessions (its latest 50 events), so a friend with none there reads as not in the recent
+ * feed rather than as never. Latest first; those with no session in the feed last.
  */
 export function streakRows(
   entries: readonly EntryLike[],
@@ -133,11 +145,21 @@ export function streakRows(
     .filter((entry) => !entry.isSelf)
     .map((entry) => {
       const at = latest.get(entry.userId);
-      const daysAgo =
-        at === undefined
-          ? null
-          : Math.max(0, daysBetweenDateStrs(toAestDay(new Date(at), timezone ?? undefined), today));
-      return { userId: entry.userId, name: entry.displayName, avatar: entry.avatar, bestDays: entry.allTimeStreak, daysAgo };
+      // The server's own last-trained day wins (it is not limited to the feed's 50 events); the feed is
+      // the fallback for an older server that sends none.
+      const fromServer = entry.lastTrainedDate;
+      const lastDay =
+        typeof fromServer === 'string' ? fromServer : at === undefined ? null : toAestDay(new Date(at), timezone ?? undefined);
+      const daysAgo = lastDay === null ? null : Math.max(0, daysBetweenDateStrs(lastDay, today));
+      return {
+        userId: entry.userId,
+        name: entry.displayName,
+        avatar: entry.avatar,
+        bestDays: entry.allTimeStreak,
+        currentDays: typeof entry.currentStreak === 'number' ? entry.currentStreak : null,
+        daysAgo,
+        neverTrained: fromServer === null,
+      };
     })
     .sort((a, b) => {
       if (a.daysAgo === null || b.daysAgo === null) {
@@ -147,11 +169,14 @@ export function streakRows(
     });
 }
 
-export function lastTrainedText(daysAgo: number | null): string {
+export function lastTrainedText(daysAgo: number | null, neverTrained = false): string {
+  if (daysAgo === null && neverTrained) return 'Has not trained yet';
   if (daysAgo === null) return 'No session in the recent feed';
   if (daysAgo === 0) return 'Trained today';
   if (daysAgo === 1) return 'Last trained yesterday';
   return `Last trained ${daysAgo} days ago`;
 }
 
+export const currentStreakText = (days: number) =>
+  days > 0 ? `Current streak ${plural(days, 'day', 'days')}` : 'No current streak';
 export const bestStreakText = (days: number) => (days > 0 ? `Best streak ${plural(days, 'day', 'days')}` : 'No streak yet');

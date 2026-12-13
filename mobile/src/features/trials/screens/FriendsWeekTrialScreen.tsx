@@ -89,7 +89,7 @@ export function FriendsWeekTrialScreen({ onBack }: { onBack: () => void }) {
               )}
               {card.streaks.length > 0 && (
                 <AppText style={{ fontVariant: ['tabular-nums'] }}>
-                  Longest streaks:{' '}
+                  {card.streaksAreCurrent ? 'Current streaks:' : 'Longest streaks:'}{' '}
                   {card.streaks.map((row) => `${row.name} ${plural(row.days, 'day', 'days')}`).join(', ')}
                 </AppText>
               )}
@@ -100,7 +100,7 @@ export function FriendsWeekTrialScreen({ onBack }: { onBack: () => void }) {
           )}
           {shown === 'ready' && (
             <AppText variant="caption" tone="muted">
-              Streaks are each friend’s best so far. Records are from the latest activity in the feed.
+              {card?.streaksAreCurrent ? 'Streaks are each friend’s current one.' : 'Streaks are each friend’s best so far.'} Records are from the latest activity in the feed.
             </AppText>
           )}
         </Stack>

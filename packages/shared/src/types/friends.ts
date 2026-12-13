@@ -75,6 +75,10 @@ export interface LeaderboardEntry {
   allTimeSessions: number
   allTimeVolumeKg: number
   allTimeStreak: number
+  /** #4635 — the streak running up to today (Home's count), in this user's own timezone. */
+  currentStreak: number
+  /** #4635 — this user's local date (YYYY-MM-DD) of their latest finished session, or null. */
+  lastTrainedDate: string | null
 }
 
 export interface PublicProfile {
