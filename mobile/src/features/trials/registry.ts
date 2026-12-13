@@ -128,6 +128,13 @@ export const TRIALS = [
     sentence: 'Predicted 5 km, 10 km and half-marathon times from your best recent run, and the pace for each training zone.',
     screen: 'more-trial-race-times',
   },
+  {
+    id: 'weekly-reality-check',
+    name: 'Weekly reality check',
+    sentence:
+      'The last complete week beside the one before: your weight trend, your average logged intake and the days logging was marked complete.',
+    screen: 'more-trial-weekly-reality-check',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

@@ -7,6 +7,7 @@ import { coreSpecs, foodLogsSpec } from '../../nutrition/data/models';
 import { nutritionTargetsSpec } from './streaks-trial';
 import { raceRunsSpec } from './race-trial';
 import { assignedToMeSpec, relationshipsSpec } from './trainer-models';
+import { countedDaysSpec } from './reality-check';
 import { reactionsSpec, unseenSpec } from './friend-reactions';
 
 type View = Parameters<WorkoutResources['forgetViews']>[0][number];
@@ -51,6 +52,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   streaks: () => [...yearRows(), { path: nutritionTargetsSpec.path }],
   // Ninety days of activity logs, under a key of its own: the app's 30-day copy is Health's and stays.
   'race-times': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
+  // The 14 counted days are this trial's alone (one saved copy per local day); the year of body rows is shared.
+  'weekly-reality-check': () => [...yearRows(), { path: countedDaysSpec('1970-01-01').path, query: countedDaysSpec('1970-01-01').query }],
   // Both views belong to this trial alone; the programs list it also reads is the app's own.
   'training-others': () => [relationshipsSpec, assignedToMeSpec].map(({ path }) => ({ path })),
   // The reactions list and the new-reaction count (one saved copy per cursor) belong to this trial alone. The
