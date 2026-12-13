@@ -71,12 +71,16 @@ describe.skipIf(!canRun)('one-RM rewrite failure answers (#4699)', () => {
         await c2.query(`SELECT 1 FROM set_logs WHERE id = $1 FOR UPDATE`, [SL1])
         const run = applyOneRmRewrite(A, [change([SL1])])
         await new Promise(r => setTimeout(r, 300))
-        const second = c2.query(`SELECT 1 FROM exercise_logs WHERE id = $1 FOR UPDATE`, [EL]).then(() => 'ok', (e: { code?: string }) => e.code)
+        const second = c2.query(`SELECT 1 FROM exercise_logs WHERE id = $1 FOR UPDATE`, [EL]).then(
+          () => 'ok',
+          // End this side at once when it is the one aborted, so the rewrite is never left waiting.
+          async (e: { code?: string }) => { await c2.query('ROLLBACK').catch(() => {}); return e.code },
+        )
         const [first, secondRes] = await Promise.race([
           Promise.all([run.then(v => v, e => ({ threw: e })), second]),
           new Promise<never>((_, rej) => setTimeout(() => rej(new Error('deadlock wait timed out')), 15000)),
         ]) as [unknown, string | undefined]
-        if (secondRes === '40P01') continue // the other side lost; the finally block rolls it back
+        if (secondRes === '40P01') continue // the other side lost and has already rolled back
         expect(first).toMatchObject({ ok: false })
         expect((first as { error: string }).error).toContain('changed during the run')
         rewriteWasAborted = true
