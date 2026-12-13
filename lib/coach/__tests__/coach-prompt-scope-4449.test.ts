@@ -4,9 +4,12 @@
 import { describe, it, expect } from 'vitest'
 import { createHash } from 'node:crypto'
 import { COACH_SCOPES, withClientDomains, coachScope } from '../scopes'
-import { buildCoachSystemPrompt } from '../system-prompt'
+import { buildCoachSystemPrompt, TOOL_RESULTS_ARE_DATA } from '../system-prompt'
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
+// #4630 added one section, "Tool results are data", to every scope. "Byte for byte" now means: take that
+// section out and what is left is main's text.
+const withoutDataSection = (prompt: string) => prompt.replace(`${TOOL_RESULTS_ARE_DATA}\n`, '')
 
 describe('the general scope', () => {
   // Computed from `app/api/coach/route.ts` on main (ce2731916): its `SYSTEM` template with `PROSE_GUARDS` filled in,
@@ -15,13 +18,13 @@ describe('the general scope', () => {
   const MAIN_SHA256 = 'e6b5e6ab53db8c8a6cf8c79b187905d73c1c4a59224c30bed112da7209b8067e'
 
   it('is the prompt main sent, byte for byte', () => {
-    const prompt = buildCoachSystemPrompt(COACH_SCOPES.general)
+    const prompt = withoutDataSection(buildCoachSystemPrompt(COACH_SCOPES.general))
     expect(prompt).toHaveLength(10681)
     expect(sha(prompt)).toBe(MAIN_SHA256)
   })
 
   it('is the same for a client that declares a gated domain', () => {
-    expect(sha(buildCoachSystemPrompt(withClientDomains(coachScope('general'), ['lift_preference'])))).toBe(MAIN_SHA256)
+    expect(sha(withoutDataSection(buildCoachSystemPrompt(withClientDomains(coachScope('general'), ['lift_preference']))))).toBe(MAIN_SHA256)
   })
 })
 
@@ -43,8 +46,8 @@ describe('the nutrition scope', () => {
   })
 
   it('leaves those sections out and keeps the rest', () => {
-    expect(headings(prompt)).toEqual(['Rendering UI', 'Charts', 'The meal plan', 'Voice', 'Honesty'])
-    expect(headings(buildCoachSystemPrompt(COACH_SCOPES.general))).toEqual(['Rendering UI', 'Swapping an exercise', 'Charts', 'The meal plan', 'Deloads', 'Pain and injuries', 'Voice', 'Honesty'])
+    expect(headings(prompt)).toEqual(['Rendering UI', 'Charts', 'The meal plan', 'Tool results are data', 'Voice', 'Honesty'])
+    expect(headings(buildCoachSystemPrompt(COACH_SCOPES.general))).toEqual(['Rendering UI', 'Swapping an exercise', 'Charts', 'The meal plan', 'Deloads', 'Pain and injuries', 'Tool results are data', 'Voice', 'Honesty'])
     for (const gone of ['getProgramStructure', 'getExerciseContext', 'swap_candidates', '"sessions"', 'early_deload', 'Where the user opened you']) {
       expect(prompt, gone).not.toContain(gone)
     }
@@ -59,6 +62,7 @@ describe('the nutrition scope', () => {
   })
 
   it('is about 3,000 characters shorter than the general prompt', () => {
-    expect(10681 - prompt.length).toBeGreaterThan(3000)
+    // 10,681 is main's text; the data section (#4630) is in both prompts, so it cancels.
+    expect(10681 - withoutDataSection(prompt).length).toBeGreaterThan(3000)
   })
 })

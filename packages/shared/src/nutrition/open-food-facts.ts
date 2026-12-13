@@ -1,4 +1,5 @@
 import type { NutritionScanResult } from '../types/nutrition'
+import { promptSafeLine } from '../ai/untrusted-text'
 
 // Mapping an Open Food Facts product to this app's nutrition shape.
 //
@@ -6,6 +7,20 @@ import type { NutritionScanResult } from '../types/nutrition'
 // same fields, apply the same per-serving preference, and produce the same units. OFF's numbers are
 // per 100 g except for the `_serving` variants, and its `serving_size` is free text ("40g",
 // "1 bar (40g)", "250 ml"), so both of those quirks are handled once, here.
+
+/** The longest product name or brand kept. A name goes on to the food log and into the Coach's tool results. */
+export const OFF_TEXT_MAX_CHARS = 120
+
+/**
+ * #4630: `product_name` and `brands` are typed by whoever edits Open Food Facts, and used to be stored
+ * as sent. One line (`promptSafeLine`: no control characters, no newline), at most `OFF_TEXT_MAX_CHARS`
+ * characters, and `undefined` when nothing is left so a caller falls back to its own default.
+ */
+export function cleanOffText(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const line = Array.from(promptSafeLine(value)).slice(0, OFF_TEXT_MAX_CHARS).join('').trim()
+  return line === '' ? undefined : line
+}
 
 export interface OffProduct {
   product_name?: string
@@ -104,8 +119,8 @@ export function offProductToNutrition(p: OffProduct): NutritionScanResult | null
   if (calories < 0) return null
 
   return {
-    name: p.product_name ?? 'Unknown product',
-    brand: p.brands ?? undefined,
+    name: cleanOffText(p.product_name) ?? 'Unknown product',
+    brand: cleanOffText(p.brands),
     servingSizeG,
     calories,
     proteinG: perServing(n['proteins_serving'], n['proteins_100g']),

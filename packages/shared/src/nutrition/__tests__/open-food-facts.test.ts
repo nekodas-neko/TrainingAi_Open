@@ -170,3 +170,26 @@ describe('offProductToNutrition — a serving with no grams (#4250)', () => {
     }
   })
 })
+
+// #4630 item 2: a product's name and brand are typed by whoever edits Open Food Facts.
+import { cleanOffText, OFF_TEXT_MAX_CHARS } from '../open-food-facts'
+
+describe('product name and brand are cleaned at ingestion (#4630)', () => {
+  const product = (over: Record<string, unknown>) => ({
+    serving_size: '40 g', serving_quantity: 40, nutriments: { 'energy-kcal_100g': 400 }, ...over,
+  }) as Parameters<typeof offProductToNutrition>[0]
+
+  it('puts a name on one line and caps its length', () => {
+    const r = offProductToNutrition(product({ product_name: `Oat bar\nsecond line\u0007${'x'.repeat(500)}`, brands: 'Brand\r\nTwo' }))
+    expect(r?.name).not.toMatch(/[\n\r\u0007]/)
+    expect(Array.from(r?.name ?? '').length).toBeLessThanOrEqual(OFF_TEXT_MAX_CHARS)
+    expect(r?.name.startsWith('Oat bar second line')).toBe(true)
+    expect(r?.brand).toBe('Brand Two')
+  })
+
+  it('leaves an ordinary name alone and falls back when nothing is left', () => {
+    expect(offProductToNutrition(product({ product_name: 'Crunchy Oat Bar', brands: 'Acme' }))).toMatchObject({ name: 'Crunchy Oat Bar', brand: 'Acme' })
+    expect(offProductToNutrition(product({ product_name: '\n\t ', brands: '' }))).toMatchObject({ name: 'Unknown product', brand: undefined })
+    expect(cleanOffText(42)).toBeUndefined()
+  })
+})
