@@ -84,7 +84,9 @@ const SYNONYM_ONLY_DISHES: Record<string, [string, string][]> = {
   crustacean: [['Calamari rings', 'calamari'], ['Mussel chowder', 'mussel'], ['Lobster roll', 'lobster'], ['Scallop risotto', 'scallop'],
     ['Octopus salad', 'octopus'], ['Crayfish tails', 'crayfish']],
   soy: [['Miso soup', 'miso'], ['Tempeh burger', 'tempeh'], ['Tamari glazed carrots', 'tamari']],
-  wheat: [['Porridge', 'porridge'], ['Overnight oats', 'overnight oat'], ['Rolled oat cookies', 'rolled oat'], ['Couscous salad', 'couscous'],
+  // Oat phrases (overnight oats, rolled oats) are also caught by the whole word `oat` since #4653, so they are
+  // no longer synonym-only and are pinned by the whole-word tests instead.
+  wheat: [['Porridge', 'porridge'], ['Couscous salad', 'couscous'],
     ['Panko crumbed chicken', 'panko'], ['Teriyaki chicken', 'teriyaki'], ['Soy sauce eggs', 'soy sauce'], ['Barley soup', 'barley'],
     ['Croutons', 'crouton'], ['Bagel with seeds', 'bagel'], ['Oatmeal bowl', 'oatmeal'], ['Cold beer', 'beer']],
   sesame: [['Halva slice', 'halva'], ['Tahina dressing', 'tahina']],
