@@ -6,6 +6,7 @@ import {
   READINESS_WEIGHTS,
   BASELINE_MIN_NIGHTS,
 } from '@trainingai/shared/health/readiness-composite'
+import { plural } from '@trainingai/shared/format/plural'
 import { scoreBand } from '@trainingai/shared/health/score-band'
 import { applyIllnessSuppression, computeIllnessRadar, illnessAdvisory, storedReadinessMatches } from '@trainingai/shared/health/illness-radar'
 import type { OuraDailySummaryRow, OuraDailyDerivedRow, OuraDailyRow } from '@/lib/data/repository'
@@ -143,7 +144,7 @@ export function buildReadinessAudit(input: ReadinessAuditInput): PillarAudit {
   if (illness && illness.readinessSuppression > 0) {
     notes.push(
       `Illness radar flagged "${illness.flag}" (score ${illness.score}) and subtracted ` +
-      `${illness.readinessSuppression} points from the displayed readiness. ${illnessAdvisory(illness.flag) ?? ''}`.trim(),
+      `${plural(illness.readinessSuppression, 'point', 'points')} from the displayed readiness. ${illnessAdvisory(illness.flag) ?? ''}`.trim(),
     )
   }
   if (ouraDaily?.readinessScore != null) {
