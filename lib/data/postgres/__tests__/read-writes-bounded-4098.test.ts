@@ -87,7 +87,10 @@ describe.skipIf(!canRun)('writes a read reaches wait at most readLockWait (#4098
         `INSERT INTO exercise_library (name, equipment, muscles) VALUES ($1, ARRAY[$3], $2::jsonb) RETURNING id`,
         [name, JSON.stringify([{ muscle, role: 'main' }]), equipment])).rows[0].id)
     }
-  })
+    // `ensureSchema` on a database the suite has not migrated yet, plus four route imports, can pass the 10 s
+    // default hook budget on a busy machine, and a hook timeout skips every test in the file (#4696). The sibling
+    // readiness sweep gives its setup 120 s for the same reason.
+  }, 120_000)
   afterAll(async () => {
     if (!pool) return
     await pool.query(`DELETE FROM users WHERE id = $1`, [USER])
