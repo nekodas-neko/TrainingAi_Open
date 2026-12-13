@@ -840,14 +840,29 @@ export class WorkoutResources {
    * leaves one per day it was opened), and clears what is held in memory for them. For a screen that
    * is switched off and so should leave nothing of its data on the phone.
    */
-  async forgetViews(views: Pick<ResourceSpec<unknown>, 'path' | 'query'>[]) {
+  async forgetViews(
+    views: (Pick<ResourceSpec<unknown>, 'path' | 'query'> & {
+      /** Instead of one query: every saved copy under `path` whose query this accepts (a month read, whichever month). */
+      queryMatches?: (query: Record<string, string>) => boolean;
+    })[],
+  ) {
     for (const view of views) {
-      const exact = resourceKey(view);
-      const dated = `${exact.slice(0, -1)},`;
-      const keys = new Set([exact]);
-      if (this.storage.keys) {
-        for (const key of await this.savedEntryKeys(view.path)) {
-          if (key === exact || key.startsWith(dated)) keys.add(key);
+      const keys = new Set<string>();
+      if (view.queryMatches) {
+        if (this.storage.keys) {
+          for (const key of await this.savedEntryKeys(view.path)) {
+            const parts = JSON.parse(key) as [string, [string, string][], string?];
+            if (parts[0] === view.path && view.queryMatches(Object.fromEntries(parts[1]))) keys.add(key);
+          }
+        }
+      } else {
+        const exact = resourceKey(view);
+        const dated = `${exact.slice(0, -1)},`;
+        keys.add(exact);
+        if (this.storage.keys) {
+          for (const key of await this.savedEntryKeys(view.path)) {
+            if (key === exact || key.startsWith(dated)) keys.add(key);
+          }
         }
       }
       for (const key of keys) {

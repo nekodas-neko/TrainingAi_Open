@@ -20,7 +20,7 @@ import { sleepSpec } from '../../health/data/models';
 import { calendarSpec, programSpec, recordsSpec } from '../../workouts/data/models';
 import { streakRestGapFor } from '@trainingai/shared/workout/day-streak';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-import { monthFigures, monthRows, monthShareText, monthWindow, type MonthChoice } from '../data/month-trial';
+import { monthFigures, monthReviewFor, monthReviewSpec, monthRows, monthShareText, monthWindow, type MonthChoice } from '../data/month-trial';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
@@ -45,6 +45,8 @@ export function YourMonthTrialScreen({ onBack }: { onBack: () => void }) {
   const body = useTrialResource(yearRowsSpec(today), gate);
   const sleep = useTrialResource(sleepSpec(today), gate);
   const records = useTrialResource(recordsSpec, gate);
+  // Volume and PRs for the month on screen; an older server answers the year, which is dropped, not shown.
+  const review = useTrialResource(monthReviewSpec(window), gate);
   // The active program's schedule sets how many rest days a streak may span, as on Home.
   const programs = useTrialResource(programSpec, gate);
   const schedule = programs.data?.programs.find((p) => p.id === workout.catalog?.program?.id)?.schedule ?? null;
@@ -56,6 +58,7 @@ export function YourMonthTrialScreen({ onBack }: { onBack: () => void }) {
         bodyRows: body.data?.measuredOverview ?? null,
         sleepNights: sleep.data ?? null,
         records: records.data?.records ?? null,
+        review: monthReviewFor(window, review.data),
         timezone,
         maxRestGap: streakRestGapFor(schedule as Parameters<typeof streakRestGapFor>[0]),
       })
@@ -69,6 +72,7 @@ export function YourMonthTrialScreen({ onBack }: { onBack: () => void }) {
     body.refresh();
     sleep.refresh();
     records.refresh();
+    review.refresh();
   };
   return (
     <PageLayout

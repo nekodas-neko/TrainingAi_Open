@@ -15,7 +15,15 @@ import {
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-import { BEHAVIOURS, MORNING_METRICS, SAYS, type BehaviourKey, type MetricKey } from '../data/behaviour-trial';
+import {
+  SAYS,
+  behaviourDaysSpec,
+  behavioursFor,
+  metricsFor,
+  trialRows,
+  type BehaviourKey,
+  type MetricKey,
+} from '../data/behaviour-trial';
 import { experimentView } from '../data/experiment';
 import { trialView } from '../data/trial-state';
 import { useExperiment } from '../data/useExperiment';
@@ -37,16 +45,19 @@ export function SelfExperimentTrialScreen({ onBack }: { onBack: () => void }) {
   const gate = useTrialGate('self-experiments', today);
   const { experiment, saveFailed, start, end } = useExperiment();
   const state = useTrialResource(yearRowsSpec(today), gate);
+  // The days read adds check-in answers, supplements and daily scores; without it only the body rows' choices are offered.
+  const days = useTrialResource(behaviourDaysSpec, gate);
+  const hasDays = !!days.data;
   const [behaviour, setBehaviour] = useState<BehaviourKey>('steps');
   const [metric, setMetric] = useState<MetricKey>('rhr');
   // `measuredOverview: null` is the server saying its history read failed: no rows, not an empty history.
-  const history = state.data?.measuredOverview ?? null;
-  const view = experiment ? experimentView(experiment, history, today) : null;
+  const history = trialRows(state.data?.measuredOverview ?? null, days.data?.days);
+  const view = experiment ? experimentView(experiment, history, today, hasDays) : null;
   const finishedNeedsRows = view?.state === 'finished' && view.needsRows;
   const shown = trialView({
     gate,
-    hasData: experiment !== undefined && (!finishedNeedsRows || !!history),
-    loading: experiment === undefined || (!!finishedNeedsRows && state.loading),
+    hasData: experiment !== undefined && !finishedNeedsRows,
+    loading: experiment === undefined || (!!finishedNeedsRows && (state.loading || days.loading)),
     empty: false,
   });
   return (
@@ -60,12 +71,22 @@ export function SelfExperimentTrialScreen({ onBack }: { onBack: () => void }) {
             label="Self-experiments"
             busy={state.loading}
             error={state.data ? state.error : null}
-            onRetry={state.refresh}
+            onRetry={() => {
+              state.refresh();
+              days.refresh();
+            }}
           />
         ) : undefined
       }
     >
-      <TabPanel refreshing={state.refreshing} onRefresh={gate === 'on' ? state.refresh : undefined}>
+      <TabPanel refreshing={state.refreshing} onRefresh={
+          gate === 'on'
+            ? () => {
+                state.refresh();
+                days.refresh();
+              }
+            : undefined
+        }>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {shown === 'off' ? (
             <TrialOff />
@@ -79,8 +100,11 @@ export function SelfExperimentTrialScreen({ onBack }: { onBack: () => void }) {
               title="Couldn’t load your readings"
               message="Check your connection and try again."
               action="Retry"
-              loading={state.refreshing}
-              onAction={state.refresh}
+              loading={state.refreshing || days.refreshing}
+              onAction={() => {
+                state.refresh();
+                days.refresh();
+              }}
             />
           ) : (
             <>
@@ -102,13 +126,13 @@ export function SelfExperimentTrialScreen({ onBack }: { onBack: () => void }) {
                   <ChipPicker
                     label="Change to try"
                     value={behaviour}
-                    options={BEHAVIOURS.map((entry) => ({ label: entry.plan, value: entry.key }))}
+                    options={behavioursFor(hasDays).map((entry) => ({ label: entry.plan, value: entry.key }))}
                     onChange={(value) => value && setBehaviour(value)}
                   />
                   <ChipPicker
                     label="Reading to watch"
                     value={metric}
-                    options={MORNING_METRICS.map((entry) => ({ label: entry.label, value: entry.key }))}
+                    options={metricsFor(hasDays).map((entry) => ({ label: entry.label, value: entry.key }))}
                     onChange={(value) => value && setMetric(value)}
                     horizontal
                   />

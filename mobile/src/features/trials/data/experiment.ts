@@ -65,8 +65,11 @@ export const clearHeldExperiments = () => held.clear();
 
 type Row = { date: string; [field: string]: unknown };
 
-/** What the screen shows for the experiment on `today`, from the year of body rows. */
-export function experimentView(experiment: Experiment, rows: readonly Row[] | null, today: string) {
+/**
+ * What the screen shows for the experiment on `today`, from the year of body rows. `hasDays` is whether the
+ * days read answered: an experiment whose behaviour or reading comes from it cannot be judged without it.
+ */
+export function experimentView(experiment: Experiment, rows: readonly Row[] | null, today: string, hasDays = true) {
   const behaviour = behaviourByKey(experiment.behaviour)!;
   const metric = metricByKey(experiment.metric)!;
   const started = formatDateDisplay(experiment.start, 'short');
@@ -87,7 +90,8 @@ export function experimentView(experiment: Experiment, rows: readonly Row[] | nu
     state: 'finished' as const,
     title,
     started,
-    needsRows: rows === null,
+    // No rows, or a days-read behaviour or reading with no days data, is "could not read", never "not enough days".
+    needsRows: rows === null || (!hasDays && (behaviour.from === 'days' || metric.from === 'days')),
     periods: `Before: ${formatDateDisplay(result.before.from, 'short')} to ${formatDateDisplay(result.before.to, 'short')}. During: ${formatDateDisplay(result.during.from, 'short')} to ${formatDateDisplay(result.during.to, 'short')}.`,
     ...shown,
   };

@@ -1,6 +1,8 @@
 import type { WorkoutResources } from '../../workouts/data/WorkoutResources';
 import { yearRowsSpec } from './year-rows';
 import type { TrialId } from '../registry';
+import { behaviourDaysSpec } from './behaviour-trial';
+import { monthReviewView } from './month-trial';
 import { assignedToMeSpec, relationshipsSpec } from './trainer-models';
 
 type View = Parameters<WorkoutResources['forgetViews']>[0][number];
@@ -14,15 +16,18 @@ const yearRows = (): View[] => {
   const { path, query } = yearRowsSpec('1970-01-01');
   return [{ path, query }];
 };
+const behaviourDaysView = (): View => ({ path: behaviourDaysSpec.path, query: behaviourDaysSpec.query });
 export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'movement-balance': () => [],
   'friends-pr-wall': () => [],
   'tape-measurements': yearRows,
-  'behaviour-insights': yearRows,
-  'self-experiments': yearRows,
+  // The 90 days of check-in answers, supplements and scores is read by these two alone.
+  'behaviour-insights': () => [...yearRows(), behaviourDaysView()],
+  'self-experiments': () => [...yearRows(), behaviourDaysView()],
   // Strength levels reads only views the rest of the app reads (records, the body overview Profile reads, profile).
   'strength-levels': () => [],
-  'your-month': yearRows,
+  // The year of body rows, and every saved month read of the year review.
+  'your-month': () => [...yearRows(), monthReviewView],
   // Read through views the rest of the app keeps (leaderboard, feed, friends, records, achievements) or holds in
   // memory only (a friend's lifts and profile are never saved), so a trial turned off has nothing to forget.
   'friends-week': () => [],
@@ -33,7 +38,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'training-others': () => [relationshipsSpec, assignedToMeSpec].map(({ path }) => ({ path })),
 };
 
-const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null]);
+const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);
 
 /**
  * Removes the trial's saved copies from the phone, whatever day each was taken on, except a view another

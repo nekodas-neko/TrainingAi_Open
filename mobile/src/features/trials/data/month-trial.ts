@@ -2,6 +2,8 @@ import { toAestDay } from '@trainingai/shared/date-utils';
 import { formatKg, formatHoursMinutes } from '@trainingai/shared/format/units';
 import { plural } from '@trainingai/shared/format/plural';
 import { computeDayStreak, DEFAULT_MAX_REST_GAP } from '@trainingai/shared/workout/day-streak';
+import { z } from 'zod';
+import { formatVolumeKg } from '@trainingai/shared/format/number';
 import { sleepAverages } from '@trainingai/shared/profile/measured-overview';
 
 export type MonthChoice = 'current' | 'previous';
@@ -58,6 +60,45 @@ export function monthWindow(today: string, choice: MonthChoice): MonthWindow {
   };
 }
 
+/**
+ * The year review read for one month (`/api/year-review?from=&to=`, #4625): total volume and the PRs set
+ * in it, for a month that is over as for the one so far. The window is the whole calendar month for both,
+ * so the saved copy keeps one key for the month instead of one per day.
+ */
+export const monthReviewSpec = (window: MonthWindow) => ({
+  path: '/api/year-review',
+  query: { from: window.first, to: window.last },
+  ttl: 1_800_000,
+  schema: z.object({
+    totalVolumeKg: z.number(),
+    prCount: z.number(),
+    window: z.object({ from: z.string(), to: z.string() }).nullish(),
+  }),
+});
+
+export type MonthReview = { totalVolumeKg: number; prCount: number };
+
+/**
+ * The answer, only if it is for this month. A server that predates the window ignores `from` and `to`
+ * and answers the whole year: that answer carries no `window`, and is dropped here rather than shown as a month.
+ */
+export function monthReviewFor(
+  window: MonthWindow,
+  answer: { totalVolumeKg: number; prCount: number; window?: { from: string; to: string } | null } | null | undefined,
+): MonthReview | null {
+  if (!answer?.window || answer.window.from !== window.first || answer.window.to !== window.last) return null;
+  return { totalVolumeKg: answer.totalVolumeKg, prCount: answer.prCount };
+}
+
+/**
+ * The saved month reads a trial may have left: every `/api/year-review` copy whose query has `from`, any
+ * month, no device clock. The plain year read (no `from`) is the Settings review's own and stays.
+ */
+export const monthReviewView = {
+  path: '/api/year-review',
+  queryMatches: (query: Record<string, string>) => 'from' in query,
+};
+
 export const inMonth = (window: MonthWindow, day: string) => day >= window.first && day <= window.through;
 
 type Row = { date: string; [field: string]: unknown };
@@ -73,6 +114,8 @@ export type MonthFigures = {
   sleep: { hours: number; nights: number } | null;
   /** Exercises whose current best was set this month; null when this month's count cannot be known. */
   records: number | null;
+  /** Total volume and PRs of the month from the year review read; null when the server did not answer for this month. */
+  review: MonthReview | null;
 };
 
 const dashed = (day: string) => day.replace(/\//g, '-');
@@ -167,6 +210,7 @@ export function monthFigures(input: {
   bodyRows: readonly Row[] | null;
   sleepNights: readonly MonthNight[] | null;
   records: readonly { exerciseName: string; achievedAt: string }[] | null;
+  review?: MonthReview | null;
   timezone: string | null | undefined;
   /** The rest days the person's schedule allows between sessions (`streakRestGapFor`), as Home counts. */
   maxRestGap?: number;
@@ -181,6 +225,7 @@ export function monthFigures(input: {
     // The sleep read covers the last 30 days: it cannot speak for a month that began before that.
     sleep: window.choice === 'current' && input.sleepNights ? monthSleep(input.sleepNights, window) : null,
     records: input.records ? monthRecords(input.records, window, input.timezone) : null,
+    review: input.review ?? null,
   };
 }
 
@@ -195,7 +240,9 @@ export function monthRows(figures: MonthFigures) {
     { key: 'sessions', label: 'Sessions', value: String(figures.sessions) },
   ];
   if (figures.longestStreak !== null) rows.push({ key: 'streak', label: 'Longest streak', value: plural(figures.longestStreak, 'day', 'days') });
-  if (figures.records !== null) rows.push({ key: 'records', label: 'Exercises with a new best', value: String(figures.records) });
+  if (figures.review) rows.push({ key: 'volume', label: 'Total volume', value: formatVolumeKg(figures.review.totalVolumeKg) });
+  if (figures.review) rows.push({ key: 'prs', label: 'Exercises with a new best', value: String(figures.review.prCount) });
+  else if (figures.records !== null) rows.push({ key: 'records', label: 'Exercises with a new best', value: String(figures.records) });
   if (figures.sleep) rows.push({ key: 'sleep', label: 'Average sleep', value: formatHoursMinutes(figures.sleep.hours * 60) });
   if (figures.weight) rows.push({ key: 'weight', label: 'Weight change', value: signedKg(figures.weight.changeKg) });
   return rows;
@@ -205,7 +252,10 @@ export function monthRows(figures: MonthFigures) {
 export function monthShareText(window: MonthWindow, figures: MonthFigures): string {
   const parts = [plural(figures.sessions, 'session', 'sessions')];
   if (figures.longestStreak !== null) parts.push(`longest streak ${plural(figures.longestStreak, 'day', 'days')}`);
-  if (figures.records !== null) parts.push(`${plural(figures.records, 'exercise', 'exercises')} with a new best`);
+  if (figures.review) {
+    parts.push(`${formatVolumeKg(figures.review.totalVolumeKg)} lifted`);
+    parts.push(`${plural(figures.review.prCount, 'exercise', 'exercises')} with a new best`);
+  } else if (figures.records !== null) parts.push(`${plural(figures.records, 'exercise', 'exercises')} with a new best`);
   if (figures.sleep) parts.push(`average sleep ${formatHoursMinutes(figures.sleep.hours * 60)}`);
   if (figures.weight) parts.push(`weight ${signedKg(figures.weight.changeKg)}`);
   return `${window.name}${window.choice === 'current' ? ' so far' : ''}: ${parts.join(', ')}.`;
