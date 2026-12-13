@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
 import { FriendMealLibraries, friendMealLibraries } from '../src/features/social/data/FriendMealLibraries.ts';
 import { SocialActions } from '../src/features/social/data/SocialActions.ts';
+import { reactionsSpec, unseenSpec } from '../src/features/trials/data/friend-reactions.ts';
 import {
   feedSpec,
   friendProfileSpec,
@@ -53,6 +54,7 @@ function fixture() {
     remove: async (k: string) => {
       values.delete(k);
     },
+    keys: async (prefix: string) => [...values.keys()].filter((k) => k.startsWith(prefix)),
   };
   const connection: AccountConnection = {
     origin: 'https://example.com',
@@ -235,4 +237,23 @@ test('removing or declining a friend forgets their meal library (#2218)', async 
     assert.deepEqual(forgotten, [row.id], kind);
     assert.ok(friendMealLibraries(f.resources));
   }
+});
+
+test('removing a friend clears their saved reactions and the unseen count (#4680)', async () => {
+  const f = fixture(),
+    accepted = { ...incoming, status: 'accepted' as const };
+  await f.resources.replace(friendsSpec, { friendships: [accepted] });
+  const reaction = (n: number, otherUserId: string) => ({
+    id: id(n), kind: 'cheer', direction: 'received' as const, eventKind: 'pr' as const, eventId: id(n + 50),
+    createdAt: '2026-10-12T00:00:00Z', otherUserId, otherName: 'Someone',
+    event: { exerciseName: 'Squat', occurredAt: '2026-10-11T00:00:00Z' },
+  });
+  const someoneElse = id(3);
+  await f.resources.replace(reactionsSpec, { reactions: [reaction(20, friend), reaction(21, someoneElse)], asOf: '2026-10-12T00:00:00Z' } as never);
+  await f.resources.replace(unseenSpec('2026-10-01T00:00:00Z'), { count: 2 });
+  await f.service.change('remove', accepted.id, accepted).catch(() => undefined);
+  const left = f.resources.state(reactionsSpec).data?.reactions.map((r) => r.otherUserId) ?? [];
+  assert.deepEqual(left, [someoneElse]);
+  assert.equal(f.resources.state(unseenSpec('2026-10-01T00:00:00Z')).data, null);
+  assert.ok(![...f.values.keys()].some((k) => k.includes('/api/friends/reactions/unseen')));
 });

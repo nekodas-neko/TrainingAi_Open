@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { WorkoutResources } from '../../workouts/data/WorkoutResources.ts';
 import { ApiError } from '../../account/api/client.ts';
 import { friendMealLibraries } from './FriendMealLibraries.ts';
+import { reactionsSpec, unseenSpec } from '../../trials/data/friend-reactions.ts';
 import {
   feedSpec,
   friendProfileSpec,
@@ -90,6 +91,18 @@ export class SocialActions {
         }
         // #2218: a friend's meal library is not kept past the friendship.
         friendMealLibraries(this.resources).forget(row.id);
+        // #4680: nor their reactions, given or received, nor a count that includes them. The server
+        // hides them on the next read; this clears the saved copy now, offline too.
+        const reactions = this.resources.state(reactionsSpec).data;
+        if (reactions) {
+          cleanup.push(
+            this.resources.replace(reactionsSpec, {
+              ...reactions,
+              reactions: reactions.reactions.filter((r) => r.otherUserId !== row.otherUser.id),
+            }),
+          );
+        }
+        cleanup.push(this.resources.forgetViews([{ path: unseenSpec(null).path, queryMatches: () => true }]));
       }
       const updated = await Promise.allSettled(cleanup);
       await Promise.all([
