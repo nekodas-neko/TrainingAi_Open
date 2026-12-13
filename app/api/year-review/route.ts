@@ -45,7 +45,11 @@ const startOfDay = (day: string, tz: string) => {
   return aestMidnight(y, m, d, tz);
 };
 
-export async function GET(request?: Request) {
+// Overloads, not an optional parameter: Next's route type check refuses `request?`, and the year view's own
+// callers and tests still call it with no request.
+export async function GET(request: Request): Promise<Response>;
+export async function GET(): Promise<Response>;
+export async function GET(request?: Request): Promise<Response> {
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
