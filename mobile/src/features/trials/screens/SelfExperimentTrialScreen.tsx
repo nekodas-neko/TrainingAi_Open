@@ -52,12 +52,12 @@ export function SelfExperimentTrialScreen({ onBack }: { onBack: () => void }) {
   const [metric, setMetric] = useState<MetricKey>('rhr');
   // `measuredOverview: null` is the server saying its history read failed: no rows, not an empty history.
   const history = trialRows(state.data?.measuredOverview ?? null, days.data?.days);
-  const view = experiment ? experimentView(experiment, history, today) : null;
+  const view = experiment ? experimentView(experiment, history, today, hasDays) : null;
   const finishedNeedsRows = view?.state === 'finished' && view.needsRows;
   const shown = trialView({
     gate,
-    hasData: experiment !== undefined && (!finishedNeedsRows || !!history),
-    loading: experiment === undefined || (!!finishedNeedsRows && state.loading),
+    hasData: experiment !== undefined && !finishedNeedsRows,
+    loading: experiment === undefined || (!!finishedNeedsRows && (state.loading || days.loading)),
     empty: false,
   });
   return (
@@ -71,12 +71,22 @@ export function SelfExperimentTrialScreen({ onBack }: { onBack: () => void }) {
             label="Self-experiments"
             busy={state.loading}
             error={state.data ? state.error : null}
-            onRetry={state.refresh}
+            onRetry={() => {
+              state.refresh();
+              days.refresh();
+            }}
           />
         ) : undefined
       }
     >
-      <TabPanel refreshing={state.refreshing} onRefresh={gate === 'on' ? state.refresh : undefined}>
+      <TabPanel refreshing={state.refreshing} onRefresh={
+          gate === 'on'
+            ? () => {
+                state.refresh();
+                days.refresh();
+              }
+            : undefined
+        }>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {shown === 'off' ? (
             <TrialOff />
@@ -90,8 +100,11 @@ export function SelfExperimentTrialScreen({ onBack }: { onBack: () => void }) {
               title="Couldn’t load your readings"
               message="Check your connection and try again."
               action="Retry"
-              loading={state.refreshing}
-              onAction={state.refresh}
+              loading={state.refreshing || days.refreshing}
+              onAction={() => {
+                state.refresh();
+                days.refresh();
+              }}
             />
           ) : (
             <>

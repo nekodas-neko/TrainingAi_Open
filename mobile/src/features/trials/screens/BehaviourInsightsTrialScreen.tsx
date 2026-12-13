@@ -44,6 +44,8 @@ export function BehaviourInsightsTrialScreen({ onBack }: { onBack: () => void })
   // Check-in answers, supplements and daily scores over 90 days; an older server does not answer, and the body rows alone are shown.
   const days = useTrialResource(behaviourDaysSpec, gate);
   const hasDays = !!days.data;
+  // The days read failed (not just absent on an older server): say so, with its error and a retry.
+  const daysFailed = !days.data && !!days.error;
   const [metric, setMetric] = useState<MetricKey>('rhr');
   // `measuredOverview: null` is the server saying its history read failed: shown as a failure, not as no days.
   const history = trialRows(state.data?.measuredOverview ?? null, days.data?.days);
@@ -87,7 +89,7 @@ export function BehaviourInsightsTrialScreen({ onBack }: { onBack: () => void })
             <StateCard
               error
               title="Couldn’t load your readings"
-              message="Check your connection and try again."
+              message='Check your connection and try again.'
               action="Retry"
               loading={state.refreshing}
               onAction={state.refresh}
@@ -114,9 +116,20 @@ export function BehaviourInsightsTrialScreen({ onBack }: { onBack: () => void })
                   </AppText>
                 </Card>
               ))}
-              <AppText variant="caption" tone="muted">
-                {hasDays ? NOT_INCLUDED_WITH_DAYS : NOT_INCLUDED}
-              </AppText>
+              {daysFailed ? (
+                <StateCard
+                  error
+                  title="Couldn’t load check-ins and supplements"
+                  message={days.error ?? 'Check your connection and try again.'}
+                  action="Retry"
+                  loading={days.refreshing}
+                  onAction={days.refresh}
+                />
+              ) : (
+                <AppText variant="caption" tone="muted">
+                  {hasDays ? NOT_INCLUDED_WITH_DAYS : NOT_INCLUDED}
+                </AppText>
+              )}
             </>
           )}
         </Stack>

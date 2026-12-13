@@ -179,3 +179,10 @@ test('the days read is one saved view with no date in its key, held within the l
   assert.equal(behaviourDaysSpec.holdWithinDay, true);
   assert.equal(behaviourDaysSpec.schema.safeParse({ days: [{ date: '2026-12-01', sleepScore: null }] }).success, true);
 });
+
+test('when the days read failed, the screen shows its error with Retry instead of the "not in what the phone reads" caption', () => {
+  const screen = readFileSync(join(import.meta.dirname, '../src/features/trials/screens/BehaviourInsightsTrialScreen.tsx'), 'utf8');
+  assert.match(screen, /const daysFailed = !days\.data && !!days\.error/);
+  assert.match(screen, /daysFailed \? \(\s*<StateCard[\s\S]*message=\{days\.error/);
+  assert.match(screen, /onAction=\{days\.refresh\}/);
+});

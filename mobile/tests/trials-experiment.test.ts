@@ -106,6 +106,17 @@ test('a finished experiment waits for the readings rather than reading "not enou
   assert.equal(view.state === 'finished' && view.needsRows, true);
 });
 
+test('an experiment on a days-read behaviour or reading with no days data is "could not read", not "not enough days"', () => {
+  const finished = (experiment: { behaviour: never; metric: never; start: string }, hasDays: boolean) => {
+    const view = experimentView(experiment, rows(), day(20), hasDays);
+    return view.state === 'finished' && view.needsRows;
+  };
+  assert.equal(finished({ behaviour: 'supplements' as never, metric: 'rhr' as never, start: START }, false), true);
+  assert.equal(finished({ behaviour: 'steps' as never, metric: 'sleepScore' as never, start: START }, false), true);
+  assert.equal(finished({ behaviour: 'steps' as never, metric: 'rhr' as never, start: START }, false), false, 'body-only is unaffected');
+  assert.equal(finished({ behaviour: 'supplements' as never, metric: 'readiness' as never, start: START }, true), false, 'with days it is judged');
+});
+
 test('it writes nothing to the server: the only store is this phone’s, under one key', () => {
   const data = readFileSync(join(import.meta.dirname, '../src/features/trials/data/experiment.ts'), 'utf8');
   const hook = readFileSync(join(import.meta.dirname, '../src/features/trials/data/useExperiment.ts'), 'utf8');
