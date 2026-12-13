@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { describe, it, expect } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { decideDailyRest, restSignals, type DailyRestInput } from '../daily-rest-decision'
 import { deloadReasons, deloadCauseLine } from '../deload-reasons'
 import { computeAiDynamicNextSession, type AiDynamicInput } from '../ai-dynamic'
@@ -203,7 +204,6 @@ describe('the daily check fires on the shared cuts (the AI prompt no longer prin
 })
 
 describe('computeAiDynamicNextSession carries the signals to Home', () => {
-  const NOW = Date.parse(`${TODAY}T12:00:00+10:00`)
   const session: ProgramSession = {
     id: 'a', programId: 'p', name: 'A', position: 0, timeBudgetMinutes: 60,
     exercises: [{ id: 'e', sessionId: 'a', exerciseName: 'lift', muscleGroups: ['quads'], position: 0, exerciseRole: 'primary' }],
@@ -214,8 +214,7 @@ describe('computeAiDynamicNextSession carries the signals to Home', () => {
     reminderEnabled: false, reminderTime: null, sleepTrend: null, energyLevel: null, hrvTrend: null,
     illnessFlag: null, stressHighMinutes: null,
   }
-  beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW) })
-  afterAll(() => { vi.useRealTimers() })
+  holdClockAtMiddayOf(TODAY, 'Australia/Brisbane')
 
   it('no trends passed: unchanged, and no restSignals field', () => {
     const r = computeAiDynamicNextSession(base)

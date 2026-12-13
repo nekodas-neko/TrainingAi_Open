@@ -10,6 +10,8 @@
 // Healthy: the stored plan is byte-identical to what `main` stored (`plan-inputs-lost-read-4548.expected.json`
 // was captured on `main`). Made-up names and numbers only. Clock held at local midday.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
+import { todayInTz } from '@trainingai/shared/date-utils'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { gemini, text, notJson } from '@/lib/ai/__tests__/helpers/fake-gemini'
 import { failRead, healRead, wrapRepo } from '@/lib/__tests__/helpers/fail-once-repo'
@@ -90,13 +92,11 @@ describe.skipIf(!canRun)('the AI plan is not made from a lost read (#4548)', () 
     await pool.query(`INSERT INTO exercise_preferences (user_id, exercise_name, next_load_step, one_shot_set_at, source) VALUES ($1,$2,'heavier',$3,'coach')`, [u, PRESS, new Date(midday.getTime() - 3_600_000)])
   }
 
+  holdClockAtMiddayOf(todayInTz(TZ), TZ)
   beforeAll(async () => {
     const client = await import('@/lib/data/postgres/client')
-    const { todayInTz, todayMidnightUtc } = await import('@trainingai/shared/date-utils')
     await client.ensureSchema()
     pool = client.getPool()
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date(todayMidnightUtc(TZ).getTime() + 12 * 3_600_000))
     today = todayInTz(TZ); midday = new Date()
     await seed(U, true)
     await seed(U_NEW, false)
@@ -104,7 +104,6 @@ describe.skipIf(!canRun)('the AI plan is not made from a lost read (#4548)', () 
   })
 
   afterAll(async () => {
-    vi.useRealTimers()
     await pool?.query(`DELETE FROM users WHERE id = ANY($1)`, [[U, U_NEW, U_STYLED]])
   })
 

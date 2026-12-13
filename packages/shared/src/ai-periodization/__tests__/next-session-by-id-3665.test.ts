@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { describe, it, expect } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { computeAiDynamicNextSession, type AiDynamicInput } from '../ai-dynamic'
 import { loggedAsSession, programSessionFor } from '../../workout/session-identity'
 import type { ProgramSession } from '../../types/program'
@@ -33,8 +34,7 @@ const history: AiDynamicInput['history'] = [
 ]
 
 describe('next session matches history by session id (issue 3665)', () => {
-  beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(NOW) })
-  afterAll(() => { vi.useRealTimers() })
+  holdClockAtMiddayOf('2026-11-04', 'Australia/Brisbane')
 
   it('a session renamed after it was trained is not recommended again', () => {
     const before = [session('upper', 'Upper', 0), session('lower', 'Lower', 1), session('pull', 'Pull', 2)]

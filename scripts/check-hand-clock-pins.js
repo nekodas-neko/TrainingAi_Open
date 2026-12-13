@@ -6,14 +6,16 @@
 // a little different, and a copy that drifts (another hour, a missing `afterAll`, the wrong zone) is
 // a test that fails once a year, across a New Year or a local midnight. One helper means one pin.
 //
-// What is flagged: a `vi.useFakeTimers({ ... })` call that fakes ONLY `Date` (`toFake: ['Date']`),
-// sets a `now:`, and whose `now:` (or the `const` it names, one hop, in the same file) is built from
-// a midday: `T12:00`, or `12 * 3_600_000`. Not flagged: a call that fakes more than `Date`, a pin
-// at another hour or from `Date.now()`, `vi.setSystemTime(...)` in a test body, the helper file
-// itself, and anything inside a comment or a string.
+// What is flagged: a `vi.useFakeTimers({ ... })` call that fakes ONLY `Date` (`toFake: ['Date']`)
+// and is pinned at a midday, in either of two shapes: it sets a `now:`, or it sets none and a
+// `vi.setSystemTime(...)` in the same file follows. In both the instant (or the `const` it names, one
+// hop, in the same file) is built from a midday: `T12:00`, or `12 * 3_600_000`. Not flagged: a call
+// that fakes more than `Date`, a pin at another hour or from `Date.now()`, a `vi.setSystemTime(...)`
+// in a test body with no Date-only fake beside it, the helper file itself, and anything inside a
+// comment or a string.
 //
-// A variant that cannot use the helper (the pin sits inside a larger `beforeAll`, say) is listed in
-// ALLOWED with the reason, on one line. An entry whose file no longer has a hand pin fails the run,
+// A variant that cannot use the helper (a per-test pin, say) is listed in ALLOWED with the reason,
+// on one line. An entry whose file no longer has a hand pin fails the run,
 // so the list only ever shrinks.
 //
 // `--root <dir>` points the scan elsewhere, for the test that builds a tree of fixtures.
@@ -33,7 +35,17 @@ const MIDDAY = /T12:00|\b12\s*\*\s*3_?600_?000\b/;
 
 // Files with a hand pin the helper cannot replace as it stands. One reason each, one line.
 const PER_TEST_HOOK = 'the pin is a beforeEach/afterEach pair (a per-test pin), not the once-per-file beforeAll the helper registers';
+const PER_TEST_FAKE = 'the Date-only fake is set in a beforeEach (or inside a test or a function the tests call), not the once-per-file beforeAll the helper registers';
 const ALLOWED = {
+  'app/api/__tests__/local-day-windows-sleep-workout.test.ts': PER_TEST_FAKE,
+  'lib/ai-chat/__tests__/trend-series-read-failures-4445.test.ts': PER_TEST_FAKE,
+  'lib/health/__tests__/walking-plan-service-3779.test.ts': PER_TEST_FAKE,
+  'packages/shared/src/ai-periodization/__tests__/ai-plan-identity-3900.test.ts': 'the clock is set to the same instant again inside several tests as well as in the beforeAll, so a hook that only holds it once is not the same pin',
+  'packages/shared/src/ai-periodization/__tests__/deload-exit-3876.test.ts': PER_TEST_FAKE,
+  'packages/shared/src/ai-periodization/__tests__/effort-note-model-deload-4124.test.ts': PER_TEST_FAKE,
+  'packages/shared/src/ai-periodization/__tests__/model-written-deload-full-4087.test.ts': PER_TEST_FAKE,
+  'packages/shared/src/ai-periodization/__tests__/plan-applies-by-itself-3900.test.ts': PER_TEST_FAKE,
+  'packages/shared/src/ai-periodization/__tests__/program-phase-3766.test.ts': PER_TEST_FAKE,
   'lib/health/__tests__/readiness-older-sleep-4548.test.ts': PER_TEST_HOOK,
   'lib/health/__tests__/rescore-nights-lost-switch-day-4548.test.ts': PER_TEST_HOOK,
   'packages/shared/src/health/__tests__/activity-day-load-degraded-4548.test.ts': PER_TEST_HOOK,
@@ -91,8 +103,17 @@ function findHits(raw) {
   for (const open of callSites(code)) {
     const args = balanced(code, open);
     if (!DATE_ONLY.test(args)) continue;
-    const expr = nowExpr(args);
-    if (expr === null) continue;
+    // Either `now: <expr>` in the call, or, with no `now:`, the argument of the `setSystemTime(`
+    // that follows it in the file (`vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(<expr>)`).
+    let expr = nowExpr(args);
+    if (expr === null) {
+      // Only a `setSystemTime(` that is the very next statement: a pin that moves the clock later,
+      // in a test body, is a different thing (a per-test pin) and is not this rule's business.
+      const after = code.slice(open + 1 + args.length + 1);
+      const next = /^\s*;?\s*(?:vi\.)?setSystemTime\s*\(/.exec(after);
+      if (!next) continue;
+      expr = balanced(after, next[0].length - 1);
+    }
     let evidence = expr;
     for (const id of expr.match(/\b[A-Za-z_$][\w$]*\b/g) ?? []) {
       const decl = new RegExp(`\\bconst\\s+${id.replace(/\$/g, '\\$')}\\s*=([^\\n]*)`).exec(code);
