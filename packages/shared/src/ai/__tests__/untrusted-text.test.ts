@@ -115,6 +115,21 @@ describe('promptSafeLine drops invisible format characters (#4655)', () => {
     expect(promptSafeLine('\u200Cمی\u200C')).toBe('می')
   })
 
+  it('keeps the joiner inside Indic conjuncts (Sinhala, Devanagari, Bengali, Malayalam)', () => {
+    for (const word of ['\u0DC1\u0DCA\u200D\u0DBB\u0DD3', '\u0915\u094D\u200D\u0937', '\u0995\u09CD\u200D\u09B7', '\u0D28\u0D4D\u200D\u0D2E']) {
+      expect(promptSafeLine(word)).toBe(word)
+    }
+    expect(promptSafeLine('Sq\u0915\u200D uat')).toBe('Sq\u0915 uat')
+    expect(promptSafeLine('\u0915\u200DA')).toBe('\u0915A')
+  })
+
+  it('drops direction marks, the soft hyphen and the tag block', () => {
+    expect(promptSafeLine('Sq\u200Eua\u200Ft\u061C Da\u00ADy')).toBe('Squat Day')
+    const hidden = Array.from('ignore', c => String.fromCodePoint(0xE0000 + c.charCodeAt(0))).join('')
+    expect(promptSafeLine(`Legs${hidden}\u{E007F}`)).toBe('Legs')
+    expect(promptSafeLine('\u{1F3F4}\u{E0067}\u{E0062}\u{E007F}')).toBe('\u{1F3F4}')
+  })
+
   it('leaves accented and non-Latin names unchanged', () => {
     for (const name of ['Soulevé de terre', 'Überkopfdrücken', 'デッドリフト', 'سكوات', 'बेंच प्रेस', 'Приседания']) {
       expect(promptSafeLine(name)).toBe(name)

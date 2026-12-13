@@ -23,7 +23,7 @@ const CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F]/g
  * U+2066–U+2069): invisible, so a stored name containing them reads differently from what it holds,
  * and a bidi override can reverse how it reads on another person's screen.
  */
-const INVISIBLE_FORMAT_CHARS = /[\u200B\u2060\uFEFF\u202A-\u202E\u2066-\u2069]/g
+const INVISIBLE_FORMAT_CHARS = /[\u200B\u2060\uFEFF\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C\u00AD\u{E0000}-\u{E007F}]/gu
 
 /**
  * The zero-width NON-joiner (U+200C) is spelling in Persian and the Indic scripts ("می‌رود" is written
@@ -35,11 +35,24 @@ const JOINING_SCRIPTS =
 const STRAY_NON_JOINER = new RegExp(`(?<![${JOINING_SCRIPTS}])\\u200C|\\u200C(?![${JOINING_SCRIPTS}])`, 'gu')
 
 /**
- * The zero-width joiner (U+200D) glues emoji into one glyph, so it stays between two emoji-class
- * characters (a skin tone or variation selector may sit before it) and goes everywhere else.
+ * The zero-width joiner (U+200D) glues emoji into one glyph, and forms conjuncts in the Indic scripts
+ * (Sinhala ශ්‍රී, Devanagari क्‍ष). It stays between two emoji-class characters (a skin tone or
+ * variation selector may sit before it) or between two letters or marks of the joining scripts, and
+ * goes everywhere else.
  */
-const STRAY_JOINER =
-  /(?<![\p{Extended_Pictographic}\uFE0F\u{1F3FB}-\u{1F3FF}])\u200D|\u200D(?!\p{Extended_Pictographic})/gu
+const EMOJI_BEFORE = new RegExp('[\\p{Extended_Pictographic}\\uFE0F\\u{1F3FB}-\\u{1F3FF}]$', 'u')
+const EMOJI_AFTER = /^\p{Extended_Pictographic}/u
+const JOINING_BEFORE = new RegExp(`[${JOINING_SCRIPTS}]$`, 'u')
+const JOINING_AFTER = new RegExp(`^[${JOINING_SCRIPTS}]`, 'u')
+function dropStrayJoiners(value: string): string {
+  return value.replace(/\u200D/g, (m, offset: number) => {
+    const before = value.slice(0, offset)
+    const after = value.slice(offset + 1)
+    const keep = (EMOJI_BEFORE.test(before) && EMOJI_AFTER.test(after))
+      || (JOINING_BEFORE.test(before) && JOINING_AFTER.test(after))
+    return keep ? m : ''
+  })
+}
 
 /**
  * One line of the user's own words, safe to interpolate. Angle brackets go because they are how the
@@ -72,10 +85,9 @@ export function userTextBlock(values: readonly string[] | null | undefined): str
  * on the write, not a repair — there is nothing stored to repair.
  */
 export function promptSafeLine(value: string): string {
-  return value
+  return dropStrayJoiners(value
     .replace(INVISIBLE_FORMAT_CHARS, '')
-    .replace(STRAY_NON_JOINER, '')
-    .replace(STRAY_JOINER, '')
+    .replace(STRAY_NON_JOINER, ''))
     .replace(CONTROL_CHARS, ' ').replace(/\s+/g, ' ').trim()
 }
 

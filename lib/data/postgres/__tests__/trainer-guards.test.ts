@@ -454,8 +454,29 @@ describe.skipIf(!canRun)('trainer guards (#2300)', () => {
       expect(refused.status).toBe(409)
       expect(await dump()).toEqual(before)
 
-      await pool.query(`DELETE FROM programs WHERE id = (SELECT program_id FROM trainer_program_assignments WHERE relationship_id = $1 LIMIT 1)`, [accepted])
+      // The program is tombstoned, as the app does it (#4654): its assignment row stays.
+      const { rows } = await pool.query(`SELECT program_id FROM trainer_program_assignments WHERE relationship_id = $1 LIMIT 1`, [accepted])
+      const { getRepository } = await import('@/lib/data')
+      await (await getRepository()).deleteProgram(TRAINEE, rows[0].program_id)
       expect((await assign(TRAINEE, block('Now It Fits'))).status).toBe(201)
+    })
+
+    it('parallel assigns cannot pass the cap: from 9 live, exactly one of 8 lands', async () => {
+      await fill(9)
+      // Straight at the repository write: the route's rate limiter would answer some of these first.
+      const repo = await (await import('@/lib/data')).getRepository()
+      const results = await Promise.allSettled(Array.from({ length: 8 }, (_, i) => repo.assignProgramToTrainee(TRAINER, TRAINEE, block(`Race ${i}`).program)))
+      expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1)
+      const refused = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+      expect(refused).toHaveLength(7)
+      for (const r of refused) expect(r.reason).toMatchObject({ status: 409 })
+      const { rows } = await pool.query(
+        `SELECT count(*)::int AS n FROM trainer_program_assignments a JOIN programs p ON p.id = a.program_id
+         WHERE a.relationship_id = $1 AND p.deleted_at IS NULL`, [accepted])
+      expect(rows[0].n).toBe(10)
+      // Nothing else written: one new program beyond the nine fillers and whatever the trainee had.
+      const { rows: progs } = await pool.query(`SELECT count(*)::int AS n FROM programs WHERE user_id = $1 AND name LIKE 'Race %'`, [TRAINEE])
+      expect(progs[0].n).toBe(1)
     })
 
     it('nine live programs still leaves room for a tenth', async () => {

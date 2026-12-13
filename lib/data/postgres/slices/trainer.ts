@@ -174,7 +174,7 @@ export async function listTrainerRelationships(db: Db, userId: string): Promise<
  * next request. Both accounts must be active, and a user is never their own trainer.
  */
 export async function acceptedTrainerRelationshipId(
-  db: Db, trainerId: string, traineeId: string, opts: { lock?: boolean } = {},
+  db: Db, trainerId: string, traineeId: string, opts: { lock?: boolean | 'update' } = {},
 ): Promise<string | null> {
   if (!trainerId || !traineeId || trainerId === traineeId) return null
   const query = db.select({ id: s.trainerRelationships.id }).from(s.trainerRelationships)
@@ -185,8 +185,10 @@ export async function acceptedTrainerRelationshipId(
     ))
     .limit(1)
   // A share lock keeps a concurrent revoke from committing between this check and the write that
-  // relies on it: the revoke's UPDATE waits for the assigning transaction to finish.
-  const [rel] = opts.lock ? await query.for('share') : await query
+  // relies on it: the revoke's UPDATE waits for the assigning transaction to finish. `'update'` also
+  // excludes other lockers of the same row (share locks do not exclude each other), so assigns for one
+  // relationship run one at a time: #4654's cap count cannot be passed by parallel assigns.
+  const [rel] = opts.lock === 'update' ? await query.for('update') : opts.lock ? await query.for('share') : await query
   if (!rel) return null
   const active = await db.select({ id: s.users.id }).from(s.users)
     .where(and(inArray(s.users.id, [trainerId, traineeId]), eq(s.users.isActive, true)))
@@ -290,12 +292,18 @@ export async function assignProgramToTrainee(
 ): Promise<{ assignmentId: string; program: Program }> {
   return db.transaction(async tx => {
     const t = tx as unknown as Db
-    const relationshipId = await acceptedTrainerRelationshipId(t, trainerId, traineeId, { lock: true })
+    const relationshipId = await acceptedTrainerRelationshipId(t, trainerId, traineeId, { lock: 'update' })
     if (!relationshipId) throw forbidden()
 
-    // #4654: the rows go with their program (cascade), so this counts programs still in the account.
+    // #4654: programs are tombstoned, not removed, so count only assignments whose program is still
+    // live and still the trainee's. The row lock above makes this count and the insert one step.
     const [{ live }] = await t.select({ live: count() }).from(s.trainerProgramAssignments)
-      .where(eq(s.trainerProgramAssignments.relationshipId, relationshipId))
+      .innerJoin(s.programs, eq(s.programs.id, s.trainerProgramAssignments.programId))
+      .where(and(
+        eq(s.trainerProgramAssignments.relationshipId, relationshipId),
+        eq(s.programs.userId, traineeId),
+        isNull(s.programs.deletedAt),
+      ))
     if (live >= MAX_LIVE_ASSIGNED_PROGRAMS) {
       throw new UserFacingError(`This person already has ${MAX_LIVE_ASSIGNED_PROGRAMS} of your programs. Ask them to delete one first.`, 409)
     }
