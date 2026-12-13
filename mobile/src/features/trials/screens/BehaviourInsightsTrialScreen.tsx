@@ -13,7 +13,16 @@ import {
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-import { MORNING_METRICS, NOT_INCLUDED, SAYS, behaviourRows, type MetricKey } from '../data/behaviour-trial';
+import {
+  NOT_INCLUDED,
+  NOT_INCLUDED_WITH_DAYS,
+  SAYS,
+  behaviourDaysSpec,
+  behaviourRows,
+  metricsFor,
+  trialRows,
+  type MetricKey,
+} from '../data/behaviour-trial';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
@@ -32,10 +41,13 @@ export function BehaviourInsightsTrialScreen({ onBack }: { onBack: () => void })
   const today = todayInTz(timezone);
   const gate = useTrialGate('behaviour-insights', today);
   const state = useTrialResource(yearRowsSpec(today), gate);
+  // Check-in answers, supplements and daily scores over 90 days; an older server does not answer, and the body rows alone are shown.
+  const days = useTrialResource(behaviourDaysSpec, gate);
+  const hasDays = !!days.data;
   const [metric, setMetric] = useState<MetricKey>('rhr');
   // `measuredOverview: null` is the server saying its history read failed: shown as a failure, not as no days.
-  const history = state.data?.measuredOverview ?? null;
-  const rows = history ? behaviourRows(history, metric, today) : null;
+  const history = trialRows(state.data?.measuredOverview ?? null, days.data?.days);
+  const rows = history ? behaviourRows(history, metric, today, hasDays) : null;
   const shown = trialView({ gate, hasData: !!rows, loading: state.loading, empty: false });
   return (
     <PageLayout
@@ -48,12 +60,22 @@ export function BehaviourInsightsTrialScreen({ onBack }: { onBack: () => void })
             label="Behaviour insights"
             busy={state.loading}
             error={state.data ? state.error : null}
-            onRetry={state.refresh}
+            onRetry={() => {
+              state.refresh();
+              days.refresh();
+            }}
           />
         ) : undefined
       }
     >
-      <TabPanel refreshing={state.refreshing} onRefresh={gate === 'on' ? state.refresh : undefined}>
+      <TabPanel refreshing={state.refreshing} onRefresh={
+          gate === 'on'
+            ? () => {
+                state.refresh();
+                days.refresh();
+              }
+            : undefined
+        }>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {shown === 'off' ? (
             <TrialOff />
@@ -76,7 +98,7 @@ export function BehaviourInsightsTrialScreen({ onBack }: { onBack: () => void })
               <ChipPicker
                 label="Morning reading"
                 value={metric}
-                options={MORNING_METRICS.map((entry) => ({ label: entry.label, value: entry.key }))}
+                options={metricsFor(hasDays).map((entry) => ({ label: entry.label, value: entry.key }))}
                 onChange={(value) => value && setMetric(value)}
                 horizontal
               />
@@ -93,7 +115,7 @@ export function BehaviourInsightsTrialScreen({ onBack }: { onBack: () => void })
                 </Card>
               ))}
               <AppText variant="caption" tone="muted">
-                {NOT_INCLUDED}
+                {hasDays ? NOT_INCLUDED_WITH_DAYS : NOT_INCLUDED}
               </AppText>
             </>
           )}

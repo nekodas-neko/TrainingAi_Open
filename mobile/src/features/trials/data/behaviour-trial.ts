@@ -7,28 +7,77 @@ import {
 } from '@trainingai/shared/health/behaviour-insights';
 import { formatFixed } from '@trainingai/shared/format/number';
 import { plural } from '@trainingai/shared/format/plural';
+import { z } from 'zod';
 
 type Row = { date: string; [field: string]: unknown };
 
 /**
- * What the trials can compare, from the year of body rows the app already reads (`year-rows.ts`). A
- * behaviour here is a number the person logs, split at their own median. Check-in answers, mood,
- * supplements, alcohol, caffeine and meal times are not in that read, and a new route is out of scope,
- * so they are left out (#4612 lists them for a later route).
+ * What the trials can compare. A behaviour is a number the person logs, split at their own median. The
+ * rows come from two reads: the year of body rows the app already reads (`year-rows.ts`), and the 90 days
+ * of evening check-in answers, supplements taken and daily scores from `/api/behaviour-days`
+ * (`behaviourDaysSpec`, #4616). A behaviour with `from: 'days'` is only there when that read answered.
+ * The check-in answers are the 1 to 5 scales as logged, so "more than usual" is a higher answer.
  */
 export const BEHAVIOURS = [
-  { key: 'steps', field: 'steps', label: 'Steps', high: 'More steps than usual', plan: 'Walk more', unit: 'steps' },
-  { key: 'water', field: 'waterMl', label: 'Water', high: 'More water than usual', plan: 'Drink more water', unit: 'ml' },
-  { key: 'protein', field: 'protein', label: 'Protein', high: 'More protein than usual', plan: 'Eat more protein', unit: 'g' },
+  { key: 'steps', field: 'steps', label: 'Steps', high: 'More steps than usual', plan: 'Walk more', unit: 'steps', from: 'body' },
+  { key: 'water', field: 'waterMl', label: 'Water', high: 'More water than usual', plan: 'Drink more water', unit: 'ml', from: 'body' },
+  { key: 'protein', field: 'protein', label: 'Protein', high: 'More protein than usual', plan: 'Eat more protein', unit: 'g', from: 'body' },
+  { key: 'lateMeal', field: 'lateHeavyMeal', label: 'Late heavy meal answer', high: 'Heavier late meals than usual', plan: 'Skip heavy late meals', unit: 'of 5', from: 'days' },
+  { key: 'hydrationAnswer', field: 'hydration', label: 'Hydration answer', high: 'Drank less than usual (your check-in)', plan: 'Drink enough through the day', unit: 'of 5', from: 'days' },
+  { key: 'sat', field: 'barelyMoved', label: 'Barely moved answer', high: 'Sat more than usual (your check-in)', plan: 'Move more through the day', unit: 'of 5', from: 'days' },
+  { key: 'supplements', field: 'supplementsTaken', label: 'Supplements taken', high: 'More supplements than usual', plan: 'Take your supplements', unit: 'supplements', from: 'days' },
 ] as const;
 export type BehaviourKey = (typeof BEHAVIOURS)[number]['key'];
 
 /** The morning readings a behaviour is compared with. Resting heart rate and HRV are in the same rows. */
 export const MORNING_METRICS = [
-  { key: 'rhr', field: 'restingHeartRate', label: 'Resting heart rate', unit: 'bpm' },
-  { key: 'hrv', field: 'hrvMs', label: 'HRV', unit: 'ms' },
+  { key: 'rhr', field: 'restingHeartRate', label: 'Resting heart rate', unit: 'bpm', from: 'body' },
+  { key: 'hrv', field: 'hrvMs', label: 'HRV', unit: 'ms', from: 'body' },
+  { key: 'readiness', field: 'readinessScore', label: 'Readiness score', unit: 'points', from: 'days' },
+  { key: 'sleepScore', field: 'sleepScore', label: 'Sleep score', unit: 'points', from: 'days' },
 ] as const;
 export type MetricKey = (typeof MORNING_METRICS)[number]['key'];
+
+/** What the person can pick: the rows the phone holds decide, so an older server leaves the new ones off. */
+export const behavioursFor = (hasDays: boolean) => BEHAVIOURS.filter((entry) => hasDays || entry.from === 'body');
+export const metricsFor = (hasDays: boolean) => MORNING_METRICS.filter((entry) => hasDays || entry.from === 'body');
+
+/** `/api/behaviour-days`: the last 90 local days, one row each. Saved under a key with no date, held within the local day. */
+export const behaviourDaysSpec = {
+  path: '/api/behaviour-days',
+  query: { days: '90' },
+  ttl: 1_800_000,
+  holdWithinDay: true,
+  schema: z.object({
+    days: z.array(
+      z
+        .object({
+          date: z.string(),
+          lateHeavyMeal: z.number().nullish(),
+          hydration: z.number().nullish(),
+          barelyMoved: z.number().nullish(),
+          supplementsTaken: z.number().nullish(),
+          readinessScore: z.number().nullish(),
+          sleepScore: z.number().nullish(),
+        })
+        .passthrough(),
+    ),
+  }),
+};
+export type BehaviourDayRow = z.infer<typeof behaviourDaysSpec.schema>['days'][number];
+
+/**
+ * The body rows with the days read's fields laid on the same dates. A day only the days read holds still
+ * gets a row. Null when the body rows failed (the trial shows a failure, not an empty history); with no
+ * days read, the body rows as they are.
+ */
+export function trialRows(body: readonly Row[] | null, days: readonly BehaviourDayRow[] | null | undefined): Row[] | null {
+  if (!body) return null;
+  if (!days || days.length === 0) return [...body];
+  const byDate = new Map<string, Row>(body.map((row) => [row.date, row]));
+  for (const day of days) byDate.set(day.date, { ...(byDate.get(day.date) ?? { date: day.date }), ...day });
+  return [...byDate.values()];
+}
 
 export const behaviourByKey = (key: string) => BEHAVIOURS.find((entry) => entry.key === key) ?? null;
 export const metricByKey = (key: string) => MORNING_METRICS.find((entry) => entry.key === key) ?? null;
@@ -49,6 +98,9 @@ export const morningReadings = (rows: readonly Row[], metric: MetricKey) =>
 export const SAYS = 'An association, not proof. It changes nothing in your plan or your scores.';
 export const NOT_INCLUDED =
   'Check-in answers, supplements, alcohol, caffeine and meal times are not in what the phone already reads, so they are not here yet.';
+/** With the days read answering, what is still left out. */
+export const NOT_INCLUDED_WITH_DAYS =
+  'Mood logs, alcohol, caffeine and meal times are not in what the phone reads yet, so they are not here.';
 
 const signed = (value: number) => (value > 0 ? '+' : value < 0 ? '−' : '');
 
@@ -82,10 +134,10 @@ export function comparisonLines(
 }
 
 /** One row per behaviour: its next-morning comparison over the last 90 local days, and the median it is split at. */
-export function behaviourRows(rows: readonly Row[], metric: MetricKey, today: string) {
+export function behaviourRows(rows: readonly Row[], metric: MetricKey, today: string, hasDays = false) {
   const morning = morningReadings(rows, metric);
   const metricDef = metricByKey(metric)!;
-  return BEHAVIOURS.map((behaviour) => {
+  return behavioursFor(hasDays).map((behaviour) => {
     const split = aboveBelowOwnMedian(dayNumbers(rows, behaviour.field), today);
     const comparison = behaviourInsight(split.days, morning, today);
     const shown = comparisonLines(comparison, metricDef.unit, { with: 'With', without: 'Without' });

@@ -6,6 +6,11 @@ import { shiftDateStr } from '@trainingai/shared/date-utils';
 import {
   BEHAVIOURS,
   MORNING_METRICS,
+  behavioursFor,
+  metricsFor,
+  trialRows,
+  NOT_INCLUDED_WITH_DAYS,
+  behaviourDaysSpec,
   NOT_INCLUDED,
   SAYS,
   behaviourRows,
@@ -93,8 +98,14 @@ test('the metric picker changes the reading, and HRV is read from its own field'
   const [hrv] = behaviourRows(different, 'hrv', TODAY);
   assert.equal(hrv.enough, true);
   assert.match(hrv.lines[0].text, /ms · /);
-  assert.deepEqual(MORNING_METRICS.map((metric) => metric.key), ['rhr', 'hrv']);
-  assert.deepEqual(BEHAVIOURS.map((behaviour) => behaviour.key), ['steps', 'water', 'protein']);
+  // Without the days read (an older server, or before it answers) only the body rows' choices are offered.
+  assert.deepEqual(metricsFor(false).map((metric) => metric.key), ['rhr', 'hrv']);
+  assert.deepEqual(behavioursFor(false).map((behaviour) => behaviour.key), ['steps', 'water', 'protein']);
+  assert.deepEqual(MORNING_METRICS.map((metric) => metric.key), ['rhr', 'hrv', 'readiness', 'sleepScore']);
+  assert.deepEqual(
+    BEHAVIOURS.map((behaviour) => behaviour.key),
+    ['steps', 'water', 'protein', 'lateMeal', 'hydrationAnswer', 'sat', 'supplements'],
+  );
 });
 
 test('the wording says association, not proof, changes nothing, and what is left out', () => {
@@ -126,8 +137,45 @@ test('comparison text is the same wording in both trials', () => {
 test('turning off a trial that reads the year of body rows removes that saved view', () => {
   for (const id of ['behaviour-insights', 'self-experiments', 'tape-measurements'] as const) {
     const views = TRIAL_VIEWS[id]();
-    assert.equal(views.length, 1, id);
-    assert.equal(views[0].path, '/api/body-metadata');
+    assert.equal(views[0].path, '/api/body-metadata', id);
     assert.equal(views[0].query?.overview, '1');
   }
+  // The two behaviour trials also forget the 90 days of check-ins, supplements and scores; tape does not read it.
+  for (const id of ['behaviour-insights', 'self-experiments'] as const) {
+    assert.deepEqual(TRIAL_VIEWS[id]().slice(1), [{ path: '/api/behaviour-days', query: { days: '90' } }], id);
+  }
+  assert.equal(TRIAL_VIEWS['tape-measurements']().length, 1);
+});
+
+// #4616: the days read lays check-ins, supplements and scores beside the body rows.
+test('the days read adds its behaviours and readings, joined to the body rows by local day', () => {
+  const body = rows();
+  const days = Array.from({ length: 90 }, (_, index) => ({
+    date: day(-index),
+    lateHeavyMeal: index % 2 ? 4 : 2,
+    hydration: null,
+    barelyMoved: null,
+    supplementsTaken: index % 3,
+    readinessScore: index < 45 ? 80 : 70,
+    sleepScore: 75,
+  }));
+  const merged = trialRows(body, days)!;
+  assert.equal(merged.find((row) => row.date === day(0))?.readinessScore, 80);
+  assert.equal(merged.find((row) => row.date === day(0))?.steps !== undefined, true, 'body fields are kept');
+  const withDays = behaviourRows(merged, 'readiness', TODAY, true);
+  assert.equal(withDays.length, 7);
+  const meal = withDays.find((row) => row.key === 'lateMeal')!;
+  assert.equal(meal.enough, true);
+  assert.match(meal.rule, /of 5/);
+  assert.equal(behaviourRows(merged, 'readiness', TODAY, false).length, 3, 'without the read, the three body behaviours only');
+  assert.match(NOT_INCLUDED_WITH_DAYS, /Mood logs, alcohol, caffeine and meal times/);
+  assert.equal(trialRows(null, days), null, 'a failed body read stays a failure');
+  assert.equal(trialRows(body, null)!.length, body.length);
+  assert.equal(trialRows([], [{ date: day(0), sleepScore: 70 }])![0].date, day(0), 'a day only the days read holds still counts');
+});
+
+test('the days read is one saved view with no date in its key, held within the local day', () => {
+  assert.deepEqual([behaviourDaysSpec.path, behaviourDaysSpec.query], ['/api/behaviour-days', { days: '90' }]);
+  assert.equal(behaviourDaysSpec.holdWithinDay, true);
+  assert.equal(behaviourDaysSpec.schema.safeParse({ days: [{ date: '2026-12-01', sleepScore: null }] }).success, true);
 });
