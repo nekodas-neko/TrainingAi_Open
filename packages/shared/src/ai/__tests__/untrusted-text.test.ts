@@ -123,6 +123,20 @@ describe('promptSafeLine drops invisible format characters (#4655)', () => {
     expect(promptSafeLine('\u0915\u200DA')).toBe('\u0915A')
   })
 
+  it('keeps the joiner after a virama at a word end (word-final chillu) and in Myanmar and Khmer', () => {
+    const chillu = '\u0D28\u0D4D\u200D' // ന + virama + ZWJ
+    expect(promptSafeLine(chillu)).toBe(chillu)
+    expect(promptSafeLine(`${chillu} Day`)).toBe(`${chillu} Day`)
+    expect(promptSafeLine(`${chillu}.`)).toBe(`${chillu}.`)
+    for (const word of ['\u1000\u1039\u200D\u1001', '\u1780\u17D2\u200D\u1781']) {
+      expect(promptSafeLine(word)).toBe(word)
+    }
+    // Stray cases are unchanged: a joiner after a plain letter, or leading, still goes.
+    expect(promptSafeLine('\u0D28\u200D')).toBe('\u0D28')
+    expect(promptSafeLine('\u200D\u0D4D')).toBe('\u0D4D')
+    expect(promptSafeLine('Ab\u200Dc')).toBe('Abc')
+  })
+
   it('drops direction marks, the soft hyphen and the tag block', () => {
     expect(promptSafeLine('Sq\u200Eua\u200Ft\u061C Da\u00ADy')).toBe('Squat Day')
     const hidden = Array.from('ignore', c => String.fromCodePoint(0xE0000 + c.charCodeAt(0))).join('')
