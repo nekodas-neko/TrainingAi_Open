@@ -207,6 +207,20 @@ describe('friends routes answer private, no-store on every branch', () => {
     }
   })
 
+  it('answers the feed of someone with no friends yet with the header', async () => {
+    const { GET } = await import('../feed/route')
+    const before = repo.getFriendIds
+    repo.getFriendIds = async () => []
+    try {
+      const res = await (GET as Handler)()
+      expect(res.status).toBe(200)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+      expect(await res.json()).toEqual({ events: [], users: {} })
+    } finally {
+      repo.getFriendIds = before
+    }
+  })
+
   it('answers a database timeout 503 with a retry hint', async () => {
     const { GET } = await import('../route')
     fault = Object.assign(new Error('canceling statement'), { code: '57014' })
