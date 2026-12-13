@@ -213,7 +213,12 @@ describe.skipIf(!canRun)('trainer guards (#2300)', () => {
       expect((await assign(TRAINEE, block())).status).toBe(403)
       expect(await dump()).toEqual(before)
 
-      // Asking again starts over at pending: still nothing until the trainee accepts.
+      // Inside the 14-day cool-down the same pair is refused like a duplicate (#4654).
+      expect((await ask('GRD-TRNE')).status).toBe(409)
+      expect((await pool.query(`SELECT status FROM trainer_relationships WHERE id = $1`, [pendingId])).rows[0].status).toBe('revoked')
+      await pool.query(`UPDATE trainer_relationships SET updated_at = now() - interval '15 days' WHERE id = $1`, [pendingId])
+
+      // Asking again after it starts over at pending: still nothing until the trainee accepts.
       expect((await ask('GRD-TRNE')).status).toBe(201)
       expect((await assign(TRAINEE, block())).status).toBe(403)
       expect((await pool.query(`SELECT status FROM trainer_relationships WHERE id = $1`, [pendingId])).rows[0].status).toBe('pending')
@@ -432,6 +437,33 @@ describe.skipIf(!canRun)('trainer guards (#2300)', () => {
   })
 
   // ── Rate limits: the real limiter, not a mock ──────────────────────────────
+
+  describe('live assigned programs per relationship (#4654)', () => {
+    const fill = async (n: number) => {
+      for (let i = 0; i < n; i++) {
+        const { rows } = await pool.query(`INSERT INTO programs (user_id, name, is_active) VALUES ($1, $2, false) RETURNING id`, [TRAINEE, `Filler ${i}`])
+        await pool.query(`INSERT INTO trainer_program_assignments (relationship_id, program_id) VALUES ($1, $2)`, [accepted, rows[0].id])
+      }
+    }
+
+    it('refuses the 11th live program and writes nothing; room reopens when the trainee deletes one', async () => {
+      await fill(10)
+      as(TRAINER)
+      const before = await dump()
+      const refused = await assign(TRAINEE, block('Eleventh'))
+      expect(refused.status).toBe(409)
+      expect(await dump()).toEqual(before)
+
+      await pool.query(`DELETE FROM programs WHERE id = (SELECT program_id FROM trainer_program_assignments WHERE relationship_id = $1 LIMIT 1)`, [accepted])
+      expect((await assign(TRAINEE, block('Now It Fits'))).status).toBe(201)
+    })
+
+    it('nine live programs still leaves room for a tenth', async () => {
+      await fill(9)
+      as(TRAINER)
+      expect((await assign(TRAINEE, block('Tenth'))).status).toBe(201)
+    })
+  })
 
   describe('rate limits', () => {
     it('asking for trainees is 10 per 15 minutes per user, answers or not', async () => {

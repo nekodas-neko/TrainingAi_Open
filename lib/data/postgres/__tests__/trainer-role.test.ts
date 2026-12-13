@@ -535,9 +535,17 @@ describe.skipIf(!canRun)('trainer role (#2300)', () => {
       expect(assignments.map((a: { programId: string }) => a.programId)).toContain(programId)
     })
 
-    it('asking again after a revocation starts over: pending, and no access until the trainee accepts', async () => {
+    it('asking again within 14 days of a revoke is refused like a duplicate; after that it starts over (#4654)', async () => {
       as(TRAINER)
       const { rels } = await routes()
+      const early = await rels.POST(post('http://localhost/x', { emailOrCode: 'TST-TRNE' }))
+      expect(early.status).toBe(409)
+      expect((await early.json()).error).toBe('Trainer request already exists')
+      expect((await pool.query(`SELECT status FROM trainer_relationships WHERE id = $1`, [rel.main])).rows[0].status).toBe('revoked')
+      // Just inside the window is still refused; just outside is allowed.
+      await pool.query(`UPDATE trainer_relationships SET updated_at = now() - interval '13 days' WHERE id = $1`, [rel.main])
+      expect((await rels.POST(post('http://localhost/x', { emailOrCode: 'TST-TRNE' }))).status).toBe(409)
+      await pool.query(`UPDATE trainer_relationships SET updated_at = now() - interval '15 days' WHERE id = $1`, [rel.main])
       const res = await rels.POST(post('http://localhost/x', { emailOrCode: 'TST-TRNE' }))
       expect(res.status).toBe(201)
       expect((await res.json()).relationship.status).toBe('pending')
@@ -545,6 +553,8 @@ describe.skipIf(!canRun)('trainer role (#2300)', () => {
       as(TRAINEE)
       expect((await act(rel.main, 'accept')).status).toBe(200)
       as(TRAINER)
+      // Earlier tests filled the 10-program ceiling (#4654); the trainee deleted those, so there is room.
+      await pool.query(`DELETE FROM programs WHERE id IN (SELECT program_id FROM trainer_program_assignments WHERE relationship_id = $1)`, [rel.main])
       expect((await assign(TRAINEE, program({ name: 'Back In Business' }))).status).toBe(201)
     })
 
@@ -584,6 +594,7 @@ describe.skipIf(!canRun)('trainer role (#2300)', () => {
 
     it('a trainee deleting an assigned program removes its provenance row and nothing else', async () => {
       await pool.query(`UPDATE trainer_relationships SET status = 'accepted' WHERE id = $1`, [rel.main])
+      await pool.query(`DELETE FROM programs WHERE id IN (SELECT program_id FROM trainer_program_assignments WHERE relationship_id = $1)`, [rel.main])
       as(TRAINER)
       const programId = (await (await assign(TRAINEE, program({ name: 'Deleted By Trainee' }))).json()).program.id
       await pool.query(`DELETE FROM programs WHERE id = $1`, [programId])
