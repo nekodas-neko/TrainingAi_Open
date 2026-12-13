@@ -6,6 +6,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.543.0",
+    date: "2026-12-13",
+    changes: [
+      "TrainingAi Preview: Your month, in Trials, can show any past month: its volume, sessions and sleep, and how many exercises got a new best that month. Behaviour insights and self-experiments, also in Trials, now use your check-in answers, supplements taken and daily scores from the last 90 days, and when that read fails they say so with a Retry button instead of saying there are not enough days. Switching a Trial off removes every month it saved on the phone. This needs the new Preview build and this server release.",
+      "Both apps: the meal-plan allergy filter catches more of the foods an allergy covers (this release adds words to the allergy lists in the database; nothing is changed or deleted), and it no longer drops foods that only contain an allergy word, such as peanut butter for a dairy allergy or rice noodles for a gluten allergy.",
+      "Behind the scenes: from the daily security review, display names are saved as one clean line, and a style a trainer sends you is named with their name cleaned the same way. Nothing else you see changes.",
+    ],
+  },
+  {
     version: "1.542.0",
     date: "2026-12-13",
     changes: [
