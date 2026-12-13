@@ -54,16 +54,18 @@ export function ManageFriendsSheet({
     if (!service) {
       return;
     }
+    let nowFriends = false;
     if (
       await action.run(
         async () => {
-          await service.change(kind, value, row);
+          const changed = await service.change(kind, value, row);
+          nowFriends = kind === 'add' && changed?.status === 'accepted';
           if (kind === 'add') {
             draft.setValue({ value: '' });
           }
         },
         kind === 'add'
-          ? 'Friend request sent.'
+          ? () => (nowFriends ? "You're now friends." : 'Friend request sent.')
           : kind === 'accept'
             ? 'Friend request accepted.'
             : kind === 'decline'

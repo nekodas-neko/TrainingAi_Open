@@ -42,7 +42,11 @@ async function handlePost(req: Request) {
   const repo = await getRepositoryAsync()
   try {
     const friendship = await repo.sendFriendRequest(session.user.id, emailOrCode.trim())
-    return noStoreJson({ friendship }, { status: 201 })
+    // #4702: when they had already asked you, theirs is accepted and the answer says so.
+    return noStoreJson(
+      friendship.status === 'accepted' ? { friendship, message: "You're now friends" } : { friendship },
+      { status: 201 },
+    )
   } catch (e: unknown) {
     if (!isRefusal(e)) reportServerError(e, { userId: session.user.id, url: '/api/friends' })
     return noStore(refusalResponse(e, 'Could not send that request'))
