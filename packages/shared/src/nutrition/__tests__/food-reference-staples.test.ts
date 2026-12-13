@@ -89,6 +89,48 @@ describe('stapleRestricted', () => {
   })
 })
 
+// #4660: a synonym is a food name, so it is matched forward (the staple's name contains it), never by an
+// `excludedBy` word inside it. The lists below are the catalogue's, trimmed to the words that matter.
+describe('stapleRestricted reads synonyms as food names (#4660)', () => {
+  const staple = (name: string) => TOP_UP_STAPLES.find(s => s.name === name)!
+  const wheat = { label: 'Wheat / gluten', synonyms: ['gluten', 'bread', 'pasta', 'flour', 'oat milk', 'soy sauce', 'rolled oat', 'oatmeal', 'porridge'] }
+  const dairy = { label: 'Dairy', synonyms: ['milk', 'lactose', 'cheese', 'yoghurt', 'yogurt', 'butter', 'cream', 'whey'] }
+  const soy = { label: 'Soy', synonyms: ['soya', 'tofu', 'edamame', 'soybean', 'miso', 'tempeh'] }
+
+  it('a wheat / gluten allergy alone keeps yogurt, cottage cheese and tofu and drops rolled oats', () => {
+    expect(stapleRestricted(staple('nonfat greek yogurt'), [wheat])).toBe(false)
+    expect(stapleRestricted(staple('low fat cottage cheese'), [wheat])).toBe(false)
+    expect(stapleRestricted(staple('firm tofu'), [wheat])).toBe(false)
+    expect(stapleRestricted(staple('rolled oats, dry'), [wheat])).toBe(true)
+  })
+  it('dairy still drops yogurt and cottage cheese, and keeps tofu', () => {
+    expect(stapleRestricted(staple('nonfat greek yogurt'), [dairy])).toBe(true)
+    expect(stapleRestricted(staple('low fat cottage cheese'), [dairy])).toBe(true)
+    expect(stapleRestricted(staple('firm tofu'), [dairy])).toBe(false)
+  })
+  it('soy still drops tofu, and keeps the dairy staples', () => {
+    expect(stapleRestricted(staple('firm tofu'), [soy])).toBe(true)
+    expect(stapleRestricted(staple('nonfat greek yogurt'), [soy])).toBe(false)
+  })
+  it('a custom label with only synonyms still excludes what its synonyms name', () => {
+    const custom = { label: 'My list', synonyms: ['tofu', 'cottage cheese'] }
+    expect(stapleRestricted(staple('firm tofu'), [custom])).toBe(true)
+    expect(stapleRestricted(staple('low fat cottage cheese'), [custom])).toBe(true)
+    expect(stapleRestricted(staple('nonfat greek yogurt'), [custom])).toBe(false)
+  })
+  it('a bare label string still works as before', () => {
+    expect(stapleRestricted(staple('nonfat greek yogurt'), ['Dairy'])).toBe(true)
+    expect(stapleRestricted(staple('firm tofu'), ['Dairy'])).toBe(false)
+  })
+  it('a wheat allergy lets the top-up use a yogurt staple instead of asking the model', () => {
+    const iceCream = [fromTable('skim milk', 250), fromTable('banana', 100)]
+    const targets = { calories: 450, proteinG: 45, carbsG: 50, fatG: 5 }
+    const out = planStapleTopUp({ ingredients: iceCream, targets, restrictions: [wheat] })
+    expect(out?.map(i => i.name)).toContain('nonfat greek yogurt')
+    expect(planStapleTopUp({ ingredients: iceCream, targets, restrictions: [dairy] })?.map(i => i.name) ?? []).not.toContain('nonfat greek yogurt')
+  })
+})
+
 const addedTo = (base: readonly NutritionIngredient[], out: readonly NutritionIngredient[]) =>
   out.filter(i => !base.some(b => b.name === i.name))
 
