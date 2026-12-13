@@ -4,6 +4,8 @@ import type { TrialId } from '../registry';
 import { behaviourDaysSpec } from './behaviour-trial';
 import { monthReviewView } from './month-trial';
 import { coreSpecs, foodLogsSpec } from '../../nutrition/data/models';
+import { nutritionTargetsSpec } from './streaks-trial';
+import { raceRunsSpec } from './race-trial';
 import { assignedToMeSpec, relationshipsSpec } from './trainer-models';
 
 type View = Parameters<WorkoutResources['forgetViews']>[0][number];
@@ -44,6 +46,10 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
     { path: foodLogsSpec('1970-01-01').path, queryMatches: () => true },
     { path: coreSpecs.mealTypes.path },
   ],
+  // The year of body rows is shared; the stored macro targets are read by this trial alone, and the nights and goals are the app's own.
+  streaks: () => [...yearRows(), { path: nutritionTargetsSpec.path }],
+  // Ninety days of activity logs, under a key of its own: the app's 30-day copy is Health's and stays.
+  'race-times': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // Both views belong to this trial alone; the programs list it also reads is the app's own.
   'training-others': () => [relationshipsSpec, assignedToMeSpec].map(({ path }) => ({ path })),
 };
