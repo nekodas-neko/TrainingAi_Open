@@ -59,7 +59,9 @@ export const ALLERGEN_NOT_ALLERGEN: Readonly<Record<string, readonly string[]>> 
     'zucchini noodle', 'shirataki noodle', 'shirataki', 'spaghetti squash',
     // #4647: the beer word is not wheat in these two. "gluten free beer" stays caught (the safe direction).
     // #4653: "ale" is a whole word now; ginger ale is a soft drink.
-    'root beer', 'ginger beer', 'ginger ale'],
+    // #4674: "dry" is not added to PLAIN_WORDS (it would reach every compound above, and "Canada Dry Ginger
+    // Ale" would still drop), so the two real product spellings are listed whole.
+    'root beer', 'ginger beer', 'ginger ale', 'dry ginger ale', 'canada dry ginger ale'],
   tree_nut: ['water chestnut', 'chestnut mushroom'],
   crustacean: ['oyster mushroom'],
   // "tamarind" holds the soy word "tamari" but is a fruit.
