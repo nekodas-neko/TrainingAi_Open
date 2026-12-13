@@ -96,7 +96,7 @@ describe('completeWorkoutFromPayload', () => {
     getWorkoutSessionById.mockResolvedValue(null)
 
     await expect(completeWorkoutFromPayload('attacker', { workoutSessionId: 'victim-ws' }))
-      .rejects.toThrow(/not owned by user/)
+      .rejects.toMatchObject({ name: 'NotFoundError' })
     expect(completeWorkoutSession).not.toHaveBeenCalled()
   })
 

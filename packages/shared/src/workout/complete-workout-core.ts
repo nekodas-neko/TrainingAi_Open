@@ -4,7 +4,7 @@
 // `/api/readiness-score` on the dev bundler (#3911), and
 // `lib/health/__tests__/data-layer-readiness-cycle.test.ts` fails if one comes back.
 import type { WorkoutRepository } from '@/lib/data/repository'
-import { LostReadError } from '@trainingai/shared/errors'
+import { LostReadError, NotFoundError } from '@trainingai/shared/errors'
 import { recordBaselineAnchorsFrom } from './baseline-anchors'
 import { isRetryableWriteError } from '@trainingai/shared/sync/retryable-error'
 export { CompleteWorkoutPayloadSchema } from './complete-payload'
@@ -61,7 +61,7 @@ export async function completeWorkoutWithRepo(
 
   const existing = await repo.getWorkoutSessionById(userId, workoutSessionId)
   if (!existing) {
-    throw new Error(`completeWorkoutFromPayload: session ${workoutSessionId} not owned by user ${userId}`)
+    throw new NotFoundError('Workout session')
   }
 
   // #4581: what the finish stores depends on the session's periodization state (the baseline hop, whether the
