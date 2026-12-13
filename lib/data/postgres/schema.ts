@@ -1142,6 +1142,44 @@ export const friendReactions = pgTable('friend_reactions', {
   check('friend_reactions_not_self_check', sql`${t.fromUserId} <> ${t.toUserId}`),
 ])
 
+// #4694. A 7-day challenge between friends, on one metric. Scores are not stored: they are computed
+// on read from each accepted member's finished sessions inside [startsOn, endsOn], dates taken in
+// the member's own timezone. `mode` is 'versus' now; a team mode would be another value.
+export const friendChallenges = pgTable('friend_challenges', {
+  id:        uuid('id').primaryKey().defaultRandom(),
+  creatorId: uuid('creator_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  metric:    text('metric').notNull(),
+  mode:      text('mode').notNull().default('versus'),
+  startsOn:  date('starts_on').notNull(),
+  endsOn:    date('ends_on').notNull(),
+  status:    text('status').notNull().default('active'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  index('friend_challenges_creator_idx').on(t.creatorId),
+  check('friend_challenges_metric_check', sql`${t.metric} IN ('sessions', 'volume')`),
+  check('friend_challenges_mode_check', sql`${t.mode} IN ('versus')`),
+  check('friend_challenges_status_check', sql`${t.status} IN ('active', 'cancelled')`),
+  check('friend_challenges_seven_days_check', sql`${t.endsOn} = ${t.startsOn} + 6`),
+])
+
+export const friendChallengeMembers = pgTable('friend_challenge_members', {
+  id:          uuid('id').primaryKey().defaultRandom(),
+  challengeId: uuid('challenge_id').notNull().references(() => friendChallenges.id, { onDelete: 'cascade' }),
+  userId:      uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  slot:        smallint('slot').notNull(),
+  state:       text('state').notNull().default('invited'),
+  timezone:    text('timezone'),
+  invitedAt:   timestamp('invited_at', { withTimezone: true }).notNull().defaultNow(),
+  respondedAt: timestamp('responded_at', { withTimezone: true }),
+}, t => [
+  unique('friend_challenge_members_one_per_user_key').on(t.challengeId, t.userId),
+  unique('friend_challenge_members_slot_key').on(t.challengeId, t.slot),
+  index('friend_challenge_members_user_idx').on(t.userId),
+  check('friend_challenge_members_slot_check', sql`${t.slot} BETWEEN 1 AND 5`),
+  check('friend_challenge_members_state_check', sql`${t.state} IN ('invited', 'accepted', 'declined', 'left')`),
+  check('friend_challenge_members_accepted_tz_check', sql`${t.state} <> 'accepted' OR ${t.timezone} IS NOT NULL`),
+])
+
 // #2300. A trainer is a relationship, not a flag on `users`: `isAdmin` is the operator role and is
 // never consulted for this. The friendship handshake with a direction — the trainer requests, the
 // trainee accepts, either party revokes. `(A trains B)` and `(B trains A)` are different rows.

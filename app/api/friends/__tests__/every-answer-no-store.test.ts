@@ -31,6 +31,12 @@ const repo = {
   addFriendReaction: answer({ created: true, reaction: { id: ID } }),
   removeFriendReaction: answer(undefined),
   countUnseenFriendReactions: answer(0),
+  listFriendChallenges: answer({ challenges: [], asOf: '2026-01-01T00:00:00.000Z' }),
+  createFriendChallenge: answer({ id: ID }),
+  getFriendChallengeScoreboard: answer({ rows: [] }),
+  acceptFriendChallenge: answer(undefined),
+  declineFriendChallenge: answer(undefined),
+  leaveFriendChallenge: answer(undefined),
   listPersonalRecordsDated: answer([]),
   // `null` is the route's own 404 for a friendship that is not there.
   listFriendSavedMeals: async () => {
@@ -77,8 +83,15 @@ async function routes() {
   const reactions = await import('../reactions/route')
   const reaction = await import('../reactions/[id]/route')
   const unseen = await import('../reactions/unseen/route')
+  const challenges = await import('../challenges/route')
+  const verbs = {
+    accept: await import('../challenges/[id]/accept/route'),
+    decline: await import('../challenges/[id]/decline/route'),
+    leave: await import('../challenges/[id]/leave/route'),
+  }
   const call = <A extends unknown[]>(h: unknown, ...a: A) => () => (h as (...x: A) => Promise<Response>)(...a)
   const reactionBody = { eventKind: 'pr', eventId: ID, kind: 'fire' }
+  const challengeBody = { metric: 'sessions', inviteeIds: [OTHER] }
 
   const cases: Case[] = [
     { name: 'GET /friends 200', status: 200, run: call(friends.GET) },
@@ -162,6 +175,35 @@ async function routes() {
     { name: 'GET unseen 429', status: 429, limit: true, run: call(unseen.GET, req()) },
     { name: 'GET unseen 400', status: 400, run: call(unseen.GET, req(undefined, 'http://localhost/api/x?since=nope')) },
     { name: 'GET unseen 500', status: 500, fault: true, run: call(unseen.GET, req()) },
+
+    // #4694: the friends' challenges routes
+    { name: 'GET challenges 200', status: 200, run: call(challenges.GET, req()) },
+    { name: 'GET challenges 401', status: 401, user: false, run: call(challenges.GET, req()) },
+    { name: 'GET challenges 429', status: 429, limit: true, run: call(challenges.GET, req()) },
+    { name: 'GET challenges 500', status: 500, fault: true, run: call(challenges.GET, req()) },
+
+    { name: 'POST challenges 201', status: 201, run: call(challenges.POST, json(challengeBody)) },
+    { name: 'POST challenges 401', status: 401, user: false, run: call(challenges.POST, json(challengeBody)) },
+    { name: 'POST challenges 429', status: 429, limit: true, run: call(challenges.POST, json(challengeBody)) },
+    { name: 'POST challenges 413', status: 413, run: call(challenges.POST, req('x'.repeat(2000))) },
+    { name: 'POST challenges 400 json', status: 400, run: call(challenges.POST, req('{nope')) },
+    { name: 'POST challenges 400 body', status: 400, run: call(challenges.POST, json({})) },
+    { name: 'POST challenges 404', status: 404, notFound: true, run: call(challenges.POST, json(challengeBody)) },
+    { name: 'POST challenges 500', status: 500, fault: true, run: call(challenges.POST, json(challengeBody)) },
+
+    { name: 'GET challenges?id 200', status: 200, run: call(challenges.GET, req(undefined, `http://localhost/api/x?id=${ID}`)) },
+    { name: 'GET challenges?id 404 id', status: 404, run: call(challenges.GET, req(undefined, 'http://localhost/api/x?id=nope')) },
+    { name: 'GET challenges?id 404', status: 404, notFound: true, run: call(challenges.GET, req(undefined, `http://localhost/api/x?id=${ID}`)) },
+    { name: 'GET challenges?id 500', status: 500, fault: true, run: call(challenges.GET, req(undefined, `http://localhost/api/x?id=${ID}`)) },
+
+    ...(['accept', 'decline', 'leave'] as const).flatMap(v => [
+      { name: `POST ${v} 200`, status: 200, run: call(verbs[v].POST, req(), ctx(ID)) },
+      { name: `POST ${v} 401`, status: 401, user: false, run: call(verbs[v].POST, req(), ctx(ID)) },
+      { name: `POST ${v} 429`, status: 429, limit: true, run: call(verbs[v].POST, req(), ctx(ID)) },
+      { name: `POST ${v} 404 id`, status: 404, run: call(verbs[v].POST, req(), ctx('nope')) },
+      { name: `POST ${v} 404`, status: 404, notFound: true, run: call(verbs[v].POST, req(), ctx(ID)) },
+      { name: `POST ${v} 500`, status: 500, fault: true, run: call(verbs[v].POST, req(), ctx(ID)) },
+    ]),
   ]
   return cases
 }
@@ -183,10 +225,10 @@ describe('friends routes answer private, no-store on every branch', () => {
       const p = join(d, n)
       return statSync(p).isDirectory() ? (n === '__tests__' || n === '__check_fixture__' ? [] : walk(p)) : n === 'route.ts' ? [p] : []
     })
-    expect(walk(root).length).toBe(9)
+    expect(walk(root).length).toBe(13)
     const names = new Set((await routes()).map(c => c.name.split(' ').slice(0, 2).join(' ')))
     // One entry per exported handler: a new handler or route file fails here until it has cases.
-    expect(names.size).toBe(12)
+    expect(names.size).toBe(18)
   })
 
   it('answers every case with its status and the header', async () => {

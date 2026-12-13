@@ -126,6 +126,9 @@ export const EXPORTED: Record<string, ExportScope> = {
   personal_records: { kind: 'user_id' },
   // #4680: the reactions this person gave and the ones they received, as they see them; the other account is an opaque uuid
   friend_reactions: { kind: 'via', predicate: '(t.from_user_id = $1 OR t.to_user_id = $1)' },
+  // #4694: the challenges this person made or was invited to, and their own membership rows; other members' rows are not theirs
+  friend_challenges: { kind: 'via', predicate: '(t.creator_id = $1 OR EXISTS (SELECT 1 FROM public.friend_challenge_members m WHERE m.challenge_id = t.id AND m.user_id = $1))' },
+  friend_challenge_members: { kind: 'user_id' },
   // #4145: a set made for a deleted program stays in the database for an Undo, and leaves the export with it.
   phase_sets: { kind: 'via', predicate: 't.user_id = $1 AND (t.owner_program_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.programs p WHERE p.id = t.owner_program_id AND p.deleted_at IS NOT NULL))' },
   plan_meal_answers: { kind: 'user_id' },

@@ -26,6 +26,8 @@ import type {
 import type { AssignProgramBody } from '@trainingai/shared/validation/trainer'
 import type { AddReactionBody, ReactionEventKind, ReactionKind } from '@trainingai/shared/validation/friend-reactions'
 import type { FriendReactionList } from './postgres/slices/friend-reactions'
+import type { CreateChallengeBody } from '@trainingai/shared/validation/friend-challenges'
+import type { FriendChallengeList, FriendChallengeScoreboard } from '@trainingai/shared/types/friends'
 import type { AccountDeletionResult, AdminWipeGuard, AdminWipeAudit } from './postgres/slices/account-deletion'
 import type { SetAdminOutcome } from './postgres/slices/admin-grants'
 import type {
@@ -1298,6 +1300,16 @@ export interface WorkoutRepository {
   listFriendReactions(viewerId: string, since: string | null): Promise<FriendReactionList>
   /** Reactions on the caller's own events made after `since` (all when null). */
   countUnseenFriendReactions(viewerId: string, since: string | null): Promise<number>
+  /** #4694: start a 7-day challenge and invite accepted friends; 404 when any invitee is not one. */
+  createFriendChallenge(creatorId: string, body: CreateChallengeBody): Promise<{ id: string }>
+  /** Answer or leave a challenge; 404 for anything that is not the caller's to answer. */
+  acceptFriendChallenge(viewerId: string, challengeId: string): Promise<void>
+  declineFriendChallenge(viewerId: string, challengeId: string): Promise<void>
+  leaveFriendChallenge(viewerId: string, challengeId: string): Promise<void>
+  /** Invites, running and recently ended challenges the caller is in. */
+  listFriendChallenges(viewerId: string): Promise<FriendChallengeList>
+  /** One challenge's scoreboard, for an accepted member; 404 for anyone else. */
+  getFriendChallengeScoreboard(viewerId: string, challengeId: string): Promise<FriendChallengeScoreboard>
   /**
    * The saved meals of the other end of `friendshipId`, or `null` — one answer for every refusal
    * (no such friendship, not mine, still pending, friend has not opted in), so a caller cannot tell
