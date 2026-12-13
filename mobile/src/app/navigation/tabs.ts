@@ -51,4 +51,5 @@ export type MoreDetail =
   | 'more-trial-sleep-regularity'
   | 'more-trial-protein'
   | 'more-trial-streaks'
-  | 'more-trial-race-times';
+  | 'more-trial-race-times'
+  | 'more-trial-weekly-reality-check';

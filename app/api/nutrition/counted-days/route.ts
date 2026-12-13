@@ -9,8 +9,11 @@ import { rateLimit } from '@/lib/rate-limit'
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' }
 
-/** Unknown keys are dropped, not refused: a client that sends one more parameter still reads. */
-const querySchema = z.object({ days: z.coerce.number().int().min(7).max(14) }).strip()
+/**
+ * Strict, and fed only the `days` parameter below: any other key in the URL is never parsed, so a client
+ * that sends one more parameter still reads (an unknown key is dropped, not refused).
+ */
+const querySchema = z.object({ days: z.coerce.number().int().min(7).max(14) }).strict()
 
 /**
  * The last N local days ending yesterday, then today flagged `isToday` (still being logged, so the

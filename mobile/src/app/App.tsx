@@ -79,6 +79,7 @@ import { PlateLoaderTrialScreen } from '../features/trials/screens/PlateLoaderTr
 import { SleepRegularityTrialScreen } from '../features/trials/screens/SleepRegularityTrialScreen';
 import { ProteinByMealTrialScreen } from '../features/trials/screens/ProteinByMealTrialScreen';
 import { StreaksTrialScreen } from '../features/trials/screens/StreaksTrialScreen';
+import { WeeklyRealityCheckTrialScreen } from '../features/trials/screens/WeeklyRealityCheckTrialScreen';
 import { RaceTimesTrialScreen } from '../features/trials/screens/RaceTimesTrialScreen';
 
 import { RunningScreen } from '../features/activities/screens/RunningScreen';
@@ -441,6 +442,8 @@ function AppShell() {
         return <StreaksTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-race-times':
         return <RaceTimesTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-weekly-reality-check':
+        return <WeeklyRealityCheckTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-trainer':
         return <TrainingOthersTrialScreen key={accountKey} onBack={back} openPrograms={openPrograms} />;
       case 'health-detail':
