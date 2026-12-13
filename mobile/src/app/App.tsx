@@ -78,6 +78,8 @@ import { YourMonthTrialScreen } from '../features/trials/screens/YourMonthTrialS
 import { PlateLoaderTrialScreen } from '../features/trials/screens/PlateLoaderTrialScreen';
 import { SleepRegularityTrialScreen } from '../features/trials/screens/SleepRegularityTrialScreen';
 import { ProteinByMealTrialScreen } from '../features/trials/screens/ProteinByMealTrialScreen';
+import { StreaksTrialScreen } from '../features/trials/screens/StreaksTrialScreen';
+import { RaceTimesTrialScreen } from '../features/trials/screens/RaceTimesTrialScreen';
 
 import { RunningScreen } from '../features/activities/screens/RunningScreen';
 import { WalkScreen } from '../features/activities/screens/WalkScreen';
@@ -435,6 +437,10 @@ function AppShell() {
             openProfile={(id) => open({ screen: 'friend-profile', friendId: id })}
           />
         );
+      case 'more-trial-streaks':
+        return <StreaksTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-race-times':
+        return <RaceTimesTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-trainer':
         return <TrainingOthersTrialScreen key={accountKey} onBack={back} openPrograms={openPrograms} />;
       case 'health-detail':

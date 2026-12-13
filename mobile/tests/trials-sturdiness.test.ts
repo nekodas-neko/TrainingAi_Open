@@ -20,6 +20,9 @@ import {
 import { yearRowsSpec } from '../src/features/trials/data/year-rows.ts';
 import { feedSpec } from '../src/features/social/data/models.ts';
 import { coreSpecs, foodLogsSpec } from '../src/features/nutrition/data/models.ts';
+import { activityHistorySpec, goalsSpec } from '../src/features/health/data/models.ts';
+import { nutritionTargetsSpec } from '../src/features/trials/data/streaks-trial.ts';
+import { raceRunsSpec } from '../src/features/trials/data/race-trial.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
 const ORIGIN = 'https://example.com';
@@ -209,4 +212,37 @@ test('the friends’ reactions trial is covered by the same gates: its screen, i
   assert.match(hook, /useTrialGateQuiet\('friends-reactions'\)/, 'the controls follow the same switch and record nothing');
   // The phone's place in the list is a time the server gave and is kept per account, never a server read.
   assert.match(hook, /storage\.account\(connection\.origin, connection\.userId\)/);
+});
+
+test('the streaks and race-time trials forget only their own saved views when turned off', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const storage = (await createLocalStorage(db.database)).account(ORIGIN, 'one');
+  const answers: Record<string, unknown> = {
+    '/api/body-metadata': { today: null, recent: [], latestWeightKg: null, latestWeightDate: null, activeEnergyKcalToday: null, measuredOverview: [{ date: '2026-12-01', steps: 9000 }] },
+    '/api/nutrition/targets': { proteinG: 150 },
+    '/api/user/goals': { stepsGoal: 8000, stepsGoalType: 'daily' },
+    '/api/activity-logs': { activityLogs: [] },
+  };
+  const connection = { origin: ORIGIN, userId: 'one', timezone: null, get: async (path: string) => answers[path], post: async () => ({}), put: async () => ({}) };
+  const resources = new WorkoutResources(storage, connection);
+  t.after(() => resources.cancel());
+  await resources.load(yearRowsSpec('2026-12-11'));
+  await resources.load(nutritionTargetsSpec);
+  await resources.load(goalsSpec);
+  await resources.load(activityHistorySpec);
+  await resources.load(raceRunsSpec);
+  const saved = async (path: string) => (await storage.keys!('workout-resource.v1:')).filter((key) => key.includes(`"${path}"`));
+  assert.equal((await saved('/api/activity-logs')).length, 2, 'Health’s 30-day copy and the trial’s 90-day copy');
+  await forgetTrialViews(resources, 'race-times');
+  const left = await saved('/api/activity-logs');
+  assert.equal(left.length, 1, 'only the trial’s 90-day copy goes');
+  assert.ok(left[0].includes('"30"'), 'Health’s 30-day copy stays');
+  // Turned off while another trial still reads the year of rows: the targets go, the rows stay.
+  await forgetTrialViews(resources, 'streaks', ['streaks', 'tape-measurements']);
+  assert.deepEqual(await saved('/api/nutrition/targets'), [], 'the stored targets are the trial’s own');
+  assert.equal((await saved('/api/body-metadata')).length, 1, 'the shared year of rows stays for the trial still on');
+  assert.equal((await saved('/api/user/goals')).length, 1, 'the goals are the app’s own and stay');
+  await forgetTrialViews(resources, 'streaks', []);
+  assert.deepEqual(await saved('/api/body-metadata'), [], 'the rows go with the last trial that reads them');
 });

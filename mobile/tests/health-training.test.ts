@@ -7,6 +7,8 @@ import {
   muscleSetsLabel,
   activityCountLabel,
   applyPriorDataPrompt,
+  applyPriorDataConfirmLabel,
+  showPeriodizationCaption,
   muscleVolumePhaseLine,
   PERIODIZATION_CAPTION,
   periodizationRow,
@@ -242,4 +244,15 @@ test('the Muscle Volume card names a phase that moves its target, and stays quie
   assert.equal(muscleVolumePhaseLine({ dominant: 'deload' }), null);
   assert.equal(muscleVolumePhaseLine({ scale: 1, dominant: null }), null);
   assert.equal(muscleVolumePhaseLine(undefined), null);
+});
+
+test('the periodization caption sits above rows only, and names typed estimates (#4441)', () => {
+  assert.equal(showPeriodizationCaption(3), true);
+  assert.equal(showPeriodizationCaption(undefined), true);
+  assert.equal(showPeriodizationCaption(0), false);
+  assert.match(PERIODIZATION_CAPTION, /logged sets and any starting estimates you typed/);
+});
+
+test('the Use prior data confirm button names its session (#4441)', () => {
+  assert.equal(applyPriorDataConfirmLabel('Upper A'), 'Use prior data for Upper A');
 });

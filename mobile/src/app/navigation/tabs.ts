@@ -49,4 +49,6 @@ export type MoreDetail =
   | 'more-trial-lifts'
   | 'more-trial-plates'
   | 'more-trial-sleep-regularity'
-  | 'more-trial-protein';
+  | 'more-trial-protein'
+  | 'more-trial-streaks'
+  | 'more-trial-race-times';
