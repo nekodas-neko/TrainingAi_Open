@@ -40,6 +40,8 @@ const STRANGER = '00000000-0000-4000-8000-0000000000e8'
 const TZ = 'Australia/Brisbane'
 
 let sessionUser: { id: string; timezone?: string } | null = { id: ME, timezone: TZ }
+// The route allows 30 calls a minute per user; this file makes more than that, and the limiter is not what it tests.
+vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
 vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser } : null) }))
 
 describe.skipIf(!canRun)('friends leaderboard — who appears and what they are credited', () => {
@@ -312,7 +314,10 @@ describe.skipIf(!canRun)('friends leaderboard — who appears and what they are 
   // #4635 — `currentStreak` and `lastTrainedDate`, in the FRIEND's own timezone.
   describe('current streak and last trained (#4635)', () => {
     const NZ = 'Pacific/Auckland'
-    afterEach(() => { vi.useRealTimers() })
+    afterEach(async () => {
+      vi.useRealTimers()
+      await pool.query(`UPDATE users SET timezone = $1 WHERE id = $2`, [TZ, FRIEND])
+    })
 
     const trainedAt = async (userId: string, at: Date) => {
       const { rows: [ws] } = await pool.query(
@@ -337,7 +342,6 @@ describe.skipIf(!canRun)('friends leaderboard — who appears and what they are 
       for (const d of ['2026-03-07', '2026-03-08', '2026-03-09']) await trainedAt(FRIEND, new Date(`${d}T11:30:00Z`))
 
       expect(await entryFor(FRIEND)).toMatchObject({ currentStreak: 3, lastTrainedDate: '2026-03-10' })
-      await pool.query(`UPDATE users SET timezone = $1 WHERE id = $2`, [TZ, FRIEND])
     })
 
     it('breaks the streak once the rest allowance is passed, and keeps the last day', async () => {
