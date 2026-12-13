@@ -1,4 +1,5 @@
 import { and, desc, eq, isNull, sql } from 'drizzle-orm'
+import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import * as s from '@/lib/data/postgres/schema'
 import { normalizeMuscle } from '@trainingai/shared/muscles'
 import { INJURY_AREA_WHITESPACE, injuryAreaKey, injuryAreaTakenMessage, isBlankInjuryArea, normalizeInjuryArea } from '@trainingai/shared/injury-area'
@@ -221,7 +222,7 @@ async function affectedExercises(db: Db, userId: string, muscleName: string): Pr
       isNull(s.programSessions.deletedAt),
     ))
   const target = injuryMuscleKey(muscleName)
-  return rows.filter(r => (r.muscles ?? []).some(m => injuryMuscleKey(m) === target)).map(r => r.name)
+  return rows.filter(r => (r.muscles ?? []).some(m => injuryMuscleKey(m) === target)).map(r => promptSafeLine(r.name))
 }
 
 // `today` is the person's day in their own zone (see `handlerFor`), never computed here.

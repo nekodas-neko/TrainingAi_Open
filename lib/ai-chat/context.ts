@@ -4,7 +4,7 @@ import { mround, displayOneRm, isBodyweightType, bodyweightRepMax } from '@train
 import type { WorkoutSession } from "@trainingai/shared/types";
 import type { Injury } from '@trainingai/shared/types/injury'
 import { activeInjuries, formatInjuryContext } from '@trainingai/shared/workout/injury-context'
-import { USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
+import { USER_TEXT_NOTE, promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 
 // Builds an explicit Mon–today schedule so the AI doesn't have to infer rest days from gaps.
 export function buildWeekSchedule(sessions: WorkoutSession[], tz: string, todayIso: string): string {
@@ -24,7 +24,7 @@ export function buildWeekSchedule(sessions: WorkoutSession[], tz: string, todayI
     const daySessions = sessions.filter(ws => formatInTimeZone(ws.startedAt, tz, 'yyyy-MM-dd') === dayIso);
     const suffix = isToday ? ' (today)' : '';
     lines.push(daySessions.length
-      ? `${dayLabel}${suffix}: ${daySessions.map(s => s.sessionName).join(' + ')} — COMPLETED`
+      ? `${dayLabel}${suffix}: ${daySessions.map(s => promptSafeLine(s.sessionName)).join(' + ')} — COMPLETED`
       : `${dayLabel}${suffix}: rest (nothing logged)`
     );
   }

@@ -223,6 +223,8 @@ export interface UserDietaryRestriction {
   label: string
   category: DietaryCategory
   severity: DietarySeverity
+  /** The catalogue's other names for it ("almond" for Tree nuts); the allergy filter matches these too. */
+  synonyms: string[]
 }
 
 export interface MealPlanMeal {

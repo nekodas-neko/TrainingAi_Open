@@ -26,7 +26,7 @@
 // PURE: no I/O.
 
 import type { NutritionIngredient } from '@trainingai/shared/types/nutrition'
-import { text } from '../food-item-identity'
+import { foodMatchesTerms } from '../restricted-foods'
 import { scaleIngredientsToTargets, dominantMacro } from '../meal-split'
 import { mealFit, fitDistance, TOP_UP_MIN_IMPROVEMENT, type MealFit } from '../meal-macro-fit'
 import { sumIngredients } from '../scan-totals'
@@ -121,9 +121,8 @@ export function mealStyle(
 
 /** True when any recorded restriction rules this staple out. */
 export function stapleRestricted(staple: Staple, restrictions: readonly string[]): boolean {
-  const words = [...staple.excludedBy, staple.name].map(text)
-  return restrictions.map(text).filter(r => r.length >= 3).some(r =>
-    words.some(w => r.includes(w) || w.includes(r)))
+  const terms = [...staple.excludedBy, staple.name]
+  return restrictions.some(r => foodMatchesTerms(r, terms, 'substring'))
 }
 
 export interface StapleTopUpInput {

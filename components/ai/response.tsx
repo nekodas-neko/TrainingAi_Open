@@ -371,7 +371,8 @@ export const Response = memo(
         {...props}
       >
         <HardenedMarkdown
-          allowedImagePrefixes={allowedImagePrefixes ?? ["*"]}
+          // #4630: model-written text never loads an image, so no image prefix is allowed by default.
+          allowedImagePrefixes={allowedImagePrefixes ?? []}
           allowedLinkPrefixes={allowedLinkPrefixes ?? ["*"]}
           components={components}
           defaultOrigin={defaultOrigin}

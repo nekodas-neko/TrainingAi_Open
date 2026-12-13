@@ -1,4 +1,7 @@
 import { z } from 'zod'
+import { promptSafeLine } from '../ai/untrusted-text'
+import { isKnownMuscle } from '../muscles'
+import { hasVisibleCharacter } from './visible-name'
 
 // #2300 — request bodies for `/api/trainer/**`. Every object is `.strict()`: a key that belongs to
 // no field is refused rather than ignored, and nothing from a body is ever spread into a row.
@@ -28,17 +31,32 @@ const MAX_CYCLE_SESSIONS = 1_000
 const MAX_TOTAL_WEEKS = 52 * 20
 const MAX_NAME_CHARS = 200
 
+// A name a trainer writes is read later into the TRAINEE's Coach tool results and AI prompts, so it
+// is cleaned where it is written: control characters and whitespace runs folded by `promptSafeLine`
+// (the same helper the exercise API and progression styles use), and a name with nothing a person
+// can see is refused (`hasVisibleCharacter`). The length cap runs first so a huge body is never
+// cleaned.
+const trainerName = z.string().max(MAX_NAME_CHARS)
+  .transform(promptSafeLine)
+  .pipe(z.string().min(1).refine(hasVisibleCharacter, { message: 'Give it a name' }))
+
 const AssignedExerciseSchema = z.object({
-  exerciseName: z.string().trim().min(1).max(MAX_NAME_CHARS),
+  exerciseName: trainerName,
   styleId: z.string().uuid().nullish(),
-  muscleGroups: z.array(z.string().trim().min(1).max(MAX_NAME_CHARS)).max(20).optional(),
+  // Only the app's muscle vocabulary (`isKnownMuscle`, `packages/shared/src/muscles.ts`) is kept: a
+  // muscle label is read into prompts as a bare word, so free text has no business here. A label the
+  // app does not know ("Full Body", "Cardio", "Rear Delts") is dropped, not refused, so a program that
+  // assigned on `main` still assigns; the rest are trimmed and cleaned.
+  muscleGroups: z.array(z.string().max(MAX_NAME_CHARS)).max(20)
+    .transform(labels => labels.map(l => promptSafeLine(l.trim())).filter(isKnownMuscle))
+    .optional(),
   position: z.number().int().min(0).max(MAX_POSITION).optional(),
   exerciseRole: z.enum(['primary', 'secondary', 'accessory']).optional(),
   supersetGroup: z.number().int().min(0).max(1_000).nullish(),
 }).strict()
 
 const AssignedSessionSchema = z.object({
-  name: z.string().trim().min(1).max(MAX_NAME_CHARS),
+  name: trainerName,
   position: z.number().int().min(0).max(MAX_POSITION).optional(),
   icon: z.string().max(MAX_NAME_CHARS).nullish(),
   timeBudgetMinutes: z.number().int().min(0).max(MAX_TIME_BUDGET_MIN).nullish(),
@@ -56,7 +74,7 @@ const AssignedScheduleSchema = z.object({
 
 export const AssignProgramBodySchema = z.object({
   program: z.object({
-    name: z.string().trim().min(1).max(MAX_NAME_CHARS),
+    name: trainerName,
     trainingGoal: z.enum(['strength', 'hypertrophy', 'power', 'endurance']).optional(),
     totalWeeks: z.number().int().min(0).max(MAX_TOTAL_WEEKS).nullish(),
     sessionsPerCycle: z.number().int().min(0).max(MAX_CYCLE_SESSIONS).nullish(),

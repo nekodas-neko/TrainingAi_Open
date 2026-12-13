@@ -142,7 +142,8 @@ const CEILING: Record<string, number> = {
   'meal plan': 2_300,
   'one meal': 2_075,
   'one meal, rewrite': 2_425,
-  'top-up': 725,
+  // #4630: 1,036 now; the fence's data note and its tags added ~310 to the 7xx measured on main.
+  'top-up': 1_050,
   'program builder': 4_875,
   'builder chat': 3_100,
   'new exercise': 1_825,

@@ -11,6 +11,8 @@ import {
 import type { NutritionIngredient } from '@trainingai/shared/types/nutrition'
 import { ModelIngredientSchema } from '@trainingai/shared/nutrition/ingredient-schema'
 import { planStapleTopUp } from '@trainingai/shared/nutrition/food-reference/staples'
+import { withoutRestrictedFoods, type FoodRestriction } from '@trainingai/shared/nutrition/restricted-foods'
+import { userTextBlock, USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
 import { resolveModelIngredients } from '@/lib/nutrition/ingredient-densities'
 
 /**
@@ -70,6 +72,8 @@ export interface TopUpContext {
   avoid: string[]
   stores?: string[]
   excludedFoods?: string[]
+  /** The recorded restrictions with severity and the allergy catalogue's synonyms; built from the labels above when absent. */
+  restrictions?: FoodRestriction[]
   /**
    * #4466. The signal of the request the top-up is part of. Its result goes back in that one
    * response and is saved nowhere, so when the person leaves the top-up call stops too.
@@ -110,10 +114,15 @@ export async function scaleWithTopUp(
   const missing = shortfalls(actual, targets)
   if (missing.length === 0) return scaled
 
+  const restrictions: FoodRestriction[] = ctx.restrictions ?? [
+    ...ctx.allergies.map(label => ({ severity: 'allergy' as const, label })),
+    ...ctx.avoid.map(label => ({ severity: 'avoid' as const, label })),
+    ...(ctx.excludedFoods ?? []).map(label => ({ severity: 'excluded' as const, label })),
+  ]
   const byArithmetic = planStapleTopUp({
     ingredients,
     targets,
-    restrictions: [...ctx.allergies, ...ctx.avoid, ...(ctx.excludedFoods ?? [])],
+    restrictions: restrictions.flatMap(r => [r.label, ...(r.synonyms ?? [])]),
   })
   if (byArithmetic) return byArithmetic
 
@@ -140,14 +149,16 @@ export async function scaleWithTopUp(
         prompt: [
           'You are a practical sports nutritionist. A meal is short of its targets and cannot get there by serving more of what it already contains.',
           '',
-          `The meal: ${ctx.mealName}`,
-          `It currently contains: ${scaled.map(i => `${i.name} ${Math.round(i.weightG)}g`).join(', ')}`,
+          `The meal: ${userTextBlock([ctx.mealName])}`,
+          `It currently contains: ${userTextBlock(scaled.map(i => `${i.name} ${Math.round(i.weightG)}g`))}`,
           `It needs roughly: ${missing.join(', ')}.`,
           '',
-          ctx.stores?.length ? `Shops at: ${ctx.stores.join(', ')}.` : '',
-          ctx.allergies.length ? `MUST NOT CONTAIN (allergy): ${ctx.allergies.join(', ')}. Treat as absolute.` : '',
-          ctx.avoid.length ? `Avoid (preference): ${ctx.avoid.join(', ')}.` : '',
-          ctx.excludedFoods?.length ? `Also exclude: ${ctx.excludedFoods.join(', ')}.` : '',
+          ctx.stores?.length ? `Shops at: ${userTextBlock(ctx.stores)}.` : '',
+          ctx.allergies.length ? `MUST NOT CONTAIN (allergy): ${userTextBlock(ctx.allergies)}. Treat as absolute.` : '',
+          ctx.avoid.length ? `Avoid (preference): ${userTextBlock(ctx.avoid)}.` : '',
+          ctx.excludedFoods?.length ? `Also exclude: ${userTextBlock(ctx.excludedFoods)}.` : '',
+          '',
+          USER_TEXT_NOTE,
           '',
           'Rules:',
           `- Suggest at most ${MAX_TOP_UP_INGREDIENTS} ADDITIONAL ingredients. Do not repeat or restate anything already in the meal.`,
@@ -156,7 +167,11 @@ export async function scaleWithTopUp(
           '- Prefer one or two everyday items over three obscure ones.',
         ].filter(Boolean).join('\n'),
       }))
-    extra = (await resolveModelIngredients(ctx.userId, result.object.ingredients)).ingredients
+    // #4630: the prompt asks the model to respect these; this makes sure of it.
+    extra = withoutRestrictedFoods(
+      (await resolveModelIngredients(ctx.userId, result.object.ingredients)).ingredients,
+      restrictions,
+    )
   } catch (err) {
     // The gap stands and is displayed, exactly as before this existed. The failure is still reported
     // (#4500): a reply the SDK could not read or a billing refusal is not one `retry.ts` reports, and

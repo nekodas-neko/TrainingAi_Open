@@ -1,3 +1,4 @@
+import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import { and, eq, isNull } from 'drizzle-orm'
 import * as s from '@/lib/data/postgres/schema'
 import { phaseSetIdOwned, updateProgramPhaseSettings, autoRecalibrateCycleAnchor, countSessionsSinceStart } from '@/lib/data/postgres/slices/programs'
@@ -64,7 +65,7 @@ async function loadState(db: Db, userId: string): Promise<PhaseState | null> {
 
   return {
     programId: program.id,
-    programName: program.name,
+    programName: promptSafeLine(program.name),
     phaseSetId: program.phaseSetId,
     sessionsPerCycle: program.sessionsPerCycle,
     phaseMode: program.phaseMode,
@@ -82,7 +83,7 @@ async function phaseSetName(db: Db, userId: string, id: string | null): Promise<
     .from(s.phaseSets)
     .where(and(eq(s.phaseSets.id, id), eq(s.phaseSets.userId, userId)))
     .limit(1)
-  return row?.name ?? 'unknown'
+  return row?.name ? promptSafeLine(row.name) : 'unknown'
 }
 
 export const programPhaseHandler: DomainHandler = {

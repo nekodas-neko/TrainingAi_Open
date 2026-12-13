@@ -1,0 +1,88 @@
+// #4630 item 3. The meal-plan prompts ASK the model not to use an allergy, avoid or excluded food;
+// nothing checked that it listened. This is the check, run in code after the model has answered, and
+// the one matcher the staple top-up (`stapleRestricted`) uses too.
+//
+// Both sides are folded with `text` from `food-item-identity.ts` (the app's one food-name fold) and
+// reduced to singular words. A food name shorter than three characters never matches, and a term
+// shorter than three characters is ignored. Matching is forward only (the food contains the term),
+// never the reverse, and depends on how serious the restriction is:
+//  - allergy: substring. "peanut" drops "peanut butter" and "peanut oil" but keeps "butter"; it also
+//    drops "eggplant" for an egg allergy, which is the safe direction. The terms are the catalogue
+//    label plus its synonyms ("Tree nuts" also rules out almonds).
+//  - avoid / excluded: whole words, after a leading "no " is stripped. "No mushrooms" drops "mushroom
+//    soup"; "oat" no longer drops "goat cheese".
+import { text } from './food-item-identity'
+
+const MIN_CHARS = 3
+
+export type RestrictionSeverity = 'allergy' | 'avoid' | 'excluded'
+
+export interface FoodRestriction {
+  severity: RestrictionSeverity
+  /** The label as recorded, or the excluded food as typed. */
+  label: string
+  /** Allergy only: the catalogue's other names for it ("almond", "cashew" for Tree nuts). */
+  synonyms?: readonly string[]
+}
+
+/** One word without a plural ("peanuts" → "peanut", "berries" → "berry", "tomatoes" → "tomato"), applied to both
+ *  sides so "peanuts" rules out "peanut butter". Crude on purpose: it only has to be the same on both sides. */
+function singular(word: string): string {
+  if (word.length <= 3) return word
+  if (word.endsWith('ies')) return `${word.slice(0, -3)}y`
+  if (word.endsWith('oes')) return word.slice(0, -2)
+  if (word.endsWith('s') && !word.endsWith('ss')) return word.slice(0, -1)
+  return word
+}
+
+const fold = (value: string): string => text(value).replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean).map(singular).join(' ')
+
+/** "Wheat / gluten" is two names, not one phrase. */
+function labelParts(label: string): string[] {
+  return label.split(/[/,;]|\bor\b/i)
+}
+
+/**
+ * True when `name` contains any of `terms`: as a substring (`'substring'`) or as whole words
+ * (`'word'`, after a leading "no " is stripped from the term). Forward only.
+ */
+export function foodMatchesTerms(name: string, terms: readonly string[], mode: 'substring' | 'word'): boolean {
+  const food = fold(name)
+  if (food.length < MIN_CHARS) return false
+  const padded = ` ${food} `
+  for (const raw of terms) {
+    for (const part of labelParts(raw)) {
+      const term = fold(mode === 'word' ? part.replace(/^\s*no\s+/i, '') : part)
+      if (term.length < MIN_CHARS) continue
+      if (mode === 'substring' ? food.includes(term) : padded.includes(` ${term} `)) return true
+    }
+  }
+  return false
+}
+
+/** True when a food named `name` is ruled out by any recorded restriction, by that restriction's severity. */
+export function isRestrictedFood(name: string, restrictions: readonly FoodRestriction[]): boolean {
+  return restrictions.some(r => r.severity === 'allergy'
+    ? foodMatchesTerms(name, [r.label, ...(r.synonyms ?? [])], 'substring')
+    : foodMatchesTerms(name, [r.label], 'word'))
+}
+
+/** `items` without the ones a recorded restriction rules out; the same objects, in order. */
+export function withoutRestrictedFoods<T extends { name: string }>(items: readonly T[], restrictions: readonly FoodRestriction[]): T[] {
+  if (restrictions.length === 0) return [...items]
+  return items.filter(i => !isRestrictedFood(i.name, restrictions))
+}
+
+/** The restrictions a generator holds, in one list: allergies and avoids (with their synonyms) and excluded foods. */
+export function foodRestrictions(
+  recorded: readonly { severity: string; label: string; synonyms?: readonly string[] }[],
+  excludedFoods: readonly string[] = [],
+): FoodRestriction[] {
+  const out: FoodRestriction[] = []
+  for (const r of recorded) {
+    if (r.severity === 'allergy') out.push({ severity: 'allergy', label: r.label, synonyms: r.synonyms })
+    else if (r.severity === 'avoid') out.push({ severity: 'avoid', label: r.label })
+  }
+  for (const e of excludedFoods) out.push({ severity: 'excluded', label: e })
+  return out
+}

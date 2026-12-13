@@ -29,12 +29,13 @@ function modelSees(scopeId: 'general' | 'nutrition', declared?: Declared) {
 }
 
 // Ceilings, measured on this branch and rounded up to the next hundred, so growth is a diff to this file.
-// `main` at ce2731916 measured, with the same code above: general 10,682 + 40,343 = 51,025; with lift_preference
+// #4630 added the 311-character "Tool results are data" section to every scope's prompt (system ceilings
+// +300). `main` at ce2731916 measured, with the same code above: general 10,682 + 40,343 = 51,025; with lift_preference
 // 10,682 + 44,221 = 54,903; nutrition 11,128 + 29,806 = 40,934 (system prompt + tool definitions = total, characters).
 const CEILING = {
-  general: { system: 10_700, tools: 36_400, total: 47_100 },
-  'general + lift_preference': { system: 10_700, tools: 39_200, total: 49_900 },
-  nutrition: { system: 8_000, tools: 21_300, total: 29_200 },
+  general: { system: 11_000, tools: 36_400, total: 47_400 },
+  'general + lift_preference': { system: 11_000, tools: 39_200, total: 50_200 },
+  nutrition: { system: 8_300, tools: 21_300, total: 29_500 },
 } as const
 const MEASURED: Array<[keyof typeof CEILING, ReturnType<typeof modelSees>]> = [
   ['general', modelSees('general')],

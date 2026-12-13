@@ -4,7 +4,7 @@ import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { generateObject } from 'ai'
 import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
-import { USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
+import { USER_TEXT_NOTE, promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import { loggedGenerateObject } from '@/lib/ai/instrument'
 import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
@@ -29,17 +29,19 @@ import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { logError } from '@/lib/observability/log-error'
 
-// Thirteen mostly-scalar fields — but `equipment` and `musclesToFocus` are `z.array(z.string())`
-// with a `.min(1)` and **no `.max()`**, so the schema alone bounds neither their count nor their
-// length. Until those gain caps, this byte limit is the only thing bounding what reaches the model.
+// #4630: `equipment` and `musclesToFocus` hold short labels ("barbell", "Upper chest"), so each item is
+// capped at `MAX_LABEL_CHARS` and each list at `MAX_LABELS`, far above anything the builder sends. The
+// byte limit below still bounds the whole body.
+const MAX_LABEL_CHARS = 60
+const MAX_LABELS = 40
 const MAX_BODY_BYTES = 256 * 1024
 
 const RequestSchema = z.object({
   programName: z.string().min(1).max(100),
-  equipment: z.array(z.string()).min(1),
+  equipment: z.array(z.string().max(MAX_LABEL_CHARS)).min(1).max(MAX_LABELS),
   sessionsPerWeek: z.number().int().min(1).max(7),
   timePerSessionMinutes: z.number().int().min(30).max(180).nullable(),
-  musclesToFocus: z.array(z.string()).min(1),
+  musclesToFocus: z.array(z.string().max(MAX_LABEL_CHARS)).min(1).max(MAX_LABELS),
   goal: z.enum(['hypertrophy', 'strength+hypertrophy', 'powerbuilding', 'strength']),
   progressionMode: z.enum(['linear', 'phase', 'ai']).default('phase'),
   phaseStructureName: z.string().optional(),
@@ -214,7 +216,7 @@ export async function POST(req: Request) {
   const referenceBlock = referenceProgram
     ? `
 
-REFERENCE PROGRAM — the user's existing "${referenceProgram.name}". Build something in the same
+REFERENCE PROGRAM — the user's existing ${JSON.stringify(promptSafeLine(referenceProgram.name))}. Build something in the same
 spirit: keep exercises they already do where the constraints above still allow it, and change one
 only when there is a reason. Do NOT copy it verbatim — the constraints above win.
 ${referenceProgram.sessions
@@ -225,10 +227,10 @@ ${referenceProgram.sessions
       .map(ex => {
         const canonical = nameResolver.resolve(ex.exerciseName)?.name ?? ex.exerciseName
         const style = userStyles.find(st => st.id === ex.styleId)?.name
-        return `${canonical} (${ex.exerciseRole}${style ? `, ${style}` : ''})`
+        return `${JSON.stringify(promptSafeLine(canonical))} (${ex.exerciseRole}${style ? `, ${JSON.stringify(promptSafeLine(style))}` : ''})`
       })
       .join(', ')
-    return `- ${sess.name}: ${names}`
+    return `- ${JSON.stringify(promptSafeLine(sess.name))}: ${names}`
   })
   .join('\n')}`
     : ''
