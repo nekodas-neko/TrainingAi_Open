@@ -133,11 +133,21 @@ export function periodizationRow(session: {
 
 /** Under the AI Periodization title: what the rows are and what a baseline is, in plain words. */
 export const PERIODIZATION_CAPTION =
-  'Where each session is in your plan. A baseline is your starting strength, worked out from your logged sets.';
+  'Where each session is in your plan. A baseline is your starting strength, worked out from your logged sets and any starting estimates you typed.';
+
+/** Whether the caption has anything to explain: it sits above session rows, not above an empty list. */
+export function showPeriodizationCaption(sessionCount: number | undefined) {
+  return sessionCount === undefined || sessionCount > 0;
+}
 
 /** The one-line question before "Use prior data" posts; the request it guards is unchanged. */
 export function applyPriorDataPrompt(sessionName: string) {
   return `Finish the baseline for ${sessionName} from your earlier logs?`;
+}
+
+/** The confirm button names the session, so it reads right even when the card sits below all rows. */
+export function applyPriorDataConfirmLabel(sessionName: string) {
+  return `Use prior data for ${sessionName}`;
 }
 
 export const APPLY_PRIOR_DATA_PATH = '/api/ai-periodization/baseline/complete';
