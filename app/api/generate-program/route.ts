@@ -29,17 +29,19 @@ import { reportServerError } from '@/lib/observability'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 import { logError } from '@/lib/observability/log-error'
 
-// Thirteen mostly-scalar fields — but `equipment` and `musclesToFocus` are `z.array(z.string())`
-// with a `.min(1)` and **no `.max()`**, so the schema alone bounds neither their count nor their
-// length. Until those gain caps, this byte limit is the only thing bounding what reaches the model.
+// #4630: `equipment` and `musclesToFocus` hold short labels ("barbell", "Upper chest"), so each item is
+// capped at `MAX_LABEL_CHARS` and each list at `MAX_LABELS`, far above anything the builder sends. The
+// byte limit below still bounds the whole body.
+const MAX_LABEL_CHARS = 60
+const MAX_LABELS = 40
 const MAX_BODY_BYTES = 256 * 1024
 
 const RequestSchema = z.object({
   programName: z.string().min(1).max(100),
-  equipment: z.array(z.string()).min(1),
+  equipment: z.array(z.string().max(MAX_LABEL_CHARS)).min(1).max(MAX_LABELS),
   sessionsPerWeek: z.number().int().min(1).max(7),
   timePerSessionMinutes: z.number().int().min(30).max(180).nullable(),
-  musclesToFocus: z.array(z.string()).min(1),
+  musclesToFocus: z.array(z.string().max(MAX_LABEL_CHARS)).min(1).max(MAX_LABELS),
   goal: z.enum(['hypertrophy', 'strength+hypertrophy', 'powerbuilding', 'strength']),
   progressionMode: z.enum(['linear', 'phase', 'ai']).default('phase'),
   phaseStructureName: z.string().optional(),
