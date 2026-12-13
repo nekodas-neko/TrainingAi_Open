@@ -580,13 +580,15 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
       }),
       execute: async ({ exerciseName, days }) => {
         const since = daysAgo(days ?? 180)
-        const rows = await repo.getSetHrStatsSince(userId, since)
+        // #4636 review: stored exercise names are cleaned once, here, so neither view returns one as written.
+        const rows = (await repo.getSetHrStatsSince(userId, since))
+          .map(r => ({ ...r, exerciseName: promptSafeLine(r.exerciseName) }))
         if (exerciseName) {
           const needle = exerciseName.toLowerCase()
           const filtered = rows.filter(r => r.exerciseName.toLowerCase().includes(needle))
           return { exercise: promptSafeLine(exerciseName), ...aggregateExerciseHrTrend(filtered) }
         }
-        return { byExercise: summarizeHrByExercise(rows.map(r => ({ ...r, exerciseName: promptSafeLine(r.exerciseName) }))) }
+        return { byExercise: summarizeHrByExercise(rows) }
       },
     }),
 

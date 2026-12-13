@@ -102,7 +102,8 @@ describe('the remaining read sites clean stored names (#4636 review round 2)', a
     expect(src('lib/coach/tools.ts')).toMatch(/replacing: promptSafeLine\(current\.exerciseName\)/)
     expect(src('lib/ai-chat/context.ts')).toMatch(/daySessions\.map\(s => promptSafeLine\(s\.sessionName\)\)/)
     const chat = src('lib/ai-chat/tools.ts')
-    expect(chat).toMatch(/summarizeHrByExercise\(rows\.map\(r => \(\{ \.\.\.r, exerciseName: promptSafeLine\(r\.exerciseName\) \}\)\)\)/)
+    // Both heart-rate views read rows cleaned as they are fetched (the detail view spreads a row's name).
+    expect(chat).toMatch(/getSetHrStatsSince\(userId, since\)\)\s*\.map\(r => \(\{ \.\.\.r, exerciseName: promptSafeLine\(r\.exerciseName\) \}\)\)/)
     expect(chat).toMatch(/exercise: promptSafeLine\(exerciseName\)/)
   })
 })

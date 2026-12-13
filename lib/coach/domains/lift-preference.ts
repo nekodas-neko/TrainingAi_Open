@@ -1,4 +1,3 @@
-import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 /**
  * #3896 step 5: the Coach's `lift_preference` domain — the first writer of `exercise_preferences`.
  *
@@ -25,6 +24,7 @@ import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
  * It refuses when the row no longer holds what this change wrote (a later change is in effect). The
  * window, "until the next workout started after the change", is the undo route's.
  */
+import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import { safeErrorText } from '@/lib/observability/scrub-params'
 import { READ } from '@trainingai/shared/health/read-names'
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
