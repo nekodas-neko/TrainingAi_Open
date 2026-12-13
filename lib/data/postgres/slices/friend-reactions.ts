@@ -130,7 +130,7 @@ async function insertReaction(db: Db, viewerId: string, ownerId: string, body: A
           AND w.deleted_at IS NULL AND w.completed_at IS NOT NULL))
     )
     ON CONFLICT (event_kind, event_id, from_user_id, reaction_kind)
-    DO UPDATE SET deleted_at = NULL, created_at = now()
+    DO UPDATE SET deleted_at = NULL
       WHERE friend_reactions.deleted_at IS NOT NULL
     RETURNING id, event_kind, event_id, reaction_kind, created_at
   `)).rows as Row[]
