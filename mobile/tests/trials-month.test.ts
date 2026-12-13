@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
+import { z } from 'zod';
+import { createLocalStorage } from '../src/core/storage/LocalStorage.ts';
+import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources.ts';
+import { sqliteFixture } from './storage-fixture.ts';
+import { TRIAL_VIEWS, forgetTrialViews } from '../src/features/trials/data/trial-resources.ts';
 import { trialById } from '../src/features/trials/registry.ts';
 import {
   monthFigures,
@@ -189,7 +193,7 @@ test('with the server’s answer both months show volume and PRs; without it the
   const withReview = monthRows(monthFigures({ ...base, window: NOV, records: null, review }));
   assert.deepEqual(
     withReview.filter((r) => r.key === 'volume' || r.key === 'prs').map((r) => [r.label, r.value]),
-    [['Total volume', '12,345 kg'], ['PRs set', '3']],
+    [['Total volume', '12,345 kg'], ['Exercises with a new best', '3']],
   );
   const records = [{ exerciseName: 'Squat', achievedAt: '2026-12-12T01:00:00.000Z' }];
   const old = monthRows(monthFigures({ ...base, window: DEC, records, review: null }));
@@ -202,15 +206,43 @@ test('with the server’s answer both months show volume and PRs; without it the
 
 test('the share text carries volume and PRs when known', () => {
   const figures = monthFigures({ ...base, window: NOV, records: null, review: { totalVolumeKg: 9000, prCount: 1 } });
-  assert.match(monthShareText(NOV, figures), /9,000 kg lifted, 1 PR\b/);
+  assert.match(monthShareText(NOV, figures), /9,000 kg lifted, 1 exercise with a new best/);
 });
 
-test('turning the trial off forgets the month reads for the months it may have saved', () => {
+test('turning the trial off forgets every saved month read, whichever month, and keeps the plain year read', () => {
   const views = TRIAL_VIEWS['your-month']().filter((v) => v.path === '/api/year-review');
-  assert.ok(views.length >= 14);
-  assert.ok(views.every((v) => v.query?.from && v.query?.to));
-  const now = new Date();
-  const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
-  assert.ok(views.some((v) => v.query?.from === thisMonth));
+  assert.equal(views.length, 1);
+  const matches = views[0].queryMatches!;
+  assert.ok(matches({ from: '2025-07-01', to: '2025-07-31' }), 'a month read saved long ago');
+  assert.ok(matches({ from: '2031-01-01', to: '2031-01-31' }), 'a month read of a future month');
+  assert.ok(!matches({}), 'the plain year read stays');
   assert.ok(!TRIAL_VIEWS['behaviour-insights']().some((v) => v.path === '/api/year-review'));
+});
+
+test('forgetting the trial removes saved month reads from 17 months ago and a future month, and keeps the year read', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const storage = (await createLocalStorage(db.database)).account('https://example.com', 'one');
+  const connection = {
+    origin: 'https://example.com',
+    userId: 'one',
+    timezone: null,
+    get: async () => ({ totalVolumeKg: 1, prCount: 1 }),
+    post: async () => ({}),
+    put: async () => ({}),
+  };
+  const resources = new WorkoutResources(storage, connection);
+  t.after(() => resources.cancel());
+  const schema = z.object({ totalVolumeKg: z.number(), prCount: z.number() });
+  const read = (query: Record<string, string>) =>
+    resources.load({ path: '/api/year-review', query, ttl: 1_000, schema } as never);
+  await read({ from: '2025-07-01', to: '2025-07-31' });
+  await read({ from: '2031-01-01', to: '2031-01-31' });
+  await read({});
+  const saved = async () => (await storage.keys!('workout-resource.v1:')).filter((key) => key.includes('"/api/year-review"'));
+  assert.equal((await saved()).length, 3);
+  await forgetTrialViews(resources, 'your-month');
+  const left = await saved();
+  assert.equal(left.length, 1, 'only the plain year read is left');
+  assert.ok(!left[0].includes('"from"'));
 });

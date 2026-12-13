@@ -90,18 +90,14 @@ export function monthReviewFor(
   return { totalVolumeKg: answer.totalVolumeKg, prCount: answer.prCount };
 }
 
-/** The review views of the months a trial may have saved: last year's twelve and the two around them. */
-export function monthReviewViews(now: Date = new Date()) {
-  const views: { path: string; query: Record<string, string> }[] = [];
-  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  for (let back = -1; back <= 14; back++) {
-    const [y, m] = today.split('-').map(Number);
-    const index = y * 12 + (m - 1) - back;
-    const { path, query } = monthReviewSpec(monthWindow(`${Math.floor(index / 12)}-${pad((index % 12) + 1)}-01`, 'current'));
-    views.push({ path, query });
-  }
-  return views;
-}
+/**
+ * The saved month reads a trial may have left: every `/api/year-review` copy whose query has `from`, any
+ * month, no device clock. The plain year read (no `from`) is the Settings review's own and stays.
+ */
+export const monthReviewView = {
+  path: '/api/year-review',
+  queryMatches: (query: Record<string, string>) => 'from' in query,
+};
 
 export const inMonth = (window: MonthWindow, day: string) => day >= window.first && day <= window.through;
 
@@ -245,7 +241,7 @@ export function monthRows(figures: MonthFigures) {
   ];
   if (figures.longestStreak !== null) rows.push({ key: 'streak', label: 'Longest streak', value: plural(figures.longestStreak, 'day', 'days') });
   if (figures.review) rows.push({ key: 'volume', label: 'Total volume', value: formatVolumeKg(figures.review.totalVolumeKg) });
-  if (figures.review) rows.push({ key: 'prs', label: 'PRs set', value: String(figures.review.prCount) });
+  if (figures.review) rows.push({ key: 'prs', label: 'Exercises with a new best', value: String(figures.review.prCount) });
   else if (figures.records !== null) rows.push({ key: 'records', label: 'Exercises with a new best', value: String(figures.records) });
   if (figures.sleep) rows.push({ key: 'sleep', label: 'Average sleep', value: formatHoursMinutes(figures.sleep.hours * 60) });
   if (figures.weight) rows.push({ key: 'weight', label: 'Weight change', value: signedKg(figures.weight.changeKg) });
@@ -258,7 +254,7 @@ export function monthShareText(window: MonthWindow, figures: MonthFigures): stri
   if (figures.longestStreak !== null) parts.push(`longest streak ${plural(figures.longestStreak, 'day', 'days')}`);
   if (figures.review) {
     parts.push(`${formatVolumeKg(figures.review.totalVolumeKg)} lifted`);
-    parts.push(plural(figures.review.prCount, 'PR', 'PRs'));
+    parts.push(`${plural(figures.review.prCount, 'exercise', 'exercises')} with a new best`);
   } else if (figures.records !== null) parts.push(`${plural(figures.records, 'exercise', 'exercises')} with a new best`);
   if (figures.sleep) parts.push(`average sleep ${formatHoursMinutes(figures.sleep.hours * 60)}`);
   if (figures.weight) parts.push(`weight ${signedKg(figures.weight.changeKg)}`);
