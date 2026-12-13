@@ -1,4 +1,5 @@
 import { tool } from 'ai'
+import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import { z } from 'zod'
 import { formatInTimeZone } from 'date-fns-tz'
 import type { WorkoutRepository } from '@/lib/data/repository'
@@ -98,8 +99,8 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
             if (!el.exerciseName.toLowerCase().includes(needle)) continue
             entries.push({
               date: formatInTimeZone(ws.startedAt, tz, 'yyyy-MM-dd'),
-              session: ws.sessionName,
-              exercise: el.exerciseName,
+              session: promptSafeLine(ws.sessionName),
+              exercise: promptSafeLine(el.exerciseName),
               weightsKg: el.sets.map(s => s.weightKg),
               reps: el.sets.map(s => s.reps),
               ...oneRmFields(el.estimated1rm, types.get(el.exerciseName)),
@@ -248,7 +249,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         const logged = {
           loggedKcal: Math.round(totals.calories),
           totals: { calories: Math.round(totals.calories), proteinG: Math.round(totals.proteinG), carbsG: Math.round(totals.carbsG), fatG: Math.round(totals.fatG) },
-          items: logs.map(l => ({ name: l.foodItem.name, meal: l.mealTypeId, calories: Math.round(l.calories), proteinG: Math.round(l.proteinG) })),
+          items: logs.map(l => ({ name: promptSafeLine(l.foodItem.name), meal: l.mealTypeId, calories: Math.round(l.calories), proteinG: Math.round(l.proteinG) })),
         }
         // No `eatenKcal`, `remainingKcal` or targets: a balance that lost a read would show them too low.
         if (!energy.ok) {
@@ -359,7 +360,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         const ageDays = Math.floor((Date.now() - new Date(reviewedAt).getTime()) / 86_400_000)
         return {
           available: true,
-          name: plan.name,
+          name: promptSafeLine(plan.name),
           mealsPerDay: plan.mealsPerDay,
           trainingTime: plan.trainingTime,
           // 'all' means one set of macros every day; otherwise a training/rest pair.
@@ -370,7 +371,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
             carbsG: Math.round(v.targetCarbsG),
             fatG: Math.round(v.targetFatG),
             meals: v.meals.map(m => ({
-              name: m.name,
+              name: promptSafeLine(m.name),
               notes: m.notes,
               calories: m.targetCalories,
               proteinG: Math.round(m.targetProteinG),
@@ -407,7 +408,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         const rec = await repo.getNextSession(userId, tz)
         return {
           isRestDay: rec.isRestDay,
-          recommendedSession: rec.session?.name ?? null,
+          recommendedSession: rec.session?.name ? promptSafeLine(rec.session.name) : null,
           reason: rec.reason,
           weightedComponents: rec.weightedComponents ?? null,
           signals: rec.signals ?? null,
@@ -522,7 +523,7 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
               : 'declining'
             const prDate = recordDates.get(name)
             const daysSincePr = prDate ? Math.round((now - prDate.getTime()) / 86_400_000) : null
-            return { exerciseName: name, trend, sessionsAnalyzed: series.length, daysSinceLastPr: daysSincePr }
+            return { exerciseName: promptSafeLine(name), trend, sessionsAnalyzed: series.length, daysSinceLastPr: daysSincePr }
           })
           .sort((a, b) => (b.daysSinceLastPr ?? 0) - (a.daysSinceLastPr ?? 0))
         return { exercises: report }

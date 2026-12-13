@@ -1,3 +1,4 @@
+import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import { and, eq, gte, inArray, isNull, lt } from 'drizzle-orm'
 import * as s from '@/lib/data/postgres/schema'
 import { aestMidnight } from '@trainingai/shared/date-utils'
@@ -73,7 +74,7 @@ async function loadState(db: Db, userId: string, today: string, timezone: string
 
   return {
     programId: program.id,
-    programName: program.name,
+    programName: promptSafeLine(program.name),
     phaseMode: program.phaseMode,
     earlyDeloadWeekStart: program.earlyDeloadWeekStart ?? null,
     sessionsPerCycle: program.sessionsPerCycle,

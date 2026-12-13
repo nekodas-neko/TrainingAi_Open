@@ -1,4 +1,5 @@
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
+import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import { hasVisibleCharacter, BLANK_EXERCISE_NAME_MESSAGE } from '@trainingai/shared/validation/visible-name'
 import { recommendExerciseRole } from '@trainingai/shared/workout/exercise-role'
 import { isLighterRole } from '@trainingai/shared/ai-periodization/role-plausibility'
@@ -316,7 +317,7 @@ export const sessionExerciseHandler: DomainHandler = {
       return {
         consequences: [],
         drift: driftAgainst(patch.changes, { ...found, removed: true } as unknown as Record<string, unknown>),
-        target: { id: found.id, label: `${found.exerciseName} in ${found.sessionName}` },
+        target: { id: found.id, label: `${promptSafeLine(found.exerciseName)} in ${promptSafeLine(found.sessionName)}` },
       }
     }
     const row = found
@@ -337,7 +338,7 @@ export const sessionExerciseHandler: DomainHandler = {
     if (swap || removal) {
       consequences.push({
         kind: 'warn',
-        text: `Changes the ${row.sessionName} session itself, so it applies every ${row.sessionName} day from now on — not just today. Progression history on ${row.exerciseName} stops advancing. For a one-off change today, use the swap inside the workout instead.`,
+        text: `Changes the ${promptSafeLine(row.sessionName)} session itself, so it applies every ${promptSafeLine(row.sessionName)} day from now on — not just today. Progression history on ${promptSafeLine(row.exerciseName)} stops advancing. For a one-off change today, use the swap inside the workout instead.`,
       })
     }
 
@@ -350,11 +351,11 @@ export const sessionExerciseHandler: DomainHandler = {
       : undefined
     const moveChange = patch.changes.find(c => c.field === 'position')
     if (moveChange && positionOutOfRange(moveChange.to, await livePositions(db, row.sessionId))) {
-      return { consequences, drift, target: { id: row.id, label: `${row.exerciseName} in ${row.sessionName}` }, refusal: POSITION_RANGE_MESSAGE }
+      return { consequences, drift, target: { id: row.id, label: `${promptSafeLine(row.exerciseName)} in ${promptSafeLine(row.sessionName)}` }, refusal: POSITION_RANGE_MESSAGE }
     }
     // #4129: a swap to a name with nothing visible in it would put a nameless lift in the plan.
     if (swap && !hasVisibleCharacter(String(swap.to ?? ''))) {
-      return { consequences, drift, target: { id: row.id, label: `${row.exerciseName} in ${row.sessionName}` }, refusal: BLANK_EXERCISE_NAME_MESSAGE }
+      return { consequences, drift, target: { id: row.id, label: `${promptSafeLine(row.exerciseName)} in ${promptSafeLine(row.sessionName)}` }, refusal: BLANK_EXERCISE_NAME_MESSAGE }
     }
     if (swap) {
       const [existing] = await db
@@ -418,7 +419,7 @@ export const sessionExerciseHandler: DomainHandler = {
       if (pr) {
         consequences.push({
           kind: 'info',
-          text: `Your ${Math.round(pr.estimated1rm)} kg ${row.exerciseName} record is kept, but stops progressing`,
+          text: `Your ${Math.round(pr.estimated1rm)} kg ${promptSafeLine(row.exerciseName)} record is kept, but stops progressing`,
         })
       }
     }
@@ -442,7 +443,7 @@ export const sessionExerciseHandler: DomainHandler = {
     if (hasEffect) {
       consequences.push({
         kind: 'good',
-        text: `Takes effect next time you train ${row.sessionName} — no logged history changes`,
+        text: `Takes effect next time you train ${promptSafeLine(row.sessionName)} — no logged history changes`,
       })
     }
     // The stored AI plan is voided by the apply and again by an undo; an undo puts the exercise back,
@@ -454,7 +455,7 @@ export const sessionExerciseHandler: DomainHandler = {
       })
     }
 
-    return { consequences, drift, target: { id: row.id, label: `${row.exerciseName} in ${row.sessionName}` } }
+    return { consequences, drift, target: { id: row.id, label: `${promptSafeLine(row.exerciseName)} in ${promptSafeLine(row.sessionName)}` } }
   },
 
   async apply(db, userId, patch, accepted) {
@@ -673,7 +674,8 @@ function captureBefore(accepted: PatchChange[], target: TargetRow): Record<strin
 
 function summarize(accepted: PatchChange[], target: TargetRow): string {
   const swap = accepted.find(c => c.field === 'exerciseName')
-  if (swap) return `Swapped ${target.exerciseName} → ${swap.to} in ${target.sessionName}`
-  if (accepted.some(c => c.field === 'removed')) return `Removed ${target.exerciseName} from ${target.sessionName}`
-  return `Updated ${target.exerciseName} in ${target.sessionName} (${accepted.map(c => FIELD_LABEL[c.field]).join(', ')})`
+  const exercise = promptSafeLine(target.exerciseName), session = promptSafeLine(target.sessionName)
+  if (swap) return `Swapped ${exercise} → ${promptSafeLine(String(swap.to))} in ${session}`
+  if (accepted.some(c => c.field === 'removed')) return `Removed ${exercise} from ${session}`
+  return `Updated ${exercise} in ${session} (${accepted.map(c => FIELD_LABEL[c.field]).join(', ')})`
 }
