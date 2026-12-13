@@ -134,6 +134,14 @@ export function PlateLoaderTrialScreen({ onBack }: { onBack: () => void }) {
                   keyboardType="decimal-pad"
                   placeholder="Weight"
                 />
+                {library.error && !library.data ? (
+                  <Stack gap="sm">
+                    <AppText variant="caption" tone="muted">
+                      Your records could not be loaded, so there are no estimates to pick from.
+                    </AppText>
+                    <AppButton title="Retry" variant="surface" onPress={library.refresh} />
+                  </Stack>
+                ) : null}
                 {lifts.length > 0 && (
                   <Stack gap="sm">
                     <AppText variant="caption" tone="muted">

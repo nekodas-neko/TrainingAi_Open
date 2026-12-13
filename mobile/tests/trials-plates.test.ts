@@ -75,3 +75,10 @@ test('only weighted lifts are offered as a one-rep max; a bodyweight index is no
   assert.deepEqual(weightedRecords(records, [], 4), [], 'with the library not read, nothing is guessed');
   assert.equal(weightedRecords(records, library, 1).length, 1);
 });
+
+test('typed weights read the way the rest of the app reads them', () => {
+  assert.equal(parseEntered('.5'), 0.5);
+  assert.equal(parseEntered('102,5'), 102.5);
+  assert.equal(parseEntered('62.125'), 62.125);
+  assert.equal(parseEntered('-5'), null);
+});

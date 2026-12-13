@@ -1,7 +1,7 @@
 import { repFactor } from '@trainingai/shared/1rm';
 import { PLATE_PAIRS_LB, plateBreakdown } from '@trainingai/shared/workout/plate-loading';
 
-import { plainNumber } from './plain-number';
+import { parseDecimalInput } from '../../../shared/decimal-input';
 
 export type PlateUnit = 'kg' | 'lb';
 
@@ -20,9 +20,9 @@ export const PLATES_DEFAULT_NOTE =
 
 export const MAX_ENTERED = 1000;
 
-/** A typed weight or one-rep max: a plain positive number up to 1000, else null. A comma counts as a point. */
+/** A typed weight or one-rep max: a number above 0 and up to 1000, else null. A comma counts as a point. */
 export function parseEntered(text: string): number | null {
-  const value = plainNumber(text);
+  const value = parseDecimalInput(text);
   return value !== null && value > 0 && value <= MAX_ENTERED ? value : null;
 }
 

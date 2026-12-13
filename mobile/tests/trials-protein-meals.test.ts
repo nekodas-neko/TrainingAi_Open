@@ -64,3 +64,12 @@ test('a day that failed to read is not read as an empty day', () => {
   assert.equal(view.week[0].days, 1);
   assert.equal(reachedText({ reached: 0, meals: 0 }, 30), 'No meals logged.');
 });
+
+test('a threshold reads a leading point and a comma like the rest of the app', () => {
+  assert.equal(parseThreshold('.5'), null); // read as 0.5, below the 1 g minimum
+  assert.equal(parseThreshold('.75'), null);
+  assert.equal(parseThreshold('1.5'), 2);
+  assert.equal(parseThreshold('102,5'), 103);
+  assert.equal(parseThreshold('27.55'), 28);
+  assert.equal(parseThreshold('-30'), null);
+});
