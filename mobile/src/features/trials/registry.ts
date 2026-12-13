@@ -132,7 +132,7 @@ export const TRIALS = [
     id: 'weekly-reality-check',
     name: 'Weekly reality check',
     sentence:
-      'The last complete week beside the one before: your weight trend, your average logged intake, the days logging was marked complete and what the trend implies you burned.',
+      'The last complete week beside the one before: your weight trend, your average logged intake and the days logging was marked complete.',
     screen: 'more-trial-weekly-reality-check',
   },
 ] as const satisfies readonly TrialDef[];

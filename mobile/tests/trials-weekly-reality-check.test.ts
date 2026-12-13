@@ -142,6 +142,9 @@ test('it adds no constant or formula of its own and gives no advice on screen', 
   assert.match(data, /from '@trainingai\/shared\/health\/long-term-goal-progress'/);
   assert.doesNotMatch(data, /7700|7_700|\b86_?400|KCAL_PER_KG/, 'no constant of its own, and no energy conversion');
   assert.doesNotMatch(screen, /implied|burn|as energy/i, 'no expenditure figure on screen');
+  const registry = readFileSync(join(dir, 'registry.ts'), 'utf8');
+  const card = registry.slice(registry.indexOf("id: 'weekly-reality-check'"), registry.indexOf("screen: 'more-trial-weekly-reality-check'"));
+  assert.doesNotMatch(card, /implied|burn|as energy/i, 'the Trials card promises no expenditure figure either');
   assert.doesNotMatch(screen, /should|consider|try to|increase your|reduce your/i);
   assert.match(screen, /useTrialResource\(countedDaysSpec\(today\), gate\)/);
   assert.match(screen, /useTrialResource\(yearRowsSpec\(today\), gate\)/);
