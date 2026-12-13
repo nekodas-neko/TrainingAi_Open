@@ -24,6 +24,16 @@ test('Muscle volume\'s title is the small-capitals card title', () => {
   assert.match(screen, /variant="cardTitle" tone="muted" accessibilityRole="header" style=\{\{ flex: 1 \}\}>\s*\{`Muscle volume \$\{when\}`\}/);
 });
 
+test('the muscle figure\'s spoken label names the week shown, not always "this week" (#4441)', () => {
+  const screen = read('features/health/screens/HealthWeekScreen.tsx');
+  assert.match(screen, /<MuscleVolumeFigure muscles=\{weekMuscleRows\(m\.muscleSets\)\} when=\{when\} \/>/);
+  const figure = read('features/health/components/MuscleVolumeFigure.tsx');
+  assert.match(figure, /label=\{`Muscles trained \$\{when\}`\}/);
+  assert.doesNotMatch(figure, /label="Muscles trained this week"/);
+  // Health Training still says this week, through the default.
+  assert.match(figure, /when = 'this week'/);
+});
+
 test('Achievements uses the right-pointing chevron that turns down when open (#2902)', () => {
   assert.match(read('features/rewards/components/AchievementsSection.tsx'), /collapsed="right"/);
   const icon = read('shared/ui/DisclosureIcon.tsx');

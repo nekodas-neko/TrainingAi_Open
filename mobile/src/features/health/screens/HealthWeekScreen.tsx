@@ -188,7 +188,7 @@ export function HealthWeekScreen({ week, onBack }: { week: string; onBack: () =>
                     {muscleVolumeCaption(weekMuscleRows(m.muscleSets))}
                   </AppText>
                 </Stack>
-                <MuscleVolumeFigure muscles={weekMuscleRows(m.muscleSets)} />
+                <MuscleVolumeFigure muscles={weekMuscleRows(m.muscleSets)} when={when} />
               </Card>
             )}
             <WeekTrends week={m.weekStart} when={when} />

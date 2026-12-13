@@ -32,7 +32,7 @@ test('the Strength Trend dots are hidden from TalkBack because the arrows are th
 test('the muscle figure takes a label and the weekly card is not called "Session muscles"', () => {
   assert.match(read('shared/ui/MuscleMap.tsx'), /label = 'Session muscles'/);
   assert.match(read('shared/ui/MuscleMap.tsx'), /accessibilityLabel=\{`\$\{label\}: /);
-  assert.match(read('features/health/components/MuscleVolumeFigure.tsx'), /<MuscleMap[^>]*label="Muscles trained this week"/);
+  assert.match(read('features/health/components/MuscleVolumeFigure.tsx'), /<MuscleMap[^>]*label=\{`Muscles trained \$\{when\}`\}/);
 });
 
 test('a muscle tonnage sparkline reads its unit', () => {
