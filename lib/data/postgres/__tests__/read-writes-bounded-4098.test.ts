@@ -324,18 +324,29 @@ describe.skipIf(!canRun)('writes a read reaches wait at most readLockWait (#4098
     const db = getDb()
     // A third session with no state row yet, and another connection half way through creating it (a program save).
     const arms = (await pool.query(`INSERT INTO program_sessions (program_id, name, position, time_budget_minutes) VALUES ($1,'Arms',2,60) RETURNING id`, [program])).rows[0].id as string
+    // The same read with nothing held, taken first on this machine at this moment: what the read costs when it
+    // waits for nothing. The held read must come in within FAST_MS of it, so a busy machine moves both together
+    // while a read that waited on the lock (4 s for a write, 15 s statement timeout) still fails.
+    // (An existing row, `push`: a read of `arms` with nothing held would create its row.)
+    const control = await timed(() => period.ensureSessionPeriodization(db, USER, push, { read: true }))
+    expect(control.out).not.toBeNull()
     const other = await pool.connect()
     try {
       await other.query('BEGIN')
       await other.query(`INSERT INTO session_periodization (user_id, program_session_id, phase) VALUES ($1,$2,'accumulation')`, [USER, arms])
       // The read does not wait for the commit, and has no row to answer with yet.
       const read = await timed(() => period.ensureSessionPeriodization(db, USER, arms, { read: true }))
-      expect(read.ms).toBeLessThan(FAST_MS)
+      expect(read.ms).toBeLessThan(control.ms + FAST_MS)
       expect(read.out ?? null).toBeNull()
       // The write waits. It is still waiting well after the read wait has passed, and gets the row at the commit.
       let settled = false
       const write = period.ensureSessionPeriodization(db, USER, arms).then(out => { settled = true; return out })
-      await new Promise(r => setTimeout(r, 900))
+      // Wait for what happened, not for the clock: the write is blocked on the uncommitted row's lock. (On a busy
+      // machine a fixed sleep could run past the write's own wait and the write would give up before the commit.)
+      await vi.waitFor(async () => {
+        const waiting = await pool.query(`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`)
+        expect(waiting.rowCount, 'the write is waiting on the lock').toBeGreaterThan(0)
+      }, { timeout: 3_000, interval: 20 })
       expect(settled, 'a write is not cut short at the read wait').toBe(false)
       await other.query('COMMIT')
       const state = await write
