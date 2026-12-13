@@ -63,11 +63,6 @@ export function bestRunAndSkipped(logs: readonly Log[], today: string): { best: 
   return { best, skipped };
 }
 
-/** Null with none. */
-export function bestRecentRun(logs: readonly Log[], today: string): BestRun | null {
-  return bestRunAndSkipped(logs, today).best;
-}
-
 export const RACES = [
   { key: '5k', label: '5 km', metres: 5000 },
   { key: '10k', label: '10 km', metres: 10_000 },

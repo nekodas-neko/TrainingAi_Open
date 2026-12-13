@@ -11,10 +11,10 @@ import { targetsSchema } from '../../nutrition/data/models';
  * server's weekly nutrition summary covers: logged food first, `body_metrics` only for a day with no food
  * logged). The counting is `computeDayStreak`, the one the training streak uses: it counts calendar days,
  * a missed day inside the allowance is part of the span and shows as "paused", a longer gap quietly starts
- * over. So "Best: 30 days" can come from fewer hit days. It is not `computeEntryStreak` (the module map
- * points food and sleep there) because that counts entries at gap 0, so one missed day would reset a
- * streak the training streak forgives, and all three chips would answer to different rules. Nothing here
- * touches the workout streak or an achievement.
+ * over. So "Best: 30 days" can come from fewer hit days. `computeEntryStreak` (the module map points food
+ * and sleep there) also takes a rest-gap, but it counts the hit days themselves; this uses the calendar-day
+ * rule so all three chips answer to one rule, the training streak's. Whether "Best" should count hit days
+ * instead is the owner's call. Nothing here touches the workout streak or an achievement.
  */
 export const STREAK_DAYS = 30;
 /** Protein reads the weekly nutrition summary, which holds seven days. */

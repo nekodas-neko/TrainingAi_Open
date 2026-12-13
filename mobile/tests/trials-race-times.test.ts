@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { formatPace, pacesFromVdot, predictRaceTime, vdotFromRace } from '@trainingai/shared/health/vdot';
-import { NO_RUN_MESSAGE, RACE_DAYS, bestRecentRun, bestRunAndSkipped, raceRunsSpec, raceTimes } from '../src/features/trials/data/race-trial.ts';
+import { NO_RUN_MESSAGE, RACE_DAYS, bestRunAndSkipped, raceRunsSpec, raceTimes } from '../src/features/trials/data/race-trial.ts';
 import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { trialById } from '../src/features/trials/registry.ts';
 
@@ -37,16 +37,16 @@ test('the best run is the one with the highest VDOT, among runs only, 2 km or mo
     { date: day(-4), activityType: 'run', distanceKm: null, durationMin: 20 },
     { date: day(-6), activityType: 'run', distanceKm: 5, durationMin: null, avgPaceSecPerKm: null },
   ];
-  const best = bestRecentRun(logs, TODAY)!;
+  const best = bestRunAndSkipped(logs, TODAY).best!;
   assert.equal(best.date, day(-5));
   assert.equal(best.distanceKm, 5);
   assert.equal(best.timeSec, 1500);
   assert.equal(best.vdot, vdotFromRace(5000, 1500));
-  assert.equal(bestRecentRun([run(-(RACE_DAYS - 1), 5, 25)], TODAY)?.date, day(-(RACE_DAYS - 1)), 'day 90 back still counts');
+  assert.equal(bestRunAndSkipped([run(-(RACE_DAYS - 1), 5, 25)], TODAY).best?.date, day(-(RACE_DAYS - 1)), 'day 90 back still counts');
 });
 
 test('a run with no duration falls back to distance times its average pace', () => {
-  const best = bestRecentRun([{ date: day(-1), activityType: 'run', distanceKm: 5, durationMin: null, avgPaceSecPerKm: 300 }], TODAY)!;
+  const best = bestRunAndSkipped([{ date: day(-1), activityType: 'run', distanceKm: 5, durationMin: null, avgPaceSecPerKm: 300 }], TODAY).best!;
   assert.equal(best.timeSec, 1500);
 });
 
@@ -106,5 +106,5 @@ test('a GPS glitch does not win: faster than 2:30/km, or a VDOT above 85, is lef
 
 test('a run dated with / still counts', () => {
   const slash = { date: day(-3).replace(/-/g, '/'), activityType: 'run', distanceKm: 5, durationMin: 25 };
-  assert.equal(bestRecentRun([slash], TODAY)?.date, day(-3));
+  assert.equal(bestRunAndSkipped([slash], TODAY).best?.date, day(-3));
 });
