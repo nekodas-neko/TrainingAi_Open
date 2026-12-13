@@ -1,6 +1,7 @@
 import { eq, and, or, ne, inArray, asc, desc, sql, isNull } from 'drizzle-orm'
 import { NotFoundError, UserFacingError } from '@trainingai/shared/errors'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
+import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import type { getDb } from '../client'
 import * as s from '../schema'
 import type { Program, StyleSet } from '@trainingai/shared/types'
@@ -231,7 +232,9 @@ async function copyStylesToTrainee(
   }))
 
   const taken = new Map(traineeStyles.map(r => [r.name, r.id]))
-  const label = trainer[0]?.displayName ?? trainer[0]?.name ?? 'trainer'
+  // The copy's name is read by the trainee's Coach and AI prompts, like every other style name, so
+  // the trainer's name in it is one clean line of bounded length (a display name can hold newlines).
+  const label = promptSafeLine(trainer[0]?.displayName ?? trainer[0]?.name ?? '').slice(0, 40).trim() || 'trainer'
 
   for (const src of trainerStyles) {
     const srcSets = setsOf(src.id)
