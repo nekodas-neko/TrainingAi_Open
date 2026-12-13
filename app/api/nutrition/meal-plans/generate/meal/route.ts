@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { generateObject } from 'ai'
 import { userTextBlock, sanitiseUserText, USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
+import { withoutRestrictedFoods } from '@trainingai/shared/nutrition/restricted-foods'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { loggedGenerateObject, contentKey } from '@/lib/ai/instrument'
@@ -192,7 +193,8 @@ export async function POST(req: Request) {
   // #3749. Code's per-100 g numbers wherever it knows the food, before portioning on them.
   const resolved = await resolveModelIngredients(userId, meal.ingredients)
   const ingredients = await scaleWithTopUp(
-    resolved.ingredients,
+    // #4630: an ingredient the allergy, avoid or excluded list rules out is dropped in code.
+    withoutRestrictedFoods(resolved.ingredients, [...allergies, ...avoid, ...(input.excludedFoods ?? [])]),
     {
       calories: input.targetCalories,
       proteinG: input.targetProteinG, carbsG: input.targetCarbsG, fatG: input.targetFatG,
