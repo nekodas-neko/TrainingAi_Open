@@ -56,6 +56,28 @@ const DISHES: Record<string, string[]> = {
   sesame: ['Tahini dressing', 'Hummus plate'],
 }
 
+// #4670: dishes only a synonym catches, one per synonym that a migration added. The label words and the
+// staples' own words are not enough to drop these, so deleting the synonym from a migration (or a typo in
+// it) fails here. Each entry is [dish, the synonym that must catch it]. Made-up, generic dish names.
+const SYNONYM_ONLY_DISHES: Record<string, [string, string][]> = {
+  peanut: [['Chicken satay skewers', 'satay'], ['Arachis oil dressing', 'arachis']],
+  tree_nut: [['Hazelnut spread on toast', 'hazelnut'], ['Macadamia cookies', 'macadamia'], ['Brazil nut brittle', 'brazil nut'],
+    ['Pine nut pesto', 'pine nut'], ['Nutella pancakes', 'nutella'], ['Marzipan fruits', 'marzipan'], ['Praline slice', 'praline']],
+  milk: [['Mozzarella pizza', 'mozzarella'], ['Paneer curry', 'paneer'], ['Ghee rice', 'ghee'], ['Feta salad', 'feta'],
+    ['Halloumi wrap', 'halloumi'], ['Ricotta pancakes', 'ricotta'], ['Cheddar scone', 'cheddar'], ['Kefir smoothie', 'kefir']],
+  egg: [['Meringue nest', 'meringue'], ['Garlic aioli fries', 'aioli'], ['Spinach quiche', 'quiche'], ['Potato frittata', 'frittata'],
+    ['Mayo coleslaw', 'mayo']],
+  fish: [['Grilled trout', 'trout'], ['Mackerel pate', 'mackerel'], ['Sardines on toast', 'sardine'], ['Barramundi fillet', 'barramundi'],
+    ['Herring salad', 'herring'], ['Baked snapper', 'snapper'], ['Anchovy pizza', 'anchovy'], ['Poached haddock', 'haddock']],
+  crustacean: [['Calamari rings', 'calamari'], ['Mussel chowder', 'mussel'], ['Lobster roll', 'lobster'], ['Scallop risotto', 'scallop'],
+    ['Octopus salad', 'octopus'], ['Crayfish tails', 'crayfish']],
+  soy: [['Miso soup', 'miso'], ['Tempeh burger', 'tempeh'], ['Tamari glazed carrots', 'tamari']],
+  wheat: [['Porridge', 'porridge'], ['Overnight oats', 'overnight oat'], ['Rolled oat cookies', 'rolled oat'], ['Couscous salad', 'couscous'],
+    ['Panko crumbed chicken', 'panko'], ['Teriyaki chicken', 'teriyaki'], ['Soy sauce eggs', 'soy sauce'], ['Barley soup', 'barley'],
+    ['Croutons', 'crouton'], ['Bagel with seeds', 'bagel'], ['Oatmeal bowl', 'oatmeal'], ['Cold beer', 'beer']],
+  sesame: [['Halva slice', 'halva'], ['Tahina dressing', 'tahina']],
+}
+
 describe('seeded allergy lists against the top-up staples (#4665)', () => {
   it('reads the seed and at least the two known synonym migrations', () => {
     expect(synonymFiles.length).toBeGreaterThanOrEqual(2)
@@ -75,6 +97,15 @@ describe('seeded allergy lists against the top-up staples (#4665)', () => {
     it(`${LABELS[code]} drops its dishes: ${DISHES[code].join(', ')}`, () => {
       const r = foodRestrictions(restriction(code))
       for (const dish of DISHES[code]) expect(isRestrictedFood(dish, r), dish).toBe(true)
+    })
+    it(`${LABELS[code]}: each dish below is dropped by its synonym alone`, () => {
+      const full = foodRestrictions(restriction(code))
+      for (const [dish, synonym] of SYNONYM_ONLY_DISHES[code]) {
+        expect(lists[code].includes(synonym), `${synonym} is in the ${code} list`).toBe(true)
+        expect(isRestrictedFood(dish, full), dish).toBe(true)
+        const without = foodRestrictions([{ severity: 'allergy' as const, label: LABELS[code], synonyms: lists[code].filter(w => w !== synonym) }])
+        expect(isRestrictedFood(dish, without), `${dish} should need "${synonym}"`).toBe(false)
+      }
     })
   }
 })
