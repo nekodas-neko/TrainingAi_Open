@@ -97,6 +97,12 @@ export const TRIALS = [
     sentence: 'Streaks for hitting your protein target, sleeping 7 hours or more and hitting your steps goal, with missed days allowed.',
     screen: 'more-trial-streaks',
   },
+  {
+    id: 'race-times',
+    name: 'Race times and paces',
+    sentence: 'Predicted 5 km, 10 km and half-marathon times from your best recent run, and the pace for each training zone.',
+    screen: 'more-trial-race-times',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

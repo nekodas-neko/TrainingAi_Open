@@ -19,8 +19,9 @@ import {
 } from '../src/features/trials/data/trial-state.ts';
 import { yearRowsSpec } from '../src/features/trials/data/year-rows.ts';
 import { feedSpec } from '../src/features/social/data/models.ts';
-import { goalsSpec } from '../src/features/health/data/models.ts';
+import { activityHistorySpec, goalsSpec } from '../src/features/health/data/models.ts';
 import { nutritionTargetsSpec } from '../src/features/trials/data/streaks-trial.ts';
+import { raceRunsSpec } from '../src/features/trials/data/race-trial.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
 const ORIGIN = 'https://example.com';
@@ -166,7 +167,7 @@ test('the tape trial says how far back it reads', () => {
   assert.doesNotMatch(source, /12 months/);
 });
 
-test('the streaks trial forgets only their own saved views when turned off', async (t) => {
+test('the streaks and race-time trials forget only their own saved views when turned off', async (t) => {
   const db = sqliteFixture();
   t.after(() => db.connection.close());
   const storage = (await createLocalStorage(db.database)).account(ORIGIN, 'one');
@@ -182,7 +183,14 @@ test('the streaks trial forgets only their own saved views when turned off', asy
   await resources.load(yearRowsSpec('2026-12-11'));
   await resources.load(nutritionTargetsSpec);
   await resources.load(goalsSpec);
+  await resources.load(activityHistorySpec);
+  await resources.load(raceRunsSpec);
   const saved = async (path: string) => (await storage.keys!('workout-resource.v1:')).filter((key) => key.includes(`"${path}"`));
+  assert.equal((await saved('/api/activity-logs')).length, 2, 'Health’s 30-day copy and the trial’s 90-day copy');
+  await forgetTrialViews(resources, 'race-times');
+  const left = await saved('/api/activity-logs');
+  assert.equal(left.length, 1, 'only the trial’s 90-day copy goes');
+  assert.ok(left[0].includes('"30"'), 'Health’s 30-day copy stays');
   // Turned off while another trial still reads the year of rows: the targets go, the rows stay.
   await forgetTrialViews(resources, 'streaks', ['streaks', 'tape-measurements']);
   assert.deepEqual(await saved('/api/nutrition/targets'), [], 'the stored targets are the trial’s own');
