@@ -1436,14 +1436,22 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       // would otherwise be overwritten (and reassigned into this user's session) by the
       // bare-id upsert below — a cross-user row theft. exercise_logs has no user_id, so
       // ownership is via the workout_sessions join (the assertOwnership pattern).
-      const [existing] = await tx.select({ ownerId: s.workoutSessions.userId })
-        .from(s.exerciseLogs)
-        .innerJoin(s.workoutSessions, eq(s.workoutSessions.id, s.exerciseLogs.workoutSessionId))
-        .where(eq(s.exerciseLogs.id, clientExerciseLogId))
-        .limit(1)
+      //
+      // The same statement also proves the session this log is filed under is the caller's (#4666),
+      // so a log aimed at another account's session, or at none, writes no log, no sets and no totals
+      // and answers as not found. It reads without a lock, so the lock rules further down stand, and it
+      // also covers a replay that would re-file the caller's own log under another account's session
+      // through the upsert's `workout_session_id` update. One statement, as the replay read alone was.
+      const probeRes = await tx.execute(sql`SELECT
+          (SELECT ws.user_id FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id WHERE el.id = ${clientExerciseLogId} LIMIT 1) AS owner_id,
+          EXISTS (SELECT 1 FROM exercise_logs WHERE id = ${clientExerciseLogId}) AS existed,
+          EXISTS (SELECT 1 FROM workout_sessions WHERE id = ${log.workoutSessionId} AND user_id = ${userId}) AS session_owned`)
+      const probe = (probeRes.rows as { owner_id: string | null; existed: boolean; session_owned: boolean }[])[0]
+      const existing = probe.existed ? { ownerId: probe.owner_id } : undefined
       if (existing && existing.ownerId !== userId) {
         throw new NotFoundError('Exercise log')
       }
+      if (!probe.session_owned) throw new NotFoundError('Workout session')
       const seenBefore = !!existing
 
       // Issue 2721: a push stamped older than the row's last decided edit is a stale copy — a phone
@@ -1680,7 +1688,11 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       // so it cannot be waited on, and only a new log reaches the count that needs the lock.
       const wsQ = tx.select({ userId: s.workoutSessions.userId })
         .from(s.workoutSessions)
-        .where(and(eq(s.workoutSessions.id, log.workoutSessionId), isNull(s.workoutSessions.deletedAt)))
+        .where(and(
+          eq(s.workoutSessions.id, log.workoutSessionId),
+          eq(s.workoutSessions.userId, userId),
+          isNull(s.workoutSessions.deletedAt),
+        ))
         .limit(1)
       const [ws] = replayed ? await wsQ : await wsQ.for('no key update')
       const [{ prevExCount }] = await tx.select({ prevExCount: sql<number>`COUNT(*)::int` })
