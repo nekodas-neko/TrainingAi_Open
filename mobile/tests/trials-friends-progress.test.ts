@@ -5,7 +5,7 @@ import test from 'node:test';
 import { TRIAL_IDS, trialById } from '../src/features/trials/registry.ts';
 import { defaultTrialState } from '../src/features/trials/data/trial-state.ts';
 import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
-import { bestStreakText, lastTrainedText, nameList, streakRows, weekCard, youLine } from '../src/features/trials/data/friends-progress.ts';
+import { bestStreakText, currentStreakText, lastTrainedText, nameList, streakRows, weekCard, youLine } from '../src/features/trials/data/friends-progress.ts';
 import { acceptedFriends, collectionCompare, friendLiftsSpec, liftPairs } from '../src/features/trials/data/friend-compare.ts';
 
 // Made-up friends and numbers. 2026-12-16 is a Wednesday; its week starts Monday 2026-12-14.
@@ -84,6 +84,31 @@ test('streak watch: best streak from the leaderboard, last trained from the feed
   assert.equal(lastTrainedText(null), 'No session in the recent feed');
   assert.equal(bestStreakText(12), 'Best streak 12 days');
   assert.equal(bestStreakText(0), 'No streak yet');
+});
+
+test('streak watch and friends’ week read the server’s current streak and last trained day when sent (#4635)', () => {
+  const newer = (userId: string, name: string, current: number, last: string | null, best = 20) => ({
+    ...entry(userId, name, 0, best), currentStreak: current, lastTrainedDate: last,
+  });
+  const entries = [entry('me', 'Me', 1, 9, true), newer('a', 'Ari', 4, '2026-12-15'), newer('b', 'Sam', 0, '2026-12-01', 30), newer('c', 'Lee', 0, null, 0)];
+  // The feed is empty: a friend out of the recent feed is still known by the server's own date.
+  const rows = streakRows(entries, [], TODAY, TZ);
+  assert.deepEqual(rows.map((r) => [r.name, r.currentDays, r.daysAgo, r.neverTrained]), [['Ari', 4, 1, false], ['Sam', 0, 15, false], ['Lee', 0, null, true]]);
+  assert.equal(currentStreakText(4), 'Current streak 4 days');
+  assert.equal(currentStreakText(0), 'No current streak');
+  assert.equal(lastTrainedText(null, true), 'Has not trained yet');
+  const card = weekCard(entries, [], TODAY, TZ);
+  assert.equal(card.streaksAreCurrent, true);
+  assert.deepEqual(card.streaks.map((s) => [s.name, s.days]), [['Ari', 4]]);
+});
+
+test('an older server that sends neither field keeps best-streak and feed wording (#4635)', () => {
+  const entries = [entry('me', 'Me', 1, 9, true), entry('a', 'Ari', 3, 12)];
+  const rows = streakRows(entries, [done('a', '2026-12-15T01:00:00Z')], TODAY, TZ);
+  assert.deepEqual([rows[0].currentDays, rows[0].daysAgo, rows[0].neverTrained], [null, 1, false]);
+  const card = weekCard(entries, [], TODAY, TZ);
+  assert.equal(card.streaksAreCurrent, false);
+  assert.deepEqual(card.streaks.map((s) => s.days), [12]);
 });
 
 test('lift compare: only exercises you both log, each side’s stored estimate and day, never recomputed', () => {
