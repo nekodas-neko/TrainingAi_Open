@@ -1,3 +1,5 @@
+import { weekStartForDay } from '@trainingai/shared/date-utils';
+import { useHealthClock } from '../data/HealthDataProvider';
 import { plural } from '@trainingai/shared/format/plural';
 import { trendRowsFor, TREND_WEEK_TIME_DOMAIN } from '@trainingai/shared/nutrition/day-trends';
 import { weekDelta } from '@trainingai/shared/health/week-delta';
@@ -31,9 +33,12 @@ import {
   weekdayName,
   weekMuscleRows,
   weekRangeLabel,
+  weekRelativeWord,
 } from '../data/week-view';
 export function HealthWeekScreen({ week, onBack }: { week: string; onBack: () => void }) {
   const { theme } = useTheme();
+  const { today } = useHealthClock();
+  const when = weekRelativeWord(week, weekStartForDay(today));
   const state = useWorkoutResource(digestSpec(week));
   const unitOfLift = useWeightUnitsByName();
   const m = state.data?.metrics;
@@ -177,7 +182,7 @@ export function HealthWeekScreen({ week, onBack }: { week: string; onBack: () =>
                 <Stack direction="row" justify="space-between" align="baseline">
                   {/* weekly-muscle-sets-card.tsx: text-xs font-semibold uppercase tracking-widest. */}
                   <AppText variant="cardTitle" tone="muted" accessibilityRole="header" style={{ flex: 1 }}>
-                    Muscle volume this week
+                    {`Muscle volume ${when}`}
                   </AppText>
                   <AppText variant="micro" tone="muted" style={{ fontWeight: '400' }}>
                     {muscleVolumeCaption(weekMuscleRows(m.muscleSets))}
@@ -186,14 +191,14 @@ export function HealthWeekScreen({ week, onBack }: { week: string; onBack: () =>
                 <MuscleVolumeFigure muscles={weekMuscleRows(m.muscleSets)} />
               </Card>
             )}
-            <WeekTrends week={m.weekStart} />
+            <WeekTrends week={m.weekStart} when={when} />
           </>
         )}
       </HealthViewReady>
     </WorkoutLayout>
   );
 }
-function WeekTrends({ week }: { week: string }) {
+function WeekTrends({ week, when }: { week: string; when: string }) {
   const state = useWorkoutResource(monthWindowSpec(week));
   const data = state.data;
   // The same rows the day review draws, over five weekly points against the four weeks before.
@@ -220,7 +225,7 @@ function WeekTrends({ week }: { week: string }) {
           row={row}
           timeDomain={TREND_WEEK_TIME_DOMAIN}
           comparison="the last 4 weeks"
-          absentLabel="No reading this week"
+          absentLabel={`No reading ${when}`}
         />
       ))}
     </Stack>

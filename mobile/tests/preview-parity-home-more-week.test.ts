@@ -21,7 +21,7 @@ test('the Training chart sets its weekday letters off the bars and in the web ch
 
 test('Muscle volume\'s title is the small-capitals card title', () => {
   const screen = read('features/health/screens/HealthWeekScreen.tsx');
-  assert.match(screen, /variant="cardTitle" tone="muted" accessibilityRole="header" style=\{\{ flex: 1 \}\}>\s*Muscle volume this week/);
+  assert.match(screen, /variant="cardTitle" tone="muted" accessibilityRole="header" style=\{\{ flex: 1 \}\}>\s*\{`Muscle volume \$\{when\}`\}/);
 });
 
 test('Achievements uses the right-pointing chevron that turns down when open (#2902)', () => {
