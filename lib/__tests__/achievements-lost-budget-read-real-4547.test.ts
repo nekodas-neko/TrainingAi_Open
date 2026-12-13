@@ -3,6 +3,7 @@
 // cannot: that the lost reads reach the answer, sorted, with the verdicts they leave in doubt, and
 // that a healthy answer carries neither key. Made-up account; the clock is held at local midday.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 
 const TZ = 'Australia/Brisbane'
@@ -44,8 +45,8 @@ describe.skipIf(!canRun)('achievements on a real database with a budget read los
     return { status: res.status, body: await res.json() as Record<string, unknown> }
   }
 
+  holdClockAtMiddayOf(today, TZ)
   beforeAll(async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${today}T12:00:00+10:00`) })
     const client = await import('@/lib/data/postgres/client')
     await client.ensureSchema()
     pool = client.getPool()
@@ -64,7 +65,7 @@ describe.skipIf(!canRun)('achievements on a real database with a budget read los
     }
   })
   beforeEach(() => { failing.clear() })
-  afterAll(async () => { vi.useRealTimers(); if (canRun) await clean() })
+  afterAll(async () => { if (canRun) await clean() })
 
   it('a healthy answer has no degraded and no unsure key, here or on the profile', async () => {
     const result = await compute()

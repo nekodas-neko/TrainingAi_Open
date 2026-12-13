@@ -3,6 +3,7 @@
 // missing, or the body-metrics read lost once inside the balance, the digest says 2,100 and quotes no
 // budget. Runs only against a real Postgres (DATABASE_URL); every row is removed afterwards.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
@@ -36,14 +37,13 @@ const U = '00000000-0000-4000-8000-0000045320b1'
 describe.skipIf(!canRun)('daily digest over a real database when the balance is lost (#4532)', () => {
   let pool: import('pg').Pool
   const today = todayInTz(TZ)
-  const MIDDAY = new Date(`${today}T12:00:00+10:00`)
 
   const setProfile = (complete: boolean) => pool.query(
     `UPDATE users SET height_cm = $2, date_of_birth = $3, sex = $4, fitness_goal = 'maintain' WHERE id = $1`,
     [U, complete ? 180 : null, complete ? '1990-01-01' : null, complete ? 'male' : null])
 
+  holdClockAtMiddayOf(today, TZ)
   beforeAll(async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: MIDDAY })
     const client = await import('@/lib/data/postgres/client')
     await client.ensureSchema()
     pool = client.getPool()
@@ -71,7 +71,6 @@ describe.skipIf(!canRun)('daily digest over a real database when the balance is 
   })
 
   afterAll(async () => {
-    vi.useRealTimers()
     await pool?.query(`DELETE FROM plan_meal_answers WHERE user_id = $1`, [U])
     await pool?.query(`DELETE FROM meal_plans WHERE user_id = $1`, [U])
     await pool?.query(`DELETE FROM users WHERE id = $1`, [U])

@@ -15,6 +15,7 @@
 // the calls that follow. The sync row mappers (`rowTo*`) are not reads and are not swept.
 // Made-up accounts; the clock is faked at one fixed local midday so the golden never ages.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -119,7 +120,6 @@ describe.skipIf(!canRun)('a lost read serves what main serves (#4548)', () => {
   let pool: import('pg').Pool
   const today = PINNED_DAY
   const yesterday = shiftDateStr(today, -1)
-  const MIDDAY = new Date(`${today}T12:00:00+10:00`)
   const writing = !!process.env.WRITE_GOLDEN_4548_SWEEP
 
   const rowsOf = async (user: string) => (await pool.query(
@@ -146,8 +146,8 @@ describe.skipIf(!canRun)('a lost read serves what main serves (#4548)', () => {
     return { response, degraded, rows: await rowsOf(user) }
   }
 
+  holdClockAtMiddayOf(today, TZ)
   beforeAll(async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: MIDDAY })
     const client = await import('@/lib/data/postgres/client')
     await client.ensureSchema()
     pool = client.getPool()
@@ -161,7 +161,6 @@ describe.skipIf(!canRun)('a lost read serves what main serves (#4548)', () => {
   }, 120_000)
 
   afterAll(async () => {
-    vi.useRealTimers()
     if (canRun) for (const id of Object.values(ids)) await pool.query(`DELETE FROM users WHERE id = $1`, [id])
   })
 

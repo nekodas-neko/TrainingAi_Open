@@ -3,6 +3,7 @@
 // reports a lost treadmill-steps read of today to its caller and still throws for a finished day.
 // Real Postgres (skips without DATABASE_URL), made-up account, clock held at local midday, no model call.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { NextRequest } from 'next/server'
 import { shiftDateStr } from '@trainingai/shared/date-utils'
 // One fixed local day for the whole file: nothing here reads the real clock, so the golden and the
@@ -37,11 +38,10 @@ const U = '00000000-0000-4000-8000-000000454820'
 describe.skipIf(!canRun)('display routes name a lost switch-day lookup (#4548)', () => {
   let pool: import('pg').Pool
   const today = PINNED_DAY
-  const MIDDAY = new Date(`${today}T12:00:00+10:00`)
   const SUP = '00000000-0000-4000-8000-000000454821'
 
+  holdClockAtMiddayOf(today, TZ)
   beforeAll(async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: MIDDAY })
     const client = await import('@/lib/data/postgres/client')
     await client.ensureSchema()
     pool = client.getPool()
@@ -51,7 +51,7 @@ describe.skipIf(!canRun)('display routes name a lost switch-day lookup (#4548)',
     const { seedShadowHistory } = await import('@/lib/health/__tests__/shadow-readiness-seed')
     await seedShadowHistory(pool, U, { end: today, days: 20, tz: TZ })
   }, 120_000)
-  afterAll(async () => { vi.useRealTimers(); if (canRun) await pool.query(`DELETE FROM users WHERE id = $1`, [U]) })
+  afterAll(async () => { if (canRun) await pool.query(`DELETE FROM users WHERE id = $1`, [U]) })
   beforeEach(() => { fail.method = null; fail.hits = 0 })
 
   const json = async (res: Response) => JSON.parse(JSON.stringify(await res.json())) as Record<string, unknown>

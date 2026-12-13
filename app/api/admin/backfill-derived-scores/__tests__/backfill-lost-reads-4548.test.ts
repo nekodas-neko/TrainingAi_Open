@@ -3,6 +3,7 @@
 // and the day stores what it always did. Real Postgres (skips without DATABASE_URL), made-up account,
 // no model call, the clock faked at one fixed local midday.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { shiftDateStr } from '@trainingai/shared/date-utils'
 
 const USER = '00000000-0000-4000-8000-000000454831'
@@ -30,8 +31,8 @@ describe.skipIf(!canRun)('the admin backfill and a lost read (#4548)', () => {
     `SELECT to_jsonb(d) - 'id' - 'user_id' - 'created_at' - 'updated_at' - 'computed_at' - 'training_load_evaluated_at' AS r
        FROM oura_daily_derived d WHERE user_id = $1 ORDER BY day`, [USER])).rows.map(x => x.r)
 
+  holdClockAtMiddayOf(today, TZ)
   beforeAll(async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${today}T12:00:00+10:00`) })
     const client = await import('@/lib/data/postgres/client')
     await client.ensureSchema()
     pool = client.getPool()
@@ -41,7 +42,6 @@ describe.skipIf(!canRun)('the admin backfill and a lost read (#4548)', () => {
     await seedShadowHistory(pool, USER, { end: today, days: 45, tz: TZ, seed: 4570 })
   }, 120_000)
   afterAll(async () => {
-    vi.useRealTimers()
     vi.restoreAllMocks()
     if (canRun) await pool.query(`DELETE FROM users WHERE id = $1`, [USER])
   })

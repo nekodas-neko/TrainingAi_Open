@@ -5,6 +5,7 @@
 // The clock is held at local midday of a fixed Monday, so the week of Monday 30 Nov is past its two grace
 // days and the week of 7 Dec (ended yesterday) is still inside them.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { fromZonedTime } from 'date-fns-tz'
 import { failRead, healRead } from '@/lib/__tests__/helpers/fail-once-repo'
 import { shiftDateStr } from '@trainingai/shared/date-utils'
@@ -53,8 +54,8 @@ describe.skipIf(!canRun)('walking plan with a lost read (#4546)', () => {
     return state
   }
 
+  holdClockAtMiddayOf(TODAY, TZ)
   beforeAll(async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: fromZonedTime(`${TODAY}T12:00:00`, TZ) })
     const client = await import('@/lib/data/postgres/client')
     await client.ensureSchema()
     pool = client.getPool()
@@ -76,7 +77,6 @@ describe.skipIf(!canRun)('walking plan with a lost read (#4546)', () => {
   })
 
   afterAll(async () => {
-    vi.useRealTimers()
     for (const u of [U, E]) await pool?.query(`DELETE FROM users WHERE id = $1`, [u])
   })
 

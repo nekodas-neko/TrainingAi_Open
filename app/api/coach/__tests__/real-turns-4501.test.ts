@@ -9,6 +9,7 @@
 // Made-up names and numbers only. The one wrapper around the repository is the failing-once read of
 // turn 2: it makes the real food tool see a read throw, and nothing else.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { gemini, text, functionCall, safetyStop } from '@/lib/ai/__tests__/helpers/fake-gemini'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { COACH_LOOP_STEPS, COACH_MAX_REFUSED_CHARTS, GUARD_REPLY_TEXT } from '@/lib/coach/step-limit'
@@ -67,10 +68,9 @@ describe.skipIf(!canRun)('whole Coach turns through the real route (#4501)', () 
   // The seed is dated `today` and the route works out "today" again on every turn. The clock is held
   // at local midday of that day (only `Date` is faked; timers and the database run as normal), so a
   // run that crosses Brisbane's midnight cannot read a different day than the one it seeded.
-  const MIDDAY = new Date(`${today}T12:00:00+10:00`)
 
+  holdClockAtMiddayOf(today, TZ)
   beforeAll(async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: MIDDAY })
     const client = await import('@/lib/data/postgres/client')
     await client.ensureSchema()
     pool = client.getPool()
@@ -112,7 +112,6 @@ describe.skipIf(!canRun)('whole Coach turns through the real route (#4501)', () 
   })
 
   afterAll(async () => {
-    vi.useRealTimers()
     await pool?.query(`DELETE FROM users WHERE id = $1`, [U])
     await pool?.query(`DELETE FROM exercise_library WHERE name = ANY($1)`, [[PRESS, ROW, LIFT]])
   })

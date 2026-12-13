@@ -6,6 +6,7 @@
 // the whole response and every `oura_daily_derived` row, minus ids and write stamps, must be identical.
 // (WRITE_GOLDEN_4548=<path> writes the file there; the source tree is write-guarded under test.)
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { resolve } from 'node:path'
@@ -70,8 +71,8 @@ describe.skipIf(!canRun)('the readiness payload withholds a row built on a lost 
   }
   const reset = async (user: string) => { await pool.query(`DELETE FROM oura_daily_derived WHERE user_id = $1`, [user]) }
 
+  holdClockAtMiddayOf(today, TZ)
   beforeAll(async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: MIDDAY })
     const client = await import('@/lib/data/postgres/client')
     await client.ensureSchema()
     pool = client.getPool()
@@ -87,7 +88,6 @@ describe.skipIf(!canRun)('the readiness payload withholds a row built on a lost 
   }, 120_000)
 
   afterAll(async () => {
-    vi.useRealTimers()
     if (canRun) for (const id of Object.values(ids)) await pool.query(`DELETE FROM users WHERE id = $1`, [id])
   })
 
