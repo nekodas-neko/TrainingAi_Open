@@ -104,4 +104,18 @@ describe.skipIf(!canRun)('a set log is written only into the caller\'s own sessi
     expect(after.sets - before.sets).toBe(1)
     expect(after.volume - before.volume).toBe(100)
   })
+
+  it('a new log or a replay aimed at the caller\'s own deleted workout writes nothing and answers not found (#4671)', async () => {
+    const sess = await newSession(A)
+    const logId = randomUUID(), setId = randomUUID()
+    await write(A, sess, logId, setId)
+    await pool.query(`UPDATE workout_sessions SET deleted_at = now() WHERE id = $1`, [sess])
+    const before = await stats(A)
+    const newLogId = randomUUID()
+    await expect(write(A, sess, newLogId)).rejects.toMatchObject({ name: 'NotFoundError' })
+    expect(await rows(newLogId)).toEqual({ logs: 0, sets: 0 })
+    await expect(write(A, sess, logId, setId)).rejects.toMatchObject({ name: 'NotFoundError' })
+    expect(await rows(logId)).toEqual({ logs: 1, sets: 1 })
+    expect(await stats(A)).toEqual(before)
+  })
 })

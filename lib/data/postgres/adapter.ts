@@ -1441,11 +1441,12 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       // so a log aimed at another account's session, or at none, writes no log, no sets and no totals
       // and answers as not found. It reads without a lock, so the lock rules further down stand, and it
       // also covers a replay that would re-file the caller's own log under another account's session
-      // through the upsert's `workout_session_id` update. One statement, as the replay read alone was.
+      // through the upsert's `workout_session_id` update. A deleted session counts as not owned (#4671), so the
+      // data layer refuses it on its own. One statement, as the replay read alone was.
       const probeRes = await tx.execute(sql`SELECT
           (SELECT ws.user_id FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id WHERE el.id = ${clientExerciseLogId} LIMIT 1) AS owner_id,
           EXISTS (SELECT 1 FROM exercise_logs WHERE id = ${clientExerciseLogId}) AS existed,
-          EXISTS (SELECT 1 FROM workout_sessions WHERE id = ${log.workoutSessionId} AND user_id = ${userId}) AS session_owned`)
+          EXISTS (SELECT 1 FROM workout_sessions WHERE id = ${log.workoutSessionId} AND user_id = ${userId} AND deleted_at IS NULL) AS session_owned`)
       const probe = (probeRes.rows as { owner_id: string | null; existed: boolean; session_owned: boolean }[])[0]
       const existing = probe.existed ? { ownerId: probe.owner_id } : undefined
       if (existing && existing.ownerId !== userId) {
