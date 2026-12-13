@@ -1,12 +1,12 @@
-// #4680: every answer a reaction route gives, each error branch included, carries
+// #4680, #4684: every answer a friends route gives, each error branch included, carries
 // `Cache-Control: private, no-store` (a 404 about an event names whose friend you are). The route
-// tests exercise most branches; this reads every `return` in every reaction route so a new or edited
+// tests exercise most branches; this reads every `return` in every route under app/api/friends so a new or edited
 // branch that forgets the header fails here even when no request reaches it.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-const ROOT = join(import.meta.dirname, '..')
+const ROOT = join(import.meta.dirname, '..', '..')
 
 function routeFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -33,11 +33,15 @@ function returnedExpression(rest: string): string {
   return rest.trim()
 }
 
-describe('friends’ reaction routes answer private, no-store on every branch', () => {
+// Returns inside a route file that are data for a later answer, not an answer: the leaderboard's date and
+// streak helpers and the row objects it maps. Anything else must go through noStore.
+const NOT_AN_ANSWER = /^(\{|dateStrMidnightInTz\(|computeDayStreak\()/
+
+describe('friends routes answer private, no-store on every branch', () => {
   const files = routeFiles(ROOT)
 
-  it('finds the three reaction routes', () => {
-    expect(files.length).toBeGreaterThanOrEqual(3)
+  it('finds every friends route', () => {
+    expect(files.length).toBeGreaterThanOrEqual(9)
   })
 
   for (const file of files) {
@@ -47,7 +51,8 @@ describe('friends’ reaction routes answer private, no-store on every branch', 
       const returns = source.split(/\breturn\b/).slice(1).map(returnedExpression)
       expect(returns.length).toBeGreaterThan(0)
       for (const expression of returns) {
-        expect(expression, `every returned answer goes through noStore: return ${expression}`).toMatch(/\bnoStore(Json)?\(/)
+        if (NOT_AN_ANSWER.test(expression)) continue
+        expect(expression, `every returned answer goes through noStore: return ${expression}`).toMatch(/\bnoStore(Json|Empty|NotFound)?\(/)
       }
     })
   }
