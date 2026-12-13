@@ -1,3 +1,4 @@
+import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 /**
  * #3896 step 5: the Coach's `lift_preference` domain — the first writer of `exercise_preferences`.
  *
@@ -453,14 +454,16 @@ function line(r: { sets: number; reps: number; weightKg: number | null; pct: num
 /** The card's measured lines, and the plans the change would rewrite. Shared by preview and apply. */
 function measure(ctx: Context, before: PrefColumns, after: PrefColumns, accepted: LiftChange[], setAtForPreview: Date) {
   const consequences: Consequence[] = []
-  const name = ctx.target.exerciseName
+  // #4630 review: stored names are shown one line each in the change text; the raw values stay for matching.
+  const name = promptSafeLine(ctx.target.exerciseName)
+  const sessionLabel = promptSafeLine(ctx.target.sessionName)
   const pref = toPreference({ ...after, oneShotSetAt: after.oneShotSetAt ?? (accepted.some(c => c.field === 'nextLoadStep' || c.field === 'setsDelta') ? setAtForPreview.toISOString() : before.oneShotSetAt) })
 
   const plan = ctx.plans.find(p => p.programSessionId === ctx.target.sessionId)
   if (ctx.target.phaseMode !== 'ai_dynamic') {
-    consequences.push({ kind: 'info', text: `Takes effect from your next ${ctx.target.sessionName}; the app works out the weight when you open it.` })
+    consequences.push({ kind: 'info', text: `Takes effect from your next ${sessionLabel}; the app works out the weight when you open it.` })
   } else if (!plan || !plan.prescription.exercises.some(e => e.sessionExerciseId === ctx.target.id)) {
-    consequences.push({ kind: 'info', text: `There is no plan for ${ctx.target.sessionName} yet. The next one is made with this change.` })
+    consequences.push({ kind: 'info', text: `There is no plan for ${sessionLabel} yet. The next one is made with this change.` })
   } else {
     const excluded = planExcluded(plan)
     const was = readRow(ctx, plan, plan.prescription, ctx.target.id)!
@@ -476,13 +479,13 @@ function measure(ctx: Context, before: PrefColumns, after: PrefColumns, accepted
       const fullClause = ` If you train full today, it uses the new ${changedRange && changedRest ? 'range and rest' : changedRange ? 'range' : 'rest'}.`
       consequences.push({
         kind: 'info',
-        text: `Your next ${ctx.target.sessionName} is ${excluded === 'baseline' ? 'a baseline test' : 'a deload'}, so it stays at ${line(was)}. This applies from the session after it.${fullTakesIt ? fullClause : ''}`,
+        text: `Your next ${sessionLabel} is ${excluded === 'baseline' ? 'a baseline test' : 'a deload'}, so it stays at ${line(was)}. This applies from the session after it.${fullTakesIt ? fullClause : ''}`,
       })
     } else {
       const now = readRow(ctx, plan, restatePlan(ctx, plan, pref), ctx.target.id)!
       const sameNumbers = now.sets === was.sets && now.reps === was.reps && now.pct === was.pct && now.restSec === was.restSec
       if (sameNumbers) {
-        consequences.push({ kind: 'info', text: `This doesn't change your next ${ctx.target.sessionName}: ${name} stays at ${line(was)}.` })
+        consequences.push({ kind: 'info', text: `This doesn't change your next ${sessionLabel}: ${name} stays at ${line(was)}.` })
         if (accepted.some(c => c.field === 'nextLoadStep') && !ctx.bodyweight) {
           consequences.push({ kind: 'warn', text: ctx.basisKg == null
             ? 'There is no 1RM for this lift yet, so a plate step has nothing to step from.'
@@ -493,14 +496,14 @@ function measure(ctx: Context, before: PrefColumns, after: PrefColumns, accepted
         }
       } else {
         const rest = now.restSec !== was.restSec ? `, rest ${now.restSec} s (was ${was.restSec} s)` : ''
-        consequences.push({ kind: 'good', text: `Next ${ctx.target.sessionName}: ${name} ${line(now)} (was ${line(was)})${rest}.` })
+        consequences.push({ kind: 'good', text: `Next ${sessionLabel}: ${name} ${line(now)} (was ${line(was)})${rest}.` })
       }
       const drives = prescriptionDrivesLoad(plan.prescription.phaseAction, plan.status)
         && !isAiPrescriptionPending(plan.periodization, { isAiDynamic: true, isBaselinePhase: plan.phase === 'baseline', underWay: plan.underWay }, new Date())
       if (!drives) consequences.push({ kind: 'info', text: 'That plan is still waiting to be accepted or remade; these are its numbers.' })
     }
   }
-  const others = [...new Set(ctx.slots.filter(x => x.programSessionId !== ctx.target.sessionId).map(x => x.sessionName))]
+  const others = [...new Set(ctx.slots.filter(x => x.programSessionId !== ctx.target.sessionId).map(x => promptSafeLine(x.sessionName)))]
   if (others.length > 0) consequences.push({ kind: 'info', text: `Also applies to ${name} in ${others.join(', ')}.` })
   for (const d of ['from_now_on', 'next_time'] as const) {
     const fields = accepted.filter(c => LIFT_PREFERENCE_DURATION[c.field] === d)
@@ -547,7 +550,7 @@ function nothingChanges(ctx: Context, after: PrefColumns, accepted: LiftChange[]
       ? 'One plate lighter would go under the lightest load the plan allows for this lift.'
       : 'One plate heavier would pass the top load for this lift in this phase.'
   })
-  return `Nothing changes: ${ctx.target.exerciseName} stays at ${line(was)}. ${[...new Set(reasons)].join(' ')}`
+  return `Nothing changes: ${promptSafeLine(ctx.target.exerciseName)} stays at ${line(was)}. ${[...new Set(reasons)].join(' ')}`
 }
 
 function nextPlanReps(ctx: Context): number | null {

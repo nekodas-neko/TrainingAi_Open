@@ -226,7 +226,7 @@ export function buildWidgetTools(
         const filtered = q ? matches.filter(e => e.name.toLowerCase().includes(q)) : matches
 
         return {
-          replacing: current.exerciseName,
+          replacing: promptSafeLine(current.exerciseName),
           avoidingInjuries: injured,
           candidates: filtered.slice(0, 12).map(e => ({
             id: e.id,

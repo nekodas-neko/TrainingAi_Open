@@ -584,9 +584,9 @@ export function buildChatTools(repo: WorkoutRepository, userId: string, tz: stri
         if (exerciseName) {
           const needle = exerciseName.toLowerCase()
           const filtered = rows.filter(r => r.exerciseName.toLowerCase().includes(needle))
-          return { exercise: exerciseName, ...aggregateExerciseHrTrend(filtered) }
+          return { exercise: promptSafeLine(exerciseName), ...aggregateExerciseHrTrend(filtered) }
         }
-        return { byExercise: summarizeHrByExercise(rows) }
+        return { byExercise: summarizeHrByExercise(rows.map(r => ({ ...r, exerciseName: promptSafeLine(r.exerciseName) }))) }
       },
     }),
 
