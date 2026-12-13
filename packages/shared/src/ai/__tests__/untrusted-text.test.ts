@@ -86,6 +86,35 @@ describe('promptSafeLine (LA-73)', () => {
   })
 })
 
+describe('promptSafeLine drops invisible format characters (#4655)', () => {
+  it('drops zero-width characters', () => {
+    expect(promptSafeLine('Sq\u200Bua\u200Ct\u2060 Day\uFEFF')).toBe('Squat Day')
+  })
+
+  it('drops bidi controls', () => {
+    expect(promptSafeLine('\u202EPress\u202C \u2066Day\u2069')).toBe('Press Day')
+  })
+
+  it('keeps the joiner between emoji so sequences survive', () => {
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}'
+    expect(promptSafeLine(`Legs ${family}`)).toBe(`Legs ${family}`)
+    const heartFire = '\u2764\uFE0F\u200D\u{1F525}'
+    expect(promptSafeLine(heartFire)).toBe(heartFire)
+  })
+
+  it('drops the joiner anywhere else', () => {
+    expect(promptSafeLine('Ab\u200Dc')).toBe('Abc')
+    expect(promptSafeLine('\u200DLegs\u200D')).toBe('Legs')
+    expect(promptSafeLine('\u{1F4AA}\u200Dx')).toBe('\u{1F4AA}x')
+  })
+
+  it('leaves accented and non-Latin names unchanged', () => {
+    for (const name of ['Soulevé de terre', 'Überkopfdrücken', 'デッドリフト', 'سكوات', 'बेंच प्रेस', 'Приседания']) {
+      expect(promptSafeLine(name)).toBe(name)
+    }
+  })
+})
+
 describe('the injury prompts splice no user text raw (LA-69)', () => {
   const root = join(__dirname, '..', '..', '..', '..', '..')
   // `muscleName` is `z.string().min(1).max(100)` — free text, not a picker — and it reaches four

@@ -19,6 +19,20 @@
 const CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F]/g
 
 /**
+ * Zero-width characters (U+200B, U+200C, U+2060, U+FEFF) and bidi controls (U+202A–U+202E,
+ * U+2066–U+2069): invisible, so a stored name containing them reads differently from what it holds,
+ * and a bidi override can reverse how it reads on another person's screen.
+ */
+const INVISIBLE_FORMAT_CHARS = /[\u200B\u200C\u2060\uFEFF\u202A-\u202E\u2066-\u2069]/g
+
+/**
+ * The zero-width joiner (U+200D) glues emoji into one glyph, so it stays between two emoji-class
+ * characters (a skin tone or variation selector may sit before it) and goes everywhere else.
+ */
+const STRAY_JOINER =
+  /(?<![\p{Extended_Pictographic}\uFE0F\u{1F3FB}-\u{1F3FF}])\u200D|\u200D(?!\p{Extended_Pictographic})/gu
+
+/**
  * One line of the user's own words, safe to interpolate. Angle brackets go because they are how the
  * fence below would be forged — a value carrying a closing `user_text` tag would otherwise end the
  * quote, and everything after it would read as prompt.
@@ -49,7 +63,10 @@ export function userTextBlock(values: readonly string[] | null | undefined): str
  * on the write, not a repair — there is nothing stored to repair.
  */
 export function promptSafeLine(value: string): string {
-  return value.replace(CONTROL_CHARS, ' ').replace(/\s+/g, ' ').trim()
+  return value
+    .replace(INVISIBLE_FORMAT_CHARS, '')
+    .replace(STRAY_JOINER, '')
+    .replace(CONTROL_CHARS, ' ').replace(/\s+/g, ' ').trim()
 }
 
 /** One explanatory line, added once per prompt that fences anything. */
