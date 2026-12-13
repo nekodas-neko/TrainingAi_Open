@@ -36,6 +36,9 @@ import { DeleteAccountSheet } from '../components/DeleteAccountSheet';
 import { SignOutSheet } from '../components/SignOutSheet';
 import { memberSinceLabel, moreCopy, targetWeightValue } from '../data/profile';
 import { useRewards } from '../../rewards/data/useRewards';
+import { unseenLabel } from '../../trials/data/friend-reactions';
+import { useUnseenReactions } from '../../trials/data/useFriendReactions';
+import { useTrialGateQuiet } from '../../trials/data/useTrials';
 import { LevelHeader } from '../../rewards/components/LevelHeader';
 import { AchievementsSection } from '../../rewards/components/AchievementsSection';
 import { TrophyCase } from '../../rewards/components/TrophyCase';
@@ -86,6 +89,8 @@ export function MoreScreen({
     seasons = useWorkoutResource(seasonsSpec);
   const user = profile.data?.user;
   const adminPending = useAdminPending();
+  // The Friends' reactions trial (#4680): the count of new cheers on the Friends entry; nothing is read while it is off.
+  const newReactions = unseenLabel(useUnseenReactions(useTrialGateQuiet('friends-reactions')));
   const name =
     typeof user?.displayName === 'string'
       ? user.displayName
@@ -131,7 +136,7 @@ export function MoreScreen({
           value={tab}
           options={[
             { value: 'profile', label: 'Profile' },
-            { value: 'friends', label: 'Friends' },
+            { value: 'friends', label: newReactions ? `Friends (${newReactions})` : 'Friends' },
           ]}
           onChange={setTab}
           appearance="tabs"

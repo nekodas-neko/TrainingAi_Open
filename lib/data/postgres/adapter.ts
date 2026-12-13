@@ -132,8 +132,10 @@ import type { Supplement, SupplementWithStatus, SupplementDose, SupplementVial }
 import * as n from './slices/nutrition'
 import * as mp from './slices/meal-plans'
 import * as social from './slices/social'
+import * as friendReactions from './slices/friend-reactions'
 import * as trainer from './slices/trainer'
 import type { AssignProgramBody } from '@trainingai/shared/validation/trainer'
+import type { AddReactionBody } from '@trainingai/shared/validation/friend-reactions'
 import * as prog from './slices/programs'
 import * as period from './slices/periodization'
 import { getSessionReadLogs } from './slices/session-read'
@@ -5700,6 +5702,12 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async declineFriendRequest(friendshipId: string, userId: string) { return social.declineFriendRequest(this.db, friendshipId, userId) }
   async removeFriend(friendshipId: string, userId: string) { return social.removeFriend(this.db, friendshipId, userId) }
   async getFriendIds(userId: string) { return social.getFriendIds(this.db, userId) }
+
+  // ── Friends' reactions (delegated to slices/friend-reactions.ts, #4680) ──
+  async addFriendReaction(viewerId: string, body: AddReactionBody) { return friendReactions.addFriendReaction(this.db, viewerId, body) }
+  async removeFriendReaction(viewerId: string, reactionId: string) { return friendReactions.removeFriendReaction(this.db, viewerId, reactionId) }
+  async listFriendReactions(viewerId: string, since: string | null) { return friendReactions.listFriendReactions(this.db, viewerId, since) }
+  async countUnseenFriendReactions(viewerId: string, since: string | null) { return friendReactions.countUnseenFriendReactions(this.db, viewerId, since) }
 
   // ── Trainer role (delegated to slices/trainer.ts, #2300) ──────────────────
   async requestTrainee(trainerId: string, emailOrCode: string) { return trainer.requestTrainee(this.db, trainerId, emailOrCode) }

@@ -76,6 +76,8 @@ export const SOFT_DELETED: Record<string, string> = {
   supplement_vials: 'deleted_at',
   supplements: 'deleted_at',
   workout_sessions: 'deleted_at',
+  // #4680: a reaction the person took back
+  friend_reactions: 'deleted_at',
 }
 
 export const EXPORTED: Record<string, ExportScope> = {
@@ -122,6 +124,8 @@ export const EXPORTED: Record<string, ExportScope> = {
   oura_tags: { kind: 'user_id' },
   oura_workouts: { kind: 'user_id' },
   personal_records: { kind: 'user_id' },
+  // #4680: the reactions this person gave and the ones they received, as they see them; the other account is an opaque uuid
+  friend_reactions: { kind: 'via', predicate: '(t.from_user_id = $1 OR t.to_user_id = $1)' },
   // #4145: a set made for a deleted program stays in the database for an Undo, and leaves the export with it.
   phase_sets: { kind: 'via', predicate: 't.user_id = $1 AND (t.owner_program_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.programs p WHERE p.id = t.owner_program_id AND p.deleted_at IS NOT NULL))' },
   plan_meal_answers: { kind: 'user_id' },

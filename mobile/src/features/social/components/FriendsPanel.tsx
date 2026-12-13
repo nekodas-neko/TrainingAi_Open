@@ -1,5 +1,6 @@
 import { timeAgo } from '@trainingai/shared/format/time-ago';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
+import { View } from 'react-native';
 import { Pressable } from '../../../shared/ui/Pressable';
 import { TouchSurface } from '../../../shared/ui/TouchSurface';
 import {
@@ -9,6 +10,7 @@ import {
   Badge,
   Card,
   Icon,
+  IconButton,
   SegmentedControl,
   StableContent,
   Stack,
@@ -31,6 +33,8 @@ import {
 } from '../data/models';
 import { ManageFriendsSheet } from './ManageFriendsSheet';
 import { feedIconName, leaderIconName } from '../data/feed-icons';
+import { myCheer } from '../../trials/data/friend-reactions';
+import { useFriendReactionControls } from '../../trials/data/useFriendReactions';
 function relative(iso: string) {
   return timeAgo(iso) ?? 'Date unavailable';
 }
@@ -46,6 +50,8 @@ export function FriendsPanel({
     [manage, setManage] = useState(false),
     [period, setPeriod] = useState<Period>('weekly'),
     [metric, setMetric] = useState<Metric>('sessions');
+  // The Friends' reactions trial (#4680): off, this reads nothing and the rows below are drawn as they always were.
+  const reactions = useFriendReactionControls();
   const friends = useWorkoutResource(friendsSpec),
     feed = useWorkoutResource(feedSpec, view === 'feed'),
     leaderboard = useWorkoutResource(leaderboardSpec, view === 'leaderboard');
@@ -147,17 +153,26 @@ export function FriendsPanel({
                   const user = feed.data!.users[event.userId];
                   const displayName = user?.displayName ?? event.displayName;
                   const equippedTitle = user?.equippedTitle ?? event.equippedTitle;
-                  return (
+                  // A cheer goes only on a row the server named (a record or a finished workout), and only with the trial on.
+                  const target =
+                    reactions.on && event.eventKind && event.eventId
+                      ? { kind: event.eventKind, id: event.eventId }
+                      : null;
+                  const mine = target ? myCheer(reactions.reactions, target.kind, target.id) : null;
+                  const row = (
                     <Pressable
-                      key={`${event.userId}:${event.occurredAt}:${index}`}
                       accessibilityRole="button"
                       accessibilityLabel={`${displayName}: ${feedText(event)}`}
                       onPress={() => openProfile(event.userId)}
-                      style={{
-                        borderBottomWidth: 1,
-                        borderBottomColor: theme.colors.border,
-                        paddingVertical: theme.spacing.md,
-                      }}
+                      style={
+                        target
+                          ? { flex: 1, paddingVertical: theme.spacing.md }
+                          : {
+                              borderBottomWidth: 1,
+                              borderBottomColor: theme.colors.border,
+                              paddingVertical: theme.spacing.md,
+                            }
+                      }
                     >
                       <Stack direction="row" align="flex-start">
                         <Avatar
@@ -187,6 +202,33 @@ export function FriendsPanel({
                         </Stack>
                       </Stack>
                     </Pressable>
+                  );
+                  const key = `${event.userId}:${event.occurredAt}:${index}`;
+                  if (!target) return <Fragment key={key}>{row}</Fragment>;
+                  return (
+                    <View
+                      key={key}
+                      style={{ borderBottomWidth: 1, borderBottomColor: theme.colors.border }}
+                    >
+                      <Stack direction="row" align="flex-start">
+                        {row}
+                        <View style={{ paddingTop: theme.spacing.xs }}>
+                          <IconButton
+                            icon="thumbsUp"
+                            label={mine ? `Take back your cheer for ${displayName}` : `Cheer ${displayName}`}
+                            tone={mine ? 'brand' : 'muted'}
+                            selected={!!mine}
+                            busy={reactions.busyId === target.id}
+                            onPress={() => void reactions.toggle(target.kind, target.id)}
+                          />
+                        </View>
+                      </Stack>
+                      {reactions.problem?.eventId === target.id && (
+                        <AppText variant="micro" tone="danger" accessibilityRole="alert">
+                          {reactions.problem.text}
+                        </AppText>
+                      )}
+                    </View>
                   );
                 })
               ) : (

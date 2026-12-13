@@ -7,6 +7,7 @@ import { coreSpecs, foodLogsSpec } from '../../nutrition/data/models';
 import { nutritionTargetsSpec } from './streaks-trial';
 import { raceRunsSpec } from './race-trial';
 import { assignedToMeSpec, relationshipsSpec } from './trainer-models';
+import { reactionsSpec, unseenSpec } from './friend-reactions';
 
 type View = Parameters<WorkoutResources['forgetViews']>[0][number];
 
@@ -52,6 +53,9 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'race-times': () => [{ path: raceRunsSpec.path, query: raceRunsSpec.query }],
   // Both views belong to this trial alone; the programs list it also reads is the app's own.
   'training-others': () => [relationshipsSpec, assignedToMeSpec].map(({ path }) => ({ path })),
+  // The reactions list and the new-reaction count (one saved copy per cursor) belong to this trial alone. The
+  // phone's place in the list is a time the server gave, not a read, and stays.
+  'friends-reactions': () => [{ path: reactionsSpec.path }, { path: unseenSpec(null).path, queryMatches: () => true }],
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);

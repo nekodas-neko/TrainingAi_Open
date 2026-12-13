@@ -24,6 +24,8 @@ import type {
   TrainerRelationship, TrainerRelationships, AssignedProgramSummary, ReceivedProgramAssignment,
 } from '@trainingai/shared/types/trainer'
 import type { AssignProgramBody } from '@trainingai/shared/validation/trainer'
+import type { AddReactionBody, ReactionEventKind, ReactionKind } from '@trainingai/shared/validation/friend-reactions'
+import type { FriendReactionList } from './postgres/slices/friend-reactions'
 import type { AccountDeletionResult, AdminWipeGuard, AdminWipeAudit } from './postgres/slices/account-deletion'
 import type { SetAdminOutcome } from './postgres/slices/admin-grants'
 import type {
@@ -1288,6 +1290,14 @@ export interface WorkoutRepository {
   declineFriendRequest(friendshipId: string, userId: string): Promise<void>
   removeFriend(friendshipId: string, userId: string): Promise<void>
   getFriendIds(userId: string): Promise<string[]>
+  /** #4680: react to a friend's record or finished session; 404 for anything the feed would not show. */
+  addFriendReaction(viewerId: string, body: AddReactionBody): Promise<{ created: boolean; reaction: { id: string; eventKind: ReactionEventKind; eventId: string; kind: ReactionKind; createdAt: string } }>
+  /** Take back your own reaction (a tombstone); 404 when it is not yours or already gone. */
+  removeFriendReaction(viewerId: string, reactionId: string): Promise<void>
+  /** Reactions the caller gave and received between current friends, optionally after `since`. */
+  listFriendReactions(viewerId: string, since: string | null): Promise<FriendReactionList>
+  /** Reactions on the caller's own events made after `since` (all when null). */
+  countUnseenFriendReactions(viewerId: string, since: string | null): Promise<number>
   /**
    * The saved meals of the other end of `friendshipId`, or `null` — one answer for every refusal
    * (no such friendship, not mine, still pending, friend has not opted in), so a caller cannot tell

@@ -110,6 +110,13 @@ export const TRIALS = [
     screen: 'more-trial-protein',
   },
   {
+    id: 'friends-reactions',
+    name: 'Friends’ reactions',
+    sentence:
+      'A tap to cheer a friend’s record or finished workout in their activity, and the list of who cheered yours. A count of new ones shows on Friends.',
+    screen: 'more-trial-reactions',
+  },
+  {
     id: 'streaks',
     name: 'Streaks beyond lifting',
     sentence: 'Streaks for hitting your protein target, sleeping 7 hours or more and hitting your steps goal, with missed days allowed.',

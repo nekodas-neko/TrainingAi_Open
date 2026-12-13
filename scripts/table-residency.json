@@ -42,6 +42,7 @@
     "food_items": {"class":"DEVICE-FIRST","note":"local write + outbox push + delta pull. No user-facing delete path. `deleted_at` (#2417) marks a look-alike merged into its keeper; set only by the admin merge job"},
     "food_logs": {"class":"DEVICE-FIRST","note":"local write + outbox push + delta pull"},
     "friendships": {"class":"SERVER-ONLY","note":"social; writer: social.ts"},
+    "friend_reactions": {"class":"SERVER-ONLY","note":"social (#4680): reactions on a friend's record or finished session, behind the Friends' reactions Trial; the phone reads them over the API and holds none; writer: slices/friend-reactions.ts"},
     "trainer_program_assignments": {"class":"SERVER-ONLY","note":"trainer role (#2300): which program a trainer built for which trainee; writer: slices/trainer.ts"},
     "trainer_relationships": {"class":"SERVER-ONLY","note":"trainer role (#2300): trainer requests, trainee accepts, either revokes; writer: slices/trainer.ts"},
     "goal_recommendations": {"class":"SERVER-ONLY","note":"derived / AI; writer: adapter.ts"},

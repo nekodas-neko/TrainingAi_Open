@@ -519,3 +519,38 @@ BEGIN
     END LOOP;
   END IF;
 END $$;
+
+-- ── Trials: friends' reactions (#4680). Made-up cheers: the preview user's Back Squat record was
+--    cheered by two friends, and the preview user cheered the first friend's latest finished session,
+--    so the trial's list, a given cheer and the count on Friends all have something to show. Every
+--    insert skips what is already there. ────────────────────────────────────────────────────────
+DO $$
+DECLARE
+  uid   uuid;
+  fid   uuid;
+  lid   uuid;
+  pr    uuid;
+  ws    uuid;
+BEGIN
+  SELECT id INTO uid FROM users WHERE email = 'test@local.dev';
+  SELECT id INTO fid FROM users WHERE email = 'friend@local.dev';
+  SELECT id INTO lid FROM users WHERE email = 'lifter@local.dev';
+  IF uid IS NULL OR fid IS NULL OR lid IS NULL THEN
+    RETURN;
+  END IF;
+  SELECT id INTO pr FROM personal_records WHERE user_id = uid AND exercise_name = 'Back Squat';
+  IF pr IS NOT NULL THEN
+    INSERT INTO friend_reactions (event_kind, event_id, from_user_id, to_user_id, reaction_kind, created_at)
+    VALUES ('pr', pr, fid, uid, 'cheer', now() - interval '2 hours'),
+           ('pr', pr, lid, uid, 'cheer', now() - interval '26 hours')
+    ON CONFLICT DO NOTHING;
+  END IF;
+  SELECT id INTO ws FROM workout_sessions
+   WHERE user_id = fid AND completed_at IS NOT NULL AND deleted_at IS NULL
+   ORDER BY started_at DESC LIMIT 1;
+  IF ws IS NOT NULL THEN
+    INSERT INTO friend_reactions (event_kind, event_id, from_user_id, to_user_id, reaction_kind)
+    VALUES ('session', ws, uid, fid, 'cheer')
+    ON CONFLICT DO NOTHING;
+  END IF;
+END $$;
