@@ -1,3 +1,4 @@
+import { withFaultAnswers } from '@/lib/api/fault-answers'
 import { noStore, noStoreJson } from '@/lib/api/no-store'
 import { refusalResponse, isRefusal, invalidBodyResponse } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
@@ -12,7 +13,7 @@ const MAX_BODY_BYTES = 1024
 
 /** Reactions the caller gave and received between current friends, newest first. `?since=` is the
  *  `asOf` of an earlier answer. */
-export async function GET(req: Request) {
+async function handleGet(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
   if (!rateLimit(`friend-reactions-list:${session.user.id}`, 60, 60 * 1000)) {
@@ -31,7 +32,7 @@ export async function GET(req: Request) {
 }
 
 /** React to a friend's personal record or finished session. */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
   if (!rateLimit(`friend-reactions-add:${session.user.id}`, 60, 60 * 1000)) {
@@ -55,3 +56,6 @@ export async function POST(req: Request) {
     return noStore(refusalResponse(e, 'Could not add that reaction'))
   }
 }
+
+export const GET = withFaultAnswers('/api/friends/reactions', handleGet)
+export const POST = withFaultAnswers('/api/friends/reactions', handlePost)

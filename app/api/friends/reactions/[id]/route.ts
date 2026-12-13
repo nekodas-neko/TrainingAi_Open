@@ -1,3 +1,4 @@
+import { withFaultAnswers } from '@/lib/api/fault-answers'
 import { noStore, noStoreJson } from '@/lib/api/no-store'
 import { refusalResponse, isRefusal } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
@@ -7,7 +8,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { isUuid } from '@trainingai/shared/validation/uuid'
 
 /** Take back your own reaction. A reaction that is not yours, or is already gone, is a 404. */
-export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handleDelete(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
   if (!rateLimit(`friend-reactions-remove:${session.user.id}`, 60, 60 * 1000)) {
@@ -23,3 +24,5 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
     return noStore(refusalResponse(e, 'Could not remove that reaction'))
   }
 }
+
+export const DELETE = withFaultAnswers('/api/friends/reactions/[id]', handleDelete)

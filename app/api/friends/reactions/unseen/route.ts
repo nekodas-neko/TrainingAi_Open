@@ -1,3 +1,4 @@
+import { withFaultAnswers } from '@/lib/api/fault-answers'
 import { noStore, noStoreJson } from '@/lib/api/no-store'
 import { refusalResponse, isRefusal } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
@@ -7,7 +8,7 @@ import { rateLimit } from '@/lib/rate-limit'
 import { ReactionSinceSchema } from '@trainingai/shared/validation/friend-reactions'
 
 /** How many reactions on the caller's own events arrived after `?since=` (all of them without it). */
-export async function GET(req: Request) {
+async function handleGet(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
   if (!rateLimit(`friend-reactions-unseen:${session.user.id}`, 60, 60 * 1000)) {
@@ -24,3 +25,5 @@ export async function GET(req: Request) {
     return noStore(refusalResponse(e, 'Could not count reactions'))
   }
 }
+
+export const GET = withFaultAnswers('/api/friends/reactions/unseen', handleGet)

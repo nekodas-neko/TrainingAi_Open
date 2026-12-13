@@ -1,3 +1,4 @@
+import { withFaultAnswers } from '@/lib/api/fault-answers'
 import { noStore, noStoreJson, noStoreEmpty } from '@/lib/api/no-store'
 import { refusalResponse, isRefusal, invalidUuidResponse, tooManyRequests } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
@@ -9,7 +10,7 @@ import { rateLimit } from '@/lib/rate-limit'
 // One action string.
 const MAX_BODY_BYTES = 4 * 1024
 
-export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handlePatch(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
   if (!rateLimit(`${session.user.id}:friends-write`, 30, 60_000)) return noStore(tooManyRequests())
@@ -40,7 +41,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
 }
 
-export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handleDelete(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
   if (!rateLimit(`${session.user.id}:friends-write`, 30, 60_000)) return noStore(tooManyRequests())
@@ -51,3 +52,6 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
   await repo.removeFriend(id, session.user.id)
   return noStoreEmpty()
 }
+
+export const PATCH = withFaultAnswers('/api/friends/[id]', handlePatch)
+export const DELETE = withFaultAnswers('/api/friends/[id]', handleDelete)

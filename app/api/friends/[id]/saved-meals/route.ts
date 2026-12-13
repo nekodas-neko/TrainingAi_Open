@@ -1,3 +1,4 @@
+import { withFaultAnswers } from '@/lib/api/fault-answers'
 import { noStore, noStoreJson } from '@/lib/api/no-store'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
@@ -24,7 +25,7 @@ const noStoreNotFound = () => noStoreJson({ error: 'Not found' }, { status: 404 
  * copy goes through `saveSharedMealToLibrary` on the device, which is why nothing here is writable.
  * `savedAt` is `createdAt`, since `saved_meals` has no edit time.
  */
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handleGet(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
   const userId = session?.user?.id
   if (!userId) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
@@ -55,3 +56,5 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     return noStoreJson({ error: 'Could not load that library' }, { status: 500 })
   }
 }
+
+export const GET = withFaultAnswers('/api/friends/[id]/saved-meals', handleGet)
