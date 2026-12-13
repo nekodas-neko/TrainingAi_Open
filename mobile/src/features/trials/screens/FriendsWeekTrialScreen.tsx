@@ -83,8 +83,8 @@ export function FriendsWeekTrialScreen({ onBack }: { onBack: () => void }) {
               )}
               {card.records.length > 0 && (
                 <AppText style={{ fontVariant: ['tabular-nums'] }}>
-                  Personal records:{' '}
-                  {card.records.map((row) => `${row.name} ${row.count}`).join(', ')}
+                  Records in the recent feed:{' '}
+                  {card.records.map((row) => `${row.name}: ${row.count}`).join(', ')}
                 </AppText>
               )}
               {card.streaks.length > 0 && (

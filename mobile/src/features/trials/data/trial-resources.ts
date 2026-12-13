@@ -23,13 +23,13 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // Strength levels reads only views the rest of the app reads (records, the body overview Profile reads, profile).
   'strength-levels': () => [],
   'your-month': yearRows,
-  // Both views belong to this trial alone; the programs list it also reads is the app's own.
   // Read through views the rest of the app keeps (leaderboard, feed, friends, records, achievements) or holds in
   // memory only (a friend's lifts and profile are never saved), so a trial turned off has nothing to forget.
   'friends-week': () => [],
   'streak-watch': () => [],
   'collection-compare': () => [],
   'lift-compare': () => [],
+  // Both views belong to this trial alone; the programs list it also reads is the app's own.
   'training-others': () => [relationshipsSpec, assignedToMeSpec].map(({ path }) => ({ path })),
 };
 

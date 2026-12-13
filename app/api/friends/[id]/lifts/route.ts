@@ -9,7 +9,7 @@ import { rateLimit } from '@/lib/rate-limit'
 const NO_STORE = { 'Cache-Control': 'private, no-store' }
 
 /**
- * Every refusal is this one response: no friendship, a pending or declined one, an unknown id and
+ * Every refusal is this one response: no friendship, a pending one, an unknown id and
  * the viewer's own id must be indistinguishable, or the caller learns who exists and who has asked
  * whom.
  */
