@@ -73,7 +73,7 @@ describe('GET /api/nutrition/counted-days', () => {
     expect(await res.json()).toHaveLength(8)
   })
 
-  it('returns the N days ending yesterday and then today, flagged, with completion times', async () => {
+  it('returns the N days ending yesterday and then today, flagged, with whether logging is complete', async () => {
     const yesterday = shiftDateStr(today, -1)
     foodByUser['acct-a'] = [{ date: yesterday, calories: 2100, proteinG: 120, carbsG: 200, fatG: 70 }]
     checkinsByUser['acct-a'] = [
@@ -88,10 +88,10 @@ describe('GET /api/nutrition/counted-days', () => {
     expect(last).toMatchObject({ date: today, isToday: true })
     expect(rows.filter((r: { isToday: boolean }) => r.isToday)).toHaveLength(1)
     expect(rows.at(-2)).toEqual({
-      date: yesterday, isToday: false, calories: 2100, proteinG: 120, foodLoggingCompletedAt: '2026-12-08T11:00:00.000Z',
+      date: yesterday, isToday: false, calories: 2100, proteinG: 120, foodLoggingComplete: true,
     })
-    // A day with nothing logged is a gap (null), never a zero; a check-in without the mark is null.
-    expect(rows[0]).toEqual({ date: shiftDateStr(today, -7), isToday: false, calories: null, proteinG: null, foodLoggingCompletedAt: null })
+    // A day with nothing logged is a gap (null), never a zero; a check-in without the mark is not complete.
+    expect(rows[0]).toEqual({ date: shiftDateStr(today, -7), isToday: false, calories: null, proteinG: null, foodLoggingComplete: false })
   })
 
   it('never shows another account’s days', async () => {
@@ -102,7 +102,7 @@ describe('GET /api/nutrition/counted-days', () => {
     const rows = await (await call()).json()
     const row = rows.find((r: { date: string }) => r.date === yesterday)
     expect(row.calories).toBe(1800)
-    expect(row.foodLoggingCompletedAt).toBeNull()
+    expect(row.foodLoggingComplete).toBe(false)
     expect(JSON.stringify(rows)).not.toContain('3300')
   })
 

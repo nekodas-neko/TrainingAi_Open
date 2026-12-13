@@ -4,25 +4,29 @@ import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { DEFAULT_TZ, shiftDateStr, todayInTz } from '@trainingai/shared/date-utils'
 import { countedNutritionByDay } from '@/lib/health/counted-nutrition'
+import { foodLoggingCoverage } from '@/lib/nutrition/logging-completeness'
 import { reportServerError } from '@/lib/observability'
 import { rateLimit } from '@/lib/rate-limit'
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' }
 
 /**
- * Strict, and fed only the `days` parameter below: any other key in the URL is never parsed, so a client
- * that sends one more parameter still reads (an unknown key is dropped, not refused).
+ * Fed only the `days` parameter below: the schema is built from that one value, so any other key in the
+ * URL is never read and a client that sends one more parameter still gets its answer (it is dropped, not
+ * refused). `.strict()` guards the object this route builds, not the URL.
  */
 const querySchema = z.object({ days: z.coerce.number().int().min(7).max(14) }).strict()
 
 /**
  * The last N local days ending yesterday, then today flagged `isToday` (still being logged, so the
- * reader leaves it out of any weekly figure), each with its counted calories and protein and the time
- * the person marked the day's food log complete. Read-only; the weekly reality check trial reads it.
+ * reader leaves it out of any weekly figure), each with its counted calories and protein and whether
+ * the day's food log is complete. Read-only; the weekly reality check trial reads it.
  *
  * The counting is `countedNutritionByDay`, the one `/api/nutrition/weekly-summary` reads, so the two
- * agree on every day they share. A day with nothing logged and no counted estimate has null figures
- * (a gap, not a zero). The owner is the session's user, never a parameter.
+ * agree on every day they share. "Complete" is `foodLoggingCoverage`, the one rule
+ * `energy-balance-service` uses: the evening check-in mark or meal-level completeness. A day with nothing
+ * logged and no counted estimate has null figures (a gap, not a zero), unless it is confirmed complete with
+ * zero intake, which is a logged day at 0. The owner is the session's user, never a parameter.
  */
 export async function GET(req: Request) {
   const session = await auth()
@@ -48,19 +52,20 @@ export async function GET(req: Request) {
       countedNutritionByDay(repo, userId, from, today),
       repo.listDayCheckins(userId, from, today, 'evening'),
     ])
-    const completedAt = new Map<string, string>()
-    for (const c of checkins) {
-      if (c.foodLoggingCompletedAt != null) completedAt.set(c.logDate, new Date(c.foodLoggingCompletedAt).toISOString())
-    }
+    const { complete, zeroIntake } = await foodLoggingCoverage(
+      repo, userId, from, today,
+      checkins.filter(c => c.foodLoggingCompletedAt != null).map(c => c.logDate),
+    )
     const rows = Array.from({ length: days + 1 }, (_, i) => shiftDateStr(from, i)).map(date => {
       const isToday = date === today
       const day = counted.get(date)
+      const confirmedZero = !day && zeroIntake.has(date)
       return {
         date,
         isToday,
-        calories: day ? day.calories : null,
-        proteinG: day ? day.proteinG : null,
-        foodLoggingCompletedAt: completedAt.get(date) ?? null,
+        calories: day ? day.calories : confirmedZero ? 0 : null,
+        proteinG: day ? day.proteinG : confirmedZero ? 0 : null,
+        foodLoggingComplete: complete.has(date),
       }
     })
     return NextResponse.json(rows, { headers: NO_STORE })

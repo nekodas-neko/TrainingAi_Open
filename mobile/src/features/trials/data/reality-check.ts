@@ -1,24 +1,24 @@
 import { z } from 'zod';
-import { normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
+import { formatDateDisplay, normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
 import { formatKcal } from '@trainingai/shared/format/number';
 import { formatKg } from '@trainingai/shared/format/units';
 import { plural } from '@trainingai/shared/format/plural';
 import { computeWeightRateFit } from '@trainingai/shared/health/long-term-goal-progress';
 import { MIN_WEIGH_INS } from '@trainingai/shared/nutrition/adaptive-tdee';
-import { KCAL_PER_KG } from '@trainingai/shared/nutrition/tdee-adaptation';
 
 /**
  * Weekly reality check (#4612): the last complete week and the one before, side by side. It adds no
  * formula. The trend is `computeWeightRateFit` over each week's weigh-ins (the regression slope, the app's
- * own; "trend" here means that and nothing smoother), the energy constant is `KCAL_PER_KG`, the weigh-in
- * floor is `MIN_WEIGH_INS`, and the days come from `/api/nutrition/counted-days`, which counts calories
- * by the rule `/api/nutrition/weekly-summary` uses. Read-only; it never advises a change to a target.
+ * own; "trend" here means that and nothing smoother), the weigh-in floor is `MIN_WEIGH_INS`, and the days
+ * come from `/api/nutrition/counted-days`, which counts calories by the rule `/api/nutrition/weekly-summary`
+ * uses and marks a day complete by the rule the energy balance uses. It shows no expenditure figure: the
+ * app's one maintenance estimate (`estimateMaintenance`) has gates this screen does not. Read-only; it
+ * never advises a change to a target.
  */
 export const WEEK_DAYS = 7;
 export const REALITY_DAYS = WEEK_DAYS * 2;
 /** Days marked complete a week needs before its intake is used. */
 export const MIN_COMPLETE_DAYS = 4;
-export const REALITY_ENERGY_NOTE = `Weight change is turned into energy at ${formatKcal(KCAL_PER_KG)} per kg.`;
 
 const n = z.number().finite();
 export const countedDaysSchema = z.array(
@@ -28,7 +28,7 @@ export const countedDaysSchema = z.array(
       isToday: z.boolean(),
       calories: n.nullable(),
       proteinG: n.nullable(),
-      foodLoggingCompletedAt: z.string().nullable(),
+      foodLoggingComplete: z.boolean(),
     })
     .passthrough(),
 );
@@ -55,12 +55,10 @@ export type WeekFigures = {
   weighIns: number;
   /** Change in the weight trend over the seven days, kg; null when no trend can be fitted. */
   trendKg: number | null;
-  /** The energy the trend equals, kcal a day (positive is a surplus); null without a trend. */
-  balanceKcal: number | null;
-  /** Average intake minus the balance; null unless the week is reliable. */
-  impliedBurnKcal: number | null;
-  /** Why the implied figure is withheld, in words; empty when it is shown. */
-  unreliable: string;
+  /** Why the trend is not reliable, in words about the weigh-ins only; empty when it is. */
+  trendUnreliable: string;
+  /** Why the intake average is not reliable, in words about the days marked complete only; empty when it is. */
+  intakeUnreliable: string;
 };
 
 /** The two weeks, oldest first: the week before the last complete week, then the last complete week. */
@@ -74,7 +72,7 @@ export function weekRanges(today: string) {
 
 export function weekFigures(range: { from: string; to: string }, days: readonly CountedDay[], body: readonly BodyRow[]): WeekFigures {
   const inWeek = days.filter((d) => !d.isToday && d.date >= range.from && d.date <= range.to);
-  const complete = inWeek.filter((d) => d.foodLoggingCompletedAt != null);
+  const complete = inWeek.filter((d) => d.foodLoggingComplete);
   const counted = complete.filter((d) => d.calories !== null);
   const avgIntakeKcal = counted.length > 0 ? counted.reduce((sum, d) => sum + (d.calories as number), 0) / counted.length : null;
   const points = body.flatMap((row) => {
@@ -87,21 +85,22 @@ export function weekFigures(range: { from: string; to: string }, days: readonly 
   const fit = computeWeightRateFit(points);
   const weighIns = fit?.weighIns ?? points.length;
   const trendKg = fit ? fit.slopeKgPerDay * WEEK_DAYS : null;
-  const balanceKcal = fit ? fit.slopeKgPerDay * KCAL_PER_KG : null;
-  const reasons: string[] = [];
-  if (weighIns < MIN_WEIGH_INS || !fit) reasons.push(`only ${plural(weighIns, 'weigh-in', 'weigh-ins')} (${MIN_WEIGH_INS} needed)`);
-  if (complete.length < MIN_COMPLETE_DAYS) reasons.push(`logging marked complete on ${complete.length} of ${WEEK_DAYS} days (${MIN_COMPLETE_DAYS} needed)`);
-  const reliable = reasons.length === 0 && avgIntakeKcal !== null && balanceKcal !== null;
-  return {
-    ...range,
-    completeDays: complete.length,
-    avgIntakeKcal,
-    weighIns,
-    trendKg,
-    balanceKcal,
-    impliedBurnKcal: reliable ? avgIntakeKcal - balanceKcal : null,
-    unreliable: reliable ? '' : reasons.join(' and '),
-  };
+  const trendUnreliable =
+    weighIns < MIN_WEIGH_INS || !fit ? `only ${plural(weighIns, 'weigh-in', 'weigh-ins')} (${MIN_WEIGH_INS} needed)` : '';
+  const intakeUnreliable =
+    complete.length < MIN_COMPLETE_DAYS || avgIntakeKcal === null
+      ? `logging marked complete on ${complete.length} of ${WEEK_DAYS} days (${MIN_COMPLETE_DAYS} needed)`
+      : '';
+  return { ...range, completeDays: complete.length, avgIntakeKcal, weighIns, trendKg, trendUnreliable, intakeUnreliable };
+}
+
+/** "7–13 Dec" within a month, "29 Nov – 5 Dec" across two: the app's own day names, from `formatDateDisplay`. */
+export function weekLabel(from: string, to: string): string {
+  const start = formatDateDisplay(from, 'short');
+  const end = formatDateDisplay(to, 'short');
+  const [startDay, ...startMonth] = start.split(' ');
+  const endMonth = end.split(' ').slice(1).join(' ');
+  return startMonth.join(' ') === endMonth && startMonth.length > 0 ? `${startDay}–${end}` : `${start} – ${end}`;
 }
 
 const MINUS = '\u2212';
@@ -112,11 +111,6 @@ export const trendText = (kg: number) => {
   const text = formatKg(Math.abs(kg), { decimals: 1 });
   return `${signOf(kg, Math.round(Math.abs(kg) * 10) === 0)}${text}`;
 };
-export const balanceText = (kcal: number) => {
-  const rounded = Math.round(kcal);
-  return `${signOf(rounded, rounded === 0)}${formatKcal(Math.abs(rounded))} a day`;
-};
-
 const direction = (kg: number) => (Math.round(Math.abs(kg) * 10) === 0 ? 'held steady' : kg > 0 ? `went up ${formatKg(kg)}` : `went down ${formatKg(-kg)}`);
 
 /** One plain sentence comparing the weeks, built only from figures that can be relied on; no advice. */
@@ -130,7 +124,7 @@ export function comparisonSentence(prior: WeekFigures, last: WeekFigures): strin
         : `${lastText}.`,
     );
   }
-  if (last.avgIntakeKcal !== null && prior.avgIntakeKcal !== null && last.completeDays >= MIN_COMPLETE_DAYS && prior.completeDays >= MIN_COMPLETE_DAYS) {
+  if (last.avgIntakeKcal !== null && prior.avgIntakeKcal !== null && !last.intakeUnreliable && !prior.intakeUnreliable) {
     const diff = Math.round(last.avgIntakeKcal - prior.avgIntakeKcal);
     parts.push(
       Math.abs(diff) < 50

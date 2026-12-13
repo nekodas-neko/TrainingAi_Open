@@ -6,13 +6,12 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import {
   MIN_COMPLETE_DAYS,
-  REALITY_ENERGY_NOTE,
   WEEK_DAYS,
-  balanceText,
   countedDaysSpec,
   kcalText,
   realityCheck,
   trendText,
+  weekLabel,
   type WeekFigures,
 } from '../data/reality-check';
 import { trialView } from '../data/trial-state';
@@ -26,27 +25,26 @@ function WeekCard({ title, week }: { title: string; week: WeekFigures }) {
   const lines = [
     {
       label: 'Weight trend',
-      text: week.trendKg === null ? 'none' : `${trendText(week.trendKg)} from ${plural(week.weighIns, 'weigh-in', 'weigh-ins')}`,
+      text: week.trendKg === null || week.trendUnreliable ? 'not reliable' : `${trendText(week.trendKg)} from ${plural(week.weighIns, 'weigh-in', 'weigh-ins')}`,
     },
-    { label: 'Average logged intake', text: week.avgIntakeKcal === null ? 'none' : kcalText(week.avgIntakeKcal) },
+    { label: 'Average logged intake', text: week.avgIntakeKcal === null || week.intakeUnreliable ? 'not reliable' : `${kcalText(week.avgIntakeKcal)} a day` },
     { label: 'Logging marked complete', text: `${week.completeDays} of ${WEEK_DAYS} days` },
-    ...(week.impliedBurnKcal !== null && week.balanceKcal !== null
-      ? [
-          { label: 'Trend as energy', text: balanceText(week.balanceKcal) },
-          { label: 'Implied burn', text: `${kcalText(week.impliedBurnKcal)} a day` },
-        ]
-      : []),
   ];
   return (
     <Card>
       <AppText variant="heading">{title}</AppText>
       <AppText variant="caption" tone="muted">
-        {week.from} to {week.to}
+        {weekLabel(week.from, week.to)}
       </AppText>
       <ComparisonLines lines={lines} />
-      {week.unreliable ? (
+      {week.trendUnreliable ? (
         <AppText variant="caption" tone="muted">
-          Not reliable this week: {week.unreliable}. So no implied burn is shown.
+          Trend not reliable this week: {week.trendUnreliable}.
+        </AppText>
+      ) : null}
+      {week.intakeUnreliable ? (
+        <AppText variant="caption" tone="muted">
+          Intake not reliable this week: {week.intakeUnreliable}.
         </AppText>
       ) : null}
     </Card>
@@ -54,8 +52,8 @@ function WeekCard({ title, week }: { title: string; week: WeekFigures }) {
 }
 
 /**
- * Trial: the last complete week beside the one before it: the weight trend, the average logged intake, how
- * many days logging was marked complete, and what the trend implies. Read-only; it suggests no change.
+ * Trial: the last complete week beside the one before it: the weight trend, the average logged intake, and how
+ * many days logging was marked complete. Read-only; it suggests no change.
  */
 export function WeeklyRealityCheckTrialScreen({ onBack }: { onBack: () => void }) {
   const { theme } = useTheme();
@@ -113,8 +111,8 @@ export function WeeklyRealityCheckTrialScreen({ onBack }: { onBack: () => void }
               <WeekCard title="Last week" week={check.last} />
               <WeekCard title="The week before" week={check.prior} />
               <AppText variant="caption" tone="muted">
-                The trend is the line through each week’s weigh-ins. {REALITY_ENERGY_NOTE} A week needs {MIN_COMPLETE_DAYS} days marked
-                complete and at least {MIN_WEIGH_INS} weigh-ins before an implied burn is shown. Today is left out.
+                The trend is the line through each week’s weigh-ins, and needs at least {MIN_WEIGH_INS} of them. The intake average needs{' '}
+                {MIN_COMPLETE_DAYS} days marked complete. Today is left out.
               </AppText>
             </>
           )}

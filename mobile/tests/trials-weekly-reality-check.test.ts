@@ -5,16 +5,14 @@ import test from 'node:test';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { computeWeightRateFit } from '@trainingai/shared/health/long-term-goal-progress';
 import { MIN_WEIGH_INS } from '@trainingai/shared/nutrition/adaptive-tdee';
-import { KCAL_PER_KG } from '@trainingai/shared/nutrition/tdee-adaptation';
 import {
   MIN_COMPLETE_DAYS,
-  REALITY_ENERGY_NOTE,
-  balanceText,
   countedDaysSchema,
   countedDaysSpec,
   realityCheck,
   trendText,
   weekFigures,
+  weekLabel,
   weekRanges,
   type CountedDay,
 } from '../src/features/trials/data/reality-check.ts';
@@ -29,7 +27,7 @@ const row = (offset: number, calories: number | null, complete = true): CountedD
   isToday: offset === 0,
   calories,
   proteinG: calories === null ? null : 100,
-  foodLoggingCompletedAt: complete ? `${day(offset)}T11:00:00.000Z` : null,
+  foodLoggingComplete: complete,
 });
 // Yesterday back 14 days, every day logged and complete at 2,000 kcal.
 const steady = Array.from({ length: 15 }, (_, i) => row(i - 14, 2000));
@@ -49,7 +47,7 @@ test('the weeks are yesterday back 7 days and the 7 before, never today', () => 
   assert.deepEqual(last, { from: day(-7), to: day(-1) });
   assert.deepEqual(prior, { from: day(-14), to: day(-8) });
   // A figure on today's row (still being logged) is ignored.
-  const withToday = [...steady.slice(0, 14), { ...row(0, 9000), foodLoggingCompletedAt: '2026-12-12T01:00:00.000Z' }];
+  const withToday = [...steady.slice(0, 14), { ...row(0, 9000), foodLoggingComplete: true }];
   const check = realityCheck(TODAY, withToday, []);
   assert.equal(check.last.avgIntakeKcal, 2000);
   assert.equal(check.last.completeDays, 7);
@@ -62,10 +60,9 @@ test('the trend is the app’s weight rate fit, in kg over the week, from the we
   const fit = computeWeightRateFit(lastWeek)!;
   assert.equal(figures.weighIns, 5);
   assert.equal(figures.trendKg, fit.slopeKgPerDay * 7);
-  assert.equal(figures.balanceKcal, fit.slopeKgPerDay * KCAL_PER_KG);
-  // Implied burn: what was eaten minus the energy the trend stands for.
-  assert.equal(figures.impliedBurnKcal, 2000 - (figures.balanceKcal as number));
-  assert.equal(figures.unreliable, '');
+  assert.equal(figures.trendUnreliable, '');
+  assert.equal(figures.intakeUnreliable, '');
+  assert.equal('impliedBurnKcal' in figures || 'balanceKcal' in figures, false, 'no expenditure or burn figure');
 });
 
 test('slash dates and null weights in the body rows are read, not mistaken for days', () => {
@@ -79,29 +76,29 @@ test('slash dates and null weights in the body rows are read, not mistaken for d
   assert.equal(weekFigures(weekRanges(TODAY)[1], steady, body).weighIns, 4);
 });
 
-test('fewer than the minimum weigh-ins is not reliable: no implied burn, and it says why', () => {
+test('fewer than the minimum weigh-ins makes the trend, and only the trend, not reliable', () => {
   const few = weights([-6, -4, -2], 80, -0.1);
   assert.equal(few.length, MIN_WEIGH_INS - 1);
   const figures = weekFigures(weekRanges(TODAY)[1], steady, few);
-  assert.equal(figures.impliedBurnKcal, null);
-  assert.match(figures.unreliable, /only 3 weigh-ins \(4 needed\)/);
-  assert.equal(weekFigures(weekRanges(TODAY)[1], steady, weights([-6], 80, 0)).unreliable.includes('only 1 weigh-in ('), true);
+  assert.match(figures.trendUnreliable, /only 3 weigh-ins \(4 needed\)/);
+  assert.equal(figures.intakeUnreliable, '', 'the intake average is judged on logging alone');
+  assert.equal(weekFigures(weekRanges(TODAY)[1], steady, weights([-6], 80, 0)).trendUnreliable.includes('only 1 weigh-in ('), true);
 });
 
 // Only the given offsets (days back from today) stay marked complete.
 const completeOn = (offsets: number[]) =>
-  steady.map((d) => (offsets.some((o) => d.date === day(o)) ? d : { ...d, foodLoggingCompletedAt: null, calories: 900 }));
+  steady.map((d) => (offsets.some((o) => d.date === day(o)) ? d : { ...d, foodLoggingComplete: false, calories: 900 }));
 
-test('an incomplete week names the days, withholds the implied burn and averages only the marked days', () => {
+test('an incomplete week names the days, flags only the intake and averages only the marked days', () => {
   const body = weights([-7, -6, -4, -2, -1], 80, -0.1);
   const three = weekFigures(weekRanges(TODAY)[1], completeOn([-3, -2, -1]), body);
   assert.equal(three.completeDays, 3);
-  assert.equal(three.impliedBurnKcal, null);
-  assert.match(three.unreliable, /logging marked complete on 3 of 7 days \(4 needed\)/);
+  assert.match(three.intakeUnreliable, /logging marked complete on 3 of 7 days \(4 needed\)/);
   assert.equal(three.avgIntakeKcal, 2000, 'the unmarked days’ partial totals are left out');
   const four = weekFigures(weekRanges(TODAY)[1], completeOn([-4, -3, -2, -1]), body);
   assert.equal(four.completeDays, MIN_COMPLETE_DAYS);
-  assert.notEqual(four.impliedBurnKcal, null, 'four marked days is enough');
+  assert.equal(four.intakeUnreliable, '', 'four marked days is enough');
+  assert.equal(four.trendUnreliable, '', 'the trend does not depend on logging');
 });
 
 test('the sentence compares reliable weeks, adds no advice, and says when there is nothing to compare', () => {
@@ -115,17 +112,27 @@ test('the sentence compares reliable weeks, adds no advice, and says when there 
   assert.equal(realityCheck(TODAY, [], []).sentence, 'There is not enough in these two weeks to compare them.');
 });
 
-test('figures read as signed plain text, and the constant is named on screen', () => {
+test('a confirmed zero-intake day is a logged day at 0, not a missing one', () => {
+  const zero = steady.map((d) => (d.date === day(-1) ? { ...d, calories: 0, proteinG: 0 } : d));
+  const figures = weekFigures(weekRanges(TODAY)[1], zero, []);
+  assert.equal(figures.completeDays, 7);
+  assert.equal(figures.avgIntakeKcal, (2000 * 6) / 7);
+});
+
+test('a week reads as the app writes dates, never as ISO strings', () => {
+  assert.equal(weekLabel('2026-12-07', '2026-12-13'), '7–13 Dec');
+  assert.equal(weekLabel('2026-11-29', '2026-12-05'), '29 Nov – 5 Dec');
+});
+
+test('figures read as signed plain text', () => {
   assert.equal(trendText(-0.34), '−0.3 kg');
   assert.equal(trendText(0.34), '+0.3 kg');
   assert.equal(trendText(0.02), '0.0 kg');
-  assert.equal(balanceText(-412.4), '−412 kal'.replace('kal', 'kcal') + ' a day');
-  assert.match(REALITY_ENERGY_NOTE, /7,700 kcal per kg/);
 });
 
 test('the answer’s schema refuses a malformed row and keeps unknown fields from failing it', () => {
-  assert.ok(countedDaysSchema.safeParse([{ date: day(-1), isToday: false, calories: null, proteinG: null, foodLoggingCompletedAt: null, extra: 1 }]).success);
-  assert.equal(countedDaysSchema.safeParse([{ date: day(-1), isToday: false, calories: 'x', proteinG: null, foodLoggingCompletedAt: null }]).success, false);
+  assert.ok(countedDaysSchema.safeParse([{ date: day(-1), isToday: false, calories: null, proteinG: null, foodLoggingComplete: false, extra: 1 }]).success);
+  assert.equal(countedDaysSchema.safeParse([{ date: day(-1), isToday: false, calories: 'x', proteinG: null, foodLoggingComplete: false }]).success, false);
 });
 
 test('it adds no constant or formula of its own and gives no advice on screen', () => {
@@ -133,7 +140,8 @@ test('it adds no constant or formula of its own and gives no advice on screen', 
   const data = readFileSync(join(dir, 'data/reality-check.ts'), 'utf8');
   const screen = readFileSync(join(dir, 'screens/WeeklyRealityCheckTrialScreen.tsx'), 'utf8');
   assert.match(data, /from '@trainingai\/shared\/health\/long-term-goal-progress'/);
-  assert.doesNotMatch(data, /7700|7_700|\b86_?400/, 'no constant of its own');
+  assert.doesNotMatch(data, /7700|7_700|\b86_?400|KCAL_PER_KG/, 'no constant of its own, and no energy conversion');
+  assert.doesNotMatch(screen, /implied|burn|as energy/i, 'no expenditure figure on screen');
   assert.doesNotMatch(screen, /should|consider|try to|increase your|reduce your/i);
   assert.match(screen, /useTrialResource\(countedDaysSpec\(today\), gate\)/);
   assert.match(screen, /useTrialResource\(yearRowsSpec\(today\), gate\)/);
