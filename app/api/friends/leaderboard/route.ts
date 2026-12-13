@@ -30,13 +30,14 @@ export async function GET(_req: Request) {
   const db = getDb()
   const monday = getMondayUtc(tz)
 
-  const [userRows, weeklyRows, allTimeRows, streakRows, scheduleRows] = await Promise.all([
+  const [userRows, weeklyRows, allTimeRows, streakRows, scheduleRows, ownDayRows, lastTrainedRows] = await Promise.all([
     db.select({
       id: s.users.id,
       displayName: s.users.displayName,
       name: s.users.name,
       avatar: s.users.avatar,
       equippedTitle: s.users.equippedTitle,
+      timezone: s.users.timezone,
     }).from(s.users).where(inArray(s.users.id, allIds)),
 
     db.select({
@@ -91,6 +92,28 @@ export async function GET(_req: Request) {
       .innerJoin(s.schedules, eq(s.schedules.programId, s.programs.id))
       .leftJoin(s.scheduleDays, eq(s.scheduleDays.scheduleId, s.schedules.id))
       .where(and(inArray(s.programs.userId, allIds), eq(s.programs.isActive, true), isNull(s.programs.deletedAt))),
+
+    // #4635 — the same trained days as above, but bucketed in EACH USER'S OWN timezone. The rows
+    // above use the caller's, which is right for the ranking the caller compares; a friend's
+    // CURRENT streak and "last trained" are facts about the friend's own days, and a friend ahead
+    // of the caller would otherwise be read a day behind. Kept apart so `allTimeStreak` and
+    // `weeklyStreak` do not move.
+    db.selectDistinct({
+      userId: s.workoutSessions.userId,
+      day: sql<string>`to_char(${s.workoutSessions.startedAt} AT TIME ZONE ${s.users.timezone}, 'YYYY-MM-DD')`,
+    }).from(s.workoutSessions)
+      .innerJoin(s.users, eq(s.users.id, s.workoutSessions.userId))
+      .innerJoin(s.exerciseLogs, and(eq(s.exerciseLogs.workoutSessionId, s.workoutSessions.id), isNull(s.exerciseLogs.deletedAt)))
+      .where(and(inArray(s.workoutSessions.userId, allIds), isNull(s.workoutSessions.deletedAt))),
+
+    // #4635 — the local date of each user's latest finished session (what the feed shows).
+    db.select({
+      userId: s.workoutSessions.userId,
+      day: sql<string | null>`to_char(max(${s.workoutSessions.completedAt}) AT TIME ZONE ${s.users.timezone}, 'YYYY-MM-DD')`,
+    }).from(s.workoutSessions)
+      .innerJoin(s.users, eq(s.users.id, s.workoutSessions.userId))
+      .where(and(inArray(s.workoutSessions.userId, allIds), isNull(s.workoutSessions.deletedAt), isNotNull(s.workoutSessions.completedAt)))
+      .groupBy(s.workoutSessions.userId, s.users.timezone),
   ])
 
   const weeklyMap = new Map(weeklyRows.map(r => [r.userId, r]))
@@ -101,6 +124,14 @@ export async function GET(_req: Request) {
     if (arr) arr.push(r.day)
     else daysByUser.set(r.userId, [r.day])
   }
+
+  const ownDaysByUser = new Map<string, string[]>()
+  for (const r of ownDayRows) {
+    const arr = ownDaysByUser.get(r.userId)
+    if (arr) arr.push(r.day)
+    else ownDaysByUser.set(r.userId, [r.day])
+  }
+  const lastTrainedByUser = new Map(lastTrainedRows.map(r => [r.userId, r.day]))
 
   // BF-122a — one Schedule per user, rebuilt from the flat join above.
   const scheduleByUser = new Map<string, { type: 'rotation' | 'weekly'; restAfterN?: number; days: { dayOfWeek: number; sessionId?: string }[] }>()
@@ -123,6 +154,7 @@ export async function GET(_req: Request) {
     const w = weeklyMap.get(u.id)
     const a = allTimeMap.get(u.id)
     const days = daysByUser.get(u.id) ?? []
+    const restGap = streakRestGapFor(scheduleByUser.get(u.id))
     return {
       userId: u.id,
       displayName: profileDisplayName(u) ?? 'Unknown',
@@ -140,7 +172,11 @@ export async function GET(_req: Request) {
       // their leaderboard streak broke every week.
       // RV-216: calendar days, the same formula Home and the achievements use — a leaderboard
       // comparing users cannot be the one surface counting a different quantity.
-      allTimeStreak: computeDayStreak(days, todayInTz(tz), streakRestGapFor(scheduleByUser.get(u.id))).best,
+      allTimeStreak: computeDayStreak(days, todayInTz(tz), restGap).best,
+      // #4635 — the friend's streak running up to today, counted exactly as Home counts the
+      // person's own (same helper, their own schedule's allowance) in THEIR timezone.
+      currentStreak: computeDayStreak(ownDaysByUser.get(u.id) ?? [], todayInTz(u.timezone), restGap).current,
+      lastTrainedDate: lastTrainedByUser.get(u.id) ?? null,
     }
   })
 
