@@ -117,6 +117,13 @@ export const TRIALS = [
     screen: 'more-trial-reactions',
   },
   {
+    id: 'friends-challenges',
+    name: 'Friends’ challenges',
+    sentence:
+      'A 7-day challenge with one or a few friends on workout sessions or lifting volume: they accept, a scoreboard runs, and a result card with a rematch follows.',
+    screen: 'more-trial-challenges',
+  },
+  {
     id: 'streaks',
     name: 'Streaks beyond lifting',
     sentence: 'Streaks for hitting your protein target, sleeping 7 hours or more and hitting your steps goal, with missed days allowed.',

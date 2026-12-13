@@ -1,0 +1,148 @@
+import { AppButton, AppText, Badge, Card, Skeleton, Stack } from '../../../shared/ui';
+import { useTheme } from '../../../shared/theme/ThemeProvider';
+import type { TrialGate } from '../data/trial-state';
+import { useTrialResource } from '../data/useTrialResource';
+import {
+  METRIC_LABEL,
+  daysLeftText,
+  rematchInvitees,
+  resultHeadline,
+  scoreText,
+  scoreboardSpec,
+  windowText,
+  type ChallengeRow,
+  type ChallengeSummary,
+} from '../data/friend-challenges';
+
+type Controls = {
+  busyKey: string | null;
+  problem: { key: string; text: string } | null;
+  onAccept: (id: string) => void;
+  onDecline: (id: string) => void;
+  onLeave: (id: string) => void;
+  onRematch: (metric: ChallengeSummary['metric'], inviteeIds: string[]) => void;
+};
+
+function Problem({ controls, id }: { controls: Controls; id: string }) {
+  return controls.problem?.key === id ? (
+    <AppText variant="micro" tone="danger" accessibilityRole="alert">
+      {controls.problem.text}
+    </AppText>
+  ) : null;
+}
+
+function Header({ challenge, note }: { challenge: ChallengeSummary; note: string }) {
+  return (
+    <Stack gap="xxs">
+      <Stack direction="row" justify="space-between" align="center">
+        <AppText variant="label">{METRIC_LABEL[challenge.metric]}</AppText>
+        <Badge label={note} tone={challenge.finished ? 'neutral' : 'brand'} />
+      </Stack>
+      <AppText variant="caption" tone="muted">
+        {windowText(challenge.startsOn, challenge.endsOn)} · started by {challenge.isCreator ? 'you' : challenge.creatorName}
+      </AppText>
+    </Stack>
+  );
+}
+
+/** An invite: who asked, what it measures, and Accept or Decline. */
+export function InviteCard({ challenge, controls }: { challenge: ChallengeSummary; controls: Controls }) {
+  const busy = controls.busyKey === challenge.id;
+  return (
+    <Card>
+      <Stack gap="md">
+        <Header challenge={challenge} note="Invite" />
+        <AppText variant="caption">
+          {challenge.creatorName} asked you to a 7-day challenge: {METRIC_LABEL[challenge.metric].toLowerCase()}, counted from finished workouts.
+        </AppText>
+        <Stack direction="row" gap="sm">
+          <Stack style={{ flex: 1 }}>
+            <AppButton title="Accept" busy={busy} disabled={controls.busyKey !== null} onPress={() => controls.onAccept(challenge.id)} />
+          </Stack>
+          <Stack style={{ flex: 1 }}>
+            <AppButton title="Decline" variant="surface" disabled={controls.busyKey !== null} onPress={() => controls.onDecline(challenge.id)} />
+          </Stack>
+        </Stack>
+        <Problem controls={controls} id={challenge.id} />
+      </Stack>
+    </Card>
+  );
+}
+
+function Rows({ rows, metric }: { rows: readonly ChallengeRow[]; metric: ChallengeSummary['metric'] }) {
+  const { theme } = useTheme();
+  return (
+    <Stack gap="xs">
+      {rows.map((row) => (
+        <Stack
+          key={row.userId}
+          direction="row"
+          align="center"
+          accessible
+          accessibilityLabel={`${row.rank ? `${row.rank}. ` : ''}${row.isMe ? 'You' : row.name}, ${scoreText(metric, row.score)}`}
+          style={{ minHeight: theme.sizes.touchTarget }}
+        >
+          <AppText variant="label" tone="muted" style={{ width: theme.spacing.xl }}>
+            {row.rank ?? '–'}
+          </AppText>
+          <AppText variant="label" style={{ flex: 1 }}>
+            {row.isMe ? 'You' : row.name}
+          </AppText>
+          <AppText variant="caption" tone={row.score === null ? 'muted' : undefined}>
+            {scoreText(metric, row.score)}
+          </AppText>
+        </Stack>
+      ))}
+    </Stack>
+  );
+}
+
+/** A challenge you are in: its scoreboard while it runs, and the result with a Rematch once it is over. */
+export function ChallengeCard({
+  challenge,
+  gate,
+  today,
+  controls,
+}: {
+  challenge: ChallengeSummary;
+  gate: TrialGate;
+  today: string;
+  controls: Controls;
+}) {
+  const { theme } = useTheme();
+  const board = useTrialResource(scoreboardSpec(challenge.id), gate);
+  const rows = board.data?.rows ?? [];
+  const busy = controls.busyKey === challenge.id;
+  return (
+    <Card>
+      <Stack gap="md">
+        <Header challenge={challenge} note={challenge.finished ? 'Finished' : daysLeftText(challenge.endsOn, today)} />
+        {challenge.finished && rows.length > 0 && (
+          <AppText variant="title">{resultHeadline(rows)}</AppText>
+        )}
+        {board.data ? (
+          <Rows rows={rows} metric={challenge.metric} />
+        ) : board.error ? (
+          <AppText variant="caption" tone="muted">Couldn’t load the scoreboard. Pull down to try again.</AppText>
+        ) : (
+          <Skeleton style={{ height: theme.sizes.touchTarget * 2 }} />
+        )}
+        {challenge.finished ? (
+          <AppButton
+            title="Rematch"
+            variant="surface"
+            icon="refresh"
+            disabled={controls.busyKey !== null || rematchInvitees(rows).length === 0}
+            busy={busy}
+            onPress={() => controls.onRematch(challenge.metric, rematchInvitees(rows))}
+          />
+        ) : (
+          <AppButton title="Leave challenge" variant="ghost" disabled={controls.busyKey !== null} busy={busy} onPress={() => controls.onLeave(challenge.id)} />
+        )}
+        <Problem controls={controls} id={challenge.id} />
+      </Stack>
+    </Card>
+  );
+}
+
+export type { Controls as ChallengeControls };

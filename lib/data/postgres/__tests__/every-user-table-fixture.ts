@@ -202,6 +202,11 @@ export async function seedEveryUserTable(
   const later: { table: string; column: string; parent: string; parentColumn: string }[] = []
   for (const table of order) {
     const values: Row = { ...(opts.overrides?.[table] ?? {}) }
+    // friend_challenges is exactly seven days (CHECK ends_on = starts_on + 6), and a date column's generic value is one day.
+    if (table === 'friend_challenges') {
+      if (!('starts_on' in values)) values.starts_on = '2026-09-15'
+      if (!('ends_on' in values)) values.ends_on = '2026-09-21'
+    }
     if (table === 'health_connect_records') {
       if (!('record_payload' in values)) values.record_payload = '{}'
       if (!('modified_at' in values)) values.modified_at = opts.at ?? new Date()

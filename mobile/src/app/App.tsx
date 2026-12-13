@@ -66,6 +66,7 @@ import { MovementBalanceTrialScreen } from '../features/trials/screens/MovementB
 import { FriendsWeekTrialScreen } from '../features/trials/screens/FriendsWeekTrialScreen';
 import { StreakWatchTrialScreen } from '../features/trials/screens/StreakWatchTrialScreen';
 import { FriendReactionsTrialScreen } from '../features/trials/screens/FriendReactionsTrialScreen';
+import { FriendChallengesTrialScreen } from '../features/trials/screens/FriendChallengesTrialScreen';
 import { CollectionCompareTrialScreen } from '../features/trials/screens/CollectionCompareTrialScreen';
 import { LiftCompareTrialScreen } from '../features/trials/screens/LiftCompareTrialScreen';
 import { FriendPrWallTrialScreen } from '../features/trials/screens/FriendPrWallTrialScreen';
@@ -414,6 +415,8 @@ function AppShell() {
         return <FriendsWeekTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-reactions':
         return <FriendReactionsTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-challenges':
+        return <FriendChallengesTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-streak-watch':
         return (
           <StreakWatchTrialScreen

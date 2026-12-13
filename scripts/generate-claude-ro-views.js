@@ -156,6 +156,9 @@ const VIA = {
   friendships:            t => `${t}.requester_id = $OWNER OR ${t}.addressee_id = $OWNER`,
   // #4680. A reaction is seen by the person who gave it and the owner of the event, nobody else.
   friend_reactions:       t => `${t}.from_user_id = $OWNER OR ${t}.to_user_id = $OWNER`,
+  // #4694. A challenge is seen by whoever made it or is a member; a membership row only by its own person.
+  friend_challenges:      t => `${t}.creator_id = $OWNER OR EXISTS (SELECT 1 FROM public.friend_challenge_members m WHERE m.challenge_id = ${t}.id AND m.user_id = $OWNER)`,
+  friend_challenge_members: t => `${t}.user_id = $OWNER`,
 }
 
 /** Shared catalogue/operational tables that carry no personal health data — readable in full. */

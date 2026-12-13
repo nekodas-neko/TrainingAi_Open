@@ -4,6 +4,7 @@ import { WorkoutResources } from '../src/features/workouts/data/WorkoutResources
 import { FriendMealLibraries, friendMealLibraries } from '../src/features/social/data/FriendMealLibraries.ts';
 import { SocialActions } from '../src/features/social/data/SocialActions.ts';
 import { reactionsSpec, unseenSpec } from '../src/features/trials/data/friend-reactions.ts';
+import { challengesSpec, scoreboardSpec } from '../src/features/trials/data/friend-challenges.ts';
 import {
   feedSpec,
   friendProfileSpec,
@@ -284,4 +285,31 @@ test('removing a friend drops the saved reactions list even when nothing is load
   assert.equal(fresh.state(reactionsSpec).data, null);
   await new SocialActions(fresh).change('remove', accepted.id, accepted).catch(() => undefined);
   assert.ok(![...f.values.keys()].some((k) => k.includes('/api/friends/reactions')));
+});
+
+test('removing a friend drops the saved challenge list and every saved scoreboard from the disk copy (#4694)', async () => {
+  const f = fixture(),
+    accepted = { ...incoming, status: 'accepted' as const };
+  await f.resources.replace(friendsSpec, { friendships: [accepted] });
+  const challenge = {
+    id: id(60), metric: 'sessions' as const, startsOn: '2026-12-09', endsOn: '2026-12-15', myState: 'accepted' as const,
+    finished: false, creatorId: own, creatorName: 'Me', isCreator: true, memberCount: 2,
+  };
+  await f.resources.replace(challengesSpec, { challenges: [challenge], asOf: '2026-12-12T00:00:00Z' });
+  await f.resources.replace(scoreboardSpec(id(60)), {
+    challenge, asOf: '2026-12-12T00:00:00Z',
+    rows: [{ userId: friend, name: 'Alex', isMe: false, state: 'accepted', score: 2, rank: 1 }],
+  });
+  assert.ok([...f.values.keys()].some((k) => k.includes('/api/friends/challenges')), 'saved before');
+  // A new run: same disk, empty memory. Only the friends list is loaded.
+  const storage = {
+    get: async (k: string) => f.values.get(k) ?? null,
+    set: async (k: string, v: string) => void f.values.set(k, v),
+    remove: async (k: string) => void f.values.delete(k),
+    keys: async (prefix: string) => [...f.values.keys()].filter((k) => k.startsWith(prefix)),
+  };
+  const fresh = new WorkoutResources(storage, f.connection);
+  assert.equal(fresh.state(challengesSpec).data, null);
+  await new SocialActions(fresh).change('remove', accepted.id, accepted).catch(() => undefined);
+  assert.ok(![...f.values.keys()].some((k) => k.includes('/api/friends/challenges')), 'the saved copies are gone');
 });

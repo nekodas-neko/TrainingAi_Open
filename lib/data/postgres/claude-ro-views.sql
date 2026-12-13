@@ -635,6 +635,32 @@ SELECT
 FROM public.food_logs t
 WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
 
+CREATE VIEW claude_ro.friend_challenge_members AS
+SELECT
+  t.id,
+  t.challenge_id,
+  t.user_id,
+  t.slot,
+  t.state,
+  t.timezone,
+  t.invited_at,
+  t.responded_at
+FROM public.friend_challenge_members t
+WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
+
+CREATE VIEW claude_ro.friend_challenges AS
+SELECT
+  t.id,
+  t.creator_id,
+  t.metric,
+  t.mode,
+  t.starts_on,
+  t.ends_on,
+  t.status,
+  t.created_at
+FROM public.friend_challenges t
+WHERE t.creator_id = current_setting('app.claude_ro_owner', true)::uuid OR EXISTS (SELECT 1 FROM public.friend_challenge_members m WHERE m.challenge_id = t.id AND m.user_id = current_setting('app.claude_ro_owner', true)::uuid);
+
 CREATE VIEW claude_ro.friend_reactions AS
 SELECT
   t.id,

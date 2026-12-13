@@ -139,3 +139,49 @@ const TITLE_ICONS: Record<string, LucideIconType> = {
 export const TITLES: Record<string, TitleDef> = Object.fromEntries(
   Object.entries(TITLE_CATALOGUE).map(([id, def]) => [id, { ...def, Icon: TITLE_ICONS[id] }]),
 )
+
+// ── Friends' challenges (#4694) ─────────────────────────────────────────────────
+
+/** Where a person stands in a challenge. Only the first two ever show on a scoreboard. */
+export type ChallengeMemberState = 'invited' | 'accepted'
+
+/** One challenge in `GET /api/friends/challenges`: enough to draw a row, no figures. */
+export interface FriendChallengeSummary {
+  id: string
+  metric: 'sessions' | 'volume'
+  /** Local dates, `YYYY-MM-DD`: seven days, both ends included. */
+  startsOn: string
+  endsOn: string
+  /** The viewer's own place: an invite to answer, or a challenge they are in. */
+  myState: ChallengeMemberState
+  /** Over, by the viewer's own calendar. */
+  finished: boolean
+  /** Null when the viewer is not the creator and no longer the creator's friend. */
+  creatorId: string | null
+  creatorName: string
+  isCreator: boolean
+  /** People still in it who the viewer can see (themselves included). */
+  memberCount: number
+}
+
+export interface FriendChallengeList {
+  /** Invites waiting on the viewer, challenges running, and the last few that ended. */
+  challenges: FriendChallengeSummary[]
+  asOf: string
+}
+
+export interface ChallengeScoreRow {
+  userId: string
+  name: string
+  isMe: boolean
+  state: ChallengeMemberState
+  /** The one figure for this challenge's metric; `null` until the person has accepted. */
+  score: number | null
+}
+
+/** `GET /api/friends/challenges/:id`. Rows are highest first; ties share a `rank`. */
+export interface FriendChallengeScoreboard {
+  challenge: FriendChallengeSummary
+  rows: Array<ChallengeScoreRow & { rank: number | null }>
+  asOf: string
+}
