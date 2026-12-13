@@ -24,14 +24,15 @@ describe.skipIf(!canRun)('one-RM rewrite failure answers (#4699)', () => {
     await pool.query(`INSERT INTO users (id, email, password_hash, timezone) VALUES ($1,'one-rm-4699@example.com','x','Australia/Brisbane')`, [A])
   })
   afterAll(async () => { if (pool) await pool.query(`DELETE FROM users WHERE id = $1`, [A]) })
-  beforeEach(async () => {
+  const seed = async () => {
     await pool.query(`DELETE FROM workout_sessions WHERE id = $1`, [WS])
     await pool.query(`INSERT INTO workout_sessions (id, user_id, session_name, started_at) VALUES ($1,$2,'Scratch Day','2026-12-01T00:00:00Z')`, [WS, A])
     await pool.query(`INSERT INTO exercise_logs (id, workout_session_id, exercise_name, logged_at, muscle_groups, estimated_1rm, target_80) VALUES ($1,$2,'Scratch Curl','2026-12-01T01:00:00Z',ARRAY['biceps'],100,80)`, [EL, WS])
     for (const [sl, n] of [[SL1, 1], [SL2, 2]] as const) {
       await pool.query(`INSERT INTO set_logs (id, exercise_log_id, set_number, weight_kg, reps, intensity_pct) VALUES ($1,$2,$3,50,8,70)`, [sl, EL, n])
     }
-  })
+  }
+  beforeEach(seed)
 
   it('says "or gone" when the log was hard-deleted mid-run', async () => {
     const { applyOneRmRewrite } = await import('@/lib/workout/rederive-styleless-one-rm')
@@ -54,32 +55,36 @@ describe.skipIf(!canRun)('one-RM rewrite failure answers (#4699)', () => {
   it('answers a real deadlock as a failed run instead of throwing', async () => {
     const { applyOneRmRewrite } = await import('@/lib/workout/rederive-styleless-one-rm')
     const { Pool } = await import('pg')
-    const other = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 })
-    const c2 = await other.connect()
-    try {
-      // The rewrite locks the log, then its set. The second connection locks the set first, then
-      // the log, so each waits on the other.
-      await c2.query('BEGIN')
-      await c2.query(`SELECT 1 FROM set_logs WHERE id = $1 FOR UPDATE`, [SL1])
-      const run = applyOneRmRewrite(A, [change([SL1])])
-      await new Promise(r => setTimeout(r, 300))
-      const second = c2.query(`SELECT 1 FROM exercise_logs WHERE id = $1 FOR UPDATE`, [EL]).then(() => 'ok', (e: { code?: string }) => e.code)
-      const result = await Promise.race([
-        Promise.all([run.then(v => v, e => ({ threw: e })), second]),
-        new Promise<never>((_, rej) => setTimeout(() => rej(new Error('deadlock wait timed out')), 15000)),
-      ])
-      const [first, secondRes] = result as [unknown, string]
-      // Postgres aborts one side. If it aborted the rewrite, it must come back as a failed run.
-      if (secondRes !== '40P01') {
+    // Postgres aborts whichever side runs the deadlock check first. The rewrite starts waiting
+    // first, so it is nearly always the one aborted; when the other side loses instead, that
+    // attempt proves nothing about the catch, so reseed and try again. The test fails unless the
+    // rewrite was aborted at least once, so it cannot pass without exercising the catch.
+    let rewriteWasAborted = false
+    for (let attempt = 0; attempt < 5 && !rewriteWasAborted; attempt++) {
+      if (attempt > 0) await seed()
+      const other = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 })
+      const c2 = await other.connect()
+      try {
+        // The rewrite locks the log, then its set. The second connection locks the set first,
+        // then the log, so each waits on the other.
+        await c2.query('BEGIN')
+        await c2.query(`SELECT 1 FROM set_logs WHERE id = $1 FOR UPDATE`, [SL1])
+        const run = applyOneRmRewrite(A, [change([SL1])])
+        await new Promise(r => setTimeout(r, 300))
+        const second = c2.query(`SELECT 1 FROM exercise_logs WHERE id = $1 FOR UPDATE`, [EL]).then(() => 'ok', (e: { code?: string }) => e.code)
+        const [first, secondRes] = await Promise.race([
+          Promise.all([run.then(v => v, e => ({ threw: e })), second]),
+          new Promise<never>((_, rej) => setTimeout(() => rej(new Error('deadlock wait timed out')), 15000)),
+        ]) as [unknown, string | undefined]
+        if (secondRes === '40P01') continue // the other side lost; the finally block rolls it back
         expect(first).toMatchObject({ ok: false })
         expect((first as { error: string }).error).toContain('changed during the run')
-      } else {
+        rewriteWasAborted = true
+      } finally {
         await c2.query('ROLLBACK').catch(() => {})
-        expect(first).toMatchObject({ ok: true })
+        c2.release(); await other.end()
       }
-    } finally {
-      await c2.query('ROLLBACK').catch(() => {})
-      c2.release(); await other.end()
     }
-  })
+    expect(rewriteWasAborted).toBe(true)
+  }, 90_000)
 })
