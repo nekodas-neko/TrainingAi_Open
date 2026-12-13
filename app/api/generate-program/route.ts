@@ -4,7 +4,7 @@ import { getRepository } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
 import { generateObject } from 'ai'
 import { PROSE_FIELD_GUARDS } from '@/lib/ai/prompt-guards'
-import { USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
+import { USER_TEXT_NOTE, promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 import { loggedGenerateObject } from '@/lib/ai/instrument'
 import { reportAiFailure } from '@/lib/ai/retry'
 import { aiPausedResponse } from '@/lib/ai/provider-paused'
@@ -214,7 +214,7 @@ export async function POST(req: Request) {
   const referenceBlock = referenceProgram
     ? `
 
-REFERENCE PROGRAM — the user's existing "${referenceProgram.name}". Build something in the same
+REFERENCE PROGRAM — the user's existing ${JSON.stringify(promptSafeLine(referenceProgram.name))}. Build something in the same
 spirit: keep exercises they already do where the constraints above still allow it, and change one
 only when there is a reason. Do NOT copy it verbatim — the constraints above win.
 ${referenceProgram.sessions
@@ -225,10 +225,10 @@ ${referenceProgram.sessions
       .map(ex => {
         const canonical = nameResolver.resolve(ex.exerciseName)?.name ?? ex.exerciseName
         const style = userStyles.find(st => st.id === ex.styleId)?.name
-        return `${canonical} (${ex.exerciseRole}${style ? `, ${style}` : ''})`
+        return `${JSON.stringify(promptSafeLine(canonical))} (${ex.exerciseRole}${style ? `, ${JSON.stringify(promptSafeLine(style))}` : ''})`
       })
       .join(', ')
-    return `- ${sess.name}: ${names}`
+    return `- ${JSON.stringify(promptSafeLine(sess.name))}: ${names}`
   })
   .join('\n')}`
     : ''

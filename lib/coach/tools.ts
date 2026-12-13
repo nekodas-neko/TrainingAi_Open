@@ -7,7 +7,7 @@ import { COACH_SCOPES, pickTools, type CoachScope } from './scopes'
 import { ownTargetFromGoals } from '@trainingai/shared/nutrition/calorie-budget'
 import { injurySafeAlternatives } from '@trainingai/shared/workout/injury-substitution'
 import { activeInjuries, activeInjuredMuscles } from '@trainingai/shared/workout/injury-context'
-import { USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
+import { USER_TEXT_NOTE, promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
 
 /** Most injuries the lookup lists: the same cap as the always-on injury context (`lib/ai-chat/context.ts`). */
 const MAX_TOOL_INJURIES = 8
@@ -115,23 +115,23 @@ export function buildWidgetTools(
           ...(aiPlan ? { note: 'The AI plan sets the sets and loads, so progression styles are not used and cannot be changed.' } : {}),
           program: {
             id: program.id,
-            name: program.name,
+            name: promptSafeLine(program.name),
             phaseMode: program.phaseMode,
             sessions: program.sessions
               .slice()
               .sort((a, b) => a.position - b.position)
               .map(s => ({
                 id: s.id,
-                name: s.name,
+                name: promptSafeLine(s.name),
                 exercises: s.exercises
                   .slice()
                   .sort((a, b) => a.position - b.position)
                   .map(e => ({
                     id: e.id,
-                    name: e.exerciseName,
+                    name: promptSafeLine(e.exerciseName),
                     position: e.position,
                     ...(aiPlan ? {} : { styleId: e.styleId ?? null }),
-                    muscleGroups: e.muscleGroups,
+                    muscleGroups: e.muscleGroups.map(promptSafeLine),
                   })),
               })),
           },
