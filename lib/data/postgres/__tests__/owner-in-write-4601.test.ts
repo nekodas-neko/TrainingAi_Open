@@ -110,7 +110,7 @@ describe.skipIf(!canRun)('the owner is in the write (#4601)', () => {
       await repo.logExerciseAndSets(A, log(5), sets(5))
       const before = await state()
       arm.on = { op: 'insert', table: schema.exerciseLogs, flip: flipSession }
-      await expect(repo.logExerciseAndSets(A, log(9), sets(9))).rejects.toThrow('exercise log not owned by user')
+      await expect(repo.logExerciseAndSets(A, log(9), sets(9))).rejects.toThrow('Exercise log not found')
       expect(await state()).toBe(before)
     })
 
@@ -120,7 +120,7 @@ describe.skipIf(!canRun)('the owner is in the write (#4601)', () => {
       await repo.logExerciseAndSets(A, log(5), sets(5))
       const before = await dump(`SELECT id, exercise_log_id, set_number, weight_kg, reps FROM set_logs WHERE id = $1`, [S1])
       arm.on = { op: 'insert', table: schema.setLogs, flip: flipSession }
-      await expect(repo.logExerciseAndSets(A, log(5), sets(9))).rejects.toThrow('set log not owned by user')
+      await expect(repo.logExerciseAndSets(A, log(5), sets(9))).rejects.toThrow('Set log not found')
       expect(await dump(`SELECT id, exercise_log_id, set_number, weight_kg, reps FROM set_logs WHERE id = $1`, [S1])).toBe(before)
     })
 
@@ -129,7 +129,7 @@ describe.skipIf(!canRun)('the owner is in the write (#4601)', () => {
       const repo = new PostgresWorkoutRepository()
       await repo.logExerciseAndSets(A, log(5), sets(5))
       const before = await state()
-      await expect(repo.logExerciseAndSets(B, log(9), sets(9))).rejects.toThrow('exercise log not owned by user')
+      await expect(repo.logExerciseAndSets(B, log(9), sets(9))).rejects.toThrow('Exercise log not found')
       expect(await state()).toBe(before)
     })
   })

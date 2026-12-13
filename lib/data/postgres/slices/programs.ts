@@ -241,6 +241,18 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
     }
     const programId = pRow.id
 
+    // #4621: the owner is in each write below. The program above was written under `user_id = userId`, so a
+    // child row is proved to be this person's by the program it hangs from, inside the write itself, not by the
+    // id lists read a moment earlier.
+    const sessionOwned = sql`EXISTS (SELECT 1 FROM programs p WHERE p.id = program_sessions.program_id
+      AND p.id = ${programId} AND p.user_id = ${userId})`
+    const exerciseOwned = sql`EXISTS (SELECT 1 FROM program_sessions ps JOIN programs p ON p.id = ps.program_id
+      WHERE ps.id = session_exercises.session_id AND p.id = ${programId} AND p.user_id = ${userId})`
+    const scheduleDayOwned = sql`EXISTS (SELECT 1 FROM schedules sc JOIN programs p ON p.id = sc.program_id
+      WHERE sc.id = schedule_days.schedule_id AND p.id = ${programId} AND p.user_id = ${userId})`
+    const scheduleOwned = sql`EXISTS (SELECT 1 FROM programs p WHERE p.id = schedules.program_id
+      AND p.id = ${programId} AND p.user_id = ${userId})`
+
     const [ownedPhaseSet] = await tx.select({
       id: s.phaseSets.id, name: s.phaseSets.name, templateBaseName: s.phaseSets.templateBaseName,
     })
@@ -316,14 +328,17 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
     if (removedIds.length) {
       const now = new Date()
       await tx.update(s.sessionExercises).set({ deletedAt: now })
-        .where(and(inArray(s.sessionExercises.sessionId, removedIds), isNull(s.sessionExercises.deletedAt)))
-      await tx.update(s.programSessions).set({ deletedAt: now })
-        .where(inArray(s.programSessions.id, removedIds))
+        .where(and(inArray(s.sessionExercises.sessionId, removedIds), isNull(s.sessionExercises.deletedAt), exerciseOwned))
+      const tombstoned = await tx.update(s.programSessions).set({ deletedAt: now })
+        .where(and(inArray(s.programSessions.id, removedIds), sessionOwned))
+        .returning({ id: s.programSessions.id })
+      // A session that is no longer this program's wrote nothing: the whole save rolls back (#4621).
+      if (tombstoned.length !== removedIds.length) throw new NotFoundError('Program')
       // The FK used to do this: `schedule_days.session_id` is ON DELETE SET NULL, so the hard
       // delete cleared the slot. A tombstone does not fire it, and a schedule day pointing at a
       // session the user removed would still resolve on the workout screen.
       await tx.update(s.scheduleDays).set({ sessionId: null })
-        .where(inArray(s.scheduleDays.sessionId, removedIds))
+        .where(and(inArray(s.scheduleDays.sessionId, removedIds), scheduleDayOwned))
     }
     if (replacedIds.length) {
       // Captured for the rows actually being deleted. Tombstoned sessions are deliberately not in
@@ -335,8 +350,11 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
       savedPeriodizationRows = await tx.select()
         .from(s.sessionPeriodization)
         .where(inArray(s.sessionPeriodization.programSessionId, replacedIds))
-      await tx.delete(s.sessionExercises).where(inArray(s.sessionExercises.sessionId, replacedIds))
-      await tx.delete(s.programSessions).where(inArray(s.programSessions.id, replacedIds))
+      await tx.delete(s.sessionExercises).where(and(inArray(s.sessionExercises.sessionId, replacedIds), exerciseOwned))
+      const replaced = await tx.delete(s.programSessions)
+        .where(and(inArray(s.programSessions.id, replacedIds), sessionOwned))
+        .returning({ id: s.programSessions.id })
+      if (replaced.length !== replacedIds.length) throw new NotFoundError('Program')
     }
 
     const sessionsWithIds = program.sessions.map(sess => ({
@@ -415,7 +433,16 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
       for (const ws of orphanedWorkoutSessions) {
         const newId = ws.programSessionId ? newIdByOldId.get(ws.programSessionId) : undefined
         if (newId) {
-          await tx.update(s.workoutSessions).set({ programSessionId: newId }).where(eq(s.workoutSessions.id, ws.id))
+          const relinked = await tx.update(s.workoutSessions).set({ programSessionId: newId })
+            .where(and(eq(s.workoutSessions.id, ws.id), eq(s.workoutSessions.userId, userId)))
+            .returning({ id: s.workoutSessions.id })
+          if (relinked.length === 0) {
+            // #4634 review: a workout hard-deleted since it was read is skipped, as before; one that now
+            // belongs to another account is refused, and the save rolls back.
+            const [still] = await tx.select({ id: s.workoutSessions.id }).from(s.workoutSessions)
+              .where(eq(s.workoutSessions.id, ws.id))
+            if (still) throw new NotFoundError('Workout session')
+          }
         }
       }
     }
@@ -438,8 +465,11 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
     if (schedulePayload === null) {
       const [existing] = await tx.select({ id: s.schedules.id }).from(s.schedules).where(eq(s.schedules.programId, programId))
       if (existing) {
-        await tx.delete(s.scheduleDays).where(eq(s.scheduleDays.scheduleId, existing.id))
-        await tx.delete(s.schedules).where(eq(s.schedules.id, existing.id))
+        await tx.delete(s.scheduleDays).where(and(eq(s.scheduleDays.scheduleId, existing.id), scheduleDayOwned))
+        const gone = await tx.delete(s.schedules)
+          .where(and(eq(s.schedules.id, existing.id), eq(s.schedules.programId, programId), scheduleOwned))
+          .returning({ id: s.schedules.id })
+        if (gone.length === 0) throw new NotFoundError('Schedule')
       }
     } else if (schedulePayload) {
       const [schedRow] = await tx.insert(s.schedules)
@@ -462,7 +492,7 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
         .returning()
       const scheduleId = schedRow.id
       const savedSessionIds = new Set(savedSessions.map(sess => sess.id))
-      await tx.delete(s.scheduleDays).where(eq(s.scheduleDays.scheduleId, scheduleId))
+      await tx.delete(s.scheduleDays).where(and(eq(s.scheduleDays.scheduleId, scheduleId), scheduleDayOwned))
       if (schedulePayload.days) {
         for (const day of schedulePayload.days) {
           await tx.insert(s.scheduleDays)

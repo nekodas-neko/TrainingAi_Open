@@ -308,7 +308,7 @@ async function touchExerciseLogTree(tx: SqlTx, userId: string, exerciseLogId: st
     WHERE id = ${exerciseLogId}
       AND workout_session_id IN (SELECT id FROM workout_sessions WHERE user_id = ${userId})
   `)
-  if (touched.rowCount !== 1) throw new Error('exercise log not owned by user')
+  if (touched.rowCount !== 1) throw new NotFoundError('Exercise log')
   await tx.execute(sql`
     UPDATE set_logs SET updated_at = now()
     WHERE exercise_log_id IN (
@@ -1442,7 +1442,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         .where(eq(s.exerciseLogs.id, clientExerciseLogId))
         .limit(1)
       if (existing && existing.ownerId !== userId) {
-        throw new Error('exercise log not owned by user')
+        throw new NotFoundError('Exercise log')
       }
       const isReplay = !!existing
 
@@ -1453,7 +1453,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       // Locked so a fix landing between this read and the upsert cannot be overwritten either.
       if (isReplay && stamp.kind === 'client') {
         const locked = await lockOwnedExerciseLogStamp(tx, userId, clientExerciseLogId)
-        if (!locked) throw new Error('exercise log not owned by user')
+        if (!locked) throw new NotFoundError('Exercise log')
         if (isSupersededEdit(locked.clientEditedAt, stamp)) {
           await touchExerciseLogTree(tx, userId, clientExerciseLogId)
           return { exerciseLog: { ...log, id: clientExerciseLogId, sets: [] }, setLogs: [], superseded: true as const }
@@ -1471,7 +1471,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           .innerJoin(s.workoutSessions, eq(s.workoutSessions.id, s.exerciseLogs.workoutSessionId))
           .where(and(inArray(s.setLogs.id, clientSetIds), ne(s.workoutSessions.userId, userId)))
           .limit(1)
-        if (foreign.length > 0) throw new Error('set log not owned by user')
+        if (foreign.length > 0) throw new NotFoundError('Set log')
       }
 
       const [r] = await tx.insert(s.exerciseLogs)
@@ -1526,7 +1526,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           setWhere: sql`EXISTS (SELECT 1 FROM workout_sessions ws WHERE ws.id = exercise_logs.workout_session_id AND ws.user_id = ${userId})`,
         })
         .returning()
-      if (!r) throw new Error('exercise log not owned by user')
+      if (!r) throw new NotFoundError('Exercise log')
       const exerciseLogId = r.id
       const exerciseLog: ExerciseLog = { ...log, id: exerciseLogId, sets: [] }
       // #3896: a log this write created, not a re-push of one already stored. Only a new log may
@@ -1656,7 +1656,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
         })
         .returning()
       // A row skipped by the owner check is missing here, and the rows are zipped by index below.
-      if (setRows.length !== deduped.length) throw new Error('set log not owned by user')
+      if (setRows.length !== deduped.length) throw new NotFoundError('Set log')
       const setLogs: SetLog[] = setRows.map((sr, i) => ({ ...deduped[i], id: sr.id, exerciseLogId }))
 
       // Maintain running totals — count exercise_logs for this session before our insert
@@ -3487,8 +3487,12 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       await repointStoredExerciseNames(tx, oldName, newName)
       // A concurrent create or rename can take the name between the check above and this write; the
       // unique index then answers 23505, which is the same 409 as the check, not a generic failure.
-      const [row] = await tx.update(s.exerciseLibrary).set({ name: newName }).where(eq(s.exerciseLibrary.id, id)).returning()
+      // #4621: the creator is in the write itself, so a row that changed hands (or went) since the read above
+      // is not renamed; the transaction, with the log and session renames before it, rolls back.
+      const [row] = await tx.update(s.exerciseLibrary).set({ name: newName })
+        .where(and(eq(s.exerciseLibrary.id, id), eq(s.exerciseLibrary.createdBy, userId))).returning()
         .catch(e => { throw libraryNameTaken(e, newName) })
+      if (!row) throw new NotFoundError('Exercise')
       return { id: row.id, name: row.name, muscles: row.muscles as MuscleAssignment[], equipment: row.equipment ?? [], instructions: row.instructions ?? undefined, createdBy: row.createdBy ?? undefined, exerciseType: (row.exerciseType as ExerciseType) ?? 'weighted' }
     })
   }
@@ -5512,13 +5516,25 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           // Issue 2721: `clientEditedAt` marks the fix as the newest decided copy, so a phone that
           // edited this log offline before the fix cannot push the lbs-as-kg weights back over it.
           .set({ estimated1rm: log.newEstimated1rm, target80: log.newTarget80, volume: log.newVolume, unitFixAppliedAt: now, updatedAt: now, clientEditedAt: now })
-          .where(and(eq(s.exerciseLogs.id, log.exerciseLogId), isNull(s.exerciseLogs.unitFixAppliedAt)))
+          .where(and(
+            eq(s.exerciseLogs.id, log.exerciseLogId), isNull(s.exerciseLogs.unitFixAppliedAt),
+            // #4621: the log's session is this person's, in the write itself.
+            sql`EXISTS (SELECT 1 FROM workout_sessions ws WHERE ws.id = exercise_logs.workout_session_id AND ws.user_id = ${userId})`,
+          ))
           .returning({ id: s.exerciseLogs.id })
         if (claimed.length === 0) continue
         for (const set of log.sets) {
-          await tx.update(s.setLogs)
+          const written = await tx.update(s.setLogs)
             .set({ weightKg: set.newWeightKg, intensityPct: set.newIntensityPct, updatedAt: now })
-            .where(eq(s.setLogs.id, set.id))
+            .where(and(
+              eq(s.setLogs.id, set.id), eq(s.setLogs.exerciseLogId, log.exerciseLogId),
+              sql`EXISTS (SELECT 1 FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
+                WHERE el.id = set_logs.exercise_log_id AND ws.user_id = ${userId})`,
+            ))
+            .returning({ id: s.setLogs.id })
+          // #4621: a set that left this account since it was read wrote nothing; the whole fix rolls back
+          // rather than leave a log converted with a set that was not.
+          if (written.length === 0) throw new NotFoundError('Set')
         }
         converted.push(log)
       }
@@ -8557,6 +8573,10 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     }))
   }
 
+  /** Owner-only by its one caller (`DELETE /api/admin/feedback/[id]` requires the admin and the owner session,
+   *  #3951): feedback belongs to the people who sent it and this inbox is the owner's, so the id alone is the
+   *  intended key and no user id is passed. A missing row answers as done, so a retried delete is not a failure.
+   *  Do not call it from a user-facing route (#4621). */
   async deleteFeedback(id: string): Promise<void> {
     await this.db.delete(s.feedbackSubmissions).where(eq(s.feedbackSubmissions.id, id))
   }
