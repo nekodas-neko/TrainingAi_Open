@@ -10,6 +10,7 @@ import {
   DateField,
   TextField,
 } from '../../../shared/ui';
+import { flipSign } from '../../../shared/decimal-input';
 import { numericKeyboard } from '../../../shared/numeric-keyboard';
 import { WorkoutLayout } from '../../workouts/components/WorkoutLayout';
 import { useWorkoutResource } from '../../workouts/data/WorkoutDataProvider';
@@ -34,6 +35,19 @@ import { metricValue } from '../data/models';
 import { dexaCaption, rmrCaption } from '../data/clinical-lines';
 import { HealthViewReady } from '../components/HealthViewReady';
 import { HealthResourceHeader } from '../components/HealthResourceHeader';
+function SignToggle({ value, disabled, onPress }: { value: string; disabled: boolean; onPress: () => void }) {
+  const negative = /^[-\u2212\u2013\u2012]/.test(value);
+  return (
+    <AppButton
+      title="±"
+      variant="surface"
+      disabled={disabled}
+      onPress={onPress}
+      accessibilityLabel={negative ? 'Make positive' : 'Make negative'}
+      style={{ minWidth: 48 }}
+    />
+  );
+}
 type Rmr = z.infer<typeof rmrSchema>;
 type Dexa = z.infer<typeof dexaSchema>;
 function ClinicalForm({
@@ -74,6 +88,15 @@ function ClinicalForm({
       keyboardType={field.text ? 'default' : numericKeyboard(field)}
       editable={draft.ready && !saving}
       multiline={field.key === 'notes'}
+      trailing={
+        field.signed && !field.text ? (
+          <SignToggle
+            value={draft.value[field.key] ?? ''}
+            disabled={!draft.ready || saving}
+            onPress={() => set(field.key, flipSign(draft.value[field.key] ?? ''))}
+          />
+        ) : undefined
+      }
     />
   );
   async function save() {
