@@ -44,9 +44,11 @@ const fold = (value: string): string => text(value).replace(/[^\p{L}\p{N}]+/gu, 
 /** Exact compound names that contain an allergy word but are not that allergen, per allergy code (#4645).
  *  Narrow on purpose: never a single word. Oat flour is not listed, since oats are often contaminated. */
 export const ALLERGEN_NOT_ALLERGEN: Readonly<Record<string, readonly string[]>> = {
+  // #4646 review: no "creamed corn" (made with cream) or "cream soda"; no rice or glass noodles for wheat
+  // (their dishes are made with soy sauce, which is wheat-based and not yet a wheat word, #4647).
   milk: ['peanut butter', 'almond butter', 'nut butter', 'cocoa butter', 'shea butter', 'butter bean', 'butter lettuce',
-    'butternut', 'coconut cream', 'cream of tartar', 'creamed corn', 'cream soda'],
-  wheat: ['rice flour', 'almond flour', 'chickpea flour', 'coconut flour', 'cornflour', 'rice noodle', 'glass noodle',
+    'butternut', 'coconut cream', 'cream of tartar'],
+  wheat: ['rice flour', 'almond flour', 'chickpea flour', 'coconut flour', 'cornflour',
     'zucchini noodle', 'shirataki noodle', 'shirataki', 'spaghetti squash'],
   tree_nut: ['water chestnut', 'chestnut mushroom'],
   crustacean: ['oyster mushroom'],
@@ -59,13 +61,14 @@ const LABEL_CODE: Readonly<Record<string, string>> = {
   shellfish: 'crustacean', soy: 'soy', wheat: 'wheat', gluten: 'wheat', sesame: 'sesame',
 }
 
-/** The exclusions for an allergy label; empty for a label that is not a seeded allergen. */
+/**
+ * The exclusions for an allergy label; empty for a label that is not a seeded allergen, and for a label that
+ * names more than one allergen (#4646 review): "Dairy / Peanuts" must still lose peanut butter.
+ */
 function exclusionsFor(label: string): readonly string[] {
-  for (const part of labelParts(label)) {
-    const code = LABEL_CODE[fold(part)]
-    if (code) return ALLERGEN_NOT_ALLERGEN[code] ?? []
-  }
-  return []
+  const codes = new Set(labelParts(label).map(part => LABEL_CODE[fold(part)]).filter((c): c is string => !!c))
+  if (codes.size !== 1) return []
+  return ALLERGEN_NOT_ALLERGEN[[...codes][0]] ?? []
 }
 
 /** "Wheat / gluten" is two names, not one phrase. */

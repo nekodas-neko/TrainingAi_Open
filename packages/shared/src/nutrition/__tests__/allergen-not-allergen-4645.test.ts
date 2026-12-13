@@ -29,14 +29,12 @@ const KEPT: Record<string, { food: string; allergen: string }[]> = {
     { food: 'Shea butter', allergen: 'Butter' }, { food: 'Butter beans', allergen: 'Butter' },
     { food: 'Butter lettuce', allergen: 'Butter' }, { food: 'Butternut squash', allergen: 'Butter' },
     { food: 'Butternut pumpkin', allergen: 'Cream' }, { food: 'Coconut cream', allergen: 'Cream' },
-    { food: 'Cream of tartar', allergen: 'Cream' }, { food: 'Creamed corn', allergen: 'Cream' },
-    { food: 'Cream soda', allergen: 'Cream' },
+    { food: 'Cream of tartar', allergen: 'Cream' },
   ],
   wheat: [
     { food: 'Rice flour', allergen: 'Wheat flour' }, { food: 'Almond flour', allergen: 'Flour' },
     { food: 'Chickpea flour', allergen: 'Flour' }, { food: 'Coconut flour', allergen: 'Flour' },
-    { food: 'Cornflour', allergen: 'Flour' }, { food: 'Rice noodles', allergen: 'Egg noodles' },
-    { food: 'Glass noodles', allergen: 'Egg noodles' }, { food: 'Zucchini noodles', allergen: 'Egg noodles' },
+    { food: 'Cornflour', allergen: 'Flour' }, { food: 'Zucchini noodles', allergen: 'Egg noodles' },
     { food: 'Shirataki noodles', allergen: 'Egg noodles' }, { food: 'Spaghetti squash', allergen: 'Pasta' },
   ],
   tree_nut: [
@@ -45,6 +43,28 @@ const KEPT: Record<string, { food: string; allergen: string }[]> = {
   crustacean: [{ food: 'Oyster mushrooms', allergen: 'Oysters' }],
   soy: [{ food: 'Tamarind paste', allergen: 'Tamari' }],
 }
+
+describe('still caught after the #4646 review', () => {
+  it('creamed corn and cream soda stay caught for dairy (creamed means cooked in cream)', () => {
+    const r = restrictionFor('milk')
+    expect(isRestrictedFood('Creamed corn', r)).toBe(true)
+    expect(isRestrictedFood('Cream soda', r)).toBe(true)
+  })
+  it('rice and glass noodle dishes stay caught for wheat (their sauces are often wheat-based)', () => {
+    const r = restrictionFor('wheat')
+    for (const food of ['Rice noodles', 'Glass noodles', 'Rice noodle soup with soy sauce', 'Glass noodle soup with teriyaki', 'Pad thai rice noodles']) {
+      expect(isRestrictedFood(food, r), food).toBe(true)
+    }
+  })
+  it('a label naming two allergens applies no exclusions: Dairy / Peanuts still loses peanut butter', () => {
+    const r = foodRestrictions([{ severity: 'allergy', label: 'Dairy / Peanuts', synonyms: [...seeded.milk, ...added.milk, 'peanut'] }])
+    expect(isRestrictedFood('Peanut butter', r)).toBe(true)
+    expect(isRestrictedFood('Butter beans', r)).toBe(true)
+  })
+  it('Wheat / gluten is one allergen, so its exclusions still apply', () => {
+    expect(isRestrictedFood('Rice flour', restrictionFor('wheat'))).toBe(false)
+  })
+})
 
 describe('not-this-allergen compounds (#4645)', () => {
   for (const [code, cases] of Object.entries(KEPT)) {
