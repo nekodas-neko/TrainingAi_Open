@@ -75,6 +75,22 @@ describe.skipIf(!canRun)('a set log is written only into the caller\'s own sessi
     expect(r.rows[0].workout_session_id).toBe(mine)
   })
 
+  it('a replay with no sets cannot move the caller\'s own log into another account\'s session either', async () => {
+    // With no sets there is no set-ownership check to stop it, so only the session owner check does.
+    const mine = await newSession(A), theirs = await newSession(B)
+    const logId = randomUUID()
+    await write(A, mine, logId)
+    const beforeA = await stats(A), beforeB = await stats(B)
+    await expect(repo.logExerciseAndSets(A, {
+      workoutSessionId: theirs, exerciseName: 'Owner Lift', exerciseLogId: logId, muscleGroups: [],
+      loggedAt: new Date(), volume: 0,
+    } as never, [])).rejects.toMatchObject({ name: 'NotFoundError' })
+    const r = await pool.query(`SELECT workout_session_id FROM exercise_logs WHERE id = $1`, [logId])
+    expect(r.rows[0].workout_session_id).toBe(mine)
+    expect(await stats(A)).toEqual(beforeA)
+    expect(await stats(B)).toEqual(beforeB)
+  })
+
   it('the owner\'s own new log and replay still work and count once', async () => {
     const sess = await newSession(A)
     const before = await stats(A)
