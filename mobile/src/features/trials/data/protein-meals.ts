@@ -16,10 +16,15 @@ export type DayLogs = { date: string; logs: readonly ProteinLog[] | null };
 export const weekDates = (today: string) =>
   Array.from({ length: PROTEIN_WEEK_DAYS }, (_, i) => shiftDateStr(today, i - (PROTEIN_WEEK_DAYS - 1)));
 
-/** A typed threshold in grams: a plain number from 1 to 200, rounded to a whole number, else null. */
+/**
+ * A typed threshold in grams: a plain number that rounds to a whole number from 1 to 200, else null. The
+ * range is checked after rounding, so 200.4 is 200 and 0.4 is 0 (refused).
+ */
 export function parseThreshold(text: string): number | null {
   const value = parseDecimalInput(text);
-  return value !== null && value >= 1 && value <= PROTEIN_THRESHOLD_MAX ? Math.round(value) : null;
+  if (value === null) return null;
+  const grams = Math.round(value);
+  return grams >= 1 && grams <= PROTEIN_THRESHOLD_MAX ? grams : null;
 }
 
 export type SlotRow = {
