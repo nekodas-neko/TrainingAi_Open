@@ -1672,14 +1672,17 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       // winner's committed log. NO KEY UPDATE (not UPDATE): the exercise_logs insert already holds a
       // key-share lock on this row for its foreign key, and two writers each asking for FOR UPDATE would
       // wait on each other's key-share and deadlock; NO KEY UPDATE does not conflict with key-share.
-      // Lock order: exercise_logs row (upsert above) -> set_logs rows -> this session row. The other
-      // writers of these rows lock only the exercise log row, never the session row, so none waits the
-      // other way round.
-      const [ws] = await tx.select({ userId: s.workoutSessions.userId })
+      // Lock order: exercise_logs row (upsert above) -> set_logs rows -> this session row. Taken only
+      // for a NEW log: a replay updates an existing log row, and `deleteWorkoutSession`
+      // (lib/workout/delete-session.ts) and the last-log tombstone (exercise-log-edits-core.ts) lock
+      // the session row and then that log row, so a replay holding the log row and asking for the
+      // session row would close a cycle (40P01). A new log's row is uncommitted and invisible to them,
+      // so it cannot be waited on, and only a new log reaches the count that needs the lock.
+      const wsQ = tx.select({ userId: s.workoutSessions.userId })
         .from(s.workoutSessions)
         .where(and(eq(s.workoutSessions.id, log.workoutSessionId), isNull(s.workoutSessions.deletedAt)))
         .limit(1)
-        .for('no key update')
+      const [ws] = replayed ? await wsQ : await wsQ.for('no key update')
       const [{ prevExCount }] = await tx.select({ prevExCount: sql<number>`COUNT(*)::int` })
         .from(s.exerciseLogs)
         .where(and(

@@ -60,4 +60,37 @@ describe.skipIf(!canRun)('a workout is counted once however many logs arrive at 
     await logsAtOnce(await newSession(), 3)
     expect((await stats()).sessions - before.sessions).toBe(2)
   })
+
+  it('a replay of a stored log does not wait on the session row, so it cannot deadlock with a workout delete', async () => {
+    // `deleteWorkoutSession` locks the session row and then the session's logs. A replay already holds
+    // its log row (the upsert's update), so it must not then ask for the session row. Hold the session
+    // row the way the delete does and check the replay finishes without waiting on it.
+    const sessionId = await newSession()
+    const exerciseLogId = randomUUID()
+    const write = () => repo.logExerciseAndSets(USER, {
+      workoutSessionId: sessionId, exerciseName: 'Replay Lift', exerciseLogId, muscleGroups: [],
+      loggedAt: new Date(), volume: 250, estimated1rm: 100, target80: 80,
+    } as never, [{ id: exerciseLogId.replace(/.$/, 'f'), setNumber: 1, weightKg: 50, reps: 5, useFor1rm: true } as never])
+    await write()
+    const before = await stats()
+    const holder = await pool.connect()
+    try {
+      await holder.query('BEGIN')
+      await holder.query(`UPDATE workout_sessions SET deleted_at = deleted_at WHERE id = $1`, [sessionId])
+      const outcome = await Promise.race([
+        write().then(() => 'finished', (e: Error) => `failed: ${e.message}`),
+        new Promise<string>(resolve => setTimeout(() => resolve('waited on the session row'), 3000)),
+      ])
+      expect(outcome).toBe('finished')
+      // The delete's next step, the session's logs, is not blocked by the replay either.
+      await holder.query(`UPDATE exercise_logs SET deleted_at = deleted_at WHERE workout_session_id = $1`, [sessionId])
+      await holder.query('COMMIT')
+    } catch (e) {
+      await holder.query('ROLLBACK').catch(() => {})
+      throw e
+    } finally {
+      holder.release()
+    }
+    expect(await stats()).toEqual(before)
+  })
 })
