@@ -1,5 +1,5 @@
 import { shiftDateStr } from '@trainingai/shared/date-utils';
-import { plainNumber } from './plain-number.ts';
+import { parseDecimalInput } from '../../../shared/decimal-input.ts';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 
 /** The week is the last seven local days, today included. */
@@ -18,7 +18,7 @@ export const weekDates = (today: string) =>
 
 /** A typed threshold in grams: a plain number from 1 to 200, rounded to a whole number, else null. */
 export function parseThreshold(text: string): number | null {
-  const value = plainNumber(text);
+  const value = parseDecimalInput(text);
   return value !== null && value >= 1 && value <= PROTEIN_THRESHOLD_MAX ? Math.round(value) : null;
 }
 
