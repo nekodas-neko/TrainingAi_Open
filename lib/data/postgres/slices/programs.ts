@@ -436,7 +436,13 @@ export async function saveProgram(db: Db, userId: string, input: Program, opts: 
           const relinked = await tx.update(s.workoutSessions).set({ programSessionId: newId })
             .where(and(eq(s.workoutSessions.id, ws.id), eq(s.workoutSessions.userId, userId)))
             .returning({ id: s.workoutSessions.id })
-          if (relinked.length === 0) throw new NotFoundError('Workout session')
+          if (relinked.length === 0) {
+            // #4634 review: a workout hard-deleted since it was read is skipped, as before; one that now
+            // belongs to another account is refused, and the save rolls back.
+            const [still] = await tx.select({ id: s.workoutSessions.id }).from(s.workoutSessions)
+              .where(eq(s.workoutSessions.id, ws.id))
+            if (still) throw new NotFoundError('Workout session')
+          }
         }
       }
     }

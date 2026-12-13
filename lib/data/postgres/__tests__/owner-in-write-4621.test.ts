@@ -193,6 +193,13 @@ describe.skipIf(!canRun)('the owner is in the write, second round (#4621)', () =
       await expect(saveProgram(getDb(), A, input())).rejects.toMatchObject({ name: 'NotFoundError' })
       expect(await dump(`SELECT session_id FROM workout_sessions WHERE id = $1`, [WS])).toBe(`[{"session_id":"${S1}"}]`)
     })
+    it('the workout re-link: a logged workout hard-deleted before the write is skipped and the save goes through (#4634 review)', async () => {
+      const { saveProgram } = await import('@/lib/data/postgres/slices/programs')
+      arm.on = { op: 'update', table: schema.workoutSessions, flip: t => t.execute(sql`DELETE FROM workout_sessions WHERE id = ${WS}`) as Promise<void> }
+      await expect(saveProgram(getDb(), A, input())).resolves.toBeTruthy()
+      expect(await dump(`SELECT count(*)::int AS n FROM workout_sessions WHERE id = $1`, [WS])).toBe('[{"n":0}]')
+      expect(await dump(`SELECT count(*)::int AS n FROM program_sessions WHERE program_id = $1 AND deleted_at IS NULL`, [PROG])).toBe('[{"n":2}]')
+    })
     it("another account's program id is refused as before", async () => {
       const { saveProgram } = await import('@/lib/data/postgres/slices/programs')
       const before = await snap()
