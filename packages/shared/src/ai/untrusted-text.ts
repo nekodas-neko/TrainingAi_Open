@@ -48,14 +48,16 @@ const JOINING_AFTER = new RegExp(`^[${JOINING_SCRIPTS}]`, 'u')
 /** A virama (or Khmer coeng, Myanmar virama) at the end of what came before: the joiner after it
  *  is the older spelling of a word-final chillu (ന + ് + ZWJ), where no letter follows. */
 const VIRAMA_BEFORE = /[\u094D\u09CD\u0A4D\u0ACD\u0B4D\u0BCD\u0C4D\u0CCD\u0D4D\u0DCA\u1039\u17D2]$/u
-const LETTER_AFTER = /^[\p{L}\p{M}]/u
+/** Where a word ends (#4670): end of string, whitespace or punctuation. A digit, a symbol or an emoji after the
+ *  joiner means it is not a word-final chillu, so it goes. */
+const WORD_END_AFTER = /^(?:$|[\s\p{P}])/u
 function dropStrayJoiners(value: string): string {
   return value.replace(/\u200D/g, (m, offset: number) => {
     const before = value.slice(0, offset)
     const after = value.slice(offset + 1)
     const keep = (EMOJI_BEFORE.test(before) && EMOJI_AFTER.test(after))
       || (JOINING_BEFORE.test(before) && JOINING_AFTER.test(after))
-      || (VIRAMA_BEFORE.test(before) && !LETTER_AFTER.test(after))
+      || (VIRAMA_BEFORE.test(before) && WORD_END_AFTER.test(after))
     return keep ? m : ''
   })
 }
