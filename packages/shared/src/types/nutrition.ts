@@ -225,6 +225,8 @@ export interface UserDietaryRestriction {
   severity: DietarySeverity
   /** The catalogue's other names for it ("almond" for Tree nuts); the allergy filter matches these too. */
   synonyms: string[]
+  /** Names the allergy filter matches only as a whole word ("oat" for Wheat, never "goat"), #4653. */
+  wholeWords: string[]
 }
 
 export interface MealPlanMeal {

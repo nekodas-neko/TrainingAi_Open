@@ -11,6 +11,10 @@
 //    label plus its synonyms ("Tree nuts" also rules out almonds).
 //    A short list per allergy (`ALLERGEN_NOT_ALLERGEN`, #4645) names exact compounds that hold an
 //    allergy word but are not the allergen ("peanut butter" is not dairy, "rice noodle" is not wheat).
+//    A word that is also inside harmless words ("oat" in "goat" and "coated") cannot be a substring
+//    synonym. It goes in the allergy's separate `wholeWords` list (#4653), which matches as whole words
+//    only: "Oats" is caught, "Goat cheese" and "Coated almonds" are not. A restriction without that list
+//    reads exactly as before.
 //    Only a listed compound is cut out of the food name before matching, never a single word, and the
 //    allergen beside it is still caught ("peanut butter and butter toast" is still dairy).
 //  - avoid / excluded: whole words, after a leading "no " is stripped. "No mushrooms" drops "mushroom
@@ -27,6 +31,8 @@ export interface FoodRestriction {
   label: string
   /** Allergy only: the catalogue's other names for it ("almond", "cashew" for Tree nuts). */
   synonyms?: readonly string[]
+  /** Allergy only: catalogue words that count only as a whole word of the food name ("oat", not "goat"), #4653. */
+  wholeWords?: readonly string[]
 }
 
 /** One word without a plural ("peanuts" → "peanut", "berries" → "berry", "tomatoes" → "tomato"), applied to both
@@ -52,7 +58,8 @@ export const ALLERGEN_NOT_ALLERGEN: Readonly<Record<string, readonly string[]>> 
   wheat: ['rice flour', 'almond flour', 'chickpea flour', 'coconut flour', 'cornflour',
     'zucchini noodle', 'shirataki noodle', 'shirataki', 'spaghetti squash',
     // #4647: the beer word is not wheat in these two. "gluten free beer" stays caught (the safe direction).
-    'root beer', 'ginger beer'],
+    // #4653: "ale" is a whole word now; ginger ale is a soft drink.
+    'root beer', 'ginger beer', 'ginger ale'],
   tree_nut: ['water chestnut', 'chestnut mushroom'],
   crustacean: ['oyster mushroom'],
   // "tamarind" holds the soy word "tamari" but is a fruit.
@@ -123,9 +130,12 @@ export function foodMatchesTerms(
 
 /** True when a food named `name` is ruled out by any recorded restriction, by that restriction's severity. */
 export function isRestrictedFood(name: string, restrictions: readonly FoodRestriction[]): boolean {
-  return restrictions.some(r => r.severity === 'allergy'
-    ? foodMatchesTerms(name, [r.label, ...(r.synonyms ?? [])], 'substring', exclusionsFor(r.label))
-    : foodMatchesTerms(name, [r.label], 'word'))
+  return restrictions.some(r => {
+    if (r.severity !== 'allergy') return foodMatchesTerms(name, [r.label], 'word')
+    const exclusions = exclusionsFor(r.label)
+    return foodMatchesTerms(name, [r.label, ...(r.synonyms ?? [])], 'substring', exclusions)
+      || foodMatchesTerms(name, r.wholeWords ?? [], 'word', exclusions)
+  })
 }
 
 /** `items` without the ones a recorded restriction rules out; the same objects, in order. */
@@ -136,12 +146,12 @@ export function withoutRestrictedFoods<T extends { name: string }>(items: readon
 
 /** The restrictions a generator holds, in one list: allergies and avoids (with their synonyms) and excluded foods. */
 export function foodRestrictions(
-  recorded: readonly { severity: string; label: string; synonyms?: readonly string[] }[],
+  recorded: readonly { severity: string; label: string; synonyms?: readonly string[]; wholeWords?: readonly string[] }[],
   excludedFoods: readonly string[] = [],
 ): FoodRestriction[] {
   const out: FoodRestriction[] = []
   for (const r of recorded) {
-    if (r.severity === 'allergy') out.push({ severity: 'allergy', label: r.label, synonyms: r.synonyms })
+    if (r.severity === 'allergy') out.push({ severity: 'allergy', label: r.label, synonyms: r.synonyms, wholeWords: r.wholeWords })
     else if (r.severity === 'avoid') out.push({ severity: 'avoid', label: r.label })
   }
   for (const e of excludedFoods) out.push({ severity: 'excluded', label: e })

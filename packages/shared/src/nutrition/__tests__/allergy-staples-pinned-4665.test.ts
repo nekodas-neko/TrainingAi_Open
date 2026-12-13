@@ -19,15 +19,22 @@ const files = readdirSync(DIR).filter(f => f.endsWith('.sql')).sort()
 const synonymFiles = files.filter(f => /synonyms/i.test(f) && readFileSync(join(DIR, f), 'utf8').includes('dietary_restrictions'))
 
 const lists: Record<string, string[]> = {}
+const wholeLists: Record<string, string[]> = {}
 for (const m of readFileSync(join(DIR, '178_dietary_restrictions.sql'), 'utf8')
   .matchAll(/\('(\w+)',\s+'[^']*',\s+'allergen',\s+'(\[[^\]]*\])'/g)) lists[m[1]] = JSON.parse(m[2])
+// A migration may end its ordinary synonyms with a `-- WHOLE WORDS` line; what follows it is the whole-word
+// list (#4653), which the filter reads separately.
 for (const f of synonymFiles) {
-  for (const m of readFileSync(join(DIR, f), 'utf8').matchAll(/\('(\w+)',\s+'(\[[^\]]*\])'::jsonb\)/g)) {
+  const [plain, whole = ''] = readFileSync(join(DIR, f), 'utf8').split(/^-- WHOLE WORDS$/m)
+  for (const m of plain.matchAll(/\('(\w+)',\s+'(\[[^\]]*\])'::jsonb\)/g)) {
     if (lists[m[1]]) lists[m[1]].push(...JSON.parse(m[2]))
+  }
+  for (const m of whole.matchAll(/\('(\w+)',\s+'(\[[^\]]*\])'::jsonb\)/g)) {
+    if (lists[m[1]]) (wholeLists[m[1]] ??= []).push(...JSON.parse(m[2]))
   }
 }
 
-const restriction = (code: string) => [{ severity: 'allergy' as const, label: LABELS[code], synonyms: lists[code] }]
+const restriction = (code: string) => [{ severity: 'allergy' as const, label: LABELS[code], synonyms: lists[code], wholeWords: wholeLists[code] ?? [] }]
 const dropped = (code: string) => TOP_UP_STAPLES.filter(s => stapleRestricted(s, restriction(code))).map(s => s.name).sort()
 
 // Each allergen and exactly the staples it drops. Anything not listed must stay allowed.
@@ -51,9 +58,14 @@ const DISHES: Record<string, string[]> = {
   egg: ['Scrambled eggs', 'Egg white omelette'],
   fish: ['Grilled salmon', 'Tuna salad'],
   crustacean: ['Garlic prawns', 'Crab cakes'],
-  soy: ['Tofu stir fry', 'Edamame beans'],
-  wheat: ['Spaghetti bolognese', 'Wholemeal bread'],
+  soy: ['Tofu stir fry', 'Edamame beans', 'Chicken teriyaki', 'Hoisin duck'],
+  wheat: ['Spaghetti bolognese', 'Wholemeal bread', 'Oats', 'Granola', 'Muesli', 'Beef lager stew', 'Pizza', 'Chicken katsu', 'Pork gyoza'],
   sesame: ['Tahini dressing', 'Hummus plate'],
+}
+// Foods that hold an allergy word as part of another word, or are the lookalike, and must stay (#4653).
+const KEPT: Record<string, string[]> = {
+  wheat: ['Goat cheese', 'Coated almonds', 'Ginger ale', 'Root beer', 'Kale salad'],
+  soy: ['Tamarind'],
 }
 
 // #4670: dishes only a synonym catches, one per synonym that a migration added. The label words and the
@@ -72,7 +84,9 @@ const SYNONYM_ONLY_DISHES: Record<string, [string, string][]> = {
   crustacean: [['Calamari rings', 'calamari'], ['Mussel chowder', 'mussel'], ['Lobster roll', 'lobster'], ['Scallop risotto', 'scallop'],
     ['Octopus salad', 'octopus'], ['Crayfish tails', 'crayfish']],
   soy: [['Miso soup', 'miso'], ['Tempeh burger', 'tempeh'], ['Tamari glazed carrots', 'tamari']],
-  wheat: [['Porridge', 'porridge'], ['Overnight oats', 'overnight oat'], ['Rolled oat cookies', 'rolled oat'], ['Couscous salad', 'couscous'],
+  // Oat phrases (overnight oats, rolled oats) are also caught by the whole word `oat` since #4653, so they are
+  // no longer synonym-only and are pinned by the whole-word tests instead.
+  wheat: [['Porridge', 'porridge'], ['Couscous salad', 'couscous'],
     ['Panko crumbed chicken', 'panko'], ['Teriyaki chicken', 'teriyaki'], ['Soy sauce eggs', 'soy sauce'], ['Barley soup', 'barley'],
     ['Croutons', 'crouton'], ['Bagel with seeds', 'bagel'], ['Oatmeal bowl', 'oatmeal'], ['Cold beer', 'beer']],
   sesame: [['Halva slice', 'halva'], ['Tahina dressing', 'tahina']],
@@ -103,9 +117,16 @@ describe('seeded allergy lists against the top-up staples (#4665)', () => {
       for (const [dish, synonym] of SYNONYM_ONLY_DISHES[code]) {
         expect(lists[code].includes(synonym), `${synonym} is in the ${code} list`).toBe(true)
         expect(isRestrictedFood(dish, full), dish).toBe(true)
-        const without = foodRestrictions([{ severity: 'allergy' as const, label: LABELS[code], synonyms: lists[code].filter(w => w !== synonym) }])
+        const without = foodRestrictions([{ severity: 'allergy' as const, label: LABELS[code], synonyms: lists[code].filter(w => w !== synonym), wholeWords: wholeLists[code] ?? [] }])
         expect(isRestrictedFood(dish, without), `${dish} should need "${synonym}"`).toBe(false)
       }
     })
+
+    if (KEPT[code]) {
+      it(`${LABELS[code]} keeps its lookalikes: ${KEPT[code].join(', ')}`, () => {
+        const r = foodRestrictions(restriction(code))
+        for (const food of KEPT[code]) expect(isRestrictedFood(food, r), food).toBe(false)
+      })
+    }
   }
 })
