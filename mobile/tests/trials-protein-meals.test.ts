@@ -66,8 +66,10 @@ test('a day that failed to read is not read as an empty day', () => {
 });
 
 test('a threshold reads a leading point and a comma like the rest of the app', () => {
-  assert.equal(parseThreshold('.5'), null); // read as 0.5, below the 1 g minimum
-  assert.equal(parseThreshold('.75'), null);
+  assert.equal(parseThreshold('.4'), null); // rounds to 0, below the 1 g minimum
+  assert.equal(parseThreshold('.75'), 1);
+  assert.equal(parseThreshold('200.4'), 200); // rounds into range
+  assert.equal(parseThreshold('200.5'), null); // rounds to 201
   assert.equal(parseThreshold('1.5'), 2);
   assert.equal(parseThreshold('102,5'), 103);
   assert.equal(parseThreshold('27.55'), 28);

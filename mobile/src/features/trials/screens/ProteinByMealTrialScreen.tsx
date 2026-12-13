@@ -157,7 +157,7 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
                   placeholder="Grams"
                 />
                 {draft.trim() !== '' && parseThreshold(draft) === null ? (
-                  <AppText tone="muted">Enter a whole number from 1 to {PROTEIN_THRESHOLD_MAX}.</AppText>
+                  <AppText tone="muted">Enter a number from 1 to {PROTEIN_THRESHOLD_MAX}.</AppText>
                 ) : null}
                 <AppButton title="Save amount" variant="surface" onPress={saveDraft} disabled={parseThreshold(draft) === null} />
                 {threshold.grams !== null && (
