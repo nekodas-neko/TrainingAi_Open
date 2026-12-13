@@ -44,12 +44,22 @@ function styleCanApply(row: TargetRow): boolean {
   return true
 }
 
+/** The target left this account between its read and its write (#4601). Rolls the apply back. */
+class TargetGone extends Error {}
+
 /** A program only enters the pull delta when its `updated_at` moves, and the delta is what carries
  *  a session-exercise change to another device (the client replaces a changed program's children
  *  wholesale). Every write here that is not a `saveProgram` has to move it itself. */
-function bumpProgramOfSession(db: Db, sessionId: string) {
-  return db.update(s.programs).set({ updatedAt: new Date() })
-    .where(sql`${s.programs.id} = (SELECT program_id FROM program_sessions WHERE id = ${sessionId})`)
+async function bumpProgramOfSession(db: Db, userId: string, sessionId: string): Promise<void> {
+  // #4621: the program's owner is in the write. A bump that touches no program means the session left this
+  // account since it was read, and the caller rolls the apply or undo back.
+  const bumped = await db.update(s.programs).set({ updatedAt: new Date() })
+    .where(and(
+      eq(s.programs.userId, userId),
+      sql`${s.programs.id} = (SELECT program_id FROM program_sessions WHERE id = ${sessionId})`,
+    ))
+    .returning({ id: s.programs.id })
+  if (bumped.length === 0) throw new TargetGone()
 }
 
 /** The live positions of a session's exercises, in order. */
@@ -67,6 +77,15 @@ function positionOutOfRange(to: unknown, live: number[]): boolean {
 
 const POSITION_RANGE_MESSAGE = 'That position is outside this session'
 
+/** One position write with the owner in it (#4621). A write that touches no row means the row left this
+ *  account after the session's rows were read: it throws, and the surrounding transaction rolls the move back. */
+async function writePosition(db: Db, userId: string, id: string, set: { position: number; updatedAt?: Date }): Promise<void> {
+  const written = await db.update(s.sessionExercises).set(set)
+    .where(and(eq(s.sessionExercises.id, id), ownedByUser(userId)))
+    .returning({ id: s.sessionExercises.id })
+  if (written.length === 0) throw new TargetGone()
+}
+
 /**
  * Moves one exercise to `to`, shifting the live exercises between its old and new slot by one so the
  * order stays whole. Caller holds the program row lock (#4093).
@@ -77,42 +96,40 @@ const POSITION_RANGE_MESSAGE = 'That position is outside this session'
  * never a live position; then each row is written to its final slot. The final slots are the slots
  * the parked rows vacated, so no write meets an occupied one. A free `to` is a single write.
  */
-async function moveWithinSession(db: Db, sessionId: string, id: string, from: number, to: number): Promise<void> {
+async function moveWithinSession(db: Db, userId: string, sessionId: string, id: string, from: number, to: number): Promise<void> {
   const now = new Date()
   if (from === to) return
   const live = await db.select({ id: s.sessionExercises.id, position: s.sessionExercises.position })
     .from(s.sessionExercises)
     .where(and(eq(s.sessionExercises.sessionId, sessionId), isNull(s.sessionExercises.deletedAt)))
   if (!live.some(r => r.position === to && r.id !== id)) {
-    await db.update(s.sessionExercises).set({ position: to, updatedAt: now }).where(eq(s.sessionExercises.id, id))
+    await writePosition(db, userId, id, { position: to, updatedAt: now })
     return
   }
   const delta = to < from ? 1 : -1
   const shifted = live.filter(r => r.id !== id && (to < from ? r.position >= to && r.position < from : r.position > from && r.position <= to))
   const moving = [{ id, position: from }, ...shifted]
   for (const r of moving) {
-    await db.update(s.sessionExercises).set({ position: -r.position - 1 }).where(eq(s.sessionExercises.id, r.id))
+    await writePosition(db, userId, r.id, { position: -r.position - 1 })
   }
   for (const r of moving) {
-    await db.update(s.sessionExercises)
-      .set({ position: r.id === id ? to : r.position + delta, updatedAt: now })
-      .where(eq(s.sessionExercises.id, r.id))
+    await writePosition(db, userId, r.id, { position: r.id === id ? to : r.position + delta, updatedAt: now })
   }
 }
 
 /** Opens slot `at` for a row about to be placed there: live rows at or after it move up by one, by the same
  *  park-then-write order as `moveWithinSession`. Nothing happens when the slot is free. */
-async function makeRoomAt(db: Db, sessionId: string, at: number): Promise<void> {
+async function makeRoomAt(db: Db, userId: string, sessionId: string, at: number): Promise<void> {
   const live = await db.select({ id: s.sessionExercises.id, position: s.sessionExercises.position })
     .from(s.sessionExercises)
     .where(and(eq(s.sessionExercises.sessionId, sessionId), isNull(s.sessionExercises.deletedAt)))
   if (!live.some(r => r.position === at)) return
   const moving = live.filter(r => r.position >= at)
   for (const r of moving) {
-    await db.update(s.sessionExercises).set({ position: -r.position - 1 }).where(eq(s.sessionExercises.id, r.id))
+    await writePosition(db, userId, r.id, { position: -r.position - 1 })
   }
   for (const r of moving) {
-    await db.update(s.sessionExercises).set({ position: r.position + 1, updatedAt: new Date() }).where(eq(s.sessionExercises.id, r.id))
+    await writePosition(db, userId, r.id, { position: r.position + 1, updatedAt: new Date() })
   }
 }
 
@@ -295,9 +312,6 @@ async function createMissingExercise(
     })
   })
 }
-
-/** The target left this account between its read and its write (#4601). Rolls the apply back. */
-class TargetGone extends Error {}
 
 export const sessionExerciseHandler: DomainHandler = {
   async currentState(db, userId, targetId) {
@@ -549,8 +563,7 @@ export const sessionExerciseHandler: DomainHandler = {
           .where(and(eq(s.sessionExercises.id, row.id), ownedByUser(userId)))
           .returning({ id: s.sessionExercises.id })
         if (removed.length === 0) throw new TargetGone()
-        await t.update(s.programs).set({ updatedAt: new Date() })
-          .where(eq(s.programs.id, row.programId))
+        await bumpProgramOfSession(t, userId, row.sessionId)
       } else {
         const set: Record<string, unknown> = { updatedAt: new Date() }
         for (const c of accepted) {
@@ -561,7 +574,7 @@ export const sessionExerciseHandler: DomainHandler = {
           } else if (c.field === 'styleId') set.styleId = c.to
         }
         // The move goes through the shift, which also places the row; the rest of the patch is written here.
-        if (moveChange) await moveWithinSession(t, row.sessionId, row.id, row.position, moveChange.to as number)
+        if (moveChange) await moveWithinSession(t, userId, row.sessionId, row.id, row.position, moveChange.to as number)
         const written = await t.update(s.sessionExercises).set(set)
           .where(and(eq(s.sessionExercises.id, row.id), ownedByUser(userId)))
           .returning({ id: s.sessionExercises.id })
@@ -570,7 +583,7 @@ export const sessionExerciseHandler: DomainHandler = {
         if (written.length === 0) throw new TargetGone()
         // #4329 review: a swap, a style change or a reorder reaches other devices only through the program's
         // `updated_at`, as the removal path already moves it.
-        await bumpProgramOfSession(t, row.sessionId)
+        await bumpProgramOfSession(t, userId, row.sessionId)
       }
 
       // #3895: the stored AI plan was made for the session as it was, and keeps driving the bar until
@@ -588,6 +601,21 @@ export const sessionExerciseHandler: DomainHandler = {
   },
 
   async undo(db, userId, targetId, before) {
+    // #4621: a write below that touches no row (the session left this account since it was read) is refused;
+    // the caller (`undoCoachChange`) throws the refusal, so what the undo wrote before it rolls back.
+    try {
+      return await undoSessionExercise(db, userId, targetId, before)
+    } catch (err) {
+      if (err instanceof TargetGone) return { ok: false, reason: 'invalid', detail: UNDO_GONE_MESSAGE }
+      throw err
+    }
+  },
+}
+
+const UNDO_GONE_MESSAGE = 'This exercise is no longer in your program, so the change cannot be undone'
+
+async function undoSessionExercise(db: Db, userId: string, targetId: string, before: Record<string, unknown>): Promise<Awaited<ReturnType<DomainHandler['undo']>>> {
+  {
     if (before.removed) {
       const r = before.removed as Record<string, unknown>
       // LB-66: the removal is a tombstone, so undo lifts it off the SAME row — re-inserting a
@@ -603,7 +631,7 @@ export const sessionExerciseHandler: DomainHandler = {
       // tombstone gone the original row, and its history, cannot come back, and a fresh row under a new id
       // would be a different exercise. Refuse instead (#4329).
       if (!tomb) return { ok: false, reason: 'invalid', detail: 'The program has been edited since, so this removal can no longer be undone' }
-      await makeRoomAt(db, r.sessionId as string, tomb.position)
+      await makeRoomAt(db, userId, r.sessionId as string, tomb.position)
       const lifted = await db.update(s.sessionExercises)
         .set({ deletedAt: null, updatedAt: new Date() })
         .where(and(eq(s.sessionExercises.id, targetId), isNotNull(s.sessionExercises.deletedAt), ownedByUser(userId)))
@@ -611,7 +639,7 @@ export const sessionExerciseHandler: DomainHandler = {
       // #4620 review: the session left this account after the tombstone was read. Refused, and the caller
       // rolls back the room made above.
       if (lifted.length === 0) return { ok: false, reason: 'invalid', detail: 'This exercise is no longer in your program, so the removal cannot be undone' }
-      await bumpProgramOfSession(db, r.sessionId as string)
+      await bumpProgramOfSession(db, userId, r.sessionId as string)
       await voidSessionPrescription(db, userId, r.sessionId as string)
       return { ok: true }
     }
@@ -631,13 +659,16 @@ export const sessionExerciseHandler: DomainHandler = {
       if ('exerciseRole' in before && before.exerciseRole) set.exerciseRole = before.exerciseRole
     }
     if ('styleId' in before) set.styleId = before.styleId
-    await db.update(s.sessionExercises).set(set).where(and(eq(s.sessionExercises.id, targetId), ownedByUser(userId)))
-    if ('position' in before) await moveWithinSession(db, row.sessionId, targetId, row.position, before.position as number)
-    await bumpProgramOfSession(db, row.sessionId)
+    const restored = await db.update(s.sessionExercises).set(set)
+      .where(and(eq(s.sessionExercises.id, targetId), ownedByUser(userId)))
+      .returning({ id: s.sessionExercises.id })
+    if (restored.length === 0) throw new TargetGone()
+    if ('position' in before) await moveWithinSession(db, userId, row.sessionId, targetId, row.position, before.position as number)
+    await bumpProgramOfSession(db, userId, row.sessionId)
     // A plan regenerated since the apply was made for the changed session, so it goes too.
     await voidSessionPrescription(db, userId, row.sessionId)
     return { ok: true }
-  },
+  }
 }
 
 /** Only the fields being written, so undo restores exactly what changed and nothing else. */
