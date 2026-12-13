@@ -73,7 +73,8 @@ describe.skipIf(!canRun)('friends’ challenges (#4694)', () => {
          CASE WHEN $5 THEN ($2::date::timestamp AT TIME ZONE $3) + ($4 || ' minutes')::interval + interval '1 hour' END,
          CASE WHEN $6 THEN now() END)
        RETURNING id`, [userId, day, tz, String(minutes), opts.done !== false, opts.deleted === true])
-    for (const [i, l] of (opts.volumes ?? []).entries()) {
+    // A real session has at least one live lift; pass `volumes: []` for an empty one.
+    for (const [i, l] of (opts.volumes ?? [{ v: 100 }]).entries()) {
       await pool.query(
         `INSERT INTO exercise_logs (workout_session_id, exercise_name, volume, logged_at, deleted_at)
          VALUES ($1, $2, $3, now(), CASE WHEN $4 THEN now() END)`, [s.id, `Made-up lift ${i}`, l.v, l.deleted === true])
@@ -190,6 +191,18 @@ describe.skipIf(!canRun)('friends’ challenges (#4694)', () => {
       expect(sixth.status).toBe(409)
       expect(await count(`SELECT count(*)::int AS n FROM friend_challenges WHERE creator_id = $1`, [ADA])).toBe(5)
     })
+
+    it('the cap holds under 12 simultaneous creates, round after round', async () => {
+      as(ADA)
+      for (let round = 0; round < 50; round++) {
+        await pool.query(`DELETE FROM friend_challenges WHERE creator_id = $1`, [ADA])
+        const results = await Promise.all(Array.from({ length: 12 }, () => create('sessions', [BEN])))
+        const made = results.filter(r => r.status === 201).length
+        expect(made).toBe(5)
+        expect(results.filter(r => r.status === 409).length).toBe(7)
+        expect(await count(`SELECT count(*)::int AS n FROM friend_challenges WHERE creator_id = $1`, [ADA])).toBe(5)
+      }
+    }, 120_000)
 
     it('the database itself holds five members, seven days and the fixed vocabularies', async () => {
       const id = await newChallenge(ADA, 'sessions', [BEN])
@@ -396,6 +409,16 @@ describe.skipIf(!canRun)('friends’ challenges (#4694)', () => {
       expect(b.rows[0].userId).toBe(ADA)
     })
 
+    it('a finished session with no live exercise log is not a session', async () => {
+      const id = await newChallenge(ADA, 'sessions', [BEN])
+      const { s } = await dates(id)
+      await seedSession(ADA, s, 'Australia/Brisbane', 60, { volumes: [{ v: 100 }] })
+      await seedSession(ADA, s, 'Australia/Brisbane', 120, { volumes: [] }) // finished, no exercises
+      await seedSession(ADA, s, 'Australia/Brisbane', 180, { volumes: [{ v: 100, deleted: true }] }) // only a deleted exercise
+      as(ADA)
+      expect(scoreOf(await (await board(id)).json(), ADA)).toBe(1)
+    })
+
     it('an invited person has no figure yet, and nothing a phone sends can move one', async () => {
       const id = await newChallenge(ADA, 'sessions', [BEN])
       const { s } = await dates(id)
@@ -425,6 +448,28 @@ describe.skipIf(!canRun)('friends’ challenges (#4694)', () => {
       expect(await ids(BEN)).toEqual([BEN, CAL].sort())
       expect(await ids(CAL)).toEqual([ADA, BEN, CAL].sort())
       expect(await count(`SELECT count(*)::int AS n FROM friend_challenge_members WHERE user_id = ANY($1::uuid[])`, [ALL])).toBe(3)
+    })
+
+    it('after the creator and a member unfriend, the member no longer gets the creator’s id or name, on the scoreboard or the list', async () => {
+      const id = await newChallenge(ADA, 'sessions', [BEN, CAL])
+      as(BEN); await act('accept', id)
+      as(CAL); await act('accept', id)
+      // While friends: the creator is named.
+      as(BEN)
+      expect((await (await board(id)).json()).challenge).toMatchObject({ creatorId: ADA, creatorName: 'Ada Test' })
+      await pool.query(`DELETE FROM friendships WHERE (requester_id = $1 AND addressee_id = $2) OR (requester_id = $2 AND addressee_id = $1)`, [ADA, BEN])
+      const body = JSON.stringify((await (await board(id)).json()).challenge) + JSON.stringify(await list())
+      expect(body).not.toContain(ADA)
+      expect(body).not.toContain('Ada Test')
+      const sb = (await (await board(id)).json()).challenge
+      expect(sb).toMatchObject({ creatorId: null, creatorName: 'A friend', isCreator: false })
+      const mine = (await list()).challenges.find((c: { id: string }) => c.id === id)
+      expect(mine).toMatchObject({ creatorId: null, creatorName: 'A friend' })
+      // The creator and a remaining friend still see the name.
+      as(ADA)
+      expect((await (await board(id)).json()).challenge).toMatchObject({ creatorId: ADA, isCreator: true })
+      as(CAL)
+      expect((await (await board(id)).json()).challenge).toMatchObject({ creatorId: ADA, creatorName: 'Ada Test' })
     })
 
     it('deleting an invitee removes their membership; deleting the creator removes the challenge and every membership', async () => {

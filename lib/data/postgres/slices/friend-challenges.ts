@@ -18,7 +18,7 @@ type Row = Record<string, unknown>
 // statement that writes the rows. Accept, decline and leave are each one UPDATE on the caller's own
 // membership row, so there is no id in a body that could name someone else's.
 //
-// Scores are computed here from finished, non-deleted workout sessions whose start falls on a
+// Scores are computed here from finished, non-deleted workout sessions (with at least one live exercise log, as the app's own session count) whose start falls on a
 // local date inside [starts_on, ends_on], in that member's own timezone. The volume is the sum the
 // app already uses for a session (`exercise_logs.volume`, live rows). Nothing from a phone enters it.
 
@@ -40,6 +40,8 @@ export async function createFriendChallenge(db: Db, creatorId: string, body: Cre
   const invitees = [...new Set(body.inviteeIds.map(i => i.toLowerCase()))]
   if (invitees.includes(creatorId.toLowerCase())) throw noSuchChallenge()
   return db.transaction(async tx => {
+    // One creator at a time: the count below and the insert must not interleave with another create.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('friend_challenges:create:' || ${creatorId.toLowerCase()}, 0))`)
     const active = (await tx.execute(sql`
       SELECT count(*)::int AS n FROM friend_challenges c
       JOIN users u ON u.id = c.creator_id
@@ -119,7 +121,8 @@ function toSummary(r: Row): FriendChallengeSummary {
     endsOn: r.ends_on as string,
     myState: r.my_state as 'invited' | 'accepted',
     finished: r.finished as boolean,
-    creatorId: r.creator_id as string,
+    // Null when the viewer is neither the creator nor still the creator's friend.
+    creatorId: (r.creator_id as string | null) ?? null,
     creatorName: profileDisplayName({ displayName: r.creator_display_name as string | null, name: r.creator_name as string | null }) ?? 'A friend',
     isCreator: r.is_creator as boolean,
     memberCount: Number(r.member_count),
@@ -132,7 +135,9 @@ const summaryColumns = (viewerId: string) => sql`
   c.id, c.metric, to_char(c.starts_on, 'YYYY-MM-DD') AS starts_on, to_char(c.ends_on, 'YYYY-MM-DD') AS ends_on,
   m.state AS my_state,
   (c.ends_on < (now() AT TIME ZONE vu.timezone)::date) AS finished,
-  c.creator_id, cu.display_name AS creator_display_name, cu.name AS creator_name,
+  CASE WHEN c.creator_id = m.user_id OR ${areFriends(sql`${viewerId}::uuid`, sql`c.creator_id`)} THEN c.creator_id END AS creator_id,
+  CASE WHEN c.creator_id = m.user_id OR ${areFriends(sql`${viewerId}::uuid`, sql`c.creator_id`)} THEN cu.display_name END AS creator_display_name,
+  CASE WHEN c.creator_id = m.user_id OR ${areFriends(sql`${viewerId}::uuid`, sql`c.creator_id`)} THEN cu.name END AS creator_name,
   (c.creator_id = m.user_id) AS is_creator,
   (SELECT count(*) FROM friend_challenge_members o
     WHERE o.challenge_id = c.id AND o.state IN ('invited', 'accepted')
@@ -181,6 +186,7 @@ export async function getFriendChallengeScoreboard(db: Db, viewerId: string, cha
   const scoreExpr = challenge.metric === 'sessions'
     ? sql`(SELECT count(*) FROM workout_sessions w
             WHERE w.user_id = m.user_id AND w.deleted_at IS NULL AND w.completed_at IS NOT NULL
+              AND EXISTS (SELECT 1 FROM exercise_logs xl WHERE xl.workout_session_id = w.id AND xl.deleted_at IS NULL)
               AND (w.started_at AT TIME ZONE m.timezone)::date BETWEEN c.starts_on AND c.ends_on)`
     : sql`(SELECT COALESCE(SUM(el.volume), 0) FROM workout_sessions w
             JOIN exercise_logs el ON el.workout_session_id = w.id AND el.deleted_at IS NULL

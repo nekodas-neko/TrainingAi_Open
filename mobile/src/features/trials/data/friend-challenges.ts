@@ -19,7 +19,7 @@ export const challengeSummarySchema = z.object({
   endsOn: z.string(),
   myState: z.enum(['invited', 'accepted']),
   finished: z.boolean(),
-  creatorId: z.string(),
+  creatorId: z.string().nullable(),
   creatorName: z.string(),
   isCreator: z.boolean(),
   memberCount: z.number().int().nonnegative(),

@@ -156,7 +156,8 @@ export interface FriendChallengeSummary {
   myState: ChallengeMemberState
   /** Over, by the viewer's own calendar. */
   finished: boolean
-  creatorId: string
+  /** Null when the viewer is not the creator and no longer the creator's friend. */
+  creatorId: string | null
   creatorName: string
   isCreator: boolean
   /** People still in it who the viewer can see (themselves included). */

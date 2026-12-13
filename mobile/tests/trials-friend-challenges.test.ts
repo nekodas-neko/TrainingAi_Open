@@ -233,3 +233,10 @@ test('the screen, the cards and the start sheet read only through the trial’s 
   const start = src('features/trials/components/StartChallengeSheet.tsx');
   assert.doesNotMatch(start, /score|timezone|startsOn|endsOn/i, 'the start sheet sends no figure, date or timezone');
 });
+
+test('a summary whose creator is no longer a friend arrives without an id and reads "A friend"', async () => {
+  const { challengeSummarySchema } = await import('../src/features/trials/data/friend-challenges.ts');
+  const parsed = challengeSummarySchema.parse(summary({ creatorId: null, creatorName: 'A friend', isCreator: false }));
+  assert.equal(parsed.creatorId, null);
+  assert.equal(parsed.creatorName, 'A friend');
+});
