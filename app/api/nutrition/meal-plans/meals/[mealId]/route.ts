@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { foodRestrictions } from '@trainingai/shared/nutrition/restricted-foods'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
@@ -94,6 +95,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ mealId
         allergies: restrictions.filter(r => r.severity === 'allergy').map(r => r.label),
         avoid: restrictions.filter(r => r.severity === 'avoid').map(r => r.label),
         excludedFoods: plan.excludedFoods,
+        restrictions: foodRestrictions(restrictions, plan.excludedFoods),
       },
     )
   }

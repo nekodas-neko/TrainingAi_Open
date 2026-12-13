@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { budgetProvenance } from '@trainingai/shared/nutrition/calorie-balance'
 import { generateObject } from 'ai'
 import { userTextBlock, USER_TEXT_NOTE } from '@trainingai/shared/ai/untrusted-text'
-import { withoutRestrictedFoods } from '@trainingai/shared/nutrition/restricted-foods'
+import { withoutRestrictedFoods, foodRestrictions } from '@trainingai/shared/nutrition/restricted-foods'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { loggedGenerateObject, contentKey } from '@/lib/ai/instrument'
@@ -330,7 +330,7 @@ export async function POST(req: Request) {
     // #4630: an ingredient the person's allergy, avoid or excluded list rules out is dropped in code.
     const ingredients = withoutRestrictedFoods(
       resolvedAll.ingredients.slice(cursor, cursor + m.ingredients.length),
-      [...allergies, ...avoid, ...(input.excludedFoods ?? [])],
+      foodRestrictions(restrictions, input.excludedFoods),
     )
     cursor += m.ingredients.length
     return { ...m, ingredients }
@@ -397,6 +397,7 @@ export async function POST(req: Request) {
           {
             userId, mealName: names[i].name, allergies, avoid,
             stores: input.stores, excludedFoods: input.excludedFoods,
+            restrictions: foodRestrictions(restrictions, input.excludedFoods),
             abortSignal: req.signal,
           },
         )
