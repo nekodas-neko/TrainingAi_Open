@@ -70,7 +70,8 @@ type Row = Record<string, unknown>
 
 /**
  * React to a friend's event. Idempotent: a second tap on the same reaction changes nothing and the
- * answer says so (`created: false`); one after a removal revives the row as new.
+ * answer says so (`created: false`); one after a removal revives the same row and keeps its original
+ * time, so the owner's unseen count does not rise a second time for a cheer they were already told about (#4685).
  */
 export async function addFriendReaction(db: Db, viewerId: string, body: AddReactionBody): Promise<{ created: boolean; reaction: { id: string; eventKind: ReactionEventKind; eventId: string; kind: ReactionKind; createdAt: string } }> {
   const friendIds = await getFriendIds(db, viewerId)
@@ -79,27 +80,15 @@ export async function addFriendReaction(db: Db, viewerId: string, body: AddReact
   if (!event || event.userId === viewerId) throw noSuchEvent()
 
   // The write re-checks both facts. No row back means one of them stopped being true.
-  const inserted = (await db.execute(sql`
-    INSERT INTO friend_reactions (event_kind, event_id, from_user_id, to_user_id, reaction_kind)
-    SELECT ${body.eventKind}::text, ${body.eventId}::uuid, ${viewerId}::uuid, ${event.userId}::uuid, ${body.kind}::text
-    WHERE EXISTS (
-      SELECT 1 FROM friendships f
-      WHERE f.status = 'accepted'
-        AND ((f.requester_id = ${viewerId}::uuid AND f.addressee_id = ${event.userId}::uuid)
-          OR (f.requester_id = ${event.userId}::uuid AND f.addressee_id = ${viewerId}::uuid))
-    ) AND (
-      (${body.eventKind}::text = 'pr' AND EXISTS (
-        SELECT 1 FROM personal_records p WHERE p.id = ${body.eventId}::uuid AND p.user_id = ${event.userId}::uuid))
-      OR (${body.eventKind}::text = 'session' AND EXISTS (
-        SELECT 1 FROM workout_sessions w
-        WHERE w.id = ${body.eventId}::uuid AND w.user_id = ${event.userId}::uuid
-          AND w.deleted_at IS NULL AND w.completed_at IS NOT NULL))
-    )
-    ON CONFLICT (event_kind, event_id, from_user_id, reaction_kind)
-    DO UPDATE SET deleted_at = NULL, created_at = now()
-      WHERE friend_reactions.deleted_at IS NOT NULL
-    RETURNING id, event_kind, event_id, reaction_kind, created_at
-  `)).rows as Row[]
+  let inserted: Row[]
+  try {
+    inserted = await insertReaction(db, viewerId, event.userId, body)
+  } catch (e) {
+    // An account deleted between the check and the write breaks a foreign key. To the caller that is
+    // the same "no such event" as every other refusal, and not a fault worth an error report (#4685).
+    if (isForeignKeyViolation(e)) throw noSuchEvent()
+    throw e
+  }
 
   if (inserted.length > 0) return { created: true, reaction: toOwnReaction(inserted[0]) }
 
@@ -113,6 +102,38 @@ export async function addFriendReaction(db: Db, viewerId: string, body: AddReact
   `)).rows as Row[]
   if (existing.length === 0) throw noSuchEvent()
   return { created: false, reaction: toOwnReaction(existing[0]) }
+}
+
+/** Postgres 23503 on the error or down its `cause` chain (Drizzle wraps driver errors). */
+function isForeignKeyViolation(err: unknown): boolean {
+  for (let e: unknown = err, depth = 0; e && typeof e === 'object' && depth < 5; e = (e as { cause?: unknown }).cause, depth++) {
+    if ((e as { code?: unknown }).code === '23503') return true
+  }
+  return false
+}
+
+async function insertReaction(db: Db, viewerId: string, ownerId: string, body: AddReactionBody): Promise<Row[]> {
+  return (await db.execute(sql`
+    INSERT INTO friend_reactions (event_kind, event_id, from_user_id, to_user_id, reaction_kind)
+    SELECT ${body.eventKind}::text, ${body.eventId}::uuid, ${viewerId}::uuid, ${ownerId}::uuid, ${body.kind}::text
+    WHERE EXISTS (
+      SELECT 1 FROM friendships f
+      WHERE f.status = 'accepted'
+        AND ((f.requester_id = ${viewerId}::uuid AND f.addressee_id = ${ownerId}::uuid)
+          OR (f.requester_id = ${ownerId}::uuid AND f.addressee_id = ${viewerId}::uuid))
+    ) AND (
+      (${body.eventKind}::text = 'pr' AND EXISTS (
+        SELECT 1 FROM personal_records p WHERE p.id = ${body.eventId}::uuid AND p.user_id = ${ownerId}::uuid))
+      OR (${body.eventKind}::text = 'session' AND EXISTS (
+        SELECT 1 FROM workout_sessions w
+        WHERE w.id = ${body.eventId}::uuid AND w.user_id = ${ownerId}::uuid
+          AND w.deleted_at IS NULL AND w.completed_at IS NOT NULL))
+    )
+    ON CONFLICT (event_kind, event_id, from_user_id, reaction_kind)
+    DO UPDATE SET deleted_at = NULL, created_at = now()
+      WHERE friend_reactions.deleted_at IS NOT NULL
+    RETURNING id, event_kind, event_id, reaction_kind, created_at
+  `)).rows as Row[]
 }
 
 function toOwnReaction(r: Row) {
