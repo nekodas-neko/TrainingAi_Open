@@ -86,30 +86,50 @@ export async function addFriendReaction(db: Db, viewerId: string, body: AddReact
   } catch (e) {
     // An account deleted between the check and the write breaks a foreign key. To the caller that is
     // the same "no such event" as every other refusal, and not a fault worth an error report (#4685).
-    if (isForeignKeyViolation(e)) throw noSuchEvent()
+    const fk = foreignKeyViolation(e)
+    if (fk) {
+      // Said once, with the constraint and no ids: today only a deleted account can land here, and a
+      // foreign key added to this table later would otherwise be hidden behind the same 404.
+      console.warn(`friend_reactions: foreign key violation answered as not found (constraint: ${fk.constraint ?? 'unknown'})`)
+      throw noSuchEvent()
+    }
     throw e
   }
 
   if (inserted.length > 0) return { created: true, reaction: toOwnReaction(inserted[0]) }
 
   // Nothing written: either the reaction is already live (fine, say so) or a guard failed (refuse).
-  const existing = (await db.execute(sql`
+  // A remove of the same cheer can land between the insert and this read, so a read that finds nothing
+  // is made once more before the answer is "not found": the second look sees the row another add
+  // revived, or settles on a clean refusal.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const existing = await readOwnReaction(db, viewerId, body)
+    if (existing) return { created: false, reaction: toOwnReaction(existing) }
+  }
+  throw noSuchEvent()
+}
+
+async function readOwnReaction(db: Db, viewerId: string, body: AddReactionBody): Promise<Row | null> {
+  const rows = (await db.execute(sql`
     SELECT r.id, r.event_kind, r.event_id, r.reaction_kind, r.created_at
     FROM friend_reactions r
     WHERE r.event_kind = ${body.eventKind}::text AND r.event_id = ${body.eventId}::uuid
       AND r.from_user_id = ${viewerId}::uuid AND r.reaction_kind = ${body.kind}::text
       AND r.deleted_at IS NULL AND ${visibleReaction}
   `)).rows as Row[]
-  if (existing.length === 0) throw noSuchEvent()
-  return { created: false, reaction: toOwnReaction(existing[0]) }
+  return rows[0] ?? null
 }
 
-/** Postgres 23503 on the error or down its `cause` chain (Drizzle wraps driver errors). */
-function isForeignKeyViolation(err: unknown): boolean {
+/** The Postgres 23503 on the error or down its `cause` chain (Drizzle wraps driver errors), with the
+ *  constraint it names; null for any other error. */
+function foreignKeyViolation(err: unknown): { constraint: string | null } | null {
   for (let e: unknown = err, depth = 0; e && typeof e === 'object' && depth < 5; e = (e as { cause?: unknown }).cause, depth++) {
-    if ((e as { code?: unknown }).code === '23503') return true
+    if ((e as { code?: unknown }).code === '23503') {
+      const c = (e as { constraint?: unknown }).constraint
+      return { constraint: typeof c === 'string' ? c : null }
+    }
   }
-  return false
+  return null
 }
 
 async function insertReaction(db: Db, viewerId: string, ownerId: string, body: AddReactionBody): Promise<Row[]> {

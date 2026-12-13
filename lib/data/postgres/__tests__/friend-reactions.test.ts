@@ -115,6 +115,37 @@ describe.skipIf(!canRun)('friends’ reactions (#4680)', () => {
     expect(JSON.stringify(body)).not.toContain(ids.cyPr)
   })
 
+  describe('an add racing a remove of the same cheer (#4689)', () => {
+    it('50 rounds: no 500, only 200/201/404 answers, and the stored row agrees with what the list shows', async () => {
+      as(ADA)
+      const { one } = await routes()
+      const first = await react('pr', ids.benPr)
+      expect(first.status).toBe(201)
+      let reactionId = (await first.json()).reaction.id as string
+      const seen = new Set<number>()
+      for (let round = 0; round < 50; round++) {
+        const [added, removed] = await Promise.all([
+          react('pr', ids.benPr),
+          one.DELETE(new Request('http://localhost/x', { method: 'DELETE' }), { params: Promise.resolve({ id: reactionId }) }),
+        ])
+        seen.add(added.status)
+        for (const res of [added, removed]) {
+          expect(res.status, `round ${round}`).toBeLessThan(500)
+          expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+        }
+        expect([200, 201, 404]).toContain(added.status)
+        expect([200, 404]).toContain(removed.status)
+        // One row per cheer, always: a revive reuses it.
+        const stored = await rows()
+        expect(stored).toHaveLength(1)
+        reactionId = stored[0].id
+        const listed = (await (await list()).json()).reactions as { id: string }[]
+        expect(listed.map(r => r.id)).toEqual(stored[0].deleted_at === null ? [reactionId] : [])
+      }
+      expect(seen.size).toBeGreaterThan(0)
+    })
+  })
+
   describe('reacting', () => {
     it('a friend reacts to a record and to a session: 201, one row each, owned by the right accounts', async () => {
       as(ADA)

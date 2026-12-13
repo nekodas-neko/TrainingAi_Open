@@ -1,3 +1,4 @@
+import { withFaultAnswers } from '@/lib/api/fault-answers'
 import { noStoreJson } from '@/lib/api/no-store'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
@@ -6,7 +7,7 @@ import { loadFriendFeed } from '@/lib/data/postgres/slices/friend-feed'
 import type { FeedResponse } from '@trainingai/shared/types/friends'
 import { rateLimit } from '@/lib/rate-limit'
 
-export async function GET() {
+async function handleGet() {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
   if (!rateLimit(`friends-feed:${session.user.id}`, 30, 60_000)) {
@@ -21,3 +22,5 @@ export async function GET() {
   const { events, users } = await loadFriendFeed(getDb(), friendIds)
   return noStoreJson({ events, users } satisfies FeedResponse)
 }
+
+export const GET = withFaultAnswers('/api/friends/feed', handleGet)

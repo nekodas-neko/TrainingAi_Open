@@ -1,3 +1,4 @@
+import { withFaultAnswers } from '@/lib/api/fault-answers'
 import { noStore, noStoreJson } from '@/lib/api/no-store'
 import { refusalResponse, isRefusal } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
@@ -9,7 +10,7 @@ import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 // One email or friend code.
 const MAX_BODY_BYTES = 4 * 1024
 
-export async function GET() {
+async function handleGet() {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
   const repo = await getRepositoryAsync()
@@ -17,7 +18,7 @@ export async function GET() {
   return noStoreJson({ friendships })
 }
 
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
   const session = await auth()
   if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
 
@@ -47,3 +48,6 @@ export async function POST(req: Request) {
     return noStore(refusalResponse(e, 'Could not send that request'))
   }
 }
+
+export const GET = withFaultAnswers('/api/friends', handleGet)
+export const POST = withFaultAnswers('/api/friends', handlePost)

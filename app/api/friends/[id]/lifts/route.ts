@@ -1,3 +1,4 @@
+import { withFaultAnswers } from '@/lib/api/fault-answers'
 import { noStore, noStoreJson } from '@/lib/api/no-store'
 import { z } from 'zod'
 import { auth } from '@/auth'
@@ -41,7 +42,7 @@ const responseSchema = z
  * The estimate is the stored `personal_records` value, never recomputed. The phone intersects the list
  * with its own records; the server never sees the viewer's lifts.
  */
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handleGet(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
   const viewerId = session?.user?.id
   if (!viewerId) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
@@ -78,3 +79,5 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     return noStoreJson({ error: 'Could not load those lifts' }, { status: 500 })
   }
 }
+
+export const GET = withFaultAnswers('/api/friends/[id]/lifts', handleGet)
