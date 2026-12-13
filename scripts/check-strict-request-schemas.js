@@ -135,6 +135,9 @@ const BASELINE = {
   // #3750: the exercise-and-session RESPONSE shape both program routes ask the model for moved to
   // `packages/shared/src/workout/model-program.ts` (outside ROOTS: it is model output, never a
   // request), so builder-chat and generate-program each drop from 2 to 1.
+  // #4648: a read-only GET whose only parameter is `days`. A cache-busting or tracing key a client adds
+  // must not turn a read into a 400, and nothing from the query is written anywhere.
+  'app/api/behaviour-days/route.ts': 1,
   'app/api/coach/route.ts': 1,
   'app/api/hr-ingest/route.ts': 1,
   // BF-11b split the single-meal fields out into `CandidateSchema` so the route can return one

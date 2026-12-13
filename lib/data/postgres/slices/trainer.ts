@@ -1,4 +1,4 @@
-import { eq, and, or, ne, inArray, asc, desc, sql, isNull } from 'drizzle-orm'
+import { eq, and, or, ne, inArray, asc, desc, sql, isNull, lte, count } from 'drizzle-orm'
 import { NotFoundError, UserFacingError } from '@trainingai/shared/errors'
 import { normalizeEmail } from '@trainingai/shared/validation/email'
 import { promptSafeLine } from '@trainingai/shared/ai/untrusted-text'
@@ -66,6 +66,11 @@ function view(
 
 // ── The handshake ─────────────────────────────────────────────────────────────
 
+/** #4654: how long after a revoke the same trainer cannot ask the same person again. */
+export const REQUEST_COOLDOWN_DAYS = 14
+/** #4654: assigned programs a trainer may have live on one trainee at once. */
+export const MAX_LIVE_ASSIGNED_PROGRAMS = 10
+
 export async function requestTrainee(db: Db, trainerId: string, emailOrCode: string): Promise<TrainerRelationship> {
   const [target] = await db.select().from(s.users)
     // Stored emails are normalised (LA-61), so the typed one must be too, or a capital letter misses.
@@ -82,13 +87,17 @@ export async function requestTrainee(db: Db, trainerId: string, emailOrCode: str
   if (created) return view(created, target, trainerId, typed)
 
   // The pair exists. A REVOKED one is asked again from the top, with the trainee's consent needed
-  // afresh; a pending or accepted one is a duplicate.
+  // afresh; a pending or accepted one is a duplicate. #4654: not within REQUEST_COOLDOWN_DAYS of the
+  // revoke (`updated_at` is when it was revoked), so a trainee who said no is not asked again at
+  // once. The refusal is the same 409 a duplicate gets, so it does not say the pair was ever revoked.
+  const coolOffEnds = new Date(Date.now() - REQUEST_COOLDOWN_DAYS * 86_400_000)
   const [revived] = await db.update(s.trainerRelationships)
     .set({ status: 'pending', updatedAt: new Date() })
     .where(and(
       eq(s.trainerRelationships.trainerId, trainerId),
       eq(s.trainerRelationships.traineeId, target.id),
       eq(s.trainerRelationships.status, 'revoked'),
+      lte(s.trainerRelationships.updatedAt, coolOffEnds),
     ))
     .returning()
   if (!revived) throw new UserFacingError('Trainer request already exists', 409)
@@ -165,7 +174,7 @@ export async function listTrainerRelationships(db: Db, userId: string): Promise<
  * next request. Both accounts must be active, and a user is never their own trainer.
  */
 export async function acceptedTrainerRelationshipId(
-  db: Db, trainerId: string, traineeId: string, opts: { lock?: boolean } = {},
+  db: Db, trainerId: string, traineeId: string, opts: { lock?: boolean | 'update' } = {},
 ): Promise<string | null> {
   if (!trainerId || !traineeId || trainerId === traineeId) return null
   const query = db.select({ id: s.trainerRelationships.id }).from(s.trainerRelationships)
@@ -176,8 +185,10 @@ export async function acceptedTrainerRelationshipId(
     ))
     .limit(1)
   // A share lock keeps a concurrent revoke from committing between this check and the write that
-  // relies on it: the revoke's UPDATE waits for the assigning transaction to finish.
-  const [rel] = opts.lock ? await query.for('share') : await query
+  // relies on it: the revoke's UPDATE waits for the assigning transaction to finish. `'update'` also
+  // excludes other lockers of the same row (share locks do not exclude each other), so assigns for one
+  // relationship run one at a time: #4654's cap count cannot be passed by parallel assigns.
+  const [rel] = opts.lock === 'update' ? await query.for('update') : opts.lock ? await query.for('share') : await query
   if (!rel) return null
   const active = await db.select({ id: s.users.id }).from(s.users)
     .where(and(inArray(s.users.id, [trainerId, traineeId]), eq(s.users.isActive, true)))
@@ -281,8 +292,21 @@ export async function assignProgramToTrainee(
 ): Promise<{ assignmentId: string; program: Program }> {
   return db.transaction(async tx => {
     const t = tx as unknown as Db
-    const relationshipId = await acceptedTrainerRelationshipId(t, trainerId, traineeId, { lock: true })
+    const relationshipId = await acceptedTrainerRelationshipId(t, trainerId, traineeId, { lock: 'update' })
     if (!relationshipId) throw forbidden()
+
+    // #4654: programs are tombstoned, not removed, so count only assignments whose program is still
+    // live and still the trainee's. The row lock above makes this count and the insert one step.
+    const [{ live }] = await t.select({ live: count() }).from(s.trainerProgramAssignments)
+      .innerJoin(s.programs, eq(s.programs.id, s.trainerProgramAssignments.programId))
+      .where(and(
+        eq(s.trainerProgramAssignments.relationshipId, relationshipId),
+        eq(s.programs.userId, traineeId),
+        isNull(s.programs.deletedAt),
+      ))
+    if (live >= MAX_LIVE_ASSIGNED_PROGRAMS) {
+      throw new UserFacingError(`This person already has ${MAX_LIVE_ASSIGNED_PROGRAMS} of your programs. Ask them to delete one first.`, 409)
+    }
 
     const styleIds = [...new Set(input.sessions.flatMap(sess => sess.exercises.map(ex => ex.styleId)).filter((v): v is string => !!v))]
     if (!(await progressionStyleIdsOwned(t, trainerId, styleIds))) throw new UserFacingError('Invalid styleId', 400)

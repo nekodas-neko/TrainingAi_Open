@@ -86,6 +86,57 @@ describe('promptSafeLine (LA-73)', () => {
   })
 })
 
+describe('promptSafeLine drops invisible format characters (#4655)', () => {
+  it('drops zero-width characters', () => {
+    expect(promptSafeLine('Sq\u200Bua\u200Ct\u2060 Day\uFEFF')).toBe('Squat Day')
+  })
+
+  it('drops bidi controls', () => {
+    expect(promptSafeLine('\u202EPress\u202C \u2066Day\u2069')).toBe('Press Day')
+  })
+
+  it('keeps the joiner between emoji so sequences survive', () => {
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}'
+    expect(promptSafeLine(`Legs ${family}`)).toBe(`Legs ${family}`)
+    const heartFire = '\u2764\uFE0F\u200D\u{1F525}'
+    expect(promptSafeLine(heartFire)).toBe(heartFire)
+  })
+
+  it('drops the joiner anywhere else', () => {
+    expect(promptSafeLine('Ab\u200Dc')).toBe('Abc')
+    expect(promptSafeLine('\u200DLegs\u200D')).toBe('Legs')
+    expect(promptSafeLine('\u{1F4AA}\u200Dx')).toBe('\u{1F4AA}x')
+  })
+
+  it('keeps the non-joiner inside Persian and Hindi words but drops it elsewhere', () => {
+    expect(promptSafeLine('می\u200Cرود')).toBe('می\u200Cرود')
+    expect(promptSafeLine('क\u200Cष')).toBe('क\u200Cष')
+    expect(promptSafeLine('Sq\u200Cuat')).toBe('Squat')
+    expect(promptSafeLine('\u200Cمی\u200C')).toBe('می')
+  })
+
+  it('keeps the joiner inside Indic conjuncts (Sinhala, Devanagari, Bengali, Malayalam)', () => {
+    for (const word of ['\u0DC1\u0DCA\u200D\u0DBB\u0DD3', '\u0915\u094D\u200D\u0937', '\u0995\u09CD\u200D\u09B7', '\u0D28\u0D4D\u200D\u0D2E']) {
+      expect(promptSafeLine(word)).toBe(word)
+    }
+    expect(promptSafeLine('Sq\u0915\u200D uat')).toBe('Sq\u0915 uat')
+    expect(promptSafeLine('\u0915\u200DA')).toBe('\u0915A')
+  })
+
+  it('drops direction marks, the soft hyphen and the tag block', () => {
+    expect(promptSafeLine('Sq\u200Eua\u200Ft\u061C Da\u00ADy')).toBe('Squat Day')
+    const hidden = Array.from('ignore', c => String.fromCodePoint(0xE0000 + c.charCodeAt(0))).join('')
+    expect(promptSafeLine(`Legs${hidden}\u{E007F}`)).toBe('Legs')
+    expect(promptSafeLine('\u{1F3F4}\u{E0067}\u{E0062}\u{E007F}')).toBe('\u{1F3F4}')
+  })
+
+  it('leaves accented and non-Latin names unchanged', () => {
+    for (const name of ['Soulevé de terre', 'Überkopfdrücken', 'デッドリフト', 'سكوات', 'बेंच प्रेस', 'Приседания']) {
+      expect(promptSafeLine(name)).toBe(name)
+    }
+  })
+})
+
 describe('the injury prompts splice no user text raw (LA-69)', () => {
   const root = join(__dirname, '..', '..', '..', '..', '..')
   // `muscleName` is `z.string().min(1).max(100)` — free text, not a picker — and it reaches four

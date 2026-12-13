@@ -213,7 +213,12 @@ describe.skipIf(!canRun)('trainer guards (#2300)', () => {
       expect((await assign(TRAINEE, block())).status).toBe(403)
       expect(await dump()).toEqual(before)
 
-      // Asking again starts over at pending: still nothing until the trainee accepts.
+      // Inside the 14-day cool-down the same pair is refused like a duplicate (#4654).
+      expect((await ask('GRD-TRNE')).status).toBe(409)
+      expect((await pool.query(`SELECT status FROM trainer_relationships WHERE id = $1`, [pendingId])).rows[0].status).toBe('revoked')
+      await pool.query(`UPDATE trainer_relationships SET updated_at = now() - interval '15 days' WHERE id = $1`, [pendingId])
+
+      // Asking again after it starts over at pending: still nothing until the trainee accepts.
       expect((await ask('GRD-TRNE')).status).toBe(201)
       expect((await assign(TRAINEE, block())).status).toBe(403)
       expect((await pool.query(`SELECT status FROM trainer_relationships WHERE id = $1`, [pendingId])).rows[0].status).toBe('pending')
@@ -432,6 +437,54 @@ describe.skipIf(!canRun)('trainer guards (#2300)', () => {
   })
 
   // ── Rate limits: the real limiter, not a mock ──────────────────────────────
+
+  describe('live assigned programs per relationship (#4654)', () => {
+    const fill = async (n: number) => {
+      for (let i = 0; i < n; i++) {
+        const { rows } = await pool.query(`INSERT INTO programs (user_id, name, is_active) VALUES ($1, $2, false) RETURNING id`, [TRAINEE, `Filler ${i}`])
+        await pool.query(`INSERT INTO trainer_program_assignments (relationship_id, program_id) VALUES ($1, $2)`, [accepted, rows[0].id])
+      }
+    }
+
+    it('refuses the 11th live program and writes nothing; room reopens when the trainee deletes one', async () => {
+      await fill(10)
+      as(TRAINER)
+      const before = await dump()
+      const refused = await assign(TRAINEE, block('Eleventh'))
+      expect(refused.status).toBe(409)
+      expect(await dump()).toEqual(before)
+
+      // The program is tombstoned, as the app does it (#4654): its assignment row stays.
+      const { rows } = await pool.query(`SELECT program_id FROM trainer_program_assignments WHERE relationship_id = $1 LIMIT 1`, [accepted])
+      const { getRepository } = await import('@/lib/data')
+      await (await getRepository()).deleteProgram(TRAINEE, rows[0].program_id)
+      expect((await assign(TRAINEE, block('Now It Fits'))).status).toBe(201)
+    })
+
+    it('parallel assigns cannot pass the cap: from 9 live, exactly one of 8 lands', async () => {
+      await fill(9)
+      // Straight at the repository write: the route's rate limiter would answer some of these first.
+      const repo = await (await import('@/lib/data')).getRepository()
+      const results = await Promise.allSettled(Array.from({ length: 8 }, (_, i) => repo.assignProgramToTrainee(TRAINER, TRAINEE, block(`Race ${i}`).program)))
+      expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1)
+      const refused = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+      expect(refused).toHaveLength(7)
+      for (const r of refused) expect(r.reason).toMatchObject({ status: 409 })
+      const { rows } = await pool.query(
+        `SELECT count(*)::int AS n FROM trainer_program_assignments a JOIN programs p ON p.id = a.program_id
+         WHERE a.relationship_id = $1 AND p.deleted_at IS NULL`, [accepted])
+      expect(rows[0].n).toBe(10)
+      // Nothing else written: one new program beyond the nine fillers and whatever the trainee had.
+      const { rows: progs } = await pool.query(`SELECT count(*)::int AS n FROM programs WHERE user_id = $1 AND name LIKE 'Race %'`, [TRAINEE])
+      expect(progs[0].n).toBe(1)
+    })
+
+    it('nine live programs still leaves room for a tenth', async () => {
+      await fill(9)
+      as(TRAINER)
+      expect((await assign(TRAINEE, block('Tenth'))).status).toBe(201)
+    })
+  })
 
   describe('rate limits', () => {
     it('asking for trainees is 10 per 15 minutes per user, answers or not', async () => {

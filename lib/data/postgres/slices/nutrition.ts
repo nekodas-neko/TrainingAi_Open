@@ -520,6 +520,25 @@ export async function listSupplementLogsInRange(
 }
 
 /**
+ * #4648 — every live dose the user logged in [from, to], one row per supplement per day, whatever state
+ * the supplement's definition is in now (active, archived or deleted): a dose taken is a fact of that day
+ * and does not leave it when the definition is later retired. Scoped on the log's own `user_id`, so it
+ * reads nothing of another account, and bounded by the date range the caller passes.
+ */
+export async function listSupplementDaysTakenInRange(
+  db: Db, userId: string, from: string, to: string,
+): Promise<Array<{ supplementId: string; logDate: string }>> {
+  return db.selectDistinct({ supplementId: s.supplementLogs.supplementId, logDate: s.supplementLogs.logDate })
+    .from(s.supplementLogs)
+    .where(and(
+      eq(s.supplementLogs.userId, userId),
+      gte(s.supplementLogs.logDate, from),
+      lte(s.supplementLogs.logDate, to),
+      isNull(s.supplementLogs.deletedAt),
+    ))
+}
+
+/**
  * One supplement's live contributions on one local date (`date` is `YYYY-MM-DD`, already the user's
  * local day — no timezone arithmetic happens here). Throws `NotFoundError` for a supplement that is
  * not the user's or does not exist; a tombstoned definition IS returned, flagged, because an
