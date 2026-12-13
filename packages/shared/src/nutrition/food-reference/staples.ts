@@ -120,23 +120,26 @@ export function mealStyle(
 }
 
 /** A recorded restriction as the top-up sees it: a bare label, or the label with its catalogue synonyms. */
-export type StapleRestrictionInput = string | { label: string; synonyms?: readonly string[] }
+export type StapleRestrictionInput = string | { label: string; synonyms?: readonly string[]; wholeWords?: readonly string[] }
 
 /**
  * True when any recorded restriction rules this staple out (#4660).
  *
  * The label is checked in reverse as before: a staple's `excludedBy` word (or its own name) inside the
  * label, so "dairy-free" removes every dairy staple. The synonyms are food names, so they are checked the
- * way the food filter does: forward, the staple's name containing a synonym, as a substring, with the
+ * way the food filter does: forward, the staple's name containing a synonym, as a substring (or a whole word
+ * for `wholeWords`, #4653), with the
  * allergen's `ALLERGEN_NOT_ALLERGEN` compounds cleared. A reverse check on them let the wheat synonym
  * "oat milk" rule out yogurt through "milk", and "soy sauce" rule out tofu through "soy".
  */
 export function stapleRestricted(staple: Staple, restrictions: readonly StapleRestrictionInput[]): boolean {
   const terms = [...staple.excludedBy, staple.name]
   return restrictions.some(r => {
-    const { label, synonyms = [] } = typeof r === 'string' ? { label: r } : r
+    const { label, synonyms = [], wholeWords = [] } = typeof r === 'string' ? { label: r } : r
+    const exclusions = exclusionsFor(label)
     return foodMatchesTerms(label, terms, 'substring')
-      || foodMatchesTerms(staple.name, [label, ...synonyms], 'substring', exclusionsFor(label))
+      || foodMatchesTerms(staple.name, [label, ...synonyms], 'substring', exclusions)
+      || foodMatchesTerms(staple.name, wholeWords, 'word', exclusions)
   })
 }
 

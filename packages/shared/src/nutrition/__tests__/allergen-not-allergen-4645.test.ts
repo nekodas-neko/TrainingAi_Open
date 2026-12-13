@@ -39,7 +39,7 @@ const KEPT: Record<string, { food: string; allergen: string }[]> = {
     { food: 'Chickpea flour', allergen: 'Flour' }, { food: 'Coconut flour', allergen: 'Flour' },
     { food: 'Cornflour', allergen: 'Flour' }, { food: 'Zucchini noodles', allergen: 'Egg noodles' },
     { food: 'Shirataki noodles', allergen: 'Egg noodles' }, { food: 'Spaghetti squash', allergen: 'Pasta' },
-    { food: 'Root beer', allergen: 'Beer' }, { food: 'Ginger beer', allergen: 'Beer' },
+    { food: 'Root beer', allergen: 'Beer' }, { food: 'Ginger beer', allergen: 'Beer' }, { food: 'Ginger ale', allergen: 'Wheat flour' },
   ],
   tree_nut: [
     { food: 'Water chestnuts', allergen: 'Chestnuts' }, { food: 'Chestnut mushrooms', allergen: 'Chestnuts' },

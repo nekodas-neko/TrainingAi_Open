@@ -1087,6 +1087,8 @@ export const dietaryRestrictions = pgTable('dietary_restrictions', {
   label:     text('label').notNull(),
   category:  text('category').notNull(),
   synonyms:  jsonb('synonyms').notNull().default([]),
+  // Allergy words matched only as a whole word of the food name (#4653): "oat" is not "goat".
+  wholeWords: jsonb('whole_words').notNull().default([]),
   sortOrder: integer('sort_order').notNull().default(0),
 })
 
