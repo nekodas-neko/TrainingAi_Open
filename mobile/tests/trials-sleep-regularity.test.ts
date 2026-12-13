@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
+import { computeSleepStartConsistency } from '@trainingai/shared/health/sleep-consistency';
 import {
   bedLine,
-  clockSpreadMinutes,
-  minutesOfDay,
   regularity,
   regularityNights,
   roundedSpread,
@@ -18,23 +17,6 @@ const night = (date: string, bed: string, wake: string, extra: object = {}) => {
   const bedDay = Number(bed.slice(0, 2)) >= 12 ? prev : date;
   return { date, sleepStart: `${bedDay}T${bed}:00+10:00`, sleepEnd: `${date}T${wake}:00+10:00`, ...extra };
 };
-
-test('a clock time is read in the person’s timezone, not the device’s', () => {
-  assert.equal(minutesOfDay('2026-12-10T13:30:00Z', TZ), 23 * 60 + 30);
-  assert.equal(minutesOfDay('2026-12-10T13:30:00Z', 'UTC'), 13 * 60 + 30);
-  assert.equal(minutesOfDay('not a time', TZ), null);
-});
-
-test('bedtimes either side of midnight are close together, not a day apart', () => {
-  // 23:30, 00:00 and 00:30 are an hour wide, so a spread near 30 minutes, not hundreds.
-  const spread = clockSpreadMinutes([23 * 60 + 30, 0, 30, 23 * 60 + 30, 0]);
-  assert.ok(spread !== null && spread > 20 && spread < 40, String(spread));
-});
-
-test('identical times have no spread, and fewer than 5 nights give no figure', () => {
-  assert.equal(clockSpreadMinutes([1380, 1380, 1380, 1380, 1380]), 0);
-  assert.equal(clockSpreadMinutes([1380, 1380, 1380, 1380]), null);
-});
 
 test('about 70 minutes reads as the brief says, and rounds to 5', () => {
   assert.equal(roundedSpread(72), 70);
@@ -55,29 +37,46 @@ test('the last 14 nights only, one per date, and partial or provisional nights a
     night('2026-11-28', '23:00', '06:30'), // 14 nights back from the 12th starts on the 29th
     night('2026-12-07', '01:00', '09:00'), // a second row for a date already counted
   ];
-  const nights = regularityNights(rows, today, TZ);
+  const nights = regularityNights(rows, today);
   assert.deepEqual(nights.map((n) => n.date), ['2026-12-12', '2026-12-11', '2026-12-07']);
-  assert.equal(nights[0].bed, 23 * 60);
-  assert.equal(nights[0].wake, 6 * 60 + 30);
+  assert.equal(nights[0].bedAt, '2026-12-11T23:00:00+10:00');
+  assert.equal(nights[0].wakeAt, '2026-12-12T06:30:00+10:00');
 });
 
-test('a remembered bedtime wins over the recorded start, and slash dates are read', () => {
-  const [one] = regularityNights(
-    [{ ...night('2026-12-12', '23:00', '06:30'), date: '2026/12/12', manualSleepStart: '2026-12-11T12:00:00Z' }],
-    '2026-12-12',
-    TZ,
-  );
+test('slash dates are read, and the wake is the time the person woke, not the recorded end', () => {
+  // Awake from 06:00 to the 06:30 recorded end: 12 epochs asleep then 6 awake (code 4).
+  const phase = '1'.repeat(12 * 7) + '4'.repeat(6);
+  const row = {
+    date: '2026/12/12',
+    sleepStart: '2026-12-11T22:00:00+10:00',
+    phaseWindowStart: '2026-12-11T22:00:00+10:00',
+    phaseWindowEnd: '2026-12-12T06:30:00+10:00',
+    sleepEnd: '2026-12-12T06:30:00+10:00',
+    sleepPhase5Min: phase.padEnd(Math.round((8.5 * 60) / 5), '4'),
+  };
+  const [one] = regularityNights([row], '2026-12-12');
   assert.equal(one.date, '2026-12-12');
-  assert.equal(one.bed, 22 * 60, '12:00 UTC is 22:00 in Brisbane');
+  const woke = new Date(one.wakeAt!).getTime();
+  assert.ok(woke < new Date(row.sleepEnd).getTime(), 'earlier than the recorded end when the night ends awake');
+});
+
+test('the bedtime figure is the Sleep trends card’s own number: same helper, same source, same divisor', () => {
+  const today = '2026-12-12';
+  const beds = ['22:00', '23:30', '22:45', '00:15', '23:00', '21:30'];
+  const rows = beds.map((bed, i) => night(`2026-12-${String(11 - i).padStart(2, '0')}`, bed, '06:30'));
+  const view = regularity(regularityNights(rows, today), TZ);
+  const card = computeSleepStartConsistency(rows.map((r) => r.sleepStart), TZ).sdMinutes;
+  assert.ok(card !== null && view.bedSpread !== null);
+  assert.equal(view.bedSpread, card);
 });
 
 test('with 5 or more nights the figure says how much the bedtime varies; fewer says so instead', () => {
   const today = '2026-12-12';
   const steady = ['11', '10', '09', '08', '07'].map((d, i) => night(`2026-12-${d}`, i % 2 ? '22:00' : '23:20', '06:30'));
-  const view = regularity(regularityNights(steady, today, TZ));
+  const view = regularity(regularityNights(steady, today), TZ);
   assert.equal(view.bedNights, 5);
   assert.match(bedLine(view), /^Your bedtime varies by about \d+ minutes\.$/);
-  const few = regularity(regularityNights(steady.slice(0, 3), today, TZ));
+  const few = regularity(regularityNights(steady.slice(0, 3), today), TZ);
   assert.equal(few.bedSpread, null);
   assert.match(bedLine(few), /Fewer than 5 nights/);
 });

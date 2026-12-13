@@ -1,4 +1,5 @@
 import { shiftDateStr } from '@trainingai/shared/date-utils';
+import { plainNumber } from './plain-number.ts';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 
 /** The week is the last seven local days, today included. */
@@ -15,10 +16,10 @@ export type DayLogs = { date: string; logs: readonly ProteinLog[] | null };
 export const weekDates = (today: string) =>
   Array.from({ length: PROTEIN_WEEK_DAYS }, (_, i) => shiftDateStr(today, i - (PROTEIN_WEEK_DAYS - 1)));
 
-/** A typed threshold in grams: a whole number from 1 to 200, else null. */
+/** A typed threshold in grams: a plain number from 1 to 200, rounded to a whole number, else null. */
 export function parseThreshold(text: string): number | null {
-  const value = Number(text.trim().replace(',', '.'));
-  return Number.isFinite(value) && value >= 1 && value <= PROTEIN_THRESHOLD_MAX ? Math.round(value) : null;
+  const value = plainNumber(text);
+  return value !== null && value >= 1 && value <= PROTEIN_THRESHOLD_MAX ? Math.round(value) : null;
 }
 
 export type SlotRow = {

@@ -26,7 +26,7 @@ export function SleepRegularityTrialScreen({ onBack }: { onBack: () => void }) {
   const today = todayInTz(timezone);
   const gate = useTrialGate('sleep-regularity', today);
   const sleep = useTrialResource(sleepSpec(today), gate);
-  const view = sleep.data ? regularity(regularityNights(sleep.data, today, timezone)) : null;
+  const view = sleep.data ? regularity(regularityNights(sleep.data, today), timezone) : null;
   const shown = trialView({ gate, hasData: !!view, loading: sleep.loading, empty: !!view && view.nights.length === 0 });
   return (
     <PageLayout

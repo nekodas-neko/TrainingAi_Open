@@ -65,13 +65,21 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
   const todayRead = d6;
   const shown = trialView({
     gate,
-    hasData: !!view && !!todayRead.data,
+    // The meal list and at least one day are enough to show; a day that failed is named on its card.
+    hasData: !!view && reads.some((read) => !!read.data),
     loading: busy,
-    empty: !!view && view.today.length === 0 && view.week.length === 0,
+    empty: !!view && view.missingDays === 0 && view.today.length === 0 && view.week.length === 0,
   });
   const refresh = () => {
     meals.refresh();
     reads.forEach((read) => read.refresh());
+  };
+  // Retries only what did not load: the meal list, and the days with no copy.
+  const retryMissing = () => {
+    if (!meals.data) meals.refresh();
+    reads.forEach((read) => {
+      if (!read.data) read.refresh();
+    });
   };
   const bars = (rows: SlotRow[]) =>
     rows.map((row) => ({
@@ -146,7 +154,7 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
                   value={draft}
                   onChangeText={setDraft}
                   keyboardType="number-pad"
-                  placeholder={threshold.grams === null ? '30' : String(threshold.grams)}
+                  placeholder="Grams"
                 />
                 {draft.trim() !== '' && parseThreshold(draft) === null ? (
                   <AppText tone="muted">Enter a whole number from 1 to {PROTEIN_THRESHOLD_MAX}.</AppText>
@@ -165,7 +173,12 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
                 <>
                   <Card>
                     <AppText variant="heading">Today</AppText>
-                    {view.today.length === 0 ? (
+                    {!todayRead.data ? (
+                      <>
+                        <AppText tone="muted">{busy ? 'Reading today…' : 'Today could not be read.'}</AppText>
+                        {!busy && <AppButton title="Retry" variant="surface" onPress={() => todayRead.refresh()} />}
+                      </>
+                    ) : view.today.length === 0 ? (
                       <AppText tone="muted">Nothing logged today yet.</AppText>
                     ) : (
                       <>
@@ -201,10 +214,13 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
                     {reachedText(view.weekReached, threshold.grams) && (
                       <AppText variant="label">{reachedText(view.weekReached, threshold.grams)} this week</AppText>
                     )}
-                    {view.missingDays > 0 && (
-                      <AppText variant="caption" tone="muted">
-                        {view.missingDays === 1 ? '1 day' : `${view.missingDays} days`} could not be read, so the week covers fewer days.
-                      </AppText>
+                    {view.missingDays > 0 && !busy && (
+                      <>
+                        <AppText variant="caption" tone="muted">
+                          {view.missingDays === 1 ? '1 day' : `${view.missingDays} days`} could not be read, so the week covers fewer days.
+                        </AppText>
+                        <AppButton title="Retry" variant="surface" onPress={retryMissing} />
+                      </>
                     )}
                   </Card>
                 </>

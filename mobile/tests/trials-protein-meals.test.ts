@@ -25,7 +25,7 @@ test('the week is the last seven local days, today last, across a month end', ()
 test('a threshold is a whole number of grams from 1 to 200', () => {
   assert.equal(parseThreshold('30'), 30);
   assert.equal(parseThreshold('27,6'), 28);
-  for (const bad of ['', '0', '201', 'x', '-3']) assert.equal(parseThreshold(bad), null, bad);
+  for (const bad of ['', '0', '201', 'x', '-3', '0x10', '1,000', '1e1']) assert.equal(parseThreshold(bad), null, bad);
 });
 
 test('protein is summed per meal slot in the person’s order, today and as a weekly average', () => {

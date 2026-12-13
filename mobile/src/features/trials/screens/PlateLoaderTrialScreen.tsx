@@ -14,15 +14,17 @@ import {
   TextField,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { recordsSpec } from '../../workouts/data/models';
+import { librarySpec, recordsSpec } from '../../workouts/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import {
   PLATES_DEFAULT_NOTE,
   PLATE_SETS,
+  LOAD_STEP,
   parseEntered,
   percentTable,
   plateLoad,
   platesLine,
+  weightedRecords,
   weightText,
   type PlateUnit,
 } from '../data/plates-trial';
@@ -46,6 +48,7 @@ export function PlateLoaderTrialScreen({ onBack }: { onBack: () => void }) {
   const today = todayInTz(timezone);
   const gate = useTrialGate('plate-loader', today);
   const records = useTrialResource(recordsSpec, gate);
+  const library = useTrialResource(librarySpec, gate);
   const [unit, setUnit] = useState<PlateUnit>('kg');
   const [barChoice, setBarChoice] = useState(0);
   const [target, setTarget] = useState('');
@@ -55,10 +58,11 @@ export function PlateLoaderTrialScreen({ onBack }: { onBack: () => void }) {
   const load = targetValue === null ? null : plateLoad(targetValue, unit, bar);
   const oneRmValue = parseEntered(oneRm);
   const table = oneRmValue === null ? null : percentTable(oneRmValue, unit);
-  const lifts = [...(records.data?.records ?? [])]
-    .filter((record) => record.estimated1rm > 0)
-    .sort((a, b) => b.estimated1rm - a.estimated1rm)
-    .slice(0, TOP_LIFTS);
+  const lifts = weightedRecords(records.data?.records ?? [], library.data?.exercises ?? [], TOP_LIFTS);
+  const refresh = () => {
+    records.refresh();
+    library.refresh();
+  };
   const chooseUnit = (next: PlateUnit) => {
     setUnit(next);
     setBarChoice(0);
@@ -72,14 +76,14 @@ export function PlateLoaderTrialScreen({ onBack }: { onBack: () => void }) {
         gate === 'on' ? (
           <StatusIndicator
             label="Plate loader"
-            busy={records.loading}
+            busy={records.loading || library.loading}
             error={records.data ? records.error : null}
-            onRetry={records.refresh}
+            onRetry={refresh}
           />
         ) : undefined
       }
     >
-      <TabPanel refreshing={records.refreshing} onRefresh={gate === 'on' ? records.refresh : undefined}>
+      <TabPanel refreshing={records.refreshing} onRefresh={gate === 'on' ? refresh : undefined}>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           {gate !== 'on' ? (
             gate === 'off' ? <TrialOff /> : <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
@@ -99,7 +103,7 @@ export function PlateLoaderTrialScreen({ onBack }: { onBack: () => void }) {
                   value={target}
                   onChangeText={setTarget}
                   keyboardType="decimal-pad"
-                  placeholder={unit === 'kg' ? '100' : '225'}
+                  placeholder="Weight"
                 />
                 {target.trim() !== '' && targetValue === null ? (
                   <AppText tone="muted">Enter a weight above 0 and up to 1000.</AppText>
@@ -128,7 +132,7 @@ export function PlateLoaderTrialScreen({ onBack }: { onBack: () => void }) {
                   value={oneRm}
                   onChangeText={setOneRm}
                   keyboardType="decimal-pad"
-                  placeholder={unit === 'kg' ? '120' : '265'}
+                  placeholder="Weight"
                 />
                 {lifts.length > 0 && (
                   <Stack gap="sm">
@@ -161,8 +165,7 @@ export function PlateLoaderTrialScreen({ onBack }: { onBack: () => void }) {
                       </Stack>
                     ))}
                     <AppText variant="caption" tone="muted">
-                      Loads are rounded up to the next {weightText(2.5, unit)}, and use the same rep formula as your estimated one-rep maxes.
-                      {table.capped ? ' The app’s bar cap of 250 kg applies.' : ''}
+                      Loads are rounded up to the next {weightText(LOAD_STEP[unit], unit)}, the smallest change a pair of plates makes, and use the same rep formula as your estimated one-rep maxes.
                     </AppText>
                   </>
                 )}

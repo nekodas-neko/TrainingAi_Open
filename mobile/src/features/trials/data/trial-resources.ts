@@ -35,7 +35,7 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'streak-watch': () => [],
   'collection-compare': () => [],
   'lift-compare': () => [],
-  // Reads only the records the app reads too; the plate sets and the typed weights are not saved.
+  // Reads only the records and exercise library the app reads too; the plate sets and the typed weights are not saved.
   'plate-loader': () => [],
   // The sleep nights are read by Your month and Health as well.
   'sleep-regularity': () => [],

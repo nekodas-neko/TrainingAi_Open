@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calc1RM } from '@trainingai/shared/1rm';
 import { plateBreakdown } from '@trainingai/shared/workout/plate-loading';
-import { parseEntered, percentTable, plateLoad, platesLine } from '../src/features/trials/data/plates-trial.ts';
+import { parseEntered, percentTable, plateLoad, platesLine, weightedRecords } from '../src/features/trials/data/plates-trial.ts';
 
 test('a typed weight must be a positive number up to 1000', () => {
   assert.equal(parseEntered('102,5'), 102.5);
-  for (const bad of ['', 'abc', '0', '-5', '1001']) assert.equal(parseEntered(bad), null, bad);
+  assert.equal(parseEntered(' 100 '), 100);
+  for (const bad of ['', 'abc', '0', '-5', '1001', '1,000', '0x10', '1e2', '1.2.3', '10 5', '1,000.5']) assert.equal(parseEntered(bad), null, bad);
 });
 
 test('kilograms: plates per side on a 20 kg bar, a plate used as often as needed', () => {
@@ -47,9 +48,30 @@ test('the percent table is the inverse of the app’s rep factor, so it agrees w
   assert.equal(rows[0].weight % 2.5, 0);
 });
 
-test('pounds round up to 2.5 lb, and a load above the bar cap is flagged', () => {
+test('pound rows round up to 5 lb, the smallest step a pair of plates makes, and nothing is clamped', () => {
   const { rows } = percentTable(300, 'lb');
-  for (const row of rows) assert.equal(row.weight % 2.5, 0);
-  assert.equal(percentTable(300, 'kg').capped, true);
-  assert.equal(percentTable(100, 'kg').capped, false);
+  for (const row of rows) assert.equal(row.weight % 5, 0, `${row.reps} reps`);
+  const kg = percentTable(300, 'kg').rows;
+  assert.ok(kg[0].weight > 250, 'a 300 kg one-rep max shows its real rows, not 250');
+  assert.ok(percentTable(600, 'lb').rows[0].weight > 250 * 2.2046, 'pounds are not capped either');
+  for (const row of kg) assert.equal(row.weight % 2.5, 0);
+  // A row the table prints can be built by the loader.
+  for (const row of rows) assert.equal(plateLoad(row.weight, 'lb', 45)?.exact ?? true, true, `${row.weight} lb`);
+});
+
+test('only weighted lifts are offered as a one-rep max; a bodyweight index is not kilograms', () => {
+  const records = [
+    { exerciseName: 'Pull-up', estimated1rm: 135 },
+    { exerciseName: 'Bench Press', estimated1rm: 96 },
+    { exerciseName: 'Squat', estimated1rm: 140 },
+    { exerciseName: 'Mystery', estimated1rm: 500 },
+  ];
+  const library = [
+    { name: 'Pull-up', exerciseType: 'bodyweight' },
+    { name: 'Bench Press', exerciseType: 'weighted' },
+    { name: 'Squat', exerciseType: 'weighted' },
+  ];
+  assert.deepEqual(weightedRecords(records, library, 4).map((r) => r.exerciseName), ['Squat', 'Bench Press']);
+  assert.deepEqual(weightedRecords(records, [], 4), [], 'with the library not read, nothing is guessed');
+  assert.equal(weightedRecords(records, library, 1).length, 1);
 });

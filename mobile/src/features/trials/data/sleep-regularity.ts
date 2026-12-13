@@ -1,5 +1,7 @@
-import { msToHHMMInTz, shiftDateStr } from '@trainingai/shared/date-utils';
+import { shiftDateStr } from '@trainingai/shared/date-utils';
+import { actualSleepWindow, wokeTime } from '@trainingai/shared/health/actual-sleep-window';
 import { isPartialNight } from '@trainingai/shared/health/partial-night';
+import { computeSleepStartConsistency, computeWakeConsistency } from '@trainingai/shared/health/sleep-consistency';
 
 /** How many nights back, today included, the spread is read over. */
 export const REGULARITY_NIGHTS = 14;
@@ -9,73 +11,44 @@ export const REGULARITY_MIN_NIGHTS = 5;
 export type RegularityNight = {
   date: string;
   sleepStart?: string | null;
-  manualSleepStart?: string | null;
-  onsetAt?: string | null;
   sleepEnd?: string | null;
-  finalWakeAt?: string | null;
+  sleepPhase5Min?: string | null;
+  phaseWindowStart?: string | null;
+  phaseWindowEnd?: string | null;
   provisional?: boolean;
   partialNightAt?: string | null;
   recordingIncomplete?: boolean | null;
 };
 
-export type NightTimes = { date: string; bed: number | null; wake: number | null; bedAt: string | null; wakeAt: string | null };
+export type NightTimes = { date: string; bedAt: string | null; wakeAt: string | null };
 
-const MINUTES_IN_DAY = 1440;
+/** The time the person woke, as every printed wake time in the app reads it. */
+const wakeInstant = (night: RegularityNight): string | null =>
+  wokeTime(night) ?? actualSleepWindow(night)?.end ?? night.sleepEnd ?? null;
 
-/** Minutes past local midnight, in the person's timezone, of an instant; null when it does not parse. */
-export function minutesOfDay(at: string | null | undefined, timezone: string | null | undefined): number | null {
-  if (!at || Number.isNaN(new Date(at).getTime())) return null;
-  const clock = /^(\d{2}):(\d{2})$/.exec(msToHHMMInTz(at, timezone ?? undefined));
-  return clock ? Number(clock[1]) * 60 + Number(clock[2]) : null;
-}
+const parses = (at: string | null | undefined): at is string => !!at && !Number.isNaN(new Date(at).getTime());
 
 /**
- * The nights in the last 14 days (today included) with their bed and wake clock times. The bedtime is the
- * one the person remembered, else when sleep began, else when the device says it started; a night the ring
- * was off for part of, or one still being recorded, is left out, as the sleep averages do. A night's `date`
- * is read with either separator.
+ * The nights in the last 14 days (today included) with their bed and wake instants. The bedtime is the
+ * raw `sleepStart` the Sleep trends card reads, the wake is when the person woke (`wokeTime`); a night the
+ * ring was off for part of, or one still being recorded, is left out, as the sleep averages do. A night's
+ * `date` is read with either separator.
  */
-export function regularityNights(
-  nights: readonly RegularityNight[],
-  today: string,
-  timezone: string | null | undefined,
-): NightTimes[] {
+export function regularityNights(nights: readonly RegularityNight[], today: string): NightTimes[] {
   const from = shiftDateStr(today, -(REGULARITY_NIGHTS - 1));
   const seen = new Set<string>();
   const out: NightTimes[] = [];
   for (const night of nights) {
     const date = night.date.replace(/\//g, '-');
     if (date < from || date > today || night.provisional || isPartialNight(night) || seen.has(date)) continue;
-    const bedAt = night.manualSleepStart ?? night.onsetAt ?? night.sleepStart ?? null;
-    const wakeAt = night.finalWakeAt ?? night.sleepEnd ?? null;
-    const bed = minutesOfDay(bedAt, timezone);
-    const wake = minutesOfDay(wakeAt, timezone);
-    if (bed === null && wake === null) continue;
+    const bedAt = parses(night.sleepStart) ? night.sleepStart : null;
+    const woke = wakeInstant(night);
+    const wakeAt = parses(woke) ? woke : null;
+    if (bedAt === null && wakeAt === null) continue;
     seen.add(date);
-    out.push({ date, bed, wake, bedAt: bed === null ? null : bedAt, wakeAt: wake === null ? null : wakeAt });
+    out.push({ date, bedAt, wakeAt });
   }
   return out.sort((a, b) => (a.date < b.date ? 1 : -1));
-}
-
-/**
- * The spread of clock times around midnight, as a standard deviation in minutes. Times are treated as
- * points on a 24-hour circle, so 23:30 and 00:30 are an hour apart, not 23 hours. Null for fewer than
- * `REGULARITY_MIN_NIGHTS` times.
- */
-export function clockSpreadMinutes(times: readonly number[]): number | null {
-  if (times.length < REGULARITY_MIN_NIGHTS) return null;
-  const angle = (minutes: number) => (minutes / MINUTES_IN_DAY) * 2 * Math.PI;
-  const x = times.reduce((sum, t) => sum + Math.cos(angle(t)), 0) / times.length;
-  const y = times.reduce((sum, t) => sum + Math.sin(angle(t)), 0) / times.length;
-  const mean = ((Math.atan2(y, x) / (2 * Math.PI)) * MINUTES_IN_DAY + MINUTES_IN_DAY) % MINUTES_IN_DAY;
-  const offsets = times.map((t) => {
-    let d = t - mean;
-    if (d > MINUTES_IN_DAY / 2) d -= MINUTES_IN_DAY;
-    if (d < -MINUTES_IN_DAY / 2) d += MINUTES_IN_DAY;
-    return d;
-  });
-  const variance = offsets.reduce((sum, d) => sum + d * d, 0) / (times.length - 1);
-  return Math.sqrt(variance);
 }
 
 /** To the nearest 5 minutes, which is as much as nights of clock times can say. */
@@ -99,15 +72,17 @@ export type Regularity = {
   wakeSpread: number | null;
 };
 
-export function regularity(nights: readonly NightTimes[]): Regularity {
-  const beds = nights.flatMap((n) => (n.bed === null ? [] : [n.bed]));
-  const wakes = nights.flatMap((n) => (n.wake === null ? [] : [n.wake]));
+export function regularity(nights: readonly NightTimes[], timezone: string | null | undefined): Regularity {
+  const tz = timezone ?? undefined;
+  const beds = nights.flatMap((n) => (n.bedAt === null ? [] : [n.bedAt]));
+  const wakes = nights.flatMap((n) => (n.wakeAt === null ? [] : [n.wakeAt]));
   return {
     nights: [...nights],
     bedNights: beds.length,
     wakeNights: wakes.length,
-    bedSpread: clockSpreadMinutes(beds),
-    wakeSpread: clockSpreadMinutes(wakes),
+    // The bedtime figure is the Sleep trends card's own helper: same source, same divisor.
+    bedSpread: beds.length < REGULARITY_MIN_NIGHTS ? null : computeSleepStartConsistency(beds, tz).sdMinutes,
+    wakeSpread: wakes.length < REGULARITY_MIN_NIGHTS ? null : computeWakeConsistency(wakes, tz).sdMinutes,
   };
 }
 

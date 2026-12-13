@@ -1,7 +1,7 @@
 import { repFactor } from '@trainingai/shared/1rm';
-import { plannedLoad, mroundStepUp, barIsCapped } from '@trainingai/shared/workout/load-rounding';
-import { lbsToKg } from '@trainingai/shared/workout/units';
 import { PLATE_PAIRS_LB, plateBreakdown } from '@trainingai/shared/workout/plate-loading';
+
+import { plainNumber } from './plain-number';
 
 export type PlateUnit = 'kg' | 'lb';
 
@@ -20,10 +20,30 @@ export const PLATES_DEFAULT_NOTE =
 
 export const MAX_ENTERED = 1000;
 
-/** A typed weight or one-rep max: a positive number up to 1000, else null. A comma counts as a point. */
+/** A typed weight or one-rep max: a plain positive number up to 1000, else null. A comma counts as a point. */
 export function parseEntered(text: string): number | null {
-  const value = Number(text.trim().replace(',', '.'));
-  return Number.isFinite(value) && value > 0 && value <= MAX_ENTERED ? value : null;
+  const value = plainNumber(text);
+  return value !== null && value > 0 && value <= MAX_ENTERED ? value : null;
+}
+
+/** The loads a pair of plates can change by: 2.5 kg (two 1.25 plates), 5 lb (two 2.5 lb plates). */
+export const LOAD_STEP: Record<PlateUnit, number> = { kg: 2.5, lb: 5 };
+
+/**
+ * The weighted lifts among the personal records, highest estimate first. A bodyweight record's
+ * `estimated1rm` is a 100-relative index, not a weight, so it is never offered as a one-rep max; a record
+ * whose exercise is not in the library (type unknown) is left out too.
+ */
+export function weightedRecords<T extends { exerciseName: string; estimated1rm: number }>(
+  records: readonly T[],
+  library: readonly { name: string; exerciseType: string }[],
+  limit: number,
+): T[] {
+  const weighted = new Set(library.filter((e) => e.exerciseType === 'weighted').map((e) => e.name));
+  return records
+    .filter((record) => record.estimated1rm > 0 && weighted.has(record.exerciseName))
+    .sort((a, b) => b.estimated1rm - a.estimated1rm)
+    .slice(0, limit);
 }
 
 const trim = (value: number) => String(Math.round(value * 100) / 100);
@@ -60,19 +80,18 @@ export const REP_RANGE = [3, 4, 5, 6, 7, 8, 9, 10] as const;
 export type PercentRow = { reps: number; percent: number; weight: number };
 
 /**
- * Percent of a one-rep max for each of 3 to 10 reps, and the load that is, rounded up to a loadable step
- * (2.5 kg, or 2.5 lb) as every prescription in the app is. The percent is the inverse of the app's own
- * rep factor (`repFactor`, the one `calc1RM` uses), so this table agrees with the estimates it came from.
+ * Percent of a one-rep max for each of 3 to 10 reps, and the load that is, rounded up to a step a pair of
+ * plates can make (2.5 kg, 5 lb) so every row can be built by the loader above. The percent is the inverse
+ * of the app's own rep factor (`repFactor`, the one `calc1RM` uses), so this table agrees with the estimates
+ * it came from. It is arithmetic on what is typed: no bar cap.
  */
-export function percentTable(oneRm: number, unit: PlateUnit): { rows: PercentRow[]; capped: boolean } {
-  const kg = unit === 'kg' ? oneRm : lbsToKg(oneRm);
-  let capped = false;
+export function percentTable(oneRm: number, unit: PlateUnit): { rows: PercentRow[] } {
+  const step = LOAD_STEP[unit];
   const rows = REP_RANGE.map((reps) => {
     const share = 1 / repFactor(reps);
-    const rawKg = kg * share;
-    if (barIsCapped(rawKg)) capped = true;
-    const weight = unit === 'kg' ? mroundStepUp(rawKg, 2.5) : plannedLoad(rawKg, 'lb').value;
+    // The epsilon keeps an exact step from reading as a hair over and jumping to the next one.
+    const weight = Math.ceil((oneRm * share) / step - 1e-9) * step;
     return { reps, percent: Math.round(share * 100), weight };
   });
-  return { rows, capped };
+  return { rows };
 }
