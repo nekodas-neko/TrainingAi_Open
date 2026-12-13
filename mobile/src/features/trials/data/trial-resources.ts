@@ -3,6 +3,7 @@ import { yearRowsSpec } from './year-rows';
 import type { TrialId } from '../registry';
 import { behaviourDaysSpec } from './behaviour-trial';
 import { monthReviewView } from './month-trial';
+import { nutritionTargetsSpec } from './streaks-trial';
 import { assignedToMeSpec, relationshipsSpec } from './trainer-models';
 
 type View = Parameters<WorkoutResources['forgetViews']>[0][number];
@@ -34,6 +35,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'streak-watch': () => [],
   'collection-compare': () => [],
   'lift-compare': () => [],
+  // The year of body rows is shared; the stored macro targets are read by this trial alone, and the nights and goals are the app's own.
+  streaks: () => [...yearRows(), { path: nutritionTargetsSpec.path }],
   // Both views belong to this trial alone; the programs list it also reads is the app's own.
   'training-others': () => [relationshipsSpec, assignedToMeSpec].map(({ path }) => ({ path })),
 };

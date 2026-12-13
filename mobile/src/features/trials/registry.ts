@@ -91,6 +91,12 @@ export const TRIALS = [
     sentence: 'On a friend’s profile, the exercises you both log with each of your best estimated one-rep maxes side by side.',
     screen: 'more-trial-lifts',
   },
+  {
+    id: 'streaks',
+    name: 'Streaks beyond lifting',
+    sentence: 'Streaks for hitting your protein target, sleeping 7 hours or more and hitting your steps goal, with missed days allowed.',
+    screen: 'more-trial-streaks',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

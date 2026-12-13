@@ -19,6 +19,8 @@ import {
 } from '../src/features/trials/data/trial-state.ts';
 import { yearRowsSpec } from '../src/features/trials/data/year-rows.ts';
 import { feedSpec } from '../src/features/social/data/models.ts';
+import { goalsSpec } from '../src/features/health/data/models.ts';
+import { nutritionTargetsSpec } from '../src/features/trials/data/streaks-trial.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
 const ORIGIN = 'https://example.com';
@@ -162,4 +164,30 @@ test('the tape trial says how far back it reads', () => {
   const source = read('screens/TapeMeasurementsTrialScreen.tsx');
   assert.match(source, /last 366 days/);
   assert.doesNotMatch(source, /12 months/);
+});
+
+test('the streaks trial forgets only their own saved views when turned off', async (t) => {
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const storage = (await createLocalStorage(db.database)).account(ORIGIN, 'one');
+  const answers: Record<string, unknown> = {
+    '/api/body-metadata': { today: null, recent: [], latestWeightKg: null, latestWeightDate: null, activeEnergyKcalToday: null, measuredOverview: [{ date: '2026-12-01', steps: 9000 }] },
+    '/api/nutrition/targets': { proteinG: 150 },
+    '/api/user/goals': { stepsGoal: 8000, stepsGoalType: 'daily' },
+    '/api/activity-logs': { activityLogs: [] },
+  };
+  const connection = { origin: ORIGIN, userId: 'one', timezone: null, get: async (path: string) => answers[path], post: async () => ({}), put: async () => ({}) };
+  const resources = new WorkoutResources(storage, connection);
+  t.after(() => resources.cancel());
+  await resources.load(yearRowsSpec('2026-12-11'));
+  await resources.load(nutritionTargetsSpec);
+  await resources.load(goalsSpec);
+  const saved = async (path: string) => (await storage.keys!('workout-resource.v1:')).filter((key) => key.includes(`"${path}"`));
+  // Turned off while another trial still reads the year of rows: the targets go, the rows stay.
+  await forgetTrialViews(resources, 'streaks', ['streaks', 'tape-measurements']);
+  assert.deepEqual(await saved('/api/nutrition/targets'), [], 'the stored targets are the trial’s own');
+  assert.equal((await saved('/api/body-metadata')).length, 1, 'the shared year of rows stays for the trial still on');
+  assert.equal((await saved('/api/user/goals')).length, 1, 'the goals are the app’s own and stay');
+  await forgetTrialViews(resources, 'streaks', []);
+  assert.deepEqual(await saved('/api/body-metadata'), [], 'the rows go with the last trial that reads them');
 });
