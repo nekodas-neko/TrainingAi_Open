@@ -17,3 +17,8 @@ export function noStore<T extends Response>(res: T): T {
 export function noStoreJson(body: unknown, init: { status?: number } = {}): NextResponse {
   return noStore(NextResponse.json(body, init))
 }
+
+/** An empty answer (a 204) with the no-store header. */
+export function noStoreEmpty(status = 204): NextResponse {
+  return noStore(new NextResponse(null, { status }))
+}

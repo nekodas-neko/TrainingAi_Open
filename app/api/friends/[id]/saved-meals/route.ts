@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server'
+import { noStore, noStoreJson } from '@/lib/api/no-store'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { invalidUuidResponse } from '@/lib/api/route-errors'
@@ -6,14 +6,13 @@ import { reportServerError } from '@/lib/observability'
 import { rateLimit } from '@/lib/rate-limit'
 import { sharedMealFromSaved } from '@trainingai/shared/nutrition/label-payload'
 
-const NO_STORE = { 'Cache-Control': 'private, no-store' }
 
 /**
  * Every refusal is this one response. A stranger, a pending request, somebody else's friendship and
  * a friend who has not opted in must be indistinguishable: a different body for the last would tell
  * the caller a friend's setting, and for the first would confirm a user exists.
  */
-const notFound = () => NextResponse.json({ error: 'Not found' }, { status: 404, headers: NO_STORE })
+const noStoreNotFound = () => noStoreJson({ error: 'Not found' }, { status: 404 })
 
 /**
  * A friend's saved meals, for browsing and copying. **`[id]` is the FRIENDSHIP id**, as in the sibling
@@ -28,31 +27,31 @@ const notFound = () => NextResponse.json({ error: 'Not found' }, { status: 404, 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
   const userId = session?.user?.id
-  if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!userId) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
 
   const { id } = await params
   const badId = invalidUuidResponse(id)
-  if (badId) return badId
+  if (badId) return noStore(badId)
 
   // Keyed on the viewer and applied before any lookup, so probing friendship ids costs the prober.
   if (!rateLimit(`friend-saved-meals:${userId}`, 30, 60 * 1000)) {
-    return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429, headers: NO_STORE })
+    return noStoreJson({ error: 'Too many requests. Please try again later.' }, { status: 429 })
   }
 
   try {
     const repo = await getRepositoryAsync()
     const meals = await repo.listFriendSavedMeals(id, userId)
-    if (!meals) return notFound()
+    if (!meals) return noStoreNotFound()
 
-    return NextResponse.json({
+    return noStoreJson({
       meals: meals
         .map(m => ({ mealId: m.id, savedAt: m.createdAt.toISOString(), meal: sharedMealFromSaved(m) }))
         // `saveSharedMealToLibrary` refuses an empty recipe, so a meal with no usable ingredient is
         // not offered rather than offered and failing on tap.
         .filter(m => m.meal.ingredients.length > 0),
-    }, { headers: NO_STORE })
+    })
   } catch (e: unknown) {
     reportServerError(e, { userId, url: '/api/friends/[id]/saved-meals' })
-    return NextResponse.json({ error: 'Could not load that library' }, { status: 500, headers: NO_STORE })
+    return noStoreJson({ error: 'Could not load that library' }, { status: 500 })
   }
 }

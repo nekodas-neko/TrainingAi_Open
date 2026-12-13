@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server'
+import { noStore, noStoreJson } from '@/lib/api/no-store'
 import { z } from 'zod'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
@@ -6,14 +6,13 @@ import { invalidUuidResponse } from '@/lib/api/route-errors'
 import { reportServerError } from '@/lib/observability'
 import { rateLimit } from '@/lib/rate-limit'
 
-const NO_STORE = { 'Cache-Control': 'private, no-store' }
 
 /**
  * Every refusal is this one response: no friendship, a pending one, an unknown id and
  * the viewer's own id must be indistinguishable, or the caller learns who exists and who has asked
  * whom.
  */
-const notFound = () => NextResponse.json({ error: 'Not found' }, { status: 404, headers: NO_STORE })
+const noStoreNotFound = () => noStoreJson({ error: 'Not found' }, { status: 404 })
 
 /**
  * The only fields that leave. A name, the app's stored best estimated 1RM and the day it was set:
@@ -45,23 +44,23 @@ const responseSchema = z
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
   const viewerId = session?.user?.id
-  if (!viewerId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: NO_STORE })
+  if (!viewerId) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
 
   const { id } = await params
   const badId = invalidUuidResponse(id)
-  if (badId) return badId
+  if (badId) return noStore(badId)
 
   // Keyed on the viewer and applied before any lookup, so probing ids costs the prober.
   if (!rateLimit(`friend-lifts:${viewerId}`, 30, 60 * 1000)) {
-    return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429, headers: NO_STORE })
+    return noStoreJson({ error: 'Too many requests. Please try again later.' }, { status: 429 })
   }
 
   try {
     const repo = await getRepositoryAsync()
-    if (id === viewerId) return notFound()
+    if (id === viewerId) return noStoreNotFound()
     // `getFriendIds` is the accepted friendships the viewer is one end of, in either direction.
     const friendIds = await repo.getFriendIds(viewerId)
-    if (!friendIds.includes(id)) return notFound()
+    if (!friendIds.includes(id)) return noStoreNotFound()
 
     const records = await repo.listPersonalRecordsDated(id)
     const body = responseSchema.parse({
@@ -73,9 +72,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
           achievedAt: r.achievedAt.toISOString(),
         })),
     })
-    return NextResponse.json(body, { headers: NO_STORE })
+    return noStoreJson(body)
   } catch (e: unknown) {
     reportServerError(e, { userId: viewerId, url: '/api/friends/[id]/lifts' })
-    return NextResponse.json({ error: 'Could not load those lifts' }, { status: 500, headers: NO_STORE })
+    return noStoreJson({ error: 'Could not load those lifts' }, { status: 500 })
   }
 }

@@ -244,6 +244,21 @@ describe.skipIf(!canRun)('friends’ reactions (#4680)', () => {
       expect((await rows())[0].deleted_at).toBeNull()
     })
 
+    it('reacting again after a removal keeps the original time, so the owner’s unseen count does not rise twice (#4685)', async () => {
+      as(ADA)
+      const made = await (await react('pr', ids.benPr)).json()
+      const firstAt = (await rows())[0].created_at as Date
+      await new Promise(resolve => setTimeout(resolve, 20))
+      await remove(made.reaction.id)
+      const again = await react('pr', ids.benPr)
+      expect(again.status).toBe(201)
+      expect((await again.json()).reaction.createdAt).toBe(firstAt.toISOString())
+      expect((await rows())[0].created_at).toEqual(firstAt)
+      // The owner read the count right after the first cheer; the revive is not newer than that.
+      as(BEN)
+      expect((await (await unseen(new Date(firstAt.getTime() + 1).toISOString())).json()).count).toBe(0)
+    })
+
     it('nobody can remove someone else’s reaction, and a malformed id is 404', async () => {
       as(ADA)
       const made = await (await react('pr', ids.benPr)).json()

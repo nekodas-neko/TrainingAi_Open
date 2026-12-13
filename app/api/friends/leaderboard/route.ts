@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server'
+import { noStore, noStoreJson } from '@/lib/api/no-store'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { getDb } from '@/lib/data/postgres/client'
@@ -20,8 +20,8 @@ function getMondayUtc(tz: string): Date {
 
 export async function GET(_req: Request) {
   const session = await auth()
-  if (!session?.user?.id) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if (!rateLimit(`${session.user.id}:friends-leaderboard`, 30, 60_000)) return tooManyRequests()
+  if (!session?.user?.id) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
+  if (!rateLimit(`${session.user.id}:friends-leaderboard`, 30, 60_000)) return noStore(tooManyRequests())
 
   const tz = session.user.timezone ?? DEFAULT_TZ
   const repo = await getRepositoryAsync()
@@ -193,5 +193,5 @@ export async function GET(_req: Request) {
     }
   })
 
-  return NextResponse.json({ entries }, { headers: { "Cache-Control": "private, no-store" } })
+  return noStoreJson({ entries })
 }
