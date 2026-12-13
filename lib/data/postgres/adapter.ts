@@ -1974,7 +1974,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     return sessions[0] ?? null
   }
 
-  async getSessionLoadsFrom(userId: string, from: Date): Promise<SessionLoad[]> {
+  async getSessionLoadsFrom(userId: string, from: Date, to?: Date): Promise<SessionLoad[]> {
     const rows = await this.db
       .select({
         startedAt: s.workoutSessions.startedAt,
@@ -1984,7 +1984,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       })
       .from(s.workoutSessions)
       .leftJoin(s.exerciseLogs, and(eq(s.exerciseLogs.workoutSessionId, s.workoutSessions.id), isNull(s.exerciseLogs.deletedAt)))
-      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), isNull(s.workoutSessions.deletedAt)))
+      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), ...(to ? [lt(s.workoutSessions.startedAt, to)] : []), isNull(s.workoutSessions.deletedAt)))
       .groupBy(s.workoutSessions.id)
       .orderBy(asc(s.workoutSessions.startedAt))
     return rows.map(r => ({
@@ -2018,14 +2018,14 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     }))
   }
 
-  async getYearReviewTotals(userId: string, from: Date): Promise<YearReviewTotals> {
+  async getYearReviewTotals(userId: string, from: Date, to?: Date): Promise<YearReviewTotals> {
     // #3801: only completed workouts count, and only a span the shared plausibility rule accepts
     // adds minutes (less the time paused, #3266). A workout never finished, or one whose start or
     // end was stored wrongly, used to count and carry its whole span.
     const sessions = await this.db
       .select({ startedAt: s.workoutSessions.startedAt, completedAt: s.workoutSessions.completedAt, pausedSec: s.workoutSessions.pausedSec })
       .from(s.workoutSessions)
-      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from),
+      .where(and(eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), ...(to ? [lt(s.workoutSessions.startedAt, to)] : []),
         isNull(s.workoutSessions.deletedAt), isNotNull(s.workoutSessions.completedAt)))
     const totalMinutes = sessions.reduce(
       (sum, r) => sum + (plausibleSessionActiveMin(r.startedAt, r.completedAt, r.pausedSec) ?? 0), 0)
@@ -2038,7 +2038,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .innerJoin(s.exerciseLogs, eq(s.exerciseLogs.id, s.setLogs.exerciseLogId))
       .innerJoin(s.workoutSessions, eq(s.workoutSessions.id, s.exerciseLogs.workoutSessionId))
       .where(and(
-        eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from),
+        eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), ...(to ? [lt(s.workoutSessions.startedAt, to)] : []),
         // #3801: finished workouts only, as the session count above.
         isNull(s.workoutSessions.deletedAt), isNotNull(s.workoutSessions.completedAt),
         isNull(s.exerciseLogs.deletedAt), isNull(s.setLogs.deletedAt),
@@ -2051,7 +2051,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .from(s.exerciseLogs)
       .innerJoin(s.workoutSessions, eq(s.workoutSessions.id, s.exerciseLogs.workoutSessionId))
       .where(and(
-        eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from),
+        eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), ...(to ? [lt(s.workoutSessions.startedAt, to)] : []),
         isNull(s.workoutSessions.deletedAt), isNotNull(s.workoutSessions.completedAt),
         isNull(s.exerciseLogs.deletedAt),
       ))
@@ -2064,7 +2064,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
     }
   }
 
-  async getYearReviewTopExercises(userId: string, from: Date, limit: number): Promise<YearReviewTopExercise[]> {
+  async getYearReviewTopExercises(userId: string, from: Date, limit: number, to?: Date): Promise<YearReviewTopExercise[]> {
     const rows = await this.db
       .select({
         exerciseName: s.exerciseLogs.exerciseName,
@@ -2087,7 +2087,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       .innerJoin(s.workoutSessions, eq(s.workoutSessions.id, s.exerciseLogs.workoutSessionId))
       .leftJoin(s.exerciseLibrary, eq(s.exerciseLibrary.id, s.exerciseLogs.exerciseId))
       .where(and(
-        eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from),
+        eq(s.workoutSessions.userId, userId), gte(s.workoutSessions.startedAt, from), ...(to ? [lt(s.workoutSessions.startedAt, to)] : []),
         // #3801: finished workouts only, as the session count above.
         isNull(s.workoutSessions.deletedAt), isNotNull(s.workoutSessions.completedAt),
         isNull(s.exerciseLogs.deletedAt), isNull(s.setLogs.deletedAt),

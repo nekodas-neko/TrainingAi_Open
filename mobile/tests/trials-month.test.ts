@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { trialById } from '../src/features/trials/registry.ts';
 import {
   monthFigures,
   monthRecords,
+  monthReviewFor,
+  monthReviewSpec,
   monthRows,
   monthSessions,
   monthShareText,
@@ -156,4 +159,58 @@ test('the screen reads through the gate and never reads a failed read as no days
   assert.match(screen, /bodyRows: body\.data\?\.measuredOverview \?\? null/);
   assert.match(screen, /Share\.share\(/);
   assert.doesNotMatch(screen, /from 'expo-sharing'|react-native-view-shot/, 'no new dependency for sharing');
+});
+
+// #4625: volume and PRs for either month from the year review read, and the old-server fallback.
+test('a month’s review read is asked for the whole calendar month, one key per month', () => {
+  const spec = monthReviewSpec(NOV);
+  assert.equal(spec.path, '/api/year-review');
+  assert.deepEqual(spec.query, { from: '2026-11-01', to: '2026-11-30' });
+  assert.deepEqual(monthReviewSpec(DEC).query, { from: '2026-12-01', to: '2026-12-31' }, 'the month so far also asks for its whole month');
+});
+
+test('only an answer that names this month is used: an older server’s year answer is dropped', () => {
+  const answer = { totalVolumeKg: 4000, prCount: 2 };
+  assert.deepEqual(monthReviewFor(NOV, { ...answer, window: { from: '2026-11-01', to: '2026-11-30' } }), answer);
+  assert.equal(monthReviewFor(NOV, answer), null, 'no window echoed: the server ignored the month and sent the year');
+  assert.equal(monthReviewFor(NOV, { ...answer, window: { from: '2026-12-01', to: '2026-12-31' } }), null, 'another month’s answer');
+  assert.equal(monthReviewFor(NOV, null), null);
+});
+
+const base = {
+  trainedDays: { '2026/11/03': ['Push'] },
+  bodyRows: null,
+  sleepNights: null,
+  timezone: TZ,
+};
+
+test('with the server’s answer both months show volume and PRs; without it the wording is today’s', () => {
+  const review = { totalVolumeKg: 12345.4, prCount: 3 };
+  const withReview = monthRows(monthFigures({ ...base, window: NOV, records: null, review }));
+  assert.deepEqual(
+    withReview.filter((r) => r.key === 'volume' || r.key === 'prs').map((r) => [r.label, r.value]),
+    [['Total volume', '12,345 kg'], ['PRs set', '3']],
+  );
+  const records = [{ exerciseName: 'Squat', achievedAt: '2026-12-12T01:00:00.000Z' }];
+  const old = monthRows(monthFigures({ ...base, window: DEC, records, review: null }));
+  assert.deepEqual(old.map((r) => r.label), ['Sessions', 'Longest streak', 'Exercises with a new best'].filter((l) => old.some((r) => r.label === l)));
+  assert.ok(!old.some((r) => r.key === 'volume' || r.key === 'prs'));
+  assert.ok(old.some((r) => r.label === 'Exercises with a new best'));
+  const oldPrevious = monthRows(monthFigures({ ...base, window: NOV, records, review: null }));
+  assert.ok(!oldPrevious.some((r) => r.key === 'records' || r.key === 'prs'), 'a finished month stays without a PR figure on an older server');
+});
+
+test('the share text carries volume and PRs when known', () => {
+  const figures = monthFigures({ ...base, window: NOV, records: null, review: { totalVolumeKg: 9000, prCount: 1 } });
+  assert.match(monthShareText(NOV, figures), /9,000 kg lifted, 1 PR\b/);
+});
+
+test('turning the trial off forgets the month reads for the months it may have saved', () => {
+  const views = TRIAL_VIEWS['your-month']().filter((v) => v.path === '/api/year-review');
+  assert.ok(views.length >= 14);
+  assert.ok(views.every((v) => v.query?.from && v.query?.to));
+  const now = new Date();
+  const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+  assert.ok(views.some((v) => v.query?.from === thisMonth));
+  assert.ok(!TRIAL_VIEWS['behaviour-insights']().some((v) => v.path === '/api/year-review'));
 });

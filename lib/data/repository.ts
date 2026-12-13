@@ -1066,7 +1066,7 @@ export interface WorkoutRepository {
   getWorkoutSessionsFrom(userId: string, from: Date): Promise<WorkoutSession[]>
   // Lightweight alternative to getWorkoutSessionsFrom for training-load aggregates —
   // sums exercise_logs.volume in SQL instead of hydrating full exercise/set_log trees.
-  getSessionLoadsFrom(userId: string, from: Date): Promise<SessionLoad[]>
+  getSessionLoadsFrom(userId: string, from: Date, to?: Date): Promise<SessionLoad[]>
   // Each workout's id, times and total volume (#4338): `getWorkoutSessionsFrom`'s sessions without
   // the exercise and set rows, the volume summed in SQL in logged order so it equals the in-memory sum.
   getSessionVolumesFrom(userId: string, from: Date): Promise<SessionVolume[]>
@@ -1075,8 +1075,9 @@ export interface WorkoutRepository {
   getBudgetWorkoutsFrom(userId: string, from: Date): Promise<BudgetWorkout[]>
   // Year-in-review aggregates — session/set/volume/minute totals and top-5
   // exercises by set count, each one grouped SQL query (no full-tree hydration).
-  getYearReviewTotals(userId: string, from: Date): Promise<YearReviewTotals>
-  getYearReviewTopExercises(userId: string, from: Date, limit: number): Promise<YearReviewTopExercise[]>
+  // `to` is optional and exclusive (the local midnight after the last day): a month window (#4625).
+  getYearReviewTotals(userId: string, from: Date, to?: Date): Promise<YearReviewTotals>
+  getYearReviewTopExercises(userId: string, from: Date, limit: number, to?: Date): Promise<YearReviewTopExercise[]>
   // programId optionally scopes to sessions belonging to that program only — used by the
   // ai_dynamic baseline auto-heal so a shared exercise name from a *different* program's
   // history can't skip a fresh cycle's AMRAP baseline week.
