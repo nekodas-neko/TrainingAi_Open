@@ -1,0 +1,186 @@
+import { sql } from 'drizzle-orm'
+import { NotFoundError } from '@trainingai/shared/errors'
+import { profileDisplayName } from '@trainingai/shared/greeting'
+import type { AddReactionBody, ReactionEventKind, ReactionKind } from '@trainingai/shared/validation/friend-reactions'
+import type { getDb } from '../client'
+import { loadFriendFeed } from './friend-feed'
+import { getFriendIds } from './social'
+
+type Db = ReturnType<typeof getDb>
+
+// #4680 — reactions on a friend's personal record or finished session.
+//
+// Who can see a reaction: the owner of the event and the person who reacted, and only while the two
+// are accepted friends. Every read below carries that friendship test in its own SQL, so unfriending
+// hides earlier reactions from both sides without anything having to delete them.
+//
+// Who can write one: an accepted friend, on an event the friends feed would show them. The caller
+// supplies an event and a kind and no user id; the owner is whoever the feed says the event belongs
+// to. The insert then re-checks the friendship and the event's owner in the same statement, so a
+// friendship removed between the check and the write cannot be reacted through.
+
+/** One answer for a stranger, a removed friend, an event that is not theirs and an event the feed
+ *  would not show: the caller cannot tell which, so the route is not a way to probe other accounts. */
+const noSuchEvent = () => new NotFoundError('Event')
+
+/** The cap on one list answer. Newest first, so an older reaction is the one left out. */
+const LIST_LIMIT = 200
+
+export interface FriendReaction {
+  id: string
+  eventKind: ReactionEventKind
+  eventId: string
+  kind: ReactionKind
+  createdAt: string
+  /** `received`: on the caller's event. `given`: the caller reacted to a friend's. */
+  direction: 'received' | 'given'
+  /** The other person, as a name only. */
+  otherUserId: string
+  otherName: string
+  event: { exerciseName: string | null; occurredAt: string }
+}
+
+export interface FriendReactionList {
+  reactions: FriendReaction[]
+  /** The server's clock when the list was read: the cursor for the next `since`. */
+  asOf: string
+}
+
+/**
+ * The shared tail of every read: a live reaction, between two accepted friends, on an event that
+ * still exists and still belongs to the person it says. `r` is the reaction row.
+ */
+const visibleReaction = sql`
+  r.deleted_at IS NULL
+  AND EXISTS (
+    SELECT 1 FROM friendships f
+    WHERE f.status = 'accepted'
+      AND ((f.requester_id = r.from_user_id AND f.addressee_id = r.to_user_id)
+        OR (f.requester_id = r.to_user_id AND f.addressee_id = r.from_user_id))
+  )
+  AND (
+    (r.event_kind = 'pr' AND EXISTS (
+      SELECT 1 FROM personal_records p WHERE p.id = r.event_id AND p.user_id = r.to_user_id))
+    OR (r.event_kind = 'session' AND EXISTS (
+      SELECT 1 FROM workout_sessions w
+      WHERE w.id = r.event_id AND w.user_id = r.to_user_id AND w.deleted_at IS NULL AND w.completed_at IS NOT NULL))
+  )`
+
+type Row = Record<string, unknown>
+
+/**
+ * React to a friend's event. Idempotent: a second tap on the same reaction changes nothing and the
+ * answer says so (`created: false`); one after a removal revives the row as new.
+ */
+export async function addFriendReaction(db: Db, viewerId: string, body: AddReactionBody): Promise<{ created: boolean; reaction: { id: string; eventKind: ReactionEventKind; eventId: string; kind: ReactionKind; createdAt: string } }> {
+  const friendIds = await getFriendIds(db, viewerId)
+  const { events } = await loadFriendFeed(db, friendIds)
+  const event = events.find(e => e.eventKind === body.eventKind && e.eventId === body.eventId)
+  if (!event || event.userId === viewerId) throw noSuchEvent()
+
+  // The write re-checks both facts. No row back means one of them stopped being true.
+  const inserted = (await db.execute(sql`
+    INSERT INTO friend_reactions (event_kind, event_id, from_user_id, to_user_id, reaction_kind)
+    SELECT ${body.eventKind}::text, ${body.eventId}::uuid, ${viewerId}::uuid, ${event.userId}::uuid, ${body.kind}::text
+    WHERE EXISTS (
+      SELECT 1 FROM friendships f
+      WHERE f.status = 'accepted'
+        AND ((f.requester_id = ${viewerId}::uuid AND f.addressee_id = ${event.userId}::uuid)
+          OR (f.requester_id = ${event.userId}::uuid AND f.addressee_id = ${viewerId}::uuid))
+    ) AND (
+      (${body.eventKind}::text = 'pr' AND EXISTS (
+        SELECT 1 FROM personal_records p WHERE p.id = ${body.eventId}::uuid AND p.user_id = ${event.userId}::uuid))
+      OR (${body.eventKind}::text = 'session' AND EXISTS (
+        SELECT 1 FROM workout_sessions w
+        WHERE w.id = ${body.eventId}::uuid AND w.user_id = ${event.userId}::uuid
+          AND w.deleted_at IS NULL AND w.completed_at IS NOT NULL))
+    )
+    ON CONFLICT (event_kind, event_id, from_user_id, reaction_kind)
+    DO UPDATE SET deleted_at = NULL, created_at = now()
+      WHERE friend_reactions.deleted_at IS NOT NULL
+    RETURNING id, event_kind, event_id, reaction_kind, created_at
+  `)).rows as Row[]
+
+  if (inserted.length > 0) return { created: true, reaction: toOwnReaction(inserted[0]) }
+
+  // Nothing written: either the reaction is already live (fine, say so) or a guard failed (refuse).
+  const existing = (await db.execute(sql`
+    SELECT r.id, r.event_kind, r.event_id, r.reaction_kind, r.created_at
+    FROM friend_reactions r
+    WHERE r.event_kind = ${body.eventKind}::text AND r.event_id = ${body.eventId}::uuid
+      AND r.from_user_id = ${viewerId}::uuid AND r.reaction_kind = ${body.kind}::text
+      AND r.deleted_at IS NULL AND ${visibleReaction}
+  `)).rows as Row[]
+  if (existing.length === 0) throw noSuchEvent()
+  return { created: false, reaction: toOwnReaction(existing[0]) }
+}
+
+function toOwnReaction(r: Row) {
+  return {
+    id: r.id as string,
+    eventKind: r.event_kind as ReactionEventKind,
+    eventId: r.event_id as string,
+    kind: r.reaction_kind as ReactionKind,
+    createdAt: new Date(r.created_at as string | Date).toISOString(),
+  }
+}
+
+/** Take back your own reaction (a tombstone). Someone else's, an unknown id and one already removed
+ *  all match zero rows and answer the same. */
+export async function removeFriendReaction(db: Db, viewerId: string, reactionId: string): Promise<void> {
+  const res = await db.execute(sql`
+    UPDATE friend_reactions SET deleted_at = now()
+    WHERE id = ${reactionId}::uuid AND from_user_id = ${viewerId}::uuid AND deleted_at IS NULL
+    RETURNING id
+  `)
+  if (res.rows.length === 0) throw new NotFoundError('Reaction')
+}
+
+/** Reactions the caller gave and received, newest first, optionally only those made after `since`. */
+export async function listFriendReactions(db: Db, viewerId: string, since: string | null): Promise<FriendReactionList> {
+  const res = await db.execute(sql`
+    SELECT r.id, r.event_kind, r.event_id, r.reaction_kind, r.created_at, r.from_user_id, r.to_user_id,
+           u.display_name, u.name,
+           p.exercise_name,
+           COALESCE(p.achieved_at, w.completed_at) AS occurred_at,
+           now() AS as_of
+    FROM friend_reactions r
+    JOIN users u ON u.id = CASE WHEN r.to_user_id = ${viewerId}::uuid THEN r.from_user_id ELSE r.to_user_id END
+    LEFT JOIN personal_records p ON r.event_kind = 'pr' AND p.id = r.event_id
+    LEFT JOIN workout_sessions w ON r.event_kind = 'session' AND w.id = r.event_id
+    WHERE (r.to_user_id = ${viewerId}::uuid OR r.from_user_id = ${viewerId}::uuid)
+      AND ${visibleReaction}
+      ${since ? sql`AND r.created_at > ${since}::timestamptz` : sql``}
+    ORDER BY r.created_at DESC, r.id
+    LIMIT ${LIST_LIMIT}
+  `)
+  const rows = res.rows as Row[]
+  const reactions: FriendReaction[] = rows.map(r => {
+    const received = r.to_user_id === viewerId
+    return {
+      id: r.id as string,
+      eventKind: r.event_kind as ReactionEventKind,
+      eventId: r.event_id as string,
+      kind: r.reaction_kind as ReactionKind,
+      createdAt: new Date(r.created_at as string | Date).toISOString(),
+      direction: received ? 'received' : 'given',
+      otherUserId: (received ? r.from_user_id : r.to_user_id) as string,
+      otherName: profileDisplayName({ displayName: r.display_name as string | null, name: r.name as string | null }) ?? 'A friend',
+      event: {
+        exerciseName: (r.exercise_name as string | null) ?? null,
+        occurredAt: new Date(r.occurred_at as string | Date).toISOString(),
+      },
+    }
+  })
+  return { reactions, asOf: new Date((rows[0]?.as_of as string | Date | undefined) ?? Date.now()).toISOString() }
+}
+
+/** How many reactions on the caller's own events were made after `since` (all of them when null). */
+export async function countUnseenFriendReactions(db: Db, viewerId: string, since: string | null): Promise<number> {
+  const res = await db.execute(sql`
+    SELECT count(*)::int AS n FROM friend_reactions r
+    WHERE r.to_user_id = ${viewerId}::uuid AND ${visibleReaction}
+      ${since ? sql`AND r.created_at > ${since}::timestamptz` : sql``}
+  `)
+  return (res.rows[0]?.n as number | undefined) ?? 0
+}

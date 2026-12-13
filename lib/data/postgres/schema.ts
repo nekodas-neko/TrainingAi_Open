@@ -1121,6 +1121,27 @@ export const friendships = pgTable('friendships', {
   updatedAt:   timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, t => [unique().on(t.requesterId, t.addresseeId)])
 
+// #4680. A reaction on a friend's personal record or finished session. `eventId` names a
+// `personal_records` or `workout_sessions` row by `eventKind`, so it has no foreign key; the routes
+// read it only through the event owner's current events and an accepted friendship.
+export const friendReactions = pgTable('friend_reactions', {
+  id:           uuid('id').primaryKey().defaultRandom(),
+  eventKind:    text('event_kind').notNull(),
+  eventId:      uuid('event_id').notNull(),
+  fromUserId:   uuid('from_user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  toUserId:     uuid('to_user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  reactionKind: text('reaction_kind').notNull(),
+  createdAt:    timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  deletedAt:    timestamp('deleted_at', { withTimezone: true }),
+}, t => [
+  unique('friend_reactions_one_per_kind_key').on(t.eventKind, t.eventId, t.fromUserId, t.reactionKind),
+  index('friend_reactions_to_user_idx').on(t.toUserId, t.createdAt),
+  index('friend_reactions_from_user_idx').on(t.fromUserId),
+  check('friend_reactions_event_kind_check', sql`${t.eventKind} IN ('pr', 'session')`),
+  check('friend_reactions_reaction_kind_check', sql`${t.reactionKind} IN ('cheer', 'strong', 'fire')`),
+  check('friend_reactions_not_self_check', sql`${t.fromUserId} <> ${t.toUserId}`),
+])
+
 // #2300. A trainer is a relationship, not a flag on `users`: `isAdmin` is the operator role and is
 // never consulted for this. The friendship handshake with a direction — the trainer requests, the
 // trainee accepts, either party revokes. `(A trains B)` and `(B trains A)` are different rows.

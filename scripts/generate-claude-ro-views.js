@@ -154,6 +154,8 @@ const VIA = {
   trainer_relationships:  t => `${t}.trainer_id = $OWNER OR ${t}.trainee_id = $OWNER`,
   trainer_program_assignments: t => `EXISTS (SELECT 1 FROM public.trainer_relationships tr WHERE tr.id = ${t}.relationship_id AND (tr.trainer_id = $OWNER OR tr.trainee_id = $OWNER))`,
   friendships:            t => `${t}.requester_id = $OWNER OR ${t}.addressee_id = $OWNER`,
+  // #4680. A reaction is seen by the person who gave it and the owner of the event, nobody else.
+  friend_reactions:       t => `${t}.from_user_id = $OWNER OR ${t}.to_user_id = $OWNER`,
 }
 
 /** Shared catalogue/operational tables that carry no personal health data — readable in full. */

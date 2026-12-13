@@ -635,6 +635,19 @@ SELECT
 FROM public.food_logs t
 WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
 
+CREATE VIEW claude_ro.friend_reactions AS
+SELECT
+  t.id,
+  t.event_kind,
+  t.event_id,
+  t.from_user_id,
+  t.to_user_id,
+  t.reaction_kind,
+  t.created_at,
+  t.deleted_at
+FROM public.friend_reactions t
+WHERE t.from_user_id = current_setting('app.claude_ro_owner', true)::uuid OR t.to_user_id = current_setting('app.claude_ro_owner', true)::uuid;
+
 CREATE VIEW claude_ro.friendships AS
 SELECT
   t.id,

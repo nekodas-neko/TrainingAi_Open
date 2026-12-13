@@ -55,6 +55,13 @@ export interface FeedEvent {
     badgeLabel?: string
   }
   occurredAt: string
+  /**
+   * Which row this event is derived from, for a reaction to name it (#4680): `pr` is a
+   * `personal_records` row, `session` a finished `workout_sessions` row. Absent on an event with no
+   * such row, and on a feed from a server older than this field.
+   */
+  eventKind?: 'pr' | 'session'
+  eventId?: string
 }
 
 /** `GET /api/friends/feed`. Each friend appears once in `users`; events refer to them by id. */
