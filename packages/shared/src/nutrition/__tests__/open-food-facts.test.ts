@@ -192,4 +192,10 @@ describe('product name and brand are cleaned at ingestion (#4630)', () => {
     expect(offProductToNutrition(product({ product_name: '\n\t ', brands: '' }))).toMatchObject({ name: 'Unknown product', brand: undefined })
     expect(cleanOffText(42)).toBeUndefined()
   })
+
+  it('treats a name with no visible character as no name', () => {
+    expect(cleanOffText('\u200b\u3164\u2800')).toBeUndefined()
+    expect(offProductToNutrition(product({ product_name: '\u200b\u200b', brands: '\u3164' }))).toMatchObject({ name: 'Unknown product', brand: undefined })
+    expect(cleanOffText('Oat bar')).toBe('Oat bar')
+  })
 })

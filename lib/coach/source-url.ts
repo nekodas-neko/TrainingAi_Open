@@ -6,8 +6,14 @@
 export function httpsSourceUrl(url: string | null | undefined): string | null {
   if (!url) return null
   try {
+    // `https:example.com` parses to a host in the WHATWG URL parser but is not an address anyone typed
+    // on purpose; only `https://` is linked, and a username or password in it is dropped.
+    if (!/^\s*https:\/\//i.test(url)) return null
     const u = new URL(url)
-    return u.protocol === 'https:' ? u.href : null
+    if (u.protocol !== 'https:') return null
+    u.username = ''
+    u.password = ''
+    return u.href
   } catch {
     return null
   }

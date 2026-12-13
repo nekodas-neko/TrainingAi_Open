@@ -1,4 +1,5 @@
 import type { NutritionScanResult } from '../types/nutrition'
+import { hasVisibleCharacter } from '../validation/visible-name'
 import { promptSafeLine } from '../ai/untrusted-text'
 
 // Mapping an Open Food Facts product to this app's nutrition shape.
@@ -19,7 +20,7 @@ export const OFF_TEXT_MAX_CHARS = 120
 export function cleanOffText(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
   const line = Array.from(promptSafeLine(value)).slice(0, OFF_TEXT_MAX_CHARS).join('').trim()
-  return line === '' ? undefined : line
+  return line === '' || !hasVisibleCharacter(line) ? undefined : line
 }
 
 export interface OffProduct {
