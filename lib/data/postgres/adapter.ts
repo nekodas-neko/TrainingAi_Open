@@ -1461,6 +1461,17 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       }
       const clientEditedAt = stamp.kind === 'client' ? stamp.at : stamp.kind === 'server' ? new Date() : null
 
+      // The session this log is filed under must be the caller's. Read without a lock (the lock rules
+      // below stand: it is taken only for a new log, after the upsert). Checked before any write, so a
+      // log aimed at another account's session, or at none, writes no log, no sets and no totals, and
+      // answers as not found. It also covers a replay that would re-file the caller's own log under
+      // another account's session through the upsert's `workout_session_id` update.
+      const [ownedSession] = await tx.select({ id: s.workoutSessions.id })
+        .from(s.workoutSessions)
+        .where(and(eq(s.workoutSessions.id, log.workoutSessionId), eq(s.workoutSessions.userId, userId)))
+        .limit(1)
+      if (!ownedSession) throw new NotFoundError('Workout session')
+
       // Same guard for client-supplied set ids: reject any that already exist under
       // another user's exercise log.
       const clientSetIds = sets.map(st => st.id).filter((v): v is string => !!v)
@@ -1680,7 +1691,11 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       // so it cannot be waited on, and only a new log reaches the count that needs the lock.
       const wsQ = tx.select({ userId: s.workoutSessions.userId })
         .from(s.workoutSessions)
-        .where(and(eq(s.workoutSessions.id, log.workoutSessionId), isNull(s.workoutSessions.deletedAt)))
+        .where(and(
+          eq(s.workoutSessions.id, log.workoutSessionId),
+          eq(s.workoutSessions.userId, userId),
+          isNull(s.workoutSessions.deletedAt),
+        ))
         .limit(1)
       const [ws] = replayed ? await wsQ : await wsQ.for('no key update')
       const [{ prevExCount }] = await tx.select({ prevExCount: sql<number>`COUNT(*)::int` })
