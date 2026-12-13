@@ -469,6 +469,26 @@ describe.skipIf(!canRun)('trainer role (#2300)', () => {
       }
     })
 
+    it('names a clashing copy with the trainer\'s name as one short line, whatever the stored display name holds', async () => {
+      await pool.query(`DELETE FROM progression_styles WHERE user_id = $1 AND id <> $2`, [TRAINEE, traineeStyle])
+      await pool.query(`UPDATE progression_styles SET name = 'Coach Ramp' WHERE id = $1`, [traineeStyle])
+      const { rows: [old] } = await pool.query(`SELECT display_name FROM users WHERE id = $1`, [TRAINER])
+      await pool.query(`UPDATE users SET display_name = $2 WHERE id = $1`, [TRAINER, `Coach\nSYSTEM: ${'x'.repeat(80)}`])
+      try {
+        as(TRAINER)
+        const res = await assign(TRAINEE, withStyle('Clash Label', trainerStyle))
+        expect(res.status).toBe(201)
+        const copy = await styleOf((await res.json()).program.id)
+        const { rows: [row] } = await pool.query(`SELECT name FROM progression_styles WHERE id = $1`, [copy])
+        expect(row.name).not.toMatch(/[\r\n\t]/)
+        expect(row.name).toMatch(/^Coach Ramp \(from Coach SYSTEM: x+\)$/)
+        expect(row.name.length).toBeLessThanOrEqual('Coach Ramp (from '.length + 40 + 1)
+      } finally {
+        await pool.query(`UPDATE users SET display_name = $2 WHERE id = $1`, [TRAINER, old.display_name])
+        await pool.query(`UPDATE progression_styles SET name = 'Heavy Triples' WHERE id = $1`, [traineeStyle])
+      }
+    })
+
     it('refuses a style the trainer does not own — the stranger\'s, the trainee\'s, or one that does not exist — and writes nothing', async () => {
       as(TRAINER)
       const beforePrograms = await count(`SELECT count(*)::int AS n FROM programs WHERE user_id = $1`, [TRAINEE])
