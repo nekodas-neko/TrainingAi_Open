@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isNotFoundError, isLostReadError } from '@trainingai/shared/errors';
+import { isRetryableWriteError } from '@trainingai/shared/sync/retryable-error';
 import { reportWithheldOnce, reportStoredWithoutReadOnce } from '@/lib/health/withheld-write-report';
 import { todayInTz } from '@trainingai/shared/date-utils';
 import { routeErrorResponse } from '@/lib/api/route-errors';
@@ -71,6 +72,16 @@ export async function POST(req: NextRequest) {
     // filed under the wrong phase for the whole workout). The answer the phone retries; one report per day.
     if (isLostReadError(err)) {
       reportWithheldOnce(userId, todayInTz(tz), 'set log (workout_log)', [err.read]);
+      return NextResponse.json(
+        { error: "Could not save this set right now. Try again in a moment." },
+        { status: 503, headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
+    // #4586: a failure that passes (a dropped connection, a lock timeout) thrown after the set was stored,
+    // as the late-set baseline step can. The phone queues and resends on any non-ok answer and the resend
+    // stores nothing twice, so this is a retry, not a fault: a 503 and no `error_events` row.
+    if (isRetryableWriteError(err)) {
+      console.warn(`[log-exercise] retryable failure, answered 503: ${safeErrorText(err)}`);
       return NextResponse.json(
         { error: "Could not save this set right now. Try again in a moment." },
         { status: 503, headers: { "Cache-Control": "private, no-store" } },
