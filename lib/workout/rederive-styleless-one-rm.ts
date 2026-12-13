@@ -205,19 +205,29 @@ export async function applyOneRmRewrite(
         )
         await client.query('ROLLBACK')
         return rows.length === 0
-          ? { ok: false, error: `log ${c.exerciseLogId} is not this user's; rolled back, nothing written` }
+          ? { ok: false, error: `log ${c.exerciseLogId} is not this user's, or gone; rolled back, nothing written` }
           : { ok: false, error: `wrote ${written} of ${toWrite.length} planned logs (a log changed during the run); rolled back, nothing written` }
       }
       written++
       for (const s of c.sets) {
         const sres = await client.query(
           `UPDATE set_logs SET intensity_pct = $1, updated_at = now()
-           WHERE id = $2 AND exercise_log_id = $3
+           WHERE id = $2 AND exercise_log_id = $3 AND deleted_at IS NULL
              AND EXISTS (SELECT 1 FROM exercise_logs el JOIN workout_sessions ws ON ws.id = el.workout_session_id
                          WHERE el.id = set_logs.exercise_log_id AND ws.user_id = $4)`,
           [s.intensityPct, s.setLogId, c.exerciseLogId, userId],
         )
         if (sres.rowCount !== 1) {
+          // A set tombstoned since the plan read it is skipped, not a failure: the plan only reads
+          // live sets, so a deleted one is outside the expected count. Anything else (not this
+          // user's, hard-deleted) still rolls the run back.
+          const { rows: tomb } = await client.query(
+            `SELECT 1 FROM set_logs sl JOIN exercise_logs el ON el.id = sl.exercise_log_id
+             JOIN workout_sessions ws ON ws.id = el.workout_session_id
+             WHERE sl.id = $1 AND sl.exercise_log_id = $2 AND ws.user_id = $3 AND sl.deleted_at IS NOT NULL`,
+            [s.setLogId, c.exerciseLogId, userId],
+          )
+          if (tomb.length === 1) continue
           await client.query('ROLLBACK')
           return { ok: false, error: `set ${s.setLogId} of log ${c.exerciseLogId} was not written (not this user's, or gone); rolled back, nothing written` }
         }
@@ -226,7 +236,14 @@ export async function applyOneRmRewrite(
     await client.query('COMMIT')
     return { ok: true, written }
   } catch (e) {
-    await client.query('ROLLBACK')
+    let rollbackFailed = false
+    try { await client.query('ROLLBACK') } catch { rollbackFailed = true }
+    // Deadlock and serialization failures are a concurrent writer, not a bug: the transaction is
+    // rolled back, so answer like any other "changed during the run". Everything else still throws.
+    const code = (e as { code?: string } | null)?.code
+    if (!rollbackFailed && (code === '40P01' || code === '40001')) {
+      return { ok: false, error: 'rows changed during the run; rolled back, nothing written' }
+    }
     throw e
   } finally {
     client.release()
