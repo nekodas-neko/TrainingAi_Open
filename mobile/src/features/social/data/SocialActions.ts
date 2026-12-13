@@ -3,6 +3,7 @@ import type { WorkoutResources } from '../../workouts/data/WorkoutResources.ts';
 import { ApiError } from '../../account/api/client.ts';
 import { friendMealLibraries } from './FriendMealLibraries.ts';
 import { reactionsSpec, unseenSpec } from '../../trials/data/friend-reactions.ts';
+import { challengeViews } from '../../trials/data/friend-challenges.ts';
 import {
   feedSpec,
   friendProfileSpec,
@@ -98,6 +99,8 @@ export class SocialActions {
           this.resources.forgetViews([
             { path: reactionsSpec.path },
             { path: unseenSpec(null).path, queryMatches: () => true },
+            // #4694: nor a challenge list or scoreboard that names them; one path holds both.
+            ...challengeViews(),
           ]),
         );
       }

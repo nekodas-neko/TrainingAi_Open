@@ -9,6 +9,7 @@ import { raceRunsSpec } from './race-trial';
 import { assignedToMeSpec, relationshipsSpec } from './trainer-models';
 import { countedDaysSpec } from './reality-check';
 import { reactionsSpec, unseenSpec } from './friend-reactions';
+import { challengeViews } from './friend-challenges';
 
 type View = Parameters<WorkoutResources['forgetViews']>[0][number];
 
@@ -59,6 +60,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The reactions list and the new-reaction count (one saved copy per cursor) belong to this trial alone. The
   // phone's place in the list is a time the server gave, not a read, and stays.
   'friends-reactions': () => [{ path: reactionsSpec.path }, { path: unseenSpec(null).path, queryMatches: () => true }],
+  // The challenge list and every saved scoreboard share one path (the scoreboard is `?id=`), so one view takes them all.
+  'friends-challenges': challengeViews,
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);

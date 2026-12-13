@@ -246,3 +246,12 @@ test('the streaks and race-time trials forget only their own saved views when tu
   await forgetTrialViews(resources, 'streaks', []);
   assert.deepEqual(await saved('/api/body-metadata'), [], 'the rows go with the last trial that reads them');
 });
+
+test('the friends’ challenges trial is covered by the same gates: its screen and its saved views (#4694)', () => {
+  assert.ok(screens.includes('FriendChallengesTrialScreen.tsx'), 'its screen is one the checks above cover');
+  const views = TRIAL_VIEWS['friends-challenges']();
+  assert.equal(views.length, 1, 'one path holds the list and every scoreboard');
+  assert.equal(views[0].path, '/api/friends/challenges');
+  assert.equal(views[0].queryMatches?.({ id: 'any' }), true, 'whichever scoreboard was saved');
+  assert.equal(views[0].queryMatches?.({}), true, 'and the list');
+});

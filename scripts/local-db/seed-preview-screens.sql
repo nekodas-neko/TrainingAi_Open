@@ -554,3 +554,46 @@ BEGIN
     ON CONFLICT DO NOTHING;
   END IF;
 END $$;
+
+-- ── Trials: friends' challenges (#4694). Three made-up challenges so the trial screen has each state to
+--    show: one running (the preview user and a friend accepted, the second friend still invited), an
+--    invite from the first friend waiting on the preview user, and one that has ended. The figures come
+--    from the sessions the other seeds already made; nothing here is a score. Skipped when the preview
+--    user already has a challenge, so a repeat run adds nothing. ─────────────────────────────────────
+DO $$
+DECLARE
+  uid   uuid;
+  fid   uuid;
+  lid   uuid;
+  cid   uuid;
+  today date := (now() AT TIME ZONE 'Australia/Brisbane')::date;
+BEGIN
+  SELECT id INTO uid FROM users WHERE email = 'test@local.dev';
+  SELECT id INTO fid FROM users WHERE email = 'friend@local.dev';
+  SELECT id INTO lid FROM users WHERE email = 'lifter@local.dev';
+  IF uid IS NULL OR fid IS NULL OR lid IS NULL THEN
+    RETURN;
+  END IF;
+  IF EXISTS (SELECT 1 FROM friend_challenge_members WHERE user_id = uid) THEN
+    RETURN;
+  END IF;
+
+  INSERT INTO friend_challenges (creator_id, metric, starts_on, ends_on)
+  VALUES (uid, 'sessions', today - 3, today + 3) RETURNING id INTO cid;
+  INSERT INTO friend_challenge_members (challenge_id, user_id, slot, state, timezone, responded_at) VALUES
+    (cid, uid, 1, 'accepted', 'Australia/Brisbane', now()),
+    (cid, fid, 2, 'accepted', 'Australia/Brisbane', now());
+  INSERT INTO friend_challenge_members (challenge_id, user_id, slot, state) VALUES (cid, lid, 3, 'invited');
+
+  INSERT INTO friend_challenges (creator_id, metric, starts_on, ends_on)
+  VALUES (fid, 'volume', today, today + 6) RETURNING id INTO cid;
+  INSERT INTO friend_challenge_members (challenge_id, user_id, slot, state, timezone, responded_at) VALUES
+    (cid, fid, 1, 'accepted', 'Australia/Brisbane', now());
+  INSERT INTO friend_challenge_members (challenge_id, user_id, slot, state) VALUES (cid, uid, 2, 'invited');
+
+  INSERT INTO friend_challenges (creator_id, metric, starts_on, ends_on)
+  VALUES (uid, 'volume', today - 14, today - 8) RETURNING id INTO cid;
+  INSERT INTO friend_challenge_members (challenge_id, user_id, slot, state, timezone, responded_at) VALUES
+    (cid, uid, 1, 'accepted', 'Australia/Brisbane', now()),
+    (cid, fid, 2, 'accepted', 'Australia/Brisbane', now());
+END $$;
