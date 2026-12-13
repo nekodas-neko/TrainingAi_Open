@@ -1444,14 +1444,14 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
       if (existing && existing.ownerId !== userId) {
         throw new NotFoundError('Exercise log')
       }
-      const isReplay = !!existing
+      const seenBefore = !!existing
 
       // Issue 2721: a push stamped older than the row's last decided edit is a stale copy — a phone
       // that edited offline before a server-side fix. Skip the write, and touch the row and its sets
       // so `updated_at` moves: the phone's pull cursor may already be past the fix (its local row was
       // pending and refused it), and without the touch the newer copy would never come back down.
       // Locked so a fix landing between this read and the upsert cannot be overwritten either.
-      if (isReplay && stamp.kind === 'client') {
+      if (seenBefore && stamp.kind === 'client') {
         const locked = await lockOwnedExerciseLogStamp(tx, userId, clientExerciseLogId)
         if (!locked) throw new NotFoundError('Exercise log')
         if (isSupersededEdit(locked.clientEditedAt, stamp)) {
@@ -1525,9 +1525,14 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
           // separate statements; the row it updates must sit under a workout session of this user.
           setWhere: sql`EXISTS (SELECT 1 FROM workout_sessions ws WHERE ws.id = exercise_logs.workout_session_id AND ws.user_id = ${userId})`,
         })
-        .returning()
+        // #4586: `xmax = 0` is true only for a row this statement inserted. A write that waited on a copy
+        // of the same log running at the same instant takes the update branch and reads false, so the
+        // totals below are added once however many copies race (the read above cannot tell: both run
+        // before either commits).
+        .returning({ ...getTableColumns(s.exerciseLogs), wasInserted: sql<boolean>`(xmax = 0)` })
       if (!r) throw new NotFoundError('Exercise log')
       const exerciseLogId = r.id
+      const isReplay = !r.wasInserted
       const exerciseLog: ExerciseLog = { ...log, id: exerciseLogId, sets: [] }
       // #3896: a log this write created, not a re-push of one already stored. Only a new log may
       // consume a lift's one-shot, so a retry after a newer one-shot was set cannot take it.
