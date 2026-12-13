@@ -9,6 +9,10 @@
 //  - allergy: substring. "peanut" drops "peanut butter" and "peanut oil" but keeps "butter"; it also
 //    drops "eggplant" for an egg allergy, which is the safe direction. The terms are the catalogue
 //    label plus its synonyms ("Tree nuts" also rules out almonds).
+//    A short list per allergy (`ALLERGEN_NOT_ALLERGEN`, #4645) names exact compounds that hold an
+//    allergy word but are not the allergen ("peanut butter" is not dairy, "rice noodle" is not wheat).
+//    Only a listed compound is cut out of the food name before matching, never a single word, and the
+//    allergen beside it is still caught ("peanut butter and butter toast" is still dairy).
 //  - avoid / excluded: whole words, after a leading "no " is stripped. "No mushrooms" drops "mushroom
 //    soup"; "oat" no longer drops "goat cheese".
 import { text } from './food-item-identity'
@@ -37,6 +41,33 @@ function singular(word: string): string {
 
 const fold = (value: string): string => text(value).replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').filter(Boolean).map(singular).join(' ')
 
+/** Exact compound names that contain an allergy word but are not that allergen, per allergy code (#4645).
+ *  Narrow on purpose: never a single word. Oat flour is not listed, since oats are often contaminated. */
+export const ALLERGEN_NOT_ALLERGEN: Readonly<Record<string, readonly string[]>> = {
+  milk: ['peanut butter', 'almond butter', 'nut butter', 'cocoa butter', 'shea butter', 'butter bean', 'butter lettuce',
+    'butternut', 'coconut cream', 'cream of tartar', 'creamed corn', 'cream soda'],
+  wheat: ['rice flour', 'almond flour', 'chickpea flour', 'coconut flour', 'cornflour', 'rice noodle', 'glass noodle',
+    'zucchini noodle', 'shirataki noodle', 'shirataki', 'spaghetti squash'],
+  tree_nut: ['water chestnut', 'chestnut mushroom'],
+  crustacean: ['oyster mushroom'],
+  soy: ['tamarind'],
+}
+
+/** The seeded allergy codes by the words of their catalogue label ("Wheat / gluten" is wheat). */
+const LABEL_CODE: Readonly<Record<string, string>> = {
+  peanut: 'peanut', 'tree nut': 'tree_nut', dairy: 'milk', milk: 'milk', egg: 'egg', fish: 'fish',
+  shellfish: 'crustacean', soy: 'soy', wheat: 'wheat', gluten: 'wheat', sesame: 'sesame',
+}
+
+/** The exclusions for an allergy label; empty for a label that is not a seeded allergen. */
+function exclusionsFor(label: string): readonly string[] {
+  for (const part of labelParts(label)) {
+    const code = LABEL_CODE[fold(part)]
+    if (code) return ALLERGEN_NOT_ALLERGEN[code] ?? []
+  }
+  return []
+}
+
 /** "Wheat / gluten" is two names, not one phrase. */
 function labelParts(label: string): string[] {
   return label.split(/[/,;]|\bor\b/i)
@@ -46,9 +77,19 @@ function labelParts(label: string): string[] {
  * True when `name` contains any of `terms`: as a substring (`'substring'`) or as whole words
  * (`'word'`, after a leading "no " is stripped from the term). Forward only.
  */
-export function foodMatchesTerms(name: string, terms: readonly string[], mode: 'substring' | 'word'): boolean {
-  const food = fold(name)
+export function foodMatchesTerms(
+  name: string,
+  terms: readonly string[],
+  mode: 'substring' | 'word',
+  notAllergen: readonly string[] = [],
+): boolean {
+  let food = fold(name)
   if (food.length < MIN_CHARS) return false
+  // Cut each listed compound out as whole words, leaving a "|" so a term never spans the gap.
+  for (const raw of notAllergen) {
+    const compound = fold(raw)
+    if (compound) food = ` ${food} `.split(` ${compound} `).join(' | ').trim()
+  }
   const padded = ` ${food} `
   for (const raw of terms) {
     for (const part of labelParts(raw)) {
@@ -63,7 +104,7 @@ export function foodMatchesTerms(name: string, terms: readonly string[], mode: '
 /** True when a food named `name` is ruled out by any recorded restriction, by that restriction's severity. */
 export function isRestrictedFood(name: string, restrictions: readonly FoodRestriction[]): boolean {
   return restrictions.some(r => r.severity === 'allergy'
-    ? foodMatchesTerms(name, [r.label, ...(r.synonyms ?? [])], 'substring')
+    ? foodMatchesTerms(name, [r.label, ...(r.synonyms ?? [])], 'substring', exclusionsFor(r.label))
     : foodMatchesTerms(name, [r.label], 'word'))
 }
 
