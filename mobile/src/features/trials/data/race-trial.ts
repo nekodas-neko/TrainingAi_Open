@@ -1,4 +1,5 @@
-import { shiftDateStr } from '@trainingai/shared/date-utils';
+import { normalizeDateParamIso, shiftDateStr } from '@trainingai/shared/date-utils';
+import { plural } from '@trainingai/shared/format/plural';
 import { formatDistanceKm } from '@trainingai/shared/format/units';
 import { formatPace, pacesFromVdot, predictRaceTime, vdotFromRace } from '@trainingai/shared/health/vdot';
 import { activityHistorySpec } from '../../health/data/models';
@@ -13,6 +14,9 @@ import { formatDuration } from '../../../shared/hooks/format-duration';
 export const RACE_DAYS = 90;
 /** Under this a run is a warm-up jog, too short to say anything about a 5 km. */
 export const MIN_RUN_KM = 2;
+/** Faster than 2:30 a km is a GPS glitch, not a run; a VDOT over 85 is beyond any runner. */
+export const MIN_PACE_SEC_PER_KM = 150;
+export const MAX_VDOT = 85;
 
 export const raceRunsSpec = { ...activityHistorySpec, query: { days: String(RACE_DAYS) }, ttl: 300_000 };
 
@@ -27,9 +31,10 @@ type Log = {
 export type BestRun = { date: string; distanceKm: number; timeSec: number; vdot: number };
 
 /** A run with a distance and a time, long enough to count and inside the 90 local days. */
-function usableRun(log: Log, today: string): BestRun | null {
+function usableRun(log: Log, today: string): BestRun | 'implausible' | null {
   if (log.activityType !== 'run') return null;
-  if (log.date > today || log.date < shiftDateStr(today, -(RACE_DAYS - 1))) return null;
+  const date = normalizeDateParamIso(log.date);
+  if (!date || date > today || date < shiftDateStr(today, -(RACE_DAYS - 1))) return null;
   const km = log.distanceKm;
   if (typeof km !== 'number' || !Number.isFinite(km) || km < MIN_RUN_KM) return null;
   const minutes = log.durationMin;
@@ -41,17 +46,26 @@ function usableRun(log: Log, today: string): BestRun | null {
         : null;
   if (timeSec === null) return null;
   const vdot = vdotFromRace(km * 1000, timeSec);
-  return vdot === null ? null : { date: log.date, distanceKm: km, timeSec, vdot };
+  if (vdot === null) return null;
+  if (timeSec / km < MIN_PACE_SEC_PER_KM || vdot > MAX_VDOT) return 'implausible';
+  return { date, distanceKm: km, timeSec, vdot };
 }
 
-/** The run with the highest VDOT: the best effort relative to its distance, not simply the fastest or longest. Null with none. */
-export function bestRecentRun(logs: readonly Log[], today: string): BestRun | null {
+/** The run with the highest VDOT: the best effort relative to its distance, not simply the fastest or longest; and how many runs were left out as implausible. */
+export function bestRunAndSkipped(logs: readonly Log[], today: string): { best: BestRun | null; skipped: number } {
   let best: BestRun | null = null;
+  let skipped = 0;
   for (const log of logs) {
     const run = usableRun(log, today);
-    if (run && (!best || run.vdot > best.vdot)) best = run;
+    if (run === 'implausible') skipped += 1;
+    else if (run && (!best || run.vdot > best.vdot)) best = run;
   }
-  return best;
+  return { best, skipped };
+}
+
+/** Null with none. */
+export function bestRecentRun(logs: readonly Log[], today: string): BestRun | null {
+  return bestRunAndSkipped(logs, today).best;
 }
 
 export const RACES = [
@@ -75,6 +89,9 @@ export type RaceTimes =
       kind: 'ready';
       run: BestRun;
       runText: string;
+      /** Say so on screen when runs were left out as implausible; empty otherwise. */
+      skippedNote: string;
+      runText2?: never;
       races: { key: string; label: string; time: string; pace: string }[];
       zones: { key: string; label: string; effort: string; pace: string }[];
     };
@@ -83,12 +100,17 @@ export const NO_RUN_MESSAGE = `No run of ${MIN_RUN_KM} km or more with a time in
 
 /** The screen's figures, or the words for why there are none. Distances are kilometres, as the whole app's are. */
 export function raceTimes(logs: readonly Log[], today: string): RaceTimes {
-  const run = bestRecentRun(logs, today);
-  if (!run) return { kind: 'none', message: NO_RUN_MESSAGE };
+  const { best: run, skipped } = bestRunAndSkipped(logs, today);
+  const skippedNote =
+    skipped > 0
+      ? `${plural(skipped, 'run', 'runs')} left out as implausible (faster than ${formatPace(MIN_PACE_SEC_PER_KM)} or a VDOT above ${MAX_VDOT}), most likely a GPS error.`
+      : '';
+  if (!run) return { kind: 'none', message: skippedNote ? `${NO_RUN_MESSAGE} ${skippedNote}` : NO_RUN_MESSAGE };
   const paces = pacesFromVdot(run.vdot);
   return {
     kind: 'ready',
     run,
+    skippedNote,
     runText: `${formatDistanceKm(run.distanceKm)} in ${formatDuration(Math.round(run.timeSec))}, ${formatPace(run.timeSec / run.distanceKm)}`,
     races: RACES.flatMap((race) => {
       const seconds = predictRaceTime(run.distanceKm * 1000, run.timeSec, race.metres);

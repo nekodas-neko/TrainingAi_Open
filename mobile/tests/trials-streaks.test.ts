@@ -4,14 +4,14 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { computeDayStreak } from '@trainingai/shared/workout/day-streak';
-import { PAUSE_ALLOWANCE, STREAK_DAYS, streakChips } from '../src/features/trials/data/streaks-trial.ts';
+import { PAUSE_ALLOWANCE, STREAKS_SAYS, STREAK_DAYS, streakChips } from '../src/features/trials/data/streaks-trial.ts';
 import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { trialById } from '../src/features/trials/registry.ts';
 
 // The clock is held on a made-up local day; every fixture is a whole local date, so no instant decides a day.
 const TODAY = '2026-12-12';
 const day = (offset: number) => shiftDateStr(TODAY, offset);
-const base = { rows: [], nights: [], proteinTargetG: 150, stepsGoal: 8000, stepsGoalType: 'daily', today: TODAY };
+const base = { rows: [], foodDays: [], activities: [], nights: [], proteinTargetG: 150, stepsGoal: 8000, stepsGoalType: 'daily', today: TODAY };
 const protein = (offsets: number[], grams = 160) => offsets.map((offset) => ({ date: day(offset), protein: grams }));
 const chip = (input: Partial<Parameters<typeof streakChips>[0]>, key: 'protein' | 'sleep' | 'steps') =>
   streakChips({ ...base, ...input }).chips.find((entry) => entry.key === key);
@@ -95,11 +95,61 @@ test('sleep counts whole nights of 7 hours or more, not provisional, partial or 
 });
 
 test('only the last 30 local days count, and a future day does not', () => {
-  const rows = [...protein([-30]), ...protein([1])];
-  assert.equal(chip({ rows }, 'protein')!.hitDays, 0, `day -30 is outside the ${STREAK_DAYS} days`);
-  assert.equal(chip({ rows: protein([-29]) }, 'protein')!.hitDays, 1);
+  const steps = (offsets: number[]) => offsets.map((offset) => ({ date: day(offset), steps: 9000 }));
+  assert.equal(chip({ rows: [...steps([-30]), ...steps([1])] }, 'steps')!.hitDays, 0, `day -30 is outside the ${STREAK_DAYS} days`);
+  assert.equal(chip({ rows: steps([-29]) }, 'steps')!.hitDays, 1);
+  assert.equal(chip({ rows: protein([1]) }, 'protein')!.hitDays, 0);
 });
 
 test('chips come in a fixed order', () => {
   assert.deepEqual(streakChips(base).chips.map((entry) => entry.key), ['protein', 'sleep', 'steps']);
+});
+
+const food = (offset: number, proteinG: number, logged = true) => ({ date: day(offset), proteinG, logged, calories: 0 });
+
+test('protein reads logged food first, and body_metrics only for a day with no food logged', () => {
+  // Food says 160 g on 0 and -1 while body_metrics holds a low import; day -2 has no food, so its import counts.
+  const rows = [...protein([0, -1], 40), ...protein([-2], 170)];
+  const foodDays = [food(0, 160), food(-1, 155), food(-2, 0, false)];
+  const got = chip({ rows, foodDays }, 'protein')!;
+  assert.equal(got.hitDays, 3);
+  assert.equal(got.current, 3);
+  // And the other way: a high import is not a hit on a day where logged food says otherwise.
+  const low = chip({ rows: protein([0], 200), foodDays: [food(0, 90)] }, 'protein')!;
+  assert.equal(low.hitDays, 0);
+  assert.equal(got.windowDays, 7);
+});
+
+test('a food day with a zero or missing figure is not a hit, and protein looks back 7 days only', () => {
+  assert.equal(chip({ foodDays: [food(-7, 200), food(-6, 200)] }, 'protein')!.hitDays, 1);
+  assert.equal(chip({ foodDays: [food(0, 0)] }, 'protein')!.hitDays, 0);
+});
+
+test('dates written with / count in every streak', () => {
+  const slash = (offset: number) => day(offset).replace(/-/g, '/');
+  const rows = [{ date: slash(0), protein: 160, steps: 9000 }, { date: slash(-1), protein: 160, steps: 9000 }];
+  assert.equal(chip({ rows }, 'protein')!.current, 2);
+  assert.equal(chip({ rows }, 'steps')!.current, 2);
+  assert.equal(chip({ foodDays: [{ date: slash(0), proteinG: 160, logged: true }] }, 'protein')!.hitDays, 1);
+  assert.equal(chip({ nights: [{ date: slash(0), durationHours: 8 }] }, 'sleep')!.hitDays, 1);
+  assert.equal(chip({ activities: [{ date: slash(0), activityType: 'treadmill', steps: 9000 }] }, 'steps')!.hitDays, 1);
+  assert.equal(chip({ rows: [{ date: 'not-a-date', protein: 999, steps: 99999 }] }, 'steps')!.hitDays, 0);
+});
+
+test('treadmill steps count toward the steps streak, as they do toward the goal', () => {
+  // An indoor-only day (no device row), and a day the device falls short of and the treadmill makes up.
+  const rows = [{ date: day(-1), steps: 5000 }];
+  const activities = [
+    { date: day(0), activityType: 'treadmill', steps: 8500 },
+    { date: day(-1), activityType: 'treadmill', steps: 3500 },
+    { date: day(-2), activityType: 'walk', steps: 9000 }, // outdoor: already in the device's count
+  ];
+  const got = chip({ rows, activities }, 'steps')!;
+  assert.equal(got.hitDays, 2);
+  assert.equal(got.current, 2);
+  assert.equal(got.state, 'today');
+});
+
+test('the card says calendar days with an allowance', () => {
+  assert.match(STREAKS_SAYS, /calendar days/);
 });

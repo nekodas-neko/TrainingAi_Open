@@ -2,9 +2,10 @@ import { todayInTz } from '@trainingai/shared/date-utils';
 import { plural } from '@trainingai/shared/format/plural';
 import { AppText, Badge, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { goalsSpec, sleepSpec } from '../../health/data/models';
+import { activityHistorySpec, goalsSpec, sleepSpec } from '../../health/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-import { STREAKS_SAYS, STREAK_DAYS, nutritionTargetsSpec, streakChips } from '../data/streaks-trial';
+import { weeklySpec } from '../../nutrition/data/models';
+import { STREAKS_SAYS, nutritionTargetsSpec, streakChips } from '../data/streaks-trial';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
@@ -13,8 +14,8 @@ import { TrialOff } from '../components/TrialOff';
 
 /**
  * Trial: streak chips for hitting the protein target, sleeping 7 hours or more and hitting the steps
- * goal, over the last 30 days. Reads the year of body rows, the nights and the stored targets the
- * app already reads. Changes no score, plan, streak or achievement.
+ * goal. Reads the year of body rows, the week of food logs, the activity logs, the nights and the stored
+ * targets the app already reads. Changes no score, plan, streak or achievement.
  */
 export function StreaksTrialScreen({ onBack }: { onBack: () => void }) {
   const { theme } = useTheme();
@@ -25,13 +26,17 @@ export function StreaksTrialScreen({ onBack }: { onBack: () => void }) {
   const sleep = useTrialResource(sleepSpec(today), gate);
   const targets = useTrialResource(nutritionTargetsSpec, gate);
   const goals = useTrialResource(goalsSpec, gate);
+  const food = useTrialResource(weeklySpec, gate);
+  const activity = useTrialResource(activityHistorySpec, gate);
   // `measuredOverview: null` is the server saying its history read failed: a failure, never an empty history.
   const rows = body.data?.measuredOverview ?? null;
-  const ready = !!rows && !!sleep.data && !!targets.data && !!goals.data;
+  const ready = !!rows && !!sleep.data && !!targets.data && !!goals.data && !!food.data && !!activity.data;
   const result =
-    rows && sleep.data && targets.data && goals.data
+    rows && sleep.data && targets.data && goals.data && food.data && activity.data
       ? streakChips({
           rows,
+          foodDays: food.data,
+          activities: activity.data.activityLogs,
           nights: sleep.data,
           proteinTargetG: targets.data.proteinG,
           stepsGoal: goals.data.stepsGoal,
@@ -39,25 +44,27 @@ export function StreaksTrialScreen({ onBack }: { onBack: () => void }) {
           today,
         })
       : null;
-  const shown = trialView({ gate, hasData: ready, loading: body.loading || sleep.loading || targets.loading || goals.loading, empty: false });
+  const shown = trialView({ gate, hasData: ready, loading: body.loading || sleep.loading || targets.loading || goals.loading || food.loading || activity.loading, empty: false });
   const refresh = () => {
     body.refresh();
     sleep.refresh();
     targets.refresh();
     goals.refresh();
+    food.refresh();
+    activity.refresh();
   };
-  const refreshing = body.refreshing || sleep.refreshing || targets.refreshing || goals.refreshing;
+  const refreshing = body.refreshing || sleep.refreshing || targets.refreshing || goals.refreshing || food.refreshing || activity.refreshing;
   return (
     <PageLayout
       title="Streaks"
-      subtitle={`Trial · last ${STREAK_DAYS} days`}
+      subtitle="Trial · calendar days"
       onBack={onBack}
       actions={
         gate === 'on' ? (
           <StatusIndicator
             label="Streaks"
-            busy={body.loading || sleep.loading || targets.loading || goals.loading}
-            error={ready ? (body.error ?? sleep.error ?? targets.error ?? goals.error) : null}
+            busy={body.loading || sleep.loading || targets.loading || goals.loading || food.loading || activity.loading}
+            error={ready ? (body.error ?? sleep.error ?? targets.error ?? goals.error ?? food.error ?? activity.error) : null}
             onRetry={refresh}
           />
         ) : undefined
@@ -96,7 +103,7 @@ export function StreaksTrialScreen({ onBack }: { onBack: () => void }) {
                     {chip.status}
                   </AppText>
                   <AppText variant="caption" tone="muted">
-                    {`Best: ${plural(chip.best, 'day', 'days')}. Hit on ${chip.hitDays} of the last ${STREAK_DAYS} days. ${chip.rule}`}
+                    {`Best: ${plural(chip.best, 'day', 'days')}. Hit on ${chip.hitDays} of the last ${chip.windowDays} days. A missed day inside the allowance still counts toward the streak. ${chip.rule}`}
                   </AppText>
                 </Card>
               ))}

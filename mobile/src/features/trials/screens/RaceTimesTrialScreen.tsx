@@ -61,6 +61,11 @@ export function RaceTimesTrialScreen({ onBack }: { onBack: () => void }) {
                 <AppText variant="caption" tone="muted">
                   {result.run.date}
                 </AppText>
+                {result.skippedNote ? (
+                  <AppText variant="caption" tone="muted">
+                    {result.skippedNote}
+                  </AppText>
+                ) : null}
               </Card>
               <Card>
                 <AppText variant="heading">Predicted race times</AppText>

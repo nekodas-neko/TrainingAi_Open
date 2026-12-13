@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { shiftDateStr } from '@trainingai/shared/date-utils';
 import { formatPace, pacesFromVdot, predictRaceTime, vdotFromRace } from '@trainingai/shared/health/vdot';
-import { NO_RUN_MESSAGE, RACE_DAYS, bestRecentRun, raceRunsSpec, raceTimes } from '../src/features/trials/data/race-trial.ts';
+import { NO_RUN_MESSAGE, RACE_DAYS, bestRecentRun, bestRunAndSkipped, raceRunsSpec, raceTimes } from '../src/features/trials/data/race-trial.ts';
 import { TRIAL_VIEWS } from '../src/features/trials/data/trial-resources.ts';
 import { trialById } from '../src/features/trials/registry.ts';
 
@@ -79,4 +79,32 @@ test('with no usable run in 90 days it says so and shows no figure', () => {
     assert.deepEqual(result, { kind: 'none', message: NO_RUN_MESSAGE });
   }
   assert.match(NO_RUN_MESSAGE, /last 90 days/);
+});
+
+test('a GPS glitch does not win: faster than 2:30/km, or a VDOT above 85, is left out and said so', () => {
+  const glitch = run(-1, 3, 6); // 2:00/km
+  const real = run(-5, 5, 25);
+  const got = bestRunAndSkipped([glitch, real], TODAY);
+  assert.equal(got.best?.date, day(-5));
+  assert.equal(got.skipped, 1);
+  const result = raceTimes([glitch, real], TODAY);
+  assert.equal(result.kind, 'ready');
+  if (result.kind === 'ready') {
+    assert.equal(result.races[0].time, '25:00', 'the figures follow the real run');
+    assert.match(result.skippedNote, /1 run left out as implausible/);
+  }
+  // A pace that is slow enough but a VDOT over 85 (a 10 km in 26:00, 2:36/km, above the pace bound) is out too.
+  assert.ok(vdotFromRace(10_000, 26 * 60)! > 85);
+  assert.ok((26 * 60) / 10 > 150, 'so only the VDOT bound catches it');
+  assert.equal(bestRunAndSkipped([run(-1, 10, 26)], TODAY).skipped, 1);
+  const only = raceTimes([glitch], TODAY);
+  assert.equal(only.kind, 'none');
+  if (only.kind === 'none') assert.match(only.message, /left out as implausible/);
+  const clean = raceTimes([real], TODAY);
+  if (clean.kind === 'ready') assert.equal(clean.skippedNote, '');
+});
+
+test('a run dated with / still counts', () => {
+  const slash = { date: day(-3).replace(/-/g, '/'), activityType: 'run', distanceKm: 5, durationMin: 25 };
+  assert.equal(bestRecentRun([slash], TODAY)?.date, day(-3));
 });
