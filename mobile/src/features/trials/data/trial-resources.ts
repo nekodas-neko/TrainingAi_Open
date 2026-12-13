@@ -3,6 +3,7 @@ import { yearRowsSpec } from './year-rows';
 import type { TrialId } from '../registry';
 import { behaviourDaysSpec } from './behaviour-trial';
 import { monthReviewView } from './month-trial';
+import { coreSpecs, foodLogsSpec } from '../../nutrition/data/models';
 import { assignedToMeSpec, relationshipsSpec } from './trainer-models';
 
 type View = Parameters<WorkoutResources['forgetViews']>[0][number];
@@ -34,6 +35,15 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'streak-watch': () => [],
   'collection-compare': () => [],
   'lift-compare': () => [],
+  // Reads only the records and exercise library the app reads too; the plate sets and the typed weights are not saved.
+  'plate-loader': () => [],
+  // The sleep nights are read by Your month and Health as well.
+  'sleep-regularity': () => [],
+  // The seven days of food logs and the meal list, as this trial's own saved views (Nutrition keeps its own copy elsewhere).
+  'protein-by-meal': () => [
+    { path: foodLogsSpec('1970-01-01').path, queryMatches: () => true },
+    { path: coreSpecs.mealTypes.path },
+  ],
   // Both views belong to this trial alone; the programs list it also reads is the app's own.
   'training-others': () => [relationshipsSpec, assignedToMeSpec].map(({ path }) => ({ path })),
 };

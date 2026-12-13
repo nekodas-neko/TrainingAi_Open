@@ -39,3 +39,29 @@ export function computeSleepStartConsistency(
   const variance = values.reduce((sum, v) => sum + (v - mean) ** 2, 0) / values.length
   return { sdMinutes: Math.sqrt(variance), meanMinutesFromNoon: mean }
 }
+
+// Wake-time consistency: the same population standard deviation as the bedtime figure above, but wake
+// times are spread over the whole clock (early risers and late sleepers), so there is no safe "noon" to
+// shift to. They are read as points on a 24-hour circle: 23:30 and 00:30 are an hour apart.
+export function computeWakeConsistency(
+  wakeTimes: string[],
+  tz: string = DEFAULT_TZ,
+): { sdMinutes: number | null } {
+  if (wakeTimes.length < 2) return { sdMinutes: null }
+  const day = 1440
+  const minutes = wakeTimes.map(w => {
+    const at = new Date(w)
+    return parseInt(formatInTimeZone(at, tz, 'H'), 10) * 60 + parseInt(formatInTimeZone(at, tz, 'm'), 10)
+  })
+  const angle = (m: number) => (m / day) * 2 * Math.PI
+  const x = minutes.reduce((s, m) => s + Math.cos(angle(m)), 0) / minutes.length
+  const y = minutes.reduce((s, m) => s + Math.sin(angle(m)), 0) / minutes.length
+  const mean = ((Math.atan2(y, x) / (2 * Math.PI)) * day + day) % day
+  const offsets = minutes.map(m => {
+    let d = m - mean
+    if (d > day / 2) d -= day
+    if (d < -day / 2) d += day
+    return d
+  })
+  return { sdMinutes: Math.sqrt(offsets.reduce((s, d) => s + d * d, 0) / offsets.length) }
+}

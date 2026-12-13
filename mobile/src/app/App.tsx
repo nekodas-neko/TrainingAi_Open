@@ -74,6 +74,9 @@ import { BehaviourInsightsTrialScreen } from '../features/trials/screens/Behavio
 import { SelfExperimentTrialScreen } from '../features/trials/screens/SelfExperimentTrialScreen';
 import { StrengthLevelsTrialScreen } from '../features/trials/screens/StrengthLevelsTrialScreen';
 import { YourMonthTrialScreen } from '../features/trials/screens/YourMonthTrialScreen';
+import { PlateLoaderTrialScreen } from '../features/trials/screens/PlateLoaderTrialScreen';
+import { SleepRegularityTrialScreen } from '../features/trials/screens/SleepRegularityTrialScreen';
+import { ProteinByMealTrialScreen } from '../features/trials/screens/ProteinByMealTrialScreen';
 
 import { RunningScreen } from '../features/activities/screens/RunningScreen';
 import { WalkScreen } from '../features/activities/screens/WalkScreen';
@@ -387,6 +390,12 @@ function AppShell() {
         return <SelfExperimentTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-strength':
         return <StrengthLevelsTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-plates':
+        return <PlateLoaderTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-sleep-regularity':
+        return <SleepRegularityTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-protein':
+        return <ProteinByMealTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-month':
         return <YourMonthTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-pr-wall':

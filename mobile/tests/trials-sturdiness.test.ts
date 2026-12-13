@@ -19,6 +19,7 @@ import {
 } from '../src/features/trials/data/trial-state.ts';
 import { yearRowsSpec } from '../src/features/trials/data/year-rows.ts';
 import { feedSpec } from '../src/features/social/data/models.ts';
+import { coreSpecs, foodLogsSpec } from '../src/features/nutrition/data/models.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
 const ORIGIN = 'https://example.com';
@@ -162,4 +163,37 @@ test('the tape trial says how far back it reads', () => {
   const source = read('screens/TapeMeasurementsTrialScreen.tsx');
   assert.match(source, /last 366 days/);
   assert.doesNotMatch(source, /12 months/);
+});
+
+test('the plate loader, sleep regularity and protein trials read through the gate, and turning protein off forgets its saved reads', async (t) => {
+  for (const name of ['PlateLoaderTrialScreen.tsx', 'SleepRegularityTrialScreen.tsx', 'ProteinByMealTrialScreen.tsx']) {
+    assert.ok(screens.includes(name), `${name} is a trial screen the checks above cover`);
+  }
+  // The protein screen's seven day reads each pass the gate.
+  assert.equal([...read('screens/ProteinByMealTrialScreen.tsx').matchAll(/useTrialResource\(foodLogsSpec/g)].length, 7);
+  assert.deepEqual(TRIAL_VIEWS['plate-loader'](), []);
+  assert.deepEqual(TRIAL_VIEWS['sleep-regularity'](), []);
+  const db = sqliteFixture();
+  t.after(() => db.connection.close());
+  const storage = (await createLocalStorage(db.database)).account(ORIGIN, 'one');
+  const connection = {
+    origin: ORIGIN,
+    userId: 'one',
+    timezone: null,
+    get: async (path: string) => (path === '/api/nutrition/food-logs' ? [] : path === '/api/nutrition/meal-types' ? [] : { muscles: [] }),
+    post: async () => ({}),
+    put: async () => ({}),
+  };
+  const resources = new WorkoutResources(storage, connection);
+  t.after(() => resources.cancel());
+  await resources.load(foodLogsSpec('2026-12-11'));
+  await resources.load(foodLogsSpec('2026-12-12'));
+  await resources.load(coreSpecs.mealTypes);
+  await resources.load(movementSpec('2026-11-14', '2026-12-11'));
+  const saved = async (path: string) => (await storage.keys!('workout-resource.v1:')).filter((key) => key.includes(`"${path}"`));
+  assert.equal((await saved('/api/nutrition/food-logs')).length, 2);
+  await forgetTrialViews(resources, 'protein-by-meal');
+  assert.deepEqual(await saved('/api/nutrition/food-logs'), [], 'every day’s saved logs go, whatever the date');
+  assert.deepEqual(await saved('/api/nutrition/meal-types'), []);
+  assert.equal((await saved('/api/muscle-sets')).length, 1, 'another trial’s own view stays');
 });

@@ -45,4 +45,7 @@ export type MoreDetail =
   | 'more-trial-friends-week'
   | 'more-trial-streak-watch'
   | 'more-trial-collection'
-  | 'more-trial-lifts';
+  | 'more-trial-lifts'
+  | 'more-trial-plates'
+  | 'more-trial-sleep-regularity'
+  | 'more-trial-protein';
