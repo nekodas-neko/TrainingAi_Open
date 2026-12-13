@@ -252,8 +252,36 @@ test('removing a friend clears their saved reactions and the unseen count (#4680
   await f.resources.replace(reactionsSpec, { reactions: [reaction(20, friend), reaction(21, someoneElse)], asOf: '2026-10-12T00:00:00Z' } as never);
   await f.resources.replace(unseenSpec('2026-10-01T00:00:00Z'), { count: 2 });
   await f.service.change('remove', accepted.id, accepted).catch(() => undefined);
-  const left = f.resources.state(reactionsSpec).data?.reactions.map((r) => r.otherUserId) ?? [];
-  assert.deepEqual(left, [someoneElse]);
+  assert.equal(f.resources.state(reactionsSpec).data, null);
+  assert.ok(![...f.values.keys()].some((k) => k.includes('/api/friends/reactions')));
   assert.equal(f.resources.state(unseenSpec('2026-10-01T00:00:00Z')).data, null);
   assert.ok(![...f.values.keys()].some((k) => k.includes('/api/friends/reactions/unseen')));
+});
+
+test('removing a friend drops the saved reactions list even when nothing is loaded in memory (#4687)', async () => {
+  const f = fixture(),
+    accepted = { ...incoming, status: 'accepted' as const };
+  await f.resources.replace(friendsSpec, { friendships: [accepted] });
+  await f.resources.replace(reactionsSpec, {
+    reactions: [
+      {
+        id: id(20), kind: 'cheer', direction: 'received', eventKind: 'pr', eventId: id(70),
+        createdAt: '2026-10-12T00:00:00Z', otherUserId: friend, otherName: 'Alex',
+        event: { exerciseName: 'Squat', occurredAt: '2026-10-11T00:00:00Z' },
+      },
+    ],
+    asOf: '2026-10-12T00:00:00Z',
+  } as never);
+  assert.ok([...f.values.keys()].some((k) => k.includes('/api/friends/reactions')));
+  // A new run: same disk, empty memory. Only the friends list is loaded.
+  const storage = {
+    get: async (k: string) => f.values.get(k) ?? null,
+    set: async (k: string, v: string) => void f.values.set(k, v),
+    remove: async (k: string) => void f.values.delete(k),
+    keys: async (prefix: string) => [...f.values.keys()].filter((k) => k.startsWith(prefix)),
+  };
+  const fresh = new WorkoutResources(storage, f.connection);
+  assert.equal(fresh.state(reactionsSpec).data, null);
+  await new SocialActions(fresh).change('remove', accepted.id, accepted).catch(() => undefined);
+  assert.ok(![...f.values.keys()].some((k) => k.includes('/api/friends/reactions')));
 });
