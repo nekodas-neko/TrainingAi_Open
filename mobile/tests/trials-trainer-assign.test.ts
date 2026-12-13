@@ -118,6 +118,14 @@ test('a program the server could not take is not offered, with the reason in pla
   assert.equal(assignable(program()).ok, true);
 });
 
+test('a muscle label the app does not know is dropped, not refused', () => {
+  const p = program();
+  p.sessions[0].exercises![0].muscleGroups = ['Chest', 'Full Body'];
+  const r = assignable(p);
+  assert.ok(r.ok);
+  assert.deepEqual(r.body.program.sessions[0].exercises[0].muscleGroups, ['Chest']);
+});
+
 test('only the signed-in account’s own programs are offered', () => {
   const mine = program();
   const theirs = { ...program(), id: id(77), userId: trainee };

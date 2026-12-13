@@ -43,9 +43,13 @@ const trainerName = z.string().max(MAX_NAME_CHARS)
 const AssignedExerciseSchema = z.object({
   exerciseName: trainerName,
   styleId: z.string().uuid().nullish(),
-  // Only the app's muscle vocabulary (`isKnownMuscle`, `packages/shared/src/muscles.ts`): a muscle
-  // label is read into prompts as a bare word, so free text has no business here.
-  muscleGroups: z.array(z.string().max(MAX_NAME_CHARS).refine(isKnownMuscle, { message: 'Unknown muscle' })).max(20).optional(),
+  // Only the app's muscle vocabulary (`isKnownMuscle`, `packages/shared/src/muscles.ts`) is kept: a
+  // muscle label is read into prompts as a bare word, so free text has no business here. A label the
+  // app does not know ("Full Body", "Cardio", "Rear Delts") is dropped, not refused, so a program that
+  // assigned on `main` still assigns; the rest are trimmed and cleaned.
+  muscleGroups: z.array(z.string().max(MAX_NAME_CHARS)).max(20)
+    .transform(labels => labels.map(l => promptSafeLine(l.trim())).filter(isKnownMuscle))
+    .optional(),
   position: z.number().int().min(0).max(MAX_POSITION).optional(),
   exerciseRole: z.enum(['primary', 'secondary', 'accessory']).optional(),
   supersetGroup: z.number().int().min(0).max(1_000).nullish(),

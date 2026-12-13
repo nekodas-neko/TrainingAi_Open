@@ -38,7 +38,14 @@ describe('AssignProgramBodySchema names (#4630)', () => {
     expect(AssignProgramBodySchema.safeParse(body({ muscles: ['Quads', 'lower back', 'core', 'pecs'] })).success).toBe(true)
   })
 
-  it('refuses a muscle label that is free text', () => {
-    expect(AssignProgramBodySchema.safeParse(body({ muscles: ['quads', 'not a muscle at all'] })).success).toBe(false)
+  it('drops a label the app does not know instead of refusing the program', () => {
+    const parsed = AssignProgramBodySchema.safeParse(body({ muscles: ['Chest', 'Full Body', 'Rear Delts', 'Cardio', 'Legs', 'not a muscle at all'] }))
+    expect(parsed.success).toBe(true)
+    if (parsed.success) expect(parsed.data.program.sessions[0].exercises[0].muscleGroups).toEqual(['Chest'])
+  })
+  it('stores a muscle label cleaned, without its newline', () => {
+    const parsed = AssignProgramBodySchema.safeParse(body({ muscles: ['Chest\n', '  quads '] }))
+    expect(parsed.success).toBe(true)
+    if (parsed.success) expect(parsed.data.program.sessions[0].exercises[0].muscleGroups).toEqual(['Chest', 'quads'])
   })
 })
