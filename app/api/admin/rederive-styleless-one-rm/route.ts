@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { noStore, noStoreJson } from '@/lib/api/no-store'
 import { auth } from '@/auth'
 import { getRepository } from '@/lib/data'
 import { requireAdmin, adminErrorResponse } from '@/lib/admin'
@@ -18,19 +19,19 @@ import { rederiveStylelessOneRm } from '@/lib/workout/rederive-styleless-one-rm'
 export async function POST(req: NextRequest) {
   const session = await auth()
   const userId = session?.user?.id
-  if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!userId) return noStoreJson({ error: 'Unauthorized' }, { status: 401 })
   try {
     await requireAdmin(userId, session.user?.isAdmin)
   } catch (err) {
-    return adminErrorResponse(err)
+    return noStore(adminErrorResponse(err))
   }
   if (!rateLimit(`${userId}:rederive-styleless-one-rm`, 4, 60_000)) {
-    return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+    return noStoreJson({ error: 'Too many requests' }, { status: 429 })
   }
 
   const raw = req.nextUrl.searchParams.get('dryRun')
   if (raw != null && raw !== 'true' && raw !== 'false') {
-    return NextResponse.json({ error: '`dryRun` must be true or false' }, { status: 400 })
+    return noStoreJson({ error: '`dryRun` must be true or false' }, { status: 400 })
   }
   const dryRun = raw !== 'false'
   const tz = session.user?.timezone ?? DEFAULT_TZ
