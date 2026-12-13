@@ -50,7 +50,9 @@ export const ALLERGEN_NOT_ALLERGEN: Readonly<Record<string, readonly string[]>> 
   milk: ['peanut butter', 'almond butter', 'nut butter', 'cocoa butter', 'shea butter', 'butter bean', 'butter lettuce',
     'butternut', 'butternut squash', 'butternut pumpkin', 'cream of tartar'],
   wheat: ['rice flour', 'almond flour', 'chickpea flour', 'coconut flour', 'cornflour',
-    'zucchini noodle', 'shirataki noodle', 'shirataki', 'spaghetti squash'],
+    'zucchini noodle', 'shirataki noodle', 'shirataki', 'spaghetti squash',
+    // #4647: the beer word is not wheat in these two. "gluten free beer" stays caught (the safe direction).
+    'root beer', 'ginger beer'],
   tree_nut: ['water chestnut', 'chestnut mushroom'],
   crustacean: ['oyster mushroom'],
   // "tamarind" holds the soy word "tamari" but is a fruit.
