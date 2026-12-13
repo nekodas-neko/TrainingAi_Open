@@ -318,6 +318,35 @@ describe.skipIf(!canRun)('the owner is in the write, second round (#4621)', () =
     })
   })
 
+  // ── the volume-target replace (found by the search for more bare-id writes) ───────────────────────
+  describe('replaceVolumeTargets', () => {
+    const PROG = id(51)
+    const rows = () => dump(`SELECT muscle_group, target_sets_per_week FROM program_volume_targets WHERE program_id = $1 ORDER BY muscle_group`, [PROG])
+    beforeEach(async () => {
+      await pool.query(`DELETE FROM programs WHERE id = $1`, [PROG])
+      await pool.query(`INSERT INTO programs (id, user_id, name, phase_mode, is_active, training_goal) VALUES ($1,$2,'Volume Prog 4621','manual',false,'strength')`, [PROG, A])
+      await pool.query(`INSERT INTO program_volume_targets (program_id, muscle_group, target_sets_per_week) VALUES ($1,'chest',10), ($1,'back',12)`, [PROG])
+    })
+    it('healthy: the owner replaces the targets', async () => {
+      const { replaceVolumeTargets } = await import('@/lib/data/postgres/slices/periodization')
+      await replaceVolumeTargets(getDb(), A, PROG, [{ muscleGroup: 'quads', targetSetsPerWeek: 8 }])
+      expect(await rows()).toBe('[{"muscle_group":"quads","target_sets_per_week":8}]')
+    })
+    it('the program changes hands before the delete: refused, the old targets stay and none are added', async () => {
+      const { replaceVolumeTargets } = await import('@/lib/data/postgres/slices/periodization')
+      const before = await rows()
+      arm.on = { op: 'delete', table: schema.programVolumeTargets, flip: t => t.execute(sql`UPDATE programs SET user_id = ${B} WHERE id = ${PROG}`) as Promise<void> }
+      await expect(replaceVolumeTargets(getDb(), A, PROG, [{ muscleGroup: 'quads', targetSetsPerWeek: 8 }])).rejects.toMatchObject({ name: 'NotFoundError' })
+      expect(await rows()).toBe(before)
+    })
+    it("another account's program is refused as before", async () => {
+      const { replaceVolumeTargets } = await import('@/lib/data/postgres/slices/periodization')
+      const before = await rows()
+      await expect(replaceVolumeTargets(getDb(), B, PROG, [{ muscleGroup: 'quads', targetSetsPerWeek: 8 }])).rejects.toThrow()
+      expect(await rows()).toBe(before)
+    })
+  })
+
   // ── a refused exercise-log write is a typed refusal ──────────────────────────────────────────────
   describe('a refused exercise-log write', () => {
     it('answers with a not-found refusal the routes already map to 404, not a plain error', async () => {

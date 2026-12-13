@@ -1203,7 +1203,18 @@ export async function replaceVolumeTargets(db: Db, userId: string, programId: st
       .limit(1)
     if (owned.length === 0) throw new NotFoundError('Program')
 
-    await tx.delete(s.programVolumeTargets).where(eq(s.programVolumeTargets.programId, programId))
+    // #4621: the owner is in the delete itself, and the rows it must remove are counted first. A program that
+    // left this account after the read above deletes nothing, which would otherwise let the insert below add
+    // targets to someone else's program: the count differs, and the transaction rolls back.
+    const stored = await tx.select({ id: s.programVolumeTargets.id }).from(s.programVolumeTargets)
+      .where(eq(s.programVolumeTargets.programId, programId))
+    const removed = await tx.delete(s.programVolumeTargets)
+      .where(and(
+        eq(s.programVolumeTargets.programId, programId),
+        sql`EXISTS (SELECT 1 FROM programs p WHERE p.id = program_volume_targets.program_id AND p.user_id = ${userId})`,
+      ))
+      .returning({ id: s.programVolumeTargets.id })
+    if (removed.length !== stored.length) throw new NotFoundError('Program')
     if (targets.length > 0) {
       await tx.insert(s.programVolumeTargets).values(targets.map(t => ({ programId, ...t })))
     }
