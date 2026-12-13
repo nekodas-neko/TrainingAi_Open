@@ -18,6 +18,9 @@ const seeded: Record<string, string[]> = {}
 for (const m of SEED.matchAll(/\('(\w+)',\s+'[^']*',\s+'allergen',\s+'(\[[^\]]*\])'/g)) seeded[m[1]] = JSON.parse(m[2])
 const added: Record<string, string[]> = {}
 for (const m of SQL.matchAll(/\('(\w+)',\s+'(\[[^\]]*\])'::jsonb\)/g)) added[m[1]] = JSON.parse(m[2])
+// #4647 adds wheat words (beer) in a later migration; the beer lookalikes below need them.
+const SQL2 = readFileSync(join(DIR, '202612130611_wheat_oats_and_sauces_synonyms.sql'), 'utf8')
+for (const m of SQL2.matchAll(/\('(\w+)',\s+'(\[[^\]]*\])'::jsonb\)/g)) added[m[1]] = [...(added[m[1]] ?? []), ...JSON.parse(m[2])]
 const restrictionFor = (code: string) =>
   foodRestrictions([{ severity: 'allergy', label: LABELS[code], synonyms: [...seeded[code], ...added[code]] }])
 
@@ -36,6 +39,7 @@ const KEPT: Record<string, { food: string; allergen: string }[]> = {
     { food: 'Chickpea flour', allergen: 'Flour' }, { food: 'Coconut flour', allergen: 'Flour' },
     { food: 'Cornflour', allergen: 'Flour' }, { food: 'Zucchini noodles', allergen: 'Egg noodles' },
     { food: 'Shirataki noodles', allergen: 'Egg noodles' }, { food: 'Spaghetti squash', allergen: 'Pasta' },
+    { food: 'Root beer', allergen: 'Beer' }, { food: 'Ginger beer', allergen: 'Beer' },
   ],
   tree_nut: [
     { food: 'Water chestnuts', allergen: 'Chestnuts' }, { food: 'Chestnut mushrooms', allergen: 'Chestnuts' },
