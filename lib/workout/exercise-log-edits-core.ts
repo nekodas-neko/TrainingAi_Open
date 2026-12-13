@@ -205,7 +205,7 @@ export async function editExerciseLogWithRepo(
     // from gaining a duplicate set alongside the one it already has.
     for (let i = 0; i < weights.length; i++) {
       const intensityPct = computeIntensityPct(effectiveWeights[i], estimated1rm)
-      await client.query(
+      const upserted = await client.query(
         `INSERT INTO set_logs (exercise_log_id, set_number, weight_kg, reps, intensity_pct)
          SELECT $1::uuid, $2::int, $3::float8, $4::int, $5::float8
          WHERE EXISTS (
@@ -227,6 +227,12 @@ export async function editExerciseLogWithRepo(
            deleted_at = NULL`,
         [exerciseLogId, i + 1, weights[i], reps[i], intensityPct, userId],
       )
+      // #4637 review: each set is written or the log is no longer this user's; then nothing of the
+      // edit stands (the log update above rolls back with it).
+      if (upserted.rowCount !== 1) {
+        await client.query('ROLLBACK')
+        return { found: false, superseded: false }
+      }
     }
     // Tombstone any tail sets the edit removed (e.g. 3 sets -> 2) instead of a hard
     // DELETE — a hard delete is invisible to a device that hasn't pulled yet (SYNC-3);
@@ -354,7 +360,12 @@ export async function deleteExerciseLogWithRepo(
         const completedAt = wsRows[0]?.completed_at ?? null
         const planPhase = wsRows[0]?.plan_phase ?? null
 
-        await client.query('UPDATE workout_sessions SET deleted_at = $2, updated_at = $2 WHERE id = $1 AND user_id = $3', [workoutSessionId, now, userId])
+        const sessionTombstoned = await client.query('UPDATE workout_sessions SET deleted_at = $2, updated_at = $2 WHERE id = $1 AND user_id = $3', [workoutSessionId, now, userId])
+        // #4637 review: the session is no longer this user's, so the log's delete does not stand either.
+        if (sessionTombstoned.rowCount !== 1) {
+          await client.query('ROLLBACK')
+          return { found: false, sessionDeleted: false }
+        }
         sessionDeleted = true
 
         // Completing a session increments sessions_in_phase, so deleting one must decrement
