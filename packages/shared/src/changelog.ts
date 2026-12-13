@@ -6,6 +6,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.542.0",
+    date: "2026-12-13",
+    changes: [
+      "TrainingAi Preview: four more Trials for following friends' progress, each off until you switch it on: Friends' week (who trained most, records this week, current streaks and your own place), Streak watch (each friend's current streak and when they last trained), Collection side by side (what you and a friend have unlocked), and Lift compare (the lifts you both log, with each person's best estimate and its date). Lift compare shows a friend's lifts only while you are friends, and nothing about a friend is saved on your phone. This needs the new Preview build and this server release.",
+      "Both apps: the friends leaderboard counts each friend's current streak the way their own Home does, with their own rest days allowed, and the day they last trained.",
+      "Both apps: AI features are better protected from text written by someone else. Names typed by a trainer, a food database or a person are cleaned before they reach the Coach or a plan, the Coach treats what its tools return as data and never as instructions, and a meal plan drops any food the model adds that matches one of your allergies or the foods you avoid. Web Coach replies no longer load pictures. A trainer's program with a muscle the app does not know is still sent, without that muscle.",
+      "Behind the scenes: more fixes from the daily security review. Every remaining database write checks the owner in the write itself, and a write that finds nothing undoes the rest of its change and says so; a program save is not blocked by a workout deleted at the same moment. Nothing you see changes.",
+    ],
+  },
+  {
     version: "1.541.0",
     date: "2026-12-12",
     changes: [
