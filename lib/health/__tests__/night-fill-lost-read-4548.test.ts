@@ -3,6 +3,7 @@
 // pass fills exactly what a never-failed fill does. A display-only audit keeps answering, marked.
 // Real Postgres (skips without DATABASE_URL), made-up account, clock held at local midday, no model call.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { shiftDateStr } from '@trainingai/shared/date-utils'
 // One fixed local day for the whole file: nothing here reads the real clock, so the golden and the
 // seeded history never age (the clock is faked at this day's local midday before anything runs).
@@ -46,8 +47,8 @@ describe.skipIf(!canRun)('the night-arrival fill and the day audit with a lost r
     return scoreFinishedDayReadiness(await getRepository(), U, day, TZ, MIDDAY)
   }
 
+  holdClockAtMiddayOf(today, TZ)
   beforeAll(async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: MIDDAY })
     const client = await import('@/lib/data/postgres/client')
     await client.ensureSchema()
     pool = client.getPool()
@@ -56,7 +57,7 @@ describe.skipIf(!canRun)('the night-arrival fill and the day audit with a lost r
     const { seedShadowHistory } = await import('./shadow-readiness-seed')
     await seedShadowHistory(pool, U, { end: today, days: 45, tz: TZ })
   }, 120_000)
-  afterAll(async () => { vi.useRealTimers(); if (canRun) await pool.query(`DELETE FROM users WHERE id = $1`, [U]) })
+  afterAll(async () => { if (canRun) await pool.query(`DELETE FROM users WHERE id = $1`, [U]) })
   beforeEach(async () => { fail.method = null; fail.nth = 1; fail.calls = 0; fail.hits = 0; await pool.query(`DELETE FROM oura_daily_derived WHERE user_id = $1`, [U]) })
   afterEach(() => { fail.method = null; vi.restoreAllMocks() })
 

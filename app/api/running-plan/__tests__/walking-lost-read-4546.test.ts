@@ -2,6 +2,7 @@
 // run branch when a read the week depends on was lost, so the phone and the web cache do not keep it.
 // Real route, real Postgres; only the named read fails. Made-up account and numbers. No model call.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { fromZonedTime } from 'date-fns-tz'
 import { failRead, healRead } from '@/lib/__tests__/helpers/fail-once-repo'
 import { shiftDateStr } from '@trainingai/shared/date-utils'
@@ -38,8 +39,8 @@ describe.skipIf(!canRun)('walking running-plan answer with a lost read (#4546)',
   const restView = (body: { walking: { week: { days: { date: string; excluded: string | null }[] } } }) =>
     body.walking.week.days.find(d => d.date === REST_DAY)!.excluded
 
+  holdClockAtMiddayOf(TODAY, TZ)
   beforeAll(async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: fromZonedTime(`${TODAY}T12:00:00`, TZ) })
     const client = await import('@/lib/data/postgres/client')
     await client.ensureSchema()
     pool = client.getPool()
@@ -55,7 +56,6 @@ describe.skipIf(!canRun)('walking running-plan answer with a lost read (#4546)',
   })
 
   afterAll(async () => {
-    vi.useRealTimers()
     await pool?.query(`DELETE FROM users WHERE id = $1`, [U])
   })
 

@@ -4,6 +4,7 @@
 // on nights credited to the wrong device. Real Postgres (skips without DATABASE_URL), made-up account, clock
 // held at one local midday, no model call.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { shiftDateStr } from '@trainingai/shared/date-utils'
 
 const PINNED_DAY = '2026-11-18'
@@ -45,7 +46,6 @@ describe.skipIf(!canRun)('a display audit of a finished day with the switch-day 
   let pool: import('pg').Pool
   const today = PINNED_DAY
   const day = shiftDateStr(today, -1)
-  const MIDDAY = new Date(`${today}T12:00:00+10:00`)
 
   const audit = async (onDegraded?: (n: string) => void) => {
     const { getRepository } = await import('@/lib/data')
@@ -54,8 +54,8 @@ describe.skipIf(!canRun)('a display audit of a finished day with the switch-day 
   }
   const figures = (a: Awaited<ReturnType<typeof audit>>) => a.pillars.map(p => ({ pillar: p.pillar, score: p.score }))
 
+  holdClockAtMiddayOf(today, TZ)
   beforeAll(async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: MIDDAY })
     const client = await import('@/lib/data/postgres/client')
     await client.ensureSchema()
     pool = client.getPool()
@@ -64,7 +64,7 @@ describe.skipIf(!canRun)('a display audit of a finished day with the switch-day 
     const { seedShadowHistory } = await import('../../../lib/health/__tests__/shadow-readiness-seed')
     await seedShadowHistory(pool, U, { end: today, days: 45, tz: TZ })
   }, 120_000)
-  afterAll(async () => { vi.useRealTimers(); if (canRun) await pool.query(`DELETE FROM users WHERE id = $1`, [U]) })
+  afterAll(async () => { if (canRun) await pool.query(`DELETE FROM users WHERE id = $1`, [U]) })
   beforeEach(() => { fail.kind = ''; fail.nth = 0; fail.calls = { profile: 0, read: 0 }; fail.hits = 0 })
 
   it('every lookup lost once: a display audit answers the healthy figures, marked `switch day`; a storing audit fails', async () => {

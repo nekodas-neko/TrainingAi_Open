@@ -5,6 +5,7 @@
 // read is made to fail; the route, the repository and the database are the real ones. The route
 // makes no model call. Made-up account and numbers only.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { healRead, failRead } from '@/lib/__tests__/helpers/fail-once-repo'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 
@@ -37,15 +38,14 @@ const FIELDS = `recommended_steps_goal, recommended_calories, recommended_protei
 describe.skipIf(!canRun)('goal recommendation with a lost read (#4546)', () => {
   let pool: import('pg').Pool
   const today = todayInTz(TZ)
-  const MIDDAY = new Date(`${today}T12:00:00+10:00`)
   const call = () => POST(new Request('http://localhost/api/nutrition-goals/recommend', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ source: 'on_demand' }),
   }))
   const rows = async (u: string) => (await pool.query(`SELECT ${FIELDS} FROM goal_recommendations WHERE user_id = $1 ORDER BY created_at`, [u])).rows
   const clear = (u: string) => pool.query(`DELETE FROM goal_recommendations WHERE user_id = $1`, [u])
 
+  holdClockAtMiddayOf(today, TZ)
   beforeAll(async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: MIDDAY })
     const client = await import('@/lib/data/postgres/client')
     await client.ensureSchema()
     pool = client.getPool()
@@ -67,7 +67,6 @@ describe.skipIf(!canRun)('goal recommendation with a lost read (#4546)', () => {
   })
 
   afterAll(async () => {
-    vi.useRealTimers()
     for (const u of [CAL, RAW, NEW]) await pool?.query(`DELETE FROM users WHERE id = $1`, [u])
   })
 

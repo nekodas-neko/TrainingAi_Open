@@ -5,6 +5,7 @@
 // Only the named read is made to fail; the routes, the repository and the database are the real ones.
 // Made-up account and numbers only. No model call is involved.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { failRead, healRead } from '@/lib/__tests__/helpers/fail-once-repo'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 
@@ -53,7 +54,6 @@ const RUN_COLS = `run_type, duration_min, distance_km, target_hr_low, target_hr_
 describe.skipIf(!canRun)('today\'s run with a lost snapshot read (#4546)', () => {
   let pool: import('pg').Pool
   const today = todayInTz(TZ)
-  const MIDDAY = new Date(`${today}T12:00:00+10:00`)
   const get = async () => { const r = await GET(); return { status: r.status, body: await r.json(), headers: r.headers } }
   const runs = async (u: string) => (await pool.query(`SELECT ${RUN_COLS} FROM prescribed_runs WHERE user_id = $1 ORDER BY date`, [u])).rows
   const clearRuns = (u: string) => pool.query(`DELETE FROM prescribed_runs WHERE user_id = $1`, [u])
@@ -61,8 +61,8 @@ describe.skipIf(!canRun)('today\'s run with a lost snapshot read (#4546)', () =>
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   }))
 
+  holdClockAtMiddayOf(today, TZ)
   beforeAll(async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: MIDDAY })
     const client = await import('@/lib/data/postgres/client')
     await client.ensureSchema()
     pool = client.getPool()
@@ -80,7 +80,6 @@ describe.skipIf(!canRun)('today\'s run with a lost snapshot read (#4546)', () =>
   })
 
   afterAll(async () => {
-    vi.useRealTimers()
     for (const u of [T, E, N]) await pool?.query(`DELETE FROM users WHERE id = $1`, [u])
   })
 

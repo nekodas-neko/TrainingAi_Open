@@ -5,6 +5,7 @@
 //
 // Runs only against a real Postgres (DATABASE_URL), as its siblings do. Made-up names and numbers.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { todayInTz } from '@trainingai/shared/date-utils'
 
 const TZ = 'Australia/Brisbane'
@@ -49,8 +50,8 @@ describe.skipIf(!canRun)('the Coach on a lost starting 1RM read, real database (
     if (kg != null) await pool.query(`INSERT INTO exercise_estimates (user_id, exercise_name, estimated_1rm) VALUES ($1,$2,$3)`, [U, PRESS, kg])
   }
 
+  holdClockAtMiddayOf(today, TZ)
   beforeAll(async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: MIDDAY })
     const client = await import('@/lib/data/postgres/client')
     await client.ensureSchema()
     pool = client.getPool()
@@ -71,7 +72,6 @@ describe.skipIf(!canRun)('the Coach on a lost starting 1RM read, real database (
        VALUES ($1,$2,'accumulation',$3,'accepted',true)`, [U, session, JSON.stringify(prescription)])
   })
   afterAll(async () => {
-    vi.useRealTimers()
     await pool?.query(`DELETE FROM users WHERE id = $1`, [U])
   })
   beforeEach(async () => { lost.failing = false; await setEstimate(100) })

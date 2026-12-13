@@ -6,6 +6,7 @@
 //
 // Runs only against a real Postgres (DATABASE_URL), like its siblings. Made-up account and numbers.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { NextRequest } from 'next/server'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 import { expectPhoneReadsMarked } from '@/lib/__tests__/helpers/phone-schemas'
@@ -38,13 +39,12 @@ describe.skipIf(!canRun)('routes that name a lost read, real database (#4547)', 
   let pool: import('pg').Pool
   const today = todayInTz(TZ)
   const yesterday = shiftDateStr(today, -1)
-  const MIDDAY = new Date(`${today}T12:00:00+10:00`)
   const get = async (path: string, mod: Promise<{ GET: (r: never) => Promise<Response> }>) =>
     (await mod).GET(new NextRequest(`http://t${path}`) as never)
   const body = async (res: Response) => await res.json() as Record<string, unknown>
 
+  holdClockAtMiddayOf(today, TZ)
   beforeAll(async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: MIDDAY })
     const client = await import('@/lib/data/postgres/client')
     await client.ensureSchema()
     pool = client.getPool()
@@ -68,7 +68,6 @@ describe.skipIf(!canRun)('routes that name a lost read, real database (#4547)', 
     await pool.query(`INSERT INTO exercise_estimates (user_id, exercise_name, estimated_1rm) VALUES ($1,$2,100)`, [U, PRESS])
   })
   afterAll(async () => {
-    vi.useRealTimers()
     await pool?.query(`DELETE FROM users WHERE id = $1`, [U]) // cascades every row seeded above
   })
   beforeEach(() => { lost.methods = new Set() })

@@ -3,6 +3,7 @@
 // named repository read throw once. Runs only against a real Postgres (DATABASE_URL).
 // Made-up account and numbers; every row is removed afterwards.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => true }))
@@ -41,10 +42,9 @@ describe.skipIf(!canRun)('energy-balance view over a real database (#4532)', () 
   const today = todayInTz(TZ)
   // Only `Date` is faked, held at local midday, so a run that crosses Brisbane's midnight reads the
   // day it seeded.
-  const MIDDAY = new Date(`${today}T12:00:00+10:00`)
 
+  holdClockAtMiddayOf(today, TZ)
   beforeAll(async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: MIDDAY })
     const client = await import('@/lib/data/postgres/client')
     await client.ensureSchema()
     pool = client.getPool()
@@ -90,7 +90,6 @@ describe.skipIf(!canRun)('energy-balance view over a real database (#4532)', () 
   })
 
   afterAll(async () => {
-    vi.useRealTimers()
     await pool?.query(`DELETE FROM plan_meal_answers WHERE user_id = $1`, [U])
     await pool?.query(`DELETE FROM meal_plans WHERE user_id = $1`, [U])
     await pool?.query(`DELETE FROM users WHERE id = $1`, [U])

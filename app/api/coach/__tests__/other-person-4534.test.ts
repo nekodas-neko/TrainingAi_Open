@@ -12,6 +12,7 @@
 //
 // Runs only against a real Postgres (DATABASE_URL), like #4501's file. Made-up users, names and numbers.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { gemini, functionCall } from '@/lib/ai/__tests__/helpers/fake-gemini'
 import { todayInTz } from '@trainingai/shared/date-utils'
 
@@ -39,10 +40,9 @@ describe.skipIf(!canRun)('the Coach refuses another person\'s proposal and a fie
   const today = todayInTz(TZ)
   // The route works out "today" again on every call; the clock is held at local midday of the day the
   // file started on, so a run that crosses Brisbane's midnight cannot read a different day (#4526).
-  const MIDDAY = new Date(`${today}T12:00:00+10:00`)
 
+  holdClockAtMiddayOf(today, TZ)
   beforeAll(async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: MIDDAY })
     const client = await import('@/lib/data/postgres/client')
     await client.ensureSchema()
     pool = client.getPool()
@@ -70,7 +70,6 @@ describe.skipIf(!canRun)('the Coach refuses another person\'s proposal and a fie
   }
 
   afterAll(async () => {
-    vi.useRealTimers()
     await cleanUp()
   })
 

@@ -3,6 +3,7 @@
 // else is the real repository. The clock is held at local midday so a run across midnight cannot
 // score a different day than the one seeded.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { todayInTz, shiftDateStr } from '@trainingai/shared/date-utils'
 
 const failOnce = vi.hoisted(() => ({ method: null as string | null, nth: 1, calls: 0, hits: 0 }))
@@ -33,12 +34,11 @@ const U = '00000000-0000-4000-8000-000000453101'
 describe.skipIf(!canRun)('shadow readiness: a day that lost a read is not written (#4531)', () => {
   let pool: import('pg').Pool
   const today = todayInTz(TZ)
-  const MIDDAY = new Date(`${today}T12:00:00+10:00`)
   const stored = async (date = today) => (await pool.query(
     `SELECT shadow_readiness, units, computed_at FROM shadow_readiness WHERE user_id = $1 AND date = $2`, [U, date])).rows
 
+  holdClockAtMiddayOf(today, TZ)
   beforeAll(async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: MIDDAY })
     const client = await import('@/lib/data/postgres/client')
     await client.ensureSchema()
     pool = client.getPool()
@@ -49,7 +49,6 @@ describe.skipIf(!canRun)('shadow readiness: a day that lost a read is not writte
   }, 60_000)
 
   afterAll(async () => {
-    vi.useRealTimers()
     if (canRun) await pool.query(`DELETE FROM users WHERE id = $1`, [U]) // cascades to shadow_readiness
   })
 

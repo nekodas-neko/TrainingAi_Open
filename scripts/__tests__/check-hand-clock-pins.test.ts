@@ -23,6 +23,9 @@ const flagged = [
   ['a multi-line call with double quotes', 'vi.useFakeTimers({\n  toFake: ["Date"],\n  now: new Date(`${day}T12:00:00Z`),\n})'],
   ['the option order reversed', "vi.useFakeTimers({ now: new Date(`${d}T12:00:00+10:00`), toFake: ['Date'] })"],
   ['the calendar form 12 * 3600000', "vi.useFakeTimers({ toFake: ['Date'], now: new Date(start.getTime() + 12 * 3600000) })"],
+  ['a Date-only fake then setSystemTime at a midday', "vi.useFakeTimers({ toFake: ['Date'] })\nvi.setSystemTime(new Date(todayMidnightUtc(TZ).getTime() + 12 * 3_600_000))"],
+  ['a Date-only fake then setSystemTime at an offset midday', "vi.useFakeTimers({ toFake: [\"Date\"] })\nvi.setSystemTime(new Date(`${today}T12:00:00+10:00`))"],
+  ['a Date-only fake then setSystemTime of a named midday', "const MIDDAY = new Date(`${today}T12:00:00Z`)\nbeforeAll(() => {\n  vi.useFakeTimers({ toFake: ['Date'] })\n  vi.setSystemTime(MIDDAY)\n})"],
 ] as const
 
 const clean = [
@@ -35,6 +38,9 @@ const clean = [
   ['a Date-only pin at another hour', "vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-24T02:00:00Z') })"],
   ['a Date-only pin moved on from the real clock', "vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 2 * 60_000 })"],
   ['a Date-only fake with no now', "vi.useFakeTimers({ toFake: ['Date'] })"],
+  ['a Date-only fake then setSystemTime at another hour', "vi.useFakeTimers({ toFake: ['Date'] })\nvi.setSystemTime(new Date('2026-11-24T02:00:00Z'))"],
+  ['a full fake then setSystemTime at a midday', "vi.useFakeTimers()\nvi.setSystemTime(new Date(`${today}T12:00:00+10:00`))"],
+  ['a Date-and-timer fake then setSystemTime at a midday', "vi.useFakeTimers({ toFake: ['Date', 'setTimeout'] })\nvi.setSystemTime(new Date(`${today}T12:00:00+10:00`))"],
 ] as const
 
 describe('check-hand-clock-pins — findHits', () => {

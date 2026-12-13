@@ -2,7 +2,7 @@
 // and how it stops. The Postgres half (idempotency, provenance) is
 // `lib/data/postgres/__tests__/oura-cloud-ingest-2859.test.ts`.
 import { shiftDateStr } from '@trainingai/shared/date-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OuraCloudTokenRow } from '@/lib/data/postgres/slices/oura-cloud-tokens'
 import { OURA_API_BASE, type OuraOAuthConfig } from '../config'
 import { encryptOuraToken } from '../token-cipher'
@@ -375,6 +375,15 @@ describe('startOuraConnectBackfill reporting', () => {
     // #2634: the connect backfill also refreshes the still-period resting HR from the same store.
     getOuraCloudActivitySeries: async () => [], getOuraHeartrateBySource: async () => [],
   }
+  // The background run imports these on first use. Cold, under load, that alone took longer than
+  // `vi.waitFor`'s default second, so the first test here saw its report arrive late. Warm them once so the
+  // waits below time the run, not the module load.
+  beforeAll(async () => {
+    await import('@/lib/workout/post-completion-hr')
+    await import('@/lib/health/today-readiness-scorer')
+  }, 120_000)
+  // A poll with a deadline: it returns the moment the run has reported, and only a run that never does waits it out.
+  const DEADLINE = { timeout: 4_000, interval: 10 }
   const saved: Record<string, string | undefined> = {}
   const ENV = { OURA_CLIENT_ID: 'cid', OURA_CLIENT_SECRET: 'cs', OURA_REDIRECT_URI: 'http://localhost:3000/api/oura/callback', OURA_TOKEN_KEY: 'k'.repeat(48) }
   beforeEach(() => {
@@ -395,7 +404,7 @@ describe('startOuraConnectBackfill reporting', () => {
     oura(path => (path === 'sleep' ? new Response('', { status: 503 }) : null))
     dataRepo = { ...rescore, ...fakeRepo().repo, getUserById: async () => ({ id: USER, timezone: null }) }
     startOuraConnectBackfill(USER)
-    await vi.waitFor(() => expect(reportServerError).toHaveBeenCalled())
+    await vi.waitFor(() => expect(reportServerError).toHaveBeenCalled(), DEADLINE)
     const [err, ctx] = reportServerError.mock.calls[0] as [Error, { userId: string }]
     expect(err.message).toMatch(/connect-backfill:stopped-early: Oura's sleep answered 503/)
     expect(err.message).not.toContain('acc')
@@ -411,7 +420,7 @@ describe('startOuraConnectBackfill reporting', () => {
     })
     dataRepo = { ...rescore, ...fakeRepo().repo, getUserById: async () => ({ id: USER, timezone: 'Australia/Brisbane' }) }
     startOuraConnectBackfill(USER)
-    await vi.waitFor(() => expect(reportServerError).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(reportServerError).toHaveBeenCalledTimes(2), DEADLINE)
     const messages = reportServerError.mock.calls.map(c => (c[0] as Error).message)
     expect(messages[0]).toMatch(/connect-backfill:forbidden: Oura refused daily_spo2 \(403\)/)
     expect(messages[1]).toMatch(/connect-backfill:heartrate-empty: Oura answered no heart rate for /)
@@ -427,7 +436,7 @@ describe('startOuraConnectBackfill reporting', () => {
       listCompletedSessionsOverlapping: async (...a: unknown[]) => { overlaps.push(a); return [] },
     }
     startOuraConnectBackfill(USER)
-    await vi.waitFor(() => expect(calls.filter(c => c.startsWith('hr:')).length).toBeGreaterThan(0))
+    await vi.waitFor(() => expect(calls.filter(c => c.startsWith('hr:')).length).toBeGreaterThan(0), DEADLINE)
     await new Promise(r => setTimeout(r, 20))
     expect(reportServerError).not.toHaveBeenCalled()
     expect(overlaps.length).toBeGreaterThan(0)
@@ -437,7 +446,7 @@ describe('startOuraConnectBackfill reporting', () => {
   it('records a connect whose backfill could not run', async () => {
     dataRepo = { ...rescore, ...fakeRepo(false).repo, getUserById: async () => ({ id: USER, timezone: 'Australia/Brisbane' }) }
     startOuraConnectBackfill(USER)
-    await vi.waitFor(() => expect(reportServerError).toHaveBeenCalled())
+    await vi.waitFor(() => expect(reportServerError).toHaveBeenCalled(), DEADLINE)
     expect((reportServerError.mock.calls[0][0] as Error).message).toMatch(/connect-backfill:not_connected/)
   })
 })

@@ -9,6 +9,7 @@
 // forget the in-memory list of owed nights (`resetOwedSleepRescore`) and say what is then left, and the
 // admin backfill that repairs it is run here too. The clock is faked at one fixed local midday.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
 import { shiftDateStr } from '@trainingai/shared/date-utils'
 import type { WorkoutRepository } from '@/lib/data/repository'
 import { partialNightRescore } from '@/lib/health/rescore-nights'
@@ -27,7 +28,6 @@ describe.skipIf(!canRun)('a lost switch-day lookup in a night re-score (#4548)',
   let pool: import('pg').Pool
   let repo: WorkoutRepository
   const today = PINNED_DAY
-  const MIDDAY = new Date(`${today}T12:00:00+10:00`)
   const day2 = shiftDateStr(today, -2)
   const day3 = shiftDateStr(today, -3)
 
@@ -93,8 +93,8 @@ describe.skipIf(!canRun)('a lost switch-day lookup in a night re-score (#4548)',
     return repo.setPartialNight(user, id, new Date())
   }
 
+  holdClockAtMiddayOf(today, TZ)
   beforeAll(async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: MIDDAY })
     const client = await import('@/lib/data/postgres/client')
     await client.ensureSchema()
     pool = client.getPool()
@@ -115,7 +115,6 @@ describe.skipIf(!canRun)('a lost switch-day lookup in a night re-score (#4548)',
     }
   }, 120_000)
   afterAll(async () => {
-    vi.useRealTimers()
     vi.restoreAllMocks()
     if (canRun) for (const id of [CONTROL, SUBJECT]) await pool.query(`DELETE FROM users WHERE id = $1`, [id])
   })

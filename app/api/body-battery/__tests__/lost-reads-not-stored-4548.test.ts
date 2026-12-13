@@ -12,6 +12,8 @@
 //   - a failed write is reported once and does not mark the answer.
 // No model is involved. Made-up numbers only.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { holdClockAtMiddayOf } from '@/lib/__tests__/helpers/hold-clock'
+import { todayInTz } from '@trainingai/shared/date-utils'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { expectPhoneReadsMarked } from '@/lib/__tests__/helpers/phone-schemas'
 
@@ -125,12 +127,11 @@ describe.skipIf(!canRun)('Body Battery is not stored from a lost read (#4548)', 
       `INSERT INTO oura_daily_derived (user_id, day, readiness_score) VALUES ($1,$2,72)`, [id, today])
   }
 
+  holdClockAtMiddayOf(todayInTz(TZ), TZ)
   beforeAll(async () => {
     const { getPool } = await import('@/lib/data/postgres/client')
-    const { todayInTz, todayMidnightUtc } = await import('@trainingai/shared/date-utils')
+    const { todayMidnightUtc } = await import('@trainingai/shared/date-utils')
     pool = getPool()
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date(todayMidnightUtc(TZ).getTime() + 12 * 3_600_000))
     today = todayInTz(TZ)
     mid = todayMidnightUtc(TZ)
     signals.base = Date.now() - 3 * 3_600_000
@@ -141,7 +142,6 @@ describe.skipIf(!canRun)('Body Battery is not stored from a lost read (#4548)', 
 
   afterAll(async () => {
     if (!canRun) return
-    vi.useRealTimers()
     await pool.query(`DELETE FROM users WHERE id = ANY($1)`, [[U, U_EMPTY, U_CONTROL]])
   })
 
