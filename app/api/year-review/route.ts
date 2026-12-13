@@ -37,7 +37,7 @@ export interface YearReviewResponse {
 
 // A month window (#4625): both ends or neither, `yyyy-MM-dd` or `yyyy/MM/dd`, at most 366 days.
 const dayParam = z.string().regex(/^\d{4}[-/]\d{2}[-/]\d{2}$/);
-const querySchema = z.object({ from: dayParam.optional(), to: dayParam.optional() });
+const querySchema = z.object({ from: dayParam.optional(), to: dayParam.optional() }).strict();
 const MAX_WINDOW_DAYS = 366;
 
 const startOfDay = (day: string, tz: string) => {
