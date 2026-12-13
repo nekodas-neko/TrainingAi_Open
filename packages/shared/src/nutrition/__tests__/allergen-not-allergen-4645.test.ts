@@ -28,8 +28,8 @@ const KEPT: Record<string, { food: string; allergen: string }[]> = {
     { food: 'Nut butter', allergen: 'Butter' }, { food: 'Cocoa butter', allergen: 'Butter' },
     { food: 'Shea butter', allergen: 'Butter' }, { food: 'Butter beans', allergen: 'Butter' },
     { food: 'Butter lettuce', allergen: 'Butter' }, { food: 'Butternut squash', allergen: 'Butter' },
-    { food: 'Butternut pumpkin', allergen: 'Cream' }, { food: 'Coconut cream', allergen: 'Cream' },
-    { food: 'Cream of tartar', allergen: 'Cream' },
+    { food: 'Butternut pumpkin', allergen: 'Cream' },
+    { food: 'Cream of tartar', allergen: 'Cream' }, { food: 'Smooth peanut butter', allergen: 'Butter' },
   ],
   wheat: [
     { food: 'Rice flour', allergen: 'Wheat flour' }, { food: 'Almond flour', allergen: 'Flour' },
@@ -41,7 +41,7 @@ const KEPT: Record<string, { food: string; allergen: string }[]> = {
     { food: 'Water chestnuts', allergen: 'Chestnuts' }, { food: 'Chestnut mushrooms', allergen: 'Chestnuts' },
   ],
   crustacean: [{ food: 'Oyster mushrooms', allergen: 'Oysters' }],
-  soy: [{ food: 'Tamarind paste', allergen: 'Tamari' }],
+  soy: [{ food: 'Tamarind', allergen: 'Tamari' }],
 }
 
 describe('still caught after the #4646 review', () => {
@@ -60,6 +60,14 @@ describe('still caught after the #4646 review', () => {
     const r = foodRestrictions([{ severity: 'allergy', label: 'Dairy / Peanuts', synonyms: [...seeded.milk, ...added.milk, 'peanut'] }])
     expect(isRestrictedFood('Peanut butter', r)).toBe(true)
     expect(isRestrictedFood('Butter beans', r)).toBe(true)
+  })
+  it('a dish around an excluded compound is still caught (round 2)', () => {
+    const milk = restrictionFor('milk')
+    for (const food of ['Coconut cream pie', 'Coconut cream cake', 'Coconut cream', 'Peanut butter cookies', 'Peanut butter cake', 'Butter beans in sauce']) {
+      expect(isRestrictedFood(food, milk), food).toBe(true)
+    }
+    expect(isRestrictedFood('Tamarind paste', restrictionFor('soy'))).toBe(true)
+    expect(isRestrictedFood('Almond flour bread', restrictionFor('wheat'))).toBe(true)
   })
   it('Wheat / gluten is one allergen, so its exclusions still apply', () => {
     expect(isRestrictedFood('Rice flour', restrictionFor('wheat'))).toBe(false)

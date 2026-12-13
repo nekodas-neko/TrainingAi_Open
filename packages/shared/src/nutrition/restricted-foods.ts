@@ -46,14 +46,25 @@ const fold = (value: string): string => text(value).replace(/[^\p{L}\p{N}]+/gu, 
 export const ALLERGEN_NOT_ALLERGEN: Readonly<Record<string, readonly string[]>> = {
   // #4646 review: no "creamed corn" (made with cream) or "cream soda"; no rice or glass noodles for wheat
   // (their dishes are made with soy sauce, which is wheat-based and not yet a wheat word, #4647).
+  // No "coconut cream" either: "coconut cream pie" is a dairy dish (#4646 review round 2).
   milk: ['peanut butter', 'almond butter', 'nut butter', 'cocoa butter', 'shea butter', 'butter bean', 'butter lettuce',
-    'butternut', 'coconut cream', 'cream of tartar'],
+    'butternut', 'butternut squash', 'butternut pumpkin', 'cream of tartar'],
   wheat: ['rice flour', 'almond flour', 'chickpea flour', 'coconut flour', 'cornflour',
     'zucchini noodle', 'shirataki noodle', 'shirataki', 'spaghetti squash'],
   tree_nut: ['water chestnut', 'chestnut mushroom'],
   crustacean: ['oyster mushroom'],
+  // "tamarind" holds the soy word "tamari" but is a fruit.
   soy: ['tamarind'],
 }
+
+/**
+ * Plain describing words that may stand beside an excluded compound without making it a dish (#4646 review
+ * round 2): "smooth peanut butter" is still only peanut butter, "peanut butter cookies" is not.
+ */
+const PLAIN_WORDS: ReadonlySet<string> = new Set([
+  'raw', 'fresh', 'dried', 'frozen', 'canned', 'tinned', 'organic', 'sliced', 'diced', 'chopped', 'whole',
+  'cooked', 'boiled', 'steamed', 'roasted', 'smooth', 'crunchy', 'natural', 'unsalted', 'salted', 'plain', 'pure', 'ground',
+])
 
 /** The seeded allergy codes by the words of their catalogue label ("Wheat / gluten" is wheat). */
 const LABEL_CODE: Readonly<Record<string, string>> = {
@@ -86,12 +97,16 @@ export function foodMatchesTerms(
   mode: 'substring' | 'word',
   notAllergen: readonly string[] = [],
 ): boolean {
-  let food = fold(name)
+  const food = fold(name)
   if (food.length < MIN_CHARS) return false
-  // Cut each listed compound out as whole words, leaving a "|" so a term never spans the gap.
+  // A listed compound clears the food only when the food is that compound alone, give or take plain describing
+  // words ("smooth peanut butter"). Anything more is a dish and is matched as usual: "peanut butter cookies",
+  // "coconut cream pie" and "peanut butter and butter toast" are all still caught.
   for (const raw of notAllergen) {
     const compound = fold(raw)
-    if (compound) food = ` ${food} `.split(` ${compound} `).join(' | ').trim()
+    if (!compound) continue
+    const rest = ` ${food} `.replace(` ${compound} `, ' ').trim()
+    if (rest !== food && (rest === '' || rest.split(' ').every(w => PLAIN_WORDS.has(w)))) return false
   }
   const padded = ` ${food} `
   for (const raw of terms) {
