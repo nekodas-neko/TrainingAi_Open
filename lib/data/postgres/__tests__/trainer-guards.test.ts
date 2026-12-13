@@ -446,6 +446,21 @@ describe.skipIf(!canRun)('trainer guards (#2300)', () => {
       }
     }
 
+    it('listProgramsAssignedBy leaves out programs the trainee deleted or no longer owns (#4661)', async () => {
+      const { getRepository } = await import('@/lib/data')
+      const repo = await getRepository()
+      // Rows go in directly: the assign route's rate limit is shared with the tests around this one.
+      for (const n of ['Kept', 'Deleted', 'Moved']) {
+        const { rows } = await pool.query(`INSERT INTO programs (user_id, name, is_active) VALUES ($1, $2, false) RETURNING id`, [TRAINEE, `List ${n}`])
+        await pool.query(`INSERT INTO trainer_program_assignments (relationship_id, program_id) VALUES ($1, $2)`, [accepted, rows[0].id])
+      }
+      expect((await repo.listProgramsAssignedBy(TRAINER, TRAINEE)).map(p => p.name).sort()).toEqual(['List Deleted', 'List Kept', 'List Moved'])
+      const idOf = async (name: string) => (await pool.query(`SELECT id FROM programs WHERE user_id = $1 AND name = $2`, [TRAINEE, name])).rows[0].id as string
+      await repo.deleteProgram(TRAINEE, await idOf('List Deleted'))
+      await pool.query(`UPDATE programs SET user_id = $1 WHERE id = $2`, [STRANGER, await idOf('List Moved')])
+      expect((await repo.listProgramsAssignedBy(TRAINER, TRAINEE)).map(p => p.name)).toEqual(['List Kept'])
+    })
+
     it('refuses the 11th live program and writes nothing; room reopens when the trainee deletes one', async () => {
       await fill(10)
       as(TRAINER)

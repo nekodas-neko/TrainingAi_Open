@@ -367,8 +367,9 @@ export async function listProgramsAssignedBy(db: Db, trainerId: string, traineeI
     programId: s.programs.id, name: s.programs.name, isActive: s.programs.isActive,
   }).from(s.trainerProgramAssignments)
     .innerJoin(s.programs, eq(s.programs.id, s.trainerProgramAssignments.programId))
-    // Belt and braces: the program must still be the trainee's.
-    .where(and(eq(s.trainerProgramAssignments.relationshipId, relationshipId), eq(s.programs.userId, traineeId)))
+    // Belt and braces: the program must still be the trainee's, and not deleted by them (the same
+    // live set the program cap counts).
+    .where(and(eq(s.trainerProgramAssignments.relationshipId, relationshipId), eq(s.programs.userId, traineeId), isNull(s.programs.deletedAt)))
     .orderBy(desc(s.trainerProgramAssignments.createdAt))
   if (!rows.length) return []
   const counts = await db.select({ programId: s.programSessions.programId, n: sql<number>`count(*)::int` })
