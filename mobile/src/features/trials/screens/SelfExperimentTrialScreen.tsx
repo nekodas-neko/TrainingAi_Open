@@ -19,6 +19,7 @@ import {
   SAYS,
   behaviourDaysSpec,
   behavioursFor,
+  metricOption,
   metricsFor,
   trialRows,
   type BehaviourKey,
@@ -134,7 +135,7 @@ export function SelfExperimentTrialScreen({ onBack }: { onBack: () => void }) {
                   <ChipPicker
                     label="Reading to watch"
                     value={metric}
-                    options={metricsFor(hasDays).map((entry) => ({ label: entry.label, value: entry.key }))}
+                    options={metricsFor(hasDays).map(metricOption)}
                     onChange={(value) => value && setMetric(value)}
                     horizontal
                   />

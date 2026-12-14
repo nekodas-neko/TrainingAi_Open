@@ -89,9 +89,23 @@ export function weekFigures(range: { from: string; to: string }, days: readonly 
     weighIns < MIN_WEIGH_INS || !fit ? `only ${plural(weighIns, 'weigh-in', 'weigh-ins')} (${MIN_WEIGH_INS} needed)` : '';
   const intakeUnreliable =
     complete.length < MIN_COMPLETE_DAYS || avgIntakeKcal === null
-      ? `logging marked complete on ${complete.length} of ${WEEK_DAYS} days (${MIN_COMPLETE_DAYS} needed)`
+      ? `food logging finished on ${complete.length} of ${WEEK_DAYS} days (${MIN_COMPLETE_DAYS} needed)`
       : '';
   return { ...range, completeDays: complete.length, avgIntakeKcal, weighIns, trendKg, trendUnreliable, intakeUnreliable };
+}
+
+/** The weight-trend line: the figure, or why there is none, so the reason sits beside it. */
+export function trendLine(week: WeekFigures): string {
+  return week.trendKg === null || week.trendUnreliable
+    ? `not reliable, ${week.trendUnreliable || 'too few weigh-ins'}`
+    : `${trendText(week.trendKg)} from ${plural(week.weighIns, 'weigh-in', 'weigh-ins')}`;
+}
+
+/** The intake line, the same way. */
+export function intakeLine(week: WeekFigures): string {
+  return week.avgIntakeKcal === null || week.intakeUnreliable
+    ? `not reliable, ${week.intakeUnreliable || 'no counted days'}`
+    : `${kcalText(week.avgIntakeKcal)} a day`;
 }
 
 /** "7–13 Dec" within a month, "29 Nov – 5 Dec" across two: the app's own day names, from `formatDateDisplay`. */

@@ -78,7 +78,7 @@ export function MovementBalanceTrialScreen({ onBack }: { onBack: () => void }) {
               <Card>
                 <AppText variant="heading">Sets by pattern</AppText>
                 <AppText variant="caption" tone="muted">
-                  Last 4 weeks · weighted sets. A set for a secondary muscle counts half.
+                  Last 4 weeks. A set for a secondary muscle counts as half a set.
                 </AppText>
                 <BarChart
                   label="Sets by movement pattern, last 4 weeks"
