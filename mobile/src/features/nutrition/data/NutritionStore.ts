@@ -597,6 +597,12 @@ type HttpRequest = NutritionState['http'][number];
 // The row an http request is about. `complete` is per day, `targets` and `restrictions` are one
 // row each, `plan-link` is per planned meal, `meal-status` per meal type and day (the key its
 // enqueue coalesces on). A request that names no row is its own row, matched to nothing.
+//
+// `targets` and `restrictions` have one key for the whole kind. That is right while their editors
+// send every field each time (`wholeTargets` fills the rest of a target in; the restrictions editor
+// sends the whole list). If a build ever sent only some fields, a newer whole save would drop an
+// older partial one that is set aside, and the fields only it set would never reach the server. A
+// partial body from an older build still queued on a phone would be dropped the same way.
 const HTTP_KINDS: Record<HttpRequest['kind'], string> = {
   complete: 'food logging complete',
   targets: 'target',
