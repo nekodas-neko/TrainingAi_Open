@@ -146,6 +146,24 @@ const savedSchema = z.object({
   // #4720: queued changes that stopped parsing, kept as stored (core/sync/unreadable.ts).
   unreadable: z.array(unreadableSchema).default([]),
 });
+// The cached body and sleep answers are a copy of the server's, not the person's data (#4725). One
+// that no longer parses is dropped with its timestamp, so the open reads it again from the server
+// instead of closing the store over the queue saved beside it.
+function dropUnreadableCache(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return value;
+  }
+  const record = { ...(value as Record<string, unknown>) };
+  if (record.body != null && !bodySpec('').schema.nullable().safeParse(record.body).success) {
+    record.body = null;
+    record.bodyAt = 0;
+  }
+  if (record.sleep != null && !z.array(sleepSchema).safeParse(record.sleep).success) {
+    record.sleep = null;
+    record.sleepAt = 0;
+  }
+  return record;
+}
 export type HealthState = {
   ready: boolean;
   body: BodyData | null;
@@ -311,7 +329,10 @@ export class HealthStore {
         // One queued change that no longer parses is set aside on its own; the rest open (#4720).
         const saved = raw
           ? savedSchema.parse(
-              isolateUnreadable(JSON.parse(raw), { operations: operationSchema }, this.now()).value,
+              dropUnreadableCache(
+                isolateUnreadable(JSON.parse(raw), { operations: operationSchema }, this.now())
+                  .value,
+              ),
             )
           : null;
         if (

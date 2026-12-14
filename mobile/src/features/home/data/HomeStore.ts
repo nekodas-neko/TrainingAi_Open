@@ -19,6 +19,12 @@ import {
   type RetryState,
 } from '../../../core/sync/set-aside.ts';
 import { nextToSend, refusalBefore } from '../../../core/sync/send-order.ts';
+import {
+  isolateUnreadable,
+  unreadableItems,
+  unreadableSchema,
+  type Unreadable,
+} from '../../../core/sync/unreadable.ts';
 import { isCalendarDate } from '@trainingai/shared/date-utils';
 import { dropSharedRead, sharedGet } from '../../../core/sync/SharedRead.ts';
 import { moodSchema, preferencesSchema, type HomePreferences, type Mood } from './models.ts';
@@ -122,6 +128,8 @@ const diskSchema = z.object({
   restDays: z.record(z.string(), z.boolean()).default({}),
   markers: z.record(z.string(), z.boolean()).default({}),
   setAside: noticesSchema,
+  // #4725: queued changes that stopped parsing, kept as stored (core/sync/unreadable.ts).
+  unreadable: z.array(unreadableSchema).default([]),
   answeredWalks: z.array(z.number()).default([]),
   offeredWalks: z
     .array(
@@ -150,6 +158,8 @@ export type HomeState = {
   markers: Record<string, boolean>;
   /** The set-aside notice, kept on disk until the person has seen it (acknowledgeSetAside). */
   setAside: string[];
+  /** Queued changes this version cannot read, kept as stored and listed in Sync health. */
+  unreadable: Unreadable[];
   /** Start times of detected walks the person saved or dismissed, kept three days (#3625). */
   answeredWalks: number[];
   /** Today's detected walks as last offered, held until answered as the current app does (#3625). */
@@ -169,6 +179,7 @@ export const emptyHome: HomeState = {
   restDays: {},
   markers: {},
   setAside: [],
+  unreadable: [],
   answeredWalks: [],
   offeredWalks: [],
 };
@@ -219,7 +230,12 @@ export class HomeStore {
       this.initializing = (async () => {
         try {
           const raw = await this.storage.get('home.v1');
-          const saved = raw ? diskSchema.parse(JSON.parse(raw)) : null;
+          // One queued change that no longer parses is set aside on its own; the rest open (#4725).
+          const saved = raw
+            ? diskSchema.parse(
+                isolateUnreadable(JSON.parse(raw), { operations: operationSchema }, this.now()).value,
+              )
+            : null;
           if (
             saved &&
             (saved.origin !== this.connection.origin || saved.userId !== this.connection.userId)
@@ -475,19 +491,25 @@ export class HomeStore {
   }
   // Sync health: the changes set aside, and Retry / Discard for one of them.
   failed(): FailedItem[] {
-    return this.current.operations
-      .filter((op) => deadLettered(op))
-      .map((op) =>
-        failedItem(
-          'home',
-          op.id,
-          op.kind === 'mood' ? 'mood_logs' : op.kind,
-          'date' in op ? op.date : '',
-          op.rejected!,
+    return [
+      ...this.current.operations
+        .filter((op) => deadLettered(op))
+        .map((op) =>
+          failedItem(
+            'home',
+            op.id,
+            op.kind === 'mood' ? 'mood_logs' : op.kind,
+            'date' in op ? op.date : '',
+            op.rejected!,
+          ),
         ),
-      );
+      ...unreadableItems('home', this.current.unreadable),
+    ];
   }
   retryState(id: string): RetryState {
+    if (this.current.unreadable.some((entry) => entry.id === id)) {
+      return 'failing';
+    }
     const op = this.current.operations.find((x) => x.id === id);
     return !op ? 'synced' : op.rejected ? 'failing' : 'waiting';
   }
@@ -528,7 +550,14 @@ export class HomeStore {
   }
   // Discard: the change leaves the queue and the value this phone held for it goes, so the
   // server's copy shows again on the next read.
-  async discardRejected(id: string) {
+  // `unreadable` says the item is a raw record that could not be read: only that record goes.
+  async discardRejected(id: string, unreadable = false) {
+    if (unreadable) {
+      await this.write((state) => ({
+        unreadable: state.unreadable.filter((entry) => entry.id !== id),
+      }));
+      return;
+    }
     const op = this.current.operations.find((x) => x.id === id && deadLettered(x));
     if (!op) {
       return;

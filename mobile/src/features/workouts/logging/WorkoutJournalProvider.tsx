@@ -28,6 +28,7 @@ const empty: JournalState = {
   saveStatus: 'saved',
   message: null,
   savedFallbackFor: null,
+  kept: [],
 };
 const emptySnapshot = () => empty;
 const emptySubscribe = () => () => {};

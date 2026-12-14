@@ -11,6 +11,15 @@ import {
 } from '../../../core/sync/set-aside.ts';
 import { z } from 'zod';
 import { isolateUnreadable, unreadableSchema } from '../../../core/sync/unreadable.ts';
+import {
+  keepCompanion,
+  keepRaw,
+  keptKey,
+  listKept,
+  removeKept,
+  restoreKept,
+  type KeptRecord,
+} from '../../../core/sync/kept-record.ts';
 import { deadLettered, discardRow, retryRow, type QueueList } from './sync-health.ts';
 import { msToHHMMInTz, toAestDay } from '@trainingai/shared/date-utils';
 import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
@@ -162,6 +171,8 @@ function replaceRow<T extends { rejected?: Rejection }>(
 }
 type Data = Pick<z.infer<typeof savedSchema>, 'session' | 'rows' | 'tests' | 'runs' | 'unreadable' | 'setAside'>;
 export type ActivityState = Data & {
+  /** Saved recordings this version could not read, copied aside whole (#4725). Not saved in the record. */
+  kept: KeptRecord[];
   route: RoutePoint[];
   ready: boolean;
   syncing: boolean;
@@ -174,12 +185,18 @@ export const emptyActivity: ActivityState = {
   runs: [],
   unreadable: [],
   setAside: [],
+  kept: [],
   route: [],
   ready: false,
   syncing: false,
   error: null,
 };
 const key = 'activities.v1';
+// A saved record whose recording in progress is there but does not read.
+function sessionUnreadable(record: unknown) {
+  const session = (record as { session?: unknown } | null)?.session;
+  return session != null && !sessionSchema.safeParse(session).success;
+}
 const routeKey = 'activities.route.v1';
 const paceKey = 'activities.pace.v1';
 // At most this long between route checkpoints, so a kill loses a few seconds of points at most.
@@ -407,11 +424,27 @@ export class ActivityStore {
     const generation = this.generation;
     try {
       const raw = await this.storage.get(key);
+      let record: unknown = raw ? JSON.parse(raw) : null;
+      // A recording in progress that no longer parses is copied aside whole, with its route and
+      // pace tally, before anything is written over it. The store then opens with no recording; if
+      // a copy cannot be made it stays closed, as it always did (#4725).
+      if (raw && sessionUnreadable(record)) {
+        // The copy may be one an earlier open already made, so its stamp is the one the route and
+        // pace copies are saved under; restore and Discard find them by it.
+        const kept = await keepRaw(this.storage, key, raw, this.now());
+        for (const companion of [routeKey, paceKey]) {
+          const companionRaw = await this.storage.get(companion);
+          if (companionRaw !== null) {
+            await keepCompanion(this.storage, companion, kept.at, companionRaw);
+          }
+        }
+        record = { ...(record as object), session: null };
+      }
       // One queued change that no longer parses is set aside on its own; the rest open (#4720).
       const data = raw
         ? savedSchema.parse(
             isolateUnreadable(
-              JSON.parse(raw),
+              record,
               { rows: localRow, tests: localTest, runs: localRun },
               this.now(),
             ).value,
@@ -438,6 +471,17 @@ export class ActivityStore {
           route,
           error: null,
         });
+        // A recording kept by an earlier open comes back once this version reads it (#4725).
+        // Its own guard: a storage that cannot list its keys must not close a store that opened.
+        try {
+          const kept = await this.restoreRecordings();
+          if (generation === this.generation) {
+            this.publish({ kept });
+          }
+        } catch {
+          // Reported with a fixed message: nothing of the record, only that the step failed.
+          reportError(new Error('Kept recordings could not be checked on open.'));
+        }
         void this.sync();
       }
     } catch (failure) {
@@ -450,6 +494,59 @@ export class ActivityStore {
         });
       }
     }
+  }
+  // Tries each kept recording again. One that now parses, with no other recording in progress, is
+  // written back with its route and pace tally, and its copy goes only after that write is confirmed.
+  private async restoreRecordings(): Promise<KeptRecord[]> {
+    const companions = [routeKey, paceKey];
+    return restoreKept(
+      this.storage,
+      key,
+      async (raw, record) => {
+        if (this.current.session) {
+          return false;
+        }
+        const parsed = savedSchema.pick({ session: true }).safeParse(JSON.parse(raw));
+        const owner = JSON.parse(raw) as { origin?: unknown; userId?: unknown };
+        if (
+          !parsed.success ||
+          !parsed.data.session ||
+          owner.origin !== this.connection.origin ||
+          owner.userId !== this.connection.userId
+        ) {
+          return false;
+        }
+        const session = parsed.data.session;
+        // Read the companion copies before deciding; a recording started in the meantime must win.
+        const copies: [string, string | null][] = [];
+        for (const companion of companions) {
+          copies.push([companion, await this.storage.get(keptKey(companion, record.at))]);
+        }
+        // Decided inside the write, where no other write can interleave: a recording that is
+        // there by then stays as it is, and the copy is kept.
+        let applied = false;
+        await this.write((data) => {
+          if (data.session) {
+            return data;
+          }
+          applied = true;
+          return { ...data, session };
+        });
+        if (!applied) {
+          return false;
+        }
+        for (const [companion, copy] of copies) {
+          if (copy !== null && (await this.storage.get(companion)) === null) {
+            await this.storage.set(companion, copy);
+          }
+        }
+        const route = await this.loadRoute(session.startMs ?? null);
+        this.savedPace = await this.loadPace(session.startMs ?? null);
+        this.publish({ route });
+        return true;
+      },
+      companions,
+    );
   }
   // A route from another recording, or another account, is never attached to this one. Leftovers
   // are what a kill between saving an activity and clearing its route leaves behind.
@@ -1221,6 +1318,12 @@ export class ActivityStore {
   }
   // Sync health's Discard of a change that could not be read: dropped from this phone only.
   async discardUnreadable(id: string) {
+    const record = this.current.kept.find((entry) => entry.id === id);
+    if (record) {
+      await removeKept(this.storage, key, record, [routeKey, paceKey]);
+      this.publish({ kept: await listKept(this.storage, key) });
+      return;
+    }
     await this.write((data) => ({
       ...data,
       unreadable: data.unreadable.filter((entry) => entry.id !== id),

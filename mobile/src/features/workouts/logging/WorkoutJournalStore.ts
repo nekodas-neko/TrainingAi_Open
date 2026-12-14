@@ -25,6 +25,14 @@ import {
 } from './targets.ts';
 import { carryWeightForward } from './carry.ts';
 import { liftKey, timerPreferencesSchema, type TimerPreferences } from './preferences.ts';
+import {
+  keepRaw,
+  keptItems,
+  listKept,
+  removeKept,
+  restoreKept,
+  type KeptRecord,
+} from '../../../core/sync/kept-record.ts';
 import { previousValueChanges, reusePreviousValues } from './reuse.ts';
 import { prepareSession, recordedIntensity, type SessionStartOptions } from './session-options.ts';
 import {
@@ -36,6 +44,8 @@ import {
   isStaleWorkout,
   mutationFor,
   pauseWorkout,
+  journalUnreadable,
+  mergeKeptJournal,
   openJournal,
   rereadSetAside,
   resumeWorkout,
@@ -60,8 +70,13 @@ export type JournalState = {
   saveStatus: 'saved' | 'saving' | 'error';
   message: string | null;
   savedFallbackFor: string | null;
+  /** Saved journals this version could not read, copied aside whole (#4725). Not saved in the journal. */
+  kept: KeptRecord[];
 };
 const key = 'workout-journal.v1';
+export const KEPT_JOURNAL_LABEL = 'Saved workouts could not be opened by this version';
+const KEPT_JOURNAL_DETAIL =
+  'They are kept on this phone, and a newer version brings them back. Discard removes them.';
 
 /** What cannot happen under a pause: logging, starting a set, moving on or retiming the rest. */
 function running(workout: WorkoutRecord) {
@@ -170,6 +185,7 @@ export class WorkoutJournalStore {
       saveStatus: 'saved',
       message: null,
       savedFallbackFor: null,
+      kept: [],
     };
   }
   getSnapshot = () => this.current;
@@ -219,13 +235,22 @@ export class WorkoutJournalStore {
   };
   private async load(generation: number) {
     try {
-      const { journal: data, rewrite } = openJournal(
-        await this.storage.get(key),
-        this.connection,
-        this.now(),
-      );
+      let raw = await this.storage.get(key);
+      // A saved journal that is not a journal at all is copied aside raw and read back first; the
+      // store then opens an empty one. A failed copy leaves it closed, as before (#4725).
+      if (raw !== null && journalUnreadable(raw)) {
+        await keepRaw(this.storage, key, raw, this.now());
+        raw = null;
+      }
+      const { journal: data, rewrite } = openJournal(raw, this.connection, this.now());
       if (generation === this.generation) {
         this.publish({ data, ready: true, busy: false, message: null });
+        // Its own guard: a storage that cannot list its keys must not close a store that opened.
+        try {
+          await this.restoreKeptJournals(generation);
+        } catch {
+          reportError(new Error('Kept journals could not be checked on open.'));
+        }
         // #3671: pruned or set-aside workouts are written out once, so the next launch reads less.
         // A failure here loses nothing: the next write saves the same journal.
         if (rewrite) {
@@ -246,6 +271,26 @@ export class WorkoutJournalStore {
             ),
         });
       }
+    }
+  }
+  // Each kept journal is read again; one that now reads is merged in as a normal open would read
+  // it (a workout this one does not hold yet is added, a set-aside one joins the list), and its
+  // copy goes only after that write is confirmed.
+  private async restoreKeptJournals(generation: number) {
+    const kept = await restoreKept(this.storage, key, async (raw) => {
+      if (journalUnreadable(raw)) {
+        return false;
+      }
+      const { journal } = openJournal(raw, this.connection, this.now());
+      await this.write((data) => {
+        return mergeKeptJournal(data, journal, this.now());
+      });
+      // A sign-out or account switch while the write waited makes the write return without
+      // writing: the copy then stays, and the next open of this account restores it.
+      return generation === this.generation;
+    });
+    if (generation === this.generation) {
+      this.publish({ kept });
     }
   }
   private write(update?: (data: WorkoutJournal) => WorkoutJournal): Promise<void> {
@@ -1500,6 +1545,7 @@ export class WorkoutJournalStore {
           .filter((item) => deadLettered(item))
           .map((item) => failedItem('workout', item.id, item.domain, workout.date, item.rejected!)),
       ),
+      ...keptItems('workout', this.current.kept, KEPT_JOURNAL_LABEL, KEPT_JOURNAL_DETAIL),
       // #3671: a saved workout this version could not read, kept with whatever it had not sent.
       ...this.current.data.setAside.map((item) =>
         failedItem('workout', item.id, 'workout_log', item.date, {
@@ -1511,7 +1557,10 @@ export class WorkoutJournalStore {
     ];
   }
   retryState(id: string): RetryState {
-    if (this.current.data.setAside.some((item) => item.id === id)) {
+    if (
+      this.current.kept.some((entry) => entry.id === id) ||
+      this.current.data.setAside.some((item) => item.id === id)
+    ) {
       return 'failing';
     }
     const item = this.current.data.workouts
@@ -1558,6 +1607,12 @@ export class WorkoutJournalStore {
   // Discard: that one write is not sent. The workout stays on this phone; once nothing is left to
   // send it counts as uploaded, so it can be deleted from this phone's history.
   discardRejected = async (id: string) => {
+    const record = this.current.kept.find((entry) => entry.id === id);
+    if (record) {
+      await removeKept(this.storage, key, record);
+      this.publish({ kept: await listKept(this.storage, key) });
+      return;
+    }
     if (this.current.data.setAside.some((item) => item.id === id)) {
       await this.write((data) => ({
         ...data,

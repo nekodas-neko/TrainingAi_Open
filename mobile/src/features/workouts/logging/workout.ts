@@ -18,6 +18,7 @@ import {
   defaultTimers,
   defaultWorkoutPreferences,
   timerPreferencesSchema,
+  type TimerPreferences,
   weightUnitsByName,
   workoutPreferencesSchema,
 } from './preferences.ts';
@@ -191,6 +192,16 @@ export type WorkoutExercise = z.infer<typeof exerciseSchema>;
 export type WorkoutSet = z.infer<typeof setSchema>;
 export type WorkoutJournal = z.infer<typeof journalSchema>;
 
+// The saved text is not a journal at all (not JSON, or not the journal's own shape): the whole
+// record, not one workout in it (#4725). A different account's journal is not this.
+export function journalUnreadable(raw: string): boolean {
+  try {
+    return !savedJournalSchema.safeParse(JSON.parse(raw)).success;
+  } catch {
+    return true;
+  }
+}
+
 export function emptyJournal(identity: CatalogIdentity): WorkoutJournal {
   return {
     version: 1,
@@ -259,6 +270,72 @@ export function openJournal(
     journal: { ...saved, preferences: { ...saved.preferences, unitsByName }, workouts, setAside },
     rewrite,
   };
+}
+
+/**
+ * A kept journal (one an earlier open could not read) merged into the live one (#4725). The live
+ * journal wins: its preferences stand and a kept value fills only what it lacks, key by key; a kept
+ * workout whose id the live journal holds is not brought back over it. Every workout brought back
+ * passes the checks a normal open applies (identity, one active workout); one that fails is set
+ * aside with the reason a normal open gives.
+ */
+export function mergeKeptJournal(
+  live: WorkoutJournal,
+  kept: WorkoutJournal,
+  now: number,
+): WorkoutJournal {
+  const held = new Set([
+    ...live.workouts.map((workout) => workout.id),
+    ...live.setAside.map((item) => item.id),
+  ]);
+  const identities = new Set(live.workouts.flatMap((workout) => [workout.id, ...workoutIdentities(workout)]));
+  let activeSeen = live.workouts.some((workout) => workout.status === 'active');
+  const workouts = [...live.workouts];
+  const setAside = [...live.setAside];
+  for (const value of kept.workouts) {
+    if (held.has(value.id)) {
+      continue;
+    }
+    held.add(value.id);
+    const read = readSavedWorkout(value, identities, activeSeen);
+    if (read.ok) {
+      workouts.push(read.workout);
+      identities.add(read.workout.id);
+      workoutIdentities(read.workout).forEach((id) => identities.add(id));
+      activeSeen = activeSeen || read.workout.status === 'active';
+    } else if (!settled(value)) {
+      setAside.push(setAsideWorkout(value, read.error, now));
+    }
+  }
+  for (const item of kept.setAside) {
+    if (!held.has(item.id)) {
+      held.add(item.id);
+      setAside.push(item);
+    }
+  }
+  return {
+    ...live,
+    preferences: {
+      units: { ...kept.preferences.units, ...live.preferences.units },
+      unitsByName: { ...kept.preferences.unitsByName, ...live.preferences.unitsByName },
+      timers: mergeTimers(live.preferences.timers, kept.preferences.timers),
+    },
+    workouts,
+    setAside,
+  };
+}
+
+// Key by key, the live value wins. A timer setting has no "unset", so one still at its default in
+// the live journal counts as lacking and takes the kept value.
+function mergeTimers(live: TimerPreferences, kept: TimerPreferences): TimerPreferences {
+  const base = defaultTimers();
+  const merged = { ...live };
+  for (const name of Object.keys(base) as (keyof TimerPreferences)[]) {
+    if (live[name] === base[name] && kept[name] !== base[name]) {
+      (merged as Record<string, unknown>)[name] = kept[name];
+    }
+  }
+  return merged;
 }
 
 /** One set-aside workout read again: back into the journal if it now reads, else its new error. */

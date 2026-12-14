@@ -32,8 +32,14 @@ import {
 import { activityServiceHost } from '../../../integrations/activity-service/platform';
 import { activityHistorySpec, hrProfileSpec } from '../../health/data/models';
 import { overlayCalories, walkSegmentStatsSpec } from './models';
-import { failedItems, waitingCount } from './sync-health';
+import {
+  failedItems,
+  KEPT_RECORDING_DETAIL,
+  KEPT_RECORDING_LABEL,
+  waitingCount,
+} from './sync-health';
 import { unreadableItems } from '../../../core/sync/unreadable';
+import { keptItems } from '../../../core/sync/kept-record';
 import type { HealthActivity } from '../../health/components/ActivityDetails';
 import { onResume } from '../../../core/sync/resume';
 
@@ -223,7 +229,11 @@ export function useActivities() {
     store,
     // A dead-lettered row is not waiting to upload; Sync health lists it apart.
     pending: waitingCount(state),
-    failed: [...failedItems(state), ...unreadableItems('unreadable', state.unreadable)],
+    failed: [
+      ...failedItems(state),
+      ...unreadableItems('unreadable', state.unreadable),
+      ...keptItems('unreadable', state.kept, KEPT_RECORDING_LABEL, KEPT_RECORDING_DETAIL),
+    ],
   };
 }
 export function useActivityLogs(remote: HealthActivity[], from: string, to: string) {
