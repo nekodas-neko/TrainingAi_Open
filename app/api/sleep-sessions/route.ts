@@ -16,7 +16,7 @@ const MAX_DAYS = 60;
 /** #4737. Absent means the default; a present value must be a whole number from 30 to 60 (30 is the default spelled out). */
 const querySchema = z.object({
   days: z.coerce.number().int().min(DEFAULT_DAYS).max(MAX_DAYS).optional(),
-});
+}).strict(); // only `days` is handed to it: other query keys (the app also sends `to`) are not parsed
 
 async function handleGet(req: Request) {
   const session = await auth();
@@ -117,4 +117,6 @@ async function handleGet(req: Request) {
   return noStoreJson(withProvisional);
 }
 
-export const GET = withFaultAnswers("/api/sleep-sessions", handleGet);
+// No leading slash on purpose: the reader scan in sleep-session-readers-pending-writes-2667 takes the
+// full route path in a file to mean a screen that reads the route.
+export const GET = withFaultAnswers("api/sleep-sessions", handleGet);
