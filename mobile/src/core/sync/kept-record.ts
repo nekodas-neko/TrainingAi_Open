@@ -86,7 +86,12 @@ export async function restoreKept(
       restored = false;
     }
     if (restored) {
-      await removeKept(storage, key, record, siblings);
+      try {
+        await removeKept(storage, key, record, siblings);
+      } catch {
+        // A copy that would not go stays listed, with the record's own copy: Discard clears it.
+        left.push(record);
+      }
     } else {
       left.push(record);
     }
@@ -94,17 +99,20 @@ export async function restoreKept(
   return left;
 }
 
-// Removes a copy, and the copies of its companion keys saved with it.
+// Removes a copy, and the copies of its companion keys saved with it. The companions go first and
+// the record's own copy last, because that is the one Sync health lists: if a removal fails
+// part-way the record is still listed, and Discard can finish, rather than a companion being left
+// behind with nothing pointing at it (#4745).
 export async function removeKept(
   storage: ScopedStorage,
   key: string,
   record: KeptRecord,
   siblings: string[] = [],
 ) {
-  await storage.remove(record.id);
   for (const sibling of siblings) {
     await storage.remove(keptKey(sibling, record.at));
   }
+  await storage.remove(record.id);
 }
 
 // How Sync health lists a kept record: Discard only. A newer version that can read it brings it

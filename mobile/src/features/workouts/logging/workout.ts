@@ -331,8 +331,11 @@ export function mergeKeptJournal(
   };
 }
 
-// Key by key, the live value wins. A timer setting has no "unset", so one still at its default in
-// the live journal counts as lacking and takes the kept value.
+// Key by key, the live value wins. A timer setting has no "unset" state, so one still at its default
+// in the live journal counts as lacking and takes the kept value. That means a person who had set a
+// timer back to its default on purpose, after the unreadable open and before this merge, gets the
+// kept value instead (#4745). Telling those apart needs a "set by the person" mark on each timer,
+// which the journal does not keep; a timer is a convenience, and one tap puts it back.
 function mergeTimers(live: TimerPreferences, kept: TimerPreferences): TimerPreferences {
   const base = defaultTimers();
   const merged = { ...live };

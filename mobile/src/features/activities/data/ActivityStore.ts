@@ -211,6 +211,11 @@ function finishedAsItWas(session: ActivitySession, last: number): ActivitySessio
   };
 }
 const MIN_SAVED_MS = 60_000;
+// A route with the kept points first and the live ones after them, where the kept points end.
+export function keptFirst(kept: RoutePoint[], live: RoutePoint[]): RoutePoint[] {
+  const last = kept.at(-1)?.t ?? -Infinity;
+  return [...kept, ...live.filter((point) => point.t > last)];
+}
 type Data = Pick<z.infer<typeof savedSchema>, 'session' | 'rows' | 'tests' | 'runs' | 'unreadable' | 'setAside'>;
 export type ActivityState = Data & {
   /** Saved recordings this version could not read, copied aside whole (#4725). Not saved in the record. */
@@ -613,18 +618,54 @@ export class ActivityStore {
         if (!applied) {
           return false;
         }
-        for (const [companion, copy] of copies) {
-          if (copy !== null && (await this.storage.get(companion)) === null) {
-            await this.storage.set(companion, copy);
-          }
+        // The route and pace copies go back with the recording, or the recording does not go back
+        // at all: if one cannot be written the recording is taken off again and every copy stays
+        // kept, rather than a live recording whose copy Sync health lists as unreadable (#4745).
+        try {
+          await this.putBackCompanions(session, copies);
+        } catch (failure) {
+          await this.write((data) =>
+            data.session?.id === session.id ? { ...data, session: null } : data,
+          ).catch(() => undefined);
+          throw failure;
         }
-        const route = await this.loadRoute(session.startMs ?? null);
+        const stored = await this.loadRoute(session.startMs ?? null);
         this.savedPace = await this.loadPace(session.startMs ?? null);
-        this.publish({ route });
+        // A fix that arrived while this ran is in memory, maybe not yet saved: it stays, after
+        // the kept points.
+        this.publish({ route: keptFirst(stored, this.current.route) });
         return true;
       },
       companions,
     );
+  }
+  // Puts a kept recording's route and pace tally back. A live copy of the same recording (a fix
+  // landed and was saved since the recording came back) is not skipped and not replaced: the kept
+  // points go first and the live ones follow. A live copy of another recording is left alone.
+  private async putBackCompanions(session: ActivitySession, copies: [string, string | null][]) {
+    for (const [companion, copy] of copies) {
+      if (copy === null) {
+        continue;
+      }
+      const live = await this.storage.get(companion);
+      if (live === null) {
+        await this.storage.set(companion, copy);
+      } else if (companion === routeKey) {
+        const kept = routeSchema.safeParse(JSON.parse(copy));
+        const now = routeSchema.safeParse(JSON.parse(live));
+        if (
+          kept.success &&
+          now.success &&
+          kept.data.startMs === session.startMs &&
+          now.data.startMs === session.startMs
+        ) {
+          await this.storage.set(
+            companion,
+            JSON.stringify({ ...now.data, points: keptFirst(kept.data.points, now.data.points) }),
+          );
+        }
+      }
+    }
   }
   /**
    * Sync health's "Save to that day" for a kept recording that was left open too long (#4745): it

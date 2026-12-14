@@ -624,3 +624,84 @@ test('activities: a kept recording still going on (last fix minutes ago) is resu
   assert.notEqual(store.getSnapshot().session, null);
   assert.equal(store.getSnapshot().kept.length, 0);
 });
+
+const recentBegin = () => activityNow() - 600_000;
+const recentFix = () => activityNow() - 120_000;
+
+test('activities restore: a fix saved before the route copy goes back is kept after the old points, not instead of them (#4745)', async () => {
+  const { ActivityStore } = await import('../src/features/activities/data/ActivityStore.ts');
+  const storage = memory();
+  const begun = recentBegin();
+  await keptRecording(storage, begun, recentFix());
+  let injected = false;
+  const racing = {
+    ...storage,
+    get: async (name: string) => {
+      // The first read of the live route after the recording is back: a fix has landed and been saved.
+      if (name === 'activities.route.v1' && !injected && storage.values.get('activities.v1')?.includes('"session":{')) {
+        injected = true;
+        storage.values.set(
+          'activities.route.v1',
+          JSON.stringify({
+            version: 1,
+            origin,
+            userId: 'one',
+            startMs: begun,
+            points: [{ lat: -27.5, lng: 153.1, t: activityNow() - 1000 }],
+          }),
+        );
+      }
+      return storage.get(name);
+    },
+  };
+  const store = new ActivityStore(racing, activityConnection, () => id(720), () => {}, activityNow);
+  await store.initialize();
+  assert.equal(injected, true, 'the race happened');
+  const times = JSON.parse(storage.values.get('activities.route.v1')!).points.map((p: { t: number }) => p.t);
+  assert.deepEqual(times, [begun + 1000, recentFix(), activityNow() - 1000], 'old points first, then the new fix');
+  assert.equal(store.getSnapshot().route.length, 3);
+  assert.equal(store.getSnapshot().kept.length, 0);
+});
+
+test('activities restore: if a companion copy cannot be put back the recording does not come back and every copy stays (#4745)', async () => {
+  const { ActivityStore } = await import('../src/features/activities/data/ActivityStore.ts');
+  const storage = memory();
+  await keptRecording(storage, recentBegin(), recentFix());
+  const failing = {
+    ...storage,
+    set: async (name: string, value: string) => {
+      if (name === 'activities.route.v1') {
+        throw new Error('disk full');
+      }
+      await storage.set(name, value);
+    },
+  };
+  const store = new ActivityStore(failing, activityConnection, () => id(721), () => {}, activityNow);
+  await store.initialize();
+  assert.equal(store.getSnapshot().ready, true);
+  assert.equal(store.getSnapshot().session, null, 'no live recording whose copy is still listed');
+  assert.equal(JSON.parse(storage.values.get('activities.v1')!).session, null);
+  assert.equal(store.getSnapshot().kept.length, 1, 'the copy is still listed');
+  assert.equal(storage.values.has('activities.v1:unreadable:5'), true);
+  assert.equal(storage.values.has('activities.route.v1:unreadable:5'), true);
+});
+
+test('activities restore: if a companion copy will not go, the recording copy stays listed with it (#4745)', async () => {
+  const { ActivityStore } = await import('../src/features/activities/data/ActivityStore.ts');
+  const storage = memory();
+  await keptRecording(storage, recentBegin(), recentFix());
+  const stuck = {
+    ...storage,
+    remove: async (name: string) => {
+      if (name === 'activities.route.v1:unreadable:5') {
+        throw new Error('locked');
+      }
+      await storage.remove(name);
+    },
+  };
+  const store = new ActivityStore(stuck, activityConnection, () => id(722), () => {}, activityNow);
+  await store.initialize();
+  assert.equal(storage.values.has('activities.route.v1:unreadable:5'), true);
+  assert.equal(storage.values.has('activities.v1:unreadable:5'), true, 'still listed, so Discard can finish');
+  assert.equal(store.getSnapshot().kept.length, 1);
+});
