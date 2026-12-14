@@ -317,7 +317,7 @@ test('history: a newer edit accepted drops the older set-aside edit of the same 
   await outbox.sync();
   assert.equal(outbox.getSnapshot().operations.length, 0);
   assert.equal(outbox.failed().length, 0);
-  assert.match(outbox.getSnapshot().setAside.join(), /older history edit was replaced/);
+  assert.match(outbox.getSnapshot().setAside.join(), /older history change was replaced/);
   assert.deepEqual(overlayHistory([entry], outbox.getSnapshot().operations)[0].setWeights, [70], 'the newer value shows');
   // The notice survives a restart until seen.
   const reopened = new HistoryOutbox(storage, connection, () => id(seq++), () => {});
@@ -326,6 +326,80 @@ test('history: a newer edit accepted drops the older set-aside edit of the same 
   await reopened.acknowledgeSetAside();
   assert.deepEqual(reopened.getSnapshot().setAside, []);
 });
+
+// #4726 round 5: Retry on a set-aside change checks for a later live change to the same log first.
+for (const [first, second] of [
+  ['exercise_log_edit', 'exercise_log_edit'],
+  ['exercise_log_edit', 'exercise_log_delete'],
+  ['exercise_log_delete', 'exercise_log_edit'],
+] as const) {
+  test(`history: Retry of a set-aside ${first} while a newer ${second} is uploading drops it, with a notice (#4726)`, async () => {
+    const logId = id(500);
+    const server = { deleted: false, weight: 0 };
+    const sent: string[] = [];
+    let firstId = '';
+    let release: () => void = () => {};
+    let gate: Promise<void> | null = null;
+    const connection = {
+      origin,
+      userId: 'one',
+      timezone: 'Australia/Brisbane',
+      get: async () => ({}),
+      post: async (_path: string, body: unknown) => {
+        const mutation = mutationOf(body);
+        if (!gate) {
+          return refusal(mutation, 'No matching exercise log for exerciseLogId');
+        }
+        sent.push(mutation.id === firstId ? 'first' : 'second');
+        await gate;
+        if (mutation.domain === 'exercise_log_delete') {
+          server.deleted = true;
+        } else {
+          server.deleted = false;
+          server.weight = (mutation.payload.weights as number[])[0];
+        }
+        return { processed: 1, errors: [] };
+      },
+    } as unknown as AccountConnection;
+    let seq = 1;
+    let clock = Date.parse('2026-10-18T02:00:00Z');
+    const outbox = new HistoryOutbox(memory(), connection, () => id(seq++), () => {}, () => clock);
+    await outbox.initialize();
+    const payload = (domain: string, weight: number) =>
+      domain === 'exercise_log_delete'
+        ? { exerciseLogId: logId }
+        : { exerciseLogId: logId, weights: [weight], reps: [8] };
+    await outbox.enqueue(first, '2026-10-18', payload(first, 60));
+    firstId = outbox.getSnapshot().operations[0].id;
+    for (let n = 0; n < MAX_MUTATION_ATTEMPTS + 1; n++) {
+      clock += 2 * 60 * 60_000;
+      await outbox.sync();
+    }
+    assert.equal(outbox.failed().length, 1, 'the first change is set aside');
+    // The newer change is on its way: it is in flight, held at the server.
+    gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await outbox.enqueue(second, '2026-10-18', payload(second, 70));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const retrying = outbox.retryRejected(firstId);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.deepEqual(
+      outbox.getSnapshot().operations.map((operation) => operation.id === firstId),
+      [false],
+      'the set-aside change was dropped, not re-sent',
+    );
+    release();
+    await retrying;
+    await outbox.sync();
+    assert.equal(sent.includes('first'), false, 'the older change never reached the server');
+    assert.equal(server.deleted, second === 'exercise_log_delete');
+    if (second === 'exercise_log_edit') {
+      assert.equal(server.weight, 70);
+    }
+    assert.match(outbox.getSnapshot().setAside.join(), /older history change was replaced/);
+  });
+}
 
 test('activities: saving a record again replaces a set-aside row of the same id, with a notice (#4726)', async () => {
   const storage = memory();

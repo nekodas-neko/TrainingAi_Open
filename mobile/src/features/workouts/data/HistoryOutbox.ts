@@ -5,6 +5,7 @@ import type { ScopedStorage } from '../../../core/storage/LocalStorage.ts';
 import type { AccountConnection } from '../../account/session.ts';
 import { failureNotice } from '../../../core/reporting/index.ts';
 import { readPushAnswer } from '../../../core/sync/push-answer.ts';
+import { supersededOnRetry } from '../../../core/sync/retry-rule.ts';
 import {
   ChangeRefused,
   countRefusal,
@@ -331,7 +332,7 @@ export class HistoryOutbox {
         return operations.filter((operation) => operation.id !== change.id && !older.has(operation.id));
       },
       undefined,
-      (notices) => (replaced ? addNotice(notices, replacedNotice('history edit')) : notices),
+      (notices) => (replaced ? addNotice(notices, replacedNotice('history change')) : notices),
     );
     this.invalidate();
   }
@@ -361,13 +362,26 @@ export class HistoryOutbox {
     return !operation ? 'synced' : operation.rejected ? 'failing' : 'waiting';
   }
   async retryRejected(id: string) {
-    await this.write((operations) =>
-      operations.map((operation) =>
-        operation.id === id && deadLettered(operation)
-          ? { ...operation, rejected: undefined }
-          : operation,
-      ),
+    // A newer change to the same log is queued or going up: this one is dropped, not re-sent.
+    let replaced = false;
+    await this.write(
+      (operations) => {
+        if (supersededOnRetry(operations, id, sameLog)) {
+          replaced = true;
+          return operations.filter((operation) => operation.id !== id);
+        }
+        return operations.map((operation) =>
+          operation.id === id && deadLettered(operation)
+            ? { ...operation, rejected: undefined }
+            : operation,
+        );
+      },
+      undefined,
+      (notices) => (replaced ? addNotice(notices, replacedNotice('history change')) : notices),
     );
+    if (replaced) {
+      this.invalidate();
+    }
     await this.sync();
   }
   // Discard: the change leaves the queue, so its overlay goes and the server's copy shows again.

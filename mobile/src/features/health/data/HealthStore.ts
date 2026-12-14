@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MutationSchema } from '@trainingai/shared/sync/mutation-schema';
+import { supersededOnRetry } from '../../../core/sync/retry-rule.ts';
 import {
   BodyMetadataPostSchema,
   validWaterMlDeltaOrNull,
@@ -55,9 +56,16 @@ import { UndoRefused } from '../../../shared/ui/undo/UndoStore.ts';
 import { HELD_COPY_MS } from '../../workouts/data/WorkoutResources.ts';
 import { holdFigures } from './held-body.ts';
 
+export const HEALTH_DOMAINS = [
+  'body_metrics',
+  'manual_sleep',
+  'manual_bedtime',
+  'partial_night',
+  'day_checkins',
+] as const;
 const operationSchema = MutationSchema.extend({
   id: z.uuid(),
-  domain: z.enum(['body_metrics', 'manual_sleep', 'manual_bedtime', 'partial_night', 'day_checkins']),
+  domain: z.enum(HEALTH_DOMAINS),
   acknowledged: z.boolean().default(false),
   attempted: z.boolean().default(true),
   /** On this phone only, never sent: the id of the water log this change takes back (an undo). */
@@ -186,23 +194,28 @@ export const emptyHealthState: HealthState = {
 const key = 'health-records.v1';
 // What a queued change is about, so a held-back change keeps only the later ones about the same
 // thing behind it: a water log and its undo, a night and its removal. The rest go ahead.
-function subject(op: HealthOperation) {
-  const p = op.payload;
-  switch (op.domain) {
-    case 'body_metrics':
-      // The fields a body entry sets: the server writes each, so two entries with the same set
-      // are about the same row-fields; one that sets other fields never replaces this one.
-      return `body:${op.date}:${Object.keys(p).sort().join('+')}`;
-    case 'manual_sleep':
-    case 'partial_night':
-      return `night:${String(p.id)}`;
-    case 'day_checkins':
-      // The server replaces every field of a day's check-in (saveDayCheckin sets all columns), so
-      // a newer check-in for the same day and phase replaces an older one whole.
-      return `checkin:${op.date}:${String(p.phase ?? 'morning')}`;
-    default:
-      return `${op.domain}:${op.date}`;
+// One entry per domain, never inferred: the fields that identify the row, or null for a change
+// that names no row (it is its own row, matched to nothing).
+export const SUBJECTS: Record<HealthOperation['domain'], (op: HealthOperation) => unknown[] | null> = {
+  // The fields a body entry sets: the server writes each, so two entries with the same set
+  // are about the same row-fields; one that sets other fields never replaces this one.
+  body_metrics: (op) => [op.date, Object.keys(op.payload).sort().join('+')],
+  // The server keeps one live manual night per wake date (saveManualSleepNight), whatever the
+  // night's id, so a save or removal on that date replaces the one before it.
+  manual_sleep: (op) => [op.date],
+  partial_night: (op) => [op.payload.id],
+  // The server replaces every field of a day's check-in (saveDayCheckin sets all columns), so a
+  // newer check-in for the same day and phase replaces an older one whole.
+  day_checkins: (op) => [op.date, op.payload.phase ?? 'morning'],
+  // The server key for a bedtime is not one this build names: each change stands alone.
+  manual_bedtime: () => null,
+};
+export function subject(op: HealthOperation) {
+  const fields = SUBJECTS[op.domain]?.(op);
+  if (!fields || fields.some((field) => typeof field !== 'string' || !field)) {
+    return `op:${op.id}`;
   }
+  return `${op.domain}:${JSON.stringify(fields)}`;
 }
 // Set-aside changes that a later accepted one makes obsolete: the same record, earlier in the queue.
 // Retrying them would put an older value over the newer one the server already holds.
@@ -235,22 +248,16 @@ function entryName(op: HealthOperation) {
       return 'check-in';
   }
 }
-// A later change about the same record, still on its way or out now: an older set-aside one would
-// overwrite it on Retry. Water logs and undos are amounts, not values, so none count.
-function newerQueued(older: HealthOperation, queue: HealthOperation[]): boolean {
-  if ('waterMlDelta' in older.payload || older.reverses) {
-    return false;
-  }
-  const at = queue.findIndex((op) => op.id === older.id);
-  return queue
-    .slice(at + 1)
-    .some(
-      (op) =>
-        !deadLettered(op) &&
-        !('waterMlDelta' in op.payload) &&
-        !op.reverses &&
-        subject(op) === subject(older),
-    );
+// An older set-aside change must not be retried over a later live one about the same record.
+// Water logs and undos are amounts, not values, so none count.
+function sameValueRow(older: HealthOperation, newer: HealthOperation): boolean {
+  return (
+    !('waterMlDelta' in older.payload) &&
+    !older.reverses &&
+    !('waterMlDelta' in newer.payload) &&
+    !newer.reverses &&
+    subject(older) === subject(newer)
+  );
 }
 const sameKind = (earlier: HealthOperation, later: HealthOperation) =>
   subject(earlier) === subject(later);
@@ -971,7 +978,7 @@ export class HealthStore {
           setAside: addNotice(
             state.setAside,
             failureNotice(
-              'One change was kept on this phone only; the server did not accept it.',
+              `One ${entryName(change)} was kept on this phone only; the server did not accept it.`,
               new UploadRejected(),
             ),
           ),
@@ -986,7 +993,7 @@ export class HealthStore {
               setAside: addNotice(
                 state.setAside,
                 failureNotice(
-                  'One change was kept on this phone only; the server did not accept it.',
+                  `One ${entryName(change)} was kept on this phone only; the server did not accept it.`,
                   new UploadRejected(),
                 ),
               ),
@@ -1015,10 +1022,10 @@ export class HealthStore {
   async retryRejected(id: string) {
     this.revision++;
     await this.write((state) => {
-      const target = state.operations.find((op) => op.id === id && deadLettered(op));
       // A newer value for the same record is queued or already going up: sending this one after
       // it would put the older value over it. It is dropped, and the person is told.
-      if (target && newerQueued(target, state.operations)) {
+      const target = supersededOnRetry(state.operations, id, sameValueRow);
+      if (target) {
         return {
           operations: state.operations.filter((op) => op.id !== id),
           setAside: addNotice(state.setAside, replacedNotice(entryName(target))),

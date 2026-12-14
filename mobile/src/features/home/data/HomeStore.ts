@@ -5,6 +5,7 @@ import { RefreshPolicy } from '../../../core/sync/RefreshPolicy.ts';
 import type { AccountConnection } from '../../account/session.ts';
 import { isAuthRefusal, isRejectedForGood } from '../../account/api/client.ts';
 import { readPushAnswer } from '../../../core/sync/push-answer.ts';
+import { supersededOnRetry } from '../../../core/sync/retry-rule.ts';
 import {
   addNotice,
   ChangeRefused,
@@ -55,8 +56,16 @@ const operationSchema = z.discriminatedUnion('kind', [
 const sameSubject = (earlier: Operation, later: Operation) =>
   earlier.kind === later.kind &&
   (!('date' in earlier) || !('date' in later) || earlier.date === later.date);
+// How each kind of change names the row it sets, one entry per kind, never inferred: `fields` is
+// the preference fields it carries, `date` the day it is about, `none` a change that sets no value
+// (a goal-review postpone) and so is never replaced.
+export const HOME_ROW_KEYS: Record<Operation['kind'], 'fields' | 'date' | 'none'> = {
+  preferences: 'fields',
+  mood: 'date',
+  rest: 'date',
+  'goal-review': 'none',
+};
 // Whether `older` sets the same thing as `newer`: a preference field, or a day's mood or rest choice.
-// A goal-review postpone sets no value, so none of those is replaced.
 function sharesKey(older: Operation, newer: Operation) {
   if (older.kind !== newer.kind) {
     return false;
@@ -64,9 +73,7 @@ function sharesKey(older: Operation, newer: Operation) {
   if (older.kind === 'preferences' && newer.kind === 'preferences') {
     return Object.keys(older.payload).some((field) => field in newer.payload);
   }
-  return (
-    (older.kind === 'mood' || older.kind === 'rest') && 'date' in newer && older.date === newer.date
-  );
+  return HOME_ROW_KEYS[older.kind] === 'date' && 'date' in older && 'date' in newer && older.date === newer.date;
 }
 const entryName = (op: Operation) =>
   op.kind === 'mood'
@@ -486,14 +493,14 @@ export class HomeStore {
   }
   async retryRejected(id: string) {
     await this.write((state) => {
-      const target = state.operations.find((op) => op.id === id && deadLettered(op));
-      const at = target ? state.operations.indexOf(target) : -1;
       // A later live change sets the same thing (queued, or going up now): sending this older one
       // after it would put the older value over the newer. Drop it and say so.
-      const newer = target
-        ? state.operations.slice(at + 1).find((op) => !deadLettered(op) && sharesKey(target, op))
-        : undefined;
-      if (target && newer) {
+      const target = supersededOnRetry(state.operations, id, sharesKey);
+      if (target) {
+        const at = state.operations.indexOf(target);
+        const newer = state.operations
+          .slice(at + 1)
+          .find((op) => !deadLettered(op) && sharesKey(target, op))!;
         const rest =
           target.kind === 'preferences' && newer.kind === 'preferences'
             ? Object.fromEntries(

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HomeStore, type HomeChange } from '../src/features/home/data/HomeStore.ts';
+import { HomeStore, HOME_ROW_KEYS, type HomeChange } from '../src/features/home/data/HomeStore.ts';
 import {
   homeCardsPatch,
   homeSections,
@@ -1431,4 +1431,9 @@ test('discarding the older set-aside rest day keeps the newer in-flight choice o
   await setAsideThen(f, store, () => store.chooseRestDay(day, true));
   await store.discardRejected(store.failed()[0].id);
   assert.equal(store.getSnapshot().restDays[day], undefined);
+});
+
+// #4726 round 5: every Home kind declares how it names its row.
+test('every Home change kind has a row-key entry (#4726)', () => {
+  assert.deepEqual(Object.keys(HOME_ROW_KEYS).sort(), ['goal-review', 'mood', 'preferences', 'rest']);
 });

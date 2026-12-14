@@ -1,6 +1,7 @@
 import { shiftDateStr, toAestDay } from '@trainingai/shared/date-utils';
 import { RetryLater } from '../../../core/sync/HistoryDownload.ts';
 import { readBatchAnswer, readPushAnswer } from '../../../core/sync/push-answer.ts';
+import { supersededOnRetry } from '../../../core/sync/retry-rule.ts';
 import {
   ChangeRefused,
   addNotice,
@@ -566,13 +567,6 @@ function addReplaced(notices: string[], queue: NutritionOperation[], older: Set<
     .filter((op) => older.has(op.id))
     .reduce((all, op) => addNotice(all, replacedNotice(kindOf(op))), notices);
 }
-// Whether a change that is live (not set aside) and later in the queue is about the same row.
-function newerQueued(target: NutritionOperation, queue: NutritionOperation[]) {
-  const at = queue.findIndex((op) => op.id === target.id);
-  return queue
-    .slice(at + 1)
-    .some((op) => !deadLettered(op) && rowKeyOf(op) === rowKeyOf(target));
-}
 // Whether a later queued change must stay behind an earlier one that is held back: it is about the
 // same row, or carries the earlier row's id (a log of the food it creates, a meal of its foods).
 function dependsOn(earlier: NutritionOperation, later: NutritionOperation) {
@@ -582,10 +576,43 @@ function dependsOn(earlier: NutritionOperation, later: NutritionOperation) {
   const id = earlier.payload.id;
   return typeof id === 'string' && JSON.stringify(later.payload).includes(id);
 }
-const sameRequest = (
-  earlier: NutritionState['http'][number],
-  later: NutritionState['http'][number],
-) => earlier.kind === later.kind && earlier.date === later.date;
+type HttpRequest = NutritionState['http'][number];
+// The row an http request is about. `complete` is per day, `targets` and `restrictions` are one
+// row each, `plan-link` is per planned meal, `meal-status` per meal type and day (the key its
+// enqueue coalesces on). A request that names no row is its own row, matched to nothing.
+const HTTP_KINDS: Record<HttpRequest['kind'], string> = {
+  complete: 'food logging complete',
+  targets: 'target',
+  restrictions: 'restriction',
+  'plan-link': 'meal link',
+  'meal-status': 'meal skip',
+};
+export function httpRowKeyOf(op: HttpRequest) {
+  const fields: unknown[] =
+    op.kind === 'complete'
+      ? [op.date]
+      : op.kind === 'plan-link'
+        ? [op.payload.planMealId]
+        : op.kind === 'meal-status'
+          ? [op.date, op.payload.mealTypeId]
+          : [];
+  if (fields.some((field) => typeof field !== 'string' || !field)) {
+    return `request:${op.id}`;
+  }
+  return `${op.kind}:${JSON.stringify(fields)}`;
+}
+const sameRequest = (earlier: HttpRequest, later: HttpRequest) =>
+  httpRowKeyOf(earlier) === httpRowKeyOf(later);
+// Set-aside requests a later accepted one makes obsolete (same row, earlier in the queue).
+function requestsReplacedBy(done: HttpRequest, queue: HttpRequest[]) {
+  const at = queue.findIndex((op) => op.id === done.id);
+  return new Set(
+    queue
+      .slice(0, Math.max(at, 0))
+      .filter((op) => deadLettered(op) && sameRequest(op, done))
+      .map((op) => op.id),
+  );
+}
 // A request that waits on a change still in the queue (held, set aside or behind one): `plan-link`
 // carries a saved meal's id, so it stays back while that meal is unsent. I chose the payload read
 // over holding every request, so a refused food change does not stop an unrelated target or
@@ -1641,10 +1668,17 @@ export class NutritionStore {
       const target = state.operations.find((op) => op.id === id && deadLettered(op));
       // A newer change to the same row is queued or already going up: sending this one after it
       // would put the older value over it. It is dropped, and the person is told (#4726).
-      if (target && newerQueued(target, state.operations)) {
+      if (supersededOnRetry(state.operations, id, (a, b) => rowKeyOf(a) === rowKeyOf(b))) {
         return {
           operations: state.operations.filter((op) => op.id !== id),
-          setAside: addNotice(state.setAside, replacedNotice(kindOf(target))),
+          setAside: addNotice(state.setAside, replacedNotice(kindOf(target!))),
+        };
+      }
+      const request = supersededOnRetry(state.http, id, sameRequest);
+      if (request) {
+        return {
+          http: state.http.filter((op) => op.id !== id),
+          setAside: addNotice(state.setAside, replacedNotice(HTTP_KINDS[request.kind])),
         };
       }
       return {
@@ -2126,7 +2160,15 @@ export class NutritionStore {
     if (generation !== this.generation) {
       return 'done';
     }
-    await this.write((state) => ({ http: state.http.filter((x) => x.id !== op.id) }));
+    await this.write((state) => {
+      const older = requestsReplacedBy(op, state.http);
+      return {
+        http: state.http.filter((x) => x.id !== op.id && !older.has(x.id)),
+        ...(older.size
+          ? { setAside: addNotice(state.setAside, replacedNotice(HTTP_KINDS[op.kind])) }
+          : {}),
+      };
+    });
     this.changed();
     return 'done';
   }

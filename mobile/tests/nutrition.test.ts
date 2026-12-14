@@ -1226,7 +1226,7 @@ function targetsServer(f: ReturnType<typeof fixture>) {
   };
   let seq = 950;
   const make = () => new NutritionStore(f.storage, connection, () => id(seq++));
-  return { puts, make };
+  return { puts, make, connection };
 }
 
 test('a decimal calorie target is queued, sent and read back as whole kcal (#3670)', async () => {
@@ -1641,4 +1641,96 @@ test('every outbox domain has a row-key entry (#4726)', () => {
   const domains = domainSchema.options;
   assert.ok(domains.length >= 7);
   assert.deepEqual(Object.keys(ROW_KEYS).sort(), [...domains].sort());
+});
+
+// #4726 round 5: http requests carry row keys (complete: kind + date, targets and restrictions:
+// kind, plan-link: planMealId), and a newer accepted request drops an older set-aside one.
+test('complete false set aside, then true accepted: Retry leaves the day complete (#4726)', async () => {
+  const f = fixture();
+  const store = await ready(f);
+  let refuseFalse = true;
+  const originalPost = f.connection.post;
+  f.connection.post = async (path, body) => {
+    if (
+      refuseFalse &&
+      path.endsWith('food-logging-complete') &&
+      (body as { complete: boolean }).complete === false
+    ) {
+      throw new ApiError(422, undefined, undefined, path, true);
+    }
+    return originalPost(path, body);
+  };
+  await store.queueHttp('complete', date, { date, complete: false });
+  await syncTimes(store, 6, f);
+  const older = store.getSnapshot().http[0];
+  assert.deepEqual(store.failed().map((item) => item.id), [older.id], 'the request is set aside');
+  refuseFalse = false;
+  await store.queueHttp('complete', date, { date, complete: true });
+  await syncTimes(store, 2, f);
+  assert.equal(f.completions.has(date), true);
+  assert.equal(store.getSnapshot().http.length, 0, 'the older request went with the newer one');
+  assert.match(store.getSnapshot().setAside.join(), /older food logging complete was replaced/);
+  await store.retryRejected(older.id);
+  await syncTimes(store, 2, f);
+  assert.equal(f.completions.has(date), true, 'the day stays complete');
+});
+test('Retry of a set-aside complete request is dropped while a newer one is queued (#4726)', async () => {
+  const f = fixture();
+  const store = await ready(f);
+  let refuseFalse = true;
+  const originalPost = f.connection.post;
+  const posted: boolean[] = [];
+  f.connection.post = async (path, body) => {
+    if (path.endsWith('food-logging-complete')) {
+      posted.push((body as { complete: boolean }).complete);
+      if (refuseFalse && (body as { complete: boolean }).complete === false) {
+        throw new ApiError(422, undefined, undefined, path, true);
+      }
+    }
+    return originalPost(path, body);
+  };
+  await store.queueHttp('complete', date, { date, complete: false });
+  await syncTimes(store, 6, f);
+  const older = store.getSnapshot().http[0];
+  refuseFalse = false;
+  f.online(false);
+  await store.queueHttp('complete', date, { date, complete: true });
+  await store.retryRejected(older.id);
+  assert.deepEqual(store.getSnapshot().http.map((op) => op.id === older.id), [false]);
+  assert.match(store.getSnapshot().setAside.join(), /older food logging complete was replaced/);
+  f.online(true);
+  await syncTimes(store, 2, f);
+  assert.equal(f.completions.has(date), true);
+  assert.equal(posted.filter((value) => value === false).length, 5, 'only the five refusals');
+});
+test('targets: a newer accepted request drops the older set-aside one (#4726)', async () => {
+  const f = fixture();
+  const server = targetsServer(f);
+  let clock = Date.parse(date + 'T03:00:00Z');
+  let seq = 970;
+  const store = new NutritionStore(f.storage, server.connection, () => id(seq++), () => {}, () => clock);
+  await store.initialize();
+  const original = server.connection;
+  let refuse = true;
+  const put = original.put;
+  original.put = async (path, body) => {
+    if (refuse) {
+      throw new ApiError(422, undefined, undefined, path, true);
+    }
+    return put(path, body);
+  };
+  await store.queueHttp('targets', date, { proteinG: 80 });
+  await syncTimes(store, 6, { later: () => void (clock += 40 * 60_000) });
+  const older = store.getSnapshot().http[0];
+  assert.deepEqual(store.failed().map((item) => item.id), [older.id]);
+  refuse = false;
+  await store.queueHttp('targets', date, { proteinG: 120 });
+  await syncTimes(store, 2, { later: () => void (clock += 40 * 60_000) });
+  assert.equal(store.getSnapshot().http.length, 0);
+  assert.match(store.getSnapshot().setAside.join(), /older target was replaced/);
+  const sentBefore = server.puts.length;
+  await store.retryRejected(older.id);
+  await syncTimes(store, 1, { later: () => void (clock += 40 * 60_000) });
+  assert.equal(server.puts.length, sentBefore, 'the older targets are never re-sent');
+  assert.equal(server.puts.at(-1)?.proteinG, 120);
 });

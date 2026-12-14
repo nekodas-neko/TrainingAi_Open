@@ -4,6 +4,10 @@ import {
   HealthStore,
   overlayBody,
   overlaySleep,
+  HEALTH_DOMAINS,
+  SUBJECTS,
+  subject,
+  type HealthOperation,
 } from '../src/features/health/data/HealthStore.ts';
 import { bodySpec, sleepSchema } from '../src/features/health/data/models.ts';
 import { manualNightWindow } from '../src/features/health/data/manual-night.ts';
@@ -1003,6 +1007,7 @@ async function setAsideWeight(f: ReturnType<typeof fixture>, store: ReturnType<R
   }
   (f.connection as { post: unknown }).post = post;
   assert.equal(store.failed().length, 1);
+  assert.match(store.getSnapshot().setAside.join(' '), /One weight entry was kept on this phone only/);
   return { post, older: store.failed()[0].id };
 }
 
@@ -1042,4 +1047,24 @@ test('Retry on a set-aside weight drops it while the newer weight is in flight (
   assert.equal(store.getSnapshot().operations.length, 0);
   assert.ok(!f.mutations.some((m) => m.id === older && m.payload.weightKg === 80.5));
   assert.equal(f.mutations.at(-1)?.payload.weightKg, 81, 'the server ends on the newer value');
+});
+
+// #4726 round 5: every Health domain declares its row key, and a change that names none is its own row.
+test('every Health domain has an explicit row-key entry (#4726)', () => {
+  assert.deepEqual(Object.keys(SUBJECTS).sort(), [...HEALTH_DOMAINS].sort());
+});
+test('Health row keys: a night is keyed by its wake date, an unnamed change by its own id (#4726)', () => {
+  const op = (domain: HealthOperation['domain'], date: string, payload: Record<string, unknown>, n: number) =>
+    ({ id: `20000000-0000-4000-8000-${String(n).padStart(12, '0')}`, domain, date, payload }) as HealthOperation;
+  const a = op('manual_sleep', '2026-10-10', { id: 'night-a' }, 1);
+  const b = op('manual_sleep', '2026-10-10', { id: 'night-b' }, 2);
+  const c = op('manual_sleep', '2026-10-11', { id: 'night-a' }, 3);
+  assert.equal(subject(a), subject(b), 'two nights for one wake date are one row on the server');
+  assert.notEqual(subject(a), subject(c));
+  const bed1 = op('manual_bedtime', '2026-10-10', { at: null }, 4);
+  const bed2 = op('manual_bedtime', '2026-10-10', { at: null }, 5);
+  assert.notEqual(subject(bed1), subject(bed2), 'never domain:date');
+  const noId = op('partial_night', '2026-10-10', {}, 6);
+  const noId2 = op('partial_night', '2026-10-10', {}, 7);
+  assert.notEqual(subject(noId), subject(noId2));
 });
