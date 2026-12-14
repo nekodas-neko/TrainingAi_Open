@@ -9,6 +9,10 @@ import {
 // which queued rows the server has given up on, how the card words them, and what Retry and
 // Discard do to the queue. The rule for when a row is given up on is `core/sync/set-aside.ts`,
 // shared by every Preview outbox.
+// A recording in progress this version could not open: copied aside whole, kept on this phone (#4725).
+export const KEPT_RECORDING_LABEL = 'A recording could not be opened by this version';
+export const KEPT_RECORDING_DETAIL =
+  'It is kept on this phone, and a newer version brings it back. Discard removes it.';
 type Refusal = { attempts: number; error: string; at: number; retryAt?: number };
 type Queued = {
   pending: boolean;

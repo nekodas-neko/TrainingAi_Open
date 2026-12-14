@@ -12,6 +12,7 @@ function memory() {
     get: async (key: string) => values.get(key) ?? null,
     set: async (key: string, value: string) => void values.set(key, value),
     remove: async (key: string) => void values.delete(key),
+    keys: async (prefix: string) => [...values.keys()].filter((name) => name.startsWith(prefix)).sort(),
   };
 }
 type Mutation = { id: string };
@@ -127,4 +128,104 @@ test('home: one unreadable queued change is set aside, the rest upload and new w
   assert.equal(listed[0].label, UNREADABLE_LABEL);
   await store.discardRejected(listed[0].id, true);
   assert.equal(JSON.parse(storage.values.get('home.v1')!).unreadable.length, 0);
+});
+
+const activityType = { id: 'treadmill', label: 'Treadmill', icon: 'PersonSimpleWalk', isDistanceBased: false };
+const activityConnection = {
+  origin,
+  userId: 'one',
+  timezone: 'Australia/Brisbane',
+  get: async () => ({ activityLogs: [] }),
+  post: async () => ({ processed: 1, errors: [] }),
+} as unknown as AccountConnection;
+const activityNow = () => Date.parse('2026-10-12T12:00:00+10:00');
+
+// A recording in progress as a build of this version saved it, then changed so it no longer reads.
+async function unreadableRecording(storage: ReturnType<typeof memory>) {
+  const { ActivityStore } = await import('../src/features/activities/data/ActivityStore.ts');
+  const writer = new ActivityStore(storage, activityConnection, () => id(500), () => {}, activityNow);
+  await writer.initialize();
+  await writer.start(activityType);
+  const saved = JSON.parse(storage.values.get('activities.v1')!);
+  const readable = JSON.stringify(saved);
+  const unreadable = JSON.stringify({ ...saved, session: { ...saved.session, mode: 'from-a-newer-build' } });
+  storage.values.set('activities.v1', unreadable);
+  storage.values.set('activities.route.v1', '{"route":"kept"}');
+  return { readable, unreadable };
+}
+
+test('activities: a recording that no longer parses is copied aside raw and the store opens without it', async () => {
+  const { ActivityStore } = await import('../src/features/activities/data/ActivityStore.ts');
+  const { KEPT_RECORDING_LABEL } = await import('../src/features/activities/data/sync-health.ts');
+  const { keptItems } = await import('../src/core/sync/kept-record.ts');
+  const storage = memory();
+  const { unreadable } = await unreadableRecording(storage);
+  let seq = 600;
+  const store = new ActivityStore(storage, activityConnection, () => id(seq++), () => {}, activityNow);
+  await store.initialize();
+  const state = store.getSnapshot();
+  assert.equal(state.ready, true);
+  assert.equal(state.session, null);
+  assert.equal(state.kept.length, 1);
+  assert.equal(storage.values.get(state.kept[0].id), unreadable, 'the copy is byte for byte the original');
+  assert.equal(
+    storage.values.get(`activities.route.v1:unreadable:${state.kept[0].at}`),
+    '{"route":"kept"}',
+    'its route is kept too',
+  );
+  assert.equal(keptItems('unreadable', state.kept, KEPT_RECORDING_LABEL, 'x')[0].label, KEPT_RECORDING_LABEL);
+  await store.start(activityType); // a new write works
+  assert.notEqual(store.getSnapshot().session, null);
+  // Opening again before a write reuses the copy rather than adding another.
+  const again = new ActivityStore(storage, activityConnection, () => id(seq++), () => {}, activityNow);
+  await again.initialize();
+  assert.equal(
+    [...storage.values.keys()].filter((name) => name.startsWith('activities.v1:unreadable:')).length,
+    1,
+  );
+  await store.discardUnreadable(state.kept[0].id);
+  assert.equal(store.getSnapshot().kept.length, 0);
+  assert.equal(storage.values.get(state.kept[0].id), undefined);
+});
+
+test('activities: a failed copy keeps the store closed and writes nothing', async () => {
+  const { ActivityStore } = await import('../src/features/activities/data/ActivityStore.ts');
+  const storage = memory();
+  const { unreadable } = await unreadableRecording(storage);
+  const sets: string[] = [];
+  const failing = {
+    ...storage,
+    set: async (name: string, value: string) => {
+      sets.push(name);
+      if (name.includes(':unreadable:')) {
+        throw new Error('disk full');
+      }
+      await storage.set(name, value);
+    },
+  };
+  const store = new ActivityStore(failing, activityConnection, () => id(650), () => {}, activityNow);
+  await store.initialize();
+  assert.equal(store.getSnapshot().ready, false);
+  assert.ok(store.getSnapshot().error);
+  assert.equal(storage.values.get('activities.v1'), unreadable, 'the original is untouched');
+  assert.deepEqual(sets.filter((name) => !name.includes(':unreadable:')), []);
+});
+
+test('activities: a kept recording that reads again is restored and its copy removed after the write', async () => {
+  const { ActivityStore } = await import('../src/features/activities/data/ActivityStore.ts');
+  const storage = memory();
+  const { readable } = await unreadableRecording(storage);
+  // The record now on disk has no recording; the kept copy is one this version can read.
+  const onDisk = JSON.parse(readable);
+  storage.values.set('activities.v1', JSON.stringify({ ...onDisk, session: null }));
+  storage.values.set('activities.v1:unreadable:5', readable);
+  storage.values.set('activities.route.v1:unreadable:5', '{"route":"kept"}');
+  storage.values.delete('activities.route.v1');
+  const store = new ActivityStore(storage, activityConnection, () => id(660), () => {}, activityNow);
+  await store.initialize();
+  assert.notEqual(store.getSnapshot().session, null);
+  assert.equal(JSON.parse(storage.values.get('activities.v1')!).session.id, onDisk.session.id);
+  assert.equal(storage.values.has('activities.v1:unreadable:5'), false);
+  assert.equal(storage.values.has('activities.route.v1:unreadable:5'), false);
+  assert.equal(store.getSnapshot().kept.length, 0);
 });
