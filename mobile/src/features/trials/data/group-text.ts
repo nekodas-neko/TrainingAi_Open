@@ -1,4 +1,5 @@
 import { formatCount } from '@trainingai/shared/format/number';
+import { formatBpm, formatMs } from '@trainingai/shared/format/units';
 import { plural } from '@trainingai/shared/format/plural';
 import type { GroupFigure } from '@trainingai/shared/health/grouped-comparison';
 
@@ -20,7 +21,7 @@ export function figureText(figure: GroupFigure, noun: [string, string], render: 
   return `${render(figure.mean)} (${plural(figure.n, noun[0], noun[1])})`;
 }
 
-export const bpm = (n: number) => `${formatCount(n)} bpm`;
-export const ms = (n: number) => `${formatCount(n)} ms`;
+export const bpm = formatBpm;
+export const ms = formatMs;
 export const minutes = (n: number) => `${formatCount(n)} min`;
 
