@@ -87,6 +87,7 @@ import { ReadinessLiftsTrialScreen } from '../features/trials/screens/ReadinessL
 import { BestTimeTrialScreen } from '../features/trials/screens/BestTimeTrialScreen';
 import { LastMealTrialScreen } from '../features/trials/screens/LastMealTrialScreen';
 import { BestEffortsTrialScreen } from '../features/trials/screens/BestEffortsTrialScreen';
+import { RecompLensTrialScreen } from '../features/trials/screens/RecompLensTrialScreen';
 import { SleepRegularityTrialScreen } from '../features/trials/screens/SleepRegularityTrialScreen';
 import { ProteinByMealTrialScreen } from '../features/trials/screens/ProteinByMealTrialScreen';
 import { StreaksTrialScreen } from '../features/trials/screens/StreaksTrialScreen';
@@ -427,6 +428,8 @@ function AppShell() {
         return <LastMealTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-best-efforts':
         return <BestEffortsTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-recomp-lens':
+        return <RecompLensTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-sleep-regularity':
         return <SleepRegularityTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-protein':

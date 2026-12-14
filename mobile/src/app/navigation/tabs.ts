@@ -63,4 +63,5 @@ export type MoreDetail =
   | 'more-trial-readiness-lifts'
   | 'more-trial-best-time'
   | 'more-trial-last-meal'
-  | 'more-trial-best-efforts';
+  | 'more-trial-best-efforts'
+  | 'more-trial-recomp-lens';

@@ -211,6 +211,13 @@ export const TRIALS = [
       'Your fastest 1 km and 5 km inside a run over the last 90 days, as the bests you set along the way, each with its date and run, and a note when one is new this month.',
     screen: 'more-trial-best-efforts',
   },
+  {
+    id: 'recomp-lens',
+    name: 'Recomp lens',
+    sentence:
+      'The change in your weight, waist and, when you weigh in on a scale, fat-free mass and skeletal muscle over the last 8 and 12 weeks, side by side.',
+    screen: 'more-trial-recomp-lens',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
