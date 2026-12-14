@@ -10,14 +10,14 @@ import { isNightProvisional, isRingRollupNight } from "@/lib/sleep/provisional";
 const DEFAULT_DAYS = 30;
 const MAX_DAYS = 60;
 
-export async function GET(req?: Request) {
+export async function GET(req: Request) {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const tz = session.user.timezone ?? DEFAULT_TZ;
   const now = new Date();
   const to   = formatInTimeZone(now, tz, "yyyy-MM-dd");
-  const asked = Number(req ? new URL(req.url).searchParams.get("days") : null);
+  const asked = Number(new URL(req.url).searchParams.get("days"));
   const days = Number.isInteger(asked) && asked > DEFAULT_DAYS && asked <= MAX_DAYS ? asked : DEFAULT_DAYS;
   const from = shiftDateStr(to, -days);
 

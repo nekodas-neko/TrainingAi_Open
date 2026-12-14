@@ -23,7 +23,7 @@ describe('/api/sleep-sessions days (#4734)', () => {
   afterEach(() => { vi.useRealTimers() })
 
   it('reads 30 days by default and up to 60 on request, and ignores anything else', async () => {
-    await GET()
+    await get('')
     await get('')
     await get('?days=56')
     await get('?days=60')

@@ -81,7 +81,7 @@ describe.each(CASES)('local-day windows — $tz', ({ tz, now, d30, d90, d180 }) 
   })
 
   it('sleep-sessions reads the last 30 local days', async () => {
-    await sleepSessions()
+    await sleepSessions(new Request('http://localhost/api/sleep-sessions'))
     expect(first('listSleepSessions')[1]).toBe(d30)
   })
 })
