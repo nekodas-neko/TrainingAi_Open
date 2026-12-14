@@ -142,6 +142,26 @@ export const TRIALS = [
       'The last complete week beside the one before: your weight trend, your average logged intake and the days logging was marked complete.',
     screen: 'more-trial-weekly-reality-check',
   },
+  {
+    id: 'rep-range-records',
+    name: 'Rep-range records',
+    sentence:
+      'For one main lift, the heaviest weight you lifted at 1 to 12 reps with its date, and which of those you set in the last 30 days.',
+    screen: 'more-trial-rep-records',
+  },
+  {
+    id: 'record-age',
+    name: 'Time since each record',
+    sentence: 'Your main lifts sorted by how many days it has been since their best estimated one-rep max, with the best and its date.',
+    screen: 'more-trial-record-age',
+  },
+  {
+    id: 'sleep-debt',
+    name: 'Sleep debt',
+    sentence:
+      'You type how much sleep you aim for; the last 7 and 14 nights then show as one running gap to that target, with a pause for illness or travel.',
+    screen: 'more-trial-sleep-debt',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

@@ -62,6 +62,11 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'friends-reactions': () => [{ path: reactionsSpec.path }, { path: unseenSpec(null).path, queryMatches: () => true }],
   // The challenge list and every saved scoreboard share one path (the scoreboard is `?id=`), so one view takes them all.
   'friends-challenges': challengeViews,
+  // Reads the records list and each lift's history, both views the exercise sheet reads too, so there is nothing of its own to forget.
+  'rep-range-records': () => [],
+  'record-age': () => [],
+  // The sleep nights are the app's own; the typed need and the pauses stay on the phone under the trial's own key.
+  'sleep-debt': () => [],
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);

@@ -77,6 +77,9 @@ import { SelfExperimentTrialScreen } from '../features/trials/screens/SelfExperi
 import { StrengthLevelsTrialScreen } from '../features/trials/screens/StrengthLevelsTrialScreen';
 import { YourMonthTrialScreen } from '../features/trials/screens/YourMonthTrialScreen';
 import { PlateLoaderTrialScreen } from '../features/trials/screens/PlateLoaderTrialScreen';
+import { RepRangeRecordsTrialScreen } from '../features/trials/screens/RepRangeRecordsTrialScreen';
+import { RecordAgeTrialScreen } from '../features/trials/screens/RecordAgeTrialScreen';
+import { SleepDebtTrialScreen } from '../features/trials/screens/SleepDebtTrialScreen';
 import { SleepRegularityTrialScreen } from '../features/trials/screens/SleepRegularityTrialScreen';
 import { ProteinByMealTrialScreen } from '../features/trials/screens/ProteinByMealTrialScreen';
 import { StreaksTrialScreen } from '../features/trials/screens/StreaksTrialScreen';
@@ -397,6 +400,12 @@ function AppShell() {
         return <StrengthLevelsTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-plates':
         return <PlateLoaderTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-rep-records':
+        return <RepRangeRecordsTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-record-age':
+        return <RecordAgeTrialScreen key={accountKey} onBack={back} />;
+      case 'more-trial-sleep-debt':
+        return <SleepDebtTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-sleep-regularity':
         return <SleepRegularityTrialScreen key={accountKey} onBack={back} />;
       case 'more-trial-protein':
