@@ -6,6 +6,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.544.0",
+    date: "2026-12-14",
+    changes: [
+      "TrainingAi Preview: more Trials, each off until you switch it on: a plate loader with a table of percent of a one-rep max, sleep regularity, protein by meal, streaks beyond lifting (protein, sleep and steps, with missed days allowed), race times and paces, and a weekly reality check that sets last week's weight trend and logged intake beside the week before. This needs the new Preview build and this server release.",
+      "TrainingAi Preview: friends can cheer each other's records and workouts, and start a 7-day challenge with up to three friends (sessions or volume, scored from finished workouts on the server). The creator can cancel a challenge, and anyone can hold up to ten unanswered invites at once. Declining, leaving and rematching ask first. This needs the new Preview build and this server release, which adds tables for reactions and challenges (nothing is changed or deleted).",
+      "TrainingAi Preview: Trials read clearly with TalkBack. The Keep and Drop buttons say which trial they belong to, figures have their units, plain words replace terms such as median, and a failed read says so instead of showing nothing. Self-experiment End, Clear and Restart ask first. This needs the new Preview build.",
+      "TrainingAi Preview: the app does less work. Nutrition opens with one read instead of one per saved day, Home saves its views in one go, start-up skips a database step it did not need, and Home, the workout log and the tabs stop redrawing for data they do not show. The exercise library draws only the rows on screen. This needs the new Preview build.",
+      "TrainingAi Preview: a negative T-score or Z-score can be typed with a new ± key, and the ring scan is stopped only once the phone has started it. This needs the new Preview build.",
+      "Both apps: the meal-plan allergy filter catches oats, oatcakes, wheat-based sauces and more wheat and soy words, and keeps foods such as dry ginger ale that only look like an allergy word (this release adds words to the allergy lists in the database; nothing is changed or deleted).",
+      "Both apps: removing a friend now removes every link between you, and two people asking each other at the same moment become friends once. A deleted workout log no longer feeds a baseline, a set sent twice counts once in your totals, and a workout session is counted once when its first sets arrive together.",
+      "Behind the scenes: fixes from the daily security review. Every write in the friends, challenges and set-logging code checks the owner, friends' answers are never cached, hidden characters are removed from names, and the stored one-rep-max rewrite only ever writes your own records and says plainly when it stops. Nothing else you see changes.",
+    ],
+  },
+  {
     version: "1.543.0",
     date: "2026-12-13",
     changes: [
