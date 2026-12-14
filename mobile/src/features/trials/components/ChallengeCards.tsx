@@ -1,4 +1,5 @@
-import { AppButton, AppText, Badge, Card, Skeleton, Stack } from '../../../shared/ui';
+import { useState } from 'react';
+import { AppButton, AppText, Badge, Card, ConfirmationCard, Sheet, Skeleton, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import type { TrialGate } from '../data/trial-state';
 import { useTrialResource } from '../data/useTrialResource';
@@ -20,6 +21,7 @@ type Controls = {
   onAccept: (id: string) => void;
   onDecline: (id: string) => void;
   onLeave: (id: string) => void;
+  onCancel: (id: string) => void;
   onRematch: (metric: ChallengeSummary['metric'], inviteeIds: string[]) => void;
 };
 
@@ -113,6 +115,7 @@ export function ChallengeCard({
   const board = useTrialResource(scoreboardSpec(challenge.id), gate);
   const rows = board.data?.rows ?? [];
   const busy = controls.busyKey === challenge.id;
+  const [confirming, setConfirming] = useState(false);
   return (
     <Card>
       <Stack gap="md">
@@ -136,10 +139,28 @@ export function ChallengeCard({
             busy={busy}
             onPress={() => controls.onRematch(challenge.metric, rematchInvitees(rows))}
           />
+        ) : challenge.isCreator ? (
+          // The creator's own challenge is ended, not left: the button keeps Leave's place.
+          <AppButton title="Cancel challenge" variant="ghost" disabled={controls.busyKey !== null} busy={busy} onPress={() => setConfirming(true)} />
         ) : (
           <AppButton title="Leave challenge" variant="ghost" disabled={controls.busyKey !== null} busy={busy} onPress={() => controls.onLeave(challenge.id)} />
         )}
         <Problem controls={controls} id={challenge.id} />
+        <Sheet visible={confirming} title="Cancel challenge" onClose={() => setConfirming(false)}>
+          <ConfirmationCard
+            title="Cancel this challenge?"
+            message="It ends now and disappears for everyone in it. This can’t be undone."
+            confirmLabel="Cancel challenge"
+            cancelLabel="Keep it"
+            danger
+            busy={busy}
+            onConfirm={() => {
+              setConfirming(false);
+              controls.onCancel(challenge.id);
+            }}
+            onCancel={() => setConfirming(false)}
+          />
+        </Sheet>
       </Stack>
     </Card>
   );

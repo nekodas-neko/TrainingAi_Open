@@ -68,6 +68,7 @@ function fixture() {
     post: async (path, body) => {
       state.requests.push({ method: 'POST', path, body });
       if (state.fail) throw state.fail;
+      if (path.endsWith('/cancel')) state.list = [];
       if (path === '/api/friends/challenges') state.list = [...state.list, summary({ id: id(101) })];
       if (state.failAfter) throw state.failAfter;
       return { id: id(101), ok: true };
@@ -106,10 +107,12 @@ test('accept, decline and leave post to the challenge’s own path with no body'
   await f.actions.accept(id(100));
   await f.actions.decline(id(100));
   await f.actions.leave(id(100));
+  await f.actions.cancel(id(100));
   assert.deepEqual(writes(f).map((r) => [r.method, r.path, r.body]), [
     ['POST', `/api/friends/challenges/${id(100)}/accept`, undefined],
     ['POST', `/api/friends/challenges/${id(100)}/decline`, undefined],
     ['POST', `/api/friends/challenges/${id(100)}/leave`, undefined],
+    ['POST', `/api/friends/challenges/${id(100)}/cancel`, undefined],
   ]);
 });
 
@@ -124,9 +127,11 @@ test('bad input is refused before anything is sent', async () => {
 });
 
 test('every refusal has its own plain words and says nothing was changed; an unclear failure says so', () => {
-  const cases: [unknown, 'create' | 'accept' | 'decline' | 'leave', RegExp][] = [
+  const cases: [unknown, 'create' | 'accept' | 'decline' | 'leave' | 'cancel', RegExp][] = [
     [refused(404, 'Challenge not found'), 'create', /no longer a friend.*Nothing was changed/],
     [refused(404, 'Challenge not found'), 'accept', /isn’t there any more.*Nothing was changed/],
+    [refused(409, 'One of those friends can’t take another challenge right now.'), 'create', /can’t take another challenge.*Nothing was changed/],
+    [refused(404, 'Challenge not found'), 'cancel', /isn’t there any more.*Nothing was changed/],
     [refused(409, 'Too many'), 'create', /most challenges running.*Nothing was changed/],
     [refused(429, 'Too many requests'), 'accept', /Too many tries.*Nothing was changed/],
     [refused(401, 'Unauthorized'), 'leave', /sign-in has run out/],
@@ -150,6 +155,18 @@ test('a refusal leaves the list as it was; a failure that may have gone through 
   await assert.rejects(f.actions.create('sessions', [ben]));
   assert.ok(f.state.requests.filter((r) => r.method === 'GET').length > readsBefore, 'it asked the server what is true');
   assert.equal(f.resources.state(challengesSpec).data!.challenges.length, 2, 'and now shows the challenge the server holds');
+});
+
+test('cancelling refreshes the list to show what the server now holds', async () => {
+  const f = fixture();
+  await f.resources.load(challengesSpec);
+  assert.equal(f.resources.state(challengesSpec).data!.challenges.length, 1);
+  await f.actions.cancel(id(100));
+  assert.equal(f.resources.state(challengesSpec).data!.challenges.length, 0, 'the cancelled challenge is gone from the list');
+  await assert.rejects(f.actions.cancel('../friends'), TrainerRefusal);
+  f.state.fail = refused(404, 'Challenge not found');
+  await assert.rejects(f.actions.cancel(id(100)));
+  assert.equal(writes(f).length, 2, 'a bad id sent nothing; a refused cancel was sent once');
 });
 
 test('one write at a time', async () => {
