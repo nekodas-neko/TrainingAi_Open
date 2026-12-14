@@ -97,6 +97,10 @@ export type StrapState = {
   refused: number;
   /** Samples the outbox's four-hour cap cut while offline (#4565); Data & Sync says so too. */
   cut: number;
+  /** Samples held in memory only because the saved queue could not be read (#4719). */
+  unsaved: number;
+  /** Batches the server kept refusing, set aside for Sync health (#4719). */
+  setAside: number;
 };
 type Timers = { set(run: () => void, ms: number): unknown; clear(handle: unknown): void };
 export type StrapDeps = {
@@ -165,6 +169,8 @@ export class StrapSession {
       queued: 0,
       refused: 0,
       cut: 0,
+      unsaved: 0,
+      setAside: 0,
     };
   }
 
@@ -234,12 +240,35 @@ export class StrapSession {
     if (this.outbox) this.publishQueued(this.outbox.sync());
   }
 
+  /** What Sync health lists for the strap, and its Retry and Discard (#4719). */
+  failed() {
+    return this.outbox?.failed() ?? [];
+  }
+  retryState(id: string) {
+    return this.outbox?.retryState(id) ?? 'synced';
+  }
+  async retryRejected(id: string) {
+    const outbox = this.outbox;
+    await outbox?.retryRejected(id);
+    this.publishQueued(null);
+  }
+  async discardRejected(id: string) {
+    await this.outbox?.discardRejected(id);
+    this.publishQueued(null);
+  }
+
   /** Publishes what the outbox still holds once `after` settles; zero with no account. */
   private publishQueued(after: Promise<unknown> | null) {
     const outbox = this.outbox;
     if (!outbox) {
-      if (this.current.queued !== 0 || this.current.refused !== 0 || this.current.cut !== 0)
-        this.publish({ queued: 0, refused: 0, cut: 0 });
+      if (
+        this.current.queued !== 0 ||
+        this.current.refused !== 0 ||
+        this.current.cut !== 0 ||
+        this.current.unsaved !== 0 ||
+        this.current.setAside !== 0
+      )
+        this.publish({ queued: 0, refused: 0, cut: 0, unsaved: 0, setAside: 0 });
       return;
     }
     const update = () => {
@@ -248,8 +277,16 @@ export class StrapSession {
       const queued = outbox.pending();
       const refused = outbox.refusedSamples();
       const cut = outbox.cutSamples();
-      if (queued !== this.current.queued || refused !== this.current.refused || cut !== this.current.cut)
-        this.publish({ queued, refused, cut });
+      const unsaved = outbox.unsavedSamples();
+      const setAside = outbox.failed().length;
+      if (
+        queued !== this.current.queued ||
+        refused !== this.current.refused ||
+        cut !== this.current.cut ||
+        unsaved !== this.current.unsaved ||
+        setAside !== this.current.setAside
+      )
+        this.publish({ queued, refused, cut, unsaved, setAside });
     };
     // At once, so a new account never shows the previous account's count while its upload runs.
     update();

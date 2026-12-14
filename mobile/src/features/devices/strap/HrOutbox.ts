@@ -4,6 +4,16 @@ import type { AccountConnection } from '../../account/session.ts';
 import { ApiError, isValidationRejection } from '../../account/api/client.ts';
 import { MAX_RR_PER_SAMPLE } from '@trainingai/shared/devices/hr-sample-limits';
 import { reportError } from '../../../core/reporting/index.ts';
+import { loadSavedQueue, type SafeLoadOptions } from '../../../core/sync/safe-queue-load.ts';
+import {
+  countRefusal,
+  deadLettered,
+  failedItem,
+  rejectionSchema,
+  type FailedItem,
+  type Rejection,
+  type RetryState,
+} from '../../../core/sync/set-aside.ts';
 
 // Strap samples are saved on the phone first, then sent to `/api/hr-ingest`, the route the current
 // app's strap service posts to. The server stores them in `oura_heartrate` as `chest_strap` and
@@ -20,6 +30,14 @@ const sample = z.object({
   rr: z.array(z.number().int()).max(MAX_RR_PER_SAMPLE),
 });
 export type StrapSample = z.infer<typeof sample>;
+// A batch the server refused (a 400 or 413), kept with its count of refusals (#4719). Until it is
+// set aside it is retried on later uploads; once set aside it waits for Sync health's Retry/Discard.
+const heldBatch = z.object({
+  id: z.string(),
+  samples: z.array(sample),
+  rejected: rejectionSchema,
+});
+type HeldBatch = { id: string; samples: StrapSample[]; rejected: Rejection };
 const saved = z.object({
   version: z.literal(1),
   origin: z.string(),
@@ -27,6 +45,7 @@ const saved = z.object({
   samples: z.array(sample),
   // Older saved copies have none: absent reads as zero.
   cut: z.number().int().nonnegative().default(0),
+  held: z.array(heldBatch).default([]),
 });
 
 export class HrOutbox {
@@ -36,30 +55,70 @@ export class HrOutbox {
   private uploading: Promise<void> | null = null;
   private refused = 0;
   private cut = 0;
+  private held: HeldBatch[] = [];
+  /** True once the saved queue has been read, so what is in memory can be written without loss. */
+  private durable = false;
+  /** Samples taken before the first good read; they are written as soon as it succeeds. */
+  private heldInMemory = false;
   constructor(
     private storage: ScopedStorage,
     private connection: Pick<AccountConnection, 'origin' | 'userId' | 'post'>,
     private onUploaded: () => void = () => {},
+    private options: SafeLoadOptions = {},
   ) {}
 
-  private load() {
-    return (this.loaded ??= (async () => {
-      const raw = await this.storage.get(key).catch(() => null);
-      const parsed = raw ? saved.safeParse(JSON.parse(raw)) : null;
-      // Another account's samples are never uploaded as this one's.
-      if (
-        parsed?.success &&
-        parsed.data.origin === this.connection.origin &&
-        parsed.data.userId === this.connection.userId
-      )
-      {
-        this.samples = [...parsed.data.samples, ...this.samples];
-        this.cut += parsed.data.cut;
-      }
-    })().catch(() => {}));
+  /**
+   * Reads what was saved, once. A read that keeps failing leaves the outbox unloaded (the next call
+   * tries again) so a save can never replace samples that were not read (#4719).
+   */
+  private load(): Promise<void> {
+    if (!this.loaded) {
+      const attempt: Promise<void> = (async () => {
+        const data = await loadSavedQueue(this.storage, key, saved, this.options);
+        this.heldInMemory = this.samples.length > 0;
+        this.durable = true;
+        // Another account's samples are never uploaded as this one's.
+        if (data && data.origin === this.connection.origin && data.userId === this.connection.userId) {
+          this.samples = [...data.samples, ...this.samples];
+          this.cut += data.cut;
+          this.held = [...data.held, ...this.held];
+          this.applyCap();
+        }
+      })();
+      this.loaded = attempt;
+      attempt.catch(() => {
+        if (this.loaded === attempt) this.loaded = null;
+      });
+    }
+    return this.loaded;
   }
 
-  private save() {
+  /** Refused batches count inside the cap too: they are on the phone and grow while the server keeps refusing. */
+  private heldSamples() {
+    return this.held.reduce((sum, batch) => sum + batch.samples.length, 0);
+  }
+
+  /** Over the cap, the oldest samples go first: refused batches (older than the queue), then the queue. Counted in `cut`. */
+  private applyCap() {
+    let over = this.samples.length + this.heldSamples() - MAX_SAVED_SAMPLES;
+    if (over <= 0) return;
+    this.cut += over;
+    while (over > 0 && this.held.length) {
+      const batch = this.held[0];
+      if (batch.samples.length <= over) {
+        over -= batch.samples.length;
+        this.held.shift();
+      } else {
+        this.held[0] = { ...batch, samples: batch.samples.slice(over) };
+        over = 0;
+      }
+    }
+    if (over > 0) this.samples.splice(0, over);
+  }
+
+  /** Writes the queue, after a good read of what was there. Rejects when it could not be read. */
+  private async save() {
+    await this.load();
     const result = this.writes.then(() =>
       this.storage.set(
         key,
@@ -69,6 +128,7 @@ export class HrOutbox {
           userId: this.connection.userId,
           samples: this.samples,
           cut: this.cut,
+          held: this.held,
         }),
       ),
     );
@@ -81,14 +141,27 @@ export class HrOutbox {
     return JSON.stringify([this.connection.origin, this.connection.userId]);
   }
 
+  /** Samples still on their way up; a set-aside batch is not (Sync health lists it). */
   pending() {
-    return this.samples.length;
+    return (
+      this.samples.length +
+      this.held.reduce((sum, batch) => sum + (deadLettered(batch) ? 0 : batch.samples.length), 0)
+    );
   }
 
   /**
-   * Samples the server refused for good (a 400 or 413) and this outbox dropped. Data & Sync shows
-   * the count beside the other things that could not be saved (#4350). It goes back to zero after
-   * the next clean upload: a pass that sent something, dropped nothing, and emptied the queue (#4373).
+   * Samples taken while the saved queue could not be read. They are held in memory only, so a
+   * force-stop loses them; Data & Sync says so until a read works (#4719).
+   */
+  unsavedSamples() {
+    return this.durable ? 0 : this.samples.length;
+  }
+
+  /**
+   * Samples a person discarded from Sync health after the server refused them (a 400 or 413).
+   * Data & Sync shows the count beside the other things that could not be saved (#4350). It goes
+   * back to zero after the next clean upload: a pass that sent something, dropped nothing, and
+   * emptied the queue (#4373). Refused batches are kept, not dropped, until discarded (#4719).
    */
   refusedSamples() {
     return this.refused;
@@ -103,17 +176,15 @@ export class HrOutbox {
     return this.cut;
   }
 
-  /** Saves the samples on the phone. Resolves once they are written. */
+  /**
+   * Saves the samples on the phone. Resolves once they are written, or, when the saved queue cannot
+   * be read, once they are held in memory to be written with the rest after a later good read.
+   */
   async append(samples: StrapSample[]) {
     if (!samples.length) return;
-    await this.load();
     this.samples.push(...samples);
-    if (this.samples.length > MAX_SAVED_SAMPLES) {
-      const over = this.samples.length - MAX_SAVED_SAMPLES;
-      this.samples.splice(0, over);
-      this.cut += over;
-    }
-    await this.save();
+    this.applyCap();
+    await this.save().catch(() => {});
   }
 
   /** Uploads everything saved, oldest first. Stops at the first failure and keeps the rest. */
@@ -123,41 +194,120 @@ export class HrOutbox {
     }));
   }
 
+  private now() {
+    return (this.options.now ?? Date.now)();
+  }
+
   private async upload() {
-    await this.load();
+    try {
+      await this.load();
+    } catch {
+      return;
+    }
+    // The read works again: write what was held in memory, which clears the "not saved" note.
+    if (this.heldInMemory) {
+      await this.save().then(
+        () => {
+          this.heldInMemory = false;
+        },
+        () => {},
+      );
+    }
     let sent = false;
     let dropped = false;
     let stopped = false;
     // Counted before this pass: a cut that lands during it belongs to the next one.
     const cutBefore = this.cut;
-    while (this.samples.length) {
+    const persist = () =>
+      this.save().catch((failure) => reportError(failure, { apiPath: '/api/hr-ingest' }));
+    const isRefusal = (error: unknown) =>
+      isValidationRejection(error) || (error instanceof ApiError && error.status === 413);
+    // Batches the server refused earlier, once their back-off is over; set-aside ones wait for a person.
+    for (const batch of [...this.held]) {
+      if (deadLettered(batch) || (batch.rejected.retryAt ?? 0) > this.now()) continue;
+      try {
+        await this.connection.post('/api/hr-ingest', { samples: batch.samples });
+        sent = true;
+        this.held = this.held.filter((x) => x.id !== batch.id);
+      } catch (error) {
+        if (!isRefusal(error)) {
+          stopped = true;
+          break;
+        }
+        const rejected = countRefusal(batch.rejected, `push rejected: HTTP ${(error as ApiError).status}`, this.now());
+        this.held = this.held.map((x) => (x.id === batch.id ? { ...x, rejected } : x));
+        dropped = true;
+      }
+      await persist();
+    }
+    while (!stopped && this.samples.length) {
       const batch = this.samples.slice(0, UPLOAD_BATCH);
+      let refusal: number | null = null;
       try {
         await this.connection.post('/api/hr-ingest', { samples: batch });
         sent = true;
       } catch (error) {
-        // A 400 or 413 would fail the same way forever; dropping it keeps the queue moving. The
-        // route already filters implausible values per sample, so this is a malformed batch. It is
-        // counted, so Data & Sync can say the strap lost some samples rather than staying silent.
-        if (!(isValidationRejection(error) || (error instanceof ApiError && error.status === 413))) {
+        // A 400 or 413 would fail the same way forever, so the batch leaves the queue and the
+        // samples behind it upload. It is kept, counted, and set aside for Sync health after
+        // repeated refusals, never dropped silently (#4350, #4719).
+        if (!isRefusal(error)) {
           stopped = true;
           break;
         }
-        this.refused += batch.length;
+        refusal = (error as ApiError).status;
         dropped = true;
       }
       // By identity: an append during the upload may have trimmed the head already.
       const done = new Set(batch);
       this.samples = this.samples.filter((x) => !done.has(x));
-      await this.save().catch((failure) => reportError(failure, { apiPath: '/api/hr-ingest' }));
+      if (refusal !== null)
+        this.held.push({
+          id: `${batch[0].at}:${batch.length}`,
+          samples: batch,
+          rejected: countRefusal(undefined, `push rejected: HTTP ${refusal}`, this.now()),
+        });
+      await persist();
     }
     if (sent && !dropped && !stopped) {
       this.refused = 0;
       if (cutBefore > 0) {
         this.cut -= cutBefore;
-        await this.save().catch((failure) => reportError(failure, { apiPath: '/api/hr-ingest' }));
+        await persist();
       }
     }
     if (sent) this.onUploaded();
+  }
+
+  /** Batches the server refused again and again, for Sync health. */
+  failed(): FailedItem[] {
+    return this.held
+      .filter((batch) => deadLettered(batch))
+      .map((batch) => failedItem('strap', batch.id, 'strap_samples', '', batch.rejected));
+  }
+  retryState(id: string): RetryState {
+    const found = this.held.find((x) => x.id === id);
+    return !found ? 'synced' : deadLettered(found) ? 'failing' : 'waiting';
+  }
+  async retryRejected(id: string) {
+    await this.load();
+    // Back to the front of the queue as a fresh upload.
+    const batch = this.held.find((x) => x.id === id && deadLettered(x));
+    if (batch) {
+      this.held = this.held.filter((x) => x !== batch);
+      this.samples = [...batch.samples, ...this.samples];
+      this.applyCap();
+    }
+    await this.save();
+    await this.sync();
+  }
+  /** Discard: the batch leaves the phone and counts as dropped. Nothing on the server is touched. */
+  async discardRejected(id: string) {
+    await this.load();
+    const batch = this.held.find((x) => x.id === id && deadLettered(x));
+    if (batch) {
+      this.held = this.held.filter((x) => x !== batch);
+      this.refused += batch.samples.length;
+    }
+    await this.save();
   }
 }

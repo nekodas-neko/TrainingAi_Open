@@ -17,6 +17,9 @@ import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider
 import { useTrainingSync } from '../../workouts/data/WorkoutDataProvider';
 import { useHealthClock, useHealthSelector } from '../../health/data/HealthDataProvider';
 import { useHomeState } from '../../home/data/HomeProvider';
+import { useStrapSession } from '../../devices/strap/StrapProvider';
+import { useScaleSession } from '../../devices/scale/ScaleProvider';
+import { useSetAsideCount, useUnsaved, unsavedNote } from '../data/device-uploads';
 import { SYNC_STEP_LIMIT_MS, withDeadline } from '../../../core/sync/deadline';
 const RETRY_SLOW =
   'Still retrying. The change stays saved on this phone and uploads on its own.';
@@ -29,10 +32,15 @@ function useSetAsideQueues(): SetAsideQueue[] {
     journal = useWorkoutJournal(),
     training = useTrainingSync(),
     health = useHealthClock().store,
-    home = useHomeState().store;
-  // Re-render when either queue changes; the lists themselves are read from the stores below.
+    home = useHomeState().store,
+    strap = useStrapSession(),
+    scale = useScaleSession();
+  // Re-render when the Health queue changes; the lists themselves are read from the stores below.
   useHealthSelector((state) => state.operations);
   useHealthSelector((state) => state.unreadable);
+  // The card re-renders when a device outbox sets a batch aside or one leaves it.
+  useSetAsideCount(strap);
+  useSetAsideCount(scale);
   const queues: SetAsideQueue[] = [];
   const activityStore = activities.store;
   if (activityStore) {
@@ -67,6 +75,16 @@ function useSetAsideQueues(): SetAsideQueue[] {
       });
     }
   }
+  for (const device of [strap, scale]) {
+    if (device) {
+      queues.push({
+        failed: device.failed(),
+        retry: (item) => device.retryRejected(item.id),
+        discard: (item) => device.discardRejected(item.id),
+        state: (item) => device.retryState(item.id),
+      });
+    }
+  }
   return queues;
 }
 // The current app's More → Sync health card (`components/more/sync-health-card.tsx`), for every
@@ -76,7 +94,10 @@ export function SyncHealthCard() {
   const queues = useSetAsideQueues(),
     [busy, setBusy] = useState(false),
     [discarding, setDiscarding] = useState<FailedItem | null>(null),
-    [notice, setNotice] = useState<string | null>(null);
+    [notice, setNotice] = useState<string | null>(null),
+    strap = useStrapSession(),
+    scale = useScaleSession();
+  const unsaved = unsavedNote(useUnsaved(scale), useUnsaved(strap));
   const failed = queues.flatMap((queue) => queue.failed);
   // A change that could not be read has no Retry: it cannot be sent as it is (#4720).
   const retryable = failed.filter((item) => !item.unreadable);
@@ -84,7 +105,7 @@ export function SyncHealthCard() {
     queues.find((queue) =>
       queue.failed.some((entry) => entry.list === item.list && entry.id === item.id),
     );
-  if (failed.length === 0 && !notice) {
+  if (failed.length === 0 && !notice && !unsaved) {
     return null;
   }
   async function retry(items: FailedItem[]) {
@@ -162,6 +183,11 @@ export function SyncHealthCard() {
               />
             )}
           </>
+        )}
+        {unsaved && (
+          <AppText variant="caption" tone="muted" accessibilityLiveRegion="polite">
+            {unsaved}
+          </AppText>
         )}
         {notice && (
           <AppText variant="caption" tone="muted" accessibilityLiveRegion="polite">

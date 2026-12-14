@@ -123,6 +123,8 @@ export const changeLabels: Record<string, string> = {
   preferences: 'Home preference',
   rest: 'Rest day',
   'goal-review': 'Goal review',
+  scale_reading: 'Weigh-in',
+  strap_samples: 'Strap heart rate',
 };
 
 // One set-aside change as Sync health lists it. `list` names the queue that holds it.
