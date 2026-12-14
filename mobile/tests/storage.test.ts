@@ -4,7 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createLocalStorage } from '../src/core/storage/LocalStorage.ts';
-import { migrateDatabase, StorageUpgradeRequired } from '../src/core/storage/migrations.ts';
+import {
+  migrateDatabase,
+  StorageUpgradeRequired,
+  type StorageDatabase,
+} from '../src/core/storage/migrations.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
 test('data survives reopening and migrations preserve existing records', async () => {
@@ -193,4 +197,57 @@ test('getMany returns only the keys that exist, within one scope, past the per-s
   } finally {
     fixture.connection.close();
   }
+});
+
+function countingDatabase(database: StorageDatabase) {
+  const calls: string[] = [];
+  const counted: StorageDatabase = {
+    execAsync: async (sql) => (calls.push(`exec ${sql.slice(0, 20)}`), database.execAsync(sql)),
+    runAsync: async (sql, ...params) => (calls.push('run'), database.runAsync(sql, ...params)),
+    getFirstAsync: async (sql, ...params) => (calls.push('first'), database.getFirstAsync(sql, ...params)),
+    getAllAsync: async (sql, ...params) => (calls.push('all'), database.getAllAsync(sql, ...params)),
+  };
+  return { calls, counted };
+}
+
+test('opening a database already at the current version makes 2 database calls, with no transaction (#4707)', async () => {
+  const fixture = sqliteFixture();
+  try {
+    await migrateDatabase(fixture.database);
+    const { calls, counted } = countingDatabase(fixture.database);
+    await migrateDatabase(counted);
+    assert.equal(calls.length, 2, calls.join(' | '));
+    assert.ok(!calls.some((call) => /BEGIN|COMMIT/.test(call)));
+  } finally {
+    fixture.connection.close();
+  }
+});
+
+test('opening a database with a migration pending still runs it inside a transaction (#4707)', async () => {
+  const fixture = sqliteFixture();
+  try {
+    const { calls, counted } = countingDatabase(fixture.database);
+    await migrateDatabase(counted);
+    assert.ok(calls.some((call) => call.startsWith('exec BEGIN')));
+    assert.ok(calls.some((call) => call.startsWith('exec COMMIT')));
+    assert.equal(
+      (await fixture.database.getFirstAsync<{ user_version: number }>('PRAGMA user_version'))
+        ?.user_version,
+      1,
+    );
+    await fixture.database.getAllAsync('SELECT * FROM local_values');
+  } finally {
+    fixture.connection.close();
+  }
+});
+
+test('start-up waits for the saved appearance but not for the weather background (#4707)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(
+    new URL('../src/app/providers/LocalStorageProvider.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(source, /await preferences\.load\(\)/);
+  assert.doesNotMatch(source, /await[^;]*weather\.initialize\(\)/);
+  assert.match(source, /void weather\.initialize\(\)/);
 });
