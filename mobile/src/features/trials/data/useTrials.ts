@@ -31,7 +31,8 @@ export function useTrials() {
   // The state belongs to the account it was read for: a different account never sees this one's.
   const [read, setRead] = useState<{ key: string | null; state: TrialState } | null>(null);
   const state = read && read.key === accountKey ? read.state : heldTrialState(accountKey);
-  const [saveFailed, setSaveFailed] = useState(false);
+  // Which trial's change did not save, so the hub can say so on that card.
+  const [failedId, setFailedId] = useState<TrialId | null>(null);
   useEffect(() => {
     let live = true;
     if (scoped) {
@@ -48,7 +49,7 @@ export function useTrials() {
   const change = useCallback(
     (id: TrialId, patch: Partial<TrialRecord>) => {
       if (!scoped) return;
-      setSaveFailed(false);
+      setFailedId(null);
       // Shown at once; the saved state replaces it when the write lands.
       setRead((value) => {
         const base = value && value.key === accountKey ? value.state : heldTrialState(accountKey);
@@ -68,12 +69,12 @@ export function useTrials() {
           holdTrialState(accountKey, saved);
           setRead({ key: accountKey, state: saved });
         },
-        () => setSaveFailed(true),
+        () => setFailedId(id),
       );
     },
     [scoped, accountKey, resources],
   );
-  return { state, signedIn: !!scoped, saveFailed, change };
+  return { state, signedIn: !!scoped, saveFailed: failedId !== null, failedId, change };
 }
 
 /**

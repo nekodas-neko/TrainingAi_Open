@@ -132,6 +132,10 @@ export type TrialView = 'off' | 'loading' | 'failed' | 'empty' | 'ready';
  * to draw is an empty state with its own words. While the switch is still being read, a copy already
  * on the phone is shown (the request itself stays gated), so a repeat visit never flashes a skeleton.
  */
+/** The "Couldn’t save that" line of a hub card: only the card whose change failed shows it. */
+export const SAVE_FAILED_NOTE = 'Couldn’t save that. Your last change here was not saved on this phone. Try it again.';
+export const saveFailedHere = (failedId: string | null, id: string) => failedId === id;
+
 export function trialView(input: {
   gate: TrialGate;
   hasData: boolean;
