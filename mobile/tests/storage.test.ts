@@ -175,3 +175,22 @@ test('device() and account() hand back the same storage object every time', asyn
     fixture.connection.close();
   }
 });
+
+test('getMany returns only the keys that exist, within one scope, past the per-statement limit', async () => {
+  const fixture = sqliteFixture();
+  try {
+    const storage = await createLocalStorage(fixture.database);
+    const scope = storage.account('https://example.com', 'one');
+    const other = storage.account('https://example.com', 'two');
+    const keys = Array.from({ length: 1000 }, (_, n) => `k${n}`);
+    await scope.setMany!(keys.filter((_, n) => n % 2 === 0).map((key) => [key, `v-${key}`]));
+    await other.set('k0', 'other');
+    const found = await scope.getMany!([...keys, 'absent']);
+    assert.equal(found.size, 500);
+    assert.equal(found.get('k0'), 'v-k0');
+    assert.equal(found.has('k1'), false);
+    assert.equal((await scope.getMany!([])).size, 0);
+  } finally {
+    fixture.connection.close();
+  }
+});
