@@ -94,8 +94,9 @@ const frameSchema = z.object({
   injuries: injurySpec.schema.nullable(),
   programIds: z.record(z.string(), z.string().nullable()),
   operations: z.array(commandSchema),
-  // #4736: notices for set-aside changes a newer accepted one replaced, kept until seen.
-  setAside: noticesSchema.default([]),
+  // #4736: notices for set-aside changes a newer accepted one replaced, kept until seen. Absent
+  // until there is one, so a queue with nothing to say is saved byte for byte as before.
+  setAside: noticesSchema.optional(),
 });
 type Frame = z.infer<typeof frameSchema>;
 export type TrainingState = Frame & { ready: boolean; syncing: boolean; error: string | null };
@@ -138,7 +139,6 @@ export class TrainingStore {
       injuries: null,
       programIds: {},
       operations: [],
-      setAside: [],
       ready: false,
       syncing: false,
       error: null,
@@ -976,7 +976,7 @@ export class TrainingStore {
       operations: next.operations.filter((x) => !older.some((o) => o.id === x.id)),
       setAside: older.reduce(
         (all, operation) => addNotice(all, replacedNotice(`${familyOf(operation)} change`)),
-        next.setAside,
+        next.setAside ?? [],
       ),
     };
   }
@@ -991,7 +991,7 @@ export class TrainingStore {
         return {
           ...frame,
           operations: frame.operations.filter((operation) => operation.id !== id),
-          setAside: addNotice(frame.setAside, replacedNotice(`${familyOf(target)} change`)),
+          setAside: addNotice(frame.setAside ?? [], replacedNotice(`${familyOf(target)} change`)),
         };
       }
       return {
@@ -1012,10 +1012,10 @@ export class TrainingStore {
   };
   // The person has seen the notices.
   acknowledgeSetAside = async () => {
-    if (!this.current.setAside.length) {
+    if (!this.current.setAside?.length) {
       return;
     }
-    await this.commit((frame) => ({ ...frame, setAside: [] }));
+    await this.commit(({ setAside: _seen, ...frame }) => frame);
   };
   // Discard: that change leaves this phone's queue; the next read shows the server's copy again.
   discardRejected = async (id: string) => {

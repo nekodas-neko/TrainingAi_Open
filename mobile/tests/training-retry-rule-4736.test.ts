@@ -86,7 +86,7 @@ test('an older injury save set aside is dropped when a newer resolve is accepted
   await f.store.sync();
   assert.deepEqual(f.state.injury, { resolved: true });
   assert.equal(f.store.failed().length, 0, 'the older save no longer waits in Sync health');
-  assert.match(f.store.getSnapshot().setAside.join(), /older injury change was replaced by a newer entry/);
+  assert.match((f.store.getSnapshot().setAside ?? []).join(), /older injury change was replaced by a newer entry/);
   const before = f.state.sent.length;
   await f.store.retryRejected(older);
   assert.equal(f.state.sent.length, before, 'Retry has nothing left to send');
@@ -104,7 +104,7 @@ test('Retry drops a set-aside injury save while a newer change to it is queued (
   const before = f.state.sent.length;
   await f.store.retryRejected(older);
   assert.equal(f.store.failed().length, 0);
-  assert.match(f.store.getSnapshot().setAside.join(), /older injury change was replaced/);
+  assert.match((f.store.getSnapshot().setAside ?? []).join(), /older injury change was replaced/);
   f.state.online = true;
   await f.store.sync();
   assert.ok(!f.state.sent.slice(before).includes(older), 'the older save is not sent again');
@@ -119,7 +119,7 @@ test('a set-aside change for one injury is kept when another injury is changed (
   await f.store.saveInjury({ ...injuryBody, muscleName: 'chest' }, id(61));
   await f.store.sync();
   assert.equal(f.store.failed().length, 1, 'the other injury does not drop it');
-  assert.deepEqual(f.store.getSnapshot().setAside, []);
+  assert.equal(f.store.getSnapshot().setAside, undefined);
 });
 
 test('a program save set aside is not sent again after its delete was accepted (#4736)', async () => {
@@ -138,7 +138,7 @@ test('a program save set aside is not sent again after its delete was accepted (
   await f.store.deleteProgram(target);
   await f.store.sync();
   assert.equal(f.store.failed().length, 0, 'the delete replaces the refused save');
-  assert.match(f.store.getSnapshot().setAside.join(), /older program change was replaced/);
+  assert.match((f.store.getSnapshot().setAside ?? []).join(), /older program change was replaced/);
   await f.store.retryRejected(older);
   assert.equal(f.programs.size, 0, 'the deleted program does not come back');
 });

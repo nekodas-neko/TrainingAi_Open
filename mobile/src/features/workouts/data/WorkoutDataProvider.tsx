@@ -76,7 +76,7 @@ export function WorkoutResourcesProvider({
 export function useWorkoutResources() {
   return useContext(Context);
 }
-const emptyTraining = { ready: false, syncing: false, error: null, operations: [], setAside: [] };
+const emptyTraining = { ready: false, syncing: false, error: null, operations: [] };
 export function useTrainingSync() {
   const resources = useWorkoutResources();
   const state = useSyncExternalStore<

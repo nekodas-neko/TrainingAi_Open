@@ -102,7 +102,13 @@ export function SyncHealthCard() {
   const history = useHistoryQueue();
   const activityState = useActivities();
   const training = useTrainingSync();
-  const replacedNotices = [...history.setAside, ...activityState.setAside, ...training.setAside];
+  const journal = useWorkoutJournal();
+  const replacedNotices = [
+    ...history.setAside,
+    ...activityState.setAside,
+    ...(training.setAside ?? []),
+    ...(journal.data.notices ?? []),
+  ];
   // The notice is kept until the card has been on screen, then goes.
   const seen = replacedNotices.length > 0;
   useEffect(
@@ -111,9 +117,10 @@ export function SyncHealthCard() {
         void history.queue?.acknowledgeSetAside().catch(() => {});
         void activityState.store?.acknowledgeSetAside().catch(() => {});
         void training.store?.acknowledgeSetAside().catch(() => {});
+        void journal.controller?.acknowledgeSetAside().catch(() => {});
       }
     },
-    [seen, history.queue, activityState.store, training.store],
+    [seen, history.queue, activityState.store, training.store, journal.controller],
   );
   // A change that could not be read has no Retry: it cannot be sent as it is (#4720).
   const retryable = failed.filter((item) => !item.unreadable);
