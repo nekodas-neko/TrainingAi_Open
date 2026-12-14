@@ -11,7 +11,7 @@ import { rateLimit } from '@/lib/rate-limit'
 const NO_STORE = { 'Cache-Control': 'private, no-store' }
 const MAX_NIGHTS = 60
 const DEFAULT_NIGHTS = 30
-const query = z.object({ nights: z.coerce.number().int().min(1).max(MAX_NIGHTS).default(DEFAULT_NIGHTS) })
+const query = z.object({ nights: z.coerce.number().int().min(1).max(MAX_NIGHTS).default(DEFAULT_NIGHTS) }).strict()
 
 /**
  * The read behind the last-meal-to-bedtime trial (#4738): each measured night of the window with its sleep
@@ -35,8 +35,7 @@ export async function GET(req: Request) {
     if (!rateLimit(`trials-meal-sleep:${userId}`, 20, 60 * 1000)) {
       return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429, headers: NO_STORE })
     }
-    const raw = new URL(req.url).searchParams.get('nights')
-    const parsed = query.safeParse(raw === null ? {} : { nights: raw })
+    const parsed = query.safeParse(Object.fromEntries(new URL(req.url).searchParams))
     if (!parsed.success) return NextResponse.json({ error: 'Invalid nights' }, { status: 400, headers: NO_STORE })
     const { nights } = parsed.data
     const tz = session?.user?.timezone ?? DEFAULT_TZ

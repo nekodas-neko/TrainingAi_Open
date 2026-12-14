@@ -119,4 +119,10 @@ describe('GET /api/trials/meal-sleep', () => {
     const body = await (await GET(req())).json()
     expect(body.nights).toEqual([])
   })
+
+  it('refuses a parameter it does not know', async () => {
+    const res = await GET(req('?userId=acct-b'))
+    expect(res.status).toBe(400)
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+  })
 })

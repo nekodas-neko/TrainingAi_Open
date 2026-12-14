@@ -120,4 +120,10 @@ describe('GET /api/trials/lifting-sessions', () => {
     await GET(req())
     expect(seen.limit).toBe(20_000)
   })
+
+  it('refuses a parameter it does not know', async () => {
+    const res = await GET(req('?userId=acct-b'))
+    expect(res.status).toBe(400)
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+  })
 })

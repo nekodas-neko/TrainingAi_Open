@@ -12,7 +12,7 @@ import { rateLimit } from '@/lib/rate-limit'
 const NO_STORE = { 'Cache-Control': 'private, no-store' }
 const MAX_DAYS = 400
 const DEFAULT_DAYS = 180
-const query = z.object({ days: z.coerce.number().int().min(1).max(MAX_DAYS).default(DEFAULT_DAYS) })
+const query = z.object({ days: z.coerce.number().int().min(1).max(MAX_DAYS).default(DEFAULT_DAYS) }).strict()
 /** Per-set heart-rate rows read for the window, newest included (the read is oldest-first and bounded). */
 const SET_HR_LIMIT = 20_000
 
@@ -33,8 +33,7 @@ export async function GET(req: Request) {
     if (!rateLimit(`trials-lifting-sessions:${userId}`, 20, 60 * 1000)) {
       return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429, headers: NO_STORE })
     }
-    const raw = new URL(req.url).searchParams.get('days')
-    const parsed = query.safeParse(raw === null ? {} : { days: raw })
+    const parsed = query.safeParse(Object.fromEntries(new URL(req.url).searchParams))
     if (!parsed.success) return NextResponse.json({ error: 'Invalid days' }, { status: 400, headers: NO_STORE })
     const { days } = parsed.data
     const tz = session?.user?.timezone ?? DEFAULT_TZ
