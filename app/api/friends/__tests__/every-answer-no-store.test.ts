@@ -102,12 +102,12 @@ async function routes() {
 
     { name: 'POST /friends 201', status: 201, run: call(friends.POST, json({ emailOrCode: 'a@example.test' })) },
     { name: 'POST /friends 401', status: 401, user: false, run: call(friends.POST, json({})) },
-    { name: 'POST /friends 429', status: 429, limit: true, run: call(friends.POST, json({ emailOrCode: 'a' })) },
+    { name: 'POST /friends 429', status: 429, limit: true, run: call(friends.POST, json({ emailOrCode: 'abc' })) },
     { name: 'POST /friends 413', status: 413, run: call(friends.POST, req('x'.repeat(5000))) },
     { name: 'POST /friends 400 json', status: 400, run: call(friends.POST, req('{nope')) },
     { name: 'POST /friends 400 field', status: 400, run: call(friends.POST, json({})) },
-    { name: 'POST /friends 404', status: 404, notFound: true, run: call(friends.POST, json({ emailOrCode: 'a' })) },
-    { name: 'POST /friends 500', status: 500, fault: true, run: call(friends.POST, json({ emailOrCode: 'a' })) },
+    { name: 'POST /friends 409 (no such account, #4744)', status: 409, notFound: true, run: call(friends.POST, json({ emailOrCode: 'abc' })) },
+    { name: 'POST /friends 500', status: 500, fault: true, run: call(friends.POST, json({ emailOrCode: 'abc' })) },
 
     { name: 'GET /friends/feed 200', status: 200, run: call(feed.GET) },
     { name: 'GET /friends/feed 401', status: 401, user: false, run: call(feed.GET) },

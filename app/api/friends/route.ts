@@ -5,10 +5,21 @@ import { reportServerError } from '@/lib/observability'
 import { auth } from '@/auth'
 import { getRepositoryAsync } from '@/lib/data'
 import { rateLimit } from '@/lib/rate-limit'
+import { z } from 'zod'
+import { isNotFoundError, isUserFacingError } from '@trainingai/shared/errors'
 import { readJsonLimited } from '@trainingai/shared/http/request-guards'
 
 // One email or friend code.
 const MAX_BODY_BYTES = 4 * 1024
+
+// #4744: an email is at most 254 characters and a friend code is shorter; anything else is no
+// account, so it never reaches the lookup.
+const requestBody = z.object({ emailOrCode: z.string().trim().min(3).max(254) }).strict()
+
+// #4744: "no such account", "already requested" and "already friends" are one answer, so the
+// request sheet cannot be used to learn which emails hold an account or who is friends with whom.
+// Both screens (web toast, native status line) show the text and read no status or wording.
+const SAME_ANSWER = 'If that account exists, the request was sent or is already there'
 
 async function handleGet() {
   const session = await auth()
@@ -35,19 +46,23 @@ async function handlePost(req: Request) {
       ? noStoreJson({ error: 'Request too large' }, { status: 413 })
       : noStoreJson({ error: 'Invalid JSON body' }, { status: 400 })
   }
-  const { emailOrCode } = (read.body ?? {}) as { emailOrCode?: unknown }
-  if (!emailOrCode || typeof emailOrCode !== 'string') {
-    return noStoreJson({ error: 'emailOrCode required' }, { status: 400 })
+  const parsed = requestBody.safeParse(read.body)
+  if (!parsed.success) {
+    return noStoreJson({ error: 'emailOrCode must be 3 to 254 characters' }, { status: 400 })
   }
+  const { emailOrCode } = parsed.data
   const repo = await getRepositoryAsync()
   try {
-    const friendship = await repo.sendFriendRequest(session.user.id, emailOrCode.trim())
+    const friendship = await repo.sendFriendRequest(session.user.id, emailOrCode)
     // #4702: when they had already asked you, theirs is accepted and the answer says so.
     return noStoreJson(
       friendship.status === 'accepted' ? { friendship, message: "You're now friends" } : { friendship },
       { status: 201 },
     )
   } catch (e: unknown) {
+    if (isNotFoundError(e) || (isUserFacingError(e) && e.status === 409)) {
+      return noStoreJson({ error: SAME_ANSWER }, { status: 409 })
+    }
     if (!isRefusal(e)) reportServerError(e, { userId: session.user.id, url: '/api/friends' })
     return noStore(refusalResponse(e, 'Could not send that request'))
   }

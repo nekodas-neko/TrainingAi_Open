@@ -7,6 +7,7 @@ import {
   METRIC_LABEL,
   MODE_LABEL,
   TEAM_METRIC_SENTENCE,
+  TEAM_TOTAL_VISIBILITY_NOTE,
   TEAM_TARGET_MAX,
   TEAM_TARGET_START,
   TEAM_TARGET_STEP,
@@ -112,6 +113,7 @@ export function StartChallengeSheet({
             disabled={writes.busyKey !== null}
           />
         )}
+        {team && <AppText variant="caption" tone="muted">{TEAM_TOTAL_VISIBILITY_NOTE}</AppText>}
         <AppText variant="label">Friends ({picked.length} of {limit})</AppText>
         {friends.map((friend, index) => {
           const on = picked.includes(friend.id);

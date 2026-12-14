@@ -256,6 +256,25 @@ describe.skipIf(!canRun)('claude_readonly role — the read-only guarantee', () 
     expect(all.rows[0].n).toBeLessThan(truth.rows[0].n) // the view really is a subset
   })
 
+  // #4744. The audit log of admin SQL: a pivoted query's text can name another user's id, so the
+  // view shows the owner's rows and the unscoped ones, never a row scoped to someone else.
+  it('shows the owner and unscoped query-log rows but not another user\'s', async () => {
+    const marker = `/* 4744 ${OWNER_ID} */`
+    await exec(ADMIN_URL!, `
+      DELETE FROM public.db_query_log WHERE sql_text LIKE '${marker}%';
+      INSERT INTO public.db_query_log (sql_text, ok, scoped_user_id) VALUES
+        ('${marker} unscoped', true, NULL),
+        ('${marker} owner', true, '${OWNER_ID}'),
+        ('${marker} other', true, '${OTHER_ID}');
+    `)
+    try {
+      const res = await exec(roUrl(), `SELECT sql_text FROM claude_ro.db_query_log WHERE sql_text LIKE '${marker}%' ORDER BY sql_text`)
+      expect(res.rows.map(r => r.sql_text)).toEqual([`${marker} owner`, `${marker} unscoped`])
+    } finally {
+      await exec(ADMIN_URL!, `DELETE FROM public.db_query_log WHERE sql_text LIKE '${marker}%'`)
+    }
+  })
+
   it('scopes transitively-owned child tables too (no user_id column of their own)', async () => {
     // set_logs -> exercise_logs -> workout_sessions.user_id
     const res = await exec(roUrl(), 'SELECT count(*)::int AS n FROM set_logs')

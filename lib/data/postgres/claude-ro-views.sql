@@ -346,7 +346,6 @@ SELECT
 FROM public.day_checkins t
 WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
 
--- db_query_log: shared reference data, not row-scoped
 CREATE VIEW claude_ro.db_query_log AS
 SELECT
   t.id,
@@ -359,7 +358,8 @@ SELECT
   t.error,
   t.caller_ip,
   t.scoped_user_id
-FROM public.db_query_log t;
+FROM public.db_query_log t
+WHERE t.scoped_user_id IS NULL OR t.scoped_user_id = current_setting('app.claude_ro_owner', true)::uuid;
 
 CREATE VIEW claude_ro.detection_events AS
 SELECT

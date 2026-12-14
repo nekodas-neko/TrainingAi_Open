@@ -20,6 +20,9 @@ vi.mock('@/lib/admin', async (orig) => ({
 const rateLimit = vi.fn(() => true)
 vi.mock('@/lib/rate-limit', () => ({ rateLimit: (...a: unknown[]) => rateLimit(...(a as [])) }))
 
+const reportServerError = vi.fn()
+vi.mock('@/lib/observability', () => ({ reportServerError: (...a: unknown[]) => reportServerError(...a) }))
+
 const repo = { marker: 'repo' }
 vi.mock('@/lib/data', () => ({ getRepository: async () => repo }))
 
@@ -99,6 +102,21 @@ describe('POST /api/admin/reencode-bodyweight-one-rm (#2760)', () => {
     rateLimit.mockReturnValueOnce(false)
     noStore(await call())
     noStore(await call('?dryRun=maybe'))
+  })
+
+  // #4744: a thrown fault is a JSON 500 that is as private as every other answer, not Next's bare one.
+  it('answers a thrown auth() or repository fault with a JSON 500, private, no-store', async () => {
+    const check = async (r: Response) => {
+      expect(r.status).toBe(500)
+      expect(r.headers.get('Cache-Control')).toBe('private, no-store')
+      expect(await r.json()).toEqual({ error: 'Something went wrong' })
+    }
+    authMock.mockRejectedValueOnce(new Error('auth store down'))
+    await check(await call('?dryRun=false'))
+    rederive.mockRejectedValueOnce(new Error('connection refused'))
+    await check(await call('?dryRun=false'))
+    expect(rederive).toHaveBeenCalledTimes(1)
+    expect(reportServerError).toHaveBeenCalledTimes(2)
   })
 
 })

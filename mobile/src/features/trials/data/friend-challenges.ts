@@ -101,6 +101,11 @@ export const TEAM_METRIC_SENTENCE: Record<ChallengeMetric, string> = {
   sessions: 'Finished workouts between you, against one shared target',
   volume: 'Weight lifted between you, against one shared target',
 };
+/** Said where people join (the invite) and where one is made (the start sheet), because the total
+ *  is the one figure everyone in the week sees (#4744). With two people it shows each the other's.
+ *  The issue's line said "minutes"; a team week counts workouts or kilograms, so this says "total". */
+export const TEAM_TOTAL_VISIBILITY_NOTE =
+  'Everyone in the week sees the team total. In a team of two, that shows each of you the other’s total.';
 /** The start sheet's first target for each measure, and how far one tap on the stepper moves it. */
 export const TEAM_TARGET_START: Record<ChallengeMetric, number> = { sessions: 10, volume: 20000 };
 export const TEAM_TARGET_STEP: Record<ChallengeMetric, number> = { sessions: 1, volume: 1000 };

@@ -12,6 +12,7 @@ import {
   scoreboardSpec,
   teamNote,
   teamTwoNote,
+  TEAM_TOTAL_VISIBILITY_NOTE,
   teamProgressText,
   teamTargetText,
   teamSpoken,
@@ -107,6 +108,7 @@ export function InviteCard({ challenge, controls }: { challenge: ChallengeSummar
             ? `${challenge.creatorName} asked you to a team week: ${teamTargetText(challenge.metric, challenge.target)} between you in 7 days, counted from finished workouts.`
             : `${challenge.creatorName} asked you to a 7-day challenge: ${METRIC_LABEL[challenge.metric].toLowerCase()}, counted from finished workouts.`}
         </AppText>
+        {challenge.mode === 'team' && <AppText variant="caption" tone="muted">{TEAM_TOTAL_VISIBILITY_NOTE}</AppText>}
         <Stack direction="row" gap="sm">
           <Stack style={{ flex: 1 }}>
             <AppButton title="Accept" busy={busy} disabled={controls.busyKey !== null} onPress={() => controls.onAccept(challenge.id)} />
