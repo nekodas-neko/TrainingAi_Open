@@ -36,7 +36,7 @@ import { DeleteAccountSheet } from '../components/DeleteAccountSheet';
 import { SignOutSheet } from '../components/SignOutSheet';
 import { memberSinceLabel, moreCopy, targetWeightValue } from '../data/profile';
 import { useRewards } from '../../rewards/data/useRewards';
-import { unseenLabel } from '../../trials/data/friend-reactions';
+import { friendsTabSpoken, unseenLabel } from '../../trials/data/friend-reactions';
 import { useUnseenReactions } from '../../trials/data/useFriendReactions';
 import { useTrialGateQuiet } from '../../trials/data/useTrials';
 import { LevelHeader } from '../../rewards/components/LevelHeader';
@@ -90,7 +90,8 @@ function MoreScreenImpl({
   const user = profile.data?.user;
   const adminPending = useAdminPending();
   // The Friends' reactions trial (#4680): the count of new cheers on the Friends entry; nothing is read while it is off.
-  const newReactions = unseenLabel(useUnseenReactions(useTrialGateQuiet('friends-reactions')));
+  const unseen = useUnseenReactions(useTrialGateQuiet('friends-reactions'));
+  const newReactions = unseenLabel(unseen);
   const name =
     typeof user?.displayName === 'string'
       ? user.displayName
@@ -136,7 +137,11 @@ function MoreScreenImpl({
           value={tab}
           options={[
             { value: 'profile', label: 'Profile' },
-            { value: 'friends', label: newReactions ? `Friends (${newReactions})` : 'Friends' },
+            {
+              value: 'friends',
+              label: newReactions ? `Friends (${newReactions})` : 'Friends',
+              accessibilityLabel: friendsTabSpoken(unseen),
+            },
           ]}
           onChange={setTab}
           appearance="tabs"
