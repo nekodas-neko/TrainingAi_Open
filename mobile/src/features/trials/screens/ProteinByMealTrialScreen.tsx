@@ -18,8 +18,10 @@ import { coreSpecs, foodLogsSpec } from '../../nutrition/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import {
   PROTEIN_THRESHOLD_MAX,
+  mealRowText,
   parseThreshold,
   proteinView,
+  reachedAmount,
   reachedText,
   weekDates,
   type SlotRow,
@@ -85,9 +87,8 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
     rows.map((row) => ({
       label: row.name,
       value: row.grams,
-      colors: [
-        threshold.grams !== null && row.grams >= threshold.grams ? theme.colors.brand : theme.colors.muted,
-      ],
+      accessibleLabel: reachedAmount(row.grams, threshold.grams) ? `${row.name}, reached your amount` : row.name,
+      colors: [reachedAmount(row.grams, threshold.grams) ? theme.colors.brand : theme.colors.muted],
     }));
   const chart = (label: string, rows: SlotRow[]) => (
     <BarChart
@@ -144,7 +145,7 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
             <>
               <Card>
                 <AppText variant="heading">A protein amount per meal</AppText>
-                <AppText variant="caption" tone="muted">
+                <AppText variant="caption" tone="muted" accessibilityLiveRegion="polite">
                   {threshold.grams === null
                     ? 'Set an amount in grams and see how many of your meals reach it. It stays on this phone, and the app suggests none.'
                     : `Your amount is ${threshold.grams} g.`}
@@ -187,7 +188,7 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
                           <Stack key={row.id} direction="row" justify="space-between">
                             <AppText variant="label">{row.name}</AppText>
                             <AppText variant="caption" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
-                              {row.grams} g
+                              {mealRowText(row, threshold.grams)}
                             </AppText>
                           </Stack>
                         ))}
@@ -207,7 +208,7 @@ export function ProteinByMealTrialScreen({ onBack }: { onBack: () => void }) {
                       <Stack key={row.id} direction="row" justify="space-between">
                         <AppText variant="label">{row.name}</AppText>
                         <AppText variant="caption" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
-                          {row.grams} g · {row.days} {row.days === 1 ? 'day' : 'days'}
+                          {mealRowText(row, threshold.grams)}
                         </AppText>
                       </Stack>
                     ))}

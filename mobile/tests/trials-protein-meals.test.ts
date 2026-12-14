@@ -75,3 +75,13 @@ test('a threshold reads a leading point and a comma like the rest of the app', (
   assert.equal(parseThreshold('27.55'), 28);
   assert.equal(parseThreshold('-30'), null);
 });
+
+test('a meal that reached the amount says so in words, not only by colour (#4713)', async () => {
+  const { mealRowText, reachedAmount } = await import('../src/features/trials/data/protein-meals.ts');
+  assert.equal(mealRowText({ grams: 32 }, 30), '32 g · reached');
+  assert.equal(mealRowText({ grams: 30 }, 30), '30 g · reached');
+  assert.equal(mealRowText({ grams: 25 }, 30), '25 g');
+  assert.equal(mealRowText({ grams: 25, days: 1 }, 20), '25 g · 1 day · reached');
+  assert.equal(mealRowText({ grams: 25, days: 3 }, null), '25 g · 3 days');
+  assert.equal(reachedAmount(99, null), false);
+});
