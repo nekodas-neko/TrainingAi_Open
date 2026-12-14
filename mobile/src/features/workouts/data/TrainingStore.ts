@@ -225,7 +225,8 @@ export class TrainingStore {
       if (generation !== this.generation) {
         throw new Error('The account changed.');
       }
-      this.publish(frame);
+      // `publish` merges, so a field the frame leaves out (the notices once seen) is cleared here.
+      this.publish({ setAside: undefined, ...frame });
     });
     this.writes = result.catch(() => undefined);
     return result;

@@ -66,8 +66,9 @@ function rig(refuse: (mutation: Pushed) => boolean = () => false) {
     },
   } as unknown as AccountConnection;
   let seq = 100;
-  const store = new TrainingStore(memory(), connection, () => id(seq++), () => {});
-  return { state, programs, store };
+  const storage = memory();
+  const store = new TrainingStore(storage, connection, () => id(seq++), () => {});
+  return { state, programs, store, storage };
 }
 const injuryBody = { muscleName: 'calf', severity: 'mild' as const, notes: null, startedDate: '2026-10-11' };
 async function setAside(store: TrainingStore, state: { online: boolean }) {
@@ -161,3 +162,21 @@ test('every program and injury change kind has a row key, and a sample change yi
     rowKeyOf({ ...sample('program_save', 2), targetId: id(8) } as TrainingCommand),
   );
 });
+
+test('a Training notice can be dismissed and stays dismissed (#4736)', async () => {
+  const f = rig((m) => m.payload.id === id(60) && m.payload.resolvedDate === undefined);
+  await f.store.initialize();
+  await f.store.saveInjury(injuryBody, id(60));
+  await setAside(f.store, f.state);
+  await f.store.changeInjury(id(60), '2026-10-12');
+  await f.store.sync();
+  assert.ok(f.store.getSnapshot().setAside?.length, 'the notice shows');
+  await f.store.acknowledgeSetAside();
+  assert.equal(f.store.getSnapshot().setAside, undefined);
+  await f.store.saveInjury({ ...injuryBody, muscleName: 'chest' }, id(62));
+  await f.store.sync();
+  assert.equal(f.store.getSnapshot().setAside, undefined, 'a later save does not bring it back');
+  const saved = JSON.parse((await f.storage.get('training-changes.v1')) ?? '{}');
+  assert.equal('setAside' in saved, false, 'and the saved frame carries none');
+});
+
