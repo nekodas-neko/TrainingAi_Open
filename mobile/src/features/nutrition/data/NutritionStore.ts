@@ -95,9 +95,7 @@ const logBody = z.object({
   mealGroupId: z.string().nullable().optional(),
   mealGroupName: z.string().nullable().optional(),
 });
-const operationSchema = MutationSchema.extend({
-  id: z.uuid(),
-  domain: z.enum([
+export const domainSchema = z.enum([
     'food_items',
     'food_logs',
     'saved_meals',
@@ -105,7 +103,10 @@ const operationSchema = MutationSchema.extend({
     'supplement_logs',
     'day_checkins',
     'plan_meal_answers',
-  ]),
+  ]);
+const operationSchema = MutationSchema.extend({
+  id: z.uuid(),
+  domain: domainSchema,
   acknowledged: z.boolean().default(false),
   // #3670. A food-log edit's serving size, in grams, of the food it was pushed against. Kept off
   // the payload: the server converts an edit against a merged-away food onto its keeper, and the
@@ -517,13 +518,34 @@ function batchable(op: NutritionOperation) {
     (op.domain === 'plan_meal_answers' && op.payload.deleted === true)
   );
 }
-// The row a change is about. A batch carries at most one change per row, so a change to a row that
-// an earlier change in the queue left unsettled never overtakes it.
-function entityOf(op: NutritionOperation) {
-  return op.domain === 'plan_meal_answers'
-    ? `answer:${op.payload.planMealId}:${op.date}`
-    : `${op.domain}:${op.payload.id}`;
+// The row a change is about, and what a notice calls it. One entry per domain the outbox sends,
+// listing the fields that identify the row, never inferred from the payload's shape. A change to a
+// row that an earlier change in the queue left unsettled never overtakes it.
+type RowKeyRule = { kind: string; key: (op: NutritionOperation) => unknown[] };
+export const ROW_KEYS: Record<NutritionOperation['domain'], RowKeyRule> = {
+  food_items: { kind: 'food item', key: (op) => [op.payload.id] },
+  food_logs: { kind: 'food', key: (op) => [op.payload.id] },
+  saved_meals: { kind: 'saved meal', key: (op) => [op.payload.id] },
+  supplements: { kind: 'supplement', key: (op) => [op.payload.id] },
+  supplement_logs: { kind: 'supplement', key: (op) => [op.payload.supplementId, op.date] },
+  // The server replaces every field of a day's check-in on each save (saveDayCheckin sets all
+  // columns from EXCLUDED), so a newer check-in for the same day and phase does make an older one
+  // obsolete, and a check-in for another day never does.
+  day_checkins: { kind: 'check-in', key: (op) => [op.date, op.payload.phase ?? 'evening'] },
+  plan_meal_answers: { kind: 'meal answer', key: (op) => [op.payload.planMealId, op.date] },
+};
+// A change that names no row (a missing key field, an unknown domain) is its own row: matched to
+// nothing, so never dropped.
+export function rowKeyOf(op: NutritionOperation) {
+  const rule = (ROW_KEYS as Partial<Record<string, RowKeyRule>>)[op.domain];
+  const fields = rule?.key(op);
+  if (!fields || fields.some((field) => typeof field !== 'string' || !field)) {
+    return `op:${op.id}`;
+  }
+  return `${op.domain}:${JSON.stringify(fields)}`;
 }
+const kindOf = (op: NutritionOperation) =>
+  (ROW_KEYS as Partial<Record<string, RowKeyRule>>)[op.domain]?.kind ?? 'change';
 // Set-aside changes a later accepted one makes obsolete: the same row, earlier in the queue.
 // Retrying them would put an older value over the newer one the server already holds (#4726).
 function replacedBy(accepted: NutritionOperation[], queue: NutritionOperation[]): Set<string> {
@@ -531,24 +553,30 @@ function replacedBy(accepted: NutritionOperation[], queue: NutritionOperation[])
   for (const done of accepted) {
     const at = queue.findIndex((op) => op.id === done.id);
     for (const op of queue.slice(0, Math.max(at, 0))) {
-      if (deadLettered(op) && entityOf(op) === entityOf(done)) {
+      if (deadLettered(op) && rowKeyOf(op) === rowKeyOf(done)) {
         older.add(op.id);
       }
     }
   }
   return older;
 }
+// The notices for the set-aside changes dropped, one per kind of row.
+function addReplaced(notices: string[], queue: NutritionOperation[], older: Set<string>) {
+  return queue
+    .filter((op) => older.has(op.id))
+    .reduce((all, op) => addNotice(all, replacedNotice(kindOf(op))), notices);
+}
 // Whether a change that is live (not set aside) and later in the queue is about the same row.
 function newerQueued(target: NutritionOperation, queue: NutritionOperation[]) {
   const at = queue.findIndex((op) => op.id === target.id);
   return queue
     .slice(at + 1)
-    .some((op) => !deadLettered(op) && entityOf(op) === entityOf(target));
+    .some((op) => !deadLettered(op) && rowKeyOf(op) === rowKeyOf(target));
 }
 // Whether a later queued change must stay behind an earlier one that is held back: it is about the
 // same row, or carries the earlier row's id (a log of the food it creates, a meal of its foods).
 function dependsOn(earlier: NutritionOperation, later: NutritionOperation) {
-  if (entityOf(earlier) === entityOf(later)) {
+  if (rowKeyOf(earlier) === rowKeyOf(later)) {
     return true;
   }
   const id = earlier.payload.id;
@@ -1489,12 +1517,12 @@ export class NutritionStore {
           if (
             !batchable(op) ||
             op.date !== head.date ||
-            rows.has(entityOf(op)) ||
+            rows.has(rowKeyOf(op)) ||
             (!op.acknowledged && sending === PUSH_BATCH_LIMIT)
           ) {
             break;
           }
-          rows.add(entityOf(op));
+          rows.add(rowKeyOf(op));
           run.push(op);
           sending += op.acknowledged ? 0 : 1;
         }
@@ -1616,7 +1644,7 @@ export class NutritionStore {
       if (target && newerQueued(target, state.operations)) {
         return {
           operations: state.operations.filter((op) => op.id !== id),
-          setAside: addNotice(state.setAside, replacedNotice('food')),
+          setAside: addNotice(state.setAside, replacedNotice(kindOf(target))),
         };
       }
       return {
@@ -1788,7 +1816,7 @@ export class NutritionStore {
         const older = replacedBy(confirmed, state.operations);
         return {
           operations: state.operations.filter((x) => !gone.has(x.id) && !older.has(x.id)),
-          ...(older.size ? { setAside: addNotice(state.setAside, replacedNotice('food')) } : {}),
+          ...(older.size ? { setAside: addReplaced(state.setAside, state.operations, older) } : {}),
         };
       });
       this.changed({ library: confirmed.some((op) => op.domain === 'food_items') });
@@ -1955,7 +1983,7 @@ export class NutritionStore {
       const older = replacedBy([op], state.operations);
       return {
         operations: state.operations.filter((x) => x.id !== op.id && !older.has(x.id)),
-        ...(older.size ? { setAside: addNotice(state.setAside, replacedNotice('food')) } : {}),
+        ...(older.size ? { setAside: addReplaced(state.setAside, state.operations, older) } : {}),
       };
     });
     this.changed({ library: op.domain === 'food_items' });

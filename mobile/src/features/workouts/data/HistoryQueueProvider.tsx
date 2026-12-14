@@ -22,6 +22,7 @@ const empty: HistoryQueueState = {
   ready: false,
   operations: [],
   unreadable: [],
+  setAside: [],
   syncing: false,
   error: null,
 };

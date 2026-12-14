@@ -10,6 +10,9 @@ import {
   countRefusal,
   deadLettered,
   failedItem,
+  addNotice,
+  noticesSchema,
+  replacedNotice,
   refusalOf,
   rejectionSchema,
   type FailedItem,
@@ -60,12 +63,15 @@ const saved = z.object({
   operations: z.array(operation),
   // #4720: changes that stopped parsing, kept as stored (core/sync/unreadable.ts).
   unreadable: z.array(unreadableSchema).default([]),
+  // #4726: notices for set-aside changes a newer accepted one replaced, kept until seen.
+  setAside: noticesSchema.default([]),
 });
 export type HistoryOperation = z.infer<typeof operation>;
 export type HistoryQueueState = {
   ready: boolean;
   operations: HistoryOperation[];
   unreadable: Unreadable[];
+  setAside: string[];
   syncing: boolean;
   error: string | null;
 };
@@ -75,6 +81,7 @@ export class HistoryOutbox {
     ready: false,
     operations: [],
     unreadable: [],
+    setAside: [],
     syncing: false,
     error: null,
   };
@@ -129,6 +136,7 @@ export class HistoryOutbox {
         ready: true,
         operations: data?.operations ?? [],
         unreadable: data?.unreadable ?? [],
+        setAside: data?.setAside ?? [],
         error: null,
       });
       void this.sync();
@@ -147,6 +155,7 @@ export class HistoryOutbox {
   private write(
     change: (operations: HistoryOperation[]) => HistoryOperation[],
     unreadable?: (unreadable: Unreadable[]) => Unreadable[],
+    setAside?: (notices: string[]) => string[],
   ) {
     const generation = this.generation;
     this.unsettled++;
@@ -156,6 +165,7 @@ export class HistoryOutbox {
       }
       const operations = change(this.current.operations);
       const nextUnreadable = unreadable ? unreadable(this.current.unreadable) : this.current.unreadable;
+      const notices = setAside ? setAside(this.current.setAside) : this.current.setAside;
       await this.storage.set(
         key,
         JSON.stringify({
@@ -164,10 +174,11 @@ export class HistoryOutbox {
           userId: this.connection.userId,
           operations,
           unreadable: nextUnreadable,
+          setAside: notices,
         }),
       );
       if (generation === this.generation) {
-        this.publish({ operations, unreadable: nextUnreadable, error: null });
+        this.publish({ operations, unreadable: nextUnreadable, setAside: notices, error: null });
       }
     }).finally(() => {
       this.unsettled--;
@@ -304,8 +315,32 @@ export class HistoryOutbox {
     if (generation !== this.generation) {
       return;
     }
-    await this.write((operations) => operations.filter((operation) => operation.id !== change.id));
+    // Set-aside changes to the same exercise log, earlier in the queue, are made obsolete by this
+    // accepted one: Retry would put an older value over it, and the screen would show it now.
+    let replaced = 0;
+    await this.write(
+      (operations) => {
+        const at = operations.findIndex((operation) => operation.id === change.id);
+        const older = new Set(
+          operations
+            .slice(0, Math.max(at, 0))
+            .filter((operation) => deadLettered(operation) && sameLog(operation, change))
+            .map((operation) => operation.id),
+        );
+        replaced = older.size;
+        return operations.filter((operation) => operation.id !== change.id && !older.has(operation.id));
+      },
+      undefined,
+      (notices) => (replaced ? addNotice(notices, replacedNotice('history edit')) : notices),
+    );
     this.invalidate();
+  }
+  // The person has seen the notice.
+  async acknowledgeSetAside() {
+    if (!this.current.setAside.length) {
+      return;
+    }
+    await this.write((operations) => operations, undefined, () => []);
   }
   // Sync health: the changes set aside, and Retry / Discard for one of them.
   failed(): FailedItem[] {
@@ -350,6 +385,18 @@ export class HistoryOutbox {
   cancel() {
     this.generation++;
   }
+}
+// Whether both changes are about the same exercise log (an edit, or a delete of it). A workout
+// delete or an activity change matches nothing here, so it never drops another change.
+function sameLog(older: HistoryOperation, newer: HistoryOperation) {
+  const isLog = (operation: HistoryOperation) =>
+    operation.domain === 'exercise_log_edit' || operation.domain === 'exercise_log_delete';
+  return (
+    isLog(older) &&
+    isLog(newer) &&
+    typeof newer.payload.exerciseLogId === 'string' &&
+    older.payload.exerciseLogId === newer.payload.exerciseLogId
+  );
 }
 // Whether two queued changes touch the same record, so the later must not overtake the earlier. A
 // workout delete takes its logs with it, so it is ordered against everything.

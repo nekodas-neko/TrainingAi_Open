@@ -1,7 +1,10 @@
 import { PrescribedRunPatchBody } from '@trainingai/shared/validation/prescribed-run';
 import { resolveFailedOutboxIds } from '@trainingai/shared/sync/push-retry';
 import {
+  addNotice,
   countRefusal,
+  noticesSchema,
+  replacedNotice,
   refusalOf,
   rejectionSchema,
   type Rejection,
@@ -106,6 +109,8 @@ const savedSchema = z.object({
   tests: z.array(localTest).default([]),
   // #4720: queued changes that stopped parsing, kept as stored (core/sync/unreadable.ts).
   unreadable: z.array(unreadableSchema).default([]),
+  // #4726: set-aside rows a newer save of the same record replaced, kept until seen.
+  setAside: noticesSchema.default([]),
 });
 // The recording's GPS points, kept apart from the main record so a fix every few seconds does not
 // rewrite every saved activity with it. Tied to the recording by its start time, which is set once
@@ -140,7 +145,22 @@ const paceSchema = z.object({
   ),
   readings: z.array(z.tuple([z.number(), z.number()])),
 });
-type Data = Pick<z.infer<typeof savedSchema>, 'session' | 'rows' | 'tests' | 'runs' | 'unreadable'>;
+// A saved row replaces any row with its id. When the one it replaces was set aside, the person is
+// told, as for every other queue (#4726).
+function replaceRow<T extends { rejected?: Rejection }>(
+  rows: T[],
+  id: string,
+  notices: string[],
+  what: string,
+): { rows: T[]; setAside: string[] } {
+  const idOf = (row: T) => (row as { payload?: { id?: unknown } }).payload?.id;
+  const dropped = rows.some((row) => idOf(row) === id && deadLettered(row));
+  return {
+    rows: rows.filter((row) => idOf(row) !== id),
+    setAside: dropped ? addNotice(notices, replacedNotice(what)) : notices,
+  };
+}
+type Data = Pick<z.infer<typeof savedSchema>, 'session' | 'rows' | 'tests' | 'runs' | 'unreadable' | 'setAside'>;
 export type ActivityState = Data & {
   route: RoutePoint[];
   ready: boolean;
@@ -153,6 +173,7 @@ export const emptyActivity: ActivityState = {
   tests: [],
   runs: [],
   unreadable: [],
+  setAside: [],
   route: [],
   ready: false,
   syncing: false,
@@ -413,6 +434,7 @@ export class ActivityStore {
           tests: data?.tests ?? [],
           runs: data?.runs ?? [],
           unreadable: data?.unreadable ?? [],
+          setAside: data?.setAside ?? [],
           route,
           error: null,
         });
@@ -628,6 +650,7 @@ export class ActivityStore {
         tests: value.tests,
         runs: value.runs,
         unreadable: value.unreadable,
+        setAside: value.setAside,
         error: null,
       });
     });
@@ -776,10 +799,10 @@ export class ActivityStore {
       return {
         ...data,
         session: null,
-        rows: [
-          ...data.rows.filter((row) => row.payload.id !== payload.id),
-          { payload, pending: true },
-        ],
+        ...(() => {
+          const kept = replaceRow(data.rows, payload.id, data.setAside, 'activity');
+          return { rows: [...kept.rows, { payload, pending: true }], setAside: kept.setAside };
+        })(),
       };
     });
     this.cadence = null;
@@ -848,10 +871,10 @@ export class ActivityStore {
           ...session,
           guidance: { ...guidance, saved: true, hrReadings: Math.max(readings, guidance.hrReadings ?? 0) },
         },
-        rows: [
-          ...data.rows.filter((row) => row.payload.id !== payload.id),
-          { payload, pending: true },
-        ],
+        ...(() => {
+          const kept = replaceRow(data.rows, payload.id, data.setAside, 'activity');
+          return { rows: [...kept.rows, { payload, pending: true }], setAside: kept.setAside };
+        })(),
       };
     });
     this.invalidate();
@@ -859,13 +882,10 @@ export class ActivityStore {
   }
   async saveRecord(payload: unknown) {
     const record = activityPayload.parse(payload);
-    await this.write((data) => ({
-      ...data,
-      rows: [
-        ...data.rows.filter((row) => row.payload.id !== record.id),
-        { payload: record, pending: true },
-      ],
-    }));
+    await this.write((data) => {
+      const kept = replaceRow(data.rows, record.id, data.setAside, 'activity');
+      return { ...data, rows: [...kept.rows, { payload: record, pending: true }], setAside: kept.setAside };
+    });
     this.invalidate();
     void this.sync();
   }
@@ -881,19 +901,16 @@ export class ActivityStore {
         route: this.current.route,
       });
       const record = result.activity ? activityPayload.parse(result.activity) : null;
+      const savedRow = record
+        ? replaceRow(data.rows, record.id, data.setAside, 'activity')
+        : { rows: data.rows, setAside: data.setAside };
+      const savedTest = replaceRow(data.tests, result.payload.id, savedRow.setAside, 'fitness test');
       return {
         ...data,
         session: null,
-        rows: record
-          ? [
-              ...data.rows.filter((row) => row.payload.id !== record.id),
-              { payload: record, pending: true },
-            ]
-          : data.rows,
-        tests: [
-          ...data.tests.filter((row) => row.payload.id !== result.payload.id),
-          { payload: result.payload, pending: true },
-        ],
+        rows: record ? [...savedRow.rows, { payload: record, pending: true }] : data.rows,
+        tests: [...savedTest.rows, { payload: result.payload, pending: true }],
+        setAside: savedTest.setAside,
       };
     });
     await this.clearRoute().catch(() => {});
@@ -1195,6 +1212,12 @@ export class ActivityStore {
   async retryRejected(list: QueueList, id: string) {
     await this.write((data) => retryRow(data, list, id));
     await this.sync();
+  }
+  // The person has seen the replaced-row notice.
+  async acknowledgeSetAside() {
+    if (this.current.setAside.length) {
+      await this.write((data) => ({ ...data, setAside: [] }));
+    }
   }
   // Sync health's Discard of a change that could not be read: dropped from this phone only.
   async discardUnreadable(id: string) {

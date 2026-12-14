@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   NutritionStore,
+  ROW_KEYS,
+  domainSchema,
+  rowKeyOf,
   emptyNutrition,
   nutritionView,
 } from '../src/features/nutrition/data/NutritionStore.ts';
@@ -147,7 +150,11 @@ function fixture() {
       let processed = 0;
       for (const op of (body as { mutations: typeof sent }).mutations) {
       sent.push(op);
-      if (refused.has(String(op.payload.id))) {
+      if (
+        refused.has(String(op.payload.id)) ||
+        refused.has(`${op.domain}:${String(op.payload.supplementId)}:${op.date}`) ||
+        refused.has(`${op.domain}:${op.date}`)
+      ) {
         errors.push({ id: op.id, domain: op.domain, date: op.date, error: 'FK ownership check failed' });
         continue;
       }
@@ -1555,4 +1562,83 @@ test('discarding an unreadable nutrition record leaves a set-aside good change t
   await reopened.discardRejected(raw.id, true);
   assert.equal(reopened.getSnapshot().unreadable.length, 0);
   assert.deepEqual(reopened.getSnapshot().operations.map((op) => op.id), [older.id]);
+});
+
+// #4726 round 4: rows are matched by an explicit key per domain, never by `payload.id` alone.
+const creatineSupplement = (n: number, name: string) =>
+  supplementSchema.parse({
+    id: id(n),
+    name,
+    dose: null,
+    defaultAmount: 5,
+    unit: 'g',
+    active: true,
+    sortOrder: n,
+    reminderEnabled: false,
+    reminderTime: null,
+    loggedToday: false,
+  });
+test('a set-aside dose of one supplement is kept when another supplement is accepted (#4726)', async () => {
+  const f = fixture();
+  f.supplements.push(creatineSupplement(130, 'Creatine'), creatineSupplement(131, 'Zinc'));
+  const store = await ready(f);
+  await store.refresh('supplements', date);
+  const [creatine, zinc] = store.view(date).supplements;
+  f.online(false);
+  await store.logSupplement(creatine, date);
+  f.refused.add(`supplement_logs:${creatine.id}:${date}`);
+  f.online(true);
+  await syncTimes(store, 8, f);
+  assert.equal(store.failed().length, 1, 'the Creatine dose is set aside');
+  await store.logSupplement(zinc, date);
+  await syncTimes(store, 2, f);
+  assert.equal(store.failed().length, 1, 'Creatine stays set aside, with Retry and Discard');
+  assert.doesNotMatch(store.getSnapshot().setAside.join(), /replaced/);
+});
+test('the same supplement taken again drops the older set-aside dose, naming a supplement (#4726)', async () => {
+  const f = fixture();
+  f.supplements.push(creatineSupplement(130, 'Creatine'));
+  const store = await ready(f);
+  await store.refresh('supplements', date);
+  const [creatine] = store.view(date).supplements;
+  f.online(false);
+  await store.logSupplement(creatine, date);
+  f.refused.add(`supplement_logs:${creatine.id}:${date}`);
+  f.online(true);
+  await syncTimes(store, 8, f);
+  assert.equal(store.failed().length, 1);
+  f.refused.clear();
+  const [again] = store.view(date).supplements;
+  await store.logSupplement({ ...again, loggedToday: false }, date, 6);
+  await syncTimes(store, 2, f);
+  assert.equal(store.failed().length, 0);
+  assert.match(store.getSnapshot().setAside.join(), /older supplement was replaced/);
+});
+test('a set-aside check-in for one day is kept when another day is accepted (#4726)', async () => {
+  const f = fixture();
+  const store = await ready(f);
+  const other = '2026-03-14';
+  f.online(false);
+  await store.enqueue([{ domain: 'day_checkins', date, payload: { phase: 'evening', soreMuscles: [], journal: 'a' } }]);
+  f.refused.add(`day_checkins:${date}`);
+  f.online(true);
+  await syncTimes(store, 8, f);
+  assert.equal(store.failed().length, 1, 'the check-in is set aside');
+  await store.enqueue([{ domain: 'day_checkins', date: other, payload: { phase: 'evening', soreMuscles: [], journal: 'b' } }]);
+  await syncTimes(store, 2, f);
+  assert.equal(store.failed().length, 1, 'the other day does not drop it');
+  assert.doesNotMatch(store.getSnapshot().setAside.join(), /replaced/);
+});
+test('an operation missing its key fields matches nothing and is never dropped (#4726)', () => {
+  const op = (n: number, payload: Record<string, unknown>) =>
+    ({ id: id(n), domain: 'supplement_logs', date, payload, acknowledged: false }) as never;
+  assert.equal(rowKeyOf(op(1, {})), `op:${id(1)}`);
+  assert.notEqual(rowKeyOf(op(1, {})), rowKeyOf(op(2, {})));
+  assert.notEqual(rowKeyOf(op(1, { supplementId: id(5) })), rowKeyOf(op(2, { supplementId: id(6) })));
+  assert.equal(rowKeyOf(op(1, { supplementId: id(5) })), rowKeyOf(op(2, { supplementId: id(5) })));
+});
+test('every outbox domain has a row-key entry (#4726)', () => {
+  const domains = domainSchema.options;
+  assert.ok(domains.length >= 7);
+  assert.deepEqual(Object.keys(ROW_KEYS).sort(), [...domains].sort());
 });

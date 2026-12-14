@@ -11,7 +11,7 @@ import { failedItems } from '../src/features/activities/data/sync-health.ts';
 import { ApiError } from '../src/features/account/api/client.ts';
 import type { AccountConnection } from '../src/features/account/session.ts';
 import { activityHistorySpec, healthDaySchema } from '../src/features/health/data/models.ts';
-import { HistoryOutbox } from '../src/features/workouts/data/HistoryOutbox.ts';
+import { HistoryOutbox, overlayHistory } from '../src/features/workouts/data/HistoryOutbox.ts';
 import { TrainingStore } from '../src/features/workouts/data/TrainingStore.ts';
 import { refusalOf, ChangeRefused } from '../src/core/sync/set-aside.ts';
 
@@ -285,4 +285,72 @@ test('waitingCount leaves out a set-aside change, so it neither shows as waiting
   const refusedOnce = { rejected: { error: 'no', at: 1, attempts: 1, retryAt: 9 } };
   assert.equal(waitingCount([aside]), 0);
   assert.equal(waitingCount([aside, refusedOnce, {}]), 2);
+});
+
+test('history: a newer edit accepted drops the older set-aside edit of the same log, with a notice (#4726)', async () => {
+  const storage = memory();
+  const connection = {
+    origin,
+    userId: 'one',
+    timezone: 'Australia/Brisbane',
+    get: async () => ({}),
+    post: async (_path: string, body: unknown) => {
+      const mutation = mutationOf(body);
+      return (mutation.payload.weights as number[] | undefined)?.[0] === 60
+        ? refusal(mutation, 'No matching exercise log for exerciseLogId')
+        : { processed: 1, errors: [] };
+    },
+  } as unknown as AccountConnection;
+  let seq = 1;
+  let clock = Date.parse('2026-10-18T02:00:00Z');
+  const outbox = new HistoryOutbox(storage, connection, () => id(seq++), () => {}, () => clock);
+  await outbox.initialize();
+  await outbox.enqueue('exercise_log_edit', '2026-10-18', { exerciseLogId: id(500), weights: [60], reps: [8] });
+  for (let n = 0; n < MAX_MUTATION_ATTEMPTS + 1; n++) {
+    clock += 2 * 60 * 60_000;
+    await outbox.sync();
+  }
+  assert.equal(outbox.failed().length, 1, 'the older edit is set aside');
+  const entry = { exerciseLogId: id(500), workoutSessionId: id(900), setWeights: [70], reps: [8] };
+  assert.deepEqual(overlayHistory([entry], outbox.getSnapshot().operations)[0].setWeights, [60]);
+  await outbox.enqueue('exercise_log_edit', '2026-10-18', { exerciseLogId: id(500), weights: [70], reps: [8] });
+  await outbox.sync();
+  assert.equal(outbox.getSnapshot().operations.length, 0);
+  assert.equal(outbox.failed().length, 0);
+  assert.match(outbox.getSnapshot().setAside.join(), /older history edit was replaced/);
+  assert.deepEqual(overlayHistory([entry], outbox.getSnapshot().operations)[0].setWeights, [70], 'the newer value shows');
+  // The notice survives a restart until seen.
+  const reopened = new HistoryOutbox(storage, connection, () => id(seq++), () => {});
+  await reopened.initialize();
+  assert.equal(reopened.getSnapshot().setAside.length, 1);
+  await reopened.acknowledgeSetAside();
+  assert.deepEqual(reopened.getSnapshot().setAside, []);
+});
+
+test('activities: saving a record again replaces a set-aside row of the same id, with a notice (#4726)', async () => {
+  const storage = memory();
+  const stuck = id(800);
+  const connection = {
+    origin,
+    userId: 'one',
+    timezone: 'Australia/Brisbane',
+    get: async () => ({ activityLogs: [] }),
+    post: async () => ({ processed: 1, errors: [] }),
+  } as unknown as AccountConnection;
+  let now = Date.parse('2026-10-12T12:00:00+10:00');
+  let seq = 800;
+  const store = new ActivityStore(storage, connection, () => id(seq++), () => {}, () => now);
+  await store.initialize();
+  const base = { date: '2026-10-12', activityType: 'treadmill', title: 'Treadmill', durationMin: 20 };
+  await store.saveRecord({ ...base, id: stuck, startTime: '07:00', endTime: '07:20' });
+  for (let hour = 0; hour < 10; hour++) {
+    now += 3_600_000;
+    await store.sync();
+  }
+  assert.equal(failedItems(store.getSnapshot()).length, 1, 'the row is set aside (readback never shows it)');
+  await store.saveRecord({ ...base, id: stuck, startTime: '07:00', endTime: '07:30' });
+  assert.match(store.getSnapshot().setAside.join(), /older activity was replaced/);
+  assert.equal(failedItems(store.getSnapshot()).length, 0);
+  await store.acknowledgeSetAside();
+  assert.deepEqual(store.getSnapshot().setAside, []);
 });

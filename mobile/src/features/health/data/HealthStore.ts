@@ -190,10 +190,16 @@ function subject(op: HealthOperation) {
   const p = op.payload;
   switch (op.domain) {
     case 'body_metrics':
-      return `body:${op.date}:${Object.keys(p)[0]}`;
+      // The fields a body entry sets: the server writes each, so two entries with the same set
+      // are about the same row-fields; one that sets other fields never replaces this one.
+      return `body:${op.date}:${Object.keys(p).sort().join('+')}`;
     case 'manual_sleep':
     case 'partial_night':
       return `night:${String(p.id)}`;
+    case 'day_checkins':
+      // The server replaces every field of a day's check-in (saveDayCheckin sets all columns), so
+      // a newer check-in for the same day and phase replaces an older one whole.
+      return `checkin:${op.date}:${String(p.phase ?? 'morning')}`;
     default:
       return `${op.domain}:${op.date}`;
   }

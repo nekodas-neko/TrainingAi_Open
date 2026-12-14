@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AppButton, AppText, Card, ConfirmationCard, Stack } from '../../../shared/ui';
 import { useActivities } from '../../activities/data/ActivityProvider';
 import {
@@ -99,13 +99,27 @@ export function SyncHealthCard() {
     scale = useScaleSession();
   const unsaved = unsavedNote(useUnsaved(scale), useUnsaved(strap));
   const failed = queues.flatMap((queue) => queue.failed);
+  const history = useHistoryQueue();
+  const activityState = useActivities();
+  const replacedNotices = [...history.setAside, ...activityState.setAside];
+  // The notice is kept until the card has been on screen, then goes.
+  const seen = replacedNotices.length > 0;
+  useEffect(
+    () => () => {
+      if (seen) {
+        void history.queue?.acknowledgeSetAside().catch(() => {});
+        void activityState.store?.acknowledgeSetAside().catch(() => {});
+      }
+    },
+    [seen, history.queue, activityState.store],
+  );
   // A change that could not be read has no Retry: it cannot be sent as it is (#4720).
   const retryable = failed.filter((item) => !item.unreadable);
   const queueOf = (item: FailedItem) =>
     queues.find((queue) =>
       queue.failed.some((entry) => entry.list === item.list && entry.id === item.id),
     );
-  if (failed.length === 0 && !notice && !unsaved) {
+  if (failed.length === 0 && !notice && !unsaved && replacedNotices.length === 0) {
     return null;
   }
   async function retry(items: FailedItem[]) {
@@ -189,6 +203,11 @@ export function SyncHealthCard() {
             {unsaved}
           </AppText>
         )}
+        {replacedNotices.map((text) => (
+          <AppText key={text} variant="caption" tone="muted" accessibilityLiveRegion="polite">
+            {text}
+          </AppText>
+        ))}
         {notice && (
           <AppText variant="caption" tone="muted" accessibilityLiveRegion="polite">
             {notice}
