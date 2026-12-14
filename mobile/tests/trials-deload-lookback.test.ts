@@ -143,3 +143,13 @@ test('a lift line carries its counts', () => {
     'Squat: 100 kg before (3 logs), 105 kg after (1 log)',
   );
 });
+
+test('a deload logged only early in its week still counts its whole week: the after window starts on day 8', () => {
+  const sessions = [sess('2026-09-07', true)]; // one deload session, on the Monday
+  const rows = [
+    { date: '2026-09-10', restingHeartRate: 40 }, // day 4 of the deload week: neither before nor after
+    { date: '2026-09-14', restingHeartRate: 50 }, // day 8: the first day after
+  ];
+  const c = compareDeload(deloadWeeks(sessions, TODAY)[0], { ...data(), sessions }, rows, TODAY);
+  assert.deepEqual([c.rhr.after, c.rhr.daysAfter], [50, 1]);
+});

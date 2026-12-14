@@ -12,7 +12,7 @@ import { mean } from '@trainingai/shared/stats';
  * one the server stored as the deload phase or flagged an early deload (`/api/deload-lookback`, which also
  * leaves a zero estimate out by `isEstimatedOneRm` and drops the deload sessions' own lifts). Deload
  * sessions 7 days or fewer apart make one deload, so a two-week deload is one: its before window ends the day
- * before its first session and its after window starts the day after its last. It compares and counts, and advises nothing.
+ * before its first session and its after window starts the day after its last, or after its seventh day if that is later. It compares and counts, and advises nothing.
  */
 export const WINDOW = 14;
 export const WEEK = 7;
@@ -65,9 +65,15 @@ export type Comparison = {
   hrv: VitalChange;
 };
 
+// A deload is at least a week: one whose sessions were all early in the week still has its easy days after
+// them, so the after window starts no sooner than the day after the seventh day.
+const lastDeloadDay = (d: Deload) => {
+  const weekEnd = shiftDateStr(d.start, WEEK - 1);
+  return d.end > weekEnd ? d.end : weekEnd;
+};
 const windows = (d: Deload) => ({
   before: { from: shiftDateStr(d.start, -WINDOW), to: shiftDateStr(d.start, -1) },
-  after: { from: shiftDateStr(d.end, 1), to: shiftDateStr(d.end, WINDOW) },
+  after: { from: shiftDateStr(lastDeloadDay(d), 1), to: shiftDateStr(lastDeloadDay(d), WINDOW) },
 });
 const within = (date: string, w: { from: string; to: string }) => date >= w.from && date <= w.to;
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
