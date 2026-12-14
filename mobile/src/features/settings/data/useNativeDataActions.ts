@@ -15,8 +15,10 @@ import { useHistoryQueue } from '../../workouts/data/HistoryQueueProvider';
 import { useHistoryDownload } from './HistoryDownloadProvider';
 import { useStrapSession } from '../../devices/strap/StrapProvider';
 import { useScaleSession } from '../../devices/scale/ScaleProvider';
-import { pendingChanges, refusedSamplesNote, cutReadingsNote, useQueued, useDroppedSamples, useCutReadings, useUnsaved, unsavedNote, useLost, lostNote } from './device-uploads';
+import { phoneOnlyLines, pendingChanges, refusedSamplesNote, cutReadingsNote, useQueued, useDroppedSamples, useCutReadings, useUnsaved, unsavedNote, useLost, lostNote } from './device-uploads';
 import { deviceHealthName } from '../../../integrations/device-health/platform';
+import { useTrials } from '../../trials/data/useTrials';
+import { TRIAL_IDS } from '../../trials/registry';
 import { runSyncNow } from './sync-now-steps';
 import { syncNowShared } from './sync-now-state';
 export function useNativeDataActions() {
@@ -58,6 +60,9 @@ export function useNativeDataActions() {
     history,
     devices: { strapSamples, scaleReadings },
   });
+  const trials = useTrials().state;
+  const trialNotes = trials ? TRIAL_IDS.filter((id) => trials[id].note.trim() !== '').length : 0;
+  const phoneOnly = phoneOnlyLines({ journal: journal.data ? journal : { data: { workouts: [] } }, trialNotes });
   async function sync(restore = false) {
     if (!resources) {
       return;
@@ -105,5 +110,5 @@ export function useNativeDataActions() {
     await storage.clearAccount(connection.origin, connection.userId);
     await clearMapTiles();
   }
-  return { pending, strapRefused, scaleCut, unsaved, lost, dismissLost: () => { scale?.dismissLost(); strap?.dismissLost(); }, busy, error, message, finishedAt, sync, clearAccount };
+  return { pending, phoneOnly, strapRefused, scaleCut, unsaved, lost, dismissLost: () => { scale?.dismissLost(); strap?.dismissLost(); }, busy, error, message, finishedAt, sync, clearAccount };
 }
