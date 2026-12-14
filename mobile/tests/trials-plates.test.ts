@@ -16,7 +16,7 @@ test('kilograms: plates per side on a 20 kg bar, a plate used as often as needed
   assert.equal(load?.exact, true);
   const heavy = plateLoad(220, 'kg', 20);
   assert.deepEqual(heavy?.perSide, [{ plate: 25, count: 4 }]);
-  assert.equal(platesLine(heavy!), '4 × 25');
+  assert.equal(platesLine(heavy!, 'kg'), '4 × 25 kg');
   assert.equal(plateLoad(20, 'kg', 20)?.perSide.length, 0, 'the bar alone');
   assert.equal(plateLoad(15, 'kg', 20), null, 'below the bar');
 });
@@ -24,11 +24,11 @@ test('kilograms: plates per side on a 20 kg bar, a plate used as often as needed
 test('pounds: the common set on a 45 lb bar', () => {
   const load = plateLoad(225, 'lb', 45);
   assert.deepEqual(load?.perSide, [{ plate: 45, count: 2 }]);
-  assert.equal(platesLine(load!), '2 × 45');
+  assert.equal(platesLine(load!, 'lb'), '2 × 45 lb');
   const odd = plateLoad(137, 'lb', 45);
   assert.equal(odd?.exact, false);
   assert.equal(odd?.achieved, 135, 'the closest load without going over');
-  assert.equal(platesLine(plateLoad(185, 'lb', 45)!), '45 + 25');
+  assert.equal(platesLine(plateLoad(185, 'lb', 45)!, 'lb'), '45 lb + 25 lb');
 });
 
 test('the loader is the app’s own plate function, and its old callers are unchanged', () => {
@@ -81,4 +81,14 @@ test('typed weights read the way the rest of the app reads them', () => {
   assert.equal(parseEntered('102,5'), 102.5);
   assert.equal(parseEntered('62.125'), 62.125);
   assert.equal(parseEntered('-5'), null);
+});
+
+test('the plate loader opens on the unit most of the top lifts are logged in (#4713)', async () => {
+  const { defaultPlateUnit } = await import('../src/features/trials/data/plates-trial.ts');
+  const lifts = [{ exerciseName: 'A' }, { exerciseName: 'B' }, { exerciseName: 'C' }];
+  const units: Record<string, 'kg' | 'lb'> = { A: 'lb', B: 'lb', C: 'kg' };
+  assert.equal(defaultPlateUnit(lifts, (name) => units[name]), 'lb');
+  assert.equal(defaultPlateUnit(lifts, () => 'kg'), 'kg');
+  assert.equal(defaultPlateUnit(lifts.slice(0, 2), (name) => (name === 'A' ? 'lb' : 'kg')), 'kg', 'a tie is kilograms');
+  assert.equal(defaultPlateUnit([], () => 'lb'), 'kg', 'no lifts yet is kilograms');
 });

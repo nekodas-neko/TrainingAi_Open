@@ -15,10 +15,12 @@ import {
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { librarySpec, recordsSpec } from '../../workouts/data/models';
+import { useWeightUnitsByName } from '../../workouts/logging/WorkoutJournalProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import {
   PLATES_DEFAULT_NOTE,
   PLATE_SETS,
+  defaultPlateUnit,
   LOAD_STEP,
   parseEntered,
   percentTable,
@@ -49,16 +51,19 @@ export function PlateLoaderTrialScreen({ onBack }: { onBack: () => void }) {
   const gate = useTrialGate('plate-loader', today);
   const records = useTrialResource(recordsSpec, gate);
   const library = useTrialResource(librarySpec, gate);
-  const [unit, setUnit] = useState<PlateUnit>('kg');
+  const [chosenUnit, setUnit] = useState<PlateUnit | null>(null);
+  const unitOfLift = useWeightUnitsByName();
   const [barChoice, setBarChoice] = useState(0);
   const [target, setTarget] = useState('');
   const [oneRm, setOneRm] = useState('');
+  const lifts = weightedRecords(records.data?.records ?? [], library.data?.exercises ?? [], TOP_LIFTS);
+  // Opens on the unit the person logs their lifts in; a tap on the control overrides it for this visit.
+  const unit = chosenUnit ?? defaultPlateUnit(lifts, unitOfLift);
   const bar = PLATE_SETS[unit].bars[barChoice] ?? PLATE_SETS[unit].bars[0];
   const targetValue = parseEntered(target);
   const load = targetValue === null ? null : plateLoad(targetValue, unit, bar);
   const oneRmValue = parseEntered(oneRm);
   const table = oneRmValue === null ? null : percentTable(oneRmValue, unit);
-  const lifts = weightedRecords(records.data?.records ?? [], library.data?.exercises ?? [], TOP_LIFTS);
   const refresh = () => {
     records.refresh();
     library.refresh();
@@ -112,7 +117,7 @@ export function PlateLoaderTrialScreen({ onBack }: { onBack: () => void }) {
                 ) : load ? (
                   <>
                     <AppText variant="heading" style={{ fontVariant: ['tabular-nums'] }}>
-                      {platesLine(load)}
+                      {platesLine(load, unit)}
                     </AppText>
                     <AppText variant="caption" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
                       {load.exact

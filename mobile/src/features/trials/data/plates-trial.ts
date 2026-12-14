@@ -69,10 +69,21 @@ export function plateLoad(target: number, unit: PlateUnit, bar: number): PlateLo
   return { perSide, achieved: result.achievableKg, exact: result.exact };
 }
 
-/** "2 × 25 + 10", or "no plates" for the empty bar. */
-export function platesLine(load: PlateLoad): string {
+/** "2 × 25 kg + 10 kg", with the unit on every plate so it is spoken whole; "No plates" for the empty bar. */
+export function platesLine(load: PlateLoad, unit: PlateUnit): string {
   if (load.perSide.length === 0) return 'No plates, the bar alone';
-  return load.perSide.map((p) => (p.count > 1 ? `${p.count} × ${p.plate}` : String(p.plate))).join(' + ');
+  return load.perSide
+    .map((p) => (p.count > 1 ? `${p.count} × ${p.plate} ${unit}` : `${p.plate} ${unit}`))
+    .join(' + ');
+}
+
+/**
+ * The unit to open on: the one most of the person's top lifts are logged in (the app keeps a unit per
+ * lift, no single setting). A tie, or no lift yet, is kilograms.
+ */
+export function defaultPlateUnit(lifts: readonly { exerciseName: string }[], unitOf: (name: string) => PlateUnit): PlateUnit {
+  const pounds = lifts.filter((lift) => unitOf(lift.exerciseName) === 'lb').length;
+  return pounds * 2 > lifts.length ? 'lb' : 'kg';
 }
 
 export const REP_RANGE = [3, 4, 5, 6, 7, 8, 9, 10] as const;
