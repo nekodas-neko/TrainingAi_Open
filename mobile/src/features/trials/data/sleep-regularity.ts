@@ -1,4 +1,4 @@
-import { shiftDateStr } from '@trainingai/shared/date-utils';
+import { formatDateDisplay, formatTimeOfDay, shiftDateStr } from '@trainingai/shared/date-utils';
 import { actualSleepWindow, wokeTime } from '@trainingai/shared/health/actual-sleep-window';
 import { isPartialNight } from '@trainingai/shared/health/partial-night';
 import { computeSleepStartConsistency, computeWakeConsistency } from '@trainingai/shared/health/sleep-consistency';
@@ -21,6 +21,12 @@ export type RegularityNight = {
 };
 
 export type NightTimes = { date: string; bedAt: string | null; wakeAt: string | null };
+
+/** One night spoken whole: "12 Dec, bed 23:10, woke 06:45", with "not recorded" for a time that is missing. */
+export function nightLabel(night: NightTimes, timezone: string | undefined): string {
+  const at = (value: string | null) => (value ? formatTimeOfDay(value, timezone) : 'not recorded');
+  return `${formatDateDisplay(night.date, 'short')}, bed ${at(night.bedAt)}, woke ${at(night.wakeAt)}`;
+}
 
 /** The time the person woke, as every printed wake time in the app reads it. */
 const wakeInstant = (night: RegularityNight): string | null =>
