@@ -134,3 +134,9 @@ test('the last opened line says when, or that it has not been', () => {
   assert.equal(lastOpenedLine(null, () => 'x'), 'Not opened yet');
   assert.equal(lastOpenedLine('2026-12-03', () => '3 Dec'), 'Last opened 3 Dec');
 });
+
+test('the three trials that live elsewhere say where, so "Open" does not promise the feature (#4713)', () => {
+  for (const id of ['collection-compare', 'lift-compare', 'friends-reactions'] as const) {
+    assert.match(trialById(id)!.sentence, /^Opens (a|the) list/, id);
+  }
+});

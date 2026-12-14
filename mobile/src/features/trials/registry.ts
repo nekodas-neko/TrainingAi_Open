@@ -82,13 +82,13 @@ export const TRIALS = [
   {
     id: 'collection-compare',
     name: 'Collection side by side',
-    sentence: 'On a friend’s profile, the achievements and trophies you both have and the ones only one of you has.',
+    sentence: 'Opens a list of friends; the comparison is on each friend’s profile: the achievements and trophies you both have and the ones only one of you has.',
     screen: 'more-trial-collection',
   },
   {
     id: 'lift-compare',
     name: 'Lift compare',
-    sentence: 'On a friend’s profile, the exercises you both log with each of your best estimated one-rep maxes side by side.',
+    sentence: 'Opens a list of friends; the comparison is on each friend’s profile: the exercises you both log with each of your best estimated one-rep maxes side by side.',
     screen: 'more-trial-lifts',
   },
   {
@@ -113,7 +113,7 @@ export const TRIALS = [
     id: 'friends-reactions',
     name: 'Friends’ reactions',
     sentence:
-      'A tap to cheer a friend’s record or finished workout in their activity, and the list of who cheered yours. A count of new ones shows on Friends.',
+      'Opens the list of who cheered yours; the cheer button itself is in Friends, then Activity, on a friend’s record or finished workout. A count of new ones shows on Friends.',
     screen: 'more-trial-reactions',
   },
   {
