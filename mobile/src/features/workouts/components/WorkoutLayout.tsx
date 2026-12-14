@@ -20,6 +20,7 @@ export function WorkoutLayout({
   contentDisabled = false,
   reorderable = false,
   fillBottom = false,
+  scroll = true,
   children,
 }: PropsWithChildren<{
   title: string;
@@ -40,6 +41,8 @@ export function WorkoutLayout({
   contentDisabled?: boolean;
   reorderable?: boolean;
   fillBottom?: boolean;
+  /** False when the children are one virtualised list that scrolls itself (#4708). */
+  scroll?: boolean;
 }>) {
   return (
     <PageLayout
@@ -55,7 +58,7 @@ export function WorkoutLayout({
         ))
       }
       detail={detail}
-      scroll
+      scroll={scroll}
       reorderable={reorderable}
       fillBottom={fillBottom}
       footer={footer}

@@ -52,7 +52,7 @@ test('the account accent is synced once storage is open (#3669 item 4)', async (
 test('the set-aside notice is acknowledged when its details are closed, not on a timer (#3669 item 7)', async () => {
   const screen = await source('features/home/screens/HomeScreen.tsx');
   assert.doesNotMatch(screen, /SET_ASIDE_SEEN_MS|setTimeout\([^)]*acknowledgeSetAside/);
-  assert.match(screen, /onDetailsSeen=\{acknowledgeSetAside\}/);
+  assert.match(screen, /onDetailsSeen=\{stable\.acknowledgeSetAside\}/);
   assert.match(await source('features/home/components/HomeHeader.tsx'), /onDetailsSeen=\{onDetailsSeen\}/);
   const indicator = await source('shared/ui/StatusIndicator.tsx');
   assert.match(indicator, /setDetails\(false\);\s*onDetailsSeen\?\.\(\);/);

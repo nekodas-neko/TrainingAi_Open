@@ -85,3 +85,30 @@ test('search narrows the list and the empty library lists nothing', async () => 
   await act(async () => root.render(h(ExerciseLibraryScreen, { onBack() {} })));
   assert.match(text(), /0 exercises/);
 });
+
+// #4708 item 6: the list is a FlatList of memoised rows.
+test('a search that keeps every row does not re-render the rows, and one that changes them does', async () => {
+  mock.data = library;
+  await act(async () => root.render(h('div')));
+  await act(async () => root.render(h(ExerciseLibraryScreen, { onBack() {} })));
+  const before = mock.rowRenders;
+  await type('t');
+  await type('te');
+  await type('tes');
+  assert.equal(mock.rowRenders, before, 'rows kept their render across keystrokes that keep them all');
+  await type('row');
+  assert.match(text(), /1 exercise/);
+  assert.ok(!text().includes('Test curl'), 'a filtered-out row is gone');
+  assert.ok(text().includes('Test row'), 'the matching row is still there');
+});
+
+test('a long library mounts a window of rows, not all of them', async () => {
+  mock.data = {
+    exercises: Array.from({ length: 300 }, (_, i) => entry(`id${i}`, `Test move ${i}`, ['Cable'], ['back'])),
+  };
+  await act(async () => root.render(h('div')));
+  mock.rowRenders = 0;
+  await act(async () => root.render(h(ExerciseLibraryScreen, { onBack() {} })));
+  assert.match(text(), /300 exercises/);
+  assert.ok(mock.rowRenders > 0 && mock.rowRenders < 100, `mounted ${mock.rowRenders} rows of 300`);
+});

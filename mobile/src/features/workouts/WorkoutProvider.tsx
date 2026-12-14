@@ -95,21 +95,20 @@ export function WorkoutCatalogProvider({
   const invalidate = useCallback((options?: { background?: boolean }) => {
     void controller?.invalidate(options);
   }, [controller]);
-  return (
-    <Context.Provider
-      value={{
-        ...state,
-        signedIn: controller !== null,
-        accountLoading,
-        refresh,
-        refreshIfStale,
-        invalidate,
-        timezone,
-      }}
-    >
-      {children}
-    </Context.Provider>
+  // One object per change, so a re-render of this provider alone does not re-render its readers.
+  const value = useMemo(
+    () => ({
+      ...state,
+      signedIn: controller !== null,
+      accountLoading,
+      refresh,
+      refreshIfStale,
+      invalidate,
+      timezone,
+    }),
+    [state, controller, accountLoading, refresh, refreshIfStale, invalidate, timezone],
   );
+  return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 
 export function useWorkoutContext() {

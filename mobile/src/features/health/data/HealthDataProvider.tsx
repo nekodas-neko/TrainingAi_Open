@@ -15,7 +15,13 @@ import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { latestMetric } from './models';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
-import { HealthStore, emptyHealthState, overlayBody, overlaySleep } from './HealthStore';
+import {
+  HealthStore,
+  emptyHealthState,
+  overlayBody,
+  overlaySleep,
+  type HealthState,
+} from './HealthStore';
 import { healthChanged } from './health-changed';
 import { useAppleSleep } from '../HealthProvider';
 import { mergeAppleSleep } from '../../../integrations/apple-health/sleep-data';
@@ -120,6 +126,22 @@ function useClockContext() {
 export function useHealthClock() {
   return useClockContext();
 }
+/**
+ * One value derived from the Health store, re-rendering the caller only when that value changes.
+ * `select` must return a primitive or a stable reference for an unchanged input (a field of the
+ * state, or a number computed from it), the same contract as `useNutritionSelector`. The clock
+ * argument carries `today`, so a selector can read the date without a second hook.
+ */
+export function useHealthSelector<T>(
+  select: (state: HealthState, clock: { today: string; timezone: string }) => T,
+): T {
+  const clock = useClockContext();
+  const { store } = clock;
+  const get = () => select(store?.getSnapshot() ?? emptyHealthState, clock);
+  return useSyncExternalStore(store?.subscribe ?? noSubscribe, get, () =>
+    select(emptyHealthState, clock),
+  );
+}
 export function useHealthData() {
   const apple = useAppleSleep();
   const { store, timezone, today } = useClockContext();
@@ -151,7 +173,10 @@ export function useHealthData() {
  * bodyweight set by it (#4255), the same way the server does at upload.
  */
 export function useLatestBodyweightKg(): number | null {
-  const { body } = useHealthData();
-  const kg = body?.latestWeightKg ?? latestMetric(body?.recent ?? [], 'weightKg')?.weightKg ?? null;
-  return typeof kg === 'number' && kg > 0 ? kg : null;
+  return useHealthSelector((state, { today }) => {
+    const body = state.denied ? null : overlayBody(state.body, state.operations, today);
+    const kg =
+      body?.latestWeightKg ?? latestMetric(body?.recent ?? [], 'weightKg')?.weightKg ?? null;
+    return typeof kg === 'number' && kg > 0 ? kg : null;
+  });
 }

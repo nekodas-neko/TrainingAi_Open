@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AppState, Linking, Platform } from 'react-native';
 import { AccountSession } from './session';
 import type { AccountState } from './session';
@@ -98,17 +98,22 @@ export function useAccount() {
     );
     return () => clearTimeout(timeout);
   }, [controller, state.expiresAt]);
-  return {
-    state,
-    dataReader: controller?.dataReader ?? null,
-    reason: setup.reason,
-    appleAvailable: nativeAppleAuthAvailable(),
-    diagnostics: () =>
-      controller ? { ...controller.diagnostics, displayedStatus: state.status } : null,
-    signInWithApple: () => controller?.signInWithApple(),
-    signIn: () => controller?.signIn(),
-    cancel: () => controller?.cancel(),
-    retry: () => controller?.refresh(),
-    signOut: () => controller?.signOut(),
-  };
+  const dataReader = controller?.dataReader ?? null;
+  // One object per change, so account readers re-render only when the account does (#4708).
+  return useMemo(
+    () => ({
+      state,
+      dataReader,
+      reason: setup.reason,
+      appleAvailable: nativeAppleAuthAvailable(),
+      diagnostics: () =>
+        controller ? { ...controller.diagnostics, displayedStatus: state.status } : null,
+      signInWithApple: () => controller?.signInWithApple(),
+      signIn: () => controller?.signIn(),
+      cancel: () => controller?.cancel(),
+      retry: () => controller?.refresh(),
+      signOut: () => controller?.signOut(),
+    }),
+    [state, dataReader, controller, setup.reason],
+  );
 }

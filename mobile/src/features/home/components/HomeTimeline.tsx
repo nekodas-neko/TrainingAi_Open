@@ -1,6 +1,6 @@
 import { useActivities } from '../../activities/data/ActivityProvider';
 import { leadingEmoji, mealTypeIconName } from '../../nutrition/components/meal-type-icon-names';
-import { Fragment, useRef, useState } from 'react';
+import { Fragment, useRef, useState, memo } from 'react';
 import { View } from 'react-native';
 import { formatTimeOfDay, shiftDateStr } from '@trainingai/shared/date-utils';
 import { dayTimeInstant } from '../../health/data/manual-night';
@@ -39,7 +39,7 @@ import {
   timelineTitle,
 } from '../data/timeline-presentation';
 import { TimelineEventDetails } from './TimelineEventDetails';
-export function HomeTimeline({
+function HomeTimelineImpl({
   openDay,
   openNutrition,
   openSleep,
@@ -327,3 +327,5 @@ export function HomeTimeline({
     </Stack>
   );
 }
+/** Skips a render when its props are unchanged: the Home screen hands it stable ones (#4708). */
+export const HomeTimeline = memo(HomeTimelineImpl);

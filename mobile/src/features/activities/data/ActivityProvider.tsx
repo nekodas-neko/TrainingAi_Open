@@ -22,6 +22,7 @@ import { useHistoryQueue } from '../../workouts/data/HistoryQueueProvider';
 import { activityChanged } from './activity-changed';
 import {
   ActivityStore,
+  type ActivityState,
   activityServiceNotification,
   elapsedMs,
   emptyActivity,
@@ -199,6 +200,15 @@ function ActivityStrapHold() {
     };
   }, [strap, store, freeStartMs, paused]);
   return null;
+}
+/**
+ * One value from the activity store, re-rendering the caller only when that value changes. `select`
+ * must return a primitive or a stable reference (#4708).
+ */
+export function useActivitySelector<T>(select: (state: ActivityState) => T): T {
+  const store = useContext(Context);
+  const read = () => select(store?.getSnapshot() ?? emptyActivity);
+  return useSyncExternalStore(store?.subscribe ?? noSubscribe, read, () => select(emptyActivity));
 }
 export function useActivities() {
   const store = useContext(Context);
