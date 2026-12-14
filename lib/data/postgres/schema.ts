@@ -1144,12 +1144,14 @@ export const friendReactions = pgTable('friend_reactions', {
 
 // #4694. A 7-day challenge between friends, on one metric. Scores are not stored: they are computed
 // on read from each accepted member's finished sessions inside [startsOn, endsOn], dates taken in
-// the member's own timezone. `mode` is 'versus' now; a team mode would be another value.
+// the member's own timezone. `mode` is 'versus' (the API's "compete") or 'team' (#4718), a shared
+// weekly `target` that only the group total is measured against; a team week always has a target.
 export const friendChallenges = pgTable('friend_challenges', {
   id:        uuid('id').primaryKey().defaultRandom(),
   creatorId: uuid('creator_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   metric:    text('metric').notNull(),
   mode:      text('mode').notNull().default('versus'),
+  target:    integer('target'),
   startsOn:  date('starts_on').notNull(),
   endsOn:    date('ends_on').notNull(),
   status:    text('status').notNull().default('active'),
@@ -1157,7 +1159,9 @@ export const friendChallenges = pgTable('friend_challenges', {
 }, t => [
   index('friend_challenges_creator_idx').on(t.creatorId),
   check('friend_challenges_metric_check', sql`${t.metric} IN ('sessions', 'volume')`),
-  check('friend_challenges_mode_check', sql`${t.mode} IN ('versus')`),
+  check('friend_challenges_mode_check', sql`${t.mode} IN ('versus', 'team')`),
+  check('friend_challenges_target_check', sql`${t.target} IS NULL OR ${t.target} > 0`),
+  check('friend_challenges_team_target_check', sql`(${t.mode} = 'team') = (${t.target} IS NOT NULL)`),
   check('friend_challenges_status_check', sql`${t.status} IN ('active', 'cancelled')`),
   check('friend_challenges_seven_days_check', sql`${t.endsOn} = ${t.startsOn} + 6`),
 ])
@@ -1171,6 +1175,9 @@ export const friendChallengeMembers = pgTable('friend_challenge_members', {
   timezone:    text('timezone'),
   invitedAt:   timestamp('invited_at', { withTimezone: true }).notNull().defaultNow(),
   respondedAt: timestamp('responded_at', { withTimezone: true }),
+  // When the member accepted. `responded_at` is overwritten by a leave, so a team week reads this to
+  // count a member's sessions from the accept and to the leave, never from before it. #4718
+  acceptedAt:  timestamp('accepted_at', { withTimezone: true }),
 }, t => [
   unique('friend_challenge_members_one_per_user_key').on(t.challengeId, t.userId),
   unique('friend_challenge_members_slot_key').on(t.challengeId, t.slot),
