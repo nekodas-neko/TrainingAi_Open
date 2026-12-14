@@ -1049,6 +1049,44 @@ test('Retry on a set-aside weight drops it while the newer weight is in flight (
   assert.equal(f.mutations.at(-1)?.payload.weightKg, 81, 'the server ends on the newer value');
 });
 
+test('Retry on a set-aside bedtime drops it while a newer bedtime for the night is queued (#4726)', async () => {
+  const f = fixture();
+  const get = f.connection.get;
+  const measured = sleepSchema.parse({
+    id: id(20),
+    date,
+    sleepStart: '2026-10-09T14:00:00Z',
+    sleepEnd: '2026-10-09T21:00:00Z',
+    durationHours: 7,
+    manualEntry: false,
+  });
+  f.connection.get = async (path) => (path === '/api/sleep-sessions' ? [measured] : get(path));
+  const store = f.store();
+  await store.refresh();
+  f.setOnline(false);
+  await store.rememberBedtime(date, '2026-10-09T13:00:00Z');
+  await store.sync();
+  f.setOnline(true);
+  const post = f.connection.post;
+  (f.connection as { post: unknown }).post = async (_path: string, body: unknown) =>
+    rejection((body as { mutations: { id: string }[] }).mutations[0], false);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    f.later();
+    await store.sync();
+  }
+  (f.connection as { post: unknown }).post = post;
+  assert.equal(store.failed().length, 1);
+  const older = store.failed()[0].id;
+  f.setOnline(false);
+  await store.rememberBedtime(date, '2026-10-09T12:00:00Z');
+  await store.retryRejected(older);
+  assert.equal(store.failed().length, 0);
+  f.setOnline(true);
+  await store.sync();
+  assert.ok(!f.mutations.some((m) => m.id === older));
+  assert.equal(f.mutations.at(-1)?.payload.at, '2026-10-09T12:00:00Z', 'the server ends on the newer bedtime');
+});
+
 // #4726 round 5: every Health domain declares its row key, and a change that names none is its own row.
 test('every Health domain has an explicit row-key entry (#4726)', () => {
   assert.deepEqual(Object.keys(SUBJECTS).sort(), [...HEALTH_DOMAINS].sort());
@@ -1063,7 +1101,9 @@ test('Health row keys: a night is keyed by its wake date, an unnamed change by i
   assert.notEqual(subject(a), subject(c));
   const bed1 = op('manual_bedtime', '2026-10-10', { at: null }, 4);
   const bed2 = op('manual_bedtime', '2026-10-10', { at: null }, 5);
-  assert.notEqual(subject(bed1), subject(bed2), 'never domain:date');
+  const bed3 = op('manual_bedtime', '2026-10-11', { at: null }, 8);
+  assert.equal(subject(bed1), subject(bed2), 'the server keeps one bedtime per night date');
+  assert.notEqual(subject(bed1), subject(bed3), 'another date is another row');
   const noId = op('partial_night', '2026-10-10', {}, 6);
   const noId2 = op('partial_night', '2026-10-10', {}, 7);
   assert.notEqual(subject(noId), subject(noId2));

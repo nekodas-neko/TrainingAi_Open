@@ -207,8 +207,9 @@ export const SUBJECTS: Record<HealthOperation['domain'], (op: HealthOperation) =
   // The server replaces every field of a day's check-in (saveDayCheckin sets all columns), so a
   // newer check-in for the same day and phase replaces an older one whole.
   day_checkins: (op) => [op.date, op.payload.phase ?? 'morning'],
-  // The server key for a bedtime is not one this build names: each change stands alone.
-  manual_bedtime: () => null,
+  // The server keeps one bedtime per night date (setManualSleepStart(userId, date, at)), so a
+  // newer bedtime for the same date replaces an older one.
+  manual_bedtime: (op) => [op.date],
 };
 export function subject(op: HealthOperation) {
   const fields = SUBJECTS[op.domain]?.(op);
