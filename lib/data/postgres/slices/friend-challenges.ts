@@ -264,7 +264,9 @@ const memberScore = (metric: 'sessions' | 'volume', team = false) => {
  *  for any person. The total sums the creator and every member who accepted (accepted, or left,
  *  whose share stays), whatever the friendship is now: an unfriend is a leave (removeFriend), so it
  *  cannot move the total. Friendship decides only who may view. Each viewer sees the same bar; the query returns one
- *  aggregate row, so no per-person figure ever leaves Postgres. */
+ *  aggregate row, so no per-person figure is returned. In a team of two the total still gives the
+ *  other person's figure away (a viewer subtracts their own), which is why the invite and the create
+ *  sheet say so (#4744). */
 async function getTeamWeekScoreboard(db: Db, viewerId: string, challenge: FriendChallengeSummary, challengeId: string, asOf: string): Promise<TeamWeekScoreboard> {
   const agg = (await db.execute(sql`
     SELECT COALESCE(SUM(${memberScore(challenge.metric, true)}), 0) AS total,

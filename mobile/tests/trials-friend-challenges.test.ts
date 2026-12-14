@@ -17,6 +17,7 @@ import {
   resultHeadline,
   teamNote,
   teamTwoNote,
+  TEAM_TOTAL_VISIBILITY_NOTE,
   teamProgressText,
   teamSpoken,
   teamWeekSchema,
@@ -369,4 +370,15 @@ test('the team start sheet caption says that with two people each can work out t
   const sheet = readFileSync(new URL('../src/features/trials/components/StartChallengeSheet.tsx', import.meta.url), 'utf8');
   assert.match(sheet, /With two of you, each can work out the other’s total\./);
   assert.match(sheet, /training counts from the moment someone says yes/);
+});
+
+// #4744: said where people join and where a team week is made, not only on the card afterwards.
+test('team week invite and start sheet both say everyone sees the total, and what that means for two', () => {
+  assert.equal(
+    TEAM_TOTAL_VISIBILITY_NOTE,
+    'Everyone in the week sees the team total. In a team of two, that shows each of you the other’s total.',
+  );
+  const dir = join(import.meta.dirname, '../src/features/trials/components');
+  assert.match(readFileSync(join(dir, 'StartChallengeSheet.tsx'), 'utf8'), /\{team && .*TEAM_TOTAL_VISIBILITY_NOTE/);
+  assert.match(readFileSync(join(dir, 'ChallengeCards.tsx'), 'utf8'), /mode === 'team' && .*TEAM_TOTAL_VISIBILITY_NOTE/);
 });
