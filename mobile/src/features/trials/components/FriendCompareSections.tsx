@@ -8,7 +8,7 @@ import { recordsSpec } from '../../workouts/data/models';
 import { oneRmTextIn } from '../../workouts/logging/preferences';
 import { useWeightUnitsByName } from '../../workouts/logging/WorkoutJournalProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-import { collectionCompare, friendLiftsSpec, liftPairs, type CollectionSide } from '../data/friend-compare';
+import { COMPARE_FAILED, collectionCompare, friendLiftsSpec, liftPairs, type CollectionSide } from '../data/friend-compare';
 import { useTrialGateQuiet } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
 
@@ -23,6 +23,16 @@ const line = (label: string, names: readonly string[]) =>
       {names.join(', ')}
     </AppText>
   ) : null;
+
+function CompareFailed() {
+  return (
+    <Card>
+      <AppText variant="caption" tone="muted">
+        {COMPARE_FAILED}
+      </AppText>
+    </Card>
+  );
+}
 
 function Sides({ side, friend }: { side: CollectionSide; friend: string }) {
   return (
@@ -60,7 +70,9 @@ function CollectionCompare({
   const mine = useTrialResource(achievementsSpec, 'on');
   const pins = useTrialResource(trophyPinsSpec, 'on');
   if (!mine.data || !pins.data) {
-    return mine.error || pins.error ? null : (
+    return mine.error || pins.error ? (
+      <CompareFailed />
+    ) : (
       <Card>
         <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
       </Card>
@@ -122,7 +134,9 @@ function LiftCompare({ userId, friendName }: { userId: string; friendName: strin
   // A friend who has been removed (or never was) answers 404: nothing of theirs is shown, even from a held copy.
   if (theirs.notFound) return null;
   if (!mine.data || !theirs.data) {
-    return mine.error || theirs.error ? null : (
+    return mine.error || theirs.error ? (
+      <CompareFailed />
+    ) : (
       <Card>
         <Skeleton style={{ height: theme.sizes.weekVolumeChart }} />
       </Card>

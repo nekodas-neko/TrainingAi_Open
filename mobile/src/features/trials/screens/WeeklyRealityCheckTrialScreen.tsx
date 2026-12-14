@@ -1,5 +1,4 @@
 import { todayInTz } from '@trainingai/shared/date-utils';
-import { plural } from '@trainingai/shared/format/plural';
 import { MIN_WEIGH_INS } from '@trainingai/shared/nutrition/adaptive-tdee';
 import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -8,9 +7,9 @@ import {
   MIN_COMPLETE_DAYS,
   WEEK_DAYS,
   countedDaysSpec,
-  kcalText,
+  intakeLine,
   realityCheck,
-  trendText,
+  trendLine,
   weekLabel,
   type WeekFigures,
 } from '../data/reality-check';
@@ -25,10 +24,10 @@ function WeekCard({ title, week }: { title: string; week: WeekFigures }) {
   const lines = [
     {
       label: 'Weight trend',
-      text: week.trendKg === null || week.trendUnreliable ? 'not reliable' : `${trendText(week.trendKg)} from ${plural(week.weighIns, 'weigh-in', 'weigh-ins')}`,
+      text: trendLine(week),
     },
-    { label: 'Average logged intake', text: week.avgIntakeKcal === null || week.intakeUnreliable ? 'not reliable' : `${kcalText(week.avgIntakeKcal)} a day` },
-    { label: 'Logging marked complete', text: `${week.completeDays} of ${WEEK_DAYS} days` },
+    { label: 'Average logged intake', text: intakeLine(week) },
+    { label: 'Days food logging was finished', text: `${week.completeDays} of ${WEEK_DAYS} days` },
   ];
   return (
     <Card>

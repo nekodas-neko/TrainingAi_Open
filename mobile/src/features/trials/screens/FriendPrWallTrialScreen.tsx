@@ -17,7 +17,7 @@ import {
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { feedSpec } from '../../social/data/models';
-import { filterWall, prWallRows, wallEmpty, wallExercises, wallRowSpoken } from '../data/pr-wall';
+import { OPENS_PROFILE_HINT, filterWall, prWallRows, wallEmpty, wallExercises, wallRowSpoken } from '../data/pr-wall';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
@@ -94,6 +94,7 @@ export function FriendPrWallTrialScreen({
                     key={row.key}
                     accessibilityRole="button"
                     accessibilityLabel={wallRowSpoken(row)}
+                    accessibilityHint={OPENS_PROFILE_HINT}
                     onPress={() => openProfile(row.userId)}
                   >
                     <Stack

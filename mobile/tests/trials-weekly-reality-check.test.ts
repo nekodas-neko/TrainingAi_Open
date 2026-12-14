@@ -93,7 +93,7 @@ test('an incomplete week names the days, flags only the intake and averages only
   const body = weights([-7, -6, -4, -2, -1], 80, -0.1);
   const three = weekFigures(weekRanges(TODAY)[1], completeOn([-3, -2, -1]), body);
   assert.equal(three.completeDays, 3);
-  assert.match(three.intakeUnreliable, /logging marked complete on 3 of 7 days \(4 needed\)/);
+  assert.match(three.intakeUnreliable, /food logging finished on 3 of 7 days \(4 needed\)/);
   assert.equal(three.avgIntakeKcal, 2000, 'the unmarked days’ partial totals are left out');
   const four = weekFigures(weekRanges(TODAY)[1], completeOn([-4, -3, -2, -1]), body);
   assert.equal(four.completeDays, MIN_COMPLETE_DAYS);
@@ -148,4 +148,12 @@ test('it adds no constant or formula of its own and gives no advice on screen', 
   assert.doesNotMatch(screen, /should|consider|try to|increase your|reduce your/i);
   assert.match(screen, /useTrialResource\(countedDaysSpec\(today\), gate\)/);
   assert.match(screen, /useTrialResource\(yearRowsSpec\(today\), gate\)/);
+});
+
+test('an unreliable line carries its reason beside the figure (#4713)', async () => {
+  const { intakeLine, trendLine } = await import('../src/features/trials/data/reality-check.ts');
+  const body = weights([-6, -4, -2], 80, -0.1);
+  const figures = weekFigures(weekRanges(TODAY)[1], completeOn([-3, -2, -1]), body);
+  assert.match(trendLine(figures), /^not reliable, only 3 weigh-ins \(4 needed\)$/);
+  assert.match(intakeLine(figures), /^not reliable, food logging finished on 3 of 7 days \(4 needed\)$/);
 });

@@ -1,4 +1,4 @@
-import { todayInTz } from '@trainingai/shared/date-utils';
+import { formatDateDisplay, todayInTz } from '@trainingai/shared/date-utils';
 import { AppText, Card, PageLayout, Skeleton, Stack, StateCard, StatusIndicator, TabPanel } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
@@ -59,7 +59,7 @@ export function RaceTimesTrialScreen({ onBack }: { onBack: () => void }) {
                 </AppText>
                 <AppText variant="heading">{result.runText}</AppText>
                 <AppText variant="caption" tone="muted">
-                  {result.run.date}
+                  {formatDateDisplay(result.run.date, 'short')}
                 </AppText>
                 {result.skippedNote ? (
                   <AppText variant="caption" tone="muted">

@@ -12,7 +12,7 @@ import { z } from 'zod';
 type Row = { date: string; [field: string]: unknown };
 
 /**
- * What the trials can compare. A behaviour is a number the person logs, split at their own median. The
+ * What the trials can compare. A behaviour is a number the person logs, split at their own usual (middle) amount. The
  * rows come from two reads: the year of body rows the app already reads (`year-rows.ts`), and the 90 days
  * of evening check-in answers, supplements taken and daily scores from `/api/behaviour-days`
  * (`behaviourDaysSpec`, #4616). A behaviour with `from: 'days'` is only there when that read answered.
@@ -22,9 +22,9 @@ export const BEHAVIOURS = [
   { key: 'steps', field: 'steps', label: 'Steps', high: 'More steps than usual', plan: 'Walk more', unit: 'steps', from: 'body' },
   { key: 'water', field: 'waterMl', label: 'Water', high: 'More water than usual', plan: 'Drink more water', unit: 'ml', from: 'body' },
   { key: 'protein', field: 'protein', label: 'Protein', high: 'More protein than usual', plan: 'Eat more protein', unit: 'g', from: 'body' },
-  { key: 'lateMeal', field: 'lateHeavyMeal', label: 'Late heavy meal answer', high: 'Heavier late meals than usual', plan: 'Skip heavy late meals', unit: 'of 5', from: 'days' },
-  { key: 'hydrationAnswer', field: 'hydration', label: 'Hydration answer', high: 'Drank less than usual (your check-in)', plan: 'Drink enough through the day', unit: 'of 5', from: 'days' },
-  { key: 'sat', field: 'barelyMoved', label: 'Barely moved answer', high: 'Sat more than usual (your check-in)', plan: 'Move more through the day', unit: 'of 5', from: 'days' },
+  { key: 'lateMeal', field: 'lateHeavyMeal', label: 'Late heavy meal answer', high: 'Heavier late meals than usual', plan: 'Skip heavy late meals', unit: 'out of 5', from: 'days' },
+  { key: 'hydrationAnswer', field: 'hydration', label: 'Hydration answer', high: 'Drank less than usual (higher check-in answer)', plan: 'Drink enough through the day', unit: 'out of 5', from: 'days' },
+  { key: 'sat', field: 'barelyMoved', label: 'Barely moved answer', high: 'Sat more than usual (higher check-in answer)', plan: 'Move more through the day', unit: 'out of 5', from: 'days' },
   { key: 'supplements', field: 'supplementsTaken', label: 'Supplements taken', high: 'More supplements than usual', plan: 'Take your supplements', unit: 'supplements', from: 'days' },
 ] as const;
 export type BehaviourKey = (typeof BEHAVIOURS)[number]['key'];
@@ -32,7 +32,7 @@ export type BehaviourKey = (typeof BEHAVIOURS)[number]['key'];
 /** The morning readings a behaviour is compared with. Resting heart rate and HRV are in the same rows. */
 export const MORNING_METRICS = [
   { key: 'rhr', field: 'restingHeartRate', label: 'Resting heart rate', unit: 'bpm', from: 'body' },
-  { key: 'hrv', field: 'hrvMs', label: 'HRV', unit: 'ms', from: 'body' },
+  { key: 'hrv', field: 'hrvMs', label: 'HRV', unit: 'ms', from: 'body', hint: 'HRV (beat-to-beat variation)' },
   { key: 'readiness', field: 'readinessScore', label: 'Readiness score', unit: 'points', from: 'days' },
   { key: 'sleepScore', field: 'sleepScore', label: 'Sleep score', unit: 'points', from: 'days' },
 ] as const;
@@ -40,6 +40,12 @@ export type MetricKey = (typeof MORNING_METRICS)[number]['key'];
 
 /** What the person can pick: the rows the phone holds decide, so an older server leaves the new ones off. */
 export const behavioursFor = (hasDays: boolean) => BEHAVIOURS.filter((entry) => hasDays || entry.from === 'body');
+/** A chip option for a morning reading: its label, and for jargon a spoken hint that says what it is. */
+export const metricOption = (entry: { key: MetricKey; label: string; hint?: string }) => ({
+  label: entry.label,
+  value: entry.key,
+  accessibilityHint: entry.hint,
+});
 export const metricsFor = (hasDays: boolean) => MORNING_METRICS.filter((entry) => hasDays || entry.from === 'body');
 
 /** `/api/behaviour-days`: the last 90 local days, one row each. Saved under a key with no date, held within the local day. */
@@ -147,7 +153,7 @@ export function behaviourRows(rows: readonly Row[], metric: MetricKey, today: st
       rule:
         split.median === null
           ? `No ${behaviour.label.toLowerCase()} logged in the last 90 days.`
-          : `“With” is a day above your own median of ${formatFixed(split.median, 0)} ${behaviour.unit}; “without” is a day below it. The reading is the next morning’s ${metricDef.label.toLowerCase()}.`,
+          : `“With” is a day above your usual (middle) amount, ${formatFixed(split.median, 0)} ${behaviour.unit}; “without” is a day below it. The reading is the next morning’s ${metricDef.label.toLowerCase()}.`,
       ...shown,
     };
   });

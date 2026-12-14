@@ -65,7 +65,7 @@ test('a behaviour with enough days shows both averages, the difference and the c
     { label: 'Difference', text: '−4.0 bpm' },
   ]);
   assert.match(steps.headline, /^−4\.0 bpm with vs without$/);
-  assert.match(steps.rule, /above your own median/);
+  assert.match(steps.rule, /above your usual \(middle\) amount/);
 });
 
 test('a behaviour with fewer than five days on a side shows the counts and no numbers', () => {
@@ -166,7 +166,7 @@ test('the days read adds its behaviours and readings, joined to the body rows by
   assert.equal(withDays.length, 7);
   const meal = withDays.find((row) => row.key === 'lateMeal')!;
   assert.equal(meal.enough, true);
-  assert.match(meal.rule, /of 5/);
+  assert.match(meal.rule, /out of 5/);
   assert.equal(behaviourRows(merged, 'readiness', TODAY, false).length, 3, 'without the read, the three body behaviours only');
   assert.match(NOT_INCLUDED_WITH_DAYS, /Mood logs, alcohol, caffeine and meal times/);
   assert.equal(trialRows(null, days), null, 'a failed body read stays a failure');
@@ -185,4 +185,19 @@ test('when the days read failed, the screen shows its error with Retry instead o
   assert.match(screen, /const daysFailed = !days\.data && !!days\.error/);
   assert.match(screen, /daysFailed \? \(\s*<StateCard[\s\S]*message=\{days\.error/);
   assert.match(screen, /onAction=\{days\.refresh\}/);
+});
+
+test('Retry on a failed readings card refreshes the body rows and the days read (#4713)', async () => {
+  const { refreshAll } = await import('../src/features/trials/data/refresh-all.ts');
+  const called: string[] = [];
+  refreshAll({ refresh: () => called.push('state') }, { refresh: () => called.push('days') })();
+  assert.deepEqual(called, ['state', 'days']);
+});
+
+test('copy says "usual (middle) amount", "out of 5", and the HRV chip carries a spoken gloss (#4713)', async () => {
+  const { BEHAVIOURS, MORNING_METRICS, metricOption } = await import('../src/features/trials/data/behaviour-trial.ts');
+  assert.ok(BEHAVIOURS.every((entry) => !(entry.unit as string).startsWith('of ')));
+  const hrv = metricOption(MORNING_METRICS.find((entry) => entry.key === 'hrv')!);
+  assert.equal(hrv.accessibilityHint, 'HRV (beat-to-beat variation)');
+  assert.equal(metricOption(MORNING_METRICS[0]).accessibilityHint, undefined);
 });

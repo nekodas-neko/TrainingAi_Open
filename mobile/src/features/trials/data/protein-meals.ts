@@ -95,6 +95,15 @@ export function proteinView(
   };
 }
 
+/** True when the meal reached the person's amount; with no amount set, nothing has "reached". */
+export const reachedAmount = (grams: number, threshold: number | null) => threshold !== null && grams >= threshold;
+
+/** A row's figure in words, with "reached" said as text so colour is not the only sign. */
+export function mealRowText(row: { grams: number; days?: number }, threshold: number | null): string {
+  const figure = row.days === undefined ? `${row.grams} g` : `${row.grams} g · ${row.days} ${row.days === 1 ? 'day' : 'days'}`;
+  return reachedAmount(row.grams, threshold) ? `${figure} · reached` : figure;
+}
+
 /** "3 of 4 meals reached 30 g", or that nothing was logged. */
 export function reachedText(reached: { reached: number; meals: number } | null, threshold: number | null): string | null {
   if (!reached || threshold === null) return null;

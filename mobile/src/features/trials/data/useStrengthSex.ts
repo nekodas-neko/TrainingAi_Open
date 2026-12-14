@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { StandardsSex } from '@trainingai/shared/health/strength-standards';
 import { useLocalStorage } from '../../../core/storage/StorageProvider';
 import { useAccountContext } from '../../account/AccountProvider';
-import { readSexAnswer, saveSexAnswer } from './strength-trial';
+import { clearSexAnswer, heldSexAnswer, holdSexAnswer, readSexAnswer, saveSexAnswer } from './strength-trial';
 import { trialsAccountKey } from './trial-state';
 
 /**
@@ -23,7 +23,9 @@ export function useStrengthSex() {
     let live = true;
     if (scoped) {
       void readSexAnswer(scoped).then((sex) => {
-        if (live) setRead({ key: accountKey, sex });
+        if (!live) return;
+        holdSexAnswer(accountKey, sex);
+        setRead({ key: accountKey, sex });
       });
     }
     return () => {
@@ -33,11 +35,20 @@ export function useStrengthSex() {
   const answer = useCallback(
     (sex: StandardsSex) => {
       if (!scoped) return;
+      holdSexAnswer(accountKey, sex);
       setRead({ key: accountKey, sex });
       void saveSexAnswer(scoped, sex).catch(() => undefined);
     },
     [scoped, accountKey],
   );
-  const current = read && read.key === accountKey ? read : null;
-  return { loaded: !!current, sex: current?.sex ?? null, answer };
+  // "Change table": forget the answer so the question is asked again.
+  const clear = useCallback(() => {
+    if (!scoped) return;
+    holdSexAnswer(accountKey, null);
+    setRead({ key: accountKey, sex: null });
+    void clearSexAnswer(scoped).catch(() => undefined);
+  }, [scoped, accountKey]);
+  const held = heldSexAnswer(accountKey);
+  const current = read && read.key === accountKey ? read : held !== undefined ? { key: accountKey, sex: held } : null;
+  return { loaded: !!current, sex: current?.sex ?? null, answer, clear };
 }

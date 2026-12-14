@@ -65,6 +65,13 @@ export function unseenLabel(count: number): string {
   return count <= 0 ? '' : count > 99 ? '99+' : String(count);
 }
 
+/** What the Friends tab is called aloud: "(3)" alone means nothing to TalkBack. */
+export function friendsTabSpoken(count: number): string {
+  const label = unseenLabel(count);
+  if (!label) return 'Friends';
+  return `Friends, ${label === '99+' ? 'over 99' : label} new ${label === '1' ? 'reaction' : 'reactions'}`;
+}
+
 export type ReactionAct = 'add' | 'remove';
 
 const NOT_SENT: Record<string, string> = {

@@ -13,7 +13,7 @@ import {
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { TRIALS, TRIALS_INTRO, type TrialScreen } from '../registry';
-import { lastOpenedLine } from '../data/trial-state';
+import { SAVE_FAILED_NOTE, lastOpenedLine, saveFailedHere } from '../data/trial-state';
 import { useTrials } from '../data/useTrials';
 import { TrialNote } from '../components/TrialNote';
 
@@ -28,7 +28,7 @@ export function TrialsScreen({
   openAccount: () => void;
 }) {
   const { theme } = useTheme();
-  const { state, signedIn, saveFailed, change } = useTrials();
+  const { state, signedIn, failedId, change } = useTrials();
   return (
     <PageLayout title="Trials" subtitle="Features to try" onBack={onBack}>
       <TabPanel>
@@ -47,13 +47,6 @@ export function TrialsScreen({
             </Card>
           ) : (
             <>
-              {saveFailed && (
-                <StateCard
-                  error
-                  title="Couldn’t save that"
-                  message="Your last change was not saved on this phone. Try it again."
-                />
-              )}
               {TRIALS.map((trial) => {
                 const record = state[trial.id];
                 return (
@@ -79,17 +72,23 @@ export function TrialsScreen({
                       label={`Verdict on ${trial.name}`}
                       value={record.verdict}
                       options={[
-                        { label: 'Keep', value: 'keep' },
-                        { label: 'Drop', value: 'drop' },
+                        { label: 'Keep', value: 'keep', accessibilityLabel: `Keep ${trial.name}` },
+                        { label: 'Drop', value: 'drop', accessibilityLabel: `Drop ${trial.name}` },
                       ]}
                       onChange={(verdict) => change(trial.id, { verdict })}
                       horizontal
+                      clearable
                     />
                     <TrialNote
                       name={trial.name}
                       saved={record.note}
                       onSave={(note) => change(trial.id, { note })}
                     />
+                    {saveFailedHere(failedId, trial.id) && (
+                      <AppText variant="caption" tone="danger" accessibilityRole="alert">
+                        {SAVE_FAILED_NOTE}
+                      </AppText>
+                    )}
                   </Card>
                 );
               })}

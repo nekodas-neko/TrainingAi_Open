@@ -63,6 +63,33 @@ export const holdExperiment = (accountKey: string | null, value: Experiment | nu
 };
 export const clearHeldExperiments = () => held.clear();
 
+export type ExperimentAction = 'end' | 'clear' | 'restart';
+
+/** What each button asks before it acts: end and clear cannot be undone, restart drops the days so far. */
+export function experimentConfirm(action: ExperimentAction) {
+  switch (action) {
+    case 'end':
+      return {
+        title: 'End this experiment?',
+        message: `It stops now and the days so far are not compared. You can start another any time.`,
+        confirm: 'End this experiment',
+      };
+    case 'clear':
+      return {
+        title: 'Clear this result?',
+        message: 'The result is removed from this phone. You can start another experiment after.',
+        confirm: 'Clear result',
+      };
+    case 'restart':
+    default:
+      return {
+        title: 'Restart from today?',
+        message: `The ${EXPERIMENT_DAYS} days start again from today, and the days so far are dropped.`,
+        confirm: 'Restart from today',
+      };
+  }
+}
+
 type Row = { date: string; [field: string]: unknown };
 
 /**

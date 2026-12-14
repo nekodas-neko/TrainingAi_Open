@@ -4,6 +4,7 @@ import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
 import { feedSpec, leaderboardSpec } from '../../social/data/models';
 import { bestStreakText, currentStreakText, lastTrainedText, streakRows } from '../data/friends-progress';
+import { OPENS_PROFILE_HINT } from '../data/pr-wall';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
@@ -83,6 +84,7 @@ export function StreakWatchTrialScreen({
                     key={row.userId}
                     accessibilityRole="button"
                     accessibilityLabel={`${row.name}: ${streakText(row)}, ${lastTrainedText(row.daysAgo, row.neverTrained)}`}
+                    accessibilityHint={OPENS_PROFILE_HINT}
                     onPress={() => openProfile(row.userId)}
                   >
                     <Stack

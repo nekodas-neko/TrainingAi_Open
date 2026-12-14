@@ -83,6 +83,20 @@ export async function readSexAnswer(storage: ScopedStorage): Promise<StandardsSe
   }
 }
 
+export async function clearSexAnswer(storage: ScopedStorage) {
+  await storage.remove(STRENGTH_SEX_KEY);
+}
+
+// The answer last read or given for each account in this run, so a repeat visit never waits on storage.
+// `null` is "read, and none given"; no entry is "not read yet".
+const heldAnswers = new Map<string, StandardsSex | null>();
+export const heldSexAnswer = (accountKey: string | null): StandardsSex | null | undefined =>
+  accountKey ? heldAnswers.get(accountKey) : undefined;
+export const holdSexAnswer = (accountKey: string | null, sex: StandardsSex | null) => {
+  if (accountKey) heldAnswers.set(accountKey, sex);
+};
+export const clearHeldSexAnswers = () => heldAnswers.clear();
+
 export async function saveSexAnswer(storage: ScopedStorage, sex: StandardsSex) {
   await storage.set(STRENGTH_SEX_KEY, sex);
 }

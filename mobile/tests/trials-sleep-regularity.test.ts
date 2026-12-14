@@ -80,3 +80,10 @@ test('with 5 or more nights the figure says how much the bedtime varies; fewer s
   assert.equal(few.bedSpread, null);
   assert.match(bedLine(few), /Fewer than 5 nights/);
 });
+
+test('a night is spoken whole, and a missing time is "not recorded" rather than a dash (#4713)', async () => {
+  const { nightLabel } = await import('../src/features/trials/data/sleep-regularity.ts');
+  const full = night('2026-12-12', '23:10', '06:45');
+  assert.equal(nightLabel({ date: '2026-12-12', bedAt: full.sleepStart, wakeAt: full.sleepEnd }, TZ), '12 Dec, bed 11:10 pm, woke 6:45 am');
+  assert.equal(nightLabel({ date: '2026-12-12', bedAt: null, wakeAt: full.sleepEnd }, TZ), '12 Dec, bed not recorded, woke 6:45 am');
+});

@@ -92,6 +92,7 @@ test('a GPS glitch does not win: faster than 2:30/km, or a VDOT above 85, is lef
   if (result.kind === 'ready') {
     assert.equal(result.races[0].time, '25:00', 'the figures follow the real run');
     assert.match(result.skippedNote, /1 run left out as implausible/);
+    assert.doesNotMatch(result.skippedNote, /VDOT/, 'no formula name in the note (#4713)');
   }
   // A pace that is slow enough but a VDOT over 85 (a 10 km in 26:00, 2:36/km, above the pace bound) is out too.
   assert.ok(vdotFromRace(10_000, 26 * 60)! > 85);
@@ -107,4 +108,10 @@ test('a GPS glitch does not win: faster than 2:30/km, or a VDOT above 85, is lef
 test('a run dated with / still counts', () => {
   const slash = { date: day(-3).replace(/-/g, '/'), activityType: 'run', distanceKm: 5, durationMin: 25 };
   assert.equal(bestRunAndSkipped([slash], TODAY).best?.date, day(-3));
+});
+
+test('the method text opens with one plain sentence before the formula names (#4713)', async () => {
+  const { RACE_METHOD } = await import('../src/features/trials/data/race-trial.ts');
+  assert.ok(RACE_METHOD.startsWith('Estimated from your best recent run.'));
+  assert.ok(RACE_METHOD.indexOf('Riegel') > RACE_METHOD.indexOf('Estimated'));
 });

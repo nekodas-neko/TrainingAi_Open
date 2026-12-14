@@ -19,10 +19,12 @@ import {
   SAYS,
   behaviourDaysSpec,
   behaviourRows,
+  metricOption,
   metricsFor,
   trialRows,
   type MetricKey,
 } from '../data/behaviour-trial';
+import { refreshAll } from '../data/refresh-all';
 import { trialView } from '../data/trial-state';
 import { useTrialGate } from '../data/useTrials';
 import { useTrialResource } from '../data/useTrialResource';
@@ -91,8 +93,8 @@ export function BehaviourInsightsTrialScreen({ onBack }: { onBack: () => void })
               title="Couldn’t load your readings"
               message='Check your connection and try again.'
               action="Retry"
-              loading={state.refreshing}
-              onAction={state.refresh}
+              loading={state.refreshing || days.refreshing}
+              onAction={refreshAll(state, days)}
             />
           ) : (
             <>
@@ -100,7 +102,7 @@ export function BehaviourInsightsTrialScreen({ onBack }: { onBack: () => void })
               <ChipPicker
                 label="Morning reading"
                 value={metric}
-                options={metricsFor(hasDays).map((entry) => ({ label: entry.label, value: entry.key }))}
+                options={metricsFor(hasDays).map(metricOption)}
                 onChange={(value) => value && setMetric(value)}
                 horizontal
               />

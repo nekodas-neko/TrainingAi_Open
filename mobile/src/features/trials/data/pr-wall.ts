@@ -81,6 +81,9 @@ export function wallEmpty(
     : { title: 'No personal records yet', message: 'When a friend sets a personal record it will show here.' };
 }
 
+/** Spoken after a friend's row, whose press opens their profile. */
+export const OPENS_PROFILE_HINT = 'Opens their profile';
+
 /** One row as a screen reader says it. */
 export function wallRowSpoken(row: PrWallRow): string {
   return `${row.name}: new PR on ${row.exercise}${row.load ? `, ${row.load}` : ''}${row.when ? `, ${row.when}` : ''}`;

@@ -134,3 +134,17 @@ test('the last opened line says when, or that it has not been', () => {
   assert.equal(lastOpenedLine(null, () => 'x'), 'Not opened yet');
   assert.equal(lastOpenedLine('2026-12-03', () => '3 Dec'), 'Last opened 3 Dec');
 });
+
+test('the three trials that live elsewhere say where, so "Open" does not promise the feature (#4713)', () => {
+  for (const id of ['collection-compare', 'lift-compare', 'friends-reactions'] as const) {
+    assert.match(trialById(id)!.sentence, /^Opens (a|the) list/, id);
+  }
+});
+
+test('a failed save is shown on the card that failed, and on no other (#4713)', async () => {
+  const { SAVE_FAILED_NOTE, saveFailedHere } = await import('../src/features/trials/data/trial-state.ts');
+  assert.equal(saveFailedHere('streaks', 'streaks'), true);
+  assert.equal(saveFailedHere('streaks', 'lift-compare'), false);
+  assert.equal(saveFailedHere(null, 'streaks'), false);
+  assert.match(SAVE_FAILED_NOTE, /^Couldn’t save that/);
+});

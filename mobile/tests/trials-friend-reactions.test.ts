@@ -15,6 +15,7 @@ import {
   reactionsSpec,
   receivedLine,
   receivedReactions,
+  friendsTabSpoken,
   unseenLabel,
   unseenSpec,
   type FriendReaction,
@@ -233,4 +234,11 @@ test('the controls and the count read only through the trial’s gate, and the f
   const rowButton = panel.indexOf('</Pressable>');
   assert.ok(rowButton > 0 && control > rowButton, 'the cheer button is not nested in the row’s button');
   assert.match(src('features/settings/screens/MoreScreen.tsx'), /useUnseenReactions\(useTrialGateQuiet\('friends-reactions'\)\)/);
+});
+
+test('the Friends tab is spoken with what the count means (#4713)', () => {
+  assert.equal(friendsTabSpoken(0), 'Friends');
+  assert.equal(friendsTabSpoken(1), 'Friends, 1 new reaction');
+  assert.equal(friendsTabSpoken(3), 'Friends, 3 new reactions');
+  assert.equal(friendsTabSpoken(250), 'Friends, over 99 new reactions');
 });

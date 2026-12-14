@@ -320,3 +320,9 @@ test('plain-words text exists for every act and status the routes answer', () =>
     }
   }
 });
+
+test('the request button says what it sends, and the field says where the code is (#4713)', async () => {
+  const { REQUEST_BUTTON, REQUEST_FIELD_HINT } = await import('../src/features/trials/data/trainer-view.ts');
+  assert.equal(REQUEST_BUTTON, 'Send trainee request');
+  assert.match(REQUEST_FIELD_HINT, /More screen, under Profile/);
+});

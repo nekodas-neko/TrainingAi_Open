@@ -7,6 +7,7 @@ import {
   REGULARITY_MIN_NIGHTS,
   REGULARITY_NIGHTS,
   bedLine,
+  nightLabel,
   regularity,
   regularityNights,
   wakeLine,
@@ -85,10 +86,16 @@ export function SleepRegularityTrialScreen({ onBack }: { onBack: () => void }) {
               <Card>
                 <AppText variant="heading">The nights</AppText>
                 <AppText variant="caption" tone="muted">
-                  Times are in your timezone. A night the ring was off for part of is left out.
+                  Times are in your timezone. A night with only part of the sleep recorded is left out.
                 </AppText>
                 {view.nights.map((night) => (
-                  <Stack key={night.date} direction="row" justify="space-between">
+                  <Stack
+                    key={night.date}
+                    direction="row"
+                    justify="space-between"
+                    accessible
+                    accessibilityLabel={nightLabel(night, timezone ?? undefined)}
+                  >
                     <AppText variant="label">{formatDateDisplay(night.date, 'short')}</AppText>
                     <AppText variant="caption" tone="muted" style={{ fontVariant: ['tabular-nums'] }}>
                       {night.bedAt ? formatTimeOfDay(night.bedAt, timezone ?? undefined) : '—'} to{' '}

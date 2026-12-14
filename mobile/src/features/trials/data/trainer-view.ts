@@ -46,7 +46,12 @@ export function revokeKind(row: TrainerRelationshipRow, userId: string): RevokeK
   return row.trainerId === userId ? 'stop-training' : 'stop-being-trained';
 }
 
+/** The request field's help, and the button that sends it ("Ask to train them" read as asking to be trained). */
+export const REQUEST_FIELD_HINT = 'Their friend code is on their More screen, under Profile.';
+export const REQUEST_BUTTON = 'Send trainee request';
+
 /** The confirm shown before any revoke: what it ends, and what it leaves. */
+
 export function revokeConfirm(kind: RevokeKind, name: string) {
   switch (kind) {
     case 'cancel':
