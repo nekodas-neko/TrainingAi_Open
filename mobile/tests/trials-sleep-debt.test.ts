@@ -7,6 +7,7 @@ import {
   durationText,
   isPaused,
   needFromParts,
+  partsFromNeed,
   parseNeed,
   setPaused,
   sleepDebt,
@@ -62,8 +63,9 @@ test('too few nights gives no figure and says so plainly', () => {
 
 test('paused nights are left out, a closed pause covers only its own days, and an open one runs to today', () => {
   const nights = [night(6, 5), night(5, 5), night(4, 5), night(3, 5), night(2, 5), night(1, 5), night(0, 5)];
-  assert.equal(sleepDebt(nights, NEED, [{ from: shiftDateStr(TODAY, -4), to: shiftDateStr(TODAY, -2) }], TODAY, 7).nights, 4);
-  assert.equal(sleepDebt(nights, NEED, [{ from: shiftDateStr(TODAY, -2), to: null }], TODAY, 7).nights, 4);
+  // The night dated the day a pause began ended before it, so it stays in (#4734).
+  assert.equal(sleepDebt(nights, NEED, [{ from: shiftDateStr(TODAY, -4), to: shiftDateStr(TODAY, -2) }], TODAY, 7).nights, 5);
+  assert.equal(sleepDebt(nights, NEED, [{ from: shiftDateStr(TODAY, -2), to: null }], TODAY, 7).nights, 5);
   let state = parseNeed(null);
   assert.equal(isPaused(state, TODAY), false);
   state = setPaused({ ...state, needMinutes: NEED }, true, '2026-12-10');
@@ -82,6 +84,18 @@ test('the need is typed as hours and minutes, 4 h to 12 h, and a bad value is no
   for (const [h, m] of [['3', '59'], ['12', '1'], ['13', '0'], ['', '30'], ['7', '60'], ['7.5', '0'], ['-8', '0'], ['abc', '0']]) {
     assert.equal(needFromParts(h, m), null, `${h} h ${m} min`);
   }
+});
+
+test('Cancel shows the saved need again: the stepper text round-trips and no draft survives it', () => {
+  assert.deepEqual(partsFromNeed(450), { hours: '7', minutes: '30' });
+  assert.deepEqual(partsFromNeed(480), { hours: '8', minutes: '0' });
+  for (const saved of [240, 455, 720]) {
+    const parts = partsFromNeed(saved);
+    assert.equal(needFromParts(parts.hours, parts.minutes), saved);
+  }
+  // The screen sets the stepper text from this on Cancel, so an abandoned 11 h 55 draft is gone.
+  const draft = { hours: '11', minutes: '55' };
+  assert.notDeepEqual(draft, partsFromNeed(450));
 });
 
 test('nothing is stored by default, and a damaged or out-of-range saved need is no need', () => {
@@ -116,4 +130,24 @@ test('the screen asks for the need first, keeps it on the phone, and labels each
 test('switching the trial off removes the typed sleep need from the phone', () => {
   const hook = readFileSync(new URL('../src/features/trials/data/useTrials.ts', import.meta.url), 'utf8');
   assert.match(hook, /if \(id === 'sleep-debt'\) \{\s*clearHeldSleepNeed\(\);\s*void scoped\.remove\(SLEEP_NEED_KEY\)/);
+});
+
+test('pausing today keeps the night that ended this morning, and a pause and resume on one day leaves out nothing', () => {
+  const nights = [night(2, 5), night(1, 5), night(0, 5)];
+  let state = setPaused({ ...parseNeed(null), needMinutes: NEED }, true, TODAY);
+  assert.equal(sleepDebt(nights, NEED, state.pauses, TODAY, 7).nights, 3, "today's night ended before the pause");
+  state = setPaused(state, false, TODAY);
+  assert.deepEqual(state.pauses, [{ from: TODAY, to: TODAY }]);
+  assert.equal(sleepDebt(nights, NEED, state.pauses, TODAY, 7).nights, 3);
+  // Tomorrow, with the pause still open, the night that ends then is left out and today's stays.
+  const tomorrow = shiftDateStr(TODAY, 1);
+  const open = setPaused({ ...parseNeed(null), needMinutes: NEED }, true, TODAY).pauses;
+  assert.equal(sleepDebt([...nights, { date: tomorrow, durationHours: 5 }], NEED, open, tomorrow, 7).nights, 3);
+});
+
+test('the need editor has a Cancel that leaves the saved target alone, shown only when there is one to keep (#4734)', () => {
+  const source = readFileSync(new URL('../src/features/trials/screens/SleepDebtTrialScreen.tsx', import.meta.url), 'utf8');
+  assert.match(source, /needMinutes !== null && \(\s*<AppButton title="Cancel"[^>]*onPress=\{\(\) => \{\s*showNeed\(needMinutes\);\s*setEditing\(false\);/);
+  // The draft is reset from the saved need on Cancel, by the same helper the tests above pin.
+  assert.match(source, /const parts = partsFromNeed\(saved\);\s*setHours\(parts\.hours\);\s*setMinutes\(parts\.minutes\);/);
 });

@@ -55,6 +55,12 @@ export function needFromParts(hours: string, minutes: string): number | null {
   return total >= NEED_MIN_MINUTES && total <= NEED_MAX_MINUTES ? total : null;
 }
 
+/** The stepper text for a saved need; what the screen shows again after Cancel drops an abandoned draft. */
+export const partsFromNeed = (needMinutes: number): { hours: string; minutes: string } => ({
+  hours: String(Math.floor(needMinutes / 60)),
+  minutes: String(needMinutes % 60),
+});
+
 export const isPaused = (state: SleepNeedState, today: string) => state.pauses.some((p) => p.to === null && p.from <= today);
 
 /** Pausing starts a range today; resuming closes it today, so nights since the pause began stay out. */
@@ -64,7 +70,11 @@ export function setPaused(state: SleepNeedState, paused: boolean, today: string)
   return { ...state, pauses: state.pauses.map((p) => (p.to === null ? { ...p, to: p.from > today ? p.from : today } : p)) };
 }
 
-const inPause = (pauses: readonly Pause[], date: string) => pauses.some((p) => date >= p.from && (p.to === null || date <= p.to));
+/**
+ * A night is dated the day it ended. The night that ended on the day a pause began was slept before it,
+ * so it stays in; the pause leaves out the nights that end after its first day, up to its last day.
+ */
+const inPause = (pauses: readonly Pause[], date: string) => pauses.some((p) => date > p.from && (p.to === null || date <= p.to));
 
 export type SleepNight = {
   date: string;

@@ -12,9 +12,11 @@ const foodByUser: Record<string, Food[]> = {}
 const checkinsByUser: Record<string, { logDate: string; foodLoggingCompletedAt: Date | null }[]> = {}
 let sessionUser: { id: string; timezone?: string } | null = null
 let allowed = true
+let authThrows = false
+let limitThrows = false
 
-vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser } : null) }))
-vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => allowed }))
+vi.mock('@/auth', () => ({ auth: async () => { if (authThrows) throw new Error('auth store down'); return sessionUser ? { user: sessionUser } : null } }))
+vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => { if (limitThrows) throw new Error('limiter down'); return allowed } }))
 vi.mock('@/lib/data', () => {
   const repo = async () => ({
     listFoodLogsSummary: async (u: string, from: string, to: string) =>
@@ -42,10 +44,24 @@ describe('GET /api/nutrition/counted-days', () => {
     today = todayInTz(TZ)
     sessionUser = { id: 'acct-a', timezone: TZ }
     allowed = true
+    authThrows = false
+    limitThrows = false
     for (const k of Object.keys(foodByUser)) delete foodByUser[k]
     for (const k of Object.keys(checkinsByUser)) delete checkinsByUser[k]
   })
   afterEach(() => { vi.useRealTimers() })
+
+  it('answers private, no-store JSON when auth or the rate limiter throws', async () => {
+    sessionUser = { id: 'acct-a', timezone: TZ }
+    for (const which of ['auth', 'limiter'] as const) {
+      authThrows = which === 'auth'
+      limitThrows = which === 'limiter'
+      const res = await call()
+      expect(res.status).toBe(500)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+      expect(typeof (await res.json()).error).toBe('string')
+    }
+  })
 
   it('is session-only, private and no-store on every answer', async () => {
     sessionUser = null
@@ -62,8 +78,8 @@ describe('GET /api/nutrition/counted-days', () => {
     expect(limited.headers.get('Cache-Control')).toBe('private, no-store')
   })
 
-  it('validates days as a whole number from 7 to 14 and drops unknown keys', async () => {
-    for (const bad of ['', '?days=6', '?days=15', '?days=abc', '?days=9.5']) {
+  it('validates days as a whole number from 7 to 56 (#4734) and drops unknown keys', async () => {
+    for (const bad of ['', '?days=6', '?days=57', '?days=abc', '?days=9.5']) {
       const res = await call(bad)
       expect(res.status, bad).toBe(400)
       expect(res.headers.get('Cache-Control')).toBe('private, no-store')
@@ -71,6 +87,9 @@ describe('GET /api/nutrition/counted-days', () => {
     const res = await call('?days=7&owner=acct-b&extra=1')
     expect(res.status).toBe(200)
     expect(await res.json()).toHaveLength(8)
+    const wide = await call('?days=56')
+    expect(wide.status).toBe(200)
+    expect(await wide.json()).toHaveLength(57)
   })
 
   it('returns the N days ending yesterday and then today, flagged, with whether logging is complete', async () => {

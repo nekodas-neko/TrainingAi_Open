@@ -67,6 +67,16 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'record-age': () => [],
   // The sleep nights are the app's own; the typed need and the pauses stay on the phone under the trial's own key.
   'sleep-debt': () => [],
+  // The 56-day counted days and the 56-night read are this trial's alone (their own queries); the year of body rows is shared.
+  'weekday-weekend': () => [
+    ...yearRows(),
+    { path: '/api/nutrition/counted-days', queryMatches: (query) => query.days === '56' },
+    { path: '/api/sleep-sessions', queryMatches: (query) => query.days === '56' },
+  ],
+  // The supplements list is the app's own; each supplement's 30 days of doses are held in memory only.
+  'supplement-adherence': () => [],
+  // The sessions and lifts are held in memory only; the year of body rows (resting heart rate, HRV) is shared.
+  'deload-lookback': yearRows,
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);

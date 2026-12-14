@@ -58,7 +58,7 @@ describe.skipIf(!canRun)('sleep-sessions awakenings from the hypnogram (#3075 st
 
   async function payload(): Promise<Row[]> {
     const { GET } = await import('@/app/api/sleep-sessions/route')
-    const res = await GET()
+    const res = await GET(new Request('http://localhost/api/sleep-sessions'))
     expect(res.status).toBe(200)
     return await res.json()
   }
