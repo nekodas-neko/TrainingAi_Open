@@ -5716,6 +5716,7 @@ export class PostgresWorkoutRepository implements WorkoutRepository {
   async acceptFriendChallenge(viewerId: string, challengeId: string) { return friendChallenges.acceptFriendChallenge(this.db, viewerId, challengeId) }
   async declineFriendChallenge(viewerId: string, challengeId: string) { return friendChallenges.declineFriendChallenge(this.db, viewerId, challengeId) }
   async leaveFriendChallenge(viewerId: string, challengeId: string) { return friendChallenges.leaveFriendChallenge(this.db, viewerId, challengeId) }
+  async cancelFriendChallenge(viewerId: string, challengeId: string) { return friendChallenges.cancelFriendChallenge(this.db, viewerId, challengeId) }
   async listFriendChallenges(viewerId: string) { return friendChallenges.listFriendChallenges(this.db, viewerId) }
   async getFriendChallengeScoreboard(viewerId: string, challengeId: string) { return friendChallenges.getFriendChallengeScoreboard(this.db, viewerId, challengeId) }
 

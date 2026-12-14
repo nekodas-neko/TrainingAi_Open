@@ -1306,6 +1306,7 @@ export interface WorkoutRepository {
   acceptFriendChallenge(viewerId: string, challengeId: string): Promise<void>
   declineFriendChallenge(viewerId: string, challengeId: string): Promise<void>
   leaveFriendChallenge(viewerId: string, challengeId: string): Promise<void>
+  cancelFriendChallenge(viewerId: string, challengeId: string): Promise<void>
   /** Invites, running and recently ended challenges the caller is in. */
   listFriendChallenges(viewerId: string): Promise<FriendChallengeList>
   /** One challenge's scoreboard, for an accepted member; 404 for anyone else. */
