@@ -38,6 +38,26 @@ export async function keepRaw(
   return { id: copy, at: stamp };
 }
 
+// A companion of a kept record (a route, a pace tally) saved under the same stamp as the record's
+// own copy, which is where restore and Discard look for it. A copy already there stays: it was
+// made from the same recording by an earlier open. Throws if the copy does not read back identical.
+export async function keepCompanion(
+  storage: ScopedStorage,
+  key: string,
+  at: number,
+  raw: string,
+): Promise<void> {
+  const copy = keptKey(key, at);
+  if ((await storage.get(copy)) !== null) {
+    return;
+  }
+  await storage.set(copy, raw);
+  if ((await storage.get(copy)) !== raw) {
+    await storage.remove(copy).catch(() => undefined);
+    throw new Error('The unreadable record could not be copied aside.');
+  }
+}
+
 // The copies of `key` on this phone, oldest first. A storage that cannot list keys finds none.
 export async function listKept(storage: ScopedStorage, key: string): Promise<KeptRecord[]> {
   const found = (await storage.keys?.(`${key}${MARK}`)) ?? [];

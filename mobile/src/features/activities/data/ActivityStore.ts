@@ -12,6 +12,7 @@ import {
 import { z } from 'zod';
 import { isolateUnreadable, unreadableSchema } from '../../../core/sync/unreadable.ts';
 import {
+  keepCompanion,
   keepRaw,
   keptKey,
   listKept,
@@ -428,12 +429,13 @@ export class ActivityStore {
       // pace tally, before anything is written over it. The store then opens with no recording; if
       // a copy cannot be made it stays closed, as it always did (#4725).
       if (raw && sessionUnreadable(record)) {
-        const at = this.now();
-        await keepRaw(this.storage, key, raw, at);
+        // The copy may be one an earlier open already made, so its stamp is the one the route and
+        // pace copies are saved under; restore and Discard find them by it.
+        const kept = await keepRaw(this.storage, key, raw, this.now());
         for (const companion of [routeKey, paceKey]) {
           const companionRaw = await this.storage.get(companion);
           if (companionRaw !== null) {
-            await keepRaw(this.storage, companion, companionRaw, at);
+            await keepCompanion(this.storage, companion, kept.at, companionRaw);
           }
         }
         record = { ...(record as object), session: null };

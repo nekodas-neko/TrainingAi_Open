@@ -437,3 +437,54 @@ test('journal restore: a kept workout the live journal already holds is not brou
   assert.equal(store.getSnapshot().data.workouts.length, 1);
   assert.notEqual(store.getSnapshot().data.workouts[0].notes, 'an older copy');
 });
+
+test('activities: a route kept on a second open is saved under the session copy\'s stamp and comes back', async () => {
+  const { ActivityStore } = await import('../src/features/activities/data/ActivityStore.ts');
+  const storage = memory();
+  const { readable } = await unreadableRecording(storage);
+  let failRoute = true;
+  const flaky = {
+    ...storage,
+    set: async (name: string, value: string) => {
+      if (failRoute && name.startsWith('activities.route.v1:unreadable:')) {
+        throw new Error('disk full');
+      }
+      await storage.set(name, value);
+    },
+  };
+  let clock = activityNow();
+  const first = new ActivityStore(flaky, activityConnection, () => id(680), () => {}, () => clock);
+  await first.initialize();
+  assert.equal(first.getSnapshot().ready, false, 'the route copy failed, so the store stays closed');
+  failRoute = false;
+  clock += 5000;
+  const second = new ActivityStore(flaky, activityConnection, () => id(681), () => {}, () => clock);
+  await second.initialize();
+  const [kept] = second.getSnapshot().kept;
+  assert.equal(
+    storage.values.get(`activities.route.v1:unreadable:${kept.at}`),
+    '{"route":"kept"}',
+    'the route copy sits under the session copy\'s stamp',
+  );
+  // A build that can read the recording again brings it back with its route.
+  storage.values.set(kept.id, readable);
+  storage.values.set(
+    `activities.route.v1:unreadable:${kept.at}`,
+    JSON.stringify({
+      startMs: JSON.parse(readable).session.startMs,
+      origin,
+      userId: 'one',
+      points: [],
+    }),
+  );
+  storage.values.delete('activities.v1');
+  storage.values.set('activities.v1', JSON.stringify({ ...JSON.parse(readable), session: null }));
+  const third = new ActivityStore(storage, activityConnection, () => id(682), () => {}, () => clock);
+  await third.initialize();
+  assert.notEqual(third.getSnapshot().session, null);
+  assert.deepEqual(
+    [...storage.values.keys()].filter((name) => name.includes(':unreadable:')),
+    [],
+    'no copy, listed or not, is left behind',
+  );
+});
