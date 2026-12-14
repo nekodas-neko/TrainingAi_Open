@@ -361,3 +361,9 @@ test('the team week card draws one bar and no ranking, and the start sheet asks 
   assert.match(sheet, /useState<ChallengeMode>\('compete'\)/, 'compete is the default');
   assert.match(sheet, /TEAM_WEEK_MAX_INVITEES/);
 });
+
+test('the team start sheet caption says that with two people each can work out the other\u2019s total', () => {
+  const sheet = readFileSync(new URL('../src/features/trials/components/StartChallengeSheet.tsx', import.meta.url), 'utf8');
+  assert.match(sheet, /With two of you, each can work out the other’s total\./);
+  assert.match(sheet, /training counts from the moment someone says yes/);
+});

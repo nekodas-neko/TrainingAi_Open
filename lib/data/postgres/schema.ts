@@ -1175,6 +1175,9 @@ export const friendChallengeMembers = pgTable('friend_challenge_members', {
   timezone:    text('timezone'),
   invitedAt:   timestamp('invited_at', { withTimezone: true }).notNull().defaultNow(),
   respondedAt: timestamp('responded_at', { withTimezone: true }),
+  // When the member accepted. `responded_at` is overwritten by a leave, so a team week reads this to
+  // count a member's sessions from the accept and to the leave, never from before it. #4718
+  acceptedAt:  timestamp('accepted_at', { withTimezone: true }),
 }, t => [
   unique('friend_challenge_members_one_per_user_key').on(t.challengeId, t.userId),
   unique('friend_challenge_members_slot_key').on(t.challengeId, t.slot),

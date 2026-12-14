@@ -68,6 +68,21 @@ describe.skipIf(!canRun)('team week (#4718)', () => {
       [userId, day, tz, String(minutes)])
     await pool.query(`INSERT INTO exercise_logs (workout_session_id, exercise_name, volume, logged_at) VALUES ($1, 'Made-up lift', $2, now())`, [s.id, volume])
   }
+  /** Put a member's accept (or leave) at a known local minute of the first day, so what counts is
+   *  decided by the fixture and not by when the test happens to run. */
+  async function setAcceptAt(id: string, userId: string, day: string, tz: string, minutes: number) {
+    await pool.query(
+      `UPDATE friend_challenge_members SET accepted_at = ($3::date::timestamp AT TIME ZONE $4) + ($5 || ' minutes')::interval,
+              responded_at = ($3::date::timestamp AT TIME ZONE $4) + ($5 || ' minutes')::interval
+       WHERE challenge_id = $1 AND user_id = $2`, [id, userId, day, tz, String(minutes)])
+  }
+  async function setLeftAt(id: string, userId: string, day: string, tz: string, minutes: number) {
+    await pool.query(
+      `UPDATE friend_challenge_members SET responded_at = ($3::date::timestamp AT TIME ZONE $4) + ($5 || ' minutes')::interval
+       WHERE challenge_id = $1 AND user_id = $2 AND state = 'left'`, [id, userId, day, tz, String(minutes)])
+  }
+  const unfriend = (a: string, b: string) =>
+    pool.query(`DELETE FROM friendships WHERE (requester_id = $1 AND addressee_id = $2) OR (requester_id = $2 AND addressee_id = $1)`, [a, b])
   const dates = async (id: string) =>
     (await pool.query(`SELECT to_char(starts_on, 'YYYY-MM-DD') AS s, to_char(ends_on, 'YYYY-MM-DD') AS e FROM friend_challenges WHERE id = $1`, [id])).rows[0] as { s: string; e: string }
 
@@ -202,6 +217,7 @@ describe.skipIf(!canRun)('team week (#4718)', () => {
       const id = await newTeam(ADA, 'sessions', 5, [BEN, CAL])
       as(BEN); await act('accept', id)
       const { s } = await dates(id)
+      await setAcceptAt(id, BEN, s, LA, -60)
       await seedSession(ADA, s, BNE, 60)
       await seedSession(BEN, s, LA, 90)
       await seedSession(BEN, s, LA, 200)
@@ -226,10 +242,11 @@ describe.skipIf(!canRun)('team week (#4718)', () => {
       }
     })
 
-    it('says reached once the total meets the target, counts the invited and the left out, and sums volume', async () => {
+    it('says reached once the total meets the target, leaves out the invited, and sums volume', async () => {
       const id = await newTeam(ADA, 'volume', 1000, [BEN, CAL])
       as(BEN); await act('accept', id)
       const { s } = await dates(id)
+      await setAcceptAt(id, BEN, s, LA, -60)
       await seedSession(ADA, s, BNE, 60, 400)
       as(ADA)
       expect((await (await board(id)).json())).toMatchObject({ total: 400, reached: false, memberCount: 2 })
@@ -237,10 +254,11 @@ describe.skipIf(!canRun)('team week (#4718)', () => {
       // Cal was invited and never accepted; Cal's training does not count.
       await seedSession(CAL, s, BNE, 60, 9000)
       expect((await (await board(id)).json())).toMatchObject({ total: 1000, target: 1000, reached: true, memberCount: 2 })
-      // A member who leaves takes their training out of the bar.
+      // A member who leaves keeps what they trained while a member: the bar does not drop.
       as(BEN); await act('leave', id)
+      await setLeftAt(id, BEN, s, LA, 24 * 60)
       as(ADA)
-      expect((await (await board(id)).json())).toMatchObject({ total: 400, reached: false, memberCount: 1 })
+      expect((await (await board(id)).json())).toMatchObject({ total: 1000, reached: true, memberCount: 1 })
     })
 
     it('ignores unfinished and deleted sessions and anything outside the seven days', async () => {
@@ -276,6 +294,121 @@ describe.skipIf(!canRun)('team week (#4718)', () => {
       as(ADA)
       const b = await (await board(id)).json()
       expect(b).toMatchObject({ total: 1, target: 1, reached: true, daysLeft: 0 })
+    })
+  })
+
+  describe('an ex-friend is out of the answer (D1)', () => {
+    it('after the creator unfriends a member, that member gets the 404 and the week leaves their list', async () => {
+      const id = await newTeam(ADA, 'sessions', 5, [BEN, CAL])
+      as(BEN); await act('accept', id)
+      as(BEN)
+      expect((await board(id)).status).toBe(200)
+      expect((await list()).challenges.map((c: { id: string }) => c.id)).toEqual([id])
+      await unfriend(ADA, BEN)
+      expect((await board(id)).status).toBe(404)
+      expect((await list()).challenges).toEqual([])
+      // Still the same 404 a stranger gets, and the creator is unaffected.
+      as(DEE); expect((await board(id)).status).toBe(404)
+      as(ADA); expect((await board(id)).status).toBe(200)
+    })
+
+    it('the remaining members\' total no longer holds the removed member, and the head count agrees in list and scoreboard', async () => {
+      const id = await newTeam(ADA, 'sessions', 9, [BEN, CAL])
+      as(BEN); await act('accept', id)
+      as(CAL); await act('accept', id)
+      const { s } = await dates(id)
+      await setAcceptAt(id, BEN, s, LA, -60)
+      await setAcceptAt(id, CAL, s, BNE, -60)
+      await seedSession(ADA, s, BNE, 60)
+      await seedSession(BEN, s, LA, 60)
+      await seedSession(BEN, s, LA, 120)
+      await seedSession(CAL, s, BNE, 60)
+      for (const who of [ADA, CAL]) {
+        as(who)
+        expect((await (await board(id)).json())).toMatchObject({ total: 4, memberCount: 3 })
+      }
+      // Ada unfriends Ben. Cal is still Ada's friend, and Ben is no longer in anyone's count.
+      await unfriend(ADA, BEN)
+      for (const who of [ADA, CAL]) {
+        as(who)
+        const b = await (await board(id)).json()
+        expect(b).toMatchObject({ total: 2, memberCount: 2 })
+        const row = (await list()).challenges.find((c: { id: string }) => c.id === id)
+        expect(row.memberCount).toBe(b.memberCount)
+        expect(b.challenge.memberCount).toBe(b.memberCount)
+      }
+    })
+
+    it('a member who left is dropped from the total too once the creator unfriends them', async () => {
+      const id = await newTeam(ADA, 'sessions', 9, [BEN])
+      as(BEN); await act('accept', id)
+      const { s } = await dates(id)
+      await setAcceptAt(id, BEN, s, LA, -60)
+      await seedSession(BEN, s, LA, 60)
+      await seedSession(ADA, s, BNE, 60)
+      as(BEN); await act('leave', id)
+      await setLeftAt(id, BEN, s, LA, 24 * 60)
+      as(ADA)
+      expect((await (await board(id)).json()).total).toBe(2)
+      await unfriend(ADA, BEN)
+      expect((await (await board(id)).json()).total).toBe(1)
+    })
+
+    it('a compete challenge is not affected by an unfriend of the creator', async () => {
+      as(ADA)
+      const res = await compete('sessions', [BEN])
+      const id = (await res.json()).id as string
+      as(BEN); await act('accept', id)
+      await unfriend(ADA, BEN)
+      as(BEN)
+      expect((await board(id)).status).toBe(200)
+    })
+  })
+
+  describe('joins and leaves do not reveal a figure (D2)', () => {
+    it('an accept does not add the sessions from before the accept', async () => {
+      const id = await newTeam(ADA, 'sessions', 9, [BEN])
+      const { s } = await dates(id)
+      await seedSession(ADA, s, BNE, 30)
+      await seedSession(BEN, s, LA, 60)
+      await seedSession(BEN, s, LA, 90)
+      as(ADA)
+      expect((await (await board(id)).json()).total).toBe(1)
+      as(BEN); await act('accept', id)
+      await setAcceptAt(id, BEN, s, LA, 120)
+      as(ADA)
+      expect((await (await board(id)).json())).toMatchObject({ total: 1, memberCount: 2 })
+      // A session after the accept does count.
+      await seedSession(BEN, s, LA, 150)
+      expect((await (await board(id)).json()).total).toBe(2)
+    })
+
+    it('the accept stores its own time, and a real accept moves the window to now', async () => {
+      const id = await newTeam(ADA, 'sessions', 9, [BEN])
+      const { s } = await dates(id)
+      await seedSession(BEN, s, LA, 30)
+      as(BEN); await act('accept', id)
+      expect(await count(`SELECT count(*)::int AS n FROM friend_challenge_members WHERE challenge_id = $1 AND user_id = $2 AND accepted_at IS NOT NULL AND accepted_at >= now() - interval '1 minute'`, [id, BEN])).toBe(1)
+      as(ADA)
+      expect((await (await board(id)).json()).total).toBe(0)
+    })
+
+    it('a leave does not lower the total, and a left member\'s later sessions do not count', async () => {
+      const id = await newTeam(ADA, 'sessions', 9, [BEN])
+      as(BEN); await act('accept', id)
+      const { s } = await dates(id)
+      await setAcceptAt(id, BEN, s, LA, -60)
+      await seedSession(BEN, s, LA, 60)
+      await seedSession(BEN, s, LA, 90)
+      as(ADA)
+      expect((await (await board(id)).json())).toMatchObject({ total: 2, memberCount: 2 })
+      as(BEN); await act('leave', id)
+      await setLeftAt(id, BEN, s, LA, 120)
+      await seedSession(BEN, s, LA, 180)
+      as(ADA)
+      expect((await (await board(id)).json())).toMatchObject({ total: 2, memberCount: 1 })
+      // The one who left has no scoreboard.
+      as(BEN); expect((await board(id)).status).toBe(404)
     })
   })
 

@@ -644,7 +644,8 @@ SELECT
   t.state,
   t.timezone,
   t.invited_at,
-  t.responded_at
+  t.responded_at,
+  t.accepted_at
 FROM public.friend_challenge_members t
 WHERE t.user_id = current_setting('app.claude_ro_owner', true)::uuid;
 

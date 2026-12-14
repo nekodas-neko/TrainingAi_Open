@@ -142,7 +142,7 @@ export function StartChallengeSheet({
         )}
         <AppText variant="caption" tone="muted">
           {team
-            ? 'Everyone’s training fills one bar. Nobody sees anyone’s own figure, only the group total. They can say no, and it ends for anyone who stops being your friend.'
+            ? 'Everyone’s training fills one bar. Nobody sees anyone’s own figure, only the group total, and training counts from the moment someone says yes. With two of you, each can work out the other’s total. They can say no, and it ends for anyone who stops being your friend.'
             : 'Everyone in it sees each other’s one figure for the seven days, nothing else. They can say no, and it ends for anyone who stops being your friend.'}
         </AppText>
         <AppButton

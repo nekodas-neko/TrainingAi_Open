@@ -73,8 +73,8 @@ export async function createFriendChallenge(db: Db, creatorId: string, body: Cre
     if (made.length === 0) throw noSuchChallenge()
     const id = made[0].id as string
     await tx.execute(sql`
-      INSERT INTO friend_challenge_members (challenge_id, user_id, slot, state, timezone, responded_at)
-      SELECT ${id}::uuid, u.id, 1, 'accepted', u.timezone, now() FROM users u WHERE u.id = ${creatorId}::uuid
+      INSERT INTO friend_challenge_members (challenge_id, user_id, slot, state, timezone, responded_at, accepted_at)
+      SELECT ${id}::uuid, u.id, 1, 'accepted', u.timezone, now(), now() FROM users u WHERE u.id = ${creatorId}::uuid
     `)
     // The friendship test is the WHERE of this insert: an id that is a stranger, a pending request
     // or a deleted account matches no row, and the count check below refuses the whole thing.
@@ -110,7 +110,7 @@ export async function createFriendChallenge(db: Db, creatorId: string, body: Cre
 export async function acceptFriendChallenge(db: Db, viewerId: string, challengeId: string): Promise<void> {
   const res = await db.execute(sql`
     UPDATE friend_challenge_members m
-    SET state = 'accepted', timezone = u.timezone, responded_at = now()
+    SET state = 'accepted', timezone = u.timezone, responded_at = now(), accepted_at = now()
     FROM users u, friend_challenges c
     WHERE m.challenge_id = ${challengeId}::uuid AND m.user_id = ${viewerId}::uuid AND m.state = 'invited'
       AND u.id = m.user_id AND c.id = m.challenge_id
@@ -186,9 +186,24 @@ const summaryColumns = (viewerId: string) => sql`
   CASE WHEN c.creator_id = m.user_id OR ${areFriends(sql`${viewerId}::uuid`, sql`c.creator_id`)} THEN cu.display_name END AS creator_display_name,
   CASE WHEN c.creator_id = m.user_id OR ${areFriends(sql`${viewerId}::uuid`, sql`c.creator_id`)} THEN cu.name END AS creator_name,
   (c.creator_id = m.user_id) AS is_creator,
-  (SELECT count(*) FROM friend_challenge_members o
-    WHERE o.challenge_id = c.id AND o.state IN ('invited', 'accepted')
-      AND (o.user_id = ${viewerId}::uuid OR ${areFriends(sql`${viewerId}::uuid`, sql`o.user_id`)})) AS member_count`
+  CASE WHEN c.mode = 'team' THEN
+    -- A team week counts the creator and the accepted members who are still the creator's friends,
+    -- the same people its total is made of, so the list and the scoreboard agree and an ex-friend
+    -- is not in the head count.
+    (SELECT count(*) FROM friend_challenge_members o
+      WHERE o.challenge_id = c.id AND o.state = 'accepted'
+        AND (o.user_id = c.creator_id OR ${areFriends(sql`c.creator_id`, sql`o.user_id`)}))
+  ELSE
+    (SELECT count(*) FROM friend_challenge_members o
+      WHERE o.challenge_id = c.id AND o.state IN ('invited', 'accepted')
+        AND (o.user_id = ${viewerId}::uuid OR ${areFriends(sql`${viewerId}::uuid`, sql`o.user_id`)}))
+  END AS member_count`
+
+/** A team week is seen only by its creator and by members who are still the creator's friends: the
+ *  total holds the creator's friends' figures, so someone the creator has unfriended gets the 404 of
+ *  a stranger and the week is absent from their list. A compete challenge is not touched. `m` is the
+ *  viewer's membership row, `c` the challenge. */
+const teamWeekVisible = sql`(c.mode <> 'team' OR c.creator_id = m.user_id OR ${areFriends(sql`c.creator_id`, sql`m.user_id`)})`
 
 /** Invites waiting on the caller, challenges running, and the last few that ended, newest first. */
 export async function listFriendChallenges(db: Db, viewerId: string): Promise<FriendChallengeList> {
@@ -202,6 +217,7 @@ export async function listFriendChallenges(db: Db, viewerId: string): Promise<Fr
       -- an invite from someone who is no longer a friend is not shown, and cannot be accepted
       AND (m.state = 'accepted' OR (c.ends_on >= (now() AT TIME ZONE vu.timezone)::date
            AND ${areFriends(sql`c.creator_id`, sql`m.user_id`)}))
+      AND ${teamWeekVisible}
     ORDER BY c.ends_on DESC, c.created_at DESC, c.id
     LIMIT 40
   `)
@@ -217,25 +233,37 @@ export async function listFriendChallenges(db: Db, viewerId: string): Promise<Fr
 /** A member's one figure for the challenge's window: finished sessions, or the volume sum the app
  *  already uses. `m` is the member row, `c` the challenge. Shared by the compete scoreboard (per
  *  person) and the team week (summed, never returned per person). */
-const memberScore = (metric: 'sessions' | 'volume') => metric === 'sessions'
-  ? sql`(SELECT count(*) FROM workout_sessions w
+const memberScore = (metric: 'sessions' | 'volume', team = false) => {
+  // A team week only counts what a member did while a member: from the moment they accepted (the
+  // creator, who starts it, from the start of the week) to the moment they left. Without the lower
+  // bound an invitee's accept would add their whole week to the total in one step, and without the
+  // upper bound a leave would take it out again, so the step would name their exact figure.
+  const window = team ? sql`
+            AND (m.user_id = c.creator_id OR w.started_at >= COALESCE(m.accepted_at, m.responded_at))
+            AND (m.state <> 'left' OR w.started_at < m.responded_at)` : sql``
+  return metric === 'sessions'
+    ? sql`(SELECT count(*) FROM workout_sessions w
           WHERE w.user_id = m.user_id AND w.deleted_at IS NULL AND w.completed_at IS NOT NULL
             AND EXISTS (SELECT 1 FROM exercise_logs xl WHERE xl.workout_session_id = w.id AND xl.deleted_at IS NULL)
-            AND (w.started_at AT TIME ZONE m.timezone)::date BETWEEN c.starts_on AND c.ends_on)`
-  : sql`(SELECT COALESCE(SUM(el.volume), 0) FROM workout_sessions w
+            AND (w.started_at AT TIME ZONE m.timezone)::date BETWEEN c.starts_on AND c.ends_on${window})`
+    : sql`(SELECT COALESCE(SUM(el.volume), 0) FROM workout_sessions w
           JOIN exercise_logs el ON el.workout_session_id = w.id AND el.deleted_at IS NULL
           WHERE w.user_id = m.user_id AND w.deleted_at IS NULL AND w.completed_at IS NOT NULL
-            AND (w.started_at AT TIME ZONE m.timezone)::date BETWEEN c.starts_on AND c.ends_on)`
+            AND (w.started_at AT TIME ZONE m.timezone)::date BETWEEN c.starts_on AND c.ends_on${window})`
+}
 
 /** A team week's answer: the group total against the target, days left and head count, and no row
- *  for any person. The total sums every accepted member (the whole team, so each member sees the
- *  same bar); the query returns one aggregate row, so no per-person figure ever leaves Postgres. */
+ *  for any person. The total sums the creator and the members (accepted, or left, whose share stays)
+ *  who are still the creator's friends, so each viewer sees the same bar; the query returns one
+ *  aggregate row, so no per-person figure ever leaves Postgres. */
 async function getTeamWeekScoreboard(db: Db, viewerId: string, challenge: FriendChallengeSummary, challengeId: string, asOf: string): Promise<TeamWeekScoreboard> {
   const agg = (await db.execute(sql`
-    SELECT COALESCE(SUM(${memberScore(challenge.metric)}), 0) AS total, count(*)::int AS members
+    SELECT COALESCE(SUM(${memberScore(challenge.metric, true)}), 0) AS total,
+           (count(*) FILTER (WHERE m.state = 'accepted'))::int AS members
     FROM friend_challenge_members m
     JOIN friend_challenges c ON c.id = m.challenge_id
-    WHERE m.challenge_id = ${challengeId}::uuid AND m.state = 'accepted'
+    WHERE m.challenge_id = ${challengeId}::uuid AND m.state IN ('accepted', 'left')
+      AND (m.user_id = c.creator_id OR ${areFriends(sql`c.creator_id`, sql`m.user_id`)})
   `)).rows as Row[]
   const left = (await db.execute(sql`
     SELECT LEAST(${CHALLENGE_DAYS}::int, GREATEST(0, c.ends_on - (now() AT TIME ZONE vu.timezone)::date + 1))::int AS days_left
@@ -264,6 +292,7 @@ export async function getFriendChallengeScoreboard(db: Db, viewerId: string, cha
     JOIN users vu ON vu.id = m.user_id
     JOIN users cu ON cu.id = c.creator_id
     WHERE m.challenge_id = ${challengeId}::uuid AND m.user_id = ${viewerId}::uuid AND m.state = 'accepted'
+      AND ${teamWeekVisible}
   `)).rows as Row[]
   if (head.length === 0) throw noSuchChallenge()
   const challenge = toSummary(head[0])
