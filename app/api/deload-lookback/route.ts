@@ -9,7 +9,7 @@ import { rateLimit } from '@/lib/rate-limit'
 
 const NO_STORE = { 'Cache-Control': 'private, no-store' }
 /** How far back the look-back reads: a year of sessions, so a few deloads are in reach. */
-export const LOOKBACK_DAYS = 400
+const LOOKBACK_DAYS = 400
 
 /**
  * The deload look-back trial's one read (#4734): each logged session's local day and whether it was a
