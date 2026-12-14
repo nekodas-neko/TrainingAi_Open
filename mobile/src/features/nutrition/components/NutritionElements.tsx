@@ -223,8 +223,13 @@ export function NutritionStatus({ date }: { date?: string }) {
       busy={nutritionBusy(n)}
       error={error}
       message={
-        n.waiting ? 'Saved on this phone. Waiting to sync.' : null
+        [n.waiting ? 'Saved on this phone. Waiting to sync.' : null, ...n.setAside]
+          .filter(Boolean)
+          .join('\n\n') || null
       }
+      onDetailsSeen={() => {
+        void n.store?.acknowledgeSetAside().catch(() => {});
+      }}
       onRetry={
         error
           ? () => {

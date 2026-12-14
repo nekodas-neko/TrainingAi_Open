@@ -21,6 +21,7 @@ import {
   TabPanel,
   SortableStack,
 } from '../../../shared/ui';
+import { waitingCount as waitingChangeCount } from '../../../core/sync/set-aside';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useHome } from '../data/HomeProvider';
 import { homeSections, sectionLabels } from '../data/models';
@@ -83,7 +84,7 @@ function HomeScreenImpl(navigation: HomeNavigation) {
   // One primitive per field the screen reads, so a publish in these stores that changes none of
   // them leaves Home alone (#4708).
   const { store: healthStore, today, timezone } = useHealthClock();
-  const healthOps = useHealthSelector((state) => state.operations.length);
+  const healthOps = useHealthSelector((state) => waitingChangeCount(state.operations));
   const healthDenied = useHealthSelector((state) => state.denied);
   const healthError = useHealthSelector((state) => state.error);
   const healthSetAside = useHealthSelector((state) => state.setAside);
@@ -152,7 +153,7 @@ function HomeScreenImpl(navigation: HomeNavigation) {
   const target = program ? getScheduledSessionsPerWeek(program as Program) : null;
   const scores = readiness.data;
   const pending =
-    home.operations.length ||
+    waitingChangeCount(home.operations) ||
     healthOps ||
     nutritionWaiting;
   const healthNotes = { error: healthError, setAside: healthSetAside };

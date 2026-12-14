@@ -95,15 +95,17 @@ const subscribeOf = (store: { subscribe?: Subscribe } | null | undefined) =>
   store?.subscribe ? (notify: () => void) => store.subscribe!(notify) : undefined;
 
 /** What a store's own state says is left after its sync: its error, else a count of what waits. */
-export function queuedReason(snapshot: Snapshot): SyncReason | null {
+export function queuedReason(snapshot: Snapshot, setAsideInSyncHealth = false): SyncReason | null {
   if (snapshot.error) return snapshot.error;
-  const rows = [
+  const all = [
     ...(snapshot.operations ?? []),
     ...(snapshot.http ?? []),
     ...[...(snapshot.rows ?? []), ...(snapshot.tests ?? []), ...(snapshot.runs ?? [])].filter(
       (row) => row.pending,
     ),
   ];
+  // Health and Home list a set-aside change in Sync health only: it is neither waiting nor refused here.
+  const rows = setAsideInSyncHealth ? all.filter((row) => !refusedRow(row)) : all;
   const refused = rows.filter(refusedRow).length;
   if (refused) return { refused };
   if (rows.length) return `${plural(rows.length, 'change', 'changes')} not uploaded yet`;
@@ -130,9 +132,9 @@ export function journalReason(snapshot: JournalSnapshot): SyncReason | null {
  */
 export async function runSyncNow(board: SyncBoard, deps: SyncNowDeps, restore: boolean) {
   const { health, home, nutrition, training, journal, imported, activities, history } = deps;
-  const store = (label: string, target: SyncableStore | null) =>
+  const store = (label: string, target: SyncableStore | null, setAsideInSyncHealth = false) =>
     board.step(label, target && (() => target.sync()), undefined, {
-      check: target ? () => queuedReason(target.getSnapshot()) : undefined,
+      check: target ? () => queuedReason(target.getSnapshot(), setAsideInSyncHealth) : undefined,
     });
   const importing = () => !!imported.store?.getSnapshot().busy;
   // Sources that can still be going when the run ends are named in its result (#3906).
@@ -165,8 +167,8 @@ export async function runSyncNow(board: SyncBoard, deps: SyncNowDeps, restore: b
     board.watch(subscribeOf(watch));
   }
   await Promise.all([
-    store('Health', health),
-    store('Home', home),
+    store('Health', health, true),
+    store('Home', home, true),
     store('Nutrition', nutrition),
     store('Training', training),
     board.step('Workouts', journal && (() => journal.sync())),

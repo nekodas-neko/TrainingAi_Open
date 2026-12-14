@@ -1,17 +1,28 @@
 import { shiftDateStr, toAestDay } from '@trainingai/shared/date-utils';
 import { RetryLater } from '../../../core/sync/HistoryDownload.ts';
 import { readBatchAnswer, readPushAnswer } from '../../../core/sync/push-answer.ts';
+import { supersededOnRetry } from '../../../core/sync/retry-rule.ts';
 import {
   ChangeRefused,
+  addNotice,
   countRefusal,
   deadLettered,
   failedItem,
+  noticesSchema,
   refusalOf,
+  replacedNotice,
   rejectionSchema,
   type FailedItem,
   type Rejection,
   type RetryState,
 } from '../../../core/sync/set-aside.ts';
+import { readyToSend } from '../../../core/sync/send-order.ts';
+import {
+  isolateUnreadable,
+  unreadableItems,
+  unreadableSchema,
+  type Unreadable,
+} from '../../../core/sync/unreadable.ts';
 import { WRONG_ACCOUNT_NOTICE } from './nutrition-status.ts';
 import { NUTRITION_DAYS_KEPT, NutritionPersistence } from './nutrition-persistence.ts';
 import { resolveEatenAt } from '@trainingai/shared/nutrition/eaten-at';
@@ -85,9 +96,7 @@ const logBody = z.object({
   mealGroupId: z.string().nullable().optional(),
   mealGroupName: z.string().nullable().optional(),
 });
-const operationSchema = MutationSchema.extend({
-  id: z.uuid(),
-  domain: z.enum([
+export const domainSchema = z.enum([
     'food_items',
     'food_logs',
     'saved_meals',
@@ -95,7 +104,10 @@ const operationSchema = MutationSchema.extend({
     'supplement_logs',
     'day_checkins',
     'plan_meal_answers',
-  ]),
+  ]);
+const operationSchema = MutationSchema.extend({
+  id: z.uuid(),
+  domain: domainSchema,
   acknowledged: z.boolean().default(false),
   // #3670. A food-log edit's serving size, in grams, of the food it was pushed against. Kept off
   // the payload: the server converts an edit against a merged-away food onto its keeper, and the
@@ -234,6 +246,10 @@ const savedSchema = z.object({
   loaded: z.array(z.string()),
   savedAt: z.record(z.string(), z.number()),
   http: z.array(httpSchema).default([]),
+  // #4720: queued changes that stopped parsing, kept as stored (core/sync/unreadable.ts).
+  unreadable: z.array(unreadableSchema).default([]),
+  // Notices kept until the person has seen them (acknowledgeSetAside).
+  setAside: noticesSchema,
 });
 export type NutritionState = {
   ready: boolean;
@@ -253,6 +269,9 @@ export type NutritionState = {
     payload: Record<string, unknown>;
     rejected?: Rejection;
   }[];
+  unreadable: Unreadable[];
+  /** Notices kept on disk until the person has seen them (acknowledgeSetAside). */
+  setAside: string[];
 };
 export const emptyNutrition: NutritionState = {
   ready: false,
@@ -279,6 +298,8 @@ export const emptyNutrition: NutritionState = {
   error: null,
   denied: false,
   http: [],
+  unreadable: [],
+  setAside: [],
 };
 function matches(row: unknown, expected: Record<string, unknown>) {
   if (!row || typeof row !== 'object') {
@@ -498,12 +519,114 @@ function batchable(op: NutritionOperation) {
     (op.domain === 'plan_meal_answers' && op.payload.deleted === true)
   );
 }
-// The row a change is about. A batch carries at most one change per row, so a change to a row that
-// an earlier change in the queue left unsettled never overtakes it.
-function entityOf(op: NutritionOperation) {
-  return op.domain === 'plan_meal_answers'
-    ? `answer:${op.payload.planMealId}:${op.date}`
-    : `${op.domain}:${op.payload.id}`;
+// The row a change is about, and what a notice calls it. One entry per domain the outbox sends,
+// listing the fields that identify the row, never inferred from the payload's shape. A change to a
+// row that an earlier change in the queue left unsettled never overtakes it.
+type RowKeyRule = { kind: string; key: (op: NutritionOperation) => unknown[] };
+export const ROW_KEYS: Record<NutritionOperation['domain'], RowKeyRule> = {
+  food_items: { kind: 'food item', key: (op) => [op.payload.id] },
+  food_logs: { kind: 'food', key: (op) => [op.payload.id] },
+  saved_meals: { kind: 'saved meal', key: (op) => [op.payload.id] },
+  supplements: { kind: 'supplement', key: (op) => [op.payload.id] },
+  supplement_logs: { kind: 'supplement', key: (op) => [op.payload.supplementId, op.date] },
+  // The server replaces every field of a day's check-in on each save (saveDayCheckin sets all
+  // columns from EXCLUDED), so a newer check-in for the same day and phase does make an older one
+  // obsolete, and a check-in for another day never does.
+  day_checkins: { kind: 'check-in', key: (op) => [op.date, op.payload.phase ?? 'evening'] },
+  plan_meal_answers: { kind: 'meal answer', key: (op) => [op.payload.planMealId, op.date] },
+};
+// A change that names no row (a missing key field, an unknown domain) is its own row: matched to
+// nothing, so never dropped.
+export function rowKeyOf(op: NutritionOperation) {
+  const rule = (ROW_KEYS as Partial<Record<string, RowKeyRule>>)[op.domain];
+  const fields = rule?.key(op);
+  if (!fields || fields.some((field) => typeof field !== 'string' || !field)) {
+    return `op:${op.id}`;
+  }
+  return `${op.domain}:${JSON.stringify(fields)}`;
+}
+const kindOf = (op: NutritionOperation) =>
+  (ROW_KEYS as Partial<Record<string, RowKeyRule>>)[op.domain]?.kind ?? 'change';
+// Set-aside changes a later accepted one makes obsolete: the same row, earlier in the queue.
+// Retrying them would put an older value over the newer one the server already holds (#4726).
+function replacedBy(accepted: NutritionOperation[], queue: NutritionOperation[]): Set<string> {
+  const older = new Set<string>();
+  for (const done of accepted) {
+    const at = queue.findIndex((op) => op.id === done.id);
+    for (const op of queue.slice(0, Math.max(at, 0))) {
+      if (deadLettered(op) && rowKeyOf(op) === rowKeyOf(done)) {
+        older.add(op.id);
+      }
+    }
+  }
+  return older;
+}
+// The notices for the set-aside changes dropped, one per kind of row.
+function addReplaced(notices: string[], queue: NutritionOperation[], older: Set<string>) {
+  return queue
+    .filter((op) => older.has(op.id))
+    .reduce((all, op) => addNotice(all, replacedNotice(kindOf(op))), notices);
+}
+// Whether a later queued change must stay behind an earlier one that is held back: it is about the
+// same row, or carries the earlier row's id (a log of the food it creates, a meal of its foods).
+function dependsOn(earlier: NutritionOperation, later: NutritionOperation) {
+  if (rowKeyOf(earlier) === rowKeyOf(later)) {
+    return true;
+  }
+  const id = earlier.payload.id;
+  return typeof id === 'string' && JSON.stringify(later.payload).includes(id);
+}
+type HttpRequest = NutritionState['http'][number];
+// The row an http request is about. `complete` is per day, `targets` and `restrictions` are one
+// row each, `plan-link` is per planned meal, `meal-status` per meal type and day (the key its
+// enqueue coalesces on). A request that names no row is its own row, matched to nothing.
+const HTTP_KINDS: Record<HttpRequest['kind'], string> = {
+  complete: 'food logging complete',
+  targets: 'target',
+  restrictions: 'restriction',
+  'plan-link': 'meal link',
+  'meal-status': 'meal skip',
+};
+export function httpRowKeyOf(op: HttpRequest) {
+  const fields: unknown[] =
+    op.kind === 'complete'
+      ? [op.date]
+      : op.kind === 'plan-link'
+        ? [op.payload.planMealId]
+        : op.kind === 'meal-status'
+          ? [op.date, op.payload.mealTypeId]
+          : [];
+  if (fields.some((field) => typeof field !== 'string' || !field)) {
+    return `request:${op.id}`;
+  }
+  return `${op.kind}:${JSON.stringify(fields)}`;
+}
+const sameRequest = (earlier: HttpRequest, later: HttpRequest) =>
+  httpRowKeyOf(earlier) === httpRowKeyOf(later);
+// Set-aside requests a later accepted one makes obsolete (same row, earlier in the queue).
+function requestsReplacedBy(done: HttpRequest, queue: HttpRequest[]) {
+  const at = queue.findIndex((op) => op.id === done.id);
+  return new Set(
+    queue
+      .slice(0, Math.max(at, 0))
+      .filter((op) => deadLettered(op) && sameRequest(op, done))
+      .map((op) => op.id),
+  );
+}
+// A request that waits on a change still in the queue (held, set aside or behind one): `plan-link`
+// carries a saved meal's id, so it stays back while that meal is unsent. I chose the payload read
+// over holding every request, so a refused food change does not stop an unrelated target or
+// restriction upload. `complete` says a day's logging is done, so it also waits on a change that
+// day. Nothing else in a request body names a queued record.
+function waitsOnChange(request: NutritionState['http'][number], pending: NutritionOperation[]) {
+  const body = JSON.stringify(request.payload);
+  return pending.some((op) => {
+    const id = op.payload.id;
+    return (
+      (typeof id === 'string' && body.includes(id)) ||
+      (request.kind === 'complete' && op.date === request.date)
+    );
+  });
 }
 function withoutUnseen(op: NutritionOperation): NutritionOperation {
   const { unseen: _unseen, ...rest } = op;
@@ -573,7 +696,16 @@ export class NutritionStore {
     this.initializing = (async () => {
       try {
         const raw = await this.persistence.read();
-        const frame = raw ? savedSchema.parse(raw) : null;
+        // One queued change that no longer parses is set aside on its own; the rest open (#4720).
+        const frame = raw
+          ? savedSchema.parse(
+              isolateUnreadable(
+                raw,
+                { operations: operationSchema, http: httpSchema },
+                this.now(),
+              ).value,
+            )
+          : null;
         if (
           frame &&
           (frame.origin !== this.connection.origin || frame.userId !== this.connection.userId)
@@ -624,6 +756,8 @@ export class NutritionStore {
         loaded: next.loaded,
         savedAt: next.savedAt,
         http: next.http,
+        unreadable: next.unreadable,
+        setAside: next.setAside,
       });
       if (generation === this.generation) {
         this.publish({
@@ -1369,24 +1503,36 @@ export class NutritionStore {
   // Queued changes this flush has not set aside, passed over or deferred.
   private hasWaiting(deferredStatuses: Set<string>) {
     return (
-      this.current.operations.some((op) => !deadLettered(op)) ||
-      this.current.http.some((op) => !deferredStatuses.has(op.id) && !deadLettered(op))
+      readyToSend(this.current.operations, this.now(), dependsOn).length > 0 ||
+      readyToSend(
+        this.current.http.filter(
+          (op) =>
+            !deferredStatuses.has(op.id) && !waitsOnChange(op, this.current.operations),
+        ),
+        this.now(),
+        sameRequest,
+      ).length > 0
     );
   }
   // One pass over the queues: every change uploaded and read back, in order.
   private async flushPass(generation: number, deferredStatuses: Set<string>) {
     await this.writes;
     // A change set aside (#3638) is passed over, so one refusal never holds the queue for good.
-    // A refusal short of that holds the queue (its order matters: a food before its log) and
-    // the next sync tries it again.
+    // One refused but not yet set aside waits out its back-off (`retryAt`); changes about other
+    // rows go ahead of it, but one that depends on it, or is about the same row, stays behind (a
+    // food before its log). The refusal is reported when the pass ends.
     // Once the server has refused a batch as a whole, the rest of this pass goes one change at a
     // time: trying the batch again before every single push doubles the requests for nothing.
     let singly = false;
-    while (
-      generation === this.generation &&
-      this.current.operations.some((op) => !deadLettered(op))
-    ) {
-      const live = this.current.operations.filter((op) => !deadLettered(op));
+    let refused: unknown = null;
+    for (;;) {
+      if (generation !== this.generation) {
+        break;
+      }
+      const live = readyToSend(this.current.operations, this.now(), dependsOn);
+      if (!live.length) {
+        break;
+      }
       const head = live[0];
       if (batchable(head) && !singly) {
         // The day's run from the head of the queue: its order is the queue's, and it ends at the
@@ -1398,12 +1544,12 @@ export class NutritionStore {
           if (
             !batchable(op) ||
             op.date !== head.date ||
-            rows.has(entityOf(op)) ||
+            rows.has(rowKeyOf(op)) ||
             (!op.acknowledged && sending === PUSH_BATCH_LIMIT)
           ) {
             break;
           }
-          rows.add(entityOf(op));
+          rows.add(rowKeyOf(op));
           run.push(op);
           sending += op.acknowledged ? 0 : 1;
         }
@@ -1411,10 +1557,15 @@ export class NutritionStore {
           await this.uploadBatch(run, generation);
           continue;
         } catch (failure) {
-          if (!(failure instanceof BatchRefused)) {
+          if (failure instanceof BatchRefused) {
+            singly = true;
+          } else if (failure instanceof ChangeRefused) {
+            // Counted against its change, which now waits; the rest of the queue goes on.
+            refused ??= failure;
+            continue;
+          } else {
             throw failure;
           }
-          singly = true;
         }
       }
       try {
@@ -1425,14 +1576,21 @@ export class NutritionStore {
           throw failure;
         }
         if (!(await this.refuse('operations', head, refusal))) {
-          throw failure;
+          refused ??= failure;
         }
       }
     }
-    const waiting = (op: NutritionState['http'][number]) =>
-      !deferredStatuses.has(op.id) && !deadLettered(op);
-    while (generation === this.generation && this.current.http.some(waiting)) {
-      const op = this.current.http.find(waiting)!;
+    for (;;) {
+      const op = readyToSend(
+        this.current.http.filter(
+          (x) => !deferredStatuses.has(x.id) && !waitsOnChange(x, this.current.operations),
+        ),
+        this.now(),
+        sameRequest,
+      )[0];
+      if (!op || generation !== this.generation) {
+        break;
+      }
       try {
         if ((await this.request(op, generation)) === 'deferred') {
           deferredStatuses.add(op.id);
@@ -1443,9 +1601,12 @@ export class NutritionStore {
           throw failure;
         }
         if (!(await this.refuse('http', op, refusal))) {
-          throw failure;
+          refused ??= failure;
         }
       }
+    }
+    if (refused !== null && generation === this.generation) {
+      throw refused;
     }
   }
   // Counts one refusal against a queued change (an unchanged copy, in case it was edited
@@ -1484,31 +1645,75 @@ export class NutritionStore {
       ...this.current.http
         .filter((op) => deadLettered(op))
         .map((op) => failedItem('nutrition-request', op.id, op.kind, op.date, op.rejected!)),
+      ...unreadableItems('nutrition', this.current.unreadable),
     ];
   }
   retryState(id: string): RetryState {
+    if (this.current.unreadable.some((entry) => entry.id === id)) {
+      return 'failing';
+    }
     const op = [...this.current.operations, ...this.current.http].find((x) => x.id === id);
     return !op ? 'synced' : op.rejected ? 'failing' : 'waiting';
   }
+  /** The person has seen the notices; they no longer come back after a sync or a restart. */
+  async acknowledgeSetAside() {
+    if (!this.current.setAside.length) {
+      return;
+    }
+    await this.write(() => ({ setAside: [] }));
+  }
   // Retry: forget the refusals and send it again from the start, push included.
   async retryRejected(id: string) {
-    await this.write((state) => ({
-      operations: state.operations.map((op) =>
-        op.id === id && deadLettered(op) ? { ...op, rejected: undefined, acknowledged: false } : op,
-      ),
-      http: state.http.map((op) =>
-        op.id === id && deadLettered(op) ? { ...op, rejected: undefined } : op,
-      ),
-    }));
+    await this.write((state) => {
+      const target = state.operations.find((op) => op.id === id && deadLettered(op));
+      // A newer change to the same row is queued or already going up: sending this one after it
+      // would put the older value over it. It is dropped, and the person is told (#4726).
+      if (supersededOnRetry(state.operations, id, (a, b) => rowKeyOf(a) === rowKeyOf(b))) {
+        return {
+          operations: state.operations.filter((op) => op.id !== id),
+          setAside: addNotice(state.setAside, replacedNotice(kindOf(target!))),
+        };
+      }
+      const request = supersededOnRetry(state.http, id, sameRequest);
+      if (request) {
+        return {
+          http: state.http.filter((op) => op.id !== id),
+          setAside: addNotice(state.setAside, replacedNotice(HTTP_KINDS[request.kind])),
+        };
+      }
+      return {
+        operations: state.operations.map((op) =>
+          op.id === id && deadLettered(op) ? { ...op, rejected: undefined, acknowledged: false } : op,
+        ),
+        http: state.http.map((op) =>
+          op.id === id && deadLettered(op) ? { ...op, rejected: undefined } : op,
+        ),
+      };
+    });
     await this.sync();
   }
   // Discard: drop that one change from this phone's queue. Nothing on the server is touched, and
   // the day's next read shows the server's copy again.
-  async discardRejected(id: string) {
-    await this.write((state) => ({
-      operations: state.operations.filter((op) => !(op.id === id && deadLettered(op))),
-      http: state.http.filter((op) => !(op.id === id && deadLettered(op))),
-    }));
+  //
+  // `unreadable` says the item is a raw record that could not be read: only that record goes, never
+  // a good change that happens to share its id. A discarded saved meal takes its `plan-link`
+  // request with it; sent alone, the link would name a meal that never reached the server and be
+  // refused for ever.
+  async discardRejected(id: string, unreadable = false) {
+    await this.write((state) => {
+      if (unreadable) {
+        return { unreadable: state.unreadable.filter((entry) => entry.id !== id) };
+      }
+      const gone = state.operations.find((op) => op.id === id && deadLettered(op));
+      return {
+        operations: state.operations.filter((op) => op !== gone),
+        http: state.http.filter(
+          (op) =>
+            !(op.id === id && deadLettered(op)) &&
+            !(gone && op.kind === 'plan-link' && op.payload.savedMealId === gone.payload.id),
+        ),
+      };
+    });
     this.changed();
   }
   // #4429. One day's run of changes: sent in one push, then each kind read back once, then each
@@ -1641,9 +1846,13 @@ export class NutritionStore {
     }
     if (confirmed.length) {
       const gone = new Set(confirmed.map((op) => op.id));
-      await this.write((state) => ({
-        operations: state.operations.filter((x) => !gone.has(x.id)),
-      }));
+      await this.write((state) => {
+        const older = replacedBy(confirmed, state.operations);
+        return {
+          operations: state.operations.filter((x) => !gone.has(x.id) && !older.has(x.id)),
+          ...(older.size ? { setAside: addReplaced(state.setAside, state.operations, older) } : {}),
+        };
+      });
       this.changed({ library: confirmed.some((op) => op.domain === 'food_items') });
     }
     for (const { op, error } of unconfirmed) {
@@ -1804,9 +2013,13 @@ export class NutritionStore {
     if (!confirmedOperation(this.current, op)) {
       throw new ChangeRefused('Readback not confirmed.');
     }
-    await this.write((state) => ({
-      operations: state.operations.filter((x) => x.id !== op.id),
-    }));
+    await this.write((state) => {
+      const older = replacedBy([op], state.operations);
+      return {
+        operations: state.operations.filter((x) => x.id !== op.id && !older.has(x.id)),
+        ...(older.size ? { setAside: addReplaced(state.setAside, state.operations, older) } : {}),
+      };
+    });
     this.changed({ library: op.domain === 'food_items' });
   }
   // One queued request, then its read-back. 'deferred' leaves it for a later sync this flush.
@@ -1947,7 +2160,15 @@ export class NutritionStore {
     if (generation !== this.generation) {
       return 'done';
     }
-    await this.write((state) => ({ http: state.http.filter((x) => x.id !== op.id) }));
+    await this.write((state) => {
+      const older = requestsReplacedBy(op, state.http);
+      return {
+        http: state.http.filter((x) => x.id !== op.id && !older.has(x.id)),
+        ...(older.size
+          ? { setAside: addNotice(state.setAside, replacedNotice(HTTP_KINDS[op.kind])) }
+          : {}),
+      };
+    });
     this.changed();
     return 'done';
   }

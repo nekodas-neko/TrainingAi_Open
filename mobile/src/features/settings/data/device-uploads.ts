@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { formatCount } from '@trainingai/shared/format/number';
+import { waitingCount } from '../../../core/sync/set-aside.ts';
 import { UPLOAD_BATCH } from '../../devices/strap/HrOutbox.ts';
 
 /**
@@ -142,8 +143,9 @@ export type PendingSources = {
 };
 export function pendingBy(s: PendingSources) {
   return {
-    Health: s.health.operations.length,
-    Home: s.home.operations.length,
+    // A set-aside Health or Home change is listed in Sync health, not counted as waiting.
+    Health: waitingCount(s.health.operations),
+    Home: waitingCount(s.home.operations),
     Nutrition: s.nutrition.operations.length + s.nutrition.http.length,
     Training: s.training.operations.length,
     Workouts: s.journal.data.workouts.reduce((sum, row) => sum + row.pending.length, 0),

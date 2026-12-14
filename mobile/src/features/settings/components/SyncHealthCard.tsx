@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AppButton, AppText, Card, ConfirmationCard, Stack } from '../../../shared/ui';
 import { useActivities } from '../../activities/data/ActivityProvider';
 import {
@@ -15,6 +15,8 @@ import { useNutrition } from '../../nutrition/data/NutritionProvider';
 import { useHistoryQueue } from '../../workouts/data/HistoryQueueProvider';
 import { useWorkoutJournal } from '../../workouts/logging/WorkoutJournalProvider';
 import { useTrainingSync } from '../../workouts/data/WorkoutDataProvider';
+import { useHealthClock, useHealthSelector } from '../../health/data/HealthDataProvider';
+import { useHomeState } from '../../home/data/HomeProvider';
 import { useStrapSession } from '../../devices/strap/StrapProvider';
 import { useScaleSession } from '../../devices/scale/ScaleProvider';
 import { useSetAsideCount, useUnsaved, unsavedNote } from '../data/device-uploads';
@@ -29,8 +31,13 @@ function useSetAsideQueues(): SetAsideQueue[] {
     history = useHistoryQueue(),
     journal = useWorkoutJournal(),
     training = useTrainingSync(),
+    health = useHealthClock().store,
+    home = useHomeState().store,
     strap = useStrapSession(),
     scale = useScaleSession();
+  // Re-render when the Health queue changes; the lists themselves are read from the stores below.
+  useHealthSelector((state) => state.operations);
+  useHealthSelector((state) => state.unreadable);
   // The card re-renders when a device outbox sets a batch aside or one leaves it.
   useSetAsideCount(strap);
   useSetAsideCount(scale);
@@ -44,16 +51,26 @@ function useSetAsideQueues(): SetAsideQueue[] {
       discard: (item) =>
         isActivityList(item.list)
           ? activityStore.discardRejected(item.list, item.id)
-          : Promise.resolve(),
-      state: (item) => activityRetryState(activityStore.getSnapshot(), item),
+          : item.unreadable
+            ? activityStore.discardUnreadable(item.id)
+            : Promise.resolve(),
+      state: (item) =>
+        item.unreadable ? 'failing' : activityRetryState(activityStore.getSnapshot(), item),
     });
   }
-  for (const store of [nutrition.store, history.queue, journal.controller, training.store]) {
+  for (const store of [
+    nutrition.store,
+    history.queue,
+    journal.controller,
+    training.store,
+    health,
+    home,
+  ]) {
     if (store) {
       queues.push({
         failed: store.failed(),
         retry: (item) => store.retryRejected(item.id),
-        discard: (item) => store.discardRejected(item.id),
+        discard: (item) => store.discardRejected(item.id, item.unreadable),
         state: (item) => store.retryState(item.id),
       });
     }
@@ -82,11 +99,27 @@ export function SyncHealthCard() {
     scale = useScaleSession();
   const unsaved = unsavedNote(useUnsaved(scale), useUnsaved(strap));
   const failed = queues.flatMap((queue) => queue.failed);
+  const history = useHistoryQueue();
+  const activityState = useActivities();
+  const replacedNotices = [...history.setAside, ...activityState.setAside];
+  // The notice is kept until the card has been on screen, then goes.
+  const seen = replacedNotices.length > 0;
+  useEffect(
+    () => () => {
+      if (seen) {
+        void history.queue?.acknowledgeSetAside().catch(() => {});
+        void activityState.store?.acknowledgeSetAside().catch(() => {});
+      }
+    },
+    [seen, history.queue, activityState.store],
+  );
+  // A change that could not be read has no Retry: it cannot be sent as it is (#4720).
+  const retryable = failed.filter((item) => !item.unreadable);
   const queueOf = (item: FailedItem) =>
     queues.find((queue) =>
       queue.failed.some((entry) => entry.list === item.list && entry.id === item.id),
     );
-  if (failed.length === 0 && !notice && !unsaved) {
+  if (failed.length === 0 && !notice && !unsaved && replacedNotices.length === 0) {
     return null;
   }
   async function retry(items: FailedItem[]) {
@@ -139,12 +172,14 @@ export function SyncHealthCard() {
                   {itemDetail(item)}
                 </AppText>
                 <Stack direction="row">
-                  <AppButton
-                    title="Retry"
-                    variant="secondary"
-                    disabled={busy}
-                    onPress={() => void retry([item])}
-                  />
+                  {!item.unreadable && (
+                    <AppButton
+                      title="Retry"
+                      variant="secondary"
+                      disabled={busy}
+                      onPress={() => void retry([item])}
+                    />
+                  )}
                   <AppButton
                     title="Discard"
                     variant="danger"
@@ -154,11 +189,11 @@ export function SyncHealthCard() {
                 </Stack>
               </Stack>
             ))}
-            {failed.length > 1 && (
+            {retryable.length > 1 && (
               <AppButton
-                title={`Retry all ${failed.length}`}
+                title={`Retry all ${retryable.length}`}
                 busy={busy}
-                onPress={() => void retry(failed)}
+                onPress={() => void retry(retryable)}
               />
             )}
           </>
@@ -168,6 +203,11 @@ export function SyncHealthCard() {
             {unsaved}
           </AppText>
         )}
+        {replacedNotices.map((text) => (
+          <AppText key={text} variant="caption" tone="muted" accessibilityLiveRegion="polite">
+            {text}
+          </AppText>
+        ))}
         {notice && (
           <AppText variant="caption" tone="muted" accessibilityLiveRegion="polite">
             {notice}

@@ -4,6 +4,7 @@ import { AppText, Card, Icon, IconButton, Stack, StableContent } from '../../../
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { useWorkoutResources } from '../../workouts/data/WorkoutDataProvider';
 import { useHealthClock, useHealthSelector } from '../data/HealthDataProvider';
+import { waitingCount } from '../../../core/sync/set-aside';
 import { failureNotice } from '../../../core/reporting/index.ts';
 const savedInsight = z.object({ insight: z.string(), savedAt: z.number() });
 export function HealthInsight({
@@ -16,7 +17,7 @@ export function HealthInsight({
   const resources = useWorkoutResources();
   const { theme } = useTheme();
   const { today } = useHealthClock();
-  const pendingOperations = useHealthSelector((state) => state.operations.length);
+  const pendingOperations = useHealthSelector((state) => waitingCount(state.operations));
   const [insight, setInsight] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(hasData && !pendingOperations);

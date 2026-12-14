@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HomeStore, type HomeChange } from '../src/features/home/data/HomeStore.ts';
+import { HomeStore, HOME_ROW_KEYS, type HomeChange } from '../src/features/home/data/HomeStore.ts';
 import {
   homeCardsPatch,
   homeSections,
@@ -46,6 +46,17 @@ import { createWorkout } from '../src/features/workouts/logging/workout.ts';
 const day = '2026-10-12';
 /** The server's own validation answer: a 400 with its JSON `{ error }` body. */
 const validation400 = () => new ApiError(400, undefined, undefined, undefined, true);
+/** Syncs `times` over, each past the last refusal's back-off, as the phone does across an hour. */
+async function syncThroughBackoff(
+  f: { advance: (ms: number) => void },
+  store: { sync: () => Promise<void> },
+  times = 5,
+) {
+  for (let attempt = 0; attempt < times; attempt++) {
+    f.advance(2 * 3_600_000);
+    await store.sync();
+  }
+}
 const cardTexts = (event: Parameters<typeof timelineCardContent>[0]) =>
   timelineCardContent(event).metrics.map((metric) => metric.text);
 
@@ -159,6 +170,7 @@ function fixture() {
   let online = true;
   let failDisk = false;
   let lost = false;
+  let refusing = false;
   let now = Date.parse(day + 'T02:00:00Z');
   const moods = new Map<string, Record<string, unknown>>();
   const rests = new Set<string>();
@@ -200,6 +212,9 @@ function fixture() {
       if (!online) {
         throw new TypeError('offline');
       }
+      if (refusing) {
+        throw validation400();
+      }
       if (path === '/api/nutrition-goals/touch-review') {
         return { ok: true };
       }
@@ -229,6 +244,9 @@ function fixture() {
     patch: async (_path: string, body: unknown) => {
       if (!online) {
         throw new TypeError('offline');
+      }
+      if (refusing) {
+        throw validation400();
       }
       Object.assign(preferences, body);
       return { ...preferences };
@@ -261,6 +279,9 @@ function fixture() {
     },
     lost: () => {
       lost = true;
+    },
+    refuse: (value: boolean) => {
+      refusing = value;
     },
     advance: (ms: number) => {
       now += ms;
@@ -919,12 +940,62 @@ test('a preference the server rejects with a 400 is set aside and does not block
   await store.initialize();
   await store.savePreferences({ energyHeroSize: 'large' } as never);
   await store.chooseRestDay(day, true);
-  await store.sync();
+  await syncThroughBackoff(f, store);
   const state = store.getSnapshot();
-  assert.equal(state.operations.length, 0);
+  // The refused preference stays queued, shown and listed in Sync health; the rest day went up.
+  assert.deepEqual(
+    state.operations.map((op) => op.kind),
+    ['preferences'],
+  );
+  assert.equal(store.failed().length, 1);
   assert.equal(f.rests.has(day), true);
   assert.equal((state.preferences as Record<string, unknown>).energyHeroSize, 'large');
-  assert.match(state.setAside ?? '', /kept on this phone only/);
+  assert.match(state.setAside.join(' '), /kept on this phone only/);
+  // A refresh shows the server's accepted value, not the set-aside one (#4726).
+  await store.refresh('preferences', day, true);
+  assert.equal(
+    (store.getSnapshot().preferences as Record<string, unknown>).energyHeroSize,
+    undefined,
+  );
+  // Discarding is the person's call.
+  await store.discardRejected(store.failed()[0].id);
+  assert.equal(store.failed().length, 0);
+  assert.equal(store.getSnapshot().operations.length, 0);
+});
+
+test('a 422 on a rest day is kept and listed, not dropped at once (#4720)', async () => {
+  const f = fixture();
+  const post = f.connection.post;
+  let refusing = true;
+  let restPosts = 0;
+  f.connection.post = async (path: string, body: unknown) => {
+    if (path === '/api/log-rest-day' && refusing) {
+      restPosts++;
+      throw new ApiError(422, undefined, undefined, undefined, true);
+    }
+    return post(path, body);
+  };
+  const store = f.make();
+  await store.initialize();
+  await store.chooseRestDay(day, true);
+  await store.sync();
+  // One refusal is counted; the choice stays queued and shown, waiting out a back-off.
+  assert.equal(store.getSnapshot().operations.length, 1);
+  assert.equal(store.getSnapshot().operations[0].rejected?.attempts, 1);
+  assert.equal(store.getSnapshot().restDays[day], true);
+  assert.equal(store.failed().length, 0);
+  assert.equal(restPosts, 1);
+  await store.sync();
+  assert.equal(restPosts, 1, 'the back-off is honoured: nothing is sent yet');
+  await syncThroughBackoff(f, store, 4);
+  assert.equal(store.failed().length, 1);
+  assert.equal(store.getSnapshot().restDays[day], true);
+  assert.equal(store.retryState(store.failed()[0].id), 'failing');
+  // Retry sends it again, and it succeeds once the server takes it.
+  refusing = false;
+  await store.retryRejected(store.failed()[0].id);
+  assert.equal(store.getSnapshot().operations.length, 0);
+  assert.equal(f.rests.has(day), true);
 });
 
 test('a 400 that is not the server\'s validation error holds the queue and is retried (#3392)', async () => {
@@ -945,7 +1016,7 @@ test('a 400 that is not the server\'s validation error holds the queue and is re
     ['preferences'],
   );
   assert.match(store.getSnapshot().error ?? '', /Could not sync/);
-  assert.equal(store.getSnapshot().setAside, null);
+  assert.deepEqual(store.getSnapshot().setAside, []);
   proxyPage = false;
   await store.sync();
   assert.equal(store.getSnapshot().operations.length, 0);
@@ -960,27 +1031,27 @@ test('the set-aside notice survives a sync and a restart, and clears once shown 
   const store = f.make();
   await store.initialize();
   await store.savePreferences({ energyHeroSize: 'large' } as never);
-  await store.sync();
+  await syncThroughBackoff(f, store);
   const notice = store.getSnapshot().setAside;
   assert.equal(store.getSnapshot().error, null); // a saved notice is not a live failure
-  assert.match(notice ?? '', /kept on this phone only/);
+  assert.match(notice.join(' '), /kept on this phone only/);
   await store.sync(); // nothing left to send: it used to clear the notice
-  assert.equal(store.getSnapshot().setAside, notice);
+  assert.deepEqual(store.getSnapshot().setAside, notice);
   assert.equal(store.getSnapshot().error, null);
   const reopened = f.make();
   await reopened.initialize();
-  assert.equal(reopened.getSnapshot().setAside, notice);
+  assert.deepEqual(reopened.getSnapshot().setAside, notice);
   assert.equal(reopened.getSnapshot().error, null);
   await reopened.sync();
-  assert.equal(reopened.getSnapshot().setAside, notice);
+  assert.deepEqual(reopened.getSnapshot().setAside, notice);
   assert.equal(reopened.getSnapshot().error, null);
   await reopened.acknowledgeSetAside();
-  assert.equal(reopened.getSnapshot().setAside, null);
+  assert.deepEqual(reopened.getSnapshot().setAside, []);
   await reopened.sync();
-  assert.equal(reopened.getSnapshot().setAside, null);
+  assert.deepEqual(reopened.getSnapshot().setAside, []);
   const again = f.make();
   await again.initialize();
-  assert.equal(again.getSnapshot().setAside, null);
+  assert.deepEqual(again.getSnapshot().setAside, []);
   assert.equal(again.getSnapshot().error, null);
 });
 
@@ -989,8 +1060,9 @@ test('a Mood push answered 200 with a rejected item sets it aside and the rest g
   const post = f.connection.post;
   let pushes = 0;
   (f.connection as { post: unknown }).post = async (path: string, body: unknown) => {
-    if (path === '/api/sync/push' && pushes++ < 5) {
-      const m = (body as { mutations: { id: string; domain: string; date: string }[] }).mutations[0];
+    const m = (body as { mutations: { id: string; domain: string; date: string }[] }).mutations?.[0];
+    if (path === '/api/sync/push' && m?.date === day) {
+      pushes++;
       return {
         processed: 0,
         errors: [
@@ -1006,18 +1078,20 @@ test('a Mood push answered 200 with a rejected item sets it aside and the rest g
   await store.saveMood(day, { energyLevel: 'low', soreMuscles: [], bodyState: [] });
   await store.saveMood('2026-10-13', { energyLevel: 'good', soreMuscles: [], bodyState: [] });
   f.online(true);
-  // Each refusal counts; the queue waits behind it until the fifth, then the rest go through.
-  for (let attempt = 1; attempt < 5; attempt++) {
-    await store.sync();
-    assert.equal(store.getSnapshot().operations.length, 2);
-    assert.equal(store.getSnapshot().setAside, null);
-  }
+  // Each refusal counts and the refused answer waits out its back-off; the other day goes up at
+  // once and the refused one is set aside at the fifth, kept in the queue.
   await store.sync();
+  assert.deepEqual(f.sent.map((m) => m.date), ['2026-10-13']);
+  await syncThroughBackoff(f, store, 3);
+  assert.deepEqual(store.getSnapshot().setAside, []);
+  await syncThroughBackoff(f, store, 1);
   const state = store.getSnapshot();
-  assert.equal(state.operations.length, 0);
+  assert.equal(pushes, 5);
+  assert.equal(state.operations.length, 1);
+  assert.equal(store.failed().length, 1);
   assert.deepEqual(f.sent.map((m) => m.date), ['2026-10-13']);
   assert.equal(state.moods[day]?.energyLevel, 'low');
-  assert.match(state.setAside ?? '', /kept on this phone only/);
+  assert.match(state.setAside.join(' '), /kept on this phone only/);
 });
 
 test('a rejected op followed by a transient failure keeps the notice through a reopen (#3392)', async () => {
@@ -1036,15 +1110,15 @@ test('a rejected op followed by a transient failure keeps the notice through a r
   await store.initialize();
   await store.savePreferences({ energyHeroSize: 'large' } as never);
   await store.chooseRestDay(day, true);
-  await store.sync();
+  await syncThroughBackoff(f, store);
   assert.deepEqual(
     store.getSnapshot().operations.map((op) => op.kind),
-    ['rest'],
+    ['preferences', 'rest'],
   );
-  assert.match(store.getSnapshot().setAside ?? '', /kept on this phone only/);
+  assert.match(store.getSnapshot().setAside.join(' '), /kept on this phone only/);
   const reopened = f.make();
   await reopened.initialize();
-  assert.match(reopened.getSnapshot().setAside ?? '', /kept on this phone only/);
+  assert.match(reopened.getSnapshot().setAside.join(' '), /kept on this phone only/);
   assert.equal(reopened.getSnapshot().error, null);
 });
 
@@ -1056,18 +1130,19 @@ test('a cancel while the set-aside is being written leaves the disk alone afterw
   const store = f.make();
   await store.initialize();
   await store.savePreferences({ energyHeroSize: 'large' } as never);
+  await syncThroughBackoff(f, store, 4);
   let writes = 0;
   let canceledAt = -1;
   const set = f.storage.set;
   f.storage.set = async (key: string, value: string) => {
     await set(key, value);
     writes++;
-    if (JSON.parse(value).operations.length === 0 && canceledAt < 0) {
+    if (JSON.parse(value).operations[0]?.rejected?.attempts === 5 && canceledAt < 0) {
       canceledAt = writes;
-      store.cancel(); // a sign-out lands while the op is being dropped
+      store.cancel(); // a sign-out lands while the op is being set aside
     }
   };
-  await store.sync();
+  await syncThroughBackoff(f, store, 1);
   assert.ok(canceledAt > 0);
   assert.equal(writes, canceledAt);
 });
@@ -1087,7 +1162,7 @@ test('a Mood push answered 200 with a retryable error holds the queue (#3392)', 
   await store.sync();
   assert.equal(store.getSnapshot().operations.length, 1);
   assert.match(store.getSnapshot().error ?? '', /Could not sync/);
-  assert.equal(store.getSnapshot().setAside, null);
+  assert.deepEqual(store.getSnapshot().setAside, []);
 });
 
 test('a 500 on a preference holds the queue so later writes wait behind it', async () => {
@@ -1126,7 +1201,7 @@ for (const status of [401, 403]) {
       ['preferences', 'rest'],
     );
     assert.equal(state.denied, true);
-    assert.doesNotMatch(state.setAside ?? '', /kept on this phone only/);
+    assert.doesNotMatch(state.setAside.join(' '), /kept on this phone only/);
   });
 }
 
@@ -1182,15 +1257,15 @@ test('a ring night\'s Woke up from the server also reads the time you woke (#342
 
 test('the set-aside notice counts as seen for each store that holds one while the header is up (#3392)', () => {
   const notice = 'One change was kept on this phone only; the server did not accept it.';
-  const none = { setAside: null };
-  const shown = { setAside: notice };
+  const none = { setAside: [] };
+  const shown = { setAside: [notice] };
   assert.deepEqual(setAsideShown(true, shown, none), { home: true, health: false });
   assert.deepEqual(setAsideShown(true, none, shown), { home: false, health: true });
   assert.deepEqual(setAsideShown(true, shown, shown), { home: true, health: true });
   assert.deepEqual(setAsideShown(true, none, none), { home: false, health: false });
   // A live failure beside the notice does not hide it any more, so it still counts as seen.
   assert.deepEqual(
-    setAsideShown(true, { setAside: notice, error: 'Could not sync.' } as never, none),
+    setAsideShown(true, { setAside: [notice], error: 'Could not sync.' } as never, none),
     { home: true, health: false },
   );
   // No header, no acknowledgement.
@@ -1199,8 +1274,8 @@ test('the set-aside notice counts as seen for each store that holds one while th
 
 test('the header lists a saved set-aside notice beside live errors, and a listed notice is the one counted as seen (#3477)', () => {
   const notice = 'One change was kept on this phone only; the server did not accept it.';
-  const home = { error: null, setAside: notice, errors: {} };
-  const health = { error: 'Could not sync.', setAside: null };
+  const home = { error: null, setAside: [notice], errors: {} };
+  const health = { error: 'Could not sync.', setAside: [] };
   const listed = storeHeaderMessages(home, health);
   assert.ok(listed.includes(notice));
   assert.ok(listed.includes('Could not sync.'));
@@ -1208,7 +1283,7 @@ test('the header lists a saved set-aside notice beside live errors, and a listed
   assert.deepEqual(setAsideShown(true, home, health), { home: true, health: false });
   // Nothing saved, nothing listed.
   assert.deepEqual(
-    storeHeaderMessages({ error: null, setAside: null, errors: {} }, { error: null, setAside: null }).filter(Boolean),
+    storeHeaderMessages({ error: null, setAside: [], errors: {} }, { error: null, setAside: [] }).filter(Boolean),
     [],
   );
 });
@@ -1221,12 +1296,12 @@ test('a saved set-aside notice is not a live error on a store that opens with it
   const store = f.make();
   await store.initialize();
   await store.savePreferences({ energyHeroSize: 'large' } as never);
-  await store.sync();
+  await syncThroughBackoff(f, store);
   const reopened = f.make();
   await reopened.initialize();
   const state = reopened.getSnapshot();
   assert.equal(state.ready, true);
-  assert.match(state.setAside ?? '', /kept on this phone only/);
+  assert.match(state.setAside.join(' '), /kept on this phone only/);
   assert.equal(state.error, null);
 });
 
@@ -1240,4 +1315,125 @@ test('the Admin Console row says what is waiting, and the profile badge opens th
   // With a count the avatar goes to the console; without one it is the plain More tab.
   assert.equal(profileDestination(2), 'admin');
   assert.equal(profileDestination(0), 'more');
+});
+
+// #4726 round 2: a set-aside older value never overwrites a newer accepted one, in Home too.
+async function setAsideThen(f: ReturnType<typeof fixture>, store: HomeStore, queue: () => Promise<void>) {
+  f.refuse(true);
+  await queue();
+  await syncThroughBackoff(f, store);
+  assert.equal(store.failed().length, 1, 'the older change is set aside');
+  f.refuse(false);
+}
+
+test('an older set-aside mood is dropped when a newer one for the day is accepted, and Retry finds nothing (#4726)', async () => {
+  const f = fixture();
+  const store = f.make();
+  await store.initialize();
+  await setAsideThen(f, store, () => store.saveMood(day, { energyLevel: 'low' } as never));
+  const older = store.failed()[0].id;
+  await store.saveMood(day, { energyLevel: 'good' } as never);
+  await store.sync();
+  assert.equal(store.failed().length, 0);
+  assert.match(store.getSnapshot().setAside.join(' '), /older mood entry was replaced/);
+  assert.doesNotMatch(store.getSnapshot().setAside.join(' '), /low|good/, 'names the kind, not the value');
+  await store.retryRejected(older);
+  assert.equal(f.moods.get(day)?.energyLevel, 'good');
+  assert.equal(store.getSnapshot().moods[day]?.energyLevel, 'good');
+});
+
+test('an older set-aside rest day is dropped when a newer choice for the day is accepted (#4726)', async () => {
+  const f = fixture();
+  const store = f.make();
+  await store.initialize();
+  await setAsideThen(f, store, () => store.chooseRestDay(day, true));
+  const older = store.failed()[0].id;
+  await store.chooseRestDay(day, false);
+  await store.sync();
+  assert.equal(store.failed().length, 0);
+  assert.match(store.getSnapshot().setAside.join(' '), /rest-day choice was replaced/);
+  await store.retryRejected(older);
+  assert.equal(f.rests.has(day), false, 'the server ends on the newer choice');
+  assert.equal(store.getSnapshot().restDays[day], false);
+});
+
+test('an older set-aside preference is dropped when a newer one for that field is accepted (#4726)', async () => {
+  const f = fixture();
+  const store = f.make();
+  await store.initialize();
+  await setAsideThen(f, store, () => store.savePreferences({ energyHeroSize: 'large' } as never));
+  const older = store.failed()[0].id;
+  await store.savePreferences({ energyHeroSize: 'small' } as never);
+  await store.sync();
+  assert.equal(store.failed().length, 0);
+  assert.match(store.getSnapshot().setAside.join(' '), /older preference change was replaced/);
+  await store.retryRejected(older);
+  assert.equal(f.preferences.energyHeroSize, 'small');
+  assert.equal(store.getSnapshot().preferences.energyHeroSize, 'small');
+});
+
+test('a set-aside preference stays out of the refresh overlay, so the screen shows the accepted value (#4726)', async () => {
+  const f = fixture();
+  f.preferences.energyHeroSize = 'small';
+  const store = f.make();
+  await store.initialize();
+  await setAsideThen(f, store, () => store.savePreferences({ energyHeroSize: 'large' } as never));
+  await store.refresh('preferences', day, true);
+  assert.equal(store.getSnapshot().preferences.energyHeroSize, 'small');
+});
+
+test('Retry on a set-aside change drops it when a newer one for the same thing is queued (#4726)', async () => {
+  const f = fixture();
+  const store = f.make();
+  await store.initialize();
+  await setAsideThen(f, store, () => store.chooseRestDay(day, true));
+  const older = store.failed()[0].id;
+  f.online(false);
+  await store.chooseRestDay(day, false);
+  await store.retryRejected(older);
+  assert.equal(store.failed().length, 0);
+  assert.match(store.getSnapshot().setAside.join(' '), /rest-day choice was replaced/);
+  f.online(true);
+  await store.sync();
+  assert.equal(f.rests.has(day), false);
+});
+
+test('two notices are both kept until the person has seen them (#4726)', async () => {
+  const f = fixture();
+  const store = f.make();
+  await store.initialize();
+  await setAsideThen(f, store, () => store.chooseRestDay(day, true));
+  await store.chooseRestDay(day, false);
+  await store.sync();
+  await setAsideThen(f, store, () => store.saveMood(day, { energyLevel: 'low' } as never));
+  await store.saveMood(day, { energyLevel: 'good' } as never);
+  await store.sync();
+  assert.equal(store.getSnapshot().setAside.length, 3, "one refusal notice and two replaced ones");
+  await store.acknowledgeSetAside();
+  assert.deepEqual(store.getSnapshot().setAside, []);
+});
+
+test('discarding the older set-aside rest day keeps the newer in-flight choice on screen (#4726)', async () => {
+  const f = fixture();
+  const store = f.make();
+  await store.initialize();
+  await setAsideThen(f, store, () => store.chooseRestDay(day, true));
+  const older = store.failed()[0].id;
+  f.online(false);
+  await store.chooseRestDay(day, false);
+  assert.equal(store.getSnapshot().restDays[day], false);
+  await store.discardRejected(older);
+  assert.equal(store.getSnapshot().restDays[day], false, 'the newer choice still shows');
+  f.online(true);
+  await store.sync();
+  assert.equal(f.rests.has(day), false);
+  // With nothing else queued for the date, Discard hands the screen back to the server's copy.
+  await setAsideThen(f, store, () => store.chooseRestDay(day, true));
+  await store.discardRejected(store.failed()[0].id);
+  assert.equal(store.getSnapshot().restDays[day], undefined);
+});
+
+// #4726 round 5: every Home kind declares how it names its row.
+test('every Home change kind has a row-key entry (#4726)', () => {
+  assert.deepEqual(Object.keys(HOME_ROW_KEYS).sort(), ['goal-review', 'mood', 'preferences', 'rest']);
 });

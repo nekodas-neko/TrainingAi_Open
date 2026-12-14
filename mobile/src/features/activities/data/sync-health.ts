@@ -52,13 +52,21 @@ export function failedHeading(count: number) {
   return `${count} change${count > 1 ? 's' : ''} failed to sync`;
 }
 export function itemTitle(item: FailedItem) {
+  if (item.unreadable) {
+    return item.label;
+  }
   return item.date ? `${item.label} — ${formatDateDisplay(item.date, 'short')}` : item.label;
 }
 export function itemDetail(item: FailedItem) {
+  if (item.unreadable) {
+    return item.error;
+  }
   return `${item.error || 'Unknown error'} (${item.attempts} attempts)`;
 }
 type Data = Pick<Queues, QueueList>;
-// Retry: forget the refusals so the row is a fresh upload (the flush then tries it at once).
+// Retry: forget the refusals so the row is a fresh upload (the flush then tries it at once). A save
+// replaces the row with its id, so no later live row for the same record can sit behind this one:
+// the shared Retry rule (core/sync/retry-rule.ts) has nothing to drop here.
 export function retryRow<T extends Data>(data: T, list: QueueList, id: string): T {
   return {
     ...data,
