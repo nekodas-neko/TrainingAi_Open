@@ -234,6 +234,7 @@ test('activity deletion remains queued through failed or mismatched readback and
   const disk = new Map<string, string>();
   let validRead = false;
   const uploaded: string[] = [];
+  let clock = Date.parse('2026-10-10T02:00:00Z');
   const queue = new HistoryOutbox(
     {
       get: async (k) => disk.get(k) ?? null,
@@ -259,6 +260,7 @@ test('activity deletion remains queued through failed or mismatched readback and
     },
     () => '10000000-0000-4000-8000-000000000001',
     () => {},
+    () => clock,
   );
   await queue.initialize();
   await queue.enqueue('activity_logs', date, {
@@ -268,6 +270,7 @@ test('activity deletion remains queued through failed or mismatched readback and
   await queue.sync();
   assert.equal(queue.getSnapshot().operations.length, 1);
   validRead = true;
+  clock += 3_600_000; // past the refusal's back-off
   await queue.sync();
   assert.equal(queue.getSnapshot().operations.length, 0);
   assert.equal(new Set(uploaded).size, 1);

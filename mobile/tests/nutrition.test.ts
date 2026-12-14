@@ -193,15 +193,18 @@ function fixture() {
       return { processed, errors };
     },
   };
+  let clock = Date.parse(date + 'T03:00:00Z');
   const make = () =>
     new NutritionStore(
       storage,
       connection,
       () => id(seq++),
       () => {},
-      () => Date.parse(date + 'T03:00:00Z'),
+      () => clock,
     );
   return {
+    // Moves the phone's clock on, past a refused change's back-off.
+    later: (ms = 40 * 60_000) => void (clock += ms),
     disk,
     storage,
     connection,
@@ -966,8 +969,13 @@ test('a server without the retired-foods read still refreshes the library, and k
 });
 
 // #3638. Five counted refusals set a change aside; the changes queued behind it then upload.
-async function syncTimes(store: NutritionStore, times: number) {
+async function syncTimes(
+  store: NutritionStore,
+  times: number,
+  f?: { later: (ms?: number) => void },
+) {
   for (let n = 0; n < times; n++) {
+    f?.later();
     await store.sync();
   }
 }
@@ -983,11 +991,11 @@ test('a nutrition change the server refuses for good is set aside, and the next 
   await store.logFoods([{ ...oats, quantityMultiplier: 1 }], date, mealType.id);
   await store.sync();
   f.online(true);
-  await syncTimes(store, 3);
+  await syncTimes(store, 3, f);
   assert.equal(store.failed().length, 0, 'held and retried before it is set aside');
   // #4429: both changes go in one push; the server refuses the first alone, so the second lands.
   assert.equal(f.logs.length, 1, 'only the change the server refused waits');
-  await syncTimes(store, 2);
+  await syncTimes(store, 2, f);
   assert.deepEqual(
     store.failed().map((item) => [item.list, item.label, item.date, item.attempts]),
     [['nutrition', 'Food log', date, 5]],
@@ -1025,7 +1033,7 @@ test('a nutrition change whose read-back never shows it is counted and set aside
   await store.logFoods([{ ...oats, quantityMultiplier: 1 }], date, mealType.id);
   await store.sync();
   f.online(true);
-  await syncTimes(store, 5);
+  await syncTimes(store, 5, f);
   assert.deepEqual(
     store.failed().map((item) => [item.error, item.attempts]),
     [['Readback not confirmed.', 5]],
@@ -1047,12 +1055,75 @@ test('a nutrition change whose read-back never shows it is counted and set aside
   assert.equal(f.sent.length, pushes);
 });
 
+test('one unreadable queued nutrition change is set aside; the rest upload and new logs save (#4720)', async () => {
+  const f = fixture();
+  f.foods.push(oats);
+  const store = await ready(f);
+  f.online(false);
+  await store.logFoods([{ ...food, quantityMultiplier: 1 }], date, mealType.id);
+  await store.logFoods([{ ...oats, quantityMultiplier: 1 }], date, mealType.id);
+  await store.sync();
+  assert.equal(store.getSnapshot().operations.length, 2);
+  const [first, second] = store.getSnapshot().operations;
+  store.cancel();
+  // The phone's saved core record now holds a change the current schema no longer accepts.
+  const coreKey = [...f.disk.keys()].find((key) => key.includes('nutrition-records.v3'))!;
+  const core = JSON.parse(f.disk.get(coreKey)!);
+  core.operations[1] = { ...core.operations[1], payload: { ...core.operations[1].payload, quantityMultiplier: 'many' } };
+  f.disk.set(coreKey, JSON.stringify(core));
+  f.online(true);
+  const reopened = f.make();
+  await reopened.initialize();
+  assert.equal(reopened.getSnapshot().ready, true);
+  assert.deepEqual(reopened.getSnapshot().operations.map((op) => op.id), [first.id]);
+  await reopened.sync();
+  assert.equal(reopened.getSnapshot().operations.length, 0);
+  assert.deepEqual(f.logs.map((log) => log.foodItemId), [food.id]);
+  // New writes are accepted.
+  await reopened.logFoods([{ ...oats, quantityMultiplier: 1 }], date, mealType.id);
+  await reopened.sync();
+  assert.equal(f.logs.length, 2);
+  // The unreadable one is kept as stored, listed for Discard only, and survives a restart.
+  const listed = reopened.failed().filter((item) => item.unreadable);
+  assert.deepEqual(listed.map((item) => item.id), [second.id]);
+  const again = f.make();
+  await again.initialize();
+  assert.deepEqual(again.failed().filter((item) => item.unreadable).map((item) => item.id), [second.id]);
+  await again.discardRejected(second.id);
+  const last = f.make();
+  await last.initialize();
+  assert.equal(last.failed().length, 0);
+});
+
+test('a refused nutrition change waits out its back-off and the rest of the queue goes ahead (#4720)', async () => {
+  const f = fixture();
+  f.foods.push(oats);
+  const store = await ready(f);
+  f.online(false);
+  await store.logFoods([{ ...food, quantityMultiplier: 1 }], date, mealType.id);
+  const refusedLog = store.getSnapshot().operations[0];
+  f.refused.add(String(refusedLog.payload.id));
+  await store.logFoods([{ ...oats, quantityMultiplier: 1 }], date, mealType.id);
+  f.online(true);
+  await store.sync();
+  // The other log went up; the refused one is counted once.
+  assert.deepEqual(f.logs.map((log) => log.foodItemId), [oats.id]);
+  assert.equal(store.getSnapshot().operations[0].rejected?.attempts, 1);
+  const sent = f.sent.length;
+  await store.sync();
+  assert.equal(f.sent.length, sent, 'inside the back-off nothing is sent');
+  f.later(60 * 60_000);
+  await store.sync();
+  assert.ok(f.sent.length > sent, 'past it, the change is tried again');
+  assert.equal(store.getSnapshot().operations[0].rejected?.attempts, 2);
+});
+
 test('a failed read of the day is never counted against the change', async () => {
   const f = fixture();
   const store = await ready(f);
   f.failRead(true);
   await store.logFoods([{ ...food, quantityMultiplier: 1 }], date, mealType.id);
-  await syncTimes(store, 8);
+  await syncTimes(store, 8, f);
   assert.equal(store.failed().length, 0);
   assert.equal(store.getSnapshot().operations[0].rejected, undefined);
   f.failRead(false);
@@ -1121,7 +1192,7 @@ test('a backdated dose whose row reads back with another amount is not confirmed
   const store = await ready(f);
   await store.refresh('supplements', date);
   await store.logSupplement(store.view(date).supplements[0], readbackDay);
-  await syncTimes(store, 2);
+  await syncTimes(store, 2, f);
   assert.equal(store.getSnapshot().operations.length, 1);
   assert.equal(asked.filter((x) => x.path.endsWith('/api/sync/pull')).length, 0);
 });

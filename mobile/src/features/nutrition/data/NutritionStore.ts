@@ -12,6 +12,13 @@ import {
   type Rejection,
   type RetryState,
 } from '../../../core/sync/set-aside.ts';
+import { readyToSend } from '../../../core/sync/send-order.ts';
+import {
+  isolateUnreadable,
+  unreadableItems,
+  unreadableSchema,
+  type Unreadable,
+} from '../../../core/sync/unreadable.ts';
 import { WRONG_ACCOUNT_NOTICE } from './nutrition-status.ts';
 import { NUTRITION_DAYS_KEPT, NutritionPersistence } from './nutrition-persistence.ts';
 import { resolveEatenAt } from '@trainingai/shared/nutrition/eaten-at';
@@ -234,6 +241,8 @@ const savedSchema = z.object({
   loaded: z.array(z.string()),
   savedAt: z.record(z.string(), z.number()),
   http: z.array(httpSchema).default([]),
+  // #4720: queued changes that stopped parsing, kept as stored (core/sync/unreadable.ts).
+  unreadable: z.array(unreadableSchema).default([]),
 });
 export type NutritionState = {
   ready: boolean;
@@ -253,6 +262,7 @@ export type NutritionState = {
     payload: Record<string, unknown>;
     rejected?: Rejection;
   }[];
+  unreadable: Unreadable[];
 };
 export const emptyNutrition: NutritionState = {
   ready: false,
@@ -279,6 +289,7 @@ export const emptyNutrition: NutritionState = {
   error: null,
   denied: false,
   http: [],
+  unreadable: [],
 };
 function matches(row: unknown, expected: Record<string, unknown>) {
   if (!row || typeof row !== 'object') {
@@ -505,6 +516,19 @@ function entityOf(op: NutritionOperation) {
     ? `answer:${op.payload.planMealId}:${op.date}`
     : `${op.domain}:${op.payload.id}`;
 }
+// Whether a later queued change must stay behind an earlier one that is held back: it is about the
+// same row, or carries the earlier row's id (a log of the food it creates, a meal of its foods).
+function dependsOn(earlier: NutritionOperation, later: NutritionOperation) {
+  if (entityOf(earlier) === entityOf(later)) {
+    return true;
+  }
+  const id = earlier.payload.id;
+  return typeof id === 'string' && JSON.stringify(later.payload).includes(id);
+}
+const sameRequest = (
+  earlier: NutritionState['http'][number],
+  later: NutritionState['http'][number],
+) => earlier.kind === later.kind && earlier.date === later.date;
 function withoutUnseen(op: NutritionOperation): NutritionOperation {
   const { unseen: _unseen, ...rest } = op;
   return rest;
@@ -573,7 +597,16 @@ export class NutritionStore {
     this.initializing = (async () => {
       try {
         const raw = await this.persistence.read();
-        const frame = raw ? savedSchema.parse(raw) : null;
+        // One queued change that no longer parses is set aside on its own; the rest open (#4720).
+        const frame = raw
+          ? savedSchema.parse(
+              isolateUnreadable(
+                raw,
+                { operations: operationSchema, http: httpSchema },
+                this.now(),
+              ).value,
+            )
+          : null;
         if (
           frame &&
           (frame.origin !== this.connection.origin || frame.userId !== this.connection.userId)
@@ -624,6 +657,7 @@ export class NutritionStore {
         loaded: next.loaded,
         savedAt: next.savedAt,
         http: next.http,
+        unreadable: next.unreadable,
       });
       if (generation === this.generation) {
         this.publish({
@@ -1369,24 +1403,33 @@ export class NutritionStore {
   // Queued changes this flush has not set aside, passed over or deferred.
   private hasWaiting(deferredStatuses: Set<string>) {
     return (
-      this.current.operations.some((op) => !deadLettered(op)) ||
-      this.current.http.some((op) => !deferredStatuses.has(op.id) && !deadLettered(op))
+      readyToSend(this.current.operations, this.now(), dependsOn).length > 0 ||
+      readyToSend(
+        this.current.http.filter((op) => !deferredStatuses.has(op.id)),
+        this.now(),
+        sameRequest,
+      ).length > 0
     );
   }
   // One pass over the queues: every change uploaded and read back, in order.
   private async flushPass(generation: number, deferredStatuses: Set<string>) {
     await this.writes;
     // A change set aside (#3638) is passed over, so one refusal never holds the queue for good.
-    // A refusal short of that holds the queue (its order matters: a food before its log) and
-    // the next sync tries it again.
+    // One refused but not yet set aside waits out its back-off (`retryAt`); changes about other
+    // rows go ahead of it, but one that depends on it, or is about the same row, stays behind (a
+    // food before its log). The refusal is reported when the pass ends.
     // Once the server has refused a batch as a whole, the rest of this pass goes one change at a
     // time: trying the batch again before every single push doubles the requests for nothing.
     let singly = false;
-    while (
-      generation === this.generation &&
-      this.current.operations.some((op) => !deadLettered(op))
-    ) {
-      const live = this.current.operations.filter((op) => !deadLettered(op));
+    let refused: unknown = null;
+    for (;;) {
+      if (generation !== this.generation) {
+        break;
+      }
+      const live = readyToSend(this.current.operations, this.now(), dependsOn);
+      if (!live.length) {
+        break;
+      }
       const head = live[0];
       if (batchable(head) && !singly) {
         // The day's run from the head of the queue: its order is the queue's, and it ends at the
@@ -1411,10 +1454,15 @@ export class NutritionStore {
           await this.uploadBatch(run, generation);
           continue;
         } catch (failure) {
-          if (!(failure instanceof BatchRefused)) {
+          if (failure instanceof BatchRefused) {
+            singly = true;
+          } else if (failure instanceof ChangeRefused) {
+            // Counted against its change, which now waits; the rest of the queue goes on.
+            refused ??= failure;
+            continue;
+          } else {
             throw failure;
           }
-          singly = true;
         }
       }
       try {
@@ -1425,14 +1473,19 @@ export class NutritionStore {
           throw failure;
         }
         if (!(await this.refuse('operations', head, refusal))) {
-          throw failure;
+          refused ??= failure;
         }
       }
     }
-    const waiting = (op: NutritionState['http'][number]) =>
-      !deferredStatuses.has(op.id) && !deadLettered(op);
-    while (generation === this.generation && this.current.http.some(waiting)) {
-      const op = this.current.http.find(waiting)!;
+    for (;;) {
+      const op = readyToSend(
+        this.current.http.filter((x) => !deferredStatuses.has(x.id)),
+        this.now(),
+        sameRequest,
+      )[0];
+      if (!op || generation !== this.generation) {
+        break;
+      }
       try {
         if ((await this.request(op, generation)) === 'deferred') {
           deferredStatuses.add(op.id);
@@ -1443,9 +1496,12 @@ export class NutritionStore {
           throw failure;
         }
         if (!(await this.refuse('http', op, refusal))) {
-          throw failure;
+          refused ??= failure;
         }
       }
+    }
+    if (refused !== null && generation === this.generation) {
+      throw refused;
     }
   }
   // Counts one refusal against a queued change (an unchanged copy, in case it was edited
@@ -1484,9 +1540,13 @@ export class NutritionStore {
       ...this.current.http
         .filter((op) => deadLettered(op))
         .map((op) => failedItem('nutrition-request', op.id, op.kind, op.date, op.rejected!)),
+      ...unreadableItems('nutrition', this.current.unreadable),
     ];
   }
   retryState(id: string): RetryState {
+    if (this.current.unreadable.some((entry) => entry.id === id)) {
+      return 'failing';
+    }
     const op = [...this.current.operations, ...this.current.http].find((x) => x.id === id);
     return !op ? 'synced' : op.rejected ? 'failing' : 'waiting';
   }
@@ -1508,6 +1568,7 @@ export class NutritionStore {
     await this.write((state) => ({
       operations: state.operations.filter((op) => !(op.id === id && deadLettered(op))),
       http: state.http.filter((op) => !(op.id === id && deadLettered(op))),
+      unreadable: state.unreadable.filter((entry) => entry.id !== id),
     }));
     this.changed();
   }

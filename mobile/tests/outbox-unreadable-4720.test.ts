@@ -313,3 +313,51 @@ test('health: a check-in answer that is kept is not written over by the server a
   await store.retryRejected(store.failed()[0].id);
   assert.equal(store.failed().length, 0);
 });
+
+test('journal: a refused workout write waits out its back-off, with the writes behind it in order (#4720)', async () => {
+  const { WorkoutJournalStore } = await import('../src/features/workouts/logging/WorkoutJournalStore.ts');
+  const { loggingFixture, programId } = await import('./logging-fixture.ts');
+  const f = loggingFixture();
+  const values = new Map<string, string>();
+  const storage = {
+    get: async (key: string) => values.get(key) ?? null,
+    set: async (key: string, value: string) => void values.set(key, value),
+    remove: async (key: string) => void values.delete(key),
+  };
+  let refuse = true;
+  const posts: string[] = [];
+  const connection = {
+    ...f.connection,
+    post: async (_path: string, body: unknown) => {
+      const m = (body as { mutations: Mutation[] }).mutations[0];
+      posts.push(m.domain);
+      return refuse
+        ? { processed: 0, errors: [{ id: m.id, domain: m.domain, date: m.date, error: 'refused' }] }
+        : { processed: 1, errors: [] };
+    },
+  } as unknown as AccountConnection;
+  let now = 1_800_000_000_000;
+  const store = new WorkoutJournalStore(storage, connection, f.uuid, () => now);
+  await store.initialize();
+  const workoutId = (await store.start(f.session, programId))!;
+  const { exerciseId } = await import('./logging-fixture.ts');
+  const set = store.getSnapshot().data.workouts[0].exercises[0].sets[0].id;
+  assert.equal(await store.recordSet(workoutId, exerciseId, set), true);
+  assert.equal(await store.finish(workoutId), true);
+  await store.sync();
+  const first = posts.length;
+  assert.ok(first >= 1);
+  assert.equal(posts[0], 'workout_log', 'the log goes before its completion');
+  const pending = () => store.getSnapshot().data.workouts[0].pending;
+  assert.equal(pending()[0].rejected?.attempts, 1);
+  // Inside the back-off nothing is sent, and the completion has not overtaken the log.
+  await store.sync();
+  assert.equal(posts.length, first);
+  assert.ok(!posts.includes('complete_workout'));
+  // Past it, the log is tried again; once the server takes it the completion follows.
+  now += 2 * HOUR;
+  refuse = false;
+  await store.sync();
+  assert.deepEqual(posts.slice(first), ['workout_log', 'complete_workout']);
+  assert.equal(pending().length, 0);
+});

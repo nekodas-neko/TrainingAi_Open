@@ -1409,15 +1409,22 @@ export class WorkoutJournalStore {
       await saved();
       while (generation === this.generation && !this.current.busy) {
         // A write set aside (#3638) is passed over, so the workouts behind it still upload. One
-        // short of that holds the queue, and the next sync tries it again.
-        const workout = this.current.data.workouts.find(
-          (workout) =>
-            workout.status === 'completed' && workout.pending.some((item) => !deadLettered(item)),
-        );
-        if (!workout) {
+        // short of that waits out its back-off (`retryAt`): the later writes of its own workout
+        // stay behind it (the log before its completion), while other workouts go ahead (#4720).
+        const now = this.now();
+        const next = this.current.data.workouts.flatMap((candidate) => {
+          if (candidate.status !== 'completed') {
+            return [];
+          }
+          const head = candidate.pending.find((item) => !deadLettered(item));
+          return head && !(head.rejected?.retryAt !== undefined && head.rejected.retryAt > now)
+            ? [{ workout: candidate, pending: head }]
+            : [];
+        })[0];
+        if (!next) {
           return;
         }
-        const pending = workout.pending.find((item) => !deadLettered(item))!;
+        const { workout, pending } = next;
         if (this.changes !== this.persisted) {
           await saved();
           continue;
@@ -1466,7 +1473,8 @@ export class WorkoutJournalStore {
               syncError: message,
             })),
           );
-          if (rejected && deadLettered({ rejected })) {
+          // A counted refusal is held back by its own back-off, and the rest goes on.
+          if (rejected) {
             continue;
           }
           return;
