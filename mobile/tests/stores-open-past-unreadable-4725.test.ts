@@ -71,3 +71,60 @@ test('health: a cached body answer that no longer parses is dropped and read aga
   assert.ok(reads.some((path) => path.includes('body')), 'body is read again');
   assert.notEqual(store.getSnapshot().body, null);
 });
+
+test('home: one unreadable queued change is set aside, the rest upload and new writes work', async () => {
+  const { HomeStore } = await import('../src/features/home/data/HomeStore.ts');
+  const { UNREADABLE_LABEL } = await import('../src/core/sync/unreadable.ts');
+  const storage = memory();
+  const rest = (n: number, date: string, extra: Record<string, unknown> = {}) => ({
+    kind: 'rest',
+    id: id(n),
+    date,
+    resting: true,
+    ...extra,
+  });
+  const bad = rest(2, '2026-10-11', { resting: 'a shape from a newer build' });
+  storage.values.set(
+    'home.v1',
+    JSON.stringify({
+      version: 1,
+      origin,
+      userId: 'one',
+      moods: {},
+      preferences: {},
+      savedAt: {},
+      operations: [rest(1, '2026-10-10'), bad, rest(3, '2026-10-12')],
+    }),
+  );
+  const rests = new Set<string>();
+  const posted: string[] = [];
+  const connection = {
+    origin,
+    userId: 'one',
+    get: async (_path: string, query?: { from: string }) => ({
+      dates: [...rests].filter((date) => date === query?.from),
+    }),
+    post: async (_path: string, body: unknown) => {
+      const { date } = body as { date: string };
+      posted.push(date);
+      rests.add(date);
+      return {};
+    },
+  } as unknown as AccountConnection;
+  let seq = 70;
+  const store = new HomeStore(storage, connection, () => id(seq++), () => {}, () => clockStart);
+  await store.initialize();
+  assert.equal(store.getSnapshot().ready, true);
+  await store.sync();
+  assert.deepEqual(posted, ['2026-10-10', '2026-10-12']);
+  await store.chooseRestDay('2026-10-13', true); // a new write is accepted
+  await store.sync();
+  assert.deepEqual(posted, ['2026-10-10', '2026-10-12', '2026-10-13']);
+  const stored = JSON.parse(storage.values.get('home.v1')!);
+  assert.deepEqual(stored.unreadable.map((entry: { raw: unknown }) => entry.raw), [bad]);
+  const listed = store.failed();
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0].label, UNREADABLE_LABEL);
+  await store.discardRejected(listed[0].id, true);
+  assert.equal(JSON.parse(storage.values.get('home.v1')!).unreadable.length, 0);
+});
