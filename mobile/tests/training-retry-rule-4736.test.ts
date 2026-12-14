@@ -7,6 +7,7 @@ import { MAX_MUTATION_ATTEMPTS } from '@trainingai/shared/sync/push-retry';
 import { ApiError } from '../src/features/account/api/client.ts';
 import type { AccountConnection } from '../src/features/account/session.ts';
 import {
+  commandSchema,
   ROW_KEYS,
   rowKeyOf,
   TrainingStore,
@@ -26,7 +27,7 @@ function memory() {
 type Pushed = { id: string; payload: Record<string, unknown> };
 // A server with one injury row and one program list. `refuse` names pushes it answers with an error.
 function rig(refuse: (mutation: Pushed) => boolean = () => false) {
-  const state = { online: false, injury: null as null | { resolved: boolean }, sent: [] as string[] };
+  const state = { online: false, injury: null as null | { resolved: boolean; notes: unknown }, sent: [] as string[] };
   const programs = new Map<string, Record<string, unknown>>();
   const connection = {
     origin: 'https://example.com',
@@ -48,9 +49,20 @@ function rig(refuse: (mutation: Pushed) => boolean = () => false) {
           };
         }
         const p = mutation.payload;
-        // The server's own rules: a save clears resolvedDate, a resolve sets it.
-        if (p.resolvedDate !== undefined) state.injury = { resolved: true };
-        else if (!p.deleted) state.injury = { resolved: false };
+        // The server's own rules (adapter pushMutations, injuries): a save upserts the whole row and
+        // clears resolvedDate, a resolve writes only resolvedDate and is refused for a missing row.
+        if (p.deleted) state.injury = null;
+        else if (p.resolvedDate !== undefined) {
+          if (!state.injury) {
+            return {
+              processed: 0,
+              errors: [
+                { id: mutation.id, domain: mutation.domain, date: mutation.date, error: 'injuries: unknown or non-owned injury' },
+              ],
+            };
+          }
+          state.injury = { ...state.injury, resolved: true };
+        } else state.injury = { resolved: false, notes: p.notes };
         return { processed: 1, errors: [] };
       }
       const program = (body as { program: Record<string, unknown> }).program;
@@ -70,6 +82,7 @@ function rig(refuse: (mutation: Pushed) => boolean = () => false) {
   const store = new TrainingStore(storage, connection, () => id(seq++), () => {});
   return { state, programs, store, storage };
 }
+const bad = (m: Pushed) => m.payload.id === id(60) && m.payload.notes === 'bad';
 const injuryBody = { muscleName: 'calf', severity: 'mild' as const, notes: null, startedDate: '2026-10-11' };
 async function setAside(store: TrainingStore, state: { online: boolean }) {
   state.online = true;
@@ -77,31 +90,30 @@ async function setAside(store: TrainingStore, state: { online: boolean }) {
   assert.equal(store.failed().length, 1, "the change is set aside");
 }
 
-test('an older injury save set aside is dropped when a newer resolve is accepted; the server stays resolved (#4736)', async () => {
-  const f = rig((m) => m.payload.id === id(60) && m.payload.resolvedDate === undefined);
+test('an older injury save set aside is dropped when a newer delete is accepted (#4736)', async () => {
+  const f = rig(bad);
   await f.store.initialize();
-  await f.store.saveInjury(injuryBody, id(60));
+  await f.store.saveInjury({ ...injuryBody, notes: 'bad' }, id(60));
   await setAside(f.store, f.state);
   const older = f.store.failed()[0].id;
-  await f.store.changeInjury(id(60), '2026-10-12');
+  await f.store.changeInjury(id(60));
   await f.store.sync();
-  assert.deepEqual(f.state.injury, { resolved: true });
+  assert.equal(f.state.injury, null);
   assert.equal(f.store.failed().length, 0, 'the older save no longer waits in Sync health');
   assert.match((f.store.getSnapshot().setAside ?? []).join(), /older injury change was replaced by a newer entry/);
   const before = f.state.sent.length;
   await f.store.retryRejected(older);
   assert.equal(f.state.sent.length, before, 'Retry has nothing left to send');
-  assert.deepEqual(f.state.injury, { resolved: true }, 'the server ends on the newer value');
 });
 
-test('Retry drops a set-aside injury save while a newer change to it is queued (#4736)', async () => {
-  const f = rig((m) => m.payload.id === id(60) && m.payload.resolvedDate === undefined);
+test('Retry drops a set-aside injury save while a newer delete of it is queued (#4736)', async () => {
+  const f = rig(bad);
   await f.store.initialize();
-  await f.store.saveInjury(injuryBody, id(60));
+  await f.store.saveInjury({ ...injuryBody, notes: 'bad' }, id(60));
   await setAside(f.store, f.state);
   const older = f.store.failed()[0].id;
   f.state.online = false;
-  await f.store.changeInjury(id(60), '2026-10-12');
+  await f.store.changeInjury(id(60));
   const before = f.state.sent.length;
   await f.store.retryRejected(older);
   assert.equal(f.store.failed().length, 0);
@@ -109,13 +121,69 @@ test('Retry drops a set-aside injury save while a newer change to it is queued (
   f.state.online = true;
   await f.store.sync();
   assert.ok(!f.state.sent.slice(before).includes(older), 'the older save is not sent again');
-  assert.deepEqual(f.state.injury, { resolved: true });
+  assert.equal(f.state.injury, null);
+});
+
+test('a notes edit set aside is not lost to a newer resolve: Retry sends it and the injury stays resolved (#4736)', async () => {
+  let refusing = true;
+  const f = rig((m) => refusing && bad(m));
+  await f.store.initialize();
+  await f.store.saveInjury(injuryBody, id(60));
+  f.state.online = true;
+  await f.store.sync();
+  await f.store.saveInjury({ ...injuryBody, notes: 'bad' }, id(60));
+  await setAside(f.store, f.state);
+  const edit = f.store.failed()[0].id;
+  await f.store.changeInjury(id(60), '2026-10-12');
+  await f.store.sync();
+  assert.equal(f.store.failed().length, 1, 'a resolve does not replace the edit');
+  assert.equal(f.store.getSnapshot().setAside, undefined);
+  assert.equal(f.store.failed()[0].id, edit);
+  refusing = false;
+  await f.store.retryRejected(edit);
+  assert.equal(f.store.failed().length, 0);
+  assert.deepEqual(f.state.injury, { resolved: true, notes: 'bad' }, 'the edit landed and the injury is still resolved');
+});
+
+test('a create set aside is sent first and the resolve after it, so nothing is lost (#4736)', async () => {
+  let refusing = true;
+  const f = rig((m) => refusing && bad(m));
+  await f.store.initialize();
+  await f.store.saveInjury({ ...injuryBody, notes: 'bad' }, id(60));
+  await setAside(f.store, f.state);
+  const create = f.store.failed()[0].id;
+  await f.store.changeInjury(id(60), '2026-10-12');
+  for (let n = 0; n < MAX_MUTATION_ATTEMPTS + 1 && f.store.failed().length < 2; n++) await f.store.sync();
+  assert.equal(f.store.failed().length, 2, 'the resolve is refused for a missing injury and set aside too');
+  refusing = false;
+  await f.store.retryRejected(create);
+  assert.deepEqual(f.state.injury, { resolved: false, notes: 'bad' }, 'the create reached the server');
+  await f.store.retryRejected(f.store.failed()[0].id);
+  assert.deepEqual(f.state.injury, { resolved: true, notes: 'bad' });
+  assert.equal(f.store.failed().length, 0);
+});
+
+test('a Training notice can be dismissed and stays dismissed (#4736)', async () => {
+  const f = rig(bad);
+  await f.store.initialize();
+  await f.store.saveInjury({ ...injuryBody, notes: 'bad' }, id(60));
+  await setAside(f.store, f.state);
+  await f.store.changeInjury(id(60));
+  await f.store.sync();
+  assert.ok(f.store.getSnapshot().setAside?.length, 'the notice shows');
+  await f.store.acknowledgeSetAside();
+  assert.equal(f.store.getSnapshot().setAside, undefined);
+  await f.store.saveInjury({ ...injuryBody, notes: 'again' }, id(62));
+  await f.store.sync();
+  assert.equal(f.store.getSnapshot().setAside, undefined, 'a later save does not bring it back');
+  const saved = JSON.parse((await f.storage.get('training-changes.v1')) ?? '{}');
+  assert.equal('setAside' in saved, false, 'and the saved frame carries none');
 });
 
 test('a set-aside change for one injury is kept when another injury is changed (#4736)', async () => {
-  const f = rig((m) => m.payload.id === id(60) && m.payload.resolvedDate === undefined);
+  const f = rig(bad);
   await f.store.initialize();
-  await f.store.saveInjury(injuryBody, id(60));
+  await f.store.saveInjury({ ...injuryBody, notes: 'bad' }, id(60));
   await setAside(f.store, f.state);
   await f.store.saveInjury({ ...injuryBody, muscleName: 'chest' }, id(61));
   await f.store.sync();
@@ -145,16 +213,18 @@ test('a program save set aside is not sent again after its delete was accepted (
 });
 
 test('every program and injury change kind has a row key, and a sample change yields a real one (#4736)', () => {
-  const kinds = ['program_save', 'program_delete', 'program_restore', 'injury_save', 'injury_resolve', 'injury_delete'];
+  const kinds = commandSchema.options.map((option) => option.shape.kind.value);
   assert.deepEqual(Object.keys(ROW_KEYS).sort(), [...kinds].sort());
   const sample = (kind: string, n: number) => ({ id: id(n), targetId: id(7), kind }) as unknown as TrainingCommand;
   for (const [n, kind] of kinds.entries()) {
-    const key = ROW_KEYS[kind as TrainingCommand['kind']](sample(kind, n + 1), (value) => value);
+    const key = ROW_KEYS[kind](sample(kind, n + 1), (value) => value);
     assert.ok(key && key.includes(id(7)), `${kind} names its row`);
+    assert.ok(rowKeyOf(sample(kind, n + 1)).includes(id(7)), `${kind} is not its own row`);
   }
-  // Every kind of one family is one row; another id, or the other family, is another row.
   assert.equal(rowKeyOf(sample('program_save', 1)), rowKeyOf(sample('program_delete', 2)));
-  assert.equal(rowKeyOf(sample('injury_save', 1)), rowKeyOf(sample('injury_resolve', 2)));
+  assert.equal(rowKeyOf(sample('injury_save', 1)), rowKeyOf(sample('injury_delete', 2)));
+  // A resolve writes only resolvedDate: it is not the save's row.
+  assert.notEqual(rowKeyOf(sample('injury_save', 1)), rowKeyOf(sample('injury_resolve', 2)));
   assert.notEqual(rowKeyOf(sample('program_save', 1)), rowKeyOf(sample('injury_save', 2)));
   // A local program id and the server id it was confirmed as are one row.
   assert.equal(
@@ -162,21 +232,3 @@ test('every program and injury change kind has a row key, and a sample change yi
     rowKeyOf({ ...sample('program_save', 2), targetId: id(8) } as TrainingCommand),
   );
 });
-
-test('a Training notice can be dismissed and stays dismissed (#4736)', async () => {
-  const f = rig((m) => m.payload.id === id(60) && m.payload.resolvedDate === undefined);
-  await f.store.initialize();
-  await f.store.saveInjury(injuryBody, id(60));
-  await setAside(f.store, f.state);
-  await f.store.changeInjury(id(60), '2026-10-12');
-  await f.store.sync();
-  assert.ok(f.store.getSnapshot().setAside?.length, 'the notice shows');
-  await f.store.acknowledgeSetAside();
-  assert.equal(f.store.getSnapshot().setAside, undefined);
-  await f.store.saveInjury({ ...injuryBody, muscleName: 'chest' }, id(62));
-  await f.store.sync();
-  assert.equal(f.store.getSnapshot().setAside, undefined, 'a later save does not bring it back');
-  const saved = JSON.parse((await f.storage.get('training-changes.v1')) ?? '{}');
-  assert.equal('setAside' in saved, false, 'and the saved frame carries none');
-});
-

@@ -6,7 +6,7 @@ import { SUPERSEDED_WARNING } from '@trainingai/shared/sync/edited-at';
 import { SUPERSEDED_NOTICE } from '../src/core/sync/set-aside.ts';
 import { createLocalStorage } from '../src/core/storage/LocalStorage.ts';
 import { WorkoutJournalStore } from '../src/features/workouts/logging/WorkoutJournalStore.ts';
-import { PENDING_ROW_KEYS, readJournal, sharesPendingRow } from '../src/features/workouts/logging/workout.ts';
+import { PENDING_ROW_KEYS, pendingDomain, readJournal, sharesPendingRow } from '../src/features/workouts/logging/workout.ts';
 import { exerciseId, loggingFixture, programId } from './logging-fixture.ts';
 import { sqliteFixture } from './storage-fixture.ts';
 
@@ -137,13 +137,15 @@ test('a set-aside write is kept when the other write belongs to another row (#47
 });
 
 test('every pending write kind has a row key, and a sample yields a real one (#4736)', async (t) => {
-  assert.deepEqual(Object.keys(PENDING_ROW_KEYS).sort(), ['complete_workout', 'workout_log']);
+  assert.deepEqual(Object.keys(PENDING_ROW_KEYS).sort(), [...pendingDomain.options].sort());
   const f = await setup(t);
   const controller = await f.open();
   const workout = await finished(f, controller);
-  for (const item of workout.pending) {
-    const key = PENDING_ROW_KEYS[item.domain](workout, item);
-    assert.ok(key && key.startsWith(`${item.domain}:`), `${item.domain} names its row`);
+  for (const domain of pendingDomain.options) {
+    const item = workout.pending.find((x) => x.domain === domain);
+    assert.ok(item, `the sample workout queues a ${domain}`);
+    const key = PENDING_ROW_KEYS[domain](workout, item);
+    assert.ok(key && key.startsWith(`${domain}:`), `${domain} names its row`);
   }
   const [log, completion] = [workout.pending[0], workout.pending[1]];
   assert.equal(sharesPendingRow(workout, log, { ...log, id: NEWER_LOG }), true);

@@ -537,6 +537,16 @@ export const ROW_KEYS: Record<NutritionOperation['domain'], RowKeyRule> = {
 };
 // A change that names no row (a missing key field, an unknown domain) is its own row: matched to
 // nothing, so never dropped.
+export function rowKeyOf(op: NutritionOperation) {
+  const rule = (ROW_KEYS as Partial<Record<string, RowKeyRule>>)[op.domain];
+  const fields = rule?.key(op);
+  if (!fields || fields.some((field) => typeof field !== 'string' || !field)) {
+    return `op:${op.id}`;
+  }
+  return `${op.domain}:${JSON.stringify(fields)}`;
+}
+const kindOf = (op: NutritionOperation) =>
+  (ROW_KEYS as Partial<Record<string, RowKeyRule>>)[op.domain]?.kind ?? 'change';
 // The phone keys a planned-meal answer on `op.date`; the server takes `payload.logDate ?? mut.date`
 // (the `plan_meal_answers` branch of pushMutations). Both come from the one date today, and a key
 // the server reads from somewhere else would drop or keep the wrong older answer, so the two are
@@ -554,16 +564,6 @@ export function assertSameAnswerDate(change: {
     throw new Error('A planned meal answer must be dated the same day as its change.');
   }
 }
-export function rowKeyOf(op: NutritionOperation) {
-  const rule = (ROW_KEYS as Partial<Record<string, RowKeyRule>>)[op.domain];
-  const fields = rule?.key(op);
-  if (!fields || fields.some((field) => typeof field !== 'string' || !field)) {
-    return `op:${op.id}`;
-  }
-  return `${op.domain}:${JSON.stringify(fields)}`;
-}
-const kindOf = (op: NutritionOperation) =>
-  (ROW_KEYS as Partial<Record<string, RowKeyRule>>)[op.domain]?.kind ?? 'change';
 // Set-aside changes a later accepted one makes obsolete: the same row, earlier in the queue.
 // Retrying them would put an older value over the newer one the server already holds (#4726).
 function replacedBy(accepted: NutritionOperation[], queue: NutritionOperation[]): Set<string> {

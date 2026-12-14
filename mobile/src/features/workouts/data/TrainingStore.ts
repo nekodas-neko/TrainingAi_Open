@@ -33,7 +33,7 @@ const injuryBody = InjuryCreateSchema.required({ startedDate: true }).extend({
 });
 // `rejected`: the server's refusals of this change (#3638); set aside at MAX_MUTATION_ATTEMPTS.
 const identity = { id: z.uuid(), targetId: z.uuid(), rejected: rejectionSchema.optional() };
-const commandSchema = z.discriminatedUnion('kind', [
+export const commandSchema = z.discriminatedUnion('kind', [
   z.object({
     ...identity,
     kind: z.literal('program_save'),
@@ -69,7 +69,10 @@ export type TrainingCommand = z.infer<typeof commandSchema>;
 //
 // Injuries: `/api/sync/push` `injuries` writes one `injuries` row by id: a save (`createInjury`,
 // which also clears `resolvedDate`), a resolve (`updateInjury`) and a delete (`deleteInjury`,
-// tombstone) are three writes to that row, so any later one supersedes an earlier one.
+// tombstone) are three writes to that row. They do not all replace each other, though: a save is a
+// whole-row upsert and a resolve writes only `resolvedDate` (and is refused for a missing row), so
+// a save is superseded by a newer save or delete, a resolve by a newer resolve or delete. A resolve
+// never supersedes a save: the save may be the only copy of an edit, or the create itself.
 export const ROW_KEYS: Record<
   TrainingCommand['kind'],
   (command: TrainingCommand, resolveId: (id: string) => string) => string | null
@@ -78,7 +81,7 @@ export const ROW_KEYS: Record<
   program_delete: (command, resolveId) => `program:${resolveId(command.targetId)}`,
   program_restore: (command, resolveId) => `program:${resolveId(command.targetId)}`,
   injury_save: (command) => `injury:${command.targetId}`,
-  injury_resolve: (command) => `injury:${command.targetId}`,
+  injury_resolve: (command) => `injury-resolve:${command.targetId}`,
   injury_delete: (command) => `injury:${command.targetId}`,
 };
 export function rowKeyOf(command: TrainingCommand, programIds: Record<string, string | null> = {}) {
@@ -959,7 +962,11 @@ export class TrainingStore {
   }
   // Whether two changes are about the same program or injury row (ROW_KEYS).
   private sameRow = (frame: Frame) => (older: TrainingCommand, newer: TrainingCommand) =>
-    rowKeyOf(older, frame.programIds) === rowKeyOf(newer, frame.programIds);
+    rowKeyOf(older, frame.programIds) === rowKeyOf(newer, frame.programIds) ||
+    // A delete ends the injury, so it replaces an older resolve as well as an older save.
+    (older.kind === 'injury_resolve' &&
+      newer.kind === 'injury_delete' &&
+      older.targetId === newer.targetId);
   // `next`, with the set-aside changes the accepted `command` makes obsolete taken out and a
   // notice for them: Retry would put an older value over the one the server now holds.
   private withoutReplaced(frame: Frame, command: TrainingCommand, next: Frame): Frame {
@@ -995,14 +1002,35 @@ export class TrainingStore {
           setAside: addNotice(frame.setAside ?? [], replacedNotice(`${familyOf(target)} change`)),
         };
       }
-      return {
-        ...frame,
-        operations: frame.operations.map((operation) =>
-          operation.id === id && deadLettered(operation)
-            ? { ...operation, rejected: undefined }
-            : operation,
-        ),
-      };
+      const at = frame.operations.findIndex((operation) => operation.id === id);
+      const retried = frame.operations[at];
+      const operations = frame.operations.map((operation) =>
+        operation.id === id && deadLettered(operation)
+          ? { ...operation, rejected: undefined }
+          : operation,
+      );
+      // The server's save writes the whole row and reopens the injury. When this save was set aside
+      // and the injury was resolved after it (the resolve was accepted, so it left the queue), send
+      // the resolve again behind the save so the retry cannot reopen it.
+      const resolved = frame.injuries?.find((x) => x.id === retried?.targetId)?.resolvedDate;
+      if (
+        retried?.kind === 'injury_save' &&
+        deadLettered(retried) &&
+        resolved &&
+        !frame.operations.some(
+          (x, i) => i > at && x.kind === 'injury_resolve' && x.targetId === retried.targetId,
+        )
+      ) {
+        operations.push(
+          commandSchema.parse({
+            kind: 'injury_resolve',
+            id: this.uuid(),
+            targetId: retried.targetId,
+            date: resolved,
+          }),
+        );
+      }
+      return { ...frame, operations };
     });
     if (dropped) {
       this.versions.programs++;

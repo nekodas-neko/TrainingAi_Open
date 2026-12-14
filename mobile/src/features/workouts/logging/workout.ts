@@ -92,6 +92,8 @@ const exerciseSchema = z.object({
   liftOneShotSetAt: z.string().datetime().max(40).nullable().default(null),
   sets: z.array(setSchema).min(1).max(20),
 });
+// The kinds of write a finished workout queues; `PENDING_ROW_KEYS` has one entry for each.
+export const pendingDomain = z.enum(['workout_log', 'complete_workout']);
 const reference = z.object({ exerciseId: z.uuid(), setId: z.uuid() });
 const workoutSchema = z.object({
   id: z.uuid(),
@@ -146,7 +148,7 @@ const workoutSchema = z.object({
   pending: z.array(
     z.object({
       id: z.uuid(),
-      domain: z.enum(['workout_log', 'complete_workout']),
+      domain: pendingDomain,
       exerciseId: z.uuid().optional(),
       // #3638: the server's refusals of this write; set aside at MAX_MUTATION_ATTEMPTS.
       rejected: rejectionSchema.optional(),
