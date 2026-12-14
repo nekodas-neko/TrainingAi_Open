@@ -229,3 +229,103 @@ test('activities: a kept recording that reads again is restored and its copy rem
   assert.equal(storage.values.has('activities.route.v1:unreadable:5'), false);
   assert.equal(store.getSnapshot().kept.length, 0);
 });
+
+const journalConnection = {
+  origin,
+  userId: 'one',
+  get: async () => ({}),
+  post: async () => ({ processed: 0, errors: [] }),
+} as unknown as AccountConnection;
+
+test('journal: a saved record that is not a journal is copied aside raw and an empty one opens', async () => {
+  const { WorkoutJournalStore } = await import('../src/features/workouts/logging/WorkoutJournalStore.ts');
+  const storage = memory();
+  const unreadable = JSON.stringify({ version: 2, origin, userId: 'one', workouts: 'a shape from a newer build' });
+  storage.values.set('workout-journal.v1', unreadable);
+  const store = new WorkoutJournalStore(storage, journalConnection, () => id(700), () => clockStart);
+  await store.initialize();
+  const state = store.getSnapshot();
+  assert.equal(state.ready, true);
+  assert.deepEqual(state.data.workouts, []);
+  assert.equal(state.kept.length, 1);
+  assert.equal(storage.values.get(state.kept[0].id), unreadable, 'the copy is byte for byte the original');
+  assert.equal(store.failed().filter((item) => item.unreadable).length, 1);
+  await store.discardRejected(state.kept[0].id);
+  assert.equal(store.getSnapshot().kept.length, 0);
+  assert.equal(storage.values.has(state.kept[0].id), false);
+});
+
+test('journal: a failed copy keeps the store closed and writes nothing', async () => {
+  const { WorkoutJournalStore } = await import('../src/features/workouts/logging/WorkoutJournalStore.ts');
+  const storage = memory();
+  const unreadable = '{"not":"a journal"';
+  storage.values.set('workout-journal.v1', unreadable);
+  const sets: string[] = [];
+  const failing = {
+    ...storage,
+    set: async (name: string, value: string) => {
+      sets.push(name);
+      throw new Error('disk full');
+    },
+  };
+  const store = new WorkoutJournalStore(failing, journalConnection, () => id(710), () => clockStart);
+  await store.initialize();
+  assert.equal(store.getSnapshot().ready, false);
+  assert.ok(store.getSnapshot().message);
+  assert.equal(storage.values.get('workout-journal.v1'), unreadable);
+  assert.equal(storage.values.size, 1);
+  assert.ok(sets.every((name) => name.includes(':unreadable:')), 'only the copy was attempted');
+});
+
+test('restore: a kept record that fails to parse once stays; it is removed only after it reads and is written', async () => {
+  const { keepRaw, restoreKept } = await import('../src/core/sync/kept-record.ts');
+  const storage = memory();
+  const kept = await keepRaw(storage, 'thing.v1', 'raw-bytes', 5);
+  let reads = 0;
+  const written: string[] = [];
+  const parse = async (raw: string) => {
+    reads++;
+    if (reads === 1) {
+      return false; // this build cannot read it yet
+    }
+    written.push(raw);
+    // The copy is still there while the write is happening.
+    assert.equal(storage.values.get(kept.id), 'raw-bytes');
+    return true;
+  };
+  assert.deepEqual(await restoreKept(storage, 'thing.v1', parse), [kept]);
+  assert.equal(storage.values.get(kept.id), 'raw-bytes');
+  assert.deepEqual(await restoreKept(storage, 'thing.v1', parse), []);
+  assert.deepEqual(written, ['raw-bytes']);
+  assert.equal(storage.values.has(kept.id), false);
+  // A restore that throws leaves the copy.
+  const again = await keepRaw(storage, 'thing.v1', 'more', 6);
+  assert.deepEqual(
+    await restoreKept(storage, 'thing.v1', async () => {
+      throw new Error('write failed');
+    }),
+    [again],
+  );
+  assert.equal(storage.values.get(again.id), 'more');
+});
+
+test('journal: a kept journal that reads again is merged back and its copy removed after the write', async () => {
+  const { WorkoutJournalStore } = await import('../src/features/workouts/logging/WorkoutJournalStore.ts');
+  const { emptyJournal } = await import('../src/features/workouts/logging/workout.ts');
+  const storage = memory();
+  const aside = {
+    id: id(720),
+    date: '2026-10-09',
+    error: 'x',
+    at: 1,
+    raw: { a: 1 },
+  };
+  const readable = JSON.stringify({ ...emptyJournal({ origin, userId: 'one' }), setAside: [aside] });
+  storage.values.set('workout-journal.v1:unreadable:5', readable);
+  const store = new WorkoutJournalStore(storage, journalConnection, () => id(721), () => clockStart);
+  await store.initialize();
+  assert.equal(store.getSnapshot().kept.length, 0);
+  assert.equal(storage.values.has('workout-journal.v1:unreadable:5'), false);
+  assert.deepEqual(store.getSnapshot().data.setAside.map((item) => item.id), [id(720)]);
+  assert.deepEqual(JSON.parse(storage.values.get('workout-journal.v1')!).setAside.map((item: { id: string }) => item.id), [id(720)]);
+});

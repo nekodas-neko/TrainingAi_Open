@@ -191,6 +191,16 @@ export type WorkoutExercise = z.infer<typeof exerciseSchema>;
 export type WorkoutSet = z.infer<typeof setSchema>;
 export type WorkoutJournal = z.infer<typeof journalSchema>;
 
+// The saved text is not a journal at all (not JSON, or not the journal's own shape): the whole
+// record, not one workout in it (#4725). A different account's journal is not this.
+export function journalUnreadable(raw: string): boolean {
+  try {
+    return !savedJournalSchema.safeParse(JSON.parse(raw)).success;
+  } catch {
+    return true;
+  }
+}
+
 export function emptyJournal(identity: CatalogIdentity): WorkoutJournal {
   return {
     version: 1,
