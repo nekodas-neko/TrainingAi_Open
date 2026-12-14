@@ -9,9 +9,11 @@ type Ws = { startedAt: Date; isEarlyDeload: boolean; phaseType?: string; exercis
 const byUser: Record<string, Ws[]> = {}
 let sessionUser: { id: string; timezone?: string } | null = null
 let allowed = true
+let authThrows = false
+let limitThrows = false
 
-vi.mock('@/auth', () => ({ auth: async () => (sessionUser ? { user: sessionUser } : null) }))
-vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => allowed }))
+vi.mock('@/auth', () => ({ auth: async () => { if (authThrows) throw new Error('auth store down'); return sessionUser ? { user: sessionUser } : null } }))
+vi.mock('@/lib/rate-limit', () => ({ rateLimit: () => { if (limitThrows) throw new Error('limiter down'); return allowed } }))
 vi.mock('@/lib/data', () => {
   const repo = async () => ({ getWorkoutSessionsFrom: async (u: string) => byUser[u] ?? [] })
   return { getRepository: repo, getRepositoryAsync: repo }
@@ -25,9 +27,23 @@ describe('GET /api/deload-lookback', () => {
     vi.setSystemTime(new Date('2026-12-09T02:00:00Z')) // local midday in Brisbane
     sessionUser = { id: 'acct-a', timezone: TZ }
     allowed = true
+    authThrows = false
+    limitThrows = false
     for (const k of Object.keys(byUser)) delete byUser[k]
   })
   afterEach(() => { vi.useRealTimers() })
+
+  it('answers private, no-store JSON when auth or the rate limiter throws', async () => {
+    sessionUser = { id: 'acct-a', timezone: TZ }
+    for (const which of ['auth', 'limiter'] as const) {
+      authThrows = which === 'auth'
+      limitThrows = which === 'limiter'
+      const res = await GET()
+      expect(res.status).toBe(500)
+      expect(res.headers.get('Cache-Control')).toBe('private, no-store')
+      expect(typeof (await res.json()).error).toBe('string')
+    }
+  })
 
   it('is session-only, private and no-store, and limited', async () => {
     sessionUser = null

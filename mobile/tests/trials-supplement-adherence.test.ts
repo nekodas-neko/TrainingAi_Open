@@ -35,7 +35,28 @@ test('taken, missed and not scheduled, with the count', () => {
   assert.equal(a.scheduled, 30);
   assert.equal(states(a).filter((s) => s === 'missed').length, 6);
   assert.equal(countLine(a), 'Taken 24 of 30 days.');
-  assert.equal(gridLabel('Creatine', a), 'Creatine. Taken 24 of 30 days.');
+  assert.equal(gridLabel('Creatine', a), 'Creatine. Taken 24 of 30 days. Missed 14 November, 19 November, 24 November, 29 November, 4 December and 9 December.');
+});
+
+test('the grid label names the missed runs and the unscheduled days: a single day, a run, a month boundary, and none missed', () => {
+  const def = { id: ID, name: 'Creatine', startedOn: '2026-11-01' };
+  const without = (skip: string[]) => dates.filter((d) => !skip.includes(d)).map((d) => log(d));
+  const label = (skip: string[], d: typeof def & { startedOn: string } = def, from = '') =>
+    gridLabel('Creatine', adherence(d, without(skip).filter((r) => r.logDate >= from), TODAY, TZ));
+  assert.equal(
+    label(['2026-12-03', '2026-12-04', '2026-12-05', '2026-12-09']),
+    'Creatine. Taken 26 of 30 days. Missed 3 to 5 December and 9 December.',
+  );
+  assert.equal(label(['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02']), 'Creatine. Taken 26 of 30 days. Missed 29 November to 2 December.');
+  assert.equal(label([]), 'Creatine. Taken 30 of 30 days.');
+  // Started 4 Dec: the days before are not scheduled, and missing 9 Dec is still named.
+  assert.equal(
+    label(['2026-12-09'], { ...def, startedOn: '2026-12-04' }, '2026-12-04'),
+    'Creatine. Taken 9 of 10 scheduled days. Missed 9 December. Not scheduled before 4 December.',
+  );
+  // Stopped 20 Nov: the days after are not scheduled.
+  const stopped = adherence({ ...def, stoppedOn: '2026-11-20' }, dates.slice(0, 7).map((d) => log(d)), TODAY, TZ);
+  assert.equal(gridLabel('Creatine', stopped), 'Creatine. Taken 7 of 7 scheduled days. Not scheduled from 21 November.');
 });
 
 test('a supplement added mid-window counts only from the day it was added', () => {

@@ -19,15 +19,16 @@ const LOOKBACK_DAYS = 400
  * The owner is the session's user, never a parameter.
  */
 export async function GET() {
-  const session = await auth()
-  const userId = session?.user?.id
-  if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: NO_STORE })
-  if (!rateLimit(`deload-lookback:${userId}`, 20, 60 * 1000)) {
-    return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429, headers: NO_STORE })
-  }
-  const tz = session.user?.timezone ?? DEFAULT_TZ
-  const from = dateStrMidnightInTz(shiftDateStr(todayInTz(tz), -LOOKBACK_DAYS), tz)
+  let userId: string | undefined
   try {
+    const session = await auth()
+    userId = session?.user?.id
+    if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: NO_STORE })
+    if (!rateLimit(`deload-lookback:${userId}`, 20, 60 * 1000)) {
+      return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429, headers: NO_STORE })
+    }
+    const tz = session?.user?.timezone ?? DEFAULT_TZ
+    const from = dateStrMidnightInTz(shiftDateStr(todayInTz(tz), -LOOKBACK_DAYS), tz)
     const repo = await getRepository()
     const all = await repo.getWorkoutSessionsFrom(userId, from)
     const sessions: { date: string; deload: boolean; early: boolean }[] = []

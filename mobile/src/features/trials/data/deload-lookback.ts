@@ -10,8 +10,9 @@ import { mean } from '@trainingai/shared/stats';
  * Deload look-back (#4734): each past deload week, with the best estimated one-rep max of each main lift and
  * the average resting heart rate and HRV over the 14 local days before it and the 14 after. A deload session is
  * one the server stored as the deload phase or flagged an early deload (`/api/deload-lookback`, which also
- * leaves a zero estimate out by `isEstimatedOneRm` and drops the deload sessions' own lifts). Consecutive
- * deload sessions within 7 days of the first make one week. It compares and counts, and advises nothing.
+ * leaves a zero estimate out by `isEstimatedOneRm` and drops the deload sessions' own lifts). Deload
+ * sessions 7 days or fewer apart make one deload, so a two-week deload is one: its before window ends the day
+ * before its first session and its after window starts the day after its last. It compares and counts, and advises nothing.
  */
 export const WINDOW = 14;
 export const WEEK = 7;
@@ -33,7 +34,7 @@ export type BodyRow = { date: string; restingHeartRate?: number | null; hrvMs?: 
 
 export type Deload = { start: string; end: string; early: boolean };
 
-/** The deload weeks that are over by `today`, newest first. A week still running is not listed. */
+/** The deloads that are over by `today`, newest first. One whose last session is within 7 days of today could still grow, so it is not listed yet. */
 export function deloadWeeks(sessions: LookbackData['sessions'], today: string): Deload[] {
   const rows = sessions
     .filter((s) => s.deload)
@@ -43,10 +44,12 @@ export function deloadWeeks(sessions: LookbackData['sessions'], today: string): 
   const weeks: Deload[] = [];
   for (const row of rows) {
     const last = weeks[weeks.length - 1];
-    if (last && row.date <= last.end) last.early ||= row.early;
-    else weeks.push({ start: row.date, end: shiftDateStr(row.date, WEEK - 1), early: row.early });
+    if (last && row.date <= shiftDateStr(last.end, WEEK)) {
+      last.end = row.date > last.end ? row.date : last.end;
+      last.early ||= row.early;
+    } else weeks.push({ start: row.date, end: row.date, early: row.early });
   }
-  return weeks.filter((w) => w.end < today).reverse();
+  return weeks.filter((w) => shiftDateStr(w.end, WEEK) < today).reverse();
 }
 
 export type LiftChange = { lift: StrengthLift; label: string; exerciseName: string; before: number; after: number; logsBefore: number; logsAfter: number };
@@ -136,7 +139,9 @@ export function lookback(data: LookbackData, body: readonly BodyRow[], today: st
   const higherCount = comparable.filter((c) => c.higher > c.lower).length;
   const sentence =
     comparable.length < MIN_DELOADS
-      ? `Only ${comparable.length} of ${weeks.length} deloads have the same lift logged in the 2 weeks before and after.`
+      ? comparable.length === 0
+        ? 'None of your deloads has the same lift logged before and after.'
+        : `Only ${comparable.length} of ${weeks.length} deloads have the same lift logged in the 2 weeks before and after.`
       : `After ${higherCount} of ${comparable.length} deloads your main lifts were higher.`;
   return { count: weeks.length, enough: true, comparisons, compared: comparable.length, higherCount, sentence };
 }

@@ -23,7 +23,7 @@ const at = (start: string, offset: number) => shiftDateStr(start, offset);
 // The windows of neighbouring deloads overlap, so the figures climb to keep each comparison one-sided.
 function data(): LookbackData {
   return {
-    sessions: STARTS.flatMap((s, i) => [sess(s, true, i === 1), sess(at(s, 2), true, i === 1), sess(at(s, -7), false), sess(at(s, 14), false)]),
+    sessions: STARTS.flatMap((s, i) => [sess(s, true, i === 1), sess(at(s, 6), true, i === 1), sess(at(s, -7), false), sess(at(s, 14), false)]),
     lifts: STARTS.flatMap((s, i) => [lift(at(s, -7), 100), lift(at(s, 14), i === 3 ? 95 : 105 + 5 * i)]),
   };
 }
@@ -116,6 +116,25 @@ test('a deload whose 14 days after are not over has no comparison yet', () => {
   assert.deepEqual(c.lifts, []);
   assert.equal(c.rhr.after, null);
   assert.equal(lookback({ ...data(), sessions }, [], TODAY).compared, 4);
+});
+
+test('a longer deload is one deload: sessions 7 days or fewer apart merge, and the windows sit outside the whole run', () => {
+  const two = [sess('2026-09-07', true), sess('2026-09-09', true), sess('2026-09-14', true), sess('2026-09-16', true)];
+  const weeks = deloadWeeks(two, TODAY);
+  assert.equal(weeks.length, 1);
+  assert.deepEqual([weeks[0].start, weeks[0].end], ['2026-09-07', '2026-09-16']);
+  // 8 days apart is two deloads.
+  assert.equal(deloadWeeks([sess('2026-09-07', true), sess('2026-09-15', true)], TODAY).length, 2);
+  const c = compareDeload(weeks[0], {
+    sessions: two,
+    lifts: [lift('2026-08-24', 100), lift('2026-08-23', 300), lift('2026-09-17', 105), lift('2026-09-30', 106), lift('2026-10-01', 400)],
+  }, [], TODAY);
+  assert.deepEqual([c.lifts[0].before, c.lifts[0].after], [100, 106]);
+});
+
+test('with no deload comparable the sentence does not say "0 of"', () => {
+  const r = lookback({ sessions: data().sessions, lifts: [] }, [], TODAY);
+  assert.equal(r.sentence, 'None of your deloads has the same lift logged before and after.');
 });
 
 test('a lift line carries its counts', () => {

@@ -7,6 +7,7 @@ import {
   durationText,
   isPaused,
   needFromParts,
+  partsFromNeed,
   parseNeed,
   setPaused,
   sleepDebt,
@@ -85,6 +86,18 @@ test('the need is typed as hours and minutes, 4 h to 12 h, and a bad value is no
   }
 });
 
+test('Cancel shows the saved need again: the stepper text round-trips and no draft survives it', () => {
+  assert.deepEqual(partsFromNeed(450), { hours: '7', minutes: '30' });
+  assert.deepEqual(partsFromNeed(480), { hours: '8', minutes: '0' });
+  for (const saved of [240, 455, 720]) {
+    const parts = partsFromNeed(saved);
+    assert.equal(needFromParts(parts.hours, parts.minutes), saved);
+  }
+  // The screen sets the stepper text from this on Cancel, so an abandoned 11 h 55 draft is gone.
+  const draft = { hours: '11', minutes: '55' };
+  assert.notDeepEqual(draft, partsFromNeed(450));
+});
+
 test('nothing is stored by default, and a damaged or out-of-range saved need is no need', () => {
   assert.equal(parseNeed(null).needMinutes, null);
   assert.equal(parseNeed('not json').needMinutes, null);
@@ -134,5 +147,7 @@ test('pausing today keeps the night that ended this morning, and a pause and res
 
 test('the need editor has a Cancel that leaves the saved target alone, shown only when there is one to keep (#4734)', () => {
   const source = readFileSync(new URL('../src/features/trials/screens/SleepDebtTrialScreen.tsx', import.meta.url), 'utf8');
-  assert.match(source, /needMinutes !== null && \(\s*<AppButton title="Cancel"[^>]*onPress=\{\(\) => setEditing\(false\)\}/);
+  assert.match(source, /needMinutes !== null && \(\s*<AppButton title="Cancel"[^>]*onPress=\{\(\) => \{\s*showNeed\(needMinutes\);\s*setEditing\(false\);/);
+  // The draft is reset from the saved need on Cancel, by the same helper the tests above pin.
+  assert.match(source, /const parts = partsFromNeed\(saved\);\s*setHours\(parts\.hours\);\s*setMinutes\(parts\.minutes\);/);
 });

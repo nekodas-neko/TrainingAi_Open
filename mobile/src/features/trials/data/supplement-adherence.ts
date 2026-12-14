@@ -112,9 +112,48 @@ export function countLine(a: Adherence): string {
 const STATE_WORD: Record<DayState, string> = { taken: 'taken', missed: 'missed', none: 'not scheduled' };
 export const stateWord = (state: DayState) => STATE_WORD[state];
 
-/** The whole grid read once for TalkBack: the count, then the runs of days that share a state. */
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const dayMonth = (date: string) => `${Number(date.slice(8, 10))} ${MONTHS[Number(date.slice(5, 7)) - 1]}`;
+
+/** "9 December", "3 to 5 December", or across a month "30 November to 2 December". */
+export function runText(from: string, to: string): string {
+  if (from === to) return dayMonth(from);
+  const sameMonth = from.slice(5, 7) === to.slice(5, 7);
+  return `${sameMonth ? Number(from.slice(8, 10)) : dayMonth(from)} to ${dayMonth(to)}`;
+}
+
+/** Runs of consecutive cells in one state, oldest first. */
+export function runsOf(cells: readonly Cell[], state: DayState): { from: string; to: string }[] {
+  const runs: { from: string; to: string }[] = [];
+  cells.forEach((cell, i) => {
+    if (cell.state !== state) return;
+    const last = runs[runs.length - 1];
+    if (last && cells[i - 1]?.state === state) last.to = cell.date;
+    else runs.push({ from: cell.date, to: cell.date });
+  });
+  return runs;
+}
+
+const joinAnd = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+
+/**
+ * The whole grid read once for TalkBack: the count, then the days missed as compact runs, then the days not
+ * scheduled ("before 4 December" when the supplement began inside the window, "from 20 December" when it stopped).
+ */
 export function gridLabel(name: string, a: Adherence): string {
-  return `${name}. ${countLine(a)}`;
+  const parts = [`${name}.`, countLine(a)];
+  if (a.scheduled === 0) return parts.join(' ');
+  const missed = runsOf(a.cells, 'missed');
+  if (missed.length > 0) parts.push(`Missed ${joinAnd(missed.map((r) => runText(r.from, r.to)))}.`);
+  const first = a.cells[0]?.date;
+  const last = a.cells[a.cells.length - 1]?.date;
+  const none = runsOf(a.cells, 'none').map((r) => {
+    if (r.from === first) return `before ${dayMonth(shiftDateStr(r.to, 1))}`;
+    if (r.to === last) return `from ${dayMonth(r.from)}`;
+    return runText(r.from, r.to);
+  });
+  if (none.length > 0) parts.push(`Not scheduled ${joinAnd(none)}.`);
+  return parts.join(' ');
 }
 
 /** The supplements to show: the ones in use, in the app's own order. */

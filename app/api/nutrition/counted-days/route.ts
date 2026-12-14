@@ -29,24 +29,25 @@ const querySchema = z.object({ days: z.coerce.number().int().min(7).max(56) }).s
  * zero intake, which is a logged day at 0. The owner is the session's user, never a parameter.
  */
 export async function GET(req: Request) {
-  const session = await auth()
-  const userId = session?.user?.id
-  if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: NO_STORE })
-
-  if (!rateLimit(`nutrition-counted-days:${userId}`, 30, 60 * 1000)) {
-    return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429, headers: NO_STORE })
-  }
-
-  const parsed = querySchema.safeParse({ days: new URL(req.url).searchParams.get('days') ?? undefined })
-  if (!parsed.success) return NextResponse.json({ error: 'days must be a whole number from 7 to 56' }, { status: 400, headers: NO_STORE })
-  const { days } = parsed.data
-
-  const tz = session.user?.timezone ?? DEFAULT_TZ
-  const today = todayInTz(tz)
-  const yesterday = shiftDateStr(today, -1)
-  const from = shiftDateStr(yesterday, -(days - 1))
-
+  let userId: string | undefined
   try {
+    const session = await auth()
+    userId = session?.user?.id
+    if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: NO_STORE })
+
+    if (!rateLimit(`nutrition-counted-days:${userId}`, 30, 60 * 1000)) {
+      return NextResponse.json({ error: 'Too many requests. Please try again later.' }, { status: 429, headers: NO_STORE })
+    }
+
+    const parsed = querySchema.safeParse({ days: new URL(req.url).searchParams.get('days') ?? undefined })
+    if (!parsed.success) return NextResponse.json({ error: 'days must be a whole number from 7 to 56' }, { status: 400, headers: NO_STORE })
+    const { days } = parsed.data
+
+    const tz = session?.user?.timezone ?? DEFAULT_TZ
+    const today = todayInTz(tz)
+    const yesterday = shiftDateStr(today, -1)
+    const from = shiftDateStr(yesterday, -(days - 1))
+
     const repo = await getRepository()
     const [counted, checkins] = await Promise.all([
       countedNutritionByDay(repo, userId, from, today),

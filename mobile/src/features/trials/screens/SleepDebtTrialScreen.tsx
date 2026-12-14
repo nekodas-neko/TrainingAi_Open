@@ -16,7 +16,7 @@ import {
 import { useTheme } from '../../../shared/theme/ThemeProvider';
 import { sleepSpec } from '../../health/data/models';
 import { useWorkoutContext } from '../../workouts/WorkoutProvider';
-import { DEBT_MIN_NIGHTS, WINDOWS, debtLabel, debtLine, durationText, isPaused, needFromParts, sleepDebt } from '../data/sleep-debt';
+import { DEBT_MIN_NIGHTS, WINDOWS, debtLabel, debtLine, durationText, isPaused, needFromParts, partsFromNeed, sleepDebt } from '../data/sleep-debt';
 import { trialView } from '../data/trial-state';
 import { useSleepNeed } from '../data/useSleepNeed';
 import { useTrialGate } from '../data/useTrials';
@@ -38,6 +38,11 @@ export function SleepDebtTrialScreen({ onBack }: { onBack: () => void }) {
   const [hours, setHours] = useState('8');
   const [minutes, setMinutes] = useState('0');
   const [editing, setEditing] = useState(false);
+  const showNeed = (saved: number) => {
+    const parts = partsFromNeed(saved);
+    setHours(parts.hours);
+    setMinutes(parts.minutes);
+  };
   const typed = needFromParts(hours, minutes);
   const needMinutes = need.state.needMinutes;
   const asking = need.loaded && (needMinutes === null || editing);
@@ -92,7 +97,11 @@ export function SleepDebtTrialScreen({ onBack }: { onBack: () => void }) {
                 }}
               />
               {needMinutes !== null && (
-                <AppButton title="Cancel" variant="ghost" accessibilityLabel="Cancel, keep your current target" onPress={() => setEditing(false)} />
+                <AppButton title="Cancel" variant="ghost" accessibilityLabel="Cancel, keep your current target" onPress={() => {
+                    showNeed(needMinutes);
+                    setEditing(false);
+                  }}
+                />
               )}
               {need.saveFailed && <AppText tone="muted">Couldn’t save that. It was not saved on this phone. Try it again.</AppText>}
             </Card>
@@ -125,8 +134,7 @@ export function SleepDebtTrialScreen({ onBack }: { onBack: () => void }) {
                       variant="ghost"
                       accessibilityLabel="Change your sleep target"
                       onPress={() => {
-                        setHours(String(Math.floor(needMinutes / 60)));
-                        setMinutes(String(needMinutes % 60));
+                        showNeed(needMinutes);
                         setEditing(true);
                       }}
                     />

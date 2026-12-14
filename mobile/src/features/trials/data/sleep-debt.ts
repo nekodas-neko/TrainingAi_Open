@@ -55,6 +55,12 @@ export function needFromParts(hours: string, minutes: string): number | null {
   return total >= NEED_MIN_MINUTES && total <= NEED_MAX_MINUTES ? total : null;
 }
 
+/** The stepper text for a saved need; what the screen shows again after Cancel drops an abandoned draft. */
+export const partsFromNeed = (needMinutes: number): { hours: string; minutes: string } => ({
+  hours: String(Math.floor(needMinutes / 60)),
+  minutes: String(needMinutes % 60),
+});
+
 export const isPaused = (state: SleepNeedState, today: string) => state.pauses.some((p) => p.to === null && p.from <= today);
 
 /** Pausing starts a range today; resuming closes it today, so nights since the pause began stay out. */
