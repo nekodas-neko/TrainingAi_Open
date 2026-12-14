@@ -21,6 +21,26 @@ export function useQueued(session: QueuedSource | null) {
   return useSyncExternalStore(session?.subscribe ?? noSubscribe, read, read);
 }
 
+/** How many batches a device outbox has set aside; re-renders Sync health when it changes. */
+export function useSetAsideCount(
+  session: { subscribe: QueuedSource['subscribe']; getSnapshot: () => { setAside: number } } | null,
+) {
+  return useSyncExternalStore(
+    session?.subscribe ?? noSubscribe,
+    () => session?.getSnapshot().setAside ?? 0,
+    () => 0,
+  );
+}
+
+/** Weigh-ins the scale's cap dropped; zero without a scale. */
+export function useCutReadings(session: { subscribe: QueuedSource['subscribe']; getSnapshot: () => { cut: number } } | null) {
+  return useSyncExternalStore(
+    session?.subscribe ?? noSubscribe,
+    () => session?.getSnapshot().cut ?? 0,
+    () => 0,
+  );
+}
+
 /**
  * Samples the strap's outbox dropped, in both ways it can: the server refused them for good (#4350),
  * or the four-hour cap cut them while the phone was offline (#4565). Zero without a strap.
@@ -59,6 +79,33 @@ export function refusedSamplesNote(refused: number, cut = 0) {
   return `${formatCount(total)} heart-rate samples from your strap were dropped: ${formatCount(
     refused,
   )} couldn't be uploaded, and ${over}.`;
+}
+
+/** The line under "waiting to upload" when the scale's 50-reading cap dropped weigh-ins (#4719). */
+export function cutReadingsNote(cut: number) {
+  if (cut <= 0) return null;
+  return `${formatCount(cut)} ${
+    cut === 1 ? 'weigh-in from your scale was' : 'weigh-ins from your scale were'
+  } dropped after too many waited to upload.`;
+}
+
+/** The count of strap samples or scale readings held in memory only, for the "Not saved" note. */
+export function useUnsaved(session: { subscribe: QueuedSource['subscribe']; getSnapshot: () => { unsaved: number } } | null) {
+  return useSyncExternalStore(
+    session?.subscribe ?? noSubscribe,
+    () => session?.getSnapshot().unsaved ?? 0,
+    () => 0,
+  );
+}
+
+/** Shown in Data & Sync and Sync health while a device queue cannot be read; null when nothing is held (#4719). */
+export function unsavedNote(readings: number, samples: number) {
+  const parts = [
+    readings > 0 ? `${formatCount(readings)} ${readings === 1 ? 'weigh-in' : 'weigh-ins'}` : null,
+    samples > 0 ? `${formatCount(samples)} heart-rate ${samples === 1 ? 'sample' : 'samples'}` : null,
+  ].filter(Boolean);
+  if (!parts.length) return null;
+  return `Not saved on this phone yet: ${parts.join(' and ')} (the phone could not read its saved queue).`;
 }
 
 type Queue = readonly object[];

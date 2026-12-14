@@ -92,6 +92,8 @@ export const changeLabels: Record<string, string> = {
   restrictions: 'Dietary restrictions',
   'plan-link': 'Planned meal link',
   'meal-status': 'Meal skipped',
+  scale_reading: 'Weigh-in',
+  strap_samples: 'Strap heart rate',
 };
 
 // One set-aside change as Sync health lists it. `list` names the queue that holds it.

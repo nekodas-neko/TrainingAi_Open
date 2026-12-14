@@ -135,7 +135,7 @@ test('a weigh-in is saved on the phone first, then sent with the moment it was t
   assert.deepEqual(outcomes, ['verdict']);
 });
 
-test('the outbox keeps readings through an outage, drops only refused ones, and files in order', async () => {
+test('the outbox keeps readings through an outage, keeps and counts refused ones, and files in order', async () => {
   let mode: 'offline' | 'refuse' | 'ok' = 'offline';
   const sent: number[] = [];
   const outcomes: string[] = [];
@@ -159,7 +159,8 @@ test('the outbox keeps readings through an outage, drops only refused ones, and 
   await outbox.sync();
   assert.deepEqual(sent, [60, 62]);
   assert.deepEqual(outcomes, ['verdict', 'rejected', 'verdict']);
-  assert.equal(outbox.pending(), 0);
+  // The refused one stays on the phone, counted, rather than being lost (#4719).
+  assert.equal(outbox.pending(), 1);
 });
 
 test('a 400 that is not our JSON error (a proxy page) keeps the reading for retry', async () => {
