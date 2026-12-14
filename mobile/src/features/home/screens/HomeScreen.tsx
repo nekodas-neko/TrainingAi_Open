@@ -6,7 +6,7 @@ import { HomeHeader } from '../components/HomeHeader';
 import { HomeEnergy } from '../components/HomeEnergy';
 import { UnusualDayCard } from '../components/UnusualDayCard';
 import { WeeklyCheckin } from '../components/WeeklyCheckin';
-import { useCallback, useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import { useStableCallbacks } from '../../../app/navigation/useStableCallbacks';
 import { View } from 'react-native';
 import { getScheduledSessionsPerWeek } from '@trainingai/shared/schedule-utils';
@@ -77,7 +77,7 @@ export type HomeNavigation = {
 
 const noSessions: string[] = [];
 
-export function HomeScreen(navigation: HomeNavigation) {
+function HomeScreenImpl(navigation: HomeNavigation) {
   const { theme } = useTheme();
   const home = useHome();
   // One primitive per field the screen reads, so a publish in these stores that changes none of
@@ -402,3 +402,5 @@ export function HomeScreen(navigation: HomeNavigation) {
     </PageLayout>
   );
 }
+/** The shell hands it identical props on most renders, so it skips them (#4708). */
+export const HomeScreen = memo(HomeScreenImpl);

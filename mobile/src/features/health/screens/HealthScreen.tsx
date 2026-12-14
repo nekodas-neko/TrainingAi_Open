@@ -1,5 +1,5 @@
 import { usePagerMotion } from '../../../shared/ui/usePagerMotion';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, memo } from 'react';
 import { View } from 'react-native';
 import {
   AppButton,
@@ -31,7 +31,7 @@ const panels = [
   { id: 'progress', label: 'Progress' },
 ] as const;
 export type HealthPanel = (typeof panels)[number]['id'];
-export function HealthScreen({
+function HealthScreenImpl({
   openDetail,
   openPlanProgress,
   openDevices,
@@ -181,3 +181,5 @@ export function HealthScreen({
     </PageLayout>
   );
 }
+/** The shell hands it identical props on most renders, so it skips them (#4708). */
+export const HealthScreen = memo(HealthScreenImpl);

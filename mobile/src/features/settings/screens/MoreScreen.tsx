@@ -1,7 +1,7 @@
 import { deviceHealthName } from '../../../integrations/device-health/platform';
 import { FriendsPanel } from '../../social/components/FriendsPanel';
 import { FriendCode } from '../../social/components/FriendCode';
-import { useState } from 'react';
+import { useState, memo } from 'react';
 import { View } from 'react-native';
 import { z } from 'zod';
 import {
@@ -45,7 +45,7 @@ import { TrophyCase } from '../../rewards/components/TrophyCase';
 import { TitleButton } from '../../rewards/components/TitleButton';
 import { SeasonBadges } from '../../rewards/components/SeasonBadges';
 import { seasonsSpec } from '../../rewards/data/models';
-export function MoreScreen({
+function MoreScreenImpl({
   openSettings,
   openAccount,
   openPrograms,
@@ -376,3 +376,5 @@ export function MoreScreen({
     </PageLayout>
   );
 }
+/** The shell hands it identical props on most renders, so it skips them (#4708). */
+export const MoreScreen = memo(MoreScreenImpl);

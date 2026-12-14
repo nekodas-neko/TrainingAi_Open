@@ -12,7 +12,7 @@ import {
 } from '@trainingai/shared/date-utils';
 import { mealTypeForHour } from '@trainingai/shared/nutrition/meal-type-for-time';
 import { QUANTITY_MULTIPLIER_MAX, QUANTITY_MULTIPLIER_MIN } from '@trainingai/shared/nutrition/quantity-bounds';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, memo } from 'react';
 import { reloadDayOnResume } from '../data/reconnect';
 import { PanResponder, View } from 'react-native';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
@@ -73,7 +73,7 @@ import {
 } from '../data/models';
 /** The lock key for a meal group's logs: the group id, else the first log. */
 const groupKey = (logs: readonly FoodLog[]) => logs[0].mealGroupId ?? logs[0].id;
-export function NutritionScreen({
+function NutritionScreenImpl({
   openCoach,
   openAccount,
   reviewRequest = 0,
@@ -745,3 +745,5 @@ export function NutritionScreen({
     </PageLayout>
   );
 }
+/** The shell hands it identical props on most renders, so it skips them (#4708). */
+export const NutritionScreen = memo(NutritionScreenImpl);
