@@ -86,6 +86,8 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   // The 90 days of runs are the saved view Race times reads under the same key: it goes with the last of the two.
   // The year of body rows is shared with the Tape trial and the other trials that read it.
   'recomp-lens': yearRows,
+  // The friend's session dates are held in memory only (the trial's feed read saves nothing); the friends list and your own trained days are the app's.
+  'together-days': () => [],
   'best-efforts': () => [{ path: bestEffortRunsSpec.path, query: bestEffortRunsSpec.query }],
 };
 

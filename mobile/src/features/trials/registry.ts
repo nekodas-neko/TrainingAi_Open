@@ -218,6 +218,13 @@ export const TRIALS = [
       'The change in your weight, waist and, when you weigh in on a scale, fat-free mass and skeletal muscle over the last 8 and 12 weeks, side by side.',
     screen: 'more-trial-recomp-lens',
   },
+  {
+    id: 'together-days',
+    name: 'Together days',
+    sentence:
+      'Opens a list of friends; on each friend’s profile it shows the days in the last 8 weeks you both trained, and how many times that was.',
+    screen: 'more-trial-together-days',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];
