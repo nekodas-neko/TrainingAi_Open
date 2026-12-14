@@ -3,10 +3,13 @@ import { RetryLater } from '../../../core/sync/HistoryDownload.ts';
 import { readBatchAnswer, readPushAnswer } from '../../../core/sync/push-answer.ts';
 import {
   ChangeRefused,
+  addNotice,
   countRefusal,
   deadLettered,
   failedItem,
+  noticesSchema,
   refusalOf,
+  replacedNotice,
   rejectionSchema,
   type FailedItem,
   type Rejection,
@@ -243,6 +246,8 @@ const savedSchema = z.object({
   http: z.array(httpSchema).default([]),
   // #4720: queued changes that stopped parsing, kept as stored (core/sync/unreadable.ts).
   unreadable: z.array(unreadableSchema).default([]),
+  // Notices kept until the person has seen them (acknowledgeSetAside).
+  setAside: noticesSchema,
 });
 export type NutritionState = {
   ready: boolean;
@@ -263,6 +268,8 @@ export type NutritionState = {
     rejected?: Rejection;
   }[];
   unreadable: Unreadable[];
+  /** Notices kept on disk until the person has seen them (acknowledgeSetAside). */
+  setAside: string[];
 };
 export const emptyNutrition: NutritionState = {
   ready: false,
@@ -290,6 +297,7 @@ export const emptyNutrition: NutritionState = {
   denied: false,
   http: [],
   unreadable: [],
+  setAside: [],
 };
 function matches(row: unknown, expected: Record<string, unknown>) {
   if (!row || typeof row !== 'object') {
@@ -516,6 +524,27 @@ function entityOf(op: NutritionOperation) {
     ? `answer:${op.payload.planMealId}:${op.date}`
     : `${op.domain}:${op.payload.id}`;
 }
+// Set-aside changes a later accepted one makes obsolete: the same row, earlier in the queue.
+// Retrying them would put an older value over the newer one the server already holds (#4726).
+function replacedBy(accepted: NutritionOperation[], queue: NutritionOperation[]): Set<string> {
+  const older = new Set<string>();
+  for (const done of accepted) {
+    const at = queue.findIndex((op) => op.id === done.id);
+    for (const op of queue.slice(0, Math.max(at, 0))) {
+      if (deadLettered(op) && entityOf(op) === entityOf(done)) {
+        older.add(op.id);
+      }
+    }
+  }
+  return older;
+}
+// Whether a change that is live (not set aside) and later in the queue is about the same row.
+function newerQueued(target: NutritionOperation, queue: NutritionOperation[]) {
+  const at = queue.findIndex((op) => op.id === target.id);
+  return queue
+    .slice(at + 1)
+    .some((op) => !deadLettered(op) && entityOf(op) === entityOf(target));
+}
 // Whether a later queued change must stay behind an earlier one that is held back: it is about the
 // same row, or carries the earlier row's id (a log of the food it creates, a meal of its foods).
 function dependsOn(earlier: NutritionOperation, later: NutritionOperation) {
@@ -673,6 +702,7 @@ export class NutritionStore {
         savedAt: next.savedAt,
         http: next.http,
         unreadable: next.unreadable,
+        setAside: next.setAside,
       });
       if (generation === this.generation) {
         this.publish({
@@ -1570,16 +1600,34 @@ export class NutritionStore {
     const op = [...this.current.operations, ...this.current.http].find((x) => x.id === id);
     return !op ? 'synced' : op.rejected ? 'failing' : 'waiting';
   }
+  /** The person has seen the notices; they no longer come back after a sync or a restart. */
+  async acknowledgeSetAside() {
+    if (!this.current.setAside.length) {
+      return;
+    }
+    await this.write(() => ({ setAside: [] }));
+  }
   // Retry: forget the refusals and send it again from the start, push included.
   async retryRejected(id: string) {
-    await this.write((state) => ({
-      operations: state.operations.map((op) =>
-        op.id === id && deadLettered(op) ? { ...op, rejected: undefined, acknowledged: false } : op,
-      ),
-      http: state.http.map((op) =>
-        op.id === id && deadLettered(op) ? { ...op, rejected: undefined } : op,
-      ),
-    }));
+    await this.write((state) => {
+      const target = state.operations.find((op) => op.id === id && deadLettered(op));
+      // A newer change to the same row is queued or already going up: sending this one after it
+      // would put the older value over it. It is dropped, and the person is told (#4726).
+      if (target && newerQueued(target, state.operations)) {
+        return {
+          operations: state.operations.filter((op) => op.id !== id),
+          setAside: addNotice(state.setAside, replacedNotice('food')),
+        };
+      }
+      return {
+        operations: state.operations.map((op) =>
+          op.id === id && deadLettered(op) ? { ...op, rejected: undefined, acknowledged: false } : op,
+        ),
+        http: state.http.map((op) =>
+          op.id === id && deadLettered(op) ? { ...op, rejected: undefined } : op,
+        ),
+      };
+    });
     await this.sync();
   }
   // Discard: drop that one change from this phone's queue. Nothing on the server is touched, and
@@ -1736,9 +1784,13 @@ export class NutritionStore {
     }
     if (confirmed.length) {
       const gone = new Set(confirmed.map((op) => op.id));
-      await this.write((state) => ({
-        operations: state.operations.filter((x) => !gone.has(x.id)),
-      }));
+      await this.write((state) => {
+        const older = replacedBy(confirmed, state.operations);
+        return {
+          operations: state.operations.filter((x) => !gone.has(x.id) && !older.has(x.id)),
+          ...(older.size ? { setAside: addNotice(state.setAside, replacedNotice('food')) } : {}),
+        };
+      });
       this.changed({ library: confirmed.some((op) => op.domain === 'food_items') });
     }
     for (const { op, error } of unconfirmed) {
@@ -1899,9 +1951,13 @@ export class NutritionStore {
     if (!confirmedOperation(this.current, op)) {
       throw new ChangeRefused('Readback not confirmed.');
     }
-    await this.write((state) => ({
-      operations: state.operations.filter((x) => x.id !== op.id),
-    }));
+    await this.write((state) => {
+      const older = replacedBy([op], state.operations);
+      return {
+        operations: state.operations.filter((x) => x.id !== op.id && !older.has(x.id)),
+        ...(older.size ? { setAside: addNotice(state.setAside, replacedNotice('food')) } : {}),
+      };
+    });
     this.changed({ library: op.domain === 'food_items' });
   }
   // One queued request, then its read-back. 'deferred' leaves it for a later sync this flush.

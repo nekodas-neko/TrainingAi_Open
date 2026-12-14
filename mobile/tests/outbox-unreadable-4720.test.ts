@@ -400,3 +400,26 @@ test('health: discarding an unreadable record leaves a set-aside good change tha
     'the good change stays',
   );
 });
+
+test('history: discarding an unreadable record leaves a set-aside good change that shares its id (#4726)', async () => {
+  const storage = memory();
+  const good = { ...historyOp(1), rejected: { error: 'no', at: 1, attempts: 5 } };
+  const bad = historyOp(1, { addedByNewerBuild: true });
+  storage.values.set(
+    'workout-history-outbox.v1',
+    JSON.stringify({ version: 1, origin, userId: 'one', operations: [good, bad] }),
+  );
+  const connection = {
+    origin,
+    userId: 'one',
+    get: async () => ({}),
+    post: async () => ({ processed: 1, errors: [] }),
+  } as unknown as AccountConnection;
+  const outbox = new HistoryOutbox(storage, connection, () => id(70), () => {});
+  await outbox.initialize();
+  const listed = outbox.failed();
+  assert.equal(listed.length, 2);
+  await outbox.discardRejected(listed.find((item) => item.unreadable)!.id, true);
+  assert.equal(outbox.getSnapshot().unreadable.length, 0);
+  assert.deepEqual(outbox.getSnapshot().operations.map((op) => op.id), [id(1)], 'the good change stays');
+});

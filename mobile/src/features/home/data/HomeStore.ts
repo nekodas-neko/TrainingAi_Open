@@ -533,7 +533,11 @@ export class HomeStore {
       return {
         operations: state.operations.filter((x) => x.id !== id),
         ...(op.kind === 'mood' && state.moods[op.date]?.id === op.id ? { moods } : {}),
-        ...(op.kind === 'rest' ? { restDays } : {}),
+        // Another rest change for that date, queued or in flight, still stands for the screen.
+        ...(op.kind === 'rest' &&
+        !state.operations.some((x) => x.id !== id && x.kind === 'rest' && x.date === op.date)
+          ? { restDays }
+          : {}),
         // A preference refresh puts the server's values back; drop the discarded fields now.
         ...(op.kind === 'preferences'
           ? {

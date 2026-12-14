@@ -1412,3 +1412,23 @@ test('two notices are both kept until the person has seen them (#4726)', async (
   await store.acknowledgeSetAside();
   assert.deepEqual(store.getSnapshot().setAside, []);
 });
+
+test('discarding the older set-aside rest day keeps the newer in-flight choice on screen (#4726)', async () => {
+  const f = fixture();
+  const store = f.make();
+  await store.initialize();
+  await setAsideThen(f, store, () => store.chooseRestDay(day, true));
+  const older = store.failed()[0].id;
+  f.online(false);
+  await store.chooseRestDay(day, false);
+  assert.equal(store.getSnapshot().restDays[day], false);
+  await store.discardRejected(older);
+  assert.equal(store.getSnapshot().restDays[day], false, 'the newer choice still shows');
+  f.online(true);
+  await store.sync();
+  assert.equal(f.rests.has(day), false);
+  // With nothing else queued for the date, Discard hands the screen back to the server's copy.
+  await setAsideThen(f, store, () => store.chooseRestDay(day, true));
+  await store.discardRejected(store.failed()[0].id);
+  assert.equal(store.getSnapshot().restDays[day], undefined);
+});

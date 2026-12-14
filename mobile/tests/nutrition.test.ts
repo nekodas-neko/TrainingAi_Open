@@ -1476,3 +1476,83 @@ test('discarding a set-aside saved meal drops the plan link that names it, so it
   await syncTimes(store, 2, f);
   assert.equal(patches.length, 0, 'nothing is ever sent for it');
 });
+
+// #4726: a log edit the server refused is set aside; a newer change to the same log must win.
+async function setAsideEdit(f: ReturnType<typeof fixture>, multiplier: number) {
+  const store = await ready(f);
+  await store.logFoods([{ ...food, quantityMultiplier: 1 }], date, mealType.id);
+  await store.sync();
+  assert.equal(f.logs.length, 1);
+  const log = store.view(date).logs[0];
+  f.online(false);
+  await store.editLog(log, multiplier);
+  await store.sync();
+  const older = store.getSnapshot().operations[0];
+  f.refused.add(log.id);
+  f.online(true);
+  await syncTimes(store, 5, f);
+  assert.deepEqual(store.failed().map((item) => item.id), [older.id], 'the edit is set aside');
+  f.refused.clear();
+  return { store, log, older };
+}
+test('a newer edit accepted drops the older set-aside edit, so Retry cannot undo it (#4726)', async () => {
+  const f = fixture();
+  const { store, log, older } = await setAsideEdit(f, 2);
+  await store.editLog(log, 3);
+  await syncTimes(store, 1, f);
+  assert.equal(store.getSnapshot().operations.length, 0);
+  assert.equal(store.failed().length, 0);
+  assert.match(store.getSnapshot().setAside.join(), /older food was replaced by a newer entry/);
+  const pushes = f.sent.length;
+  await store.retryRejected(older.id);
+  assert.equal(f.sent.length, pushes, 'nothing older is sent');
+  assert.equal(f.logs[0].quantityMultiplier, 3);
+  // The notice is kept until seen, then goes.
+  await store.acknowledgeSetAside();
+  assert.deepEqual(store.getSnapshot().setAside, []);
+});
+test('a newer delete accepted keeps the log deleted after Retry on an older set-aside edit (#4726)', async () => {
+  const f = fixture();
+  const { store, log, older } = await setAsideEdit(f, 2);
+  await store.removeLogs([log]);
+  await syncTimes(store, 1, f);
+  assert.equal(f.logs.length, 0);
+  await store.retryRejected(older.id);
+  await syncTimes(store, 1, f);
+  assert.equal(f.logs.length, 0, 'the log stays deleted');
+  assert.equal(store.getSnapshot().operations.length, 0);
+});
+test('Retry on a set-aside edit is dropped while a newer change is queued or in flight (#4726)', async () => {
+  const f = fixture();
+  const { store, log, older } = await setAsideEdit(f, 2);
+  // In flight: the newer edit is pushed, its read-back fails, so it stays queued and acknowledged.
+  f.failRead(true);
+  await store.editLog(log, 3);
+  await syncTimes(store, 1, f);
+  assert.equal(store.getSnapshot().operations.some((op) => op.acknowledged), true);
+  const pushes = f.sent.length;
+  await store.retryRejected(older.id);
+  assert.equal(store.getSnapshot().operations.some((op) => op.id === older.id), false);
+  assert.match(store.getSnapshot().setAside.join(), /replaced by a newer entry/);
+  f.failRead(false);
+  await syncTimes(store, 1, f);
+  assert.equal(f.sent.filter((op) => op.id === older.id).length, 5 /* the five refusals */);
+  assert.equal(f.logs[0].quantityMultiplier, 3);
+  assert.ok(f.sent.length >= pushes);
+});
+test('discarding an unreadable nutrition record leaves a set-aside good change that shares its id (#4726)', async () => {
+  const f = fixture();
+  const { store, older } = await setAsideEdit(f, 2);
+  store.cancel();
+  const coreKey = [...f.disk.keys()].find((key) => key.includes('nutrition-records.v3'))!;
+  const core = JSON.parse(f.disk.get(coreKey)!);
+  core.operations.push({ ...core.operations[0], payload: { ...core.operations[0].payload, quantityMultiplier: 'many' } });
+  f.disk.set(coreKey, JSON.stringify(core));
+  const reopened = f.make();
+  await reopened.initialize();
+  const raw = reopened.failed().find((item) => item.unreadable)!;
+  assert.equal(raw.id, older.id, 'the two share an id');
+  await reopened.discardRejected(raw.id, true);
+  assert.equal(reopened.getSnapshot().unreadable.length, 0);
+  assert.deepEqual(reopened.getSnapshot().operations.map((op) => op.id), [older.id]);
+});
