@@ -65,7 +65,8 @@ export type TrainingCommand = z.infer<typeof commandSchema>;
 // `DELETE` tombstones it (`deleted_at`) and `/restore` clears the tombstone, all on that same id.
 // The phone names a program by a local id until its first save is confirmed, so the key goes
 // through `programIds` like every other lookup here. (A save that sets `isActive` also switches
-// the other programs off on the server; that spill-over is another row's and is not keyed.)
+// the other programs off on the server; that spill-over is another row's and is not keyed, so
+// Retry sends an older active save with the flag as the program is now, see `retryRejected`.)
 //
 // Injuries: `/api/sync/push` `injuries` writes one `injuries` row by id: a save (`createInjury`,
 // which also clears `resolvedDate`), a resolve (`updateInjury`) and a delete (`deleteInjury`,
@@ -1006,9 +1007,28 @@ export class TrainingStore {
       }
       const at = frame.operations.findIndex((operation) => operation.id === id);
       const retried = frame.operations[at];
+      // #4748: a program save that sets its program active also switches every other program off
+      // on the server (`saveProgram`: `if (program.isActive) tx.update(programs).set({ isActive:
+      // false }).where(userId, not deleted, id != programId)`). That spill-over is not part of the
+      // row key, so Retry of an older active save would make its program active again over a newer
+      // accepted choice. Send the rest of the save as it was, with the flag as the program is now
+      // here: the local list already switched it off when the newer program was saved.
+      const nowActive = (command: TrainingCommand) =>
+        command.kind === 'program_save' &&
+        (frame.programs ?? []).find(
+          (program) => program.id === (frame.programIds[command.targetId] ?? command.targetId),
+        )?.isActive;
       const operations = frame.operations.map((operation) =>
         operation.id === id && deadLettered(operation)
-          ? { ...operation, rejected: undefined }
+          ? {
+              ...operation,
+              rejected: undefined,
+              ...(operation.kind === 'program_save' &&
+              operation.program.isActive &&
+              nowActive(operation) === false
+                ? { program: { ...operation.program, isActive: false } }
+                : {}),
+            }
           : operation,
       );
       // The server's save writes the whole row and reopens the injury. When this save was set aside
