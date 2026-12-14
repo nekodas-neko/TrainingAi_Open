@@ -1,12 +1,10 @@
 import type { ScopedStorage } from './LocalStorage.ts';
 
 // Saved views persist a handful of rows at a time, each its own SQLite transaction behind the one
-// storage queue. This wraps a scope so that writes started within WRITE_WINDOW_MS go out as one
+// storage queue. This wraps a scope so that writes started in the same turn of the event loop go out as one
 // `setMany`, and reads started in the same tick as one `getMany`. Order stays what the caller
 // wrote: any other kind of operation sends what is waiting first, so a read right after a write sees
 // it, and a write never overtakes an earlier read. A caller's promise settles when its batch has.
-export const WRITE_WINDOW_MS = 30;
-
 // The next turn of the event loop, so reads started a few promise steps apart still go out together.
 const soon = (run: () => void) =>
   typeof setImmediate === 'function' ? setImmediate(run) : setTimeout(run, 0);
@@ -16,7 +14,7 @@ type Waiter<T> = { resolve: (value: T) => void; reject: (reason: unknown) => voi
 export class BatchedStorage implements ScopedStorage {
   private writes = new Map<string, string>();
   private writeWaiters: Waiter<void>[] = [];
-  private timer: ReturnType<typeof setTimeout> | null = null;
+  private scheduled = false;
   private reads = new Map<string, Waiter<string | null>[]>();
 
   // `windowed` says which keys wait for the window; any other write goes straight through (after
@@ -24,17 +22,7 @@ export class BatchedStorage implements ScopedStorage {
   constructor(
     private inner: ScopedStorage,
     private windowed: (key: string) => boolean = () => true,
-  ) {
-    const wrap = <A extends unknown[], R>(call: ((...args: A) => R) | undefined) =>
-      call &&
-      ((...args: A) => {
-        this.flush();
-        return call(...args);
-      });
-    this.setMany = wrap(inner.setMany?.bind(inner));
-    this.keys = wrap(inner.keys?.bind(inner));
-    this.getMany = wrap(inner.getMany?.bind(inner));
-  }
+  ) {}
 
   get = (key: string): Promise<string | null> => {
     const inner = this.inner;
@@ -61,7 +49,7 @@ export class BatchedStorage implements ScopedStorage {
     return new Promise((resolve, reject) => {
       this.writes.set(key, value);
       this.writeWaiters.push({ resolve, reject });
-      this.timer ??= setTimeout(() => this.sendWrites(), WRITE_WINDOW_MS);
+      this.scheduled ||= (soon(() => this.sendWrites()), true);
     });
   };
 
@@ -71,9 +59,16 @@ export class BatchedStorage implements ScopedStorage {
   };
 
   // Not part of the batching, but a caller that lists or changes many keys must see what is waiting.
-  setMany: ScopedStorage['setMany'];
-  keys: ScopedStorage['keys'];
-  getMany: ScopedStorage['getMany'];
+  // Looked up on each use, so a method the inner storage gains or swaps later is still the one called.
+  get setMany(): ScopedStorage['setMany'] {
+    return this.inner.setMany && ((entries) => (this.flush(), this.inner.setMany!(entries)));
+  }
+  get keys(): ScopedStorage['keys'] {
+    return this.inner.keys && ((prefix) => (this.flush(), this.inner.keys!(prefix)));
+  }
+  get getMany(): ScopedStorage['getMany'] {
+    return this.inner.getMany && ((keys) => (this.flush(), this.inner.getMany!(keys)));
+  }
 
   /** How many writes are waiting for the window. */
   waiting() {
@@ -108,10 +103,7 @@ export class BatchedStorage implements ScopedStorage {
   }
 
   private sendWrites() {
-    if (this.timer) {
-      clearTimeout(this.timer);
-      this.timer = null;
-    }
+    this.scheduled = false;
     if (!this.writeWaiters.length) return;
     const entries = [...this.writes];
     const waiters = this.writeWaiters;

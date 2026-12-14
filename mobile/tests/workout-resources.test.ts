@@ -821,8 +821,8 @@ test('25 views loading at once make 1 setMany and at most 2 reads, and every vie
 });
 
 test('a saved view waiting in the write window is written when the app goes to the background', async (t) => {
-  // The window's timer never fires here, so only the flush can write the row.
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  // The window's next-turn timer never fires here, so only the flush can write the row.
+  t.mock.timers.enable({ apis: ['setTimeout', 'setImmediate'] });
   const db = sqliteFixture();
   t.after(() => db.connection.close());
   const storage = await createLocalStorage(db.database);
@@ -844,10 +844,12 @@ test('a saved view waiting in the write window is written when the app goes to t
         .get() as { n: number }
     ).n;
   const turns = async () => {
-    for (let turn = 0; turn < 20; turn++) await new Promise((resolve) => setImmediate(resolve));
+    for (let turn = 0; turn < 200; turn++) await Promise.resolve();
   };
-  for (let turn = 0; turn < 50 && !resources['storage'].waiting(); turn++) {
-    await new Promise((resolve) => setImmediate(resolve));
+  // Release the reads' next-turn timers one at a time, and stop as soon as the save is waiting.
+  for (let turn = 0; turn < 500 && !resources['storage'].waiting(); turn++) {
+    await turns();
+    if (!resources['storage'].waiting()) t.mock.timers.tick(1);
   }
   assert.equal(resources['storage'].waiting(), 1);
   assert.equal(count(), 0);
