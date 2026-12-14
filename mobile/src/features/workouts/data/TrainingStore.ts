@@ -10,13 +10,17 @@ import { ApiError } from '../../account/api/client.ts';
 import { programSpec, injurySpec, phaseSetsSpec, type SavedProgram } from './models.ts';
 import { failureNotice } from '../../../core/reporting/index.ts';
 import { readPushAnswer } from '../../../core/sync/push-answer.ts';
+import { supersededOnRetry } from '../../../core/sync/retry-rule.ts';
 import {
+  addNotice,
   ChangeRefused,
   countRefusal,
   deadLettered,
   failedItem,
+  noticesSchema,
   refusalOf,
   rejectionSchema,
+  replacedNotice,
   type FailedItem,
   type RetryState,
 } from '../../../core/sync/set-aside.ts';
@@ -52,6 +56,36 @@ const commandSchema = z.discriminatedUnion('kind', [
   z.object({ ...identity, kind: z.literal('injury_delete') }),
 ]);
 export type TrainingCommand = z.infer<typeof commandSchema>;
+// What a program or injury change is about, one entry per kind, never inferred (#4736). A change
+// carries a key when the server keeps one row for it; a newer change with the same key makes an
+// older set-aside one obsolete, so Retry must not send the older one over it. The completeness
+// test derives the kinds from `commandSchema`.
+//
+// Programs: `POST /api/workout-templates` upserts one `workout_templates` row by program id,
+// `DELETE` tombstones it (`deleted_at`) and `/restore` clears the tombstone, all on that same id.
+// The phone names a program by a local id until its first save is confirmed, so the key goes
+// through `programIds` like every other lookup here. (A save that sets `isActive` also switches
+// the other programs off on the server; that spill-over is another row's and is not keyed.)
+//
+// Injuries: `/api/sync/push` `injuries` writes one `injuries` row by id: a save (`createInjury`,
+// which also clears `resolvedDate`), a resolve (`updateInjury`) and a delete (`deleteInjury`,
+// tombstone) are three writes to that row, so any later one supersedes an earlier one.
+export const ROW_KEYS: Record<
+  TrainingCommand['kind'],
+  (command: TrainingCommand, resolveId: (id: string) => string) => string | null
+> = {
+  program_save: (command, resolveId) => `program:${resolveId(command.targetId)}`,
+  program_delete: (command, resolveId) => `program:${resolveId(command.targetId)}`,
+  program_restore: (command, resolveId) => `program:${resolveId(command.targetId)}`,
+  injury_save: (command) => `injury:${command.targetId}`,
+  injury_resolve: (command) => `injury:${command.targetId}`,
+  injury_delete: (command) => `injury:${command.targetId}`,
+};
+export function rowKeyOf(command: TrainingCommand, programIds: Record<string, string | null> = {}) {
+  return (
+    ROW_KEYS[command.kind]?.(command, (id) => programIds[id] ?? id) ?? `command:${command.id}`
+  );
+}
 const frameSchema = z.object({
   version: z.literal(1),
   origin: z.string(),
@@ -60,6 +94,8 @@ const frameSchema = z.object({
   injuries: injurySpec.schema.nullable(),
   programIds: z.record(z.string(), z.string().nullable()),
   operations: z.array(commandSchema),
+  // #4736: notices for set-aside changes a newer accepted one replaced, kept until seen.
+  setAside: noticesSchema.default([]),
 });
 type Frame = z.infer<typeof frameSchema>;
 export type TrainingState = Frame & { ready: boolean; syncing: boolean; error: string | null };
@@ -102,6 +138,7 @@ export class TrainingStore {
       injuries: null,
       programIds: {},
       operations: [],
+      setAside: [],
       ready: false,
       syncing: false,
       error: null,
@@ -801,7 +838,7 @@ export class TrainingStore {
           return;
         }
         this.busyStreaks.delete(command.id);
-        await this.commit((frame) => {
+        const confirmed = (frame: Frame): Frame => {
           if (command.kind === 'program_save') {
             const saved = z
               .object({ program: programSpec.schema.shape.programs.element })
@@ -862,7 +899,8 @@ export class TrainingStore {
             ...frame,
             operations: frame.operations.filter((operation) => operation.id !== command.id),
           };
-        });
+        };
+        await this.commit((frame) => this.withoutReplaced(frame, command, confirmed(frame)));
         this.versions[command.kind.startsWith('program_') ? 'programs' : 'injuries']++;
         this.changed(true, true);
         this.uploadingId = null;
@@ -918,16 +956,66 @@ export class TrainingStore {
     const operation = this.current.operations.find((x) => x.id === id);
     return !operation ? 'synced' : operation.rejected ? 'failing' : 'waiting';
   }
-  retryRejected = async (id: string) => {
-    await this.commit((frame) => ({
-      ...frame,
-      operations: frame.operations.map((operation) =>
-        operation.id === id && deadLettered(operation)
-          ? { ...operation, rejected: undefined }
-          : operation,
+  // Whether two changes are about the same program or injury row (ROW_KEYS).
+  private sameRow = (frame: Frame) => (older: TrainingCommand, newer: TrainingCommand) =>
+    rowKeyOf(older, frame.programIds) === rowKeyOf(newer, frame.programIds);
+  // `next`, with the set-aside changes the accepted `command` makes obsolete taken out and a
+  // notice for them: Retry would put an older value over the one the server now holds.
+  private withoutReplaced(frame: Frame, command: TrainingCommand, next: Frame): Frame {
+    const upTo = frame.operations.slice(0, frame.operations.findIndex((x) => x.id === command.id) + 1);
+    const same = this.sameRow(frame);
+    const older = next.operations.filter(
+      (operation) =>
+        operation.id !== command.id && supersededOnRetry(upTo, operation.id, same) !== null,
+    );
+    if (!older.length) {
+      return next;
+    }
+    return {
+      ...next,
+      operations: next.operations.filter((x) => !older.some((o) => o.id === x.id)),
+      setAside: older.reduce(
+        (all, operation) => addNotice(all, replacedNotice(`${familyOf(operation)} change`)),
+        next.setAside,
       ),
-    }));
+    };
+  }
+  retryRejected = async (id: string) => {
+    let dropped = false;
+    await this.commit((frame) => {
+      // A later live change is about the same row (queued, or going up now): sending this older
+      // one after it would put the older value over the newer. Drop it and say so.
+      const target = supersededOnRetry(frame.operations, id, this.sameRow(frame));
+      if (target) {
+        dropped = true;
+        return {
+          ...frame,
+          operations: frame.operations.filter((operation) => operation.id !== id),
+          setAside: addNotice(frame.setAside, replacedNotice(`${familyOf(target)} change`)),
+        };
+      }
+      return {
+        ...frame,
+        operations: frame.operations.map((operation) =>
+          operation.id === id && deadLettered(operation)
+            ? { ...operation, rejected: undefined }
+            : operation,
+        ),
+      };
+    });
+    if (dropped) {
+      this.versions.programs++;
+      this.versions.injuries++;
+      this.changed(false, true);
+    }
     await this.sync();
+  };
+  // The person has seen the notices.
+  acknowledgeSetAside = async () => {
+    if (!this.current.setAside.length) {
+      return;
+    }
+    await this.commit((frame) => ({ ...frame, setAside: [] }));
   };
   // Discard: that change leaves this phone's queue; the next read shows the server's copy again.
   discardRejected = async (id: string) => {

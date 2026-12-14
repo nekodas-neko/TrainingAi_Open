@@ -76,11 +76,11 @@ export function WorkoutResourcesProvider({
 export function useWorkoutResources() {
   return useContext(Context);
 }
-const emptyTraining = { ready: false, syncing: false, error: null, operations: [] };
+const emptyTraining = { ready: false, syncing: false, error: null, operations: [], setAside: [] };
 export function useTrainingSync() {
   const resources = useWorkoutResources();
   const state = useSyncExternalStore<
-    Pick<TrainingState, 'ready' | 'syncing' | 'error' | 'operations'>
+    Pick<TrainingState, 'ready' | 'syncing' | 'error' | 'operations' | 'setAside'>
   >(
     resources?.changes.subscribe ?? noSubscribe,
     resources?.changes.getSnapshot ?? (() => emptyTraining),
