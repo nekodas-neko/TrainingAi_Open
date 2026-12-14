@@ -245,7 +245,12 @@ export class WorkoutJournalStore {
       const { journal: data, rewrite } = openJournal(raw, this.connection, this.now());
       if (generation === this.generation) {
         this.publish({ data, ready: true, busy: false, message: null });
-        await this.restoreKeptJournals(generation);
+        // Its own guard: a storage that cannot list its keys must not close a store that opened.
+        try {
+          await this.restoreKeptJournals(generation);
+        } catch {
+          reportError(new Error('Kept journals could not be checked on open.'));
+        }
         // #3671: pruned or set-aside workouts are written out once, so the next launch reads less.
         // A failure here loses nothing: the next write saves the same journal.
         if (rewrite) {

@@ -472,9 +472,15 @@ export class ActivityStore {
           error: null,
         });
         // A recording kept by an earlier open comes back once this version reads it (#4725).
-        const kept = await this.restoreRecordings();
-        if (generation === this.generation) {
-          this.publish({ kept });
+        // Its own guard: a storage that cannot list its keys must not close a store that opened.
+        try {
+          const kept = await this.restoreRecordings();
+          if (generation === this.generation) {
+            this.publish({ kept });
+          }
+        } catch {
+          // Reported with a fixed message: nothing of the record, only that the step failed.
+          reportError(new Error('Kept recordings could not be checked on open.'));
         }
         void this.sync();
       }

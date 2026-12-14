@@ -430,12 +430,12 @@ test('journal restore: two active workouts end as one active and one set aside',
 test('journal restore: a kept workout the live journal already holds is not brought back over it', async () => {
   const { f, live, WorkoutJournalStore } = await twoJournals();
   const stale = JSON.parse(live.raw);
-  stale.workouts[0].notes = 'an older copy';
+  stale.workouts[0].sessionName = 'an older copy';
   live.storage.values.set('workout-journal.v1:unreadable:5', JSON.stringify(stale));
   const store = new WorkoutJournalStore(live.storage, f.connection, f.uuid, () => clockStart);
   await store.initialize();
   assert.equal(store.getSnapshot().data.workouts.length, 1);
-  assert.notEqual(store.getSnapshot().data.workouts[0].notes, 'an older copy');
+  assert.notEqual(store.getSnapshot().data.workouts[0].sessionName, 'an older copy');
 });
 
 test('activities: a route kept on a second open is saved under the session copy\'s stamp and comes back', async () => {
@@ -487,4 +487,21 @@ test('activities: a route kept on a second open is saved under the session copy\
     [],
     'no copy, listed or not, is left behind',
   );
+});
+
+test('a storage that cannot list its keys does not close an activities or journal store that opened', async () => {
+  const { ActivityStore } = await import('../src/features/activities/data/ActivityStore.ts');
+  const { WorkoutJournalStore } = await import('../src/features/workouts/logging/WorkoutJournalStore.ts');
+  const broken = () => {
+    const storage = memory();
+    return { ...storage, values: storage.values, keys: async () => { throw new Error('listing failed'); } };
+  };
+  const activities = new ActivityStore(broken(), activityConnection, () => id(690), () => {}, activityNow);
+  await activities.initialize();
+  assert.equal(activities.getSnapshot().ready, true);
+  assert.equal(activities.getSnapshot().error, null);
+  const journal = new WorkoutJournalStore(broken(), journalConnection, () => id(691), () => clockStart);
+  await journal.initialize();
+  assert.equal(journal.getSnapshot().ready, true);
+  assert.equal(journal.getSnapshot().message, null);
 });
