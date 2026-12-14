@@ -13,6 +13,30 @@ import {
 export const KEPT_RECORDING_LABEL = 'A recording could not be opened by this version';
 export const KEPT_RECORDING_DETAIL =
   'It is kept on this phone, and a newer version brings it back. Discard removes it.';
+// A kept recording that was left open too long to resume (#4745), worded as the workout journal's
+// unfinished workout is (`StaleWorkoutCard`): save it to the day it started, or discard it.
+export function staleRecordingItems(
+  kept: { id: string; stale?: { title: string; date: string; savable: boolean } }[],
+): FailedItem[] {
+  return kept.flatMap((record) =>
+    record.stale
+      ? [
+          {
+            list: 'unreadable',
+            id: record.id,
+            label: `Unfinished ${record.stale.title}`,
+            date: '',
+            error: record.stale.savable
+              ? `Started ${formatDateDisplay(record.stale.date, 'long')} and never finished. Save it to that day, or discard it.`
+              : `Started ${formatDateDisplay(record.stale.date, 'long')} with too little recorded to save.`,
+            attempts: 0,
+            unreadable: true,
+            saveable: record.stale.savable,
+          },
+        ]
+      : [],
+  );
+}
 type Refusal = { attempts: number; error: string; at: number; retryAt?: number };
 type Queued = {
   pending: boolean;

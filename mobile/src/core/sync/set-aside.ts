@@ -141,6 +141,8 @@ export type FailedItem = {
   attempts: number;
   // A saved change that could not be read (core/sync/unreadable.ts): Discard only, no Retry.
   unreadable?: boolean;
+  // A kept recording left open too long to resume (#4745): Sync health also offers Save.
+  saveable?: boolean;
 };
 export function failedItem(
   list: string,
@@ -165,5 +167,7 @@ export type SetAsideQueue = {
   failed: FailedItem[];
   retry(item: FailedItem): Promise<void>;
   discard(item: FailedItem): Promise<void>;
+  // Only a queue that offers a Save (a kept recording left open too long, #4745).
+  save?(item: FailedItem): Promise<void>;
   state(item: FailedItem): RetryState;
 };

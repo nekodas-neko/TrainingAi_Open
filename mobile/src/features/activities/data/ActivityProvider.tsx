@@ -36,6 +36,7 @@ import {
   failedItems,
   KEPT_RECORDING_DETAIL,
   KEPT_RECORDING_LABEL,
+  staleRecordingItems,
   waitingCount,
 } from './sync-health';
 import { unreadableItems } from '../../../core/sync/unreadable';
@@ -232,7 +233,13 @@ export function useActivities() {
     failed: [
       ...failedItems(state),
       ...unreadableItems('unreadable', state.unreadable),
-      ...keptItems('unreadable', state.kept, KEPT_RECORDING_LABEL, KEPT_RECORDING_DETAIL),
+      ...keptItems(
+        'unreadable',
+        state.kept.filter((record) => !record.stale),
+        KEPT_RECORDING_LABEL,
+        KEPT_RECORDING_DETAIL,
+      ),
+      ...staleRecordingItems(state.kept),
     ],
   };
 }

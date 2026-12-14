@@ -535,3 +535,92 @@ test('journal restore: a store cancelled while the merge write waits keeps the k
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal(storage.values.get('workout-journal.v1:unreadable:5'), readable, 'the kept journal is still on the phone');
 });
+
+// #4745: a kept recording older than the workout journal's stale line is not resumed as live.
+async function keptRecording(storage: ReturnType<typeof memory>, begunAt: number, lastFixAt: number | null) {
+  const { ActivityStore } = await import('../src/features/activities/data/ActivityStore.ts');
+  const writer = new ActivityStore(storage, activityConnection, () => id(700), () => {}, () => begunAt);
+  await writer.initialize();
+  await writer.start(activityType);
+  await writer.begin();
+  const saved = JSON.parse(storage.values.get('activities.v1')!);
+  storage.values.set('activities.v1', JSON.stringify({ ...saved, session: null }));
+  storage.values.set('activities.v1:unreadable:5', JSON.stringify(saved));
+  const points =
+    lastFixAt === null
+      ? []
+      : [
+          { lat: -27.4, lng: 153.0, t: begunAt + 1000 },
+          { lat: -27.4001, lng: 153.0001, t: lastFixAt },
+        ];
+  storage.values.set(
+    'activities.route.v1:unreadable:5',
+    JSON.stringify({ version: 1, origin, userId: 'one', startMs: begunAt, points }),
+  );
+  return saved;
+}
+const WEEKS = 21 * 86_400_000;
+
+test('activities: a kept recording left open for weeks is not resumed; it is offered to save or discard (#4745)', async () => {
+  const { ActivityStore } = await import('../src/features/activities/data/ActivityStore.ts');
+  const { staleRecordingItems } = await import('../src/features/activities/data/sync-health.ts');
+  const storage = memory();
+  const begun = activityNow() - WEEKS;
+  await keptRecording(storage, begun, begun + 20 * 60_000);
+  const store = new ActivityStore(storage, activityConnection, () => id(710), () => {}, activityNow);
+  await store.initialize();
+  const state = store.getSnapshot();
+  assert.equal(state.session, null, 'not put back as the live recording');
+  assert.equal(state.kept.length, 1);
+  assert.equal(state.kept[0].stale?.savable, true);
+  assert.equal(storage.values.has('activities.v1:unreadable:5'), true, 'the copy is kept');
+  const [item] = staleRecordingItems(state.kept);
+  assert.equal(item.saveable, true);
+  assert.match(item.error, /never finished\. Save it to that day, or discard it/);
+  // Save: kept as it stood at its last fix (20 minutes), on the day it began.
+  await store.saveKeptRecording(state.kept[0].id);
+  const row = store.getSnapshot().rows.at(-1)!.payload;
+  assert.equal(row.durationMin, 20);
+  assert.equal(store.getSnapshot().kept.length, 0);
+  assert.equal(
+    [...storage.values.keys()].filter((name) => name.includes(':unreadable:')).length,
+    0,
+    'the copy and its route copy go after the save',
+  );
+  assert.equal(store.getSnapshot().session, null);
+});
+
+test('activities: discarding a stale kept recording removes it and its route copy (#4745)', async () => {
+  const { ActivityStore } = await import('../src/features/activities/data/ActivityStore.ts');
+  const storage = memory();
+  const begun = activityNow() - WEEKS;
+  await keptRecording(storage, begun, begun + 20 * 60_000);
+  const store = new ActivityStore(storage, activityConnection, () => id(711), () => {}, activityNow);
+  await store.initialize();
+  await store.discardUnreadable(store.getSnapshot().kept[0].id);
+  assert.equal(store.getSnapshot().kept.length, 0);
+  assert.equal([...storage.values.keys()].filter((name) => name.includes(':unreadable:')).length, 0);
+  assert.equal(store.getSnapshot().rows.length, 0, 'nothing was saved');
+});
+
+test('activities: a stale kept recording with nothing recorded can only be discarded (#4745)', async () => {
+  const { ActivityStore } = await import('../src/features/activities/data/ActivityStore.ts');
+  const storage = memory();
+  await keptRecording(storage, activityNow() - WEEKS, null);
+  const store = new ActivityStore(storage, activityConnection, () => id(712), () => {}, activityNow);
+  await store.initialize();
+  assert.equal(store.getSnapshot().kept[0].stale?.savable, false);
+  await assert.rejects(store.saveKeptRecording(store.getSnapshot().kept[0].id));
+  assert.equal(store.getSnapshot().rows.length, 0);
+});
+
+test('activities: a kept recording still going on (last fix minutes ago) is resumed as before (#4745)', async () => {
+  const { ActivityStore } = await import('../src/features/activities/data/ActivityStore.ts');
+  const storage = memory();
+  const begun = activityNow() - 6 * 3_600_000; // began over four hours ago but is still recording
+  await keptRecording(storage, begun, activityNow() - 120_000);
+  const store = new ActivityStore(storage, activityConnection, () => id(713), () => {}, activityNow);
+  await store.initialize();
+  assert.notEqual(store.getSnapshot().session, null);
+  assert.equal(store.getSnapshot().kept.length, 0);
+});

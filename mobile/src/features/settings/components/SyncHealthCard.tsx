@@ -54,6 +54,7 @@ function useSetAsideQueues(): SetAsideQueue[] {
           : item.unreadable
             ? activityStore.discardUnreadable(item.id)
             : Promise.resolve(),
+      save: (item) => activityStore.saveKeptRecording(item.id),
       state: (item) =>
         item.unreadable ? 'failing' : activityRetryState(activityStore.getSnapshot(), item),
     });
@@ -152,6 +153,22 @@ export function SyncHealthCard() {
       setBusy(false);
     }
   }
+  async function save(item: FailedItem) {
+    const queue = queueOf(item);
+    if (!queue?.save) {
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      await queue.save(item);
+      setNotice('Recording saved');
+    } catch {
+      setNotice('Could not save that recording');
+    } finally {
+      setBusy(false);
+    }
+  }
   async function discard(item: FailedItem) {
     setDiscarding(null);
     const queue = queueOf(item);
@@ -181,6 +198,13 @@ export function SyncHealthCard() {
                   {itemDetail(item)}
                 </AppText>
                 <Stack direction="row">
+                  {item.saveable && (
+                    <AppButton
+                      title="Save to that day"
+                      disabled={busy}
+                      onPress={() => void save(item)}
+                    />
+                  )}
                   {!item.unreadable && (
                     <AppButton
                       title="Retry"
