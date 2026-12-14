@@ -53,4 +53,7 @@ export type MoreDetail =
   | 'more-trial-protein'
   | 'more-trial-streaks'
   | 'more-trial-race-times'
-  | 'more-trial-weekly-reality-check';
+  | 'more-trial-weekly-reality-check'
+  | 'more-trial-rep-records'
+  | 'more-trial-record-age'
+  | 'more-trial-sleep-debt';
