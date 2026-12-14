@@ -81,8 +81,6 @@ describe.skipIf(!canRun)('team week (#4718)', () => {
       `UPDATE friend_challenge_members SET responded_at = ($3::date::timestamp AT TIME ZONE $4) + ($5 || ' minutes')::interval
        WHERE challenge_id = $1 AND user_id = $2 AND state = 'left'`, [id, userId, day, tz, String(minutes)])
   }
-  const unfriend = (a: string, b: string) =>
-    pool.query(`DELETE FROM friendships WHERE (requester_id = $1 AND addressee_id = $2) OR (requester_id = $2 AND addressee_id = $1)`, [a, b])
   const dates = async (id: string) =>
     (await pool.query(`SELECT to_char(starts_on, 'YYYY-MM-DD') AS s, to_char(ends_on, 'YYYY-MM-DD') AS e FROM friend_challenges WHERE id = $1`, [id])).rows[0] as { s: string; e: string }
 
