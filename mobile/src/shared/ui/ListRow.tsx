@@ -23,6 +23,7 @@ export function ListRow({
   divider = true,
   checked,
   expanded,
+  disabledHint = 'Coming soon',
 }: {
   title: string;
   /** 'danger' draws the title red, for a destructive row. */
@@ -44,6 +45,8 @@ export function ListRow({
   checked?: boolean;
   /** For a row that opens and closes something beneath it: read out as expanded or collapsed. */
   expanded?: boolean;
+  /** Spoken reason a disabled, pressable row is dimmed. */
+  disabledHint?: string;
 }) {
   const { theme } = useTheme();
   const gesture = useContext(RowGestureContext);
@@ -91,7 +94,7 @@ export function ListRow({
     <Pressable
       accessibilityRole={checked === undefined ? 'button' : 'checkbox'}
       accessibilityLabel={accessibilityLabel ?? title}
-      accessibilityHint={disabled ? 'Coming soon' : [accessibilityLabel ? undefined : subtitle, warning].filter(Boolean).join('. ') || undefined}
+      accessibilityHint={disabled ? disabledHint || undefined : [accessibilityLabel ? undefined : subtitle, warning].filter(Boolean).join('. ') || undefined}
       accessibilityState={{ disabled, checked, expanded }}
       disabled={disabled}
       onPress={() => {

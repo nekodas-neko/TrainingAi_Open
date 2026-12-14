@@ -33,6 +33,47 @@ function Problem({ controls, id }: { controls: Controls; id: string }) {
   ) : null;
 }
 
+/** The confirm sheet every challenge action that can't be taken back (or sends invites) goes through. */
+function ConfirmSheet({
+  visible,
+  sheetTitle,
+  title,
+  message,
+  confirmLabel,
+  danger,
+  busy,
+  onConfirm,
+  onClose,
+}: {
+  visible: boolean;
+  sheetTitle: string;
+  title: string;
+  message: string;
+  confirmLabel: string;
+  danger?: boolean;
+  busy: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet visible={visible} title={sheetTitle} onClose={onClose}>
+      <ConfirmationCard
+        title={title}
+        message={message}
+        confirmLabel={confirmLabel}
+        cancelLabel="Keep it"
+        danger={danger}
+        busy={busy}
+        onConfirm={() => {
+          onClose();
+          onConfirm();
+        }}
+        onCancel={onClose}
+      />
+    </Sheet>
+  );
+}
+
 function Header({ challenge, note }: { challenge: ChallengeSummary; note: string }) {
   return (
     <Stack gap="xxs">
@@ -50,6 +91,7 @@ function Header({ challenge, note }: { challenge: ChallengeSummary; note: string
 /** An invite: who asked, what it measures, and Accept or Decline. */
 export function InviteCard({ challenge, controls }: { challenge: ChallengeSummary; controls: Controls }) {
   const busy = controls.busyKey === challenge.id;
+  const [declining, setDeclining] = useState(false);
   return (
     <Card>
       <Stack gap="md">
@@ -62,10 +104,21 @@ export function InviteCard({ challenge, controls }: { challenge: ChallengeSummar
             <AppButton title="Accept" busy={busy} disabled={controls.busyKey !== null} onPress={() => controls.onAccept(challenge.id)} />
           </Stack>
           <Stack style={{ flex: 1 }}>
-            <AppButton title="Decline" variant="surface" disabled={controls.busyKey !== null} onPress={() => controls.onDecline(challenge.id)} />
+            <AppButton title="Decline" variant="surface" disabled={controls.busyKey !== null} onPress={() => setDeclining(true)} />
           </Stack>
         </Stack>
         <Problem controls={controls} id={challenge.id} />
+        <ConfirmSheet
+          visible={declining}
+          sheetTitle="Decline challenge"
+          title="Decline this challenge?"
+          message={`${challenge.creatorName} will see that you said no.`}
+          confirmLabel="Decline"
+          danger
+          busy={busy}
+          onConfirm={() => controls.onDecline(challenge.id)}
+          onClose={() => setDeclining(false)}
+        />
       </Stack>
     </Card>
   );
@@ -116,6 +169,8 @@ export function ChallengeCard({
   const rows = board.data?.rows ?? [];
   const busy = controls.busyKey === challenge.id;
   const [confirming, setConfirming] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [rematching, setRematching] = useState(false);
   return (
     <Card>
       <Stack gap="md">
@@ -137,13 +192,13 @@ export function ChallengeCard({
             icon="refresh"
             disabled={controls.busyKey !== null || rematchInvitees(rows).length === 0}
             busy={busy}
-            onPress={() => controls.onRematch(challenge.metric, rematchInvitees(rows))}
+            onPress={() => setRematching(true)}
           />
         ) : challenge.isCreator ? (
           // The creator's own challenge is ended, not left: the button keeps Leave's place.
           <AppButton title="Cancel challenge" variant="ghost" disabled={controls.busyKey !== null} busy={busy} onPress={() => setConfirming(true)} />
         ) : (
-          <AppButton title="Leave challenge" variant="ghost" disabled={controls.busyKey !== null} busy={busy} onPress={() => controls.onLeave(challenge.id)} />
+          <AppButton title="Leave challenge" variant="ghost" disabled={controls.busyKey !== null} busy={busy} onPress={() => setLeaving(true)} />
         )}
         <Problem controls={controls} id={challenge.id} />
         <Sheet visible={confirming} title="Cancel challenge" onClose={() => setConfirming(false)}>
@@ -161,6 +216,27 @@ export function ChallengeCard({
             onCancel={() => setConfirming(false)}
           />
         </Sheet>
+        <ConfirmSheet
+          visible={leaving}
+          sheetTitle="Leave challenge"
+          title="Leave this challenge?"
+          message="Your score stops counting."
+          confirmLabel="Leave challenge"
+          danger
+          busy={busy}
+          onConfirm={() => controls.onLeave(challenge.id)}
+          onClose={() => setLeaving(false)}
+        />
+        <ConfirmSheet
+          visible={rematching}
+          sheetTitle="Rematch"
+          title="Start a rematch with the same friends?"
+          message="They’ll get an invite."
+          confirmLabel="Start rematch"
+          busy={busy}
+          onConfirm={() => controls.onRematch(challenge.metric, rematchInvitees(rows))}
+          onClose={() => setRematching(false)}
+        />
       </Stack>
     </Card>
   );

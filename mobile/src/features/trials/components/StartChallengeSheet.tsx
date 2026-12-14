@@ -39,6 +39,7 @@ export function StartChallengeSheet({
     // Opening on another friend starts a fresh pick.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, startWith]);
+  const limitText = `Up to ${CHALLENGE_MAX_MEMBERS - 1} friends per challenge`;
   const full = picked.length >= CHALLENGE_MAX_MEMBERS - 1;
   const toggle = (id: string) =>
     setPicked((now) => (now.includes(id) ? now.filter((other) => other !== id) : now.length >= CHALLENGE_MAX_MEMBERS - 1 ? now : [...now, id]));
@@ -78,9 +79,15 @@ export function StartChallengeSheet({
               onPress={() => toggle(friend.id)}
               accessibilityLabel={`${on ? 'Remove' : 'Invite'} ${friend.name}`}
               divider={index < friends.length - 1}
+              disabledHint={!on && full ? limitText : ''}
             />
           );
         })}
+        {full && (
+          <AppText variant="caption" tone="muted">
+            {limitText}
+          </AppText>
+        )}
         {writes.problem && (
           <AppText variant="micro" tone="danger" accessibilityRole="alert">
             {writes.problem.text}

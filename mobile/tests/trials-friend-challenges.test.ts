@@ -257,3 +257,31 @@ test('a summary whose creator is no longer a friend arrives without an id and re
   assert.equal(parsed.creatorId, null);
   assert.equal(parsed.creatorName, 'A friend');
 });
+
+test('Decline, Leave and Rematch each open a confirm sheet and act only from its confirm button (#4713)', () => {
+  const cards = readFileSync(join(import.meta.dirname, '../src/features/trials/components/ChallengeCards.tsx'), 'utf8');
+  assert.match(cards, /title="Decline"[^>]*onPress=\{\(\) => setDeclining\(true\)\}/, 'Decline only opens the sheet');
+  assert.match(cards, /title="Leave challenge"[^>]*onPress=\{\(\) => setLeaving\(true\)\}/, 'Leave only opens the sheet');
+  assert.match(cards, /title="Rematch"[\s\S]*?onPress=\{\(\) => setRematching\(true\)\}/, 'Rematch only opens the sheet');
+  assert.equal((cards.match(/controls\.onDecline\(/g) ?? []).length, 1);
+  assert.equal((cards.match(/controls\.onLeave\(/g) ?? []).length, 1);
+  assert.equal((cards.match(/controls\.onRematch\(/g) ?? []).length, 1);
+  for (const call of ['onConfirm={() => controls.onDecline(', 'onConfirm={() => controls.onLeave(', 'onConfirm={() => controls.onRematch(']) {
+    assert.ok(cards.includes(call), `${call} is wired to a confirm`);
+  }
+  assert.match(cards, /Leave this challenge\?/);
+  assert.match(cards, /Your score stops counting/);
+  assert.match(cards, /Decline this challenge\?/);
+  assert.match(cards, /Start a rematch with the same friends\?/);
+  assert.match(cards, /They’ll get an invite/);
+  assert.match(cards, /cancelLabel="Keep it"/);
+});
+
+test('the challenge picker says why rows are dimmed at three friends, spoken and in one visible line', () => {
+  const sheet = readFileSync(join(import.meta.dirname, '../src/features/trials/components/StartChallengeSheet.tsx'), 'utf8');
+  assert.match(sheet, /Up to \$\{CHALLENGE_MAX_MEMBERS - 1\} friends per challenge/);
+  assert.match(sheet, /disabledHint=\{!on && full \? limitText : ''\}/, 'dimmed rows speak the reason');
+  assert.match(sheet, /\{full && \(\s*<AppText variant="caption" tone="muted">\s*\{limitText\}/, 'and one muted line shows only at the limit');
+  const row = readFileSync(join(import.meta.dirname, '../src/shared/ui/ListRow.tsx'), 'utf8');
+  assert.match(row, /disabled \? disabledHint \|\| undefined/);
+});
