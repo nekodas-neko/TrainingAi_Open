@@ -183,6 +183,27 @@ export const TRIALS = [
       'Your past deload weeks, planned and early, each with the best estimated one-rep max of your main lifts and your resting heart rate and HRV in the 2 weeks before and the 2 weeks after.',
     screen: 'more-trial-deload-lookback',
   },
+  {
+    id: 'readiness-lifts',
+    name: 'Readiness and lifts',
+    sentence:
+      'Your lifting days of the last 180 days grouped by that morning’s readiness band, with how strong your lifts were against your own usual and your average set heart rate in each.',
+    screen: 'more-trial-readiness-lifts',
+  },
+  {
+    id: 'best-time',
+    name: 'Best time to train',
+    sentence:
+      'Your completed sessions of the last 180 days grouped by the time of day you started and by weekday, with how strong your lifts were against your own usual and your average set heart rate in each.',
+    screen: 'more-trial-best-time',
+  },
+  {
+    id: 'last-meal',
+    name: 'Last meal to bedtime',
+    sentence:
+      'The last 30 nights grouped by the gap between your last food and falling asleep (under 2 hours, 2 to 4 hours, over 4 hours), with the time to fall asleep, your lowest heart rate and HRV in each.',
+    screen: 'more-trial-last-meal',
+  },
 ] as const satisfies readonly TrialDef[];
 
 export type TrialId = (typeof TRIALS)[number]['id'];

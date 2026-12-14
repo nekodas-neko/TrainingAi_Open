@@ -59,4 +59,7 @@ export type MoreDetail =
   | 'more-trial-sleep-debt'
   | 'more-trial-weekday-weekend'
   | 'more-trial-supplement-adherence'
-  | 'more-trial-deload-lookback';
+  | 'more-trial-deload-lookback'
+  | 'more-trial-readiness-lifts'
+  | 'more-trial-best-time'
+  | 'more-trial-last-meal';

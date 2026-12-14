@@ -77,6 +77,11 @@ export const TRIAL_VIEWS: Record<TrialId, () => View[]> = {
   'supplement-adherence': () => [],
   // The sessions and lifts are held in memory only; the year of body rows (resting heart rate, HRV) is shared.
   'deload-lookback': yearRows,
+  // The lifting sessions, the nights and their food times are each held in memory only (their specs save nothing), so a
+  // trial turned off has no saved copy to forget; its own switch and note are the hub's.
+  'readiness-lifts': () => [],
+  'best-time': () => [],
+  'last-meal': () => [],
 };
 
 const viewKey = (view: View) => JSON.stringify([view.path, view.query ?? null, view.queryMatches ? 'matches' : null]);

@@ -198,10 +198,13 @@ const DEFAULT_MIN_N = 20
 /** The server's sentence when a view has too few paired days and no wording of its own. */
 export const GENERIC_INSUFFICIENT_INSIGHT = 'Not enough paired data yet.'
 
+/** Days a bucket or group needs before its average is claimed. `correlationInsight`'s default and `groupedComparison`'s floor. */
+export const MIN_GROUP_N = 5
+
 export function correlationInsight(
   buckets: CorrelationBucket[],
   render: (best: CorrelationBucket, worst: CorrelationBucket) => string,
-  minCount = 5,
+  minCount = MIN_GROUP_N,
   texts?: { insufficient?: string; noDifference?: string },
   opts?: CorrelationOptions,
 ): CorrelationResult {
