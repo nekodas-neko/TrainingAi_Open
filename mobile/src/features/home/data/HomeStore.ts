@@ -81,6 +81,11 @@ export function sharesKey(older: Operation, newer: Operation) {
   }
   return HOME_ROW_KEYS[older.kind] === 'date' && 'date' in older && 'date' in newer && older.date === newer.date;
 }
+// A set-aside preference change that a newer one replaces only in part keeps the fields it set that
+// the newer one did not, still listed in Sync health under the same label. So the notice says
+// "partly", never that the whole change was replaced (#4736). Names the kind, never a value.
+const PARTLY_REPLACED_NOTICE =
+  'An older preference change was partly replaced by a newer entry. The fields the newer one did not set are still kept.';
 const entryName = (op: Operation) =>
   op.kind === 'mood'
     ? 'mood entry'
@@ -105,14 +110,18 @@ function withoutReplaced(
       kept.push(op);
       continue;
     }
-    setAside = addNotice(setAside, replacedNotice(entryName(op)));
+    let rest: Record<string, unknown> = {};
     if (op.kind === 'preferences' && newer.kind === 'preferences') {
-      const rest = Object.fromEntries(
+      rest = Object.fromEntries(
         Object.entries(op.payload).filter(([field]) => !(field in newer.payload)),
       );
-      if (Object.keys(rest).length) {
-        kept.push({ ...op, payload: rest });
-      }
+    }
+    setAside = addNotice(
+      setAside,
+      Object.keys(rest).length ? PARTLY_REPLACED_NOTICE : replacedNotice(entryName(op)),
+    );
+    if (op.kind === 'preferences' && Object.keys(rest).length) {
+      kept.push({ ...op, payload: rest });
     }
   }
   return { operations: kept, setAside };
@@ -537,7 +546,10 @@ export class HomeStore {
                 ? [{ ...target, payload: rest }]
                 : [],
           ),
-          setAside: addNotice(state.setAside, replacedNotice(entryName(target))),
+          setAside: addNotice(
+            state.setAside,
+            Object.keys(rest).length ? PARTLY_REPLACED_NOTICE : replacedNotice(entryName(target)),
+          ),
         };
       }
       return {

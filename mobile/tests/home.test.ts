@@ -1378,6 +1378,45 @@ test('an older set-aside preference is dropped when a newer one for that field i
   assert.equal(store.getSnapshot().preferences.energyHeroSize, 'small');
 });
 
+// #4736: a newer preference that sets only some of an older set-aside one's fields leaves the rest
+// of it listed under the same label, so the notice says "partly", not that the change was replaced.
+test('a set-aside preference partly replaced keeps the rest, and the notice says so (#4736)', async () => {
+  const f = fixture();
+  const store = f.make();
+  await store.initialize();
+  await setAsideThen(f, store, () =>
+    store.savePreferences({ energyHeroSize: 'large', homeWidgets: ['steps'] } as never),
+  );
+  await store.savePreferences({ energyHeroSize: 'small' } as never);
+  await store.sync();
+  assert.equal(store.failed().length, 1, 'the field the newer one did not set is still set aside');
+  const notice = store.getSnapshot().setAside.join(' ');
+  assert.match(notice, /partly replaced/);
+  assert.match(notice, /still kept/);
+  assert.doesNotMatch(notice, /large|small|steps/, 'names the kind, not a value');
+  assert.doesNotMatch(notice, /was replaced by a newer entry and not sent/);
+  assert.equal(f.preferences.energyHeroSize, 'small');
+});
+
+test('Retry of a partly replaced preference says so too (#4736)', async () => {
+  const f = fixture();
+  const store = f.make();
+  await store.initialize();
+  await setAsideThen(f, store, () =>
+    store.savePreferences({ energyHeroSize: 'large', homeWidgets: ['steps'] } as never),
+  );
+  const older = store.failed()[0].id;
+  f.online(false);
+  await store.savePreferences({ energyHeroSize: 'small' } as never);
+  await store.retryRejected(older);
+  assert.match(store.getSnapshot().setAside.join(' '), /partly replaced/);
+  assert.equal(store.failed().length, 1, 'the field only the older change set is still kept');
+  f.online(true);
+  await store.sync();
+  assert.equal(f.preferences.energyHeroSize, 'small', 'the server ends on the newer value');
+  assert.equal(f.preferences.homeWidgets, undefined, 'the kept remainder is not sent until Retry');
+});
+
 test('a set-aside preference stays out of the refresh overlay, so the screen shows the accepted value (#4726)', async () => {
   const f = fixture();
   f.preferences.energyHeroSize = 'small';
