@@ -91,6 +91,9 @@ export function SleepDebtTrialScreen({ onBack }: { onBack: () => void }) {
                   setEditing(false);
                 }}
               />
+              {needMinutes !== null && (
+                <AppButton title="Cancel" variant="ghost" accessibilityLabel="Cancel, keep your current target" onPress={() => setEditing(false)} />
+              )}
               {need.saveFailed && <AppText tone="muted">Couldn’t save that. It was not saved on this phone. Try it again.</AppText>}
             </Card>
           ) : (

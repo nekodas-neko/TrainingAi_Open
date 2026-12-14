@@ -64,7 +64,11 @@ export function setPaused(state: SleepNeedState, paused: boolean, today: string)
   return { ...state, pauses: state.pauses.map((p) => (p.to === null ? { ...p, to: p.from > today ? p.from : today } : p)) };
 }
 
-const inPause = (pauses: readonly Pause[], date: string) => pauses.some((p) => date >= p.from && (p.to === null || date <= p.to));
+/**
+ * A night is dated the day it ended. The night that ended on the day a pause began was slept before it,
+ * so it stays in; the pause leaves out the nights that end after its first day, up to its last day.
+ */
+const inPause = (pauses: readonly Pause[], date: string) => pauses.some((p) => date > p.from && (p.to === null || date <= p.to));
 
 export type SleepNight = {
   date: string;
