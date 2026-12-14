@@ -149,6 +149,10 @@ export type ChallengeMemberState = 'invited' | 'accepted'
 export interface FriendChallengeSummary {
   id: string
   metric: 'sessions' | 'volume'
+  /** `compete` is a challenge with a scoreboard; `team` is a team week (#4718). */
+  mode: 'compete' | 'team'
+  /** A team week's shared target (sessions, or kg); `null` for a compete challenge. */
+  target: number | null
   /** Local dates, `YYYY-MM-DD`: seven days, both ends included. */
   startsOn: string
   endsOn: string
@@ -179,9 +183,23 @@ export interface ChallengeScoreRow {
   score: number | null
 }
 
-/** `GET /api/friends/challenges/:id`. Rows are highest first; ties share a `rank`. */
+/** `GET /api/friends/challenges?id=` for a compete challenge. Rows are highest first; ties share a `rank`. */
 export interface FriendChallengeScoreboard {
   challenge: FriendChallengeSummary
   rows: Array<ChallengeScoreRow & { rank: number | null }>
+  asOf: string
+}
+
+/** The same read for a team week (#4718): the group total against the target, and nothing about any
+ *  one person. There is no `rows`, so no name, rank or per-person figure can be in it. */
+export interface TeamWeekScoreboard {
+  challenge: FriendChallengeSummary
+  total: number
+  target: number
+  reached: boolean
+  /** Days still to train, today included; 0 once it is over. */
+  daysLeft: number
+  /** Accepted members, the viewer included. */
+  memberCount: number
   asOf: string
 }

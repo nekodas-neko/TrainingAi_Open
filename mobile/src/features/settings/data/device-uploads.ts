@@ -109,6 +109,24 @@ export function unsavedNote(readings: number, samples: number) {
   return `Not saved on this phone yet: ${parts.join(' and ')} (the phone could not read its saved queue).`;
 }
 
+/** Readings or samples an account change dropped from memory (#4727); null when none. */
+export function lostNote(readings: number, samples: number) {
+  const parts = [
+    readings > 0 ? `${formatCount(readings)} ${readings === 1 ? 'weigh-in' : 'weigh-ins'}` : null,
+    samples > 0 ? `${formatCount(samples)} heart-rate ${samples === 1 ? 'sample' : 'samples'}` : null,
+  ].filter(Boolean);
+  return parts.length ? `${parts.join(' and ')} could not be saved on this phone.` : null;
+}
+
+/** The count dropped by an account change, for the dismissible note. */
+export function useLost(session: { subscribe: QueuedSource['subscribe']; getSnapshot: () => { lost: number } } | null) {
+  return useSyncExternalStore(
+    session?.subscribe ?? noSubscribe,
+    () => session?.getSnapshot().lost ?? 0,
+    () => 0,
+  );
+}
+
 type Queue = readonly object[];
 /** What every counted store has waiting; the one place the Data & Sync tally is defined. */
 export type PendingSources = {

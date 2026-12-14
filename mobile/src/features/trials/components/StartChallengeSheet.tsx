@@ -1,9 +1,18 @@
 import { useEffect, useState } from 'react';
-import { AppButton, AppText, Avatar, Icon, ListRow, SegmentedControl, Sheet, Stack } from '../../../shared/ui';
+import { AppButton, AppText, Avatar, Icon, ListRow, NumericStepper, SegmentedControl, Sheet, Stack } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { CHALLENGE_MAX_MEMBERS, type ChallengeMetric } from '@trainingai/shared/validation/friend-challenges';
+import { CHALLENGE_MAX_MEMBERS, type ChallengeMetric, type ChallengeMode } from '@trainingai/shared/validation/friend-challenges';
 import type { acceptedFriends } from '../data/friend-compare';
-import { METRIC_LABEL, metricSentence } from '../data/friend-challenges';
+import {
+  METRIC_LABEL,
+  MODE_LABEL,
+  TEAM_METRIC_SENTENCE,
+  TEAM_TARGET_MAX,
+  TEAM_TARGET_START,
+  TEAM_TARGET_STEP,
+  TEAM_WEEK_MAX_INVITEES,
+  metricSentence,
+} from '../data/friend-challenges';
 import { useChallengeWrites } from '../data/useFriendChallenges';
 
 type Friend = ReturnType<typeof acceptedFriends>[number];
@@ -28,23 +37,40 @@ export function StartChallengeSheet({
 }) {
   const { theme } = useTheme();
   const writes = useChallengeWrites();
+  const [mode, setMode] = useState<ChallengeMode>('compete');
   const [metric, setMetric] = useState<ChallengeMetric>('sessions');
+  const [target, setTarget] = useState(String(TEAM_TARGET_START.sessions));
   const [picked, setPicked] = useState<string[]>([]);
   useEffect(() => {
     if (visible) {
       setPicked(startWith ? [startWith] : []);
+      setMode('compete');
       setMetric('sessions');
+      setTarget(String(TEAM_TARGET_START.sessions));
       writes.clearProblem();
     }
     // Opening on another friend starts a fresh pick.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, startWith]);
-  const limitText = `Up to ${CHALLENGE_MAX_MEMBERS - 1} friends per challenge`;
-  const full = picked.length >= CHALLENGE_MAX_MEMBERS - 1;
+  const team = mode === 'team';
+  const limit = team ? TEAM_WEEK_MAX_INVITEES : CHALLENGE_MAX_MEMBERS - 1;
+  const limitText = `Up to ${limit} friends per ${team ? 'team week' : 'challenge'}`;
+  const full = picked.length >= limit;
+  const targetNumber = Math.round(Number(target.trim()));
+  const targetOk = Number.isFinite(targetNumber) && targetNumber >= 1 && targetNumber <= TEAM_TARGET_MAX[metric];
   const toggle = (id: string) =>
-    setPicked((now) => (now.includes(id) ? now.filter((other) => other !== id) : now.length >= CHALLENGE_MAX_MEMBERS - 1 ? now : [...now, id]));
+    setPicked((now) => (now.includes(id) ? now.filter((other) => other !== id) : now.length >= limit ? now : [...now, id]));
+  const changeMode = (next: ChallengeMode) => {
+    setMode(next);
+    // A team week holds fewer friends: keep the first ones picked.
+    if (next === 'team') setPicked((now) => now.slice(0, TEAM_WEEK_MAX_INVITEES));
+  };
+  const changeMetric = (next: ChallengeMetric) => {
+    setMetric(next);
+    setTarget(String(TEAM_TARGET_START[next]));
+  };
   const start = async () => {
-    if (await writes.run('create', 'create', (actions) => actions.create(metric, picked))) {
+    if (await writes.run('create', 'create', (actions) => actions.create(metric, picked, team ? { target: targetNumber } : undefined))) {
       onStarted?.();
       onClose();
     }
@@ -52,20 +78,41 @@ export function StartChallengeSheet({
   return (
     <Sheet visible={visible} title="Start a challenge" onClose={onClose}>
       <Stack gap="md">
+        <AppText variant="label">Compete or team?</AppText>
+        <SegmentedControl
+          label="Compete or team"
+          value={mode}
+          onChange={changeMode}
+          options={[
+            { value: 'compete', label: MODE_LABEL.compete },
+            { value: 'team', label: MODE_LABEL.team },
+          ]}
+        />
         <AppText variant="label">Measure</AppText>
         <SegmentedControl
           label="Challenge measure"
           value={metric}
-          onChange={setMetric}
+          onChange={changeMetric}
           options={[
             { value: 'sessions', label: METRIC_LABEL.sessions },
             { value: 'volume', label: METRIC_LABEL.volume },
           ]}
         />
         <AppText variant="caption" tone="muted">
-          {metricSentence(metric)}. Seven days from today, counted from finished workouts.
+          {team ? TEAM_METRIC_SENTENCE[metric] : metricSentence(metric)}. Seven days from today, counted from finished workouts.
         </AppText>
-        <AppText variant="label">Friends ({picked.length} of {CHALLENGE_MAX_MEMBERS - 1})</AppText>
+        {team && (
+          <NumericStepper
+            label={metric === 'sessions' ? 'Target (workouts)' : 'Target (kg)'}
+            value={target}
+            onChange={setTarget}
+            step={TEAM_TARGET_STEP[metric]}
+            min={1}
+            max={TEAM_TARGET_MAX[metric]}
+            disabled={writes.busyKey !== null}
+          />
+        )}
+        <AppText variant="label">Friends ({picked.length} of {limit})</AppText>
         {friends.map((friend, index) => {
           const on = picked.includes(friend.id);
           return (
@@ -94,11 +141,13 @@ export function StartChallengeSheet({
           </AppText>
         )}
         <AppText variant="caption" tone="muted">
-          Everyone in it sees each other’s one figure for the seven days, nothing else. They can say no, and it ends for anyone who stops being your friend.
+          {team
+            ? 'Everyone’s training fills one bar. Nobody sees anyone’s own figure, only the group total, and training counts from the moment someone says yes. With two of you, each can work out the other’s total. They can say no, and it ends for anyone who stops being your friend.'
+            : 'Everyone in it sees each other’s one figure for the seven days, nothing else. They can say no, and it ends for anyone who stops being your friend.'}
         </AppText>
         <AppButton
-          title="Start challenge"
-          disabled={picked.length === 0}
+          title={team ? 'Start team week' : 'Start challenge'}
+          disabled={picked.length === 0 || (team && !targetOk)}
           busy={writes.busyKey === 'create'}
           onPress={() => void start()}
         />

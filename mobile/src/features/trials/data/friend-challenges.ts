@@ -1,7 +1,16 @@
 import { plural } from '@trainingai/shared/format/plural';
-import { formatVolumeKg } from '@trainingai/shared/format/number';
+import { formatCount, formatVolumeKg } from '@trainingai/shared/format/number';
 import { daysBetweenDateStrs } from '@trainingai/shared/date-utils';
-import { CHALLENGE_MAX_MEMBERS, CHALLENGE_METRICS, CreateChallengeBodySchema, type ChallengeMetric } from '@trainingai/shared/validation/friend-challenges';
+import {
+  CHALLENGE_MAX_MEMBERS,
+  CHALLENGE_METRICS,
+  CHALLENGE_MODES,
+  CreateChallengeBodySchema,
+  TEAM_TARGET_MAX,
+  TEAM_WEEK_MAX_INVITEES,
+  type ChallengeMetric,
+  type ChallengeMode,
+} from '@trainingai/shared/validation/friend-challenges';
 import { z } from 'zod';
 import type { WorkoutResources } from '../../workouts/data/WorkoutResources.ts';
 import { ApiError } from '../../account/api/client.ts';
@@ -15,6 +24,9 @@ import { TrainerRefusal, unconfirmed } from './trainer-actions.ts';
 export const challengeSummarySchema = z.object({
   id: z.uuid(),
   metric: z.enum(CHALLENGE_METRICS),
+  // An older server sends neither: that is a compete challenge.
+  mode: z.enum(CHALLENGE_MODES).default('compete'),
+  target: z.number().int().positive().nullable().default(null),
   startsOn: z.string(),
   endsOn: z.string(),
   myState: z.enum(['invited', 'accepted']),
@@ -45,11 +57,26 @@ export const challengesSpec = {
   schema: z.object({ challenges: z.array(challengeSummarySchema), asOf: z.string() }),
 };
 
+/** A team week's answer (#4718): the group total against the target, and no row for any one person. */
+export const teamWeekSchema = z.object({
+  challenge: challengeSummarySchema,
+  total: z.number().nonnegative(),
+  target: z.number().int().positive(),
+  reached: z.boolean(),
+  daysLeft: z.number().int().nonnegative(),
+  memberCount: z.number().int().nonnegative(),
+  asOf: z.string(),
+});
+export type TeamWeek = z.infer<typeof teamWeekSchema>;
+
+const competeBoardSchema = z.object({ challenge: challengeSummarySchema, rows: z.array(challengeRowSchema), asOf: z.string() });
+
+/** One path and query, two answers: a compete challenge's rows, or a team week's total. */
 export const scoreboardSpec = (id: string) => ({
   path: CHALLENGES_PATH,
   query: { id },
   ttl: 30000,
-  schema: z.object({ challenge: challengeSummarySchema, rows: z.array(challengeRowSchema), asOf: z.string() }),
+  schema: z.union([competeBoardSchema, teamWeekSchema]),
 });
 
 /** Every saved copy of the list and of every scoreboard: what turning the trial off or unfriending forgets. */
@@ -66,6 +93,50 @@ export const metricSentence = (metric: ChallengeMetric) => METRIC_SENTENCE[metri
 export function scoreText(metric: ChallengeMetric, score: number | null): string {
   if (score === null) return 'Not joined yet';
   return metric === 'sessions' ? plural(score, 'workout', 'workouts') : formatVolumeKg(score);
+}
+
+export const MODE_LABEL: Record<ChallengeMode, string> = { compete: 'Compete', team: 'Team' };
+/** A team week is a shared bar, so its words never say "most" or "win". */
+export const TEAM_METRIC_SENTENCE: Record<ChallengeMetric, string> = {
+  sessions: 'Finished workouts between you, against one shared target',
+  volume: 'Weight lifted between you, against one shared target',
+};
+/** The start sheet's first target for each measure, and how far one tap on the stepper moves it. */
+export const TEAM_TARGET_START: Record<ChallengeMetric, number> = { sessions: 10, volume: 20000 };
+export const TEAM_TARGET_STEP: Record<ChallengeMetric, number> = { sessions: 1, volume: 1000 };
+export { TEAM_TARGET_MAX, TEAM_WEEK_MAX_INVITEES };
+
+/** The target alone: `12 sessions`, `4,000 kg`. */
+export function teamTargetText(metric: ChallengeMetric, target: number): string {
+  return metric === 'sessions' ? plural(target, 'session', 'sessions') : formatVolumeKg(target);
+}
+
+/** How far the group is: `3 of 12 sessions`, `800 of 4,000 kg`. */
+export function teamProgressText(metric: ChallengeMetric, total: number, target: number): string {
+  return `${formatCount(total)} of ${teamTargetText(metric, target)}`;
+}
+
+/** The days a running team week has left, and `Reached` once the target is met. */
+export function teamNote(week: Pick<TeamWeek, 'reached' | 'daysLeft'>, finished: boolean): string {
+  if (week.reached) return 'Reached';
+  if (finished) return 'Finished';
+  return week.daysLeft <= 1 ? 'Last day' : `${plural(week.daysLeft, 'day', 'days')} left`;
+}
+
+/** Shown on the card, not only in the start sheet, when a week is down to two counted people: with
+ *  only two, one can subtract their own figure and read the other's. Null with three or more. */
+export function teamTwoNote(week: Pick<TeamWeek, 'memberCount'>): string | null {
+  return week.memberCount <= 2 ? 'With two of you, each can work out the other’s total.' : null;
+}
+
+/** What a screen reader says for the card: the group, never a person. */
+export function teamSpoken(metric: ChallengeMetric, week: TeamWeek, finished: boolean): string {
+  const state = week.reached
+    ? 'Target reached.'
+    : finished
+      ? 'Ended without reaching the target.'
+      : `${week.daysLeft <= 1 ? 'Last day' : `${plural(week.daysLeft, 'day', 'days')} left`}.`;
+  return `Team week, ${plural(week.memberCount, 'person', 'people')}. ${teamProgressText(metric, week.total, week.target)}. ${state}`;
 }
 
 /** `Sat 12 Dec – Fri 18 Dec`-style, without a year, from the two local dates the server gave. */
@@ -175,11 +246,18 @@ export class FriendChallengeActions {
   }
 
   /** Start a challenge with these friends (ids the friends list gave). Also the rematch. */
-  create(metric: ChallengeMetric, inviteeIds: readonly string[]) {
+  create(metric: ChallengeMetric, inviteeIds: readonly string[], team?: { target: number }) {
     return this.once(async () => {
-      const body = CreateChallengeBodySchema.safeParse({ metric, inviteeIds });
-      if (!body.success) throw new TrainerRefusal('Pick a measure and one to four friends. Nothing was sent.');
-      await this.send('POST', CHALLENGES_PATH, body.data, [CHALLENGES_PATH]);
+      // A compete body is exactly what it always was; a team week adds its mode and target.
+      const body = CreateChallengeBodySchema.safeParse(team ? { metric, mode: 'team', target: team.target, inviteeIds } : { metric, inviteeIds });
+      if (!body.success) {
+        throw new TrainerRefusal(
+          team ? 'Pick a measure, a target and one to three friends. Nothing was sent.' : 'Pick a measure and one to four friends. Nothing was sent.',
+        );
+      }
+      // A compete body stays without `mode`, so a server that has not updated still takes it.
+      const sent = team ? body.data : { metric: body.data.metric, inviteeIds: body.data.inviteeIds };
+      await this.send('POST', CHALLENGES_PATH, sent, [CHALLENGES_PATH]);
       await this.resources.load(challengesSpec, true);
     });
   }

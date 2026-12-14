@@ -292,7 +292,7 @@ test('removing a friend drops the saved challenge list and every saved scoreboar
     accepted = { ...incoming, status: 'accepted' as const };
   await f.resources.replace(friendsSpec, { friendships: [accepted] });
   const challenge = {
-    id: id(60), metric: 'sessions' as const, startsOn: '2026-12-09', endsOn: '2026-12-15', myState: 'accepted' as const,
+    id: id(60), metric: 'sessions' as const, mode: 'compete' as const, target: null, startsOn: '2026-12-09', endsOn: '2026-12-15', myState: 'accepted' as const,
     finished: false, creatorId: own, creatorName: 'Me', isCreator: true, memberCount: 2,
   };
   await f.resources.replace(challengesSpec, { challenges: [challenge], asOf: '2026-12-12T00:00:00Z' });

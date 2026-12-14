@@ -15,6 +15,11 @@ import {
   daysLeftText,
   rematchInvitees,
   resultHeadline,
+  teamNote,
+  teamTwoNote,
+  teamProgressText,
+  teamSpoken,
+  teamWeekSchema,
   scoreText,
   scoreboardSpec,
   type ChallengeRow,
@@ -34,7 +39,7 @@ const refused = (status: number, message: string, busy = false) => {
   return error;
 };
 const summary = (over: Partial<ChallengeSummary> = {}): ChallengeSummary => ({
-  id: id(100), metric: 'sessions', startsOn: '2026-12-09', endsOn: '2026-12-15', myState: 'accepted', finished: false,
+  id: id(100), metric: 'sessions', mode: 'compete', target: null, startsOn: '2026-12-09', endsOn: '2026-12-15', myState: 'accepted', finished: false,
   creatorId: me, creatorName: 'Ada Test', isCreator: true, memberCount: 2, ...over,
 });
 const row = (userId: string, score: number | null, rank: number | null, over: Partial<ChallengeRow> = {}): ChallengeRow => ({
@@ -279,9 +284,89 @@ test('Decline, Leave and Rematch each open a confirm sheet and act only from its
 
 test('the challenge picker says why rows are dimmed at three friends, spoken and in one visible line', () => {
   const sheet = readFileSync(join(import.meta.dirname, '../src/features/trials/components/StartChallengeSheet.tsx'), 'utf8');
-  assert.match(sheet, /Up to \$\{CHALLENGE_MAX_MEMBERS - 1\} friends per challenge/);
+  assert.match(sheet, /Up to \$\{limit\} friends per \$\{team \? 'team week' : 'challenge'\}/);
+  assert.match(sheet, /const limit = team \? TEAM_WEEK_MAX_INVITEES : CHALLENGE_MAX_MEMBERS - 1/);
   assert.match(sheet, /disabledHint=\{!on && full \? limitText : ''\}/, 'dimmed rows speak the reason');
   assert.match(sheet, /\{full && \(\s*<AppText variant="caption" tone="muted">\s*\{limitText\}/, 'and one muted line shows only at the limit');
   const row = readFileSync(join(import.meta.dirname, '../src/shared/ui/ListRow.tsx'), 'utf8');
   assert.match(row, /disabled \? disabledHint \|\| undefined/);
+});
+
+// Team week (#4718): a shared target, answered as a group total.
+const week = (over: Record<string, unknown> = {}) => ({
+  challenge: summary({ mode: 'team', target: 12 }), total: 3, target: 12, reached: false, daysLeft: 5, memberCount: 3,
+  asOf: '2026-12-12T02:00:00.000Z', ...over,
+});
+
+test('a team week is started with its mode and target, and a compete challenge is sent exactly as before', async () => {
+  const f = fixture();
+  await f.resources.load(challengesSpec);
+  await f.actions.create('sessions', [ben], { target: 12 });
+  await f.actions.create('volume', [ben, cal]);
+  assert.deepEqual(writes(f).map((r) => r.body), [
+    { metric: 'sessions', mode: 'team', target: 12, inviteeIds: [ben] },
+    { metric: 'volume', inviteeIds: [ben, cal] },
+  ]);
+});
+
+test('a team week with a bad target or a fourth friend is refused before anything is sent', async () => {
+  const f = fixture();
+  for (const target of [0, -1, 1.5, 201]) await assert.rejects(f.actions.create('sessions', [ben], { target }), TrainerRefusal);
+  await assert.rejects(f.actions.create('volume', [ben], { target: 2_000_001 }), TrainerRefusal);
+  await assert.rejects(f.actions.create('sessions', [ben, cal, id(4), id(5)], { target: 12 }), TrainerRefusal);
+  assert.equal(writes(f).length, 0);
+});
+
+test('the team week answer has no row for any person, and a list from an older server reads as compete', () => {
+  assert.ok(teamWeekSchema.safeParse(week()).success);
+  const parsed = teamWeekSchema.parse(week({ rows: [row(ben, 5, 1)], name: 'Ben Test' }));
+  assert.equal('rows' in parsed, false, 'a stray row is dropped, never carried to the screen');
+  assert.equal(JSON.stringify(parsed).includes('Ben Test'), false);
+  const old = { ...summary(), mode: undefined, target: undefined };
+  const read = challengesSpec.schema.parse({ challenges: [old], asOf: 'x' }).challenges[0];
+  assert.deepEqual([read.mode, read.target], ['compete', null]);
+});
+
+test('the scoreboard path accepts either answer', async () => {
+  const f = fixture();
+  const spec = scoreboardSpec(id(100));
+  assert.ok(spec.schema.safeParse({ challenge: summary(), rows: [row(me, 3, 1)], asOf: 'x' }).success);
+  assert.ok(spec.schema.safeParse(week()).success);
+  assert.equal(spec.schema.safeParse({ challenge: summary() }).success, false);
+  void f;
+});
+
+test('team week words: N of M sessions or kg, days left, Reached, and a spoken summary with no person in it', () => {
+  assert.equal(teamProgressText('sessions', 3, 12), '3 of 12 sessions');
+  assert.equal(teamProgressText('sessions', 0, 1), '0 of 1 session');
+  assert.equal(teamProgressText('volume', 800, 4000), '800 of 4,000 kg');
+  assert.equal(teamTwoNote({ memberCount: 2 }), 'With two of you, each can work out the other’s total.');
+  assert.equal(teamTwoNote({ memberCount: 3 }), null);
+  assert.equal(teamNote({ reached: false, daysLeft: 5 }, false), '5 days left');
+  assert.equal(teamNote({ reached: false, daysLeft: 1 }, false), 'Last day');
+  assert.equal(teamNote({ reached: true, daysLeft: 2 }, false), 'Reached');
+  assert.equal(teamNote({ reached: true, daysLeft: 0 }, true), 'Reached');
+  assert.equal(teamNote({ reached: false, daysLeft: 0 }, true), 'Finished');
+  assert.equal(teamSpoken('sessions', week(), false), 'Team week, 3 people. 3 of 12 sessions. 5 days left.');
+  assert.equal(teamSpoken('sessions', week({ total: 12, reached: true }), false), 'Team week, 3 people. 12 of 12 sessions. Target reached.');
+  assert.equal(teamSpoken('sessions', week({ daysLeft: 0 }), true), 'Team week, 3 people. 3 of 12 sessions. Ended without reaching the target.');
+});
+
+test('the team week card draws one bar and no ranking, and the start sheet asks compete or team', () => {
+  const dir = join(import.meta.dirname, '../src/features/trials/components');
+  const cards = readFileSync(join(dir, 'ChallengeCards.tsx'), 'utf8');
+  const team = cards.slice(cards.indexOf('{week ? ('), cards.indexOf(') : board.data ? ('));
+  assert.match(team, /ProgressBar value=\{week\.total \/ week\.target\}/);
+  assert.match(team, /accessibilityLabel=\{teamSpoken\(/);
+  assert.doesNotMatch(team, /Rows|rank|row\.|name/, 'the team week branch names no one and ranks no one');
+  const sheet = readFileSync(join(dir, 'StartChallengeSheet.tsx'), 'utf8');
+  assert.match(sheet, /Compete or team\?/);
+  assert.match(sheet, /useState<ChallengeMode>\('compete'\)/, 'compete is the default');
+  assert.match(sheet, /TEAM_WEEK_MAX_INVITEES/);
+});
+
+test('the team start sheet caption says that with two people each can work out the other\u2019s total', () => {
+  const sheet = readFileSync(new URL('../src/features/trials/components/StartChallengeSheet.tsx', import.meta.url), 'utf8');
+  assert.match(sheet, /With two of you, each can work out the other’s total\./);
+  assert.match(sheet, /training counts from the moment someone says yes/);
 });

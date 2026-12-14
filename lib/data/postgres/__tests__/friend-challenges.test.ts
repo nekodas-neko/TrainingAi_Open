@@ -622,7 +622,7 @@ describe.skipIf(!canRun)('friends’ challenges (#4694)', () => {
     it('twelve creates at once aimed at one person leave at most ten pending invites', async () => {
       const { getDb } = await import('@/lib/data/postgres/client')
       const { createFriendChallenge } = await import('@/lib/data/postgres/slices/friend-challenges')
-      const results = await Promise.allSettled(CROWD.map(id => createFriendChallenge(getDb(), id, { metric: 'sessions', inviteeIds: [BEN] })))
+      const results = await Promise.allSettled(CROWD.map(id => createFriendChallenge(getDb(), id, { metric: 'sessions', mode: 'compete', inviteeIds: [BEN] })))
       expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(10)
       expect(results.filter(r => r.status === 'rejected')).toHaveLength(2)
       expect(await pending(BEN)).toBe(10)

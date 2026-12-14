@@ -27,7 +27,7 @@ import type { AssignProgramBody } from '@trainingai/shared/validation/trainer'
 import type { AddReactionBody, ReactionEventKind, ReactionKind } from '@trainingai/shared/validation/friend-reactions'
 import type { FriendReactionList } from './postgres/slices/friend-reactions'
 import type { CreateChallengeBody } from '@trainingai/shared/validation/friend-challenges'
-import type { FriendChallengeList, FriendChallengeScoreboard } from '@trainingai/shared/types/friends'
+import type { FriendChallengeList, FriendChallengeScoreboard, TeamWeekScoreboard } from '@trainingai/shared/types/friends'
 import type { AccountDeletionResult, AdminWipeGuard, AdminWipeAudit } from './postgres/slices/account-deletion'
 import type { SetAdminOutcome } from './postgres/slices/admin-grants'
 import type {
@@ -1310,7 +1310,7 @@ export interface WorkoutRepository {
   /** Invites, running and recently ended challenges the caller is in. */
   listFriendChallenges(viewerId: string): Promise<FriendChallengeList>
   /** One challenge's scoreboard, for an accepted member; 404 for anyone else. */
-  getFriendChallengeScoreboard(viewerId: string, challengeId: string): Promise<FriendChallengeScoreboard>
+  getFriendChallengeScoreboard(viewerId: string, challengeId: string): Promise<FriendChallengeScoreboard | TeamWeekScoreboard>
   /**
    * The saved meals of the other end of `friendshipId`, or `null` — one answer for every refusal
    * (no such friendship, not mine, still pending, friend has not opted in), so a caller cannot tell
