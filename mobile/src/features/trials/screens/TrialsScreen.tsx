@@ -12,7 +12,7 @@ import {
   TabPanel,
 } from '../../../shared/ui';
 import { useTheme } from '../../../shared/theme/ThemeProvider';
-import { TRIALS, TRIALS_INTRO, type TrialScreen } from '../registry';
+import { TRIALS, TRIALS_INTRO, TRIALS_LOCAL_ONLY, type TrialScreen } from '../registry';
 import { SAVE_FAILED_NOTE, lastOpenedLine, saveFailedHere } from '../data/trial-state';
 import { useTrials } from '../data/useTrials';
 import { TrialNote } from '../components/TrialNote';
@@ -34,6 +34,7 @@ export function TrialsScreen({
       <TabPanel>
         <Stack style={{ paddingHorizontal: theme.spacing.lg }} gap="lg">
           <AppText tone="muted">{TRIALS_INTRO}</AppText>
+          <AppText variant="caption" tone="muted">{TRIALS_LOCAL_ONLY}</AppText>
           {!signedIn ? (
             <StateCard
               title="Connect your account"

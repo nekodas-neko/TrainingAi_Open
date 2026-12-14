@@ -12,7 +12,8 @@ import {
   readTrialState,
   trialGate,
   trialsAccountKey,
-  updateTrial,
+  updateTrialOrRestore,
+  failedAfterWrite,
   type TrialRecord,
   type TrialState,
 } from './trial-state';
@@ -71,13 +72,12 @@ export function useTrials() {
           void scoped.remove(SLEEP_NEED_KEY).catch(() => undefined);
         }
       }
-      void updateTrial(scoped, id, patch).then(
-        (saved) => {
-          holdTrialState(accountKey, saved);
-          setRead({ key: accountKey, state: saved });
-        },
-        () => setFailedId(id),
-      );
+      // A write that fails puts back what is really on the phone, so a change never stays shown unsaved.
+      void updateTrialOrRestore(scoped, id, patch).then((saved) => {
+        holdTrialState(accountKey, saved.state);
+        setRead({ key: accountKey, state: saved.state });
+        setFailedId((current) => failedAfterWrite(current, id, saved.ok));
+      });
     },
     [scoped, accountKey, resources],
   );

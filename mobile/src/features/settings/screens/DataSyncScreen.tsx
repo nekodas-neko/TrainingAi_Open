@@ -142,6 +142,11 @@ export function DataSyncScreen({ onBack }: { onBack: () => void }) {
                 ? `${plural(actions.pending, 'change', 'changes')} waiting to upload`
                 : 'No changes waiting to upload'}
             </AppText>
+            {actions.phoneOnly.map((line) => (
+              <AppText key={line} variant="caption" tone="muted">
+                {line}
+              </AppText>
+            ))}
             {actions.unsaved && (
               <AppText variant="caption" tone="muted">
                 {actions.unsaved}

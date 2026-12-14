@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { formatCount } from '@trainingai/shared/format/number';
+import { plural } from '@trainingai/shared/format/plural';
 import { waitingCount } from '../../../core/sync/set-aside.ts';
 import { UPLOAD_BATCH } from '../../devices/strap/HrOutbox.ts';
 
@@ -158,4 +159,38 @@ export function pendingBy(s: PendingSources) {
 /** The number the sign-out sheet and Data & Sync show, and what Sync now's result checks. */
 export function pendingChanges(s: PendingSources) {
   return Object.values(pendingBy(s)).reduce((sum, count) => sum + count, 0);
+}
+
+/**
+ * What exists on this phone only and has no upload to wait for: the recorded sets of a workout not yet
+ * finished (they go up at Finish), and the Trials notes (never sent). Kept apart from `pendingBy`
+ * because Sync now cannot clear these, so counting them there would leave every sync "not finished".
+ */
+export type PhoneOnlySources = {
+  journal: {
+    data: {
+      workouts: readonly { status: string; exercises: readonly { sets: readonly { completedAt: number | null }[] }[] }[];
+    };
+  };
+  trialNotes: number;
+};
+export function phoneOnlyBy(s: PhoneOnlySources) {
+  const sets = s.journal.data.workouts
+    .filter((workout) => workout.status === 'active')
+    .reduce(
+      (sum, workout) =>
+        sum + workout.exercises.reduce((n, exercise) => n + exercise.sets.filter((set) => set.completedAt !== null).length, 0),
+      0,
+    );
+  return { 'Unfinished workout': sets, 'Trials notes': Math.max(0, s.trialNotes) };
+}
+/** The lines the sign-out sheet and Data & Sync add under the waiting count; empty when there are none. */
+export function phoneOnlyLines(s: PhoneOnlySources): string[] {
+  const by = phoneOnlyBy(s);
+  const lines: string[] = [];
+  if (by['Unfinished workout'] > 0)
+    lines.push(`Unfinished workout: ${plural(by['Unfinished workout'], 'set', 'sets')} on this phone only until you finish it.`);
+  if (by['Trials notes'] > 0)
+    lines.push(`Trials notes on this phone only: ${formatCount(by['Trials notes'])}.`);
+  return lines;
 }
