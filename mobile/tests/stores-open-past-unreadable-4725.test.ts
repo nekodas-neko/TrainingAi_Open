@@ -329,3 +329,41 @@ test('journal: a kept journal that reads again is merged back and its copy remov
   assert.deepEqual(store.getSnapshot().data.setAside.map((item) => item.id), [id(720)]);
   assert.deepEqual(JSON.parse(storage.values.get('workout-journal.v1')!).setAside.map((item: { id: string }) => item.id), [id(720)]);
 });
+
+test('activities: a recording started while a kept one is being restored stays; the kept copy stays', async () => {
+  const { ActivityStore } = await import('../src/features/activities/data/ActivityStore.ts');
+  const storage = memory();
+  const { readable } = await unreadableRecording(storage);
+  const onDisk = JSON.parse(readable);
+  storage.values.set('activities.v1', JSON.stringify({ ...onDisk, session: null }));
+  storage.values.set('activities.v1:unreadable:5', readable);
+  storage.values.set('activities.route.v1:unreadable:5', '{"route":"kept"}');
+  storage.values.delete('activities.route.v1');
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let reached: () => void = () => {};
+  const waiting = new Promise<void>((resolve) => (reached = resolve));
+  const slow = {
+    ...storage,
+    get: async (name: string) => {
+      if (name === 'activities.route.v1:unreadable:5') {
+        reached();
+        await held;
+      }
+      return storage.get(name);
+    },
+  };
+  const store = new ActivityStore(slow, activityConnection, () => id(670), () => {}, activityNow);
+  const opening = store.initialize();
+  await waiting;
+  await store.start(activityType); // the person starts a recording while the restore waits
+  const started = store.getSnapshot().session!.id;
+  release();
+  await opening;
+  assert.equal(store.getSnapshot().session!.id, started, 'the new recording stays');
+  assert.equal(JSON.parse(storage.values.get('activities.v1')!).session.id, started);
+  assert.equal(storage.values.has('activities.v1:unreadable:5'), true, 'the kept copy stays');
+  assert.equal(storage.values.has('activities.route.v1:unreadable:5'), true);
+  assert.equal(storage.values.has('activities.route.v1'), false, 'its route is not loaded');
+  assert.equal(store.getSnapshot().kept.length, 1);
+});

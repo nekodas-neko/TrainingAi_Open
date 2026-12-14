@@ -509,15 +509,29 @@ export class ActivityStore {
           return false;
         }
         const session = parsed.data.session;
-        // Route and pace first: a recording back with no route would draw a gap, and these are
-        // only written when the keys are free.
+        // Read the companion copies before deciding; a recording started in the meantime must win.
+        const copies: [string, string | null][] = [];
         for (const companion of companions) {
-          const copy = await this.storage.get(keptKey(companion, record.at));
+          copies.push([companion, await this.storage.get(keptKey(companion, record.at))]);
+        }
+        // Decided inside the write, where no other write can interleave: a recording that is
+        // there by then stays as it is, and the copy is kept.
+        let applied = false;
+        await this.write((data) => {
+          if (data.session) {
+            return data;
+          }
+          applied = true;
+          return { ...data, session };
+        });
+        if (!applied) {
+          return false;
+        }
+        for (const [companion, copy] of copies) {
           if (copy !== null && (await this.storage.get(companion)) === null) {
             await this.storage.set(companion, copy);
           }
         }
-        await this.write((data) => ({ ...data, session }));
         const route = await this.loadRoute(session.startMs ?? null);
         this.savedPace = await this.loadPace(session.startMs ?? null);
         this.publish({ route });
