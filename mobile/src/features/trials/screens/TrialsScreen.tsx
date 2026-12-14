@@ -77,6 +77,7 @@ export function TrialsScreen({
                       ]}
                       onChange={(verdict) => change(trial.id, { verdict })}
                       horizontal
+                      clearable
                     />
                     <TrialNote
                       name={trial.name}
@@ -84,7 +85,7 @@ export function TrialsScreen({
                       onSave={(note) => change(trial.id, { note })}
                     />
                     {saveFailedHere(failedId, trial.id) && (
-                      <AppText variant="caption" tone="danger" accessibilityRole="alert" accessibilityLiveRegion="polite">
+                      <AppText variant="caption" tone="danger" accessibilityRole="alert">
                         {SAVE_FAILED_NOTE}
                       </AppText>
                     )}

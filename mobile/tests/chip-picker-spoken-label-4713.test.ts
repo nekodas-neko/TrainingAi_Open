@@ -24,12 +24,13 @@ const { renderToStaticMarkup } = (await import(server)) as {
 const { ChipPicker } = await import(file);
 const { drawn } = await import('./fixtures/props-stubs.ts');
 
-const chips = (value: string | null) =>
+const chips = (value: string | null, clearable = true) =>
   drawn(
     renderToStaticMarkup(
       createElement(ChipPicker, {
         label: 'Verdict on Sample',
         value,
+        clearable,
         onChange: () => {},
         options: [
           { label: 'Keep', value: 'keep', accessibilityLabel: 'Keep Sample' },
@@ -49,4 +50,9 @@ test('the selected chip says a second tap clears it; the others say nothing', ()
   const [keep, drop] = chips('keep');
   assert.equal(keep.props.accessibilityHint, 'Double tap again to clear');
   assert.equal(drop.props.accessibilityHint, undefined);
+});
+
+test('a picker that does not clear says nothing about clearing', () => {
+  const [keep] = chips('keep', false);
+  assert.equal(keep.props.accessibilityHint, undefined);
 });

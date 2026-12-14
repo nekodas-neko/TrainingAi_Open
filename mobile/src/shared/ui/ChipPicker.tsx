@@ -12,6 +12,7 @@ export function ChipPicker<T extends string | number>({
   horizontal = false,
   showLabel = true,
   solid = false,
+  clearable = false,
 }: {
   label: string;
   value: T | null;
@@ -23,6 +24,9 @@ export function ChipPicker<T extends string | number>({
   showLabel?: boolean;
   /** The chosen chip is filled with the brand colour (the current app's view pills), not tinted. */
   solid?: boolean;
+  /** A second tap on the chosen chip clears it, and the chip says so. Only for callers whose
+   *  `onChange(null)` really clears something; elsewhere the hint would be false. */
+  clearable?: boolean;
 }) {
   const { theme } = useTheme();
   const choices = (
@@ -35,7 +39,7 @@ export function ChipPicker<T extends string | number>({
           accessibilityState={{ selected: value === option.value, disabled }}
           accessibilityLabel={option.accessibilityLabel ?? option.label}
           accessibilityHint={
-            [option.accessibilityHint, value === option.value ? 'Double tap again to clear' : undefined]
+            [option.accessibilityHint, clearable && value === option.value ? 'Double tap again to clear' : undefined]
               .filter(Boolean)
               .join('. ') || undefined
           }
