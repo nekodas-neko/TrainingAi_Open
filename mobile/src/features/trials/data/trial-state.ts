@@ -170,3 +170,13 @@ export function trialView(input: {
   if (!input.hasData) return input.loading ? 'loading' : 'failed';
   return input.empty ? 'empty' : 'ready';
 }
+
+/**
+ * Which trial's card says its change did not save, after one write settles. Writes settle in the order they
+ * were made, so a later write that saves clears an earlier failure on the same trial: the card never says
+ * "did not save" over a note that is stored.
+ */
+export function failedAfterWrite(current: TrialId | null, id: TrialId, ok: boolean): TrialId | null {
+  if (!ok) return id;
+  return current === id ? null : current;
+}

@@ -13,6 +13,7 @@ import {
   trialGate,
   trialsAccountKey,
   updateTrialOrRestore,
+  failedAfterWrite,
   type TrialRecord,
   type TrialState,
 } from './trial-state';
@@ -75,7 +76,7 @@ export function useTrials() {
       void updateTrialOrRestore(scoped, id, patch).then((saved) => {
         holdTrialState(accountKey, saved.state);
         setRead({ key: accountKey, state: saved.state });
-        if (!saved.ok) setFailedId(id);
+        setFailedId((current) => failedAfterWrite(current, id, saved.ok));
       });
     },
     [scoped, accountKey, resources],
