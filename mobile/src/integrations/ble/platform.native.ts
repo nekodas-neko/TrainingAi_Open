@@ -2,6 +2,7 @@ import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import type { BleManager as Manager, State } from 'react-native-ble-plx';
 import { decodeBase64, encodeBase64 } from './base64';
 import { ScanHub } from './scan-hub';
+import { createScanDriver, type ScanApi } from './scan-driver';
 import {
   SCALE_MEASUREMENT,
   SCALE_REQUEST,
@@ -45,37 +46,15 @@ function ble() {
 }
 
 // The one scanner, shared by strap pairing and the scale's listen scan (see scan-hub.ts).
-const hub = new ScanHub({
-  start(services, lowLatency, onDevice, onError) {
-    const { ScanMode } = require('react-native-ble-plx') as typeof import('react-native-ble-plx');
-    void ble()
-      .startDeviceScan(
-        services,
-        { allowDuplicates: false, ...(lowLatency ? { scanMode: ScanMode.LowLatency } : {}) },
-        (error, device) => {
-          if (error) {
-            onError(error.message);
-            return;
-          }
-          if (device)
-            onDevice({
-              id: device.id,
-              name: device.name ?? device.localName,
-              rssi: device.rssi,
-              services: device.serviceUUIDs,
-            });
-        },
-      )
-      .catch((error: unknown) => {
-        onError(error instanceof Error ? error.message : 'Scanning failed.');
-      });
-  },
-  stop() {
-    void ble()
-      .stopDeviceScan()
-      .catch(() => {});
-  },
-});
+const hub = new ScanHub(
+  createScanDriver(
+    () => ble() as unknown as ScanApi,
+    (lowLatency) => {
+      const { ScanMode } = require('react-native-ble-plx') as typeof import('react-native-ble-plx');
+      return { allowDuplicates: false, ...(lowLatency ? { scanMode: ScanMode.LowLatency } : {}) };
+    },
+  ),
+);
 
 function radioOf(state: State | `${State}`): BleRadio {
   switch (state) {
