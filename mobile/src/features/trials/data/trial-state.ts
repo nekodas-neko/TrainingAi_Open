@@ -89,6 +89,29 @@ export function updateTrial(
   return run;
 }
 
+/**
+ * Like `updateTrial`, but a write that fails hands back what is really on the phone, so a screen that
+ * showed the change at once can put its shown state back instead of looking saved.
+ */
+export async function updateTrialOrRestore(
+  storage: ScopedStorage,
+  id: TrialId,
+  patch: Partial<TrialRecord>,
+): Promise<{ ok: boolean; state: TrialState }> {
+  try {
+    return { ok: true, state: await updateTrial(storage, id, patch) };
+  } catch {
+    return { ok: false, state: await readTrialState(storage) };
+  }
+}
+
+/**
+ * Whether a note read back from the phone replaces the field's text: only before the person has typed.
+ * Once they have, the field is theirs, so a write landing a moment behind never rewinds it.
+ */
+export const adoptSavedNote = (touched: boolean, draft: string, saved: string) =>
+  !touched && saved !== draft;
+
 /** Which account's saved state this is: one phone can hold several, and their trials never mix. */
 export const trialsAccountKey = (origin: string, userId: string) => JSON.stringify([origin, userId]);
 

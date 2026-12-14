@@ -175,3 +175,6 @@ export function trialById(id: string): (typeof TRIALS)[number] | null {
 /** The line at the top of the hub. */
 export const TRIALS_INTRO =
   'These are features to try. They do not change your plan, your scores or anything you have logged.';
+
+/** Under the intro: where the notes and choices live. */
+export const TRIALS_LOCAL_ONLY = 'Notes and choices here are kept on this phone only.';
