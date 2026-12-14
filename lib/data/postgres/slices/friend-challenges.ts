@@ -26,8 +26,9 @@ const noSuchChallenge = () => new NotFoundError('Challenge')
 
 /** One creator can have this many unfinished challenges running; an invite flood is not a feature. */
 const MAX_ACTIVE_CREATED = 5
-/** One person can hold this many invites they have not answered. With the 5-per-creator cap this keeps
- *  the incoming list (40 rows) from losing a real invite to a flood. */
+/** One person can hold this many invites they have not answered. The incoming list (40 rows) also
+ *  holds accepted challenges, which are not capped; it would take about 30 accepted challenges at
+ *  once for a real invite to fall off it. */
 const MAX_PENDING_INVITES = 10
 /** How many finished challenges the list keeps. */
 const FINISHED_LIMIT = 5
@@ -94,6 +95,9 @@ export async function createFriendChallenge(db: Db, creatorId: string, body: Cre
       JOIN users u ON u.id = m.user_id
       WHERE m.state = 'invited' AND m.user_id IN (${sql.join(invitees.map(i => sql`${i}::uuid`), sql`, `)})
         AND c.ends_on >= (now() AT TIME ZONE u.timezone)::date
+        -- Count only what the invitee can see and answer: an invite from someone no longer a friend
+        -- is hidden from their list and cannot be accepted, so it must not fill their place either.
+        AND ${areFriends(sql`c.creator_id`, sql`m.user_id`)}
       GROUP BY m.user_id HAVING count(*) > ${MAX_PENDING_INVITES}::int
     `)).rows as Row[]
     if (over.length > 0) throw new UserFacingError(INVITE_CAP_MESSAGE, 409)
@@ -119,18 +123,22 @@ export async function acceptFriendChallenge(db: Db, viewerId: string, challengeI
 
 export async function declineFriendChallenge(db: Db, viewerId: string, challengeId: string): Promise<void> {
   const res = await db.execute(sql`
-    UPDATE friend_challenge_members SET state = 'declined', responded_at = now()
-    WHERE challenge_id = ${challengeId}::uuid AND user_id = ${viewerId}::uuid AND state = 'invited'
-    RETURNING id
+    UPDATE friend_challenge_members m SET state = 'declined', responded_at = now()
+    FROM friend_challenges c
+    WHERE m.challenge_id = ${challengeId}::uuid AND m.user_id = ${viewerId}::uuid AND m.state = 'invited'
+      AND c.id = m.challenge_id AND c.status = 'active'
+    RETURNING m.id
   `)
   if (res.rows.length === 0) throw noSuchChallenge()
 }
 
 export async function leaveFriendChallenge(db: Db, viewerId: string, challengeId: string): Promise<void> {
   const res = await db.execute(sql`
-    UPDATE friend_challenge_members SET state = 'left', responded_at = now()
-    WHERE challenge_id = ${challengeId}::uuid AND user_id = ${viewerId}::uuid AND state = 'accepted'
-    RETURNING id
+    UPDATE friend_challenge_members m SET state = 'left', responded_at = now()
+    FROM friend_challenges c
+    WHERE m.challenge_id = ${challengeId}::uuid AND m.user_id = ${viewerId}::uuid AND m.state = 'accepted'
+      AND c.id = m.challenge_id AND c.status = 'active'
+    RETURNING m.id
   `)
   if (res.rows.length === 0) throw noSuchChallenge()
 }

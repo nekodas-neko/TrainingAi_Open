@@ -537,6 +537,20 @@ describe.skipIf(!canRun)('friends’ challenges (#4694)', () => {
       expect((await act('cancel', MISSING)).status).toBe(404)
     })
 
+    it('after a cancel, a member cannot leave and an invitee cannot decline: both get the 404 and nothing is rewritten', async () => {
+      const id = await newChallenge(ADA, 'sessions', [BEN, CAL])
+      as(BEN)
+      await act('accept', id)
+      as(ADA)
+      expect((await act('cancel', id)).status).toBe(200)
+      const before = await memberRows()
+      as(BEN)
+      expect((await act('leave', id)).status).toBe(404)
+      as(CAL)
+      expect((await act('decline', id)).status).toBe(404)
+      expect(await memberRows()).toEqual(before)
+    })
+
     it('frees the creator’s slot and the invitee’s pending invite', async () => {
       const id = await newChallenge(ADA, 'sessions', [BEN])
       as(ADA)
@@ -592,6 +606,17 @@ describe.skipIf(!canRun)('friends’ challenges (#4694)', () => {
       as(CROWD[10]); expect((await create('sessions', [BEN])).status).toBe(201)
       as(CROWD[11]); expect((await create('sessions', [BEN])).status).toBe(201)
       as(CROWD[11]); expect(await pending(BEN)).toBe(10)
+    })
+
+    it('invites from people who are no longer friends do not fill the place', async () => {
+      for (const id of CROWD.slice(0, 10)) { as(id); expect((await create('sessions', [BEN])).status).toBe(201) }
+      for (const id of CROWD.slice(0, 10)) {
+        await pool.query(`DELETE FROM friendships WHERE (requester_id = $1 AND addressee_id = $2) OR (requester_id = $2 AND addressee_id = $1)`, [id, BEN])
+      }
+      as(BEN)
+      expect((await list()).challenges).toEqual([])
+      as(CROWD[10])
+      expect((await create('sessions', [BEN])).status).toBe(201)
     })
 
     it('twelve creates at once aimed at one person leave at most ten pending invites', async () => {
