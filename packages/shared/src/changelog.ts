@@ -6,6 +6,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.545.0",
+    date: "2026-12-15",
+    changes: [
+      "TrainingAi Preview: six more Trials, each off until you switch it on: rep-range records and time since each lift's record, sleep debt (a running total against a sleep need you set, with a pause), weekday versus weekend, a 30-day supplement grid, and a deload look-back that sets lifts, resting heart rate and HRV before each deload beside after it. This needs the new Preview build and this server release.",
+      "TrainingAi Preview: three more Trials: readiness and lifts (how strong your sessions ran on each readiness band), when you train best (morning, midday or evening, and by weekday), and last meal to bedtime (the gap beside that night's sleep). Every group shows how many days it rests on and says when there are too few. This needs the new Preview build and this server release.",
+      "TrainingAi Preview: Team week, in Trials: a shared weekly target with friends, counting everyone's finished workouts toward one total. The sheet says that in a team of two each of you can work out the other's share. This needs the new Preview build and this server release, which adds two columns to the challenge tables (nothing is changed or deleted).",
+      "TrainingAi Preview: saving is sturdier. One change the phone cannot read no longer stops the rest from uploading, a refused weight, check-in or rest day stays in Sync health instead of disappearing, an older change set aside (food, health, home, workouts, programs and injuries) never overwrites a newer one when you tap Retry, and a store that finds a record it cannot read keeps a copy and opens without it. Scale and strap readings are kept when the first read of their queue fails. This needs the new Preview build.",
+      "TrainingAi Preview: Trials notes are saved as you type, signing out lists an unfinished workout's sets and your Trials notes, and an edit the server kept a newer copy of now says so in Sync health instead of quietly changing back. This needs the new Preview build.",
+      "Behind the scenes: fixes from the daily security review. The admin rewrite routes and the sleep read never answer in a way that can be cached, a friend request is checked before it is looked up and gives one answer whether or not the account exists, and the query log the owner's reports read shows only the owner's own queries. Nothing else you see changes.",
+    ],
+  },
+  {
     version: "1.544.0",
     date: "2026-12-14",
     changes: [
