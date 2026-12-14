@@ -1,3 +1,4 @@
+import { SUPERSEDED_WARNING } from '@trainingai/shared/sync/edited-at';
 import {
   MAX_MUTATION_ATTEMPTS,
   resolveFailedOutboxIds,
@@ -12,13 +13,28 @@ import {
  * that reaches MAX_MUTATION_ATTEMPTS, when the caller sets the op aside.
  */
 export type PushVerdict =
-  | { kind: 'accepted' }
+  /** `superseded`: the server kept a newer copy of this record (its `superseded` warning named this change). */
+  | { kind: 'accepted'; superseded?: true }
   | { kind: 'hold'; error: string }
   | { kind: 'refused'; error: string; attempts: number; final: boolean };
 
+/** Whether the answer's `warnings` name this change as skipped for a newer server copy. Other warnings are ignored. */
+export function wasSuperseded(id: string, answer: { warnings?: unknown }): boolean {
+  return (
+    Array.isArray(answer.warnings) &&
+    answer.warnings.some(
+      (entry) =>
+        !!entry &&
+        typeof entry === 'object' &&
+        (entry as { id?: unknown }).id === id &&
+        (entry as { warning?: unknown }).warning === SUPERSEDED_WARNING,
+    )
+  );
+}
+
 export function readPushAnswer(
   op: { id: string; domain: string; date: string; attempts?: number },
-  answer: { processed?: unknown; errors?: unknown },
+  answer: { processed?: unknown; errors?: unknown; warnings?: unknown },
 ): PushVerdict {
   const errors = (Array.isArray(answer.errors) ? answer.errors : []).filter(
     (entry): entry is PushErrorRecord =>
@@ -40,7 +56,7 @@ export function readPushAnswer(
   if (answer.processed !== 1 || (Array.isArray(answer.errors) && answer.errors.length)) {
     return { kind: 'hold', error: 'Upload not confirmed.' };
   }
-  return { kind: 'accepted' };
+  return wasSuperseded(op.id, answer) ? { kind: 'accepted', superseded: true } : { kind: 'accepted' };
 }
 
 /**

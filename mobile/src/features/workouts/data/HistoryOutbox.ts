@@ -14,6 +14,7 @@ import {
   addNotice,
   noticesSchema,
   replacedNotice,
+  SUPERSEDED_NOTICE,
   refusalOf,
   rejectionSchema,
   type FailedItem,
@@ -283,6 +284,7 @@ export class HistoryOutbox {
     })) as {
       processed?: number;
       errors?: unknown[];
+      warnings?: unknown;
     };
     if (!Array.isArray(result.errors)) {
       throw new Error('Not confirmed.');
@@ -319,6 +321,7 @@ export class HistoryOutbox {
     // Set-aside changes to the same exercise log, earlier in the queue, are made obsolete by this
     // accepted one: Retry would put an older value over it, and the screen would show it now.
     let replaced = 0;
+    const superseded = verdict.kind === 'accepted' && verdict.superseded === true;
     await this.write(
       (operations) => {
         const at = operations.findIndex((operation) => operation.id === change.id);
@@ -332,7 +335,10 @@ export class HistoryOutbox {
         return operations.filter((operation) => operation.id !== change.id && !older.has(operation.id));
       },
       undefined,
-      (notices) => (replaced ? addNotice(notices, replacedNotice('history change')) : notices),
+      (notices) => {
+        const next = replaced ? addNotice(notices, replacedNotice('history change')) : notices;
+        return superseded ? addNotice(next, SUPERSEDED_NOTICE) : next;
+      },
     );
     this.invalidate();
   }

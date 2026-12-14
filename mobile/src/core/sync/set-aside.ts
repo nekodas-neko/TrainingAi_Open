@@ -47,6 +47,10 @@ export function replacedNotice(what: string) {
   return `An older ${what} was replaced by a newer entry and not sent.`;
 }
 
+// An edit the server answered with its `superseded` warning: accepted, but a newer server copy won.
+// Never names a value.
+export const SUPERSEDED_NOTICE = 'A newer copy on the server kept its version.';
+
 // One more counted refusal. `retryAt` is the back-off every queue waits out (readyToSend in
 // send-order.ts) before it sends that change again; changes about other records go ahead of it.
 export function countRefusal(previous: Rejection | undefined, error: string, at: number): Rejection {
